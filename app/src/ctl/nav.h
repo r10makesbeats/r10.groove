@@ -53,8 +53,10 @@ typedef struct {
     char label[8], value[8];
     uint8_t used;                     /* a value is there */
     uint8_t locked;                   /* it shows a held step's lock */
+    int16_t unit;                     /* the value's place in its range, 0..256 (the knob's LED bar); -1 none */
 } nav_cell_t;
-typedef struct { uint32_t btn, keys, dim_btn, dim_keys; } nav_leds_t;
+/* the lights: bright, the middle level (plat_lights_mid), dim; LED_PLAY_GREEN (bit NB) in btn: PLAY green */
+typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav_leds_t;
 #define NAV_PICK_ROWS 6u
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
     char title[8];

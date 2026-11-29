@@ -215,9 +215,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
   then the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
 - The pool publishes the voices sounding (`vpool_voices`) and an estimate of their load (`vpool_cpu_pm`, per mille
   of one core: the costs below summed) for the UI; host scenarios read them as `expect voices` / `expect cpu_est`.
-  The header's CPU readout (`plat_cpu_pct`) stays the measured one, always visible: on two cores CPU a/b, the
-  first core's measured % and the second's job (at most); EST the dearer core's estimate; XR1..XR9 / XR+ in the
-  estimate's place, in the warning colour, once the audio has underrun since boot (`plat_xruns`).
+  The header's CPU readout is the measured one, always visible: the busier core's % (`plat_cpu_pct` on the first,
+  the second's job on the second), in the warning colour once the audio has underrun since boot (`plat_xruns`)
+  and flashing while the estimate is over a core with nothing left to shed. The estimate itself (EST) is in the
+  development log (`app_log`), the underrun count there and in the screen reader's summary; neither is on the screen.
 
 ### CPU budget (an estimate)
 
@@ -446,8 +447,8 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   six (sweeps, radio, crush, chop, pump) stack on top. Chop and pump count from their engage.
 - The gestures (slice 5B): hold FX; the 16 white keys are the 16 punch-ins in `fxp_id_t` order (white 1 STUTTER ..
   16 ROLL), held = engaged at their default depths (`FXP_DEF_A / B`), let go = released (each key releases its own,
-  FX up or not). While FX is held ALGORITHM picks the target (MASTER, TRACK 1-8; the header shows PUNCH and the
-  target; saved in the project, `project_fx_t.pin_target`), the lit white keys are the punch-ins sounding, and black 7
+  FX up or not). While FX is held ALGORITHM picks the target (MASTER, TRACK 1-8; the punch-in overlay shows it;
+  saved in the project, `project_fx_t.pin_target`), the lit white keys are the punch-ins sounding, and black 7
   clears the playing pattern's step-FX lane. A key engage applies at the next block (5.8 ms), not quantised.
 - Step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 2): one entry a step, 64 steps, on the pattern's master length (the
   longest track): `sfx_t` {id = the punch-in + 1 (0 none), len in quarter steps 1..255, a, b depths 0..255}. With REC
@@ -493,9 +494,9 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   its own, so FOLLOW from a kit sound keys from its hits.
 - CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the sends that ran, the
   master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`; each core's share in `mix.core_pm[]` (the first
-  core's: its voices, the FX and the machine), the dearer shown in the header as EST next to the measured CPU. The
+  core's: its voices, the FX and the machine), the dearer one driving the governor. The
   governor: a core's share over `MIX_CORE_PM` (850; one core: the whole), that core's oldest released voice fades
-  out over 5 ms (`vpool_shed_grp`), one a block; when none is left the EST flashes in the warning colour. `app_overload` (fm1-base's
+  out over 5 ms (`vpool_shed_grp`), one a block; when none is left the header's CPU flashes in the warning colour. `app_overload` (fm1-base's
   APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
   allocation, fixed loops over 8 tracks, 18 slots and 2 buses.
 
@@ -535,10 +536,12 @@ panel.
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch); K1 BPM, K2 SWING,
   K3 PATTERN, K4 the track's LEN.
-- LEDs: the page's trigs dim, the playhead and held steps bright, steps past the length dark; the selected kit
-  sound bright and the sounds with trigs on the page dim; the page's button; OCT- / OCT+ when there is a page or an
-  octave that way; PLAY, REC, SEQ, HOME while held, SAVE while the project has unsaved changes. In the HOME layer: unmuted tracks
-  bright, muted dim, solos bright, the function keys dim, FILL bright when on.
+- LEDs (three levels: bright, the middle one, dim): in step entry the playhead and held steps bright, the page's
+  trigs at the middle level, trigs with p-locks dim, steps past the length dark; the selected kit sound bright and
+  the sounds with trigs on the page dim; the page's button; OCT- / OCT+ when there is a page or an octave that way;
+  PLAY green while playing, red while playing with REC armed; REC, SEQ, HOME while held, SAVE while the project has
+  unsaved changes. In the HOME layer: unmuted tracks bright, muted dim, solos bright, the function keys dim, FILL
+  bright when on. While FX is held: the punch-ins sounding bright, the others dim.
 - PLAY starts and stops (EXT clock: the clock does). REC arms live record.
 
 ## UI
@@ -557,9 +560,41 @@ panel.
 - WCAG AA: 4.5:1 for text, 3:1 for large text, outlines and dimmed text, measured on the RGB565 colours against the
   lightest background band (`tests/unit/test_theme.c` holds every pair; a new pair on screen adds a line there).
 - More than 3 choices: a grouped picklist. Numbers: turn to change.
-- One control per parameter. Displays show live values (what is heard, not a canned pattern).
-- Redraw only changed strips: a full-screen push is about 77 ms over SPI. The screen is 4 strips (header 24 rows,
-  main 120, steps 48, knobs 48), each redrawn only when its content changed (`app/src/ui/screen.c`).
+- One control per parameter (the knob strip), plus at most one display handle on the page for the key ones. Displays
+  show live values (what is heard, not a canned pattern). Graph axes stay steady: no auto-zoom, no rescale while a
+  knob turns. No decoration: no clock, no level meters on the FX pages.
+- The regions (`app/src/ui/screen.c`), each pushed only when what it shows changed (a byte compare of its part of
+  `screen_view_t`, filled by `view()` in app.c); a full-screen push is about 77 ms over SPI, a 48-row strip ~15 ms:
+  - HEAD (rows 0-23): the track number on glow, the engine, the track's last preset; P and the pattern (> the
+    queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
+    CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left).
+  - MAIN (24-143): a menu box with the page's title, its bank's name and a dot per bank, and the page's visual
+    editor or an overlay. LIVE: a rectangle of it that moves with the sound, pushed alone at most every 40 ms.
+    TOAST: a message for 1.3 s over the box's top (warnings such as STOP FIRST, SAFE START, MEMORY FULL or a
+    FAILED in the warning colour with a hot outline).
+  - STEPS (144-191): the 16 steps of the lane on the keys: a trig filled (accent brighter), a 2 x 2 checker when it
+    plays only sometimes (probability or condition), its ratchet count in black, a p-lock bar under it, the playhead
+    in glow, held steps white, the selected step (EDIT, ARP) marked under; the page's dots; a kit sound's name.
+  - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers.
+- The pages: SOUND the engine's name, the preset, the 4 banks' map (the one on the knobs bright) and a 3-octave
+  keyboard lit by the track's notes sounding; on a KIT the KIT view: the 11 sounds as pads laid out like the black
+  keys (selected in glow, flashing white while sounding, outlined in voice 2 with trigs on the page) and their
+  names. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
+  the filter and amp envelopes on a steady axis (A, D, R 2-54 px by their raw values, S 28 px), the one on the knobs
+  in glow with its handles, a voice-2 dot where the track's newest voice is in each. LFO: the destination's name,
+  the shape at full depth (dimmed) and at DEPTH (glow), the live dot at the LFO's real phase and output; S&H and
+  SMOOTH draw the real output over the last cycle. FX: the track's chain (INSERT 1 > 2 > OUT, the sends' levels),
+  DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: the 8-track mixer
+  (VOL, PAN, mute / solo, a lamp while sounding), the scale on an octave (root glow), the master chain with the EQ's
+  curve and the COMP's transfer with the ceiling in hot. EDIT: the step on a steady 48 px-a-step axis (micro
+  offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
+  order over one step.
+- The overlays: the picklist; HOME (the keys: white 1-8 mutes, 9-16 solos, black 1-8 the functions, the tracks
+  sounding); punch-in while FX is held (the 16 white keys and their FX names, the ones sounding in glow, the
+  target, a REC lamp while writing); the project picker (8 slots, used / empty, NOW); the name editor (8 letters,
+  the cursor, the user slots).
+- Tests: `tests/host/ui_pages.txt` shoots every page and overlay; `tools/golden.py` compares them with
+  `tests/golden/` (a pixel differs past 24 a channel, a shot fails past 0.3 %); `--bless` after a look.
 - The screen reader (fm1-reader): every message goes through `app_say`; the words file is `app/words.tsv`.
 
 ## Storage
@@ -646,14 +681,16 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 ### The gestures (docs § Controls)
 
 - SAVE tap: save the project to its slot. HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
-  NEW / CLEAR, K3 shows whether the slot is used, K4 the slot in use; SAVE does it; a page button or HOME cancels).
+  NEW / CLEAR; the main box shows the 8 slots, used or empty, and the one in use; SAVE does it; a page button or
+  HOME cancels).
   LOAD drops unsaved changes without asking (SAVE's light warns).
 - Hold SEL + turn PRESETS: browse the track's presets, each detent loads one (a KIT track: whole kits). The press of
   SEL still selects the SOUND page; its bank step is undone by the browse.
 - Hold SEL + tap SAVE: name and save the track's sound (or kit) as a user preset: K1 the letter's place, K2 the
-  letter, K3 or PRESETS the user slot (K4 shows whether it is used); SAVE stores it (overwriting that slot).
-- The screen (slice 6B draws the real pages): the header shows the mode and what SAVE will do, the knob strip the
-  mode's values, the main box the track's last preset name next to TRACK.
+  letter, K3 or PRESETS the user slot (the main box shows the name's letters and the slots, filled when used); SAVE
+  stores it (overwriting that slot).
+- The screen: the main box shows the picker or the name editor, the knob strip the values the knobs turn, the header
+  the track's last preset name after its engine.
 
 ## Render
 
@@ -733,4 +770,4 @@ bb1-firmware's licences before borrowing from them.
 | 4 | BASS, VA, FM2, STRINGS, BRASS, KEYS |
 | 5 | LFO destinations and modulation, MIDI polish (clock out from the tick, CC in), sequencer extras found in use |
 | 6 | FX (inserts, sends, master), punch-in / step FX, mixer, storage (projects, presets, factory content) |
-| 7 | Second core and the fallback, two-core CPU budget, robustness, the 0.1.0 release (done); the CANDY-32 pages, CPU tuning on the device |
+| 7 | Second core and the fallback, two-core CPU budget, robustness, the 0.1.0 release (done); the CANDY-32 pages (done, 6B); CPU tuning on the device |

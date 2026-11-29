@@ -4,9 +4,14 @@ An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 8 tr
 keys, strings and brass, two synths and MIDI out, with p-locks, swing, micro-timing, ratchets, chords, arps and
 punch-in FX. GPL-3.0.
 
-**Status: early development (slice 2 of 7).** The whole sequencer runs (8 tracks, 16 patterns, p-locks, swing,
-conditions, ratchets, chords and arps, live record, MIDI out and clock) on simple test voices; the real engines come
-next.
+**Status: 0.1.0, every slice in.** The whole sequencer (8 tracks, 16 patterns, p-locks, swing, conditions,
+ratchets, chords and arps, live record, MIDI out and clock), seven engines, inserts, sends and the master chain,
+punch-in FX, projects and presets, the second core, and the CANDY-32 pages. First steps: [docs/FIRST-PLAY.md](docs/FIRST-PLAY.md).
+
+| | | |
+| --- | --- | --- |
+| ![The step grid and the KIT view, playing](docs/img/page-step.png) | ![ENV: the envelopes](docs/img/page-env.png) | ![LFO](docs/img/page-lfo.png) |
+| ![GLO: the mixer](docs/img/page-glo.png) | ![FX held: the punch-ins](docs/img/overlay-punch.png) | ![The project picker](docs/img/overlay-picker.png) |
 The design every slice builds from is [docs/DESIGN.md](docs/DESIGN.md).
 
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and [felucca-bsp](https://github.com/hugelton/felucca-bsp)

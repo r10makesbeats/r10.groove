@@ -4,6 +4,12 @@ The FM-1 starts on the starter project: a boom-bap beat on track 1 (KIT), a bass
 (3, KEYS), and four phrases waiting muted: a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7, BRASS).
 Track 8 sends MIDI on channel 8. Nothing saves by itself: SAVE is lit while there are changes to keep.
 
+![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
+
+**The screen:** the header shows the track (number, engine, its last preset), the pattern (P01; a queued one after
+`>`), the tempo, play and record lamps, and the CPU load. The big box in the middle is the page you are on; under it
+the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
+
 **The knobs:** ALGORITHM picks the track, PRESETS the pattern (1-16; while playing, the new one waits for the end
 of the one playing), SELECT the page's bank of four values, K1-K4 change the four values shown at the bottom. MASTER is the volume.
 
@@ -19,7 +25,16 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 - In step entry the 16 white keys are steps 1-16 of the page: a tap puts a trig on or takes it off (at the key's
   velocity). OCT- / OCT+ page through steps 1-64 of the track's length.
 - **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit (the starter's kit:
-  kick, snare, clap, closed hat, open hat, low / mid / high tom, rim, cowbell, shaker).
+  kick, snare, clap, closed hat, open hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
+  out like the black keys: the selected one in green, each flashing white while it sounds.
+
+![The KIT view](img/page-kit.png)
+
+- **The step grid:** a filled step has a trig (white: an accent), a checker means it plays only sometimes (a
+  probability or a condition), a number is its ratchet count, a violet bar under it means p-locks, the green
+  outline is the playhead and the mark under a step is the one EDIT and ARP act on.
+- **The lights:** in step entry the trigs are lit, trigs with p-locks dimmer, the playhead and held steps bright.
+  PLAY is green while playing, red while recording.
 
 ## P-locks
 
@@ -39,7 +54,18 @@ or the whole lane with none held).
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps on melodic tracks: NOTE 1-4, ARP RATE |
 
-EDIT and ARP act on the held steps, else on the last step you touched.
+EDIT and ARP act on the held steps, else on the last step you touched. Each page draws what its knobs do, and what
+the sound is doing right now:
+
+| | |
+| --- | --- |
+| ![SEL](img/page-sel.png) | **SEL:** the engine, its preset, its four banks (the one on the knobs bright) and the notes sounding |
+| ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
+| ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
+| ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
+| ![GLO](img/page-glo.png) | **GLO:** the 8-track mixer (a red lamp while a track sounds), the scale, the master chain |
+| ![EDIT](img/page-edit.png) | **EDIT:** the step on a time line: its hits (ratchets, their ramp), length and nudge |
+| ![ARP](img/page-arp.png) | **ARP:** the chord on the keyboard and the order the arp plays it in |
 
 ## HOME (hold it)
 
@@ -49,26 +75,35 @@ EDIT and ARP act on the held steps, else on the last step you touched.
 - K1 BPM, K2 SWING, K3 PATTERN, K4 the track's length.
 - Try it now: hold HOME and tap white 4, 5, 6 and 7 to bring in the lead, bells, pad and stabs.
 
+![HOME held](img/overlay-home.png)
+
 ## Punch-in FX (hold FX)
 
 While FX is held the 16 white keys are momentary effects, on while held: 1 STUTTER, 2 TAPE STOP, 3 SWEEP LP,
 4 SWEEP HP, 5 BITCRUSH, 6 VINYL BRAKE, 7 GATE CHOP, 8 PITCH DROP, 9 ECHO FREEZE, 10 REVERSE, 11 LOFI RADIO,
 12 SIDECHAIN PUMP, 13 OCTAVE DOWN, 14 WOBBLE, 15 HALF TIME, 16 ROLL. FX + ALGORITHM picks where they play (MASTER or
 a track). With REC on while playing, they are written into the pattern's step-FX lane; FX + black 7 clears it.
+While FX is held the screen shows the 16 effects on their keys, the ones sounding in green, and the target.
+
+![FX held: the punch-ins](img/overlay-punch.png)
 
 ## Save and presets
 
 - **SAVE** (tap, stopped): saves the project to its slot. While playing it says STOP FIRST (saving silences the
   audio for a moment).
 - **HOME + SAVE**: the project picker. PRESETS or K1 picks the slot (01-08), K2 the action (LOAD, SAVE, NEW, CLEAR),
-  SAVE does it; a page button or HOME cancels. NEW is the starter project; CLEAR empties a slot.
+  SAVE does it; a page button or HOME cancels. NEW is the starter project; CLEAR empties a slot. The screen shows the
+  8 slots (used or empty, NOW the one you are in).
+
+![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS): browse the track's presets (8 factory sounds per engine, 4 factory
   kits on the KIT, then your own); each detent loads one.
 - **SEL + SAVE**: name and save the track's sound (or kit) as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot; SAVE stores it.
 
-## The header
+## The header and messages
 
-`EST` is the estimated load of the busier core, `CPU a/b%` the measured load of the first core and the second core's
-share. Red `XR1`..`XR+` in place of EST means the audio ran out of time since power-on. "SAFE START" at power-on: the
-last start failed, so the factory project plays and your saved one is untouched (docs/FLASHING.md).
+The % at the right is the measured load of the busier core. It turns orange once the audio has run out of time since
+power-on, and flashes while the machine is over its budget with nothing left to cut. Messages appear for a moment in
+a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
+the last start failed, so the factory project plays and your saved one is untouched (docs/FLASHING.md).

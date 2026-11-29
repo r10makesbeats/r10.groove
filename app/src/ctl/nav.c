@@ -429,14 +429,16 @@ static void mode_cells(const nav_t *n, nav_cell_t out[4])
         out[k].label[0] = out[k].value[0] = 0;
         out[k].used = 1;
         out[k].locked = 0;
+        out[k].unit = -1;
     }
+    /* K1, K2 (and K3 naming) only: the screen's slot grid shows each slot's state and the current one, so the strip
+     * does not say them twice */
+    out[3].used = 0;
     if (n->mode == NM_PROJECT) {
         slot_text(v, n->prj_slot);
         put_name(out[0].label, "SLOT"), put_name(out[0].value, v);
         put_name(out[1].label, "DO"), put_name(out[1].value, PA_NAMES[n->prj_action % PA_COUNT]);
-        put_name(out[2].label, "SLOT IS"), put_name(out[2].value, n->prj_used >> n->prj_slot & 1u ? "USED" : "EMPTY");
-        slot_text(v, n->prj_cur);
-        put_name(out[3].label, "NOW"), put_name(out[3].value, v);
+        out[2].used = 0;
         return;
     }
     params_int_text(n->name_pos + 1, v);
@@ -445,9 +447,6 @@ static void mode_cells(const nav_t *n, nav_cell_t out[4])
     put_name(out[1].label, "LETTER"), put_name(out[1].value, v);
     slot_text(v, n->name_slot);
     put_name(out[2].label, "SLOT"), put_name(out[2].value, v);
-    put_name(out[3].label, "SLOT IS");
-    put_name(out[3].value, preset_user_name(user_bank(n, track_engine(n)), track_engine(n), n->name_slot) ? "USED"
-                                                                                                         : "EMPTY");
 }
 
 int nav_mode_text(const nav_t *n, char *a, char *b)
@@ -545,6 +544,14 @@ static void cell(nav_cell_t *c, const char *label, const char *value, int used)
     copy_txt(c->value, value, sizeof c->value);
     c->used = (uint8_t)used;
     c->locked = 0;
+    c->unit = -1;
+}
+
+static int16_t unit_of(const param_def_t *d, int32_t v)   /* the knob's LED bar (none for a choice of names) */
+{
+    if (d->fmt == PF_ENUM || d->fmt == PF_DEST || d->fmt == PF_ONOFF)
+        return -1;
+    return (int16_t)(params_unit(d, v) * 256.0f + 0.5f);
 }
 
 static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals: 6 -> 0.75 */
@@ -594,10 +601,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 pformat(n, d, x, v);
                 cell(c, d->name, v, 1);
                 c->locked = i >= 0;
+                c->unit = unit_of(d, x);
                 break;
             }
             pformat(n, d, x, v);
             cell(c, d->name, v, 1);
+            c->unit = unit_of(d, x);
             break;
         }
         case NV_FXG: {
@@ -609,6 +618,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             }
             params_format(d, *pv, v);
             cell(c, d->name, v, 1);
+            c->unit = unit_of(d, *pv);
             break;
         }
         case NV_STEP: {
@@ -1279,9 +1289,9 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
     const core_t *c = n->c;
     const pattern_t *p = c->slot[c->seq.cur & 1u];
     uint32_t i, lane = nav_lane(n), len = p->trk[n->track].len;
-    o->btn = o->keys = o->dim_btn = o->dim_keys = 0;
-    if (c->seq.tp.playing)
-        o->btn |= 1u << B_PLAY;
+    o->btn = o->keys = o->mid_btn = o->mid_keys = o->dim_btn = o->dim_keys = 0;
+    if (c->seq.tp.playing)            /* PLAY: green playing, red recording */
+        o->btn |= n->rec ? 1u << B_PLAY : LED_PLAY_GREEN;
     if (n->rec)
         o->btn |= 1u << B_REC;
     if (n->stepmode)
@@ -1295,7 +1305,7 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
         o->btn |= 1u << B_OCTDN;
     if (n->stepmode ? n->steppage + 1u < pages_of(n) : n->oct > 0)
         o->btn |= 1u << B_OCTUP;
-    o->dim_btn = ((1u << NB) - 1u) & ~o->btn;
+    o->dim_btn = ((1u << NB) - 1u) & ~o->btn & ~(o->btn & LED_PLAY_GREEN ? 1u << B_PLAY : 0u);
     if (nav_home(n)) {                /* the shift layer: mutes, solos, the functions */
         for (i = 0; i < 8u; i++) {
             if (c->seq.mute >> i & 1u)
@@ -1328,10 +1338,13 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             uint32_t s = n->steppage * GROOVE_PAGE_STEPS + i;
             if (s >= len)
                 continue;
+            uint32_t f = pattern_step_c(p, lane, s)->flags;
             if (s == ph || (n->held >> i & 1u))
-                o->keys |= 1u << WHITE[i];
-            else if (pattern_step_c(p, lane, s)->flags & SF_TRIG)
-                o->dim_keys |= 1u << WHITE[i];
+                o->keys |= 1u << WHITE[i];     /* the playhead, the held steps: bright */
+            else if ((f & SF_TRIG) && (f & SF_LOCKS))
+                o->dim_keys |= 1u << WHITE[i]; /* a trig with p-locks: dim */
+            else if (f & SF_TRIG)
+                o->mid_keys |= 1u << WHITE[i]; /* a trig: lit (the middle level) */
         }
     }
     if (is_kit(n)) {                  /* the sounds: the selected one bright, the ones with trigs here dim */

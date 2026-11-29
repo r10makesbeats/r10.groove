@@ -5,7 +5,8 @@
 #   tools/test.sh               everything
 #   tools/test.sh unit          the unit tests only
 #   tools/test.sh host [NAME]   the scenarios only (NAME: one of tests/host/NAME.txt)
-# Output: build/tests/ (logs, the unit binary, each scenario's WAVs and PNG shots in build/tests/host/NAME/)
+# Output: build/tests/ (logs, the unit binary, each scenario's WAVs and PNG shots in build/tests/host/NAME/); then
+# the screen's golden images (tools/golden.py: tests/golden/ against the ui_pages shots, with a tolerance)
 set -u
 cd "$(dirname "$0")/.."
 CC="${CC:-cc}"
@@ -45,6 +46,14 @@ if [ "$what" = all ] || [ "$what" = host ]; then
     else
         echo "  FAIL the host simulator did not build:"; tail -20 "$OUT/host_build.log" | sed 's/^/       /'; FAIL=1
     fi
+fi
+
+# the screen's golden images: the ui_pages shots against tests/golden/ (tools/golden.py --bless after a look)
+if { [ "$what" = all ] || { [ "$what" = host ] && { [ -z "${2:-}" ] || [ "$2" = ui_pages ]; }; }; } \
+        && [ -d build/tests/host/ui_pages ]; then
+    PY=python3
+    [ -x fm1-base/.venv/bin/python ] && PY=fm1-base/.venv/bin/python
+    "$PY" tools/golden.py || FAIL=1
 fi
 
 [ $FAIL = 0 ] && echo "tests: all passed" || echo "tests: FAILED"

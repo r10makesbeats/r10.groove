@@ -1,7 +1,7 @@
 # Flashing r10.groove 0.1.0 (macOS)
 
 The package is `dist/r10.groove-0.1.0.fwsc` (616,816 bytes; SHA-256
-`b6f4b0ed2225616e707f4c423f82607e4d6506e9522bf366e6f8de5fbb37db8e`). Build it again with
+`bb72bac02fd290620af17fd7fa2f6202efd01c535a5d0550c52afa7dffd064b4`). Build it again with
 `./build.sh --release 0.1.0` and copy `app/build/r10.groove-0.1.0.fwsc` to `dist/` if it is missing (the build
 writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000100` after the install.
 

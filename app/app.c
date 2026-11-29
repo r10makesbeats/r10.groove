@@ -472,6 +472,7 @@ static void input(void)
     if (nav.dirty || nav.mode)           /* SAVE lit: the project has changes to save (or a mode waits for it) */
         l.btn |= 1u << B_SAVE;
     plat_lights(l.btn, l.keys, l.dim_btn & ~l.btn, l.dim_keys & ~l.keys, 1);
+    plat_lights_mid(l.mid_btn & ~l.btn, l.mid_keys & ~l.keys);   /* (the trigs' level) */
 }
 
 void app_input_only(void) { input(); }
@@ -491,70 +492,335 @@ static void copy8(char *d, const char *s)
     d[i] = 0;
 }
 
+/* the value the knob strip shows for a parameter: the first held step's lock, else the base */
+static int32_t grv_pval(uint32_t id)
+{
+    uint32_t i;
+    for (i = 0; i < GROOVE_PAGE_STEPS; i++)
+        if (nav.held >> i & 1u) {
+            const pattern_t *p = core_pat(&core);
+            int li = pattern_lock_find(p, nav_lane(&nav), nav.steppage * GROOVE_PAGE_STEPS + i, id);
+            if (li >= 0)
+                return lock_value(p->lock[li]);
+            break;
+        }
+    return project_base(&prj, nav.track, nav.sound[nav.track], id);
+}
+
+static uint32_t grv_fx_at;                      /* when FX went down (0: up) */
+static int8_t grv_lfo_scope[54];                /* the LFO page's random shapes: the last output per 4 px */
+static uint8_t grv_scope_of = 0xFF;             /* track * 4 + LFO it holds */
+
+/* the voices the screen follows: the track's notes sounding, its kit sounds sounding, the newest voice */
+static const vc_voice_t *grv_voices(uint32_t t, uint32_t notes[4], uint16_t *hits)
+{
+    const vc_voice_t *best = 0;
+    uint32_t i, l0 = project_lane0(&prj, t);
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        const vc_voice_t *vc = &core.vp.v[i];
+        if (!vc->on || vc->track != t)
+            continue;
+        if (notes)
+            notes[vc->note >> 5 & 3u] |= 1u << (vc->note & 31u);
+        if (hits && vc->lane >= l0 && vc->lane < l0 + GROOVE_KIT_SOUNDS && !vc->choke)
+            *hits |= (uint16_t)(1u << (vc->lane - l0));
+        if (!best || vc->age > best->age)
+            best = vc;
+    }
+    return best;
+}
+
+static uint8_t grv_q8(float x) { return (uint8_t)(x <= 0.0f ? 0 : x >= 1.0f ? 255 : (int32_t)(x * 255.0f)); }
+
+static void grv_view_main(screen_view_t *v)
+{
+    static const uint8_t KIND[PAGE_COUNT] = {GRV_MK_SOUND, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT,
+                                             GRV_MK_ARP};
+    static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
+    scr_main_t *m = &v->main;
+    scr_live_t *l = &v->live;
+    uint32_t t = nav.track, i, k;
+    int kit = project_is_kit(&prj, t);
+    const vc_voice_t *vn;
+    m->page = nav.page;
+    m->bank = nav.bank[nav.page];
+    m->nbanks = (uint8_t)nav_banks(&nav);
+    nav_pick(&nav, &m->u.pick);
+    if (m->u.pick.n) {
+        m->kind = GRV_MK_PICK;
+        return;
+    }
+    {   /* (the union: zeroed again, the pick only filled it to look) */
+        uint8_t *z = (uint8_t *)&m->u;
+        for (i = 0; i < sizeof m->u; i++)
+            z[i] = 0;
+    }
+    if (nav.mode == NM_PROJECT) {
+        m->kind = GRV_MK_PROJECT;
+        m->u.prj.slot = nav.prj_slot, m->u.prj.action = nav.prj_action, m->u.prj.cur = nav.prj_cur;
+        m->u.prj.used = nav.prj_used;
+        return;
+    }
+    if (nav.mode == NM_NAME) {
+        uint32_t eng = prj.trk[t].engine;
+        const preset_bank_t *ub = grv_bank(eng);
+        m->kind = GRV_MK_NAME;
+        for (i = 0; i < PRESET_NAME && nav.name[i]; i++)
+            m->u.name.name[i] = nav.name[i];
+        m->u.name.pos = nav.name_pos, m->u.name.slot = nav.name_slot;
+        m->u.name.nslots = (uint8_t)preset_user_slots(eng);
+        for (i = 0; i < m->u.name.nslots && i < 32u; i++)
+            if (preset_user_name(ub, eng, i))
+                m->u.name.used |= 1u << i;
+        return;
+    }
+    vn = grv_voices(t, l->notes, &l->hits);
+    if (!nav.fx_held)
+        grv_fx_at = 0;
+    else if (!grv_fx_at)
+        grv_fx_at = plat_ms() | 1u;
+    /* the punch-in layer: once FX is used or held a moment (a tap of FX is the FX page: no flash of the overlay) */
+    if (nav.fx_held && (nav.fx_used || plat_ms() - grv_fx_at >= 200u)) {
+        m->kind = GRV_MK_PUNCH;
+        nav_target_text(&nav, m->u.punch.target);
+        m->u.punch.rec = nav.rec;
+        m->u.punch.writing = nav.rec && core.seq.tp.playing;
+        l->hits = (uint16_t)(fxp_sounding(&core.mix.pin) | core.mix.key_on);
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+        return;
+    }
+    if (nav_home(&nav) || m->page == PAGE_GLO) {   /* the tracks sounding */
+        l->hits = 0;
+        for (i = 0; i < GROOVE_VOICES; i++)
+            if (core.vp.v[i].on && core.vp.v[i].track < GROOVE_TRACKS)
+                l->hits |= (uint16_t)(1u << core.vp.v[i].track);
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+    }
+    if (nav_home(&nav)) {
+        m->kind = GRV_MK_HOME;
+        m->u.home.mute = core.seq.mute, m->u.home.solo = core.seq.solo, m->u.home.fill = core.seq.fill;
+        return;
+    }
+    m->kind = KIND[m->page];
+    switch (m->page) {
+    case PAGE_SOUND:
+        if (kit) {
+            const pattern_t *p = core_pat(&core);
+            uint32_t l0 = project_lane0(&prj, t), kt = prj.trk[t].kit;
+            m->kind = GRV_MK_KIT;
+            m->u.kit.sel = nav.sound[t];
+            for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {
+                int32_t md = prj.ks[kt][i].p[KP_MODEL - PID_DRUM];
+                copy8(m->u.kit.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+                for (k = 0; k < GROOVE_PAGE_STEPS; k++)
+                    if (pattern_step_c(p, l0 + i, nav.steppage * GROOVE_PAGE_STEPS + k)->flags & SF_TRIG) {
+                        m->u.kit.trigs |= (uint16_t)(1u << i);
+                        break;
+                    }
+            }
+            for (i = 0; i < 4u; i++)
+                l->notes[i] = 0;
+        } else {
+            param_sel_t sel = project_sel(&prj, t, 0);
+            copy8(m->u.snd.eng, ENG[prj.trk[t].engine % ENG_COUNT]);
+            for (i = 0; i < PRESET_NAME && nav.preset_name[t][i]; i++)
+                m->u.snd.preset[i] = nav.preset_name[t][i];
+            for (i = 0; i < 16u; i++) {
+                const param_def_t *d = params_def(&sel, PID_ENGINE + i);
+                if (d)
+                    copy8(m->u.snd.names[i >> 2][i & 3u], d->name);
+            }
+            m->u.snd.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
+            l->hits = 0;
+        }
+        break;
+    case PAGE_ENV: {
+        param_sel_t sel = project_sel(&prj, t, nav.sound[t]);
+        const param_def_t *fd = params_def(&sel, PID_FILTER + CH_CUTOFF);
+        m->u.env.fc = (int16_t)(fd ? params_phys(fd, grv_pval(PID_FILTER + CH_CUTOFF)) : 18000.0f);
+        m->u.env.reso = (int16_t)grv_pval(PID_FILTER + CH_RESO);
+        m->u.env.type = (int16_t)grv_pval(PID_FILTER + CH_TYPE);
+        m->u.env.envamt = (int16_t)grv_pval(PID_FILTER + CH_ENVAMT);
+        for (i = 0; i < 6u; i++) {
+            m->u.env.fe[i] = (int16_t)grv_pval(PID_FENV + i);
+            m->u.env.ae[i] = (int16_t)grv_pval(PID_AENV + i);
+        }
+        l->hits = 0;
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+        if (m->bank >= 2u && vn) {
+            l->stage[0] = vn->fenv.stage, l->t[0] = grv_q8(vn->fenv.t), l->lvl[0] = grv_q8(vn->fenv.lvl);
+            l->stage[1] = vn->aenv.stage, l->t[1] = grv_q8(vn->aenv.t), l->lvl[1] = grv_q8(vn->aenv.lvl);
+        }
+        break;
+    }
+    case PAGE_LFO: {
+        uint32_t n = (m->bank >> 1) % VPOOL_LFOS, b = PID_LFO1 + n * 8u;
+        const lfo_t *lf = &core.vp.lfo[t][n];
+        int32_t dest = grv_pval(b + CH_DEST);
+        param_sel_t sel = project_sel(&prj, t, nav.sound[t]);
+        const param_def_t *dd = dest >= 0 ? params_def(&sel, (uint32_t)dest) : 0;
+        m->u.lfo.idx = (uint8_t)n;
+        m->u.lfo.shape = (uint8_t)grv_pval(b + CH_SHAPE);
+        m->u.lfo.random = m->u.lfo.shape == LFO_SH || m->u.lfo.shape == LFO_SMOOTH;
+        m->u.lfo.depth = (int16_t)grv_pval(b + CH_DEPTH);
+        m->u.lfo.phase = (int16_t)grv_pval(b + CH_PHASE);
+        copy8(m->u.lfo.dest, dd ? dd->name : "-- OFF");
+        l->hits = 0;
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+        l->ph = grv_q8(lf->ph);
+        l->out = (int8_t)(fm_clampf(lf->out, -1.0f, 1.0f) * 127.0f);
+        if (m->u.lfo.random) {                  /* the real output, bucket by bucket over the cycle */
+            if (grv_scope_of != t * 4u + n) {
+                for (i = 0; i < 54u; i++)
+                    grv_lfo_scope[i] = 0;
+                grv_scope_of = (uint8_t)(t * 4u + n);
+            }
+            grv_lfo_scope[l->ph * 54u / 256u] = l->out;
+            for (i = 0; i < 54u; i++)
+                l->scope[i] = grv_lfo_scope[i];
+        }
+        break;
+    }
+    case PAGE_FX: {
+        float sps = (float)GROOVE_SR * 60.0f / ((float)(prj.bpm > 0 ? prj.bpm : 120) * 4.0f);
+        m->u.fx.ins[0] = (int16_t)grv_pval(PID_INS1), m->u.fx.ins[1] = (int16_t)grv_pval(PID_INS2);
+        m->u.fx.snd[0] = (int16_t)grv_pval(PID_SEND_A), m->u.fx.snd[1] = (int16_t)grv_pval(PID_SEND_B);
+        m->u.fx.tap8 = (int16_t)(fxd_time(&core.mix.dly, sps) / sps * 8.0f + 0.5f);
+        m->u.fx.fdbk = prj.fx.dly[DLY_FDBK], m->u.fx.dmode = prj.fx.dly[DLY_MODE];
+        m->u.fx.rdecay = prj.fx.rev[REV_DECAY], m->u.fx.rpre = prj.fx.rev[REV_PRE], m->u.fx.rsize = prj.fx.rev[REV_SIZE];
+        l->hits = 0;
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+        break;
+    }
+    case PAGE_GLO: {
+        param_sel_t s0;
+        const param_def_t *pd;
+        m->u.glo.sel = (uint8_t)t, m->u.glo.mute = core.seq.mute, m->u.glo.solo = core.seq.solo;
+        for (i = 0; i < GROOVE_TRACKS; i++) {
+            s0 = project_sel(&prj, i, 0);
+            pd = params_def(&s0, PID_PAN);
+            m->u.glo.vol[i] = (int16_t)project_base(&prj, i, 0, PID_VOL);
+            m->u.glo.pan[i] = (int16_t)(pd ? params_unit(pd, project_base(&prj, i, 0, PID_PAN)) * 256.0f : 128.0f);
+            m->u.glo.eng[i] = prj.trk[i].engine;
+        }
+        m->u.glo.vol[t] = (int16_t)grv_pval(PID_VOL);
+        for (i = 0; i < 12u; i++)
+            if (prj.scale == SCALE_OFF || scale_snap(prj.scale, prj.root, (int32_t)(60u + i)) == (int32_t)(60u + i))
+                m->u.glo.scale |= (uint16_t)(1u << i);
+        m->u.glo.root = (uint8_t)(prj.root % 12u);
+        m->u.glo.mins[0] = prj.fx.mins[0][0], m->u.glo.mins[1] = prj.fx.mins[1][0];
+        m->u.glo.eq[0] = prj.fx.mst[MST_LOW], m->u.glo.eq[1] = prj.fx.mst[MST_MID];
+        m->u.glo.eq[2] = prj.fx.mst[MST_HIGH];
+        m->u.glo.eq[3] = (int16_t)params_phys(&FXM_PARAMS[MST_MFREQ], prj.fx.mst[MST_MFREQ]);
+        m->u.glo.thresh = prj.fx.mst[MST_THRESH], m->u.glo.ratio = prj.fx.mst[MST_RATIO];
+        m->u.glo.ceil = prj.fx.mst[MST_CEIL];
+        if (m->bank >= 3u)
+            l->hits = 0;
+        break;
+    }
+    case PAGE_EDIT: {
+        const step_t *st = pattern_step_c(core_pat(&core), nav_lane(&nav), nav.sel_step);
+        m->u.edit.step = nav.sel_step;
+        m->u.edit.trig = (st->flags & SF_TRIG) != 0u, m->u.edit.accent = (st->flags & SF_ACCENT) != 0u;
+        m->u.edit.ratch = (uint8_t)step_ratchet(st), m->u.edit.prob = st->prob, m->u.edit.cond = st->cond;
+        m->u.edit.vel = st->vel, m->u.edit.len = st->len, m->u.edit.micro = st->micro, m->u.edit.ramp = st->ramp;
+        l->hits = 0;
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+        break;
+    }
+    default: {                                  /* ARP */
+        m->u.arp.kit = (uint8_t)kit;
+        m->u.arp.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
+        for (i = 0; i < 4u; i++)
+            m->u.arp.note[i] = -1;
+        if (!kit) {
+            pattern_t *p = core_pat(&core);
+            const step_t *st = pattern_step_c(p, nav_lane(&nav), nav.sel_step);
+            const uint8_t *nt = pattern_notes(p, nav_lane(&nav), nav.sel_step);
+            for (i = 0; i < 4u && nt; i++)
+                m->u.arp.note[i] = nt[i] == GROOVE_NOTE_NONE ? -1 : nt[i];
+            m->u.arp.mode = (uint8_t)ARP_MODE(st->arp), m->u.arp.rate = (uint8_t)ARP_RATE(st->arp);
+        }
+        l->hits = 0;
+        break;
+    }
+    }
+}
+
 static void view(screen_view_t *v)
 {
     static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
     const pattern_t *p = core_pat(&core);
-    uint32_t lane = nav_lane(&nav), i, ph;
+    uint32_t lane = nav_lane(&nav), i, ph, len;
     nav_cell_t cells[4];
-    v->cpu = ui.cpu;
-    v->cpu2 = ui.cpu2;
-    v->xruns = ui.xruns;
-    v->est = ui.est;
-    v->hot = ui.hot;
-    v->msg[0][0] = v->msg[1][0] = 0;
-    if (ui.msg_until)
+    {   /* zeroed whole, so unused bytes compare equal frame to frame */
+        uint8_t *z = (uint8_t *)v;
+        for (i = 0; i < sizeof *v; i++)
+            z[i] = 0;
+    }
+    /* head */
+    v->head.track = (int16_t)nav.track;
+    copy8(v->head.engine, ENG[prj.trk[nav.track].engine % ENG_COUNT]);
+    for (i = 0; i < PRESET_NAME && nav.preset_name[nav.track][i]; i++)
+        v->head.preset[i] = nav.preset_name[nav.track][i];
+    v->head.pattern = (int16_t)core.pat_cur;
+    v->head.queued = (int16_t)(core.pat_queued != CORE_NONE ? core.pat_queued : -1);
+    v->head.bpm = (int16_t)(prj.clock == CLOCK_EXT && core.seq.ext_bpm > 0.0f ? (int32_t)(core.seq.ext_bpm + 0.5f)
+                                                                              : prj.bpm);
+    v->head.playing = core.seq.tp.playing;
+    v->head.rec = nav.rec;
+    v->head.cpu = (int16_t)(ui.cpu2 > ui.cpu ? ui.cpu2 : ui.cpu);
+    v->head.warn = (uint8_t)(ui.hot || ui.xruns > 0);
+    /* the message of the moment */
+    if (ui.msg_until) {
         for (i = 0; i < 24u; i++) {
-            v->msg[0][i] = ui.msg[0][i];
-            v->msg[1][i] = ui.msg[1][i];
+            v->toast.msg[0][i] = ui.msg[0][i];
+            v->toast.msg[1][i] = ui.msg[1][i];
         }
-    else if (nav.fx_held) {                 /* the punch-in layer: where the punch-ins play */
-        copy8(v->msg[0], "PUNCH");
-        nav_target_text(&nav, v->msg[1]);
-    } else
-        nav_mode_text(&nav, v->msg[0], v->msg[1]);   /* the picker / the naming: what SAVE will do */
-    nav_pick(&nav, &v->pick);
-    v->bpm = prj.clock == CLOCK_EXT && core.seq.ext_bpm > 0.0f ? (int32_t)(core.seq.ext_bpm + 0.5f) : prj.bpm;
-    v->playing = core.seq.tp.playing;
-    v->rec = nav.rec;
-    v->track = nav.track;
-    v->pattern = core.pat_cur;
-    v->queued = core.pat_queued != CORE_NONE ? core.pat_queued : -1;
-    v->bank = nav.bank[nav.page];
-    v->nbanks = (int32_t)nav_banks(&nav);
-    v->mute = core.seq.mute;
-    v->solo = core.seq.solo;
-    v->stepmode = nav.stepmode;
-    copy8(v->engine, ENG[prj.trk[nav.track].engine % ENG_COUNT]);
-    v->sound[0] = 0;
+        v->toast.warn = (uint8_t)grv_warning(ui.msg[0], ui.msg[1]);
+    }
+    grv_view_main(v);
+    /* steps */
+    len = p->trk[nav.track].len;
+    v->steps.page0 = (int16_t)(nav.steppage * GROOVE_PAGE_STEPS);
+    v->steps.len = (int16_t)len;
+    v->steps.page = nav.steppage;
+    v->steps.npages = (int16_t)((len + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
+    ph = core.seq.tp.playing ? seq_track_step(&core.seq, nav.track) : 0xFFFFu;
+    v->steps.step = (int16_t)(ph / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(ph % GROOVE_PAGE_STEPS) : -1);
+    v->steps.sel = (int16_t)(nav.sel_step / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(nav.sel_step % GROOVE_PAGE_STEPS)
+                                                                              : -1);
+    for (i = 0; i < GROOVE_PAGE_STEPS; i++) {
+        const step_t *st = pattern_step_c(p, lane, (uint32_t)v->steps.page0 + i);
+        if (st->flags & SF_TRIG)
+            v->steps.trigs |= (uint16_t)(1u << i);
+        if (st->flags & SF_LOCKS)
+            v->steps.locks |= (uint16_t)(1u << i);
+        if (st->flags & SF_ACCENT)
+            v->steps.accent |= (uint16_t)(1u << i);
+        if (st->prob < 100u || st->cond != COND_NONE)
+            v->steps.maybe |= (uint16_t)(1u << i);
+        v->steps.ratch[i] = (uint8_t)step_ratchet(st);
+    }
+    v->steps.held = nav.held;
     if (project_is_kit(&prj, nav.track)) {
         int32_t m = prj.ks[prj.trk[nav.track].kit][nav.sound[nav.track]].p[KP_MODEL - PID_DRUM];
-        copy8(v->sound, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
+        copy8(v->steps.lane, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
     }
-    for (i = 0; i < PRESET_NAME && nav.preset_name[nav.track][i]; i++)   /* the preset the track last loaded */
-        v->preset[i] = nav.preset_name[nav.track][i];
-    v->preset[i] = 0;
-    copy8(v->page, nav_page_name(&nav));
-    v->page0 = nav.steppage * (int32_t)GROOVE_PAGE_STEPS;
-    v->len = p->trk[nav.track].len;
-    ph = core.seq.tp.playing ? seq_track_step(&core.seq, nav.track) : 0xFFFFu;
-    v->step = ph / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(ph % GROOVE_PAGE_STEPS) : -1;
-    v->sel = nav.sel_step / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(nav.sel_step % GROOVE_PAGE_STEPS) : -1;
-    v->trigs = v->locks = 0;
-    for (i = 0; i < GROOVE_PAGE_STEPS; i++) {
-        const step_t *st = pattern_step_c(p, lane, (uint32_t)v->page0 + i);
-        if (st->flags & SF_TRIG)
-            v->trigs |= 1u << i;
-        if (st->flags & SF_LOCKS)
-            v->locks |= 1u << i;
-    }
-    v->held = nav.held;
+    /* knobs */
     nav_cells(&nav, cells);
     for (i = 0; i < 4u; i++) {
-        copy8(v->klabel[i], cells[i].label);
-        copy8(v->kvalue[i], cells[i].value);
-        v->kused[i] = cells[i].used;
-        v->klocked[i] = cells[i].locked;
+        copy8(v->knobs.label[i], cells[i].label);
+        copy8(v->knobs.value[i], cells[i].value);
+        v->knobs.used[i] = cells[i].used;
+        v->knobs.locked[i] = cells[i].locked;
+        v->knobs.unit[i] = cells[i].unit;
     }
 }
 
@@ -575,7 +841,7 @@ void app_frame(void)
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
     view(&v);
-    screen_draw(&v, ui.redraw_all);
+    screen_draw(&v, ui.redraw_all, now);
     ui.redraw_all = 0;
 }
 

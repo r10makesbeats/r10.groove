@@ -52,9 +52,9 @@ void test_nav(void)
     CHECK(N.sound[0] == 1u && nav_lane(&N) == kl + 1u);
     tapk(W[4]);
     CHECK((p->kit[0][1][4].flags & SF_TRIG) && !(p->kit[0][0][4].flags & SF_TRIG));
-    /* the LEDs: the trig dim, the selected sound bright */
+    /* the LEDs: the trig lit (the middle level), the selected sound bright */
     nav_leds(&N, &l);
-    CHECK((l.dim_keys >> W[4] & 1u) && (l.keys >> BK[1] & 1u) && (l.btn >> B_SEQ & 1u) && (l.btn >> B_SEL & 1u));
+    CHECK((l.mid_keys >> W[4] & 1u) && !(l.dim_keys >> W[4] & 1u) && (l.keys >> BK[1] & 1u) && (l.btn >> B_SEQ & 1u) && (l.btn >> B_SEL & 1u));
 
     /* p-lock: hold step 7 and turn K1 (SOUND page, bank 1 on a kit: TUNE): a lock and a trig, no toggle on release */
     nav_cells(&N, c);
@@ -71,6 +71,8 @@ void test_nav(void)
     CHECK((p->kit[0][1][6].flags & SF_TRIG) && (p->kit[0][1][6].flags & SF_LOCKS));
     CHECK(lock_value(p->lock[pattern_lock_find(p, kl + 1u, 6, PID_DRUM)]) == KIT_TABLES[DRUM_SNARE][0].def + 3);
     CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def);   /* the base did not move */
+    nav_leds(&N, &l);                  /* a trig with p-locks: dim; a plain trig: the middle level */
+    CHECK((l.dim_keys >> W[6] & 1u) && !(l.mid_keys >> W[6] & 1u) && (l.mid_keys >> W[4] & 1u));
     /* without a held step: the base */
     nav_turn(&N, EN_K1, -2);
     CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def - 2);
@@ -187,6 +189,12 @@ void test_nav(void)
     tapb(B_PLAY);
     seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
     CHECK(F_core.seq.tp.playing && N.rec);
+    nav_leds(&N, &l);                  /* PLAY: red while recording, green while only playing */
+    CHECK((l.btn >> B_PLAY & 1u) && !(l.btn & LED_PLAY_GREEN));
+    tapb(B_REC);
+    nav_leds(&N, &l);
+    CHECK(!(l.btn >> B_PLAY & 1u) && (l.btn & LED_PLAY_GREEN) && !(l.dim_btn >> B_PLAY & 1u));
+    tapb(B_REC);
     nav_key(&N, 7, 1, 90, ms += 10);
     nav_key(&N, 7, 0, 0, ms += 10);
     CHECK((fx_pat()->mel[2][0].flags & SF_TRIG) && fx_pat()->note[2][0][0] == 72u);

@@ -229,7 +229,7 @@ static void test_preset_nav(void)
     nav_turn(&N, EN_K3, 2);
     nav_cells(&N, c);
     CHECK(!strcmp(c[0].value, "5") && !strcmp(c[1].value, "A") && !strcmp(c[2].value, "03")
-          && !strcmp(c[3].value, "EMPTY"));
+          && !c[3].used);                /* (the slot's state is on the screen's slot grid) */
     nav_turn(&N, EN_K1, 3);
     nav_turn(&N, EN_K2, -4);           /* the D at place 8 -> a space, which the save trims */
     nav_cells(&N, c);
@@ -253,7 +253,7 @@ static void test_preset_nav(void)
     nav_turn(&N, EN_PRESET, 3);
     nav_turn(&N, EN_K2, -1);
     nav_cells(&N, c);
-    CHECK(!strcmp(c[0].value, "05") && !strcmp(c[1].value, "LOAD") && !strcmp(c[2].value, "EMPTY"));
+    CHECK(!strcmp(c[0].value, "05") && !strcmp(c[1].value, "LOAD") && !c[2].used && !c[3].used);
     CHECK(nav_mode_text(&N, a, b) && !strcmp(a, "LOAD 05"));
     tapb(B_SAVE);
     CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && N.want_slot == 4u);

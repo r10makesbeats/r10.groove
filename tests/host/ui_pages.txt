@@ -1,0 +1,131 @@
+# The CANDY-32 pages and overlays, one shot each (build/tests/host/ui_pages/*.png: look at them after a UI change)
+wait 600
+expect cv_cuts 0
+# track 1 (KIT), SEL: the kit view, stopped
+shot kit.png
+# playing: the step grid's playhead, the kit's hits
+tap PLAY
+wait 730
+expect playing 1
+shot step.png
+# track 2 (BASS): SEL, the engine's banks and the notes sounding
+spin ALGO 1
+wait 260
+expect track 1
+shot sound.png
+# ENV: the filter, then the filter and amp envelopes (the stage dots follow the bass line)
+tap ENV
+wait 100
+shot env_filter.png
+tap ENV
+tap ENV
+wait 300
+shot env.png
+tap ENV
+tap ENV
+wait 300
+shot env_amp.png
+# LFO 1 on the cutoff at depth 60: the shape, the live dot
+tap LFO
+spin K3 60
+wait 400
+shot lfo.png
+# FX (a tap): the chain, then DELAY's taps and REVERB's tail
+tap FX
+wait 100
+expect page 3
+shot fx.png
+spin SELECT 5
+wait 100
+shot fx_delay.png
+spin SELECT 2
+wait 100
+shot fx_reverb.png
+# an insert's TYPE: the grouped picklist
+spin SELECT -7
+spin K1 3
+wait 60
+expect pick 6
+shot pick.png
+wait 1700
+# GLO: the mixer, the scale, the master's EQ and COMP
+tap GLO
+wait 100
+shot glo.png
+spin SELECT 3
+wait 100
+shot glo_scale.png
+spin SELECT 5
+wait 100
+shot glo_eq.png
+spin SELECT 1
+wait 100
+shot glo_comp.png
+# EDIT: the selected step (step 1 of the bass line), a ratchet x3 with a ramp
+tap EDIT
+wait 100
+shot edit.png
+spin SELECT 1
+spin K2 2
+spin K3 -6
+wait 100
+shot edit_ratchet.png
+# track 3 (KEYS): ARP, the chord on the keys, then an UP arp at x4
+spin ALGO 1
+tap ARP
+wait 200
+shot arp.png
+spin SELECT 1
+spin K1 1
+spin K2 3
+wait 200
+shot arp_up.png
+# HOME held: mutes and solos as keys, the functions on the black keys
+press HOME
+wait 200
+shot home.png
+release HOME
+# FX held: the punch-ins on the white keys, the target; white 1 (STUTTER) held
+press FX
+key w0 down
+wait 200
+expect pin 1
+shot punch.png
+key w0 up
+release FX
+wait 100
+# SEL + PRESETS: browse (the header shows the preset, a message says it)
+press SEL
+spin PRESET 1
+release SEL
+wait 100
+expect preset 0
+shot browse.png
+# SAVE while playing: STOP FIRST (a warning)
+tap SAVE
+wait 60
+shot warn.png
+tap PLAY
+wait 1400
+# HOME + SAVE: the project picker
+press HOME
+tap SAVE
+release HOME
+wait 100
+expect mode 1
+shot project.png
+tap ENV
+wait 50
+expect mode 0
+# SEL + SAVE: the preset name editor, the letter under the cursor changed
+press SEL
+tap SAVE
+release SEL
+spin K1 2
+spin K2 3
+wait 100
+expect mode 2
+shot name.png
+tap ENV
+expect mode 0
+expect cv_cuts 0
