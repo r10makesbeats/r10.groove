@@ -1,0 +1,50 @@
+# Boot, PLAY, render, stop, tempo, save (tools/test.sh runs it: build/host/r10.groove_host SCRIPT OUTDIR)
+wait 600
+expect playing 0
+expect step -1
+expect bpm 120
+expect cv_cuts 0
+shot boot.png
+# stopped: silence
+peakreset
+wav stopped.wav
+wait 300
+wavstop
+expect peak_db_max -90
+# PLAY: the transport runs and the test click sounds
+tap PLAY
+wait 20
+expect playing 1
+peakreset
+wav play.wav
+wait 1000
+wavstop
+expect peak_db_min -24
+# 1 s at 120 BPM: 8 sixteenths a second, a click on every 8th
+expect steps_fired >6
+expect clicks >3
+shot playing.png
+# SAVE while playing is refused (a flash erase would drop audio)
+listen
+tap SAVE
+wait 30
+said STOP FIRST
+expect store_writes 0
+# K1 sets the tempo, PLAY stops
+turn K1 5
+wait 100
+expect bpm 125
+tap PLAY
+wait 30
+expect playing 0
+expect step -1
+# stopped: SAVE keeps the tempo across a reboot
+tap SAVE
+wait 30
+expect dirty 0
+expect store_writes 1
+reboot
+wait 600
+expect bpm 125
+expect cv_cuts 0
+shot after_reboot.png

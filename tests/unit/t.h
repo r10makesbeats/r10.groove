@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The unit tests' tiny runner: CHECK records a failure and goes on; main() (test_main.c) runs every suite and exits
+ * non-zero when anything failed. Host clang, the same -ffp-contract=off as the device build. */
+#pragma once
+#include <stdio.h>
+
+extern int t_fail, t_checks;
+#define CHECK(c)                                                                                       \
+    do {                                                                                               \
+        t_checks++;                                                                                    \
+        if (!(c)) {                                                                                    \
+            t_fail++;                                                                                  \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);                                        \
+        }                                                                                              \
+    } while (0)
+#define CHECK_NEAR(a, b, tol) CHECK(((a) - (b)) <= (tol) && ((b) - (a)) <= (tol))
+
+/* the suites (one per module) */
+void test_transport(void);
+void test_click(void);
+void test_settings(void);
+void test_theme(void);

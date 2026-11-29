@@ -1,0 +1,25 @@
+r10.groove
+Copyright (C) 2026 r10makesbeats
+
+r10.groove is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License, version 3 only (LICENSE). The app's own files (app/, tests/, tools/, docs/, build.sh) carry
+"SPDX-License-Identifier: GPL-3.0-only".
+
+Vendored parts, each under its own licence (file by file):
+
+- fm1-base (fm1-base/, a git submodule pinned at faa386fd901d022e5fa3be01afd288ede59426e6),
+  https://github.com/charlesvestal/fm1-base, Mozilla Public License 2.0 (fm1-base/LICENSE). Its parts and their
+  origins are listed in fm1-base/LICENSING.md and fm1-base/CREDITS.md: fonts under the SIL OFL 1.1 (Terminus,
+  Barlow), the own Bluetooth stack's third-party parts under Apache-2.0 and BSD-2-Clause (fm1-base/LICENSES/), and
+  Apache-2.0 data (fm1-base/NOTICE). MPL-2.0 files may be combined with GPL code (MPL-2.0 section 3.3: none carries
+  the "Incompatible With Secondary Licenses" notice).
+- felucca-bsp (fm1-base/bsp/, fm1-base's submodule, pinned at fdd709fd0066b878b03c144776404d63811db13e),
+  https://github.com/hugelton/felucca-bsp, Mozilla Public License 2.0 (fm1-base/bsp/LICENSE, fm1-base/bsp/NOTICE).
+- app/app.h, app/app.c and app/fm1.toml started from fm1-base's template/ (MPL-2.0); the template's text that
+  remains in app/app.c (the say / text helpers) stays available under MPL-2.0 as well.
+
+Not linked, ever: JieLi's closed Bluetooth / WiFi libraries (the build uses fm1-base's own stack, ble_stack = "own")
+and fm1_open's libfm1_engine.a. The firmware build fetches three files of JieLi's AC79 SDK (Apache-2.0) for the
+package; they are not part of this repository.
+
+Code borrowed later from Felucca (GPL-3.0) or Felucca-Engines (MIT) is listed here with its origin and authors.

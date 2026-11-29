@@ -1,0 +1,22 @@
+# r10.groove build settings (fm1-base tools/build.py; run it through ../build.sh, which picks the pixel font set)
+name = "r10.groove"            # the build's file names: build/r10.groove.fwsc, build/host/r10.groove_host
+title = "r10.groove"
+id_prefix = "FM-1_47"          # package identity: dev FM-1_4700, releases FM-1_47XXYYZZ (unregistered: check before 1.0)
+usb_manufacturer = "r10makesbeats"
+usb_product = "r10.groove"
+include = ["src"]              # modules include each other as "seq/transport.h", "../groove.h"
+mmio_skip = ["src/ui/theme.h"]   # colour literals (0xRRGGBB), not register addresses
+# the pure-C modules, compiled as separate -O2 units (DSP speed); src/ui/ is part of the unity build (app.c)
+o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c"]
+words = "words.tsv"
+ble = true                     # Bluetooth MIDI (out to a computer or phone)
+ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed libraries is linked (GPL)
+# the site and firmware.json
+tagline = "a hip-hop groovebox for the FM-1"
+repo = "https://github.com/r10makesbeats/r10.groove"
+licence = "GPL-3.0-only"
+credits = "Built on fm1-base and felucca-bsp (MPL-2.0)."
+author = "r10makesbeats"
+description = "An open-source hip-hop groovebox firmware: 8 tracks of drum kits, modelled bass, keys, strings and brass, synths and MIDI, with p-locks, swing, ratchets, chords and punch-in FX."
+tags = ["groovebox", "drum-machine", "sequencer", "synth"]
+screenshot = "docs/img/screen-playing.png"   # for firmware hubs (tests/host/boot_play.txt playing.png)

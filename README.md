@@ -1,0 +1,76 @@
+# r10.groove
+
+An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 8 tracks of drum kits, modelled bass,
+keys, strings and brass, two synths and MIDI out, with p-locks, swing, micro-timing, ratchets, chords, arps and
+punch-in FX. GPL-3.0.
+
+**Status: early development (slice 1 of 7).** It boots, draws its screen and runs the transport with a test click.
+The design every slice builds from is [docs/DESIGN.md](docs/DESIGN.md).
+
+Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and [felucca-bsp](https://github.com/hugelton/felucca-bsp)
+(both MPL-2.0), a git submodule at a pinned commit.
+
+## Get the source
+
+    git clone --recursive https://github.com/r10makesbeats/r10.groove
+    # or, in a clone made without --recursive:
+    git submodule update --init --recursive
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `app/` | the firmware: `app.c` / `app.h` (the contract with fm1-base), `fm1.toml` (build settings), `words.tsv` (screen reader) |
+| `app/src/seq/` | sequencer: transport, patterns, steps, locks |
+| `app/src/voice/` | voice pool, filter, envelopes, LFOs |
+| `app/src/engines/` | KIT, BASS, VA, FM2, STRINGS, BRASS, KEYS |
+| `app/src/fx/` | inserts, sends, master chain, punch-in FX |
+| `app/src/ui/` | the screen (CANDY-32 tokens in `theme.h`) |
+| `app/src/store/` | saved records: settings, projects, presets |
+| `tests/unit/` | pure-C unit tests of the modules |
+| `tests/host/` | host simulator scenarios |
+| `fm1-base/` | the platform (submodule; felucca-bsp inside it at `fm1-base/bsp/`) |
+
+## Build
+
+The host simulator needs only a C compiler and Python 3 with Pillow (fm1-base's `tools/setup_toolchain.sh` makes a
+pinned `.venv` inside `fm1-base/`, which `build.sh` then uses):
+
+    ./build.sh --host            # app/build/host/r10.groove_host
+    ./build.sh --web             # the browser emulator (emcc): app/build/emu/
+
+The firmware needs JieLi's toolchain, which on macOS runs in Docker (linux/amd64):
+
+    fm1-base/tools/setup_toolchain.sh    # once: the toolchain, the SDK's three files, Node, into fm1-base/.toolchain/
+    ./build.sh                           # app/build/r10.groove.fwsc
+
+`build.sh` runs fm1-base's `tools/build.py` on `app/` with the pixel font set; always build through it.
+
+## Test
+
+    tools/test.sh              # unit tests, then the host simulator built and every scenario in tests/host/ run
+    tools/test.sh unit         # the unit tests only
+    tools/test.sh host NAME    # one scenario
+
+Output goes to `build/tests/`: each scenario's WAV recordings and PNG screenshots in `build/tests/host/NAME/`. The
+script exits non-zero on any failure.
+
+## Install
+
+With the FM-1 connected over USB:
+
+    python3 fm1-base/tools/fm1_install.py app/build/r10.groove.fwsc
+
+## Recovery
+
+- **Update mode:** hold REC while switching the FM-1 on. It starts in the chip's update mode, from which a firmware
+  can be installed again even when r10.groove itself cannot be reached over USB.
+- **Safe mode:** if r10.groove crashes or hangs twice while starting, the next start comes up in safe mode by itself:
+  no audio, USB on, so a fixed firmware can be installed.
+- **Back to the stock firmware:** felucca-bsp's rescue script puts M-VAVE's firmware back on an FM-1 that cannot
+  start (macOS, Linux): `bash fm1-base/bsp/tools/fm1_rescue.sh`.
+
+## Licence
+
+GPL-3.0-only ([LICENSE](LICENSE)). fm1-base and felucca-bsp are MPL-2.0, file by file; see [NOTICE](NOTICE) for every
+vendored part.

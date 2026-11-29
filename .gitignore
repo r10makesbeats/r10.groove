@@ -1,0 +1,6 @@
+# build outputs
+build/
+app/build/
+app/web/words/
+# fm1-base's pinned toolchain and venv live inside the submodule (its own .gitignore)
+.DS_Store

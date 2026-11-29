@@ -1,0 +1,51 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# r10.groove's tests, host only (no toolchain, no Docker): the pure-C unit tests of app/src's modules, then the host
+# simulator built from the app and every scenario in tests/host/ run on it. Exits non-zero on any failure.
+#   tools/test.sh               everything
+#   tools/test.sh unit          the unit tests only
+#   tools/test.sh host [NAME]   the scenarios only (NAME: one of tests/host/NAME.txt)
+# Output: build/tests/ (logs, the unit binary, each scenario's WAVs and PNG shots in build/tests/host/NAME/)
+set -u
+cd "$(dirname "$0")/.."
+CC="${CC:-cc}"
+OUT=build/tests
+FAIL=0
+mkdir -p "$OUT"
+what="${1:-all}"
+
+if [ "$what" = all ] || [ "$what" = unit ]; then
+    # the modules the unit tests cover: every pure-C file in app/src but the UI (which needs the platform's gfx).
+    # -Wdouble-promotion -Wfloat-conversion: the device has no double FPU (and links no soft-double), so the modules
+    # stay float-only (test_theme.c alone turns them off for its own host-only double maths)
+    srcs=$(find app/src -name '*.c' ! -path 'app/src/ui/*' | sort)
+    if $CC -std=c99 -O2 -ffp-contract=off -Wall -Wextra -Werror -Wdouble-promotion -Wfloat-conversion \
+            -Iapp/src -Ifm1-base/include -o "$OUT/unit" $srcs tests/unit/*.c -lm > "$OUT/unit_build.log" 2>&1; then
+        "$OUT/unit" || FAIL=1
+    else
+        echo "  FAIL the unit tests did not build:"; sed 's/^/       /' "$OUT/unit_build.log"; FAIL=1
+    fi
+fi
+
+if [ "$what" = all ] || [ "$what" = host ]; then
+    if ./build.sh --host > "$OUT/host_build.log" 2>&1; then
+        exe=app/build/host/r10.groove_host
+        for s in tests/host/*.txt; do
+            name=$(basename "$s" .txt)
+            [ -n "${2:-}" ] && [ "$2" != "$name" ] && continue
+            mkdir -p "$OUT/host/$name"
+            if "$exe" "$s" "$OUT/host/$name" > "$OUT/host/$name.log" 2>&1; then
+                echo "  ok   host $name"
+            else
+                echo "  FAIL host $name (see $OUT/host/$name.log)"
+                grep FAIL "$OUT/host/$name.log" | sed 's/^/       /'
+                FAIL=1
+            fi
+        done
+    else
+        echo "  FAIL the host simulator did not build:"; tail -20 "$OUT/host_build.log" | sed 's/^/       /'; FAIL=1
+    fi
+fi
+
+[ $FAIL = 0 ] && echo "tests: all passed" || echo "tests: FAILED"
+exit $FAIL
