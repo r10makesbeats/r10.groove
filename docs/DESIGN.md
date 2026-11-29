@@ -3,7 +3,8 @@
 r10.groove is an open-source (GPL-3.0) hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth. This file is the
 product's design reference: every later slice builds from it. A decision changes here first, then in the code.
 
-Status: slices 3 and 4 (the voice pool and chain, LFOs, every engine: KIT, BASS, VA, FM2, STRINGS, BRASS, KEYS). What each slice
+Status: slices 3 and 4 (the voice pool and chain, LFOs, every engine: KIT, BASS, VA, FM2, STRINGS, BRASS, KEYS);
+slice 6A storage (projects, presets, factory content: § Storage). What each slice
 delivers is in § Build order.
 
 ## Platform and budgets
@@ -42,7 +43,9 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 Measured by the slice-4 device build (`./build.sh`, `app/build/sizes.json`): image 237,140 B of the 581,564 B app
 slot (slice 2: 160,712); .data + .bss 45,060 B of 96 KB; pool 210,308 B of 344,064 (336 KB): 133,756 B free for
-slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB).
+slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB). The FX (slice 5A, rows below) take
+106,140 B, the integration's buffers about 8 KB more: the pool then holds about 324,500 B (317 KB) of 336 KB, inside
+the ~320 KB line. The integrator replaces these figures with the measured pool.
 
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
@@ -56,7 +59,13 @@ slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB).
 | BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
 | Nav, the render's two float buffers | 0.4 KB + 2 KB | .bss | |
-| Slice 6: delay, reverb, punch-in buffers, track render buffers | <= 130 KB | pool | target (133.7 KB free) |
+| FX: DELAY line (`FXD_MEM_BYTES`: 27,304 12-bit samples at half rate, 1.24 s, mono line, stereo taps) | 40,956 B | pool | slice 5A, `app/src/fx/` |
+| FX: REVERB (`FXR_MEM_BYTES`: 100 ms pre-delay, 4 diffusers, 8 lines, 16-bit at half rate) | 22,628 B | pool | slice 5A |
+| FX: punch-in capture (`FXP_MEM_BYTES`: 8,192 frames of 12-bit stereo; also REVERSE's and ECHO FREEZE's) | 24,576 B | pool | slice 5A |
+| FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 18: 16 track slots + 2 master; CHORUS and TAPE use them) | 9,216 B | pool | slice 5A |
+| FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,676 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 8,764 B | pool | slice 5A (32-bit sizes) |
+| FX total | 106,140 B (103.7 KB) | pool | budget ~110 KB |
+| Integration: two stereo send-bus buffers (2 x 2 x 256 floats), a stereo track scratch per core (2 x 2 KB) | ~8 KB | pool | at integration |
 
 The project is bigger than slice 1's
 48 KB guess because all 16 patterns can't live unpacked in RAM: one unpacked pattern is 18,980 B (8 melodic lanes of
@@ -66,9 +75,9 @@ differ from the default, plus the locks: an empty pattern packs to 44 B, a busy 
 tracks of 16 steps, 50 locks) to about 2 KB). The bank holds 24 KB: a typical project fits with room; a project of
 16 very dense patterns does not, and a pattern change that cannot be packed back says MEMORY FULL.
 
-Flash (slice 6): a project saves as the `project_t` record (27.2 KB at most: the bank is already packed). The app
-image uses 160,712 B of its 581,564 B slot, so the slot's unused end (or `app_end` moved down from its 823 KB max)
-and the store objects leave room for several projects; slice 6 picks where and measures.
+Slice 6A (storage) measured by `./build.sh`: image 253,656 B (+16.5 KB: the store code and the factory presets);
+.data + .bss 49,156 B (+4 KB: a preset save's bank copy, 3,612 B); the pool unchanged (210,308 B before the FX). The
+flash budget for saves is in § Storage.
 
 ## Tracks
 
@@ -228,6 +237,32 @@ and these numbers lean high); the host's out-of-order core flatters loops withou
 without feedback looks 4x cheaper than with it; an in-order core will not see that much). Slice 7 measures on the
 device and resets the caps.
 
+The FX (slice 5A), by the same calibration (a stereo 256-frame block of a drum and bass loop at the defaults,
+2026-11-29, M3 Ultra):
+
+| FX, stereo, defaults | % of one device core |
+| --- | --- |
+| SAT / CLIP smooth / CLIP grit | 2.4 / 1.3 / 0.8 |
+| COMP punch / RMS | 1.5 / 1.8 |
+| CHORUS (2 voices) | 2.3 |
+| EQ3 flat / three bands on | 0.2 / 1.9 |
+| DJ FILTER centred / moved | 0 / 3.4 |
+| CRUSH / DUCK | 1.6 / 0.7 |
+| TAPE / VINYL | 4.1 / 3.6 |
+| DELAY (PING) / with LOFI and MOD | 3.3 / 3.9 |
+| REVERB | 5.8 |
+| master: EQ flat + glue COMP + LIMITER / EQ on | 4.2 / 5.1 |
+| punch-in, while one plays: CHOP, PUMP, CRUSH, RADIO | 1.3-2.0 |
+| punch-in: TAPE STOP, BRAKE, ROLL, WOBBLE, STUTTER | 3.2-4.7 |
+| punch-in: SWEEP LP / HP, REVERSE, FREEZE, HALF TIME | 5.3-6.2 |
+| punch-in: PITCH DROP, OCTAVE DOWN (two granular heads) | 7.4 / 8.5 |
+
+Over the slice's aims (an insert <= 1 %, DELAY + REVERB 4-6 %: they are 9.1 %). A float FX of 20-50 operations a
+stereo frame comes out at 1-2.5 % here; recurrent filters are the case the bench flatters least, so these lean
+high (§ above). Levers if the device agrees with them: a mono insert path (track buffers mono before the pan, half
+the cost; kit sounds would lose their own pan before the inserts), the reverb at a third of the rate (~-2 %), and
+running track inserts with their voices on core 2 in slice 7.
+
 ## Per-track voice chain
 
 Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound's on top). Code: `app/src/voice/`.
@@ -287,6 +322,52 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 - Master: 2 free insert slots, then a fixed EQ, COMP (glue) and LIMITER (always last).
 - FX are characterful, for hip-hop loop design. Saturation is never baked in: it is always a mix-in.
 - FX ids are stored in projects (`app/src/fx/fx.h`): append only.
+- Code (slice 5A): `app/src/fx/` as pure DSP modules, tested in `tests/unit/test_fx.c`. Every placement has the same
+  contract: `X_init(x, mem, bytes)` (its pool block, or NULL), `X_set(x, i, raw)` (a float raw value: LFO-fine), a
+  stereo in-place `X_process`, and `X_reset`. Targets are recomputed once a block when a value moved and ramped across
+  it. `fx.h`'s header comment lists the exact integration calls. Prefixes `fxi_` (insert slot), `fxd_` (delay),
+  `fxr_` (reverb), `fxm_` (master), `fxp_` (punch-in); the unit fixture already owns `fx_reset` / `fx_run`.
+- Insert slots (`fxi_t`, any type; `fxi_type` switches with a 1.5 ms declick of the step): the slot's ids are TYPE
+  then 7 values (64-71, 72-79); `fx_register_params` registers each type's table in both groups, and
+  `fxi_control(slot, getf, ctx, PID_INS1)` reads them live.
+  - SAT: DRIVE (0-30 dB), TONE (tilt), BIAS (even harmonics), MODE (TAPE / TUBE: the low half bends sooner), MIX,
+    LEVEL. A division-free cubic soft clip, a DC blocker after the bias; louder small signals, quieter peaks (g^-0.4).
+  - CLIP: DRIVE (0-36 dB), CEIL (where it clips and its output), KNEE (hard .. round), MODE (SMOOTH: first-order
+    antiderivative anti-aliasing; GRIT: the raw clip, aliasing on purpose), MIX.
+  - COMP: THRESH, RATIO, ATTACK (0.1-100 ms), RELEASE (10 ms - 2 s), MAKEUP, MIX (parallel), MODE (PEAK, RMS, PUNCH:
+    peak with a dual release: transients recover fast, sustained loudness slowly). Log-domain gain smoothing, a 6 dB
+    soft knee, stereo-linked, its detector once every 8 frames.
+  - CHORUS: RATE, DEPTH, WIDTH, VOICES 1-2, FDBK (towards a flanger), MIX. A half-rate 16-bit mono line (11.6 ms in
+    the slot's 512 B, band-limited like a bucket-brigade chorus), stereo taps; only above ~160 Hz (the lows stay dry
+    and centred: a chorused bass cancels itself at 6 ms).
+  - EQ3: LOW shelf (30-600 Hz), MID peak (100 Hz - 8 kHz, Q 0.3-6), HIGH shelf (1.5-16 kHz), +-15 dB; a flat band
+    costs nothing.
+  - DJ FILTER: one knob, low-pass left (20 kHz -> 40 Hz), high-pass right (12 Hz -> 9 kHz), dry and free in the
+    middle; RESO to Q ~7, the input dropping ~5 dB at the top so the peak stays bounded.
+  - CRUSH: BITS 1-16 (continuous), RATE (44.1 kHz -> 300 Hz, sample and hold: the aliasing is the point), MIX.
+  - TAPE: WOW (a sine plus drift, up to ~1 % at 1.4 Hz), FLUTTER, SAT (mixed in), HISS, AGE (low-pass 20 -> 2.5 kHz
+    and a rising low cut), MIX. A 128-frame stereo line (2.9 ms) read 1.45 ms back: TAPE adds 1.45 ms latency; the
+    dry of MIX comes off the same line (no comb).
+  - VINYL: CRACKLE (density), POPS, WEAR (band-limits and narrows), RUMBLE, HISS. It makes its own noise in silence.
+  - DUCK: SOURCE (OFF, a track, or a kit sound of kit slot 1 or 2: wired at integration), DEPTH, ATTACK, HOLD,
+    RELEASE, CURVE (the release's bend), MODE (TRIG: an envelope from each key note, `fxi_duck_hit(slot, frame)`;
+    FOLLOW: the key's audio, `fxi_duck_key(slot, buf)`, -12 dBFS ducks fully).
+- DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
+  ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for
+  the line halves until it fits (still in time); a time change glides like tape. MODE: MONO, PING (left at T, right
+  at 2T, the loop from 2T: T at most 0.62 s, a 1/4 from 97 BPM), WIDE (right at 3/4 T). In the loop and on every
+  repeat: HP and LP, a soft limiter (|out| <= 1) and FDBK at most 95 %: it cannot run away (unit-tested at the top
+  with loud input, every mode). MOD wobbles the read; LOFI crushes the loop (bits, sample hold, darker), so each
+  repeat is grittier. A mono line with stereo taps (not two lines) is what fits the RAM.
+- REVERB (`fxr_t`, 22,628 B): an 8-line FDN at half rate (the approach of Felucca's HALL; new code), 16-bit lines,
+  pre-delay 0-100 ms, 4 allpass diffusers, Hadamard mixing, per-line damping, 2 drifting lines. SIZE, DECAY
+  (0.2-12 s RT60), PRE, DAMP, WIDTH, TYPE (ROOM / PLATE / HALL), LOCUT.
+- Master (`fxm_t`): 2 insert slots, EQ (LOW shelf 100 Hz, MID peak 200 Hz - 5 kHz, HIGH shelf 8 kHz, +-12 dB), glue
+  COMP (RMS, stereo-linked; THRESH, RATIO 1-10, ATTACK 1-50 ms, RELEASE 50 ms - 1.5 s, MAKEUP, GLUE mix), LIMITER
+  (CEIL -12..0 dB, its release): a 32-frame (0.73 ms) lookahead brickwall, the sliding minimum of the needed gain
+  (one frame longer than the lookahead) with a release, box-averaged: no step, never over CEIL (unit-tested), plus
+  a last clamp. Its latency is 0.73 ms. Send and master values are not track parameters: `FXD_PARAMS`,
+  `FXR_PARAMS`, `FXM_PARAMS` are tables for the UI, stored with the project (slice 6).
 
 ## Punch-in and step FX
 
@@ -294,6 +375,21 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   LP and HP, bitcrush, vinyl brake, gate chop, pitch drop, echo freeze, and so on.
 - The target is MASTER by default, or a chosen track.
 - With REC on they are written to a per-pattern step-FX lane.
+- Code (slice 5A, `fxp_t`, `fx.h` `fxp_id_t`, stored: append only): STUTTER (1/4 1/8 1/16 1/32, repeats fade),
+  TAPE STOP (1/8 .. 1 bar, curve), FILTER SWEEP LP and HP (sweep time, how far), BITCRUSH, VINYL BRAKE (1/16 .. 1/2,
+  darkening as it slows), GATE CHOP (1/8 1/16 1/32, duty), PITCH DROP (glide time, 1-24 semitones), ECHO FREEZE (a
+  loop of 1/8, 3/16 or 1/4 under the live sound, darker each time round), REVERSE (1/4 1/8 1/16, continuous: each
+  chunk plays the one before backwards), LOFI RADIO (band, drive), SIDECHAIN PUMP (1/4 or 1/8, depth), OCTAVE DOWN
+  (level, tone), WOBBLE (synced warble), HALF TIME (each chunk at half speed, in time), ROLL (a stutter that builds,
+  1/8 -> 1/16 -> 1/32). Each has two depths (0..1), fades in and out over 8 ms (unit-tested click-free) and costs
+  nothing once out. `fxp_engage` / `fxp_release` set request bits from the main loop; the render applies them.
+- One shared capture buffer (24,576 B: 8,192 frames of 12-bit stereo) serves the ten that play recorded sound; one
+  of them runs at a time (engaging another fades the first out, then starts). The capture starts at the engage
+  (a stutter's first repeat is the live sound) at the full rate when what the FX needs fits (186 ms), else at 1/2,
+  1/3 .. 1/16 of it, as a sampler holds a long sample at a lower rate: at 90 BPM a 1/16 stutter is full rate, 1/8
+  half rate, 1/4 quarter rate (darker); long tape stops start dull. Loop and chunk ends crossfade over 3 ms. The other
+  six (sweeps, radio, crush, chop, pump) stack on top. Chop and pump count from their engage: quantise the engage to
+  the step at integration.
 
 ## Mixer
 
@@ -324,14 +420,15 @@ panel.
   A slot with nothing registered shows "--".
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
-  whole lane). A tap of SAVE (no turn) saves, stopped only.
+  whole lane). A tap of SAVE (no turn) saves the project, stopped only; HOME + SAVE the project picker, SEL + PRESETS
+  browses presets, SEL + SAVE saves one (§ Storage).
 - Hold FX = punch-in FX on the keys (slice 6; a tap is the FX page).
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch); K1 BPM, K2 SWING,
   K3 PATTERN, K4 the track's LEN.
 - LEDs: the page's trigs dim, the playhead and held steps bright, steps past the length dark; the selected kit
   sound bright and the sounds with trigs on the page dim; the page's button; OCT- / OCT+ when there is a page or an
-  octave that way; PLAY, REC, SEQ, HOME while held, SAVE while the tempo is unsaved. In the HOME layer: unmuted tracks
+  octave that way; PLAY, REC, SEQ, HOME while held, SAVE while the project has unsaved changes. In the HOME layer: unmuted tracks
   bright, muted dim, solos bright, the function keys dim, FILL bright when on.
 - PLAY starts and stops (EXT clock: the clock does). REC arms live record.
 
@@ -358,15 +455,93 @@ panel.
 
 ## Storage
 
-- Projects (patterns, sounds, mixer), sound presets per engine, kit presets, factory kits and presets.
-- The model is plain POD, versioned for this: `project_t` (magic "1GRP", version 1, `project_valid`) holds the
-  tracks, kit sounds, settings and the bank; each bank entry is a packed pattern ('G' 'P', version 1, its size;
-  `pattern_pack` / `pattern_unpack`, which refuses anything out of range or out of order). Before a save the playing
-  pattern is packed back into the bank (`core_commit`). Slice 2 saves only the tempo (the settings record).
-- Records follow the settings pattern (`app/src/store/settings.c`): a magic + version, a validate step that rejects
-  anything out of range, defaults when it fails.
-- Save only while stopped: a flash erase silences the audio for 8-17 ms. SAVE while playing says STOP FIRST.
-- Never write flash below 0x4000 (the boot area); keep the update entry and safe mode intact.
+Slice 6A: projects, sound presets per engine, kit presets, and factory sounds and kits (`app/src/store/`).
+
+- Save only while stopped: a flash erase silences the audio for 8-17 ms. SAVE (and LOAD, NEW, CLEAR, a preset save)
+  while playing says STOP FIRST. Never write flash below 0x4000; keep the update entry and safe mode intact.
+- Saving is explicit: SAVE writes the project, nothing saves on its own (no autosave on stop: a stop would then cost
+  up to ~0.2 s of flash work and silence, and a quick idea would overwrite the saved project). SAVE is lit while
+  the project has unsaved changes (`nav.dirty`: set by any edit, a knob turn, a step, a record, a preset, a mute;
+  cleared by a save or a load).
+- Records follow the settings pattern: a magic + version, a validate step that rejects anything out of range,
+  defaults (or the factory project) when it fails. Pre-release: no migration, another version is refused cleanly.
+
+### The slot store (journaled)
+
+`store/jstore.c`: N slots in N + 1 flash regions of whole sectors, on `plat_data` / `plat_data_erase` /
+`plat_data_write`. A region holds a 32-byte head (magic, slot, sequence number, length, the data's CRC-32, the head's
+CRC-32) and the data. A save goes to a free region (round robin: the wear spreads), erases only the sectors its data
+needs (skipping erased ones), writes the data, reads it back against its CRC, and writes the head last; a power cut
+anywhere leaves the slot's previous copy current. The boot scans every head and checks both CRCs; a slot's current
+copy is its valid region with the highest sequence number. CLEAR erases every copy of a slot, the oldest first.
+
+### Flash budget (`store/flash_map.h`; app.c checks it against `plat.h` at compile time)
+
+| Range | Size | What |
+| --- | --- | --- |
+| 0x4000..0x92FFF | 581,564 B app slot | the image: 253,656 B (slice 6A) |
+| 0x93000..0x96FFF | 16 KB | PLAT_XDATA0: unused |
+| 0x97000..0xD5FFF | 9 x 28 KB | projects: 9 regions of 7 sectors = **8 project slots** + 1 spare |
+| 0xD6000..0xDBFFF | 24 KB | free (6 sectors) |
+| 0xDC000..0xDFFFF | 16 KB | store objects OBJ_PANEL, OBJ_BLE (A/B pairs) |
+| 0xE0000..0xE4FFF | 20 KB | the update's staging (fm1-base) |
+| 0xE5000..0xECFFF | 8 x 4 KB | preset banks (PLAT_XDATA1): 7 banks (KIT + 6 sound engines) + 1 spare |
+| 0xED000..0xFBFFF | 60 KB | PLAT_XDATA1: free |
+| 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
+
+- Why 8 projects: a region must hold the biggest project (`project_t` 27,192 B + the head: 7 sectors, 1.4 KB to
+  grow) and a slot store needs one spare region. The data area below the store objects is 69 sectors: 9 regions.
+  The preset banks went to XDATA1 so the projects get the whole data area; there the update loader reads bytes
+  0xF00..0xF07 of a sector as its record, so a bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32).
+  The 60 KB free in XDATA1 could hold two more project regions only with the data split around each sector's
+  0xF00 bytes; not worth it before 1.0.
+- `app_end` stays at its default. Raising it (a bigger app slot) moves `PLAT_DATA_LO` above 0x97000 and the project
+  regions must shrink or move: the compile-time check fails first.
+- A save erases and writes only what the project uses: the struct up to the bank's used bytes (typically 4-10 KB,
+  1-3 sectors; at most 7).
+
+### Projects (`store/projfile.c`)
+
+- The format is `project_t`'s bytes as they are (magic "1GRP", `PROJECT_VERSION`, `size` = sizeof), up to the
+  bank's used bytes; the bank is the last field. Everything is saved: the 16 patterns (the playing one packed back
+  first, `core_commit`), each track's engine, output and all 112 base values (sound, chain, LFOs, inserts, mixer), the
+  kit sounds, tempo, swing, scale and root, clock settings, quantise, the pattern playing, the mutes and solos.
+- A load checks the magic, the version and the size against this build's and the bank's lengths against the length
+  before it copies anything (another version: OLD PROJECT, nothing changes), then `project_valid` and
+  `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
+  (`project_defaults` + the starter beat), never a crash.
+- Growing `project_t` (the FX slice's send / master settings): change `PROJECT_VERSION` and `PROJECT_BYTES` together in
+  `seq/project.h`, the one place. `store/projfile.c` fails the build when `sizeof (project_t) != PROJECT_BYTES` or
+  the bank is not last or the biggest project no longer fits a region; `tests/unit/test_store.c` pins the field
+  offsets of the version.
+- Projects have slot numbers, no names (01-08). The settings record (version 2: the tempo moved into the project)
+  keeps the slot that loads at boot; an empty slot boots the factory project.
+
+### Presets (`store/preset.c`, `store/factory.c`)
+
+- A sound preset: the engine and ids 0..63 (the engine's own, FILTER, FILTER ENV, AMP ENV, LFO 1-3): the sound, not
+  the mix or the inserts. A kit preset: all 11 kit sounds (ids 112..127 each). 8-character names (A-Z 0-9 space -).
+- A user bank per engine, saved whole into its slot of the preset store: 24 sounds (140 B each), or 10 kits for the
+  KIT (360 B each); 3,612 B a bank. Browsing lists the factory presets, then the bank's filled slots. Banks are read
+  in place from the flash; every value applied is clamped to its parameter's range.
+- Factory content (read only, const tables): 8 sounds per engine (BASS: DEEP RND, SLAP, PICKED, PALM MUT, DUB SUB,
+  SLIDE, WOODY, POPPED; VA: SAW LEAD, SQR LEAD, WARM PAD, SUB BASS, SQUELCH, SYNC LD, PLUCK, WOBBLE; FM2: BELL, GLASS,
+  FM BASS, MARIMBA, GROWL, FM HORN, MUSICBOX, FM ORGAN; STRINGS: STR PAD, PIZZ, CELLO, SOLO VLN, STAB STR, DBL BASS,
+  HARP, DARK STR; BRASS: MUTE TPT, HORN SEC, SOFT HRN, BONE, TUBA, SAX, CUP TPT, STABS; KEYS: DARK EP, REED EP,
+  BRIGHTEP, TREM EP, CLAV FNK, TOY BELL, MELLOW, REED TRM) and 4 kits (BOOM, DUSTY, CRISP, LATIN), each listed as the
+  values that differ from the registered defaults. Generic names only.
+
+### The gestures (docs § Controls)
+
+- SAVE tap: save the project to its slot. HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
+  NEW / CLEAR, K3 shows whether the slot is used, K4 the slot in use; SAVE does it; a page button or HOME cancels).
+  LOAD drops unsaved changes without asking (SAVE's light warns).
+- Hold SEL + turn PRESETS: browse the track's presets, each detent loads one (a KIT track: whole kits). The press of
+  SEL still selects the SOUND page; its bank step is undone by the browse.
+- Hold SEL + tap SAVE: name and save the track's sound (or kit) as a user preset: K1 the letter's place, K2 the
+  letter, K3 or PRESETS the user slot (K4 shows whether it is used); SAVE stores it (overwriting that slot).
+- The screen (slice 6B draws the real pages): the header shows the mode and what SAVE will do, the knob strip the
+  mode's values, the main box the track's last preset name next to TRACK.
 
 ## Render
 

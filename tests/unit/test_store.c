@@ -1,0 +1,241 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* Storage: the journaled slot store on a RAM flash (NOR rules: an erase sets a sector to 0xFF, a write only clears
+ * bits), with power cuts at each step of a save; the project format: a busy project round-trips byte for byte and
+ * plays back the same; a corrupt, truncated, another version's or out-of-range blob is refused; project_t's layout
+ * at PROJECT_VERSION is pinned (a field added without a version bump fails here, or in the build) */
+#include <stddef.h>
+#include <string.h>
+#include "t.h"
+#include "fixture.h"
+#include "store/jstore.h"
+#include "store/projfile.h"
+#include "store/flash_map.h"
+
+#define FL_BASE FMAP_PRJ_BASE
+#define FL_END FMAP_PRE_END
+static uint8_t FL[FL_END - FL_BASE];
+static uint32_t fl_erases, fl_writes;
+static int fl_fail_at = -1;           /* the write (counting from 0) that fails, as at a power cut; -1 none */
+
+static const uint8_t *fl_read(uint32_t off) { return off >= FL_BASE && off < FL_END ? &FL[off - FL_BASE] : 0; }
+static int fl_erase(uint32_t off)
+{
+    if ((off & 0xFFFu) || off < FL_BASE || off + 0x1000u > FL_END)
+        return -1;
+    memset(&FL[off - FL_BASE], 0xFF, 0x1000u);
+    fl_erases++;
+    return 0;
+}
+static int fl_write(uint32_t off, const void *src, uint32_t n)
+{
+    uint32_t i;
+    if (off < FL_BASE || off + n > FL_END)
+        return -1;
+    if (fl_fail_at == 0) {             /* the cut: half of it reached the flash */
+        for (i = 0; i < n / 2u; i++)
+            FL[off - FL_BASE + i] &= ((const uint8_t *)src)[i];
+        fl_fail_at = -1;
+        return -1;
+    }
+    if (fl_fail_at > 0)
+        fl_fail_at--;
+    for (i = 0; i < n; i++)
+        FL[off - FL_BASE + i] &= ((const uint8_t *)src)[i];
+    fl_writes++;
+    return 0;
+}
+static const jflash_t FLASH = {fl_read, fl_erase, fl_write};
+
+static jstore_t S;
+static project_t P2, B1, B2;
+static uint8_t *const blob = (uint8_t *)&B1, *const blob2 = (uint8_t *)&B2;
+
+static void prj_store(void)
+{
+    jstore_init(&S, &FLASH, FMAP_PRJ_MAGIC, FMAP_PRJ_BASE, FMAP_PRJ_REGION, FMAP_PRJ_REGION - JSTORE_HEAD,
+                FMAP_PRJ_REGIONS, FMAP_PRJ_SLOTS);
+    jstore_scan(&S);
+}
+
+static void test_jstore(void)
+{
+    uint8_t a[300], b[5000];
+    uint32_t i, k;
+    memset(FL, 0xFF, sizeof FL);
+    prj_store();
+    CHECK(jstore_used(&S) == 0u && jstore_size(&S, 0) < 0 && !jstore_data(&S, 3));
+    for (i = 0; i < sizeof a; i++)
+        a[i] = (uint8_t)(i * 7u + 1u);
+    for (i = 0; i < sizeof b; i++)
+        b[i] = (uint8_t)(i * 13u + 5u);
+    CHECK(jstore_save(&S, 2, a, sizeof a) == 0);
+    CHECK(jstore_size(&S, 2) == (int)sizeof a && !memcmp(jstore_data(&S, 2), a, sizeof a) && jstore_check(&S, 2));
+    CHECK(jstore_used(&S) == 1u << 2);
+    /* a second save goes to another region: the first copy is untouched until the head of the new one is in */
+    CHECK(jstore_save(&S, 2, b, sizeof b) == 0);
+    CHECK(jstore_size(&S, 2) == (int)sizeof b && !memcmp(jstore_data(&S, 2), b, sizeof b));
+    prj_store();                       /* a reboot: the scan finds the newest */
+    CHECK(jstore_size(&S, 2) == (int)sizeof b && !memcmp(jstore_data(&S, 2), b, sizeof b));
+    /* a power cut in the data, and one in the head: the previous copy stays current */
+    for (k = 0; k < 2u; k++) {
+        fl_fail_at = (int)k;
+        CHECK(jstore_save(&S, 2, a, sizeof a) == -2);
+        prj_store();
+        CHECK(jstore_size(&S, 2) == (int)sizeof b && !memcmp(jstore_data(&S, 2), b, sizeof b));
+    }
+    /* every slot full, then each saved again many times: the spare region always takes it */
+    for (k = 0; k < 4u; k++)
+        for (i = 0; i < FMAP_PRJ_SLOTS; i++) {
+            a[0] = (uint8_t)(i + k * 16u);
+            CHECK(jstore_save(&S, i, a, sizeof a) == 0);
+        }
+    prj_store();
+    CHECK(jstore_used(&S) == (1u << FMAP_PRJ_SLOTS) - 1u);
+    for (i = 0; i < FMAP_PRJ_SLOTS; i++)
+        CHECK(jstore_data(&S, i)[0] == (uint8_t)(i + 48u));
+    /* a corrupt byte in a copy's data: the scan drops it (its CRC), the slot is empty */
+    {
+        int r;
+        const uint8_t *d = jstore_data(&S, 5);
+        r = (int)(d - FL);
+        FL[r + 100] ^= 0x10u;
+        CHECK(!jstore_check(&S, 5));
+        prj_store();
+        CHECK(!(jstore_used(&S) >> 5 & 1u) && jstore_size(&S, 5) < 0);
+    }
+    /* clear: every copy goes */
+    CHECK(jstore_save(&S, 6, b, sizeof b) == 0 && jstore_clear(&S, 6) == 0);
+    prj_store();
+    CHECK(jstore_size(&S, 6) < 0);
+    /* refused: a slot past the count, data past a region */
+    CHECK(jstore_save(&S, FMAP_PRJ_SLOTS, a, 4) == -1);
+    CHECK(jstore_save(&S, 0, b, FMAP_PRJ_REGION) == -1);
+    /* the preset store keeps bytes 0xF00.. of its sectors erased (the update loader's record mark) */
+    jstore_init(&S, &FLASH, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION, FMAP_PRE_ROOM - JSTORE_HEAD,
+                FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+    jstore_scan(&S);
+    CHECK(jstore_save(&S, 1, b, FMAP_PRE_ROOM - JSTORE_HEAD + 1u) == -1);
+    for (k = 0; k < 20u; k++)
+        CHECK(jstore_save(&S, k % FMAP_PRE_SLOTS, b, FMAP_PRE_ROOM - JSTORE_HEAD) == 0);
+    for (k = 0, i = 0; k < FMAP_PRE_REGIONS; k++) {
+        uint32_t j;
+        for (j = 0xF00u; j < 0x1000u; j++)
+            i |= FL[FMAP_PRE_BASE - FL_BASE + k * 0x1000u + j] ^ 0xFFu;
+    }
+    CHECK(i == 0u);
+    CHECK(jstore_crc32(0, (const uint8_t *)"123456789", 9) == 0xCBF43926u);   /* the standard check value */
+}
+
+/* a busy project: the starter beat, edited sounds, mutes, scale, swing, and 6 more patterns with locks */
+static void busy_project(void)
+{
+    pattern_t *pt = &F_pat[1];       /* the spare slot as scratch */
+    static uint8_t pk[GROOVE_UNDO_BYTES];
+    uint32_t i, s;
+    int n;
+    fx_reset();
+    core_demo(&F_core);
+    F_prj.bpm = 93;
+    F_prj.swing = 62;
+    F_prj.scale = SCALE_DORIAN;
+    F_prj.root = 2;
+    project_set_base(&F_prj, 1, 0, PID_ENGINE + 3, 77);
+    project_set_base(&F_prj, 0, 3, PID_DRUM + 1, 40);
+    project_set_base(&F_prj, 2, 0, PID_FILTER, 90);
+    F_core.seq.mute = 0x22;
+    F_core.seq.solo = 0x01;
+    for (i = 1; i < 7u; i++) {
+        pattern_clear(pt);
+        for (s = 0; s < 16u; s += i)
+            pattern_step(pt, i, s)->flags |= SF_TRIG;
+        for (s = 0; s < 8u; s++)
+            pattern_lock_set(pt, i, s, PID_FILTER, (int32_t)(s * 10u + i));
+        pt->trk[i].len = (uint8_t)(16u + i * 4u);
+        n = pattern_pack(pt, pk, sizeof pk);
+        CHECK(n > 0 && project_bank_put(&F_prj, i, pk, (uint32_t)n) == 0);
+    }
+    pattern_clear(pt);
+    CHECK(core_commit(&F_core) == 0);
+    core_store_mutes(&F_core);
+}
+
+static void test_projfile(void)
+{
+    uint32_t len, len2, i;
+    const pattern_t *p;
+    /* the layout of PROJECT_VERSION 1: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 1u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27192u);
+    CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
+    CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 17u);
+    CHECK(offsetof(project_t, seed) == 20u && offsetof(project_t, trk) == 24u && sizeof(track_t) == 232u);
+    CHECK(offsetof(project_t, ks) == 1880u && sizeof(ksound_t) == 32u && offsetof(project_t, bank_len) == 2584u);
+    CHECK(offsetof(project_t, bank) == 2616u && PROJFILE_HEAD_BYTES == 2616u);
+
+    busy_project();
+    len = projfile_len(&F_prj);
+    CHECK(len == sizeof(project_t) - GROOVE_BANK_BYTES + project_bank_used(&F_prj) && len < PROJFILE_MAX);
+    CHECK(projfile_check((const uint8_t *)&F_prj, len) == 0);
+    /* through the slot store and back: byte for byte */
+    memset(FL, 0xFF, sizeof FL);
+    prj_store();
+    CHECK(jstore_save(&S, 4, &F_prj, len) == 0);
+    prj_store();
+    CHECK(jstore_size(&S, 4) == (int)len);
+    memset(&P2, 0x5A, sizeof P2);
+    CHECK(projfile_read(&P2, jstore_data(&S, 4), len) == 0);
+    len2 = projfile_len(&P2);
+    CHECK(len2 == len && !memcmp(&P2, &F_prj, len));
+    for (i = len; i < sizeof P2; i++)     /* the bank's tail is zeroed, not left over */
+        if (((uint8_t *)&P2)[i])
+            break;
+    CHECK(i == sizeof P2);
+    /* and it plays back: the copy loaded into the machine has the beat, the locks, the mutes */
+    memcpy(blob, &F_prj, len);
+    fx_reset();
+    CHECK(projfile_read(&F_prj, blob, len) == 0);
+    core_reload(&F_core);
+    p = fx_pat();
+    CHECK(F_prj.bpm == 93 && F_core.seq.mute == 0x22 && F_core.seq.solo == 0x01);
+    CHECK(pattern_step_c(p, project_lane0(&F_prj, 0) + 1u, 4)->flags & SF_TRIG);   /* the starter snare */
+    CHECK(project_base(&F_prj, 1, 0, PID_ENGINE + 3) == 77 && project_base(&F_prj, 0, 3, PID_DRUM + 1) == 40);
+    CHECK(core_pick_pattern(&F_core, 3) == 0);
+    p = fx_pat();
+    CHECK(p->trk[3].len == 28u && (pattern_step_c(p, 3, 3)->flags & SF_TRIG)
+          && pattern_lock_find(p, 3, 5, PID_FILTER) >= 0);
+    CHECK(core_commit(&F_core) == 0 && projfile_len(&F_prj) == len);
+    memcpy(blob2, &F_prj, len);
+    blob2[offsetof(project_t, pattern)] = blob[offsetof(project_t, pattern)];   /* (only the pattern playing moved) */
+    CHECK(!memcmp(blob, blob2, len));
+
+    /* refused: another version, another size, a wrong length, not a project; out of range loads nothing usable */
+    memcpy(blob2, blob, len);
+    blob2[offsetof(project_t, version)]++;
+    CHECK(projfile_check(blob2, len) == -2 && projfile_read(&P2, blob2, len) == -2);
+    memcpy(blob2, blob, len);
+    blob2[offsetof(project_t, size)]++;
+    CHECK(projfile_check(blob2, len) == -2);
+    CHECK(projfile_check(blob, len - 1u) == -1 && projfile_check(blob, 3) == -1 && projfile_check(0, len) == -1);
+    memcpy(blob2, blob, len);
+    blob2[0] ^= 1u;
+    CHECK(projfile_check(blob2, len) == -1);
+    memcpy(blob2, blob, len);
+    blob2[offsetof(project_t, bank_len)] ^= 1u;   /* the bank's lengths no longer add up to the bytes */
+    CHECK(projfile_check(blob2, len) == -1);
+    memcpy(blob2, blob, len);
+    blob2[offsetof(project_t, bpm)] = 0xFF, blob2[offsetof(project_t, bpm) + 1u] = 0x7F;
+    CHECK(projfile_read(&P2, blob2, len) == -3);
+    memcpy(blob2, blob, len);
+    blob2[offsetof(project_t, trk) + offsetof(track_t, engine)] = 99;
+    CHECK(projfile_read(&P2, blob2, len) == -3);
+    /* a value past its parameter's range comes back clamped */
+    memcpy(blob2, blob, len);
+    B2.trk[2].p[PID_FILTER] = 5000;
+    CHECK(projfile_read(&P2, blob2, len) == 0 && P2.trk[2].p[PID_FILTER] == 127);
+}
+
+void test_store(void)
+{
+    test_jstore();
+    test_projfile();
+}

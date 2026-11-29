@@ -32,3 +32,5 @@ void test_bass(void);
 void test_keys(void);
 void test_strings(void);
 void test_brass(void);
+void test_store(void);
+void test_store_presets(void);

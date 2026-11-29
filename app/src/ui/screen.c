@@ -24,6 +24,7 @@ typedef struct {                     /* everything the screen shows: a strip red
     /* main */
     int32_t bpm, playing, rec, track, pattern, queued, bank, nbanks, mute, solo, stepmode;
     char engine[8], sound[8], page[8];
+    char preset[10];                 /* the preset the track last loaded (8 characters), or empty */
     /* steps */
     int32_t step;                    /* the playhead on this page (0..15) or -1 */
     int32_t sel;                     /* the selected step on this page or -1 */
@@ -183,6 +184,8 @@ static void draw_main(const screen_view_t *v)
     menu_box(8, 8, 224, 102, y0);
     /* the track: its number and engine, the kit sound on the keys */
     cv_text(16, 12, &FONT_XS, "TRACK", scr.muted);
+    if (v->preset[0])
+        cv_text(16 + text_w(&FONT_XS, "TRACK") + 8, 12, &FONT_XS, v->preset, scr.text);
     put_int(t, v->track + 1, 1);
     x = cv_text(16, 24, &FONT_B, t, scr.glow);
     x = cv_text(x + 8, 24, &FONT_B, v->engine, scr.text);
@@ -305,7 +308,7 @@ static void screen_draw(const screen_view_t *v, int force)
     if (force || v->bpm != s->bpm || v->playing != s->playing || v->rec != s->rec || v->track != s->track
         || v->pattern != s->pattern || v->queued != s->queued || v->bank != s->bank || v->nbanks != s->nbanks
         || v->mute != s->mute || v->solo != s->solo || v->stepmode != s->stepmode || str_ne(v->engine, s->engine)
-        || str_ne(v->sound, s->sound) || str_ne(v->page, s->page))
+        || str_ne(v->sound, s->sound) || str_ne(v->page, s->page) || str_ne(v->preset, s->preset))
         scr.dirty[STRIP_MAIN] = 1;
     if (force || v->step != s->step || v->sel != s->sel || v->page0 != s->page0 || v->len != s->len
         || v->trigs != s->trigs || v->locks != s->locks || v->held != s->held)

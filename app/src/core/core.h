@@ -56,6 +56,12 @@ void core_register_params(void);      /* the registry from scratch: the engines'
 void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *undo, uint8_t *clip,
                const core_hooks_t *hk);
 void core_demo(core_t *c);            /* a starter beat in pattern 1 (a fresh project) */
+/* after the project was replaced whole (a load: stopped, the render held off by the app): the core from scratch on
+ * the same buffers, the playing pattern unpacked, the saved mutes and solos back */
+void core_reload(core_t *c);
+void core_store_mutes(core_t *c);     /* the mutes and solos into the project (before a save) */
+uint32_t core_lock(core_t *c);        /* the render held off around a multi-field edit (a preset applied) */
+void core_unlock(core_t *c, uint32_t f);
 
 /* render */
 void core_render(core_t *c, float *l, float *r, uint32_t n);

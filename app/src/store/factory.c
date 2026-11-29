@@ -1,0 +1,197 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The factory presets (read only, in the image): 8 sounds per sound engine and 4 kits, for hip hop. Each lists only
+ * what differs from the registered defaults (the engines' tables, voice/chain.c, engines/kit_tables.c), as raw
+ * values: an exponential knob's raw value is 127 * ln(v / lo) / ln(hi / lo) (AMP ENV DEC / REL: 1..20000 ms, so
+ * 64 is about 150 ms, 77 400 ms, 89 1 s, 98 2 s; ATK: 0.5..10000 ms, 52 about 30 ms, 77 200 ms, 93 700 ms; CUTOFF
+ * 20 Hz..18 kHz: 60 about 500 Hz, 76 1.2 kHz, 86 2 kHz, 103 5 kHz, 112 8 kHz). Generic names only. The modelled
+ * instruments stay in their clean, played-well region; no preset leans on dirt (FX do that). */
+#include "preset.h"
+#include "../engines/engine.h"
+#include "../engines/bass.h"
+#include "../engines/va.h"
+#include "../engines/fm2.h"
+#include "../engines/strings.h"
+#include "../engines/brass.h"
+#include "../engines/keys.h"
+#include "../voice/chain.h"
+
+#define P(id, v) {(uint8_t)((id) + 1u), (int16_t)(v)}
+#define E(i, v) P(PID_ENGINE + (i), v)
+#define FLT(i, v) P(PID_FILTER + (i), v)
+#define FE(i, v) P(PID_FENV + (i), v)
+#define AE(i, v) P(PID_AENV + (i), v)
+#define L1(i, v) P(PID_LFO1 + (i), v)
+#define D(i, v) P(PID_DRUM + (i), v)
+#define LV(v) P(KP_LEVEL, v)
+#define PN(v) P(KP_PAN, v)
+
+const factory_sound_t FACTORY_SOUNDS[] = {
+    /* BASS: the string bass model, played low (the track's notes sit around C2) */
+    {"DEEP RND", ENG_BASS, {E(BASS_STYLE, BASS_FINGER), E(BASS_BRIGHT, 22), E(BASS_PLUCK, 50), E(BASS_PICKUP, 10),
+                            E(BASS_TONE, 58), E(BASS_MUTE, 8), E(BASS_NOISE, 8), E(BASS_DECAY, 95),
+                            E(BASS_RELEASE, 55), E(BASS_VELO, 30), FLT(CH_CUTOFF, 93)}},
+    {"SLAP", ENG_BASS, {E(BASS_STYLE, BASS_SLAP), E(BASS_BRIGHT, 70), E(BASS_PLUCK, 18), E(BASS_PICKUP, 65),
+                        E(BASS_TONE, 105), E(BASS_NOISE, 30), E(BASS_DECAY, 78), E(BASS_VELO, 75)}},
+    {"PICKED", ENG_BASS, {E(BASS_STYLE, BASS_PICK), E(BASS_BRIGHT, 58), E(BASS_PLUCK, 25), E(BASS_PICKUP, 55),
+                          E(BASS_TONE, 92), E(BASS_NOISE, 22), E(BASS_DECAY, 82)}},
+    {"PALM MUT", ENG_BASS, {E(BASS_STYLE, BASS_PICK), E(BASS_MUTE, 70), E(BASS_BRIGHT, 40), E(BASS_TONE, 70),
+                            E(BASS_DECAY, 70), E(BASS_RELEASE, 40)}},
+    {"DUB SUB", ENG_BASS, {E(BASS_STYLE, BASS_FINGER), E(BASS_BRIGHT, 10), E(BASS_PLUCK, 60), E(BASS_PICKUP, 0),
+                           E(BASS_TONE, 40), E(BASS_NOISE, 4), E(BASS_DECAY, 105), E(BASS_RELEASE, 70),
+                           FLT(CH_CUTOFF, 80)}},
+    {"SLIDE", ENG_BASS, {E(BASS_STYLE, BASS_FINGER), E(BASS_GLIDE, 55), E(BASS_BRIGHT, 38), E(BASS_PLUCK, 40),
+                         E(BASS_DECAY, 100)}},
+    {"WOODY", ENG_BASS, {E(BASS_STYLE, BASS_FINGER), E(BASS_BRIGHT, 48), E(BASS_PLUCK, 30), E(BASS_PICKUP, 25),
+                         E(BASS_TONE, 68), E(BASS_NOISE, 45), E(BASS_DECAY, 62), E(BASS_MUTE, 15),
+                         E(BASS_RELEASE, 68)}},
+    {"POPPED", ENG_BASS, {E(BASS_STYLE, BASS_SLAP), E(BASS_BRIGHT, 55), E(BASS_TONE, 88), E(BASS_MUTE, 22),
+                          E(BASS_DECAY, 66), E(BASS_PICKUP, 45)}},
+
+    /* VA: leads, pads, basses (the bass ones an octave down: the track's notes sit around C4) */
+    {"SAW LEAD", ENG_VA, {E(VA_WAVE1, VA_SAW), E(VA_WAVE2, VA_SAW), E(VA_MIX, 50), E(VA_DETUNE, 12),
+                          FLT(CH_CUTOFF, 100), FLT(CH_RESO, 22), FLT(CH_ENVAMT, 25), FE(CH_DEC, 72), AE(CH_REL, 60)}},
+    {"SQR LEAD", ENG_VA, {E(VA_WAVE1, VA_PULSE), E(VA_WAVE2, VA_PULSE), E(VA_SHAPE, 30), E(VA_OCT2, 1),
+                          E(VA_MIX, 25), FLT(CH_CUTOFF, 96), FLT(CH_RESO, 15), AE(CH_REL, 58)}},
+    {"WARM PAD", ENG_VA, {E(VA_WAVE1, VA_SAW), E(VA_WAVE2, VA_SAW), E(VA_MIX, 50), E(VA_DETUNE, 18),
+                          FLT(CH_CUTOFF, 74), FLT(CH_RESO, 10), AE(CH_ATK, 88), AE(CH_DEC, 95), AE(CH_SUS, 85),
+                          AE(CH_REL, 96), L1(CH_DEPTH, 12), L1(CH_RATE, 30)}},
+    {"SUB BASS", ENG_VA, {E(VA_WAVE1, VA_SINE), E(VA_MIX, 0), E(VA_SUB, 45), E(VA_OCT, -1), FLT(CH_CUTOFF, 66),
+                          AE(CH_DEC, 80), AE(CH_SUS, 80), AE(CH_REL, 48)}},
+    {"SQUELCH", ENG_VA, {E(VA_WAVE1, VA_SAW), E(VA_MIX, 0), E(VA_OCT, -1), FLT(CH_CUTOFF, 45), FLT(CH_RESO, 68),
+                         FLT(CH_ENVAMT, 55), FE(CH_DEC, 62), AE(CH_DEC, 72), AE(CH_SUS, 60), AE(CH_REL, 45)}},
+    {"SYNC LD", ENG_VA, {E(VA_WAVE1, VA_SAW), E(VA_WAVE2, VA_SAW), E(VA_SYNC, 1), E(VA_SEMI2, 7), E(VA_MIX, 70),
+                         FLT(CH_CUTOFF, 108), FLT(CH_ENVAMT, 20), FE(CH_DEC, 70), AE(CH_REL, 60)}},
+    {"PLUCK", ENG_VA, {E(VA_WAVE1, VA_SAW), E(VA_WAVE2, VA_PULSE), E(VA_MIX, 40), E(VA_DETUNE, 10),
+                       FLT(CH_CUTOFF, 52), FLT(CH_ENVAMT, 55), FE(CH_DEC, 62), AE(CH_DEC, 66), AE(CH_SUS, 0),
+                       AE(CH_REL, 62)}},
+    {"WOBBLE", ENG_VA, {E(VA_WAVE1, VA_SAW), E(VA_WAVE2, VA_SAW), E(VA_DETUNE, 6), E(VA_OCT, -1), E(VA_SUB, 30),
+                        FLT(CH_CUTOFF, 58), FLT(CH_RESO, 40), L1(CH_DEPTH, 55), L1(CH_RATE, 62), AE(CH_REL, 50)}},
+
+    /* FM2: bells, basses, keys. C RAT / M RAT are indices (fm2.c: C 1 = x1; M 2 = x1, 3 = x2, 4 = x3 ...) */
+    {"BELL", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 4), E(FM2_MFINE, 50), E(FM2_INDEX, 22), E(FM2_ENVAMT, 55),
+                       E(FM2_EDEC, 92), E(FM2_VEL, 60), AE(CH_DEC, 104), AE(CH_SUS, 0), AE(CH_REL, 92)}},
+    {"GLASS", ENG_FM2, {E(FM2_CRATIO, 2), E(FM2_MRATIO, 9), E(FM2_INDEX, 14), E(FM2_ENVAMT, 35), E(FM2_EDEC, 66),
+                        E(FM2_KEY, -20), E(FM2_OCT, -1), AE(CH_DEC, 98), AE(CH_SUS, 0), AE(CH_REL, 88)}},
+    {"FM BASS", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 2), E(FM2_INDEX, 30), E(FM2_ENVAMT, 50), E(FM2_EDEC, 55),
+                          E(FM2_FEEDBK, 35), E(FM2_OCT, -1), AE(CH_DEC, 76), AE(CH_SUS, 55), AE(CH_REL, 45)}},
+    {"MARIMBA", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 5), E(FM2_INDEX, 18), E(FM2_ENVAMT, 50), E(FM2_EDEC, 40),
+                          AE(CH_DEC, 70), AE(CH_SUS, 0), AE(CH_REL, 55)}},
+    {"GROWL", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 2), E(FM2_INDEX, 45), E(FM2_ENVAMT, 10), E(FM2_FEEDBK, 55),
+                        E(FM2_MWAVE, FM2_HALF), E(FM2_OCT, -1), L1(CH_DEST, PID_ENGINE + FM2_INDEX), L1(CH_DEPTH, 35),
+                        L1(CH_RATE, 58), AE(CH_SUS, 90), AE(CH_REL, 48)}},
+    {"FM HORN", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 2), E(FM2_INDEX, 24), E(FM2_ENVAMT, 35), E(FM2_EATK, 62),
+                          E(FM2_EDEC, 72), E(FM2_ESUS, 55), AE(CH_ATK, 48), AE(CH_REL, 62)}},
+    {"MUSICBOX", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 8), E(FM2_INDEX, 10), E(FM2_ENVAMT, 30), E(FM2_EDEC, 50),
+                           E(FM2_KEY, -30), E(FM2_OCT, 1), AE(CH_DEC, 92), AE(CH_SUS, 0), AE(CH_REL, 80)}},
+    {"FM ORGAN", ENG_FM2, {E(FM2_CRATIO, 1), E(FM2_MRATIO, 3), E(FM2_INDEX, 16), E(FM2_ENVAMT, 0), E(FM2_ESUS, 100),
+                           E(FM2_VEL, 10), AE(CH_ATK, 30), AE(CH_SUS, 100), AE(CH_REL, 56)}},
+
+    /* STRINGS: bowed sections and solos, plucked */
+    {"STR PAD", ENG_STRINGS, {E(STR_MODE, STR_BOWED), E(STR_SIZE, 40), E(STR_ONSET, 98), E(STR_BRIGHT, 30),
+                              E(STR_VIB, 35), E(STR_ENSEM, 85), AE(CH_ATK, 70), AE(CH_REL, 92)}},
+    {"PIZZ", ENG_STRINGS, {E(STR_MODE, STR_PLUCKED), E(STR_SIZE, 45), E(STR_ONSET, 30), E(STR_BRIGHT, 40),
+                           E(STR_DECAY, 52), E(STR_NOISE, 20), AE(CH_REL, 58)}},
+    {"CELLO", ENG_STRINGS, {E(STR_MODE, STR_BOWED), E(STR_OCT, -1), E(STR_SIZE, 72), E(STR_ENSEM, 0),
+                            E(STR_ONSET, 62), E(STR_BRIGHT, 40), E(STR_VIB, 45), E(STR_VDELAY, 60)}},
+    {"SOLO VLN", ENG_STRINGS, {E(STR_MODE, STR_BOWED), E(STR_SIZE, 8), E(STR_ENSEM, 0), E(STR_VIB, 50),
+                               E(STR_VDELAY, 70), E(STR_BRIGHT, 45), E(STR_ONSET, 55)}},
+    {"STAB STR", ENG_STRINGS, {E(STR_MODE, STR_BOWED), E(STR_ONSET, 12), E(STR_ENSEM, 80), E(STR_BRIGHT, 50),
+                               AE(CH_DEC, 74), AE(CH_SUS, 15), AE(CH_REL, 52)}},
+    {"DBL BASS", ENG_STRINGS, {E(STR_MODE, STR_PLUCKED), E(STR_OCT, -1), E(STR_SIZE, 100), E(STR_DECAY, 72),
+                               E(STR_BRIGHT, 25), E(STR_NOISE, 30)}},
+    {"HARP", ENG_STRINGS, {E(STR_MODE, STR_PLUCKED), E(STR_SIZE, 20), E(STR_BRIGHT, 62), E(STR_DECAY, 88),
+                           E(STR_ONSET, 18), E(STR_NOISE, 10)}},
+    {"DARK STR", ENG_STRINGS, {E(STR_MODE, STR_BOWED), E(STR_SIZE, 55), E(STR_BRIGHT, 15), E(STR_POS, 62),
+                               E(STR_ENSEM, 92), E(STR_ONSET, 90), FLT(CH_CUTOFF, 92), AE(CH_ATK, 64),
+                               AE(CH_REL, 90)}},
+
+    /* BRASS: stabs, sections, solos */
+    {"MUTE TPT", ENG_BRASS, {E(BR_INSTR, BR_TRUMPET), E(BR_MUTE, BR_HARMON), E(BR_BRIGHT, 45), E(BR_ATTACK, 60),
+                             E(BR_ENSEM, 0), E(BR_VIB, 15), AE(CH_DEC, 72), AE(CH_SUS, 35), AE(CH_REL, 52)}},
+    {"HORN SEC", ENG_BRASS, {E(BR_INSTR, BR_TRUMPET), E(BR_ENSEM, 100), E(BR_BRIGHT, 52), E(BR_ATTACK, 65),
+                             E(BR_SCOOP, 25), E(BR_DYN, 70)}},
+    {"SOFT HRN", ENG_BRASS, {E(BR_INSTR, BR_HORN), E(BR_BRIGHT, 22), E(BR_ATTACK, 25), E(BR_ENSEM, 50),
+                             E(BR_BREATH, 30), AE(CH_ATK, 50)}},
+    {"BONE", ENG_BRASS, {E(BR_INSTR, BR_TROMBONE), E(BR_BRIGHT, 40), E(BR_SCOOP, 30), E(BR_ENSEM, 20)}},
+    {"TUBA", ENG_BRASS, {E(BR_INSTR, BR_TUBA), E(BR_BRIGHT, 25), E(BR_ATTACK, 40)}},
+    {"SAX", ENG_BRASS, {E(BR_INSTR, BR_SAX), E(BR_BREATH, 40), E(BR_VIB, 35), E(BR_BRIGHT, 42), E(BR_ENSEM, 0),
+                        E(BR_SCOOP, 25)}},
+    {"CUP TPT", ENG_BRASS, {E(BR_INSTR, BR_TRUMPET), E(BR_MUTE, BR_CUP), E(BR_ENSEM, 0), E(BR_VIB, 30),
+                            E(BR_BRIGHT, 38)}},
+    {"STABS", ENG_BRASS, {E(BR_INSTR, BR_TRUMPET), E(BR_ENSEM, 90), E(BR_ATTACK, 85), E(BR_BRIGHT, 62),
+                          AE(CH_DEC, 74), AE(CH_SUS, 20), AE(CH_REL, 50)}},
+
+    /* KEYS: tine and reed electric pianos, clav, toy bell */
+    {"DARK EP", ENG_KEYS, {E(KEYS_MODEL, KEYS_TINE), E(KEYS_TONE, 18), E(KEYS_BARK, 15), E(KEYS_HAMMER, 25),
+                           E(KEYS_BELL, 28), E(KEYS_TREM, 20), FLT(CH_CUTOFF, 96)}},
+    {"REED EP", ENG_KEYS, {E(KEYS_MODEL, KEYS_REED), E(KEYS_TONE, 50), E(KEYS_BARK, 45), E(KEYS_HAMMER, 40)}},
+    {"BRIGHTEP", ENG_KEYS, {E(KEYS_MODEL, KEYS_TINE), E(KEYS_TONE, 72), E(KEYS_BARK, 50), E(KEYS_BELL, 62),
+                            E(KEYS_HAMMER, 52), E(KEYS_TREM, 0)}},
+    {"TREM EP", ENG_KEYS, {E(KEYS_MODEL, KEYS_TINE), E(KEYS_TREM, 70), E(KEYS_TRATE, 82), E(KEYS_TONE, 40)}},
+    {"CLAV FNK", ENG_KEYS, {E(KEYS_MODEL, KEYS_CLAV), E(KEYS_TONE, 60), E(KEYS_BARK, 55), E(KEYS_BELL, 50)}},
+    {"TOY BELL", ENG_KEYS, {E(KEYS_MODEL, KEYS_TOY), E(KEYS_BELL, 60), E(KEYS_DECAY, 60)}},
+    {"MELLOW", ENG_KEYS, {E(KEYS_MODEL, KEYS_TINE), E(KEYS_TONE, 30), E(KEYS_BARK, 10), E(KEYS_HAMMER, 20),
+                          E(KEYS_BELL, 20), E(KEYS_DECAY, 40), FLT(CH_CUTOFF, 84)}},
+    {"REED TRM", ENG_KEYS, {E(KEYS_MODEL, KEYS_REED), E(KEYS_TREM, 50), E(KEYS_TONE, 35), E(KEYS_BARK, 30)}},
+};
+const uint32_t FACTORY_SOUNDS_N = sizeof FACTORY_SOUNDS / sizeof FACTORY_SOUNDS[0];
+
+/* the kits, black key 1..11. Per model the parameters are (engines/kit_tables.c): KICK TUNE DECAY PITCH PTIME CLICK
+ * TONE PUNCH KNOCK; SNARE TUNE DECAY BODY SNAP TONE BDECAY PITCH CRACK; CLAP TUNE DECAY SPREAD COUNT RES TAIL SNAP
+ * BURST; HATS TUNE DECAY METAL COLOR RES TICK SPREAD VARY; the noise family TUNE DECAY RES ATTACK GRAIN RATE TONE
+ * VARY; the modal family TUNE DECAY PITCH CLICK TONE DAMP SHAPE VARY */
+const factory_kit_t FACTORY_KITS[KIT_FACTORY] = {
+    {"BOOM", {   /* a long, deep kick with a slow sweep, a fat snare, a wide clap */
+        {DRUM_KICK, {D(0, 36), D(1, 94), D(2, 24), D(3, 66), D(4, 22), D(5, 32), D(6, 28), LV(112)}},
+        {DRUM_SNARE, {D(0, 56), D(1, 68), D(2, 58), D(3, 30), D(4, 36), D(5, 68), D(7, 46)}},
+        {DRUM_CLAP, {D(1, 80), D(3, 4), D(5, 72)}},
+        {DRUM_CHAT, {D(1, 74), D(3, 82)}},
+        {DRUM_OHAT, {D(1, 72), D(3, 74)}},
+        {DRUM_LTOM, {D(1, 80)}},
+        {DRUM_MTOM, {D(1, 74)}},
+        {DRUM_HTOM, {D(1, 72)}},
+        {DRUM_RIM, {LV(90)}},
+        {DRUM_COWBELL, {LV(80)}},
+        {DRUM_SHAKER, {LV(85)}},
+    }},
+    {"DUSTY", {  /* dark and short: a knocking kick, a muffled snare, a snap, soft hats */
+        {DRUM_KICK, {D(0, 50), D(1, 62), D(2, 16), D(4, 48), D(5, 22), D(6, 14), D(7, 40)}},
+        {DRUM_SNARE, {D(0, 70), D(1, 56), D(2, 50), D(3, 24), D(4, 18), D(7, 30)}},
+        {DRUM_SNAP, {D(1, 60)}},
+        {DRUM_CHAT, {D(1, 70), D(3, 62), D(5, 20), D(7, 30), LV(85)}},
+        {DRUM_OHAT, {D(1, 62), D(3, 58), LV(80)}},
+        {DRUM_LTOM, {D(4, 25)}},
+        {DRUM_HTOM, {D(4, 25)}},
+        {DRUM_RIM, {D(3, 45), D(4, 40)}},
+        {DRUM_SHAKER, {D(6, 15), LV(80)}},
+        {DRUM_TAMB, {D(6, 20), LV(70)}},
+        {DRUM_WOODBLOCK, {LV(85)}},
+    }},
+    {"CRISP", {  /* tight and bright: a clicky kick, a cracking snare, sharp hats */
+        {DRUM_KICK, {D(0, 56), D(1, 56), D(2, 28), D(3, 44), D(4, 72), D(5, 78), D(6, 6), D(7, 26)}},
+        {DRUM_SNARE, {D(0, 72), D(1, 50), D(2, 34), D(3, 58), D(4, 72), D(5, 50), D(7, 72)}},
+        {DRUM_CLAP, {D(2, 55), D(5, 45), D(6, 50)}},
+        {DRUM_CHAT, {D(1, 60), D(3, 104), D(5, 60), D(7, 10)}},
+        {DRUM_OHAT, {D(1, 55), D(3, 100)}},
+        {DRUM_LTOM, {D(3, 40)}},
+        {DRUM_MTOM, {D(3, 40)}},
+        {DRUM_HTOM, {D(3, 40)}},
+        {DRUM_RIM, {D(3, 72)}},
+        {DRUM_COWBELL, {LV(80)}},
+        {DRUM_SHAKER, {D(6, 50)}},
+    }},
+    {"LATIN", {  /* hand percussion spread across the stereo field over a soft kick */
+        {DRUM_KICK, {D(0, 44), D(1, 60), D(4, 20), D(5, 30), LV(95)}},
+        {DRUM_RIM, {PN(-10)}},
+        {DRUM_CLAVE, {PN(-20)}},
+        {DRUM_CHAT, {D(1, 62), LV(80), PN(15)}},
+        {DRUM_SHAKER, {PN(25)}},
+        {DRUM_CONGA, {D(0, 55), PN(-25)}},
+        {DRUM_CONGA, {D(0, 72), PN(-10)}},
+        {DRUM_BONGO, {PN(20)}},
+        {DRUM_TIMBALE, {PN(30)}},
+        {DRUM_COWBELL, {LV(85), PN(-30)}},
+        {DRUM_GUIRO, {LV(85), PN(10)}},
+    }},
+};

@@ -1,0 +1,87 @@
+# Projects: SAVE keeps the pattern and the sounds across a reboot; HOME + SAVE's picker saves to another slot and
+# loads the first back; a corrupt slot boots the factory project (the starter beat), never a crash
+wait 600
+expect prj_slot 0
+expect prj_used 0
+expect dirty 0
+# track 1 (KIT): step 3 of the kick on, the kick's TUNE (K1 on the SOUND page) up 5
+tapkey w2
+wait 100
+expect trig3 1
+spin K1 5
+wait 50
+expect base112 52
+expect dirty 1
+listen
+tap SAVE
+wait 300
+said SAVED
+expect dirty 0
+expect prj_used 1
+shot saved.png
+reboot
+wait 600
+expect prj_slot 0
+expect trig3 1
+expect base112 52
+expect dirty 0
+# the picker: slot 3, SAVE (the default action)
+press HOME
+tap SAVE
+release HOME
+wait 50
+expect mode 1
+spin PRESET 2
+wait 50
+shot picker.png
+listen
+tap SAVE
+wait 300
+said PROJECT 03
+expect mode 0
+expect prj_slot 2
+expect prj_used 5
+# an edit, then LOAD slot 1: the edit goes, slot 1's project is back
+tapkey w2
+wait 100
+expect trig3 0
+expect dirty 1
+press HOME
+tap SAVE
+release HOME
+spin PRESET -2
+spin K2 -1
+wait 50
+listen
+tap SAVE
+wait 300
+said LOADED
+expect prj_slot 0
+expect trig3 1
+expect base112 52
+expect dirty 0
+# LOAD refuses while playing (and so does SAVE: boot_play)
+tap PLAY
+wait 50
+press HOME
+tap SAVE
+release HOME
+spin K2 -1
+listen
+tap SAVE
+wait 50
+said STOP FIRST
+tap PLAY
+wait 50
+expect playing 0
+# a byte of slot 1's copy (region 0: 0x97000, its head 32 bytes) damaged: the boot finds no good copy there and
+# starts from the factory project (the starter beat: no step 3, the kick's TUNE at its default)
+data_write 0x97084 00
+reboot
+wait 600
+expect prj_slot 0
+expect prj_used 4
+expect trig3 0
+expect trig1 1
+expect base112 47
+expect cv_cuts 0

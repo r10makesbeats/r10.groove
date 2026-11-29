@@ -13,7 +13,13 @@
 #include "pattern.h"
 
 #define PROJECT_MAGIC 0x50524731u     /* "1GRP" little-endian */
+/* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
+ * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
+ * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
+ * refused cleanly (the factory project loads instead): no migration before 1.0. Keep the bank the last field (a save
+ * writes the struct up to the bank's used bytes). */
 #define PROJECT_VERSION 1u
+#define PROJECT_BYTES 27192u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
@@ -41,7 +47,8 @@ typedef struct {
     uint8_t clock_out;                /* send MIDI clock (and start / stop) while it runs on its own */
     uint8_t quant;                    /* live record quantise: 1 to the step, 0 with micro-timing */
     uint8_t pattern;                  /* the pattern playing */
-    uint8_t rsv[3];
+    uint8_t mute, solo;               /* the mutes and solos (seq_t's) as saved: a bit per track */
+    uint8_t rsv;
     uint32_t seed;                    /* the probability dice's seed at each start: repeatable */
     track_t trk[GROOVE_TRACKS];
     ksound_t ks[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS];
@@ -72,7 +79,8 @@ void project_reset_engine(project_t *p, uint32_t track);   /* engine ids 0..15 t
 void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t model);
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
-int project_valid(const project_t *p);   /* the ranges a load must hold (slice 6) */
+int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */
+void project_clamp(project_t *p);     /* every base value into its parameter's range (a load from the flash) */
 
 /* the bank: 0 ok, -1 no room (nothing changed) */
 const uint8_t *project_bank_get(const project_t *p, uint32_t idx, uint32_t *len);

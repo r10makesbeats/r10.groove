@@ -1,0 +1,64 @@
+# Presets: SEL + PRESETS browses the track's factory presets (each turn loads one: the sound changes); SEL + SAVE
+# names the sound and saves it to a user slot, which browses after the factory ones, also after a reboot
+wait 600
+spin ALGO 1
+expect track 1
+expect base0 0
+expect preset -1
+# SEL + PRESETS: DEEP RND, then SLAP (STYLE 2, BRIGHT 70)
+press SEL
+spin PRESET 1
+wait 50
+expect preset 0
+spin PRESET 1
+release SEL
+wait 50
+expect preset 1
+expect base0 2
+expect base3 70
+expect dirty 1
+shot preset.png
+# it sounds: play keys, a note
+tap SEQ
+peakreset
+key w0 down 100
+wait 300
+key w0 up
+wait 200
+expect peak_db_min -30
+tap SEQ
+# SEL + SAVE: the name SLAP, B at place 5, user slot 1
+press SEL
+tap SAVE
+release SEL
+wait 50
+expect mode 2
+spin K1 4
+spin K2 2
+wait 50
+shot naming.png
+listen
+tap SAVE
+wait 300
+said SLAPB
+expect mode 0
+expect pre_used 2
+# a reboot: the bass is the project's again (not saved), the user preset is still there, after the factory 8
+reboot
+wait 600
+spin ALGO 1
+expect base0 0
+press SEL
+spin PRESET 9
+release SEL
+wait 50
+expect preset 8
+expect base0 2
+expect base3 70
+listen
+press SEL
+spin PRESET 1
+release SEL
+wait 50
+expect preset 8
+expect cv_cuts 0

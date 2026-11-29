@@ -36,6 +36,8 @@ static void U(core_t *c, uint32_t f)
 }
 
 pattern_t *core_pat(core_t *c) { return c->slot[c->seq.cur & 1u]; }
+uint32_t core_lock(core_t *c) { return L(c); }
+void core_unlock(core_t *c, uint32_t f) { U(c, f); }
 
 static int unpack_into(core_t *c, pattern_t *p, uint32_t idx)
 {
@@ -90,6 +92,23 @@ static void demo_phrase(core_t *c, uint32_t t, uint32_t engine, const demo_step_
             nt[k] = d[i].n[k] ? d[i].n[k] : GROOVE_NOTE_NONE;
         st->len = (uint8_t)(len > STEP_LEN_MAX ? STEP_LEN_MAX : len);
     }
+}
+
+void core_reload(core_t *c)
+{
+    project_t *prj = c->prj;
+    pattern_t *a = c->slot[0], *b = c->slot[1];
+    uint8_t *undo = c->undo, *clip = c->clip;
+    core_hooks_t hk = c->hk;
+    core_init(c, prj, a, b, undo, clip, &hk);
+    c->seq.mute = prj->mute;
+    c->seq.solo = prj->solo;
+}
+
+void core_store_mutes(core_t *c)
+{
+    c->prj->mute = c->seq.mute;
+    c->prj->solo = c->seq.solo;
 }
 
 void core_demo(core_t *c)

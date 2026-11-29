@@ -6,7 +6,7 @@
  *
  * Slice 2: the whole sequencer (core/core.h) playing test voices, driven by the control map (ctl/nav.h). This file
  * only joins them to the platform: the panel into nav, the render into core, MIDI in and out, the lights, the screen,
- * and SAVE (the tempo, in the settings record, only while stopped: projects are slice 6's).
+ * and the storage (slice 6: projects and presets in the flash's slot stores, store/flash_map.h; only while stopped).
  *
  * Threads: app_render runs in the audio interrupt and owns the sequencer and the voices; the main loop (app_frame)
  * owns the UI and the settings and talks to the render only through single-writer request fields, volatile scalars
@@ -20,9 +20,24 @@
 #include "engines/brass.h"
 #include "ctl/nav.h"
 #include "store/settings.h"
+#include "store/flash_map.h"
+#include "store/jstore.h"
+#include "store/projfile.h"
+#include "store/preset.h"
 #include "ui/screen.c"
 
+/* the flash layout against the platform's windows (store/flash_map.h) */
+typedef char grv_prj_in_data[FMAP_PRJ_BASE >= PLAT_DATA_LO && FMAP_PRJ_END <= FMAP_STORE_LO ? 1 : -1];
+typedef char grv_pre_in_xdata1[FMAP_PRE_BASE >= PLAT_XDATA1_LO && FMAP_PRE_END <= PLAT_XDATA1_HI ? 1 : -1];
+typedef char grv_store_above[FMAP_STORE_LO == 0xDC000u ? 1 : -1];   /* (app.h APP_STORE_MAP's lowest object) */
+typedef char grv_nav_slots[NAV_PRJ_SLOTS == FMAP_PRJ_SLOTS ? 1 : -1];
+
 static settings_t set;
+static uint8_t grv_set_saved;                /* the settings record in the flash matches set */
+static const jflash_t grv_flash = {plat_data, plat_data_erase, plat_data_write};
+static jstore_t grv_prj_js, grv_pre_js;      /* the project slots, the preset banks */
+static preset_bank_t grv_pbank;              /* a preset save's copy of its bank (3.6 KB) */
+static volatile uint8_t grv_hold;            /* the render outputs silence: the main loop is swapping the project */
 
 /* the big buffers live in the pool (docs/DESIGN.md § RAM and flash) */
 static project_t prj PLAT_POOL;
@@ -54,6 +69,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t pkt;
     int port;
     float gain = (float)master_q12 * (8388607.0f / 4096.0f);   /* MASTER (fm1-base's square law), to 24 bits */
+    if (grv_hold) {                          /* a load swaps the model under the render: silence meanwhile */
+        uint32_t i;
+        for (i = 0; i < 2u * n; i++)
+            lr[i] = 0;
+        return;
+    }
     while (plat_midi_in(&pkt, &port))        /* clock and notes in, from USB, BLE and the TRS jack */
         core_midi_in(&core, pkt);
     while (n) {
@@ -73,21 +94,79 @@ void app_panic(void)
 /* --------------------------------------------------------------- settings --- */
 static void midi_out(uint32_t pkt) { plat_midi_send(pkt, TO_USB | TO_BLE); }
 
+/* the factory project: every default, the starter beat */
+static void grv_factory(void)
+{
+    project_defaults(&prj);
+    core_reload(&core);
+    core_demo(&core);
+}
+
+/* a slot's project into the machine (stopped): 0 loaded; -1 empty slot; -2 another firmware version's (nothing
+ * changed); -3 corrupt or out of range (the factory project instead) */
+static int grv_load(uint32_t slot)
+{
+    const uint8_t *b = jstore_data(&grv_prj_js, slot);
+    int len = jstore_size(&grv_prj_js, slot), r;
+    if (!b || len < 0)
+        return -1;
+    if (!jstore_check(&grv_prj_js, slot))
+        r = -1;                              /* (the CRC no longer holds since the scan) */
+    else if ((r = projfile_check(b, (uint32_t)len)) == -2)
+        return -2;
+    grv_hold = 1;
+    if (!r)
+        r = projfile_read(&prj, b, (uint32_t)len);
+    if (r) {
+        grv_factory();
+        r = -3;
+    } else {
+        core_reload(&core);
+    }
+    grv_hold = 0;
+    return r;
+}
+
+static const preset_bank_t *grv_bank(uint32_t engine)   /* a user preset bank, in place in the flash */
+{
+    const preset_bank_t *b = (const preset_bank_t *)(const void *)jstore_data(&grv_pre_js, engine);
+    return jstore_size(&grv_pre_js, engine) == (int)sizeof *b && preset_bank_valid(b, engine) ? b : 0;
+}
+
+static void grv_store_refresh(void)
+{
+    nav.prj_cur = set.slot;
+    nav.prj_used = jstore_used(&grv_prj_js);
+}
+
 void app_init(void)
 {
     static const core_hooks_t HK = {plat_lock, plat_unlock, midi_out};
-    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
-    if (!settings_valid(&set, got))
+    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set), r;
+    grv_set_saved = (uint8_t)settings_valid(&set, got);
+    if (!grv_set_saved)
         settings_defaults(&set);
+    grv_hold = 0;
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
+    jstore_init(&grv_prj_js, &grv_flash, FMAP_PRJ_MAGIC, FMAP_PRJ_BASE, FMAP_PRJ_REGION,
+                FMAP_PRJ_REGION - JSTORE_HEAD, FMAP_PRJ_REGIONS, FMAP_PRJ_SLOTS);
+    jstore_init(&grv_pre_js, &grv_flash, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION,
+                FMAP_PRE_ROOM - JSTORE_HEAD, FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+    jstore_scan(&grv_prj_js);
+    jstore_scan(&grv_pre_js);
     project_defaults(&prj);
-    prj.bpm = set.bpm;
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
-    core_demo(&core);
+    r = grv_load(set.slot);
+    if (r == -1 || r == -2)                  /* nothing saved there (or another version's): the starter project */
+        grv_factory();
     nav_init(&nav, &core);
+    nav.user = grv_bank;
+    grv_store_refresh();
+    if (r == -2 || r == -3)
+        app_say(r == -2 ? "OLD PROJECT" : "BAD PROJECT", "FACTORY LOADED");
 }
 
 /* --------------------------------------------------------------------- UI --- */
@@ -151,17 +230,120 @@ static void speak(void)                  /* a screen reader that starts listenin
     ann_tick(plat_ms());
 }
 
-static void grv_save(void)
+static void slot_word(char *t, const char *w, uint32_t slot)   /* "PROJECT 03" */
 {
-    if (core.seq.tp.playing) {           /* a flash erase silences the audio for 8-17 ms: never while playing */
-        app_say("STOP FIRST", "TO SAVE");
+    uint32_t i = 0;
+    while (*w)
+        t[i++] = *w++;
+    t[i++] = ' ', t[i++] = (char)('0' + (slot + 1u) / 10u), t[i++] = (char)('0' + (slot + 1u) % 10u), t[i] = 0;
+}
+
+static void grv_settings_slot(uint32_t slot)   /* the slot that loads at boot (a write only when it changes) */
+{
+    if (slot == set.slot && grv_set_saved)
+        return;
+    set.slot = (uint8_t)slot;
+    grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
+}
+
+static int grv_stopped(const char *what)   /* a flash erase silences the audio for 8-17 ms: never while playing */
+{
+    if (!core.seq.tp.playing)
+        return 1;
+    app_say("STOP FIRST", what);
+    return 0;
+}
+
+static void grv_save(uint32_t slot)
+{
+    char t[16];
+    if (!grv_stopped("TO SAVE"))
+        return;
+    if (core_commit(&core)) {                /* the playing pattern back into the bank first */
+        app_say("MEMORY FULL", "NOT SAVED");
         return;
     }
-    set.bpm = prj.bpm;
-    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0)
-        app_say("SAVED", "");
-    else
+    core_store_mutes(&core);
+    if (jstore_save(&grv_prj_js, slot, &prj, projfile_len(&prj))) {
         app_say("SAVE", "FAILED");
+        return;
+    }
+    grv_settings_slot(slot);
+    nav.dirty = 0;
+    grv_store_refresh();
+    slot_word(t, "PROJECT", slot);
+    app_say("SAVED", t);
+}
+
+static void grv_project(uint32_t want, uint32_t slot)
+{
+    char t[16];
+    int r;
+    slot_word(t, "PROJECT", slot);
+    if (want == NW_PRJ_SAVE) {
+        grv_save(slot);
+        return;
+    }
+    if (!grv_stopped(want == NW_PRJ_LOAD ? "TO LOAD" : want == NW_PRJ_NEW ? "FOR NEW" : "TO CLEAR"))
+        return;
+    if (want == NW_PRJ_CLEAR) {
+        if (jstore_clear(&grv_prj_js, slot))
+            app_say("CLEAR", "FAILED");
+        else
+            app_say("CLEARED", t);
+        if (slot == set.slot)
+            nav.dirty = 1;                   /* what plays is no longer saved anywhere */
+    } else if (want == NW_PRJ_NEW) {         /* the starter project, to be saved in that slot */
+        grv_hold = 1;
+        grv_factory();
+        grv_hold = 0;
+        nav_loaded(&nav);
+        grv_settings_slot(slot);
+        nav.dirty = 1;
+        app_say("NEW", t);
+    } else {
+        r = grv_load(slot);
+        if (r == -1)
+            app_say("EMPTY", t);
+        else if (r == -2)
+            app_say("OLD PROJECT", "NOT LOADED");
+        else {
+            nav_loaded(&nav);
+            grv_settings_slot(slot);
+            app_say(r ? "BAD PROJECT" : "LOADED", r ? "FACTORY LOADED" : t);
+        }
+    }
+    grv_store_refresh();
+}
+
+static void grv_preset_save(uint32_t slot)
+{
+    uint32_t eng = prj.trk[nav.track].engine;
+    const preset_bank_t *cur = grv_bank(eng);
+    if (!grv_stopped("TO SAVE"))
+        return;
+    if (slot >= preset_user_slots(eng))
+        return;
+    if (cur)
+        grv_pbank = *cur;
+    else
+        preset_bank_init(&grv_pbank, eng);
+    if (eng == ENG_KIT)
+        preset_capture_kit(&prj, prj.trk[nav.track].kit, nav.name, &grv_pbank.u.kit[slot]);
+    else
+        preset_capture_sound(&prj, nav.track, nav.name, &grv_pbank.u.snd[slot]);
+    if (jstore_save(&grv_pre_js, eng, &grv_pbank, sizeof grv_pbank)) {
+        app_say("SAVE", "FAILED");
+        return;
+    }
+    nav.preset_idx[nav.track] = (uint8_t)preset_index_of_user(eng, grv_bank(eng), slot);
+    {
+        uint32_t i;
+        for (i = 0; i < PRESET_NAME && nav.name[i]; i++)
+            nav.preset_name[nav.track][i] = nav.name[i];
+        nav.preset_name[nav.track][i] = 0;
+    }
+    app_say("SAVED", nav.name);
 }
 
 static void input(void)
@@ -183,14 +365,22 @@ static void input(void)
     nav_frame(&nav);
     if (nav.want_save) {
         nav.want_save = 0;
-        grv_save();
+        grv_save(set.slot);
+    }
+    if (nav.want) {
+        uint32_t w = nav.want;
+        nav.want = NW_NONE;
+        if (w == NW_PRESET_SAVE)
+            grv_preset_save(nav.want_slot);
+        else
+            grv_project(w, nav.want_slot);
     }
     if (nav.msg_new) {
         nav.msg_new = 0;
         app_say(nav.msg[0], nav.msg[1]);
     }
     nav_leds(&nav, &l);
-    if (prj.bpm != set.bpm)              /* SAVE lit: the tempo is not saved */
+    if (nav.dirty || nav.mode)           /* SAVE lit: the project has changes to save (or a mode waits for it) */
         l.btn |= 1u << B_SAVE;
     plat_lights(l.btn, l.keys, l.dim_btn & ~l.btn, l.dim_keys & ~l.keys, 1);
 }
@@ -225,6 +415,8 @@ static void view(screen_view_t *v)
             v->msg[0][i] = ui.msg[0][i];
             v->msg[1][i] = ui.msg[1][i];
         }
+    else
+        nav_mode_text(&nav, v->msg[0], v->msg[1]);   /* the picker / the naming: what SAVE will do */
     v->bpm = prj.clock == CLOCK_EXT && core.seq.ext_bpm > 0.0f ? (int32_t)(core.seq.ext_bpm + 0.5f) : prj.bpm;
     v->playing = core.seq.tp.playing;
     v->rec = nav.rec;
@@ -242,6 +434,9 @@ static void view(screen_view_t *v)
         int32_t m = prj.ks[prj.trk[nav.track].kit][nav.sound[nav.track]].p[KP_MODEL - PID_DRUM];
         copy8(v->sound, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
     }
+    for (i = 0; i < PRESET_NAME && nav.preset_name[nav.track][i]; i++)   /* the preset the track last loaded */
+        v->preset[i] = nav.preset_name[nav.track][i];
+    v->preset[i] = 0;
     copy8(v->page, nav_page_name(&nav));
     v->page0 = nav.steppage * (int32_t)GROOVE_PAGE_STEPS;
     v->len = p->trk[nav.track].len;
@@ -310,8 +505,20 @@ int app_expect(const char *what, int *got)
         *got = (int)core.midi_ccs;
     else if (!strcmp(what, "steps_fired"))
         *got = (int)core.seq.tp.steps_fired;
-    else if (!strcmp(what, "dirty"))
-        *got = prj.bpm != set.bpm;
+    else if (!strcmp(what, "dirty"))           /* the project has unsaved changes */
+        *got = nav.dirty;
+    else if (!strcmp(what, "prj_slot"))        /* the project slot in use (0-based) */
+        *got = set.slot;
+    else if (!strcmp(what, "prj_used"))        /* a bit per project slot that holds a save */
+        *got = (int)jstore_used(&grv_prj_js);
+    else if (!strcmp(what, "pre_used"))        /* a bit per engine with a user preset bank */
+        *got = (int)jstore_used(&grv_pre_js);
+    else if (!strcmp(what, "mode"))            /* nav's NM_* */
+        *got = nav.mode;
+    else if (!strcmp(what, "preset"))          /* the track's place in its preset list, -1 none */
+        *got = nav.preset_idx[nav.track] == 0xFF ? -1 : nav.preset_idx[nav.track];
+    else if (!strncmp(what, "base", 4) && what[4])   /* baseN: parameter id N's base value (track, sound) */
+        *got = project_base(&prj, nav.track, nav.sound[nav.track], (uint32_t)atoi(what + 4));
     else if (!strcmp(what, "track"))
         *got = nav.track;
     else if (!strcmp(what, "sound"))

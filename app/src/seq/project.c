@@ -277,3 +277,28 @@ int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t l
         at[i] = data[i];
     return 0;
 }
+
+void project_clamp(project_t *p)
+{
+    uint32_t t, s, id;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        param_sel_t sel = project_sel(p, t, 0);
+        for (id = 0; id < PID_TRACK_COUNT; id++) {
+            const param_def_t *d = params_def(&sel, id);
+            p->trk[t].p[id] = (int16_t)(d ? params_clamp(d, p->trk[t].p[id]) : 0);
+        }
+    }
+    for (s = 0; s < GROOVE_KIT_SLOTS; s++)
+        for (t = 0; t < GROOVE_KIT_SOUNDS; t++) {
+            ksound_t *k = &p->ks[s][t];
+            param_sel_t sel = {0, 0, {0, 0}};
+            int32_t m = k->p[KP_MODEL - PID_DRUM];
+            sel.drum = (uint8_t)(m >= 0 && m < DRUM_COUNT ? m : 0);
+            k->p[KP_MODEL - PID_DRUM] = sel.drum;
+            for (id = PID_DRUM; id < PID_COUNT; id++) {
+                const param_def_t *d = params_def(&sel, id);
+                if (id != KP_MODEL)
+                    k->p[id - PID_DRUM] = (int16_t)(d ? params_clamp(d, k->p[id - PID_DRUM]) : 0);
+            }
+        }
+}

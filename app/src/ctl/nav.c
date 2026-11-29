@@ -64,7 +64,28 @@ void nav_init(nav_t *n, core_t *c)
     n->stepmode = 1;
     for (i = 0; i < 27u; i++)
         n->key_rec[i] = 0xFF;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        n->preset_idx[i] = 0xFF;
     c->sel_track = 0;
+}
+
+void nav_loaded(nav_t *n)
+{
+    uint32_t i;
+    n->held = 0;
+    n->held_used = 0;
+    n->mode = NM_NONE;
+    n->dirty = 0;
+    for (i = 0; i < GROOVE_TRACKS; i++) {
+        n->preset_idx[i] = 0xFF;
+        n->preset_name[i][0] = 0;
+        if (n->sound[i] >= GROOVE_KIT_SOUNDS)
+            n->sound[i] = 0;
+    }
+    if (n->steppage >= pages_of(n))
+        n->steppage = 0;
+    n->c->sel_track = n->track;
+    n->c->sel_sound = n->sound[n->track];
 }
 
 /* ------------------------------------------------------------------ pages --- */
@@ -186,6 +207,205 @@ static void pformat(const nav_t *n, const param_def_t *d, int32_t v, char *out)
     out[i] = 0;
 }
 
+/* ---------------------------------------------------------------- storage --- */
+static int32_t nclamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+static const char *const PA_NAMES[PA_COUNT] = {"LOAD", "SAVE", "NEW", "CLEAR"};
+static const char NAME_CHARS[] = NAV_NAME_CHARS;
+#define NAME_NCHARS (sizeof NAME_CHARS - 1u)
+
+static uint32_t track_engine(const nav_t *n) { return n->c->prj->trk[n->track].engine; }
+static const preset_bank_t *user_bank(const nav_t *n, uint32_t engine) { return n->user ? n->user(engine) : 0; }
+
+static void put_name(char *d, const char *s)   /* up to 8 characters, 0-terminated */
+{
+    uint32_t i;
+    for (i = 0; i < PRESET_NAME && s && s[i]; i++)
+        d[i] = s[i];
+    d[i] = 0;
+}
+
+/* SEL + PRESETS: the next (or previous) preset of the track's engine goes onto the track */
+static void browse(nav_t *n, int32_t det)
+{
+    core_t *c = n->c;
+    project_t *P = c->prj;
+    uint32_t eng = track_engine(n), cnt, f;
+    const preset_bank_t *ub = user_bank(n, eng);
+    int32_t i;
+    char name[PRESET_NAME + 1];
+    if (!n->sel_browsed && n->page == PAGE_SOUND)
+        n->bank[PAGE_SOUND] = n->sel_bank0;   /* the press of SEL stepped the bank: a browse puts it back */
+    n->sel_browsed = 1;
+    cnt = preset_count(eng, ub);
+    if (!cnt) {
+        say(n, "NO PRESETS", ENG_NAMES[eng < ENG_COUNT ? eng : 0]);
+        return;
+    }
+    i = n->preset_idx[n->track] == 0xFF ? (det > 0 ? -1 : (int32_t)cnt) : n->preset_idx[n->track];
+    i = nclamp(i + det, 0, (int32_t)cnt - 1);
+    if (eng == ENG_KIT) {
+        kit_preset_t k;
+        if (preset_get_kit(ub, (uint32_t)i, &k))
+            return;
+        f = core_lock(c);
+        preset_apply_kit(P, P->trk[n->track].kit, &k);
+        core_unlock(c, f);
+        put_name(name, k.name);
+    } else {
+        snd_preset_t sp;
+        if (preset_get_sound(eng, ub, (uint32_t)i, &sp))
+            return;
+        f = core_lock(c);
+        preset_apply_sound(P, n->track, &sp);
+        core_unlock(c, f);
+        put_name(name, sp.name);
+    }
+    n->preset_idx[n->track] = (uint8_t)i;
+    put_name(n->preset_name[n->track], name);
+    n->dirty = 1;
+    say(n, (uint32_t)i < preset_factory_count(eng) ? "PRESET" : "USER", name);
+}
+
+static void name_start(nav_t *n)      /* SEL + SAVE: name a user preset of the track's sound (or kit) */
+{
+    uint32_t eng = track_engine(n), i, slots = preset_user_slots(eng);
+    const preset_bank_t *ub = user_bank(n, eng);
+    const char *from = n->preset_name[n->track][0] ? n->preset_name[n->track] : ENG_NAMES[eng < ENG_COUNT ? eng : 0];
+    if (!slots) {
+        say(n, "NO PRESETS", ENG_NAMES[eng < ENG_COUNT ? eng : 0]);
+        return;
+    }
+    for (i = 0; i < PRESET_NAME; i++)
+        n->name[i] = ' ';
+    n->name[PRESET_NAME] = 0;
+    for (i = 0; i < PRESET_NAME && from[i]; i++)
+        n->name[i] = from[i];
+    n->name_slot = 0;
+    for (i = 0; i < slots; i++)        /* the first empty user slot, else the first */
+        if (!preset_user_name(ub, eng, i)) {
+            n->name_slot = (uint8_t)i;
+            break;
+        }
+    n->name_pos = 0;
+    n->mode = NM_NAME;
+}
+
+static int name_char(char ch)
+{
+    uint32_t i;
+    for (i = 0; i < NAME_NCHARS; i++)
+        if (NAME_CHARS[i] == ch)
+            return (int)i;
+    return 0;
+}
+
+static void mode_turn(nav_t *n, uint32_t enc, int32_t det)
+{
+    if (n->mode == NM_PROJECT) {
+        if (enc == EN_PRESET || enc == EN_K1)
+            n->prj_slot = (uint8_t)nclamp(n->prj_slot + det, 0, NAV_PRJ_SLOTS - 1);
+        else if (enc == EN_K2)
+            n->prj_action = (uint8_t)nclamp(n->prj_action + det, 0, PA_COUNT - 1);
+        return;
+    }
+    if (enc == EN_K1) {
+        n->name_pos = (uint8_t)nclamp(n->name_pos + det, 0, PRESET_NAME - 1);
+    } else if (enc == EN_K2) {
+        int32_t k = (name_char(n->name[n->name_pos]) + det) % (int32_t)NAME_NCHARS;
+        n->name[n->name_pos] = NAME_CHARS[k < 0 ? k + (int32_t)NAME_NCHARS : k];
+    } else if (enc == EN_K3 || enc == EN_PRESET) {
+        int32_t slots = (int32_t)preset_user_slots(track_engine(n));
+        n->name_slot = (uint8_t)nclamp(n->name_slot + det, 0, slots - 1);
+    }
+}
+
+static void slot_text(char *o, uint32_t slot) { two_digits(o, slot + 1u); }
+
+static void mode_cells(const nav_t *n, nav_cell_t out[4])
+{
+    char v[8];
+    uint32_t k;
+    for (k = 0; k < 4u; k++) {
+        out[k].label[0] = out[k].value[0] = 0;
+        out[k].used = 1;
+        out[k].locked = 0;
+    }
+    if (n->mode == NM_PROJECT) {
+        slot_text(v, n->prj_slot);
+        put_name(out[0].label, "SLOT"), put_name(out[0].value, v);
+        put_name(out[1].label, "DO"), put_name(out[1].value, PA_NAMES[n->prj_action % PA_COUNT]);
+        put_name(out[2].label, "SLOT IS"), put_name(out[2].value, n->prj_used >> n->prj_slot & 1u ? "USED" : "EMPTY");
+        slot_text(v, n->prj_cur);
+        put_name(out[3].label, "NOW"), put_name(out[3].value, v);
+        return;
+    }
+    params_int_text(n->name_pos + 1, v);
+    put_name(out[0].label, "PLACE"), put_name(out[0].value, v);
+    v[0] = n->name[n->name_pos] == ' ' ? '_' : n->name[n->name_pos], v[1] = 0;
+    put_name(out[1].label, "LETTER"), put_name(out[1].value, v);
+    slot_text(v, n->name_slot);
+    put_name(out[2].label, "SLOT"), put_name(out[2].value, v);
+    put_name(out[3].label, "SLOT IS");
+    put_name(out[3].value, preset_user_name(user_bank(n, track_engine(n)), track_engine(n), n->name_slot) ? "USED"
+                                                                                                         : "EMPTY");
+}
+
+int nav_mode_text(const nav_t *n, char *a, char *b)
+{
+    uint32_t i, k = 0;
+    char t[4];
+    a[0] = b[0] = 0;
+    if (n->mode == NM_PROJECT) {
+        slot_text(t, n->prj_slot);
+        for (i = 0; PA_NAMES[n->prj_action % PA_COUNT][i]; i++)
+            a[k++] = PA_NAMES[n->prj_action % PA_COUNT][i];
+        a[k++] = ' ', a[k++] = t[0], a[k++] = t[1], a[k] = 0;
+        put_name(b, "TAP SAVE");
+        return 1;
+    }
+    if (n->mode == NM_NAME) {
+        put_name(a, "NAME");
+        for (i = 0; i < PRESET_NAME; i++) {   /* the letter being changed in brackets */
+            if (i == n->name_pos)
+                b[k++] = '[';
+            b[k++] = n->name[i] == ' ' && i == n->name_pos ? '_' : n->name[i];
+            if (i == n->name_pos)
+                b[k++] = ']';
+        }
+        b[k] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+/* SAVE released after a tap: the mode's action, a mode, or a plain save */
+static void save_tap(nav_t *n)
+{
+    static const uint8_t WANT[PA_COUNT] = {NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR};
+    if (n->mode == NM_PROJECT) {
+        n->want = WANT[n->prj_action % PA_COUNT];
+        n->want_slot = n->prj_slot;
+        n->mode = NM_NONE;
+    } else if (n->mode == NM_NAME) {
+        uint32_t i = PRESET_NAME;
+        while (i > 0 && n->name[i - 1u] == ' ')   /* trailing spaces go */
+            n->name[--i] = 0;
+        if (!n->name[0])
+            put_name(n->name, "SOUND");
+        n->want = NW_PRESET_SAVE;
+        n->want_slot = n->name_slot;
+        n->mode = NM_NONE;
+    } else if (nav_home(n)) {
+        n->mode = NM_PROJECT;
+        n->prj_slot = n->prj_cur;
+        n->prj_action = PA_SAVE;
+    } else if (n->btn >> B_SEL & 1u) {
+        name_start(n);
+    } else {
+        n->want_save = 1;             /* a plain tap: the app saves the project, stopped only */
+    }
+}
+
 /* ------------------------------------------------------------------ cells --- */
 static void copy_txt(char *d, const char *s, uint32_t max)
 {
@@ -249,6 +469,10 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     char v[8];
     uint8_t steps[16];
     uint32_t nst = target_steps(n, steps);
+    if (n->mode) {
+        mode_cells(n, out);
+        return;
+    }
     for (k = 0; k < 4u; k++) {
         nav_slot_t s = nav_slot(n, k);
         nav_cell_t *c = &out[k];
@@ -513,6 +737,10 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
         int32_t e = clampi(t->engine + det, 0, ENG_COUNT - 1);
         if (e != t->engine && core_set_engine(c, n->track, (uint32_t)e))
             say(n, "2 KITS MAX", "");
+        else if (e != t->engine || n->preset_idx[n->track] != 0xFF) {
+            n->preset_idx[n->track] = 0xFF;   /* another engine: its own presets */
+            n->preset_name[n->track][0] = 0;
+        }
         n->sound[n->track] = 0;
         break;
     }
@@ -562,6 +790,14 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     nav_slot_t s;
     if (!det)
         return;
+    if (n->mode) {
+        mode_turn(n, enc, det);
+        return;
+    }
+    if (enc == EN_PRESET && (n->btn >> B_SEL & 1u)) {
+        browse(n, det);
+        return;
+    }
     switch (enc) {
     case EN_ALGO:
         n->track = (uint8_t)clampi(n->track + det, 0, GROOVE_TRACKS - 1);
@@ -583,6 +819,8 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     if (enc < EN_K1 || enc > EN_K4)
         return;
     s = nav_slot(n, enc - EN_K1);
+    if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN))
+        n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early) */
     switch (s.kind) {
     case NV_PARAM: turn_param(n, s.id, det); break;
     case NV_STEP: turn_step(n, s.id, det); break;
@@ -614,6 +852,12 @@ void nav_buttons(nav_t *n, uint32_t held)
     for (b = 0; b < NB; b++) {
         if (down >> b & 1u) {
             n->undo_armed = 1;
+            if (n->mode && (PAGE_OF[b] || b == B_HOME))
+                n->mode = NM_NONE;    /* a page or HOME leaves the picker / the naming */
+            if (b == B_SEL) {
+                n->sel_bank0 = n->bank[PAGE_SOUND];
+                n->sel_browsed = 0;
+            }
             if (PAGE_OF[b]) {
                 uint32_t pg = PAGE_OF[b] - 1u;
                 if (n->page == pg)
@@ -655,7 +899,7 @@ void nav_buttons(nav_t *n, uint32_t held)
             }
         }
         if ((up >> b & 1u) && b == B_SAVE && !n->save_used)
-            n->want_save = 1;         /* a tap of SAVE (not a SAVE + turn): the app saves, stopped only */
+            save_tap(n);              /* a tap of SAVE (not a SAVE + turn) */
     }
 }
 
@@ -687,6 +931,8 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
     uint8_t steps[16];
     uint32_t cnt = target_steps(n, steps);
     char t[4];
+    if (w >= 0 || bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR)
+        n->dirty = 1;                 /* (mutes and solos are saved with the project) */
     if (w >= 0 && w < 8) {
         core_toggle_mute(c, (uint32_t)w);
         two_digits(t, (uint32_t)w + 1u);
@@ -762,6 +1008,7 @@ static void play_note(nav_t *n, uint32_t key, uint32_t sound, uint32_t note, uin
         mark(n);
         st = core_record(c, n->track, sound, note, vel);
         if (st >= 0) {
+            n->dirty = 1;
             n->sel_step = (uint8_t)st;            /* the EDIT / ARP pages show what was just played in */
             n->key_rec[key] = (uint8_t)st;
             n->key_lane[key] = (uint8_t)core_lane(c, n->track, sound);
@@ -823,6 +1070,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         n->held &= (uint16_t)~(1u << w);
         if (!n->held_used && !nav_home(n)) {   /* a tap (no knob turned meanwhile): the trig on / off */
             mark(n);
+            n->dirty = 1;
             core_step_toggle(c, n->track, nav_lane(n), step, n->key_vel[key]);
         }
         if (!n->held)
@@ -848,7 +1096,8 @@ void nav_frame(nav_t *n)
             mark(n);
             if (is_kit(n))
                 sound = c->sel_sound;
-            core_record(c, n->track, sound, note, vel);
+            if (core_record(c, n->track, sound, note, vel) >= 0)
+                n->dirty = 1;
         }
 }
 
