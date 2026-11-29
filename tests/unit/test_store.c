@@ -164,13 +164,14 @@ static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 1: bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 1u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27192u);
+    /* the layout of PROJECT_VERSION 2: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 2u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27280u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 17u);
     CHECK(offsetof(project_t, seed) == 20u && offsetof(project_t, trk) == 24u && sizeof(track_t) == 232u);
-    CHECK(offsetof(project_t, ks) == 1880u && sizeof(ksound_t) == 32u && offsetof(project_t, bank_len) == 2584u);
-    CHECK(offsetof(project_t, bank) == 2616u && PROJFILE_HEAD_BYTES == 2616u);
+    CHECK(offsetof(project_t, ks) == 1880u && sizeof(ksound_t) == 32u && offsetof(project_t, fx) == 2584u);
+    CHECK(sizeof(project_fx_t) == 88u && offsetof(project_t, bank_len) == 2672u);
+    CHECK(offsetof(project_t, bank) == 2704u && PROJFILE_HEAD_BYTES == 2704u);
 
     busy_project();
     len = projfile_len(&F_prj);

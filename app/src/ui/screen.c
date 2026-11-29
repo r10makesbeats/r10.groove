@@ -4,7 +4,9 @@
  * about 77 ms over SPI; a 48-row strip about 15 ms). Part of the unity build: app.c includes this file after the
  * platform, so gfx.c's canvas (cv_*), fonts and text_w are in scope. Never in o2.
  *
- *   HEAD   y   0..23   dark strip: the title, CPU load (or a message for a moment)
+ *   HEAD   y   0..23   dark strip: the title, the measured CPU load and the render's estimate (per mille shown as
+ *                      a %, flashing when over a core), or a message for a moment
+ *   (MAIN shows a picklist instead while a choice of more than 3 is being turned: an insert's TYPE, grouped)
  *   MAIN   y  24..143  body bands + menu box: track, pattern, tempo, the page, the PLAY / REC lamps, the mutes
  *   STEPS  y 144..191  body bands + menu box: the page's 16 steps of the lane on the keys, the playhead
  *   KNOBS  y 192..239  dark strip: what K1..K4 edit, with their live values (a held step's lock in glow)
@@ -20,11 +22,14 @@ static const uint8_t STRIP_Y[STRIP_N] = {0, 24, 144, 192}, STRIP_H[STRIP_N] = {2
 typedef struct {                     /* everything the screen shows: a strip redraws when its part of this changes */
     /* head */
     int32_t cpu;
+    int32_t est;                     /* the render's estimated load, per mille of a core (core/mix.h) */
+    int32_t hot;                     /* the estimate is over a core and nothing is left to shed: shown in TH_HOT */
     char msg[2][24];                 /* a message in the header, or empty */
     /* main */
     int32_t bpm, playing, rec, track, pattern, queued, bank, nbanks, mute, solo, stepmode;
     char engine[8], sound[8], page[8];
     char preset[10];                 /* the preset the track last loaded (8 characters), or empty */
+    nav_pick_t pick;                 /* a picklist (pick.n 0: none) */
     /* steps */
     int32_t step;                    /* the playhead on this page (0..15) or -1 */
     int32_t sel;                     /* the selected step on this page or -1 */
@@ -38,7 +43,7 @@ typedef struct {                     /* everything the screen shows: a strip red
 static struct {
     uint16_t band[TH_BODY_BANDS][2][2];   /* body band colours: [band][dithered][shadowed] */
     uint16_t menu[4][2];                   /* menu box bands, plain and dithered */
-    uint16_t bevel_hi, bevel_lo, edge, cap, title, glow, text, muted, dim, lamp_on, lamp_off, voice2, voice3, black;
+    uint16_t bevel_hi, bevel_lo, edge, cap, title, glow, text, muted, dim, lamp_on, lamp_off, voice2, voice3, black, hot;
     screen_view_t shown;
     uint8_t dirty[STRIP_N];
 } scr;
@@ -71,6 +76,7 @@ static void screen_init(void)
     scr.voice2 = th_565(TH_VOICE2);
     scr.voice3 = th_565(TH_VOICE3);
     scr.black = th_565(0);
+    scr.hot = th_565(TH_HOT);
     for (b = 0; b < STRIP_N; b++)
         scr.dirty[b] = 1;
 }
@@ -157,11 +163,20 @@ static void draw_head(const screen_view_t *v)
         if (w2)
             cv_text(x + 6, 6, &FONT_XS, v->msg[1], scr.glow);
     } else {
+        char e[12];
+        int32_t est = v->est > 9999 ? 9999 : v->est, k;
         put_int(t, v->cpu > 999 ? 999 : v->cpu, 1);
+        put_int(e, est / 10, 1);          /* the estimate: per mille as a %, one decimal */
+        for (k = 0; e[k]; k++)
+            ;
+        e[k++] = '.', e[k++] = (char)('0' + est % 10), e[k++] = '%', e[k] = 0;
         {
             int32_t wv = text_w(&FONT_XS, t) + text_w(&FONT_XS, "%");
-            int32_t x = 232 - wv;
+            int32_t x = 232 - wv, we = text_w(&FONT_XS, e), xe;
             cv_text(x - 6 - text_w(&FONT_XS, "CPU"), 6, &FONT_XS, "CPU", scr.muted);
+            xe = x - 6 - text_w(&FONT_XS, "CPU") - 10 - we;
+            cv_text(xe - 6 - text_w(&FONT_XS, "EST"), 6, &FONT_XS, "EST", scr.muted);
+            cv_text(xe, 6, &FONT_XS, e, v->hot ? scr.hot : scr.text);
             x = cv_text(x, 6, &FONT_XS, t, scr.text);
             cv_text(x, 6, &FONT_XS, "%", scr.text);
         }
@@ -175,6 +190,22 @@ static void lamp(int32_t x, int32_t y, const char *word, int on)
     cv_text(x + (66 - text_w(&FONT_B, word)) / 2, y + 2, &FONT_B, word, on ? scr.lamp_on : scr.lamp_off);
 }
 
+/* the picklist: its title, then the rows (a group's name on the left where it starts), the chosen one in glow */
+static void draw_pick(const nav_pick_t *p, int32_t y0)
+{
+    int32_t i;
+    cv_text(16, 12, &FONT_XS, p->title, scr.muted);
+    for (i = 0; i < (int32_t)p->n; i++) {
+        int32_t y = 26 + i * 14, sel = i == p->sel;
+        if (p->group[i][0])
+            cv_text(16, y, &FONT_XS, p->group[i], scr.muted);
+        if (sel)
+            cv_text(104, y, &FONT_XS, ">", scr.glow);
+        cv_text(116, y, &FONT_XS, p->item[i], sel ? scr.glow : scr.text);
+    }
+    (void)y0;
+}
+
 static void draw_main(const screen_view_t *v)
 {
     char t[16];
@@ -182,6 +213,11 @@ static void draw_main(const screen_view_t *v)
     cv_begin(240, STRIP_H[STRIP_MAIN], scr.black);
     body_fill(0, 0, 240, STRIP_H[STRIP_MAIN], y0, 0);
     menu_box(8, 8, 224, 102, y0);
+    if (v->pick.n) {
+        draw_pick(&v->pick, y0);
+        cv_blit(0, (uint32_t)y0);
+        return;
+    }
     /* the track: its number and engine, the kit sound on the keys */
     cv_text(16, 12, &FONT_XS, "TRACK", scr.muted);
     if (v->preset[0])
@@ -303,7 +339,15 @@ static void screen_draw(const screen_view_t *v, int force)
     for (k = 0; k < 4u; k++)
         kn |= str_ne(v->klabel[k], s->klabel[k]) || str_ne(v->kvalue[k], s->kvalue[k]) || v->kused[k] != s->kused[k]
             || v->klocked[k] != s->klocked[k];
-    if (force || v->cpu != s->cpu || str_ne(v->msg[0], s->msg[0]) || str_ne(v->msg[1], s->msg[1]))
+    {
+        int pk = v->pick.n != s->pick.n || v->pick.sel != s->pick.sel || str_ne(v->pick.title, s->pick.title);
+        for (k = 0; k < v->pick.n && !pk; k++)
+            pk = str_ne(v->pick.item[k], s->pick.item[k]) || str_ne(v->pick.group[k], s->pick.group[k]);
+        if (pk)
+            scr.dirty[STRIP_MAIN] = 1;
+    }
+    if (force || v->cpu != s->cpu || v->est != s->est || v->hot != s->hot || str_ne(v->msg[0], s->msg[0])
+        || str_ne(v->msg[1], s->msg[1]))
         scr.dirty[STRIP_HEAD] = 1;
     if (force || v->bpm != s->bpm || v->playing != s->playing || v->rec != s->rec || v->track != s->track
         || v->pattern != s->pattern || v->queued != s->queued || v->bank != s->bank || v->nbanks != s->nbanks

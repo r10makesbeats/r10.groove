@@ -1,0 +1,308 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The mix (core/mix.c): an insert changes only its own track; a send reaches the master and dies with a muted
+ * track; the limiter's ceiling holds on a loud full mix; DUCK keyed from the kick dips the bass on the kick's hits;
+ * the FX state survives a save and a load; the step-FX lane records a punch-in and plays it back; the CPU estimate
+ * counts the FX. */
+#include <string.h>
+#include "t.h"
+#include "fixture.h"
+#include "store/projfile.h"
+#include "engines/kit.h"
+
+#define TRK_KIT 0u
+#define TRK_BASS 1u
+#define TRK_KEYS 2u
+#define TRK_VA 3u
+#define TRK_FM 4u
+static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+static float grv_keep[GROOVE_BLOCK];
+
+static float render(uint32_t frames)  /* the master's peak over the frames */
+{
+    float pk = 0.0f;
+    while (frames) {
+        uint32_t n = frames < GROOVE_BLOCK ? frames : GROOVE_BLOCK, i;
+        core_render(&F_core, L, R, n);
+        for (i = 0; i < n; i++) {
+            float a = L[i] < 0.0f ? -L[i] : L[i], b = R[i] < 0.0f ? -R[i] : R[i];
+            pk = a > pk ? a : pk;
+            pk = b > pk ? b : pk;
+        }
+        frames -= n;
+    }
+    return pk;
+}
+
+static void setp(uint32_t t, uint32_t pid, int32_t v) { project_set_base(&F_prj, t, 0, pid, v); }
+static uint32_t ms(uint32_t m) { return (uint32_t)((float)m * 0.001f * GROOVE_SR); }
+
+/* the same two held notes on VA and FM2; CRUSH on the VA in the second run: the FM2's buffer is the same */
+static void t_insert_own_track(void)
+{
+    uint32_t i, same = 1, moved = 0;
+    float va_a[GROOVE_BLOCK];
+    for (i = 0; i < 2u; i++) {
+        uint32_t k;
+        fx_reset();
+        if (i) {
+            project_set_insert(&F_prj, TRK_VA, 0, FX_CRUSH);
+            setp(TRK_VA, PID_INS1 + 1u + CR_BITS, 3);
+        }
+        core_live(&F_core, TRK_VA, 0, 57, 100);
+        core_live(&F_core, TRK_FM, 0, 64, 100);
+        render(ms(200));
+        for (k = 0; k < GROOVE_BLOCK; k++) {
+            if (!i) {
+                grv_keep[k] = F_core.bufs->trk[TRK_FM][k];
+                va_a[k] = F_core.bufs->trk[TRK_VA][k];
+            } else {
+                same &= grv_keep[k] == F_core.bufs->trk[TRK_FM][k];
+                moved |= va_a[k] != F_core.bufs->trk[TRK_VA][k];
+            }
+        }
+        if (i)
+            CHECK(F_core.mix.ins_gmin[TRK_FM] == 1.0f && F_core.mix.fx_pm > fxm_cost_pm(&F_core.mix.mst));
+    }
+    CHECK(same && moved);
+}
+
+/* a reverb send on the keys: the tail outlives the voice; without it the master is silent once the voice ends;
+ * muted, the track sends nothing */
+static void t_sends(void)
+{
+    float with, without;
+    fx_reset();
+    setp(TRK_KEYS, PID_SEND_B, 100);
+    core_live(&F_core, TRK_KEYS, 0, 60, 110);
+    render(ms(150));
+    core_live(&F_core, TRK_KEYS, 0, 60, 0);
+    render(ms(900));                  /* the voice has ended (KEYS release) */
+    mix_meter_reset(&F_core.mix);
+    with = render(ms(100));
+    CHECK(vpool_voices(&F_core.vp) == 0u && with > 1e-4f);
+    fx_reset();
+    core_live(&F_core, TRK_KEYS, 0, 60, 110);
+    render(ms(150));
+    core_live(&F_core, TRK_KEYS, 0, 60, 0);
+    render(ms(900));
+    without = render(ms(100));
+    CHECK(without < 1e-6f && F_core.mix.send_in[1] == 0.0f);
+    /* a delay send on a pattern track: it reaches the bus; muted, nothing does */
+    fx_reset();
+    setp(TRK_BASS, PID_SEND_A, 120);
+    fx_trig(TRK_BASS, 0, 110);
+    fx_trig(TRK_BASS, 4, 110);
+    fx_play();
+    render(ms(600));
+    CHECK(F_core.mix.send_in[0] > 1e-3f);
+    fx_reset();
+    setp(TRK_BASS, PID_SEND_A, 120);
+    fx_trig(TRK_BASS, 0, 110);
+    fx_trig(TRK_BASS, 4, 110);
+    F_core.seq.mute = 1u << TRK_BASS;
+    fx_play();
+    render(ms(600));
+    CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.trk_peak[TRK_BASS] == 0.0f);
+}
+
+/* every track loud, saturated, both sends up: the limiter's ceiling holds (and a lower one too) */
+static void t_limiter(void)
+{
+    uint32_t t, k, pass;
+    for (pass = 0; pass < 2u; pass++) {
+        float ceil = pass ? 0.5012f : 0.8913f, pk;   /* -6 dB, -1 dB (the default) */
+        fx_reset();
+        if (pass)
+            F_prj.fx.mst[MST_CEIL] = -6;
+        for (t = 0; t < 7u; t++) {
+            setp(t, PID_VOL, 127);
+            setp(t, PID_SEND_A, 127);
+            setp(t, PID_SEND_B, 127);
+            project_set_insert(&F_prj, t, 0, FX_SAT);
+            setp(t, PID_INS1 + 1u + SAT_DRIVE, 100);
+            setp(t, PID_INS1 + 1u + SAT_LEVEL, 12);
+        }
+        F_prj.fx.dly[DLY_FDBK] = 100;
+        for (k = 0; k < GROOVE_KIT_SOUNDS; k++)
+            fx_trig(project_lane0(&F_prj, TRK_KIT) + k, 0, 127);
+        for (t = 1; t < 7u; t++) {
+            fx_trig(t, 0, 127);
+            fx_trig(t, 8, 127);
+        }
+        fx_play();
+        pk = render(ms(2000));
+        CHECK(pk <= ceil + 1e-4f && pk > 0.5f * ceil);
+    }
+}
+
+/* DUCK on a sustained track (the VA), keyed (its default) from kit 1's kick: low just after each kick, back up
+ * between them */
+static void t_duck(void)
+{
+    uint32_t b, kick, hit_blocks = 0, low_hits = 0, mid = 0, high_mid = 0;
+    float beat;
+    fx_reset();
+    kick = project_lane0(&F_prj, TRK_KIT);
+    project_set_insert(&F_prj, TRK_VA, 0, FX_DUCK);
+    CHECK(project_base(&F_prj, TRK_VA, 0, PID_INS1 + 1u + DUCK_SOURCE) == 1 + (int)GROOVE_TRACKS);
+    fx_trig(kick, 0, 110);
+    fx_trig(kick, 4, 110);
+    fx_trig(kick, 8, 110);
+    fx_trig(kick, 12, 110);
+    core_live(&F_core, TRK_VA, 0, 52, 100);
+    fx_play();
+    beat = 4.0f * fx_spp();
+    for (b = 0; b < 344u; b++) {      /* 2 s: 4 kicks */
+        float at = (float)(b * GROOVE_BLOCK), pos = at - (float)(uint32_t)(at / beat) * beat;
+        mix_meter_reset(&F_core.mix);
+        render(GROOVE_BLOCK);
+        if (b < 4u)
+            continue;
+        if (pos < 520.0f) {                     /* up to 12 ms after a kick */
+            hit_blocks++;
+            low_hits += F_core.mix.ins_gmin[TRK_VA] < 0.6f;
+        } else if (pos > 0.5f * beat && pos < 0.75f * beat) {   /* half way to the next */
+            mid++;
+            high_mid += F_core.mix.ins_gmin[TRK_VA] > 0.85f;
+        }
+    }
+    CHECK(hit_blocks > 4u && low_hits * 10u >= hit_blocks * 7u && mid > 30u && high_mid * 10u >= mid * 9u);
+}
+
+/* the FX state through a save and a load: a project's bytes, read back */
+static uint8_t grv_blob[sizeof(project_t)];
+static project_t grv_p2;
+static void t_save_load(void)
+{
+    uint32_t len, i;
+    pattern_t *p;
+    fx_reset();
+    project_set_insert(&F_prj, TRK_KIT, 0, FX_CRUSH);
+    setp(TRK_KIT, PID_INS1 + 1u + CR_BITS, 5);
+    project_set_insert(&F_prj, TRK_KEYS, 1, FX_CHORUS);
+    setp(TRK_KEYS, PID_SEND_B, 40);
+    setp(TRK_KEYS, PID_PAN, -20);
+    F_prj.fx.dly[DLY_TIME] = DLY_1_4;
+    F_prj.fx.rev[REV_DECAY] = 77;
+    F_prj.fx.mst[MST_CEIL] = -3;
+    project_set_insert(&F_prj, GROOVE_TRACKS, 1, FX_TAPE);
+    F_prj.fx.mins[1][1 + TAPE_WOW] = 66;
+    F_prj.fx.pin_target = 3;
+    p = fx_pat();
+    p->sfx[5].len = 8, p->sfx[5].a = 10, p->sfx[5].b = 200, p->sfx[5].id = FXP_TAPESTOP + 1u;
+    CHECK(core_commit(&F_core) == 0);
+    len = projfile_len(&F_prj);
+    memcpy(grv_blob, &F_prj, len);
+    memset(&grv_p2, 0x5A, sizeof grv_p2);
+    CHECK(projfile_read(&grv_p2, grv_blob, len) == 0);
+    CHECK(!memcmp(&grv_p2.fx, &F_prj.fx, sizeof F_prj.fx));
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        CHECK(!memcmp(grv_p2.trk[i].p, F_prj.trk[i].p, sizeof F_prj.trk[i].p));
+    CHECK(grv_p2.trk[TRK_KEYS].p[PID_INS2] == FX_CHORUS && grv_p2.fx.mins[1][0] == FX_TAPE);
+    /* the lane, through the bank */
+    F_prj = grv_p2;
+    core_reload(&F_core);
+    p = fx_pat();
+    CHECK(p->sfx[5].id == FXP_TAPESTOP + 1u && p->sfx[5].len == 8u && p->sfx[5].b == 200u
+          && pattern_sfx_count(p) == 1u);
+    CHECK(F_core.bufs != 0 && F_core.mix.buf != 0);   /* (a reload keeps the FX memory) */
+}
+
+/* REC on and playing: a punch-in held for 2 steps goes into the lane at its step; the next pass plays it back */
+static void t_step_lane(void)
+{
+    pattern_t *p;
+    float spp;
+    uint32_t i, seen = 0, gone = 0;
+    fx_reset();
+    fx_trig(project_lane0(&F_prj, TRK_KIT), 0, 100);
+    fx_trig(project_lane0(&F_prj, TRK_KIT) + 1u, 4, 100);
+    fx_play();
+    spp = fx_spp();
+    render((uint32_t)(4.0f * spp));   /* (step 4 sounding) */
+    core_punch(&F_core, FXP_STUTTER, 1, 1);
+    render(GROOVE_BLOCK);
+    CHECK(fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u);
+    render((uint32_t)(2.0f * spp) - GROOVE_BLOCK);
+    core_punch(&F_core, FXP_STUTTER, 0, 1);
+    p = fx_pat();
+    CHECK(p->sfx[4].id == FXP_STUTTER + 1u && p->sfx[4].len >= 7u && p->sfx[4].len <= 9u);
+    render(ms(100));
+    CHECK(!(fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u));
+    /* the next pass (24 steps from step 6): engaged on step 4, let go 2 steps later */
+    for (i = 0; i < 24u * 8u; i++) {
+        uint32_t st;
+        render((uint32_t)(spp / 8.0f));
+        st = F_core.seq.now_pstep % 16u;
+        if (st == 5u && (fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u))
+            seen = 1;
+        if (seen && st == 8u && !(fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u))
+            gone = 1;
+    }
+    CHECK(seen && gone);
+    /* REC off: a punch-in plays but writes nothing; the lane clears */
+    core_sfx_clear(&F_core);
+    core_punch(&F_core, FXP_CRUSH, 1, 0);
+    render(GROOVE_BLOCK);
+    core_punch(&F_core, FXP_CRUSH, 0, 0);
+    CHECK(pattern_sfx_count(fx_pat()) == 0u);
+    /* packing keeps it */
+    {
+        static uint8_t pk[GROOVE_UNDO_BYTES];
+        static pattern_t q;
+        int n;
+        p = fx_pat();
+        p->sfx[63].len = 255, p->sfx[63].a = 1, p->sfx[63].b = 2, p->sfx[63].id = FXP_ROLL + 1u;
+        n = pattern_pack(p, pk, sizeof pk);
+        CHECK(n == pattern_packed_size(p) && pattern_unpack(&q, pk, (uint32_t)n) == 0);
+        CHECK(q.sfx[63].id == FXP_ROLL + 1u && q.sfx[63].len == 255u && pattern_sfx_count(&q) == 1u);
+    }
+}
+
+/* the punch-ins on a track: the target track's buffer is the one that goes stereo, the master's untouched */
+static void t_target(void)
+{
+    fx_reset();
+    F_prj.fx.pin_target = 1u + TRK_KEYS;
+    core_live(&F_core, TRK_KEYS, 0, 60, 110);
+    render(ms(100));
+    core_punch(&F_core, FXP_CHOP, 1, 0);
+    render(ms(300));
+    CHECK(fxp_sounding(&F_core.mix.pin) >> FXP_CHOP & 1u);
+    core_punch(&F_core, FXP_CHOP, 0, 0);
+    render(ms(100));
+    CHECK(!(fxp_sounding(&F_core.mix.pin) >> FXP_CHOP & 1u));
+}
+
+/* the governor: an estimate over a core sheds released voices */
+static void t_governor(void)
+{
+    uint32_t t;
+    fx_reset();
+    for (t = 0; t < 7u; t++) {
+        project_set_insert(&F_prj, t, 0, FX_TAPE);
+        project_set_insert(&F_prj, t, 1, FX_CHORUS);
+    }
+    F_prj.fx.mins[0][0] = FX_TAPE;
+    for (t = 0; t < 4u; t++)
+        core_live(&F_core, TRK_KEYS, 0, 50u + t, 100);
+    render(ms(50));
+    for (t = 0; t < 4u; t++)
+        core_live(&F_core, TRK_KEYS, 0, 50u + t, 0);
+    core_overload(&F_core);           /* the platform says the render ran long */
+    render(ms(30));
+    CHECK(F_core.vp.sheds > 0u && F_core.mix.total_pm > F_core.mix.fx_pm);
+}
+
+void test_mix(void)
+{
+    t_insert_own_track();
+    t_sends();
+    t_limiter();
+    t_duck();
+    t_save_load();
+    t_step_lane();
+    t_target();
+    t_governor();
+}

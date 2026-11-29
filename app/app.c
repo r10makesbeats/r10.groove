@@ -47,12 +47,16 @@ static core_t core PLAT_POOL;
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u] PLAT_POOL;   /* the BASS strings */
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u] PLAT_POOL;   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u] PLAT_POOL;
+static uint32_t fx_mem[MIX_MEM_BYTES / 4u] PLAT_POOL;   /* the FX lines: delay, reverb, punch-in capture, inserts */
+static mix_bufs_t grv_mixbuf;                 /* the mix's block buffers (15 KB): .bss, beside the render's own */
 static nav_t nav;
 
 /* ------------------------------------------------------------------ render --- */
 static float bufl[APP_BLOCK], bufr[APP_BLOCK];
 static float gain_now;                        /* glides to MASTER: no step at a block's edge */
 
+/* MASTER is the volume after the limiter (core/mix.h): the limiter always sees the same mix, and the output never
+ * passes its ceiling (MASTER at most unity) */
 static void grv_render_block(int32_t *lr, uint32_t n, float gain)
 {
     uint32_t i;
@@ -84,6 +88,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         n -= m;
     }
 }
+
+void app_overload(void) { core_overload(&core); }   /* (APP_OVERLOAD: the render took over 90 % of its time) */
 
 void app_panic(void)
 {
@@ -159,6 +165,7 @@ void app_init(void)
     jstore_scan(&grv_pre_js);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
+    core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
     r = grv_load(set.slot);
     if (r == -1 || r == -2)                  /* nothing saved there (or another version's): the starter project */
         grv_factory();
@@ -175,7 +182,7 @@ static struct {
     uint32_t msg_until;
     uint32_t keys;
     uint32_t cpu_at;                     /* the CPU readout's last update (4 a second) */
-    int32_t cpu;
+    int32_t cpu, est, hot;               /* measured %, the estimate (per mille), flashing over a core */
     uint8_t redraw_all;
 } ui;
 
@@ -409,14 +416,20 @@ static void view(screen_view_t *v)
     uint32_t lane = nav_lane(&nav), i, ph;
     nav_cell_t cells[4];
     v->cpu = ui.cpu;
+    v->est = ui.est;
+    v->hot = ui.hot;
     v->msg[0][0] = v->msg[1][0] = 0;
     if (ui.msg_until)
         for (i = 0; i < 24u; i++) {
             v->msg[0][i] = ui.msg[0][i];
             v->msg[1][i] = ui.msg[1][i];
         }
-    else
+    else if (nav.fx_held) {                 /* the punch-in layer: where the punch-ins play */
+        copy8(v->msg[0], "PUNCH");
+        nav_target_text(&nav, v->msg[1]);
+    } else
         nav_mode_text(&nav, v->msg[0], v->msg[1]);   /* the picker / the naming: what SAVE will do */
+    nav_pick(&nav, &v->pick);
     v->bpm = prj.clock == CLOCK_EXT && core.seq.ext_bpm > 0.0f ? (int32_t)(core.seq.ext_bpm + 0.5f) : prj.bpm;
     v->playing = core.seq.tp.playing;
     v->rec = nav.rec;
@@ -470,6 +483,8 @@ void app_frame(void)
     if (now - ui.cpu_at >= 250u) {
         ui.cpu_at = now;
         ui.cpu = (int32_t)plat_cpu_pct();
+        ui.est = core.mix.total_pm;
+        ui.hot = core.mix.over ? !ui.hot : 0;   /* over a core with nothing left to shed: it flashes */
     }
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
@@ -551,6 +566,34 @@ int app_expect(const char *what, int *got)
         *got = (int)pattern_lock_count(p, lane, atoi(what + 5) - 1);
     else if (!strncmp(what, "vel", 3) && what[3])
         *got = pattern_step_c(p, lane, (uint32_t)atoi(what + 3) - 1u)->vel;
+    else if (!strcmp(what, "fx_pm"))         /* the FX's estimated load, per mille of one core */
+        *got = (int)core.mix.fx_pm;
+    else if (!strcmp(what, "cpu_total"))     /* the whole render's estimate (voices + FX + the machine) */
+        *got = (int)core.mix.total_pm;
+    else if (!strcmp(what, "pin"))           /* a bit per punch-in sounding */
+        *got = (int)fxp_sounding(&core.mix.pin);
+    else if (!strcmp(what, "target"))        /* the punch-ins' target: 0 the master, 1..8 a track */
+        *got = prj.fx.pin_target;
+    else if (!strcmp(what, "sfx"))           /* step-FX entries in the playing pattern */
+        *got = (int)pattern_sfx_count(p);
+    else if (!strcmp(what, "lane_hits"))     /* punch-ins the step-FX lane played */
+        *got = (int)core.mix.lane_hits;
+    else if (!strcmp(what, "meterreset")) {  /* (always 0) the mix's meters start over */
+        mix_meter_reset(&core.mix);
+        *got = 0;
+    } else if (!strncmp(what, "insgain", 7) && what[7])   /* insgainN: track N's lowest insert gain since, % */
+        *got = (int)(core.mix.ins_gmin[(atoi(what + 7) - 1) & 7] * 100.0f + 0.5f);
+    else if (!strncmp(what, "trkpeak", 7) && what[7])     /* trkpeakN: track N's peak out since, % of full scale */
+        *got = (int)(core.mix.trk_peak[(atoi(what + 7) - 1) & 7] * 100.0f + 0.5f);
+    else if (!strncmp(what, "sendin", 6) && what[6])      /* sendinA / sendinB: the bus's input peak since, % */
+        *got = (int)(core.mix.send_in[what[6] == 'B'] * 100.0f + 0.5f);
+    else if (!strcmp(what, "outpeak"))       /* the master's peak after the limiter since, % */
+        *got = (int)(core.mix.out_peak * 100.0f + 0.5f);
+    else if (!strcmp(what, "pick")) {        /* rows of the picklist on screen (0: none) */
+        nav_pick_t pk;
+        nav_pick(&nav, &pk);
+        *got = pk.n;
+    }
     else if (!strcmp(what, "cv_cuts"))       /* canvases asked taller than the canvas (gfx.c): must stay 0 */
         *got = (int)cv_cuts;
     else

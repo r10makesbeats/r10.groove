@@ -1,0 +1,27 @@
+# REC-record a punch-in (FX held, white 2: TAPE STOP) into the step-FX lane while playing; the next pass plays it
+# back from the lane; FX + black 7 clears the lane
+wait 600
+tap REC
+tap PLAY
+wait 600
+press FX
+key w1 down
+wait 250
+key w1 up
+release FX
+wait 30
+expect sfx 1
+expect lane_hits 0
+# 16 steps at 120 BPM: 2 s a pass
+wait 2200
+expect lane_hits >0
+shot lane_playing.png
+tap REC
+press FX
+tapkey b6
+release FX
+wait 30
+expect sfx 0
+expect dirty 1
+tap PLAY
+wait 30

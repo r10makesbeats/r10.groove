@@ -92,6 +92,22 @@ void pattern_clear(pattern_t *p)
         }
     for (s = 0; s < GROOVE_LOCKS; s++)
         p->lock[s] = 0;
+    pattern_sfx_clear(p);
+}
+
+void pattern_sfx_clear(pattern_t *p)
+{
+    uint32_t s;
+    for (s = 0; s < GROOVE_MAX_STEPS; s++)
+        p->sfx[s].id = p->sfx[s].len = p->sfx[s].a = p->sfx[s].b = 0;
+}
+
+uint32_t pattern_sfx_count(const pattern_t *p)
+{
+    uint32_t s, n = 0;
+    for (s = 0; s < GROOVE_MAX_STEPS; s++)
+        n += p->sfx[s].id != 0u;
+    return n;
 }
 
 step_t *pattern_step(pattern_t *p, uint32_t lane, uint32_t step)
@@ -311,10 +327,12 @@ int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t 
 }
 
 /* ---------------------------------------------------------------- packing --- */
-/* header: 'G' 'P' version 0, size (u16), nlock (u16), rsv (u16), 8 x ptrack_t, the lane mask (u32);
+/* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), 8 x ptrack_t, the lane mask (u32);
  * then per lane in the mask: 8 bytes of step mask, then each step in it (8 bytes, + 4 notes on a melodic lane);
- * then the locks, 4 bytes each (little-endian) */
+ * then the locks, 4 bytes each (little-endian); then the step-FX entries, 5 bytes each (step, id, len, a, b) */
 #define HDR 44u
+#define SFX_BYTES 5u
+#define SFX_IDS 16u                   /* (fx/fx.h FXP_COUNT: the ids a lane may hold) */
 
 static void put16(uint8_t *o, uint32_t v) { o[0] = (uint8_t)v, o[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *o, uint32_t v) { put16(o, v), put16(o + 2, v >> 16); }
@@ -333,7 +351,7 @@ static int lane_step_used(const pattern_t *p, uint32_t l, uint32_t s)
 
 int pattern_packed_size(const pattern_t *p)
 {
-    uint32_t n = HDR + 4u * p->nlock, l, s, any;
+    uint32_t n = HDR + 4u * p->nlock + SFX_BYTES * pattern_sfx_count(p), l, s, any;
     for (l = 0; l < GROOVE_LANES; l++) {
         for (s = 0, any = 0; s < GROOVE_MAX_STEPS; s++)
             if (lane_step_used(p, l, s)) {
@@ -352,7 +370,7 @@ int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
         return -1;
     out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION, out[3] = 0;
     put16(out + 6, p->nlock);
-    put16(out + 8, 0);
+    put16(out + 8, pattern_sfx_count(p));
     for (l = 0; l < GROOVE_TRACKS; l++) {
         out[10 + 4 * l] = p->trk[l].len;
         out[11 + 4 * l] = p->trk[l].swing;
@@ -392,6 +410,13 @@ int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
         return -1;
     for (i = 0; i < p->nlock; i++, pos += 4u)
         put32(out + pos, p->lock[i]);
+    if (pos + SFX_BYTES * pattern_sfx_count(p) > max)
+        return -1;
+    for (s = 0; s < GROOVE_MAX_STEPS; s++)
+        if (p->sfx[s].id) {
+            out[pos++] = (uint8_t)s, out[pos++] = p->sfx[s].id, out[pos++] = p->sfx[s].len;
+            out[pos++] = p->sfx[s].a, out[pos++] = p->sfx[s].b;
+        }
     put16(out + 4, pos);
     return (int)pos;
 }
@@ -410,11 +435,12 @@ uint32_t pattern_pack_empty(uint8_t *out)
 
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
 {
-    uint32_t pos = HDR, l, s, k, lanes, nlock, i, prev = 0;
+    uint32_t pos = HDR, l, s, k, lanes, nlock, nsfx, i, prev = 0;
     pattern_clear(p);
     if (len < HDR || in[0] != 'G' || in[1] != 'P' || in[2] != PATTERN_VERSION || get16(in + 4) != len)
         return -1;
     nlock = get16(in + 6);
+    nsfx = get16(in + 8);
     lanes = get32(in + 40);
     if (nlock > GROOVE_LOCKS || (GROOVE_LANES < 32u && lanes >> GROOVE_LANES))
         goto bad;
@@ -456,7 +482,7 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
                 }
         }
     }
-    if (pos + 4u * nlock != len)
+    if (nsfx > GROOVE_MAX_STEPS || pos + 4u * nlock + SFX_BYTES * nsfx != len)
         goto bad;
     for (i = 0; i < nlock; i++, pos += 4u) {
         uint32_t e = get32(in + pos);
@@ -464,6 +490,15 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
             goto bad;
         prev = LOCK_KEY(e);
         p->lock[i] = e;
+    }
+    for (i = 0; i < nsfx; i++, pos += SFX_BYTES) {
+        sfx_t *e;
+        if (in[pos] >= GROOVE_MAX_STEPS || !in[pos + 1] || in[pos + 1] > SFX_IDS || !in[pos + 2]
+            || p->sfx[in[pos]].id)
+            goto bad;
+        e = &p->sfx[in[pos]];
+        e->len = in[pos + 2], e->a = in[pos + 3], e->b = in[pos + 4];
+        e->id = in[pos + 1];
     }
     p->nlock = (uint16_t)nlock;
     for (i = 0; i < nlock; i++)

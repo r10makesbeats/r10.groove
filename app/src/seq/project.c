@@ -2,6 +2,10 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "project.h"
 #include "../engines/engine.h"
+#include "../fx/fx.h"
+
+typedef char grv_prj_fx_counts[PRJ_DLY_N == DLY_N && PRJ_REV_N == REV_N && PRJ_MST_N == MST_N
+                               && PRJ_MINS_N == 1u + FXI_NPARAMS ? 1 : -1];
 
 const char *const SCALE_NAMES[SCALE_COUNT] = {"OFF", "MAJOR", "MINOR", "DORIAN", "PHRYG", "MIXO", "HMINOR",
                                               "MPENTA", "PENTA", "BLUES"};
@@ -139,6 +143,55 @@ void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t m
     p->ks[slot][sound].p[KP_MODEL - PID_DRUM] = (int16_t)sel.drum;
 }
 
+void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t type)
+{
+    uint32_t i;
+    int16_t *v;
+    if (type >= FX_INSERT_COUNT)
+        type = FX_NONE;
+    v = track >= GROOVE_TRACKS ? p->fx.mins[slot & 1u] : &p->trk[track & 7u].p[slot ? PID_INS2 : PID_INS1];
+    v[0] = (int16_t)type;
+    for (i = 1; i < PRJ_MINS_N; i++)  /* the values the type does not have rest at 0 */
+        v[i] = (int16_t)(i < FXI_COUNT[type] ? FXI_PARAMS[type][i].def : 0);
+}
+
+void project_fx_defaults(project_t *p)
+{
+    uint32_t i;
+    for (i = 0; i < DLY_N; i++)
+        p->fx.dly[i] = FXD_PARAMS[i].def;
+    for (i = 0; i < REV_N; i++)
+        p->fx.rev[i] = FXR_PARAMS[i].def;
+    for (i = 0; i < MST_N; i++)
+        p->fx.mst[i] = FXM_PARAMS[i].def;
+    project_set_insert(p, GROOVE_TRACKS, 0, FX_NONE);
+    project_set_insert(p, GROOVE_TRACKS, 1, FX_NONE);
+    p->fx.pin_target = PRJ_PIN_MASTER;
+    p->fx.rsv = 0;
+}
+
+static int16_t clamp_def(const param_def_t *d, int32_t v) { return (int16_t)params_clamp(d, v); }
+
+static void clamp_fx(project_t *p)
+{
+    uint32_t i, s;
+    for (i = 0; i < DLY_N; i++)
+        p->fx.dly[i] = clamp_def(&FXD_PARAMS[i], p->fx.dly[i]);
+    for (i = 0; i < REV_N; i++)
+        p->fx.rev[i] = clamp_def(&FXR_PARAMS[i], p->fx.rev[i]);
+    for (i = 0; i < MST_N; i++)
+        p->fx.mst[i] = clamp_def(&FXM_PARAMS[i], p->fx.mst[i]);
+    for (s = 0; s < 2u; s++) {
+        int16_t *v = p->fx.mins[s];
+        uint32_t t = v[0] >= 0 && v[0] < FX_INSERT_COUNT ? (uint32_t)v[0] : FX_NONE;
+        v[0] = (int16_t)t;
+        for (i = 1; i < PRJ_MINS_N; i++)
+            v[i] = (int16_t)(i < FXI_COUNT[t] ? clamp_def(&FXI_PARAMS[t][i], v[i]) : 0);
+    }
+    if (p->fx.pin_target > GROOVE_TRACKS)
+        p->fx.pin_target = PRJ_PIN_MASTER;
+}
+
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
 {
     track_t *t = &p->trk[track & 7u];
@@ -198,6 +251,7 @@ void project_defaults(project_t *p)
     for (s = 0; s < GROOVE_KIT_SLOTS; s++)
         for (i = 0; i < GROOVE_KIT_SOUNDS; i++)
             project_reset_sound(p, s, i, KIT_DEFAULT_MODELS[i]);
+    project_fx_defaults(p);
     /* every bank entry: an empty pattern */
     for (i = 0; i < GROOVE_PATTERNS; i++)
         project_bank_put(p, i, empty, sizeof empty);
@@ -281,6 +335,7 @@ int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t l
 void project_clamp(project_t *p)
 {
     uint32_t t, s, id;
+    clamp_fx(p);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         param_sel_t sel = project_sel(p, t, 0);
         for (id = 0; id < PID_TRACK_COUNT; id++) {

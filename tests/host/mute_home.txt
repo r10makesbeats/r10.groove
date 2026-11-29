@@ -9,7 +9,8 @@ tapkey w1
 tapkey w2
 wait 20
 release HOME
-wait 300
+# (the keys' reverb send rings out first)
+wait 1500
 expect mute 127
 peakreset
 wav muted.wav

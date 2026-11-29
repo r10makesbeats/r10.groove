@@ -13,8 +13,9 @@
  * over VPOOL_CHOKE_MS.
  *
  * Each voice: the engine (engines/engine.h), then the SVF (LP / BP / HP; cutoff, resonance, key tracking,
- * velocity, and its own ADSR with a +- amount), then the amp ADSR times the velocity, then volume and pan (track
- * and kit sound). A kit voice's amp ADSR is one-shot (the note-off does not release it: a drum model ends itself;
+ * velocity, and its own ADSR with a +- amount), then the amp ADSR times the velocity, then a kit sound's own level,
+ * pan and sends; it adds into its track's buffer (vpool_bus_t: mono, or a kit track's stereo pair once a panned
+ * sound plays), and the core's mix runs the track's inserts, volume, pan and sends after that. A kit voice's amp ADSR is one-shot (the note-off does not release it: a drum model ends itself;
  * A D S still shape the hit). The filter is bypassed while it would do nothing (LP, open, no resonance), and warms
  * up on the input when it comes in, so kit voices stay cheap and an opening filter does not click.
  *
@@ -46,7 +47,8 @@ typedef struct {
     uint32_t age;
     env_t aenv, fenv;
     float amp, damp;                  /* amp envelope x velocity, and its step a frame over the tick */
-    float gl, gr, dgl, dgr;           /* volume x pan, and their steps */
+    float gl, gr, dgl, dgr;           /* a kit sound's level x pan (melodic: 1, 1), and their steps */
+    float sa, sb;                     /* a kit sound's own sends (0: none) */
     svf_t f;
     svf_coef_t c, dc;                 /* filter coefficients, and their steps */
     float xin;                        /* the engine's last sample (the filter's warm start) */
@@ -55,13 +57,13 @@ typedef struct {
     uint32_t st[ENGINE_VOICE_BYTES / 4u];
 } vc_voice_t;
 
-#define VPOOL_RAWS 23u                /* the chain's inputs of a lane (pool.c RAW_IDS) */
+#define VPOOL_RAWS 23u                /* (the last 4 are a kit sound's: LEVEL PAN SEND A SEND B) */                /* the chain's inputs of a lane (pool.c RAW_IDS) */
 
 typedef struct {                      /* a lane's chain values on this tick (resolved once a tick per lane) */
     uint32_t stamp;
     float raw[VPOOL_RAWS];            /* the live values they came from: unchanged, nothing is mapped again */
     float cut_oct, k, comp, keytrk, envamt, velamt;
-    float velsens, gl, gr;
+    float velsens, gl, gr, sa, sb;
     env_par_t aenv, fenv;
     uint8_t type, open, rsv[2];
 } vc_lane_t;
@@ -84,6 +86,7 @@ typedef struct {
     volatile uint8_t active;          /* voices sounding (the UI) */
     volatile uint16_t cpu_pm;         /* estimated load of the voices, per mille of one core (docs/DESIGN.md) */
     volatile uint32_t steals;         /* (tests) */
+    volatile uint32_t sheds;          /* voices the CPU governor faded out (vpool_shed) */
 } vpool_t;
 
 /* per-track voice caps by engine, and the estimated cost of a voice, its filter bypassed (per mille of one 360 MHz
@@ -94,7 +97,19 @@ extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
 void vpool_init(vpool_t *p, const seq_t *s);
 void vpool_note_on(vpool_t *p, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent);
 void vpool_note_off(vpool_t *p, uint32_t track, uint32_t lane, uint32_t note);
-void vpool_render(vpool_t *p, float *l, float *r, uint32_t n);   /* adds n frames into l, r */
+/* where the voices add their output, a block at a time (the core's mix owns the buffers): each track's mono buffer,
+ * a kit track's right one (NULL: the track stays mono), the send buses (a kit sound's own sends, stereo). A track's
+ * buffers are zeroed at its first write of the block (used: a bit per track); a panned voice turns its track stereo
+ * (the mono part copied right: stereo, a bit per track). The core clears used and stereo at each block start */
+typedef struct {
+    float *x[GROOVE_TRACKS], *y[GROOVE_TRACKS];
+    float *sa[2], *sb[2];
+    uint32_t n;                       /* the block's frames */
+    uint8_t used, stereo, sends, rsv; /* sends: the buses were written this block */
+} vpool_bus_t;
+void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n);   /* frames from..from + n - 1 */
+/* the CPU governor: the oldest released voice fades out fast (VPOOL_CHOKE_MS); 0 when none was left to shed */
+int vpool_shed(vpool_t *p);
 /* a parameter's live value on a lane: the base or the lock, plus the track's LFOs (clamped to its range) */
 float vpool_value(const vpool_t *p, uint32_t track, uint32_t lane, uint32_t pid);
 uint32_t vpool_voices(const vpool_t *p);

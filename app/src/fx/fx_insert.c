@@ -102,7 +102,7 @@ static const param_def_t T_VINYL[1 + VIN_N] = {
 };
 static const param_def_t T_DUCK[1 + DUCK_N] = {
     TYPEDEF,
-    {"SOURCE", 0, DUCK_SOURCES - 1, 1, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DUCKSRC, 0.0f, 0.0f},
+    {"SOURCE", 0, DUCK_SOURCES - 1, 9, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DUCKSRC, 0.0f, 0.0f},   /* kit 1's kick */
     {"DEPTH", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"ATTACK", 0, 100, 25, PF_MS, PC_EXP, 0, 0, 0, 0.1f, 50.0f},
     {"HOLD", 0, 100, 0, PF_MS, PC_LIN, 0, 0, 0, 0.0f, 300.0f},

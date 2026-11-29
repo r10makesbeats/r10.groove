@@ -24,6 +24,7 @@ void core_register_params(void)
     params_reset();
     engine_register_params();
     chain_register();
+    fx_register_params();
     params_register(PG_MIX, 0, MIX_PARAMS, sizeof MIX_PARAMS / sizeof MIX_PARAMS[0]);
     params_register(PG_KIT, 0, KIT_PARAMS, sizeof KIT_PARAMS / sizeof KIT_PARAMS[0]);
 }
@@ -66,6 +67,8 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
         c->hk = *hk;
     seq_init(&c->seq, prj, a, b);
     vpool_init(&c->vp, &c->seq);
+    for (i = 0; i < FXP_COUNT; i++)
+        c->sfx_at[i] = 0xFF;
     pattern_clear(b);
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
@@ -100,9 +103,83 @@ void core_reload(core_t *c)
     pattern_t *a = c->slot[0], *b = c->slot[1];
     uint8_t *undo = c->undo, *clip = c->clip;
     core_hooks_t hk = c->hk;
+    void *fxmem = c->fxmem;
+    uint32_t fxbytes = c->fxbytes;
+    mix_bufs_t *bufs = c->bufs;
     core_init(c, prj, a, b, undo, clip, &hk);
+    core_attach(c, fxmem, fxbytes, bufs);
     c->seq.mute = prj->mute;
     c->seq.solo = prj->solo;
+}
+
+void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs)
+{
+    c->fxmem = fxmem;
+    c->fxbytes = bytes;
+    c->bufs = bufs;
+    mix_init(c);
+}
+
+void core_overload(core_t *c) { c->mix.overload = 1; }
+
+void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type)
+{
+    uint32_t f = L(c);
+    project_set_insert(c->prj, track, slot, type);
+    U(c, f);
+}
+
+/* the step a punch-in pressed now goes on: the master length's step playing, the next one past half way */
+static uint32_t sfx_pos(const core_t *c)
+{
+    const pattern_t *p = c->slot[c->seq.now_slot & 1u];
+    uint32_t ml = pattern_master_len(p), step = c->seq.now_pstep;
+    float spp = seq_spp(&c->seq);
+    if ((float)c->seq.now_frames > 0.5f * spp)
+        step++;
+    return step % (ml ? ml : 16u);
+}
+
+void core_sfx_clear(core_t *c)
+{
+    uint32_t f = L(c);
+    pattern_sfx_clear(core_pat(c));
+    U(c, f);
+}
+
+void core_punch(core_t *c, uint32_t id, int on, int rec)
+{
+    uint32_t bit = 1u << id;
+    if (id >= FXP_COUNT)
+        return;
+    if (on) {
+        c->mix.key_on |= bit;
+        fxp_engage(&c->mix.pin, id, FXP_DEF_A[id], FXP_DEF_B[id]);
+        c->sfx_at[id] = 0xFF;
+        if (rec && c->seq.tp.playing) {   /* into the lane: the depths, the length when it is let go */
+            uint32_t st = sfx_pos(c);
+            sfx_t *e = &core_pat(c)->sfx[st];
+            e->id = 0;                /* (the render reads id last: a half-written entry never plays) */
+            e->len = SFX_LEN_UNIT;
+            e->a = (uint8_t)(FXP_DEF_A[id] * 255.0f + 0.5f);
+            e->b = (uint8_t)(FXP_DEF_B[id] * 255.0f + 0.5f);
+            e->id = (uint8_t)(id + 1u);
+            c->sfx_at[id] = (uint8_t)st;
+            c->sfx_t0[id] = c->seq.frames;
+        }
+        return;
+    }
+    fxp_release(&c->mix.pin, id);
+    c->mix.key_on &= ~bit;
+    if (c->sfx_at[id] != 0xFF) {
+        sfx_t *e = &core_pat(c)->sfx[c->sfx_at[id]];
+        float spp = seq_spp(&c->seq);
+        uint32_t q = (uint32_t)((float)(c->seq.frames - c->sfx_t0[id]) * (float)SFX_LEN_UNIT / fm_maxf(spp, 1.0f)
+                                + 0.5f);
+        if (e->id == id + 1u)
+            e->len = (uint8_t)(q < 1u ? 1u : q > 255u ? 255u : q);
+        c->sfx_at[id] = 0xFF;
+    }
 }
 
 void core_store_mutes(core_t *c)
@@ -141,11 +218,18 @@ void core_demo(core_t *c)
     demo_phrase(c, 4, ENG_FM2, BELL, sizeof BELL / sizeof BELL[0]);
     demo_phrase(c, 5, ENG_STRINGS, PAD, sizeof PAD / sizeof PAD[0]);
     demo_phrase(c, 6, ENG_BRASS, STAB, sizeof STAB / sizeof STAB[0]);
-    {   /* the mix: headroom for all seven at once (no master limiter until slice 6) */
+    {   /* the mix: headroom for all seven at once (the master's glue COMP and LIMITER catch the rest). The FX, kept
+         * light: a little reverb on the keys, the pad and the bells, a delay on the lead (and a touch on the bells);
+         * the master's glue at its defaults (RMS, 2:1 from -10 dB) */
         static const uint8_t VOL[7] = {90, 85, 62, 70, 100, 62, 62};
+        static const uint8_t SEND_A[7] = {0, 0, 0, 42, 22, 0, 0}, SEND_B[7] = {0, 0, 28, 18, 34, 40, 20};
         for (i = 0; i < 7u; i++)
-            if (!project_is_kit(c->prj, i) || i == 0u)
+            if (!project_is_kit(c->prj, i) || i == 0u) {
                 project_set_base(c->prj, i, 0, PID_VOL, VOL[i]);
+                project_set_base(c->prj, i, 0, PID_SEND_A, SEND_A[i]);
+                project_set_base(c->prj, i, 0, PID_SEND_B, SEND_B[i]);
+            }
+        c->prj->fx.rev[REV_DECAY] = 38;   /* (a shorter room than the default: the starter is dry boom bap) */
     }
     c->seq.mute = (uint8_t)(1u << 3 | 1u << 4 | 1u << 5 | 1u << 6);
     core_commit(c);
@@ -183,6 +267,7 @@ static uint32_t midi_note(const core_t *c, const seq_ev_t *e)
 static void voice_on(core_t *c, const seq_ev_t *e)
 {
     vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
+    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0));
     c->int_notes++;
 }
 
@@ -220,6 +305,9 @@ static void dispatch(core_t *c, const seq_ev_t *e)
             }
         }
         break;
+    case EV_STEP:
+        mix_step(c, (uint32_t)e->value, (uint32_t)(e->at > 0 ? e->at : 0));
+        break;
     case EV_CLOCK:
         midi_rt(c, 0xF8);
         break;
@@ -234,12 +322,14 @@ static void dispatch(core_t *c, const seq_ev_t *e)
     }
 }
 
-static void render_voices(core_t *c, float *l, float *r, uint32_t from, uint32_t to)
+static void render_voices(core_t *c, uint32_t from, uint32_t to)
 {
-    if (to > from)
-        vpool_render(&c->vp, l + from, r + from, to - from);
+    if (to > from && c->bufs)
+        vpool_render(&c->vp, &c->mix.bus, from, to - from);
 }
 
+/* docs/DESIGN.md § Render: the requests and the sequencer (seq_block), the voices into their tracks' buffers
+ * chunked at the events, then the mix (core/mix.h): inserts, faders, sends, the master chain */
 void core_render(core_t *c, float *l, float *r, uint32_t n)
 {
     uint32_t got, i, pos = 0;
@@ -247,16 +337,20 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         n = GROOVE_BLOCK;
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
+    mix_begin(c, n);
     got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE);
     for (i = 0; i < got; i++) {       /* the voices render up to each event's frame, then it applies */
         uint32_t at = (uint32_t)c->ev[i].at;
+        if (at > n)
+            at = n;
         if (at > pos) {
-            render_voices(c, l, r, pos, at);
+            render_voices(c, pos, at);
             pos = at;
         }
         dispatch(c, &c->ev[i]);
     }
-    render_voices(c, l, r, pos, n);
+    render_voices(c, pos, n);
+    mix_end(c, l, r, n);
 }
 
 static uint32_t kit_sound_of(const core_t *c, uint32_t t, uint32_t note)

@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The mix (docs/DESIGN.md § FX, § Mixer, § Render step 4): after the voices, per track and then for the whole.
+ *
+ *   voices ──> track t's mono buffer (a kit track's pair once a panned sound plays; a kit sound's own sends go
+ *              straight to the buses)
+ *   track t ─> INSERT 1 ─> INSERT 2 (mono; from a slot that widens, CHORUS, stereo) ─> [PUNCH-IN, its target]
+ *           ─> VOL x PAN ─┬─> the master sum
+ *                         ├─> x SEND A ─> the DELAY bus
+ *                         └─> x SEND B ─> the REVERB bus
+ *   DELAY, REVERB (100 % wet) ─> into the master sum
+ *   master sum ─> [PUNCH-IN, target MASTER] ─> master INSERT 1 ─> INSERT 2 ─> EQ ─> glue COMP ─> LIMITER
+ *              ─> (the app: MASTER volume, the 24-bit conversion)
+ *
+ * The track values (inserts, VOL PAN SEND A SEND B) are read live once a block: the base or a lock (a kit track:
+ * any of its sounds' lanes with that lock active), plus the LFOs; the gains ramp across the block. A track with no
+ * voice sounding and no insert costs nothing; a send bus with no input whose return has been silent for 1.5 s is
+ * skipped. DUCK keys from fxi_duck_source: a track's or a kit sound's note-ons (TRIG; a kit sound in FOLLOW too),
+ * or a track's audio (FOLLOW). The step-FX lane engages its punch-ins on their steps' grid frames.
+ *
+ * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 15 KB: .bss on
+ * the device) are the app's, handed in by core_attach. The CPU estimate and its governor are here too. */
+#pragma once
+#include <stdint.h>
+#include "../groove.h"
+#include "../fx/fx.h"
+#include "../voice/pool.h"
+
+#define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 16 tracks' and the master's 2 */
+#define MIX_MEM_BYTES (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
+#define MIX_BASE_PM 9u                /* the empty machine (seq + pool tick), per mille (docs/DESIGN.md § CPU) */
+#define MIX_CORE_PM 1000u             /* one core: over it the governor sheds voices */
+#define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */
+
+typedef struct {
+    float trk[GROOVE_TRACKS][GROOVE_BLOCK];      /* each track's mono (left) buffer */
+    float kr[GROOVE_KIT_SLOTS][GROOVE_BLOCK];    /* a kit track's right one */
+    float wr[GROOVE_BLOCK];                      /* a melodic track's right, once it widens (the tracks take turns) */
+    float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];   /* the send buses */
+} mix_bufs_t;
+
+typedef struct { uint16_t at; uint8_t id, on, a, b, rsv[2]; } mix_pev_t;   /* a, b: the depths, 0..255 */
+
+typedef struct {
+    fxi_t ins[GROOVE_TRACKS][2];
+    fxd_t dly;
+    fxr_t rev;
+    fxm_t mst;
+    fxp_t pin;
+    mix_bufs_t *buf;                  /* NULL: not attached (the render outputs silence) */
+    vpool_bus_t bus;
+    float g[GROOVE_TRACKS][4];        /* the gains reached at the last block's end: L R, send A, send B */
+    uint16_t idle[2];                 /* blocks each send bus has been silent */
+    uint8_t pin_tgt, rsv[3];          /* the punch-ins' target this block (0 the master, 1..8 a track) */
+    /* step FX (render) */
+    uint32_t lane_on;                 /* punch-ins the lane engaged */
+    int32_t lane_left[FXP_COUNT];     /* frames from this block's start to each one's release */
+    mix_pev_t pev[MIX_PEV];
+    uint8_t npev, rsv2[3];
+    /* main loop -> render */
+    volatile uint32_t key_on;         /* punch-ins held on the keys: the lane neither engages nor releases them */
+    volatile uint8_t overload;        /* the platform's: the render ran over 90 % of its time */
+    /* render -> UI, tests */
+    volatile uint16_t fx_pm, total_pm;   /* the FX's estimated cost, and the whole render's (per mille of a core) */
+    volatile uint8_t over;            /* the estimate (or the platform) is over a core and nothing was left to shed */
+    volatile uint8_t over_hold;       /* blocks the meter keeps flashing after an overload */
+    float trk_peak[GROOVE_TRACKS];    /* each track's peak out (after its fader) since mix_meter_reset */
+    float ins_gmin[GROOVE_TRACKS];    /* the lowest block's peak after the inserts / before them (1: untouched) */
+    float send_in[2];                 /* each bus's input peak since mix_meter_reset */
+    float out_peak;                   /* the master's peak (after the limiter) since mix_meter_reset */
+    volatile uint32_t lane_hits;      /* punch-ins the step-FX lane engaged (tests) */
+} mix_t;
+
+struct core;
+void mix_init(struct core *c);        /* the FX from scratch on the attached memory (boot, a load) */
+void mix_begin(struct core *c, uint32_t n);   /* block start: the slots' live values, the buses cleared */
+void mix_note(struct core *c, uint32_t track, uint32_t lane, uint32_t at);   /* a note-on: DUCK keys */
+void mix_step(struct core *c, uint32_t ring, uint32_t at);   /* a grid step (EV_STEP): the step-FX lane */
+void mix_end(struct core *c, float *l, float *r, uint32_t n);   /* the tracks, sends and master into l, r */
+void mix_meter_reset(mix_t *m);

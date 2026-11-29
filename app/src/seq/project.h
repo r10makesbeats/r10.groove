@@ -18,8 +18,8 @@
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
  * refused cleanly (the factory project loads instead): no migration before 1.0. Keep the bank the last field (a save
  * writes the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 1u
-#define PROJECT_BYTES 27192u          /* sizeof (project_t) at PROJECT_VERSION */
+#define PROJECT_VERSION 2u            /* 2: the FX state (project_fx_t), the patterns' step-FX lane */
+#define PROJECT_BYTES 27280u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
@@ -37,6 +37,23 @@ typedef struct {
 
 typedef struct { int16_t p[PID_KIT_N]; } ksound_t;   /* a kit sound's base values, ids 112..127 */
 
+/* the FX that are not a track's parameters (fx/fx.h's tables; core/mix.c checks the counts): the send buses'
+ * settings, the master's two slots (TYPE, then 7 values, like a track's) and its fixed chain, the punch-in target.
+ * Raw values as the tables define them; the inserts and the mixer of a track are its parameters (ids 64-87) */
+#define PRJ_DLY_N 8u
+#define PRJ_REV_N 7u
+#define PRJ_MST_N 12u
+#define PRJ_MINS_N 8u
+#define PRJ_PIN_MASTER 0u             /* pin_target: 0 the master, 1..8 a track */
+typedef struct {
+    int16_t dly[PRJ_DLY_N];           /* DELAY (FXD_PARAMS) */
+    int16_t rev[PRJ_REV_N];           /* REVERB (FXR_PARAMS) */
+    int16_t mst[PRJ_MST_N];           /* the master's EQ, glue COMP, LIMITER (FXM_PARAMS) */
+    int16_t mins[2][PRJ_MINS_N];      /* the master's insert slots: TYPE, then its 7 values */
+    uint8_t pin_target;               /* where the punch-ins play (PRJ_PIN_MASTER or a track + 1) */
+    uint8_t rsv;
+} project_fx_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -52,6 +69,7 @@ typedef struct {
     uint32_t seed;                    /* the probability dice's seed at each start: repeatable */
     track_t trk[GROOVE_TRACKS];
     ksound_t ks[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS];
+    project_fx_t fx;
     uint16_t bank_len[GROOVE_PATTERNS];
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
@@ -77,6 +95,9 @@ uint32_t project_lane_track(const project_t *p, uint32_t lane);   /* the track a
 void project_defaults(project_t *p);
 void project_reset_engine(project_t *p, uint32_t track);   /* engine ids 0..15 to the engine's defaults */
 void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t model);
+/* an insert slot's type (slot 0 / 1 of a track; track GROOVE_TRACKS: the master's): the type and its defaults */
+void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t type);
+void project_fx_defaults(project_t *p);   /* the sends', the master's and the punch-in target's defaults */
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
 int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */

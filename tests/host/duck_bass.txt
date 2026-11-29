@@ -1,0 +1,20 @@
+# DUCK on the bass (track 2), keyed from kit 1's kick (its default SOURCE): the bass dips on the kick's hits
+wait 600
+spin ALGO 1
+wait 30
+expect track 1
+tap FX
+wait 30
+# NONE SAT CLIP CRUSH COMP DUCK
+spin K1 5
+wait 40
+expect base64 10
+expect base65 9
+tap PLAY
+wait 600
+expect meterreset 0
+wait 2000
+expect insgain2 <60
+shot duck.png
+tap PLAY
+wait 30

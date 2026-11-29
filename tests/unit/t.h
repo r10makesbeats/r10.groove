@@ -34,3 +34,5 @@ void test_strings(void);
 void test_brass(void);
 void test_store(void);
 void test_store_presets(void);
+void test_fx(void);
+void test_mix(void);

@@ -45,7 +45,14 @@ Measured by the slice-4 device build (`./build.sh`, `app/build/sizes.json`): ima
 slot (slice 2: 160,712); .data + .bss 45,060 B of 96 KB; pool 210,308 B of 344,064 (336 KB): 133,756 B free for
 slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB). The FX (slice 5A, rows below) take
 98,628 B, the integration's buffers about 8 KB more: the pool then holds about 317,100 B (310 KB) of 336 KB, inside
-the ~320 KB line. The integrator replaces these figures with the measured pool.
+the ~320 KB line.
+
+Slice 5B (the FX wired in) measured by `./build.sh`: image 325,152 B of the 581,564 B app slot; .data + .bss 64,804 B
+of 98,304 (+15.6 KB: the mix's block buffers, `mix_bufs_t`, in .bss where there was room); **pool 310,648 B of
+344,064** (the ~320 KB line holds: 33,416 B free). The FX lines are one pool block, `MIX_MEM_BYTES` = 89,616 B (18
+insert slots x 512, the delay, the reverb, the punch-in capture), carved by `core_attach`; the FX states (16 track
+slots, `fxm_t` with its 2, `fxd_t`, `fxr_t`, `fxp_t`) live in `core_t` (pool); the two unpacked patterns grew 256 B
+each (the step-FX lane).
 
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
@@ -65,7 +72,7 @@ the ~320 KB line. The integrator replaces these figures with the measured pool.
 | FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 18: 16 track slots + 2 master; CHORUS and TAPE use them) | 9,216 B | pool | slice 5A |
 | FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,924 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 9,012 B | pool | slice 5A (32-bit sizes) |
 | FX total | 98,628 B (96.3 KB) | pool | budget ~110 KB |
-| Integration: two stereo send-bus buffers (2 x 2 x 256 floats), a stereo track scratch per core (2 x 2 KB) | ~8 KB | pool | at integration |
+| Mix block buffers (`mix_bufs_t`: 8 track buffers, 2 kit right ones, a widened track's right, the 2 stereo send buses; 256 floats each) | 15,360 B | .bss | slice 5B (`core/mix.h`) |
 
 The project is bigger than slice 1's
 48 KB guess because all 16 patterns can't live unpacked in RAM: one unpacked pattern is 18,980 B (8 melodic lanes of
@@ -89,7 +96,9 @@ flash budget for saves is in § Storage.
 - The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8). Pattern 1 is a
   lo-fi starter (`core_demo`): a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
   a bass line, minor-ninth chords on the keys; a lead (VA), bells (FM2), a pad (STRINGS) and stabs (BRASS) wait
-  muted on tracks 4-7 (HOME + white 4-7). The mix leaves headroom for all seven at once (no limiter before slice 6).
+  muted on tracks 4-7 (HOME + white 4-7). The mix leaves headroom for all seven at once; the FX are light: a little
+  reverb on the keys, the bells and the pad, a delay on the lead (and a touch on the bells), the master's glue COMP
+  and LIMITER at their defaults, the reverb's DECAY a shorter 38.
 - Engines sit behind the contract in `engines/engine.h` (note_on with a parameter getter that applies locks and
   LFOs, note_off, render; an optional control hook per tick), chosen at `engine_ops()`. Slice 2's test voice
   (`engines/testvoice.c`) is left for an unknown engine id only.
@@ -211,7 +220,7 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 
 | One voice, a 256-frame block (bench scenario) | % of one device core |
 | --- | --- |
-| the empty machine (seq + pool tick, the LFOs at depth 0), per block, not per voice | 0.9 |
+| the empty machine (seq + pool tick, the LFOs at depth 0), per block, not per voice | 0.9 (3.5 with slice 5B's always-on master chain) |
 | KIT, 8 sounds hit every 186 ms (7.2 sounding on average), filter open / on | 3.2 / 5.8 |
 | BASS, re-plucked every 186 ms, filter open / on with its env | 4.4 / 6.8 |
 | VA default (two saws) / + filter, env, LFO / worst (pulse + sync + sub + noise, filter) | 3.3 / 6.3 / 7.6 |
@@ -219,7 +228,8 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | KEYS (tine), 4 struck every 186 ms (5.5 sounding) | 2.8 |
 | STRINGS bowed / plucked (re-plucked every 186 ms) | 5.2 / 9.9 |
 | BRASS (trumpet), held | 4.4 |
-| the starter (kit, bass, keys chords) | 46 |
+| the starter (kit, bass, keys chords) | 46 (50 with the master chain, 5B) |
+| the starter + FX: COMP on the kit, SAT on the bass, CHORUS on the keys, both sends, the master chain (5B) | 63 (the meter's estimate 57) |
 | busy pattern: the kit's 8 sounds, the bass, 4 VA + 4 FM2 (chords), filter + env + LFO on the melodic tracks | 76 |
 | the same with the dearest settings (kit filter, VA worst, FM2 with feedback) | 119 |
 
@@ -351,7 +361,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
     and a rising low cut), MIX. A 128-frame stereo line (2.9 ms) read 1.45 ms back: TAPE adds 1.45 ms latency; the
     dry of MIX comes off the same line (no comb).
   - VINYL: CRACKLE (density), POPS, WEAR (band-limits and narrows), RUMBLE, HISS. It makes its own noise in silence.
-  - DUCK: SOURCE (OFF, a track, or a kit sound of kit slot 1 or 2: wired at integration), DEPTH, ATTACK, HOLD,
+  - DUCK: SOURCE (OFF, a track, or a kit sound of kit slot 1 or 2; default kit 1's kick: § Mixer), DEPTH, ATTACK, HOLD,
     RELEASE, CURVE (the release's bend), MODE (TRIG: an envelope from each key note, `fxi_duck_hit(slot, frame)`;
     FOLLOW: the key's audio, `fxi_duck_key(slot, buf)`, -12 dBFS ducks fully).
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
@@ -392,13 +402,60 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   (a stutter's first repeat is the live sound) at the full rate when what the FX needs fits (186 ms), else at 1/2,
   1/3 .. 1/16 of it, as a sampler holds a long sample at a lower rate: at 90 BPM a 1/16 stutter is full rate, 1/8
   half rate, 1/4 quarter rate (darker); long tape stops start dull. Loop and chunk ends crossfade over 3 ms. The other
-  six (sweeps, radio, crush, chop, pump) stack on top. Chop and pump count from their engage: quantise the engage to
-  the step at integration.
+  six (sweeps, radio, crush, chop, pump) stack on top. Chop and pump count from their engage.
+- The gestures (slice 5B): hold FX; the 16 white keys are the 16 punch-ins in `fxp_id_t` order (white 1 STUTTER ..
+  16 ROLL), held = engaged at their default depths (`FXP_DEF_A / B`), let go = released (each key releases its own,
+  FX up or not). While FX is held ALGORITHM picks the target (MASTER, TRACK 1-8; the header shows PUNCH and the
+  target; saved in the project, `project_fx_t.pin_target`), the lit white keys are the punch-ins sounding, and black 7
+  clears the playing pattern's step-FX lane. A key engage applies at the next block (5.8 ms), not quantised.
+- Step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 2): one entry a step, 64 steps, on the pattern's master length (the
+  longest track): `sfx_t` {id = the punch-in + 1 (0 none), len in quarter steps 1..255, a, b depths 0..255}. With REC
+  on and playing, a punch-in's press writes it at the nearest step (past half way: the next), its release the length
+  held (overdub: other steps keep theirs; a second punch-in on the same step replaces it). Playback: the step's grid
+  frame (EV_STEP) engages it, `len` quarter steps later releases it, both at their exact frame (the punch-in's
+  process splits there); a punch-in held on its key is the hand's (the lane leaves it alone); a stop releases the
+  lane's. It packs into the bank after the locks: 5 bytes an entry (step, id, len, a, b), the count in the header's
+  spare u16; undo and the pattern clipboard carry it, a page copy does not.
 
 ## Mixer
 
 - Per track: volume, pan, send A / B, mute / solo.
 - The MASTER pot is the master volume.
+
+Slice 5B, `app/src/core/mix.c` (`core_render` calls `mix_begin`, the voices, `mix_end`). The routing:
+
+```
+voices ─> track t's mono buffer (a kit track's stereo pair once a panned sound plays; a kit sound's own
+          SEND A / B go from the voice to the buses, after its LEVEL and PAN)
+track t ─> INSERT 1 ─> INSERT 2 (mono; from a slot that widens, CHORUS, stereo) ─> [punch-ins, target track t]
+        ─> VOL x PAN ─┬─> master sum
+                      ├─> x SEND A ─> DELAY bus ─> fxd_process (100 % wet) ─> master sum
+                      └─> x SEND B ─> REVERB bus ─> fxr_process (100 % wet) ─> master sum
+master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 ─> EQ ─> glue COMP ─> LIMITER
+           ─> (app.c) MASTER volume ─> 24 bits
+```
+
+- The track's values (inserts, VOL PAN SEND A SEND B) are read once a block: the base or the track lane's lock plus
+  the LFOs (`vpool_value`), so p-locks and LFOs reach them; a KIT track takes the lock from the first of its
+  sounds' lanes with that parameter locked now. The gains ramp across the block. VOL 100 is unity (127: +2 dB); pan
+  is constant power (a stereo track: the balance); sends are post-fader, linear (SEND 127 = unity).
+- A kit sound's LEVEL and PAN stay per voice, scaled so a centred sound is 1 a side: with the track's pan the result
+  is the old single-stage law. Kit sounds' SEND A / B are per voice (pre-insert).
+- MASTER is applied after the LIMITER: the chain sees the same mix whatever the pot, and the output never passes the
+  ceiling (default -1 dBFS).
+- Free when idle: a track with no voice and no insert is skipped; a send bus with no input whose return has been under
+  -100 dBFS for 1.5 s is skipped.
+- Mute and solo stay the sequencer's (a muted track fires no notes: its ringing notes and FX tails ring out).
+- DUCK keys (`fxi_duck_source`): SOURCE 1..8 a track, 9..30 a kit sound (9: kit 1's first sound, the kick: the
+  default). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer
+  (`fxi_duck_key`; a track processed earlier in the block keys after its own inserts); a kit sound has no buffer of
+  its own, so FOLLOW from a kit sound keys from its hits.
+- CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the sends that ran, the
+  master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`, shown in the header as EST next
+  to the measured CPU. The governor: over 1000 (one core), the oldest released voice fades out over 5 ms
+  (`vpool_shed`), one a block; when none is left the EST flashes in the warning colour. `app_overload` (fm1-base's
+  APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
+  allocation, fixed loops over 8 tracks, 18 slots and 2 buses.
 
 ## Controls
 
@@ -417,7 +474,8 @@ panel.
 - ALGORITHM = track, PRESETS = pattern (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
   4 values shown in the bottom strip. A page button again steps to its next bank.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
-  LEVEL PAN, then SEND A B); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4);
+  LEVEL PAN, then SEND A B); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
+  TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI (CHAN QUANT CLOCK CLK OUT), GLOBAL (BPM
   SWING SCALE ROOT); EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = chord / arp (NOTE 1-4,
   ARP RATE; melodic tracks). EDIT and ARP act on the held steps, else on the selected step (the last one touched).
@@ -426,7 +484,12 @@ panel.
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
   whole lane). A tap of SAVE (no turn) saves the project, stopped only; HOME + SAVE the project picker, SEL + PRESETS
   browses presets, SEL + SAVE saves one (§ Storage).
-- Hold FX = punch-in FX on the keys (slice 6; a tap is the FX page).
+- Hold FX = punch-in FX on the keys (§ Punch-in and step FX); a tap (FX released with no key or turn) is the FX
+  page, or its next bank. GLO's banks after GLOBAL: the master's INSERT 1 (2 banks), INSERT 2 (2), EQ (LOW MID MFREQ
+  HIGH), COMP (THRESH RATIO ATTACK RELEAS), MAKEUP GLUE CEIL LIM RL (11 banks).
+- An insert's TYPE turns through a grouped list (NONE; DRIVE: SAT CLIP CRUSH; DYNAMICS: COMP DUCK; TONE: EQ3 DJ
+  FILTER; MOTION: CHORUS; LO-FI: TAPE VINYL), shown as a picklist in the main box for 1.5 s; any other list of more
+  than 3 choices shows its picklist too. A new type takes its own defaults (`project_set_insert`).
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch); K1 BPM, K2 SWING,
   K3 PATTERN, K4 the track's LEN.
@@ -493,7 +556,7 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 | 0xED000..0xFBFFF | 60 KB | PLAT_XDATA1: free |
 | 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
 
-- Why 8 projects: a region must hold the biggest project (`project_t` 27,192 B + the head: 7 sectors, 1.4 KB to
+- Why 8 projects: a region must hold the biggest project (`project_t` 27,280 B + the head: 7 sectors, 1,360 B to
   grow) and a slot store needs one spare region. The data area below the store objects is 69 sectors: 9 regions.
   The preset banks went to XDATA1 so the projects get the whole data area; there the update loader reads bytes
   0xF00..0xF07 of a sector as its record, so a bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32).
@@ -514,7 +577,10 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   before it copies anything (another version: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
   (`project_defaults` + the starter beat), never a crash.
-- Growing `project_t` (the FX slice's send / master settings): change `PROJECT_VERSION` and `PROJECT_BYTES` together in
+- PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
+  values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
+  tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- Growing `project_t`: change `PROJECT_VERSION` and `PROJECT_BYTES` together in
   `seq/project.h`, the one place. `store/projfile.c` fails the build when `sizeof (project_t) != PROJECT_BYTES` or
   the bank is not last or the biggest project no longer fits a region; `tests/unit/test_store.c` pins the field
   offsets of the version.
@@ -554,7 +620,8 @@ The render is designed to split across the two cores in slice 7:
 1. Block start: apply the main loop's requests (tempo, play / stop, p-lock edits from the UI).
 2. The sequencer advances and posts note events with frame offsets.
 3. Voices render per track into that track's float buffer, chunked at the event offsets.
-4. Track inserts, then sends, then the master chain (inserts, EQ, glue COMP, LIMITER last), then MASTER gain and the
+4. Track inserts, then sends, then the master chain (inserts, EQ, glue COMP, LIMITER last; § Mixer has the routing
+   and `core/mix.c` the code), then MASTER gain and the
    24-bit conversion.
 
 Step 3 is the split point: one job per block for core 2 (half of the tracks into their own buffers), the other half

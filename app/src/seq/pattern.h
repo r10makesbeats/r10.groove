@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 1u
+#define PATTERN_VERSION 2u            /* 2: the step-FX lane */
 
 /* step flags */
 #define SF_TRIG 0x01u
@@ -64,6 +64,15 @@ typedef struct {
     uint8_t rsv[2];
 } ptrack_t;
 
+/* the step-FX lane (docs/DESIGN.md § Punch-in and step FX): one punch-in a step at most, on the pattern's master
+ * length (the longest track); playback engages it on the step's grid time and releases it len quarter steps later */
+#define SFX_LEN_UNIT 4u               /* sfx_t.len counts 1/4 steps: 1..255 (up to 63.75 steps) */
+typedef struct {
+    uint8_t id;                       /* the punch-in (fx/fx.h fxp_id_t) + 1; 0: none */
+    uint8_t len;                      /* how long it stays engaged, 1/4 steps (1..255) */
+    uint8_t a, b;                     /* its two depths, 0..255 (0..1) */
+} sfx_t;
+
 typedef struct {
     uint16_t version;
     uint16_t nlock;                   /* entries of lock in use */
@@ -71,6 +80,7 @@ typedef struct {
     step_t mel[GROOVE_TRACKS][GROOVE_MAX_STEPS];
     uint8_t note[GROOVE_TRACKS][GROOVE_MAX_STEPS][GROOVE_CHORD];   /* GROOVE_NOTE_NONE: unused */
     step_t kit[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS][GROOVE_MAX_STEPS];
+    sfx_t sfx[GROOVE_MAX_STEPS];      /* the step-FX lane */
     uint32_t lock[GROOVE_LOCKS];      /* sorted by LOCK_KEY */
 } pattern_t;
 
@@ -122,7 +132,11 @@ uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uin
 /* double a track: its lanes' steps 0..len-1 again at len..2len-1 (locks too), len x 2. 0: already over 32 */
 int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t nlanes);
 
-/* packing: only the steps that differ from the default, and the locks. Bytes written, -1 when over max */
+uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
+void pattern_sfx_clear(pattern_t *p);
+
+/* packing: only the steps that differ from the default, the locks and the step-FX entries (5 bytes each: step, id,
+ * len, a, b, after the locks; their count in the header's spare u16). Bytes written, -1 when over max */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
 int pattern_packed_size(const pattern_t *p);
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);   /* 0 ok, -1 refused (p left cleared) */

@@ -26,6 +26,8 @@ static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
+static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
+static mix_bufs_t fx_bufs;
 
 #define BLOCKS 3000u
 #define ANALOG_DEVICE_PCT (17.0 / 8.0)
@@ -56,16 +58,18 @@ static void run_fe(void) { fe_bench(BLOCKS); }
 static void (*setup)(void);
 static void (*again)(void);           /* every 32 blocks (186 ms): new hits for the one-shots */
 static double vsum;                   /* voices sounding, summed over the blocks */
+static double esum;                   /* the core's own estimate (mix.total_pm), summed over the blocks */
 static void run_core(void)
 {
     uint32_t b;
-    vsum = 0.0;
+    vsum = esum = 0.0;
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, 0);
+    core_attach(&core, fx_mem, sizeof fx_mem, &fx_bufs);
     if (setup)
         setup();
     core_render(&core, L, R, GROOVE_BLOCK);
@@ -74,6 +78,7 @@ static void run_core(void)
             again();
         core_render(&core, L, R, GROOVE_BLOCK);
         vsum += (double)vpool_voices(&core.vp);
+        esum += (double)core.mix.total_pm;
     }
 }
 
@@ -216,6 +221,18 @@ static void s_starter(void)            /* the first boot: kit, bass, the keys' c
     bass_hits();
     hold(2, 4);
 }
+/* the starter with a typical FX setup: 3 inserts (COMP on the kit, SAT on the bass, CHORUS on the keys), both sends
+ * from the keys (and the bass to the reverb), the master's chain at its defaults (always on) */
+static void s_starter_fx(void)
+{
+    project_set_insert(&prj, 0, 0, FX_COMP);
+    project_set_insert(&prj, 1, 0, FX_SAT);
+    project_set_insert(&prj, 2, 0, FX_CHORUS);
+    set(2, PID_SEND_A, 30);
+    set(2, PID_SEND_B, 40);
+    set(1, PID_SEND_B, 15);
+    s_starter();
+}
 static void a_starter(void)
 {
     a_busy();
@@ -273,6 +290,7 @@ int main(void)
     {
         static const struct { const char *name; void (*fn)(void), (*again)(void); } B[] = {
             {"the starter (kit, bass, keys chords), a block", s_starter, a_starter},
+            {"the starter + FX (3 inserts, 2 sends, master)", s_starter_fx, a_starter},
             {"busy pattern, a block", s_busy, a_busy},
             {"busy pattern, worst settings, a block", s_busy_worst, a_busy},
         };
@@ -281,8 +299,8 @@ int main(void)
             setup = B[i].fn;
             again = B[i].again;
             t = best(run_core) / BLOCKS;
-            printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", B[i].name, t * 1e9, t / fe * ANALOG_DEVICE_PCT,
-                   vsum / BLOCKS);
+            printf("  %-44s %10.0f %11.2f%%  (%.1f voices; the meter's estimate %.1f %%)\n", B[i].name, t * 1e9,
+                   t / fe * ANALOG_DEVICE_PCT, vsum / BLOCKS, esum / BLOCKS / 10.0);
         }
     }
     printf("notes: ANALOG is fixed point and ours float; the device's single-precision FPU may cost our voices more\n"

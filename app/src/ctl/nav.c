@@ -91,7 +91,7 @@ void nav_loaded(nav_t *n)
 /* ------------------------------------------------------------------ pages --- */
 uint32_t nav_banks(const nav_t *n)
 {
-    static const uint8_t BANKS[PAGE_COUNT] = {4, 6, 6, 4, 4, 2, 2};
+    static const uint8_t BANKS[PAGE_COUNT] = {4, 6, 6, 9, 11, 2, 2};
     return BANKS[n->page];
 }
 
@@ -104,11 +104,28 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_PARAM, PID_DRUM + 4), SLOT(NV_PARAM, PID_DRUM + 5), SLOT(NV_PARAM, PID_DRUM + 6), SLOT(NV_PARAM, PID_DRUM + 7)},
         {SLOT(NV_PARAM, KP_MODEL), SLOT(NV_PARAM, KP_LEVEL), SLOT(NV_PARAM, KP_PAN), NONE_},
         {SLOT(NV_PARAM, KP_SEND_A), SLOT(NV_PARAM, KP_SEND_B), NONE_, NONE_}};
-    static const nav_slot_t GLO[4][4] = {
+#define G_(g, i) SLOT(NV_FXG, FXG(g, i))
+    static const nav_slot_t GLO[11][4] = {
         {SLOT(NV_PARAM, PID_VOL), SLOT(NV_PARAM, PID_PAN), SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B)},
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_SWING), SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE)},
         {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT)},
-        {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)}};
+        {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
+        /* the master: its two slots, then EQ, glue COMP, LIMITER */
+        {G_(FXG_MINS1, 0), G_(FXG_MINS1, 1), G_(FXG_MINS1, 2), G_(FXG_MINS1, 3)},
+        {G_(FXG_MINS1, 4), G_(FXG_MINS1, 5), G_(FXG_MINS1, 6), G_(FXG_MINS1, 7)},
+        {G_(FXG_MINS2, 0), G_(FXG_MINS2, 1), G_(FXG_MINS2, 2), G_(FXG_MINS2, 3)},
+        {G_(FXG_MINS2, 4), G_(FXG_MINS2, 5), G_(FXG_MINS2, 6), G_(FXG_MINS2, 7)},
+        {G_(FXG_MST, MST_LOW), G_(FXG_MST, MST_MID), G_(FXG_MST, MST_MFREQ), G_(FXG_MST, MST_HIGH)},
+        {G_(FXG_MST, MST_THRESH), G_(FXG_MST, MST_RATIO), G_(FXG_MST, MST_ATTACK), G_(FXG_MST, MST_RELEASE)},
+        {G_(FXG_MST, MST_MAKEUP), G_(FXG_MST, MST_CMIX), G_(FXG_MST, MST_CEIL), G_(FXG_MST, MST_LREL)}};
+    /* the FX page after the inserts' 4 banks: the track's sends, then the send buses' settings */
+    static const nav_slot_t FXB[5][4] = {
+        {SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B), NONE_, NONE_},
+        {G_(FXG_DLY, DLY_TIME), G_(FXG_DLY, DLY_MS), G_(FXG_DLY, DLY_FDBK), G_(FXG_DLY, DLY_HP)},
+        {G_(FXG_DLY, DLY_LP), G_(FXG_DLY, DLY_MODE), G_(FXG_DLY, DLY_MOD), G_(FXG_DLY, DLY_LOFI)},
+        {G_(FXG_REV, REV_SIZE), G_(FXG_REV, REV_DECAY), G_(FXG_REV, REV_PRE), G_(FXG_REV, REV_DAMP)},
+        {G_(FXG_REV, REV_WIDTH), G_(FXG_REV, REV_TYPE), G_(FXG_REV, REV_LOCUT), NONE_}};
+#undef G_
     static const nav_slot_t EDIT[2][4] = {
         {SLOT(NV_STEP, SV_VEL), SLOT(NV_STEP, SV_LEN), SLOT(NV_STEP, SV_MICRO), SLOT(NV_STEP, SV_PROB)},
         {SLOT(NV_STEP, SV_COND), SLOT(NV_STEP, SV_RATCH), SLOT(NV_STEP, SV_RAMP), SLOT(NV_STEP, SV_ACCENT)}};
@@ -129,14 +146,17 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         if (is_kit(n))
             return KIT_SOUND[b & 3u][k];
         /* fall through: an engine's ids 0..15 */
+    case PAGE_FX:
+        if (b >= 4u)
+            return FXB[(b - 4u) % 5u][k];
+        /* fall through: INSERT 1, 2 */
     case PAGE_ENV:
     case PAGE_LFO:
-    case PAGE_FX:
         s.kind = NV_PARAM;
         s.id = (uint8_t)(FIRST[n->page] + b * 4u + k);
         return s;
     case PAGE_GLO:
-        return GLO[b & 3u][k];
+        return GLO[b % 11u][k];
     case PAGE_EDIT:
         return EDIT[b & 1u][k];
     case PAGE_ARP:
@@ -165,6 +185,86 @@ static const param_def_t *pdef(const nav_t *n, uint32_t id)
 static int32_t base_of(const nav_t *n, uint32_t id)
 {
     return project_base(n->c->prj, n->track, n->sound[n->track], id);
+}
+
+/* ------------------------------------------------------------- FX values --- */
+/* the grouped list of the insert types (the ids are stored: this order is the UI's only) */
+static const uint8_t FX_ORDER[FX_INSERT_COUNT] = {FX_NONE, FX_SAT, FX_CLIP, FX_CRUSH, FX_COMP, FX_DUCK,
+                                                  FX_EQ3, FX_DJFILTER, FX_CHORUS, FX_TAPE, FX_VINYL};
+static const char *const FX_GROUPS[FX_INSERT_COUNT] = {"", "DRIVE", "DRIVE", "DRIVE", "DYNAMICS", "DYNAMICS",
+                                                       "TONE", "TONE", "MOTION", "LO-FI", "LO-FI"};
+
+uint32_t nav_fx_at(uint32_t pos) { return FX_ORDER[pos < FX_INSERT_COUNT ? pos : 0u]; }
+uint32_t nav_fx_order(uint32_t type)
+{
+    uint32_t i;
+    for (i = 0; i < FX_INSERT_COUNT; i++)
+        if (FX_ORDER[i] == type)
+            return i;
+    return 0;
+}
+
+static int32_t step_type(int32_t type, int32_t det)
+{
+    int32_t pos = (int32_t)nav_fx_order((uint32_t)type) + det;
+    return (int32_t)nav_fx_at((uint32_t)(pos < 0 ? 0 : pos >= (int32_t)FX_INSERT_COUNT ? FX_INSERT_COUNT - 1 : pos));
+}
+
+/* a project-level FX value (NV_FXG): its definition and where it lives */
+static int16_t *fxg_ptr(const nav_t *n, uint32_t id)
+{
+    project_fx_t *x = &n->c->prj->fx;
+    uint32_t g = id >> 4, i = id & 15u;
+    switch (g) {
+    case FXG_DLY: return i < DLY_N ? &x->dly[i] : 0;
+    case FXG_REV: return i < REV_N ? &x->rev[i] : 0;
+    case FXG_MST: return i < MST_N ? &x->mst[i] : 0;
+    case FXG_MINS1: case FXG_MINS2: return i < PRJ_MINS_N ? &x->mins[g - FXG_MINS1][i] : 0;
+    default: return 0;
+    }
+}
+
+static const param_def_t *fxg_def(const nav_t *n, uint32_t id)
+{
+    uint32_t g = id >> 4, i = id & 15u, t;
+    switch (g) {
+    case FXG_DLY: return i < DLY_N ? &FXD_PARAMS[i] : 0;
+    case FXG_REV: return i < REV_N ? &FXR_PARAMS[i] : 0;
+    case FXG_MST: return i < MST_N ? &FXM_PARAMS[i] : 0;
+    case FXG_MINS1: case FXG_MINS2:
+        t = (uint32_t)n->c->prj->fx.mins[g - FXG_MINS1][0];
+        t = t < FX_INSERT_COUNT ? t : FX_NONE;
+        return i < FXI_COUNT[t] ? &FXI_PARAMS[t][i] : 0;
+    default: return 0;
+    }
+}
+
+static void pick_show(nav_t *n, const param_def_t *d, int32_t v, int grouped)
+{
+    if (d->fmt != PF_ENUM || d->max - d->min < 3 || !d->labels)
+        return;
+    n->pick_def = d;
+    n->pick_val = (int16_t)v;
+    n->pick_grouped = (uint8_t)grouped;
+    n->pick_left = 90;                /* about 1.5 s of frames */
+}
+
+static void turn_fxg(nav_t *n, uint32_t id, int32_t det)
+{
+    const param_def_t *d = fxg_def(n, id);
+    int16_t *v = fxg_ptr(n, id);
+    uint32_t g = id >> 4;
+    if (!d || !v)
+        return;
+    if ((g == FXG_MINS1 || g == FXG_MINS2) && !(id & 15u)) {   /* a master slot's TYPE: the grouped list */
+        int32_t t = step_type(*v, det);
+        if (t != *v)
+            core_set_insert(n->c, GROOVE_TRACKS, g - FXG_MINS1, (uint32_t)t);
+        pick_show(n, d, t, 1);
+        return;
+    }
+    *v = (int16_t)params_step(d, *v, det);
+    pick_show(n, d, *v, 0);
 }
 
 /* a knob turn; an LFO's DEST steps over the ids that have a lockable parameter on this track (OFF below them) */
@@ -500,6 +600,17 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             cell(c, d->name, v, 1);
             break;
         }
+        case NV_FXG: {
+            const param_def_t *d = fxg_def(n, s.id);
+            const int16_t *pv = fxg_ptr(n, s.id);
+            if (!d || !pv) {
+                cell(c, "--", "--", 0);
+                break;
+            }
+            params_format(d, *pv, v);
+            cell(c, d->name, v, 1);
+            break;
+        }
         case NV_STEP: {
             uint32_t st = nst ? steps[0] : n->sel_step;
             x = step_value(n, s.id, st);
@@ -697,9 +808,17 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         }
         return;
     }
+    if (id == PID_INS1 || id == PID_INS2) {   /* an insert's TYPE: the grouped list, the type's own defaults */
+        int32_t t = step_type(base_of(n, id), det);
+        if (t != base_of(n, id))
+            core_set_insert(c, n->track, id == PID_INS2, (uint32_t)t);
+        pick_show(n, d, t, 1);
+        return;
+    }
     {
         int32_t v = pstep(n, d, base_of(n, id), det);
         project_t *P = c->prj;
+        pick_show(n, d, v, 0);
         if (id == KP_MODEL && v != base_of(n, id)) {   /* a new model: its own defaults, the mix kept */
             ksound_t *ks = &P->ks[P->trk[n->track].kit][n->sound[n->track]];
             int16_t keep[4];
@@ -798,6 +917,16 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         browse(n, det);
         return;
     }
+    if (enc == EN_ALGO && n->fx_held) {   /* FX + ALGORITHM: the punch-ins' target */
+        project_t *P = n->c->prj;
+        char t[10];
+        P->fx.pin_target = (uint8_t)clampi(P->fx.pin_target + det, 0, GROOVE_TRACKS);
+        n->fx_used = 1;
+        n->dirty = 1;
+        nav_target_text(n, t);
+        say(n, "PUNCH-IN", t);
+        return;
+    }
     switch (enc) {
     case EN_ALGO:
         n->track = (uint8_t)clampi(n->track + det, 0, GROOVE_TRACKS - 1);
@@ -826,6 +955,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     case NV_STEP: turn_step(n, s.id, det); break;
     case NV_TRACK: turn_track(n, s.id, det); break;
     case NV_GLOBAL: turn_global(n, s.id, det); break;
+    case NV_FXG: turn_fxg(n, s.id, det); break;
     case NV_HOME:
         if (s.id == HV_BPM)
             turn_global(n, GV_BPM, det);
@@ -844,7 +974,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
 /* ---------------------------------------------------------------- buttons --- */
 void nav_buttons(nav_t *n, uint32_t held)
 {
-    static const uint8_t PAGE_OF[NB] = {PAGE_FX + 1, PAGE_SOUND + 1, PAGE_ENV + 1, PAGE_LFO + 1, PAGE_EDIT + 1,
+    static const uint8_t PAGE_OF[NB] = {0, PAGE_SOUND + 1, PAGE_ENV + 1, PAGE_LFO + 1, PAGE_EDIT + 1,
                                         PAGE_GLO + 1, 0, 0, PAGE_ARP + 1, 0, 0, 0, 0, 0};
     uint32_t down = held & ~n->btn, up = n->btn & ~held, b;
     core_t *c = n->c;
@@ -857,6 +987,12 @@ void nav_buttons(nav_t *n, uint32_t held)
             if (b == B_SEL) {
                 n->sel_bank0 = n->bank[PAGE_SOUND];
                 n->sel_browsed = 0;
+            }
+            if (b == B_FX) {          /* held: the punch-in layer; a tap (released unused): the FX page */
+                n->fx_held = 1;
+                n->fx_used = 0;
+                if (n->mode)
+                    n->mode = NM_NONE;
             }
             if (PAGE_OF[b]) {
                 uint32_t pg = PAGE_OF[b] - 1u;
@@ -900,6 +1036,15 @@ void nav_buttons(nav_t *n, uint32_t held)
         }
         if ((up >> b & 1u) && b == B_SAVE && !n->save_used)
             save_tap(n);              /* a tap of SAVE (not a SAVE + turn) */
+        if ((up >> b & 1u) && b == B_FX) {
+            n->fx_held = 0;
+            if (!n->fx_used) {
+                if (n->page == PAGE_FX)
+                    n->bank[PAGE_FX] = (uint8_t)((n->bank[PAGE_FX] + 1u) % 9u);
+                else
+                    n->page = PAGE_FX;
+            }
+        }
     }
 }
 
@@ -1027,6 +1172,23 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         n->keys |= 1u << key;
         n->key_vel[key] = (uint8_t)(vel ? vel : 100u);
         n->undo_armed = 1;
+        if (n->fx_held) {             /* the punch-in layer */
+            n->fx_used = 1;
+            if (w >= 0) {
+                if (n->rec && c->seq.tp.playing) {
+                    mark(n);
+                    n->dirty = 1;
+                }
+                n->pin_keys |= (uint16_t)(1u << w);
+                core_punch(c, (uint32_t)w, 1, n->rec);
+            } else if (bk == HK_CLEAR) {
+                mark(n);
+                core_sfx_clear(c);
+                n->dirty = 1;
+                say(n, "CLEAR", "STEP FX");
+            }
+            return;
+        }
         if (nav_home(n)) {
             home_key(n, w, bk, ms);
             return;
@@ -1065,6 +1227,13 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     if (!(n->keys >> key & 1u))
         return;
     n->keys &= ~(1u << key);
+    if (w >= 0 && (n->pin_keys >> w & 1u)) {   /* a punch-in let go (FX itself may be up by now) */
+        n->pin_keys &= (uint16_t)~(1u << w);
+        core_punch(c, (uint32_t)w, 0, n->rec);
+        return;
+    }
+    if (n->fx_held)
+        return;
     if (n->stepmode && w >= 0 && (n->held >> w & 1u)) {
         uint32_t step = n->steppage * GROOVE_PAGE_STEPS + (uint32_t)w;
         n->held &= (uint16_t)~(1u << w);
@@ -1089,6 +1258,8 @@ void nav_frame(nav_t *n)
 {
     core_t *c = n->c;
     uint32_t note, vel;
+    if (n->pick_left)
+        n->pick_left--;
     core_poll(c);
     while (core_take_midi_note(c, &note, &vel))   /* MIDI in already sounds (the render); here it records */
         if (vel && n->rec && c->seq.tp.playing) {
@@ -1116,6 +1287,8 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
     if (n->stepmode)
         o->btn |= 1u << B_SEQ;
     o->btn |= 1u << PAGE_BTN[n->page];
+    if (n->fx_held)
+        o->btn |= 1u << B_FX;
     if (nav_home(n))
         o->btn |= 1u << B_HOME;
     if (n->stepmode ? n->steppage > 0u : n->oct < 0)
@@ -1136,6 +1309,17 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
             o->keys |= 1u << BLACK[HK_FILL];
+        return;
+    }
+    if (n->fx_held) {                 /* the punch-in layer: the ones sounding bright, the others dim */
+        uint32_t on = fxp_sounding(&c->mix.pin) | c->mix.key_on;
+        for (i = 0; i < 16u; i++) {
+            if (on >> i & 1u)
+                o->keys |= 1u << WHITE[i];
+            else
+                o->dim_keys |= 1u << WHITE[i];
+        }
+        o->dim_keys |= 1u << BLACK[HK_CLEAR];
         return;
     }
     if (n->stepmode) {
@@ -1166,4 +1350,44 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
     }
     if (!n->stepmode)
         o->keys |= n->keys;           /* the keys being played */
+}
+
+/* --------------------------------------------------------------- picklist --- */
+void nav_target_text(const nav_t *n, char *o)
+{
+    uint32_t t = n->c->prj->fx.pin_target;
+    if (!t || t > GROOVE_TRACKS) {
+        copy_txt(o, "MASTER", 8);
+        return;
+    }
+    copy_txt(o, "TRACK ", 8);
+    o[6] = (char)('0' + t);
+    o[7] = 0;
+}
+
+void nav_pick(const nav_t *n, nav_pick_t *o)
+{
+    const param_def_t *d = n->pick_def;
+    int32_t cnt, first, i, sel;
+    o->n = o->sel = 0;
+    o->title[0] = 0;
+    if (!n->pick_left || !d || !d->labels || n->mode)
+        return;
+    copy_txt(o->title, d->name, sizeof o->title);
+    cnt = d->max - d->min + 1;
+    sel = n->pick_grouped ? (int32_t)nav_fx_order((uint32_t)n->pick_val) : n->pick_val - d->min;
+    first = sel - (int32_t)NAV_PICK_ROWS / 2;
+    first = first > cnt - (int32_t)NAV_PICK_ROWS ? cnt - (int32_t)NAV_PICK_ROWS : first;
+    first = first < 0 ? 0 : first;
+    for (i = 0; i < (int32_t)NAV_PICK_ROWS && first + i < cnt; i++) {
+        int32_t at = first + i, v = n->pick_grouped ? (int32_t)nav_fx_at((uint32_t)at) : d->min + at;
+        copy_txt(o->item[i], d->labels[v - d->min], sizeof o->item[i]);
+        o->group[i][0] = 0;
+        if (n->pick_grouped && (i == 0 || FX_GROUPS[at][0] != FX_GROUPS[at - 1][0]
+                                || FX_GROUPS[at][1] != FX_GROUPS[at - 1][1]))
+            copy_txt(o->group[i], FX_GROUPS[at], sizeof o->group[i]);
+        if (at == sel)
+            o->sel = (uint8_t)i;
+    }
+    o->n = (uint8_t)i;
 }

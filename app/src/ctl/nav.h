@@ -19,14 +19,22 @@
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *   SEL + PRESETS  browse the track's presets (factory, then user), each turn loads one (a KIT: whole kits)
  *   SEL + SAVE   save the track's sound (a KIT: the kit) as a user preset (NM_NAME): K1 the letter's place, K2 the
- *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode */
+ *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode
+ *   FX held      the 16 white keys are the punch-ins (held: engaged; REC on and playing: into the step-FX lane),
+ *                ALGORITHM the target (MASTER, track 1-8), black 7 clears the step-FX lane. A tap of FX: the FX page
+ *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
+ *   GLO page     MIX, TRACK, MIDI, GLOBAL, then the master: INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
+ *                LIMITER. A list of more than 3 choices (an insert's TYPE, grouped) shows as a picklist while turned */
 #pragma once
 #include <stdint.h>
 #include "../core/core.h"
 #include "../store/preset.h"
 
 enum { PAGE_SOUND, PAGE_ENV, PAGE_LFO, PAGE_FX, PAGE_GLO, PAGE_EDIT, PAGE_ARP, PAGE_COUNT };
-enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME };
+enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG };
+/* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
+enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
+#define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT, SV_NOTE1, SV_NOTE2, SV_NOTE3,
        SV_NOTE4, SV_ARP, SV_RATE };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
@@ -47,6 +55,12 @@ typedef struct {
     uint8_t locked;                   /* it shows a held step's lock */
 } nav_cell_t;
 typedef struct { uint32_t btn, keys, dim_btn, dim_keys; } nav_leds_t;
+#define NAV_PICK_ROWS 6u
+typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
+    char title[8];
+    char item[NAV_PICK_ROWS][8], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
+    uint8_t n, sel;                   /* rows shown (0: no list), the chosen one */
+} nav_pick_t;
 
 typedef struct {
     core_t *c;
@@ -77,6 +91,13 @@ typedef struct {
     char preset_name[GROOVE_TRACKS][PRESET_NAME + 1];   /* the preset each track last loaded or saved */
     uint8_t sel_bank0, sel_browsed;   /* SEL's bank before its press (a browse puts it back) */
     nav_bank_fn user;                 /* the user preset banks (the app's: read in place from the flash) */
+    /* FX (slice 5B) */
+    uint8_t fx_held, fx_used;         /* FX is down; a key or a turn made it the punch-in layer, not a tap */
+    uint16_t pin_keys;                /* the white keys holding a punch-in (each lets its own go) */
+    uint8_t pick_left;                /* frames the picklist stays up */
+    uint8_t pick_grouped;             /* it is an insert's TYPE (grouped) */
+    int16_t pick_val;
+    const param_def_t *pick_def;
 } nav_t;
 
 void nav_init(nav_t *n, core_t *c);
@@ -94,3 +115,8 @@ uint32_t nav_lane(const nav_t *n);    /* the lane on the keys: the track's, or i
 int nav_home(const nav_t *n);         /* HOME is held */
 void nav_loaded(nav_t *n);            /* after a project load (or a new one): nothing held, the presets forgotten */
 int nav_mode_text(const nav_t *n, char *a, char *b);   /* a mode's two header lines (23 characters): 1 in a mode */
+void nav_pick(const nav_t *n, nav_pick_t *o);   /* the picklist to show (o->n 0: none) */
+void nav_target_text(const nav_t *n, char *o);  /* the punch-ins' target: MASTER, TRACK 3 (8 characters) */
+/* an insert type's place in the grouped list, and back (fx/fx.h ids are stored: the list order is the UI's) */
+uint32_t nav_fx_order(uint32_t type);
+uint32_t nav_fx_at(uint32_t pos);

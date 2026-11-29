@@ -47,7 +47,7 @@ void test_params(void)
     /* keyed: per FX id, the slot's type picks the table */
     CHECK(params_register(PG_INS1, 3, E, 1) == 0 && params_register(PG_INS2, 3, E, 1) == 0);
     sel.ins[1] = 3;
-    CHECK(!params_def(&sel, PID_INS1) && params_def(&sel, PID_INS2) == &E[0]);
+    CHECK(params_def(&sel, PID_INS1) != &E[0] && params_def(&sel, PID_INS2) == &E[0]);   /* (slot 1: NONE's TYPE) */
 
     /* groups, ids */
     CHECK(params_group(0) == PG_ENGINE && params_group(PID_LFO2 + 3) == PG_LFO2 && params_group(127) == PG_KIT);

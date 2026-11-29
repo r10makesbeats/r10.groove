@@ -1,0 +1,36 @@
+# Punch-in STUTTER while playing: hold FX, hold white 1 (the header shows the target), let go; the target moves
+# to track 1 with FX + ALGORITHM; a tap of FX (no key) opens the FX page
+wait 600
+tap PLAY
+wait 400
+press FX
+wait 30
+expect target 0
+key w0 down
+wait 300
+expect pin 1
+shot punch_master.png
+key w0 up
+wait 100
+expect pin 0
+spin ALGO 1
+wait 30
+expect target 1
+release FX
+wait 30
+expect page 0
+press FX
+key w0 down
+wait 300
+expect pin 1
+key w0 up
+release FX
+wait 100
+expect pin 0
+expect sfx 0
+expect drops 0
+tap FX
+wait 30
+expect page 3
+tap PLAY
+wait 30

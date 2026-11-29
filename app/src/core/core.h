@@ -16,6 +16,7 @@
 #include "../seq/seq.h"
 #include "../engines/engine.h"
 #include "../voice/pool.h"
+#include "mix.h"
 
 #define CORE_NONE 0xFFu
 
@@ -35,6 +36,12 @@ typedef struct core {
     seq_t seq;
     seq_ev_t ev[SEQ_QUEUE];
     vpool_t vp;                       /* the voices (voice/pool.h) */
+    mix_t mix;                        /* the inserts, sends, master and punch-ins (core/mix.h) */
+    void *fxmem;                      /* the FX lines (MIX_MEM_BYTES) and the block buffers: core_attach */
+    uint32_t fxbytes;
+    mix_bufs_t *bufs;
+    uint8_t sfx_at[FXP_COUNT];        /* step-FX record (main loop): the step each held punch-in went on (0xFF) */
+    uint32_t sfx_t0[FXP_COUNT];       /* .. and the seq's frame count at its press */
     /* main loop */
     uint8_t pat_cur, pat_queued;      /* the pattern playing, the one queued (CORE_NONE) */
     uint8_t clip_kind, clip_track;
@@ -60,6 +67,14 @@ void core_demo(core_t *c);            /* a starter beat in pattern 1 (a fresh pr
  * the same buffers, the playing pattern unpacked, the saved mutes and solos back */
 void core_reload(core_t *c);
 void core_store_mutes(core_t *c);     /* the mutes and solos into the project (before a save) */
+/* the FX memory (MIX_MEM_BYTES, word aligned: the pool) and the mix's block buffers (.bss): after core_init, once;
+ * a core_reload keeps them. Without them the render outputs silence */
+void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs);
+void core_overload(core_t *c);        /* the platform: the last render ran long (the governor sheds voices) */
+/* punch-ins (main loop): a key held down / let go; while REC is on and playing they go into the step-FX lane */
+void core_punch(core_t *c, uint32_t id, int on, int rec);
+void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 8: the master's */
+void core_sfx_clear(core_t *c);       /* the playing pattern's step-FX lane emptied (the lane's punch-ins let go) */
 uint32_t core_lock(core_t *c);        /* the render held off around a multi-field edit (a preset applied) */
 void core_unlock(core_t *c, uint32_t f);
 
