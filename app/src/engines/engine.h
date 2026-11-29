@@ -7,7 +7,14 @@
  * it needs through the note's get(), which gives the p-locked value when the step has one); note_off releases it;
  * render adds n frames (mono, about +-1 full scale) into out and returns 0 once it is silent. Slice 2 points every
  * engine at the test voice (engines/testvoice.h); slice 3 swaps real engines in at engine_ops() without touching
- * the sequencer. */
+ * the sequencer.
+ *
+ * Slice 3 (voice/pool.h) adds, both optional for an engine: a control hook (engine_control: kept out of
+ * engine_ops_t so the four-field tables stand), called once per control tick (GROOVE_CTL frames)
+ * while the voice sounds, with the same note (get / getf give the live value: the lock, plus the track's LFOs), so
+ * a continuous parameter can move under a held note (set a target there, ramp to it in render: no zipper); and
+ * getf, the value as a float before rounding (LFO moves finer than one raw step). render is called with n <=
+ * GROOVE_CTL frames. The amp envelope, filter, velocity and pan are the voice chain's (voice/), not the engine's. */
 #pragma once
 #include <stdint.h>
 
@@ -34,8 +41,11 @@ typedef enum {
 extern const char *const DRUM_NAMES[DRUM_COUNT];   /* short names (6 characters) for the screen */
 extern const uint8_t DRUM_GM_NOTE[DRUM_COUNT];     /* the General MIDI percussion note a MIDI kit sends */
 extern const uint8_t KIT_DEFAULT_MODELS[11];       /* a new kit's sounds, black key 1..11 */
+/* choke groups: a hit of a model in group g > 0 fades out (~5 ms) the ringing voices of the same kit in group g
+ * (the closed hat cuts the open hat). 0: none */
+extern const uint8_t DRUM_CHOKE[DRUM_COUNT];
 
-#define ENGINE_VOICE_BYTES 64u
+#define ENGINE_VOICE_BYTES 128u           /* slice 3: 64 -> 128 (VA, FM2 keep ramp targets) */
 
 typedef struct {
     uint8_t note, vel, accent;
@@ -43,6 +53,7 @@ typedef struct {
     uint8_t rsv[3];
     int32_t (*get)(const void *ctx, uint32_t pid);   /* a parameter's value for this note (locks applied) */
     const void *ctx;
+    float (*getf)(const void *ctx, uint32_t pid);    /* the same unrounded (LFO moves between raw steps) */
 } engine_note_t;
 
 typedef struct {
@@ -52,5 +63,8 @@ typedef struct {
     int (*render)(void *voice, float *out, uint32_t n);
 } engine_ops_t;
 
+typedef void (*engine_control_fn)(void *voice, const engine_note_t *n);
+
 const engine_ops_t *engine_ops(uint32_t engine);   /* never NULL (an unknown id: the test voice) */
+engine_control_fn engine_control(uint32_t engine);   /* the engine's control hook (above), NULL: none */
 void engine_register_params(void);                 /* every engine's parameter tables into the registry */

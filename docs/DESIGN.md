@@ -3,7 +3,8 @@
 r10.groove is an open-source (GPL-3.0) hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth. This file is the
 product's design reference: every later slice builds from it. A decision changes here first, then in the code.
 
-Status: slice 2 of 7 (the whole sequencer on test voices, the parameter registry, the control map). What each slice
+Status: slice 3 (the voice pool and chain, LFOs, the KIT, BASS, VA and FM2 engines); STRINGS, BRASS and KEYS still
+on the test voice. What each slice
 delivers is in § Build order.
 
 ## Platform and budgets
@@ -40,8 +41,10 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
-Measured by the slice-2 device build (`./build.sh`, `app/build/sizes.json`): image 160,712 B of the 581,564 B app
-slot; .data + .bss 40,908 B of 96 KB; pool 166,164 B of 336 KB (the canvas 69 KB + slice 2's 97 KB below).
+Measured by the slice-3 device build (`./build.sh`, `app/build/sizes.json`): image 202,420 B of the 581,564 B app
+slot (slice 2: 160,712); .data + .bss 45,024 B of 96 KB; pool 191,044 B of 336 KB (the canvas 69 KB, the project
+and patterns, the core with the voice pool, the BASS strings). With slice 6's delay (96 KB) and reverb (48 KB)
+targets the pool would need about 345 KB: slice 6 must trim them (a shorter or reduced-rate delay) by ~10 KB.
 
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
@@ -49,14 +52,15 @@ slot; .data + .bss 40,908 B of 96 KB; pool 166,164 B of 336 KB (the canvas 69 KB
 | Project (`project_t`): tracks, kit sounds, settings, the bank | 27.2 KB | pool | the bank is 24 KB of it |
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 18,980 B = 37.1 KB | pool | see below |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
-| Core (`core_t`): seq event queue, live locks, 48 test voices, scratch | 15.3 KB | pool | the voices go to slice 3's pool |
+| Core (`core_t`): seq event queue, live locks, the voice pool (13.2 KB: 24 voices x 268 B, 30 lane caches, 24 LFOs) | 23.4 KB | pool | slice 3 (was 15.3 KB with slice 2's 48 test voices) |
+| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, ~8.4 KB each) | 2 x 8.4 KB | pool | slice 3 |
+| The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
 | Nav, the render's two float buffers | 0.4 KB + 2 KB | .bss | |
-| Voice pool (24 voices, state + per-track filters / envs / LFOs), slice 3 | <= 24 KB | .bss | target |
 | Delay send (stereo, reduced rate when long), slice 6 | <= 96 KB | pool | target |
 | Reverb send, slice 6 | <= 48 KB | pool | target |
 | Track render buffers (8 x 256 float, + per-core scratch), slice 3 / 7 | 8 KB + 2 KB | pool | target |
 
-Pool total with every target: 69 + 97 + 96 + 48 + 10 = 320 KB of 336 KB. The project is bigger than slice 1's
+Pool total with every target (slice 2's sum): 69 + 97 + 96 + 48 + 10 = 320 KB of 336 KB; slice 3 adds 25 KB. The project is bigger than slice 1's
 48 KB guess because all 16 patterns can't live unpacked in RAM: one unpacked pattern is 18,980 B (8 melodic lanes of
 64 steps x 8 B + 4 chord notes, 22 kit lanes x 64 x 8 B, a 384-entry lock pool x 4 B), so 16 would be 297 KB. So only
 the playing and the queued pattern are unpacked; the other 14 live packed in the project's bank (only the steps that
@@ -76,11 +80,11 @@ and the store objects leave room for several projects; slice 6 picks where and m
   just before the note. A KIT on MIDI sends each sound's General MIDI percussion note (its model's).
 - The TRS jack is MIDI in only (the FM-1 has no MIDI out jack).
 - The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8), with a
-  boom-bap starter beat on the kit in pattern 1 (so PLAY sounds at once).
-- Until slice 3, every INTERNAL track plays the test voice (`engines/testvoice.c`): a sine blip at the note's pitch
-  and the velocity's level; kit sounds blip at their model's pitch (the hats and shakers noise). It sits behind the
-  engine contract (`engines/engine.h`: note_on with a parameter getter that applies locks, note_off, render), so
-  slice 3 swaps real engines in at `engine_ops()` without touching the sequencer.
+  boom-bap starter beat on the kit in pattern 1 (the last 8th an open hat, choked by the next closed one) and a
+  bass line under it on track 2 (so PLAY sounds at once).
+- Engines sit behind the contract in `engines/engine.h` (note_on with a parameter getter that applies locks and
+  LFOs, note_off, render; an optional control hook per tick), chosen at `engine_ops()`. STRINGS, BRASS and KEYS
+  still play slice 2's test voice (`engines/testvoice.c`, a sine blip) until slice 4.
 
 ## Parameters
 
@@ -177,17 +181,83 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 ## Voices
 
-- A shared voice pool of about 24 voices.
-- Drum voices are cheap. Heavy engines are capped per track (4-6 voices).
-- Stealing: the oldest released voice first, then the oldest.
-- A CPU meter is always visible (the header's CPU readout, `plat_cpu_pct`).
+- A shared voice pool of 24 voices (`GROOVE_VOICES`, `app/src/voice/pool.h`). A track holds at most its engine's
+  cap (below); a kit sound at most 2: a new hit fades its sound's last one out over 5 ms (one drum struck again).
+- Choke groups per drum model (`DRUM_CHOKE`, engines/engine.h): a hit fades out the kit's ringing voices of its
+  group over 5 ms. Group 1: closed and open hat.
+- BASS legato: with GLIDE above 0, a note over the track's held BASS voice goes to that voice (not restarted, its
+  envelopes running on), and the string slides without a new pluck.
+- Stealing: in the track (or sound) at its cap, else in the pool when it is full: the oldest released voice first,
+  then the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
+- The pool publishes the voices sounding (`vpool_voices`) and an estimate of their load (`vpool_cpu_pm`, per mille
+  of one core: the costs below summed) for the UI; host scenarios read them as `expect voices` / `expect cpu_est`.
+  The header's CPU readout (`plat_cpu_pct`) stays the measured one, always visible.
+
+### CPU budget (an estimate)
+
+fm1-base cannot time device code on the host, so `tools/bench.sh` calibrates. Felucca measured its ANALOG engine
+(Felucca-Engines, MIT) on the FM-1 at 17 % of one 360 MHz core for 8 voices: 2.125 % a voice. The bench renders
+ANALOG on the host as Felucca runs it, and our voices through the whole machine (seq, pool, chain), and scales:
+device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an Apple M3 Ultra (clang -O2
+-ffp-contract=off):
+
+| One voice, a 256-frame block (bench scenario) | % of one device core |
+| --- | --- |
+| the empty machine (seq + pool tick, the LFOs at depth 0), per block, not per voice | 0.9 |
+| KIT, 8 sounds hit every 186 ms (7.2 sounding on average), filter open / on | 3.2 / 5.8 |
+| BASS, re-plucked every 186 ms, filter open / on with its env | 4.4 / 6.8 |
+| VA default (two saws) / + filter, env, LFO / worst (pulse + sync + sub + noise, filter) | 3.3 / 6.3 / 7.6 |
+| FM2 default (no feedback) / + filter, env, LFO / worst (feedback, half-sine, filter) | 2.8 / 5.5 / 10.7 |
+| the test voice (STRINGS, BRASS, KEYS until slice 4) | ~0.2 |
+| busy pattern: the kit's 8 sounds, the bass, 4 VA + 4 FM2 (chords), filter + env + LFO on the melodic tracks | 76 |
+| the same with the dearest settings (kit filter, VA worst, FM2 with feedback) | 119 |
+
+Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
+2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
+notes), the test voice 6. `VPOOL_COST_PM` holds these figures for `vpool_cpu_pm`. The target was <= 70 % of one core
+for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
+second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
+VA / FM2 was judged worse (open for review). KIT and BASS figures include their engines' own costs (their builder
+measured them at 0.6x and 0.71x a two-oscillator voice).
+
+An estimate, and a rough one: ANALOG is fixed point and ours float (the device's single-precision FPU may cost more
+than the host ratio says); Felucca's 17 % includes its voice, modulation and FX overhead (so ANALOG alone is cheaper
+and these numbers lean high); the host's out-of-order core flatters loops without a sample-to-sample chain (FM2
+without feedback looks 4x cheaper than with it; an in-order core will not see that much). Slice 7 measures on the
+device and resets the caps.
 
 ## Per-track voice chain
 
-- Engine, then a state-variable filter (LP / BP / HP) with its own ADSR and a +- amount, then an amp ADSR.
-- 3 LFOs per track: sine, triangle, saw, square, S&H, smooth random; free or tempo-synced; depth; any destination
-  parameter; free, retrig or one-shot.
+Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound's on top). Code: `app/src/voice/`.
+
+- Control ticks of 64 frames (`GROOVE_CTL`, 1.45 ms): the LFOs run, each voice reads its lane's live values once
+  (base or lock, plus the LFOs), runs its envelopes and sets targets for its filter coefficients, amp and pan,
+  which it reaches by a straight ramp over the tick: locks, knobs and LFOs never zipper. A lane's inputs are mapped
+  (the exp curves) again only when one moved. Engines get the same tick (`engine_control`) to ramp their own
+  parameters, and `engine_note_t.getf` for values finer than a raw step (engines/engine.h).
+- Filter (FILTER 16-21): CUTOFF 20 Hz - 18 kHz (exp), RESO (to Q ~17: k >= 0.06, so it rings but never
+  self-oscillates; the input drops by 1 / (1 + RESO) so the level cannot run away), TYPE LP / BP / HP, KEYTRK
+  (0-100 %: an octave an octave at 100, about C4), ENV (+-100 %: +-7 octaves of the filter envelope), VEL (+-100 %:
+  velocity 1 sits 4 octaves from 127). Trapezoidal SVF, drive-free. Bypassed while it would do nothing (LP, 17 kHz
+  up, no resonance, no env / vel / key amount: kit voices stay cheap); it warms up on its input when it comes in.
+- Envelopes (FILTER ENV 24-29, AMP ENV 32-38): ATK 0.5 ms - 10 s, DEC and REL 1 ms - 20 s (exp), SUS 0-100 %,
+  A CRV and D CRV (-100..+100). Each stage runs a straight time and bends it: bend(x, k) = x / (x + k (1 - x)),
+  k = 2^(curve / 20). D CRV +50 (the default) gives the exponential-feel decay and release, which still end at
+  their time; A CRV +20 a snappy, slightly convex attack. A note-off releases from the level reached (no jump); a
+  retrigger attacks from where it is. AMP VEL (0-100 %, default 100): gain = 1 - VEL (1 - velocity / 127).
+  Defaults leave an engine as it is: the filter open, AMP S 100 % R 152 ms; FILTER ENV D 235 ms S 0 R 152 ms.
+- A kit voice's amp envelope is one-shot: the note-off does not release it (drum models end themselves); A, D and S
+  still shape the hit, so REL does nothing on a KIT track (flagged for review).
+- LFOs (40-46, 48-54, 56-62): SHAPE (SINE TRI SAW SQUARE S&H SMOOTH), RATE 0.05-40 Hz (exp) while SYNC is FREE,
+  DEPTH +-100 % of the destination's whole range, DEST (any lockable parameter id of the track, or OFF; the knob
+  steps over registered ids only and shows the name, with F / A / 1-3 in front for the envelopes' and the LFOs'),
+  SYNC (FREE, 8 bars .. 1/64 with dotted and triplet 1/4 and 1/8; a synced FREE LFO restarts at its phase when the
+  transport starts), MODE (FREE; RETRIG: restart on every note of the track; 1 SHOT: one cycle from the note, then
+  hold), PHASE (the restart point). One set per track, not per voice. Modulation adds to the live value (clamped
+  to the range) and is never written into the base or a lock. An LFO may move another LFO's parameters (a tick
+  late for a lower-numbered one). Defaults: LFO 1 on CUTOFF, 2 on VOL, 3 on PAN, at depth 0 (which costs nothing).
 - Envelope and LFO feel match a modern wavetable-synth reference: exponential-feel curves, snappy attacks.
+- No denormals: filter states and ramps flush below 1e-20; a voice ends at exact zero.
 
 ## Engines
 
@@ -195,8 +265,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
 | --- | --- |
 | KIT | 11 drum sounds, one per black key (above) |
 | BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, subtle fret noise |
-| VA | 2 oscillators |
-| FM2 | 2-operator FM |
+| VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice |
+| FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
 | STRINGS | bowed and plucked |
 | BRASS | trumpet, horn, trombone |
 | KEYS | tine and reed electric pianos, and a clav-like keys |

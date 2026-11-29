@@ -15,8 +15,8 @@
 #include "../groove.h"
 #include "../seq/seq.h"
 #include "../engines/engine.h"
+#include "../voice/pool.h"
 
-#define CORE_VOICES 6u                /* per track (slice 3: the shared pool) */
 #define CORE_NONE 0xFFu
 
 typedef struct {
@@ -24,19 +24,6 @@ typedef struct {
     void (*unlock)(uint32_t f);
     void (*midi)(uint32_t pkt);       /* a USB-MIDI packet out to USB and BLE (render or main loop) */
 } core_hooks_t;
-
-typedef struct {
-    uint8_t on, track, lane, note;
-    uint8_t gate, rsv[3];
-    uint32_t age;
-    float gl, gr;
-    uint32_t st[ENGINE_VOICE_BYTES / 4u];
-} core_voice_t;
-
-typedef struct {
-    const struct core *c;
-    uint8_t track, lane;
-} core_pctx_t;
 
 enum { CLIP_NONE, CLIP_STEP, CLIP_PAGE, CLIP_PATTERN };
 
@@ -47,9 +34,7 @@ typedef struct core {
     core_hooks_t hk;
     seq_t seq;
     seq_ev_t ev[SEQ_QUEUE];
-    core_voice_t v[GROOVE_TRACKS][CORE_VOICES];
-    float tmp[GROOVE_BLOCK];
-    uint32_t vage;
+    vpool_t vp;                       /* the voices (voice/pool.h) */
     /* main loop */
     uint8_t pat_cur, pat_queued;      /* the pattern playing, the one queued (CORE_NONE) */
     uint8_t clip_kind, clip_track;

@@ -58,7 +58,7 @@ static void tv_on(void *vv, const engine_note_t *n)
     }
     v->phase = 0.0f;                  /* starts at the zero crossing: no click at the onset */
     v->inc = fm_minf(hz, 18000.0f) / GROOVE_SR;
-    v->amp = (float)n->vel / 127.0f * (n->accent ? 1.0f : 0.8f) * 0.5f;
+    v->amp = (n->accent ? 1.0f : 0.8f) * 0.5f;   /* the velocity: the voice chain's (voice/pool.c) */
     v->env = 1.0f;
     v->decay = decay_coef(ms);
     v->rel = decay_coef(30.0f);

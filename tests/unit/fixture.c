@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "t.h"
 #include "fixture.h"
+#include "engines/bass.h"
 
 project_t F_prj;
 pattern_t F_pat[2];
@@ -11,6 +12,7 @@ fx_ev_t F_ev[FX_EVS];
 uint32_t F_nev;
 static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u], clip_buf[GROOVE_UNDO_BYTES / 4u];
 static uint32_t now;
+static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static seq_ev_t blk_ev[SEQ_QUEUE];
 
 static void midi(uint32_t pkt)
@@ -23,6 +25,7 @@ void fx_reset(void)
 {
     static const core_hooks_t HK = {0, 0, midi};
     core_register_params();
+    bass_attach(bass_mem, sizeof bass_mem);
     project_defaults(&F_prj);
     core_init(&F_core, &F_prj, &F_pat[0], &F_pat[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     F_nmidi = F_nev = now = 0;

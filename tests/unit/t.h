@@ -26,3 +26,6 @@ void test_project(void);
 void test_seq(void);
 void test_core(void);
 void test_nav(void);
+void test_voice(void);
+void test_kit(void);
+void test_bass(void);

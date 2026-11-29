@@ -20,17 +20,19 @@ void test_params(void)
     static const param_def_t BIG[9] = {{0}};
     static const char *const ABC[] = {"A", "B", "C"};
     static const param_def_t E[] = {{"MODE", 0, 2, 1, PF_ENUM, PC_LIN, 0, 0, ABC, 0.0f, 0.0f}};
-    param_sel_t sel = {ENG_BASS, DRUM_SNARE, {0, 0}};
+    param_sel_t sel = {ENG_STRINGS, DRUM_SNARE, {0, 0}};
     const param_def_t *d;
     char t[8];
 
     core_register_params();
-    /* the slice-2 tables: the test voice on every melodic engine and every drum model, the mixer, the kit */
+    /* the test voice on the engines still waiting for theirs (STRINGS), the mixer, the kit, the voice chain */
     CHECK(params_def(&sel, PID_ENGINE) && streq(params_def(&sel, PID_ENGINE)->name, "PITCH"));
     CHECK(params_def(&sel, PID_VOL) && params_def(&sel, PID_VOL)->cc == 7u);
     CHECK(params_def(&sel, PID_DRUM + 1) && streq(params_def(&sel, PID_DRUM + 1)->name, "DECAY"));
     CHECK(params_def(&sel, KP_MODEL) && (params_def(&sel, KP_MODEL)->flags & PF_NOLOCK));
-    CHECK(!params_def(&sel, PID_FILTER));              /* nothing there until slice 3 registers it */
+    CHECK(params_def(&sel, PID_FILTER) && streq(params_def(&sel, PID_FILTER)->name, "CUTOFF"));
+    CHECK(params_def(&sel, PID_LFO2 + 3) && params_def(&sel, PID_LFO2 + 3)->fmt == PF_DEST);
+    CHECK(!params_def(&sel, PID_TRACK));               /* nothing there until a later slice registers it */
     sel.engine = ENG_KIT;
     CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
 
@@ -67,7 +69,7 @@ void test_params(void)
     CHECK(streq(t, "50%"));
     params_format(&E[0], 2, t);
     CHECK(streq(t, "C"));
-    sel.engine = ENG_BASS;
+    sel.engine = ENG_STRINGS;
     params_format(params_def(&sel, PID_PAN), -20, t);
     CHECK(streq(t, "L20"));
     params_format(params_def(&sel, PID_PAN), 0, t);

@@ -1,0 +1,61 @@
+# VA and FM2 through the voice chain: a pattern on each (tracks 4 and 5), each soloed into its own WAV
+wait 600
+spin ALGO 3
+wait 40
+expect track 3
+tapkey w0
+wait 30
+tapkey w3
+wait 30
+tapkey w6
+wait 30
+tapkey w10
+wait 40
+expect trig1 1
+expect trig11 1
+spin ALGO 1
+wait 40
+expect track 4
+tapkey w0
+wait 30
+tapkey w8
+wait 30
+tapkey w12
+wait 40
+expect trig9 1
+# solo track 4 (VA): HOME + white 12
+press HOME
+tapkey w11
+release HOME
+wait 40
+expect solo 8
+wav va.wav
+peakreset
+tap PLAY
+wait 2100
+tap PLAY
+wait 500
+wavstop
+expect peak_db_min -30
+expect peak_db_max -1
+expect voices 0
+# solo track 5 (FM2) instead
+press HOME
+tapkey w11
+tapkey w12
+release HOME
+wait 40
+expect solo 16
+wav fm2.wav
+peakreset
+tap PLAY
+wait 2100
+expect voices >0
+expect cpu_est >0
+tap PLAY
+wait 500
+wavstop
+expect peak_db_min -30
+expect peak_db_max -1
+expect voices 0
+expect drops 0

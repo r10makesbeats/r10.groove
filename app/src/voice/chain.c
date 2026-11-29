@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+#include "chain.h"
+#include "lfo.h"
+#include "svf.h"
+
+static const char *const TYPE_NAMES[SVF_TYPES] = {"LP", "BP", "HP"};
+
+/* the defaults leave a sound as its engine made it: the filter open, sustain full, a short release */
+const param_def_t CH_FILTER[CH_FILTER_N] = {
+    {"CUTOFF", 0, 127, 127, PF_HZ, PC_EXP, 74, 0, 0, 20.0f, 18000.0f},
+    {"RESO", 0, 100, 0, PF_PCT, PC_LIN, 71, 0, 0, 0.0f, 1.0f},
+    {"TYPE", 0, SVF_TYPES - 1, SVF_LP, PF_ENUM, PC_LIN, 0, 0, TYPE_NAMES, 0.0f, 0.0f},
+    {"KEYTRK", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"ENV", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},
+    {"VEL", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},
+};
+const param_def_t CH_FENV[CH_FENV_N] = {
+    {"ATK", 0, 127, 0, PF_MS, PC_EXP, 0, 0, 0, 0.5f, 10000.0f},
+    {"DEC", 0, 127, 70, PF_MS, PC_EXP, 0, 0, 0, 1.0f, 20000.0f},
+    {"SUS", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"REL", 0, 127, 64, PF_MS, PC_EXP, 0, 0, 0, 1.0f, 20000.0f},
+    {"A CRV", -100, 100, 20, PF_BIP, PC_LIN, 0, 0, 0, -100.0f, 100.0f},
+    {"D CRV", -100, 100, 50, PF_BIP, PC_LIN, 0, 0, 0, -100.0f, 100.0f},
+};
+const param_def_t CH_AENV[CH_AENV_N] = {
+    {"ATK", 0, 127, 0, PF_MS, PC_EXP, 73, 0, 0, 0.5f, 10000.0f},
+    {"DEC", 0, 127, 70, PF_MS, PC_EXP, 75, 0, 0, 1.0f, 20000.0f},
+    {"SUS", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"REL", 0, 127, 64, PF_MS, PC_EXP, 72, 0, 0, 1.0f, 20000.0f},
+    {"A CRV", -100, 100, 20, PF_BIP, PC_LIN, 0, 0, 0, -100.0f, 100.0f},
+    {"D CRV", -100, 100, 50, PF_BIP, PC_LIN, 0, 0, 0, -100.0f, 100.0f},
+    {"VEL", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+};
+
+#define LFO_DEFS(dest)                                                                                         \
+    {                                                                                                          \
+        {"SHAPE", 0, LFO_SHAPES - 1, LFO_SINE, PF_ENUM, PC_LIN, 0, 0, LFO_SHAPE_NAMES, 0.0f, 0.0f},           \
+        {"RATE", 0, 127, 64, PF_HZ, PC_EXP, 76, 0, 0, 0.05f, 40.0f},                                          \
+        {"DEPTH", -100, 100, 0, PF_BIP, PC_LIN, 77, 0, 0, -1.0f, 1.0f},                                       \
+        {"DEST", -1, PID_COUNT - 1, (dest), PF_DEST, PC_LIN, 0, PF_NOLOCK, 0, 0.0f, 0.0f},                    \
+        {"SYNC", 0, LFO_SYNCS - 1, 0, PF_ENUM, PC_LIN, 0, 0, LFO_SYNC_NAMES, 0.0f, 0.0f},                     \
+        {"MODE", 0, LFO_MODES - 1, LFO_FREE, PF_ENUM, PC_LIN, 0, 0, LFO_MODE_NAMES, 0.0f, 0.0f},              \
+        {"PHASE", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},                                            \
+    }
+/* LFO 1 on the cutoff, 2 on the volume (tremolo), 3 on the pan: DEPTH is audible from the start */
+const param_def_t CH_LFO[3][CH_LFO_N] = {LFO_DEFS(PID_FILTER + CH_CUTOFF), LFO_DEFS(PID_VOL), LFO_DEFS(PID_PAN)};
+
+void chain_register(void)
+{
+    params_register(PG_FILTER, 0, CH_FILTER, CH_FILTER_N);
+    params_register(PG_FENV, 0, CH_FENV, CH_FENV_N);
+    params_register(PG_AENV, 0, CH_AENV, CH_AENV_N);
+    params_register(PG_LFO1, 0, CH_LFO[0], CH_LFO_N);
+    params_register(PG_LFO2, 0, CH_LFO[1], CH_LFO_N);
+    params_register(PG_LFO3, 0, CH_LFO[2], CH_LFO_N);
+}

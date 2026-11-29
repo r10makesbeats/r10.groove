@@ -1,11 +1,12 @@
 # Step entry on a melodic track, then playback with audio (track 3, KEYS: the test voice)
 wait 600
-# clear the kit's starter beat out of the way: mute track 1 (HOME + white 1)
+# clear the starter beat out of the way: mute tracks 1 and 2, the kit and the bass (HOME + white 1, 2)
 press HOME
 tapkey w0
+tapkey w1
 release HOME
 wait 50
-expect mute 1
+expect mute 3
 spin ALGO 2
 wait 50
 expect track 2

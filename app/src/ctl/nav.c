@@ -146,6 +146,46 @@ static int32_t base_of(const nav_t *n, uint32_t id)
     return project_base(n->c->prj, n->track, n->sound[n->track], id);
 }
 
+/* a knob turn; an LFO's DEST steps over the ids that have a lockable parameter on this track (OFF below them) */
+static int32_t pstep(const nav_t *n, const param_def_t *d, int32_t v, int32_t det)
+{
+    if (d->fmt != PF_DEST)
+        return params_step(d, v, det);
+    while (det) {
+        int32_t dir = det > 0 ? 1 : -1, x = v;
+        const param_def_t *t;
+        do {
+            x += dir;
+            t = x >= 0 && x <= d->max ? pdef(n, (uint32_t)x) : 0;
+        } while (x >= 0 && x <= d->max && (!t || (t->flags & PF_NOLOCK)));
+        if (x > d->max)
+            break;
+        v = x < 0 ? -1 : x;
+        det -= dir;
+    }
+    return v;
+}
+
+/* a value as the knob strip shows it: an LFO's DEST by its destination's name */
+static void pformat(const nav_t *n, const param_def_t *d, int32_t v, char *out)
+{
+    const param_def_t *t = d->fmt == PF_DEST && v >= 0 ? pdef(n, (uint32_t)v) : 0;
+    static const char PRE[PG_COUNT] = {0, 0, 'F', 'A', '1', '2', '3', 0, 0, 0, 0, 0, 0};   /* the envelopes, LFOs */
+    uint32_t i = 0, k, g;
+    if (!t) {
+        params_format(d, v, out);
+        return;
+    }
+    g = params_group((uint32_t)v);
+    if (PRE[g]) {                     /* ATK of which envelope, RATE of which LFO */
+        out[i++] = PRE[g];
+        out[i++] = ' ';
+    }
+    for (k = 0; i < 7u && t->name[k]; k++)
+        out[i++] = t->name[k];
+    out[i] = 0;
+}
+
 /* ------------------------------------------------------------------ cells --- */
 static void copy_txt(char *d, const char *s, uint32_t max)
 {
@@ -227,12 +267,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 int i = pattern_lock_find(core_pat(n->c), nav_lane(n), steps[0], s.id);
                 if (i >= 0)
                     x = lock_value(core_pat(n->c)->lock[i]);
-                params_format(d, x, v);
+                pformat(n, d, x, v);
                 cell(c, d->name, v, 1);
                 c->locked = i >= 0;
                 break;
             }
-            params_format(d, x, v);
+            pformat(n, d, x, v);
             cell(c, d->name, v, 1);
             break;
         }
@@ -426,7 +466,7 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
             pattern_t *p = core_pat(c);
             int li = pattern_lock_find(p, lane, steps[i], id);
             int32_t v = li >= 0 ? lock_value(p->lock[li]) : base_of(n, id);
-            if (core_lock_set(c, lane, steps[i], id, params_step(d, v, det)))
+            if (core_lock_set(c, lane, steps[i], id, pstep(n, d, v, det)))
                 say(n, "LOCKS FULL", "");
             if (!(pattern_step(p, lane, steps[i])->flags & SF_TRIG))
                 core_step_toggle(c, n->track, lane, steps[i], STEP_VEL_DEFAULT);
@@ -434,7 +474,7 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         return;
     }
     {
-        int32_t v = params_step(d, base_of(n, id), det);
+        int32_t v = pstep(n, d, base_of(n, id), det);
         project_t *P = c->prj;
         if (id == KP_MODEL && v != base_of(n, id)) {   /* a new model: its own defaults, the mix kept */
             ksound_t *ks = &P->ks[P->trk[n->track].kit][n->sound[n->track]];

@@ -15,6 +15,7 @@
 #include "fastmath.h"
 #include "groove.h"
 #include "core/core.h"
+#include "engines/bass.h"
 #include "ctl/nav.h"
 #include "store/settings.h"
 #include "ui/screen.c"
@@ -26,6 +27,7 @@ static project_t prj PLAT_POOL;
 static pattern_t pats[2] PLAT_POOL;
 static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL, clip_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL;
 static core_t core PLAT_POOL;
+static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u] PLAT_POOL;   /* the BASS strings */
 static nav_t nav;
 
 /* ------------------------------------------------------------------ render --- */
@@ -74,6 +76,7 @@ void app_init(void)
     if (!settings_valid(&set, got))
         settings_defaults(&set);
     core_register_params();
+    bass_attach(bass_mem, sizeof bass_mem);
     project_defaults(&prj);
     prj.bpm = set.bpm;
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
@@ -289,6 +292,12 @@ int app_expect(const char *what, int *got)
         *got = prj.bpm;
     else if (!strcmp(what, "clicks") || !strcmp(what, "int_notes"))   /* notes the test voices played */
         *got = (int)core.int_notes;
+    else if (!strcmp(what, "voices"))         /* voices sounding (voice/pool.h) */
+        *got = (int)vpool_voices(&core.vp);
+    else if (!strcmp(what, "cpu_est"))        /* the voices' estimated load, per mille of one core */
+        *got = (int)vpool_cpu_pm(&core.vp);
+    else if (!strcmp(what, "steals"))
+        *got = (int)core.vp.steals;
     else if (!strcmp(what, "midi_notes"))
         *got = (int)core.midi_notes;
     else if (!strcmp(what, "midi_ccs"))

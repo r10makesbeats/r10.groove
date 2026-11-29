@@ -29,8 +29,8 @@ wait 1900
 tap PLAY
 wait 50
 expect peak_db_min -24
-# 16 steps: kick 3, snare 2, hats 8, the tom's 2
-expect clicks 15
+# 16 steps: kick 3, snare 2, hats 7 + the open one, the tom's 2, and the bass line's 6 (track 2)
+expect clicks 21
 # play mode: the black keys play the sounds (and pick them)
 tap SEQ
 wait 30
@@ -38,4 +38,4 @@ expect stepmode 0
 tapkey b1 100
 wait 60
 expect sound 1
-expect clicks 16
+expect clicks 22

@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "core.h"
 #include "fastmath.h"
+#include "../voice/chain.h"
 
 /* ------------------------------------------------------------ parameters --- */
 static const param_def_t MIX_PARAMS[] = {
@@ -22,6 +23,7 @@ void core_register_params(void)
 {
     params_reset();
     engine_register_params();
+    chain_register();
     params_register(PG_MIX, 0, MIX_PARAMS, sizeof MIX_PARAMS / sizeof MIX_PARAMS[0]);
     params_register(PG_KIT, 0, KIT_PARAMS, sizeof KIT_PARAMS / sizeof KIT_PARAMS[0]);
 }
@@ -61,6 +63,7 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
     if (hk)
         c->hk = *hk;
     seq_init(&c->seq, prj, a, b);
+    vpool_init(&c->vp, &c->seq);
     pattern_clear(b);
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
@@ -71,27 +74,29 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
 
 void core_demo(core_t *c)
 {
-    /* a boom-bap starter on the kit (track 1): kick, snare on 2 and 4, closed hats on the 8ths */
+    /* a boom-bap starter on the kit (track 1): kick, snare on 2 and 4, closed hats on the 8ths, the last one open
+     * (the next closed hat chokes it); a bass line on track 2 under it */
     static const uint8_t KICK[] = {0, 7, 10}, SNARE[] = {4, 12};
+    static const uint8_t BSTEP[] = {0, 3, 6, 8, 10, 14}, BNOTE[] = {36, 36, 39, 43, 41, 34};
     uint32_t lane0 = project_lane0(c->prj, 0), i;
-    if (!project_is_kit(c->prj, 0))
-        return;
-    for (i = 0; i < sizeof KICK; i++)
-        core_step_toggle(c, 0, lane0 + 0, KICK[i], 110);
-    for (i = 0; i < sizeof SNARE; i++)
-        core_step_toggle(c, 0, lane0 + 1, SNARE[i], 105);
-    for (i = 0; i < 16u; i += 2u)
-        core_step_toggle(c, 0, lane0 + 3, i, i % 4u ? 70 : 95);
+    if (project_is_kit(c->prj, 0)) {
+        for (i = 0; i < sizeof KICK; i++)
+            core_step_toggle(c, 0, lane0 + 0, KICK[i], 110);
+        for (i = 0; i < sizeof SNARE; i++)
+            core_step_toggle(c, 0, lane0 + 1, SNARE[i], 105);
+        for (i = 0; i < 14u; i += 2u)
+            core_step_toggle(c, 0, lane0 + 3, i, i % 4u ? 70 : 95);
+        core_step_toggle(c, 0, lane0 + 4, 14, 80);
+    }
+    if (c->prj->trk[1].engine == ENG_BASS && !project_is_kit(c->prj, 1))
+        for (i = 0; i < sizeof BSTEP; i++) {
+            core_step_toggle(c, 1, 1, BSTEP[i], 100);
+            pattern_notes(core_pat(c), 1, BSTEP[i])[0] = BNOTE[i];
+        }
     core_commit(c);
 }
 
 /* ---------------------------------------------------------------- render --- */
-static int32_t pget(const void *ctx, uint32_t pid)
-{
-    const core_pctx_t *x = (const core_pctx_t *)ctx;
-    return seq_value(&x->c->seq, x->track, x->lane, pid);
-}
-
 static void midi3(core_t *c, uint32_t st, uint32_t d1, uint32_t d2)
 {
     if (c->hk.midi)
@@ -120,81 +125,13 @@ static uint32_t midi_note(const core_t *c, const seq_ev_t *e)
     return e->note;
 }
 
-static void pan_gains(float pan, float g, float *gl, float *gr)   /* pan -1..1, constant power */
-{
-    float x = fm_clampf((pan + 1.0f) * 0.5f, 0.0f, 1.0f);
-    *gl = fm_sqrtf(1.0f - x) * g;
-    *gr = fm_sqrtf(x) * g;
-}
-
 static void voice_on(core_t *c, const seq_ev_t *e)
 {
-    uint32_t t = e->track & 7u, i, pick = CORE_VOICES;
-    core_voice_t *v;
-    core_pctx_t ctx;
-    engine_note_t n;
-    float vol, pan, lvl = 1.0f;
-    int kit = e->lane >= GROOVE_TRACKS;
-    for (i = 0; i < CORE_VOICES && pick == CORE_VOICES; i++)   /* a free voice */
-        if (!c->v[t][i].on)
-            pick = i;
-    for (i = 0; i < CORE_VOICES && pick == CORE_VOICES; i++)   /* else the oldest released one */
-        if (!c->v[t][i].gate) {
-            uint32_t k;
-            pick = i;
-            for (k = i + 1u; k < CORE_VOICES; k++)
-                if (!c->v[t][k].gate && c->v[t][k].age < c->v[t][pick].age)
-                    pick = k;
-        }
-    if (pick == CORE_VOICES)          /* else the oldest */
-        for (pick = 0, i = 1; i < CORE_VOICES; i++)
-            if (c->v[t][i].age < c->v[t][pick].age)
-                pick = i;
-    v = &c->v[t][pick];
-    ctx.c = c;
-    ctx.track = (uint8_t)t;
-    ctx.lane = e->lane;
-    n.note = e->note;
-    n.vel = e->vel;
-    n.accent = e->pid;
-    n.kit = (uint8_t)kit;
-    n.lane = (uint8_t)(kit ? e->note : 0u);
-    n.rsv[0] = n.rsv[1] = n.rsv[2] = 0;
-    n.get = pget;
-    n.ctx = &ctx;
-    for (i = 0; i < ENGINE_VOICE_BYTES / 4u; i++)
-        v->st[i] = 0;
-    engine_ops(c->prj->trk[t].engine)->note_on(v->st, &n);
-    vol = (float)seq_value(&c->seq, t, e->lane, PID_VOL) * (1.0f / 100.0f);
-    pan = (float)seq_value(&c->seq, t, e->lane, PID_PAN) * (1.0f / 50.0f);
-    if (kit) {
-        lvl = (float)seq_value(&c->seq, t, e->lane, KP_LEVEL) * (1.0f / 100.0f);
-        pan += (float)seq_value(&c->seq, t, e->lane, KP_PAN) * (1.0f / 50.0f);
-    }
-    pan_gains(pan, vol * lvl, &v->gl, &v->gr);
-    v->on = 1;
-    v->gate = 1;
-    v->track = (uint8_t)t;
-    v->lane = e->lane;
-    v->note = e->note;
-    v->age = ++c->vage;
+    vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
     c->int_notes++;
 }
 
-static void voice_off(core_t *c, const seq_ev_t *e)
-{
-    uint32_t t = e->track & 7u, i, best = CORE_VOICES;
-    for (i = 0; i < CORE_VOICES; i++) {   /* the oldest held voice of that note */
-        core_voice_t *w = &c->v[t][i];
-        if (w->on && w->gate && w->lane == e->lane && w->note == e->note && (best == CORE_VOICES
-                                                                               || w->age < c->v[t][best].age))
-            best = i;
-    }
-    if (best < CORE_VOICES) {
-        c->v[t][best].gate = 0;
-        engine_ops(c->prj->trk[t].engine)->note_off(c->v[t][best].st);
-    }
-}
+static void voice_off(core_t *c, const seq_ev_t *e) { vpool_note_off(&c->vp, e->track & 7u, e->lane, e->note); }
 
 static void dispatch(core_t *c, const seq_ev_t *e)
 {
@@ -244,23 +181,8 @@ static void dispatch(core_t *c, const seq_ev_t *e)
 
 static void render_voices(core_t *c, float *l, float *r, uint32_t from, uint32_t to)
 {
-    uint32_t t, i, k, n = to - from;
-    if (!n)
-        return;
-    for (t = 0; t < GROOVE_TRACKS; t++)
-        for (i = 0; i < CORE_VOICES; i++) {
-            core_voice_t *v = &c->v[t][i];
-            if (!v->on)
-                continue;
-            for (k = 0; k < n; k++)
-                c->tmp[k] = 0.0f;
-            if (!engine_ops(c->prj->trk[t].engine)->render(v->st, c->tmp, n))
-                v->on = 0;
-            for (k = 0; k < n; k++) {
-                l[from + k] += c->tmp[k] * v->gl;
-                r[from + k] += c->tmp[k] * v->gr;
-            }
-        }
+    if (to > from)
+        vpool_render(&c->vp, l + from, r + from, to - from);
 }
 
 void core_render(core_t *c, float *l, float *r, uint32_t n)

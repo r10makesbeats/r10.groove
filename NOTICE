@@ -23,3 +23,8 @@ and fm1_open's libfm1_engine.a. The firmware build fetches three files of JieLi'
 package; they are not part of this repository.
 
 Code borrowed later from Felucca (GPL-3.0) or Felucca-Engines (MIT) is listed here with its origin and authors.
+
+- Felucca-Engines (MIT), https://github.com/hugelton/Felucca-Engines, Copyright (C) 2026 Leo Kuroshita
+  (@kurogedelic), Hugelton Instruments: its ANALOG engine is the prior art of app/src/engines/va.c (redone in float
+  for r10.groove's voice chain; no code copied). tools/bench.sh clones it into build/ and compiles ANALOG beside the
+  bench as the CPU reference (host only, never in the firmware or this repository).

@@ -94,9 +94,11 @@ float params_unit(const param_def_t *d, int32_t v)
     return (float)(params_clamp(d, v) - d->min) / (float)(d->max - d->min);
 }
 
-float params_phys(const param_def_t *d, int32_t v)
+float params_phys(const param_def_t *d, int32_t v) { return params_physf(d, (float)v); }
+
+float params_physf(const param_def_t *d, float v)
 {
-    float u = params_unit(d, v);
+    float u = d->max > d->min ? fm_clampf((v - (float)d->min) / (float)(d->max - d->min), 0.0f, 1.0f) : 0.0f;
     if (d->curve == PC_EXP && d->lo > 0.0f && d->hi > 0.0f)
         return d->lo * fm_powf(d->hi / d->lo, u);
     if (d->curve == PC_SQR)
@@ -190,6 +192,14 @@ void params_format(const param_def_t *d, int32_t v, char *out)
     case PF_NOTE:
         params_note_text(v, out);
         break;
+    case PF_DEST:                     /* (the UI shows the destination's name: nav.c) */
+        if (v < 0) {
+            cat(out, "OFF");
+        } else {
+            out[0] = '#';
+            params_int_text(v, out + 1);
+        }
+        break;
     case PF_MS: {
         int32_t ms = (int32_t)(params_phys(d, v) + 0.5f);
         if (ms >= 10000) {
@@ -207,8 +217,19 @@ void params_format(const param_def_t *d, int32_t v, char *out)
         break;
     }
     case PF_HZ: {
-        int32_t hz = (int32_t)(params_phys(d, v) + 0.5f);
-        if (hz >= 1000) {
+        float f = params_phys(d, v);
+        int32_t hz = (int32_t)(f + 0.5f);
+        if (f < 9.95f) {               /* slow LFO rates: one decimal (two below 1 Hz) */
+            int32_t c = (int32_t)(f * 100.0f + 0.5f);
+            params_int_text(c / 100, out);
+            for (e = out; *e; e++)
+                ;
+            *e++ = '.';
+            *e++ = (char)('0' + c / 10 % 10);
+            if (f < 0.995f)
+                *e++ = (char)('0' + c % 10);
+            *e = 0;
+        } else if (hz >= 1000) {
             params_int_text(hz / 1000, out);
             for (e = out; *e; e++)
                 ;

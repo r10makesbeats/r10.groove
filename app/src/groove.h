@@ -24,3 +24,6 @@
 #define GROOVE_BANK_BYTES 24576u      /* the packed patterns of the project (seq/project.h) */
 #define GROOVE_UNDO_BYTES 8192u       /* one packed pattern for undo, one for the clipboard */
 #define GROOVE_NOTE_NONE 0xFFu        /* an unused chord note */
+#define GROOVE_VOICES 24u             /* the shared voice pool (voice/pool.h) */
+#define GROOVE_BASS_LINES 2u          /* BASS strings in the pool (engines/bass.h: ~8.4 KB each); its voice cap */
+#define GROOVE_CTL 64u                /* frames per control tick: envelopes, LFOs, parameter ramps (1.45 ms) */

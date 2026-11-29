@@ -41,7 +41,8 @@ enum { PG_ENGINE, PG_FILTER, PG_FENV, PG_AENV, PG_LFO1, PG_LFO2, PG_LFO3, PG_INS
 enum { PK_NONE, PK_ENGINE, PK_FX, PK_DRUM };
 #define PARAM_KEYS 32u                /* engine, FX and drum-model ids below this */
 
-enum { PF_INT, PF_PCT, PF_BIP, PF_PAN, PF_ENUM, PF_NOTE, PF_MS, PF_HZ, PF_ST, PF_ONOFF };   /* how it shows */
+enum { PF_INT, PF_PCT, PF_BIP, PF_PAN, PF_ENUM, PF_NOTE, PF_MS, PF_HZ, PF_ST, PF_ONOFF,
+       PF_DEST };                     /* how it shows; PF_DEST: a parameter id (-1 OFF), the UI shows its name */
 enum { PC_LIN, PC_EXP, PC_SQR };                     /* how params_phys maps it: lo..hi straight, exponential, x^2 */
 #define PF_NOLOCK 1u                  /* flags: not lockable (a choice that would make no sense per step) */
 
@@ -67,6 +68,7 @@ int32_t params_clamp(const param_def_t *d, int32_t v);
 int32_t params_step(const param_def_t *d, int32_t v, int32_t detents);   /* a knob turn (wide ranges go faster) */
 float params_unit(const param_def_t *d, int32_t v);   /* 0..1 */
 float params_phys(const param_def_t *d, int32_t v);   /* lo..hi by the curve */
+float params_physf(const param_def_t *d, float v);    /* the same for a modulated (unrounded) value */
 uint32_t params_cc_value(const param_def_t *d, int32_t v);   /* 0..127 */
 void params_format(const param_def_t *d, int32_t v, char *out);   /* at most 7 characters + 0 */
 /* small text helpers the UI shares (no libc) */

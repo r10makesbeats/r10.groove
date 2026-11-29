@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "t.h"
 #include "fixture.h"
+#include "engines/kit.h"
 #include "plat.h"
 
 static nav_t N;
@@ -61,14 +62,18 @@ void test_nav(void)
     nav_key(&N, W[6], 1, 100, ms += 50);
     nav_turn(&N, EN_K1, 3);
     nav_cells(&N, c);
-    CHECK(c[0].locked && streq(c[0].value, "+3"));
+    {
+        char want[8];
+        params_format(&KIT_TABLES[DRUM_SNARE][0], KIT_TABLES[DRUM_SNARE][0].def + 3, want);
+        CHECK(c[0].locked && streq(c[0].value, want));
+    }
     nav_key(&N, W[6], 0, 0, ms += 50);
     CHECK((p->kit[0][1][6].flags & SF_TRIG) && (p->kit[0][1][6].flags & SF_LOCKS));
-    CHECK(lock_value(p->lock[pattern_lock_find(p, kl + 1u, 6, PID_DRUM)]) == 3);
-    CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == 0);  /* the base did not move */
+    CHECK(lock_value(p->lock[pattern_lock_find(p, kl + 1u, 6, PID_DRUM)]) == KIT_TABLES[DRUM_SNARE][0].def + 3);
+    CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def);   /* the base did not move */
     /* without a held step: the base */
     nav_turn(&N, EN_K1, -2);
-    CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == -2);
+    CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def - 2);
     /* hold the step + SAVE + turn: that lock goes; SAVE released after a turn does not save */
     nav_key(&N, W[6], 1, 100, ms += 50);
     press(B_SAVE);
