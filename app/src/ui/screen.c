@@ -878,14 +878,15 @@ static const uint8_t GRV_BLACK_AT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};   
 
 static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
 {
-    static const char *const FN[8] = {"TAP", "COPY", "CP PAT", "PASTE", "UNDO", "DOUBLE", "CLEAR", "FILL"};
+    static const char *const FN[9] = {"TAP", "COPY", "CP PAT", "PASTE", "UNDO", "DOUBLE", "CLEAR", "FILL",
+                                      "CLR PAT"};
     char t[4];
     int32_t i;
     grv_title("HOME", "MUTE 1-8  SOLO 9-16", 0, 0);
     for (i = 0; i < 11; i++) {                        /* the black keys: the functions */
         int32_t x = 8 + GRV_BLACK_AT[i] * 14 + 8;
         grv_int(t, i + 1, 1);
-        if (i >= 8)
+        if (i > HK_CLEAR_PAT)
             grv_outline(x, 46, 10, 14, GC(DIM));
         else if (i == HK_FILL && m->u.home.fill) {
             grv_rect(x, 46, 10, 14, GC(GLOW));
@@ -909,8 +910,8 @@ static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
         if (i < 8 && (l->hits >> tr & 1u))             /* the track sounding now */
             grv_rect(x, 94, 12, 4, GC(GLOW));
     }
-    for (i = 0; i < 8; i++) {
-        int32_t x = 8 + (i & 3) * 56, y = 102 + (i >> 2) * 14;
+    for (i = 0; i <= HK_CLEAR_PAT; i++) {           /* the names, 4 a row, 12 px apart (3 fit the box) */
+        int32_t x = 8 + (i & 3) * 56, y = 98 + (i >> 2) * 12;
         grv_int(t, i + 1, 1);
         x = grv_text(x, y, &FONT_XS, t, GC(MUTED));
         grv_text(x + 6, y, &FONT_XS, FN[i], i == HK_FILL && m->u.home.fill ? GC(GLOW) : GC(TEXT));

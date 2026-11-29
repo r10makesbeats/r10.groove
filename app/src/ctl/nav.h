@@ -8,13 +8,14 @@
  *
  * The map, in short:
  *   white keys   steps 1-16 of the page (SEQ lit: step entry), else notes (melodic) or the kit's sounds 1-11 (KIT)
- *   black keys   KIT: pick the sound (play mode: and play it); melodic play mode: notes
+ *   black keys   KIT: pick the sound and play it (step entry: an audition, never recorded); melodic play mode: notes
  *   OCT- / OCT+  step entry: the page (1-16 .. 49-64, within the track's length); play mode: the octave
  *   ALGORITHM    track      PRESETS  pattern (playing: queued)      SELECT  the page's bank of 4 values
  *   K1-K4        the 4 values shown; hold steps + turn = p-lock them; hold SAVE + turn = clear that lock
  *   SEL ENV LFO FX GLO EDIT ARP   the pages (again: the next bank)
  *   HOME held    white 1-8 mute, 9-16 solo tracks 1-8; black 1 TAP, 2 COPY (a held step, else the page),
- *                3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL; K1 BPM K2 SWING K3 PATTERN K4 LEN
+ *                3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL, 9 CLEAR PATTERN;
+ *                K1 BPM K2 SWING K3 PATTERN K4 LEN
  *   PLAY REC SEQ SAVE (a tap: save the project, stopped only)
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *   SEL + PRESETS  browse the track's presets (factory, then user), each turn loads one (a KIT: whole kits)
@@ -40,7 +41,8 @@ enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT,
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
-enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL };   /* HOME's black keys */
+/* HOME's black keys */
+enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT };
 enum { NM_NONE, NM_PROJECT, NM_NAME };                     /* the modes (above) */
 enum { NW_NONE, NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR, NW_PRESET_SAVE };   /* what the app does */
 enum { PA_LOAD, PA_SAVE, PA_NEW, PA_CLEAR, PA_COUNT };     /* the picker's actions */
@@ -78,6 +80,7 @@ typedef struct {
     uint8_t ntap;
     uint8_t key_vel[27], key_note[27], key_sound[27], key_track[27], key_rec[27], key_lane[27];
     uint32_t key_on[27];              /* the seq's frame count at the press (a recorded note's length) */
+    uint32_t aud_keys;                /* step entry: the black keys sounding a kit audition (let go: its off) */
     char msg[2][16];
     uint8_t msg_new;
     /* storage (slice 6) */

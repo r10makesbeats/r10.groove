@@ -22,6 +22,15 @@ static void tapb(uint32_t b)
     release(b);
 }
 
+static uint32_t kit_trigs(const pattern_t *p, uint32_t slot)   /* the trigs on a kit's 11 lanes */
+{
+    uint32_t snd, st, k = 0;
+    for (snd = 0; snd < GROOVE_KIT_SOUNDS; snd++)
+        for (st = 0; st < GROOVE_MAX_STEPS; st++)
+            k += (p->kit[slot][snd][st].flags & SF_TRIG) != 0u;
+    return k;
+}
+
 static int streq(const char *a, const char *b)
 {
     while (*a && *a == *b)
@@ -50,6 +59,20 @@ void test_nav(void)
     /* black key 2: the snare; its lane on the keys */
     tapk(BK[1]);
     CHECK(N.sound[0] == 1u && nav_lane(&N) == kl + 1u);
+    /* the pick is an audition: black 3 sounds its lane at the key's velocity, the key's up is its off */
+    {
+        uint8_t w0 = F_core.seq.live_w;
+        uint32_t e;
+        nav_key(&N, BK[2], 1, 77, ms += 50);
+        e = F_core.seq.live[w0 % SEQ_LIVE];
+        CHECK(F_core.seq.live_w == (uint8_t)(w0 + 1u) && (e >> 31));
+        CHECK((e >> 22 & 63u) == kl + 2u && (e >> 8 & 127u) == 77u);
+        CHECK(N.sound[0] == 2u && kit_trigs(p, 0) == 0u);
+        nav_key(&N, BK[2], 0, 0, ms += 50);
+        e = F_core.seq.live[(uint8_t)(w0 + 1u) % SEQ_LIVE];
+        CHECK(F_core.seq.live_w == (uint8_t)(w0 + 2u) && !(e >> 31) && (e >> 22 & 63u) == kl + 2u);
+        tapk(BK[1]);
+    }
     tapk(W[4]);
     CHECK((p->kit[0][1][4].flags & SF_TRIG) && !(p->kit[0][0][4].flags & SF_TRIG));
     /* the LEDs: the trig lit (the middle level), the selected sound bright */
@@ -107,6 +130,46 @@ void test_nav(void)
     tapk(BK[HK_UNDO]);
     release(B_HOME);
     CHECK(step_ratchet(&p->kit[0][1][6]) == 1u && p->kit[0][1][6].cond == COND_NONE);
+
+    /* CLEAR TRACK (HOME + black 7), then UNDO: the kit's lanes back with their locks */
+    CHECK(core_lock_set(&F_core, kl + 1u, 4, PID_DRUM, 5) == 0);
+    N.dirty = 0;
+    press(B_HOME);
+    tapk(BK[HK_CLEAR]);
+    release(B_HOME);
+    CHECK(kit_trigs(p, 0) == 0u && pattern_lock_count(p, kl + 1u, -1) == 0u && N.dirty);
+    press(B_HOME);
+    tapk(BK[HK_UNDO]);
+    release(B_HOME);
+    CHECK(kit_trigs(p, 0) == 2u && lock_value(p->lock[pattern_lock_find(p, kl + 1u, 4, PID_DRUM)]) == 5);
+    /* CLEAR PATTERN (HOME + black 9): every lane, the locks, the step-FX lane; the lengths, swings and the
+     * sounds stay; UNDO brings it all back */
+    fx_trig(1, 3, 90);
+    p->trk[1].len = 24;
+    p->trk[1].swing = 60;
+    p->sfx[2].id = 1;
+    p->sfx[2].len = 4;
+    {
+        int32_t base = project_base(&F_prj, 0, 1, PID_DRUM);
+        N.dirty = 0;
+        press(B_HOME);
+        tapk(BK[HK_CLEAR_PAT]);
+        nav_leds(&N, &l);
+        release(B_HOME);
+        CHECK(l.dim_keys >> BK[HK_CLEAR_PAT] & 1u);
+        CHECK(kit_trigs(p, 0) == 0u && !(p->mel[1][3].flags & SF_TRIG) && p->nlock == 0u && pattern_sfx_count(p) == 0u);
+        CHECK(p->trk[1].len == 24u && p->trk[1].swing == 60u && project_base(&F_prj, 0, 1, PID_DRUM) == base);
+        CHECK(N.dirty && streq(N.msg[0], "CLEAR") && streq(N.msg[1], "PATTERN"));
+    }
+    press(B_HOME);
+    tapk(BK[HK_UNDO]);
+    release(B_HOME);
+    CHECK(kit_trigs(p, 0) == 2u && (p->mel[1][3].flags & SF_TRIG) && pattern_sfx_count(p) == 1u);
+    CHECK(lock_value(p->lock[pattern_lock_find(p, kl + 1u, 4, PID_DRUM)]) == 5);
+    p->trk[1].len = 16;                                /* (back as it was for what follows) */
+    p->trk[1].swing = 0;
+    pattern_sfx_clear(p);
+    p->mel[1][3].flags = (uint8_t)(p->mel[1][3].flags & ~SF_TRIG);
 
     /* HOME: mutes on white 1-8, solos on 9-16, FILL */
     press(B_HOME);
@@ -206,4 +269,19 @@ void test_nav(void)
     tapb(B_SEL);
     nav_turn(&N, EN_K1, 2);
     CHECK(pattern_lock_find(fx_pat(), 2, 0, PID_ENGINE) >= 0);
+    /* step entry on the kit, REC on and playing: a black key auditions its sound and records nothing */
+    nav_turn(&N, EN_ALGO, -2);
+    tapb(B_SEQ);
+    seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
+    CHECK(N.track == 0u && N.stepmode && N.rec && F_core.seq.tp.playing);
+    {
+        uint32_t k0 = kit_trigs(fx_pat(), 0), nl = fx_pat()->nlock;
+        uint8_t w0 = F_core.seq.live_w;
+        nav_key(&N, BK[0], 1, 64, ms += 10);
+        CHECK(F_core.seq.live_w == (uint8_t)(w0 + 1u) && (F_core.seq.live[w0 % SEQ_LIVE] >> 8 & 127u) == 64u);
+        seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
+        nav_key(&N, BK[0], 0, 0, ms += 10);
+        CHECK(F_core.seq.live_w == (uint8_t)(w0 + 2u));
+        CHECK(kit_trigs(fx_pat(), 0) == k0 && fx_pat()->nlock == nl && N.sound[0] == 0u);
+    }
 }

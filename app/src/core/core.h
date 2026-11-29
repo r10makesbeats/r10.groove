@@ -122,6 +122,7 @@ int core_copy_pattern(core_t *c);
 int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t page);   /* -1 nothing / no fit */
 void core_double(core_t *c);
 void core_clear_track(core_t *c, uint32_t track);
+void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane; lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
 /* live record: a note at the playing position of the track (quantised, or with micro-timing) -> its step */
 int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);

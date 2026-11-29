@@ -5,10 +5,12 @@ expect sound 0
 # the starter beat: the kick's lane (sound 1) has steps 1 8 11
 expect trig1 1
 expect trig8 1
-# black key 6: the low tom, an empty lane
+# black key 6: the low tom, an empty lane (the pick is an audition: the tom sounds, stopped, nothing recorded)
+expect clicks 0
 tapkey b5
 wait 40
 expect sound 5
+expect clicks 1
 expect trig1 0
 tapkey w2
 wait 40
@@ -30,8 +32,8 @@ tap PLAY
 wait 50
 expect peak_db_min -24
 # 16 steps: kick 3, snare 2, hats 7 + the open one, the tom's 2, the bass line's 6 (track 2), the keys' two
-# 4-note chords (3; tracks 4-7 start muted)
-expect clicks 29
+# 4-note chords (3; tracks 4-7 start muted), and the two auditions above
+expect clicks 31
 # play mode: the black keys play the sounds (and pick them)
 tap SEQ
 wait 30
@@ -39,4 +41,4 @@ expect stepmode 0
 tapkey b1 100
 wait 60
 expect sound 1
-expect clicks 30
+expect clicks 32

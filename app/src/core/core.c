@@ -806,6 +806,19 @@ void core_clear_track(core_t *c, uint32_t track)
     U(c, f);
 }
 
+void core_clear_pattern(core_t *c)
+{
+    pattern_t *p = core_pat(c);
+    ptrack_t keep[GROOVE_TRACKS];
+    uint32_t t, f = L(c);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        keep[t] = p->trk[t];
+    pattern_clear(p);                 /* (the step-FX lane too: an empty pattern; UNDO brings it all back) */
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        p->trk[t] = keep[t];
+    U(c, f);
+}
+
 void core_set_len(core_t *c, uint32_t track, uint32_t len)
 {
     core_pat(c)->trk[track & 7u].len = (uint8_t)(len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len);

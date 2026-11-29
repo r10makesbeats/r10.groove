@@ -173,7 +173,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   length. Knob moves on a parameter page while recording are written as p-locks on the step playing. MIDI notes in
   record the same way.
 - Tap tempo; copy / paste of a step, a page (all of a track's lanes) or a pattern; one level of undo (the last edit
-  gesture of the pattern: a tap, a knob turn while steps are held, a paste, a double, a clear; sound edits are not
+  gesture of the pattern: a tap, a knob turn while steps are held, a paste, a double, a clear of a track or of the
+  whole pattern; sound edits are not
   undone); pattern double (every track up to 32 steps doubles, longer ones stay).
 - In-key mode for melodic tracks: a scale (MAJOR MINOR DORIAN PHRYGIAN MIXOLYDIAN HARMONIC MINOR, minor and major
   pentatonic, BLUES) and a root per project. The keys snap to the scale (a key between two scale notes plays the
@@ -516,7 +517,8 @@ panel.
   track's length. A tap toggles a trig (at the key's velocity); a held step takes knob turns (below).
 - SEQ toggles the keys between step entry and playing notes. In play mode OCT- / OCT+ shift the octave (+-3), a
   melodic track's 27 keys are notes from F3, and a KIT's black keys (and white keys 1-11) play its sounds.
-- On KIT tracks the black keys select the sound (in play mode they also play it).
+- On KIT tracks the black keys select the sound and play it at the key's velocity (in step entry an audition,
+  playing or stopped, never recorded, even with REC on while playing).
 - ALGORITHM = track, PRESETS = pattern (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
   4 values shown in the bottom strip. A page button again steps to its next bank.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
@@ -537,8 +539,9 @@ panel.
   FILTER; MOTION: CHORUS; LO-FI: TAPE VINYL), shown as a picklist in the main box for 1.5 s; any other list of more
   than 3 choices shows its picklist too. A new type takes its own defaults (`project_set_insert`).
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
-  step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch); K1 BPM, K2 SWING,
-  K3 PATTERN, K4 the track's LEN.
+  step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
+  (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
+  lengths and swings stay; UNDO brings it back); K1 BPM, K2 SWING, K3 PATTERN, K4 the track's LEN.
 - LEDs (three levels: bright, the middle one, dim): in step entry the playhead and held steps bright, the page's
   trigs at the middle level, trigs with p-locks dim, steps past the length dark; the selected kit sound bright and
   the sounds with trigs on the page dim; the page's button; OCT- / OCT+ when there is a page or an octave that way;

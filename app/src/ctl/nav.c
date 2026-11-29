@@ -1086,7 +1086,8 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
     uint8_t steps[16];
     uint32_t cnt = target_steps(n, steps);
     char t[4];
-    if (w >= 0 || bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR)
+    if (w >= 0 || bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR
+        || bk == HK_CLEAR_PAT)
         n->dirty = 1;                 /* (mutes and solos are saved with the project) */
     if (w >= 0 && w < 8) {
         core_toggle_mute(c, (uint32_t)w);
@@ -1138,6 +1139,11 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
         core_undo_mark(c);
         core_clear_track(c, n->track);
         say(n, "CLEAR", "TRACK");
+        break;
+    case HK_CLEAR_PAT:
+        core_undo_mark(c);
+        core_clear_pattern(c);
+        say(n, "CLEAR", "PATTERN");
         break;
     case HK_FILL:
         c->seq.fill = (uint8_t)!c->seq.fill;
@@ -1214,6 +1220,14 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
             } else if (bk >= 0 && is_kit(n)) {
                 n->sound[n->track] = (uint8_t)bk;
                 c->sel_sound = (uint8_t)bk;
+                /* an audition: heard at the key's velocity, playing or not, and never recorded (REC is for
+                 * play mode); the key's up ends it, on the track it was pressed on */
+                n->key_track[key] = n->track;
+                n->key_sound[key] = (uint8_t)bk;
+                n->key_note[key] = (uint8_t)bk;
+                n->key_rec[key] = 0xFF;
+                n->aud_keys |= 1u << key;
+                core_live(c, n->track, (uint32_t)bk, (uint32_t)bk, n->key_vel[key]);
             }
             return;
         }
@@ -1240,6 +1254,11 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     if (w >= 0 && (n->pin_keys >> w & 1u)) {   /* a punch-in let go (FX itself may be up by now) */
         n->pin_keys &= (uint16_t)~(1u << w);
         core_punch(c, (uint32_t)w, 0, n->rec);
+        return;
+    }
+    if (n->aud_keys >> key & 1u) {    /* a step entry audition let go (HOME or SEQ may have changed since) */
+        n->aud_keys &= ~(1u << key);
+        core_live(c, n->key_track[key], n->key_sound[key], n->key_note[key], 0);
         return;
     }
     if (n->fx_held)
@@ -1315,7 +1334,7 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             if (c->seq.solo >> i & 1u)
                 o->keys |= 1u << WHITE[8 + i];
         }
-        for (i = 0; i <= HK_FILL; i++)
+        for (i = 0; i <= HK_CLEAR_PAT; i++)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
             o->keys |= 1u << BLACK[HK_FILL];

@@ -24,8 +24,9 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 
 - In step entry the 16 white keys are steps 1-16 of the page: a tap puts a trig on or takes it off (at the key's
   velocity). OCT- / OCT+ page through steps 1-64 of the track's length.
-- **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit (the starter's kit:
-  kick, snare, clap, closed hat, open hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
+- **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit, and play it at the
+  key's velocity so you hear what you picked (never recorded; the starter's kit: kick, snare, clap, closed hat, open
+  hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
   out like the black keys: the selected one in green, each flashing white while it sounds.
 
 ![The KIT view](img/page-kit.png)
@@ -71,7 +72,7 @@ the sound is doing right now:
 
 - White 1-8 **mute** tracks 1-8, white 9-16 **solo** them (the lit keys are the tracks playing).
 - Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE,
-  7 CLEAR TRACK, 8 FILL (latches).
+  7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and mix stay; UNDO brings it back).
 - K1 BPM, K2 SWING, K3 PATTERN, K4 the track's length.
 - Try it now: hold HOME and tap white 4, 5, 6 and 7 to bring in the lead, bells, pad and stabs.
 
