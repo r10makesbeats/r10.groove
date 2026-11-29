@@ -3,7 +3,8 @@
 /* The KEYS engine: every model sounds at its defaults; every knob at both ends, low and high notes, soft and hard,
  * and random mixes, stay finite, denormal-free, audible and under full scale, and end after note-off; the pitch is
  * within 5 cents from A0 to C7 in every model; note-off damps; every knob changes the sound; velocity moves the
- * timbre, not the level; the control hook moves TONE under a held note without a step. */
+ * timbre, not the level; the control hook moves TONE under a held note without a step; the models are different
+ * instruments by the numbers (odd / even harmonics, inharmonicity, sustain, the first decay, the growl). */
 #include "t.h"
 #include "engines/keys.h"
 #include "groove.h"
@@ -169,6 +170,74 @@ static float kbright(void)
     return d / e;
 }
 
+/* a Hann window and the amplitude (squared) of a sine at f Hz in the capture from frame a (Goertzel: one
+ * frequency, simple float maths) */
+#define KWIN 4096u
+static float grv_tk_win[KWIN];
+
+static void kwin_init(uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        grv_tk_win[i] = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * (float)i / (float)n);
+}
+
+static float kamp2(uint32_t a, uint32_t n, float f)
+{
+    float cw = 2.0f * fm_cosf(FM_TWO_PI * f / GROOVE_SR), s1 = 0.0f, s2 = 0.0f, sw = 0.0f, x2;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float s0 = grv_tk_win[i] * grv_tk_cap[a + i] + cw * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+        sw += grv_tk_win[i];
+    }
+    x2 = s1 * s1 + s2 * s2 - cw * s1 * s2;
+    return 4.0f * x2 / (sw * sw);
+}
+
+/* odd harmonics 3..11 over even 2..12 (energy), from frame a */
+static float koddeven(uint32_t a, float f0)
+{
+    float o = 0.0f, e = 1e-30f;
+    uint32_t k;
+    kwin_init(KWIN);
+    for (k = 2; k <= 12u; k++) {
+        float x = kamp2(a, KWIN, f0 * (float)k);
+        if (k & 1u)
+            o += x;
+        else
+            e += x;
+    }
+    return o / e;
+}
+
+/* the share of a 2048-frame window's energy (from frame a) that is not at a harmonic of f0 */
+static float kinharm(uint32_t a, float f0)
+{
+    float h = 0.0f, t = 1e-30f, ww = 1e-30f;
+    uint32_t k, i;
+    kwin_init(2048u);
+    for (k = 1; k <= 40u && f0 * (float)k < 20000.0f; k++)
+        h += 0.5f * kamp2(a, 2048u, f0 * (float)k);
+    for (i = 0; i < 2048u; i++) {
+        float x = grv_tk_win[i] * grv_tk_cap[a + i];
+        t += x * x;
+        ww += grv_tk_win[i] * grv_tk_win[i];
+    }
+    return fm_maxf(0.0f, 1.0f - h / (t / ww));
+}
+
+/* the capture's energy from frame a, n frames */
+static float kenergy(uint32_t a, uint32_t n)
+{
+    float e = 1e-30f;
+    uint32_t i;
+    for (i = a; i < a + n; i++)
+        e += grv_tk_cap[i] * grv_tk_cap[i];
+    return e;
+}
+
 static const char *const grv_tk_mname[KEYS_MODELS] = {"TINE", "REED", "CLAV", "TOY"};
 
 void test_keys(void)
@@ -305,43 +374,82 @@ void test_keys(void)
                    (double)ba, (double)bb, (double)a.peak, (double)b.peak);
     }
 
-    /* the control hook moves TONE (and BARK) under a held note, smoothly: no step */
+    /* the control hook moves TONE (and BARK) under a held note, smoothly: no step; brighter after the move than the
+     * same note left alone (a struck note darkens as it rings: compared with itself, not with before the move) */
     for (model = 0; model < KEYS_MODELS; model++) {
-        uint32_t st[ENGINE_VOICE_BYTES / 4u], f;
-        float b[GROOVE_CTL], jump = 0.0f, last = 0.0f, e0 = 0.0f, e1 = 0.0f, s0 = 1e-20f, s1 = 1e-20f;
-        engine_note_t n;
-        kdefaults(&c, model);
-        c.p[KEYS_TONE] = 0;
-        c.p[KEYS_BARK] = 0;
-        c.p[KEYS_TREM] = 0;
-        kclear(st);
-        n = knote(&c, 48, 127);
-        KEYS_OPS.note_on(st, &n);
-        for (f = 0; f < 44118u; f += GROOVE_CTL) {
-            if (f == 22016u)
-                c.p[KEYS_TONE] = 100, c.p[KEYS_BARK] = 100;
-            keys_control(st, &n);
-            for (i = 0; i < GROOVE_CTL; i++)
-                b[i] = 0.0f;
-            KEYS_OPS.render(st, b, GROOVE_CTL);
-            for (i = 0; i < GROOVE_CTL; i++) {
-                float d = (i ? b[i] - b[i - 1u] : b[0] - last);
-                if (f >= 15000u && f < 22016u)
-                    e0 += d * d, s0 += b[i] * b[i];
-                if (f >= 22528u && f < 29544u)
-                    e1 += d * d, s1 += b[i] * b[i];
+        float e1[2], jump = 0.0f;
+        uint32_t moved;
+        for (moved = 0; moved < 2u; moved++) {
+            uint32_t st[ENGINE_VOICE_BYTES / 4u], f;
+            float b[GROOVE_CTL], last = 0.0f, d1 = 0.0f, s1 = 1e-20f;
+            engine_note_t n;
+            kdefaults(&c, model);
+            c.p[KEYS_TONE] = 0;
+            c.p[KEYS_BARK] = 0;
+            c.p[KEYS_TREM] = 0;
+            kclear(st);
+            n = knote(&c, 48, 127);
+            KEYS_OPS.note_on(st, &n);
+            for (f = 0; f < 22016u; f += GROOVE_CTL) {
+                if (f == 8704u && moved)
+                    c.p[KEYS_TONE] = 100, c.p[KEYS_BARK] = 100;
+                keys_control(st, &n);
+                for (i = 0; i < GROOVE_CTL; i++)
+                    b[i] = 0.0f;
+                KEYS_OPS.render(st, b, GROOVE_CTL);
+                for (i = 0; i < GROOVE_CTL; i++) {
+                    float d = (i ? b[i] - b[i - 1u] : b[0] - last);
+                    if (f >= 9216u && f < 16232u)
+                        d1 += d * d, s1 += b[i] * b[i];
+                }
+                if (f > 6700u && moved)
+                    jump = fm_maxf(jump, fm_fabsf(b[0] - last));
+                last = b[GROOVE_CTL - 1u];
             }
-            if (f > 20000u)
-                jump = fm_maxf(jump, fm_fabsf(b[0] - last));
-            last = b[GROOVE_CTL - 1u];
+            e1[moved] = d1 / s1;
         }
-        e0 /= s0;
-        e1 /= s1;
-        CHECK(e1 > e0 * 1.1f);        /* brighter */
+        CHECK(e1[1] > e1[0] * 1.1f);  /* brighter */
         CHECK(jump < 0.05f);          /* and no step */
-        if (!(e1 > e0 * 1.1f) || !(jump < 0.05f))
-            printf("  keys: %s TONE+BARK live: %g -> %g, jump %g\n", grv_tk_mname[model], (double)e0, (double)e1,
-                   (double)jump);
+        if (!(e1[1] > e1[0] * 1.1f) || !(jump < 0.05f))
+            printf("  keys: %s TONE+BARK live: %g -> %g, jump %g\n", grv_tk_mname[model], (double)e1[0],
+                   (double)e1[1], (double)jump);
+    }
+
+    /* the models are different instruments (C4, a firm hit, the defaults): REED odd-rich, TINE even-rich (the
+     * pickup's 2nd harmonic); TOY's partials not harmonics; TINE sustains, TOY barely; REED's first decay quicker
+     * than TINE's; REED growls (its upper odd harmonics come up with velocity) */
+    {
+        float f0 = 440.0f * fm_exp2f(-9.0f / 12.0f), oe[KEYS_MODELS], ih[KEYS_MODELS], sus[KEYS_MODELS];
+        float early[KEYS_MODELS], soft, hard;
+        for (model = 0; model < KEYS_MODELS; model++) {
+            kdefaults(&c, model);
+            krun(&c, 60, 100, KCAP, KCAP);
+            oe[model] = koddeven(4410u, f0);              /* 100 ms in */
+            ih[model] = kinharm(441u, f0);                /* 10 ms in: the strike */
+            sus[model] = kenergy(44118u, 4411u) / kenergy(0, 4411u);       /* 1 s in, over the first 100 ms */
+            early[model] = kenergy(13235u, 4411u) / kenergy(0, 4411u);     /* 300 ms in */
+            printf("  keys: %s odd/even %.1f dB, inharmonic %.1f %%, at 300 ms %.1f dB, at 1 s %.1f dB\n",
+                   grv_tk_mname[model], (double)(10.0f * fm_log2f(oe[model]) * 0.30103f), (double)(100.0f * ih[model]),
+                   (double)(10.0f * fm_log2f(early[model]) * 0.30103f),
+                   (double)(10.0f * fm_log2f(sus[model]) * 0.30103f));
+        }
+        CHECK(oe[KEYS_REED] > 20.0f * oe[KEYS_TINE]);    /* 13 dB apart */
+        CHECK(oe[KEYS_TINE] < 1.0f && oe[KEYS_REED] > 3.0f);
+        CHECK(ih[KEYS_TOY] > 0.1f);
+        CHECK(ih[KEYS_TOY] > 4.0f * ih[KEYS_TINE] && ih[KEYS_TOY] > 4.0f * ih[KEYS_REED]
+              && ih[KEYS_TOY] > 4.0f * ih[KEYS_CLAV]);
+        CHECK(sus[KEYS_TINE] > 10.0f * sus[KEYS_TOY] && sus[KEYS_TINE] > 2.0f * sus[KEYS_REED]);
+        CHECK(early[KEYS_REED] < 0.7f * early[KEYS_TINE]);
+        /* the growl: harmonics 7 and 9 over the fundamental, a hard hit against a soft one */
+        kdefaults(&c, KEYS_REED);
+        krun(&c, 60, 40, KCAP, KCAP);
+        kwin_init(KWIN);
+        soft = (kamp2(4410u, KWIN, 7.0f * f0) + kamp2(4410u, KWIN, 9.0f * f0)) / kamp2(4410u, KWIN, f0);
+        krun(&c, 60, 127, KCAP, KCAP);
+        hard = (kamp2(4410u, KWIN, 7.0f * f0) + kamp2(4410u, KWIN, 9.0f * f0)) / kamp2(4410u, KWIN, f0);
+        CHECK(hard > 4.0f * soft);
+        printf("  keys: REED growl: harmonics 7 + 9 %.1f dB soft, %.1f dB hard\n",
+               (double)(10.0f * fm_log2f(soft) * 0.30103f), (double)(10.0f * fm_log2f(hard) * 0.30103f));
     }
 
     /* the registry */

@@ -1,28 +1,33 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KEYS engine: electric pianos and a plucked keys, for chords (docs/DESIGN.md § Engines). Four models:
+/* The KEYS engine: electric pianos, a plucked keys and a toy piano, for chords (docs/DESIGN.md § Engines). Four
+ * models, each its own instrument:
  *
- *   TINE  a struck tine piano: a long, warm fundamental, a bell of inharmonic tine partials at the strike that rings
- *         out in a fraction of a second, and a magnetic pickup whose harmonics (even-rich) grow with how hard the
- *         tine swings past it: the bark of a hard hit.
- *   REED  a struck reed piano: a shorter, nasal tone (cantilever partials, x6.27 and x17.55) and an odd-rich pickup
- *         that growls on a hard hit.
+ *   TINE  a struck tine piano: a round near-sine with a strong 2nd harmonic (an asymmetric pickup), a bell ping at a
+ *         slightly stretched 7th and a tick at the strike that ring out in a fraction of a second, and a bark on a
+ *         hard hit (the pickup's upper harmonics, fading as the note does); a long sustain (T60 6.5 s at C4).
+ *   REED  a struck reed piano: odd-rich (square-ish, hollow, nasal) even when soft, a growl on a hard hit (harmonics
+ *         7 and 9 come up 10 dB and more), the reed's bending mode as a clank, a quick first decay over a shorter
+ *         sustain (2.8 s).
  *   CLAV  a plucked, bright keyed string (clavichord-like): a band-limited string spectrum heard through two
  *         pickups (TONE blends them, warm and hollow to bright and thin), a brightness snap at the pluck, a short
  *         decay, a quick damper.
- *   TOY   a soft struck-rod bell keys: an octave partial and two bell partials over a pure fundamental.
+ *   TOY   struck metal bars: no harmonics, the bar's own modes (x2.756, x5.404) bright and short, a twin a few cents
+ *         sharp for the clang, almost no body (1.1 s).
  *
- * The three struck models are modal: four damped rotating phasors (the fundamental and three partials, exact in
- * pitch and decay, no table), and the pickup's harmonics 2..5 made from the fundamental's phasor (Im z^k: band-
- * limited by construction, they fade as the note decays, with no DC and no aliasing). The hammer is a low-pass on the
- * partials' strike levels whose corner rises with HAMMER and velocity (and follows the key by KEYTRK). Velocity
- * drives timbre only: the voice chain sets the level. A note-off engages the damper (RELEASE), which takes the top
- * partials first.
+ * TINE, REED and TOY are modal: the fundamental a unit phasor with its own decay, the pickup's harmonics made from
+ * it by the sine recurrence (band-limited by construction: no DC, no aliasing) at weights from the model's pickup
+ * table, and up to three strike partials as damped rotating phasors (exact in pitch and decay, no table). The drive
+ * (velocity, BARK, HAMMER) moves each harmonic between its soft and full-bark level; TONE tilts the series; the
+ * harmonics fade as the note decays. The hammer is a low-pass on the partials' strike levels whose corner rises with
+ * HAMMER and velocity (and follows the key by KEYTRK). Velocity drives timbre only: the voice chain sets the level.
+ * A note-off engages the damper (RELEASE), which takes the top partials first.
  *
- * Every knob maps into the clean region: the pickup's harmonics stay under the fundamental, the clav's resonance
- * under Q 3, nothing folds or clips; the level is normalised so no setting runs away. TREM is an amplitude tremolo
- * (one shared phase for every KEYS voice, so a chord moves together); a stereo pan tremolo needs a stereo engine
- * output (the contract is mono): until then, LFO 3 on PAN does it for the track.
+ * Every knob maps into the clean region: harmonic k never passes 2 / k of the fundamental, the clav's resonance stays
+ * under Q 3, nothing folds or clips (the bark and the growl are the instrument's own tone; dirt is the FX inserts');
+ * the level is normalised so no setting runs away. TREM is an amplitude tremolo (one shared phase for every KEYS
+ * voice, so a chord moves together); a stereo pan tremolo needs a stereo engine output (the contract is mono):
+ * until then, LFO 3 on PAN does it for the track.
  *
  * A voice fits ENGINE_VOICE_BYTES: no attached memory. The control hook (keys_control) reads TONE, BARK, TREM and
  * T RATE live (locks and LFOs) and the render ramps them. */

@@ -397,7 +397,7 @@ static int core_split(core_t *c)
         const seq_ev_t *e = &c->ev[i];
         uint32_t eng = P->trk[e->track & 7u].engine;
         if (e->type == EV_NOTE_ON && voice_event(c, e))
-            cost[unit[e->track & 7u]] += VPOOL_COST_PM[eng < ENG_COUNT ? eng : 0];
+            cost[unit[e->track & 7u]] += vpool_voice_pm(&c->seq, e->track & 7u, e->lane, eng);
     }
     load[0] = (uint32_t)c->mix.fx_pm + MIX_BASE_PM;
     load[1] = 0;

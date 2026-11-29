@@ -1,28 +1,36 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KEYS engine (keys.h). Struck models: per sample four phasor rotations (z *= r e^jw: the partial's pitch and
- * decay in one complex multiply, exact, no table, no denormals since a partial is dropped under -120 dB), the
- * pickup's harmonics from the fundamental's phasor, the tremolo gain. Once the partials have rung out only the
- * fundamental runs (a held chord costs one rotation a voice). Plucked model: three polyBLEP saws (two pulses, the
- * pickups' combs) into a trapezoidal low-pass whose corner snaps at the pluck and follows the decay. Per block: the
- * ramps' end values (harmonic weights, the low-pass corner, the tremolo gain). */
+/* The KEYS engine (keys.h). Struck models: the fundamental is a unit phasor (z *= e^jw: exact pitch, no table)
+ * times a decaying amplitude, and the pickup's harmonics are made from it by the sine recurrence (sin k th =
+ * 2 cos th sin (k-1) th - sin (k-2) th: two operations a harmonic, band-limited, no DC), each at its own weight; the
+ * strike's partials are damped rotating phasors (z *= r e^jw: pitch and decay in one complex multiply, dropped
+ * under -120 dB, so no denormals). Per block: each harmonic's weight in dB from the model's pickup table (soft,
+ * full bark), the drive (velocity and BARK), TONE's tilt and how far the note has decayed (a^p: the bark fades as
+ * the note does), ramped across the block. Once the partials have rung out only the fundamental and its harmonics
+ * run. Plucked model: three polyBLEP saws (two pulses, the pickups' combs) into a trapezoidal low-pass whose corner
+ * snaps at the pluck and follows the decay. */
 #include "keys.h"
 #include "osc.h"
 #include "dsp_kit.h"
 
 typedef struct { float c, s, kr, ki; } keys_mode_t;   /* a partial: its phasor and its rotation */
 
+#define KEYS_NH 8u                    /* harmonics 2..9 at most (REED) */
+#define KEYS_NP 3u                    /* strike partials at most (TOY) */
+
 typedef struct {
     float tph, tinc, tdep, ttdep;     /* tremolo: phase (cycles), increment, depth now and target */
     float lvl;                        /* output level (the normalisation; the chain sets the loudness) */
     float relt;                       /* the damper's T60 (ms) */
     float f0;                         /* pitch (Hz) */
-    float gf, gv;                     /* pickup drive at BARK 0, and what BARK adds, at this velocity and key (the
-                                       * clav: gv scales its Q) */
-    uint8_t model, gate, mask, acc;   /* mask: the partials still ringing (struck); bit 0 the voice (plucked) */
+    float gf, gv;                     /* the pickup's drive at BARK 0, and what BARK adds, at this velocity and key
+                                       * (the clav: gv scales its Q) */
+    uint8_t model, gate, mask, acc;   /* mask: bit 0 the fundamental (plucked: the voice), bits 1..3 the partials */
     union {
         struct {
-            keys_mode_t m[4];         /* the fundamental, then three partials */
+            float c, s, kr, ki;       /* the fundamental's unit phasor and its rotation (magnitude 1) */
+            float a, ar;              /* its amplitude and per-sample decay */
+            keys_mode_t m[KEYS_NP];   /* the strike's partials */
             float g, tg;              /* pickup drive now, target */
             float tn, ttn;            /* TONE now, target */
         } s;
@@ -40,29 +48,38 @@ typedef struct {
 
 typedef char grv_keys_fits[sizeof(keys_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
 
-/* a struck model: its partials, the fundamental's decay, the pickup, the hammer */
+/* a struck model. The pickup: harmonic k (2..nh+1) of the fundamental at lo[k] dB soft, hi[k] dB at full drive (in
+ * between by the drive, in dB), fading as a^p[k] while the note decays. The strike: partials at ratio[] of f0,
+ * lvl[] at BELL 50 %, T60 dec[] (s, at C4), under the hammer's low-pass (corner hc harmonics at the defaults) */
 typedef struct {
-    float ratio[3], lvl[3], dec[3];   /* the partials: ratio to f0, strike level at BELL 50 %, T60 (s, at C4) */
+    uint8_t nh, np;                   /* harmonics, partials */
+    float lo[KEYS_NH], hi[KEYS_NH], p[KEYS_NH];
+    float ratio[KEYS_NP], lvl[KEYS_NP], dec[KEYS_NP];
     float t60;                        /* the fundamental's T60 at C4 (s) at DECAY 50 % */
-    float c[4];                       /* the pickup's harmonics 2..5 at full drive and TONE 50 % (of the fund.) */
-    float gfloor, gspan;              /* pickup drive at BARK 0; what full BARK at full velocity adds */
-    float hc;                         /* the hammer's corner at HAMMER 0, in harmonics of f0 */
+    float hc;                         /* the hammer's corner, in harmonics of f0, at HAMMER 35 % and a firm hit */
+    float bark;                       /* what BARK and velocity do to the partials (TOY: the clang), 0: nothing */
     float level;
 } keys_model_t;
 
 static const keys_model_t grv_keys_models[KEYS_MODELS] = {
-    /* TINE: the tine's bell partials, an even-rich pickup that barks on a hard hit */
-    {{4.21f, 7.13f, 12.6f}, {0.38f, 0.22f, 0.12f}, {0.80f, 0.22f, 0.05f}, 5.0f,
-     {0.60f, 0.18f, 0.15f, 0.06f}, 0.16f, 0.84f, 1.6f, 0.30f},
-    /* REED: a reed's cantilever partials, an odd-rich pickup, nasal even when soft */
-    {{6.27f, 17.55f, 34.4f}, {0.28f, 0.10f, 0.04f}, {0.35f, 0.08f, 0.025f}, 3.2f,
-     {0.30f, 0.45f, 0.08f, 0.20f}, 0.42f, 0.58f, 2.0f, 0.30f},
+    /* TINE: a round near-sine with a strong 2nd harmonic (the pickup sits off the tine's centre: asymmetric), odd
+     * and upper harmonics only when hit hard (the bark), fading fast as the swing narrows; a bell ping at a slightly
+     * stretched 7th and a short tick at the strike; a long sustain */
+    {5, 2, {-12.0f, -34.0f, -36.0f, -48.0f, -52.0f}, {-3.0f, -6.0f, -9.0f, -13.0f, -17.0f},
+     {0.3f, 1.0f, 1.5f, 2.0f, 2.5f}, {6.96f, 14.2f}, {0.80f, 0.40f}, {0.22f, 0.035f}, 6.5f, 10.0f, 0.0f, 0.30f},
+    /* REED: odd-rich (a square-ish, hollow, nasal tone) even when soft; a hard hit brightens it sharply (the upper
+     * odd harmonics come up by 12-15 dB: the growl); the reed's first bending mode as a clank; a fast first decay
+     * (an in-phase body partial that dies in a quarter second) over a shorter sustain */
+    {8, 2, {-24.0f, -9.0f, -32.0f, -18.0f, -40.0f, -28.0f, -46.0f, -36.0f},
+     {-13.0f, -4.0f, -15.0f, -5.5f, -18.0f, -8.0f, -21.0f, -11.0f},
+     {0.2f, 0.25f, 0.3f, 0.35f, 0.4f, 0.45f, 0.5f, 0.55f}, {1.0f, 6.27f}, {0.70f, 0.30f}, {0.28f, 0.05f}, 2.8f, 9.0f,
+     0.0f, 0.30f},
     /* CLAV: plucked (its own path; the table's level only) */
-    {{1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.1f, 0.1f, 0.1f}, 1.4f,
-     {0.0f, 0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 3.0f, 0.20f},
-    /* TOY: struck rods, an octave partial and two bell partials, a nearly clean pickup */
-    {{2.0f, 5.40f, 8.93f}, {0.30f, 0.20f, 0.09f}, {1.4f, 0.35f, 0.09f}, 3.0f,
-     {0.24f, 0.09f, 0.03f, 0.0f}, 0.20f, 0.50f, 2.4f, 0.30f},
+    {0, 0, {0.0f}, {0.0f}, {0.0f}, {1.0f}, {0.0f}, {0.1f}, 1.4f, 3.0f, 0.0f, 0.20f},
+    /* TOY: struck metal bars: no harmonics, a bar's own modes (x2.756, x5.404: clearly not harmonics) bright and
+     * short, a twin a few cents sharp (the clang's slow beat), a short ring with almost no body */
+    {0, 3, {0.0f}, {0.0f}, {0.0f}, {1.0035f, 2.756f, 5.404f}, {0.45f, 1.0f, 0.70f}, {0.80f, 0.45f, 0.20f}, 1.1f, 16.0f,
+     0.5f, 0.34f},
 };
 
 /* the clav's two pickups: where they sit (a fraction of the string: the comb each one hears), and the gain that
@@ -112,23 +129,51 @@ static float ipar(const engine_note_t *n, uint32_t id)
     return params_phys(&KEYS_PARAMS[id], params_clamp(&KEYS_PARAMS[id], n->get(n->ctx, PID_ENGINE + id)));
 }
 
-/* the pickup's harmonic weights (2..5) for a drive and a TONE: TONE moves the pickup off the tine's centre, which
- * trades odd harmonics for even ones; the drive's power per harmonic is what a polynomial pickup gives a sine
- * (harmonic k of the fundamental at amplitude A comes in at (gA)^(k-1)), so the bark fades as the note does. A
- * harmonic over 18 kHz is left out (no aliasing at the top) */
-static void harm_w(const keys_model_t *M, float g, float tone, float f0, float *e)
+/* the pickup's harmonic weights (harmonics 2..nh+1, of the fundamental) for a drive, a TONE and how far the note
+ * has decayed (adb, dB): the drive moves each harmonic from its soft level to its full-bark level, TONE tilts the
+ * series (1.2 dB a harmonic about 40 %: the pickup moved off centre hears more of the upper ones), and each fades
+ * as a^p as the note dies (a narrower swing, a cleaner pickup). Harmonic k never passes 2 / k of the fundamental
+ * (a saw's slope: bright, never a buzz past it, whatever the knobs). A harmonic over 14 kHz fades out by 18 kHz
+ * (no aliasing at the top) */
+static void harm_w(const keys_model_t *M, float g, float tone, float adb, float f0, float *w)
 {
-    float ev = 0.3f + 1.4f * tone, od = 0.8f + 0.4f * tone, gk = g;
+    float tl = 1.2f * (tone - 0.4f);
     uint32_t k;
-    for (k = 0; k < 4u; k++) {
-        float w = M->c[k] * (k & 1u ? od : ev) * gk;
-        e[k] = (float)(k + 2u) * f0 < 18000.0f ? fm_minf(w, 0.70f) : 0.0f;
-        gk *= g;
+    g = fm_minf(g, 1.0f);
+    for (k = 0; k < M->nh; k++) {
+        float h = (float)(k + 2u);
+        float db = M->lo[k] + g * (M->hi[k] - M->lo[k]) + tl * (h - 1.0f) + M->p[k] * adb;
+        w[k] = fm_minf(fm_db2lin(fm_maxf(db, -200.0f)), fm_minf(2.0f / h, 0.9f))
+               * fm_clampf((18000.0f - h * f0) * (1.0f / 4000.0f), 0.0f, 1.0f);
     }
 }
 
-/* how loud the partials are heard for a TONE: a pickup moved off centre hears more of the tine's higher modes */
-static float bell_w(float tone) { return 0.4f + 1.2f * tone; }
+/* how loud the strike's partials are heard for a TONE and a drive: TONE as for the harmonics; the drive only where
+ * the model says (TOY: a harder strike clangs more) */
+static float part_w(const keys_model_t *M, float tone, float g)
+{
+    return (0.55f + 0.9f * tone) * (1.0f + M->bark * (fm_minf(g, 1.0f) - 0.3f));
+}
+
+/* the peak of the fundamental with its harmonics at weights w (all sines: they start together, so this is the
+ * waveform's own peak, sampled at 96 phases plus a margin for between them) */
+static float harm_peak(const float *w, uint32_t nh)
+{
+    float pk = 1.0f;
+    uint32_t j, k;
+    for (j = 0; j < 96u; j++) {
+        float th = FM_TWO_PI * ((float)j + 0.5f) * (1.0f / 96.0f), c2 = 2.0f * fm_cosf(th), xm = 0.0f;
+        float x = fm_sinf(th), y = x;
+        for (k = 0; k < nh; k++) {
+            float xn = c2 * x - xm;
+            xm = x;
+            x = xn;
+            y += w[k] * xn;
+        }
+        pk = fm_maxf(pk, fm_fabsf(y));
+    }
+    return pk * 1.08f;
+}
 
 /* a partial at f Hz ringing for t60 s, struck to amplitude amp: the rotation r e^jw, normalised so that its
  * magnitude is r to float precision (fm_sinf's error would otherwise grow or shrink a 40 s ring) */
@@ -195,18 +240,26 @@ static void keys_on(void *vv, const engine_note_t *n)
     {
         /* the hammer: a low-pass on the strike levels, its corner in harmonics: harder, faster, and (by KEYTRK)
          * following the key */
-        float hc = M->hc * fm_exp2f(4.5f * hard) * fm_exp2f(1.6f * (vt - 0.75f)) * kfac;
-        float t0 = fm_clampf(M->t60 * dmul * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f)), 0.2f, 40.0f);
-        float dk = fm_sqrtf(dmul) * fm_minf(fm_exp2f(-(p - 60.0f) * (1.0f / 24.0f)), 1.6f), e[4], sum, gmax;
+        float hc = M->hc * fm_exp2f(3.0f * (hard - 0.35f)) * fm_exp2f(1.6f * (vt - 0.85f)) * kfac;
+        float t0 = fm_clampf(M->t60 * dmul * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f)), 0.35f, 40.0f);
+        float dk = fm_sqrtf(dmul) * fm_minf(fm_exp2f(-(p - 60.0f) * (1.0f / 24.0f)), 1.6f), w[KEYS_NH], sum;
         float kd = fm_clampf(fm_sqrtf(kfac), 0.5f, 1.25f);   /* KEYTRK: the drive follows the key too */
+        float wn = FM_TWO_PI * v->f0 * (1.0f / GROOVE_SR), cw = fm_cosf(wn), sw = fm_sinf(wn);
+        float nrm = 1.0f / fm_sqrtf(cw * cw + sw * sw), vt2 = fm_minf(vt, 1.15f);
+        v->u.s.c = 1.0f;              /* the output is the imaginary part: it starts at 0 (no click) */
+        v->u.s.s = 0.0f;
+        v->u.s.kr = cw * nrm;
+        v->u.s.ki = sw * nrm;
+        v->u.s.a = 1.0f;
+        v->u.s.ar = dsp_t60(t0 * 1000.0f);
         v->mask = 1u;
-        mode_set(&v->u.s.m[0], v->f0, t0, 1.0f);
         sum = 0.0f;
-        for (k = 0; k < 3u; k++) {
-            float r = M->ratio[k], fk = v->f0 * r, h = r / hc;
-            float amp = M->lvl[k] * 2.0f * bell / (1.0f + h * h) * fm_clampf((19000.0f - fk) * (1.0f / 4000.0f),
-                                                                              0.0f, 1.0f);
-            keys_mode_t *m = &v->u.s.m[k + 1u];
+        for (k = 0; k < KEYS_NP; k++) {
+            keys_mode_t *m = &v->u.s.m[k];
+            float r = M->ratio[k], fk = v->f0 * r, h = r / hc, amp = 0.0f;
+            if (k < M->np)
+                amp = M->lvl[k] * 2.0f * bell / (1.0f + h * h) * fm_clampf((19000.0f - fk) * (1.0f / 4000.0f), 0.0f,
+                                                                           1.0f);
             if (amp > 1e-4f) {
                 mode_set(m, fk, fm_clampf(M->dec[k] * dk, 0.008f, t0), amp);
                 v->mask |= (uint8_t)(2u << k);
@@ -215,17 +268,19 @@ static void keys_on(void *vv, const engine_note_t *n)
                 m->c = m->s = m->kr = m->ki = 0.0f;
             }
         }
-        /* a hard hit swings the tine further past the pickup: velocity drives the bark even at BARK 0, and BARK
-         * sets how far a full swing goes */
-        v->gf = M->gfloor * (0.5f + 0.5f * fm_minf(vt, 1.0f)) * kd;
-        v->gv = M->gspan * vt * vt * kd;
-        v->u.s.g = v->u.s.tg = v->gf + v->gv * (0.25f + 0.75f * bark);
+        /* a hard hit swings the tine (the reed) further past the pickup: velocity drives the bark even at BARK 0,
+         * and BARK sets how far a full swing goes; a harder hammer swings it further too */
+        vt2 *= vt2 * kd * (0.8f + 0.6f * hard);
+        v->gf = 0.55f * vt2;
+        v->gv = 0.45f * vt2;
+        v->u.s.g = v->u.s.tg = v->gf + v->gv * bark;
         v->u.s.tn = v->u.s.ttn = tone;
-        /* the level: the sum of what can sound at once with BARK and TONE anywhere (an LFO may take them there)
-         * kept under the ceiling */
-        gmax = v->gf + v->gv;
-        harm_w(M, gmax, 1.0f, v->f0, e);
-        sum = 1.0f + e[0] + e[1] + e[2] + e[3] + sum * bell_w(1.0f);
+        /* the level: the loudest the model can be with the hardest hit and BARK and TONE anywhere (an LFO may take
+         * them there), kept under the ceiling; the same at every velocity (the chain's velocity sets the loudness).
+         * The partials count at 0.7 of their sum: they start from 0 at unrelated frequencies and decay, so their
+         * peaks never line up (the unit test's loudest voice anywhere checks it) */
+        harm_w(M, 1.0f, 1.0f, 0.0f, 0.0f, w);
+        sum = harm_peak(w, M->nh) + 0.7f * sum * part_w(M, 1.0f, 1.0f);
         if (v->lvl * sum > KEYS_PEAK)
             v->lvl = KEYS_PEAK / sum;
     }
@@ -242,15 +297,15 @@ static void keys_off(void *vv)
         v->u.p.ar = fm_minf(v->u.p.ar, dsp_t60(0.5f * v->relt));
         return;
     }
-    /* the damper: each partial dies in RELEASE, the higher ones sooner (1 / sqrt of the ratio); never slower than
-     * it was already dying */
-    for (k = 0; k < 4u; k++) {
+    /* the damper: the note dies in RELEASE, the partials sooner (1 / sqrt of the ratio); never slower than it was
+     * already dying */
+    v->u.s.ar = fm_minf(v->u.s.ar, dsp_t60(fm_maxf(v->relt, 4.0f)));
+    for (k = 0; k < KEYS_NP; k++) {
         keys_mode_t *m = &v->u.s.m[k];
-        float r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki), ratio, rr;
-        if (!(v->mask & (1u << k)) || r <= 0.0f)
+        float r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki), rr;
+        if (!(v->mask & (2u << k)) || r <= 0.0f)
             continue;
-        ratio = k ? grv_keys_models[v->model].ratio[k - 1u] : 1.0f;
-        rr = dsp_t60(fm_maxf(v->relt * fm_rsqrtf(ratio), 4.0f));
+        rr = dsp_t60(fm_maxf(v->relt * fm_rsqrtf(grv_keys_models[v->model].ratio[k]), 4.0f));
         if (rr < r) {
             m->kr *= rr / r;
             m->ki *= rr / r;
@@ -268,7 +323,7 @@ void keys_control(void *vv, const engine_note_t *n)
         v->u.p.tq = 1.0f / (0.55f + 2.2f * bark * v->gv);
         v->u.p.ttn = fpar(n, KEYS_TONE);
     } else {
-        v->u.s.tg = v->gf + v->gv * (0.25f + 0.75f * bark);
+        v->u.s.tg = v->gf + v->gv * bark;
         v->u.s.ttn = fpar(n, KEYS_TONE);
     }
 }
@@ -276,57 +331,103 @@ void keys_control(void *vv, const engine_note_t *n)
 /* the tremolo's gain at a phase and depth (1 at phase 0: a note starts at full level) */
 static float trem_gain(float ph, float d) { return 1.0f - d * 0.5f * (1.0f - osc_sin(ph + 0.25f)); }
 
+/* a struck model's sample loop, one per (harmonics, partials) so each is fully unrolled: the fundamental's unit
+ * phasor, its harmonics by the sine recurrence at ramped weights, the partials' rotations, the level and the
+ * partials' weight ramped */
+#define KEYS_LOOP(NAME, NH, NP)                                                                                    \
+    static void NAME(keys_t *v, float *out, uint32_t n, const float *w0, const float *dw, float gr, float dg,      \
+                     float wb, float dwb)                                                                          \
+    {                                                                                                              \
+        float c = v->u.s.c, s = v->u.s.s, kr = v->u.s.kr, ki = v->u.s.ki, a = v->u.s.a, ar = v->u.s.ar;            \
+        float w[KEYS_NH + 1u], d[KEYS_NH + 1u], pc[KEYS_NP + 1u], ps[KEYS_NP + 1u], pr[KEYS_NP + 1u];             \
+        float pq[KEYS_NP + 1u], a0;                                                                                \
+        uint32_t i, k;                                                                                             \
+        for (k = 0; k < (NH); k++)                                                                                 \
+            w[k] = w0[k], d[k] = dw[k];                                                                            \
+        for (k = 0; k < (NP); k++)                                                                                 \
+            pc[k] = v->u.s.m[k].c, ps[k] = v->u.s.m[k].s, pr[k] = v->u.s.m[k].kr, pq[k] = v->u.s.m[k].ki;          \
+        for (i = 0; i < n; i++) {                                                                                  \
+            float t = kr * c - ki * s, c2, xm = 0.0f, x, y, q = 0.0f;                                              \
+            s = ki * c + kr * s;                                                                                   \
+            c = t;                                                                                                 \
+            c2 = 2.0f * c;                                                                                         \
+            x = y = s;                                                                                             \
+            for (k = 0; k < (NH); k++) {                                                                           \
+                float xn = c2 * x - xm;                                                                            \
+                xm = x;                                                                                            \
+                x = xn;                                                                                            \
+                w[k] += d[k];                                                                                      \
+                y += w[k] * xn;                                                                                    \
+            }                                                                                                      \
+            for (k = 0; k < (NP); k++) {                                                                           \
+                float u = pr[k] * pc[k] - pq[k] * ps[k];                                                           \
+                ps[k] = pq[k] * pc[k] + pr[k] * ps[k];                                                             \
+                pc[k] = u;                                                                                         \
+                q += ps[k];                                                                                        \
+            }                                                                                                      \
+            out[i] += gr * (a * y + wb * q);                                                                       \
+            a *= ar;                                                                                               \
+            gr += dg;                                                                                              \
+            wb += dwb;                                                                                             \
+        }                                                                                                          \
+        /* back on the unit circle (rounding would drift it over a long ring) */                                  \
+        a0 = fm_rsqrtf(c * c + s * s);                                                                             \
+        v->u.s.c = c * a0, v->u.s.s = s * a0, v->u.s.a = a;                                                        \
+        for (k = 0; k < (NP); k++)                                                                                 \
+            v->u.s.m[k].c = pc[k], v->u.s.m[k].s = ps[k];                                                          \
+        (void)w;                                                                                                   \
+        (void)d;                                                                                                   \
+        (void)pr;                                                                                                  \
+        (void)pq;                                                                                                  \
+    }
+
+KEYS_LOOP(loop_tine, 5u, 2u)
+KEYS_LOOP(loop_tine_body, 5u, 0u)
+KEYS_LOOP(loop_reed, 8u, 2u)
+KEYS_LOOP(loop_reed_body, 8u, 0u)
+KEYS_LOOP(loop_toy, 0u, 3u)
+KEYS_LOOP(loop_toy_body, 0u, 0u)
+
 static int render_struck(keys_t *v, float *out, uint32_t n)
 {
     const keys_model_t *M = &grv_keys_models[v->model];
-    keys_mode_t *m = v->u.s.m;
-    float e0[4], e1[4], fn = 1.0f / (float)n, ph1 = v->tph + v->tinc * (float)n;
+    float fn = 1.0f / (float)n, ph1 = v->tph + v->tinc * (float)n;
     float ga = v->lvl * trem_gain(v->tph, v->tdep), gb = v->lvl * trem_gain(ph1, v->ttdep);
-    float wa = bell_w(v->u.s.tn), wbe = bell_w(v->u.s.ttn);
-    float e2, e3, e4, e5, d2, d3, d4, d5, gr, dg, wb, dwb;
-    float c0 = m[0].c, s0 = m[0].s, kr0 = m[0].kr, ki0 = m[0].ki;
-    uint32_t k, i;
-    harm_w(M, v->u.s.g, v->u.s.tn, v->f0, e0);
-    harm_w(M, v->u.s.tg, v->u.s.ttn, v->f0, e1);
-    e2 = e0[0], e3 = e0[1], e4 = e0[2], e5 = e0[3];
-    d2 = (e1[0] - e2) * fn, d3 = (e1[1] - e3) * fn, d4 = (e1[2] - e4) * fn, d5 = (e1[3] - e5) * fn;
-    gr = ga, dg = (gb - ga) * fn;
-    wb = wa, dwb = (wbe - wa) * fn;
-    if (v->mask & 0x0Eu) {            /* the partials still ring */
-        float c1 = m[1].c, s1 = m[1].s, c2 = m[2].c, s2 = m[2].s, c3 = m[3].c, s3 = m[3].s;
-        float kr1 = m[1].kr, ki1 = m[1].ki, kr2 = m[2].kr, ki2 = m[2].ki, kr3 = m[3].kr, ki3 = m[3].ki;
-        for (i = 0; i < n; i++) {
-            float t, a, b, pq, h;
-            t = kr0 * c0 - ki0 * s0, s0 = ki0 * c0 + kr0 * s0, c0 = t;
-            t = kr1 * c1 - ki1 * s1, s1 = ki1 * c1 + kr1 * s1, c1 = t;
-            t = kr2 * c2 - ki2 * s2, s2 = ki2 * c2 + kr2 * s2, c2 = t;
-            t = kr3 * c3 - ki3 * s3, s3 = ki3 * c3 + kr3 * s3, c3 = t;
-            e2 += d2, e3 += d3, e4 += d4, e5 += d5, gr += dg, wb += dwb;
-            a = c0 * c0, b = s0 * s0, pq = c0 * s0;
-            /* Im z^2 .. Im z^5 of the fundamental's phasor: its harmonics at A^k, all starting from 0 */
-            h = e2 * 2.0f * pq + e3 * s0 * (3.0f * a - b) + e4 * 4.0f * pq * (a - b)
-                + e5 * s0 * (5.0f * a * a - 10.0f * a * b + b * b);
-            out[i] += gr * (s0 + h + wb * (s1 + s2 + s3));
-        }
-        m[1].c = c1, m[1].s = s1, m[2].c = c2, m[2].s = s2, m[3].c = c3, m[3].s = s3;
+    float wa = part_w(M, v->u.s.tn, v->u.s.g), wbe = part_w(M, v->u.s.ttn, v->u.s.tg);
+    float la = fm_log2f(fm_maxf(v->u.s.a, 1e-30f)), lr = fm_log2f(v->u.s.ar);
+    float w0[KEYS_NH], w1[KEYS_NH], dw[KEYS_NH], dg, dwb;
+    int parts = (v->mask & 0x0Eu) != 0;
+    uint32_t k;
+    /* the weights at the block's two ends: the drive and TONE ramp to their targets, the note decays by ar^n */
+    harm_w(M, v->u.s.g, v->u.s.tn, 6.0206f * la, v->f0, w0);
+    harm_w(M, v->u.s.tg, v->u.s.ttn, 6.0206f * (la + (float)n * lr), v->f0, w1);
+    for (k = 0; k < M->nh; k++)
+        dw[k] = (w1[k] - w0[k]) * fn;
+    /* direct calls, not through a pointer (tools/target_budget.sh follows calls, not pointers) */
+    dg = (gb - ga) * fn;
+    dwb = (wbe - wa) * fn;
+    if (v->model == KEYS_TINE) {
+        if (parts)
+            loop_tine(v, out, n, w0, dw, ga, dg, wa, dwb);
+        else
+            loop_tine_body(v, out, n, w0, dw, ga, dg, wa, dwb);
+    } else if (v->model == KEYS_REED) {
+        if (parts)
+            loop_reed(v, out, n, w0, dw, ga, dg, wa, dwb);
+        else
+            loop_reed_body(v, out, n, w0, dw, ga, dg, wa, dwb);
+    } else if (parts) {
+        loop_toy(v, out, n, w0, dw, ga, dg, wa, dwb);
     } else {
-        for (i = 0; i < n; i++) {
-            float t, a, b, pq, h;
-            t = kr0 * c0 - ki0 * s0, s0 = ki0 * c0 + kr0 * s0, c0 = t;
-            e2 += d2, e3 += d3, e4 += d4, e5 += d5, gr += dg;
-            a = c0 * c0, b = s0 * s0, pq = c0 * s0;
-            h = e2 * 2.0f * pq + e3 * s0 * (3.0f * a - b) + e4 * 4.0f * pq * (a - b)
-                + e5 * s0 * (5.0f * a * a - 10.0f * a * b + b * b);
-            out[i] += gr * (s0 + h);
-        }
+        loop_toy_body(v, out, n, w0, dw, ga, dg, wa, dwb);
     }
-    m[0].c = c0, m[0].s = s0;
-    for (k = 0; k < 4u; k++)          /* a partial under -120 dB is gone: no denormal tail, less work */
-        if ((v->mask & (1u << k)) && m[k].c * m[k].c + m[k].s * m[k].s < 1e-12f) {
-            v->mask &= (uint8_t)~(1u << k);
-            m[k].c = m[k].s = m[k].kr = m[k].ki = 0.0f;
+    for (k = 0; k < KEYS_NP; k++)     /* a partial under -120 dB is gone: no denormal tail, less work */
+        if ((v->mask & (2u << k)) && v->u.s.m[k].c * v->u.s.m[k].c + v->u.s.m[k].s * v->u.s.m[k].s < 1e-12f) {
+            keys_mode_t *m = &v->u.s.m[k];
+            v->mask &= (uint8_t)~(2u << k);
+            m->c = m->s = m->kr = m->ki = 0.0f;
         }
-    if (!(v->mask & 1u))              /* the fundamental is the note: once it is gone, so is the voice */
+    if (v->u.s.a < 1e-6f)             /* the fundamental is the note: once it is gone, so is the voice */
         v->mask = 0;
     v->u.s.g = v->u.s.tg;
     v->u.s.tn = v->u.s.ttn;

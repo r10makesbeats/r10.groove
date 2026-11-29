@@ -62,7 +62,7 @@ each (the step-FX lane).
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 18,980 B = 37.1 KB | pool | see below |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
 | Core (`core_t`): seq event queue, live locks, the voice pool (13.2 KB: 24 voices x 268 B, 30 lane caches, 24 LFOs) | 23.4 KB | pool | slice 3 (was 15.3 KB with slice 2's 48 test voices) |
-| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,372 B each) | 16,744 B | pool | slice 3 |
+| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,376 B each) | 16,752 B | pool | slice 3 (+8 B 2026-11-29: the loop filter's ramp) |
 | STRINGS slots (`GROOVE_STRINGS_SLOTS` x `strings_slot_t`, 4,432 B: two 1024-sample lines of 16-bit floats) | 17,728 B | pool | slice 4 |
 | BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
@@ -235,7 +235,7 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | BASS, re-plucked every 186 ms, filter open / on with its env | 4.4 / 6.8 |
 | VA default (two saws) / + filter, env, LFO / worst (pulse + sync + sub + noise, filter) | 3.3 / 6.3 / 7.6 |
 | FM2 default (no feedback) / + filter, env, LFO / worst (feedback, half-sine, filter) | 2.8 / 5.5 / 10.7 |
-| KEYS (tine), 4 struck every 186 ms (5.5 sounding) | 2.8 |
+| KEYS, 4 struck every 186 ms (5.5 sounding): tine / reed / toy / clav | 2.7 / 3.3 / 2.0 / 4.9 |
 | STRINGS bowed / plucked (re-plucked every 186 ms) | 5.2 / 9.9 |
 | BRASS (trumpet), held | 4.4 |
 | the starter (kit, bass, keys chords) | 46 (50 with the master chain, 5B) |
@@ -245,7 +245,7 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
 2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
-notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). `VPOOL_COST_PM` holds these figures for `vpool_cpu_pm`. The target was <= 70 % of one core
+notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KEYS by its model (tine 27, reed 33, clav 49, toy 20 per mille) and STRINGS by its mode (bowed 52, plucked 99), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model (KEYS 49, STRINGS 99). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics), the clav at 4.9 % (unchanged code, first benched then); the tine (2.7) and the toy (2.0) are under. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). KIT and BASS figures include their engines' own costs (their builder
@@ -286,7 +286,7 @@ in a loop its callee), turned into cycles by ANALOG compiled with the same JieLi
 slot's bound 38 % (every FX type's loops summed). A bound and sensitive to the code's shape (both arms of every if,
 every case of a switch), so it does not replace the bench: it is a regression check, `tests/target_budget.txt` at
 +10 % (BUDGET_UPDATE=1 rewrites it). Where it can be compared, voice + chain: VA 7.4 % (bench 3.5-7.8), BASS 5.9
-(4.9-7.3), STRINGS 9.9 (5.3 bowed, 10.1 plucked), BRASS 6.5 (4.6), KEYS 6.0 (2.8): the bench is not optimistic by
+(4.9-7.3), STRINGS 9.9 (5.3 bowed, 10.1 plucked), BRASS 6.5 (4.6), KEYS 7.0 (bench 2.0-4.9 by model; the bound sums every model's loop): the bench is not optimistic by
 more than about 2x anywhere. The device's own numbers come from `tools/device_smoke.sh` (the log's per-core load).
 
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
@@ -320,7 +320,10 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   (base or lock, plus the LFOs), runs its envelopes and sets targets for its filter coefficients, amp and pan,
   which it reaches by a straight ramp over the tick: locks, knobs and LFOs never zipper. A lane's inputs are mapped
   (the exp curves) again only when one moved. Engines get the same tick (`engine_control`) to ramp their own
-  parameters, and `engine_note_t.getf` for values finer than a raw step (engines/engine.h).
+  parameters, and `engine_note_t.getf` for values finer than a raw step (engines/engine.h). An engine's own
+  per-block values that sit inside a feedback loop ramp a sample at a time too, with their smoothing counted in
+  frames, not calls (the pool splits a tick at every event): BASS's loop gain and loop filter once stepped at
+  note-off, and the pickup's velocity term made each step a click (0.14-0.48 a sample; now under 0.01).
 - Filter (FILTER 16-21): CUTOFF 20 Hz - 18 kHz (exp), RESO (to Q ~17: k >= 0.06, so it rings but never
   self-oscillates; the input drops by 1 / (1 + RESO) so the level cannot run away), TYPE LP / BP / HP, KEYTRK
   (0-100 %: an octave an octave at 100, about C4), ENV (+-100 %: +-7 octaves of the filter envelope), VEL (+-100 %:
@@ -355,7 +358,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
 | STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PLUCKED: a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body |
 | BRASS | trumpet, horn, trombone, tuba, a sax-like reed; solo or a section of saws through a breath-ridden low-pass, a lip-attack overshoot, a scoop, a bell formant, mutes (straight, cup, harmon) |
-| KEYS | tine and reed electric pianos (modal partials and a pickup that barks on a hard hit), a clav-like plucked keys, a toy bell keys; amplitude tremolo (the contract is mono: LFO 3 on PAN for a pan tremolo) |
+| KEYS | four instruments, told apart by the numbers (`tools/keys_timbre.py`, test_keys.c): TINE a tine electric piano (a round near-sine with a strong 2nd harmonic from an asymmetric pickup, a bell ping at a stretched 7th and a strike tick, a bark of upper harmonics on a hard hit that fades as the note does, T60 6.5 s at C4); REED a reed electric piano (odd-rich, square-ish and nasal even when soft, a growl that lifts harmonics 7 and 9 by 10 dB and more on a hard hit, a clank, a quick first decay, T60 2.8 s); TOY struck metal bars (no harmonics: bar modes x2.756 and x5.404 and a twin a few cents sharp, bright, T60 1.1 s, almost no body); CLAV a plucked keys through two pickups. Modal: the fundamental as a unit phasor, the pickup's harmonics from it by the sine recurrence at per-model table weights (soft / full bark, ramped per block, fading as a^p), up to three strike partials as damped phasors; harmonic k is capped at 2 / k of the fundamental (no harsh state). Amplitude tremolo (the contract is mono: LFO 3 on PAN for a pan tremolo) |
 | MIDI | no sound: the track's notes go out over USB and BLE MIDI on its channel |
 
 - Modelled instruments play like pros only: the controls map into the clean region, with no reachable harsh or

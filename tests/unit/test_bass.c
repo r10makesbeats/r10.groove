@@ -2,7 +2,8 @@
  * Copyright (C) 2026 r10makesbeats */
 /* The BASS engine: it sounds in every style; every knob at both ends stays finite, denormal-free, audible and under
  * full scale, and the note ends after note-off; the pitch is within 5 cents from E1 to G3 in every style (and at the
- * knobs' extremes); DECAY lengthens the note and RELEASE the mute; a legato note slides to its pitch. */
+ * knobs' extremes); DECAY lengthens the note and RELEASE the mute; note-off mutes without a click at any block size;
+ * a legato note slides to its pitch. */
 #include "t.h"
 #include "engines/bass.h"
 #include "groove.h"
@@ -121,6 +122,35 @@ static float bperiod(uint32_t a, uint32_t len, float expect)
     ym = r[0], y0 = r[1], yp = r[2];
     den = ym - 2.0f * y0 + yp;
     return (float)best + (den < 0.0f ? 0.5f * (ym - yp) / den : 0.0f);
+}
+
+/* note-off at frame hold (or never: hold past the end), rendered in chunks of blk frames, into cap */
+#define BREL 24000u
+static float grv_tb_rel[2][BREL];
+
+static void brel(const bctx_t *c, uint8_t note, uint32_t hold, uint32_t blk, float *cap)
+{
+    uint32_t st[ENGINE_VOICE_BYTES / 4u], f = 0, i;
+    float b[GROOVE_CTL * 4u];
+    engine_note_t n = bnote(c, note, 127);
+    for (i = 0; i < ENGINE_VOICE_BYTES / 4u; i++)
+        st[i] = 0;
+    BASS_OPS.note_on(st, &n);
+    while (f < BREL) {
+        uint32_t m = blk;
+        if (f < hold && f + m > hold)
+            m = hold - f;             /* (the pool splits a block at an event the same way) */
+        if (f + m > BREL)
+            m = BREL - f;
+        if (f == hold)
+            BASS_OPS.note_off(st);
+        for (i = 0; i < m; i++)
+            b[i] = 0.0f;
+        BASS_OPS.render(st, b, m);
+        for (i = 0; i < m; i++)
+            cap[f + i] = b[i];
+        f += m;
+    }
 }
 
 static float cents(float ratio) { return 1200.0f * fm_log2f(ratio); }
@@ -246,6 +276,34 @@ void test_bass(void)
         if (!(a.ended && b.ended && b.frames > a.frames + 4410u))
             printf("  bass: RELEASE 0 ends at %u, 127 at %u\n", (unsigned)a.frames, (unsigned)b.frames);
         CHECK(a.frames < 11025u + 8820u); /* a short release mutes within 200 ms */
+    }
+
+    /* note-off mutes without a click: the release's difference from the same note held on moves smoothly (a step in
+     * the loop gain or the loop filter at note-off writes a step into the line, and the pickup's velocity term makes
+     * it a click: 0.14..0.48 a sample before the ramps), at note-off anywhere in the period, at the device's tick and
+     * at a bigger and a ragged block */
+    {
+        static const uint32_t BLK[3] = {GROOVE_CTL, GROOVE_CTL * 4u, 23u};
+        float worst = 0.0f;
+        for (style = 0; style < 3u; style++)
+            for (note = 28; note <= 40; note += 12u)
+                for (k = 0; k < 3u; k++) {
+                    uint32_t ph, j;
+                    bdefaults(&c);
+                    c.p[BASS_STYLE] = (int32_t)style;
+                    brel(&c, (uint8_t)note, BREL, BLK[k], grv_tb_rel[1]);
+                    for (ph = 0; ph < 8u; ph++) {
+                        uint32_t hold = 17640u + ph * 131u;   /* 0.4 s in, across a period of E1 */
+                        brel(&c, (uint8_t)note, hold, BLK[k], grv_tb_rel[0]);
+                        for (j = hold - 1u; j < hold + 512u; j++) {
+                            float d = (grv_tb_rel[0][j + 1u] - grv_tb_rel[1][j + 1u])
+                                      - (grv_tb_rel[0][j] - grv_tb_rel[1][j]);
+                            worst = fm_maxf(worst, fm_fabsf(d));
+                        }
+                    }
+                }
+        CHECK(worst < 0.03f);
+        printf("  bass: note-off's worst step %.4f (a click above 0.03)\n", (double)worst);
     }
 
     /* legato with GLIDE: a second note on the held voice slides there without a new pluck */

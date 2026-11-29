@@ -11,6 +11,8 @@
 #include "engines/va.h"
 #include "engines/fm2.h"
 #include "engines/bass.h"
+#include "engines/keys.h"
+#include "engines/strings.h"
 
 #define TRK_VA 3u                     /* the default project: track 4 VA, track 5 FM2 */
 #define TRK_FM 4u
@@ -567,6 +569,38 @@ static void choke_legato(void)
     CHECK(track_voices(1, -1) == 2u);
 }
 
+/* the governor's estimate: a voice costs its own model's figure (KEYS by its model, STRINGS by its mode), never
+ * more than its engine's dearest (VPOOL_COST_PM), and the voice carries it from its note-on */
+static void costs(void)
+{
+    static const uint32_t KTRK = 2u, STRK = 5u;    /* the default project: track 3 KEYS, track 6 STRINGS */
+    uint32_t m, i, pm[KEYS_MODELS], sb, sp, found = 0;
+    for (m = 0; m < KEYS_MODELS; m++) {
+        setp(KTRK, PID_ENGINE + KEYS_MODEL, (int32_t)m);
+        pm[m] = vpool_voice_pm(&F_core.seq, KTRK, KTRK, ENG_KEYS);
+        CHECK(pm[m] > 0u && pm[m] <= VPOOL_COST_PM[ENG_KEYS]);
+    }
+    CHECK(pm[KEYS_REED] > pm[KEYS_TINE] && pm[KEYS_CLAV] == VPOOL_COST_PM[ENG_KEYS] && pm[KEYS_TOY] < pm[KEYS_TINE]);
+    setp(STRK, PID_ENGINE + STR_MODE, STR_BOWED);
+    sb = vpool_voice_pm(&F_core.seq, STRK, STRK, ENG_STRINGS);
+    setp(STRK, PID_ENGINE + STR_MODE, STR_PLUCKED);
+    sp = vpool_voice_pm(&F_core.seq, STRK, STRK, ENG_STRINGS);
+    CHECK(sb < sp && sp == VPOOL_COST_PM[ENG_STRINGS]);
+    CHECK(vpool_voice_pm(&F_core.seq, TRK_VA, TRK_VA, ENG_VA) == VPOOL_COST_PM[ENG_VA]);
+    setp(KTRK, PID_ENGINE + KEYS_MODEL, KEYS_REED);
+    note(KTRK, 60, 100);
+    run(0, GROOVE_BLOCK);
+    for (i = 0; i < GROOVE_VOICES; i++)
+        if (F_core.vp.v[i].on && F_core.vp.v[i].track == KTRK && F_core.vp.v[i].note == 60u) {
+            found = 1;
+            CHECK(F_core.vp.v[i].cpm == pm[KEYS_REED]);
+        }
+    CHECK(found);
+    note(KTRK, 60, 0);
+    setp(KTRK, PID_ENGINE + KEYS_MODEL, KEYS_PARAMS[KEYS_MODEL].def);
+    setp(STRK, PID_ENGINE + STR_MODE, STRINGS_PARAMS[STR_MODE].def);
+}
+
 void test_voice(void)
 {
     envelopes();
@@ -577,4 +611,5 @@ void test_voice(void)
     fm2();
     chain();
     choke_legato();
+    costs();
 }

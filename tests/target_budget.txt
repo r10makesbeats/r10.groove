@@ -3,12 +3,12 @@
 922	voice chain (filter, amp, pan), a voice
 439	voice control tick (envelopes, targets), a voice
 2786	KIT (every drum family's loop summed), a voice
-318	BASS, a voice
+320	BASS, a voice
 736	VA, a voice
 138	FM2, a voice
 1456	STRINGS, a voice
 492	BRASS, a voice
-328	KEYS, a voice
+631	KEYS, a voice
 10670	insert, stereo (every type's loops summed: the bound of all)
 7719	insert, mono (every type's loops summed)
 722	EQ3 kernel + COMP kernel (stereo)

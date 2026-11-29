@@ -42,7 +42,8 @@
 typedef struct {
     uint8_t on, gate, track, lane, note, vel, accent, engine;
     uint8_t kit, ftype, fbyp, model;  /* model: a kit voice's drum model (its choke group) */
-    uint8_t choke, rsv[3];            /* choked: fading out over VPOOL_CHOKE_MS */
+    uint8_t choke, cpm, rsv[2];       /* choked: fading out over VPOOL_CHOKE_MS; cpm: the voice's cost estimate
+                                       * (vpool_voice_pm, taken at note-on) */
     float chk;                        /* the choke's gain, 1 -> 0 */
     uint32_t age;
     env_t aenv, fenv;
@@ -101,9 +102,11 @@ typedef struct {
 } vpool_t;
 
 /* per-track voice caps by engine, and the estimated cost of a voice, its filter bypassed (per mille of one 360 MHz
- * core; the filter on adds about 28) */
+ * core; the filter on adds about 28): VPOOL_COST_PM the engine's dearest model, vpool_voice_pm a note's own (KEYS
+ * and STRINGS by the track's model / mode at the note, every other engine its VPOOL_COST_PM) */
 extern const uint8_t VPOOL_CAP[ENG_COUNT];
 extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
+uint32_t vpool_voice_pm(const seq_t *s, uint32_t track, uint32_t lane, uint32_t engine);
 
 void vpool_init(vpool_t *p, const seq_t *s);
 void vpool_note_on(vpool_t *p, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent);

@@ -210,6 +210,21 @@ static void a_keys(void)
         seq_live(&core.seq, 2, 2, 48u + 5u * i, 0);
     hold(2, 4);
 }
+static void s_keys_reed(void)
+{
+    set(2, PID_ENGINE + KEYS_MODEL, KEYS_REED);
+    hold(2, 4);
+}
+static void s_keys_toy(void)
+{
+    set(2, PID_ENGINE + KEYS_MODEL, KEYS_TOY);
+    hold(2, 4);
+}
+static void s_keys_clav(void)
+{
+    set(2, PID_ENGINE + KEYS_MODEL, KEYS_CLAV);
+    hold(2, 4);
+}
 static void s_bowed(void)
 {
     set(5, PID_ENGINE + STR_MODE, STR_BOWED);
@@ -354,6 +369,9 @@ int main(void)
         {"FM2 + filter, env, LFO", s_fm_filter, 0},
         {"FM2 worst (feedback, half-sine, filter)", s_fm_worst, 0},
         {"KEYS (tine), 4 struck every 186 ms", s_keys, a_keys},
+        {"KEYS (reed), 4 struck every 186 ms", s_keys_reed, a_keys},
+        {"KEYS (toy), 4 struck every 186 ms", s_keys_toy, a_keys},
+        {"KEYS (clav), 4 struck every 186 ms", s_keys_clav, a_keys},
         {"STRINGS bowed, held", s_bowed, 0},
         {"STRINGS plucked, re-plucked every 186 ms", s_plucked, a_plucked},
         {"BRASS (trumpet), held", s_brass, 0},

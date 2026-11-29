@@ -3,7 +3,8 @@
 /* The BASS engine (bass.h). Per sample: a cubic Lagrange read of the line at the loop delay, the loop low-pass, the
  * loop gain, the pluck pulse in (and out again a pluck position earlier), the pickup comb, the tone low-pass, and the
  * fret noise. Per block: the bright attack, the loop filter's phase delay (so the pitch holds while the filter
- * moves) and the loop gain for the decay. */
+ * moves) and the loop gain for the decay; the loop filter and the loop gain then ramp to those over the block's
+ * samples (a step in either writes a step into the line, which the pickup's velocity term turns into a click). */
 #include "bass.h"
 #include "dsp_kit.h"
 
@@ -199,6 +200,7 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->be = style == BASS_FINGER ? 0.0f : 1.0f;
     L->bboost = style == BASS_SLAP ? 4.0f : 1.5f;
     L->pe = style == BASS_SLAP ? 1.0f : 0.0f;
+    L->cr = fm_minf(L->c * (1.0f + L->bboost * L->be), 0.92f);   /* the first block's loop filter: no ramp in */
     L->sharp = 0.0035f;               /* the slap's attack runs about 6 cents sharp and settles in ~25 ms */
     L->flev = bp(n, BASS_NOISE) * g * 0.06f;
     L->fe = L->flev;
@@ -234,8 +236,8 @@ static int bass_render(void *vv, float *out, uint32_t n)
 {
     bass_voice_t *v = (bass_voice_t *)vv;
     bass_line_t *L = line_of(v);
-    float *buf, c, gl, pdt, nn, pdc, s, ts, peak = 0.0f, fe, fh, fl;
-    float nt, gk, beta, P, pf, pnorm, tc, og, fk, op, dtc;
+    float *buf, c, c1, dc, gl, g1, dg, pdt, nn, pdc, s, ts, peak = 0.0f, fe, fh, fl;
+    float nt, gk, beta, P, pf, pnorm, tc, og, fk, op, dtc, inv = n ? 1.0f / (float)n : 0.0f;
     uint32_t i, w, t, Pi;
     if (!L) {
         v->live = 0;
@@ -243,16 +245,23 @@ static int bass_render(void *vv, float *out, uint32_t n)
     }
     L->stamp = ++grv_bass_clock;
     buf = L->buf;
-    /* per block: the bright attack decays (pick 60 ms, slap 45 ms), the slap's sharpness too */
-    c = fm_minf(L->c * (1.0f + L->bboost * L->be), 0.92f);
+    /* per block: the bright attack decays (pick 60 ms, slap 45 ms), the slap's sharpness too. c1 is where the loop
+     * filter is at the block's end: it ramps there from where the last block left it (note-off halves L->c, a
+     * legato slide moves it) */
+    c1 = fm_minf(L->c * (1.0f + L->bboost * L->be), 0.92f);
+    c = L->cr;
+    dc = (c1 - c) * inv;
     L->be *= fm_expf(-(float)n / ((L->style == BASS_SLAP ? 0.045f : 0.060f) * GROOVE_SR));
     L->pe *= fm_expf(-(float)n / (0.025f * GROOVE_SR));
     L->be = fm_flush(L->be);
     L->pe = fm_flush(L->pe);
-    pdt = lp_delay(c, L->w0) + L->sharp * L->pe * L->nt * -1.0f;   /* sharp: a shorter loop */
-    gl = fm_minf(L->gper / lp_gain(c, L->w0), 0.99995f);
-    L->gcur += 0.5f * (gl - L->gcur);   /* about 10 ms to a new decay: note-off mutes without a click */
+    pdt = lp_delay(c1, L->w0) + L->sharp * L->pe * L->nt * -1.0f;   /* sharp: a shorter loop */
+    /* the loop gain: halfway to a new decay every 64 frames (about 10 ms to settle, the same at any block size),
+     * ramped a sample at a time: note-off mutes without a click */
+    g1 = fm_minf(L->gper / lp_gain(c1, L->w0), 0.99995f);
     gl = L->gcur;
+    g1 = gl + (g1 - gl) * (1.0f - fm_exp2f(-(float)n * (1.0f / 64.0f)));
+    dg = (g1 - gl) * inv;
     nn = L->n;
     nt = L->nt;
     gk = L->gk;
@@ -289,6 +298,8 @@ static int bass_render(void *vv, float *out, uint32_t n)
         fp1 = f + 1.0f;
         x = -f * fm1 * fm2 * (1.0f / 6.0f) * x0 + fp1 * fm1 * fm2 * 0.5f * x1 - fp1 * f * fm2 * 0.5f * x2
             + fp1 * f * fm1 * (1.0f / 6.0f) * x3;
+        c += dc;
+        gl += dg;
         s += c * (x - s) + 1e-18f;    /* keeps the loop out of denormals between passes (the pickup comb drops DC) */
         y = gl * s;
         if (t < L->wlen) {            /* the pluck: the shape, the pop, the scrape */
@@ -334,6 +345,8 @@ static int bass_render(void *vv, float *out, uint32_t n)
     }
     L->n = nn;
     L->pdc = pdc;
+    L->cr = c1;                       /* (the ramps' ends exactly: no drift from the sums) */
+    L->gcur = g1;
     L->s = fm_flush(s);
     L->ts = fm_flush(ts);
     L->op = op;

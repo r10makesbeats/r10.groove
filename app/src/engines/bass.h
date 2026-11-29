@@ -34,6 +34,7 @@ typedef struct {
     float pdc, pdt;                   /* the loop filter's phase delay: compensated now, and its target */
     float f0, w0;                     /* target pitch (Hz) and its angle (radians a sample) */
     float c, s;                       /* loop low-pass coefficient (settled) and state */
+    float cr;                         /* the loop low-pass coefficient the last sample ran at (ramped to c) */
     float gper, gcur;                 /* the gain a period should have (sets the decay), the loop gain now */
     float rel;                        /* the per-period gain after note-off */
     float be, bboost;                 /* the bright attack: envelope, depth */

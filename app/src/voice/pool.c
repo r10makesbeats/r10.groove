@@ -3,13 +3,33 @@
 #include "pool.h"
 #include "chain.h"
 #include "../engines/bass.h"
+#include "../engines/keys.h"
+#include "../engines/strings.h"
 #include "fastmath.h"
 
 /* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: VA and FM2 hold a 4-note chord;
  * BASS has a string each. Costs: a voice with the filter bypassed, per mille of one device core (an estimate);
  * the filter on adds VPOOL_FILTER_PM */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0};
-const uint16_t VPOOL_COST_PM[ENG_COUNT] = {32, 44, 33, 28, 75, 44, 27, 0};   /* STRINGS: bowed 52, plucked 99 */
+const uint16_t VPOOL_COST_PM[ENG_COUNT] = {32, 44, 33, 28, 99, 44, 49, 0};   /* the dearest model: STRINGS plucked,
+                                                                                * KEYS clav */
+/* the models' own (tools/bench.sh, docs/DESIGN.md § CPU budget): KEYS by KEYS_MODEL, STRINGS by STR_MODE */
+static const uint8_t KEYS_PM[KEYS_MODELS] = {27, 33, 49, 20};   /* TINE REED CLAV TOY */
+static const uint8_t STR_PM[2] = {52, 99};                      /* BOWED PLUCKED */
+
+uint32_t vpool_voice_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engine)
+{
+    int32_t m;
+    if (engine == ENG_KEYS) {
+        m = seq_value(s, t, lane, PID_ENGINE + KEYS_MODEL);
+        return m >= 0 && m < KEYS_MODELS ? KEYS_PM[m] : VPOOL_COST_PM[ENG_KEYS];
+    }
+    if (engine == ENG_STRINGS) {
+        m = seq_value(s, t, lane, PID_ENGINE + STR_MODE);
+        return m >= 0 && m < 2 ? STR_PM[m] : VPOOL_COST_PM[ENG_STRINGS];
+    }
+    return VPOOL_COST_PM[engine < ENG_COUNT ? engine : 0];
+}
 #define VPOOL_FILTER_PM 28u
 #define TAIL_K 0.9955f
 #define VPOOL_ALL ((1u << GROOVE_VOICES) - 1u)   /* every voice's bit (a group's mask is 32 bits) */
@@ -266,7 +286,7 @@ static void tick_all(vpool_t *p, uint32_t gi)
         }
         control(p, G->tick, v, GROOVE_CTL, 0);
         act++;
-        c = VPOOL_COST_PM[v->engine < ENG_COUNT ? v->engine : 0] + (v->fbyp ? 0u : VPOOL_FILTER_PM);
+        c = v->cpm + (v->fbyp ? 0u : VPOOL_FILTER_PM);
         pm += c;
         p->trk_pm[v->track & 7u] += c;
     }
@@ -428,6 +448,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->model = (uint8_t)(m < 0 || m >= DRUM_COUNT ? 0 : m);
     }
     v->fbyp = 1;
+    v->cpm = (uint8_t)vpool_voice_pm(p->seq, t, lane, engine);
     v->age = ++G->vage;
     for (i = 0; i < VPOOL_LFOS; i++) {   /* RETRIG and ONE SHOT LFOs restart on a note of the track */
         uint32_t b = PID_LFO1 + 8u * i;
