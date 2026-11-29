@@ -21,8 +21,10 @@ static const uint8_t STRIP_Y[STRIP_N] = {0, 24, 144, 192}, STRIP_H[STRIP_N] = {2
 
 typedef struct {                     /* everything the screen shows: a strip redraws when its part of this changes */
     /* head */
-    int32_t cpu;
-    int32_t est;                     /* the render's estimated load, per mille of a core (core/mix.h) */
+    int32_t cpu;                     /* the render's measured load on the first core, % (plat_cpu_pct) */
+    int32_t cpu2;                    /* the second core's job, % of a block at most; -1: one core */
+    int32_t xruns;                   /* audio underruns since boot (plat_xruns): shown in TH_HOT when any */
+    int32_t est;                     /* the render's estimated load, per mille of the dearer core (core/mix.h) */
     int32_t hot;                     /* the estimate is over a core and nothing is left to shed: shown in TH_HOT */
     char msg[2][24];                 /* a message in the header, or empty */
     /* main */
@@ -163,9 +165,15 @@ static void draw_head(const screen_view_t *v)
         if (w2)
             cv_text(x + 6, 6, &FONT_XS, v->msg[1], scr.glow);
     } else {
-        char e[12];
+        char e[12], xr[12];
         int32_t est = v->est > 9999 ? 9999 : v->est, k;
         put_int(t, v->cpu > 999 ? 999 : v->cpu, 1);
+        if (v->cpu2 >= 0) {              /* two cores: first / second */
+            for (k = 0; t[k]; k++)
+                ;
+            t[k++] = '/';
+            put_int(t + k, v->cpu2 > 999 ? 999 : v->cpu2, 1);
+        }
         put_int(e, est / 10, 1);          /* the estimate: per mille as a %, one decimal */
         for (k = 0; e[k]; k++)
             ;
@@ -175,7 +183,13 @@ static void draw_head(const screen_view_t *v)
             int32_t x = 232 - wv, we = text_w(&FONT_XS, e), xe;
             cv_text(x - 6 - text_w(&FONT_XS, "CPU"), 6, &FONT_XS, "CPU", scr.muted);
             xe = x - 6 - text_w(&FONT_XS, "CPU") - 10 - we;
-            cv_text(xe - 6 - text_w(&FONT_XS, "EST"), 6, &FONT_XS, "EST", scr.muted);
+            if (v->xruns > 0) {          /* underruns since boot (the render ran out of time): XR1..XR9, XR+ in the
+                                          * estimate's label, in the warning colour (the title keeps its room) */
+                xr[0] = 'X', xr[1] = 'R', xr[2] = v->xruns > 9 ? '+' : (char)('0' + v->xruns), xr[3] = 0;
+                cv_text(xe - 6 - text_w(&FONT_XS, xr), 6, &FONT_XS, xr, scr.hot);
+            } else {
+                cv_text(xe - 6 - text_w(&FONT_XS, "EST"), 6, &FONT_XS, "EST", scr.muted);
+            }
             cv_text(xe, 6, &FONT_XS, e, v->hot ? scr.hot : scr.text);
             x = cv_text(x, 6, &FONT_XS, t, scr.text);
             cv_text(x, 6, &FONT_XS, "%", scr.text);
@@ -346,7 +360,8 @@ static void screen_draw(const screen_view_t *v, int force)
         if (pk)
             scr.dirty[STRIP_MAIN] = 1;
     }
-    if (force || v->cpu != s->cpu || v->est != s->est || v->hot != s->hot || str_ne(v->msg[0], s->msg[0])
+    if (force || v->cpu != s->cpu || v->cpu2 != s->cpu2 || v->xruns != s->xruns || v->est != s->est
+        || v->hot != s->hot || str_ne(v->msg[0], s->msg[0])
         || str_ne(v->msg[1], s->msg[1]))
         scr.dirty[STRIP_HEAD] = 1;
     if (force || v->bpm != s->bpm || v->playing != s->playing || v->rec != s->rec || v->track != s->track

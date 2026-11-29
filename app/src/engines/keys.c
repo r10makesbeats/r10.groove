@@ -91,11 +91,16 @@ const param_def_t KEYS_PARAMS[KEYS_NPARAMS] = {
     {"OCT", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, -2.0f, 2.0f},
 };
 
-void keys_register(void) { params_register(PG_ENGINE, ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS); }
-
 /* the tremolo's phase, shared by every KEYS voice (a new note joins the one that sounds: the chord moves as one,
- * like the instrument's own tremolo). Written by the render only; a torn read would be one stale float */
+ * like the instrument's own tremolo). Written by the render only (every KEYS track renders in one group: the split
+ * keeps them on one core); a torn read would be one stale float */
 static float grv_keys_tph;
+
+void keys_register(void)
+{
+    params_register(PG_ENGINE, ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS);
+    grv_keys_tph = 0.0f;              /* a fresh machine: the tremolo from its start */
+}
 
 static float fraw(const engine_note_t *n, uint32_t id)
 {

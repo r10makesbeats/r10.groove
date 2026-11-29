@@ -59,9 +59,37 @@ static void (*setup)(void);
 static void (*again)(void);           /* every 32 blocks (186 ms): new hits for the one-shots */
 static double vsum;                   /* voices sounding, summed over the blocks */
 static double esum;                   /* the core's own estimate (mix.total_pm), summed over the blocks */
+static double e2sum[2];               /* .. each core's share of it (two cores) */
+static double esmax[2];               /* .. its worst block */
+/* two cores (docs/DESIGN.md § Render): the job runs here at once, timed; the first core's time is the rest */
+static int two;
+static double job_t;
+/* the first core's clock (core_render's hk.ticks, for its balance): real time less the job's, which ran inline
+ * here; a wait then lasts what the job took past the first core's share, as on the device */
+static double v_off, v_run, d_job;
+static double vnow(void) { return now() - v_off; }
+static uint32_t vticks(void) { return (uint32_t)(int64_t)(vnow() * 24e6); }
+static int on2(void) { return two; }
+static int run2(void (*fn)(uint32_t), uint32_t arg)
+{
+    double t0 = now();
+    v_run = vnow();
+    fn(arg);
+    d_job = now() - t0;
+    job_t += d_job;
+    v_off += d_job;
+    return 1;
+}
+static int wait2(void)
+{
+    double d1 = vnow() - v_run;
+    if (d_job > d1)
+        v_off -= d_job - d1;          /* waiting for the job */
+    return 0;
+}
 static void run_core(void)
 {
-    uint32_t b;
+    uint32_t b, i;
     vsum = esum = 0.0;
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
@@ -70,15 +98,26 @@ static void run_core(void)
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, 0);
     core_attach(&core, fx_mem, sizeof fx_mem, &fx_bufs);
+    core.hk.cpu2_on = on2;
+    core.hk.cpu2_run = run2;
+    core.hk.cpu2_wait = wait2;
+    core.hk.ticks = vticks;
     if (setup)
         setup();
     core_render(&core, L, R, GROOVE_BLOCK);
+    job_t = 0.0;
+    e2sum[0] = e2sum[1] = esmax[0] = esmax[1] = 0.0;
     for (b = 0; b < BLOCKS; b++) {
         if (again && b % 32u == 31u)
             again();
         core_render(&core, L, R, GROOVE_BLOCK);
         vsum += (double)vpool_voices(&core.vp);
         esum += (double)core.mix.total_pm;
+        for (i = 0; i < 2u; i++) {
+            e2sum[i] += (double)core.mix.core_pm[i];
+            if ((double)core.mix.core_pm[i] > esmax[i])
+                esmax[i] = (double)core.mix.core_pm[i];
+        }
     }
 }
 
@@ -136,8 +175,11 @@ static void s_fm_worst(void)
 static void kit_hits(void)
 {
     uint32_t s0 = project_lane0(&prj, 0), k;
-    for (k = 0; k < 8u; k++)
+    for (k = 0; k < 8u; k++) {        /* the last hit's note-off first, as the sequencer sends it (released: a full
+                                       * pool steals those first, not the held chords) */
+        seq_live(&core.seq, 0, s0 + k, k, 0);
         seq_live(&core.seq, 0, s0 + k, k, 100);
+    }
 }
 static void s_kit(void) { kit_hits(); }
 static void s_kit_filter(void)
@@ -238,6 +280,57 @@ static void a_starter(void)
     a_busy();
     a_keys();
 }
+/* every track playing (docs/DESIGN.md § CPU budget, slice 7): the busy pattern plus KEYS chords, the STRINGS pad,
+ * BRASS stabs (3-note chords: the pool's 24 voices about full), the typical FX: COMP on the kit, SAT on the bass, CHORUS on the
+ * keys, DJ FILTER on the strings, TAPE on the lead, both sends from four tracks, the master's chain */
+static void all_notes(void)          /* 3-note chords (2 on the brass): with the kit and bass, the 24 voices */
+{
+    uint32_t i;
+    seq_init(&core.seq, &prj, &pats[0], &pats[1]);
+    kit_hits();
+    bass_hits();
+    for (i = 0; i < 3u; i++) {
+        seq_live(&core.seq, 2, 2, 48u + 5u * i, 100);
+        seq_live(&core.seq, 3, 3, 50u + 4u * i, 100);
+        seq_live(&core.seq, 4, 4, 52u + 3u * i, 100);
+        seq_live(&core.seq, 5, 5, 41u + 7u * i, 90);
+    }
+    for (i = 0; i < 2u; i++)
+        seq_live(&core.seq, 6, 6, 60u + 4u * i, 100);
+}
+static void s_all(void)
+{
+    project_set_insert(&prj, 0, 0, FX_COMP);
+    project_set_insert(&prj, 1, 0, FX_SAT);
+    project_set_insert(&prj, 2, 0, FX_CHORUS);
+    project_set_insert(&prj, 3, 0, FX_TAPE);
+    project_set_insert(&prj, 5, 0, FX_DJFILTER);
+    set(2, PID_SEND_A, 30);
+    set(2, PID_SEND_B, 40);
+    set(3, PID_SEND_A, 40);
+    set(4, PID_SEND_B, 30);
+    set(5, PID_SEND_B, 50);
+    s_bass_filter();
+    s_va_filter();
+    s_fm_filter();
+    all_notes();
+}
+static void a_all(void)               /* the kit and bass hit again, the keys struck again (3) */
+{
+    uint32_t i;
+    a_busy();
+    for (i = 0; i < 3u; i++)
+        seq_live(&core.seq, 2, 2, 48u + 5u * i, 0);
+    for (i = 0; i < 3u; i++)
+        seq_live(&core.seq, 2, 2, 48u + 5u * i, 100);
+}
+static void s_all_worst(void)
+{
+    s_kit_filter();
+    s_va_worst();
+    s_fm_worst();
+    s_all();
+}
 static void s_busy_worst(void)
 {
     s_kit_filter();
@@ -293,6 +386,8 @@ int main(void)
             {"the starter + FX (3 inserts, 2 sends, master)", s_starter_fx, a_starter},
             {"busy pattern, a block", s_busy, a_busy},
             {"busy pattern, worst settings, a block", s_busy_worst, a_busy},
+            {"all 8 tracks + typical FX, a block", s_all, a_all},
+            {"all 8 tracks + FX, worst settings, a block", s_all_worst, a_all},
         };
         for (i = 0; i < sizeof B / sizeof B[0]; i++) {
             double t;
@@ -302,6 +397,30 @@ int main(void)
             printf("  %-44s %10.0f %11.2f%%  (%.1f voices; the meter's estimate %.1f %%)\n", B[i].name, t * 1e9,
                    t / fe * ANALOG_DEVICE_PCT, vsum / BLOCKS, esum / BLOCKS / 10.0);
         }
+        /* two cores: the same scenarios split; each core's share (the job's time; the first core's: the rest) */
+        printf("two cores (the split, docs/DESIGN.md § Render): %% of each device core, first / second\n");
+        two = 1;
+        for (i = 0; i < sizeof B / sizeof B[0]; i++) {
+            double t, b = 1e9, j = 0.0;
+            int k;
+            setup = B[i].fn;
+            again = B[i].again;
+            for (k = 0; k < 7; k++) {   /* the best of 7, as best() */
+                double t0 = now();
+                run_core();
+                t = now() - t0;
+                if (t < b) {
+                    b = t;
+                    j = job_t;
+                }
+            }
+            t = b / BLOCKS;
+            j /= BLOCKS;
+            printf("  %-44s %6.1f%% / %5.1f%%  (estimate %.1f / %.1f %%, worst block %.1f / %.1f %%)\n", B[i].name,
+                   (t - j) / fe * ANALOG_DEVICE_PCT, j / fe * ANALOG_DEVICE_PCT, e2sum[0] / BLOCKS / 10.0,
+                   e2sum[1] / BLOCKS / 10.0, esmax[0] / 10.0, esmax[1] / 10.0);
+        }
+        two = 0;
     }
     printf("notes: ANALOG is fixed point and ours float; the device's single-precision FPU may cost our voices more\n"
            "than the host ratio says. Felucca's 17 %% includes its voice, mod and FX overhead (so ANALOG alone is\n"

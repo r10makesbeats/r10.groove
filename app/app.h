@@ -12,6 +12,7 @@
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz (src/groove.h GROOVE_BLOCK) */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 #define APP_OVERLOAD                     /* app_overload: the render ran over 90 % of its time (the governor) */
+#define APP_LOG                          /* app_log: the cores and the load in tools/fm1_remote.py log */
 
 /* the store: the app's objects, the panel calibration (the platform's) and Bluetooth's address and pairing (own
  * stack), and their flash offsets (never below 0x4000: the boot area) */
@@ -27,7 +28,10 @@ void app_frame(void);                    /* the UI: input and a redraw, about 60
 void app_input_only(void);               /* between frames: input only */
 void app_say(const char *a, const char *b);   /* a short message on the screen and to a screen reader */
 void app_overload(void);                 /* audio interrupt: the last render took over 90 % of its time */
+void app_log(void (*line)(const char *t));   /* main loop: the development readout's own lines */
 
 /* the host simulator's checks (host/plat_host.c "expect"): playing, step, bpm, level, clicks, dirty, steps_fired */
 #define APP_HOST_EXPECT
 int app_expect(const char *what, int *got);
+#define APP_HOST_CMD                     /* the host scenarios' own commands: stress, cores N (app.c) */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);

@@ -328,28 +328,210 @@ static void render_voices(core_t *c, uint32_t from, uint32_t to)
         vpool_render(&c->vp, &c->mix.bus, from, to - from);
 }
 
+/* -------------------------------------------------------------- the split --- */
+/* docs/DESIGN.md § Render: two groups of tracks, each with its own voices this block (vpool_split), group 1 on the
+ * second core. A voice event belongs to its track's group; everything else (MIDI out, the step FX, DUCK's note
+ * keys, the counters) stays on the first core, which also runs the mix after both */
+static int voice_event(const core_t *c, const seq_ev_t *e)
+{
+    return (e->type == EV_NOTE_ON || e->type == EV_NOTE_OFF) && !midi_track(c, e->track & 7u);
+}
+
+/* a group's voices over the block: rendered up to each of its events' frames, the event applied (on either core:
+ * it reads the events, the project and the seq, which nothing writes meanwhile, and writes only its own voices,
+ * lanes, LFOs and tracks' buffers) */
+static void grp_voices(core_t *c, uint32_t g)
+{
+    vpool_bus_t *b = g ? &c->mix.bus2 : &c->mix.bus;
+    uint32_t i, pos = 0, n = c->blk_n;
+    for (i = 0; i < c->blk_ev; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        uint32_t at = (uint32_t)e->at;
+        if (!voice_event(c, e) || c->vp.grp[e->track & 7u] != g)
+            continue;
+        if (at > n)
+            at = n;
+        if (at > pos) {
+            vpool_render_grp(&c->vp, g, b, pos, at - pos);
+            pos = at;
+        }
+        if (e->type == EV_NOTE_ON)
+            vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
+        else
+            vpool_note_off(&c->vp, e->track & 7u, e->lane, e->note);
+    }
+    if (n > pos)
+        vpool_render_grp(&c->vp, g, b, pos, n - pos);
+}
+
+/* plat_ticks24 ticks (24 MHz) in a thousandth of a 256-frame block (5.80 ms); the bias's bound, per mille */
+#define CORE_TICKS_PM 139u
+#define CORE_BIAS_MAX 250
+
+static core_t *grv_job_core;          /* the machine the second core's job renders (one at a time) */
+
+static void core_job(uint32_t arg)    /* the second core's job: group 1's voices (timed from the first core: the
+                                       * second reads no clock) */
+{
+    (void)arg;
+    grp_voices(grv_job_core, 1);
+}
+
+/* this block's split: units of tracks that share an engine's state (vpool_units), weighed by their voices' estimate
+ * and this block's new notes, dealt greedily to the lighter core; the first core starts with the mix it runs after
+ * the wait (the FX's estimate of the last block). 0: one core this block */
+static int core_split(core_t *c)
+{
+    vpool_t *vp = &c->vp;
+    const project_t *P = c->prj;
+    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], done = 0;
+    uint32_t cost[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
+    if (!c->bufs || !c->hk.cpu2_on || !c->hk.cpu2_run || !c->hk.cpu2_wait || !c->hk.cpu2_on())
+        return 0;
+    vpool_units(vp, unit, cls);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        cost[t] = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        cost[unit[t]] += vp->trk_pm[t];
+    for (i = 0; i < c->blk_ev; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        uint32_t eng = P->trk[e->track & 7u].engine;
+        if (e->type == EV_NOTE_ON && voice_event(c, e))
+            cost[unit[e->track & 7u]] += VPOOL_COST_PM[eng < ENG_COUNT ? eng : 0];
+    }
+    load[0] = (uint32_t)c->mix.fx_pm + MIX_BASE_PM;
+    load[1] = 0;
+    if (c->bias > 0)                  /* the timing's correction of the estimate (core_render) */
+        load[0] += (uint32_t)c->bias;
+    else
+        load[1] += (uint32_t)-c->bias;
+    for (;;) {                        /* the dearest unit left to the lighter core */
+        uint32_t best = GROOVE_TRACKS, g;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            if (unit[t] == t && !(done >> t & 1u) && (best == GROOVE_TRACKS || cost[t] > cost[best]))
+                best = t;
+        if (best == GROOVE_TRACKS)
+            break;
+        g = load[1] < load[0];
+        ug[best] = (uint8_t)g;
+        load[g] += cost[best];
+        done |= (uint8_t)(1u << best);
+    }
+    if (load[1] <= (c->bias < 0 ? (uint32_t)-c->bias : 0u))   /* nothing to hand over */
+        return 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        grp[t] = ug[unit[t]];
+        if (cls[t] & VPOOL_CLASS_KIT)
+            kitg = grp[t];
+    }
+    for (i = 0; i < c->blk_ev; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        if (e->type == EV_NOTE_ON && voice_event(c, e))
+            need[grp[e->track & 7u]]++;
+    }
+    if (vpool_split(vp, grp, need))
+        return 0;
+    /* group 1's flags of its own; the kit sounds' own sends write the buses: only the group with the kits has them */
+    c->mix.bus2 = c->mix.bus;
+    if (kitg)
+        c->mix.bus.sa[0] = c->mix.bus.sa[1] = c->mix.bus.sb[0] = c->mix.bus.sb[1] = 0;
+    else
+        c->mix.bus2.sa[0] = c->mix.bus2.sa[1] = c->mix.bus2.sb[0] = c->mix.bus2.sb[1] = 0;
+    return 1;
+}
+
+static void core_merge(core_t *c)     /* after both groups: one bus again, for the mix */
+{
+    vpool_bus_t *b = &c->mix.bus, *b2 = &c->mix.bus2;
+    b->used |= b2->used;
+    b->stereo |= b2->stereo;
+    b->sends |= b2->sends;
+    b->sa[0] = c->bufs->sa[0];
+    b->sa[1] = c->bufs->sa[1];
+    b->sb[0] = c->bufs->sb[0];
+    b->sb[1] = c->bufs->sb[1];
+    vpool_join(&c->vp);
+}
+
 /* docs/DESIGN.md § Render: the requests and the sequencer (seq_block), the voices into their tracks' buffers
- * chunked at the events, then the mix (core/mix.h): inserts, faders, sends, the master chain */
+ * chunked at the events (split across the two cores when the second one runs), then the mix (core/mix.h): inserts,
+ * faders, sends, the master chain */
 void core_render(core_t *c, float *l, float *r, uint32_t n)
 {
-    uint32_t got, i, pos = 0;
+    uint32_t got, i, pos = 0, t_run = 0, t_wait = 0;
+    int on2 = 0;
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
     mix_begin(c, n);
     got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE);
-    for (i = 0; i < got; i++) {       /* the voices render up to each event's frame, then it applies */
-        uint32_t at = (uint32_t)c->ev[i].at;
-        if (at > n)
-            at = n;
-        if (at > pos) {
-            render_voices(c, pos, at);
-            pos = at;
+    c->blk_n = n;
+    c->blk_ev = got;
+    c->split = (uint8_t)core_split(c);
+    if (!c->split) {
+        vpool_unsplit(&c->vp);
+        for (i = 0; i < got; i++) {   /* the voices render up to each event's frame, then it applies */
+            uint32_t at = (uint32_t)c->ev[i].at;
+            if (at > n)
+                at = n;
+            if (at > pos) {
+                render_voices(c, pos, at);
+                pos = at;
+            }
+            dispatch(c, &c->ev[i]);
         }
-        dispatch(c, &c->ev[i]);
+        render_voices(c, pos, n);
+        c->job_ticks = c->wait_ticks = 0;
+    } else {
+        grv_job_core = c;
+        t_run = c->hk.ticks ? c->hk.ticks() : 0u;
+        on2 = c->hk.cpu2_run(core_job, 0);
+        for (i = 0; i < got; i++) {   /* here: group 0's voices at their events, and every other event */
+            const seq_ev_t *e = &c->ev[i];
+            uint32_t at = (uint32_t)e->at;
+            if (!voice_event(c, e)) {
+                dispatch(c, e);
+                continue;
+            }
+            if (c->vp.grp[e->track & 7u]) {   /* group 1's note: its voice is the job's, its DUCK keys are here */
+                if (e->type == EV_NOTE_ON) {
+                    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0));
+                    c->int_notes++;
+                }
+                continue;
+            }
+            if (at > n)
+                at = n;
+            if (at > pos) {
+                vpool_render_grp(&c->vp, 0, &c->mix.bus, pos, at - pos);
+                pos = at;
+            }
+            dispatch(c, e);
+        }
+        if (n > pos)
+            vpool_render_grp(&c->vp, 0, &c->mix.bus, pos, n - pos);
+        t_wait = c->hk.ticks ? c->hk.ticks() : 0u;
+        if (on2 && c->hk.cpu2_wait() == 0) {
+            uint32_t t1 = c->hk.ticks ? c->hk.ticks() : 0u;
+            c->job_ticks = t1 - t_run;   /* the job's time at most (exact when this core waited for it) */
+            c->wait_ticks = t1 - t_wait;
+            c->jobs2++;
+            if (c->hk.ticks) {        /* balance by what the cores took: the estimate is rough (docs § CPU) */
+                int32_t b = c->bias;
+                if (c->wait_ticks > CORE_TICKS_PM)   /* this core waited: the second had more */
+                    b -= (int32_t)(c->wait_ticks / CORE_TICKS_PM / 2u) + 1;
+                else                  /* it was done first: give it a little more */
+                    b += 2;
+                c->bias = (int16_t)(b > CORE_BIAS_MAX ? CORE_BIAS_MAX : b < -CORE_BIAS_MAX ? -CORE_BIAS_MAX : b);
+            }
+        } else {                      /* it would not take the job, or dropped it (cpu2_fallback): here */
+            c->job_ticks = c->wait_ticks = 0;
+            grp_voices(c, 1);
+            c->redo2++;
+        }
+        core_merge(c);
     }
-    render_voices(c, pos, n);
     mix_end(c, l, r, n);
 }
 

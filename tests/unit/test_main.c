@@ -12,7 +12,7 @@ int main(void)
         /* kit after suites that render kit hits (core, voice): kit_seed_reset keeps it independent of the order */
         {"voice", test_voice}, {"kit", test_kit}, {"bass", test_bass},
         {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass}, {"store", test_store},
-        {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}};
+        {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {
         int before = t_fail;

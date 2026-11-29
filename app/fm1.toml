@@ -11,9 +11,17 @@ o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/stor
 words = "words.tsv"
 ble = true                     # Bluetooth MIDI (out to a computer or phone)
 ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed libraries is linked (GPL)
+# the second core (docs/DESIGN.md § Render): half the tracks' voices render there, one job a block. Some FM-1s misread
+# memory on it: with the fallback a failure (a misread, a fault, a late job) leaves the FM-1 on one core until it is
+# switched off, instead of a restart (the governor then works to one core's budget)
+cpu2 = true
+cpu2_fallback = true
+crash_history = true           # crash records kept across power-offs (tools/fm1_remote.py crashes), stacks' room
 # the site and firmware.json
 tagline = "a hip-hop groovebox for the FM-1"
 repo = "https://github.com/r10makesbeats/r10.groove"
+install = "https://r10makesbeats.github.io/r10.groove/"   # the installer page (a --release build needs it)
+site = "https://r10makesbeats.github.io/r10.groove/"
 licence = "GPL-3.0-only"
 credits = "Built on fm1-base and felucca-bsp (MPL-2.0)."
 author = "r10makesbeats"

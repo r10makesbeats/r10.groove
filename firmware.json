@@ -7,12 +7,14 @@
   "tagline": "a hip-hop groovebox for the FM-1",
   "description": "An open-source hip-hop groovebox firmware: 8 tracks of drum kits, modelled bass, keys, strings and brass, synths and MIDI, with p-locks, swing, ratchets, chords and punch-in FX.",
   "tags": ["groovebox", "drum-machine", "sequencer", "synth"],
+  "install": "https://r10makesbeats.github.io/r10.groove/",
+  "site": "https://r10makesbeats.github.io/r10.groove/",
   "source": "https://github.com/r10makesbeats/r10.groove",
   "screenshot": "docs/img/screen-playing.png",
   "hardware": {
     "models": ["FM-1"],
     "flash": ["856014", "B36014"],
-    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
+    "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader"]
   },
   "credits": "Built on fm1-base and felucca-bsp (MPL-2.0)."
 }

@@ -1,0 +1,50 @@
+# Stress (slice 7): the starter as busy as it gets (app_host_cmd "stress": every track playing, 4-note chords on the
+# lead, bells, pad and stabs on every step, x4 ratchets on the hats, all 16 insert slots and both master slots
+# filled, both sends from every track), punch-ins on top. On two cores, then on one (as after the second core is
+# given up): the output stays finite, the limiter holds, the governor sheds on one core, nothing is dropped
+wait 600
+stress
+tap PLAY
+wait 400
+expect cores 2
+expect meterreset 0
+wav stress.wav
+wait 2500
+expect jobs2 >300
+expect redo2 0
+expect core1_pm >300
+expect core2_pm >200
+# punch-ins while it plays: STUTTER (white 1), then SWEEP LP (white 3) with CRUSH (white 5) stacked
+press FX
+key w0 down
+wait 600
+key w0 up
+key w2 down
+key w4 down
+wait 900
+key w4 up
+key w2 up
+release FX
+wait 400
+shot stress_two.png
+# one core from here: the whole render on the first, the governor over its one budget
+cores 1
+wait 2500
+expect cores 1
+expect sheds >0
+press FX
+key w15 down
+wait 700
+key w15 up
+release FX
+wait 600
+wavstop
+expect bad_blocks 0
+expect outpeak <90
+expect outpeak >20
+expect drops 0
+expect cv_cuts 0
+shot stress_one.png
+tap PLAY
+wait 30
+expect playing 0

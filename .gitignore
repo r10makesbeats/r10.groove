@@ -4,3 +4,5 @@ app/build/
 app/web/words/
 # fm1-base's pinned toolchain and venv live inside the submodule (its own .gitignore)
 .DS_Store
+# the release packages (./build.sh --release X.Y.Z, copied here for flashing: docs/FLASHING.md)
+dist/

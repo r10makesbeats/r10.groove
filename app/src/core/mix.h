@@ -29,7 +29,8 @@
 #define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 16 tracks' and the master's 2 */
 #define MIX_MEM_BYTES (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
 #define MIX_BASE_PM 9u                /* the empty machine (seq + pool tick), per mille (docs/DESIGN.md § CPU) */
-#define MIX_CORE_PM 1000u             /* one core: over it the governor sheds voices */
+#define MIX_CORE_PM 850u              /* a core's estimate over it: the governor sheds that core's released voices (the
+                                       * estimate reads low for the dearest settings: docs/DESIGN.md § CPU budget) */
 #define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */
 
 typedef struct {
@@ -48,7 +49,8 @@ typedef struct {
     fxm_t mst;
     fxp_t pin;
     mix_bufs_t *buf;                  /* NULL: not attached (the render outputs silence) */
-    vpool_bus_t bus;
+    vpool_bus_t bus;                  /* the voices' buffers (group 0's, and the whole when not split) */
+    vpool_bus_t bus2;                 /* group 1's view of the same buffers (its own flags; core_render merges them) */
     float g[GROOVE_TRACKS][4];        /* the gains reached at the last block's end: L R, send A, send B */
     uint16_t idle[2];                 /* blocks each send bus has been silent */
     uint8_t pin_tgt, rsv[3];          /* the punch-ins' target this block (0 the master, 1..8 a track) */
@@ -62,6 +64,8 @@ typedef struct {
     volatile uint8_t overload;        /* the platform's: the render ran over 90 % of its time */
     /* render -> UI, tests */
     volatile uint16_t fx_pm, total_pm;   /* the FX's estimated cost, and the whole render's (per mille of a core) */
+    volatile uint16_t core_pm[2];     /* each core's share of the estimate (the second's 0 on one core) */
+    volatile uint8_t cores;           /* the cores the last block ran on: 1 or 2 */
     volatile uint8_t over;            /* the estimate (or the platform) is over a core and nothing was left to shed */
     volatile uint8_t over_hold;       /* blocks the meter keeps flashing after an overload */
     float trk_peak[GROOVE_TRACKS];    /* each track's peak out (after its fader) since mix_meter_reset */

@@ -11,7 +11,9 @@
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0};
 const uint16_t VPOOL_COST_PM[ENG_COUNT] = {32, 44, 33, 28, 75, 44, 27, 0};   /* STRINGS: bowed 52, plucked 99 */
 #define VPOOL_FILTER_PM 28u
-#define TAIL_K 0.9955f                /* a stolen voice's tail: about 5 ms */
+#define TAIL_K 0.9955f
+#define VPOOL_ALL ((1u << GROOVE_VOICES) - 1u)   /* every voice's bit (a group's mask is 32 bits) */
+typedef char grv_vpool_mask_fits[GROOVE_VOICES < 32u ? 1 : -1];                /* a stolen voice's tail: about 5 ms */
 
 typedef struct {
     const vpool_t *p;
@@ -59,19 +61,19 @@ static const uint8_t RAW_IDS[VPOOL_RAWS] = {
 
 /* the lane's chain values for this tick (once a tick per lane; mapped again only when an input moved: the
  * exponential curves cost a log and an exp each) */
-static const vc_lane_t *lane_values(vpool_t *p, uint32_t t, uint32_t lane)
+static const vc_lane_t *lane_values(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane)
 {
     vc_lane_t *L = &p->lc[lane % GROOVE_LANES];
     float w[VPOOL_RAWS], res, vol, pan, x;
     const float *r = w;
     uint32_t i, n = lane >= GROOVE_TRACKS ? VPOOL_RAWS : VPOOL_RAWS - 4u, same = L->stamp != 0u;
-    if (L->stamp == p->tick)
+    if (L->stamp == tick)
         return L;
     for (i = 0; i < n; i++) {
         w[i] = vpool_value(p, t, lane, RAW_IDS[i]);
         same &= w[i] == L->raw[i];
     }
-    L->stamp = p->tick;
+    L->stamp = tick;
     if (same)
         return L;
     for (i = 0; i < n; i++)
@@ -110,16 +112,19 @@ static const vc_lane_t *lane_values(vpool_t *p, uint32_t t, uint32_t lane)
 }
 
 /* ----------------------------------------------------------------- LFOs --- */
-static void lfo_tick(vpool_t *p)
+static void lfo_tick(vpool_t *p, uint32_t gi)
 {
     const project_t *P = p->seq->prj;
+    vc_grp_t *G = &p->g[gi];
     float spp = seq_spp(p->seq);
-    int started = p->seq->tp.playing && !p->was_playing;
+    int started = p->seq->tp.playing && !G->was_playing;
     uint32_t t, k;
-    p->was_playing = p->seq->tp.playing;
+    G->was_playing = p->seq->tp.playing;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         param_sel_t sel = {0, 0, {0, 0}};
         int have_sel = 0;
+        if (p->grp[t] != gi)          /* the other group's track (its core runs its LFOs) */
+            continue;
         for (k = 0; k < VPOOL_LFOS; k++) {
             uint32_t b = PID_LFO1 + 8u * k, shape, sync, mode;
             int32_t dest;
@@ -176,9 +181,9 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
 
 /* the voice's control for the next frames (a tick, or what is left of it): envelopes, targets, ramps.
  * first: a new voice (start at the targets, but the amp, which ramps up from 0) */
-static void control(vpool_t *p, vc_voice_t *v, uint32_t frames, int first)
+static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, int first)
 {
-    const vc_lane_t *L = lane_values(p, v->track, v->lane);
+    const vc_lane_t *L = lane_values(p, tick, v->track, v->lane);
     engine_control_fn ctl = engine_control(v->engine);
     float fr = (float)frames, inv = 1.0f / fr, a, fe, oct, vg;
     svf_coef_t c;
@@ -238,35 +243,53 @@ static void control(vpool_t *p, vc_voice_t *v, uint32_t frames, int first)
     }
 }
 
-static void tick_all(vpool_t *p)
+static void tick_all(vpool_t *p, uint32_t gi)
 {
-    uint32_t i, act = 0, pm = 0;
-    p->tick++;                        /* (the lanes' cache is stamped with it: 0 never matches) */
-    if (!p->tick)
-        p->tick = 1u;
-    lfo_tick(p);
+    vc_grp_t *G = &p->g[gi];
+    uint32_t i, t, act = 0, pm = 0;
+    G->tick++;                        /* (the lanes' cache is stamped with it: 0 never matches; both groups count
+                                       * the same ticks, so a lane that changes group keeps a stamp that cannot match) */
+    if (!G->tick)
+        G->tick = 1u;
+    lfo_tick(p, gi);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (p->grp[t] == gi)
+            p->trk_pm[t] = 0;
     for (i = 0; i < GROOVE_VOICES; i++) {
         vc_voice_t *v = &p->v[i];
-        if (!v->on)
+        uint32_t c;
+        if (!(G->mask >> i & 1u) || !v->on)
             continue;
         if ((v->aenv.stage == ENV_IDLE || (v->choke && v->chk <= 0.0f)) && v->amp < 1e-6f) {   /* silent */
             v->on = 0;
             continue;
         }
-        control(p, v, GROOVE_CTL, 0);
+        control(p, G->tick, v, GROOVE_CTL, 0);
         act++;
-        pm += VPOOL_COST_PM[v->engine < ENG_COUNT ? v->engine : 0] + (v->fbyp ? 0u : VPOOL_FILTER_PM);
+        c = VPOOL_COST_PM[v->engine < ENG_COUNT ? v->engine : 0] + (v->fbyp ? 0u : VPOOL_FILTER_PM);
+        pm += c;
+        p->trk_pm[v->track & 7u] += c;
     }
-    p->active = (uint8_t)act;
-    p->cpu_pm = (uint16_t)(pm > 65535u ? 65535u : pm);
+    G->active = (uint8_t)act;
+    G->pm = pm;
 }
 
-static void ensure_tick(vpool_t *p)
+static void ensure_tick(vpool_t *p, uint32_t gi)
 {
-    if (p->pos == 0 && !p->ticked) {
-        tick_all(p);
-        p->ticked = 1;
+    vc_grp_t *G = &p->g[gi];
+    if (G->pos == 0 && !G->ticked) {
+        tick_all(p, gi);
+        G->ticked = 1;
     }
+}
+
+/* the totals for the UI and the governor: both groups' */
+static void totals(vpool_t *p)
+{
+    uint32_t pm = p->g[0].pm + p->g[1].pm;
+    p->active = (uint8_t)(p->g[0].active + p->g[1].active);
+    p->cpu_pm = (uint16_t)(pm > 65535u ? 65535u : pm);
+    p->steals = p->g[0].steals + p->g[1].steals;
 }
 
 void vpool_init(vpool_t *p, const seq_t *s)
@@ -276,20 +299,20 @@ void vpool_init(vpool_t *p, const seq_t *s)
     for (i = 0; i < (uint32_t)sizeof *p; i++)
         b[i] = 0;
     p->seq = s;
-    p->seed = 0x2545F491u;
+    p->g[0].mask = VPOOL_ALL;   /* one group: every voice */
     for (i = 0; i < GROOVE_TRACKS; i++)
         for (k = 0; k < VPOOL_LFOS; k++)
             lfo_init(&p->lfo[i][k], 0x9E3779B9u * (i * VPOOL_LFOS + k + 1u));
 }
 
 /* the oldest released voice among those that match, else the oldest; GROOVE_VOICES: none match */
-static uint32_t victim(const vpool_t *p, int track, int lane)
+static uint32_t victim(const vpool_t *p, uint32_t mask, int track, int lane)
 {
     uint32_t i, best = GROOVE_VOICES, rel = 0;
     for (i = 0; i < GROOVE_VOICES; i++) {
         const vc_voice_t *v = &p->v[i];
         int r;
-        if (!v->on || (track >= 0 && v->track != track) || (lane >= 0 && v->lane != lane))
+        if (!(mask >> i & 1u) || !v->on || (track >= 0 && v->track != track) || (lane >= 0 && v->lane != lane))
             continue;
         r = !v->gate;
         if (best == GROOVE_VOICES || (r && !rel) || (r == (int)rel && v->age < p->v[best].age)) {
@@ -301,14 +324,14 @@ static uint32_t victim(const vpool_t *p, int track, int lane)
 }
 
 /* BASS legato: the track's newest held BASS voice, when its GLIDE is up; GROOVE_VOICES: none */
-static uint32_t legato_voice(const vpool_t *p, uint32_t t, uint32_t lane)
+static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane)
 {
     uint32_t i, best = GROOVE_VOICES;
     if (seq_value(p->seq, t, lane, PID_ENGINE + BASS_GLIDE) <= 0)
         return GROOVE_VOICES;
     for (i = 0; i < GROOVE_VOICES; i++) {
         const vc_voice_t *v = &p->v[i];
-        if (v->on && v->gate && v->track == t && v->engine == ENG_BASS && !v->kit
+        if ((mask >> i & 1u) && v->on && v->gate && v->track == t && v->engine == ENG_BASS && !v->kit
             && (best == GROOVE_VOICES || v->age > p->v[best].age))
             best = i;
     }
@@ -317,12 +340,12 @@ static uint32_t legato_voice(const vpool_t *p, uint32_t t, uint32_t lane)
 
 /* a kit hit fades out the sound's own ringing hit (one drum struck again), and the track's voices in its model's
  * choke group */
-static void choke(vpool_t *p, uint32_t t, uint32_t lane, uint32_t model)
+static void choke(vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t model)
 {
     uint32_t i, g = model < DRUM_COUNT ? DRUM_CHOKE[model] : 0u;
     for (i = 0; i < GROOVE_VOICES; i++) {
         vc_voice_t *v = &p->v[i];
-        if (v->on && v->kit && v->track == t && !v->choke
+        if ((mask >> i & 1u) && v->on && v->kit && v->track == t && !v->choke
             && (v->lane == lane || (g && v->model < DRUM_COUNT && DRUM_CHOKE[v->model] == g))) {
             v->choke = 1;
             v->chk = 1.0f;
@@ -333,20 +356,24 @@ static void choke(vpool_t *p, uint32_t t, uint32_t lane, uint32_t model)
 void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent)
 {
     const project_t *P = p->seq->prj;
-    uint32_t engine = P->trk[t & 7u].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0;
+    uint32_t engine = P->trk[t & 7u].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0, gi, mask;
     int kit = lane >= GROOVE_TRACKS;
+    vc_grp_t *G;
     vc_voice_t *v;
     engine_note_t en;
     vc_ctx_t x;
     float tl, tr;
     t &= 7u;
-    ensure_tick(p);
-    if (engine == ENG_BASS && !kit && (pick = legato_voice(p, t, lane)) < GROOVE_VOICES) {
+    gi = p->grp[t] & 1u;              /* the track's group: only its voices (the other core has the rest) */
+    G = &p->g[gi];
+    mask = G->mask;
+    ensure_tick(p, gi);
+    if (engine == ENG_BASS && !kit && (pick = legato_voice(p, mask, t, lane)) < GROOVE_VOICES) {
         v = &p->v[pick];              /* legato: the same voice, its state kept: the engine slides */
         v->note = (uint8_t)note;
         v->vel = (uint8_t)(vel > 127u ? 127u : vel);
         v->accent = (uint8_t)(accent != 0u);
-        v->age = ++p->vage;
+        v->age = ++G->vage;
         engine_note(v, &en, &x, p);
         engine_ops(engine)->note_on(v->st, &en);
         return;
@@ -354,29 +381,31 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     pick = GROOVE_VOICES;
     if (kit) {
         int32_t m = seq_value(p->seq, t, lane, KP_MODEL);
-        choke(p, t, lane, (uint32_t)(m < 0 ? 0 : m));
+        choke(p, mask, t, lane, (uint32_t)(m < 0 ? 0 : m));
     }
     for (i = 0; i < GROOVE_VOICES; i++)
-        if (p->v[i].on && p->v[i].track == t) {
+        if ((mask >> i & 1u) && p->v[i].on && p->v[i].track == t) {
             n++;
             ns += p->v[i].lane == lane;
         }
     if (kit && ns >= VPOOL_PER_SOUND)
-        pick = victim(p, (int)t, (int)lane);
+        pick = victim(p, mask, (int)t, (int)lane);
     else if (n >= VPOOL_CAP[engine < ENG_COUNT ? engine : 0])
-        pick = victim(p, (int)t, -1);
+        pick = victim(p, mask, (int)t, -1);
     for (i = 0; i < GROOVE_VOICES && pick == GROOVE_VOICES; i++)
-        if (!p->v[i].on)
+        if ((mask >> i & 1u) && !p->v[i].on)
             pick = i;
     if (pick == GROOVE_VOICES)
-        pick = victim(p, -1, -1);
+        pick = victim(p, mask, -1, -1);
+    if (pick == GROOVE_VOICES)        /* (a group with no voice: vpool_split does not leave one with notes so) */
+        return;
     v = &p->v[pick];
     tl = v->tl;
     tr = v->tr;
     if (v->on) {                      /* stolen: its last output fades under the new note */
         tl += v->ol;
         tr += v->orr;
-        p->steals++;
+        G->steals++;
     }
     {
         uint8_t *b = (uint8_t *)v;
@@ -399,7 +428,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->model = (uint8_t)(m < 0 || m >= DRUM_COUNT ? 0 : m);
     }
     v->fbyp = 1;
-    v->age = ++p->vage;
+    v->age = ++G->vage;
     for (i = 0; i < VPOOL_LFOS; i++) {   /* RETRIG and ONE SHOT LFOs restart on a note of the track */
         uint32_t b = PID_LFO1 + 8u * i;
         uint32_t mode = (uint32_t)seq_value(p->seq, t, t, b + CH_MODE);
@@ -411,15 +440,15 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     env_start(&v->fenv);
     engine_note(v, &en, &x, p);
     engine_ops(engine)->note_on(v->st, &en);
-    control(p, v, GROOVE_CTL - p->pos, 1);
+    control(p, G->tick, v, GROOVE_CTL - G->pos, 1);
 }
 
 void vpool_note_off(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note)
 {
-    uint32_t i, best = GROOVE_VOICES;
+    uint32_t i, best = GROOVE_VOICES, mask = p->g[p->grp[t & 7u] & 1u].mask;
     for (i = 0; i < GROOVE_VOICES; i++) {   /* the oldest held voice of that note */
         const vc_voice_t *w = &p->v[i];
-        if (w->on && w->gate && w->track == (t & 7u) && w->lane == lane && w->note == note
+        if ((mask >> i & 1u) && w->on && w->gate && w->track == (t & 7u) && w->lane == lane && w->note == note
             && (best == GROOVE_VOICES || w->age < p->v[best].age))
             best = i;
     }
@@ -469,9 +498,9 @@ static void bus_sends(vpool_bus_t *b)
 }
 
 /* x: the track's (mono or left) buffer at the chunk, y its right one or NULL (mono: the voice is centred) */
-static void render_voice(vpool_t *p, vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n)
+static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n)
 {
-    float *x = p->tmp, amp = v->amp, gl = v->gl, gr = v->gr, tl = v->tl, tr = v->tr, y;
+    float *x = tmp, amp = v->amp, gl = v->gl, gr = v->gr, tl = v->tl, tr = v->tr, y;
     float *ol, *orr;
     uint32_t i;
     int alive, panned = gl != gr || v->dgl != v->dgr || tl != tr;
@@ -594,36 +623,131 @@ static void render_tail(vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n
     v->tr = fm_fabsf(tr) < 1e-6f ? 0.0f : tr;
 }
 
-void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
+void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, uint32_t n)
 {
+    vc_grp_t *G = &p->g[gi & 1u];
     while (n) {
-        uint32_t m = GROOVE_CTL - p->pos, i;
+        uint32_t m = GROOVE_CTL - G->pos, i;
         if (m > n)
             m = n;
-        ensure_tick(p);
+        ensure_tick(p, gi & 1u);
         for (i = 0; i < GROOVE_VOICES; i++) {
             vc_voice_t *v = &p->v[i];
+            if (!(G->mask >> i & 1u))
+                continue;
             if (v->on)
-                render_voice(p, v, b, from, m);
+                render_voice(G->tmp, v, b, from, m);
             else if (v->tl != 0.0f || v->tr != 0.0f)
                 render_tail(v, b, from, m);
         }
-        p->pos = (uint8_t)(p->pos + m);
-        if (p->pos >= GROOVE_CTL) {
-            p->pos = 0;
-            p->ticked = 0;
+        G->pos = (uint8_t)(G->pos + m);
+        if (G->pos >= GROOVE_CTL) {
+            G->pos = 0;
+            G->ticked = 0;
         }
         from += m;
         n -= m;
     }
 }
 
-int vpool_shed(vpool_t *p)
+void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
+{
+    vpool_render_grp(p, 0, b, from, n);
+    vpool_render_grp(p, 1, b, from, n);   /* (unsplit: no voice, its tick kept in step) */
+    totals(p);
+}
+
+/* engines whose voices share state across tracks (a class bit each): such tracks render in one group */
+static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u};
+
+static uint32_t eng_class(uint32_t e) { return e < ENG_COUNT ? ENG_CLASS[e] : 0u; }
+
+void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS])
+{
+    uint32_t i, t, u, again = 1;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        cls[t] = (uint8_t)eng_class(p->seq->prj->trk[t].engine);
+        unit[t] = (uint8_t)t;
+    }
+    for (i = 0; i < GROOVE_VOICES; i++) {   /* a voice still sounding where the track changed its engine */
+        const vc_voice_t *v = &p->v[i];
+        if (v->on || v->tl != 0.0f || v->tr != 0.0f)
+            cls[v->track & 7u] |= (uint8_t)(v->kit ? VPOOL_CLASS_KIT : eng_class(v->engine));
+    }
+    while (again) {                   /* tracks that share a class: one unit (the lowest track's number) */
+        again = 0;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (u = t + 1u; u < GROOVE_TRACKS; u++)
+                if ((cls[t] & cls[u]) && unit[u] != unit[t]) {
+                    uint8_t lo = unit[t] < unit[u] ? unit[t] : unit[u];
+                    cls[t] = cls[u] = (uint8_t)(cls[t] | cls[u]);
+                    unit[t] = unit[u] = lo;
+                    again = 1;
+                }
+    }
+}
+
+int vpool_split(vpool_t *p, const uint8_t grp[GROOVE_TRACKS], const uint32_t need[VPOOL_GROUPS])
+{
+    vc_grp_t *A = &p->g[0], *B = &p->g[1];
+    uint32_t i, got[VPOOL_GROUPS] = {0, 0}, turn = 0;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        p->grp[i] = (uint8_t)(grp[i] & 1u);
+    /* the groups walk the same frames: their ticks stay in step; a voice's age is compared across blocks */
+    B->tick = A->tick;
+    B->pos = A->pos;
+    B->ticked = A->ticked;
+    B->was_playing = A->was_playing;
+    A->vage = B->vage = A->vage > B->vage ? A->vage : B->vage;
+    A->mask = B->mask = 0;
+    for (i = 0; i < GROOVE_VOICES; i++) {   /* a voice that sounds (or fades) stays with its track */
+        const vc_voice_t *v = &p->v[i];
+        if (v->on || v->tl != 0.0f || v->tr != 0.0f)
+            p->g[p->grp[v->track & 7u]].mask |= 1u << i;
+    }
+    for (i = 0; i < GROOVE_VOICES; i++) {   /* the free ones: where this block's notes are, then in turn */
+        uint32_t g;
+        if ((A->mask | B->mask) >> i & 1u)
+            continue;
+        if (got[0] < need[0])
+            g = 0;
+        else if (got[1] < need[1])
+            g = 1;
+        else
+            g = turn++ & 1u;
+        got[g]++;
+        p->g[g].mask |= 1u << i;
+    }
+    if ((need[0] && !A->mask) || (need[1] && !B->mask)) {   /* notes and not one voice to take: one group */
+        vpool_unsplit(p);
+        return -1;
+    }
+    return 0;
+}
+
+void vpool_unsplit(vpool_t *p)
+{
+    uint32_t i;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        p->grp[i] = 0;
+    p->g[0].mask = VPOOL_ALL;
+    p->g[1].mask = 0;
+    p->g[0].vage = p->g[0].vage > p->g[1].vage ? p->g[0].vage : p->g[1].vage;
+}
+
+void vpool_join(vpool_t *p)
+{
+    vc_grp_t *A = &p->g[0], *B = &p->g[1];
+    A->vage = B->vage = A->vage > B->vage ? A->vage : B->vage;
+    totals(p);
+}
+
+static int shed_mask(vpool_t *p, uint32_t mask)
 {
     uint32_t i, best = GROOVE_VOICES;
     for (i = 0; i < GROOVE_VOICES; i++) {   /* the oldest released voice not already fading */
         const vc_voice_t *v = &p->v[i];
-        if (v->on && !v->gate && !v->choke && (best == GROOVE_VOICES || v->age < p->v[best].age))
+        if ((mask >> i & 1u) && v->on && !v->gate && !v->choke && (best == GROOVE_VOICES || v->age < p->v[best].age))
             best = i;
     }
     if (best == GROOVE_VOICES)
@@ -633,6 +757,9 @@ int vpool_shed(vpool_t *p)
     p->sheds++;
     return 1;
 }
+
+int vpool_shed(vpool_t *p) { return shed_mask(p, VPOOL_ALL); }
+int vpool_shed_grp(vpool_t *p, uint32_t g) { return shed_mask(p, p->g[g & 1u].mask); }
 
 uint32_t vpool_voices(const vpool_t *p) { return p->active; }
 uint32_t vpool_cpu_pm(const vpool_t *p) { return p->cpu_pm; }

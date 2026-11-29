@@ -91,6 +91,7 @@ void strings_attach(void *mem, uint32_t bytes)
     grv_str_n = mem ? bytes / STRINGS_SLOT_BYTES : 0u;
     if (grv_str_n > STR_MAX_SLOTS)
         grv_str_n = STR_MAX_SLOTS;
+    grv_str_clock = grv_str_gen = 0;        /* a fresh machine: the same notes sound the same */
     for (i = 0; i < grv_str_n; i++) {
         grv_str_slot[i].gen = 0;
         grv_str_slot[i].busy = 0;

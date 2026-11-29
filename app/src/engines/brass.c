@@ -77,6 +77,7 @@ void brass_attach(void *mem, uint32_t bytes)
     grv_br_n = mem ? bytes / BRASS_SLOT_BYTES : 0u;
     if (grv_br_n > BR_MAX_SLOTS)
         grv_br_n = BR_MAX_SLOTS;
+    grv_br_clock = grv_br_gen = 0;        /* a fresh machine: the same notes sound the same */
     for (i = 0; i < grv_br_n; i++) {
         grv_br_slot[i].gen = 0;
         grv_br_slot[i].busy = 0;

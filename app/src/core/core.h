@@ -24,6 +24,12 @@ typedef struct {
     uint32_t (*lock)(void);           /* hold the render off (plat_lock); NULL in the tests */
     void (*unlock)(uint32_t f);
     void (*midi)(uint32_t pkt);       /* a USB-MIDI packet out to USB and BLE (render or main loop) */
+    /* the second core (docs/DESIGN.md § Render; plat_cpu2_*): NULL, or cpu2_on 0, is one core */
+    int (*cpu2_on)(void);             /* it takes jobs now (plat_cpu2_on) */
+    int (*cpu2_run)(void (*fn)(uint32_t), uint32_t arg);   /* 1: it has fn(arg); 0: do it here */
+    int (*cpu2_wait)(void);           /* 0: done; -1: it was given up and the job dropped: do it here */
+    uint32_t (*ticks)(void);          /* a free-running clock (plat_ticks, read by the first core only) to time the
+                                       * job; NULL: not timed */
 } core_hooks_t;
 
 enum { CLIP_NONE, CLIP_STEP, CLIP_PAGE, CLIP_PATTERN };
@@ -57,6 +63,15 @@ typedef struct core {
     uint8_t rin_r;
     /* counters (tests, the screen) */
     volatile uint32_t int_notes, midi_notes, midi_ccs;
+    /* the render split (core_render): this block's frames and events, whether group 1 went to the second core */
+    uint32_t blk_n, blk_ev;
+    uint8_t split, rsv_s;
+    int16_t bias;                     /* the split's correction from the cores' timing, per mille of a core: + moves
+                                       * work to the second (it finished first), - back (the first core waited) */
+    volatile uint32_t jobs2;          /* blocks group 1 rendered on the second core */
+    volatile uint32_t redo2;          /* .. it would not take, or dropped: rendered here instead */
+    volatile uint32_t job_ticks;      /* the last job's time on the second core at most (hk.ticks units; 0: none) */
+    volatile uint32_t wait_ticks;     /* .. of it, the first core's wait for it (0: it was done first) */
 } core_t;
 
 void core_register_params(void);      /* the registry from scratch: the engines', the mixer's, the kit's */

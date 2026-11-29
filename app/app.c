@@ -57,10 +57,21 @@ static float gain_now;                        /* glides to MASTER: no step at a 
 
 /* MASTER is the volume after the limiter (core/mix.h): the limiter always sees the same mix, and the output never
  * passes its ceiling (MASTER at most unity) */
+#ifdef PLAT_HOST
+static uint32_t grv_bad;                      /* (host) blocks with a sample not finite or past 4x full scale */
+#endif
+
 static void grv_render_block(int32_t *lr, uint32_t n, float gain)
 {
     uint32_t i;
     core_render(&core, bufl, bufr, n);
+#ifdef PLAT_HOST
+    for (i = 0; i < n; i++)
+        if (!(bufl[i] == bufl[i]) || !(bufr[i] == bufr[i]) || fm_fabsf(bufl[i]) > 4.0f || fm_fabsf(bufr[i]) > 4.0f) {
+            grv_bad++;
+            break;
+        }
+#endif
     for (i = 0; i < n; i++) {
         gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms */
         lr[2 * i] = (int32_t)(fm_clampf(bufl[i], -1.0f, 1.0f) * gain_now);
@@ -145,9 +156,23 @@ static void grv_store_refresh(void)
     nav.prj_used = jstore_used(&grv_prj_js);
 }
 
+/* the last start failed (a crash or a hang in its first 30 s: fm1-base's boot guard, the one before safe mode): this
+ * start leaves the saved project alone (the factory one plays), so a project that crashes the FM-1 cannot keep it
+ * from starting; HOME + SAVE still loads or clears it */
+#ifdef PLAT_HOST
+#define GRV_START_FAILED 0
+#else
+#define GRV_START_FAILED (bootguard.failed != 0u)
+#endif
+
+static uint8_t grv_cores = 1;               /* the cores the render runs on (1: the second off, barred or given up) */
+
+static uint32_t grv_ticks(void) { return plat_ticks24(); }
+
 void app_init(void)
 {
-    static const core_hooks_t HK = {plat_lock, plat_unlock, midi_out};
+    static const core_hooks_t HK = {plat_lock,        plat_unlock,   midi_out, plat_cpu2_on,
+                                    plat_cpu2_run,    plat_cpu2_wait, grv_ticks};
     int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set), r;
     grv_set_saved = (uint8_t)settings_valid(&set, got);
     if (!grv_set_saved)
@@ -163,17 +188,65 @@ void app_init(void)
                 FMAP_PRE_ROOM - JSTORE_HEAD, FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
     jstore_scan(&grv_prj_js);
     jstore_scan(&grv_pre_js);
+    /* the second core (docs/DESIGN.md § Render): now or never (before the audio). fm1.toml cpu2_fallback: a unit
+     * that misreads on it, faults or runs late goes on with one core (the render does everything there, the
+     * governor on one core's budget); barred after such a failure until power-off: one core from the start */
+    grv_cores = plat_cpu2_set(1) == 0 ? 2u : 1u;
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
-    r = grv_load(set.slot);
-    if (r == -1 || r == -2)                  /* nothing saved there (or another version's): the starter project */
+    r = GRV_START_FAILED ? -4 : grv_load(set.slot);
+    if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): the starter project */
         grv_factory();
     nav_init(&nav, &core);
     nav.user = grv_bank;
     grv_store_refresh();
     if (r == -2 || r == -3)
         app_say(r == -2 ? "OLD PROJECT" : "BAD PROJECT", "FACTORY LOADED");
+    else if (r == -4)
+        app_say("SAFE START", "SAVED NOT LOADED");
+}
+
+/* the development readout (tools/fm1_remote.py log): the cores and the render's load */
+static void log_put(char *t, uint32_t *k, const char *w, int32_t v)
+{
+    char n[12];
+    uint32_t i;
+    for (i = 0; w[i]; i++)
+        t[(*k)++] = w[i];
+    params_int_text(v, n);
+    for (i = 0; n[i]; i++)
+        t[(*k)++] = n[i];
+    t[*k] = 0;
+}
+
+void app_log(void (*line)(const char *t))
+{
+    char t[48];
+    uint32_t k = 0;
+    log_put(t, &k, "groove cores ", plat_cpu2_on() ? 2 : 1);
+    log_put(t, &k, " at start ", grv_cores);
+    log_put(t, &k, " gave_up ", plat_cpu2_gave_up());
+    log_put(t, &k, " bad ", (int32_t)plat_cpu2_bad());
+    line(t);
+    k = 0;
+    log_put(t, &k, "groove cpu ", (int32_t)plat_cpu_pct());
+    log_put(t, &k, " xruns ", (int32_t)plat_xruns());
+    log_put(t, &k, " est ", core.mix.core_pm[0] / 10);
+    log_put(t, &k, "/", core.mix.core_pm[1] / 10);
+    line(t);
+    k = 0;
+    log_put(t, &k, "groove jobs ", (int32_t)(core.jobs2 & 0x7FFFFFFFu));
+    log_put(t, &k, " redo ", (int32_t)(core.redo2 & 0x7FFFFFFFu));
+    line(t);
+    k = 0;
+    log_put(t, &k, "groove c2 ", (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)));   /* % of a 5.8 ms block */
+    log_put(t, &k, " stk ", (int32_t)plat_cpu2_stack());
+    log_put(t, &k, " voices ", (int32_t)vpool_voices(&core.vp));
+    line(t);
+    k = 0;
+    log_put(t, &k, "groove sheds ", (int32_t)(core.vp.sheds & 0x7FFFFFFFu));
+    line(t);
 }
 
 /* --------------------------------------------------------------------- UI --- */
@@ -182,7 +255,7 @@ static struct {
     uint32_t msg_until;
     uint32_t keys;
     uint32_t cpu_at;                     /* the CPU readout's last update (4 a second) */
-    int32_t cpu, est, hot;               /* measured %, the estimate (per mille), flashing over a core */
+    int32_t cpu, cpu2, xruns, est, hot;  /* measured % (each core), underruns, the estimate (per mille), flashing */
     uint8_t redraw_all;
 } ui;
 
@@ -219,7 +292,7 @@ void app_say(const char *a, const char *b)
 
 static void speak(void)                  /* a screen reader that starts listening (or asks) hears the screen */
 {
-    char t[64], n[12];
+    char t[112], n[12];
     if (ann_on() && ann_where()) {
         t[0] = 0;
         text_cat(t, APP_NAME ". TRACK ");
@@ -232,6 +305,15 @@ static void speak(void)                  /* a screen reader that starts listenin
         params_int_text(prj.bpm, n);
         text_cat(t, n);
         text_cat(t, core.seq.tp.playing ? " BPM. PLAYING" : " BPM. STOPPED");
+        text_cat(t, ". CPU ");
+        params_int_text(ui.cpu, n);
+        text_cat(t, n);
+        text_cat(t, plat_cpu2_on() ? " 2 CORES" : " 1 CORE");
+        if (ui.xruns > 0) {
+            text_cat(t, ". XRUNS ");
+            params_int_text(ui.xruns, n);
+            text_cat(t, n);
+        }
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(plat_ms());
@@ -416,6 +498,8 @@ static void view(screen_view_t *v)
     uint32_t lane = nav_lane(&nav), i, ph;
     nav_cell_t cells[4];
     v->cpu = ui.cpu;
+    v->cpu2 = ui.cpu2;
+    v->xruns = ui.xruns;
     v->est = ui.est;
     v->hot = ui.hot;
     v->msg[0][0] = v->msg[1][0] = 0;
@@ -483,7 +567,9 @@ void app_frame(void)
     if (now - ui.cpu_at >= 250u) {
         ui.cpu_at = now;
         ui.cpu = (int32_t)plat_cpu_pct();
-        ui.est = core.mix.total_pm;
+        ui.cpu2 = core.mix.cores == 2u ? (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)) : -1;
+        ui.xruns = (int32_t)plat_xruns();
+        ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
         ui.hot = core.mix.over ? !ui.hot : 0;   /* over a core with nothing left to shed: it flashes */
     }
     if (ui.msg_until && now >= ui.msg_until)
@@ -495,6 +581,55 @@ void app_frame(void)
 
 #ifdef PLAT_HOST
 #include <stdlib.h>
+/* the app's script commands (tests/host): "stress" makes the starter as busy as it gets (every track playing, chords
+ * on the synths, ratchets on the kit, every insert slot and the master's filled, both sends from every track);
+ * "cores N" runs on N cores from here on (1: as after the second core is given up) */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
+{
+    static const uint8_t INS[GROOVE_TRACKS][2] = {{FX_COMP, FX_CRUSH},  {FX_SAT, FX_EQ3},     {FX_CHORUS, FX_TAPE},
+                                                  {FX_TAPE, FX_DJFILTER}, {FX_VINYL, FX_CLIP}, {FX_DJFILTER, FX_CHORUS},
+                                                  {FX_EQ3, FX_COMP},    {FX_DUCK, FX_SAT}};
+    uint32_t t, k, st, f;
+    (void)b, (void)c, (void)d;
+    if (!strcmp(cmd, "cores")) {
+        plat_cpu2_set(atoi(a) > 1);
+        return 1;
+    }
+    if (strcmp(cmd, "stress"))
+        return 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        if (core.seq.mute >> t & 1u)
+            core_toggle_mute(&core, t);
+        for (k = 0; k < 2u; k++)
+            core_set_insert(&core, t, k, INS[t][k]);
+        project_set_base(&prj, t, 0, PID_SEND_A, 50);
+        project_set_base(&prj, t, 0, PID_SEND_B, 60);
+    }
+    core_set_insert(&core, GROOVE_TRACKS, 0, FX_SAT);
+    core_set_insert(&core, GROOVE_TRACKS, 1, FX_TAPE);
+    f = core_lock(&core);
+    {
+        pattern_t *p = core_pat(&core);
+        uint32_t hat = project_lane0(&prj, 0) + 3u;
+        for (st = 0; st < 16u; st++) {
+            step_t *h = pattern_step(p, hat, st);   /* closed hats on every step, ratchets x4 on the odd ones */
+            h->flags = (uint8_t)(SF_TRIG | ((st & 1u) ? 3u << SF_RAT_SH : 0u));
+            h->vel = 90;
+            for (t = 3; t < 7u; t++) {   /* the lead, bells, pad and stabs: 4-note chords on every step */
+                step_t *m = pattern_step(p, t, st);
+                uint8_t *nt = pattern_notes(p, t, st);
+                m->flags |= SF_TRIG;
+                m->vel = 100;
+                m->len = STEP_LEN_UNIT;
+                for (k = 0; k < GROOVE_CHORD; k++)
+                    nt[k] = (uint8_t)(55u + 3u * st % 12u + 4u * k);
+            }
+        }
+    }
+    core_unlock(&core, f);
+    return 1;
+}
+
 /* "expect" keys (tools/test.sh scenarios). N: a step of the lane on the keys, 1-based */
 int app_expect(const char *what, int *got)
 {
@@ -594,6 +729,18 @@ int app_expect(const char *what, int *got)
         nav_pick(&nav, &pk);
         *got = pk.n;
     }
+    else if (!strcmp(what, "sheds"))         /* voices the governor faded out */
+        *got = (int)core.vp.sheds;
+    else if (!strcmp(what, "bad_blocks"))    /* blocks with a sample not finite or far past full scale */
+        *got = (int)grv_bad;
+    else if (!strcmp(what, "cores"))         /* the cores the last block ran on */
+        *got = core.mix.cores;
+    else if (!strcmp(what, "jobs2"))         /* blocks the second core rendered a part of */
+        *got = (int)core.jobs2;
+    else if (!strcmp(what, "redo2"))         /* .. refused or dropped: the first core did it */
+        *got = (int)core.redo2;
+    else if (!strcmp(what, "core1_pm") || !strcmp(what, "core2_pm"))   /* each core's share of the estimate */
+        *got = core.mix.core_pm[what[4] == '2'];
     else if (!strcmp(what, "cv_cuts"))       /* canvases asked taller than the canvas (gfx.c): must stay 0 */
         *got = (int)cv_cuts;
     else

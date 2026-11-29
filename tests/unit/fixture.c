@@ -29,7 +29,7 @@ static void midi(uint32_t pkt)
 
 void fx_reset(void)
 {
-    static const core_hooks_t HK = {0, 0, midi};
+    static const core_hooks_t HK = {0, 0, midi, 0, 0, 0, 0};
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);

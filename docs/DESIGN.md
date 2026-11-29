@@ -3,9 +3,10 @@
 r10.groove is an open-source (GPL-3.0) hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth. This file is the
 product's design reference: every later slice builds from it. A decision changes here first, then in the code.
 
-Status: slices 3 and 4 (the voice pool and chain, LFOs, every engine: KIT, BASS, VA, FM2, STRINGS, BRASS, KEYS);
-slice 6A storage (projects, presets, factory content: § Storage). What each slice
-delivers is in § Build order.
+Status: slices 1-6 (the sequencer, the voices and every engine, the FX and the mixer, storage) and slice 7's
+engine room: the render split across the two cores with the one-core fallback (§ Render), the CPU budget for two
+cores (§ CPU budget), the robustness checks and the 0.1.0 release build (docs/FLASHING.md, docs/FIRST-PLAY.md). The
+CANDY-32 pages come next. What each slice delivers is in § Build order.
 
 ## Platform and budgets
 
@@ -29,8 +30,8 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 | Resource | Budget | Notes |
 | --- | --- | --- |
-| CPU | 2 cores, JieLi AC791N at 360 MHz (396 opt-in) | one render job per block may go to core 2 (slice 7) |
-| Render budget | 256 frames at 44,117.6 Hz = 5.80 ms a block | over 90 % calls `app_overload`; no underrun detection |
+| CPU | 2 cores, JieLi AC791N at 360 MHz (396 opt-in, off) | one render job per block goes to core 2 (§ Render) |
+| Render budget | 256 frames at 44,117.6 Hz = 5.80 ms a block | over 90 % calls `app_overload`; underruns counted (`plat_xruns`: XR on the meter) |
 | SRAM | ~511 KB total, no PSRAM | fm1-base's fixed layout: 32 KB RAM code, 96 KB .data/.bss, 336 KB pool |
 | Bluetooth (own stack, MIDI only) | about +41-46 KB flash, +10 KB RAM, +1 KB pool | measured by fm1-base on the template |
 | Flash | 1 MB part (UC25HQ80, JEDEC 0xB36014, or 0x856014) | app slot 581 KB, up to 823 KB with `app_end = 0xCE000` |
@@ -85,6 +86,12 @@ tracks of 16 steps, 50 locks) to about 2 KB). The bank holds 24 KB: a typical pr
 Slice 6A (storage) measured by `./build.sh`: image 253,656 B (+16.5 KB: the store code and the factory presets);
 .data + .bss 49,156 B (+4 KB: a preset save's bank copy, 3,612 B); the pool unchanged (210,308 B before the FX). The
 flash budget for saves is in § Storage.
+
+Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
+`.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
+311,116 B of 344,064** (32,948 B free). The second core's stack: fm1-base's default 2,816 B; the job's static worst
+(fm1-base `tools/stack_depth.py --fn core_job`, every indirect call taken to every address-taken function) is
+1,048 B. The interrupt stack's nested worst, the same way: 6,920 B of 7,936.
 
 ## Tracks
 
@@ -208,7 +215,9 @@ A new project takes every registered default (`project_defaults`); a new engine 
   then the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
 - The pool publishes the voices sounding (`vpool_voices`) and an estimate of their load (`vpool_cpu_pm`, per mille
   of one core: the costs below summed) for the UI; host scenarios read them as `expect voices` / `expect cpu_est`.
-  The header's CPU readout (`plat_cpu_pct`) stays the measured one, always visible.
+  The header's CPU readout (`plat_cpu_pct`) stays the measured one, always visible: on two cores CPU a/b, the
+  first core's measured % and the second's job (at most); EST the dearer core's estimate; XR1..XR9 / XR+ in the
+  estimate's place, in the warning colour, once the audio has underrun since boot (`plat_xruns`).
 
 ### CPU budget (an estimate)
 
@@ -244,8 +253,40 @@ measured them at 0.6x and 0.71x a two-oscillator voice).
 An estimate, and a rough one: ANALOG is fixed point and ours float (the device's single-precision FPU may cost more
 than the host ratio says); Felucca's 17 % includes its voice, modulation and FX overhead (so ANALOG alone is cheaper
 and these numbers lean high); the host's out-of-order core flatters loops without a sample-to-sample chain (FM2
-without feedback looks 4x cheaper than with it; an in-order core will not see that much). Slice 7 measures on the
-device and resets the caps.
+without feedback looks 4x cheaper than with it; an in-order core will not see that much).
+
+**Two cores (slice 7).** The bench runs each block scenario split as the device does (§ Render; the job timed, the
+first core's share the rest, the balance's clock simulated), 2026-11-29, M3 Ultra. Its kit hits now send the last
+hit's note-off first, as the sequencer does (a full pool steals released voices first), so the busy rows above read
+85 / 128 % on one core. The new "all 8 tracks" row: the kit's 8 sounds, the bass, 3-note chords on KEYS, VA, FM2 and
+STRINGS, 2 on BRASS (22.5 voices sounding), with filter + env + LFO on VA and FM2, COMP on the kit, SAT on the bass,
+CHORUS on the keys, TAPE on the lead, DJ FILTER on the strings, both sends from four tracks, the master chain.
+
+| Block scenario | one core | two cores: first / second | the estimate's worst block, first / second |
+| --- | --- | --- | --- |
+| the starter | 49 | 22 / 28 | 28 / 45 |
+| the starter + FX | 63 | 36 / 28 | 37 / 45 |
+| busy pattern (5 tracks) | 85 | 40 / 46 | 50 / 59 |
+| busy pattern, worst settings | 128 | 63 / 65 | 64 / 84 |
+| all 8 tracks + typical FX | 126 | 63 / 51 | 79 / 65 |
+| all 8 tracks + FX, worst settings | 163 | 86 / 71 | 93 / 67 |
+
+So the starter and a typical busy pattern of every track sit under the ~75 % aim on each core; only every track
+at its dearest settings at once goes over it (163 % of work cannot split under 82 % a core), and there the governor
+and APP_OVERLOAD shed released voices. Caps unchanged (a 3- or 4-note chord stays whole); the governor's line
+`MIX_CORE_PM` went from 1000 to 850 per core, because the estimate reads low for the dearest settings (FM2 with
+feedback costs about twice its `VPOOL_COST_PM`).
+
+**From the target's code** (`tools/target_budget.sh`, after `./build.sh`): each hot function's loops in
+`app/build/r10.groove.dis`, counted Felucca's way (an instruction in d loops weighs 4^(d - 1), a divide 9, a call
+in a loop its callee), turned into cycles by ANALOG compiled with the same JieLi clang and flags (its count 602 =
+173 cycles a frame on the FM-1: 0.29 cycles a counted unit). Per voice, the chain's bound is 3.3 % (filter, gains)
++ 1.5 % (the control tick); the engines' 0.5 % (FM2) to 9.8 % (KIT: every drum family's loop summed); the insert
+slot's bound 38 % (every FX type's loops summed). A bound and sensitive to the code's shape (both arms of every if,
+every case of a switch), so it does not replace the bench: it is a regression check, `tests/target_budget.txt` at
++10 % (BUDGET_UPDATE=1 rewrites it). Where it can be compared, voice + chain: VA 7.4 % (bench 3.5-7.8), BASS 5.9
+(4.9-7.3), STRINGS 9.9 (5.3 bowed, 10.1 plucked), BRASS 6.5 (4.6), KEYS 6.0 (2.8): the bench is not optimistic by
+more than about 2x anywhere. The device's own numbers come from `tools/device_smoke.sh` (the log's per-core load).
 
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
@@ -451,9 +492,10 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   (`fxi_duck_key`; a track processed earlier in the block keys after its own inserts); a kit sound has no buffer of
   its own, so FOLLOW from a kit sound keys from its hits.
 - CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the sends that ran, the
-  master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`, shown in the header as EST next
-  to the measured CPU. The governor: over 1000 (one core), the oldest released voice fades out over 5 ms
-  (`vpool_shed`), one a block; when none is left the EST flashes in the warning colour. `app_overload` (fm1-base's
+  master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`; each core's share in `mix.core_pm[]` (the first
+  core's: its voices, the FX and the machine), the dearer shown in the header as EST next to the measured CPU. The
+  governor: a core's share over `MIX_CORE_PM` (850; one core: the whole), that core's oldest released voice fades
+  out over 5 ms (`vpool_shed_grp`), one a block; when none is left the EST flashes in the warning colour. `app_overload` (fm1-base's
   APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
   allocation, fixed loops over 8 tracks, 18 slots and 2 buses.
 
@@ -615,8 +657,6 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 
 ## Render
 
-The render is designed to split across the two cores in slice 7:
-
 1. Block start: apply the main loop's requests (tempo, play / stop, p-lock edits from the UI).
 2. The sequencer advances and posts note events with frame offsets.
 3. Voices render per track into that track's float buffer, chunked at the event offsets.
@@ -624,9 +664,50 @@ The render is designed to split across the two cores in slice 7:
    and `core/mix.c` the code), then MASTER gain and the
    24-bit conversion.
 
-Step 3 is the split point: one job per block for core 2 (half of the tracks into their own buffers), the other half
-on core 1, `plat_cpu2_wait`, then steps 4 on core 1. Every job must also run on core 1 alone (`cpu2_fallback`):
-some units misread memory on core 2. Nothing in steps 1-2 may be touched by core 2.
+**The split (slice 7, `core_render`, `voice/pool.h` groups).** fm1.toml `cpu2 = true`, `cpu2_fallback = true`; the
+second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on the first core, after steps 1-2:
+
+- The tracks fall into units that must stay on one core because their engines share state across voices
+  (`vpool_units`): every KIT track together (the noise seed advances per hit), every BASS (the string lines),
+  STRINGS (the slots), BRASS (the slots), KEYS (the tremolo's phase); a track whose old engine's voices still sound
+  joins that engine's unit. VA and FM2 share nothing. The sine table is read-only after boot.
+- The units are dealt greedily, dearest first, to the lighter core: weights are the voices' estimate at the last
+  tick plus this block's new notes; the first core starts with the mix it runs after the wait (the last block's FX
+  estimate), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
+  job: less to the second next time; it did not: a little more). The estimate is rough; the timing is not.
+- `vpool_split` gives each group the voices it may touch this block: a voice sounding (or fading) stays with its
+  track's group, the free ones go where this block's note-ons are. A group whose notes would find no voice at all:
+  no split this block. Within a block each group steals only among its own voices (one core's pool overflow cannot
+  take the other's voice); everything else (caps, choke, legato, the per-sound limit) is unchanged.
+- One job (`core_job`): group 1's voices for the whole block, its events applied at their frames, into its tracks'
+  buffers through its own `vpool_bus_t` (flags of its own; only the group with the kits gets the send buses, which
+  kit voices write). The first core meanwhile renders group 0's voices and handles every other event (MIDI out,
+  the step FX, DUCK's note keys, the counters), then `plat_cpu2_wait`, merges the flags, and runs step 4 alone.
+- What both cores read (the events, the project, the seq's live values, the parameter tables) nothing writes during
+  the job; what each writes (its voices, its tracks' lanes, LFOs and buffers, its group's tick and stats) the other
+  never touches. No `plat_cpu2_sync` is needed inside the job: `plat_cpu2_run` and `_wait` are the barriers.
+- One core: the second never started (barred after an earlier failure, or it did not answer), was given up
+  (`cpu2_fallback`: a misread, a fault, a job late past 8 ms), or would not take the job: the first renders group 1
+  itself after group 0 (a job dropped before it ran is never run twice; a late or faulted one may glitch that one
+  block), and from then on every track is in one group, the old pool exactly, the governor on one core's budget.
+- The host simulator runs the job at once, in order; the unit tests (`test_cpu2.c`) run it at once, after the first
+  core's share, refused and dropped: the same bits each time.
+- The governor (§ Mixer) splits too: each core's estimate (`mix.core_pm[]`), a core over `MIX_CORE_PM` sheds its
+  own group's oldest released voice; APP_OVERLOAD sheds on the core the estimate finds dearer.
+- No RAM code of the app's: fm1-x0x measured its split from the flash (83 -> 53 %) and the build's RAM-code room is
+  better kept until a device measurement shows the shared instruction cache thrashing (the hot engine, chain and FX
+  loops are about 87 KB; RAM code has 28 KB free).
+
+**Robustness.** Saves (projects, presets, the boot slot) only while stopped (`grv_stopped`); fm1-base's update
+entry and safe mode untouched (nothing below 0x4000; its safe mode after two failed starts, REC held at power-on for
+update mode). A start after a failed one (fm1-base's boot guard) leaves the saved project alone and plays the
+factory one ("SAFE START"), so a project that crashes the FM-1 cannot lock it out; HOME + SAVE loads or clears it. A
+settings record that fails its check is replaced by defaults; a project that fails its checks loads the factory one.
+`crash_history = true` keeps crash records across power-offs (`tools/fm1_remote.py crashes`); `app_log` adds the
+cores, load, underruns, jobs and sheds to `tools/fm1_remote.py log`. Boot adds the slot stores' scan to fm1-base's
+start: at most about 270 KB of CRC (9 project regions, 8 preset banks, only what each holds), on the order of 10-20
+ms. The host scenario `stress.txt` runs every track, chords, ratchets, every insert and punch-ins on two cores and
+then one: finite, the limiter under its ceiling, the governor shedding on one core.
 
 ## Branding
 
@@ -652,4 +733,4 @@ bb1-firmware's licences before borrowing from them.
 | 4 | BASS, VA, FM2, STRINGS, BRASS, KEYS |
 | 5 | LFO destinations and modulation, MIDI polish (clock out from the tick, CC in), sequencer extras found in use |
 | 6 | FX (inserts, sends, master), punch-in / step FX, mixer, storage (projects, presets, factory content) |
-| 7 | Second core, CPU tuning on the device, polish |
+| 7 | Second core and the fallback, two-core CPU budget, robustness, the 0.1.0 release (done); the CANDY-32 pages, CPU tuning on the device |

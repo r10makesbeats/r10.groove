@@ -74,15 +74,26 @@ typedef struct {
     float amt, lo, hi;                /* the offset in raw units this tick, the destination's range */
 } vc_mod_t;
 
+/* A render group (docs/DESIGN.md § Render: the two cores): the voices it may touch this block (mask), and the state
+ * its render walks on its own: the tick and its place in it, the age counter, a scratch block, its voices' stats.
+ * Without vpool_split every track is in group 0 and its mask holds every voice (one core: the old pool) */
+#define VPOOL_GROUPS 2u
+typedef struct {
+    uint32_t mask;                    /* a bit per voice (GROOVE_VOICES <= 32) */
+    uint32_t tick, vage, steals, pm;  /* pm: its voices' estimate at its last tick, per mille */
+    float tmp[GROOVE_CTL];
+    uint8_t pos, ticked, was_playing, active;
+} vc_grp_t;
+
 typedef struct {
     const seq_t *seq;
     vc_voice_t v[GROOVE_VOICES];
     lfo_t lfo[GROOVE_TRACKS][VPOOL_LFOS];
     vc_mod_t mod[GROOVE_TRACKS][VPOOL_LFOS];
     vc_lane_t lc[GROOVE_LANES];
-    float tmp[GROOVE_CTL];
-    uint32_t tick, vage, seed;
-    uint8_t pos, ticked, was_playing, rsv;
+    vc_grp_t g[VPOOL_GROUPS];
+    uint32_t trk_pm[GROOVE_TRACKS];   /* each track's voices' estimate at its group's last tick (the split's weights) */
+    uint8_t grp[GROOVE_TRACKS];       /* each track's group this block (vpool_split) */
     volatile uint8_t active;          /* voices sounding (the UI) */
     volatile uint16_t cpu_pm;         /* estimated load of the voices, per mille of one core (docs/DESIGN.md) */
     volatile uint32_t steals;         /* (tests) */
@@ -108,8 +119,25 @@ typedef struct {
     uint8_t used, stereo, sends, rsv; /* sends: the buses were written this block */
 } vpool_bus_t;
 void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n);   /* frames from..from + n - 1 */
-/* the CPU governor: the oldest released voice fades out fast (VPOOL_CHOKE_MS); 0 when none was left to shed */
+/* The split (docs/DESIGN.md § Render), at a block's start, before either group renders: each track's group (grp[t]
+ * 0 or 1: tracks that share an engine's slots or state are in one group, the caller's job: vpool_units), and the
+ * voices each group may take this block: those sounding stay with their track's group, the free ones go where this
+ * block's note-ons are (need[g]); a group with notes and no voice to take: -1, every track in group 0. Then each group renders on its own (vpool_render_grp, vpool_note_on / off of its
+ * tracks), on either core: they touch no voice, lane, LFO or buffer of the other's. vpool_join after both: the
+ * stats summed, the counters in step. vpool_unsplit: every track back in group 0 (one core) */
+int vpool_split(vpool_t *p, const uint8_t grp[GROOVE_TRACKS], const uint32_t need[VPOOL_GROUPS]);   /* -1: unsplit */
+void vpool_unsplit(vpool_t *p);
+void vpool_render_grp(vpool_t *p, uint32_t g, vpool_bus_t *b, uint32_t from, uint32_t n);
+void vpool_join(vpool_t *p);
+/* the units the split may not cut: a bit per engine class with state shared across its voices (the KIT's noise
+ * seed, the BASS lines, the STRINGS and BRASS slots, the KEYS tremolo): unit[t] the lowest track of the tracks that
+ * share one with track t (its engine's or a voice's still sounding there) */
+void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS]);
+#define VPOOL_CLASS_KIT 1u            /* cls: the unit holds kit voices (their own sends write the send buses) */
+/* the CPU governor: the oldest released voice fades out fast (VPOOL_CHOKE_MS); 0 when none was left to shed.
+ * _grp: only among the voices of group g this block (the core that is over) */
 int vpool_shed(vpool_t *p);
+int vpool_shed_grp(vpool_t *p, uint32_t g);
 /* a parameter's live value on a lane: the base or the lock, plus the track's LFOs (clamped to its range) */
 float vpool_value(const vpool_t *p, uint32_t track, uint32_t lane, uint32_t pid);
 uint32_t vpool_voices(const vpool_t *p);

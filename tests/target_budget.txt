@@ -1,0 +1,19 @@
+# r10.groove's target cost budget (tools/target_budget.sh): each hot function's weighted loop count
+# in app/build/r10.groove.dis; a build whose count grows over +10 % fails. BUDGET_UPDATE=1 rewrites.
+922	voice chain (filter, amp, pan), a voice
+439	voice control tick (envelopes, targets), a voice
+2786	KIT (every drum family's loop summed), a voice
+318	BASS, a voice
+736	VA, a voice
+138	FM2, a voice
+1456	STRINGS, a voice
+492	BRASS, a voice
+328	KEYS, a voice
+10670	insert, stereo (every type's loops summed: the bound of all)
+7719	insert, mono (every type's loops summed)
+722	EQ3 kernel + COMP kernel (stereo)
+429	DELAY bus
+834	REVERB bus
+184	master (EQ, glue COMP, LIMITER)
+6763	punch-ins (every one's loops summed)
+497	the mix's faders, sends, meters, a track (the FX apart)

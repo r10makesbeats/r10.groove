@@ -46,6 +46,7 @@ void bass_attach(void *mem, uint32_t bytes)
     grv_bass_n = mem ? bytes / BASS_LINE_BYTES : 0u;
     if (grv_bass_n > BASS_MAX_LINES)
         grv_bass_n = BASS_MAX_LINES;
+    grv_bass_clock = grv_bass_gen = 0;        /* a fresh machine: the same notes sound the same */
     for (i = 0; i < grv_bass_n; i++) {
         grv_bass_line[i].gen = 0;
         grv_bass_line[i].busy = 0;
