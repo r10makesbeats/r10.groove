@@ -44,6 +44,7 @@ void engine_register_params(void)
     osc_init();                       /* (boot: the sine table the engines read) */
     testvoice_register();             /* first: the real engines' tables replace its ENGINE tables */
     kit_register();
+    kit_seed_reset();                 /* every fresh machine: the same hits sound the same */
     bass_register();
     va_register();
     fm2_register();

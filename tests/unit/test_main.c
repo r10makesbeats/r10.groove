@@ -8,10 +8,9 @@ int main(void)
 {
     static const struct { const char *name; void (*fn)(void); } SUITES[] = {
         {"transport", test_transport}, {"settings", test_settings}, {"theme", test_theme}, {"params", test_params},
-        /* kit and bass before anything renders a kit: the kit's noise seed runs on across hits */
-        {"kit", test_kit}, {"bass", test_bass},
         {"pattern", test_pattern}, {"project", test_project}, {"seq", test_seq}, {"core", test_core}, {"nav", test_nav},
-        {"voice", test_voice}};
+        /* kit after suites that render kit hits (core, voice): kit_seed_reset keeps it independent of the order */
+        {"voice", test_voice}, {"kit", test_kit}, {"bass", test_bass}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {
         int before = t_fail;

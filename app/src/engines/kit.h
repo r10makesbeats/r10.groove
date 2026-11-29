@@ -25,3 +25,5 @@
 extern const engine_ops_t KIT_OPS;
 extern const param_def_t *const KIT_TABLES[DRUM_COUNT];   /* each model's KIT_PARAMS definitions */
 void kit_register(void);              /* params_register(PG_DRUM, model, KIT_TABLES[model], 8) for every model */
+/* the hit-to-hit noise / VARY seed back to its start (engine_register_params does it): hits then repeat exactly */
+void kit_seed_reset(void);

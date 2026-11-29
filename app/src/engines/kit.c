@@ -76,7 +76,10 @@ static const uint8_t FAMILY[DRUM_COUNT] = {
     FAM_MODAL, FAM_MODAL, FAM_MODAL, FAM_NOISE, FAM_MODAL, FAM_NOISE, FAM_NOISE, FAM_MODAL, FAM_MODAL, FAM_NOISE,
 };
 
-static uint32_t grv_kit_seed = 0x9E3779B9u;   /* advances per hit: VARY and the noise differ hit to hit */
+#define KIT_SEED0 0x9E3779B9u
+static uint32_t grv_kit_seed = KIT_SEED0;      /* advances per hit: VARY and the noise differ hit to hit */
+
+void kit_seed_reset(void) { grv_kit_seed = KIT_SEED0; }
 
 /* a parameter's physical value (locks applied) by its model's table */
 static float kp(const engine_note_t *n, uint32_t m, uint32_t i)

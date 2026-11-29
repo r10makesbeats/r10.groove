@@ -108,6 +108,7 @@ void test_kit(void)
     uint32_t m, i, k, fails = 0;
     uint32_t rng = 12345u;
 
+    kit_seed_reset();                 /* the same hits whatever ran before (the seed runs on across hits) */
     /* the contract: the voice fits, every model has a table, TUNE and DECAY come first */
     for (m = 0; m < DRUM_COUNT; m++) {
         CHECK(KIT_TABLES[m] != 0);
