@@ -102,7 +102,9 @@ pattern_t *core_pat(core_t *c);       /* the pattern being played and edited */
 void core_poll(core_t *c);            /* every frame: a queued pattern that took over gets the old one committed */
 int core_pick_pattern(core_t *c, uint32_t idx);   /* 0 now, 1 queued, -1 refused (no room) */
 int core_commit(core_t *c);           /* the playing pattern into the bank: 0, -1 no room */
-void core_play(core_t *c);            /* toggle */
+void core_play(core_t *c);            /* toggle; from stopped with REC armed (core_set_rec): the count-in first */
+void core_set_rec(core_t *c, int on); /* REC armed: the count-in and CK_REC's click follow it */
+uint32_t core_count_beat(const core_t *c);   /* a count-in runs: the beats left (1 the last), else 0 */
 void core_set_bpm(core_t *c, int32_t bpm);
 void core_toggle_mute(core_t *c, uint32_t track);
 void core_toggle_solo(core_t *c, uint32_t track);
@@ -124,6 +126,9 @@ void core_double(core_t *c);
 void core_clear_track(core_t *c, uint32_t track);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane; lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
+/* the project's grid + strength on the track's trigs (every lane of a KIT), with their data and p-locks; steps: only
+ * those (nsteps 0: all). The trigs moved, -1 the grid is OFF (nothing done) */
+int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps);
 /* live record: a note at the playing position of the track (quantised, or with micro-timing) -> its step */
 int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);
 void core_record_len(core_t *c, uint32_t lane, uint32_t step, uint32_t frames);   /* the note's length, held */

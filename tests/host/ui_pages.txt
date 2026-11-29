@@ -48,14 +48,14 @@ wait 60
 expect pick 6
 shot pick.png
 wait 1700
-# GLO: the mixer, the scale, the master's EQ and COMP
+# GLO: the mixer, the scale, the master's EQ and COMP (live record's REC and CLICK at the end)
 tap GLO
 wait 100
 shot glo.png
 spin SELECT 3
 wait 100
 shot glo_scale.png
-spin SELECT 5
+spin SELECT 7
 wait 100
 shot glo_eq.png
 spin SELECT 1
@@ -129,3 +129,12 @@ shot name.png
 tap ENV
 expect mode 0
 expect cv_cuts 0
+# GLO's live record banks (last, so the shots above keep their times): REC (the grid on 16 steps, the strength, the
+# count-in), CLICK (a bar's beats, the level)
+tap GLO
+spin SELECT -7
+wait 100
+shot glo_rec.png
+spin SELECT 1
+wait 100
+shot glo_click.png

@@ -15,15 +15,17 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 
 ## Play
 
-- **PLAY** starts and stops. **REC** arms live recording (notes you play while it runs go onto the steps).
+- **PLAY** starts and stops. **REC** arms live recording (notes you play while it runs go onto the steps; see
+  Record live).
 - **SEQ** switches the keys between **step entry** (lit: how it starts) and **playing notes**. Playing notes: on a
   melodic track the 27 keys are notes from F3 (OCT- / OCT+ shift the octave); on the KIT the black keys and white
   keys 1-11 play its sounds.
 
 ## Steps
 
-- In step entry the 16 white keys are steps 1-16 of the page: a tap puts a trig on or takes it off (at the key's
-  velocity). OCT- / OCT+ page through steps 1-64 of the track's length.
+- In step entry the 16 white keys are steps 1-16 of the page: a tap puts a trig on (at full velocity, however hard
+  you tap) or takes it off. Set softer hits and ghost notes afterwards with VEL on EDIT or with a p-lock.
+  OCT- / OCT+ page through steps 1-64 of the track's length.
 - **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit, and play it at the
   key's velocity so you hear what you picked (never recorded; the starter's kit: kick, snare, clap, closed hat, open
   hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
@@ -51,7 +53,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI, GLOBAL (BPM SWING SCALE ROOT), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps on melodic tracks: NOTE 1-4, ARP RATE |
 
@@ -72,11 +74,28 @@ the sound is doing right now:
 
 - White 1-8 **mute** tracks 1-8, white 9-16 **solo** them (the lit keys are the tracks playing).
 - Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE,
-  7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and mix stay; UNDO brings it back).
+  7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and mix stay; UNDO brings it back),
+  10 QUANTIZE (see Record live).
 - K1 BPM, K2 SWING, K3 PATTERN, K4 the track's length.
 - Try it now: hold HOME and tap white 4, 5, 6 and 7 to bring in the lead, bells, pad and stabs.
 
 ![HOME held](img/overlay-home.png)
+
+## Record live
+
+- **REC, then PLAY** (from stopped): a **count-in** of one bar of clicks first (GLO's REC bank: COUNT-IN OFF, 1 BAR or
+  2 BARS). The screen counts the beats down with a big number; then the pattern plays from step 1 and records what
+  you play (PLAY KEYS mode, or MIDI in). A hit in the last half step before the downbeat is early, not lost: it lands
+  on step 1. With MIDI clock in (CLOCK EXT) there is no count-in: the clock starts the pattern.
+- **REC while playing** punches in at once, no count-in. PLAY without REC plays as always.
+- **The click** (GLO's CLICK bank): CLICK OFF, REC ONLY (the default: during the count-in and while recording) or
+  ALWAYS, and its LEVEL. The first beat of each bar is higher. It goes straight to the output: not into the FX, the
+  pattern or MIDI out. With CLICK OFF the count-in is silent (the screen still counts).
+- **QUANT** (GLO's REC bank) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
+  1/8 or 1/4. **STRENGTH** (0-100 %, 100 at first) moves a note that share of the way to the nearest grid point.
+- **HOME + black 10 (QUANTIZE)** applies the grid and strength to the notes already on the track (every sound of a
+  KIT, with their p-locks), or to the held steps only. Again pulls them closer; HOME + black 5 (UNDO) reverts it.
+  Two notes on one step: the louder stays. With QUANT OFF it says QUANT OFF and does nothing.
 
 ## Punch-in FX (hold FX)
 

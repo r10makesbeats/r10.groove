@@ -18,6 +18,7 @@ typedef struct {
     /* requests from the main loop (single writer each; the render consumes them at the block start) */
     volatile int32_t req_bpm;        /* > 0: a new tempo */
     volatile uint8_t req_play;       /* 1 start, 2 stop, 0 none */
+    volatile uint8_t req_pre;        /* with a start: steps of count-in before step 0 (the seq's; 0 none) */
 } transport_t;
 
 void transport_init(transport_t *t, int32_t bpm);

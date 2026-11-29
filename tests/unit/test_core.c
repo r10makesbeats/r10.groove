@@ -189,6 +189,132 @@ static void record(void)
     }
 }
 
+static int near(uint32_t a, float b) { return (float)a > b - 2.0f && (float)a < b + 2.0f; }
+
+/* the count-in: REC armed, PLAY from stopped: a bar of clicks, then step 0, recording from it; a note in the last
+ * half step is early for step 0 */
+static void countin(void)
+{
+    const fx_ev_t *e;
+    pattern_t *p;
+    float spp;
+    int32_t m;
+    fx_reset();
+    p = fx_pat();
+    F_prj.quant = QG_OFF;
+    core_set_rec(&F_core, 1);
+    core_play(&F_core);
+    spp = fx_spp();
+    fx_run((uint32_t)(12.4f * spp), GROOVE_BLOCK);
+    CHECK(F_core.seq.tp.playing && F_core.seq.counting && fx_count(EV_STEP, -1) == 0u && fx_count(EV_START, -1) == 0u);
+    CHECK(fx_count(EV_CLICK, -1) == 4u && fx_count(EV_NOTE_ON, -1) == 0u);
+    e = fx_nth(EV_CLICK, -1, 0);
+    CHECK(e->t == 0u && e->e.pid == 1u);                /* the bar's first beat: accented */
+    e = fx_nth(EV_CLICK, -1, 3);
+    CHECK(near(e->t, 12.0f * spp) && e->e.pid == 0u);
+    CHECK(core_count_beat(&F_core) == 1u && core_rec_step(&F_core, 2) == -1);
+    CHECK(core_record(&F_core, 2, 0, 60, 100) == -1);   /* earlier than the last half step: not recorded */
+    fx_run((uint32_t)(3.3f * spp), GROOVE_BLOCK);       /* 0.3 of a step before the downbeat */
+    CHECK(F_core.seq.counting && core_record(&F_core, 2, 0, 62, 100) == 0);
+    m = p->mel[2][0].micro;
+    CHECK((p->mel[2][0].flags & SF_TRIG) && p->note[2][0][0] == 62u && m >= -8 && m <= -6);   /* early, as played */
+    F_prj.quant = QG_16;
+    CHECK(core_record(&F_core, 0, 0, 0, 90) == 0 && (pattern_step(p, project_lane0(&F_prj, 0), 0)->flags & SF_TRIG)
+          && pattern_step(p, project_lane0(&F_prj, 0), 0)->micro == 0);   /* on the grid: step 0 */
+    fx_run((uint32_t)(1.0f * spp), GROOVE_BLOCK);
+    CHECK(!F_core.seq.counting && core_count_beat(&F_core) == 0u && fx_count(EV_STEP, -1) == 1u);
+    CHECK(near(fx_nth(EV_STEP, -1, 0)->t, 16.0f * spp) && near(fx_nth(EV_START, -1, 0)->t, 16.0f * spp));
+    e = fx_nth(EV_CLICK, -1, 4);                        /* recording: the click goes on, from step 0 */
+    CHECK(e && near(e->t, 16.0f * spp) && e->e.pid == 1u);
+    fx_run((uint32_t)(16.0f * spp), GROOVE_BLOCK);    /* the next pass plays the early note early (this one: live) */
+    e = fx_nth(EV_NOTE_ON, 2, 0);
+    CHECK(e && e->t < (uint32_t)(32.0f * spp) && e->t > (uint32_t)(31.5f * spp));
+    /* 2 bars: 8 clicks first; no REC, or COUNT-IN OFF, or an EXT clock: no count-in */
+    fx_reset();
+    F_prj.rec.count_in = CI_2BARS;
+    core_set_rec(&F_core, 1);
+    core_play(&F_core);
+    fx_run((uint32_t)(31.0f * fx_spp()), GROOVE_BLOCK);
+    CHECK(fx_count(EV_CLICK, -1) == 8u && fx_count(EV_STEP, -1) == 0u && core_count_beat(&F_core) == 1u);
+    core_play(&F_core);                                 /* PLAY again during it: stopped */
+    fx_run(GROOVE_BLOCK, GROOVE_BLOCK);
+    CHECK(!F_core.seq.tp.playing && !F_core.seq.counting && core_count_beat(&F_core) == 0u);
+    fx_reset();
+    core_play(&F_core);
+    fx_run(GROOVE_BLOCK, GROOVE_BLOCK);
+    CHECK(fx_count(EV_STEP, -1) == 1u && fx_nth(EV_STEP, -1, 0)->t == 0u && fx_count(EV_CLICK, -1) == 0u);
+    fx_reset();
+    F_prj.rec.count_in = CI_OFF;
+    core_set_rec(&F_core, 1);
+    core_play(&F_core);
+    fx_run(GROOVE_BLOCK, GROOVE_BLOCK);
+    CHECK(fx_count(EV_STEP, -1) == 1u && !F_core.seq.counting && fx_count(EV_CLICK, -1) == 1u);
+    fx_reset();
+    F_prj.clock = CLOCK_EXT;
+    core_set_rec(&F_core, 1);
+    core_play(&F_core);
+    CHECK(F_core.seq.tp.req_pre == 0u);
+}
+
+/* the click: an output of its own after the master chain; never a note, a MIDI message or a step */
+static void click(void)
+{
+    uint32_t nmidi, sz, k;
+    for (k = 0; k < 2u; k++) {
+        fx_reset();
+        F_prj.rec.click = k ? CK_ALWAYS : CK_OFF;
+        fx_trig(7, 0, 100);                            /* track 8: MIDI */
+        fx_trig(7, 4, 100);
+        sz = (uint32_t)pattern_packed_size(fx_pat());
+        fx_play();
+        mix_meter_reset(&F_core.mix);
+        if (k) {
+            CHECK(render((uint32_t)(8.5f * fx_spp())) > 0.05f);   /* heard */
+            CHECK(F_core.mix.click.hits == 3u && F_core.mix.click.peak > 0.05f && F_core.mix.out_peak == 0.0f);
+            CHECK(F_nmidi == nmidi && F_core.int_notes == 0u && (uint32_t)pattern_packed_size(fx_pat()) == sz);
+        } else {
+            CHECK(render((uint32_t)(8.5f * fx_spp())) == 0.0f && F_core.mix.click.hits == 0u);
+            nmidi = F_nmidi;
+        }
+    }
+    /* REC ONLY: with REC armed */
+    fx_reset();
+    fx_play();
+    render(GROOVE_BLOCK);
+    CHECK(F_core.mix.click.hits == 0u);
+    core_set_rec(&F_core, 1);
+    render((uint32_t)(4.5f * fx_spp()));
+    CHECK(F_core.mix.click.hits == 1u);
+}
+
+/* quantize after the fact: the grid + strength on every lane of a kit track, then UNDO */
+static void quantize(void)
+{
+    pattern_t *p;
+    uint32_t l0;
+    uint8_t held[1] = {9};
+    fx_reset();
+    p = fx_pat();
+    l0 = project_lane0(&F_prj, 0);
+    fx_trig(l0, 1, 100);
+    fx_trig(l0 + 3u, 9, 100);
+    fx_trig(1, 5, 100);                                /* another track's: untouched */
+    core_lock_set(&F_core, l0 + 3u, 9, KP_LEVEL, 50);
+    F_prj.quant = QG_OFF;
+    CHECK(core_quantize(&F_core, 0, 0, 0) == -1);
+    F_prj.quant = QG_4;
+    core_undo_mark(&F_core);
+    CHECK(core_quantize(&F_core, 0, 0, 0) == 2);
+    CHECK((pattern_step(p, l0, 0)->flags & SF_TRIG) && (pattern_step(p, l0 + 3u, 8)->flags & SF_TRIG));
+    CHECK(pattern_lock_find(p, l0 + 3u, 8, KP_LEVEL) >= 0 && (pattern_step(p, 1, 5)->flags & SF_TRIG));
+    CHECK(core_undo(&F_core) == 0);
+    CHECK((pattern_step(p, l0, 1)->flags & SF_TRIG) && (pattern_step(p, l0 + 3u, 9)->flags & SF_TRIG));
+    CHECK(!(pattern_step(p, l0, 0)->flags & SF_TRIG) && pattern_lock_find(p, l0 + 3u, 9, KP_LEVEL) >= 0);
+    /* held steps only: step 10 moves, step 2 stays */
+    CHECK(core_quantize(&F_core, 0, held, 1) == 1);
+    CHECK((pattern_step(p, l0, 1)->flags & SF_TRIG) && (pattern_step(p, l0 + 3u, 8)->flags & SF_TRIG));
+}
+
 void test_core(void)
 {
     midi_out();
@@ -196,4 +322,7 @@ void test_core(void)
     patterns();
     edits();
     record();
+    countin();
+    click();
+    quantize();
 }

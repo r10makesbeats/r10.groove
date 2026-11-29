@@ -16,14 +16,20 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead): no migration before 1.0. Keep the bank the last field (a save
- * writes the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 2u            /* 2: the FX state (project_fx_t), the patterns' step-FX lane */
-#define PROJECT_BYTES 27280u          /* sizeof (project_t) at PROJECT_VERSION */
+ * refused cleanly (the factory project loads instead), except version 2, which store/projfile.c migrates (it lacks
+ * only project_rec_t). Keep the bank the last field (a save writes the struct up to the bank's used bytes). */
+#define PROJECT_VERSION 3u            /* 3: live record's settings (project_rec_t); 2: the FX state, the step-FX lane */
+#define PROJECT_BYTES 27284u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
 enum { CLOCK_INT, CLOCK_EXT };                 /* the tempo: our own, or MIDI clock in */
+/* live record (docs/DESIGN.md § Live record): the quantise grid (project_t.quant; version 2's 1 / 0 read as 1/16 /
+ * OFF), the count-in, the click */
+enum { QG_OFF, QG_16, QG_8, QG_4, QG_COUNT };
+enum { CI_OFF, CI_1BAR, CI_2BARS, CI_COUNT };
+enum { CK_OFF, CK_REC, CK_ALWAYS, CK_COUNT };
+#define QG_STEPS(g) ((g) == QG_4 ? 4u : (g) == QG_8 ? 2u : (g) == QG_16 ? 1u : 0u)   /* steps between grid points */
 
 typedef struct {
     uint8_t engine;                   /* engine_id_t */
@@ -54,6 +60,13 @@ typedef struct {
     uint8_t rsv;
 } project_fx_t;
 
+typedef struct {                      /* live record's settings beside project_t.quant (the grid) */
+    uint8_t qstr;                     /* the quantise strength, 0..100 %: that share of the way to the grid */
+    uint8_t count_in;                 /* CI_*: bars of click before a recording starts from stopped */
+    uint8_t click;                    /* CK_*: the metronome: off, while recording, always */
+    uint8_t click_lvl;                /* its level, 0..100 % */
+} project_rec_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -62,7 +75,7 @@ typedef struct {
     uint8_t scale, root;              /* in-key: SCALE_* (SCALE_OFF: chromatic) and its root 0..11 */
     uint8_t clock;                    /* CLOCK_* */
     uint8_t clock_out;                /* send MIDI clock (and start / stop) while it runs on its own */
-    uint8_t quant;                    /* live record quantise: 1 to the step, 0 with micro-timing */
+    uint8_t quant;                    /* live record's quantise grid: QG_* (QG_OFF: the micro-timing as played) */
     uint8_t pattern;                  /* the pattern playing */
     uint8_t mute, solo;               /* the mutes and solos (seq_t's) as saved: a bit per track */
     uint8_t rsv;
@@ -70,6 +83,7 @@ typedef struct {
     track_t trk[GROOVE_TRACKS];
     ksound_t ks[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS];
     project_fx_t fx;
+    project_rec_t rec;
     uint16_t bank_len[GROOVE_PATTERNS];
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
@@ -98,6 +112,7 @@ void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t m
 /* an insert slot's type (slot 0 / 1 of a track; track GROOVE_TRACKS: the master's): the type and its defaults */
 void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t type);
 void project_fx_defaults(project_t *p);   /* the sends', the master's and the punch-in target's defaults */
+void project_rec_defaults(project_t *p);  /* live record's: 1/16 at 100 %, a bar of count-in, click when recording */
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
 int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */

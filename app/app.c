@@ -484,6 +484,14 @@ void app_ui_init(void)
     ui.redraw_all = 1;
 }
 
+static void copy_n(char *d, const char *s, uint32_t max)   /* up to max - 1 characters, 0-terminated */
+{
+    uint32_t i;
+    for (i = 0; i + 1u < max && s && s[i]; i++)
+        d[i] = s[i];
+    d[i] = 0;
+}
+
 static void copy8(char *d, const char *s)
 {
     uint32_t i;
@@ -575,6 +583,12 @@ static void grv_view_main(screen_view_t *v)
         return;
     }
     vn = grv_voices(t, l->notes, &l->hits);
+    if (core_count_beat(&core)) {     /* the count-in over the page (the keys still play, the knobs still turn) */
+        m->kind = GRV_MK_COUNT;
+        m->u.count.left = (uint8_t)core_count_beat(&core);
+        m->u.count.beats = (uint8_t)(prj.rec.count_in * 4u);
+        return;
+    }
     if (!nav.fx_held)
         grv_fx_at = 0;
     else if (!grv_fx_at)
@@ -719,6 +733,8 @@ static void grv_view_main(screen_view_t *v)
         m->u.glo.eq[3] = (int16_t)params_phys(&FXM_PARAMS[MST_MFREQ], prj.fx.mst[MST_MFREQ]);
         m->u.glo.thresh = prj.fx.mst[MST_THRESH], m->u.glo.ratio = prj.fx.mst[MST_RATIO];
         m->u.glo.ceil = prj.fx.mst[MST_CEIL];
+        m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr, m->u.glo.cin = prj.rec.count_in;
+        m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl;
         if (m->bank >= 3u)
             l->hits = 0;
         break;
@@ -816,8 +832,8 @@ static void view(screen_view_t *v)
     /* knobs */
     nav_cells(&nav, cells);
     for (i = 0; i < 4u; i++) {
-        copy8(v->knobs.label[i], cells[i].label);
-        copy8(v->knobs.value[i], cells[i].value);
+        copy_n(v->knobs.label[i], cells[i].label, sizeof v->knobs.label[i]);
+        copy_n(v->knobs.value[i], cells[i].value, sizeof v->knobs.value[i]);
         v->knobs.used[i] = cells[i].used;
         v->knobs.locked[i] = cells[i].locked;
         v->knobs.unit[i] = cells[i].unit;
@@ -929,6 +945,10 @@ int app_expect(const char *what, int *got)
         *got = (int)jstore_used(&grv_prj_js);
     else if (!strcmp(what, "pre_used"))        /* a bit per engine with a user preset bank */
         *got = (int)jstore_used(&grv_pre_js);
+    else if (!strcmp(what, "count"))           /* a count-in's beats left (0: none) */
+        *got = (int32_t)core_count_beat(&core);
+    else if (!strcmp(what, "clickhits"))       /* metronome clicks begun since boot */
+        *got = (int32_t)core.mix.click.hits;
     else if (!strcmp(what, "mode"))            /* nav's NM_* */
         *got = nav.mode;
     else if (!strcmp(what, "preset"))          /* the track's place in its preset list, -1 none */

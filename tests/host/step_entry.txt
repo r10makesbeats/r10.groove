@@ -18,7 +18,7 @@ tapkey b6
 release HOME
 wait 40
 expect trig1 0
-# four steps: 1 5 9 13, step 5 softer
+# four steps: 1 5 9 13 (a tap: full velocity, however soft the key)
 tapkey w0 110
 wait 40
 tapkey w4 50
@@ -32,7 +32,7 @@ expect trig5 1
 expect trig9 1
 expect trig13 1
 expect trig2 0
-expect vel5 50
+expect vel5 127
 # a second tap takes a trig off, a third puts it back
 tapkey w12
 wait 40

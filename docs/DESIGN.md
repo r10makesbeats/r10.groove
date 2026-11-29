@@ -168,10 +168,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Per step: accent (+20 velocity on MIDI, louder on the voices), velocity, note length (1/8 step to 16 steps).
 - P-locks apply from their trig until the lane's next trig. On a KIT track a lock lives on the sound's lane, so a
   lock of a track parameter (VOL, a filter) acts on that sound's voices only.
-- Live record (REC), quantize on or off (GLOBAL QUANT): a played note lands on the nearest step of the track playing
-  (off: with its micro-timing); notes on the same step in one pass build a chord; the note's held time is its
-  length. Knob moves on a parameter page while recording are written as p-locks on the step playing. MIDI notes in
-  record the same way.
+- Live record (REC, § Live record below): a played note lands where it was played in the track's loop, moved toward
+  the QUANT grid by STRENGTH; notes on the same step in one pass build a chord; the note's held time is its length.
+  Knob moves on a parameter page while recording are written as p-locks on the step playing. MIDI notes in record
+  the same way.
 - Tap tempo; copy / paste of a step, a page (all of a track's lanes) or a pattern; one level of undo (the last edit
   gesture of the pattern: a tap, a knob turn while steps are held, a paste, a double, a clear of a track or of the
   whole pattern; sound edits are not
@@ -189,6 +189,37 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Timing: the transport counts 16ths in samples inside the render and reports every step boundary as a frame offset
   in the block (`app/src/seq/transport.c`), so triggers, swing and micro-timing land on exact frames. Tempo changes
   keep the phase of the step in progress.
+
+### Live record
+
+- **Count-in.** PLAY from stopped with REC armed (`core_play` reads `seq.rec`, which nav keeps in step with its REC)
+  asks the transport for `req_pre` = COUNT-IN bars x 16 steps (a bar: 4 beats of 4 steps) with the start. The seq
+  puts step 0 that many steps ahead (`seq.next`), queues the count-in's clicks on its beats and publishes
+  `counting` and `cnt_at` (the downbeat's frame) until step 0's EV_STEP is handed out. MIDI clock out's START goes
+  with step 0. With an EXT clock there is no count-in (PLAY waits for the clock; `req_pre` stays 0). REC pressed
+  while playing punches in at once. The screen shows the beats left (`core_count_beat`) as a big digit over the page,
+  the bar's beats under it.
+- **Where a note lands.** `rec_tick` (core.c) gives the time played in 1/24-step ticks of the track's loop. During a
+  count-in only its last half step counts: a note there is early for step 0 (a negative tick, at most 11 early);
+  earlier ones are heard (live) but not recorded. Then `quant_tick` moves it STRENGTH % of the way to the nearest
+  point of the grid (QUANT: OFF, 1/16, 1/8, 1/4 = every 1, 2, 4 steps; the loop's end, the next step 0, is a grid
+  point too, so odd lengths snap to their downbeat; a tie goes to the earlier point), and `quant_split` makes it a
+  step (wrapped at the track's length) + micro (-11..+12, a micro past +12 is the next step, early). OFF keeps the
+  micro-timing as played; 1/16 at 100 % is the old QUANT ON. A note recorded behind the seq's lookahead (half a step)
+  plays from the next pass (it sounded live this one).
+- **QUANTIZE after the fact** (HOME + black 10, `core_quantize` under the lock hook): the same maths on the track's
+  trigs already there (every lane of a KIT; only the held steps if any), each with its step data, notes and p-locks
+  (`pattern_quantize`: the lane's pool entries rewritten, then sorted again). Two on one step: the louder stays (a
+  tie: the one already there) and the other goes with its locks. An undo snapshot first; again pulls closer. With
+  QUANT OFF it says QUANT OFF and does nothing.
+- **The click** (CLICK OFF / REC ONLY / ALWAYS, LEVEL): EV_CLICK every 4th step from the start (pid 1 on a bar's
+  first beat, from the count-in on), queued by the seq while the setting says so (REC ONLY: `seq.rec`); with CLICK
+  OFF the count-in is silent. `dispatch` hands it to `mix_click` only: never a voice, a MIDI message or a step.
+  `click_run` adds a sine blip (a rotating phasor, 2 kHz accented / 1 kHz, a ~55 ms decay, LEVEL squared) to the
+  output after the master chain and its meter: no FX, no limiter. Fixed state in `mix_t`, nothing allocated; it runs
+  only while sounding (tens of ms a beat), so its cost is not benched.
+- **The settings** live in the project (saved with the song, beside QUANT): `project_t.quant` (QG_*) and
+  `project_rec_t` (STRENGTH, COUNT-IN, CLICK, LEVEL), GLO's REC and CLICK banks.
 
 ## Kit track
 
@@ -514,7 +545,8 @@ The control map is a state machine apart from the hardware (`app/src/ctl/nav.c`)
 panel.
 
 - White keys = steps 1-16 of the page (SEQ lit: step entry); OCT- / OCT+ page through steps 1-64 within the
-  track's length. A tap toggles a trig (at the key's velocity); a held step takes knob turns (below).
+  track's length. A tap toggles a trig (at velocity 127: softer hits and ghost notes come from VEL or a p-lock);
+  a held step takes knob turns (below). Live record keeps the played velocity.
 - SEQ toggles the keys between step entry and playing notes. In play mode OCT- / OCT+ shift the octave (+-3), a
   melodic track's 27 keys are notes from F3, and a KIT's black keys (and white keys 1-11) play its sounds.
 - On KIT tracks the black keys select the sound and play it at the key's velocity (in step entry an audition,
@@ -524,8 +556,9 @@ panel.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
   LEVEL PAN, then SEND A B); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
-  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI (CHAN QUANT CLOCK CLK OUT), GLOBAL (BPM
-  SWING SCALE ROOT); EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = chord / arp (NOTE 1-4,
+  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM
+  SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL), then the master's 7;
+  EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = chord / arp (NOTE 1-4,
   ARP RATE; melodic tracks). EDIT and ARP act on the held steps, else on the selected step (the last one touched).
   A slot with nothing registered shows "--".
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
@@ -541,14 +574,16 @@ panel.
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
   (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
-  lengths and swings stay; UNDO brings it back); K1 BPM, K2 SWING, K3 PATTERN, K4 the track's LEN.
+  lengths and swings stay; UNDO brings it back), 10 QUANTIZE (the track's trigs, or the held steps, to the QUANT
+  grid by STRENGTH: § Live record); K1 BPM, K2 SWING, K3 PATTERN, K4 the track's LEN.
 - LEDs (three levels: bright, the middle one, dim): in step entry the playhead and held steps bright, the page's
   trigs at the middle level, trigs with p-locks dim, steps past the length dark; the selected kit sound bright and
   the sounds with trigs on the page dim; the page's button; OCT- / OCT+ when there is a page or an octave that way;
   PLAY green while playing, red while playing with REC armed; REC, SEQ, HOME while held, SAVE while the project has
   unsaved changes. In the HOME layer: unmuted tracks bright, muted dim, solos bright, the function keys dim, FILL
   bright when on. While FX is held: the punch-ins sounding bright, the others dim.
-- PLAY starts and stops (EXT clock: the clock does). REC arms live record.
+- PLAY starts and stops (EXT clock: the clock does). REC arms live record; PLAY from stopped with REC armed counts
+  in first (§ Live record); REC while playing punches in at once.
 
 ## UI
 
@@ -655,14 +690,18 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - The format is `project_t`'s bytes as they are (magic "1GRP", `PROJECT_VERSION`, `size` = sizeof), up to the
   bank's used bytes; the bank is the last field. Everything is saved: the 16 patterns (the playing one packed back
   first, `core_commit`), each track's engine, output and all 112 base values (sound, chain, LFOs, inserts, mixer), the
-  kit sounds, tempo, swing, scale and root, clock settings, quantise, the pattern playing, the mutes and solos.
+  kit sounds, tempo, swing, scale and root, clock settings, live record's (quantise grid and strength, count-in,
+  click), the pattern playing, the mutes and solos.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
-  before it copies anything (another version: OLD PROJECT, nothing changes), then `project_valid` and
+  before it copies anything (another version, version 2 apart: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
   (`project_defaults` + the starter beat), never a crash.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 3: `project_rec_t rec` (4 B: STRENGTH, COUNT-IN, CLICK, LEVEL) after `fx`; `quant` became the
+  grid (QG_*). A version 2 project still loads (`projfile_read` moves its bytes after `fx` up 4 and sets the rec
+  defaults): its quant 1 / 0 reads as 1/16 / OFF (the same numbers) at 100 %.
 - Growing `project_t`: change `PROJECT_VERSION` and `PROJECT_BYTES` together in
   `seq/project.h`, the one place. `store/projfile.c` fails the build when `sizeof (project_t) != PROJECT_BYTES` or
   the bank is not last or the biggest project no longer fits a region; `tests/unit/test_store.c` pins the field

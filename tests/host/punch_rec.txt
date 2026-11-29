@@ -1,8 +1,8 @@
 # REC-record a punch-in (FX held, white 2: TAPE STOP) into the step-FX lane while playing; the next pass plays it
-# back from the lane; FX + black 7 clears the lane
+# back from the lane; FX + black 7 clears the lane (PLAY, then REC: a punch-in at once, no count-in)
 wait 600
-tap REC
 tap PLAY
+tap REC
 wait 600
 press FX
 key w1 down

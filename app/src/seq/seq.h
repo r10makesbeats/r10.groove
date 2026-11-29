@@ -15,7 +15,10 @@
  * queued pattern takes over there. Probability uses a xorshift generator seeded from the project at every start, so
  * a run is repeatable. MIDI clock: with the project's clock on EXT, steps advance on the clock in (24 ppqn: 6 a
  * step), the tempo measured from it; on INT the seq sends clock out (EV_CLOCK, 6 a step) when the project says so.
- * P-locks: a trig's locks apply from its time until the lane's next trig (seq_value gives the live value). */
+ * P-locks: a trig's locks apply from its time until the lane's next trig (seq_value gives the live value).
+ * Count-in (INT clock): a start with tp.req_pre steps puts step 0 that far ahead, the count-in's clicks queued on its
+ * beats; counting is published until step 0 sounds. The click: EV_CLICK on every 4th step from the start (pid 1 on
+ * a bar's first beat), while the project's CLICK says so (CK_ALWAYS, or CK_REC with rec set); never a note. */
 #pragma once
 #include <stdint.h>
 #include "../groove.h"
@@ -27,7 +30,7 @@
 #define SEQ_ACT 16u                   /* locks live at once per lane */
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
 
-enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_START, EV_STOP, EV_CONTINUE };
+enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_START, EV_STOP, EV_CONTINUE, EV_CLICK };
 
 typedef struct {
     int32_t at;                       /* frames from the block start (the out list: 0..n-1) */
@@ -70,9 +73,12 @@ typedef struct {
     volatile uint32_t drops;          /* events refused for a full queue (should stay 0) */
     volatile uint32_t notes_on;       /* note-ons handed out (tests) */
     volatile float ext_bpm;           /* EXT: the tempo of the clock in, 0 not known */
+    volatile uint8_t counting;        /* a count-in runs: step 0 sounds at frame cnt_at */
+    volatile uint32_t cnt_at;
     /* requests (the main loop writes, single writer each) */
     volatile uint8_t queue_gen, queue_on;   /* queue_on and a new gen: the other slot takes over at the end */
     volatile uint8_t fill, mute, solo;      /* the fill condition; mute and solo bit per track */
+    volatile uint8_t rec;                   /* REC is armed (CK_REC's click) */
     volatile uint8_t live_w;
     volatile uint32_t live[SEQ_LIVE];
 } seq_t;

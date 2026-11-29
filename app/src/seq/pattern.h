@@ -132,6 +132,20 @@ uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uin
 /* double a track: its lanes' steps 0..len-1 again at len..2len-1 (locks too), len x 2. 0: already over 32 */
 int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t nlanes);
 
+/* quantise (docs/DESIGN.md § Live record). Times are 1/24-step ticks in a track's loop of len steps (step * 24 +
+ * micro; negative: before step 0, a count-in's last half step). quant_tick moves a tick strength % (0..100) of the
+ * way to the nearest grid point, grid steps apart (0: none, the tick as it is); the loop's end (the next step 0) is a
+ * grid point too, so odd lengths snap to their downbeat; a tie goes to the earlier point. quant_split makes a tick a
+ * step (wrapped into 0..len-1) and its micro (-11..+12, the way live record splits it) */
+#define QUANT_TICKS 24
+int32_t quant_tick(int32_t tick, uint32_t len, uint32_t grid, uint32_t strength);
+uint32_t quant_split(int32_t tick, uint32_t len, int32_t *micro);
+/* quantise a lane's trigs (steps 0..len-1; sel: a flag per step to move, NULL all of them): each moves with its
+ * notes, step data and p-locks. Two on one step: the louder stays (a tie: the one already there), the other goes
+ * with its locks. The lock pool moves: under the lock hook. Returns the trigs that moved */
+uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8_t *sel, uint32_t grid,
+                          uint32_t strength);
+
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 

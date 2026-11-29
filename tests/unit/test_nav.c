@@ -75,6 +75,7 @@ void test_nav(void)
     }
     tapk(W[4]);
     CHECK((p->kit[0][1][4].flags & SF_TRIG) && !(p->kit[0][0][4].flags & SF_TRIG));
+    CHECK(p->kit[0][1][4].vel == 127u);                /* a tapped trig: full velocity, whatever the key's */
     /* the LEDs: the trig lit (the middle level), the selected sound bright */
     nav_leds(&N, &l);
     CHECK((l.mid_keys >> W[4] & 1u) && !(l.dim_keys >> W[4] & 1u) && (l.keys >> BK[1] & 1u) && (l.btn >> B_SEQ & 1u) && (l.btn >> B_SEL & 1u));
@@ -166,6 +167,38 @@ void test_nav(void)
     release(B_HOME);
     CHECK(kit_trigs(p, 0) == 2u && (p->mel[1][3].flags & SF_TRIG) && pattern_sfx_count(p) == 1u);
     CHECK(lock_value(p->lock[pattern_lock_find(p, kl + 1u, 4, PID_DRUM)]) == 5);
+    /* QUANTIZE (HOME + black 10): OFF says so and does nothing; on 1/4 the snare's step 7 goes to step 5, where the
+     * louder trig stays; UNDO brings it back */
+    F_prj.quant = QG_OFF;
+    press(B_HOME);
+    tapk(BK[HK_QUANT]);
+    release(B_HOME);
+    CHECK(streq(N.msg[0], "QUANT OFF") && (p->kit[0][1][6].flags & SF_TRIG));
+    F_prj.quant = QG_4;
+    N.dirty = 0;
+    press(B_HOME);
+    tapk(BK[HK_QUANT]);
+    release(B_HOME);
+    CHECK(streq(N.msg[0], "QUANTIZE") && streq(N.msg[1], "1/4") && N.dirty);
+    CHECK(!(p->kit[0][1][6].flags & SF_TRIG) && (p->kit[0][1][4].flags & SF_TRIG) && p->kit[0][1][4].vel == 127u);
+    press(B_HOME);
+    tapk(BK[HK_UNDO]);
+    release(B_HOME);
+    CHECK((p->kit[0][1][6].flags & SF_TRIG) && (p->kit[0][1][4].flags & SF_TRIG));
+    /* a held step only: step 7 (alone) moves; letting it go after does not toggle it */
+    p->kit[0][1][4].flags = (uint8_t)(p->kit[0][1][4].flags & ~SF_TRIG);
+    nav_key(&N, W[6], 1, 100, ms += 50);
+    press(B_HOME);
+    tapk(BK[HK_QUANT]);
+    release(B_HOME);
+    nav_key(&N, W[6], 0, 0, ms += 50);
+    CHECK((p->kit[0][1][4].flags & SF_TRIG) && !(p->kit[0][1][6].flags & SF_TRIG));
+    press(B_HOME);
+    tapk(BK[HK_UNDO]);
+    release(B_HOME);
+    p->kit[0][1][4].flags |= SF_TRIG;
+    CHECK((p->kit[0][1][6].flags & SF_TRIG) && (p->kit[0][1][4].flags & SF_TRIG));
+    F_prj.quant = QG_16;
     p->trk[1].len = 16;                                /* (back as it was for what follows) */
     p->trk[1].swing = 0;
     pattern_sfx_clear(p);
@@ -247,9 +280,9 @@ void test_nav(void)
         CHECK(F_prj.trk[2].note == 72u);
         nav_key(&N, 7, 0, 0, ms += 10);
     }
-    /* REC + playing: a played note lands on the step playing */
-    tapb(B_REC);
+    /* REC + playing: a played note lands on the step playing (REC pressed while playing: at once, no count-in) */
     tapb(B_PLAY);
+    tapb(B_REC);
     seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
     CHECK(F_core.seq.tp.playing && N.rec);
     nav_leds(&N, &l);                  /* PLAY: red while recording, green while only playing */
@@ -269,6 +302,29 @@ void test_nav(void)
     tapb(B_SEL);
     nav_turn(&N, EN_K1, 2);
     CHECK(pattern_lock_find(fx_pat(), 2, 0, PID_ENGINE) >= 0);
+    /* GLO's REC and CLICK banks: QUANT (a picklist: 4 choices), STRENGTH, COUNT-IN; CLICK, LEVEL */
+    tapb(B_GLO);
+    while (N.bank[PAGE_GLO] != 4u)
+        tapb(B_GLO);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "QUANT") && streq(c[0].value, "1/16") && streq(c[1].label, "STRENGTH"));
+    CHECK(streq(c[1].value, "100%") && streq(c[2].label, "COUNT-IN") && streq(c[2].value, "1 BAR") && !c[3].used);
+    nav_turn(&N, EN_K1, 2);
+    nav_turn(&N, EN_K2, -40);
+    nav_turn(&N, EN_K3, 1);
+    {
+        nav_pick_t pk;
+        nav_pick(&N, &pk);
+        CHECK(pk.n == 4u && pk.sel == 3u && streq(pk.item[3], "1/4") && streq(pk.title, "QUANT"));
+    }
+    CHECK(F_prj.quant == QG_4 && F_prj.rec.qstr == 60u && F_prj.rec.count_in == CI_2BARS);
+    tapb(B_GLO);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "CLICK") && streq(c[0].value, "REC ONLY") && streq(c[1].label, "LEVEL"));
+    nav_turn(&N, EN_K1, 5);
+    nav_turn(&N, EN_K2, 100);
+    CHECK(F_prj.rec.click == CK_ALWAYS && F_prj.rec.click_lvl == 100u);
+    project_rec_defaults(&F_prj);
     /* step entry on the kit, REC on and playing: a black key auditions its sound and records nothing */
     nav_turn(&N, EN_ALGO, -2);
     tapb(B_SEQ);

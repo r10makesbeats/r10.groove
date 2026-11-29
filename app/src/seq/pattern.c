@@ -327,6 +327,120 @@ int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t 
 }
 
 /* ---------------------------------------------------------------- packing --- */
+/* --------------------------------------------------------------- quantise --- */
+static int32_t floor_div(int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+int32_t quant_tick(int32_t tick, uint32_t len, uint32_t grid, uint32_t strength)
+{
+    int32_t g = (int32_t)grid * QUANT_TICKS, end = (int32_t)(len ? len : 16u) * QUANT_TICKS, at, d;
+    if (!g)
+        return tick;
+    at = floor_div(tick + g / 2 - 1, g) * g;      /* the nearest grid point, a tie to the earlier one */
+    if (end - tick < (tick > at ? tick - at : at - tick))
+        at = end;                                 /* nearer the loop's end: the next step 0 */
+    d = (at - tick) * (int32_t)(strength > 100u ? 100u : strength);
+    return tick + (d >= 0 ? d + 50 : d - 50) / 100;
+}
+
+uint32_t quant_split(int32_t tick, uint32_t len, int32_t *micro)
+{
+    int32_t step = floor_div(tick, QUANT_TICKS), m = tick - step * QUANT_TICKS, l = (int32_t)(len ? len : 16u);
+    if (m > STEP_MICRO_MAX) {                     /* past half way: the next step, early */
+        step++;
+        m -= QUANT_TICKS;
+    }
+    *micro = m;
+    step %= l;
+    return (uint32_t)(step < 0 ? step + l : step);
+}
+
+uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8_t *sel, uint32_t grid,
+                          uint32_t strength)
+{
+    step_t src[GROOVE_MAX_STEPS];
+    uint8_t nt[GROOVE_MAX_STEPS][GROOVE_CHORD], dst[GROOVE_MAX_STEPS], from[GROOVE_MAX_STEPS], moving[GROOVE_MAX_STEPS];
+    int8_t mic[GROOVE_MAX_STEPS], map[GROOVE_MAX_STEPS];   /* map: where each step's locks go (-1: dropped) */
+    uint32_t s, i, k, moved = 0;
+    uint8_t *n;
+    if (lane >= GROOVE_LANES || !grid)
+        return 0;
+    len = len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len;
+    for (s = 0; s < GROOVE_MAX_STEPS; s++) {
+        map[s] = (int8_t)s;
+        from[s] = moving[s] = 0;
+    }
+    for (s = 0; s < len; s++) {       /* where each trig goes; the movers' steps emptied */
+        step_t *st = pattern_step(p, lane, s);
+        int32_t m;
+        if (!(st->flags & SF_TRIG) || (sel && !sel[s]))
+            continue;
+        dst[s] = (uint8_t)quant_split(quant_tick((int32_t)s * QUANT_TICKS + st->micro, len, grid, strength), len, &m);
+        mic[s] = (int8_t)m;
+        if (dst[s] == s && m == st->micro)
+            continue;                 /* already there */
+        moving[s] = 1;
+        src[s] = *st;
+        n = pattern_notes(p, lane, s);
+        for (k = 0; k < GROOVE_CHORD; k++)
+            nt[s][k] = n ? n[k] : 0;
+        step_default(st);
+        if (n)
+            notes_default(n);
+    }
+    for (s = 0; s < len; s++) {       /* each into place: on a trig the louder one stays */
+        uint32_t d;
+        step_t *st;
+        if (!moving[s])
+            continue;
+        d = dst[s];
+        st = pattern_step(p, lane, d);
+        if (st->flags & SF_TRIG) {
+            if (src[s].vel <= st->vel) {
+                map[s] = -1;          /* it lost: gone, with its locks */
+                continue;
+            }
+            if (from[d])
+                map[from[d] - 1u] = -1;   /* an earlier mover lost its place */
+            else
+                map[d] = -1;          /* the trig that stood there */
+        } else if (!from[d] && !moving[d]) {
+            map[d] = -1;              /* (locks left on an empty step: the note brings its own) */
+        }
+        *st = src[s];
+        st->micro = mic[s];
+        n = pattern_notes(p, lane, d);
+        if (n)
+            for (k = 0; k < GROOVE_CHORD; k++)
+                n[k] = nt[s][k];
+        from[d] = (uint8_t)(s + 1u);
+        map[s] = (int8_t)d;
+        moved++;
+    }
+    /* the locks follow their steps: rewritten or dropped, then the pool sorted again (insertion: it is short) */
+    for (i = 0, k = 0; i < p->nlock; i++) {
+        uint32_t e = p->lock[i];
+        if (LOCK_LANE(e) == lane) {
+            int32_t m = map[LOCK_STEP(e)];
+            if (m < 0)
+                continue;
+            e = LOCK_MAKE(lane, (uint32_t)m, LOCK_PID(e), lock_value(e));
+        }
+        p->lock[k++] = e;
+    }
+    for (i = k; i < p->nlock; i++)
+        p->lock[i] = 0;
+    p->nlock = (uint16_t)k;
+    for (i = 1; i < k; i++) {
+        uint32_t e = p->lock[i], j = i;
+        for (; j > 0 && LOCK_KEY(p->lock[j - 1u]) > LOCK_KEY(e); j--)
+            p->lock[j] = p->lock[j - 1u];
+        p->lock[j] = e;
+    }
+    for (s = 0; s < len; s++)
+        flag_locks(p, lane, s);
+    return moved;
+}
+
 /* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), 8 x ptrack_t, the lane mask (u32);
  * then per lane in the mask: 8 bytes of step mask, then each step in it (8 bytes, + 4 notes on a melodic lane);
  * then the locks, 4 bytes each (little-endian); then the step-FX entries, 5 bytes each (step, id, len, a, b) */

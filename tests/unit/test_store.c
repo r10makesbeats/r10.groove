@@ -164,14 +164,15 @@ static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 2: bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 2u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27280u);
+    /* the layout of PROJECT_VERSION 3: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 3u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27284u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 17u);
     CHECK(offsetof(project_t, seed) == 20u && offsetof(project_t, trk) == 24u && sizeof(track_t) == 232u);
     CHECK(offsetof(project_t, ks) == 1880u && sizeof(ksound_t) == 32u && offsetof(project_t, fx) == 2584u);
-    CHECK(sizeof(project_fx_t) == 88u && offsetof(project_t, bank_len) == 2672u);
-    CHECK(offsetof(project_t, bank) == 2704u && PROJFILE_HEAD_BYTES == 2704u);
+    CHECK(sizeof(project_fx_t) == 88u && offsetof(project_t, rec) == 2672u && sizeof(project_rec_t) == 4u);
+    CHECK(offsetof(project_t, quant) == 15u && offsetof(project_t, bank_len) == 2676u);
+    CHECK(offsetof(project_t, bank) == 2708u && PROJFILE_HEAD_BYTES == 2708u);
 
     busy_project();
     len = projfile_len(&F_prj);
@@ -229,6 +230,30 @@ static void test_projfile(void)
     memcpy(blob2, blob, len);
     blob2[offsetof(project_t, trk) + offsetof(track_t, engine)] = 99;
     CHECK(projfile_read(&P2, blob2, len) == -3);
+    /* version 2 (no project_rec_t: 4 bytes shorter from there on) migrates: its quant 1 -> 1/16, 0 -> OFF, at 100 %;
+     * the rest byte for byte, the live record's other settings their defaults */
+    {
+        uint32_t at = (uint32_t)offsetof(project_t, rec), q;
+        for (q = 0; q < 2u; q++) {
+            memcpy(blob2, blob, at);
+            memcpy(blob2 + at, blob + at + 4u, len - at - 4u);
+            blob2[offsetof(project_t, version)] = 2u, blob2[offsetof(project_t, version) + 1u] = 0;
+            blob2[offsetof(project_t, size)] = (uint8_t)(27280u & 255u);
+            blob2[offsetof(project_t, size) + 1u] = (uint8_t)(27280u >> 8);
+            blob2[offsetof(project_t, quant)] = (uint8_t)q;
+            CHECK(projfile_check(blob2, len - 4u) == 0 && projfile_check(blob2, len) == -1);
+            memset(&P2, 0x5A, sizeof P2);
+            CHECK(projfile_read(&P2, blob2, len - 4u) == 0);
+            CHECK(P2.version == PROJECT_VERSION && P2.size == sizeof P2 && P2.quant == (q ? QG_16 : QG_OFF));
+            CHECK(P2.rec.qstr == 100u && P2.rec.count_in == CI_1BAR && P2.rec.click == CK_REC);
+            CHECK(!memcmp(&P2.trk, &B1.trk, at - offsetof(project_t, trk)) && P2.bpm == B1.bpm);
+            CHECK(P2.seed == B1.seed && !memcmp(P2.bank_len, B1.bank_len, sizeof P2.bank_len));
+            CHECK(!memcmp(P2.bank, B1.bank, project_bank_used(&B1)));
+            CHECK(projfile_len(&P2) == len);
+        }
+        blob2[offsetof(project_t, size)]++;       /* a version 2 of another size: refused */
+        CHECK(projfile_check(blob2, len - 4u) == -2);
+    }
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);
     B2.trk[2].p[PID_FILTER] = 5000;

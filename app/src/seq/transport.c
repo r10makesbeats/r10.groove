@@ -23,6 +23,7 @@ void transport_init(transport_t *t, int32_t bpm)
     t->playing = 0;
     t->req_bpm = 0;
     t->req_play = 0;
+    t->req_pre = 0;
 }
 
 void transport_req_bpm(transport_t *t, int32_t bpm) { t->req_bpm = transport_clamp_bpm(bpm); }

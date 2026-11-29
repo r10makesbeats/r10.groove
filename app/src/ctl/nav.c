@@ -91,7 +91,7 @@ void nav_loaded(nav_t *n)
 /* ------------------------------------------------------------------ pages --- */
 uint32_t nav_banks(const nav_t *n)
 {
-    static const uint8_t BANKS[PAGE_COUNT] = {4, 6, 6, 9, 11, 2, 2};
+    static const uint8_t BANKS[PAGE_COUNT] = {4, 6, 6, 9, NAV_GLO_BANKS, 2, 2};
     return BANKS[n->page];
 }
 
@@ -105,11 +105,14 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_PARAM, KP_MODEL), SLOT(NV_PARAM, KP_LEVEL), SLOT(NV_PARAM, KP_PAN), NONE_},
         {SLOT(NV_PARAM, KP_SEND_A), SLOT(NV_PARAM, KP_SEND_B), NONE_, NONE_}};
 #define G_(g, i) SLOT(NV_FXG, FXG(g, i))
-    static const nav_slot_t GLO[11][4] = {
+    static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
         {SLOT(NV_PARAM, PID_VOL), SLOT(NV_PARAM, PID_PAN), SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B)},
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_SWING), SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE)},
-        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT)},
+        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), NONE_},
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
+        /* live record, the click */
+        {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
+        {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), NONE_, NONE_},
         /* the master: its two slots, then EQ, glue COMP, LIMITER */
         {G_(FXG_MINS1, 0), G_(FXG_MINS1, 1), G_(FXG_MINS1, 2), G_(FXG_MINS1, 3)},
         {G_(FXG_MINS1, 4), G_(FXG_MINS1, 5), G_(FXG_MINS1, 6), G_(FXG_MINS1, 7)},
@@ -156,7 +159,7 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         s.id = (uint8_t)(FIRST[n->page] + b * 4u + k);
         return s;
     case PAGE_GLO:
-        return GLO[b % 11u][k];
+        return GLO[b % NAV_GLO_BANKS][k];
     case PAGE_EDIT:
         return EDIT[b & 1u][k];
     case PAGE_ARP:
@@ -238,6 +241,13 @@ static const param_def_t *fxg_def(const nav_t *n, uint32_t id)
     default: return 0;
     }
 }
+
+static const char *const QUANT_NAMES[QG_COUNT] = {"OFF", "1/16", "1/8", "1/4"};
+static const char *const COUNTIN_NAMES[CI_COUNT] = {"OFF", "1 BAR", "2 BARS"};
+static const char *const CLICK_NAMES[CK_COUNT] = {"OFF", "REC ONLY", "ALWAYS"};
+/* QUANT is a project value, not a parameter: this only lends it the picklist */
+static const param_def_t QUANT_DEF = {"QUANT", 0, QG_COUNT - 1, QG_16, PF_ENUM, PC_LIN, 0, PF_NOLOCK, QUANT_NAMES,
+                                      0.0f, 0.0f};
 
 static void pick_show(nav_t *n, const param_def_t *d, int32_t v, int grouped)
 {
@@ -569,11 +579,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT",
                                              "NOTE 1", "NOTE 2", "NOTE 3", "NOTE 4", "ARP", "RATE"};
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN"};
-    static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT"};
+    static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
+                                               "STRENGTH", "COUNT-IN", "CLICK", "LEVEL"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
     uint32_t k;
-    char v[8];
+    char v[10];
     uint8_t steps[16];
     uint32_t nst = target_steps(n, steps);
     if (n->mode) {
@@ -681,9 +692,18 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_ROOT: copy_txt(v, ROOT_NAMES[P->root % 12u], 8); break;
             case GV_CLOCK: copy_txt(v, P->clock == CLOCK_EXT ? "EXT" : "INT", 8); break;
             case GV_CLKOUT: copy_txt(v, P->clock_out ? "ON" : "OFF", 8); break;
-            default: copy_txt(v, P->quant ? "ON" : "OFF", 8); break;
+            case GV_QUANT: copy_txt(v, QUANT_NAMES[P->quant < QG_COUNT ? P->quant : 0], 8); break;
+            case GV_QSTR:
+                params_int_text(P->rec.qstr, v);
+                copy_txt(v + (P->rec.qstr >= 100 ? 3 : P->rec.qstr >= 10 ? 2 : 1), "%", 2);
+                break;
+            case GV_COUNTIN: copy_txt(v, COUNTIN_NAMES[P->rec.count_in < CI_COUNT ? P->rec.count_in : 0], 10); break;
+            case GV_CLICK: copy_txt(v, CLICK_NAMES[P->rec.click < CK_COUNT ? P->rec.click : 0], 10); break;
+            default: params_int_text(P->rec.click_lvl, v); break;
             }
             cell(c, GLOBAL_LABEL[s.id], v, 1);
+            if (s.id == GV_QSTR || s.id == GV_CLICKLVL)   /* (the knob's LED bar) */
+                c->unit = (int16_t)((s.id == GV_QSTR ? P->rec.qstr : P->rec.click_lvl) * 256 / 100);
             break;
         case NV_HOME:
             switch (s.id) {
@@ -893,7 +913,14 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_ROOT: P->root = (uint8_t)((P->root + 12u + (uint32_t)(det % 12)) % 12u); break;
     case GV_CLOCK: P->clock = det > 0 ? CLOCK_EXT : CLOCK_INT; break;
     case GV_CLKOUT: P->clock_out = det > 0; break;
-    default: P->quant = det > 0; break;
+    case GV_QUANT:
+        P->quant = (uint8_t)clampi(P->quant + det, 0, QG_COUNT - 1);
+        pick_show(n, &QUANT_DEF, P->quant, 0);   /* (4 choices: the picklist) */
+        break;
+    case GV_QSTR: P->rec.qstr = (uint8_t)clampi(P->rec.qstr + det, 0, 100); break;
+    case GV_COUNTIN: P->rec.count_in = (uint8_t)clampi(P->rec.count_in + det, 0, CI_COUNT - 1); break;
+    case GV_CLICK: P->rec.click = (uint8_t)clampi(P->rec.click + det, 0, CK_COUNT - 1); break;
+    default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
 }
 
@@ -1020,6 +1047,7 @@ void nav_buttons(nav_t *n, uint32_t held)
                 break;
             case B_REC:
                 n->rec ^= 1u;
+                core_set_rec(c, n->rec);      /* (playing: a punch-in at once; stopped: PLAY counts in) */
                 say(n, n->rec ? "REC ON" : "REC OFF", "");
                 break;
             case B_SEQ:
@@ -1145,6 +1173,18 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
         core_clear_pattern(c);
         say(n, "CLEAR", "PATTERN");
         break;
+    case HK_QUANT:                    /* the grid + strength on the track (its held steps only, if any) */
+        if (!QG_STEPS(c->prj->quant)) {
+            say(n, "QUANT OFF", "");
+            break;
+        }
+        core_undo_mark(c);
+        core_quantize(c, n->track, steps, cnt);
+        if (cnt)
+            n->held_used = 1;         /* (the held steps were the target: letting them go toggles nothing) */
+        n->dirty = 1;
+        say(n, "QUANTIZE", QUANT_NAMES[c->prj->quant]);
+        break;
     case HK_FILL:
         c->seq.fill = (uint8_t)!c->seq.fill;
         say(n, c->seq.fill ? "FILL ON" : "FILL OFF", "");
@@ -1269,7 +1309,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         if (!n->held_used && !nav_home(n)) {   /* a tap (no knob turned meanwhile): the trig on / off */
             mark(n);
             n->dirty = 1;
-            core_step_toggle(c, n->track, nav_lane(n), step, n->key_vel[key]);
+            core_step_toggle(c, n->track, nav_lane(n), step, 127u);   /* (full: ghosts are set with VEL) */
         }
         if (!n->held)
             n->held_used = 0;
@@ -1289,6 +1329,7 @@ void nav_frame(nav_t *n)
     uint32_t note, vel;
     if (n->pick_left)
         n->pick_left--;
+    core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
     core_poll(c);
     while (core_take_midi_note(c, &note, &vel))   /* MIDI in already sounds (the render); here it records */
         if (vel && n->rec && c->seq.tp.playing) {
@@ -1334,7 +1375,7 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             if (c->seq.solo >> i & 1u)
                 o->keys |= 1u << WHITE[8 + i];
         }
-        for (i = 0; i <= HK_CLEAR_PAT; i++)
+        for (i = 0; i <= HK_QUANT; i++)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
             o->keys |= 1u << BLACK[HK_FILL];

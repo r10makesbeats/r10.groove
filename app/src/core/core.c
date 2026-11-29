@@ -156,7 +156,7 @@ void core_punch(core_t *c, uint32_t id, int on, int rec)
         c->mix.key_on |= bit;
         fxp_engage(&c->mix.pin, id, FXP_DEF_A[id], FXP_DEF_B[id]);
         c->sfx_at[id] = 0xFF;
-        if (rec && c->seq.tp.playing) {   /* into the lane: the depths, the length when it is let go */
+        if (rec && c->seq.tp.playing && !c->seq.counting) {   /* into the lane: the depths, its length when let go */
             uint32_t st = sfx_pos(c);
             sfx_t *e = &core_pat(c)->sfx[st];
             e->id = 0;                /* (the render reads id last: a half-written entry never plays) */
@@ -316,6 +316,9 @@ static void dispatch(core_t *c, const seq_ev_t *e)
         break;
     case EV_STOP:
         midi_rt(c, 0xFC);
+        break;
+    case EV_CLICK:                    /* the metronome: the mix's output only (no voice, no MIDI, no pattern) */
+        mix_click(c, (uint32_t)(e->at > 0 ? e->at : 0), e->pid);
         break;
     default:
         break;
@@ -646,7 +649,26 @@ int core_pick_pattern(core_t *c, uint32_t idx)
     return 1;
 }
 
-void core_play(core_t *c) { transport_req_toggle(&c->seq.tp); }
+void core_play(core_t *c)
+{
+    const project_t *P = c->prj;
+    /* from stopped with REC armed: the count-in first (INT clock only: an EXT clock's start is the clock's) */
+    int start = !(c->seq.tp.req_play ? c->seq.tp.req_play == 1u : c->seq.tp.playing);
+    c->seq.tp.req_pre = (uint8_t)(start && c->seq.rec && P->clock == CLOCK_INT && P->rec.count_in < CI_COUNT
+                                  ? P->rec.count_in * 16u : 0u);
+    transport_req_toggle(&c->seq.tp);
+}
+
+void core_set_rec(core_t *c, int on) { c->seq.rec = (uint8_t)(on != 0); }
+
+uint32_t core_count_beat(const core_t *c)
+{
+    float bt = 4.0f * seq_spp(&c->seq);
+    int32_t rem = (int32_t)(c->seq.cnt_at - c->seq.frames);
+    if (!c->seq.counting || !c->seq.tp.playing)
+        return 0;
+    return rem <= 1 ? 1u : (uint32_t)((float)(rem - 1) / bt) + 1u;
+}
 
 void core_set_bpm(core_t *c, int32_t bpm)
 {
@@ -819,43 +841,73 @@ void core_clear_pattern(core_t *c)
     U(c, f);
 }
 
+int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps)
+{
+    pattern_t *p = core_pat(c);
+    uint8_t sel[GROOVE_MAX_STEPS];
+    uint32_t grid = QG_STEPS(c->prj->quant), l, i, moved = 0, f, len = p->trk[track & 7u].len;
+    if (!grid)
+        return -1;
+    for (i = 0; i < GROOVE_MAX_STEPS; i++)
+        sel[i] = 0;
+    for (i = 0; i < nsteps; i++)
+        if (steps[i] < GROOVE_MAX_STEPS)
+            sel[steps[i]] = 1;
+    f = L(c);
+    for (l = 0; l < project_lanes(c->prj, track); l++)
+        moved += pattern_quantize(p, project_lane0(c->prj, track) + l, len, nsteps ? sel : 0, grid, c->prj->rec.qstr);
+    U(c, f);
+    return (int)moved;
+}
+
 void core_set_len(core_t *c, uint32_t track, uint32_t len)
 {
     core_pat(c)->trk[track & 7u].len = (uint8_t)(len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len);
 }
 
-/* where a note played now lands: the track's step and the offset in 1/24 steps (quantised: 0) */
-static uint32_t rec_pos(const core_t *c, uint32_t track, int32_t *micro)
+/* where a note played now is in the track's loop, in 1/24-step ticks (0: not to be recorded). During a count-in
+ * only its last half step counts: a note there is early for step 0 (a negative tick, at most 11 early) */
+static int rec_tick(const core_t *c, uint32_t track, int32_t *tick, uint32_t *len)
 {
     const pattern_t *p = c->slot[c->seq.now_slot & 1u];
-    uint32_t len = p->trk[track & 7u].len, step = c->seq.now_pstep;
-    float spp = seq_spp(&c->seq), frac = (float)c->seq.now_frames / (spp > 1.0f ? spp : 1.0f);
-    int32_t m = (int32_t)(frac * 24.0f + 0.5f);
-    if (m > STEP_MICRO_MAX) {         /* past half way: the next step, early */
-        step++;
-        m -= 24;
+    float spp = seq_spp(&c->seq), frac;
+    *len = p->trk[track & 7u].len ? p->trk[track & 7u].len : 16u;
+    if (!c->seq.tp.playing)
+        return 0;
+    spp = spp > 1.0f ? spp : 1.0f;
+    if (c->seq.counting) {
+        float rem = (float)(int32_t)(c->seq.cnt_at - c->seq.frames);
+        int32_t t;
+        if (rem > 0.5f * spp)
+            return 0;
+        t = -(int32_t)(rem * (float)QUANT_TICKS / spp + 0.5f);
+        *tick = t < 1 - STEP_MICRO_MAX ? 1 - STEP_MICRO_MAX : t;
+        return 1;
     }
-    *micro = c->prj->quant ? 0 : m;
-    return step % (len ? len : 16u);
+    frac = (float)c->seq.now_frames / spp;
+    *tick = (int32_t)(c->seq.now_pstep % *len) * QUANT_TICKS + (int32_t)(frac * (float)QUANT_TICKS + 0.5f);
+    return 1;
 }
 
 int core_rec_step(const core_t *c, uint32_t track)
 {
-    int32_t m;
-    if (!c->seq.tp.playing)
+    int32_t t, m;
+    uint32_t len;
+    if (!rec_tick(c, track, &t, &len))
         return -1;
-    return (int)rec_pos(c, track, &m);
+    return (int)quant_split(t, len, &m);
 }
 
 int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel)
 {
     pattern_t *p = core_pat(c);
-    int32_t micro;
-    uint32_t step, lane = core_lane(c, track, sound), k;
+    int32_t micro, tick;
+    uint32_t step, lane = core_lane(c, track, sound), k, len;
     step_t *st;
-    if (!c->seq.tp.playing)
+    if (!rec_tick(c, track, &tick, &len))
         return -1;
-    step = rec_pos(c, track, &micro);
+    tick = quant_tick(tick, len, QG_STEPS(c->prj->quant), c->prj->rec.qstr);
+    step = quant_split(tick, len, &micro);
     st = pattern_step(p, lane, step);
     if (lane < GROOVE_TRACKS) {
         uint8_t *n = pattern_notes(p, lane, step);

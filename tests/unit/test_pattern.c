@@ -149,4 +149,75 @@ void test_pattern(void)
     CHECK(pattern_double_track(&A, 1, 1, 1) == 0 && A.trk[1].len == 40);
     pattern_clear_lane(&A, 1);
     CHECK(!(A.mel[1][0].flags & SF_TRIG) && pattern_lock_count(&A, 1, -1) == 0u);
+
+    /* quantise: a tick (step * 24 + micro) strength % of the way to the nearest grid point; split back */
+    {
+        int32_t m;
+        CHECK(quant_tick(103, 16, 0, 100) == 103 && quant_tick(103, 16, 1, 0) == 103);   /* OFF, 0 %: as played */
+        CHECK(quant_tick(103, 16, 1, 100) == 96 && quant_tick(108, 16, 1, 100) == 96);   /* a tie: the earlier */
+        CHECK(quant_tick(109, 16, 1, 100) == 120);
+        CHECK(quant_tick(100, 16, 1, 50) == 98 && quant_tick(98, 16, 1, 50) == 97);     /* again: closer */
+        CHECK(quant_tick(72, 16, 2, 100) == 48 && quant_tick(73, 16, 2, 100) == 96);     /* 1/8 */
+        CHECK(quant_tick(40, 16, 4, 100) == 0 && quant_tick(50, 16, 4, 100) == 96);      /* 1/4 */
+        CHECK(quant_split(96, 16, &m) == 4u && m == 0);
+        CHECK(quant_split(100, 16, &m) == 4u && m == 4 && quant_split(108, 16, &m) == 4u && m == 12);
+        CHECK(quant_split(109, 16, &m) == 5u && m == -11);                              /* past half: early */
+        /* wrap at the length: the loop's end is the next step 0 */
+        CHECK(quant_split(quant_tick(15 * 24 + 14, 16, 1, 100), 16, &m) == 0u && m == 0);
+        CHECK(quant_split(15 * 24 + 14, 16, &m) == 0u && m == -10);
+        /* an odd length: 15 steps on 1/4, step 14 is nearer the downbeat (step 0 again) than step 12 */
+        CHECK(quant_tick(14 * 24, 15, 4, 100) == 360 && quant_split(360, 15, &m) == 0u && m == 0);
+        CHECK(quant_tick(13 * 24 + 4, 15, 4, 100) == 288);
+        /* 64 steps */
+        CHECK(quant_split(quant_tick(63 * 24 + 13, 64, 1, 100), 64, &m) == 0u && m == 0);
+        CHECK(quant_split(63 * 24 + 13, 64, &m) == 0u && m == -11);
+        CHECK(quant_split(63 * 24 + 12, 64, &m) == 63u && m == 12);
+        CHECK(quant_tick(63 * 24, 64, 4, 100) == 64 * 24);
+        CHECK(quant_tick(62 * 24, 64, 4, 100) == 60 * 24);   /* (a tie: the earlier point) */
+        /* before step 0 (a count-in's last half step): onto step 0 */
+        CHECK(quant_tick(-5, 16, 1, 100) == 0 && quant_split(-5, 16, &m) == 0u && m == -5);
+        CHECK(quant_tick(-6, 16, 1, 50) == -3);
+    }
+    /* a lane quantised: trigs move with their data, notes and locks; two on one step: the louder stays */
+    {
+        step_t *s0;
+        pattern_clear(&A);
+        A.trk[1].len = 16;
+        s0 = pattern_step(&A, 1, 1);                   /* step 2, 3 late: onto step 1 (1/4) with its lock and note */
+        s0->flags = SF_TRIG, s0->vel = 90, s0->micro = 3, s0->prob = 60;
+        A.note[1][1][0] = 64;
+        pattern_lock_set(&A, 1, 1, PID_FILTER, 11);
+        s0 = pattern_step(&A, 1, 0);                   /* step 1: a quieter trig there: it goes, with its lock */
+        s0->flags = SF_TRIG, s0->vel = 80;
+        pattern_lock_set(&A, 1, 0, PID_PAN, 5);
+        s0 = pattern_step(&A, 1, 2);                   /* step 3: to step 1 too (a tie goes early), quieter: gone */
+        s0->flags = SF_TRIG, s0->vel = 30;
+        pattern_lock_set(&A, 1, 2, PID_FILTER, 22);
+        s0 = pattern_step(&A, 1, 6);                   /* step 7: to step 9 (1/4: 8), a lock on the way */
+        s0->flags = SF_TRIG, s0->vel = 70, s0->micro = 1;
+        pattern_lock_set(&A, 1, 6, PID_FILTER, 33);
+        pattern_lock_set(&A, 2, 6, PID_FILTER, 44);    /* another lane's: stays */
+        CHECK(pattern_quantize(&A, 1, 16, 0, 4, 100) == 2u);
+        CHECK(A.mel[1][0].vel == 90 && A.mel[1][0].micro == 0 && A.mel[1][0].prob == 60 && A.note[1][0][0] == 64);
+        CHECK((A.mel[1][0].flags & SF_TRIG) && (A.mel[1][0].flags & SF_LOCKS));
+        CHECK(!(A.mel[1][1].flags & SF_TRIG) && !(A.mel[1][2].flags & SF_TRIG) && !(A.mel[1][6].flags & SF_TRIG));
+        CHECK((A.mel[1][8].flags & SF_TRIG) && A.mel[1][8].vel == 70 && A.mel[1][8].micro == 0);
+        CHECK(lock_value(A.lock[pattern_lock_find(&A, 1, 0, PID_FILTER)]) == 11);
+        CHECK(pattern_lock_find(&A, 1, 0, PID_PAN) < 0);
+        CHECK(lock_value(A.lock[pattern_lock_find(&A, 1, 8, PID_FILTER)]) == 33 && pattern_lock_count(&A, 1, -1) == 2u);
+        CHECK(pattern_lock_find(&A, 2, 6, PID_FILTER) >= 0 && A.nlock == 3u);
+        for (i = 1; i < A.nlock; i++)                  /* the pool still sorted */
+            CHECK(LOCK_KEY(A.lock[i - 1u]) < LOCK_KEY(A.lock[i]));
+        CHECK(pattern_quantize(&A, 1, 16, 0, 4, 100) == 0u && pattern_quantize(&A, 1, 16, 0, 0, 100) == 0u);
+        /* only the chosen steps; a half-way move */
+        pattern_clear(&A);
+        A.mel[3][5].flags = SF_TRIG, A.mel[3][5].vel = 100;
+        A.mel[3][9].flags = SF_TRIG, A.mel[3][9].vel = 100;
+        {
+            uint8_t sel[GROOVE_MAX_STEPS] = {0};
+            sel[9] = 1;
+            CHECK(pattern_quantize(&A, 3, 16, sel, 4, 50) == 1u);
+        }
+        CHECK((A.mel[3][5].flags & SF_TRIG) && (A.mel[3][8].flags & SF_TRIG) && A.mel[3][8].micro == 12);
+    }
 }

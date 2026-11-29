@@ -1,0 +1,31 @@
+# Record with a count-in (track 1, KIT, play keys): REC armed, PLAY from stopped: a bar of clicks while the screen
+# counts the beats down, then the pattern from step 1, recording. A low tom (black 6, an empty lane) hit in the
+# count-in's last half step lands on step 1; one played half way through the count-in is heard, not recorded.
+wait 600
+tap SEQ
+wait 30
+expect stepmode 0
+tap REC
+tap PLAY
+wait 200
+expect playing 1
+expect count 4
+expect clickhits 1
+shot count_in.png
+wait 800
+expect count 2
+tapkey b5 100
+wait 790
+expect count 1
+tapkey b5 110
+wait 200
+expect count 0
+expect clickhits 5
+expect sound 5
+expect trig1 1
+expect trig5 0
+expect trig9 0
+# PLAY stops; REC pressed while playing punches in at once (no count-in)
+tap PLAY
+wait 100
+expect playing 0

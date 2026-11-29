@@ -236,7 +236,7 @@ void project_defaults(project_t *p)
     p->scale = SCALE_OFF;
     p->clock = CLOCK_INT;
     p->clock_out = 1;
-    p->quant = 1;
+    project_rec_defaults(p);
     p->seed = 0x2F6B1D35u;
     for (t = 0; t < GROOVE_TRACKS; t++)   /* no kit slot taken before any engine is set */
         p->trk[t].kit = KIT_NONE;
@@ -257,12 +257,23 @@ void project_defaults(project_t *p)
         project_bank_put(p, i, empty, sizeof empty);
 }
 
+void project_rec_defaults(project_t *p)
+{
+    p->quant = QG_16;
+    p->rec.qstr = 100;
+    p->rec.count_in = CI_1BAR;
+    p->rec.click = CK_REC;
+    p->rec.click_lvl = 60;
+}
+
 int project_valid(const project_t *p)
 {
     uint32_t t, used = 0;
     if (p->magic != PROJECT_MAGIC || p->version != PROJECT_VERSION || p->bpm < GROOVE_BPM_MIN
         || p->bpm > GROOVE_BPM_MAX || p->swing < 50u || p->swing > 75u || p->scale >= SCALE_COUNT || p->root > 11u
-        || p->clock > CLOCK_EXT || p->pattern >= GROOVE_PATTERNS || project_bank_used(p) > GROOVE_BANK_BYTES)
+        || p->clock > CLOCK_EXT || p->pattern >= GROOVE_PATTERNS || project_bank_used(p) > GROOVE_BANK_BYTES
+        || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
+        || p->rec.click_lvl > 100u)
         return 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const track_t *k = &p->trk[t];

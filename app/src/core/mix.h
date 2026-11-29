@@ -10,7 +10,8 @@
  *                         └─> x SEND B ─> the REVERB bus
  *   DELAY, REVERB (100 % wet) ─> into the master sum
  *   master sum ─> [PUNCH-IN, target MASTER] ─> master INSERT 1 ─> INSERT 2 ─> EQ ─> glue COMP ─> LIMITER
- *              ─> (the app: MASTER volume, the 24-bit conversion)
+ *              ─> + the CLICK (the metronome: after the whole chain, no FX, no meter) ─> (the app: MASTER volume,
+ *              the 24-bit conversion)
  *
  * The track values (inserts, VOL PAN SEND A SEND B) are read live once a block: the base or a lock (a kit track:
  * any of its sounds' lanes with that lock active), plus the LFOs; the gains ramp across the block. A track with no
@@ -73,6 +74,12 @@ typedef struct {
     float send_in[2];                 /* each bus's input peak since mix_meter_reset */
     float out_peak;                   /* the master's peak (after the limiter) since mix_meter_reset */
     volatile uint32_t lane_hits;      /* punch-ins the step-FX lane engaged (tests) */
+    struct {                          /* the click: a sine blip (a rotating phasor) under a fast decay */
+        float c, s, kc, ks, env, dec;
+        int32_t at;                   /* this block's frame it starts on (-1: none new) */
+        volatile uint32_t hits;       /* clicks begun (tests) */
+        float peak;                   /* its peak since mix_meter_reset */
+    } click;
 } mix_t;
 
 struct core;
@@ -81,4 +88,5 @@ void mix_begin(struct core *c, uint32_t n);   /* block start: the slots' live va
 void mix_note(struct core *c, uint32_t track, uint32_t lane, uint32_t at);   /* a note-on: DUCK keys */
 void mix_step(struct core *c, uint32_t ring, uint32_t at);   /* a grid step (EV_STEP): the step-FX lane */
 void mix_end(struct core *c, float *l, float *r, uint32_t n);   /* the tracks, sends and master into l, r */
+void mix_click(struct core *c, uint32_t at, uint32_t accent);   /* EV_CLICK: a beat's click from frame at */
 void mix_meter_reset(mix_t *m);

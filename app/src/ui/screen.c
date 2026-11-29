@@ -25,7 +25,7 @@
 #define GRV_LIVE_MS 40u               /* the live rectangle's fastest push (25 a second) */
 
 enum { GRV_MK_SOUND, GRV_MK_KIT, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT, GRV_MK_ARP,
-       GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME };
+       GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME, GRV_MK_COUNT };
 
 typedef struct {                      /* the header strip */
     int16_t track, pattern, queued, bpm, cpu;
@@ -34,7 +34,7 @@ typedef struct {                      /* the header strip */
 } scr_head_t;
 
 typedef struct {                      /* the knob strip */
-    char label[4][8], value[4][8];
+    char label[4][10], value[4][10];
     uint8_t used[4], locked[4];
     int16_t unit[4];                  /* the value's place in its range, 0..256 (-1: no bar) */
 } scr_knobs_t;
@@ -55,7 +55,8 @@ typedef struct {                      /* the main box (what does not move by its
         struct { uint8_t idx, shape, random, rsv; int16_t depth, phase; char dest[8]; } lfo;
         struct { int16_t ins[2], snd[2], tap8, fdbk, dmode, rdecay, rpre, rsize; } fx;
         struct { int16_t vol[8], pan[8]; uint8_t mute, solo, sel, rsv, eng[8]; uint16_t scale; uint8_t root, rsv2;
-                 int16_t mins[2], eq[4], thresh, ratio, ceil; } glo;
+                 int16_t mins[2], eq[4], thresh, ratio, ceil;
+                 uint8_t quant, qstr, cin, click, clvl, rsv3[3]; } glo;   /* (REC, CLICK: project_rec_t's) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { int16_t note[4]; uint8_t mode, rate, kit, lo; } arp;
         nav_pick_t pick;
@@ -63,6 +64,7 @@ typedef struct {                      /* the main box (what does not move by its
         struct { char target[10]; uint8_t rec, writing; } punch;
         struct { uint8_t slot, action, cur, rsv; uint32_t used; } prj;
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
+        struct { uint8_t left, beats, rsv[2]; } count;   /* the count-in: beats left (1: the last), of beats */
     } u;
 } scr_main_t;
 
@@ -377,12 +379,13 @@ static void grv_steps(const scr_steps_t *s)
 }
 
 /* ------------------------------------------------------------ main pages --- */
-static const char *const GRV_BANKS[PAGE_COUNT][11] = {
+static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"1", "2", "3", "4"},
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "SENDS", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"MIX", "TRACK", "MIDI", "GLOBAL", "M INS 1", "M INS 1", "M INS 2", "M INS 2", "EQ", "COMP", "LIMITER"},
+    {"MIX", "TRACK", "MIDI", "GLOBAL", "REC", "CLICK", "M INS 1", "M INS 1", "M INS 2", "M INS 2", "EQ", "COMP",
+     "LIMITER"},
     {"STEP", "STEP"},
     {"CHORD", "ARP"}};
 static const char *const GRV_KIT_BANKS[4] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS"};
@@ -665,12 +668,18 @@ static void grv_page_fx(const scr_main_t *m)
     }
 }
 
+static void grv_kv(int32_t x, int32_t y, const char *k, const char *v, uint16_t vc)   /* "KEY  value" */
+{
+    x = grv_text(x, y, &FONT_XS, k, GC(MUTED));
+    grv_text(x + 8, y, &FONT_XS, v, vc);
+}
+
 static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
 {
     uint32_t b = m->bank;
     char t[4];
     int32_t i;
-    grv_title("GLO", GRV_BANKS[PAGE_GLO][b % 11u], (int32_t)b, m->nbanks);
+    grv_title("GLO", GRV_BANKS[PAGE_GLO][b % NAV_GLO_BANKS], (int32_t)b, m->nbanks);
     if (b < 3u) {                                     /* the mixer: 8 strips */
         for (i = 0; i < 8; i++) {
             int32_t sx = 8 + i * 28, h = (m->u.glo.vol[i] * 40 / 127) & ~1, px;
@@ -717,8 +726,40 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
             else
                 grv_outline(x, 48, 18, 42, GC(CAP));
         }
-    } else {                                          /* the master chain */
+    } else if (b == 4u) {                             /* REC: the grid's points on 16 steps, the strength */
+        static const char *const QN[4] = {"AS PLAYED", "1/16", "1/8", "1/4"}, *const CN[3] = {"OFF", "1 BAR", "2 BARS"};
+        uint32_t g = m->u.glo.quant == 3u ? 4u : m->u.glo.quant;
+        int32_t w = (int32_t)m->u.glo.qstr * 216 / 100 & ~1;
+        for (i = 0; i < 16; i++) {
+            int32_t x = 8 + i * 14;
+            if (g && i % (int32_t)g == 0)
+                grv_rect(x, 46, 12, 20, GC(GLOW));
+            else
+                grv_outline(x, 46, 12, 20, GC(CAP));
+        }
+        grv_kv(12, 72, "GRID", QN[m->u.glo.quant & 3u], g ? GC(TEXT) : GC(DIM));
+        grv_rect(12, 88, 216, 6, GC(CAP));            /* the strength: how far a note moves to its point */
+        if (g && w)
+            grv_rect(12, 88, w, 6, GC(V2));
+        grv_kv(12, 104, "COUNT-IN", CN[m->u.glo.cin % 3u], m->u.glo.cin ? GC(TEXT) : GC(DIM));
+    } else if (b == 5u) {                             /* CLICK: a bar's four beats, the first accented; the level */
+        static const char *const KN[3] = {"OFF", "REC ONLY", "ALWAYS"};
+        int on = m->u.glo.click != 0u;
+        int32_t w = (int32_t)m->u.glo.clvl * 216 / 100 & ~1;
+        for (i = 0; i < 4; i++) {
+            int32_t x = 12 + i * 56, h = i ? 20 : 28;
+            if (on)
+                grv_rect(x, 74 - h, 40, h, i ? GC(V2) : GC(GLOW));
+            else
+                grv_outline(x, 74 - h, 40, h, GC(CAP));
+        }
+        grv_kv(12, 80, "CLICK", KN[m->u.glo.click % 3u], on ? GC(TEXT) : GC(DIM));
+        grv_rect(12, 98, 216, 6, GC(CAP));
+        if (on && w)
+            grv_rect(12, 98, w, 6, GC(V2));
+    } else {                                          /* the master chain (its banks from NAV_GLO_MASTER0) */
         static const char *const ST[3] = {"EQ", "COMP", "LIMIT"};
+        b = b - NAV_GLO_MASTER0 + 4u;
         grv_node(8, 46, 104, 24, "1", GRV_FXI[m->u.glo.mins[0] % FX_INSERT_COUNT], b == 4u || b == 5u);
         grv_arrow(112, 56, 12);
         grv_node(124, 46, 106, 24, "2", GRV_FXI[m->u.glo.mins[1] % FX_INSERT_COUNT], b == 6u || b == 7u);
@@ -918,6 +959,27 @@ static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
     }
 }
 
+/* the count-in: the beats left as a big digit (a 3 x 5 cell font, 12 px cells), the bar's beats under it */
+static void grv_page_count(const scr_main_t *m)
+{
+    static const uint16_t DIG[9] = {0, 0x749A, 0x73E7, 0x79E7, 0x49ED, 0x79CF, 0x7BCF, 0x4927, 0x7BEF};   /* rows */
+    uint32_t d = m->u.count.left < 9u ? m->u.count.left : 8u, bits = DIG[d], k;
+    int32_t r, c;
+    grv_title("COUNT-IN", "REC FROM STEP 1", 0, 0);
+    for (r = 0; r < 5; r++)
+        for (c = 0; c < 3; c++)
+            if (bits >> (r * 3 + c) & 1u)
+                grv_rect(102 + c * 12, 44 + r * 12, 12, 12, GC(GLOW));
+    for (k = 0; k < m->u.count.beats && k < 8u; k++) {   /* the beats: the ones left lit, a bar's first taller */
+        int32_t x = 120 - (int32_t)m->u.count.beats * 8 + (int32_t)k * 16;
+        int32_t h = (m->u.count.beats - k) % 4u == 0u ? 12 : 8;
+        if (m->u.count.beats - k <= m->u.count.left)
+            grv_rect(x, 132 - h, 12, h, GC(V2));
+        else
+            grv_outline(x, 132 - h, 12, h, GC(CAP));
+    }
+}
+
 static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
 {
     char t[4];
@@ -1064,6 +1126,7 @@ static void grv_main(const screen_view_t *v)
     case GRV_MK_HOME: grv_page_home(m, l); break;
     case GRV_MK_PUNCH: grv_page_punch(m, l); break;
     case GRV_MK_PROJECT: grv_page_project(m); break;
+    case GRV_MK_COUNT: grv_page_count(m); break;
     default: grv_page_name(m); break;
     }
     if (v->toast.msg[0][0] && grv_hit(7, 31, 226, 38))

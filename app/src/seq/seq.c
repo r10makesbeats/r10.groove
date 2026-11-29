@@ -202,6 +202,8 @@ static void process_step(seq_t *s, float T, float spp)
     s->sring[r].gstep = s->gnext;
     s->sring[r].slot = s->cur;
     push(s, T, EV_STEP, 0, 0, 0, 0, 0, (int32_t)r);
+    if (s->gnext % 4u == 0u && (P->rec.click == CK_ALWAYS || (P->rec.click == CK_REC && s->rec)))
+        push(s, T, EV_CLICK, 0, 0, 0, 0, s->gnext % 16u == 0u, 0);   /* a beat; pid 1: a bar's first */
     if (P->clock == CLOCK_INT && P->clock_out)
         for (t = 0; t < CLOCKS_PER_STEP; t++)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
@@ -232,6 +234,7 @@ static void start(seq_t *s)
 static void stop(seq_t *s)
 {
     uint32_t i, k = 0, l;
+    s->counting = 0;
     for (i = 0; i < s->nq; i++)       /* the notes that sound get their note-offs now; the rest is dropped */
         if (s->q[i].type == EV_NOTE_OFF) {
             s->q[k] = s->q[i];
@@ -267,13 +270,28 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
     float spp;
     r = transport_apply(&s->tp);
     if (r == TRANSPORT_STARTED) {
+        uint32_t pre = s->tp.req_pre;
+        s->tp.req_pre = 0;
         start(s);
         if (P->clock == CLOCK_EXT) {  /* (the clock in starts it: PLAY waits for it) */
             s->tp.playing = 0;
-        } else if (P->clock_out) {
-            push(s, 0.0f, EV_START, 0, 0, 0, 0, 0, 0);
+        } else {
+            if (pre) {                /* the count-in: step 0 pre steps ahead, a click on each of its beats */
+                float bt = 4.0f * seq_spp(s);
+                s->next = (float)pre * seq_spp(s);
+                s->cnt_at = s->frames + (uint32_t)s->next;
+                s->counting = 1;
+                s->now_pstep = 0;
+                s->step_frame = s->frames;
+                if (P->rec.click != CK_OFF)
+                    for (i = 0; i < pre / 4u; i++)
+                        push(s, (float)i * bt, EV_CLICK, 0, 0, 0, 0, i % 4u == 0u, 0);
+            }
+            if (P->clock_out)         /* (after a count-in: with step 0) */
+                push(s, s->next, EV_START, 0, 0, 0, 0, 0, 0);
         }
     } else if (r == TRANSPORT_STOPPED) {
+        s->tp.req_pre = 0;
         stop(s);
         s->ext_run = 0;
         if (P->clock == CLOCK_INT && P->clock_out)
@@ -308,6 +326,7 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
             apply_lock(s, e);
         else if (e->type == EV_STEP) {
             uint32_t ri = (uint32_t)e->value & 7u;
+            s->counting = 0;
             s->now_pstep = s->sring[ri].pstep;
             s->now_slot = s->sring[ri].slot;
             s->tp.step = s->sring[ri].gstep;

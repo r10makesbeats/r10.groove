@@ -78,6 +78,44 @@ void mix_meter_reset(mix_t *m)
         m->ins_gmin[t] = 1.0f;
     }
     m->send_in[0] = m->send_in[1] = m->out_peak = 0.0f;
+    m->click.peak = 0.0f;
+}
+
+/* the click: 2 kHz on a bar's first beat, 1 kHz on the others (quieter), about 40 ms long; CLICK LVL squared */
+#define CLICK_HZ_HI 2000.0f
+#define CLICK_HZ_LO 1000.0f
+void mix_click(core_t *c, uint32_t at, uint32_t accent)
+{
+    mix_t *m = &c->mix;
+    float lv = (float)c->prj->rec.click_lvl * 0.01f, f = (accent ? CLICK_HZ_HI : CLICK_HZ_LO) * (1.0f / GROOVE_SR);
+    m->click.c = 1.0f;
+    m->click.s = 0.0f;
+    m->click.ks = fm_sin_turns(f);
+    m->click.kc = fm_sin_turns(f + 0.25f);
+    m->click.env = lv * lv * (accent ? 0.5f : 0.3f);
+    m->click.dec = 1.0f - 1.0f / (0.008f * GROOVE_SR);   /* (-60 dB in about 55 ms) */
+    m->click.at = (int32_t)(at < GROOVE_BLOCK ? at : GROOVE_BLOCK - 1u);
+    m->click.hits++;
+}
+
+static void click_run(mix_t *m, float *l, float *r, uint32_t n)
+{
+    float c = m->click.c, s = m->click.s, kc = m->click.kc, ks = m->click.ks, e = m->click.env, d = m->click.dec;
+    float pk = m->click.peak;
+    uint32_t i = m->click.at > 0 ? (uint32_t)m->click.at : 0u;
+    m->click.at = -1;
+    if (e < 1e-4f)
+        return;
+    for (; i < n; i++) {
+        float v = s * e, c2 = c * kc - s * ks;
+        s = s * kc + c * ks;
+        c = c2;
+        e *= d;
+        l[i] += v;
+        r[i] += v;
+        pk = fm_maxf(pk, fm_fabsf(v));
+    }
+    m->click.c = c, m->click.s = s, m->click.env = e < 1e-4f ? 0.0f : e, m->click.peak = pk;
 }
 
 /* -------------------------------------------------------------- block --- */
@@ -408,6 +446,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     fm += fxm_cost_pm(&m->mst);
     m->npev = 0;
     m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
+    click_run(m, l, r, n);            /* the metronome: after the master chain and its meter */
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;
      * with none left to shed, the meter flashes (docs/DESIGN.md § CPU budget) */
     total = vpool_cpu_pm(&c->vp) + fm + MIX_BASE_PM;

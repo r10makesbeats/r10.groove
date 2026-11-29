@@ -7,16 +7,18 @@
  * calls. Uses plat.h for the panel's enums (B_*, EN_*, the key layout) only: no platform calls.
  *
  * The map, in short:
- *   white keys   steps 1-16 of the page (SEQ lit: step entry), else notes (melodic) or the kit's sounds 1-11 (KIT)
+ *   white keys   steps 1-16 of the page (SEQ lit: step entry; a tap: a trig at 127), else notes (melodic) or the
+ *                kit's sounds 1-11 (KIT)
  *   black keys   KIT: pick the sound and play it (step entry: an audition, never recorded); melodic play mode: notes
  *   OCT- / OCT+  step entry: the page (1-16 .. 49-64, within the track's length); play mode: the octave
  *   ALGORITHM    track      PRESETS  pattern (playing: queued)      SELECT  the page's bank of 4 values
  *   K1-K4        the 4 values shown; hold steps + turn = p-lock them; hold SAVE + turn = clear that lock
  *   SEL ENV LFO FX GLO EDIT ARP   the pages (again: the next bank)
  *   HOME held    white 1-8 mute, 9-16 solo tracks 1-8; black 1 TAP, 2 COPY (a held step, else the page),
- *                3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL, 9 CLEAR PATTERN;
+ *                3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE
+ *                (the track, or its held steps, to the grid);
  *                K1 BPM K2 SWING K3 PATTERN K4 LEN
- *   PLAY REC SEQ SAVE (a tap: save the project, stopped only)
+ *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *   SEL + PRESETS  browse the track's presets (factory, then user), each turn loads one (a KIT: whole kits)
  *   SEL + SAVE   save the track's sound (a KIT: the kit) as a user preset (NM_NAME): K1 the letter's place, K2 the
@@ -24,7 +26,8 @@
  *   FX held      the 16 white keys are the punch-ins (held: engaged; REC on and playing: into the step-FX lane),
  *                ALGORITHM the target (MASTER, track 1-8), black 7 clears the step-FX lane. A tap of FX: the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
- *   GLO page     MIX, TRACK, MIDI, GLOBAL, then the master: INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
+ *   GLO page     MIX, TRACK, MIDI, GLOBAL, REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), then the master:
+ *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
  *                LIMITER. A list of more than 3 choices (an insert's TYPE, grouped) shows as a picklist while turned */
 #pragma once
 #include <stdint.h>
@@ -39,10 +42,13 @@ enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT, SV_NOTE1, SV_NOTE2, SV_NOTE3,
        SV_NOTE4, SV_ARP, SV_RATE };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
-enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT };
+enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
+       GV_CLICKLVL };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
+#define NAV_GLO_BANKS 13u             /* MIX TRACK MIDI GLOBAL REC CLICK, then the master's 7 (GLO_MASTER0 on) */
+#define NAV_GLO_MASTER0 6u
 /* HOME's black keys */
-enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT };
+enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
 enum { NM_NONE, NM_PROJECT, NM_NAME };                     /* the modes (above) */
 enum { NW_NONE, NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR, NW_PRESET_SAVE };   /* what the app does */
 enum { PA_LOAD, PA_SAVE, PA_NEW, PA_CLEAR, PA_COUNT };     /* the picker's actions */
@@ -52,7 +58,7 @@ typedef const preset_bank_t *(*nav_bank_fn)(uint32_t engine);   /* an engine's u
 
 typedef struct { uint8_t kind, id; } nav_slot_t;
 typedef struct {
-    char label[8], value[8];
+    char label[10], value[10];
     uint8_t used;                     /* a value is there */
     uint8_t locked;                   /* it shows a held step's lock */
     int16_t unit;                     /* the value's place in its range, 0..256 (the knob's LED bar); -1 none */
