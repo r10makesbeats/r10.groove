@@ -1,15 +1,15 @@
-# Flashing r10.groove 0.1.0 (macOS)
+# Flashing r10.groove 0.1.1 (macOS)
 
-The package is `dist/r10.groove-0.1.0.fwsc` (616,816 bytes; SHA-256
-`bb72bac02fd290620af17fd7fa2f6202efd01c535a5d0550c52afa7dffd064b4`). Build it again with
-`./build.sh --release 0.1.0` and copy `app/build/r10.groove-0.1.0.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000100` after the install.
+The package is `dist/r10.groove-0.1.1.fwsc` (616,816 bytes; SHA-256
+`b1fe6f8b5458e020c1dec42a47eb42c2463783efeaa72c13b0e60971a9287076`). Build it again with
+`./build.sh --release 0.1.1` and copy `app/build/r10.groove-0.1.1.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000101` after the install.
 
 ## 1. Before you start
 
 - A USB data cable (not a charge-only one) straight into the Mac, no hub.
 - The FM-1 charged, or on USB power the whole time. Don't switch it off or pull the cable while it installs.
-- Python 3 with the MIDI modules, once:
+- For the command line only: Python 3 with the MIDI modules, once:
 
   ```sh
   python3 -m venv ~/fm1-venv
@@ -34,11 +34,29 @@ FM-1's data area. If they matter, note them down first.
 
 ## 2. Install
 
-**With the command line (the reliable path):**
+**With the web installer (the easy path, Chrome or Edge):**
 
 ```sh
 cd "r10.groove"
-~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.0.fwsc
+tools/flash_web.sh
+```
+
+1. It builds the installer page for the newest `dist/r10.groove-*.fwsc` into `build/site/` (or give it a package:
+   `tools/flash_web.sh dist/r10.groove-0.1.1.fwsc`).
+2. It serves the page on this computer only (`http://127.0.0.1:8765/install/`, or the next free port) and opens
+   it in Chrome.
+3. Plug the FM-1 in by USB and press Install. Allow MIDI when the browser asks.
+4. Wait until the page says Done. Then press Ctrl-C in the terminal to stop the server.
+
+Coming from the stock firmware, leave it running as it is: the page switches the FM-1 to update mode itself. The
+page also offers m-bootloader and has the way back to the stock firmware. Nothing is put online. Later the same
+page goes on <https://r10makesbeats.github.io/r10.groove/install/>.
+
+**With the command line (the fallback):**
+
+```sh
+cd "r10.groove"
+~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.1.fwsc
 ```
 
 It finds the FM-1 by itself (`--port NAME` picks one), asks before it writes (`--yes` skips the question), installs,
@@ -47,11 +65,6 @@ FM-1 is running. It works from M-VAVE's firmware and from any fm1-base or Felucc
 firmware it refuses and asks for the stock firmware first (section 5, then this). If it says it can't
 find the FM-1, or the FM-1 does not answer, put it in update mode (below) and run the same command again: an
 install that was cut off finishes the same way.
-
-**With the web installer (Chrome or Edge):** fm1-base makes an installer page for a release
-(`fm1-base/tools/make_site.py`), which this firmware's site will carry at
-<https://r10makesbeats.github.io/r10.groove/install/> once it is published. Making it locally needs Emscripten
-(for the page's emulator), so for 0.1.0 use the command line.
 
 ## 3. After the install
 

@@ -64,7 +64,8 @@ script exits non-zero on any failure.
 
 ## Install
 
-With the FM-1 connected over USB:
+The easy way: `tools/flash_web.sh` opens the web installer on this computer, in Chrome or Edge
+(docs/FLASHING.md). Or, with the FM-1 connected over USB:
 
     python3 fm1-base/tools/fm1_install.py app/build/r10.groove.fwsc
 
