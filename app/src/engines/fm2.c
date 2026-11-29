@@ -54,8 +54,8 @@ static void fm2_targets(fm2_t *v, const engine_note_t *n, float frames)
     float cr = C_RATIO_V[ienum(n, FM2_CRATIO, 12)], mr = M_RATIO_V[ienum(n, FM2_MRATIO, 17)] + fpar(n, FM2_MFINE);
     float fc = hz * cr, fmod = hz * mr, e, idx, vs, top;
     v->mw = (uint8_t)ienum(n, FM2_MWAVE, FM2_WAVES - 1);
-    v->tic = fm_minf(fc * (1.0f / GROOVE_SR), 0.45f);
-    v->tim = fm_minf(fmod * (1.0f / GROOVE_SR), 0.45f);
+    v->tic = fm_minf(fc * n->dt, 0.45f);   /* (the voice's rate: engine.h) */
+    v->tim = fm_minf(fmod * n->dt, 0.45f);
     float ra = fraw(n, FM2_EATK), rd = fraw(n, FM2_EDEC), rs = fraw(n, FM2_ESUS);
     if (ra != v->ier[0] || rd != v->ier[1] || rs != v->ier[2] || v->iep.ra == 0.0f) {
         float dec = params_physf(&FM2_PARAMS[FM2_EDEC], rd);
@@ -71,8 +71,8 @@ static void fm2_targets(fm2_t *v, const engine_note_t *n, float frames)
     idx *= fm_exp2f(-fpar(n, FM2_KEY) * ((float)v->note - 60.0f) * (1.0f / 24.0f));   /* +-1 octave of index a 2 */
     if (v->acc)
         idx *= 1.3f;
-    /* sidebands up to fc + (I + 1) fm (I in radians) stay under 19 kHz */
-    top = fm_maxf(0.3f, (19000.0f - fc) / fm_maxf(fmod, 1.0f) - 1.0f) * (1.0f / FM_TWO_PI);
+    /* sidebands up to fc + (I + 1) fm (I in radians) stay under 19 kHz (0.43 of the voice's rate) */
+    top = fm_maxf(0.3f, (19000.0f / (float)(1u << n->rsh) - fc) / fm_maxf(fmod, 1.0f) - 1.0f) * (1.0f / FM_TWO_PI);
     v->tidx = fm_minf(idx, top);
     v->tfb = fpar(n, FM2_FEEDBK);
 }

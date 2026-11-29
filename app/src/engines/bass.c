@@ -11,7 +11,8 @@
 #define BASS_MASK (BASS_LINE_FRAMES - 1u)
 #define BASS_MAX_LINES 8u
 #define BASS_SILENT 1e-4f
-#define BASS_VNORM 20.07f            /* 1 / (2 sin(pi 350 Hz / SR)) */
+/* 1 / (2 sin(pi 350 Hz / sr)) at each voice rate (engine.h) */
+static const float BASS_VNORM[ENGINE_RATES] = {20.07f, 10.04f, 5.02f};
 
 static const char *const STYLES[] = {"FINGER", "PICK", "SLAP"};
 
@@ -119,9 +120,9 @@ static void set_pitch(bass_line_t *L, float hz, float bright_h)
 {
     float fc = fm_minf(hz * bright_h, 9000.0f);
     L->f0 = hz;
-    L->w0 = FM_TWO_PI * hz / GROOVE_SR;
-    L->nt = GROOVE_SR / hz;
-    L->c = dsp_lp1(fc);
+    L->w0 = FM_TWO_PI * hz / L->sr;
+    L->nt = L->sr / hz;
+    L->c = dsp_lp1(fc, L->sr);
 }
 
 static void bass_on(void *vv, const engine_note_t *n)
@@ -140,9 +141,9 @@ static void bass_on(void *vv, const engine_note_t *n)
 
     if (L && L->gate && glide > 0.5f) {   /* legato on a held string: slide there, no new pluck */
         set_pitch(L, hz, harm);
-        L->gk = 1.0f - dsp_tau(glide * 0.33f);
+        L->gk = 1.0f - dsp_tau(glide * 0.33f, L->sr);
         L->fe = fm_maxf(L->fe, L->flev * 0.35f);   /* the finger's squeak along the string */
-        L->fk = dsp_tau(glide * 0.5f + 10.0f);
+        L->fk = dsp_tau(glide * 0.5f + 10.0f, L->sr);
         return;
     }
     v->live = 0;
@@ -160,6 +161,8 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->busy = 1;
     L->gate = 1;
     L->style = (uint8_t)style;
+    L->rsh = (uint8_t)n->rsh;         /* the voice's rate (a legato slide keeps the string's) */
+    L->sr = n->sr;
     L->w = 0;
     L->s = 0.0f;
     L->ts = 0.0f;
@@ -179,7 +182,7 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->pfrac = 0.25f * fm_powf(0.24f, pk);
     /* the pickup comb's gain at the fundamental is 2 sin(pi p): give most of it back so the bridge isn't faint */
     L->pnorm = fm_powf(2.0f * fm_sin_turns(0.5f * L->pfrac), -0.45f);
-    L->tc = L->tct = dsp_lp1(bp(n, BASS_TONE));
+    L->tc = L->tct = dsp_lp1(bp(n, BASS_TONE), L->sr);
     /* the pluck: pulse length, levels, and the attack's brightness by style */
     /* the pluck is the string's shape at release, a triangle with its apex at the pluck point, written into the
      * loop over the first period (the line starts empty, so the loop is filled as it plays); a one-pole rounds the
@@ -187,10 +190,10 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->n0 = L->nt;
     L->wlen = (uint32_t)L->nt + 64u;  /* the shape, then the low-pass's tail */
     L->ec = dsp_lp1((style == BASS_PICK ? 7000.0f : style == BASS_SLAP ? 5000.0f : 900.0f)
-                    * (1.0f + 0.8f * velo * (vel - 0.5f)) * (1.0f - 0.6f * mute));
+                    * (1.0f + 0.8f * velo * (vel - 0.5f)) * (1.0f - 0.6f * mute), L->sr);
     L->es = 0.0f;
-    L->wlen2 = (uint32_t)(0.00030f * GROOVE_SR) + 2u;   /* the slap's pop: a 0.3 ms thump of the thumb */
-    L->wscr = (uint32_t)(0.0015f * GROOVE_SR);         /* the pick's scrape: 1.5 ms */
+    L->wlen2 = (uint32_t)(0.00030f * L->sr) + 2u;   /* the slap's pop: a 0.3 ms thump of the thumb */
+    L->wscr = (uint32_t)(0.0015f * L->sr);         /* the pick's scrape: 1.5 ms */
     L->t = 0;
     L->quiet = 0;
     /* a pluck near the bridge is a steep triangle: its velocity (what the pickup hears) jumps; even it out */
@@ -204,7 +207,7 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->sharp = 0.0035f;               /* the slap's attack runs about 6 cents sharp and settles in ~25 ms */
     L->flev = bp(n, BASS_NOISE) * g * 0.06f;
     L->fe = L->flev;
-    L->fk = dsp_tau(12.0f);
+    L->fk = dsp_tau(12.0f, L->sr);
     /* level: the pickup's velocity shelf lifts a high note's fundamental too (|1 + j f0 / 350 Hz|): take it back */
     L->out = 0.40f * (1.0f + 0.25f * mute) * (style == BASS_PICK ? 0.8f : style == BASS_SLAP ? 0.65f : 1.0f)
              * fm_rsqrtf(1.0f + hz * hz * (1.0f / (350.0f * 350.0f)));
@@ -219,7 +222,7 @@ void bass_control(void *vv, const engine_note_t *n)
         return;
     hz = n->getf ? params_physf(&BASS_PARAMS[BASS_TONE], n->getf(n->ctx, PID_ENGINE + BASS_TONE))
                  : bp(n, BASS_TONE);
-    L->tct = dsp_lp1(hz);
+    L->tct = dsp_lp1(hz, L->sr);
 }
 
 static void bass_off(void *vv)
@@ -238,21 +241,27 @@ static int bass_render(void *vv, float *out, uint32_t n)
     bass_line_t *L = line_of(v);
     float *buf, c, c1, dc, gl, g1, dg, pdt, nn, pdc, s, ts, peak = 0.0f, fe, fh, fl;
     float nt, gk, beta, P, pf, pnorm, tc, og, fk, op, dtc, inv = n ? 1.0f / (float)n : 0.0f;
-    uint32_t i, w, t, Pi;
+    float kpd, kfh, kfl, vnorm;       /* per-sample constants at the voice's rate */
+    uint32_t i, w, t, Pi, sh;
     if (!L) {
         v->live = 0;
         return 0;
     }
     L->stamp = ++grv_bass_clock;
     buf = L->buf;
+    sh = L->rsh < ENGINE_RATES ? L->rsh : 0u;
+    kpd = dsp_c1(0.002f, sh);
+    kfh = dsp_c1(0.157f, sh);
+    kfl = dsp_c1(0.51f, sh);
+    vnorm = BASS_VNORM[sh];
     /* per block: the bright attack decays (pick 60 ms, slap 45 ms), the slap's sharpness too. c1 is where the loop
      * filter is at the block's end: it ramps there from where the last block left it (note-off halves L->c, a
      * legato slide moves it) */
     c1 = fm_minf(L->c * (1.0f + L->bboost * L->be), 0.92f);
     c = L->cr;
     dc = (c1 - c) * inv;
-    L->be *= fm_expf(-(float)n / ((L->style == BASS_SLAP ? 0.045f : 0.060f) * GROOVE_SR));
-    L->pe *= fm_expf(-(float)n / (0.025f * GROOVE_SR));
+    L->be *= fm_expf(-(float)n / ((L->style == BASS_SLAP ? 0.045f : 0.060f) * L->sr));
+    L->pe *= fm_expf(-(float)n / (0.025f * L->sr));
     L->be = fm_flush(L->be);
     L->pe = fm_flush(L->pe);
     pdt = lp_delay(c1, L->w0) + L->sharp * L->pe * L->nt * -1.0f;   /* sharp: a shorter loop */
@@ -260,7 +269,7 @@ static int bass_render(void *vv, float *out, uint32_t n)
      * ramped a sample at a time: note-off mutes without a click */
     g1 = fm_minf(L->gper / lp_gain(c1, L->w0), 0.99995f);
     gl = L->gcur;
-    g1 = gl + (g1 - gl) * (1.0f - fm_exp2f(-(float)n * (1.0f / 64.0f)));
+    g1 = gl + (g1 - gl) * (1.0f - fm_exp2f(-(float)(n << sh) * (1.0f / 64.0f)));   /* (64 full-rate frames) */
     dg = (g1 - gl) * inv;
     nn = L->n;
     nt = L->nt;
@@ -284,7 +293,7 @@ static int bass_render(void *vv, float *out, uint32_t n)
         float d, f, fm1, fm2, fp1, x0, x1, x2, x3, x, y, e = 0.0f, o;
         uint32_t di, ip;
         nn += (nt - nn) * gk;
-        pdc += (pdt - pdc) * 0.002f;
+        pdc += (pdt - pdc) * kpd;
         d = fm_clampf(nn - pdc, 3.5f, (float)(BASS_LINE_FRAMES - 8u));
         di = (uint32_t)d;
         f = 1.0f - (d - (float)di);   /* the read sits between ip and ip + 1 (ip = w - di - 1) */
@@ -325,7 +334,7 @@ static int bass_render(void *vv, float *out, uint32_t n)
         /* a magnetic pickup hears the string's velocity as well as its place: the difference rises 6 dB an octave
          * and crosses the displacement at 350 Hz, so the low end stays round and the top gets its presence */
         {
-            float vlc = (o - op) * BASS_VNORM;
+            float vlc = (o - op) * vnorm;
             op = o;
             o += vlc;
         }
@@ -334,8 +343,8 @@ static int bass_render(void *vv, float *out, uint32_t n)
         o = ts * og;
         if (fe > 1e-6f) {             /* fret noise: a band of noise, about 1.2..5 kHz */
             float z = dsp_noise(&L->rng) * fe;
-            fh += 0.157f * (z - fh);
-            fl += 0.51f * ((z - fh) - fl);
+            fh += kfh * (z - fh);
+            fl += kfl * ((z - fh) - fl);
             o += fl;
             fe *= fk;
         }

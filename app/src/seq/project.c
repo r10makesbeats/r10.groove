@@ -273,7 +273,7 @@ int project_valid(const project_t *p)
         || p->bpm > GROOVE_BPM_MAX || p->swing < 50u || p->swing > 75u || p->scale >= SCALE_COUNT || p->root > 11u
         || p->clock > CLOCK_EXT || p->pattern >= GROOVE_PATTERNS || project_bank_used(p) > GROOVE_BANK_BYTES
         || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
-        || p->rec.click_lvl > 100u)
+        || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT)
         return 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const track_t *k = &p->trk[t];

@@ -16,10 +16,12 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except version 2, which store/projfile.c migrates (it lacks
- * only project_rec_t). Keep the bank the last field (a save writes the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 3u            /* 3: live record's settings (project_rec_t); 2: the FX state, the step-FX lane */
-#define PROJECT_BYTES 27284u          /* sizeof (project_t) at PROJECT_VERSION */
+ * refused cleanly (the factory project loads instead), except versions 2 and 3, which store/projfile.c migrates
+ * (3 lacks project_lofi_t, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the
+ * bank's used bytes). */
+#define PROJECT_VERSION 4u            /* 4: the lo-fi rate's globals (project_lofi_t); 3: live record's settings
+                                       * (project_rec_t); 2: the FX state, the step-FX lane */
+#define PROJECT_BYTES 27288u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
@@ -67,6 +69,15 @@ typedef struct {                      /* live record's settings beside project_t
     uint8_t click_lvl;                /* its level, 0..100 % */
 } project_rec_t;
 
+/* the lo-fi rate's globals (docs/DESIGN.md § Lo-fi rate): what a track's RATE / GRIT at GLOBAL plays */
+enum { LR_44, LR_22, LR_11, LR_COUNT };       /* the voices' rate: GROOVE_SR / 2^rate (engines/engine.h rsh) */
+enum { LG_CLEAN, LG_GRIT, LG_COUNT };         /* back to 44.1 kHz: band-limited, or sample repeat */
+typedef struct {
+    uint8_t rate;                     /* LR_* */
+    uint8_t grit;                     /* LG_* */
+    uint8_t rsv[2];
+} project_lofi_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -84,6 +95,7 @@ typedef struct {
     ksound_t ks[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS];
     project_fx_t fx;
     project_rec_t rec;
+    project_lofi_t lofi;
     uint16_t bank_len[GROOVE_PATTERNS];
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;

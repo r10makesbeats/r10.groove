@@ -29,7 +29,7 @@ enum { GRV_MK_SOUND, GRV_MK_KIT, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, 
 
 typedef struct {                      /* the header strip */
     int16_t track, pattern, queued, bpm, cpu;
-    uint8_t playing, rec, warn, rsv;
+    uint8_t playing, rec, warn, lofi; /* lofi: the track plays lowered, 1 22 kHz, 2 11 kHz (a tag after the engine) */
     char engine[8], preset[10];
 } scr_head_t;
 
@@ -56,7 +56,8 @@ typedef struct {                      /* the main box (what does not move by its
         struct { int16_t ins[2], snd[2], tap8, fdbk, dmode, rdecay, rpre, rsize; } fx;
         struct { int16_t vol[8], pan[8]; uint8_t mute, solo, sel, rsv, eng[8]; uint16_t scale; uint8_t root, rsv2;
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
-                 uint8_t quant, qstr, cin, click, clvl, rsv3[3]; } glo;   /* (REC, CLICK: project_rec_t's) */
+                 uint8_t quant, qstr, cin, click, clvl, rsv3[3];   /* (REC, CLICK: project_rec_t's) */
+                 uint8_t rate[8], grit, rsv4[3]; } glo;   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { int16_t note[4]; uint8_t mode, rate, kit, lo; } arp;
         nav_pick_t pick;
@@ -278,6 +279,8 @@ static void grv_head(const scr_head_t *h)
     grv_int(t, h->track + 1, 1);
     grv_text(8, 4, &FONT_B, t, GC(BLACK));
     x = grv_text(24, 6, &FONT_XS, h->engine, GC(TEXT));
+    if (h->lofi)                                     /* the lo-fi rate's tag (the engine then by its short name) */
+        x = grv_text(x + 4, 6, &FONT_XS, h->lofi == 2u ? "11K" : "22K", GC(GLOW));
     if (h->preset[0])
         grv_text(x + 6, 6, &FONT_XS, h->preset, GC(MUTED));
     x = grv_text(124, 6, &FONT_XS, "P", GC(MUTED));   /* the pattern, the queued one in glow */
@@ -384,8 +387,8 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "SENDS", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"MIX", "TRACK", "MIDI", "GLOBAL", "REC", "CLICK", "M INS 1", "M INS 1", "M INS 2", "M INS 2", "EQ", "COMP",
-     "LIMITER"},
+    {"MIX", "TRACK", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "M INS 1", "M INS 1", "M INS 2", "M INS 2", "EQ",
+     "COMP", "LIMITER"},
     {"STEP", "STEP"},
     {"CHORD", "ARP"}};
 static const char *const GRV_KIT_BANKS[4] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS"};
@@ -680,7 +683,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
     char t[4];
     int32_t i;
     grv_title("GLO", GRV_BANKS[PAGE_GLO][b % NAV_GLO_BANKS], (int32_t)b, m->nbanks);
-    if (b < 3u) {                                     /* the mixer: 8 strips */
+    if (NAV_GLO_MIXER(b)) {                           /* the mixer: 8 strips */
         for (i = 0; i < 8; i++) {
             int32_t sx = 8 + i * 28, h = (m->u.glo.vol[i] * 40 / 127) & ~1, px;
             int sel = i == m->u.glo.sel, solo = m->u.glo.solo >> i & 1u;
@@ -701,7 +704,29 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
             grv_rect(sx + 2, 124, 20, 2, GC(BEVHI));
             grv_rect(px, 122, 4, 6, GC(TEXT));
         }
-    } else if (b == 3u) {                             /* the scale on an octave: root in glow, scale notes in voice 2 */
+    } else if (b == NAV_GLO_LOFI) {                   /* LO-FI: each track's rate as three cells, GRIT in voice 3 */
+        static const char *const RN[3] = {"44", "22", "11"};
+        for (i = 0; i < 8; i++) {
+            int32_t sx = 8 + i * 28, r;
+            uint32_t rt = m->u.glo.rate[i];
+            int sel = i == m->u.glo.sel, midi = rt >= 3u, grit = (m->u.glo.grit >> i & 1u) != 0u;
+            grv_int(t, i + 1, 1);
+            grv_text(sx + 2, 46, &FONT_XS, t, sel ? GC(GLOW) : midi ? GC(DIM) : GC(TEXT));
+            grv_text(sx + 2, 58, &FONT_XS, GRV_ENG3[m->u.glo.eng[i] % ENG_COUNT], midi ? GC(DIM) : GC(MUTED));
+            for (r = 0; r < 3; r++) {
+                int32_t y = 72 + r * 16;
+                if (!midi && (uint32_t)r == rt) {
+                    grv_rect(sx + 2, y, 22, 14, grit ? GC(V3) : sel ? GC(GLOW) : GC(V2));
+                    grv_text_c(sx + 2, 22, y + 2, &FONT_XS, RN[r], GC(BLACK));
+                } else {
+                    grv_outline(sx + 2, y, 22, 14, GC(CAP));
+                    grv_text_c(sx + 2, 22, y + 2, &FONT_XS, RN[r], GC(DIM));
+                }
+            }
+            if (!midi)
+                grv_text(sx + 2, 122, &FONT_XS, grit ? "GRT" : "CLN", grit ? GC(TEXT) : GC(MUTED));
+        }
+    } else if (b == NAV_GLO_GLOBAL) {                 /* the scale on an octave: root in glow, scale notes in voice 2 */
         static const uint8_t WN[7] = {0, 2, 4, 5, 7, 9, 11}, BN[5] = {1, 3, 6, 8, 10}, BX[5] = {0, 1, 3, 4, 5};
         static const char *const NM[7] = {"C", "D", "E", "F", "G", "A", "B"};
         for (i = 0; i < 7; i++) {
@@ -726,7 +751,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
             else
                 grv_outline(x, 48, 18, 42, GC(CAP));
         }
-    } else if (b == 4u) {                             /* REC: the grid's points on 16 steps, the strength */
+    } else if (b == NAV_GLO_REC) {                    /* REC: the grid's points on 16 steps, the strength */
         static const char *const QN[4] = {"AS PLAYED", "1/16", "1/8", "1/4"}, *const CN[3] = {"OFF", "1 BAR", "2 BARS"};
         uint32_t g = m->u.glo.quant == 3u ? 4u : m->u.glo.quant;
         int32_t w = (int32_t)m->u.glo.qstr * 216 / 100 & ~1;
@@ -742,7 +767,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         if (g && w)
             grv_rect(12, 88, w, 6, GC(V2));
         grv_kv(12, 104, "COUNT-IN", CN[m->u.glo.cin % 3u], m->u.glo.cin ? GC(TEXT) : GC(DIM));
-    } else if (b == 5u) {                             /* CLICK: a bar's four beats, the first accented; the level */
+    } else if (b == NAV_GLO_CLICK) {                  /* CLICK: a bar's four beats, the first accented; the level */
         static const char *const KN[3] = {"OFF", "REC ONLY", "ALWAYS"};
         int on = m->u.glo.click != 0u;
         int32_t w = (int32_t)m->u.glo.clvl * 216 / 100 & ~1;

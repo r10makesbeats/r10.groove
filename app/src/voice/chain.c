@@ -46,8 +46,17 @@ const param_def_t CH_AENV[CH_AENV_N] = {
 /* LFO 1 on the cutoff, 2 on the volume (tremolo), 3 on the pan: DEPTH is audible from the start */
 const param_def_t CH_LFO[3][CH_LFO_N] = {LFO_DEFS(PID_FILTER + CH_CUTOFF), LFO_DEFS(PID_VOL), LFO_DEFS(PID_PAN)};
 
+/* RATE and GRIT: a voice takes them at its note-on (voice/pool.c vc_rate), so a lock plays that note lowered */
+static const char *const VRATE_NAMES[TRATE_N] = {"GLB", "44K", "22K", "11K"};
+static const char *const GRIT_NAMES[TGRIT_N] = {"GLB", "CLEAN", "GRIT"};
+const param_def_t CH_TRACK[CH_TRACK_N] = {
+    {"RATE", 0, TRATE_N - 1, TRATE_GLOBAL, PF_ENUM, PC_LIN, 0, 0, VRATE_NAMES, 0.0f, 0.0f},
+    {"GRIT", 0, TGRIT_N - 1, TGRIT_GLOBAL, PF_ENUM, PC_LIN, 0, 0, GRIT_NAMES, 0.0f, 0.0f},
+};
+
 void chain_register(void)
 {
+    params_register(PG_TRACK, 0, CH_TRACK, CH_TRACK_N);
     params_register(PG_FILTER, 0, CH_FILTER, CH_FILTER_N);
     params_register(PG_FENV, 0, CH_FENV, CH_FENV_N);
     params_register(PG_AENV, 0, CH_AENV, CH_AENV_N);

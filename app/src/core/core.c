@@ -231,6 +231,10 @@ void core_demo(core_t *c)
             }
         c->prj->fx.rev[REV_DECAY] = 38;   /* (a shorter room than the default: the starter is dry boom bap) */
     }
+    /* the lo-fi rate (docs/DESIGN.md § Lo-fi rate): the keys and the pad at 22 kHz, CLEAN (the project's GRIT):
+     * a touch darker, about half their voices' CPU */
+    project_set_base(c->prj, 2, 0, PID_RATE, TRATE_22);
+    project_set_base(c->prj, 5, 0, PID_RATE, TRATE_22);
     c->seq.mute = (uint8_t)(1u << 3 | 1u << 4 | 1u << 5 | 1u << 6);
     core_commit(c);
 }

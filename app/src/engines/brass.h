@@ -31,6 +31,7 @@ enum { BR_OPEN, BR_STRAIGHT, BR_CUP, BR_HARMON, BR_NMUTES };
 typedef struct {
     uint32_t gen, stamp;              /* the owner's ticket; when it was last heard */
     uint8_t busy, instr, gate, mute;
+    float sr;                         /* the voice's rate (engine.h) */
     uint32_t vt, quiet, rng;          /* samples since note-on, silent samples, noise */
     float f0, vel;                    /* pitch (Hz), velocity 0..1 */
     float br, tbr, dyn, tdyn, bn, tbn, vib, tvib, vr, tvr, ens, tens;   /* live values, their targets */

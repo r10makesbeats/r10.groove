@@ -24,10 +24,11 @@ static inline float osc_blep(float t, float dt, float inv)
 
 static inline float osc_wrap(float t) { return t >= 1.0f ? t - 1.0f : t; }
 
-/* cycles a frame for a pitch in semitones (MIDI note numbers, fractional), held below 0.45 (Nyquist) */
-static inline float osc_inc(float note)
+/* cycles a frame for a pitch in semitones (MIDI note numbers, fractional) at sample period dt (engine_note_t.dt),
+ * held below 0.45 (Nyquist) */
+static inline float osc_inc(float note, float dt)
 {
-    return fm_minf(440.0f * fm_exp2f((note - 69.0f) * (1.0f / 12.0f)) * (1.0f / GROOVE_SR), 0.45f);
+    return fm_minf(440.0f * fm_exp2f((note - 69.0f) * (1.0f / 12.0f)) * dt, 0.45f);
 }
 
 /* a sine table (in RAM: filled once at boot by osc_init, from fm_sin_turns) read with linear interpolation: error

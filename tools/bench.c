@@ -61,6 +61,7 @@ static double vsum;                   /* voices sounding, summed over the blocks
 static double esum;                   /* the core's own estimate (mix.total_pm), summed over the blocks */
 static double e2sum[2];               /* .. each core's share of it (two cores) */
 static double esmax[2];               /* .. its worst block */
+static uint32_t lofi_rate, lofi_grit; /* the project's lo-fi rate for every track (docs/DESIGN.md § Lo-fi rate) */
 /* two cores (docs/DESIGN.md § Render): the job runs here at once, timed; the first core's time is the rest */
 static int two;
 static double job_t;
@@ -102,6 +103,8 @@ static void run_core(void)
     core.hk.cpu2_run = run2;
     core.hk.cpu2_wait = wait2;
     core.hk.ticks = vticks;
+    prj.lofi.rate = (uint8_t)lofi_rate;
+    prj.lofi.grit = (uint8_t)lofi_grit;
     if (setup)
         setup();
     core_render(&core, L, R, GROOVE_BLOCK);
@@ -397,6 +400,53 @@ int main(void)
         avg = vsum / BLOCKS;          /* the voices sounding on average (one-shots end, then come again) */
         v = (t - base) / (avg > 0.1 ? avg : 1.0);
         printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", S[i].name, v * 1e9, v / fe * ANALOG_DEVICE_PCT, avg);
+    }
+    {   /* the lo-fi rate: each voice at 22 and 11 kHz (CLEAN; GRIT on the VA), its cost against the full rate's */
+        static const struct { const char *name; void (*fn)(void), (*again)(void); } R[] = {
+            {"KIT, 8 sounds", s_kit, a_kit},
+            {"BASS", s_bass, a_bass},
+            {"VA + filter, env, LFO", s_va_filter, 0},
+            {"FM2 default", s_fm, 0},
+            {"KEYS (tine)", s_keys, a_keys},
+            {"KEYS (clav)", s_keys_clav, a_keys},
+            {"STRINGS bowed", s_bowed, 0},
+            {"STRINGS plucked", s_plucked, a_plucked},
+            {"BRASS (trumpet)", s_brass, 0},
+        };
+        double sum[3] = {0.0, 0.0, 0.0};
+        printf("the lo-fi rate: %% of a core a voice at 44 / 22 / 11 kHz CLEAN (the factors against 44)\n");
+        for (i = 0; i < sizeof R / sizeof R[0]; i++) {
+            double v[3];
+            uint32_t r;
+            for (r = 0; r < 3u; r++) {
+                double t, avg;
+                lofi_rate = r;
+                setup = R[i].fn;
+                again = R[i].again;
+                t = best(run_core) / BLOCKS;
+                avg = vsum / BLOCKS;
+                v[r] = (t - base) / (avg > 0.1 ? avg : 1.0) / fe * ANALOG_DEVICE_PCT;
+            }
+            lofi_rate = 0;
+            printf("  %-44s %5.2f / %5.2f / %5.2f %%   x%.2f / x%.2f\n", R[i].name, v[0], v[1], v[2], v[1] / v[0],
+                   v[2] / v[0]);
+            sum[0] += v[0], sum[1] += v[1], sum[2] += v[2];
+        }
+        printf("  %-44s x%.2f / x%.2f (summed)\n", "all of them", sum[1] / sum[0], sum[2] / sum[0]);
+        {   /* GRIT: no interpolator */
+            double v[3];
+            uint32_t r;
+            for (r = 0; r < 3u; r++) {
+                lofi_rate = r;
+                lofi_grit = r != 0u;
+                setup = s_va_filter;
+                again = 0;
+                v[r] = (best(run_core) / BLOCKS - base) / 4.0 / fe * ANALOG_DEVICE_PCT;
+            }
+            lofi_rate = lofi_grit = 0;
+            printf("  %-44s %5.2f / %5.2f / %5.2f %%   x%.2f / x%.2f\n", "VA + filter, env, LFO, GRIT", v[0], v[1], v[2],
+                   v[1] / v[0], v[2] / v[0]);
+        }
     }
     {
         static const struct { const char *name; void (*fn)(void), (*again)(void); } B[] = {

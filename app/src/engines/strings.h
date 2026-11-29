@@ -37,7 +37,8 @@ enum { STR_BOWED, STR_PLUCKED };
 
 typedef struct {
     uint32_t gen, stamp;              /* the owner's ticket; when it was last heard */
-    uint8_t busy, mode, gate, rsv;
+    uint8_t busy, mode, gate, rsh;    /* rsh: the voice's rate (engine.h), sr in Hz */
+    float sr;
     uint32_t w, t, quiet, rng, vt;    /* write index, samples since the pluck, silent samples, noise, since note-on */
     float f0, vel;                    /* the note's pitch (Hz), velocity 0..1 */
     float br, tbr, pos, tpos, vib, tvib, vr, tvr, ens, tens, nz, tnz, size, tsize;   /* live values, targets */

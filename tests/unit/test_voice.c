@@ -580,7 +580,7 @@ static void costs(void)
         pm[m] = vpool_voice_pm(&F_core.seq, KTRK, KTRK, ENG_KEYS);
         CHECK(pm[m] > 0u && pm[m] <= VPOOL_COST_PM[ENG_KEYS]);
     }
-    CHECK(pm[KEYS_REED] > pm[KEYS_TINE] && pm[KEYS_CLAV] == VPOOL_COST_PM[ENG_KEYS] && pm[KEYS_TOY] < pm[KEYS_TINE]);
+    CHECK(pm[KEYS_REED] > pm[KEYS_TINE] && pm[KEYS_REED] == VPOOL_COST_PM[ENG_KEYS] && pm[KEYS_TOY] < pm[KEYS_TINE]);
     setp(STRK, PID_ENGINE + STR_MODE, STR_BOWED);
     sb = vpool_voice_pm(&F_core.seq, STRK, STRK, ENG_STRINGS);
     setp(STRK, PID_ENGINE + STR_MODE, STR_PLUCKED);

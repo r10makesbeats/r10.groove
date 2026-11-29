@@ -3,6 +3,7 @@
 #include "t.h"
 #include "seq/params.h"
 #include "core/core.h"
+#include "voice/chain.h"
 
 static int streq(const char *a, const char *b)
 {
@@ -32,7 +33,8 @@ void test_params(void)
     CHECK(params_def(&sel, KP_MODEL) && (params_def(&sel, KP_MODEL)->flags & PF_NOLOCK));
     CHECK(params_def(&sel, PID_FILTER) && streq(params_def(&sel, PID_FILTER)->name, "CUTOFF"));
     CHECK(params_def(&sel, PID_LFO2 + 3) && params_def(&sel, PID_LFO2 + 3)->fmt == PF_DEST);
-    CHECK(!params_def(&sel, PID_TRACK));               /* nothing there until a later slice registers it */
+    CHECK(params_def(&sel, PID_RATE) && streq(params_def(&sel, PID_RATE)->name, "RATE"));   /* the lo-fi rate */
+    CHECK(!params_def(&sel, PID_TRACK + 2));           /* nothing there until a later slice registers it */
     sel.engine = ENG_KIT;
     CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
 

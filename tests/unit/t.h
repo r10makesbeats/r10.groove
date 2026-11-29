@@ -37,3 +37,4 @@ void test_store_presets(void);
 void test_fx(void);
 void test_mix(void);
 void test_cpu2(void);
+void test_rate(void);

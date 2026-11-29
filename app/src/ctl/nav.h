@@ -26,7 +26,8 @@
  *   FX held      the 16 white keys are the punch-ins (held: engaged; REC on and playing: into the step-FX lane),
  *                ALGORITHM the target (MASTER, track 1-8), black 7 clears the step-FX lane. A tap of FX: the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
- *   GLO page     MIX, TRACK, MIDI, GLOBAL, REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), then the master:
+ *   GLO page     MIX, TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
+ *                COUNT-IN), CLICK (CLICK LEVEL), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
  *                LIMITER. A list of more than 3 choices (an insert's TYPE, grouped) shows as a picklist while turned */
 #pragma once
@@ -43,10 +44,12 @@ enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT,
        SV_NOTE4, SV_ARP, SV_RATE };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
-       GV_CLICKLVL };
+       GV_CLICKLVL, GV_RATE, GV_GRIT };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
-#define NAV_GLO_BANKS 13u             /* MIX TRACK MIDI GLOBAL REC CLICK, then the master's 7 (GLO_MASTER0 on) */
-#define NAV_GLO_MASTER0 6u
+#define NAV_GLO_BANKS 14u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK, then the master's 7 (MASTER0 on) */
+enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC, NAV_GLO_CLICK,
+       NAV_GLO_MASTER0 };
+#define NAV_GLO_MIXER(b) ((b) <= NAV_GLO_TRACK || (b) == NAV_GLO_MIDI)   /* the banks the 8-track mixer shows on */
 /* HOME's black keys */
 enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
 enum { NM_NONE, NM_PROJECT, NM_NAME };                     /* the modes (above) */

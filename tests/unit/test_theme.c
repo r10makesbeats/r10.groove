@@ -47,6 +47,8 @@ void test_theme(void)
         {0x000000u, TH_VOICE2, 4.5, "black on voice 2: ratchet counts, unmuted keys, used slots"},
         {0x000000u, TH_TEXT, 4.5, "black on a held step, a kit sound sounding"},
         {0x000000u, TH_LAMP_ON, 4.5, "black on a solo"},
+        {0x000000u, TH_VOICE3, 4.5, "black on voice 3: a GRIT track's rate on GLO's LO-FI bank"},
+        {TH_GLOW, TH_MENU_TOP, 4.5, "the header's 22K / 11K tag of a lowered track"},
         {TH_GLOW, 0x000000u, 3.0, "the play lamp on its black chip"},
         {TH_GLOW, TH_MENU_TOP, 3.0, "graph lines, the playhead outline, the edited envelope"},
         {TH_DIM, TH_MENU_TOP, 3.0, "the envelope not on the knobs, the LFO at full depth"},

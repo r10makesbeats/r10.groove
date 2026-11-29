@@ -14,9 +14,21 @@
  * while the voice sounds, with the same note (get / getf give the live value: the lock, plus the track's LFOs), so
  * a continuous parameter can move under a held note (set a target there, ramp to it in render: no zipper); and
  * getf, the value as a float before rounding (LFO moves finer than one raw step). render is called with n <=
- * GROOVE_CTL frames. The amp envelope, filter, velocity and pan are the voice chain's (voice/), not the engine's. */
+ * ENGINE_CTL(rsh) frames. The amp envelope, filter, velocity and pan are the voice chain's (voice/), not the engine's.
+ *
+ * The voice's rate (docs/DESIGN.md § Lo-fi rate): a voice renders at GROOVE_SR / 2^rsh (rsh 0: 44.1 kHz, 1: 22 kHz,
+ * 2: 11 kHz; the track's RATE at the note-on, fixed for the voice's life: a legato note keeps it). The note carries
+ * it: n->rsh, n->sr (Hz) and n->dt (1 / sr). Every per-sample constant an engine makes (pitch increments, decays,
+ * one-pole and filter coefficients, polyBLEP's dt, Nyquist guards, sample counts of ms, a Karplus-Strong period)
+ * comes from n->sr / n->dt, never from GROOVE_SR; an engine whose render needs the rate keeps rsh or sr in its
+ * state. render's n counts frames at that rate (a control tick is ENGINE_CTL(rsh) of them). Envelopes run on
+ * env_run with the tick's full-rate frames (GROOVE_CTL: env.h's times are GROOVE_SR's), so they need nothing.
+ * Times in ms, Hz and cents stay what they say at every rate; tests/unit/test_rate.c holds every engine in tune
+ * at all three. The pool brings a lowered voice back to the full rate (CLEAN: halfband interpolation per track;
+ * GRIT: sample repeat) before the track's inserts. */
 #pragma once
 #include <stdint.h>
+#include "../groove.h"
 
 typedef enum {
     ENG_KIT,                         /* 11 drum sounds, one per black key, each with its own sub-sequence */
@@ -47,6 +59,9 @@ extern const uint8_t DRUM_CHOKE[DRUM_COUNT];
 
 #define ENGINE_VOICE_BYTES 128u           /* slice 3: 64 -> 128 (VA, FM2 keep ramp targets) */
 
+#define ENGINE_RATES 3u              /* voice rates: GROOVE_SR >> rsh, rsh 0..2 (44.1, 22.05, 11.03 kHz) */
+#define ENGINE_CTL(rsh) (GROOVE_CTL >> (rsh))   /* a control tick in a voice's frames at its rate */
+
 typedef struct {
     uint8_t note, vel, accent;
     uint8_t kit, lane;                /* a kit sound (lane: which, 0..10), else a melodic note */
@@ -54,7 +69,13 @@ typedef struct {
     int32_t (*get)(const void *ctx, uint32_t pid);   /* a parameter's value for this note (locks applied) */
     const void *ctx;
     float (*getf)(const void *ctx, uint32_t pid);    /* the same unrounded (LFO moves between raw steps) */
+    uint32_t rsh;                     /* the voice's rate: GROOVE_SR / 2^rsh (engine_note_rate sets these three) */
+    float sr, dt;                     /* that rate in Hz, and its sample period 1 / sr */
 } engine_note_t;
+
+extern const float ENGINE_SR[ENGINE_RATES];   /* GROOVE_SR, its half, its quarter (exact: powers of two) */
+extern const float ENGINE_DT[ENGINE_RATES];   /* 1 / each */
+void engine_note_rate(engine_note_t *n, uint32_t rsh);   /* rsh (clamped to 0..2), sr, dt */
 
 typedef struct {
     const char *name;

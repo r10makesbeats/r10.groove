@@ -35,7 +35,7 @@ static const struct { float hz; uint8_t noise; } MODEL[DRUM_COUNT] = {
     {3000.0f, 1}, {9000.0f, 1}, {4200.0f, 0}, {1200.0f, 0}, {2000.0f, 1},
 };
 
-static float decay_coef(float ms) { return fm_expf(-6.9077553f / (ms * 0.001f * GROOVE_SR)); }
+static float decay_coef(float ms, float sr) { return fm_expf(-6.9077553f / (ms * 0.001f * sr)); }
 
 static void tv_on(void *vv, const engine_note_t *n)
 {
@@ -57,11 +57,11 @@ static void tv_on(void *vv, const engine_note_t *n)
         v->noise = 0;
     }
     v->phase = 0.0f;                  /* starts at the zero crossing: no click at the onset */
-    v->inc = fm_minf(hz, 18000.0f) / GROOVE_SR;
+    v->inc = fm_minf(hz, 18000.0f / (float)(1u << n->rsh)) / n->sr;   /* (the voice's rate: engine.h) */
     v->amp = (n->accent ? 1.0f : 0.8f) * 0.5f;   /* the velocity: the voice chain's (voice/pool.c) */
     v->env = 1.0f;
-    v->decay = decay_coef(ms);
-    v->rel = decay_coef(30.0f);
+    v->decay = decay_coef(ms, n->sr);
+    v->rel = decay_coef(30.0f, n->sr);
     v->gate = 1;
 }
 

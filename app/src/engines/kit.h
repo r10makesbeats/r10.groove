@@ -13,7 +13,7 @@
  *   NOISE    bandpassed noise with an attack, bead grains or a tick train (shaker, tambourine, guiro, cabasa, snap)
  *   MODAL    three decaying modes with a pitch drop and a noise click (toms, conga, bongo, cowbell, clave, rim,
  *            timbale, woodblock, triangle)
- * A voice is 64 bytes (ENGINE_VOICE_BYTES) and costs a few sines or one biquad per sample. Kit voices are one-shots:
+ * A voice is 72 bytes (of ENGINE_VOICE_BYTES) and costs a few sines or one biquad per sample. Kit voices are one-shots:
  * note_off does nothing. */
 #pragma once
 #include <stdint.h>

@@ -25,7 +25,8 @@ typedef struct {
     float f0;                         /* pitch (Hz) */
     float gf, gv;                     /* the pickup's drive at BARK 0, and what BARK adds, at this velocity and key
                                        * (the clav: gv scales its Q) */
-    uint8_t model, gate, mask, acc;   /* mask: bit 0 the fundamental (plucked: the voice), bits 1..3 the partials */
+    uint8_t model, gate, mask, rsh;   /* mask: bit 0 the fundamental (plucked: the voice), bits 1..3 the partials;
+                                       * rsh: the voice's rate (engine.h) */
     union {
         struct {
             float c, s, kr, ki;       /* the fundamental's unit phasor and its rotation (magnitude 1) */
@@ -134,8 +135,11 @@ static float ipar(const engine_note_t *n, uint32_t id)
  * series (1.2 dB a harmonic about 40 %: the pickup moved off centre hears more of the upper ones), and each fades
  * as a^p as the note dies (a narrower swing, a cleaner pickup). Harmonic k never passes 2 / k of the fundamental
  * (a saw's slope: bright, never a buzz past it, whatever the knobs). A harmonic over 14 kHz fades out by 18 kHz
- * (no aliasing at the top) */
-static void harm_w(const keys_model_t *M, float g, float tone, float adb, float f0, float *w)
+ * (no aliasing at the top; at a voice's lower rate the same shares of it: top 18 kHz / 2^rsh, iw 2^rsh / 4 kHz) */
+static const float KEYS_HCAP[KEYS_NH] = {0.9f, 2.0f / 3.0f, 2.0f / 4.0f, 2.0f / 5.0f, 2.0f / 6.0f, 2.0f / 7.0f,
+                                         2.0f / 8.0f, 2.0f / 9.0f};   /* min(2 / k, 0.9), k = 2..9 */
+
+static void harm_w(const keys_model_t *M, float g, float tone, float adb, float f0, float top, float iw, float *w)
 {
     float tl = 1.2f * (tone - 0.4f);
     uint32_t k;
@@ -143,8 +147,8 @@ static void harm_w(const keys_model_t *M, float g, float tone, float adb, float 
     for (k = 0; k < M->nh; k++) {
         float h = (float)(k + 2u);
         float db = M->lo[k] + g * (M->hi[k] - M->lo[k]) + tl * (h - 1.0f) + M->p[k] * adb;
-        w[k] = fm_minf(fm_db2lin(fm_maxf(db, -200.0f)), fm_minf(2.0f / h, 0.9f))
-               * fm_clampf((18000.0f - h * f0) * (1.0f / 4000.0f), 0.0f, 1.0f);
+        w[k] = fm_minf(fm_db2lin(fm_maxf(db, -200.0f)), KEYS_HCAP[k])
+               * fm_clampf((top - h * f0) * iw, 0.0f, 1.0f);
     }
 }
 
@@ -177,10 +181,10 @@ static float harm_peak(const float *w, uint32_t nh)
 
 /* a partial at f Hz ringing for t60 s, struck to amplitude amp: the rotation r e^jw, normalised so that its
  * magnitude is r to float precision (fm_sinf's error would otherwise grow or shrink a 40 s ring) */
-static void mode_set(keys_mode_t *m, float f, float t60, float amp)
+static void mode_set(keys_mode_t *m, float f, float t60, float amp, const engine_note_t *n)
 {
-    float w = FM_TWO_PI * f * (1.0f / GROOVE_SR), cw = fm_cosf(w), sw = fm_sinf(w);
-    float r = dsp_t60(t60 * 1000.0f) / fm_sqrtf(cw * cw + sw * sw);
+    float w = FM_TWO_PI * f * n->dt, cw = fm_cosf(w), sw = fm_sinf(w);
+    float r = dsp_t60(t60 * 1000.0f, n->sr) / fm_sqrtf(cw * cw + sw * sw);
     m->kr = r * cw;
     m->ki = r * sw;
     m->c = amp;                       /* the phasor's imaginary part is the output: it starts at 0 (no click) */
@@ -193,13 +197,14 @@ static void keys_on(void *vv, const engine_note_t *n)
     uint32_t model = (uint32_t)params_clamp(&KEYS_PARAMS[KEYS_MODEL], n->get(n->ctx, PID_ENGINE + KEYS_MODEL)), k;
     const keys_model_t *M = &grv_keys_models[model];
     float p = (float)n->note + 12.0f * ipar(n, KEYS_OCT), vel, vt, kt, oc, kfac, hard, dmul, bell, tone, bark;
+    float sc = (float)(1u << n->rsh);   /* the partials' Nyquist guard at the voice's rate */
     while (p > 108.0f)                /* the playable range: A0 .. C8 (OCT folds by octaves) */
         p -= 12.0f;
     while (p < 21.0f)
         p += 12.0f;
     v->model = (uint8_t)model;
     v->gate = 1;
-    v->acc = n->accent;
+    v->rsh = (uint8_t)n->rsh;
     v->f0 = 440.0f * fm_exp2f((p - 69.0f) * (1.0f / 12.0f));
     vel = fm_clampf((float)n->vel * (1.0f / 127.0f), 0.0f, 1.0f);
     vt = 1.0f - ipar(n, KEYS_VEL) * (1.0f - vel) + (n->accent ? 0.15f : 0.0f);   /* the timbre's velocity */
@@ -213,7 +218,7 @@ static void keys_on(void *vv, const engine_note_t *n)
     bark = fpar(n, KEYS_BARK);
     v->relt = ipar(n, KEYS_RELEASE);
     v->tdep = v->ttdep = fpar(n, KEYS_TREM);
-    v->tinc = fpar(n, KEYS_TRATE) * (1.0f / GROOVE_SR);
+    v->tinc = fpar(n, KEYS_TRATE) * n->dt;
     v->tph = grv_keys_tph;
     v->lvl = M->level * (n->accent ? 1.1f : 1.0f);
 
@@ -222,17 +227,17 @@ static void keys_on(void *vv, const engine_note_t *n)
         float t60 = fm_clampf(M->t60 * dmul * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f)), 0.1f, 12.0f);
         v->gv = 0.5f + 0.5f * fm_minf(vt, 1.0f);
         v->u.p.ph = 0.5f;             /* mid-cycle: the three saws' sum starts near its middle */
-        v->u.p.inc = v->f0 * (1.0f / GROOVE_SR);
+        v->u.p.inc = v->f0 * n->dt;
         v->u.p.s1 = v->u.p.s2 = 0.0f;
         v->u.p.fcs = fm_clampf(v->f0 * hc, 250.0f, 15000.0f);
         v->u.p.snap = bell * 5.0f * (0.5f + 0.5f * fm_minf(vt, 1.0f));
         v->u.p.e = 1.0f;
-        v->u.p.gc = fm_tanf(FM_PI * fm_minf(v->u.p.fcs * (1.0f + v->u.p.snap), 0.38f * GROOVE_SR) / GROOVE_SR);
+        v->u.p.gc = fm_tanf(FM_PI * fm_minf(v->u.p.fcs * (1.0f + v->u.p.snap), 0.38f * n->sr) / n->sr);
         v->u.p.q = v->u.p.tq = 1.0f / (0.55f + 2.2f * bark * v->gv);
         v->u.p.tn = v->u.p.ttn = tone;
         v->u.p.a = 1.0f;
         v->u.p.at = 0.0f;
-        v->u.p.ar = dsp_t60(t60 * 1000.0f);
+        v->u.p.ar = dsp_t60(t60 * 1000.0f, n->sr);
         v->mask = 1u;
         return;
     }
@@ -244,24 +249,24 @@ static void keys_on(void *vv, const engine_note_t *n)
         float t0 = fm_clampf(M->t60 * dmul * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f)), 0.35f, 40.0f);
         float dk = fm_sqrtf(dmul) * fm_minf(fm_exp2f(-(p - 60.0f) * (1.0f / 24.0f)), 1.6f), w[KEYS_NH], sum;
         float kd = fm_clampf(fm_sqrtf(kfac), 0.5f, 1.25f);   /* KEYTRK: the drive follows the key too */
-        float wn = FM_TWO_PI * v->f0 * (1.0f / GROOVE_SR), cw = fm_cosf(wn), sw = fm_sinf(wn);
+        float wn = FM_TWO_PI * v->f0 * n->dt, cw = fm_cosf(wn), sw = fm_sinf(wn);
         float nrm = 1.0f / fm_sqrtf(cw * cw + sw * sw), vt2 = fm_minf(vt, 1.15f);
         v->u.s.c = 1.0f;              /* the output is the imaginary part: it starts at 0 (no click) */
         v->u.s.s = 0.0f;
         v->u.s.kr = cw * nrm;
         v->u.s.ki = sw * nrm;
         v->u.s.a = 1.0f;
-        v->u.s.ar = dsp_t60(t0 * 1000.0f);
+        v->u.s.ar = dsp_t60(t0 * 1000.0f, n->sr);
         v->mask = 1u;
         sum = 0.0f;
         for (k = 0; k < KEYS_NP; k++) {
             keys_mode_t *m = &v->u.s.m[k];
             float r = M->ratio[k], fk = v->f0 * r, h = r / hc, amp = 0.0f;
             if (k < M->np)
-                amp = M->lvl[k] * 2.0f * bell / (1.0f + h * h) * fm_clampf((19000.0f - fk) * (1.0f / 4000.0f), 0.0f,
-                                                                           1.0f);
+                amp = M->lvl[k] * 2.0f * bell / (1.0f + h * h)
+                      * fm_clampf((19000.0f / sc - fk) * (sc * (1.0f / 4000.0f)), 0.0f, 1.0f);
             if (amp > 1e-4f) {
-                mode_set(m, fk, fm_clampf(M->dec[k] * dk, 0.008f, t0), amp);
+                mode_set(m, fk, fm_clampf(M->dec[k] * dk, 0.008f, t0), amp, n);
                 v->mask |= (uint8_t)(2u << k);
                 sum += amp;
             } else {
@@ -279,7 +284,7 @@ static void keys_on(void *vv, const engine_note_t *n)
          * them there), kept under the ceiling; the same at every velocity (the chain's velocity sets the loudness).
          * The partials count at 0.7 of their sum: they start from 0 at unrelated frequencies and decay, so their
          * peaks never line up (the unit test's loudest voice anywhere checks it) */
-        harm_w(M, 1.0f, 1.0f, 0.0f, 0.0f, w);
+        harm_w(M, 1.0f, 1.0f, 0.0f, 0.0f, 18000.0f, 1.0f / 4000.0f, w);
         sum = harm_peak(w, M->nh) + 0.7f * sum * part_w(M, 1.0f, 1.0f);
         if (v->lvl * sum > KEYS_PEAK)
             v->lvl = KEYS_PEAK / sum;
@@ -289,23 +294,24 @@ static void keys_on(void *vv, const engine_note_t *n)
 static void keys_off(void *vv)
 {
     keys_t *v = (keys_t *)vv;
+    float sr = ENGINE_SR[v->rsh < ENGINE_RATES ? v->rsh : 0u];
     uint32_t k;
     if (!v->gate)
         return;
     v->gate = 0;
     if (v->model == KEYS_CLAV) {      /* the felt damper: quick */
-        v->u.p.ar = fm_minf(v->u.p.ar, dsp_t60(0.5f * v->relt));
+        v->u.p.ar = fm_minf(v->u.p.ar, dsp_t60(0.5f * v->relt, sr));
         return;
     }
     /* the damper: the note dies in RELEASE, the partials sooner (1 / sqrt of the ratio); never slower than it was
      * already dying */
-    v->u.s.ar = fm_minf(v->u.s.ar, dsp_t60(fm_maxf(v->relt, 4.0f)));
+    v->u.s.ar = fm_minf(v->u.s.ar, dsp_t60(fm_maxf(v->relt, 4.0f), sr));
     for (k = 0; k < KEYS_NP; k++) {
         keys_mode_t *m = &v->u.s.m[k];
         float r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki), rr;
         if (!(v->mask & (2u << k)) || r <= 0.0f)
             continue;
-        rr = dsp_t60(fm_maxf(v->relt * fm_rsqrtf(grv_keys_models[v->model].ratio[k]), 4.0f));
+        rr = dsp_t60(fm_maxf(v->relt * fm_rsqrtf(grv_keys_models[v->model].ratio[k]), 4.0f), sr);
         if (rr < r) {
             m->kr *= rr / r;
             m->ki *= rr / r;
@@ -318,7 +324,7 @@ void keys_control(void *vv, const engine_note_t *n)
     keys_t *v = (keys_t *)vv;
     float bark = fpar(n, KEYS_BARK);
     v->ttdep = fpar(n, KEYS_TREM);
-    v->tinc = fpar(n, KEYS_TRATE) * (1.0f / GROOVE_SR);
+    v->tinc = fpar(n, KEYS_TRATE) * n->dt;
     if (v->model == KEYS_CLAV) {
         v->u.p.tq = 1.0f / (0.55f + 2.2f * bark * v->gv);
         v->u.p.ttn = fpar(n, KEYS_TONE);
@@ -396,11 +402,12 @@ static int render_struck(keys_t *v, float *out, uint32_t n)
     float wa = part_w(M, v->u.s.tn, v->u.s.g), wbe = part_w(M, v->u.s.ttn, v->u.s.tg);
     float la = fm_log2f(fm_maxf(v->u.s.a, 1e-30f)), lr = fm_log2f(v->u.s.ar);
     float w0[KEYS_NH], w1[KEYS_NH], dw[KEYS_NH], dg, dwb;
+    float top = 18000.0f / (float)(1u << v->rsh), iw = (1.0f / 4000.0f) * (float)(1u << v->rsh);
     int parts = (v->mask & 0x0Eu) != 0;
     uint32_t k;
     /* the weights at the block's two ends: the drive and TONE ramp to their targets, the note decays by ar^n */
-    harm_w(M, v->u.s.g, v->u.s.tn, 6.0206f * la, v->f0, w0);
-    harm_w(M, v->u.s.tg, v->u.s.ttn, 6.0206f * (la + (float)n * lr), v->f0, w1);
+    harm_w(M, v->u.s.g, v->u.s.tn, 6.0206f * la, v->f0, top, iw, w0);
+    harm_w(M, v->u.s.tg, v->u.s.ttn, 6.0206f * (la + (float)n * lr), v->f0, top, iw, w1);
     for (k = 0; k < M->nh; k++)
         dw[k] = (w1[k] - w0[k]) * fn;
     /* direct calls, not through a pointer (tools/target_budget.sh follows calls, not pointers) */
@@ -439,40 +446,60 @@ static int render_plucked(keys_t *v, float *out, uint32_t n)
     float fn = 1.0f / (float)n, ph1 = v->tph + v->tinc * (float)n;
     float ga = v->lvl * trem_gain(v->tph, v->tdep), gb = v->lvl * trem_gain(ph1, v->ttdep);
     float ph = v->u.p.ph, inc = v->u.p.inc, inv = 1.0f / inc, s1 = v->u.p.s1, s2 = v->u.p.s2;
-    float a = v->u.p.a, ar = v->u.p.ar, at = v->u.p.at, e1 = v->u.p.e * fm_expf(-(float)n / (KEYS_SNAP_MS * 0.001f * GROOVE_SR));
+    float sr = ENGINE_SR[v->rsh], ka = dsp_c1(0.04f, v->rsh);   /* the voice's rate; the onset's one-pole */
+    float a = v->u.p.a, ar = v->u.p.ar, at = v->u.p.at, e1 = v->u.p.e * fm_expf(-(float)n / (KEYS_SNAP_MS * 0.001f * sr));
     /* the corner: the snap's at the pluck, then a little darker as the string dies (high harmonics go first) */
-    float fc = fm_minf(v->u.p.fcs * (0.55f + 0.45f * a) * (1.0f + v->u.p.snap * e1), 0.38f * GROOVE_SR);
-    float g0 = v->u.p.gc, g1 = fm_tanf(FM_PI * fc / GROOVE_SR), q0 = v->u.p.q, q1 = v->u.p.tq;
+    float fc = fm_minf(v->u.p.fcs * (0.55f + 0.45f * a) * (1.0f + v->u.p.snap * e1), 0.38f * sr);
+    float g0 = v->u.p.gc, g1 = fm_tanf(FM_PI * fc / sr), q0 = v->u.p.q, q1 = v->u.p.tq;
     float h0 = 1.0f / (1.0f + g0 * (g0 + q0)), h1 = 1.0f / (1.0f + g1 * (g1 + q1));
-    float g = g0, dgc = (g1 - g0) * fn, q = q0, dq = (q1 - q0) * fn, h = h0, dh = (h1 - h0) * fn;
+    float g = g0, dgc = (g1 - g0) * fn, h = h0, dh = (h1 - h0) * fn;
     /* the resonance lifts the harmonics at the corner: take back what Q adds, so BARK is bite, not level */
     float tn = v->u.p.tn, dtn = (v->u.p.ttn - tn) * fn, gr = ga * fm_sqrtf(q0), dg = (gb * fm_sqrtf(q1) - gr) * fn;
-    float peak = 0.0f;
+    /* the pickups' gains (TONE blends them), ramped as TONE is */
+    float gw = (1.0f - tn) * KEYS_PU_WARM_G, dgw = -dtn * KEYS_PU_WARM_G, gbr = tn * KEYS_PU_BRIGHT_G;
+    float dgb = dtn * KEYS_PU_BRIGHT_G, peak = 0.0f;
     uint32_t i;
-    for (i = 0; i < n; i++) {
-        float x, t1, t2, sa, sw, sb, gw, gbr, v1, v2, v3;
-        ph = osc_wrap(ph + inc);
-        tn += dtn, g += dgc, q += dq, h += dh, gr += dg;
-        t1 = osc_wrap(ph - KEYS_PU_WARM + 1.0f);
-        t2 = osc_wrap(ph - KEYS_PU_BRIGHT + 1.0f);
-        sa = 2.0f * ph - 1.0f - osc_blep(ph, inc, inv);
-        sw = 2.0f * t1 - 1.0f - osc_blep(t1, inc, inv);
-        sb = 2.0f * t2 - 1.0f - osc_blep(t2, inc, inv);
-        gw = (1.0f - tn) * KEYS_PU_WARM_G;
-        gbr = tn * KEYS_PU_BRIGHT_G;
-        /* each pickup is a pulse as wide as its place on the string (saw - delayed saw): the comb it hears */
-        x = a * at * ((gw + gbr) * sa - gw * sw - gbr * sb);
-        a *= ar;
-        at += 0.04f * (1.0f - at);
-        v3 = x - s2;                  /* trapezoidal SVF, low-pass out */
-        v1 = h * (s1 + g * v3);
-        v2 = s2 + g * v1;
-        s1 = 2.0f * v1 - s1;
-        s2 = 2.0f * v2 - s2;
-        x = gr * v2;
-        out[i] += x;
-        peak = fm_maxf(peak, fm_fabsf(x));
+    /* each pickup is a pulse as wide as its place on the string (saw - delayed saw: the comb it hears). The saws'
+     * slopes cancel, so a sample is the two pulses' levels (2 (place - 1) before the pickup's point, 2 place after)
+     * plus the polyBLEP residuals of the three steps, worked out only within a sample of a step. While the pluck's
+     * onset (at) still rises its own loop; after (from a few ms) at is 1 */
+#define KEYS_CLAV_STEP(ONSET)                                                                                      \
+    do {                                                                                                           \
+        float x, d, v1, y;                                                                                         \
+        ph = osc_wrap(ph + inc);                                                                                   \
+        g += dgc, h += dh, gr += dg, gw += dgw, gbr += dgb;                                                        \
+        x = gw * (ph < KEYS_PU_WARM ? 2.0f * KEYS_PU_WARM - 2.0f : 2.0f * KEYS_PU_WARM)                            \
+            + gbr * (ph < KEYS_PU_BRIGHT ? 2.0f * KEYS_PU_BRIGHT - 2.0f : 2.0f * KEYS_PU_BRIGHT)                   \
+            - (gw + gbr) * osc_blep(ph, inc, inv);                                                                 \
+        d = ph - KEYS_PU_WARM;                                                                                     \
+        if (fm_fabsf(d) < inc)                                                                                     \
+            x += gw * osc_blep(osc_wrap(d + 1.0f), inc, inv);                                                      \
+        d = ph - KEYS_PU_BRIGHT;                                                                                   \
+        if (fm_fabsf(d) < inc)                                                                                     \
+            x += gbr * osc_blep(osc_wrap(d + 1.0f), inc, inv);                                                     \
+        x *= ONSET a;                                                                                              \
+        a *= ar;                                                                                                   \
+        /* the trapezoidal SVF, low-pass out, its sums reordered so a sample's state hangs on fewer steps of the \
+         * last (v1 = h (s1 + g (x - s2)), v2 = s2 + g v1, s1 = 2 v1 - s1, s2 = 2 v2 - s2 = s2 + 2 g v1) */         \
+        v1 = h * s1 + (h * g) * (x - s2);                                                                          \
+        y = s2 + g * v1;                                                                                           \
+        s1 = 2.0f * v1 - s1;                                                                                       \
+        s2 += (g + g) * v1;                                                                                        \
+        x = gr * y;                                                                                                \
+        out[i] += x;                                                                                               \
+        peak = fm_maxf(peak, fm_fabsf(x));                                                                         \
+    } while (0)
+    if (at < 0.99999f) {
+        for (i = 0; i < n; i++) {
+            KEYS_CLAV_STEP(at *);
+            at += ka * (1.0f - at);
+        }
+    } else {
+        at = 1.0f;
+        for (i = 0; i < n; i++)
+            KEYS_CLAV_STEP();
     }
+#undef KEYS_CLAV_STEP
     v->u.p.ph = ph;
     v->u.p.s1 = fm_flush(s1);
     v->u.p.s2 = fm_flush(s2);

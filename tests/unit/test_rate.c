@@ -1,0 +1,323 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The lo-fi rate (docs/DESIGN.md § Lo-fi rate): every engine in tune at 44, 22 and 11 kHz (a held note's pitch, by
+ * autocorrelation), the chain's envelope times the same at every rate, CLEAN's images far under GRIT's, the CPU
+ * estimate counting a lowered voice at its rate, and a lowered kit (panned, with sends) running clean. */
+#include <math.h>
+#include "t.h"
+
+#pragma GCC diagnostic ignored "-Wdouble-promotion"   /* (host-only double maths: the measurements) */
+#pragma GCC diagnostic ignored "-Wfloat-conversion"
+#include "fixture.h"
+#include "voice/chain.h"
+#include "engines/va.h"
+#include "engines/fm2.h"
+#include "engines/bass.h"
+#include "engines/keys.h"
+#include "engines/strings.h"
+#include "engines/brass.h"
+#include "engines/kit.h"
+
+typedef struct { int16_t p[PID_COUNT]; } rctx_t;
+static int32_t rget(const void *c, uint32_t pid) { return ((const rctx_t *)c)->p[pid & 127u]; }
+
+static void rdefaults(rctx_t *c, const param_def_t *tab, uint32_t n, uint32_t base)
+{
+    uint32_t i;
+    for (i = 0; i < PID_COUNT; i++)
+        c->p[i] = 0;
+    for (i = 0; i < n; i++)
+        c->p[base + i] = tab[i].def;
+}
+
+#define RCAP 24000u                   /* 0.54 s at 44.1 kHz */
+static float grv_rc[RCAP];
+
+/* the note at rsh into grv_rc (the control hook each tick, as the pool calls it); frames rendered */
+static uint32_t rrender(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, uint32_t kit)
+{
+    uint32_t st[ENGINE_VOICE_BYTES / 4u] = {0}, f, i, k = ENGINE_CTL(rsh), total = (RCAP >> rsh) / k * k;
+    const engine_ops_t *ops = engine_ops(eng);
+    engine_control_fn ctl = engine_control(eng);
+    engine_note_t n;
+    n.note = (uint8_t)note, n.vel = 100, n.accent = 0, n.kit = (uint8_t)kit, n.lane = 0;
+    n.rsv[0] = n.rsv[1] = n.rsv[2] = 0;
+    n.get = rget, n.getf = 0, n.ctx = c;
+    engine_note_rate(&n, rsh);
+    ops->note_on(st, &n);
+    for (f = 0; f < total; f += k) {
+        if (ctl)
+            ctl(st, &n);
+        for (i = 0; i < k; i++)
+            grv_rc[f + i] = 0.0f;
+        ops->render(st, grv_rc + f, k);
+    }
+    return total;
+}
+
+/* the period (frames, fractional) nearest p0 by normalised autocorrelation over [at, at + w), lags 0.85..1.15 p0 */
+static double period(uint32_t at, uint32_t w, double p0)
+{
+    int32_t lo = (int32_t)(p0 * 0.85), hi = (int32_t)(p0 * 1.15) + 1, L, best = lo;
+    double r[512], rb = -2.0;
+    for (L = lo; L <= hi && L - lo < 512; L++) {
+        double s = 0.0, e0 = 1e-30, e1 = 1e-30;
+        uint32_t i;
+        for (i = at; i < at + w; i++) {
+            s += (double)grv_rc[i] * grv_rc[i + (uint32_t)L];
+            e0 += (double)grv_rc[i] * grv_rc[i];
+            e1 += (double)grv_rc[i + (uint32_t)L] * grv_rc[i + (uint32_t)L];
+        }
+        r[L - lo] = s / sqrt(e0 * e1);
+        if (r[L - lo] > rb) {
+            rb = r[L - lo];
+            best = L;
+        }
+    }
+    if (best > lo && best < hi) {     /* the peak between the lags (a parabola) */
+        double a = r[best - 1 - lo], b = r[best - lo], c = r[best + 1 - lo], d = a - 2.0 * b + c;
+        return (double)best + (d < 0.0 ? 0.5 * (a - c) / d : 0.0);
+    }
+    return (double)best;
+}
+
+static double cents_of(double hz, double ref) { return 1200.0 * log2(hz / ref); }
+
+/* a held note's pitch at rsh, in Hz (measured from 0.35 s, 0.1 s of it) */
+static double pitch_at(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, double f0, uint32_t kit)
+{
+    double sr = (double)ENGINE_SR[rsh];
+    uint32_t n = rrender(eng, c, note, rsh, kit), at = (uint32_t)(0.35 * sr), w = (uint32_t)(0.10 * sr);
+    double p = period(at, w, sr / f0);
+    CHECK(at + w + (uint32_t)(sr / f0 * 1.2) < n);
+    return sr / p;
+}
+
+static void test_tune(void)
+{
+    static const struct { uint32_t eng; const param_def_t *tab; uint32_t n, note; int32_t set[4][2]; double tol;
+                          const char *name; } E[] = {
+        {ENG_VA, VA_PARAMS, VA_NPARAMS, 57, {{VA_MIX, 0}, {VA_WAVE1, VA_SAW}, {-1, 0}, {-1, 0}}, 3.0, "VA saw"},
+        {ENG_VA, VA_PARAMS, VA_NPARAMS, 57, {{VA_MIX, 0}, {VA_WAVE1, VA_PULSE}, {VA_SUB, 50}, {-1, 0}}, 3.0,
+         "VA pulse + sub"},
+        {ENG_FM2, FM2_PARAMS, FM2_NPARAMS, 57, {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "FM2"},
+        {ENG_BASS, BASS_PARAMS, BASS_NPARAMS, 45, {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}}, 5.0, "BASS"},
+        {ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS, 57, {{KEYS_MODEL, KEYS_TINE}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "KEYS tine"},
+        {ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS, 57, {{KEYS_MODEL, KEYS_REED}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "KEYS reed"},
+        {ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS, 57, {{KEYS_MODEL, KEYS_CLAV}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "KEYS clav"},
+        {ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS, 69, {{KEYS_MODEL, KEYS_TOY}, {-1, 0}, {-1, 0}, {-1, 0}}, 6.0, "KEYS toy"},
+        {ENG_STRINGS, STRINGS_PARAMS, STR_NPARAMS, 57, {{STR_MODE, STR_BOWED}, {STR_VIB, 0}, {STR_ENSEM, 0}, {-1, 0}},
+         3.0, "STRINGS bowed"},
+        {ENG_STRINGS, STRINGS_PARAMS, STR_NPARAMS, 57,
+         {{STR_MODE, STR_PLUCKED}, {STR_VIB, 0}, {STR_ENSEM, 0}, {-1, 0}}, 5.0, "STRINGS plucked"},
+        {ENG_BRASS, BRASS_PARAMS, BR_NPARAMS, 57, {{BR_VIB, 0}, {BR_ENSEM, 0}, {-1, 0}, {-1, 0}}, 3.0, "BRASS"},
+    };
+    uint32_t i, r, k;
+    rctx_t c;
+    fx_reset();                       /* (the slot engines' memory attached, the sine table filled) */
+    for (i = 0; i < sizeof E / sizeof E[0]; i++) {
+        double f0 = 440.0 * pow(2.0, ((double)E[i].note - 69.0) / 12.0), worst = 0.0;
+        rdefaults(&c, E[i].tab, E[i].n, PID_ENGINE);
+        for (k = 0; k < 4u; k++)
+            if (E[i].set[k][0] >= 0)
+                c.p[PID_ENGINE + (uint32_t)E[i].set[k][0]] = (int16_t)E[i].set[k][1];
+        for (r = 0; r < ENGINE_RATES; r++) {
+            double ct = cents_of(pitch_at(E[i].eng, &c, E[i].note, r, f0, 0), f0);
+            CHECK(fabs(ct) < E[i].tol);
+            worst = fabs(ct) > worst ? fabs(ct) : worst;
+        }
+        printf("  rate: %-16s in tune at 44 / 22 / 11 kHz: worst %.2f cents\n", E[i].name, worst);
+    }
+    {   /* KIT: a low tom's mode (after its pitch drop) the same at every rate */
+        double f[ENGINE_RATES], ft = (double)params_phys(&KIT_TABLES[DRUM_LTOM][0], KIT_TABLES[DRUM_LTOM][0].def);
+        rdefaults(&c, KIT_TABLES[DRUM_LTOM], KIT_PARAMS, PID_DRUM);
+        c.p[KP_MODEL] = DRUM_LTOM;
+        c.p[PID_DRUM + 1] = 127;      /* the longest DECAY: a held mode to measure */
+        c.p[PID_DRUM + 7] = 0;        /* no VARY: every hit the same */
+        for (r = 0; r < ENGINE_RATES; r++)
+            f[r] = pitch_at(ENG_KIT, &c, 0, r, ft, 1);
+        CHECK(fabs(cents_of(f[1], f[0])) < 1.0 && fabs(cents_of(f[2], f[0])) < 1.0);
+        CHECK(fabs(cents_of(f[0], ft)) < 20.0);
+        printf("  rate: KIT low tom %.1f Hz: 22 kHz %+.2f, 11 kHz %+.2f cents\n", f[0], cents_of(f[1], f[0]),
+               cents_of(f[2], f[0]));
+    }
+}
+
+/* ------------------------------------------------------------ the machine --- */
+#define MCAP 16384u
+static float grv_mt[MCAP];            /* a track's buffer (its voices, before the inserts), block by block */
+
+static void mset(uint32_t t, uint32_t pid, int32_t v) { project_set_base(&F_prj, t, 0, pid, v); }
+
+/* run blocks, keeping track t's buffer from frame `from` on */
+static void mrun(uint32_t t, uint32_t blocks, uint32_t *pos)
+{
+    static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+    uint32_t b, i;
+    for (b = 0; b < blocks; b++) {
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK && *pos < MCAP; i++)
+            grv_mt[(*pos)++] = F_core.mix.buf->trk[t][i];
+    }
+}
+
+/* a VA voice on track 4 at a RATE / GRIT: ATK about 30 ms, full sustain, REL about 100 ms, held 200 ms */
+static void env_times(int32_t rate, double *t_att, double *t_rel)
+{
+    uint32_t pos = 0, i, on = 0;
+    float pk = 0.0f;
+    fx_reset();
+    mset(3, PID_ENGINE + VA_MIX, 0);
+    mset(3, PID_ENGINE + VA_WAVE1, VA_SINE);
+    mset(3, PID_AENV + CH_ATK, 52);
+    mset(3, PID_AENV + CH_REL, 59);
+    mset(3, PID_RATE, rate);
+    seq_live(&F_core.seq, 3, 3, 69, 127);
+    mrun(3, 35, &pos);                /* 203 ms */
+    seq_live(&F_core.seq, 3, 3, 69, 0);
+    mrun(3, 40, &pos);
+    for (i = 0; i < pos; i++)
+        pk = fabsf(grv_mt[i]) > pk ? fabsf(grv_mt[i]) : pk;
+    *t_att = *t_rel = 0.0;
+    for (i = 0; i + 64u < pos; i += 16u) {   /* each 64-frame window's peak: the envelope */
+        float w = 0.0f;
+        uint32_t j;
+        for (j = 0; j < 64u; j++)
+            w = fabsf(grv_mt[i + j]) > w ? fabsf(grv_mt[i + j]) : w;
+        if (!on && w >= 0.9f * pk) {
+            *t_att = (double)i / (double)GROOVE_SR;
+            on = 1;
+        }
+        if (i > 35u * GROOVE_BLOCK && *t_rel == 0.0 && w < 0.1f * pk)
+            *t_rel = (double)i / (double)GROOVE_SR - 35.0 * GROOVE_BLOCK / (double)GROOVE_SR;
+    }
+}
+
+static void test_env(void)
+{
+    double a[3], r[3];
+    uint32_t k;
+    for (k = 0; k < 3u; k++)
+        env_times((int32_t)(TRATE_44 + k), &a[k], &r[k]);
+    printf("  rate: AMP ENV attack to 90 %% %.1f / %.1f / %.1f ms, release to 10 %% %.1f / %.1f / %.1f ms\n",
+           a[0] * 1e3, a[1] * 1e3, a[2] * 1e3, r[0] * 1e3, r[1] * 1e3, r[2] * 1e3);
+    CHECK(a[0] > 0.015 && r[0] > 0.05);
+    for (k = 1; k < 3u; k++) {        /* within a window step and the interpolator's delay (0.6 ms) */
+        CHECK(fabs(a[k] - a[0]) < 0.0015);
+        CHECK(fabs(r[k] - r[0]) < 0.0015);
+    }
+}
+
+/* the level (dB) of frequency hz in grv_mt[at .. at + n) (Goertzel, a Hann window) */
+static double level_db(uint32_t at, uint32_t n, double hz)
+{
+    double w = 2.0 * 3.14159265358979 * hz / (double)GROOVE_SR, c = 2.0 * cos(w), s1 = 0.0, s2 = 0.0, p;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        double h = 0.5 - 0.5 * cos(2.0 * 3.14159265358979 * (double)i / (double)n);
+        double s = (double)grv_mt[at + i] * h + c * s1 - s2;
+        s2 = s1;
+        s1 = s;
+    }
+    p = s1 * s1 + s2 * s2 - c * s1 * s2;
+    return 10.0 * log10(p + 1e-30);
+}
+
+/* a VA sine at note at RATE rate, GRIT grit: the image's level under the tone (dB) at 22.05 / 11.03 kHz minus it */
+static double image_db(uint32_t note, int32_t rate, int32_t grit)
+{
+    uint32_t pos = 0;
+    double f = 440.0 * pow(2.0, ((double)note - 69.0) / 12.0), fl = (double)GROOVE_SR / (rate == TRATE_22 ? 2.0 : 4.0);
+    fx_reset();
+    mset(3, PID_ENGINE + VA_MIX, 0);
+    mset(3, PID_ENGINE + VA_WAVE1, VA_SINE);
+    mset(3, PID_RATE, rate);
+    mset(3, PID_GRIT, grit);
+    seq_live(&F_core.seq, 3, 3, note, 127);
+    mrun(3, 60, &pos);
+    return level_db(4096, 8192, fl - f) - level_db(4096, 8192, f);
+}
+
+static void test_images(void)
+{
+    double c22 = image_db(95, TRATE_22, TGRIT_CLEAN), g22 = image_db(95, TRATE_22, TGRIT_GRIT);
+    double c11 = image_db(83, TRATE_11, TGRIT_CLEAN), g11 = image_db(83, TRATE_11, TGRIT_GRIT);
+    printf("  rate: the first image under the tone: 22 kHz CLEAN %.1f dB, GRIT %.1f dB; 11 kHz CLEAN %.1f, GRIT %.1f\n",
+           c22, g22, c11, g11);
+    CHECK(c22 < -40.0 && c11 < -40.0);    /* the halfbands: far down */
+    CHECK(g22 > -30.0 && g11 > -30.0);    /* sample repeat: the images are the point */
+    CHECK(c22 < g22 - 20.0 && c11 < g11 - 20.0);
+}
+
+/* the CPU estimate: a lowered voice at its rate's share */
+static void test_cost(void)
+{
+    uint32_t pm[3], k, i;
+    for (k = 0; k < 3u; k++) {
+        static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+        fx_reset();
+        mset(2, PID_RATE, (int32_t)(TRATE_44 + k));
+        CHECK(vpool_voice_pm(&F_core.seq, 2, 2, ENG_KEYS) == (k ? (27u * VPOOL_RATE_PCT[ENG_KEYS][k] + 50u) / 100u : 27u));
+        for (i = 0; i < 4u; i++)
+            seq_live(&F_core.seq, 2, 2, 48u + 5u * i, 100);
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        pm[k] = vpool_cpu_pm(&F_core.vp);
+    }
+    printf("  rate: 4 KEYS voices estimated at %u / %u / %u per mille\n", pm[0], pm[1], pm[2]);
+    CHECK(pm[0] == 4u * 27u && pm[1] == 4u * ((27u * VPOOL_RATE_PCT[ENG_KEYS][1] + 50u) / 100u));
+    CHECK(pm[1] < pm[0] && pm[2] < pm[1]);
+    /* the project's RATE reaches a track at GLOBAL; a lock plays that note at its own */
+    fx_reset();
+    F_prj.lofi.rate = LR_11;
+    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) < VPOOL_COST_PM[ENG_VA] / 2u);
+    mset(3, PID_RATE, TRATE_44);
+    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) == VPOOL_COST_PM[ENG_VA]);
+}
+
+/* a kit at 22 kHz CLEAN with a panned sound and sends, then GRIT, then back: finite, stereo, and silent at the end */
+static void test_kit_lowered(void)
+{
+    static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+    uint32_t b, k, i, bad = 0;
+    float pk = 0.0f, tail = 0.0f, side = 0.0f;
+    fx_reset();
+    project_set_base(&F_prj, 0, 3, KP_PAN, 40);
+    project_set_base(&F_prj, 0, 3, KP_SEND_A, 60);
+    project_set_base(&F_prj, 0, 1, KP_SEND_B, 80);
+    for (k = 0; k < 3u; k++) {
+        mset(0, PID_RATE, k == 2u ? TRATE_11 : TRATE_22);
+        mset(0, PID_GRIT, k == 1u ? TGRIT_GRIT : TGRIT_CLEAN);
+        for (b = 0; b < 60u; b++) {
+            uint32_t l0 = project_lane0(&F_prj, 0);
+            if (b % 15u == 0u)
+                for (i = 0; i < 5u; i++) {
+                    seq_live(&F_core.seq, 0, l0 + i, i, 0);
+                    seq_live(&F_core.seq, 0, l0 + i, i, 110);
+                }
+            core_render(&F_core, L, R, GROOVE_BLOCK);
+            for (i = 0; i < GROOVE_BLOCK; i++) {
+                bad |= L[i] != L[i] || R[i] != R[i];
+                pk = fabsf(L[i]) > pk ? fabsf(L[i]) : pk;
+                side = fabsf(L[i] - R[i]) > side ? fabsf(L[i] - R[i]) : side;
+            }
+        }
+    }
+    for (b = 0; b < 800u; b++)        /* 4.6 s: the hits and the sends' tails end */
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+    for (i = 0; i < GROOVE_BLOCK; i++)
+        tail = fabsf(F_core.mix.buf->trk[0][i]) > tail ? fabsf(F_core.mix.buf->trk[0][i]) : tail;
+    CHECK(!bad && pk > 0.05f && pk <= 1.0f && side > 0.01f);
+    CHECK(tail == 0.0f || !(F_core.mix.bus.used & 1u));
+    for (k = 0; k < ENGINE_RATES - 1u; k++)
+        CHECK(F_core.vp.set[0][k].live == 0u);
+}
+
+void test_rate(void)
+{
+    test_tune();
+    test_env();
+    test_images();
+    test_cost();
+    test_kit_lowered();
+}

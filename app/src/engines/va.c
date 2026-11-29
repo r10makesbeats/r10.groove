@@ -56,8 +56,8 @@ static void va_targets(va_t *v, const engine_note_t *n)
     v->w2 = (uint8_t)ienum(n, VA_WAVE2, VA_WAVES - 1);
     v->sync = (uint8_t)ienum(n, VA_SYNC, 1);
     v->subo = (uint8_t)ienum(n, VA_SUBOCT, 1);
-    v->t1 = osc_inc(base);
-    v->t2 = osc_inc(o2);
+    v->t1 = osc_inc(base, n->dt);   /* (the voice's rate: engine.h) */
+    v->t2 = osc_inc(o2, n->dt);
     v->tsh = fpar(n, VA_SHAPE);
     v->tg1 = (1.0f - mix) * lvl;
     v->tg2 = mix * lvl;

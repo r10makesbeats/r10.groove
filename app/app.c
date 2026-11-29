@@ -735,7 +735,13 @@ static void grv_view_main(screen_view_t *v)
         m->u.glo.ceil = prj.fx.mst[MST_CEIL];
         m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr, m->u.glo.cin = prj.rec.count_in;
         m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl;
-        if (m->bank >= 3u)
+        for (i = 0; i < GROOVE_TRACKS; i++) {   /* LO-FI: the rate and GRIT a note of each track takes now */
+            uint32_t g, r = vpool_rate(&core.seq, i, i, &g);
+            int midi = prj.trk[i].engine == ENG_MIDI || prj.trk[i].route == ROUTE_MIDI;
+            m->u.glo.rate[i] = (uint8_t)(midi ? 0xFFu : r);
+            m->u.glo.grit |= (uint8_t)(!midi && g ? 1u << i : 0u);
+        }
+        if (!NAV_GLO_MIXER(m->bank))
             l->hits = 0;
         break;
     }
@@ -783,6 +789,13 @@ static void view(screen_view_t *v)
     /* head */
     v->head.track = (int16_t)nav.track;
     copy8(v->head.engine, ENG[prj.trk[nav.track].engine % ENG_COUNT]);
+    if (prj.trk[nav.track].engine != ENG_MIDI && prj.trk[nav.track].route != ROUTE_MIDI) {
+        uint32_t r = vpool_rate(&core.seq, nav.track, nav.track, 0);   /* lowered: a tag, the engine's short name */
+        if (r) {
+            v->head.lofi = (uint8_t)r;
+            copy8(v->head.engine, GRV_ENG3[prj.trk[nav.track].engine % ENG_COUNT]);
+        }
+    }
     for (i = 0; i < PRESET_NAME && nav.preset_name[nav.track][i]; i++)
         v->head.preset[i] = nav.preset_name[nav.track][i];
     v->head.pattern = (int16_t)core.pat_cur;

@@ -1,0 +1,81 @@
+# The lo-fi rate (docs/DESIGN.md § Lo-fi rate): RATE and GRIT switched while the starter plays (keys and pad at
+# 22 kHz from the start), on a melodic track, the kit, the project's globals and a p-lock: no crash, the audio goes on
+wait 600
+# the pad (6) and the lead (4) unmuted too: every engine lowered at once later
+press HOME
+tapkey w3
+tapkey w5
+release HOME
+wait 40
+expect mute 80
+# track 3 (KEYS), GLO's LO-FI bank: RATE 22K from the starter
+spin ALGO 2
+expect track 2
+tap GLO
+spin SELECT 2
+wait 40
+expect base88 2
+wav lofi_rate.wav
+tap PLAY
+wait 700
+expect playing 1
+peakreset
+# the keys through every rate and both GRITs while their chords ring
+spin K1 1
+wait 300
+spin K2 2
+wait 300
+spin K1 -2
+wait 300
+expect base88 1
+spin K2 -1
+spin K1 -1
+wait 300
+expect base88 0
+expect base89 1
+expect peak_db_min -40
+peakreset
+# the project's: 11 kHz GRIT, every track at GLOBAL follows at its next notes (the keys: GLB now)
+spin K3 2
+spin K4 1
+wait 600
+expect peak_db_min -40
+# the kit (track 1) at 22 kHz CLEAN, then 11 kHz GRIT, while it plays
+spin ALGO -2
+expect track 0
+spin K1 2
+spin K2 1
+wait 500
+spin K1 1
+spin K2 1
+wait 500
+expect base88 3
+expect base89 2
+peakreset
+# back to the full rate everywhere
+spin K3 -2
+spin K4 -1
+spin K1 -3
+spin K2 -2
+wait 500
+expect peak_db_min -40
+# a p-lock: step 1 of the keys' lane at 11 kHz (that note only), the rest at the track's 22 kHz
+spin ALGO 2
+expect track 2
+spin K1 2
+key w0 down
+wait 30
+spin K1 1
+wait 30
+key w0 up
+wait 40
+expect locks1 1
+expect base88 2
+peakreset
+wait 1500
+expect peak_db_min -40
+expect peak_db_max -0.5
+tap PLAY
+wait 800
+wavstop
+expect cv_cuts 0

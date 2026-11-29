@@ -16,6 +16,11 @@ mkdir -p "$OUT"
 what="${1:-all}"
 
 if [ "$what" = all ] || [ "$what" = unit ]; then
+    # the engines' rate contract (engines/engine.h): an engine's per-sample constants come from the note's sr / dt,
+    # never GROOVE_SR (the voice may be lowered: docs/DESIGN.md § Lo-fi rate). engine.c's rate table is the one use
+    if grep -n 'GROOVE_SR' app/src/engines/*.c | grep -v '^app/src/engines/engine.c:'; then
+        echo "  FAIL GROOVE_SR in an engine (above): use engine_note_t.sr / dt"; FAIL=1
+    fi
     # the modules the unit tests cover: every pure-C file in app/src but the UI (which needs the platform's gfx).
     # -Wdouble-promotion -Wfloat-conversion: the device has no double FPU (and links no soft-double), so the modules
     # stay float-only (test_theme.c alone turns them off for its own host-only double maths)

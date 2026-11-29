@@ -20,6 +20,17 @@ const uint8_t KIT_DEFAULT_MODELS[11] = {DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_C
                                         DRUM_MTOM, DRUM_HTOM, DRUM_RIM, DRUM_COWBELL, DRUM_SHAKER};
 const uint8_t DRUM_CHOKE[DRUM_COUNT] = {[DRUM_CHAT] = 1, [DRUM_OHAT] = 1};
 
+const float ENGINE_SR[ENGINE_RATES] = {GROOVE_SR, GROOVE_SR * 0.5f, GROOVE_SR * 0.25f};
+const float ENGINE_DT[ENGINE_RATES] = {1.0f / GROOVE_SR, 2.0f / GROOVE_SR, 4.0f / GROOVE_SR};
+
+void engine_note_rate(engine_note_t *n, uint32_t rsh)
+{
+    rsh = rsh < ENGINE_RATES ? rsh : ENGINE_RATES - 1u;
+    n->rsh = rsh;
+    n->sr = ENGINE_SR[rsh];
+    n->dt = ENGINE_DT[rsh];
+}
+
 /* every engine but MIDI (no sound); an unknown id plays the test voice */
 const engine_ops_t *engine_ops(uint32_t engine)
 {

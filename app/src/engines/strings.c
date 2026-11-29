@@ -40,7 +40,8 @@ static inline float uq(int16_t v)
 #define STR_SILENT 1e-4f
 #define STR_BOW_LEVEL 0.25f           /* a player's saw level before the body (three players and the body: < 1) */
 #define STR_PLUCK_LEVEL 0.65f
-#define STR_SHELF 7.0f                /* the plucked bridge's slope term: 1 / (2 sin(pi 1 kHz / SR)) */
+/* the plucked bridge's slope term: 1 / (2 sin(pi 1 kHz / sr)), at each voice rate (engine.h) */
+static const float STR_SHELF[ENGINE_RATES] = {7.0f, 3.52f, 1.78f};
 #define STR_COMB 0.75f                /* how deep the bow-position notches go (a real bow does not null them) */
 
 static const char *const MODES[] = {"BOWED", "PLUCK"};
@@ -167,7 +168,10 @@ static void body_tune(strings_slot_t *S)
     j = j > 2u ? 2u : j;
     f = x - (float)j;
     for (i = 0; i < 3u; i++)
-        dsp_bp_set(&S->body[i], BODY_HZ[i][j] * fm_powf(BODY_HZ[i][j + 1u] / BODY_HZ[i][j], f), BODY_Q[i]);
+    {
+        dsp_bp_set(&S->body[i], BODY_HZ[i][j] * fm_powf(BODY_HZ[i][j + 1u] / BODY_HZ[i][j], f), BODY_Q[i], S->sr);
+        S->body[i].b0 *= BODY_G[i];   /* each resonance's gain folded into its filter (its states scale with it) */
+    }
     S->bsize = S->size;
 }
 
@@ -184,9 +188,9 @@ static void targets(strings_slot_t *S, const engine_note_t *n)
 }
 
 /* the trapezoidal SVF low-pass's coefficients (Q 0.71) for a cutoff */
-static void svf_coef(float fc, float *a1, float *a2, float *a3)
+static void svf_coef(float fc, float sr, float *a1, float *a2, float *a3)
 {
-    float g = fm_tanf(FM_PI * fm_clampf(fc, 20.0f, 0.42f * GROOVE_SR) / GROOVE_SR);
+    float g = fm_tanf(FM_PI * fm_clampf(fc, 20.0f, 0.42f * sr) / sr);
     *a1 = 1.0f / (1.0f + g * (g + 1.41421356f));
     *a2 = g * *a1;
     *a3 = g * *a2;
@@ -206,9 +210,9 @@ static float pluck_c(const strings_slot_t *S)
     float h = 3.0f * fm_powf(20.0f, S->br) * (0.7f + 0.6f * S->vel), fc = S->f0 * fm_maxf(h, 2.5f), c;
     /* past 0.3 SR the one-pole runs out of top: open it on toward no filter at all, so a high string (whose loop
      * the filter would otherwise empty in a few hundred periods) still rings */
-    c = dsp_lp1(fm_minf(fc, 0.3f * GROOVE_SR));
-    if (fc > 0.3f * GROOVE_SR)
-        c += (1.0f - c) * fm_minf((fc - 0.3f * GROOVE_SR) * (1.0f / (0.7f * GROOVE_SR)), 1.0f);
+    c = dsp_lp1(fm_minf(fc, 0.3f * S->sr), S->sr);
+    if (fc > 0.3f * S->sr)
+        c += (1.0f - c) * fm_minf((fc - 0.3f * S->sr) * (1.0f / (0.7f * S->sr)), 1.0f);
     return c * (S->gate ? 1.0f : 0.6f);
 }
 
@@ -231,6 +235,8 @@ static void str_on(void *vv, const engine_note_t *n)
     S->busy = 1;
     S->gate = 1;
     S->mode = (uint8_t)mode;
+    S->rsh = (uint8_t)n->rsh;
+    S->sr = n->sr;
     S->f0 = hz;
     S->vel = vel;
     targets(S, n);
@@ -241,7 +247,7 @@ static void str_on(void *vv, const engine_note_t *n)
     S->ens = S->tens;
     S->nz = S->tnz;
     S->size = S->tsize;
-    S->vdel = sp(n, STR_VDELAY) * 0.001f * GROOVE_SR;
+    S->vdel = sp(n, STR_VDELAY) * 0.001f * S->sr;
     S->vt = 0;
     S->w = 0;
     S->t = 0;
@@ -253,11 +259,11 @@ static void str_on(void *vv, const engine_note_t *n)
     for (k = 0; k < 3u; k++) {
         S->ph[k] = k ? dsp_rand01(&S->rng) : 0.0f;    /* the players do not start in phase */
         S->vph[k] = dsp_rand01(&S->rng);
-        S->inc[k] = hz * (1.0f / GROOVE_SR);
+        S->inc[k] = hz * n->dt;
         S->body[k].s1 = S->body[k].s2 = 0.0f;
     }
     body_tune(S);
-    dsp_bp_set(&S->nbp, 3200.0f, 0.7f);
+    dsp_bp_set(&S->nbp, 3200.0f, 0.7f, S->sr);
     S->nbp.s1 = S->nbp.s2 = 0.0f;
     S->ic1 = S->ic2 = 0.0f;
     S->e1 = S->e2 = 0.0f;
@@ -267,10 +273,10 @@ static void str_on(void *vv, const engine_note_t *n)
     S->decay = decay;
     if (mode == STR_BOWED) {
         onset *= 1.25f - 0.5f * vel;  /* a firmer bow bites sooner */
-        S->kon = 1.0f - dsp_tau(onset * 0.5f);   /* two stages, each half the time */
+        S->kon = 1.0f - dsp_tau(onset * 0.5f, S->sr);   /* two stages, each half the time */
         /* the lift: the string and the body ring down 60 dB in 70 ms .. 1 s (DECAY); each stage a sixth of it */
-        S->koff = 1.0f - dsp_tau((60.0f + 0.08f * decay) * (1.0f / 6.0f));
-        svf_coef(bow_cutoff(S), &S->a1, &S->a2, &S->a3);
+        S->koff = 1.0f - dsp_tau((60.0f + 0.08f * decay) * (1.0f / 6.0f), S->sr);
+        svf_coef(bow_cutoff(S), S->sr, &S->a1, &S->a2, &S->a3);
         S->og = STR_BOW_LEVEL * g;
         return;
     }
@@ -283,14 +289,14 @@ static void str_on(void *vv, const engine_note_t *n)
         S->s[k] = 0.0f;
     }
     S->gper = per_period(hz, decay);
-    S->gcur = fm_minf(S->gper / lp_gain(S->c, FM_TWO_PI * hz / GROOVE_SR), 0.99995f);
+    S->gcur = fm_minf(S->gper / lp_gain(S->c, FM_TWO_PI * hz / S->sr), 0.99995f);
     S->rel = fm_minf(decay, 320.0f);  /* the hand on the string */
     S->beta = 0.06f + 0.40f * S->pos;
-    S->n0 = GROOVE_SR / hz;
+    S->n0 = S->sr / hz;
     /* the rounding of the pluck: a soft finger (slow ONSET) .. a nail; a harder pluck is sharper */
     S->ec = dsp_lp1(8000.0f * fm_powf(0.08f, params_unit(&STRINGS_PARAMS[STR_ONSET],
                                                          n->get(n->ctx, PID_ENGINE + STR_ONSET)))
-                    * (0.6f + 0.8f * vel));
+                    * (0.6f + 0.8f * vel), S->sr);
     S->es = S->es2 = S->dc = S->op = 0.0f;
     S->amp = g * S->beta / (S->beta + 0.1f) * 1.53f;   /* a pluck near the bridge is steep: even it out */
     S->nlev = S->nz * 0.08f * g;
@@ -335,7 +341,7 @@ static void ease(strings_slot_t *S)
 /* the vibrato now, in cents, for player k (advances its phase by n frames); it fades in after V DLY */
 static float vibrato(strings_slot_t *S, uint32_t k, uint32_t n, float fade)
 {
-    S->vph[k] += S->vr * PL_VRATE[k] * (float)n * (1.0f / GROOVE_SR);
+    S->vph[k] += S->vr * PL_VRATE[k] * (float)n * (1.0f / S->sr);
     S->vph[k] -= fm_floorf(S->vph[k]);
     return 30.0f * S->vib * PL_VDEPTH[k] * fade * osc_sin(S->vph[k]);
 }
@@ -343,7 +349,7 @@ static float vibrato(strings_slot_t *S, uint32_t k, uint32_t n, float fade)
 /* the body on a local copy of its filters (locals: the compiler keeps them in registers, out cannot alias them) */
 static inline float body(dsp_bp_t *bd, float x)
 {
-    return BODY_DRY * x + BODY_G[0] * dsp_bp(&bd[0], x) + BODY_G[1] * dsp_bp(&bd[1], x) + BODY_G[2] * dsp_bp(&bd[2], x);
+    return BODY_DRY * x + dsp_bp(&bd[0], x) + dsp_bp(&bd[1], x) + dsp_bp(&bd[2], x);   /* (BODY_G: in b0) */
 }
 
 static void body_load(const strings_slot_t *S, dsp_bp_t *bd, dsp_bp_t *nb)
@@ -379,7 +385,7 @@ static int bowed_render(strings_slot_t *S, float *out, uint32_t n)
         ph[p] = S->ph[p];
         inc[p] = S->inc[p];
     }
-    fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.5f * GROOVE_SR)), 0.0f, 1.0f);
+    fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.5f * S->sr)), 0.0f, 1.0f);
     S->vt += n;
     /* the second and third players come in over the first quarter of ENSEM's travel, then spread */
     b1 = fm_clampf(S->ens * 4.0f, 0.0f, 1.0f);
@@ -387,13 +393,13 @@ static int bowed_render(strings_slot_t *S, float *out, uint32_t n)
     og *= 1.0f / (1.0f + 0.9f * b1);
     for (p = 0; p < np; p++) {
         float cents = vibrato(S, p, n, fade) + PL_DET[p] * 9.0f * S->ens;
-        float t = fm_minf(S->f0 * fm_exp2f(cents * (1.0f / 1200.0f)) * (1.0f / GROOVE_SR), 0.45f);
+        float t = fm_minf(S->f0 * fm_exp2f(cents * (1.0f / 1200.0f)) * (1.0f / S->sr), 0.45f);
         dinc[p] = (t - inc[p]) * fn;
         inv[p] = 1.0f / (inc[p] + 0.5f * (t - inc[p]));
     }
     b2 = b1;
     /* the bow's low-pass, ramped across the call to where the bow will be */
-    svf_coef(bow_cutoff(S), &a1, &a2, &a3);
+    svf_coef(bow_cutoff(S), S->sr, &a1, &a2, &a3);
     da1 = (a1 - S->a1) * fn;
     da2 = (a2 - S->a2) * fn;
     da3 = (a3 - S->a3) * fn;
@@ -403,7 +409,7 @@ static int bowed_render(strings_slot_t *S, float *out, uint32_t n)
     /* the bow-position comb a fraction beta of the period back; the fundamental's loss given back */
     {
         float beta = 0.07f + 0.18f * S->pos;
-        D = beta * GROOVE_SR / S->f0;
+        D = beta * S->sr / S->f0;
         re = 1.0f - STR_COMB * fm_cosf(FM_TWO_PI * beta);
         im = STR_COMB * fm_sinf(FM_TWO_PI * beta);
         m = fm_powf(re * re + im * im, -0.35f);
@@ -464,15 +470,40 @@ static int bowed_render(strings_slot_t *S, float *out, uint32_t n)
     return S->quiet <= 1024u;
 }
 
-/* a cubic Lagrange read of line b, d samples behind w (d >= 3.5) */
-static inline float lag_read(const int16_t *b, uint32_t w, float d)
+/* a cubic Lagrange read of line b, d samples behind w (d >= 3.5), in the Farrow form. The four points it reads
+ * slide one place a sample (w moves on, d barely does), so a read keeps them decoded (lag_t) and decodes only the
+ * new one; a jump of d's whole part (rare: the vibrato, a slide) reads all four again. Every point it holds sits
+ * behind the write index, so nothing it keeps is overwritten under it */
+typedef struct { uint32_t ip; float x0, x1, x2, x3; } lag_t;
+
+/* the four Lagrange weights of a read at fraction f (the same polynomial as lag_read's) */
+static void lag_w(float f, float *h)
+{
+    float fm1 = f - 1.0f, fm2 = f - 2.0f, fp1 = f + 1.0f;
+    h[0] = -f * fm1 * fm2 * (1.0f / 6.0f);
+    h[1] = fp1 * fm1 * fm2 * 0.5f;
+    h[2] = -fp1 * f * fm2 * 0.5f;
+    h[3] = fp1 * f * fm1 * (1.0f / 6.0f);
+}
+
+static inline float lag_read(lag_t *r, const int16_t *b, uint32_t w, float d)
 {
     uint32_t di = (uint32_t)d, ip = w - di - 1u;
-    float f = 1.0f - (d - (float)di), fm1 = f - 1.0f, fm2 = f - 2.0f, fp1 = f + 1.0f;
-    float x0 = uq(b[(ip - 1u) & STR_MASK]), x1 = uq(b[ip & STR_MASK]), x2 = uq(b[(ip + 1u) & STR_MASK]);
-    float x3 = uq(b[(ip + 2u) & STR_MASK]);
-    return -f * fm1 * fm2 * (1.0f / 6.0f) * x0 + fp1 * fm1 * fm2 * 0.5f * x1 - fp1 * f * fm2 * 0.5f * x2
-           + fp1 * f * fm1 * (1.0f / 6.0f) * x3;
+    float f = 1.0f - (d - (float)di), c1, c2, c3;
+    if (ip == r->ip + 1u) {
+        r->x0 = r->x1, r->x1 = r->x2, r->x2 = r->x3;
+        r->x3 = uq(b[(ip + 2u) & STR_MASK]);
+    } else if (ip != r->ip) {
+        r->x0 = uq(b[(ip - 1u) & STR_MASK]);
+        r->x1 = uq(b[ip & STR_MASK]);
+        r->x2 = uq(b[(ip + 1u) & STR_MASK]);
+        r->x3 = uq(b[(ip + 2u) & STR_MASK]);
+    }
+    r->ip = ip;
+    c3 = (r->x3 - r->x0) * (1.0f / 6.0f) + 0.5f * (r->x1 - r->x2);
+    c2 = 0.5f * (r->x0 + r->x2) - r->x1;
+    c1 = r->x2 - r->x0 * (1.0f / 3.0f) - 0.5f * r->x1 - r->x3 * (1.0f / 6.0f);
+    return ((c3 * f + c2) * f + c1) * f + r->x1;
 }
 
 static int plucked_render(strings_slot_t *S, float *out, uint32_t n)
@@ -481,78 +512,133 @@ static int plucked_render(strings_slot_t *S, float *out, uint32_t n)
     float s0 = S->s[0], s1 = S->s[1], es = S->es, es2 = S->es2, ec = S->ec, nl = S->nlev, beta = S->beta;
     float dc = S->dc, op = S->op, amp = S->amp, n0 = S->n0;
     uint32_t i, k, nl2 = S->ens > 0.0f ? 2u : 1u, w = S->w, t = S->t, rng = S->rng;
-    uint32_t wlen = (uint32_t)S->n0 + 64u, toff = (uint32_t)(0.010f * GROOVE_SR * S->ens);
+    uint32_t wlen = (uint32_t)S->n0 + 64u, toff = (uint32_t)(0.010f * S->sr * S->ens);
+    const uint32_t sh = S->rsh < ENGINE_RATES ? S->rsh : 0u;
+    const float kdc = dsp_c1(0.003f, sh), knl = dsp_kpow(0.9975f, sh), shelf = STR_SHELF[sh];
     int16_t *b0 = S->buf[0], *b1 = S->buf[1];
     dsp_bp_t bd[3], nb;
+    lag_t r0, r1;
     ease(S);
     body_load(S, bd, &nb);
-    fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.5f * GROOVE_SR)), 0.0f, 1.0f);
+    r0.ip = r1.ip = w - 0x8000u;      /* (no point held yet: the first read decodes all four) */
+    r0.x0 = r0.x1 = r0.x2 = r0.x3 = r1.x0 = r1.x1 = r1.x2 = r1.x3 = 0.0f;
+    fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.5f * S->sr)), 0.0f, 1.0f);
     S->vt += n;
     c = pluck_c(S);
-    gl = fm_minf(S->gper / lp_gain(c, FM_TWO_PI * S->f0 / GROOVE_SR), 0.99995f);
+    gl = fm_minf(S->gper / lp_gain(c, FM_TWO_PI * S->f0 / S->sr), 0.99995f);
     S->gcur += 0.5f * (gl - S->gcur); /* about 10 ms to a new loop gain: the damping does not click */
     gl = S->gcur;
     /* the loop's read delay: the period (with the vibrato, a third as deep: a plucked note is barely bent) minus
      * the loop filter's phase delay, ramped across the call */
     for (k = 0; k < nl2; k++) {
         float cents = vibrato(S, k, n, fade) * 0.33f + PL_DET[k] * 7.0f * S->ens;
-        float f = S->f0 * fm_exp2f(cents * (1.0f / 1200.0f)), w0 = FM_TWO_PI * f / GROOVE_SR;
-        float tgt = fm_clampf(GROOVE_SR / f - lp_delay(c, w0), 3.5f, (float)(STR_LINE_FRAMES - 8u));
+        float f = S->f0 * fm_exp2f(cents * (1.0f / 1200.0f)), w0 = FM_TWO_PI * f / S->sr;
+        float tgt = fm_clampf(S->sr / f - lp_delay(c, w0), 3.5f, (float)(STR_LINE_FRAMES - 8u));
         d0[k] = S->rd[k] > 0.0f ? S->rd[k] : tgt;
         dd[k] = (tgt - d0[k]) * fn;
     }
-    for (i = 0; i < n; i++) {
-        float x, e = 0.0f, o, z;
-        if (t < wlen + toff) {        /* the pluck: one period of the triangle, rounded */
-            uint32_t tk;
-            for (k = 0; k < nl2; k++) {
-                float u, sh = 0.0f;
-                if (t < (tk = k ? toff : 0u))
-                    continue;
-                u = (float)(t - tk) / n0;
-                if (u < 1.0f) {
-                    float xx = u < 0.5f ? 2.0f * u : 2.0f - 2.0f * u;
-                    float bb = k ? fm_minf(beta * 1.3f, 0.5f) : beta;   /* the other player plucks elsewhere */
-                    sh = xx < bb ? xx / bb : (1.0f - xx) / (1.0f - bb);
-                    sh = u < 0.5f ? sh : -sh;
-                }
-                if (!k) {
-                    es += ec * (sh * amp - es);
-                    e = es;
-                } else {
-                    es2 += ec * (sh * amp * 0.8f - es2);
-                }
+    /* two loops: the pluck's first period (the shape written in) and the string ringing on its own (most of a
+     * note: without the pluck's branches the loop keeps its state in registers, about 40 % less a sample) */
+#define STR_PLUCK_STEP(E, E2, RD0, RD1)                                                                              \
+    do {                                                                                                           \
+        float x, o, z;                                                                                             \
+        int16_t q;                                                                                                 \
+        x = RD0;                                                                                                   \
+        s0 += c * (x - s0) + 1e-18f;                                                                               \
+        q = q16(gl * s0 + (E));                                                                                    \
+        b0[w & STR_MASK] = q;                                                                                      \
+        o = uq(q);                                                                                                 \
+        d0[0] += dd[0];                                                                                            \
+        if (nl2 > 1u) {                                                                                            \
+            x = RD1;                                                                                               \
+            s1 += c * (x - s1) + 1e-18f;                                                                           \
+            z = gl * s1 + (E2);                                                                                    \
+            q = q16(z);                                                                                            \
+            b1[w & STR_MASK] = q;                                                                                  \
+            o += g2 * uq(q);                                                                                       \
+            d0[1] += dd[1];                                                                                        \
+        }                                                                                                          \
+        if (nl > 1e-6f) {             /* the finger leaving the string: a short band of noise */                  \
+            z = dsp_bp(&nb, dsp_noise(&rng)) * nl;                                                                 \
+            o += z;                                                                                                \
+            nl *= knl;                                                                                             \
+        }                                                                                                          \
+        dc += kdc * (o - dc);         /* the loop keeps DC longer than the tone (its low-pass spares it) */       \
+        o -= dc;                                                                                                   \
+        /* the bridge feels the string's slope as well as its place: a rising shelf from about 1 kHz (the line   \
+         * holds displacement, whose triangle-pluck spectrum falls 12 dB an octave: too dull alone) */             \
+        z = o + shelf * (o - op);                                                                                  \
+        op = o;                                                                                                    \
+        o = body(bd, z) * og;                                                                                      \
+        out[i] += o;                                                                                               \
+        peak = fm_maxf(peak, fm_fabsf(o));                                                                         \
+        w++;                                                                                                       \
+    } while (0)
+    for (i = 0; i < n && t < wlen + toff; i++) {   /* the pluck: one period of the triangle, rounded */
+        float e = 0.0f;
+        uint32_t tk;
+        for (k = 0; k < nl2; k++) {
+            float u, sh = 0.0f;
+            if (t < (tk = k ? toff : 0u))
+                continue;
+            u = (float)(t - tk) / n0;
+            if (u < 1.0f) {
+                float xx = u < 0.5f ? 2.0f * u : 2.0f - 2.0f * u;
+                float bb = k ? fm_minf(beta * 1.3f, 0.5f) : beta;   /* the other player plucks elsewhere */
+                sh = xx < bb ? xx / bb : (1.0f - xx) / (1.0f - bb);
+                sh = u < 0.5f ? sh : -sh;
             }
-            t++;
+            if (!k) {
+                es += ec * (sh * amp - es);
+                e = es;
+            } else {
+                es2 += ec * (sh * amp * 0.8f - es2);
+            }
         }
-        x = lag_read(b0, w, d0[0]);
-        s0 += c * (x - s0) + 1e-18f;
-        b0[w & STR_MASK] = q16(gl * s0 + e);
-        o = uq(b0[w & STR_MASK]);
-        d0[0] += dd[0];
-        if (nl2 > 1u) {
-            x = lag_read(b1, w, d0[1]);
-            s1 += c * (x - s1) + 1e-18f;
-            b1[w & STR_MASK] = q16(gl * s1 + (t < wlen + toff ? es2 : 0.0f));
-            o += g2 * uq(b1[w & STR_MASK]);
-            d0[1] += dd[1];
-        }
-        if (nl > 1e-6f) {             /* the finger leaving the string: a short band of noise */
-            z = dsp_bp(&nb, dsp_noise(&rng)) * nl;
-            o += z;
-            nl *= 0.9975f;
-        }
-        dc += 0.003f * (o - dc);      /* the loop keeps DC longer than the tone (its low-pass spares it): block it */
-        o -= dc;
-        /* the bridge feels the string's slope as well as its place: a rising shelf from about 1 kHz (the line holds
-         * displacement, whose triangle-pluck spectrum falls 12 dB an octave: too dull alone) */
-        z = o + STR_SHELF * (o - op);
-        op = o;
-        o = body(bd, z) * og;
-        out[i] += o;
-        peak = fm_maxf(peak, fm_fabsf(o));
-        w++;
+        t++;
+        STR_PLUCK_STEP(e, t < wlen + toff ? es2 : 0.0f, lag_read(&r0, b0, w, d0[0]), lag_read(&r1, b1, w, d0[1]));
     }
+    if (i < n) {
+        /* ringing on: while the read's whole part holds over the call (it nearly always does: the delay moves by
+         * the vibrato's hundredths of a sample), the Lagrange weights ramp straight from the first frame's to the
+         * last's and the four points slide a place a frame (the weights' cubic over a few hundredths of a sample:
+         * straight to a part in 10^5) */
+        float dl0 = d0[0] + dd[0] * (float)(n - 1u - i), dl1 = d0[1] + dd[1] * (float)(n - 1u - i);
+        int fast = (uint32_t)d0[0] == (uint32_t)dl0 && (nl2 < 2u || (uint32_t)d0[1] == (uint32_t)dl1);
+        if (fast) {
+            float h[2][4], hd[2][4], y[2][4], m = n - i > 1u ? 1.0f / (float)(n - 1u - i) : 0.0f;
+            uint32_t ip[2];
+            for (k = 0; k < nl2; k++) {
+                float he[4], ds = d0[k], de = k ? dl1 : dl0;
+                uint32_t j, di = (uint32_t)ds;
+                const int16_t *bk = k ? b1 : b0;
+                lag_w(1.0f - (ds - (float)di), h[k]);
+                lag_w(1.0f - (de - (float)di), he);
+                ip[k] = w - di - 1u;
+                for (j = 0; j < 4u; j++)
+                    hd[k][j] = (he[j] - h[k][j]) * m;
+                y[k][1] = uq(bk[(ip[k] - 1u) & STR_MASK]);   /* (shifted down before the first read) */
+                y[k][2] = uq(bk[ip[k] & STR_MASK]);
+                y[k][3] = uq(bk[(ip[k] + 1u) & STR_MASK]);
+            }
+            for (; k < 2u; k++)       /* (a single string: the second's weights stand still) */
+                for (ip[k] = 0; ip[k] < 4u; ip[k]++)
+                    h[k][ip[k]] = hd[k][ip[k]] = y[k][ip[k]] = 0.0f;
+#define STR_FAST_READ(K, B)                                                                                       \
+    (y[K][0] = y[K][1], y[K][1] = y[K][2], y[K][2] = y[K][3], y[K][3] = uq(B[(ip[K] + 2u) & STR_MASK]), ip[K]++,   \
+     h[K][0] * y[K][0] + h[K][1] * y[K][1] + h[K][2] * y[K][2] + h[K][3] * y[K][3])
+            for (; i < n; i++) {
+                STR_PLUCK_STEP(0.0f, 0.0f, STR_FAST_READ(0, b0), STR_FAST_READ(1, b1));
+                h[0][0] += hd[0][0], h[0][1] += hd[0][1], h[0][2] += hd[0][2], h[0][3] += hd[0][3];
+                h[1][0] += hd[1][0], h[1][1] += hd[1][1], h[1][2] += hd[1][2], h[1][3] += hd[1][3];
+            }
+#undef STR_FAST_READ
+        } else {
+            for (; i < n; i++)
+                STR_PLUCK_STEP(0.0f, 0.0f, lag_read(&r0, b0, w, d0[0]), lag_read(&r1, b1, w, d0[1]));
+        }
+    }
+#undef STR_PLUCK_STEP
     S->rd[0] = d0[0];
     S->rd[1] = nl2 > 1u ? d0[1] : 0.0f;
     S->s[0] = fm_flush(s0);

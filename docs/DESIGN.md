@@ -6,7 +6,8 @@ product's design reference: every later slice builds from it. A decision changes
 Status: slices 1-6 (the sequencer, the voices and every engine, the FX and the mixer, storage) and slice 7's
 engine room: the render split across the two cores with the one-core fallback (§ Render), the CPU budget for two
 cores (§ CPU budget), the robustness checks and the 0.1.0 release build (docs/FLASHING.md, docs/FIRST-PLAY.md). The
-CANDY-32 pages come next. What each slice delivers is in § Build order.
+CANDY-32 pages came next, then the lo-fi rate (§ Lo-fi rate) and a CPU pass on the engines. What each slice delivers
+is in § Build order.
 
 ## Platform and budgets
 
@@ -62,6 +63,7 @@ each (the step-FX lane).
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 18,980 B = 37.1 KB | pool | see below |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
 | Core (`core_t`): seq event queue, live locks, the voice pool (13.2 KB: 24 voices x 268 B, 30 lane caches, 24 LFOs) | 23.4 KB | pool | slice 3 (was 15.3 KB with slice 2's 48 test voices) |
+| The lo-fi rate in the pool (`vpool_t`): each group's scratch (`vc_grp_t.lo`, 6 x 32 floats), the tracks' interpolator histories (`vc_set_t` 8 x 2, `vc_setx_t` 2 kit slots x 2) | 4,192 B | pool | 2026-11-29 (§ Lo-fi rate) |
 | BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,376 B each) | 16,752 B | pool | slice 3 (+8 B 2026-11-29: the loop filter's ramp) |
 | STRINGS slots (`GROOVE_STRINGS_SLOTS` x `strings_slot_t`, 4,432 B: two 1024-sample lines of 16-bit floats) | 17,728 B | pool | slice 4 |
 | BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
@@ -87,6 +89,11 @@ Slice 6A (storage) measured by `./build.sh`: image 253,656 B (+16.5 KB: the stor
 .data + .bss 49,156 B (+4 KB: a preset save's bank copy, 3,612 B); the pool unchanged (210,308 B before the FX). The
 flash budget for saves is in § Storage.
 
+The lo-fi rate and the CPU pass (2026-11-29) measured by `./build.sh`: image 381,884 B of 581,564; .data + .bss
+68,296 B of 98,304; **pool 315,992 B of 344,064 (28,072 B free)**: the rate's 4.2 KB in the voice pool and 4 B more in
+each BASS, STRINGS and BRASS slot (their voice's rate). The second core's job's static worst stack 1,348 B (was 1,048:
+the interpolators' work buffers) of 2,816.
+
 Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
 `.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
 311,116 B of 344,064** (32,948 B free). The second core's stack: fm1-base's default 2,816 B; the job's static worst
@@ -103,7 +110,8 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
 - The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8). Pattern 1 is a
   lo-fi starter (`core_demo`): a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
   a bass line, minor-ninth chords on the keys; a lead (VA), bells (FM2), a pad (STRINGS) and stabs (BRASS) wait
-  muted on tracks 4-7 (HOME + white 4-7). The mix leaves headroom for all seven at once; the FX are light: a little
+  muted on tracks 4-7 (HOME + white 4-7). The keys and the pad play at 22 kHz (§ Lo-fi rate: RATE 22K, CLEAN by the
+  project's GRIT; a touch darker, about two thirds of their voices' CPU). The mix leaves headroom for all seven at once; the FX are light: a little
   reverb on the keys, the bells and the pad, a delay on the lead (and a touch on the bells), the master's glue COMP
   and LIMITER at their defaults, the reverb's DECAY a shorter 38.
 - Engines sit behind the contract in `engines/engine.h` (note_on with a parameter getter that applies locks and
@@ -122,7 +130,7 @@ and the knobs name parameters by id only, so the sequencer never knows what one 
 | 40-47, 48-55, 56-63 | LFO 1, 2, 3 | one table each |
 | 64-71, 72-79 | INSERT 1, 2 | the slot's FX type (its first id) |
 | 80-87 | MIXER: VOL PAN SEND A SEND B (+4 spare) | one table |
-| 88-111 | TRACK: spare for later per-track parameters | one table |
+| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), the rest spare for later per-track parameters | one table |
 | 112-119 | DRUM: a kit sound's model parameters (8) | the sound's drum model |
 | 120-127 | KIT: MODEL LEVEL PAN SEND A SEND B (+3 spare) | one table |
 
@@ -263,21 +271,38 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | One voice, a 256-frame block (bench scenario) | % of one device core |
 | --- | --- |
 | the empty machine (seq + pool tick, the LFOs at depth 0), per block, not per voice | 0.9 (3.5 with slice 5B's always-on master chain) |
-| KIT, 8 sounds hit every 186 ms (7.2 sounding on average), filter open / on | 3.2 / 5.8 |
+| KIT, 8 sounds hit every 186 ms (7.2 sounding on average), filter open / on | 3.1 / 5.5 (3.2 / 5.8 before the CPU pass) |
 | BASS, re-plucked every 186 ms, filter open / on with its env | 4.4 / 6.8 |
 | VA default (two saws) / + filter, env, LFO / worst (pulse + sync + sub + noise, filter) | 3.3 / 6.3 / 7.6 |
 | FM2 default (no feedback) / + filter, env, LFO / worst (feedback, half-sine, filter) | 2.8 / 5.5 / 10.7 |
-| KEYS, 4 struck every 186 ms (5.5 sounding): tine / reed / toy / clav | 2.7 / 3.3 / 2.0 / 4.9 |
-| STRINGS bowed / plucked (re-plucked every 186 ms) | 5.2 / 9.9 |
+| KEYS, 4 struck every 186 ms (5.5 sounding): tine / reed / toy / clav | 2.8 / 3.3 / 2.0 / 3.1 (clav 4.9 before the CPU pass) |
+| STRINGS bowed / plucked (re-plucked every 186 ms) | 5.1 / 6.9 (plucked 10.7 before the CPU pass) |
 | BRASS (trumpet), held | 4.4 |
 | the starter (kit, bass, keys chords) | 46 (50 with the master chain, 5B) |
 | the starter + FX: COMP on the kit, SAT on the bass, CHORUS on the keys, both sends, the master chain (5B) | 63 (the meter's estimate 57) |
 | busy pattern: the kit's 8 sounds, the bass, 4 VA + 4 FM2 (chords), filter + env + LFO on the melodic tracks | 76 |
 | the same with the dearest settings (kit filter, VA worst, FM2 with feedback) | 119 |
 
+**The CPU pass (2026-11-29)**, the same sound (`tools/bench.sh` before and after; each engine rendered before and after
+at every rate and compared: the difference at most -70 dB under the signal, most -110 dB and lower):
+
+- STRINGS PLUCKED 10.7 -> 6.9 %: the string's read keeps its four Lagrange points decoded as they slide a place a frame
+  (one 16-bit point decoded a frame, not four), and while the read's whole part holds over a call (nearly always) its
+  weights ramp straight from the call's first frame to its last (the Farrow form per frame otherwise); the body's
+  three resonances carry their gains in b0. -70 dB: the loop's rounding (its 16-bit line) takes another path.
+- KEYS CLAV 4.9 -> 3.1 %: the three saws' slopes cancel, so a frame is the two pickups' pulse levels plus the
+  polyBLEP residuals worked out only within a frame of a step; the onset's one-pole has its own loop for the pluck's
+  first ms; the trapezoidal low-pass's sums reordered (the same filter, a shorter chain a frame waits on). The
+  2.8 % aim is 0.3 short. REED stays 3.3 %: its eight-harmonic recurrence was tried as two interleaved chains and as
+  Clenshaw's sum, both slower here, so it is unchanged (its harmonic caps are a table now, no divides).
+- KIT 3.2 -> 3.1 %: the parts of a hit that have ended are no longer made: the kick's click noise after the click
+  (under -120 dB), the snare's shell modes and pitch drop once under -120 dB (the wires alone), a modal drum's
+  modes 2 and 3, its stick and drop once under -80 dB (mode 1 alone). The family loops' static sum (target budget)
+  fell from 2,786 to 686, mostly the code's layout: read it with the bench.
+
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
 2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
-notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KEYS by its model (tine 27, reed 33, clav 49, toy 20 per mille) and STRINGS by its mode (bowed 52, plucked 99), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model (KEYS 49, STRINGS 99). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics), the clav at 4.9 % (unchanged code, first benched then); the tine (2.7) and the toy (2.0) are under. The target was <= 70 % of one core
+notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KEYS by its model (tine 27, reed 33, clav 31, toy 20 per mille) and STRINGS by its mode (bowed 51, plucked 69), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model (KIT 31, KEYS 33, STRINGS 69), each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). KIT and BASS figures include their engines' own costs (their builder
@@ -313,7 +338,10 @@ feedback costs about twice its `VPOOL_COST_PM`).
 **From the target's code** (`tools/target_budget.sh`, after `./build.sh`): each hot function's loops in
 `app/build/r10.groove.dis`, counted Felucca's way (an instruction in d loops weighs 4^(d - 1), a divide 9, a call
 in a loop its callee), turned into cycles by ANALOG compiled with the same JieLi clang and flags (its count 602 =
-173 cycles a frame on the FM-1: 0.29 cycles a counted unit). Per voice, the chain's bound is 3.3 % (filter, gains)
+173 cycles a frame on the FM-1: 0.29 cycles a counted unit). Since the lo-fi rate the chain's bound (12.9 %) sums the
+full-rate voice's loops with the lowered ones' (the GRIT repeat, the CLEAN sets' interpolators): a full-rate voice
+still runs only its own; the STRINGS and KEYS bounds sum the CPU pass's loop variants (2,490 and 779 counted units).
+Before it, per voice, the chain's bound was 3.3 % (filter, gains)
 + 1.5 % (the control tick); the engines' 0.5 % (FM2) to 9.8 % (KIT: every drum family's loop summed); the insert
 slot's bound 38 % (every FX type's loops summed). A bound and sensitive to the code's shape (both arms of every if,
 every case of a switch), so it does not replace the bench: it is a regression check, `tests/target_budget.txt` at
@@ -396,6 +424,56 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 - Modelled instruments play like pros only: the controls map into the clean region, with no reachable harsh or
   poor-technique state. Dirt comes only from FX.
 - Engine ids are stored in projects (`app/src/engines/engine.h`): append only, never renumber.
+- The rate contract (§ Lo-fi rate): a voice renders at `GROOVE_SR >> rsh`, given at its note-on in
+  `engine_note_t` (`rsh`, `sr`, `dt`; `engine_note_rate` sets them) and fixed for its life. Every per-sample constant
+  an engine makes comes from `n->sr` / `n->dt` (pitch increments, decays, one-pole and filter coefficients, polyBLEP's
+  dt, Nyquist guards, ms in samples, a Karplus-Strong period); a fixed per-sample constant made for 44.1 kHz moves to
+  the rate with `dsp_kpow` / `dsp_c1` (engines/dsp_kit.h); `render`'s n counts frames at the rate (a tick is
+  `ENGINE_CTL(rsh)` of them); an engine whose render needs the rate keeps `rsh` or `sr` in its state. No engine
+  names `GROOVE_SR` (`tools/test.sh` fails one that does). Envelopes on `env_run` take the tick's full-rate frames
+  (`GROOVE_CTL`) as before. `tests/unit/test_rate.c` holds every engine in tune at all three rates.
+
+## Lo-fi rate
+
+A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `voice/pool.c` (the voices, the sets),
+`voice/chain.c` (RATE, GRIT), `seq/project.h` (`project_lofi_t`), the engines (the rate contract, § Engines).
+
+- **The settings.** The project's RATE (44 / 22 / 11 kHz, default 44) and GRIT (CLEAN / GRIT, default CLEAN): GLO's
+  LO-FI bank, K3 and K4 (`project_lofi_t`, saved with the song). Each track's RATE (GLB: the project's, 44K, 22K,
+  11K) and GRIT (GLB, CLEAN, GRIT), ids 88 and 89 (TRACK group, `CH_TRACK`), GLO's LO-FI K1 and K2. Every internal
+  engine, KIT included; a MIDI track ignores them. Presets do not carry them (a track setting, not a sound).
+- **Per note.** A voice takes its RATE and GRIT at its note-on (the lane's value: a lock and an LFO apply, so a
+  p-locked step plays that note at its own rate, at no cost: lockable) and keeps them for its life; a change while
+  notes sound reaches the next notes, the ringing ones ring out as they were: no switch inside a voice, no click.
+  Kit sounds are lanes: a lock on a kit sound's lane lowers that sound.
+- **The render.** At 22 kHz (rsh 1) the engine and the voice chain (filter, amp and pan gains) render half the
+  frames, at 11 kHz (rsh 2) a quarter; the envelopes and LFOs tick on the full-rate clock (their times hold), the
+  chain's ramps step per voice frame, the filter's coefficients are worked out at the voice's rate (its cutoff held
+  under 0.45 of it). A pass of the pool over frames `from .. from + n` covers the rate's frames `from >> rsh ..
+  (from + n) >> rsh`: a note-on lands on the rate's grid, up to 1 or 3 frames early.
+- **Back to 44.1 kHz, before the track's inserts.** GRIT: each frame written 2 or 4 times into the track's buffer
+  (zero-order hold, no image filter: the aliasing and the images are the point; `render_grit`). CLEAN: a track's
+  voices at one rate sum at that rate in the group's scratch (`vc_grp_t.lo`), then the track's interpolator
+  (`vc_set_t`) doubles the rate once (22 kHz) or twice (11 kHz): a 16-tap equiripple polyphase halfband (8
+  multiplies a low-rate frame; flat to 8 kHz, -1.3 dB at 10 kHz, every image 51 dB down or more, a 0.18 ms delay),
+  then for 11 kHz a 6-tap one (48 dB down from 16.5 kHz). A kit track's set also carries its stereo pair and its
+  sounds' sends (`vc_setx_t`, by its kit slot) while a panned or sent sound plays, and each runs on `VPOOL_FLUSH`
+  frames after its last voice so the filters' tails come out (`render_set`). The FX, the sends and the master always
+  run at 44.1 kHz. Unit-tested: a sine's first image 77 / 81 dB down CLEAN at 22 / 11 kHz, 17 / 19 dB GRIT.
+- **CPU.** A voice counts at its rate's share of its cost (`VPOOL_RATE_PCT`, per engine, from `tools/bench.sh`'s
+  lo-fi rows: the engine and the chain at the rate, the set's interpolator shared out). Half the rate is not half the
+  cost: the per-voice and per-call work stays (the control tick, the parameter reads, the engines' per-call setup).
+
+| A voice at 44 / 22 / 11 kHz CLEAN (bench, 2026-11-29) | % of one device core | factor at 22 / 11 |
+| --- | --- | --- |
+| KIT, 8 sounds | 3.1 / 2.1 / 1.4 | 0.67 / 0.45 |
+| BASS | 4.9 / 3.6 / 2.8 | 0.73 / 0.57 |
+| VA + filter, env, LFO (GRIT: 0.69 / 0.46) | 6.2 / 4.0 / 2.7 | 0.65 / 0.44 |
+| FM2 default | 2.9 / 2.2 / 1.6 | 0.76 / 0.56 |
+| KEYS tine / clav | 2.8 / 2.1 / 1.6; 3.1 / 2.2 / 1.6 | 0.74 / 0.56; 0.72 / 0.51 |
+| STRINGS bowed / plucked | 5.1 / 3.3 / 2.3; 6.9 / 4.5 / 3.2 | 0.65 / 0.45; 0.66 / 0.47 |
+| BRASS (trumpet) | 4.4 / 3.0 / 2.2 | 0.68 / 0.51 |
+| all of them, summed | | 0.68 / 0.50 |
 
 ## FX
 
@@ -556,7 +634,8 @@ panel.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
   LEVEL PAN, then SEND A B); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
-  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM
+  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
+  GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL), then the master's 7;
   EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = chord / arp (NOTE 1-4,
   ARP RATE; melodic tracks). EDIT and ARP act on the held steps, else on the selected step (the last one touched).
@@ -606,7 +685,8 @@ panel.
   knob turns. No decoration: no clock, no level meters on the FX pages.
 - The regions (`app/src/ui/screen.c`), each pushed only when what it shows changed (a byte compare of its part of
   `screen_view_t`, filled by `view()` in app.c); a full-screen push is about 77 ms over SPI, a 48-row strip ~15 ms:
-  - HEAD (rows 0-23): the track number on glow, the engine, the track's last preset; P and the pattern (> the
+  - HEAD (rows 0-23): the track number on glow, the engine (a lowered track: its short name and a 22K / 11K tag in
+    glow), the track's last preset; P and the pattern (> the
     queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
     CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left).
   - MAIN (24-143): a menu box with the page's title, its bank's name and a dot per bank, and the page's visual
@@ -625,7 +705,8 @@ panel.
   in glow with its handles, a voice-2 dot where the track's newest voice is in each. LFO: the destination's name,
   the shape at full depth (dimmed) and at DEPTH (glow), the live dot at the LFO's real phase and output; S&H and
   SMOOTH draw the real output over the last cycle. FX: the track's chain (INSERT 1 > 2 > OUT, the sends' levels),
-  DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: the 8-track mixer
+  DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: on LO-FI each track's rate as three cells (44 22 11, the one it plays filled: voice 2, glow on the selected
+  track, voice 3 for GRIT; a MIDI track dim) and CLN / GRT under; the 8-track mixer
   (VOL, PAN, mute / solo, a lamp while sounding), the scale on an octave (root glow), the master chain with the EQ's
   curve and the COMP's transfer with the ceiling in hot. EDIT: the step on a steady 48 px-a-step axis (micro
   offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
@@ -693,12 +774,15 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   kit sounds, tempo, swing, scale and root, clock settings, live record's (quantise grid and strength, count-in,
   click), the pattern playing, the mutes and solos.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
-  before it copies anything (another version, version 2 apart: OLD PROJECT, nothing changes), then `project_valid` and
+  before it copies anything (another version, versions 2 and 3 apart: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
   (`project_defaults` + the starter beat), never a crash.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 4: `project_lofi_t lofi` (4 B: the project's RATE and GRIT) after `rec`. A version 3 project loads
+  (`projfile_read` moves its bytes after `rec` up 4 and sets 44 kHz, CLEAN; its tracks' RATE and GRIT were spare ids,
+  0: GLOBAL), and a version 2 one (8 bytes: both structs' defaults).
 - PROJECT_VERSION 3: `project_rec_t rec` (4 B: STRENGTH, COUNT-IN, CLICK, LEVEL) after `fx`; `quant` became the
   grid (QG_*). A version 2 project still loads (`projfile_read` moves its bytes after `fx` up 4 and sets the rec
   defaults): its quant 1 / 0 reads as 1/16 / OFF (the same numbers) at 100 %.
@@ -816,3 +900,4 @@ bb1-firmware's licences before borrowing from them.
 | 5 | LFO destinations and modulation, MIDI polish (clock out from the tick, CC in), sequencer extras found in use |
 | 6 | FX (inserts, sends, master), punch-in / step FX, mixer, storage (projects, presets, factory content) |
 | 7 | Second core and the fallback, two-core CPU budget, robustness, the 0.1.0 release (done); the CANDY-32 pages (done, 6B); CPU tuning on the device |
+| 8 | The lo-fi rate (44 / 22 / 11 kHz per track and project, CLEAN / GRIT) and a CPU pass on the engines (done, 2026-11-29); 8 new engines, 6 inserts and 16 punch-ins next |

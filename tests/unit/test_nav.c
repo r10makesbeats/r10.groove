@@ -304,7 +304,7 @@ void test_nav(void)
     CHECK(pattern_lock_find(fx_pat(), 2, 0, PID_ENGINE) >= 0);
     /* GLO's REC and CLICK banks: QUANT (a picklist: 4 choices), STRENGTH, COUNT-IN; CLICK, LEVEL */
     tapb(B_GLO);
-    while (N.bank[PAGE_GLO] != 4u)
+    while (N.bank[PAGE_GLO] != NAV_GLO_REC)
         tapb(B_GLO);
     nav_cells(&N, c);
     CHECK(streq(c[0].label, "QUANT") && streq(c[0].value, "1/16") && streq(c[1].label, "STRENGTH"));

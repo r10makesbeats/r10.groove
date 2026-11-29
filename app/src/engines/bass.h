@@ -28,7 +28,8 @@ enum { BASS_FINGER, BASS_PICK, BASS_SLAP };
 
 typedef struct {
     uint32_t gen, stamp;              /* the owner's ticket; when it was last heard */
-    uint8_t busy, style, gate, rsv;
+    uint8_t busy, style, gate, rsh;   /* rsh: the voice's rate (engine.h: GROOVE_SR / 2^rsh), sr in Hz */
+    float sr;
     uint32_t w;                       /* write index */
     float nt, n, gk;                  /* the period now and its target (samples), the glide coefficient */
     float pdc, pdt;                   /* the loop filter's phase delay: compensated now, and its target */

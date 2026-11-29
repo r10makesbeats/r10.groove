@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "nav.h"
 #include "plat.h"                     /* (the panel's enums and key layout only) */
+#include "../voice/chain.h"
 
 static const uint8_t WHITE[16] = PLAT_WHITE_KEYS, BLACK[11] = PLAT_BLACK_KEYS;
 static const char *const ENG_NAMES[ENG_COUNT] = ENGINE_NAMES;
@@ -108,6 +109,8 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
     static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
         {SLOT(NV_PARAM, PID_VOL), SLOT(NV_PARAM, PID_PAN), SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B)},
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_SWING), SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE)},
+        /* LO-FI: the track's RATE and GRIT (parameters: a held step locks that note's), the project's */
+        {SLOT(NV_PARAM, PID_RATE), SLOT(NV_PARAM, PID_GRIT), SLOT(NV_GLOBAL, GV_RATE), SLOT(NV_GLOBAL, GV_GRIT)},
         {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), NONE_},
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
         /* live record, the click */
@@ -580,7 +583,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                                              "NOTE 1", "NOTE 2", "NOTE 3", "NOTE 4", "ARP", "RATE"};
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
-                                               "STRENGTH", "COUNT-IN", "CLICK", "LEVEL"};
+                                               "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT"};
+    static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
     uint32_t k;
@@ -699,6 +703,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 break;
             case GV_COUNTIN: copy_txt(v, COUNTIN_NAMES[P->rec.count_in < CI_COUNT ? P->rec.count_in : 0], 10); break;
             case GV_CLICK: copy_txt(v, CLICK_NAMES[P->rec.click < CK_COUNT ? P->rec.click : 0], 10); break;
+            case GV_RATE: copy_txt(v, LR_NAMES[P->lofi.rate < LR_COUNT ? P->lofi.rate : 0], 8); break;
+            case GV_GRIT: copy_txt(v, P->lofi.grit == LG_GRIT ? "GRIT" : "CLEAN", 8); break;
             default: params_int_text(P->rec.click_lvl, v); break;
             }
             cell(c, GLOBAL_LABEL[s.id], v, 1);
@@ -920,6 +926,8 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_QSTR: P->rec.qstr = (uint8_t)clampi(P->rec.qstr + det, 0, 100); break;
     case GV_COUNTIN: P->rec.count_in = (uint8_t)clampi(P->rec.count_in + det, 0, CI_COUNT - 1); break;
     case GV_CLICK: P->rec.click = (uint8_t)clampi(P->rec.click + det, 0, CK_COUNT - 1); break;
+    case GV_RATE: P->lofi.rate = (uint8_t)clampi(P->lofi.rate + det, 0, LR_COUNT - 1); break;   /* (next notes) */
+    case GV_GRIT: P->lofi.grit = det > 0 ? LG_GRIT : LG_CLEAN; break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
 }

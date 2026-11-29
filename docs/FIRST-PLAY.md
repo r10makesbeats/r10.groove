@@ -53,7 +53,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps on melodic tracks: NOTE 1-4, ARP RATE |
 
@@ -120,6 +120,14 @@ While FX is held the screen shows the 16 effects on their keys, the ones soundin
   kits on the KIT, then your own); each detent loads one.
 - **SEL + SAVE**: name and save the track's sound (or kit) as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot; SAVE stores it.
+
+## Lo-fi rate
+
+GLO's LO-FI bank (GLO, then SELECT to its third bank): K1 RATE plays the track's sound at 44, 22 or 11 kHz (GLB: the
+project's), K2 GRIT how it comes back: CLEAN is just darker, GRIT keeps the aliasing and the steppy images (the
+sampler crunch). K3 and K4 set the project's own, for every track on GLB. A lower rate also costs less CPU: about two
+thirds at 22 kHz, half at 11. The starter's keys and pad play at 22 kHz; the header shows 22K or 11K after a lowered
+track's engine. A change reaches the next notes; hold a step and turn RATE to lower just that note.
 
 ## The header and messages
 

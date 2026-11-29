@@ -24,6 +24,17 @@
  * coefficients, amp and pan gains, which it reaches by a straight ramp over the tick: no zipper from knobs, locks or
  * LFOs. The engine's control hook runs on the same tick. Notes land on their exact frame (render splits there).
  *
+ * The lo-fi rate (docs/DESIGN.md § Lo-fi rate): a voice takes its track's RATE and GRIT at its note-on (vc_rate:
+ * the lane's value, a lock applied; GLOBAL reads the project's) and keeps them for its life. At 22 or 11 kHz the
+ * engine and the chain (filter, gains) render a half or a quarter of the frames (engines/engine.h's rate contract;
+ * the envelopes and LFOs tick on the full-rate clock, so their times hold); a tick's ramps step per voice frame.
+ * GRIT voices write each frame 2 or 4 times into the track's buffer (sample repeat: no image filter). CLEAN voices
+ * of a track at one rate sum into the group's scratch (vc_grp_t.lo) and come back through the track's interpolator
+ * (vc_set_t: a 16-tap polyphase halfband per factor of 2; 11 kHz: that, then a 6-tap one), mono, or for a kit
+ * track the stereo pair and the kit sounds' sends (vc_setx_t, by its kit slot); a set runs on VPOOL_FLUSH frames
+ * after its last voice so the filters' tails come out. A voice's frames land on the rate's grid: a note-on rounds
+ * down to 2 or 4 frames. The cost estimate counts each voice at its rate (VPOOL_RATE_PCT, from the bench).
+ *
  * The render only: no allocation, no locks; vpool_* run in the render (vpool_voices / vpool_cpu are volatile
  * reads for the UI). Pure C, float only. */
 #pragma once
@@ -42,8 +53,8 @@
 typedef struct {
     uint8_t on, gate, track, lane, note, vel, accent, engine;
     uint8_t kit, ftype, fbyp, model;  /* model: a kit voice's drum model (its choke group) */
-    uint8_t choke, cpm, rsv[2];       /* choked: fading out over VPOOL_CHOKE_MS; cpm: the voice's cost estimate
-                                       * (vpool_voice_pm, taken at note-on) */
+    uint8_t choke, cpm, rsh, grit;    /* choked: fading out over VPOOL_CHOKE_MS; cpm: the voice's cost estimate
+                                       * (at note-on, at its rate); rsh, grit: its rate (engine.h) and GRIT */
     float chk;                        /* the choke's gain, 1 -> 0 */
     uint32_t age;
     env_t aenv, fenv;
@@ -79,12 +90,28 @@ typedef struct {
  * its render walks on its own: the tick and its place in it, the age counter, a scratch block, its voices' stats.
  * Without vpool_split every track is in group 0 and its mask holds every voice (one core: the old pool) */
 #define VPOOL_GROUPS 2u
+#define VPOOL_LO (GROOVE_CTL / 2u)    /* a lowered set's frames in one pass, at most (a tick at 22 kHz) */
+enum { VPOOL_LO_L, VPOOL_LO_R, VPOOL_LO_SA, VPOOL_LO_SB = VPOOL_LO_SA + 2, VPOOL_LO_N = VPOOL_LO_SB + 2 };
 typedef struct {
     uint32_t mask;                    /* a bit per voice (GROOVE_VOICES <= 32) */
     uint32_t tick, vage, steals, pm;  /* pm: its voices' estimate at its last tick, per mille */
     float tmp[GROOVE_CTL];
+    float lo[VPOOL_LO_N][VPOOL_LO];   /* a CLEAN set's sum at its rate: left (mono), right, send A, send B (L R) */
     uint8_t pos, ticked, was_playing, active;
 } vc_grp_t;
+
+/* a track's CLEAN voices at 22 or 11 kHz (a set), back to 44.1 kHz: the interpolators' histories (the halfband's
+ * last VPOOL_UPA inputs; 11 kHz: then the second stage's VPOOL_UPB) of its mono or left channel, and frames left to
+ * run after its last voice (and after its last panned voice, its last send) */
+#define VPOOL_UPA 16u
+#define VPOOL_UPB 6u
+#define VPOOL_UPH (VPOOL_UPA + VPOOL_UPB)
+#define VPOOL_FLUSH 20u               /* frames at 11 kHz (16 + 6 / 2) or 22 kHz (16) that empty the histories */
+typedef struct {
+    float h[VPOOL_UPH];
+    uint8_t live, rlive, slive, rsv;
+} vc_set_t;
+typedef struct { float h[VPOOL_LO_N - 1u][VPOOL_UPH]; } vc_setx_t;   /* a kit slot's set: right, the sends */
 
 typedef struct {
     const seq_t *seq;
@@ -93,6 +120,8 @@ typedef struct {
     vc_mod_t mod[GROOVE_TRACKS][VPOOL_LFOS];
     vc_lane_t lc[GROOVE_LANES];
     vc_grp_t g[VPOOL_GROUPS];
+    vc_set_t set[GROOVE_TRACKS][ENGINE_RATES - 1u];        /* [track][rsh - 1] */
+    vc_setx_t setx[GROOVE_KIT_SLOTS][ENGINE_RATES - 1u];   /* a kit track's (by its kit slot) */
     uint32_t trk_pm[GROOVE_TRACKS];   /* each track's voices' estimate at its group's last tick (the split's weights) */
     uint8_t grp[GROOVE_TRACKS];       /* each track's group this block (vpool_split) */
     volatile uint8_t active;          /* voices sounding (the UI) */
@@ -106,7 +135,13 @@ typedef struct {
  * and STRINGS by the track's model / mode at the note, every other engine its VPOOL_COST_PM) */
 extern const uint8_t VPOOL_CAP[ENG_COUNT];
 extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
+/* a voice's cost at 22 and 11 kHz by engine, % of its full-rate cost (the bench: the engine and the chain at that
+ * rate, the set's interpolator shared out); vpool_voice_pm counts it, at the rate the note would take */
+extern const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES];
 uint32_t vpool_voice_pm(const seq_t *s, uint32_t track, uint32_t lane, uint32_t engine);
+/* the rate a note on the lane takes (rsh, engines/engine.h) and whether it is GRIT: its RATE / GRIT (base or lock),
+ * GLOBAL the project's (seq/project.h project_lofi_t) */
+uint32_t vpool_rate(const seq_t *s, uint32_t track, uint32_t lane, uint32_t *grit);
 
 void vpool_init(vpool_t *p, const seq_t *s);
 void vpool_note_on(vpool_t *p, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent);

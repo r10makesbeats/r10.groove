@@ -133,9 +133,9 @@ static void targets(brass_slot_t *S, const engine_note_t *n)
     S->tens = bpf(n, BR_ENSEM);
 }
 
-static void svf_coef(float fc, float *a1, float *a2, float *a3)
+static void svf_coef(float fc, float sr, float *a1, float *a2, float *a3)
 {
-    float g = fm_tanf(FM_PI * fm_clampf(fc, 40.0f, 0.42f * GROOVE_SR) / GROOVE_SR);
+    float g = fm_tanf(FM_PI * fm_clampf(fc, 40.0f, 0.42f * sr) / sr);
     *a1 = 1.0f / (1.0f + g * (g + 1.1f));   /* Q 0.9: a touch of the bell's edge at the cutoff */
     *a2 = g * *a1;
     *a3 = g * *a2;
@@ -180,6 +180,7 @@ static void br_on(void *vv, const engine_note_t *n)
         hz *= 2.0f;
     while (hz > 4200.0f)
         hz *= 0.5f;
+    S->sr = n->sr;
     S->f0 = hz;
     S->vel = vel;
     targets(S, n);
@@ -189,34 +190,34 @@ static void br_on(void *vv, const engine_note_t *n)
     S->vib = S->tvib;
     S->vr = S->tvr;
     S->ens = S->tens;
-    S->vdel = bp(n, BR_VDELAY) * 0.001f * GROOVE_SR;
+    S->vdel = bp(n, BR_VDELAY) * 0.001f * S->sr;
     S->vt = 0;
     S->quiet = 0;
     S->rng = 0x7F4A7C15u ^ (grv_br_gen * 2654435761u);
     att = bp(n, BR_ATTACK);
     /* the breath: a crisper attack is quicker, and a harder note too */
-    S->kon = 1.0f - dsp_tau(0.5f * I->att * (1.7f - 1.2f * att) * (1.25f - 0.5f * vel));
-    S->koff = 1.0f - dsp_tau(I->rel * (1.0f / 6.0f));   /* rel: about the release's T60 */
+    S->kon = 1.0f - dsp_tau(0.5f * I->att * (1.7f - 1.2f * att) * (1.25f - 0.5f * vel), S->sr);
+    S->koff = 1.0f - dsp_tau(I->rel * (1.0f / 6.0f), S->sr);   /* rel: about the release's T60 */
     S->e1 = S->e2 = 0.0f;
     S->blat = att * (0.4f + 0.6f * vel) * 0.6f;
-    S->kblat = fm_expf(-(float)GROOVE_CTL / (0.030f * GROOVE_SR));
+    S->kblat = fm_expf(-(float)GROOVE_CTL / (0.030f * S->sr));   /* (per GROOVE_CTL of the voice's frames) */
     S->scoop = -(6.0f + 70.0f * bp(n, BR_SCOOP) * I->scoop);   /* a hint of the lip settling, always */
-    S->kscoop = fm_expf(-(float)GROOVE_CTL / ((0.018f + 0.045f * bp(n, BR_SCOOP)) * GROOVE_SR));
+    S->kscoop = fm_expf(-(float)GROOVE_CTL / ((0.018f + 0.045f * bp(n, BR_SCOOP)) * S->sr));
     for (k = 0; k < 3u; k++) {
         S->ph[k] = k ? dsp_rand01(&S->rng) : 0.0f;
         S->vph[k] = dsp_rand01(&S->rng);
-        S->inc[k] = hz * fm_exp2f(S->scoop * (1.0f / 1200.0f)) * (1.0f / GROOVE_SR);
+        S->inc[k] = hz * fm_exp2f(S->scoop * (1.0f / 1200.0f)) * n->dt;
         S->gp[k] = 0.0f;
     }
     S->gp[0] = 1.0f;
     S->ic1 = S->ic2 = 0.0f;
-    svf_coef(breath_cutoff(S), &S->a1, &S->a2, &S->a3);
-    dsp_bp_set(&S->form, I->fhz, I->fq);
-    dsp_bp_set(&S->mbp, M->bhz * I->msc, M->bq);
-    dsp_bp_set(&S->nbp, I->nhz, 0.9f);
+    svf_coef(breath_cutoff(S), S->sr, &S->a1, &S->a2, &S->a3);
+    dsp_bp_set(&S->form, I->fhz, I->fq, S->sr);
+    dsp_bp_set(&S->mbp, M->bhz * I->msc, M->bq, S->sr);
+    dsp_bp_set(&S->nbp, I->nhz, 0.9f, S->sr);
     S->form.s1 = S->form.s2 = S->mbp.s1 = S->mbp.s2 = S->nbp.s1 = S->nbp.s2 = 0.0f;
     S->hp = 0.0f;
-    S->hpc = dsp_lp1(fm_fabsf(M->pole) * I->msc + 1.0f);
+    S->hpc = dsp_lp1(fm_fabsf(M->pole) * I->msc + 1.0f, S->sr);
     g = n->accent ? 1.0f : 0.85f;     /* the chain scales the level by velocity; the accent is the engine's */
     S->og = BR_LEVEL * g * I->lvl * MUTE[S->mute].lvl;
 }
@@ -261,28 +262,28 @@ static int br_render(void *vv, float *out, uint32_t n)
     S->ens += 0.3f * (S->tens - S->ens);
     S->blat = fm_flush(S->blat * fm_powf(S->kblat, (float)n * (1.0f / (float)GROOVE_CTL)));
     S->scoop = fm_flush(S->scoop * fm_powf(S->kscoop, (float)n * (1.0f / (float)GROOVE_CTL)));
-    fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.4f * GROOVE_SR)), 0.0f, 1.0f);
+    fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.4f * S->sr)), 0.0f, 1.0f);
     b1 = fm_clampf(S->ens * 4.0f, 0.0f, 1.0f);
     np = b1 > 0.0f || S->gp[1] > 0.0f || S->gp[2] > 0.0f ? 3u : 1u;
     for (p = 0; p < np; p++) {
         float vph, cents, t, gt;
-        S->vph[p] += S->vr * PL_VRATE[p] * (float)n * (1.0f / GROOVE_SR);
+        S->vph[p] += S->vr * PL_VRATE[p] * (float)n * (1.0f / S->sr);
         S->vph[p] -= fm_floorf(S->vph[p]);
         vph = osc_sin(S->vph[p]);
         cents = 25.0f * S->vib * PL_VDEPTH[p] * fade * vph + PL_DET[p] * 6.0f * S->ens + S->scoop;
-        t = fm_minf(S->f0 * fm_exp2f(cents * (1.0f / 1200.0f)) * (1.0f / GROOVE_SR), 0.45f);
+        t = fm_minf(S->f0 * fm_exp2f(cents * (1.0f / 1200.0f)) * (1.0f / S->sr), 0.45f);
         ph[p] = S->ph[p];
         inc[p] = S->inc[p];
         dinc[p] = (t - inc[p]) * fn;
         inv[p] = 1.0f / (inc[p] + 0.5f * (t - inc[p]));
         /* a player is in once its entry has passed (the section does not tongue as one) */
-        gt = p == 0u ? 1.0f : (float)S->vt >= PL_LATE[p] * S->ens * 0.001f * GROOVE_SR ? b1 : 0.0f;
+        gt = p == 0u ? 1.0f : (float)S->vt >= PL_LATE[p] * S->ens * 0.001f * S->sr ? b1 : 0.0f;
         gp[p] = S->gp[p];
         dg[p] = (gt - gp[p]) * fn;
     }
     S->vt += n;
     og = S->og * (1.0f / (1.0f + 0.9f * b1));
-    svf_coef(breath_cutoff(S), &a1, &a2, &a3);
+    svf_coef(breath_cutoff(S), S->sr, &a1, &a2, &a3);
     da1 = (a1 - S->a1) * fn;
     da2 = (a2 - S->a2) * fn;
     da3 = (a3 - S->a3) * fn;
