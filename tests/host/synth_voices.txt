@@ -1,8 +1,19 @@
 # VA and FM2 through the voice chain: a pattern on each (tracks 4 and 5), each soloed into its own WAV
 wait 600
+# they start muted with the starter's phrases on them: unmute (HOME + white 4, 5) and clear (HOME + black 7)
+press HOME
+tapkey w3
+tapkey w4
+release HOME
+wait 40
+expect mute 96
 spin ALGO 3
 wait 40
 expect track 3
+press HOME
+tapkey b6
+release HOME
+wait 40
 tapkey w0
 wait 30
 tapkey w3
@@ -16,6 +27,10 @@ expect trig11 1
 spin ALGO 1
 wait 40
 expect track 4
+press HOME
+tapkey b6
+release HOME
+wait 40
 tapkey w0
 wait 30
 tapkey w8

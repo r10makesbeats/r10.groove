@@ -72,12 +72,40 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
         pattern_clear(a);
 }
 
+/* a phrase step of the starter: the step, its length in steps, velocity, up to 4 notes (0: none) */
+typedef struct { uint8_t step, len, vel, n[GROOVE_CHORD]; } demo_step_t;
+
+static void demo_phrase(core_t *c, uint32_t t, uint32_t engine, const demo_step_t *d, uint32_t n)
+{
+    pattern_t *p = core_pat(c);
+    uint32_t i, k;
+    if (c->prj->trk[t].engine != engine || project_is_kit(c->prj, t))
+        return;
+    for (i = 0; i < n; i++) {
+        step_t *st = pattern_step(p, t, d[i].step);
+        uint8_t *nt = pattern_notes(p, t, d[i].step);
+        uint32_t len = (uint32_t)d[i].len * STEP_LEN_UNIT;
+        core_step_toggle(c, t, t, d[i].step, d[i].vel);
+        for (k = 0; k < GROOVE_CHORD; k++)
+            nt[k] = d[i].n[k] ? d[i].n[k] : GROOVE_NOTE_NONE;
+        st->len = (uint8_t)(len > STEP_LEN_MAX ? STEP_LEN_MAX : len);
+    }
+}
+
 void core_demo(core_t *c)
 {
-    /* a boom-bap starter on the kit (track 1): kick, snare on 2 and 4, closed hats on the 8ths, the last one open
-     * (the next closed hat chokes it); a bass line on track 2 under it */
+    /* the first boot: a lo-fi beat. The kit (track 1): kick, snare on 2 and 4, closed hats on the 8ths, the last
+     * one open (the next closed hat chokes it); a bass line (2); minor-ninth chords on the keys (3). Phrases wait
+     * muted on the VA lead (4), FM2 bells (5), strings pad (6) and brass stabs (7): unmute them (HOME + white) */
     static const uint8_t KICK[] = {0, 7, 10}, SNARE[] = {4, 12};
-    static const uint8_t BSTEP[] = {0, 3, 6, 8, 10, 14}, BNOTE[] = {36, 36, 39, 43, 41, 34};
+    static const demo_step_t BASS[] = {{0, 1, 100, {36}}, {3, 1, 100, {36}}, {6, 1, 100, {39}},
+                                       {8, 1, 100, {43}}, {10, 1, 100, {41}}, {14, 1, 100, {34}}};
+    static const demo_step_t KEYS[] = {{0, 6, 80, {48, 51, 55, 58}}, {8, 6, 76, {53, 56, 60, 63}}};
+    static const demo_step_t LEAD[] = {{2, 1, 90, {67}}, {3, 1, 80, {70}}, {6, 2, 95, {72}}, {11, 1, 80, {70}},
+                                       {14, 2, 85, {67}}};
+    static const demo_step_t BELL[] = {{0, 2, 70, {72}}, {5, 2, 60, {75}}, {10, 3, 66, {79}}};
+    static const demo_step_t PAD[] = {{0, 8, 70, {60, 63, 67}}, {8, 8, 70, {56, 60, 65}}};
+    static const demo_step_t STAB[] = {{4, 1, 100, {60, 63, 67}}, {12, 1, 95, {58, 62, 65}}};
     uint32_t lane0 = project_lane0(c->prj, 0), i;
     if (project_is_kit(c->prj, 0)) {
         for (i = 0; i < sizeof KICK; i++)
@@ -88,11 +116,19 @@ void core_demo(core_t *c)
             core_step_toggle(c, 0, lane0 + 3, i, i % 4u ? 70 : 95);
         core_step_toggle(c, 0, lane0 + 4, 14, 80);
     }
-    if (c->prj->trk[1].engine == ENG_BASS && !project_is_kit(c->prj, 1))
-        for (i = 0; i < sizeof BSTEP; i++) {
-            core_step_toggle(c, 1, 1, BSTEP[i], 100);
-            pattern_notes(core_pat(c), 1, BSTEP[i])[0] = BNOTE[i];
-        }
+    demo_phrase(c, 1, ENG_BASS, BASS, sizeof BASS / sizeof BASS[0]);
+    demo_phrase(c, 2, ENG_KEYS, KEYS, sizeof KEYS / sizeof KEYS[0]);
+    demo_phrase(c, 3, ENG_VA, LEAD, sizeof LEAD / sizeof LEAD[0]);
+    demo_phrase(c, 4, ENG_FM2, BELL, sizeof BELL / sizeof BELL[0]);
+    demo_phrase(c, 5, ENG_STRINGS, PAD, sizeof PAD / sizeof PAD[0]);
+    demo_phrase(c, 6, ENG_BRASS, STAB, sizeof STAB / sizeof STAB[0]);
+    {   /* the mix: headroom for all seven at once (no master limiter until slice 6) */
+        static const uint8_t VOL[7] = {90, 85, 62, 70, 100, 62, 62};
+        for (i = 0; i < 7u; i++)
+            if (!project_is_kit(c->prj, i) || i == 0u)
+                project_set_base(c->prj, i, 0, PID_VOL, VOL[i]);
+    }
+    c->seq.mute = (uint8_t)(1u << 3 | 1u << 4 | 1u << 5 | 1u << 6);
     core_commit(c);
 }
 

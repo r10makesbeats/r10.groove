@@ -12,6 +12,9 @@
 #include "engines/va.h"
 #include "engines/fm2.h"
 #include "engines/bass.h"
+#include "engines/strings.h"
+#include "engines/brass.h"
+#include "engines/keys.h"
 
 void fe_bench(uint32_t blocks);
 
@@ -21,6 +24,8 @@ static core_t core;
 static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u], clip_buf[GROOVE_UNDO_BYTES / 4u];
 static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
+static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];   /* the STRINGS slots */
+static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
 
 #define BLOCKS 3000u
 #define ANALOG_DEVICE_PCT (17.0 / 8.0)
@@ -57,6 +62,8 @@ static void run_core(void)
     vsum = 0.0;
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
+    strings_attach(strings_mem, sizeof strings_mem);
+    brass_attach(brass_mem, sizeof brass_mem);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, 0);
     if (setup)
@@ -119,7 +126,6 @@ static void s_fm_worst(void)
     set(4, PID_LFO1 + CH_DEPTH, 20);
     hold(4, 6);
 }
-static void s_test(void) { hold(5, 6); }
 
 /* the kit: 8 sounds hit together every 186 ms (kick, snare, clap, hats, toms), at their defaults */
 static void kit_hits(void)
@@ -148,6 +154,33 @@ static void s_bass_filter(void)
     set(1, PID_FILTER + CH_ENVAMT, 40);
     bass_hits();
 }
+/* KEYS, STRINGS, BRASS: chords held (keys re-struck every 186 ms: a struck note decays) */
+static void s_keys(void) { hold(2, 4); }
+static void a_keys(void)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+        seq_live(&core.seq, 2, 2, 48u + 5u * i, 0);
+    hold(2, 4);
+}
+static void s_bowed(void)
+{
+    set(5, PID_ENGINE + STR_MODE, STR_BOWED);
+    hold(5, VPOOL_CAP[ENG_STRINGS]);
+}
+static void s_plucked(void)
+{
+    set(5, PID_ENGINE + STR_MODE, STR_PLUCKED);
+    hold(5, VPOOL_CAP[ENG_STRINGS]);
+}
+static void a_plucked(void)
+{
+    uint32_t i;
+    for (i = 0; i < VPOOL_CAP[ENG_STRINGS]; i++)
+        seq_live(&core.seq, 5, 5, 48u + 5u * i, 0);
+    hold(5, VPOOL_CAP[ENG_STRINGS]);
+}
+static void s_brass(void) { hold(6, 4); }
 static void a_kit(void) { kit_hits(); }
 static void a_bass(void) { bass_hits(); }
 static void a_busy(void)
@@ -176,6 +209,18 @@ static void s_busy(void)
     s_fm_filter();
     busy_notes();
 }
+static void s_starter(void)            /* the first boot: kit, bass, the keys' chords */
+{
+    seq_init(&core.seq, &prj, &pats[0], &pats[1]);
+    kit_hits();
+    bass_hits();
+    hold(2, 4);
+}
+static void a_starter(void)
+{
+    a_busy();
+    a_keys();
+}
 static void s_busy_worst(void)
 {
     s_kit_filter();
@@ -188,7 +233,6 @@ static void s_busy_worst(void)
 int main(void)
 {
     static const struct { const char *name; void (*fn)(void), (*again)(void); } S[] = {
-        {"TEST voice (open filter)", s_test, 0},
         {"KIT, 8 sounds (open filter)", s_kit, a_kit},
         {"KIT + filter", s_kit_filter, a_kit},
         {"BASS (open filter)", s_bass, a_bass},
@@ -199,6 +243,10 @@ int main(void)
         {"FM2 default (open filter)", s_fm, 0},
         {"FM2 + filter, env, LFO", s_fm_filter, 0},
         {"FM2 worst (feedback, half-sine, filter)", s_fm_worst, 0},
+        {"KEYS (tine), 4 struck every 186 ms", s_keys, a_keys},
+        {"STRINGS bowed, held", s_bowed, 0},
+        {"STRINGS plucked, re-plucked every 186 ms", s_plucked, a_plucked},
+        {"BRASS (trumpet), held", s_brass, 0},
     };
     double fe = best(run_fe) / (8.0 * BLOCKS), base;
     unsigned i;
@@ -222,14 +270,20 @@ int main(void)
         v = (t - base) / (avg > 0.1 ? avg : 1.0);
         printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", S[i].name, v * 1e9, v / fe * ANALOG_DEVICE_PCT, avg);
     }
-    for (i = 0; i < 2u; i++) {
-        double t;
-        setup = i ? s_busy_worst : s_busy;
-        again = a_busy;
-        t = best(run_core) / BLOCKS;
-        printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", i ? "busy pattern, worst settings, a block"
-                                                               : "busy pattern, a block", t * 1e9,
-               t / fe * ANALOG_DEVICE_PCT, vsum / BLOCKS);
+    {
+        static const struct { const char *name; void (*fn)(void), (*again)(void); } B[] = {
+            {"the starter (kit, bass, keys chords), a block", s_starter, a_starter},
+            {"busy pattern, a block", s_busy, a_busy},
+            {"busy pattern, worst settings, a block", s_busy_worst, a_busy},
+        };
+        for (i = 0; i < sizeof B / sizeof B[0]; i++) {
+            double t;
+            setup = B[i].fn;
+            again = B[i].again;
+            t = best(run_core) / BLOCKS;
+            printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", B[i].name, t * 1e9, t / fe * ANALOG_DEVICE_PCT,
+                   vsum / BLOCKS);
+        }
     }
     printf("notes: ANALOG is fixed point and ours float; the device's single-precision FPU may cost our voices more\n"
            "than the host ratio says. Felucca's 17 %% includes its voice, mod and FX overhead (so ANALOG alone is\n"

@@ -16,6 +16,8 @@
 #include "groove.h"
 #include "core/core.h"
 #include "engines/bass.h"
+#include "engines/strings.h"
+#include "engines/brass.h"
 #include "ctl/nav.h"
 #include "store/settings.h"
 #include "ui/screen.c"
@@ -28,6 +30,8 @@ static pattern_t pats[2] PLAT_POOL;
 static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL, clip_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL;
 static core_t core PLAT_POOL;
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u] PLAT_POOL;   /* the BASS strings */
+static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u] PLAT_POOL;   /* the STRINGS slots */
+static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u] PLAT_POOL;
 static nav_t nav;
 
 /* ------------------------------------------------------------------ render --- */
@@ -77,6 +81,8 @@ void app_init(void)
         settings_defaults(&set);
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
+    strings_attach(strings_mem, sizeof strings_mem);
+    brass_attach(brass_mem, sizeof brass_mem);
     project_defaults(&prj);
     prj.bpm = set.bpm;
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);

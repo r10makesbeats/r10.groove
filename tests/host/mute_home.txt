@@ -6,10 +6,11 @@ press HOME
 wait 20
 tapkey w0
 tapkey w1
+tapkey w2
 wait 20
 release HOME
 wait 300
-expect mute 3
+expect mute 127
 peakreset
 wav muted.wav
 wait 1000
@@ -20,24 +21,25 @@ wait 20
 shot home.png
 tapkey w0
 tapkey w1
+tapkey w2
 wait 20
 release HOME
 wait 300
-expect mute 0
+expect mute 120
 peakreset
 wait 1000
 expect peak_db_min -24
-# solo track 3 (nothing on it): silence
+# solo track 8 (MIDI: no sound): silence, once the keys' and the bass's tails have rung out
 press HOME
-tapkey w10
+tapkey w15
 release HOME
-wait 300
-expect solo 4
+wait 1500
+expect solo 128
 peakreset
 wait 600
 expect peak_db_max -90
 press HOME
-tapkey w10
+tapkey w15
 # tap tempo: four taps 600 ms apart = 100 BPM (a tapkey holds 90 ms)
 tapkey b0
 wait 510

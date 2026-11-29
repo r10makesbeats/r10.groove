@@ -10,7 +10,8 @@ int main(void)
         {"transport", test_transport}, {"settings", test_settings}, {"theme", test_theme}, {"params", test_params},
         {"pattern", test_pattern}, {"project", test_project}, {"seq", test_seq}, {"core", test_core}, {"nav", test_nav},
         /* kit after suites that render kit hits (core, voice): kit_seed_reset keeps it independent of the order */
-        {"voice", test_voice}, {"kit", test_kit}, {"bass", test_bass}};
+        {"voice", test_voice}, {"kit", test_kit}, {"bass", test_bass},
+        {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {
         int before = t_fail;

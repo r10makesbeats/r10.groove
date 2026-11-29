@@ -3,6 +3,7 @@
 #include "t.h"
 #include "fixture.h"
 #include "engines/kit.h"
+#include "engines/keys.h"
 
 void test_project(void)
 {
@@ -20,7 +21,7 @@ void test_project(void)
     CHECK(project_lane_track(p, 0) == GROOVE_TRACKS);   /* a kit track's melodic lane plays nothing */
     CHECK(project_lane_track(p, GROOVE_TRACKS + 11) == GROOVE_TRACKS);   /* kit slot 1: no track yet */
     /* the base values from the registry */
-    CHECK(project_base(p, 2, 0, PID_VOL) == 100 && project_base(p, 2, 0, PID_ENGINE + 1) == 60);
+    CHECK(project_base(p, 2, 0, PID_VOL) == 100 && project_base(p, 2, 0, PID_ENGINE + 1) == KEYS_PARAMS[1].def);
     CHECK(project_base(p, 0, 3, KP_MODEL) == DRUM_CHAT && project_base(p, 0, 3, KP_LEVEL) == 100);
     CHECK(project_base(p, 0, 3, PID_DRUM + 1) == KIT_TABLES[DRUM_CHAT][1].def);
     project_set_base(p, 0, 3, KP_PAN, -20);

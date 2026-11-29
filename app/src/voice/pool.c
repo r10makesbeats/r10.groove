@@ -8,8 +8,8 @@
 /* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: VA and FM2 hold a 4-note chord;
  * BASS has a string each. Costs: a voice with the filter bypassed, per mille of one device core (an estimate);
  * the filter on adds VPOOL_FILTER_PM */
-const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, 6, 6, 6, 0};
-const uint16_t VPOOL_COST_PM[ENG_COUNT] = {32, 44, 33, 28, 3, 3, 3, 0};
+const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0};
+const uint16_t VPOOL_COST_PM[ENG_COUNT] = {32, 44, 33, 28, 75, 44, 27, 0};   /* STRINGS: bowed 52, plucked 99 */
 #define VPOOL_FILTER_PM 28u
 #define TAIL_K 0.9955f                /* a stolen voice's tail: about 5 ms */
 

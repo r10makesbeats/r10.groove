@@ -29,3 +29,6 @@ void test_nav(void);
 void test_voice(void);
 void test_kit(void);
 void test_bass(void);
+void test_keys(void);
+void test_strings(void);
+void test_brass(void);

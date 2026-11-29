@@ -7,6 +7,9 @@
 #include "osc.h"
 #include "kit.h"
 #include "bass.h"
+#include "keys.h"
+#include "strings.h"
+#include "brass.h"
 
 const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O HAT", "SHAKER", "LO TOM", "MD TOM",
                                             "HI TOM", "CONGA", "BONGO", "COWBEL", "CLAVE", "RIM", "TAMB", "TIMBAL",
@@ -17,7 +20,7 @@ const uint8_t KIT_DEFAULT_MODELS[11] = {DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_C
                                         DRUM_MTOM, DRUM_HTOM, DRUM_RIM, DRUM_COWBELL, DRUM_SHAKER};
 const uint8_t DRUM_CHOKE[DRUM_COUNT] = {[DRUM_CHAT] = 1, [DRUM_OHAT] = 1};
 
-/* slice 3: KIT, BASS, VA, FM2; STRINGS, BRASS, KEYS (slice 4) and anything unknown play the test voice */
+/* every engine but MIDI (no sound); an unknown id plays the test voice */
 const engine_ops_t *engine_ops(uint32_t engine)
 {
     switch (engine) {
@@ -29,6 +32,12 @@ const engine_ops_t *engine_ops(uint32_t engine)
         return &VA_OPS;
     case ENG_FM2:
         return &FM2_OPS;
+    case ENG_STRINGS:
+        return &STRINGS_OPS;
+    case ENG_BRASS:
+        return &BRASS_OPS;
+    case ENG_KEYS:
+        return &KEYS_OPS;
     default:
         return &TESTVOICE_OPS;
     }
@@ -36,7 +45,22 @@ const engine_ops_t *engine_ops(uint32_t engine)
 
 engine_control_fn engine_control(uint32_t engine)
 {
-    return engine == ENG_VA ? va_control : engine == ENG_FM2 ? fm2_control : engine == ENG_BASS ? bass_control : 0;
+    switch (engine) {
+    case ENG_BASS:
+        return bass_control;
+    case ENG_VA:
+        return va_control;
+    case ENG_FM2:
+        return fm2_control;
+    case ENG_STRINGS:
+        return strings_control;
+    case ENG_BRASS:
+        return brass_control;
+    case ENG_KEYS:
+        return keys_control;
+    default:
+        return 0;
+    }
 }
 
 void engine_register_params(void)
@@ -48,4 +72,7 @@ void engine_register_params(void)
     bass_register();
     va_register();
     fm2_register();
+    strings_register();
+    brass_register();
+    keys_register();
 }

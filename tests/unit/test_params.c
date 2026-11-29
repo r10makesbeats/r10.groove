@@ -20,12 +20,12 @@ void test_params(void)
     static const param_def_t BIG[9] = {{0}};
     static const char *const ABC[] = {"A", "B", "C"};
     static const param_def_t E[] = {{"MODE", 0, 2, 1, PF_ENUM, PC_LIN, 0, 0, ABC, 0.0f, 0.0f}};
-    param_sel_t sel = {ENG_STRINGS, DRUM_SNARE, {0, 0}};
+    param_sel_t sel = {ENG_MIDI, DRUM_SNARE, {0, 0}};
     const param_def_t *d;
     char t[8];
 
     core_register_params();
-    /* the test voice on the engines still waiting for theirs (STRINGS), the mixer, the kit, the voice chain */
+    /* the test voice (on MIDI, which plays nothing: every other engine has its own), the mixer, the kit, the chain */
     CHECK(params_def(&sel, PID_ENGINE) && streq(params_def(&sel, PID_ENGINE)->name, "PITCH"));
     CHECK(params_def(&sel, PID_VOL) && params_def(&sel, PID_VOL)->cc == 7u);
     CHECK(params_def(&sel, PID_DRUM + 1) && streq(params_def(&sel, PID_DRUM + 1)->name, "DECAY"));
@@ -69,7 +69,7 @@ void test_params(void)
     CHECK(streq(t, "50%"));
     params_format(&E[0], 2, t);
     CHECK(streq(t, "C"));
-    sel.engine = ENG_STRINGS;
+    sel.engine = ENG_MIDI;
     params_format(params_def(&sel, PID_PAN), -20, t);
     CHECK(streq(t, "L20"));
     params_format(params_def(&sel, PID_PAN), 0, t);

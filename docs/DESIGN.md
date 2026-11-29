@@ -3,8 +3,7 @@
 r10.groove is an open-source (GPL-3.0) hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth. This file is the
 product's design reference: every later slice builds from it. A decision changes here first, then in the code.
 
-Status: slice 3 (the voice pool and chain, LFOs, the KIT, BASS, VA and FM2 engines); STRINGS, BRASS and KEYS still
-on the test voice. What each slice
+Status: slices 3 and 4 (the voice pool and chain, LFOs, every engine: KIT, BASS, VA, FM2, STRINGS, BRASS, KEYS). What each slice
 delivers is in § Build order.
 
 ## Platform and budgets
@@ -41,10 +40,9 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
-Measured by the slice-3 device build (`./build.sh`, `app/build/sizes.json`): image 202,420 B of the 581,564 B app
-slot (slice 2: 160,712); .data + .bss 45,024 B of 96 KB; pool 191,044 B of 336 KB (the canvas 69 KB, the project
-and patterns, the core with the voice pool, the BASS strings). With slice 6's delay (96 KB) and reverb (48 KB)
-targets the pool would need about 345 KB: slice 6 must trim them (a shorter or reduced-rate delay) by ~10 KB.
+Measured by the slice-4 device build (`./build.sh`, `app/build/sizes.json`): image 237,140 B of the 581,564 B app
+slot (slice 2: 160,712); .data + .bss 45,060 B of 96 KB; pool 210,308 B of 344,064 (336 KB): 133,756 B free for
+slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB).
 
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
@@ -53,14 +51,14 @@ targets the pool would need about 345 KB: slice 6 must trim them (a shorter or r
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 18,980 B = 37.1 KB | pool | see below |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
 | Core (`core_t`): seq event queue, live locks, the voice pool (13.2 KB: 24 voices x 268 B, 30 lane caches, 24 LFOs) | 23.4 KB | pool | slice 3 (was 15.3 KB with slice 2's 48 test voices) |
-| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, ~8.4 KB each) | 2 x 8.4 KB | pool | slice 3 |
+| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,372 B each) | 16,744 B | pool | slice 3 |
+| STRINGS slots (`GROOVE_STRINGS_SLOTS` x `strings_slot_t`, 4,432 B: two 1024-sample lines of 16-bit floats) | 17,728 B | pool | slice 4 |
+| BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
 | Nav, the render's two float buffers | 0.4 KB + 2 KB | .bss | |
-| Delay send (stereo, reduced rate when long), slice 6 | <= 96 KB | pool | target |
-| Reverb send, slice 6 | <= 48 KB | pool | target |
-| Track render buffers (8 x 256 float, + per-core scratch), slice 3 / 7 | 8 KB + 2 KB | pool | target |
+| Slice 6: delay, reverb, punch-in buffers, track render buffers | <= 130 KB | pool | target (133.7 KB free) |
 
-Pool total with every target (slice 2's sum): 69 + 97 + 96 + 48 + 10 = 320 KB of 336 KB; slice 3 adds 25 KB. The project is bigger than slice 1's
+The project is bigger than slice 1's
 48 KB guess because all 16 patterns can't live unpacked in RAM: one unpacked pattern is 18,980 B (8 melodic lanes of
 64 steps x 8 B + 4 chord notes, 22 kit lanes x 64 x 8 B, a 384-entry lock pool x 4 B), so 16 would be 297 KB. So only
 the playing and the queued pattern are unpacked; the other 14 live packed in the project's bank (only the steps that
@@ -79,12 +77,13 @@ and the store objects leave room for several projects; slice 6 picks where and m
   and for a p-locked parameter with a CC in its definition (VOL 7, PAN 10, SEND A 91, SEND B 93, TONE 74, ...) the CC
   just before the note. A KIT on MIDI sends each sound's General MIDI percussion note (its model's).
 - The TRS jack is MIDI in only (the FM-1 has no MIDI out jack).
-- The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8), with a
-  boom-bap starter beat on the kit in pattern 1 (the last 8th an open hat, choked by the next closed one) and a
-  bass line under it on track 2 (so PLAY sounds at once).
+- The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8). Pattern 1 is a
+  lo-fi starter (`core_demo`): a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
+  a bass line, minor-ninth chords on the keys; a lead (VA), bells (FM2), a pad (STRINGS) and stabs (BRASS) wait
+  muted on tracks 4-7 (HOME + white 4-7). The mix leaves headroom for all seven at once (no limiter before slice 6).
 - Engines sit behind the contract in `engines/engine.h` (note_on with a parameter getter that applies locks and
-  LFOs, note_off, render; an optional control hook per tick), chosen at `engine_ops()`. STRINGS, BRASS and KEYS
-  still play slice 2's test voice (`engines/testvoice.c`, a sine blip) until slice 4.
+  LFOs, note_off, render; an optional control hook per tick), chosen at `engine_ops()`. Slice 2's test voice
+  (`engines/testvoice.c`) is left for an unknown engine id only.
 
 ## Parameters
 
@@ -208,13 +207,16 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | BASS, re-plucked every 186 ms, filter open / on with its env | 4.4 / 6.8 |
 | VA default (two saws) / + filter, env, LFO / worst (pulse + sync + sub + noise, filter) | 3.3 / 6.3 / 7.6 |
 | FM2 default (no feedback) / + filter, env, LFO / worst (feedback, half-sine, filter) | 2.8 / 5.5 / 10.7 |
-| the test voice (STRINGS, BRASS, KEYS until slice 4) | ~0.2 |
+| KEYS (tine), 4 struck every 186 ms (5.5 sounding) | 2.8 |
+| STRINGS bowed / plucked (re-plucked every 186 ms) | 5.2 / 9.9 |
+| BRASS (trumpet), held | 4.4 |
+| the starter (kit, bass, keys chords) | 46 |
 | busy pattern: the kit's 8 sounds, the bass, 4 VA + 4 FM2 (chords), filter + env + LFO on the melodic tracks | 76 |
 | the same with the dearest settings (kit filter, VA worst, FM2 with feedback) | 119 |
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
 2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
-notes), the test voice 6. `VPOOL_COST_PM` holds these figures for `vpool_cpu_pm`. The target was <= 70 % of one core
+notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). `VPOOL_COST_PM` holds these figures for `vpool_cpu_pm`. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). KIT and BASS figures include their engines' own costs (their builder
@@ -267,9 +269,9 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, subtle fret noise |
 | VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice |
 | FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
-| STRINGS | bowed and plucked |
-| BRASS | trumpet, horn, trombone |
-| KEYS | tine and reed electric pianos, and a clav-like keys |
+| STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PLUCKED: a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body |
+| BRASS | trumpet, horn, trombone, tuba, a sax-like reed; solo or a section of saws through a breath-ridden low-pass, a lip-attack overshoot, a scoop, a bell formant, mutes (straight, cup, harmon) |
+| KEYS | tine and reed electric pianos (modal partials and a pickup that barks on a hard hit), a clav-like plucked keys, a toy bell keys; amplitude tremolo (the contract is mono: LFO 3 on PAN for a pan tremolo) |
 | MIDI | no sound: the track's notes go out over USB and BLE MIDI on its channel |
 
 - Modelled instruments play like pros only: the controls map into the clean region, with no reachable harsh or

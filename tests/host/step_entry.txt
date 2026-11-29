@@ -1,16 +1,23 @@
-# Step entry on a melodic track, then playback with audio (track 3, KEYS: the test voice)
+# Step entry on a melodic track, then playback with audio (track 3, KEYS)
 wait 600
-# clear the starter beat out of the way: mute tracks 1 and 2, the kit and the bass (HOME + white 1, 2)
+# clear the starter beat out of the way: mute tracks 1 and 2, the kit and the bass (HOME + white 1, 2; 4-7 start
+# muted)
 press HOME
 tapkey w0
 tapkey w1
 release HOME
 wait 50
-expect mute 3
+expect mute 123
 spin ALGO 2
 wait 50
 expect track 2
 expect stepmode 1
+# the starter's chords off the keys track: HOME + black 7 (CLEAR TRACK)
+press HOME
+tapkey b6
+release HOME
+wait 40
+expect trig1 0
 # four steps: 1 5 9 13, step 5 softer
 tapkey w0 110
 wait 40
