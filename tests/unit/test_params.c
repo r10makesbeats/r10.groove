@@ -1,0 +1,82 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+#include "t.h"
+#include "seq/params.h"
+#include "core/core.h"
+
+static int streq(const char *a, const char *b)
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+void test_params(void)
+{
+    static const param_def_t FILT[] = {
+        {"CUT", 0, 1000, 800, PF_HZ, PC_EXP, 74, 0, 0, 20.0f, 20000.0f},
+        {"RES", 0, 100, 0, PF_PCT, PC_LIN, 71, 0, 0, 0.0f, 1.0f},
+    };
+    static const param_def_t BIG[9] = {{0}};
+    static const char *const ABC[] = {"A", "B", "C"};
+    static const param_def_t E[] = {{"MODE", 0, 2, 1, PF_ENUM, PC_LIN, 0, 0, ABC, 0.0f, 0.0f}};
+    param_sel_t sel = {ENG_BASS, DRUM_SNARE, {0, 0}};
+    const param_def_t *d;
+    char t[8];
+
+    core_register_params();
+    /* the slice-2 tables: the test voice on every melodic engine and every drum model, the mixer, the kit */
+    CHECK(params_def(&sel, PID_ENGINE) && streq(params_def(&sel, PID_ENGINE)->name, "PITCH"));
+    CHECK(params_def(&sel, PID_VOL) && params_def(&sel, PID_VOL)->cc == 7u);
+    CHECK(params_def(&sel, PID_DRUM + 1) && streq(params_def(&sel, PID_DRUM + 1)->name, "DECAY"));
+    CHECK(params_def(&sel, KP_MODEL) && (params_def(&sel, KP_MODEL)->flags & PF_NOLOCK));
+    CHECK(!params_def(&sel, PID_FILTER));              /* nothing there until slice 3 registers it */
+    sel.engine = ENG_KIT;
+    CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
+
+    /* a later slice registers a group: its ids appear, nothing else moves */
+    CHECK(params_register(PG_FILTER, 0, FILT, 2) == 0);
+    d = params_def(&sel, PID_FILTER + 1);
+    CHECK(d && streq(d->name, "RES"));
+    CHECK(!params_def(&sel, PID_FILTER + 2));
+    CHECK(params_register(PG_FILTER, 0, BIG, 9) == -1);   /* more than the group holds */
+    CHECK(params_register(PG_COUNT, 0, FILT, 1) == -1);
+    CHECK(params_register(PG_ENGINE, PARAM_KEYS, FILT, 1) == -1);
+    /* keyed: per FX id, the slot's type picks the table */
+    CHECK(params_register(PG_INS1, 3, E, 1) == 0 && params_register(PG_INS2, 3, E, 1) == 0);
+    sel.ins[1] = 3;
+    CHECK(!params_def(&sel, PID_INS1) && params_def(&sel, PID_INS2) == &E[0]);
+
+    /* groups, ids */
+    CHECK(params_group(0) == PG_ENGINE && params_group(PID_LFO2 + 3) == PG_LFO2 && params_group(127) == PG_KIT);
+    CHECK(params_group(PID_DRUM) == PG_DRUM && params_first(PG_MIX) == PID_MIX && params_size(PG_TRACK) == 24u);
+
+    /* values: clamp, step, unit, phys, cc, text */
+    d = &FILT[0];
+    CHECK(params_clamp(d, 2000) == 1000 && params_clamp(d, -5) == 0);
+    CHECK(params_step(d, 500, 1) == 504);              /* wide range: about 1/250 a detent */
+    CHECK(params_step(&FILT[1], 50, -3) == 47);
+    CHECK_NEAR(params_unit(d, 500), 0.5f, 1e-6f);
+    CHECK_NEAR(params_phys(d, 0), 20.0f, 0.01f);
+    CHECK_NEAR(params_phys(d, 1000), 20000.0f, 2.0f);
+    CHECK_NEAR(params_phys(d, 500), 632.5f, 2.0f);     /* exponential: the geometric middle */
+    CHECK(params_cc_value(d, 1000) == 127u && params_cc_value(d, 0) == 0u);
+    params_format(d, 1000, t);
+    CHECK(streq(t, "20.0k"));
+    params_format(&FILT[1], 50, t);
+    CHECK(streq(t, "50%"));
+    params_format(&E[0], 2, t);
+    CHECK(streq(t, "C"));
+    sel.engine = ENG_BASS;
+    params_format(params_def(&sel, PID_PAN), -20, t);
+    CHECK(streq(t, "L20"));
+    params_format(params_def(&sel, PID_PAN), 0, t);
+    CHECK(streq(t, "C"));
+    params_format(params_def(&sel, PID_ENGINE), 7, t);
+    CHECK(streq(t, "+7"));
+    params_note_text(60, t);
+    CHECK(streq(t, "C4"));
+    params_note_text(61, t);
+    CHECK(streq(t, "C#4"));
+    core_register_params();                            /* back to slice 2's tables for the other suites */
+}

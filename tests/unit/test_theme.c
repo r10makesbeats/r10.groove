@@ -39,6 +39,8 @@ void test_theme(void)
         {TH_VOICE4, TH_MENU_TOP, 3.0, "voice 4"},
         {TH_HOT, TH_MENU_TOP, 4.5, "warnings"},
         {TH_LAMP_ON, 0x000000u, 4.5, "lamp lit"},
+        {TH_LAMP_ON, TH_MENU_TOP, 3.0, "solo marks on the mutes row"},
+        {TH_TEXT, TH_MENU_TOP, 3.0, "held steps, the selected-step mark"},
         {TH_LAMP_OFF, 0x000000u, 4.5, "lamp off"},
         {0x000000u, TH_GLOW, 4.5, "black on glow"},
     };

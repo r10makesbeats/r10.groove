@@ -4,7 +4,9 @@ An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 8 tr
 keys, strings and brass, two synths and MIDI out, with p-locks, swing, micro-timing, ratchets, chords, arps and
 punch-in FX. GPL-3.0.
 
-**Status: early development (slice 1 of 7).** It boots, draws its screen and runs the transport with a test click.
+**Status: early development (slice 2 of 7).** The whole sequencer runs (8 tracks, 16 patterns, p-locks, swing,
+conditions, ratchets, chords and arps, live record, MIDI out and clock) on simple test voices; the real engines come
+next.
 The design every slice builds from is [docs/DESIGN.md](docs/DESIGN.md).
 
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and [felucca-bsp](https://github.com/hugelton/felucca-bsp)

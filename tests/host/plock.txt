@@ -1,0 +1,51 @@
+# P-lock by hold step + knob, cleared by hold step + SAVE + knob (track 3, the SOUND page: PITCH DECAY TONE)
+wait 600
+spin ALGO 2
+wait 50
+key w2 down 100
+wait 40
+spin K1 7
+wait 40
+key w2 up
+wait 40
+# the lock made a trig, and the release did not take it off
+expect trig3 1
+expect locks3 1
+expect nlock 1
+shot locked.png
+# held again: the knob strip shows the lock
+key w2 down 100
+wait 40
+shot held.png
+press SAVE
+wait 20
+spin K1 1
+wait 20
+release SAVE
+wait 20
+key w2 up
+wait 40
+expect locks3 0
+expect trig3 1
+expect store_writes 0
+# a lock on two held steps at once
+key w4 down
+key w6 down
+wait 40
+spin K2 -10
+wait 40
+key w4 up
+key w6 up
+wait 40
+expect locks5 1
+expect locks7 1
+expect trig5 1
+expect trig7 1
+# play it: the locked trigs sound
+peakreset
+tap PLAY
+wait 1000
+tap PLAY
+wait 50
+expect clicks >7
+expect peak_db_min -30

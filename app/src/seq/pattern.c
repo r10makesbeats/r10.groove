@@ -1,0 +1,475 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+#include "pattern.h"
+#include "params.h"
+
+uint32_t cond_ab(uint32_t a, uint32_t b)
+{
+    uint32_t base = COND_AB, k;
+    if (b < 2u || b > COND_AB_MAX || a < 1u || a > b)
+        return COND_NONE;
+    for (k = 2; k < b; k++)
+        base += k;
+    return base + a - 1u;
+}
+
+int cond_ab_parts(uint32_t cond, uint32_t *a, uint32_t *b)
+{
+    uint32_t k, base = COND_AB;
+    if (cond < COND_AB || cond >= COND_COUNT)
+        return 0;
+    for (k = 2; k <= COND_AB_MAX; k++) {
+        if (cond < base + k) {
+            *a = cond - base + 1u;
+            *b = k;
+            return 1;
+        }
+        base += k;
+    }
+    return 0;
+}
+
+void cond_text(uint32_t cond, char *o)
+{
+    static const char *const NAMED[COND_AB] = {"--", "FILL", "!FILL", "1ST", "!1ST", "PRE", "!PRE"};
+    uint32_t a, b, i;
+    if (cond < COND_AB) {
+        for (i = 0; NAMED[cond][i]; i++)
+            o[i] = NAMED[cond][i];
+        o[i] = 0;
+    } else if (cond_ab_parts(cond, &a, &b)) {
+        o[0] = (char)('0' + a), o[1] = ':', o[2] = (char)('0' + b), o[3] = 0;
+    } else {
+        o[0] = '?', o[1] = 0;
+    }
+}
+
+uint32_t arp_rate_hits(uint32_t r)
+{
+    static const uint8_t HITS[ARP_RATES] = {1, 2, 3, 4, 6, 8};
+    return HITS[r < ARP_RATES ? r : 0u];
+}
+
+void step_default(step_t *s)
+{
+    s->flags = 0;
+    s->vel = STEP_VEL_DEFAULT;
+    s->len = STEP_LEN_DEFAULT;
+    s->micro = 0;
+    s->prob = 100;
+    s->cond = COND_NONE;
+    s->ramp = 0;
+    s->arp = 0;
+}
+
+static int step_is_default(const step_t *s)
+{
+    return !s->flags && s->vel == STEP_VEL_DEFAULT && s->len == STEP_LEN_DEFAULT && !s->micro && s->prob == 100u
+        && !s->cond && !s->ramp && !s->arp;
+}
+
+static void notes_default(uint8_t *n)
+{
+    n[0] = 60;
+    n[1] = n[2] = n[3] = GROOVE_NOTE_NONE;
+}
+
+void pattern_clear(pattern_t *p)
+{
+    uint32_t l, s;
+    p->version = PATTERN_VERSION;
+    p->nlock = 0;
+    for (l = 0; l < GROOVE_TRACKS; l++) {
+        p->trk[l].len = 16;
+        p->trk[l].swing = 0;
+        p->trk[l].rsv[0] = p->trk[l].rsv[1] = 0;
+    }
+    for (l = 0; l < GROOVE_LANES; l++)
+        for (s = 0; s < GROOVE_MAX_STEPS; s++) {
+            step_default(pattern_step(p, l, s));
+            if (l < GROOVE_TRACKS)
+                notes_default(p->note[l][s]);
+        }
+    for (s = 0; s < GROOVE_LOCKS; s++)
+        p->lock[s] = 0;
+}
+
+step_t *pattern_step(pattern_t *p, uint32_t lane, uint32_t step)
+{
+    step &= GROOVE_MAX_STEPS - 1u;
+    if (lane < GROOVE_TRACKS)
+        return &p->mel[lane][step];
+    lane -= GROOVE_TRACKS;
+    if (lane >= GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)
+        lane = 0;
+    return &p->kit[lane / GROOVE_KIT_SOUNDS][lane % GROOVE_KIT_SOUNDS][step];
+}
+
+const step_t *pattern_step_c(const pattern_t *p, uint32_t lane, uint32_t step)
+{
+    return pattern_step((pattern_t *)p, lane, step);
+}
+
+uint8_t *pattern_notes(pattern_t *p, uint32_t lane, uint32_t step)
+{
+    return lane < GROOVE_TRACKS ? p->note[lane][step & (GROOVE_MAX_STEPS - 1u)] : 0;
+}
+
+uint32_t pattern_master_len(const pattern_t *p)
+{
+    uint32_t t, m = 1;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (p->trk[t].len > m)
+            m = p->trk[t].len;
+    return m;
+}
+
+/* ------------------------------------------------------------------ locks --- */
+static uint32_t key_of(uint32_t lane, uint32_t step, uint32_t pid) { return LOCK_KEY(LOCK_MAKE(lane, step, pid, 0)); }
+
+/* the first entry whose key is >= key */
+static uint32_t lower_bound(const pattern_t *p, uint32_t key)
+{
+    uint32_t lo = 0, hi = p->nlock;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2u;
+        if (LOCK_KEY(p->lock[mid]) < key)
+            lo = mid + 1u;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+uint32_t pattern_lock_first(const pattern_t *p, uint32_t lane, uint32_t step) { return lower_bound(p, key_of(lane, step, 0)); }
+
+int pattern_lock_find(const pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid)
+{
+    uint32_t k = key_of(lane, step, pid), i = lower_bound(p, k);
+    return i < p->nlock && LOCK_KEY(p->lock[i]) == k ? (int)i : -1;
+}
+
+static void flag_locks(pattern_t *p, uint32_t lane, uint32_t step)
+{
+    step_t *s = pattern_step(p, lane, step);
+    uint32_t i = pattern_lock_first(p, lane, step);
+    int any = i < p->nlock && LOCK_LANE(p->lock[i]) == lane && LOCK_STEP(p->lock[i]) == step;
+    s->flags = (uint8_t)(any ? s->flags | SF_LOCKS : s->flags & ~SF_LOCKS);
+}
+
+int pattern_lock_set(pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid, int32_t v)
+{
+    uint32_t k, i, j;
+    if (lane >= GROOVE_LANES || step >= GROOVE_MAX_STEPS || pid > 127u)
+        return -1;
+    v = v < PARAM_VMIN ? PARAM_VMIN : v > PARAM_VMAX ? PARAM_VMAX : v;
+    k = key_of(lane, step, pid);
+    i = lower_bound(p, k);
+    if (i < p->nlock && LOCK_KEY(p->lock[i]) == k) {
+        p->lock[i] = LOCK_MAKE(lane, step, pid, v);
+    } else {
+        if (p->nlock >= GROOVE_LOCKS)
+            return -1;
+        for (j = p->nlock; j > i; j--)
+            p->lock[j] = p->lock[j - 1u];
+        p->lock[i] = LOCK_MAKE(lane, step, pid, v);
+        p->nlock++;
+    }
+    flag_locks(p, lane, step);
+    return 0;
+}
+
+static void remove_at(pattern_t *p, uint32_t i)
+{
+    for (; i + 1u < p->nlock; i++)
+        p->lock[i] = p->lock[i + 1u];
+    p->nlock--;
+    p->lock[p->nlock] = 0;
+}
+
+int pattern_lock_clear(pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid)
+{
+    int i = pattern_lock_find(p, lane, step, pid);
+    if (i < 0)
+        return 0;
+    remove_at(p, (uint32_t)i);
+    flag_locks(p, lane, step);
+    return 1;
+}
+
+uint32_t pattern_lock_clear_range(pattern_t *p, uint32_t lane, uint32_t step0, uint32_t nsteps, int pid)
+{
+    uint32_t i = 0, n = 0, s;
+    while (i < p->nlock) {
+        uint32_t e = p->lock[i];
+        if (LOCK_LANE(e) == lane && LOCK_STEP(e) >= step0 && LOCK_STEP(e) < step0 + nsteps
+            && (pid < 0 || LOCK_PID(e) == (uint32_t)pid)) {
+            remove_at(p, i);
+            n++;
+        } else {
+            i++;
+        }
+    }
+    for (s = step0; s < step0 + nsteps && s < GROOVE_MAX_STEPS; s++)
+        flag_locks(p, lane, s);
+    return n;
+}
+
+uint32_t pattern_lock_count(const pattern_t *p, uint32_t lane, int step)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < p->nlock; i++)
+        if (LOCK_LANE(p->lock[i]) == lane && (step < 0 || LOCK_STEP(p->lock[i]) == (uint32_t)step))
+            n++;
+    return n;
+}
+
+/* ------------------------------------------------------------------ edits --- */
+void pattern_clear_lane(pattern_t *p, uint32_t lane)
+{
+    uint32_t s;
+    pattern_lock_clear_range(p, lane, 0, GROOVE_MAX_STEPS, -1);
+    for (s = 0; s < GROOVE_MAX_STEPS; s++) {
+        step_default(pattern_step(p, lane, s));
+        if (lane < GROOVE_TRACKS)
+            notes_default(p->note[lane][s]);
+    }
+}
+
+void pattern_copy_steps(const pattern_t *p, pclip_t *c, uint32_t lane0, uint32_t nlanes, uint32_t step0,
+                        uint32_t nsteps)
+{
+    uint32_t l, s, i, k;
+    nlanes = nlanes > GROOVE_KIT_SOUNDS ? GROOVE_KIT_SOUNDS : nlanes;
+    nsteps = nsteps > GROOVE_PAGE_STEPS ? GROOVE_PAGE_STEPS : nsteps;
+    c->nlanes = (uint8_t)nlanes;
+    c->nsteps = (uint8_t)nsteps;
+    c->has_notes = lane0 < GROOVE_TRACKS;
+    c->nlock = 0;
+    for (l = 0; l < nlanes; l++)
+        for (s = 0; s < nsteps; s++)
+            c->st[l][s] = *pattern_step_c(p, lane0 + l, step0 + s);
+    if (c->has_notes)
+        for (s = 0; s < nsteps; s++)
+            for (k = 0; k < GROOVE_CHORD; k++)
+                c->note[s][k] = p->note[lane0][(step0 + s) & 63u][k];
+    for (i = 0; i < p->nlock && c->nlock < CLIP_LOCKS; i++) {
+        uint32_t e = p->lock[i], la = LOCK_LANE(e), st = LOCK_STEP(e);
+        if (la >= lane0 && la < lane0 + nlanes && st >= step0 && st < step0 + nsteps)
+            c->lock[c->nlock++] = LOCK_MAKE(la - lane0, st - step0, LOCK_PID(e), lock_value(e));
+    }
+}
+
+uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uint32_t step0)
+{
+    uint32_t l, s, k, i, dropped = 0;
+    for (l = 0; l < c->nlanes && lane0 + l < GROOVE_LANES; l++)
+        for (s = 0; s < c->nsteps && step0 + s < GROOVE_MAX_STEPS; s++) {
+            step_t *d = pattern_step(p, lane0 + l, step0 + s);
+            *d = c->st[l][s];
+            d->flags = (uint8_t)(d->flags & ~SF_LOCKS);
+        }
+    for (l = 0; l < c->nlanes && lane0 + l < GROOVE_LANES; l++)
+        pattern_lock_clear_range(p, lane0 + l, step0, c->nsteps, -1);
+    if (c->has_notes && lane0 < GROOVE_TRACKS)
+        for (s = 0; s < c->nsteps && step0 + s < GROOVE_MAX_STEPS; s++)
+            for (k = 0; k < GROOVE_CHORD; k++)
+                p->note[lane0][step0 + s][k] = c->note[s][k];
+    for (i = 0; i < c->nlock; i++) {
+        uint32_t e = c->lock[i], la = lane0 + LOCK_LANE(e), st = step0 + LOCK_STEP(e);
+        if (la >= GROOVE_LANES || st >= GROOVE_MAX_STEPS || pattern_lock_set(p, la, st, LOCK_PID(e), lock_value(e)))
+            dropped++;
+    }
+    return dropped;
+}
+
+int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t nlanes)
+{
+    uint32_t len = p->trk[track].len, l, s, k, i;
+    if (len > GROOVE_MAX_STEPS / 2u)
+        return 0;
+    for (l = lane0; l < lane0 + nlanes; l++) {
+        pattern_lock_clear_range(p, l, len, len, -1);
+        for (s = 0; s < len; s++) {
+            step_t *d = pattern_step(p, l, s + len);
+            *d = *pattern_step(p, l, s);
+            d->flags = (uint8_t)(d->flags & ~SF_LOCKS);
+            if (l < GROOVE_TRACKS)
+                for (k = 0; k < GROOVE_CHORD; k++)
+                    p->note[l][s + len][k] = p->note[l][s][k];
+        }
+        /* the locks of steps 0..len-1 again, len later: each insert lands after i (a later step), and the copies
+         * (steps >= len) are passed over, so walking the growing pool visits every original once */
+        for (i = 0; i < p->nlock; i++) {
+            uint32_t e = p->lock[i];
+            if (LOCK_LANE(e) == l && LOCK_STEP(e) < len)
+                pattern_lock_set(p, l, LOCK_STEP(e) + len, LOCK_PID(e), lock_value(e));
+        }
+    }
+    p->trk[track].len = (uint8_t)(len * 2u);
+    return 1;
+}
+
+/* ---------------------------------------------------------------- packing --- */
+/* header: 'G' 'P' version 0, size (u16), nlock (u16), rsv (u16), 8 x ptrack_t, the lane mask (u32);
+ * then per lane in the mask: 8 bytes of step mask, then each step in it (8 bytes, + 4 notes on a melodic lane);
+ * then the locks, 4 bytes each (little-endian) */
+#define HDR 44u
+
+static void put16(uint8_t *o, uint32_t v) { o[0] = (uint8_t)v, o[1] = (uint8_t)(v >> 8); }
+static void put32(uint8_t *o, uint32_t v) { put16(o, v), put16(o + 2, v >> 16); }
+static uint32_t get16(const uint8_t *i) { return (uint32_t)i[0] | (uint32_t)i[1] << 8; }
+static uint32_t get32(const uint8_t *i) { return get16(i) | get16(i + 2) << 16; }
+
+static int notes_are_default(const uint8_t *n)
+{
+    return n[0] == 60u && n[1] == GROOVE_NOTE_NONE && n[2] == GROOVE_NOTE_NONE && n[3] == GROOVE_NOTE_NONE;
+}
+
+static int lane_step_used(const pattern_t *p, uint32_t l, uint32_t s)
+{
+    return !step_is_default(pattern_step_c(p, l, s)) || (l < GROOVE_TRACKS && !notes_are_default(p->note[l][s]));
+}
+
+int pattern_packed_size(const pattern_t *p)
+{
+    uint32_t n = HDR + 4u * p->nlock, l, s, any;
+    for (l = 0; l < GROOVE_LANES; l++) {
+        for (s = 0, any = 0; s < GROOVE_MAX_STEPS; s++)
+            if (lane_step_used(p, l, s)) {
+                n += l < GROOVE_TRACKS ? 12u : 8u;
+                any = 1;
+            }
+        n += any ? 8u : 0u;
+    }
+    return (int)n;
+}
+
+int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
+{
+    uint32_t pos = HDR, l, s, k, lanes = 0, i;
+    if (max < HDR)
+        return -1;
+    out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION, out[3] = 0;
+    put16(out + 6, p->nlock);
+    put16(out + 8, 0);
+    for (l = 0; l < GROOVE_TRACKS; l++) {
+        out[10 + 4 * l] = p->trk[l].len;
+        out[11 + 4 * l] = p->trk[l].swing;
+        out[12 + 4 * l] = out[13 + 4 * l] = 0;
+    }
+    for (l = 0; l < GROOVE_LANES; l++) {
+        uint8_t mask[8] = {0};
+        uint32_t any = 0;
+        for (s = 0; s < GROOVE_MAX_STEPS; s++)
+            if (lane_step_used(p, l, s)) {
+                mask[s >> 3] = (uint8_t)(mask[s >> 3] | 1u << (s & 7u));
+                any = 1;
+            }
+        if (!any)
+            continue;
+        lanes |= 1u << l;
+        if (pos + 8u > max)
+            return -1;
+        for (k = 0; k < 8u; k++)
+            out[pos++] = mask[k];
+        for (s = 0; s < GROOVE_MAX_STEPS; s++) {
+            const step_t *st;
+            if (!(mask[s >> 3] >> (s & 7u) & 1u))
+                continue;
+            if (pos + (l < GROOVE_TRACKS ? 12u : 8u) > max)
+                return -1;
+            st = pattern_step_c(p, l, s);
+            out[pos++] = st->flags, out[pos++] = st->vel, out[pos++] = st->len, out[pos++] = (uint8_t)st->micro;
+            out[pos++] = st->prob, out[pos++] = st->cond, out[pos++] = (uint8_t)st->ramp, out[pos++] = st->arp;
+            if (l < GROOVE_TRACKS)
+                for (k = 0; k < GROOVE_CHORD; k++)
+                    out[pos++] = p->note[l][s][k];
+        }
+    }
+    put32(out + 40, lanes);
+    if (pos + 4u * p->nlock > max)
+        return -1;
+    for (i = 0; i < p->nlock; i++, pos += 4u)
+        put32(out + pos, p->lock[i]);
+    put16(out + 4, pos);
+    return (int)pos;
+}
+
+uint32_t pattern_pack_empty(uint8_t *out)
+{
+    uint32_t i;
+    for (i = 0; i < HDR; i++)
+        out[i] = 0;
+    out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION;
+    put16(out + 4, HDR);
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        out[10 + 4 * i] = 16;
+    return HDR;
+}
+
+int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
+{
+    uint32_t pos = HDR, l, s, k, lanes, nlock, i, prev = 0;
+    pattern_clear(p);
+    if (len < HDR || in[0] != 'G' || in[1] != 'P' || in[2] != PATTERN_VERSION || get16(in + 4) != len)
+        return -1;
+    nlock = get16(in + 6);
+    lanes = get32(in + 40);
+    if (nlock > GROOVE_LOCKS || (GROOVE_LANES < 32u && lanes >> GROOVE_LANES))
+        goto bad;
+    for (l = 0; l < GROOVE_TRACKS; l++) {
+        uint32_t ln = in[10 + 4 * l], sw = in[11 + 4 * l];
+        if (ln < 1u || ln > GROOVE_MAX_STEPS || (sw && (sw < 50u || sw > 75u)))
+            goto bad;
+        p->trk[l].len = (uint8_t)ln;
+        p->trk[l].swing = (uint8_t)sw;
+    }
+    for (l = 0; l < GROOVE_LANES; l++) {
+        const uint8_t *mask;
+        if (!(lanes >> l & 1u))
+            continue;
+        if (pos + 8u > len)
+            goto bad;
+        mask = in + pos;
+        pos += 8u;
+        for (s = 0; s < GROOVE_MAX_STEPS; s++) {
+            step_t *st;
+            if (!(mask[s >> 3] >> (s & 7u) & 1u))
+                continue;
+            if (pos + (l < GROOVE_TRACKS ? 12u : 8u) > len)
+                goto bad;
+            st = pattern_step(p, l, s);
+            st->flags = in[pos], st->vel = in[pos + 1], st->len = in[pos + 2], st->micro = (int8_t)in[pos + 3];
+            st->prob = in[pos + 4], st->cond = in[pos + 5], st->ramp = (int8_t)in[pos + 6], st->arp = in[pos + 7];
+            pos += 8u;
+            if (st->vel < 1u || st->vel > 127u || st->len < 1u || st->len > STEP_LEN_MAX || st->micro < -STEP_MICRO_MAX
+                || st->micro > STEP_MICRO_MAX || st->prob > 100u || st->cond >= COND_COUNT || st->ramp < -100
+                || st->ramp > 100 || ARP_MODE(st->arp) >= ARP_MODES || ARP_RATE(st->arp) >= ARP_RATES)
+                goto bad;
+            st->flags = (uint8_t)(st->flags & ~SF_LOCKS);
+            if (l < GROOVE_TRACKS)
+                for (k = 0; k < GROOVE_CHORD; k++, pos++) {
+                    if (in[pos] > 127u && in[pos] != GROOVE_NOTE_NONE)
+                        goto bad;
+                    p->note[l][s][k] = in[pos];
+                }
+        }
+    }
+    if (pos + 4u * nlock != len)
+        goto bad;
+    for (i = 0; i < nlock; i++, pos += 4u) {
+        uint32_t e = get32(in + pos);
+        if (LOCK_LANE(e) >= GROOVE_LANES || (i && LOCK_KEY(e) <= prev))
+            goto bad;
+        prev = LOCK_KEY(e);
+        p->lock[i] = e;
+    }
+    p->nlock = (uint16_t)nlock;
+    for (i = 0; i < nlock; i++)
+        pattern_step(p, LOCK_LANE(p->lock[i]), LOCK_STEP(p->lock[i]))->flags |= SF_LOCKS;
+    return 0;
+bad:
+    pattern_clear(p);
+    return -1;
+}

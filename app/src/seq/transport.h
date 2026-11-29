@@ -26,6 +26,10 @@ float transport_samples_per_step(float bpm);
 /* main loop */
 void transport_req_bpm(transport_t *t, int32_t bpm);
 void transport_req_toggle(transport_t *t);
+/* render: apply the requests (tempo, play / stop): TRANSPORT_STARTED / _STOPPED when the state changed, else 0 */
+#define TRANSPORT_STARTED 1u
+#define TRANSPORT_STOPPED 2u
+uint32_t transport_apply(transport_t *t);
 /* render: apply the requests, then advance n frames. Writes the frame offset of every step that starts inside the
  * block to offs (at most max) and the step index to steps; returns how many started (all counted, even past max) */
 uint32_t transport_advance(transport_t *t, uint32_t n, uint32_t *offs, uint32_t *steps, uint32_t max);

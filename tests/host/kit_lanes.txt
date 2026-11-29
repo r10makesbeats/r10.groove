@@ -1,0 +1,41 @@
+# Kit: pick a sound with its black key, enter its own lane of steps; play mode pads (track 1, KIT)
+wait 600
+expect track 0
+expect sound 0
+# the starter beat: the kick's lane (sound 1) has steps 1 8 11
+expect trig1 1
+expect trig8 1
+# black key 6: the low tom, an empty lane
+tapkey b5
+wait 40
+expect sound 5
+expect trig1 0
+tapkey w2
+wait 40
+tapkey w10
+wait 40
+expect trig3 1
+expect trig11 1
+# back to the kick: its lane untouched
+tapkey b0
+wait 40
+expect sound 0
+expect trig3 0
+expect trig1 1
+shot kit.png
+peakreset
+tap PLAY
+wait 1900
+tap PLAY
+wait 50
+expect peak_db_min -24
+# 16 steps: kick 3, snare 2, hats 8, the tom's 2
+expect clicks 15
+# play mode: the black keys play the sounds (and pick them)
+tap SEQ
+wait 30
+expect stepmode 0
+tapkey b1 100
+wait 60
+expect sound 1
+expect clicks 16

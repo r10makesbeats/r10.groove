@@ -34,12 +34,11 @@ void transport_req_toggle(transport_t *t)
     t->req_play = on_after ? 2u : 1u;
 }
 
-uint32_t transport_advance(transport_t *t, uint32_t n, uint32_t *offs, uint32_t *steps, uint32_t max)
+uint32_t transport_apply(transport_t *t)
 {
-    uint32_t got = 0;
-    float pos = 0.0f;
     int32_t b = t->req_bpm;
     uint8_t p = t->req_play;
+    uint32_t r = 0;
     if (b > 0) {                     /* a tempo change keeps the phase: the step in progress stretches or shrinks */
         float spp = transport_samples_per_step((float)b);
         t->to_next *= spp / t->samples_per_step;
@@ -53,10 +52,20 @@ uint32_t transport_advance(transport_t *t, uint32_t n, uint32_t *offs, uint32_t 
             t->playing = 1;
             t->to_next = 0.0f;
             t->step = 0xFFFFFFFFu;       /* the first boundary makes it 0 */
-        } else if (p == 2u) {
+            r = TRANSPORT_STARTED;
+        } else if (p == 2u && t->playing) {
             t->playing = 0;
+            r = TRANSPORT_STOPPED;
         }
     }
+    return r;
+}
+
+uint32_t transport_advance(transport_t *t, uint32_t n, uint32_t *offs, uint32_t *steps, uint32_t max)
+{
+    uint32_t got = 0;
+    float pos = 0.0f;
+    transport_apply(t);
     if (!t->playing)
         return 0;
     while (pos + t->to_next < (float)n) {

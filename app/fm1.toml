@@ -7,7 +7,7 @@ usb_product = "r10.groove"
 include = ["src"]              # modules include each other as "seq/transport.h", "../groove.h"
 mmio_skip = ["src/ui/theme.h"]   # colour literals (0xRRGGBB), not register addresses
 # the pure-C modules, compiled as separate -O2 units (DSP speed); src/ui/ is part of the unity build (app.c)
-o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c"]
+o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c", "src/core/*.c", "src/ctl/*.c"]
 words = "words.tsv"
 ble = true                     # Bluetooth MIDI (out to a computer or phone)
 ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed libraries is linked (GPL)

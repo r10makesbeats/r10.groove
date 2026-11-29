@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The parameter registry: every sound parameter a track has, addressed by a one-byte id. P-locks, LFO destinations,
+ * MIDI CCs and the UI's knobs all name a parameter by its id, so the sequencer never needs to know what a parameter
+ * does (docs/DESIGN.md § Parameters).
+ *
+ * The id space (128 ids, one byte; 7 bits in a p-lock):
+ *   0..15    ENGINE     the track's engine (a table per engine id)
+ *   16..23   FILTER     24..31 FILTER ENV     32..39 AMP ENV
+ *   40..63   LFO 1..3   (8 each)
+ *   64..79   INSERT 1, 2 (8 each: a table per FX id, the slot's type in its first)
+ *   80..87   MIXER      VOL PAN SEND A SEND B (+4 spare)
+ *   88..111  TRACK      spare for later per-track parameters
+ *   112..119 DRUM       a kit sound's model parameters (a table per drum model)
+ *   120..127 KIT        a kit sound's own: MODEL LEVEL PAN SEND A SEND B (+3 spare)
+ * Ids 0..111 are the track's (track_t.p), 112..127 a kit sound's (ksound_t.p, index id - 112).
+ *
+ * A slice adds its parameters by registering a table for its group (and key: an engine, FX or drum-model id) at
+ * boot: params_register(PG_FILTER, 0, FILTER_PARAMS, 6). Nothing else changes: the knobs show it, p-locks reach it.
+ * Values are raw integers in a def's [min, max] (within PARAM_VMIN..PARAM_VMAX, what a lock stores); the def says
+ * how to show them and how they map to a unit or physical value. Pure: no platform calls. */
+#pragma once
+#include <stdint.h>
+
+#define PARAM_VMIN (-8192)            /* a p-lock keeps 14 bits of value */
+#define PARAM_VMAX 8191
+
+enum {
+    PID_ENGINE = 0, PID_FILTER = 16, PID_FENV = 24, PID_AENV = 32, PID_LFO1 = 40, PID_LFO2 = 48, PID_LFO3 = 56,
+    PID_INS1 = 64, PID_INS2 = 72, PID_MIX = 80, PID_TRACK = 88, PID_TRACK_COUNT = 112,
+    PID_DRUM = 112, PID_KIT = 120, PID_COUNT = 128
+};
+enum { PID_VOL = PID_MIX, PID_PAN, PID_SEND_A, PID_SEND_B };
+enum { KP_MODEL = PID_KIT, KP_LEVEL, KP_PAN, KP_SEND_A, KP_SEND_B };
+#define PID_KIT_N 16u                 /* a kit sound's ids: 112..127 */
+#define PID_IS_KIT(id) ((id) >= PID_DRUM)
+
+/* the groups, and what keys each one's table */
+enum { PG_ENGINE, PG_FILTER, PG_FENV, PG_AENV, PG_LFO1, PG_LFO2, PG_LFO3, PG_INS1, PG_INS2, PG_MIX, PG_TRACK,
+       PG_DRUM, PG_KIT, PG_COUNT };
+enum { PK_NONE, PK_ENGINE, PK_FX, PK_DRUM };
+#define PARAM_KEYS 32u                /* engine, FX and drum-model ids below this */
+
+enum { PF_INT, PF_PCT, PF_BIP, PF_PAN, PF_ENUM, PF_NOTE, PF_MS, PF_HZ, PF_ST, PF_ONOFF };   /* how it shows */
+enum { PC_LIN, PC_EXP, PC_SQR };                     /* how params_phys maps it: lo..hi straight, exponential, x^2 */
+#define PF_NOLOCK 1u                  /* flags: not lockable (a choice that would make no sense per step) */
+
+typedef struct {
+    const char *name;                 /* at most 6 characters: the knob strip */
+    int16_t min, max, def;
+    uint8_t fmt, curve, cc, flags;    /* cc: the MIDI CC a MIDI track sends for a lock of it (0: none) */
+    const char *const *labels;        /* PF_ENUM: max - min + 1 names */
+    float lo, hi;                     /* params_phys: the physical range (PF_MS ms, PF_HZ Hz) */
+} param_def_t;
+
+typedef struct { uint8_t engine, drum, ins[2]; } param_sel_t;   /* the keys of a track's (or sound's) tables */
+
+void params_reset(void);              /* forget every registration (boot, tests) */
+/* register a table for a group: ids first .. first + n - 1 of the group; key: the engine / FX / drum id the table
+ * belongs to (ignored by unkeyed groups). 0 = ok, -1 a bad group, key or count (more than the group holds) */
+int params_register(uint32_t group, uint32_t key, const param_def_t *defs, uint32_t n);
+const param_def_t *params_def(const param_sel_t *sel, uint32_t id);   /* NULL: nothing registered there */
+uint32_t params_group(uint32_t id);   /* PG_* of an id */
+uint32_t params_first(uint32_t group);
+uint32_t params_size(uint32_t group);
+int32_t params_clamp(const param_def_t *d, int32_t v);
+int32_t params_step(const param_def_t *d, int32_t v, int32_t detents);   /* a knob turn (wide ranges go faster) */
+float params_unit(const param_def_t *d, int32_t v);   /* 0..1 */
+float params_phys(const param_def_t *d, int32_t v);   /* lo..hi by the curve */
+uint32_t params_cc_value(const param_def_t *d, int32_t v);   /* 0..127 */
+void params_format(const param_def_t *d, int32_t v, char *out);   /* at most 7 characters + 0 */
+/* small text helpers the UI shares (no libc) */
+void params_int_text(int32_t v, char *out);
+void params_note_text(int32_t note, char *out);

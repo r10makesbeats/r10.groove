@@ -1,0 +1,47 @@
+# Step entry on a melodic track, then playback with audio (track 3, KEYS: the test voice)
+wait 600
+# clear the kit's starter beat out of the way: mute track 1 (HOME + white 1)
+press HOME
+tapkey w0
+release HOME
+wait 50
+expect mute 1
+spin ALGO 2
+wait 50
+expect track 2
+expect stepmode 1
+# four steps: 1 5 9 13, step 5 softer
+tapkey w0 110
+wait 40
+tapkey w4 50
+wait 40
+tapkey w8
+wait 40
+tapkey w12
+wait 40
+expect trig1 1
+expect trig5 1
+expect trig9 1
+expect trig13 1
+expect trig2 0
+expect vel5 50
+# a second tap takes a trig off, a third puts it back
+tapkey w12
+wait 40
+expect trig13 0
+tapkey w12
+wait 40
+expect trig13 1
+shot steps.png
+peakreset
+wav play.wav
+tap PLAY
+wait 1900
+wavstop
+tap PLAY
+wait 50
+expect peak_db_min -30
+# 2 s at 120 BPM: 16 steps, the 4 trigs once each (the muted kit plays nothing)
+expect clicks 4
+expect drops 0
+expect cv_cuts 0

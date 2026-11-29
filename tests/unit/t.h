@@ -18,6 +18,11 @@ extern int t_fail, t_checks;
 
 /* the suites (one per module) */
 void test_transport(void);
-void test_click(void);
 void test_settings(void);
 void test_theme(void);
+void test_params(void);
+void test_pattern(void);
+void test_project(void);
+void test_seq(void);
+void test_core(void);
+void test_nav(void);

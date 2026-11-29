@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The unit tests' machine: one project, two pattern slots, a core (with its seq), MIDI out captured; and a runner
+ * that plays the seq block by block and keeps its events with absolute frame times. */
+#pragma once
+#include "groove.h"
+#include "core/core.h"
+#include "ctl/nav.h"
+
+typedef struct { uint32_t t; seq_ev_t e; } fx_ev_t;
+#define FX_EVS 4096u
+
+extern project_t F_prj;
+extern pattern_t F_pat[2];
+extern core_t F_core;
+extern uint32_t F_midi[1024], F_nmidi;
+extern fx_ev_t F_ev[FX_EVS];
+extern uint32_t F_nev;
+
+void fx_reset(void);                  /* a fresh default project, both slots cleared, 120 BPM, playing nothing */
+pattern_t *fx_pat(void);              /* the playing slot */
+void fx_play(void);                   /* start (the next block's first frame is step 0's) */
+/* run the seq alone for frames (blocks of blk), events appended to F_ev (absolute frames since fx_reset) */
+void fx_run(uint32_t frames, uint32_t blk);
+uint32_t fx_count(uint32_t type, int lane);   /* events of a type (on a lane, -1 any) */
+const fx_ev_t *fx_nth(uint32_t type, int lane, uint32_t n);   /* the n-th such event, NULL */
+uint32_t fx_now(void);
+float fx_spp(void);
+void fx_trig(uint32_t lane, uint32_t step, uint32_t vel);

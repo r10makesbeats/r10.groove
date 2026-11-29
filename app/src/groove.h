@@ -10,6 +10,17 @@
 #define GROOVE_TRACKS 8u              /* tracks per project */
 #define GROOVE_MAX_STEPS 64u          /* steps per track, at most */
 #define GROOVE_PAGE_STEPS 16u         /* steps per page (the 16 white keys) */
+#define GROOVE_PAGES (GROOVE_MAX_STEPS / GROOVE_PAGE_STEPS)
 #define GROOVE_BPM_MIN 30
 #define GROOVE_BPM_MAX 300
 #define GROOVE_BPM_DEFAULT 120
+#define GROOVE_PATTERNS 16u           /* patterns per project */
+#define GROOVE_KIT_SOUNDS 11u         /* sounds per KIT track: one per black key */
+#define GROOVE_KIT_SLOTS 2u           /* KIT tracks per project, at most (docs/DESIGN.md § Sequencer: RAM) */
+#define GROOVE_CHORD 4u               /* notes per step, at most */
+/* lanes: one per track (its melodic steps), then GROOVE_KIT_SOUNDS per kit slot. A lane is one row of steps */
+#define GROOVE_LANES (GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)
+#define GROOVE_LOCKS 384u             /* p-locks per pattern (the sparse pool) */
+#define GROOVE_BANK_BYTES 24576u      /* the packed patterns of the project (seq/project.h) */
+#define GROOVE_UNDO_BYTES 8192u       /* one packed pattern for undo, one for the clipboard */
+#define GROOVE_NOTE_NONE 0xFFu        /* an unused chord note */

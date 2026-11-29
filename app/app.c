@@ -4,67 +4,42 @@
 /* r10.groove: the platform glue (started from fm1-base's template, MPL-2.0). Part of the unity build
  * (device/unity.c, host/plat_host.c), after the platform: gfx.c, announce.c and touch.c are in scope.
  *
- * Slice 1: the app boots, draws the CANDY-32 placeholder screen, and PLAY runs the transport with a test click on the
- * 8ths. K1 sets the tempo, K2 the click level, SAVE keeps both (only while stopped).
+ * Slice 2: the whole sequencer (core/core.h) playing test voices, driven by the control map (ctl/nav.h). This file
+ * only joins them to the platform: the panel into nav, the render into core, MIDI in and out, the lights, the screen,
+ * and SAVE (the tempo, in the settings record, only while stopped: projects are slice 6's).
  *
- * Threads: app_render runs in the audio interrupt and owns the transport and the voices; the main loop (app_frame)
- * owns the UI and the settings and talks to the render only through the transport's request fields and volatile
- * scalars. On one core an interrupt cannot interleave with itself, so a single-writer request is enough; the second
+ * Threads: app_render runs in the audio interrupt and owns the sequencer and the voices; the main loop (app_frame)
+ * owns the UI and the settings and talks to the render only through single-writer request fields, volatile scalars
+ * and, for multi-field edits of the playing pattern, plat_lock (core_hooks_t). On one core an interrupt cannot interleave with itself, so a single-writer request is enough; the second
  * core (slice 7) gets one render job per block and its own output buffer (docs/DESIGN.md § Render). */
 #include "fastmath.h"
 #include "groove.h"
-#include "seq/transport.h"
-#include "voice/click.h"
+#include "core/core.h"
+#include "ctl/nav.h"
 #include "store/settings.h"
 #include "ui/screen.c"
 
-/* the test pattern: the 8ths, an accent on the bar's first step (bit per step of the 16) */
-#define TEST_PATTERN 0x5555u
-
 static settings_t set;
-static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
+
+/* the big buffers live in the pool (docs/DESIGN.md § RAM and flash) */
+static project_t prj PLAT_POOL;
+static pattern_t pats[2] PLAT_POOL;
+static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL, clip_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL;
+static core_t core PLAT_POOL;
+static nav_t nav;
 
 /* ------------------------------------------------------------------ render --- */
-static transport_t tp;
-static click_t clk;
-static float mixbuf[APP_BLOCK];
-static volatile float click_level = 0.8f;     /* set by the main loop */
-static volatile uint32_t clicks;              /* triggers since boot (tests) */
+static float bufl[APP_BLOCK], bufr[APP_BLOCK];
 static float gain_now;                        /* glides to MASTER: no step at a block's edge */
-
-static void grv_step_fire(uint32_t step)
-{
-    uint32_t s = step % GROOVE_PAGE_STEPS;
-    float lvl = click_level;
-    if (!((TEST_PATTERN >> s) & 1u))
-        return;
-    if (s == 0u)
-        click_trigger(&clk, 1320.0f, 0.70f * lvl, 45.0f);
-    else if (s % 4u == 0u)
-        click_trigger(&clk, 880.0f, 0.50f * lvl, 40.0f);
-    else
-        click_trigger(&clk, 2640.0f, 0.22f * lvl, 15.0f);
-    clicks++;
-}
 
 static void grv_render_block(int32_t *lr, uint32_t n, float gain)
 {
-    uint32_t offs[8], steps[8], got, k, i, pos = 0;
-    for (i = 0; i < n; i++)
-        mixbuf[i] = 0.0f;
-    got = transport_advance(&tp, n, offs, steps, 8u);
-    for (k = 0; k < got && k < 8u; k++) {    /* each step's trigger at its own frame */
-        click_render(&clk, mixbuf + pos, offs[k] - pos);
-        pos = offs[k];
-        grv_step_fire(steps[k]);
-    }
-    click_render(&clk, mixbuf + pos, n - pos);
+    uint32_t i;
+    core_render(&core, bufl, bufr, n);
     for (i = 0; i < n; i++) {
-        float s;
         gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms */
-        s = fm_clampf(mixbuf[i], -1.0f, 1.0f) * gain_now;
-        lr[2 * i] = (int32_t)s;
-        lr[2 * i + 1] = (int32_t)s;
+        lr[2 * i] = (int32_t)(fm_clampf(bufl[i], -1.0f, 1.0f) * gain_now);
+        lr[2 * i + 1] = (int32_t)(fm_clampf(bufr[i], -1.0f, 1.0f) * gain_now);
     }
 }
 
@@ -73,8 +48,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t pkt;
     int port;
     float gain = (float)master_q12 * (8388607.0f / 4096.0f);   /* MASTER (fm1-base's square law), to 24 bits */
-    while (plat_midi_in(&pkt, &port))        /* (MIDI in is drained; its use comes with the sequencer) */
-        ;
+    while (plat_midi_in(&pkt, &port))        /* clock and notes in, from USB, BLE and the TRS jack */
+        core_midi_in(&core, pkt);
     while (n) {
         uint32_t m = n > APP_BLOCK ? APP_BLOCK : n;
         grv_render_block(lr, m, gain);
@@ -85,32 +60,32 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 
 void app_panic(void)
 {
-    tp.playing = 0;
-    tp.req_play = 0;
-    click_init(&clk);
+    core.seq.tp.playing = 0;
+    core.seq.tp.req_play = 0;
 }
 
 /* --------------------------------------------------------------- settings --- */
-static void settings_load(void)
-{
-    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
-    if (!settings_valid(&set, got))
-        settings_defaults(&set);
-}
+static void midi_out(uint32_t pkt) { plat_midi_send(pkt, TO_USB | TO_BLE); }
 
 void app_init(void)
 {
-    settings_load();
-    transport_init(&tp, set.bpm);
-    click_init(&clk);
-    click_level = (float)set.level / 100.0f;
+    static const core_hooks_t HK = {plat_lock, plat_unlock, midi_out};
+    int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
+    if (!settings_valid(&set, got))
+        settings_defaults(&set);
+    core_register_params();
+    project_defaults(&prj);
+    prj.bpm = set.bpm;
+    core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
+    core_demo(&core);
+    nav_init(&nav, &core);
 }
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
     char msg[2][24];
     uint32_t msg_until;
-    uint32_t btn;
+    uint32_t keys;
     uint32_t cpu_at;                     /* the CPU readout's last update (4 a second) */
     int32_t cpu;
     uint8_t redraw_all;
@@ -147,30 +122,21 @@ void app_say(const char *a, const char *b)
     }
 }
 
-static void int_text(int32_t v, char *b)
-{
-    char t[12];
-    int n = 0;
-    uint32_t u = (uint32_t)(v < 0 ? -v : v);
-    do
-        t[n++] = (char)('0' + u % 10u);
-    while ((u /= 10u) && n < 11);
-    if (v < 0)
-        *b++ = '-';
-    while (n)
-        *b++ = t[--n];
-    *b = 0;
-}
-
 static void speak(void)                  /* a screen reader that starts listening (or asks) hears the screen */
 {
     char t[64], n[12];
     if (ann_on() && ann_where()) {
         t[0] = 0;
-        text_cat(t, APP_NAME ". TEMPO ");
-        int_text(set.bpm, n);
+        text_cat(t, APP_NAME ". TRACK ");
+        params_int_text(nav.track + 1, n);
         text_cat(t, n);
-        text_cat(t, tp.playing ? " BPM. PLAYING" : " BPM. STOPPED");
+        text_cat(t, ". PATTERN ");
+        params_int_text(core.pat_cur + 1, n);
+        text_cat(t, n);
+        text_cat(t, ". TEMPO ");
+        params_int_text(prj.bpm, n);
+        text_cat(t, n);
+        text_cat(t, core.seq.tp.playing ? " BPM. PLAYING" : " BPM. STOPPED");
         ann_say(t, 0, ANN_NOW);
     }
     ann_tick(plat_ms());
@@ -178,55 +144,46 @@ static void speak(void)                  /* a screen reader that starts listenin
 
 static void grv_save(void)
 {
-    if (tp.playing) {                    /* a flash erase silences the audio for 8-17 ms: never while playing */
+    if (core.seq.tp.playing) {           /* a flash erase silences the audio for 8-17 ms: never while playing */
         app_say("STOP FIRST", "TO SAVE");
         return;
     }
-    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
-        set_dirty = 0;
+    set.bpm = prj.bpm;
+    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0)
         app_say("SAVED", "");
-    } else {
+    else
         app_say("SAVE", "FAILED");
-    }
 }
 
 static void input(void)
 {
-    uint32_t btn = plat_buttons(), k, keys = 0, dim_keys = 0, lit = 0;
+    uint32_t keys, k, ch;
     int32_t e;
-    static const uint8_t WK[16] = PLAT_WHITE_KEYS;
-    touch_poll();                        /* the keys' presses and velocities (used from slice 2 on) */
-    for (k = 0; k < NB; k++) {
-        uint32_t bit = 1u << k;
-        if (!(btn & bit) || (ui.btn & bit))
-            continue;
-        if (k == B_PLAY)
-            transport_req_toggle(&tp);
-        else if (k == B_SAVE)
-            grv_save();
+    nav_leds_t l;
+    nav_buttons(&nav, plat_buttons());   /* buttons first: HOME and SAVE change what keys and knobs do */
+    touch_poll();                        /* the keys' presses and velocities */
+    keys = touch_keys();
+    ch = keys ^ ui.keys;
+    for (k = 0; k < NKEYS; k++)
+        if (ch >> k & 1u)
+            nav_key(&nav, k, (int)(keys >> k & 1u), touch_vel(k), plat_ms());
+    ui.keys = keys;
+    for (k = 0; k < NE; k++)
+        if ((e = plat_enc((int)k)) != 0)
+            nav_turn(&nav, k, e);
+    nav_frame(&nav);
+    if (nav.want_save) {
+        nav.want_save = 0;
+        grv_save();
     }
-    ui.btn = btn;
-    if ((e = plat_enc(EN_K1)) != 0) {
-        set.bpm = (uint16_t)transport_clamp_bpm(set.bpm + e);
-        transport_req_bpm(&tp, set.bpm);
-        set_dirty = 1;
+    if (nav.msg_new) {
+        nav.msg_new = 0;
+        app_say(nav.msg[0], nav.msg[1]);
     }
-    if ((e = plat_enc(EN_K2)) != 0) {
-        set.level = (uint8_t)clamp(set.level + 2 * e, 0, 100);
-        click_level = (float)set.level / 100.0f;
-        set_dirty = 1;
-    }
-    /* the lights: PLAY while playing, SAVE while unsaved; the playhead's white key bright, the steps that sound dim */
-    if (tp.playing) {
-        lit |= 1u << B_PLAY;
-        keys = 1u << WK[tp.step % GROOVE_PAGE_STEPS];
-    }
-    if (set_dirty)
-        lit |= 1u << B_SAVE;
-    for (k = 0; k < GROOVE_PAGE_STEPS; k++)
-        if ((TEST_PATTERN >> k) & 1u)
-            dim_keys |= 1u << WK[k];
-    plat_lights(lit, keys, 0, dim_keys & ~keys, 1);
+    nav_leds(&nav, &l);
+    if (prj.bpm != set.bpm)              /* SAVE lit: the tempo is not saved */
+        l.btn |= 1u << B_SAVE;
+    plat_lights(l.btn, l.keys, l.dim_btn & ~l.btn, l.dim_keys & ~l.keys, 1);
 }
 
 void app_input_only(void) { input(); }
@@ -238,9 +195,71 @@ void app_ui_init(void)
     ui.redraw_all = 1;
 }
 
+static void copy8(char *d, const char *s)
+{
+    uint32_t i;
+    for (i = 0; i < 7u && s && s[i]; i++)
+        d[i] = s[i];
+    d[i] = 0;
+}
+
+static void view(screen_view_t *v)
+{
+    static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
+    const pattern_t *p = core_pat(&core);
+    uint32_t lane = nav_lane(&nav), i, ph;
+    nav_cell_t cells[4];
+    v->cpu = ui.cpu;
+    v->msg[0][0] = v->msg[1][0] = 0;
+    if (ui.msg_until)
+        for (i = 0; i < 24u; i++) {
+            v->msg[0][i] = ui.msg[0][i];
+            v->msg[1][i] = ui.msg[1][i];
+        }
+    v->bpm = prj.clock == CLOCK_EXT && core.seq.ext_bpm > 0.0f ? (int32_t)(core.seq.ext_bpm + 0.5f) : prj.bpm;
+    v->playing = core.seq.tp.playing;
+    v->rec = nav.rec;
+    v->track = nav.track;
+    v->pattern = core.pat_cur;
+    v->queued = core.pat_queued != CORE_NONE ? core.pat_queued : -1;
+    v->bank = nav.bank[nav.page];
+    v->nbanks = (int32_t)nav_banks(&nav);
+    v->mute = core.seq.mute;
+    v->solo = core.seq.solo;
+    v->stepmode = nav.stepmode;
+    copy8(v->engine, ENG[prj.trk[nav.track].engine % ENG_COUNT]);
+    v->sound[0] = 0;
+    if (project_is_kit(&prj, nav.track)) {
+        int32_t m = prj.ks[prj.trk[nav.track].kit][nav.sound[nav.track]].p[KP_MODEL - PID_DRUM];
+        copy8(v->sound, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
+    }
+    copy8(v->page, nav_page_name(&nav));
+    v->page0 = nav.steppage * (int32_t)GROOVE_PAGE_STEPS;
+    v->len = p->trk[nav.track].len;
+    ph = core.seq.tp.playing ? seq_track_step(&core.seq, nav.track) : 0xFFFFu;
+    v->step = ph / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(ph % GROOVE_PAGE_STEPS) : -1;
+    v->sel = nav.sel_step / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(nav.sel_step % GROOVE_PAGE_STEPS) : -1;
+    v->trigs = v->locks = 0;
+    for (i = 0; i < GROOVE_PAGE_STEPS; i++) {
+        const step_t *st = pattern_step_c(p, lane, (uint32_t)v->page0 + i);
+        if (st->flags & SF_TRIG)
+            v->trigs |= 1u << i;
+        if (st->flags & SF_LOCKS)
+            v->locks |= 1u << i;
+    }
+    v->held = nav.held;
+    nav_cells(&nav, cells);
+    for (i = 0; i < 4u; i++) {
+        copy8(v->klabel[i], cells[i].label);
+        copy8(v->kvalue[i], cells[i].value);
+        v->kused[i] = cells[i].used;
+        v->klocked[i] = cells[i].locked;
+    }
+}
+
 void app_frame(void)
 {
-    screen_view_t v;
+    static screen_view_t v;
     uint32_t now = plat_ms();
     input();
     speak();
@@ -250,41 +269,66 @@ void app_frame(void)
     }
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
-    v.bpm = set.bpm;
-    v.level = set.level;
-    v.cpu = ui.cpu;
-    v.playing = tp.playing;
-    v.step = tp.playing ? (int32_t)(tp.step % GROOVE_PAGE_STEPS) : -1;
-    v.pattern = TEST_PATTERN;
-    v.msg[0][0] = v.msg[1][0] = 0;
-    if (ui.msg_until) {
-        uint32_t i;
-        for (i = 0; i < 24u; i++) {
-            v.msg[0][i] = ui.msg[0][i];
-            v.msg[1][i] = ui.msg[1][i];
-        }
-    }
+    view(&v);
     screen_draw(&v, ui.redraw_all);
     ui.redraw_all = 0;
 }
 
 #ifdef PLAT_HOST
+#include <stdlib.h>
+/* "expect" keys (tools/test.sh scenarios). N: a step of the lane on the keys, 1-based */
 int app_expect(const char *what, int *got)
 {
+    const pattern_t *p = core_pat(&core);
+    uint32_t lane = nav_lane(&nav);
     if (!strcmp(what, "playing"))
-        *got = tp.playing;
-    else if (!strcmp(what, "step"))          /* the sounding step of the page, -1 stopped */
-        *got = tp.playing ? (int)(tp.step % GROOVE_PAGE_STEPS) : -1;
+        *got = core.seq.tp.playing;
+    else if (!strcmp(what, "step"))          /* the selected track's sounding step, -1 stopped */
+        *got = core.seq.tp.playing ? (int)seq_track_step(&core.seq, nav.track) : -1;
     else if (!strcmp(what, "bpm"))
-        *got = set.bpm;
-    else if (!strcmp(what, "level"))
-        *got = set.level;
-    else if (!strcmp(what, "clicks"))
-        *got = (int)clicks;
+        *got = prj.bpm;
+    else if (!strcmp(what, "clicks") || !strcmp(what, "int_notes"))   /* notes the test voices played */
+        *got = (int)core.int_notes;
+    else if (!strcmp(what, "midi_notes"))
+        *got = (int)core.midi_notes;
+    else if (!strcmp(what, "midi_ccs"))
+        *got = (int)core.midi_ccs;
     else if (!strcmp(what, "steps_fired"))
-        *got = (int)tp.steps_fired;
+        *got = (int)core.seq.tp.steps_fired;
     else if (!strcmp(what, "dirty"))
-        *got = set_dirty;
+        *got = prj.bpm != set.bpm;
+    else if (!strcmp(what, "track"))
+        *got = nav.track;
+    else if (!strcmp(what, "sound"))
+        *got = nav.sound[nav.track];
+    else if (!strcmp(what, "pattern"))
+        *got = core.pat_cur;
+    else if (!strcmp(what, "queued"))
+        *got = core.pat_queued == CORE_NONE ? -1 : core.pat_queued;
+    else if (!strcmp(what, "page"))
+        *got = nav.page;
+    else if (!strcmp(what, "steppage"))
+        *got = nav.steppage;
+    else if (!strcmp(what, "stepmode"))
+        *got = nav.stepmode;
+    else if (!strcmp(what, "rec"))
+        *got = nav.rec;
+    else if (!strcmp(what, "mute"))
+        *got = core.seq.mute;
+    else if (!strcmp(what, "solo"))
+        *got = core.seq.solo;
+    else if (!strcmp(what, "len"))
+        *got = p->trk[nav.track].len;
+    else if (!strcmp(what, "nlock"))
+        *got = p->nlock;
+    else if (!strcmp(what, "drops"))
+        *got = (int)core.seq.drops;
+    else if (!strncmp(what, "trig", 4) && what[4])
+        *got = (pattern_step_c(p, lane, (uint32_t)atoi(what + 4) - 1u)->flags & SF_TRIG) != 0u;
+    else if (!strncmp(what, "locks", 5) && what[5])
+        *got = (int)pattern_lock_count(p, lane, atoi(what + 5) - 1);
+    else if (!strncmp(what, "vel", 3) && what[3])
+        *got = pattern_step_c(p, lane, (uint32_t)atoi(what + 3) - 1u)->vel;
     else if (!strcmp(what, "cv_cuts"))       /* canvases asked taller than the canvas (gfx.c): must stay 0 */
         *got = (int)cv_cuts;
     else

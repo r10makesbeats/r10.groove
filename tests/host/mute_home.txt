@@ -1,0 +1,51 @@
+# HOME layer: mute and solo on the white keys, the beat silenced and back; tempo by tap
+wait 600
+tap PLAY
+wait 500
+press HOME
+wait 20
+tapkey w0
+wait 20
+release HOME
+wait 300
+expect mute 1
+peakreset
+wav muted.wav
+wait 1000
+wavstop
+expect peak_db_max -90
+press HOME
+wait 20
+shot home.png
+tapkey w0
+wait 20
+release HOME
+wait 300
+expect mute 0
+peakreset
+wait 1000
+expect peak_db_min -24
+# solo track 2 (nothing on it): silence
+press HOME
+tapkey w9
+release HOME
+wait 300
+expect solo 2
+peakreset
+wait 600
+expect peak_db_max -90
+press HOME
+tapkey w9
+# tap tempo: four taps 600 ms apart = 100 BPM (a tapkey holds 90 ms)
+tapkey b0
+wait 510
+tapkey b0
+wait 510
+tapkey b0
+wait 510
+tapkey b0
+release HOME
+wait 50
+expect bpm >98
+expect bpm <102
+tap PLAY

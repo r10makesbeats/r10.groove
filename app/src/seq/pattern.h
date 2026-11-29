@@ -1,0 +1,130 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The pattern: plain POD, no pointers, so it copies by assignment and packs to bytes (pattern_pack: the bank, undo,
+ * the clipboard, slice 6's storage).
+ *
+ * A pattern holds GROOVE_LANES lanes of 64 steps: lane t (0..7) is track t's melodic row, with up to 4 chord notes a
+ * step; lanes 8.. are the kit slots' sounds (8 + slot * 11 + sound), without notes (a kit sound's note is its
+ * model). A track's lanes share its length (ptrack_t.len, 1..64) and swing. P-locks live in one sparse pool per
+ * pattern: packed 32-bit entries (lane, step, param id, value) kept sorted, so a step's locks sit together and a
+ * lookup is a binary search; a step with any lock has SF_LOCKS set, so the render only searches those.
+ *
+ * Threads: the render only reads a pattern. The main loop writes it: a single byte or an aligned word at a time is
+ * safe as is; anything that moves several fields (the lock pool, paste, unpack) runs with the render locked out
+ * (core.h's lock hook). Pure: no platform calls. */
+#pragma once
+#include <stdint.h>
+#include "../groove.h"
+
+#define PATTERN_VERSION 1u
+
+/* step flags */
+#define SF_TRIG 0x01u
+#define SF_ACCENT 0x02u
+#define SF_LOCKS 0x04u                /* it has p-locks in the pool (kept by the lock calls) */
+#define SF_RAT_SH 3u                  /* ratchet count - 1 (0..7: x1..x8) */
+#define SF_RAT (7u << SF_RAT_SH)
+
+/* conditions (step_t.cond): one byte, A:B pairs enumerated after the named ones */
+enum { COND_NONE, COND_FILL, COND_NFILL, COND_FIRST, COND_NFIRST, COND_PRE, COND_NPRE, COND_AB };
+#define COND_AB_MAX 8u                /* A:B with B 2..8 */
+#define COND_COUNT (COND_AB + 35u)    /* 2 + 3 + ... + 8 pairs */
+uint32_t cond_ab(uint32_t a, uint32_t b);   /* the cond value of A:B (1 <= a <= b, 2 <= b <= 8) */
+int cond_ab_parts(uint32_t cond, uint32_t *a, uint32_t *b);   /* 1: it is an A:B */
+void cond_text(uint32_t cond, char *out);
+
+/* arp (step_t.arp): mode in bits 0..2, rate index in bits 3..5 */
+enum { ARP_OFF, ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_RANDOM, ARP_ORDER, ARP_MODES };
+#define ARP_RATES 6u                  /* notes per step: 1 2 3 4 6 8 */
+#define ARP_MODE(a) ((a) & 7u)
+#define ARP_RATE(a) (((a) >> 3) & 7u)
+#define ARP_MAKE(m, r) ((uint8_t)(((m) & 7u) | ((r) & 7u) << 3))
+uint32_t arp_rate_hits(uint32_t rate_index);
+
+#define STEP_LEN_UNIT 8u              /* step_t.len counts 1/8 steps: 1..STEP_LEN_MAX */
+#define STEP_LEN_MAX 128u             /* 16 steps */
+#define STEP_LEN_DEFAULT 6u
+#define STEP_VEL_DEFAULT 100u
+#define STEP_MICRO_MAX 12             /* micro-timing: +-12/24 of a step (half a step either way) */
+
+typedef struct {
+    uint8_t flags;                    /* SF_* */
+    uint8_t vel;                      /* 1..127 */
+    uint8_t len;                      /* note length, 1/8 steps */
+    int8_t micro;                     /* -12..12, 1/24 step */
+    uint8_t prob;                     /* 0..100 % */
+    uint8_t cond;                     /* COND_* */
+    int8_t ramp;                      /* ratchet velocity ramp, -100..100 % from the first hit to the last */
+    uint8_t arp;                      /* ARP_MAKE(mode, rate): plays the chord's notes in turn over the length */
+} step_t;
+
+typedef struct {
+    uint8_t len;                      /* 1..64 */
+    uint8_t swing;                    /* 0: the project's, else 50..75 % */
+    uint8_t rsv[2];
+} ptrack_t;
+
+typedef struct {
+    uint16_t version;
+    uint16_t nlock;                   /* entries of lock in use */
+    ptrack_t trk[GROOVE_TRACKS];
+    step_t mel[GROOVE_TRACKS][GROOVE_MAX_STEPS];
+    uint8_t note[GROOVE_TRACKS][GROOVE_MAX_STEPS][GROOVE_CHORD];   /* GROOVE_NOTE_NONE: unused */
+    step_t kit[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS][GROOVE_MAX_STEPS];
+    uint32_t lock[GROOVE_LOCKS];      /* sorted by LOCK_KEY */
+} pattern_t;
+
+/* a lock entry: lane 5 bits, step 6, param id 7, value 14 (signed) */
+#define LOCK_MAKE(lane, step, pid, v)                                                                              \
+    ((uint32_t)(lane) << 27 | (uint32_t)(step) << 21 | (uint32_t)(pid) << 14 | ((uint32_t)(v) & 0x3FFFu))
+#define LOCK_LANE(e) ((e) >> 27)
+#define LOCK_STEP(e) (((e) >> 21) & 63u)
+#define LOCK_PID(e) (((e) >> 14) & 127u)
+#define LOCK_KEY(e) ((e) >> 14)
+static inline int32_t lock_value(uint32_t e) { return (int32_t)(e << 18) >> 18; }
+
+/* a copied run of steps (one step, or a page of a track's lanes), with its locks, lane / step relative */
+#define CLIP_LOCKS 160u
+typedef struct {
+    uint8_t nlanes, nsteps, has_notes, rsv;
+    uint16_t nlock, rsv2;
+    step_t st[GROOVE_KIT_SOUNDS][GROOVE_PAGE_STEPS];
+    uint8_t note[GROOVE_PAGE_STEPS][GROOVE_CHORD];
+    uint32_t lock[CLIP_LOCKS];
+} pclip_t;
+
+void step_default(step_t *s);
+void pattern_clear(pattern_t *p);
+step_t *pattern_step(pattern_t *p, uint32_t lane, uint32_t step);
+const step_t *pattern_step_c(const pattern_t *p, uint32_t lane, uint32_t step);
+uint8_t *pattern_notes(pattern_t *p, uint32_t lane, uint32_t step);   /* NULL: a kit lane */
+uint32_t pattern_master_len(const pattern_t *p);   /* the longest track: where a queued pattern takes over */
+static inline uint32_t step_ratchet(const step_t *s) { return ((s->flags & SF_RAT) >> SF_RAT_SH) + 1u; }
+static inline void step_set_ratchet(step_t *s, uint32_t n)
+{
+    n = n < 1u ? 1u : n > 8u ? 8u : n;
+    s->flags = (uint8_t)((s->flags & ~SF_RAT) | (n - 1u) << SF_RAT_SH);
+}
+
+/* locks (main loop; under the lock hook) */
+int pattern_lock_find(const pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid);   /* index, -1 */
+uint32_t pattern_lock_first(const pattern_t *p, uint32_t lane, uint32_t step);   /* first index at or past it */
+int pattern_lock_set(pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid, int32_t v);   /* 0, -1 full */
+int pattern_lock_clear(pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid);   /* 1 one went */
+uint32_t pattern_lock_clear_range(pattern_t *p, uint32_t lane, uint32_t step0, uint32_t nsteps, int pid);
+uint32_t pattern_lock_count(const pattern_t *p, uint32_t lane, int step);   /* step -1: the whole lane */
+
+/* edits */
+void pattern_clear_lane(pattern_t *p, uint32_t lane);
+void pattern_copy_steps(const pattern_t *p, pclip_t *c, uint32_t lane0, uint32_t nlanes, uint32_t step0,
+                        uint32_t nsteps);
+uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uint32_t step0);   /* locks dropped */
+/* double a track: its lanes' steps 0..len-1 again at len..2len-1 (locks too), len x 2. 0: already over 32 */
+int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t nlanes);
+
+/* packing: only the steps that differ from the default, and the locks. Bytes written, -1 when over max */
+int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
+int pattern_packed_size(const pattern_t *p);
+int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);   /* 0 ok, -1 refused (p left cleared) */
+#define PATTERN_PACK_EMPTY 44u        /* the packed size of an empty pattern */
+uint32_t pattern_pack_empty(uint8_t *out);   /* an empty pattern's bytes (PATTERN_PACK_EMPTY), no pattern needed */

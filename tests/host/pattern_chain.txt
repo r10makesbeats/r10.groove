@@ -1,0 +1,38 @@
+# Live chaining: PRESETS while playing queues a pattern; it starts at the end of the one playing
+wait 600
+expect pattern 0
+tap PLAY
+wait 300
+spin PRESET 1
+wait 50
+expect pattern 0
+expect queued 1
+shot queued.png
+# 16 steps at 120 BPM: 2 s a bar; the takeover at its end
+wait 1800
+expect pattern 1
+expect queued -1
+# pattern 2 is empty: its step 1 is off on the kick
+expect trig1 0
+# back to 1, queued again, then a change of mind before the end: PRESETS back cancels it
+spin PRESET -1
+wait 50
+expect queued 0
+wait 2100
+expect pattern 0
+expect trig1 1
+spin PRESET 2
+wait 50
+expect queued 2
+spin PRESET -2
+wait 50
+expect queued -1
+wait 2100
+expect pattern 0
+tap PLAY
+wait 50
+# stopped: a pick is at once
+spin PRESET 3
+wait 50
+expect pattern 3
+expect queued -1

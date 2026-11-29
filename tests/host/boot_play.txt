@@ -1,8 +1,10 @@
-# Boot, PLAY, render, stop, tempo, save (tools/test.sh runs it: build/host/r10.groove_host SCRIPT OUTDIR)
+# Boot, PLAY the starter beat, render, stop, tempo, save (tools/test.sh runs it: build/host/r10.groove_host SCRIPT OUTDIR)
 wait 600
 expect playing 0
 expect step -1
 expect bpm 120
+expect track 0
+expect pattern 0
 expect cv_cuts 0
 shot boot.png
 # stopped: silence
@@ -11,7 +13,7 @@ wav stopped.wav
 wait 300
 wavstop
 expect peak_db_max -90
-# PLAY: the transport runs and the test click sounds
+# PLAY: the kit's starter beat sounds on the test voices
 tap PLAY
 wait 20
 expect playing 1
@@ -20,9 +22,10 @@ wav play.wav
 wait 1000
 wavstop
 expect peak_db_min -24
-# 1 s at 120 BPM: 8 sixteenths a second, a click on every 8th
+# 1 s at 120 BPM: 8 sixteenths; the kick, snare and hats play
 expect steps_fired >6
-expect clicks >3
+expect clicks >5
+expect drops 0
 shot playing.png
 # SAVE while playing is refused (a flash erase would drop audio)
 listen
@@ -30,10 +33,13 @@ tap SAVE
 wait 30
 said STOP FIRST
 expect store_writes 0
-# K1 sets the tempo, PLAY stops
+# HOME + K1 sets the tempo, PLAY stops
+press HOME
 turn K1 5
+release HOME
 wait 100
 expect bpm 125
+expect dirty 1
 tap PLAY
 wait 30
 expect playing 0

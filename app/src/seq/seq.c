@@ -1,0 +1,434 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+#include "seq.h"
+
+#define CLOCKS_PER_STEP 6u            /* MIDI clock: 24 a quarter note */
+
+void seq_init(seq_t *s, const project_t *prj, const pattern_t *a, const pattern_t *b)
+{
+    uint8_t *p = (uint8_t *)s;
+    uint32_t i;
+    for (i = 0; i < (uint32_t)sizeof *s; i++)
+        p[i] = 0;
+    s->prj = prj;
+    s->slot[0] = a;
+    s->slot[1] = b;
+    transport_init(&s->tp, prj->bpm);
+    s->rng = prj->seed | 1u;
+}
+
+static uint32_t rnd(seq_t *s)          /* xorshift32: repeatable from the seed */
+{
+    uint32_t x = s->rng;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return s->rng = x;
+}
+
+float seq_spp(const seq_t *s)
+{
+    return s->prj->clock == CLOCK_EXT && s->ext_spp > 1.0f ? s->ext_spp : s->tp.samples_per_step;
+}
+
+/* ------------------------------------------------------------------ queue --- */
+static int room(const seq_t *s, uint32_t n) { return s->nq + n <= SEQ_QUEUE; }
+
+static void push(seq_t *s, float at, uint32_t type, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel,
+                 uint32_t pid, int32_t value)
+{
+    int32_t t = at < 0.0f ? 0 : (int32_t)at;
+    uint32_t i;
+    if (s->nq >= SEQ_QUEUE) {
+        s->drops++;
+        return;
+    }
+    for (i = s->nq; i > 0 && s->q[i - 1u].at > t; i--)   /* stable: after the events of the same frame */
+        s->q[i] = s->q[i - 1u];
+    s->q[i].at = t;
+    s->q[i].type = (uint8_t)type;
+    s->q[i].track = (uint8_t)track;
+    s->q[i].lane = (uint8_t)lane;
+    s->q[i].note = (uint8_t)note;
+    s->q[i].vel = (uint8_t)vel;
+    s->q[i].pid = (uint8_t)pid;
+    s->q[i].value = (int16_t)value;
+    s->nq++;
+}
+
+/* ------------------------------------------------------------------ steps --- */
+static int cond_pass(seq_t *s, const step_t *st, uint32_t lane, uint32_t loop)
+{
+    int pass = 1, judged = 0;
+    uint32_t a, b;
+    if (st->prob < 100u) {
+        pass = rnd(s) % 100u < st->prob;
+        judged = 1;
+    }
+    switch (st->cond) {
+    case COND_NONE:
+        break;
+    case COND_FILL:
+    case COND_NFILL:
+        pass &= (st->cond == COND_FILL) == (s->fill != 0);
+        judged = 1;
+        break;
+    case COND_FIRST:
+    case COND_NFIRST:
+        pass &= (st->cond == COND_FIRST) == (loop == 0u);
+        judged = 1;
+        break;
+    case COND_PRE:                    /* PRE and NOT PRE read the last judged result and are not judged themselves */
+    case COND_NPRE:
+        pass &= (st->cond == COND_PRE) == (s->pre[lane] != 0);
+        break;
+    default:
+        if (cond_ab_parts(st->cond, &a, &b)) {
+            pass &= loop % b == a - 1u;
+            judged = 1;
+        }
+        break;
+    }
+    if (judged)
+        s->pre[lane] = (uint8_t)pass;
+    return pass;
+}
+
+static uint32_t arp_pick(seq_t *s, uint32_t mode, uint32_t i, uint32_t n)
+{
+    uint32_t per;
+    switch (mode) {
+    case ARP_DOWN:
+        return n - 1u - i % n;
+    case ARP_UPDOWN:
+        if (n < 2u)
+            return 0;
+        per = 2u * n - 2u;
+        i %= per;
+        return i < n ? i : per - i;
+    case ARP_RANDOM:
+        return rnd(s) % n;
+    default:                          /* UP (sorted) and ORDER (as entered) */
+        return i % n;
+    }
+}
+
+static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint32_t sound, uint32_t st_i,
+                 uint32_t loop, float t0, float spp)
+{
+    const step_t *st = pattern_step_c(pat, lane, st_i);
+    uint8_t notes[GROOVE_CHORD];
+    uint32_t n = 0, i, k, acc;
+    float at, len;
+    if (!(st->flags & SF_TRIG) || !cond_pass(s, st, lane, loop))
+        return;
+    at = t0 + (float)st->micro * spp * (1.0f / 24.0f);
+    if (at < 0.0f)
+        at = 0.0f;
+    /* the trig's locks, just before its notes; a trig without any drops the last one's */
+    if (st->flags & SF_LOCKS) {
+        push(s, at, EV_LOCK_CLEAR, t, lane, 0, 0, 0, 0);
+        for (i = pattern_lock_first(pat, lane, st_i); i < pat->nlock; i++) {
+            uint32_t e = pat->lock[i];
+            if (LOCK_LANE(e) != lane || LOCK_STEP(e) != st_i)
+                break;
+            push(s, at, EV_LOCK, t, lane, 0, 0, LOCK_PID(e), lock_value(e));
+        }
+        s->had_locks[lane] = 1;
+    } else if (s->had_locks[lane]) {
+        push(s, at, EV_LOCK_CLEAR, t, lane, 0, 0, 0, 0);
+        s->had_locks[lane] = 0;
+    }
+    if (lane < GROOVE_TRACKS) {
+        const uint8_t *nt = pat->note[lane][st_i];
+        for (k = 0; k < GROOVE_CHORD; k++)
+            if (nt[k] <= 127u)
+                notes[n++] = nt[k];
+    } else {
+        notes[n++] = (uint8_t)sound;
+    }
+    if (!n)
+        return;
+    acc = (st->flags & SF_ACCENT) != 0u;
+    len = (float)st->len * spp * (1.0f / (float)STEP_LEN_UNIT);
+    if (ARP_MODE(st->arp) != ARP_OFF && lane < GROOVE_TRACKS) {
+        uint32_t mode = ARP_MODE(st->arp), cnt;
+        float iv = spp / (float)arp_rate_hits(ARP_RATE(st->arp));
+        if (mode != ARP_ORDER)        /* sorted for the directions; ORDER plays them as entered */
+            for (i = 1; i < n; i++)
+                for (k = i; k > 0 && notes[k - 1u] > notes[k]; k--) {
+                    uint8_t x = notes[k];
+                    notes[k] = notes[k - 1u];
+                    notes[k - 1u] = x;
+                }
+        cnt = (uint32_t)(len / iv);
+        cnt = cnt < 1u ? 1u : cnt > 64u ? 64u : cnt;
+        for (i = 0; i < cnt && room(s, 2); i++) {
+            uint32_t nn = notes[arp_pick(s, mode, i, n)];
+            push(s, at + (float)i * iv, EV_NOTE_ON, t, lane, nn, st->vel, acc, 0);
+            push(s, at + (float)i * iv + iv * 0.75f, EV_NOTE_OFF, t, lane, nn, 0, 0, 0);
+        }
+    } else {
+        uint32_t r = step_ratchet(st);
+        float iv = spp / (float)r, hl = r > 1u && len > iv * 0.75f ? iv * 0.75f : len;
+        for (i = 0; i < r; i++) {
+            int32_t v = st->vel;
+            if (r > 1u && st->ramp)   /* the ramp: from the step's velocity to (1 + ramp) times it, last hit */
+                v += (int32_t)st->vel * st->ramp * (int32_t)i / (100 * (int32_t)(r - 1u));
+            v = v < 1 ? 1 : v > 127 ? 127 : v;
+            for (k = 0; k < n && room(s, 2); k++) {
+                push(s, at + (float)i * iv, EV_NOTE_ON, t, lane, notes[k], (uint32_t)v, acc, 0);
+                push(s, at + (float)i * iv + hl, EV_NOTE_OFF, t, lane, notes[k], 0, 0, 0);
+            }
+        }
+    }
+}
+
+static void process_step(seq_t *s, float T, float spp)
+{
+    const project_t *P = s->prj;
+    const pattern_t *pat;
+    uint32_t t, odd = s->gnext & 1u, r;
+    if (s->queue_on && s->queue_gen != s->queue_done && s->pnext % pattern_master_len(s->slot[s->cur]) == 0u) {
+        s->cur ^= 1u;                 /* the queued pattern takes over at the end of this one */
+        s->queue_done = s->queue_gen;
+        s->pnext = 0;
+        for (t = 0; t < GROOVE_LANES; t++)
+            s->pre[t] = 0;
+    }
+    pat = s->slot[s->cur];
+    r = s->sring_w++ & 7u;
+    s->sring[r].pstep = s->pnext;
+    s->sring[r].gstep = s->gnext;
+    s->sring[r].slot = s->cur;
+    push(s, T, EV_STEP, 0, 0, 0, 0, 0, (int32_t)r);
+    if (P->clock == CLOCK_INT && P->clock_out)
+        for (t = 0; t < CLOCKS_PER_STEP; t++)
+            push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        uint32_t len = pat->trk[t].len ? pat->trk[t].len : 16u, sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing;
+        uint32_t l, lane0 = project_lane0(P, t), nl = project_lanes(P, t);
+        float delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
+        if ((s->mute >> t & 1u) || (s->solo && !(s->solo >> t & 1u)))
+            continue;
+        for (l = 0; l < nl; l++)
+            fire(s, pat, t, lane0 + l, l, s->pnext % len, s->pnext / len, T + delay, spp);
+    }
+    s->gnext++;
+    s->pnext++;
+}
+
+/* ----------------------------------------------------------------- block --- */
+static void start(seq_t *s)
+{
+    uint32_t l;
+    s->next = 0.0f;
+    s->gnext = s->pnext = 0;
+    s->rng = s->prj->seed | 1u;
+    for (l = 0; l < GROOVE_LANES; l++)
+        s->pre[l] = s->had_locks[l] = s->nact[l] = 0;
+}
+
+static void stop(seq_t *s)
+{
+    uint32_t i, k = 0, l;
+    for (i = 0; i < s->nq; i++)       /* the notes that sound get their note-offs now; the rest is dropped */
+        if (s->q[i].type == EV_NOTE_OFF) {
+            s->q[k] = s->q[i];
+            s->q[k++].at = 0;
+        }
+    s->nq = (uint16_t)k;
+    for (l = 0; l < GROOVE_LANES; l++)
+        s->nact[l] = s->had_locks[l] = 0;
+}
+
+static void apply_lock(seq_t *s, const seq_ev_t *e)
+{
+    uint32_t l = e->lane, i;
+    if (l >= GROOVE_LANES)
+        return;
+    if (e->type == EV_LOCK_CLEAR) {
+        s->nact[l] = 0;
+        return;
+    }
+    for (i = 0; i < s->nact[l]; i++)
+        if (LOCK_PID(s->act[l][i]) == e->pid) {
+            s->act[l][i] = LOCK_MAKE(l, 0, e->pid, e->value);
+            return;
+        }
+    if (s->nact[l] < SEQ_ACT)
+        s->act[l][s->nact[l]++] = LOCK_MAKE(l, 0, e->pid, e->value);
+}
+
+uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
+{
+    const project_t *P = s->prj;
+    uint32_t r, got = 0, i, k;
+    float spp;
+    r = transport_apply(&s->tp);
+    if (r == TRANSPORT_STARTED) {
+        start(s);
+        if (P->clock == CLOCK_EXT) {  /* (the clock in starts it: PLAY waits for it) */
+            s->tp.playing = 0;
+        } else if (P->clock_out) {
+            push(s, 0.0f, EV_START, 0, 0, 0, 0, 0, 0);
+        }
+    } else if (r == TRANSPORT_STOPPED) {
+        stop(s);
+        s->ext_run = 0;
+        if (P->clock == CLOCK_INT && P->clock_out)
+            push(s, 0.0f, EV_STOP, 0, 0, 0, 0, 0, 0);
+    }
+    while (s->live_r != s->live_w) {  /* the main loop's live notes, on the first frame */
+        uint32_t e = s->live[s->live_r++ % SEQ_LIVE];
+        if (room(s, 1))
+            push(s, 0.0f, e >> 31 ? EV_NOTE_ON : EV_NOTE_OFF, e >> 28 & 7u, e >> 22 & 63u, e >> 15 & 127u,
+                 e >> 8 & 127u, 0, 0);
+    }
+    spp = seq_spp(s);
+    if (s->tp.playing) {
+        if (P->clock == CLOCK_EXT) {
+            if (s->gnext == s->ext_k + 1u)   /* the next step: a step after the last boundary, at today's tempo */
+                s->next = s->ext_bfr + spp;
+            while (s->gnext < s->ext_limit && s->next - 0.5f * spp < (float)n) {
+                process_step(s, s->next, spp);
+                s->next += spp;
+            }
+        } else {
+            while (s->next - 0.5f * spp < (float)n) {
+                process_step(s, s->next, spp);
+                s->next += spp;
+            }
+        }
+    }
+    /* hand out what falls in this block, in order */
+    for (i = 0; i < s->nq && s->q[i].at < (int32_t)n; i++) {
+        seq_ev_t *e = &s->q[i];
+        if (e->type == EV_LOCK || e->type == EV_LOCK_CLEAR)
+            apply_lock(s, e);
+        else if (e->type == EV_STEP) {
+            uint32_t ri = (uint32_t)e->value & 7u;
+            s->now_pstep = s->sring[ri].pstep;
+            s->now_slot = s->sring[ri].slot;
+            s->tp.step = s->sring[ri].gstep;
+            s->tp.steps_fired++;
+            s->step_frame = s->frames + (uint32_t)e->at;
+        } else if (e->type == EV_NOTE_ON)
+            s->notes_on++;
+        if (got < max)
+            out[got++] = *e;
+    }
+    for (k = 0; i < s->nq; i++, k++) {
+        s->q[k] = s->q[i];
+        s->q[k].at -= (int32_t)n;
+    }
+    s->nq = (uint16_t)k;
+    if (s->tp.playing)
+        s->next -= (float)n;
+    s->ext_bfr -= (float)n;
+    s->frames += n;
+    s->now_frames = s->frames - s->step_frame;
+    return got;
+}
+
+void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame)
+{
+    uint32_t now = s->frames + frame, k;
+    if (s->prj->clock != CLOCK_EXT)
+        return;
+    switch (byte) {
+    case 0xFA:                        /* start: from the top, step 0 on the first clock */
+        start(s);
+        s->tp.playing = 1;
+        s->tp.req_play = 0;
+        s->ext_run = 1;
+        s->clk_count = 0;
+        s->ext_limit = 0;
+        s->ext_k = 0xFFFFFFFFu;
+        break;
+    case 0xFB:                        /* continue: from the step it stopped at */
+        s->tp.playing = 1;
+        s->tp.req_play = 0;
+        s->ext_run = 1;
+        s->clk_count = s->gnext * CLOCKS_PER_STEP;
+        s->ext_limit = s->gnext;
+        s->ext_k = 0xFFFFFFFFu;
+        break;
+    case 0xFC:
+        if (s->tp.playing)
+            stop(s);
+        s->tp.playing = 0;
+        s->ext_run = 0;
+        break;
+    case 0xF8:
+        if (s->clk_last && now > s->clk_last) {
+            float iv = (float)(now - s->clk_last);
+            if (iv > 50.0f && iv < 20000.0f) {   /* 13 .. 5000 BPM worth: else a gap, not a tempo */
+                s->clk_iv = s->clk_iv > 0.0f ? s->clk_iv + (iv - s->clk_iv) * 0.25f : iv;
+                s->ext_spp = s->clk_iv * (float)CLOCKS_PER_STEP;
+                s->ext_bpm = GROOVE_SR * 2.5f / s->clk_iv;
+            }
+        }
+        s->clk_last = now;
+        if (!s->ext_run)
+            break;
+        if (s->clk_count % CLOCKS_PER_STEP == 0u) {
+            k = s->clk_count / CLOCKS_PER_STEP;   /* step k's boundary */
+            s->ext_limit = k + 2u;    /* it, and the next one's lookahead */
+            s->ext_k = k;
+            s->ext_bfr = (float)frame;
+            if (s->gnext <= k)
+                s->next = (float)frame;   /* not processed yet: now */
+        }
+        s->clk_count++;
+        break;
+    default:
+        break;
+    }
+}
+
+void seq_note_now(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
+{
+    if (room(s, 1))
+        push(s, 0.0f, vel ? EV_NOTE_ON : EV_NOTE_OFF, track, lane, note, vel, 0, 0);
+}
+
+int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid)
+{
+    uint32_t i, sound = 0;
+    if (lane < GROOVE_LANES)
+        for (i = 0; i < s->nact[lane]; i++)
+            if (LOCK_PID(s->act[lane][i]) == pid)
+                return lock_value(s->act[lane][i]);
+    if (lane >= GROOVE_TRACKS)
+        sound = (lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS;
+    return project_base(s->prj, track, sound, pid);
+}
+
+/* ------------------------------------------------------------- main loop --- */
+void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
+{
+    uint8_t w = s->live_w;
+    if ((uint8_t)(w - s->live_r) >= SEQ_LIVE)
+        return;                       /* (a full ring: the render is not running) */
+    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (track & 7u) << 28 | (lane & 63u) << 22 | (note & 127u) << 15
+        | (vel & 127u) << 8;
+    s->live_w = (uint8_t)(w + 1u);
+}
+
+void seq_req_queue(seq_t *s)
+{
+    s->queue_on = 1;
+    s->queue_gen = (uint8_t)(s->queue_done + 1u);
+}
+
+void seq_req_unqueue(seq_t *s) { s->queue_on = 0; }
+
+int seq_queued(const seq_t *s) { return s->queue_on && s->queue_gen != s->queue_done; }
+
+uint32_t seq_track_step(const seq_t *s, uint32_t track)
+{
+    const pattern_t *p = s->slot[s->now_slot & 1u];
+    uint32_t len = p->trk[track & 7u].len;
+    return s->now_pstep % (len ? len : 16u);
+}

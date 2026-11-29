@@ -1,0 +1,6 @@
+# clangd (the IDE): compile_flags.txt has the include paths and PLAT_HOST for every file; app.c and the UI files are
+# parts of fm1-base's unity build, so they also get what it has in scope before them (tools/clangd_unity.h).
+If:
+  PathMatch: [app/app\.c, app/src/ui/.*\.c]
+CompileFlags:
+  Add: [-include, tools/clangd_unity.h]

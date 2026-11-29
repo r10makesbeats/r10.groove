@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The playback engine: it turns the playing pattern into note, lock and clock events at exact frames inside each
+ * render block. Owned by the render (seq_block); the main loop only posts requests (seq_req_*, seq_live) and reads
+ * the published fields.
+ *
+ * How it keeps time: every grid step (a 16th) is processed half a step before its grid time (the lookahead), since
+ * micro-timing can pull a trig up to half a step early. Processing a step evaluates every track's trig on it (mutes,
+ * conditions, probability), and queues its events with absolute frame times: the swing and micro-timing offset, the
+ * ratchet hits or arp notes, each note's note-off at its length, and the step's p-locks just before its notes. Each
+ * block then hands out the queued events that fall inside it, in time order, with their frame offsets.
+ *
+ * Polymeter: each track plays step (pattern step % its length) and counts its loops (pattern step / its length): the
+ * A:B and FIRST conditions read that count. The pattern ends every pattern_master_len steps (the longest track): a
+ * queued pattern takes over there. Probability uses a xorshift generator seeded from the project at every start, so
+ * a run is repeatable. MIDI clock: with the project's clock on EXT, steps advance on the clock in (24 ppqn: 6 a
+ * step), the tempo measured from it; on INT the seq sends clock out (EV_CLOCK, 6 a step) when the project says so.
+ * P-locks: a trig's locks apply from its time until the lane's next trig (seq_value gives the live value). */
+#pragma once
+#include <stdint.h>
+#include "../groove.h"
+#include "transport.h"
+#include "pattern.h"
+#include "project.h"
+
+#define SEQ_QUEUE 320u                /* events waiting (a step's ratchets, arps, note-offs, locks, clocks) */
+#define SEQ_ACT 16u                   /* locks live at once per lane */
+#define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
+
+enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_START, EV_STOP, EV_CONTINUE };
+
+typedef struct {
+    int32_t at;                       /* frames from the block start (the out list: 0..n-1) */
+    uint8_t type, track, lane, note;  /* note: a melodic note, or the sound (0..10) on a kit lane */
+    uint8_t vel, pid;                 /* note on: pid = 1 accented; lock: the param id */
+    int16_t value;                    /* lock: the value; step: its ring slot */
+} seq_ev_t;
+
+typedef struct {
+    transport_t tp;                   /* the tempo and play / stop requests; tp.step: the global step sounding */
+    const project_t *prj;
+    const pattern_t *slot[2];
+    /* render-owned */
+    uint8_t cur;                      /* the slot playing */
+    uint8_t ext_run;                  /* EXT clock: started by the clock in */
+    uint8_t queue_done, rsv;
+    float next;                       /* frames from the block start to the next grid step to process */
+    float ext_spp;                    /* EXT: frames a step, from the clock in */
+    uint32_t gnext, pnext;            /* the next step to process: global index, pattern step */
+    uint32_t ext_limit;               /* EXT: steps below this may be processed */
+    uint32_t ext_k;                   /* EXT: the last step boundary the clock gave */
+    float ext_bfr;                    /* EXT: frames from the block start to it (<= 0 once past) */
+    uint32_t rng;
+    uint32_t frames;                  /* frames since the start of time (block starts) */
+    uint32_t clk_count, clk_last;
+    float clk_iv;                     /* frames between clocks in, smoothed */
+    uint32_t step_frame;              /* when the step sounding began (frames) */
+    uint8_t pre[GROOVE_LANES];        /* PRE: the last judged condition's result, per lane */
+    uint8_t had_locks[GROOVE_LANES];
+    uint8_t nact[GROOVE_LANES];
+    uint32_t act[GROOVE_LANES][SEQ_ACT];
+    seq_ev_t q[SEQ_QUEUE];
+    uint16_t nq;
+    uint8_t live_r, sring_w;
+    struct { uint32_t pstep, gstep; uint8_t slot, rsv[3]; } sring[8];
+    /* published (render writes, the main loop reads) */
+    volatile uint32_t now_pstep;      /* the pattern step sounding */
+    volatile uint32_t now_frames;     /* frames since it began */
+    volatile uint8_t now_slot;
+    volatile uint32_t drops;          /* events refused for a full queue (should stay 0) */
+    volatile uint32_t notes_on;       /* note-ons handed out (tests) */
+    volatile float ext_bpm;           /* EXT: the tempo of the clock in, 0 not known */
+    /* requests (the main loop writes, single writer each) */
+    volatile uint8_t queue_gen, queue_on;   /* queue_on and a new gen: the other slot takes over at the end */
+    volatile uint8_t fill, mute, solo;      /* the fill condition; mute and solo bit per track */
+    volatile uint8_t live_w;
+    volatile uint32_t live[SEQ_LIVE];
+} seq_t;
+
+void seq_init(seq_t *s, const project_t *prj, const pattern_t *a, const pattern_t *b);
+/* render: one block of n frames: the events inside it into out (at most max; SEQ_QUEUE is always enough), sorted */
+uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max);
+/* render: a MIDI real-time byte (F8 FA FB FC) in, frame: where in the coming block (0 if not known) */
+void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame);
+/* render: a note now (MIDI in), on the coming block's first frame; vel 0 = note off */
+void seq_note_now(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel);
+/* a parameter's live value: the lane's active lock, else the base */
+int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid);
+float seq_spp(const seq_t *s);        /* frames a step now */
+
+/* main loop */
+void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel);   /* vel 0: off */
+void seq_req_queue(seq_t *s);         /* the spare slot takes over at the end of the pattern */
+void seq_req_unqueue(seq_t *s);
+int seq_queued(const seq_t *s);       /* a takeover is pending */
+uint32_t seq_track_step(const seq_t *s, uint32_t track);   /* the track's step sounding */
