@@ -44,7 +44,7 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 Measured by the slice-4 device build (`./build.sh`, `app/build/sizes.json`): image 237,140 B of the 581,564 B app
 slot (slice 2: 160,712); .data + .bss 45,060 B of 96 KB; pool 210,308 B of 344,064 (336 KB): 133,756 B free for
 slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB). The FX (slice 5A, rows below) take
-106,140 B, the integration's buffers about 8 KB more: the pool then holds about 324,500 B (317 KB) of 336 KB, inside
+98,628 B, the integration's buffers about 8 KB more: the pool then holds about 317,100 B (310 KB) of 336 KB, inside
 the ~320 KB line. The integrator replaces these figures with the measured pool.
 
 | Item | RAM | Where | Notes |
@@ -60,11 +60,11 @@ the ~320 KB line. The integrator replaces these figures with the measured pool.
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
 | Nav, the render's two float buffers | 0.4 KB + 2 KB | .bss | |
 | FX: DELAY line (`FXD_MEM_BYTES`: 27,304 12-bit samples at half rate, 1.24 s, mono line, stereo taps) | 40,956 B | pool | slice 5A, `app/src/fx/` |
-| FX: REVERB (`FXR_MEM_BYTES`: 100 ms pre-delay, 4 diffusers, 8 lines, 16-bit at half rate) | 22,628 B | pool | slice 5A |
+| FX: REVERB (`FXR_MEM_BYTES`: 100 ms pre-delay, 2 diffusers, 8 lines, 16-bit at a third of the rate) | 14,868 B | pool | slice 5A |
 | FX: punch-in capture (`FXP_MEM_BYTES`: 8,192 frames of 12-bit stereo; also REVERSE's and ECHO FREEZE's) | 24,576 B | pool | slice 5A |
 | FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 18: 16 track slots + 2 master; CHORUS and TAPE use them) | 9,216 B | pool | slice 5A |
-| FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,676 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 8,764 B | pool | slice 5A (32-bit sizes) |
-| FX total | 106,140 B (103.7 KB) | pool | budget ~110 KB |
+| FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,924 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 9,012 B | pool | slice 5A (32-bit sizes) |
+| FX total | 98,628 B (96.3 KB) | pool | budget ~110 KB |
 | Integration: two stereo send-bus buffers (2 x 2 x 256 floats), a stereo track scratch per core (2 x 2 KB) | ~8 KB | pool | at integration |
 
 The project is bigger than slice 1's
@@ -237,31 +237,28 @@ and these numbers lean high); the host's out-of-order core flatters loops withou
 without feedback looks 4x cheaper than with it; an in-order core will not see that much). Slice 7 measures on the
 device and resets the caps.
 
-The FX (slice 5A), by the same calibration (a stereo 256-frame block of a drum and bass loop at the defaults,
-2026-11-29, M3 Ultra):
+The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
+defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
 
-| FX, stereo, defaults | % of one device core |
+| FX at its defaults | % of one device core, mono / stereo |
 | --- | --- |
-| SAT / CLIP smooth / CLIP grit | 2.4 / 1.3 / 0.8 |
-| COMP punch / RMS | 1.5 / 1.8 |
-| CHORUS (2 voices) | 2.3 |
-| EQ3 flat / three bands on | 0.2 / 1.9 |
-| DJ FILTER centred / moved | 0 / 3.4 |
-| CRUSH / DUCK | 1.6 / 0.7 |
-| TAPE / VINYL | 4.1 / 3.6 |
-| DELAY (PING) / with LOFI and MOD | 3.3 / 3.9 |
-| REVERB | 5.8 |
-| master: EQ flat + glue COMP + LIMITER / EQ on | 4.2 / 5.1 |
-| punch-in, while one plays: CHOP, PUMP, CRUSH, RADIO | 1.3-2.0 |
-| punch-in: TAPE STOP, BRAKE, ROLL, WOBBLE, STUTTER | 3.2-4.7 |
-| punch-in: SWEEP LP / HP, REVERSE, FREEZE, HALF TIME | 5.3-6.2 |
-| punch-in: PITCH DROP, OCTAVE DOWN (two granular heads) | 7.4 / 8.5 |
+| SAT / CLIP smooth / CLIP grit / CRUSH / DUCK | 0.3 / 0.7 / 0.4 / 0.4 / 0.5 (stereo 0.6 / 1.5 / 0.8 / 0.5 / 0.6) |
+| COMP punch / RMS | 0.7 / 0.6 (0.9 / 0.8) |
+| EQ3 flat / three bands; DJ FILTER centred / moved | 0 / 1.3; 0 / 1.3 (1.3; 1.6) |
+| CHORUS (2 voices) / VINYL / TAPE | 1.6 / 1.6 / 2.8 (2.1 / 2.0 / 4.2) |
+| DELAY (PING, MOD 10) / with LOFI | 2.3 / 2.9 |
+| REVERB (a third of the rate) | 3.1 |
+| master: EQ flat + glue COMP + LIMITER / EQ on | 2.2 / 3.5 |
+| punch-in while one sounds: CRUSH, CHOP, PUMP, RADIO / TAPE STOP, BRAKE, ROLL, WOBBLE | 1.5-2.9 / 3.1-4.1 |
+| punch-in: STUTTER, SWEEP LP / HP, REVERSE, FREEZE, HALF TIME / PITCH DROP, OCTAVE DOWN | 4.9-6.2 / 7.5, 8.5 |
 
-Over the slice's aims (an insert <= 1 %, DELAY + REVERB 4-6 %: they are 9.1 %). A float FX of 20-50 operations a
-stereo frame comes out at 1-2.5 % here; recurrent filters are the case the bench flatters least, so these lean
-high (§ above). Levers if the device agrees with them: a mono insert path (track buffers mono before the pan, half
-the cost; kit sounds would lose their own pan before the inserts), the reverb at a third of the rate (~-2 %), and
-running track inserts with their voices on core 2 in slice 7.
+The typical inserts sit at or under 1 % on the mono path; TAPE (wow line, saturation, two-pole age, hiss) and VINYL
+and CHORUS are the dear ones. DELAY is 0.3 over its 2 % aim (the default wobble and the second tap). How: the mono
+path, neutral settings free (SAT MIX 0, DJ centred, EQ flat, DUCK idle), coefficients and LFOs at control rate (32
+frames), state in locals (the outputs' and the lines' byte stores alias struct fields), shorter recurrences, the
+reverb at a third of the rate. Punch-ins are momentary and one capture FX at a time, but on a busy pattern their 5-8 %
+needs the headroom; they are the next to trim (their state, too, sits behind the capture's byte stores). The bench
+leans high for recurrent float code (above).
 
 ## Per-track voice chain
 
@@ -327,6 +324,11 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   stereo in-place `X_process`, and `X_reset`. Targets are recomputed once a block when a value moved and ramped across
   it. `fx.h`'s header comment lists the exact integration calls. Prefixes `fxi_` (insert slot), `fxd_` (delay),
   `fxr_` (reverb), `fxm_` (master), `fxp_` (punch-in); the unit fixture already owns `fx_reset` / `fx_run`.
+- Inserts run mono by default (`fxi_process_mono`: before the pan, on the track's mono buffer, about half the cost);
+  `fxi_process` is the stereo path (the master's slots, and a track from a slot that widens: `fxi_widens`, CHORUS:
+  copy the buffer to a right one there and run that slot and the ones after it stereo; the pan then balances).
+  `fx_cost_est(type)` / `fxi_cost_pm(slot, stereo)` and `fxd_ / fxr_ / fxm_ / fxp_cost_pm` give the CPU meter each
+  one's cost (per mille of a core, the bench's figures below; 0 at a neutral setting).
 - Insert slots (`fxi_t`, any type; `fxi_type` switches with a 1.5 ms declick of the step): the slot's ids are TYPE
   then 7 values (64-71, 72-79); `fx_register_params` registers each type's table in both groups, and
   `fxi_control(slot, getf, ctx, PID_INS1)` reads them live.
@@ -355,12 +357,14 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
   ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for
   the line halves until it fits (still in time); a time change glides like tape. MODE: MONO, PING (left at T, right
-  at 2T, the loop from 2T: T at most 0.62 s, a 1/4 from 97 BPM), WIDE (right at 3/4 T). In the loop and on every
-  repeat: HP and LP, a soft limiter (|out| <= 1) and FDBK at most 95 %: it cannot run away (unit-tested at the top
+  at 2T, the loop from 2T: T at most 0.62 s, a 1/4 from 97 BPM), WIDE (right at 3/4 T). What goes into the
+  line (send + feedback) passes HP and LP, so each repeat is one pass more filtered; a soft limiter (|out| <= 1) on
+  the feedback and FDBK at most 95 %: it cannot run away (unit-tested at the top
   with loud input, every mode). MOD wobbles the read; LOFI crushes the loop (bits, sample hold, darker), so each
   repeat is grittier. A mono line with stereo taps (not two lines) is what fits the RAM.
-- REVERB (`fxr_t`, 22,628 B): an 8-line FDN at half rate (the approach of Felucca's HALL; new code), 16-bit lines,
-  pre-delay 0-100 ms, 4 allpass diffusers, Hadamard mixing, per-line damping, 2 drifting lines. SIZE, DECAY
+- REVERB (`fxr_t`, 14,868 B): an 8-line FDN at a third of the rate (14.7 kHz; the approach of Felucca's HALL, new
+  code), 16-bit lines, pre-delay 0-100 ms, 2 allpass diffusers, Hadamard mixing, damping in 4 of the lines (the mix
+  takes every echo through them), 2 drifting lines. SIZE, DECAY
   (0.2-12 s RT60), PRE, DAMP, WIDTH, TYPE (ROOM / PLATE / HALL), LOCUT.
 - Master (`fxm_t`): 2 insert slots, EQ (LOW shelf 100 Hz, MID peak 200 Hz - 5 kHz, HIGH shelf 8 kHz, +-12 dB), glue
   COMP (RMS, stereo-linked; THRESH, RATIO 1-10, ATTACK 1-50 ms, RELEASE 50 ms - 1.5 s, MAKEUP, GLUE mix), LIMITER
