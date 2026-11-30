@@ -13,6 +13,7 @@
 #include "engines/bass.h"
 #include "engines/keys.h"
 #include "engines/strings.h"
+#include "engines/sub.h"
 
 #define TRK_VA 3u                     /* the default project: track 4 VA, track 5 FM2 */
 #define TRK_FM 4u
@@ -567,6 +568,31 @@ static void choke_legato(void)
     note(1, 47, 100);
     run(0, 4096);
     CHECK(track_voices(1, -1) == 2u);
+    /* SUB (on track 2): LEGATO slides the held voice; RETRIG takes the sounding one (released too) and restarts its
+     * envelope from its level; POLY a voice a note */
+    {
+        static const struct { int32_t mode; uint32_t want; } M[3] = {{SUB_LEGATO, 1}, {SUB_RETRIG, 1}, {SUB_POLY, 3}};
+        uint32_t k;
+        for (k = 0; k < 3u; k++) {
+            fx_reset();
+            CHECK(core_set_engine(&F_core, 1, ENG_SUB) == 0);
+            setp(1, PID_ENGINE + SUB_MODE, M[k].mode);
+            setp(1, PID_ENGINE + SUB_GLIDE, 60);
+            note(1, 36, 100);
+            run(0, 4096);
+            note(1, 43, 100);
+            run(0, 4096);
+            if (M[k].mode == SUB_RETRIG)
+                note(1, 43, 0);       /* released: a RETRIG note still takes it */
+            note(1, 48, 100);
+            run(0, 4096);
+            CHECK(track_voices(1, -1) == M[k].want && F_core.vp.steals == 0u);
+            for (i = 0; i < GROOVE_VOICES && M[k].want == 1u; i++)
+                if (F_core.vp.v[i].on && F_core.vp.v[i].track == 1u)
+                    CHECK(F_core.vp.v[i].note == 48u && F_core.vp.v[i].gate);
+            CHECK(peak(0, 4096) > 0.01f && all_finite(0, 4096));
+        }
+    }
 }
 
 /* the governor's estimate: a voice costs its own model's figure (KEYS by its model, STRINGS by its mode), never

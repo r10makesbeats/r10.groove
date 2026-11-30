@@ -94,6 +94,11 @@ The lo-fi rate and the CPU pass (2026-11-29) measured by `./build.sh`: image 381
 each BASS, STRINGS and BRASS slot (their voice's rate). The second core's job's static worst stack 1,348 B (was 1,048:
 the interpolators' work buffers) of 2,816.
 
+The slice-2 engines (SUB, ORGAN, MALLETS, ENSEMBLE, 2026-11-29) measured by `./build.sh`: image 415,956 B of 581,564
+(+34 KB: four engines, their factory sounds, the post hook); .data + .bss 68,316 B of 98,304; **pool 320,648 B of
+344,064 (23,416 B free)**: the tracks' post blocks, 8 x 576 = 4,608 B at the end of `MIX_MEM_BYTES`. The voices need
+nothing attached (SUB 104 B, ORGAN 128, MALLETS 120, ENSEMBLE 44: inside `ENGINE_VOICE_BYTES`).
+
 Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
 `.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
 311,116 B of 344,064** (32,948 B free). The second core's stack: fm1-base's default 2,816 B; the job's static worst
@@ -250,7 +255,9 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Choke groups per drum model (`DRUM_CHOKE`, engines/engine.h): a hit fades out the kit's ringing voices of its
   group over 5 ms. Group 1: closed and open hat.
 - BASS legato: with GLIDE above 0, a note over the track's held BASS voice goes to that voice (not restarted, its
-  envelopes running on), and the string slides without a new pluck.
+  envelopes running on), and the string slides without a new pluck. SUB the same in LEGATO; in RETRIG a note takes
+  the track's sounding SUB voice, held or releasing, restarts its envelopes from their level and the engine strikes
+  a new attack gliding from the pitch it had; SUB holds one voice in both, 4 in POLY (`cap_of`).
 - Stealing: in the track (or sound) at its cap, else in the pool when it is full: the oldest released voice first,
   then the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
 - The pool publishes the voices sounding (`vpool_voices`) and an estimate of their load (`vpool_cpu_pm`, per mille
@@ -278,6 +285,11 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | KEYS, 4 struck every 186 ms (5.5 sounding): tine / reed / toy / clav | 2.8 / 3.3 / 2.0 / 3.1 (clav 4.9 before the CPU pass) |
 | STRINGS bowed / plucked (re-plucked every 186 ms) | 5.1 / 6.9 (plucked 10.7 before the CPU pass) |
 | BRASS (trumpet), held | 4.4 |
+| SUB one held / worst (RETRIG every 186 ms, WAVE 100, HARM, DRIVE, CLICK: a lone voice, its track's share in it) | 3.7 / 5.0 |
+| ORGAN 4 held, 88 8000 000 / 8 held, every drawbar out, PERC, LEAK 100, CLICK 100, VIB C3 | 2.7 / 4.2 |
+| MALLETS, 4 struck every 186 ms (5.5 sounding): every model | 1.7-1.8 |
+| ENSEMBLE, 4 held at DEPTH 100 (its post shared over the 4) | 2.8 |
+| the post hooks alone, a track: ORGAN's scanner at C3 / ENSEMBLE at DEPTH 100 | 1.7 / 2.9 |
 | the starter (kit, bass, keys chords) | 46 (50 with the master chain, 5B) |
 | the starter + FX: COMP on the kit, SAT on the bass, CHORUS on the keys, both sends, the master chain (5B) | 63 (the meter's estimate 57) |
 | busy pattern: the kit's 8 sounds, the bass, 4 VA + 4 FM2 (chords), filter + env + LFO on the melodic tracks | 76 |
@@ -305,7 +317,10 @@ Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before
 notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KEYS by its model (tine 27, reed 33, clav 31, toy 20 per mille) and STRINGS by its mode (bowed 51, plucked 69), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model (KIT 31, KEYS 33, STRINGS 69), each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
-VA / FM2 was judged worse (open for review). KIT and BASS figures include their engines' own costs (their builder
+VA / FM2 was judged worse (open for review). The slice-2 engines (2026-11-29): SUB 4 in POLY, one voice in LEGATO
+and RETRIG (`VPOOL_COST_PM` 50: its worst, a lone voice); ORGAN 8 (gospel chords: 42 a voice with a drawbar above 2'
+out, 27 without, by `vpool_voice_pm`: 8 x 42 = 336 per mille at its dearest); MALLETS 6 (18); ENSEMBLE 6 (21, its
+post 29 a track). The posts' `pm` (ORGAN 17, ENSEMBLE 29) joins the FX's estimate. KIT and BASS figures include their engines' own costs (their builder
 measured them at 0.6x and 0.71x a two-oscillator voice).
 
 An estimate, and a rough one: ANALOG is fixed point and ours float (the device's single-precision FPU may cost more
@@ -420,7 +435,72 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | BRASS | trumpet, horn, trombone, tuba, a sax-like reed; solo or a section of saws through a breath-ridden low-pass, a lip-attack overshoot, a scoop, a bell formant, mutes (straight, cup, harmon) |
 | KEYS | four instruments, told apart by the numbers (`tools/keys_timbre.py`, test_keys.c): TINE a tine electric piano (a round near-sine with a strong 2nd harmonic from an asymmetric pickup, a bell ping at a stretched 7th and a strike tick, a bark of upper harmonics on a hard hit that fades as the note does, T60 6.5 s at C4); REED a reed electric piano (odd-rich, square-ish and nasal even when soft, a growl that lifts harmonics 7 and 9 by 10 dB and more on a hard hit, a clank, a quick first decay, T60 2.8 s); TOY struck metal bars (no harmonics: bar modes x2.756 and x5.404 and a twin a few cents sharp, bright, T60 1.1 s, almost no body); CLAV a plucked keys through two pickups. Modal: the fundamental as a unit phasor, the pickup's harmonics from it by the sine recurrence at per-model table weights (soft / full bark, ramped per block, fading as a^p), up to three strike partials as damped phasors; harmonic k is capped at 2 / k of the fundamental (no harsh state). Amplitude tremolo (the contract is mono: LFO 3 on PAN for a pan tremolo) |
 | MIDI | no sound: the track's notes go out over USB and BLE MIDI on its channel |
+| SUB | (id 8) a tonal sub bass for real bass lines: WAVE sine .. triangle .. rounded square, HARM (2nd and 3rd for small speakers), DROP / D TIME (a pitch drop on the attack), GLIDE, CLICK / C TONE, DRIVE (a mix-in: clean at 0), TONE; MODE LEGATO (one voice, overlapping notes slide), RETRIG (one voice, a new attack gliding from the last pitch), POLY (4 voices) |
+| ORGAN | (id 9) a drawbar tonewheel-style organ: 9 drawbars (16' .. 1', 0-8) as sine partials, single-trigger PERC (2ND / 3RD, FAST / SLOW, P LVL), key CLICK, LEAK, the scanner vibrato / chorus (VIB V1-3, C1-3) in the post hook; up to 8 voices |
+| MALLETS | (id 10) modal struck bars and tines: MARIMBA, VIBES, KALIMBA, STEEL PAN, GLOCK, XYLO, each its own mode ratios and decays; HARD (the mallet), POS, DECAY, DAMP, RESON (the tube / box / shell), TREM / T RATE (the motor) |
+| ENSEMBLE | (id 11) a 70s divide-down string machine: 8' and 4' saws with a VIOLIN / VIOLA / CELLO tone balance and TONE, the chain's slow envelope, and per track (the post hook) BODY and the three-phase ensemble (DEPTH, RATE) |
 
+Ids 12-15 are taken for slice 3 (FLUTE, CHOIR, WAVETABLE, TEXTURE, in that order): 16 engine ids at most
+(`ENGINE_IDS`: the ENGINE group is keyed per engine, the preset store has a bank for every id but MIDI's).
+
+
+The slice-2 engines (2026-11-29), in detail:
+
+- **SUB** (`engines/sub.c`, id 8): a tonal sub bass for real bass lines (the boom a kit kick cannot pitch). The
+  fundamental is a unit phasor (its rotation set once a block, so a glide or the drop steps the pitch per block with
+  the phase continuous); harmonics 2..7 by the sine recurrence (band-limited, faded out before 0.4 of the voice's
+  rate). WAVE morphs sine -> triangle -> a Lanczos-rounded square, HARM adds the 2nd and 3rd (small speakers), DROP /
+  D TIME a pitch drop on the attack, CLICK / C TONE / VELO a damped-sine transient (velocity moves only it), DRIVE a
+  level-matched rational-tanh saturation mixed in (exactly clean at 0), TONE a one-pole low-pass over all of it.
+  MODE (the pool's, not lockable): LEGATO one voice, overlapping notes slide over GLIDE with no new attack; RETRIG one
+  voice, a new attack every note gliding from the last pitch; POLY 4 voices. Level normalised (the oscillator's peak
+  scanned when WAVE / HARM move: 0.7, the click at most 0.25). 104 B a voice, no shared state; host time about 0.9x a
+  KEYS tine voice at WAVE 0 (only harmonics 2-3 run), about 1.5x with odd harmonics + DRIVE + click.
+- **ORGAN** (`engines/organ.c`, id 9): a drawbar tonewheel-style organ for gospel, soul and jazz chords. Nine drawbars (16' .. 1', 0..8,
+  3 dB a step) are sine partials: harmonics 1 3 2 4 6 8 10 12 16 of f / 2, made by one unit phasor and the sine
+  recurrence (band-limited, no table), up to the highest harmonic heard in fours (a low registration runs a 4- or
+  8-step recurrence: about half the cost of all nine out). Partials above the top wheel (5.9 kHz) fold back an
+  octave; the weights are mixed at control rate, ramped when they move, and normalised by their sum (all out never
+  runs away). PERC (2ND / 3RD, FAST 0.3 s / SLOW 1.2 s T60, P LVL) is single trigger: only a note that starts with no
+  other note of the track held (`engine_note_t.legato` NONE). CLICK: a few ms of filtered noise at the key's contacts
+  (on and, softer, off); LEAK: the unplayed harmonics, faintly. The scanner vibrato / chorus (VIB OFF V1-3 C1-3) is the
+  engine's post hook on the track's sum (a 128-sample float line at the full rate swept at 6.9 Hz, 0.3 .. 1.0 ms;
+  C mixes it half and half with the dry), 536 of the track's 576 post bytes. No velocity on the level, no envelope of
+  its own: the factory sounds set a quick release and AMP ENV VEL 0.
+- **MALLETS** (`engines/mallets.c`, id 10): modal struck bars and tines. Six models, each its own mode ratios and decays:
+  MARIMBA (1 : 3.93 : 9.2, warm, short, a tube), VIBES (1 : 4 : 10, long, the motor tremolo), KALIMBA (a tine,
+  1 : 5.93 : 16.4, its box), STEELPN (near-harmonic 1 : 2 : 3, the shell's twin 7 cents up: the shimmer), GLOCK
+  (1 : 2.76 : 5.40, bright, long), XYLO (1 : 3 : 6, short, hard). A voice is five damped rotating phasors (the bar's
+  three modes, the RESONATOR at the fundamental with its own longer decay, the mallet's contact click): exact pitch and
+  decay, no table, a mode under -120 dB dropped. HARDNESS (with velocity: timbre only) is a low-pass in mode space and
+  the soft mallet's onset (0.15..3 ms); POSITION moves the mode balance (the fundamental never under half); DECAY
+  x0.25..x4; DAMP the note-off damper (upper modes first). TREM / T RATE on every model, one motor phase shared by
+  every MALLETS voice (a class in pool.c ENG_CLASS). 120 B a voice, no attached memory.
+- **ENSEMBLE** (`engines/ensemble.c`, id 11): a 70s divide-down string machine. A voice is two phase-locked polyBLEP saws
+  (8' at the note, 4' an exact octave up from the same phase) through one one-pole tone low-pass; VIOLIN / VIOLA /
+  CELLO are a tone balance on those two saws (bright and 4'-heavy .. dark and 8'-heavy: their levels blend the saws'
+  weights and the corner; any full blend at one loudness), TONE moves the corner, OCT; 44 B a voice, no envelope (the
+  chain's AMP ENV makes the swell: the factory sounds set slow ATK / REL). Per track, in the post hook
+  (`ENSEMBLE_POST`): BODY (two gentle normalised resonant peaks, ~900 Hz and 2.6 kHz), then the three-phase ensemble:
+  three taps of a short delay 120 degrees apart on a slow (RATE 0.15..0.8 Hz) plus a fast (x9) sine, 2.3..7.8 ms,
+  left and right different blends of the three (width; each blend sums to 1, so the level holds: a chord measured
+  -0.4 dB at full DEPTH), the lows under ~180 Hz dry and centred; DEPTH 0 is the dry voices, mono. Its memory: 568 of
+  the track's 576 post bytes (88 B of state, a 240-sample 16-bit line at half rate: 10.9 ms); its tail ~12 ms.
+
+- **Legato** (`engine_note_t.legato`, set by the pool: § Voices): NONE a fresh voice; HELD a fresh voice while another
+  note of the track is held and sounding (the notes of one chord all come as NONE: ORGAN's single-trigger percussion);
+  SLIDE the sounding voice moved to the new note, no new attack (BASS with GLIDE, SUB LEGATO); RETRIG the sounding
+  voice (held or releasing) with a new attack from the pitch it had, the chain's envelopes restarted from their level
+  (SUB RETRIG).
+- **The post hook** (`engine_post_t`, engines/engine.h; 2026-11-29): an engine whose sound is one process over the
+  track's sum, not one per voice, gives `engine_post(id)` a reset, a run and its cost. The mix (`core/mix.c mix_end`,
+  the first core, once a block) runs it on the track's mono voice sum at the full rate after the voices and before
+  the inserts, stereo out (the track is stereo from there: the right buffer is the kit slot's or the widen buffer,
+  as CHORUS does); it keeps calling it with silence while it returns 1 (its tail) and resets it when the track's
+  engine comes to it. Its memory is the track's `ENGINE_POST_BYTES` (576 B, state and line in one), 8 of them at the
+  end of `MIX_MEM_BYTES` (4,608 B of pool): every track may be ENSEMBLE or ORGAN, no cap. It reads the track's live
+  values (`tget`: base or lock, plus the LFOs) once a block; its `pm` joins the FX's estimate. ENSEMBLE's ensemble
+  and BODY, ORGAN's scanner use it; the voices stay the chain's.
 - Modelled instruments play like pros only: the controls map into the clean region, with no reachable harsh or
   poor-technique state. Dirt comes only from FX.
 - Engine ids are stored in projects (`app/src/engines/engine.h`): append only, never renumber.
@@ -473,6 +553,10 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | KEYS tine / clav | 2.8 / 2.1 / 1.6; 3.1 / 2.2 / 1.6 | 0.74 / 0.56; 0.72 / 0.51 |
 | STRINGS bowed / plucked | 5.1 / 3.3 / 2.3; 6.9 / 4.5 / 3.2 | 0.65 / 0.45; 0.66 / 0.47 |
 | BRASS (trumpet) | 4.4 / 3.0 / 2.2 | 0.68 / 0.51 |
+| SUB worst (the oscillator is cheap: the chain and the set dominate) | 5.0 / 4.3 / 3.7 | 0.87 / 0.75 |
+| ORGAN full | 4.2 / 2.7 / 1.7 | 0.65 / 0.41 |
+| MALLETS vibes | 1.8 / 1.3 / 1.0 | 0.75 / 0.54 |
+| ENSEMBLE (the voice; its post stays at the full rate) | 2.1 / 1.7 / 1.3 | 0.81 / 0.62 |
 | all of them, summed | | 0.68 / 0.50 |
 
 ## FX
@@ -649,7 +733,10 @@ panel.
   HIGH), COMP (THRESH RATIO ATTACK RELEAS), MAKEUP GLUE CEIL LIM RL (11 banks).
 - An insert's TYPE turns through a grouped list (NONE; DRIVE: SAT CLIP CRUSH; DYNAMICS: COMP DUCK; TONE: EQ3 DJ
   FILTER; MOTION: CHORUS; LO-FI: TAPE VINYL), shown as a picklist in the main box for 1.5 s; any other list of more
-  than 3 choices shows its picklist too. A new type takes its own defaults (`project_set_insert`).
+  than 3 choices shows its picklist too. A new type takes its own defaults (`project_set_insert`). The track's ENGINE
+  (GLO's TRACK, K3) turns through a grouped list the same way (DRUMS: KIT; BASS: BASS SUB; KEYS: KEYS ORGAN MALLETS;
+  SYNTH: VA FM2; ORCH: STRINGS ENSEMBLE BRASS; OTHER: MIDI; `nav.c` ENG_ORDER, the UI's order only: the ids are
+  stored). Slice 3 slots WAVETABLE into SYNTH, FLUTE and CHOIR into ORCH, TEXTURE into OTHER.
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
   (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
@@ -751,15 +838,19 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 | 0xD6000..0xDBFFF | 24 KB | free (6 sectors) |
 | 0xDC000..0xDFFFF | 16 KB | store objects OBJ_PANEL, OBJ_BLE (A/B pairs) |
 | 0xE0000..0xE4FFF | 20 KB | the update's staging (fm1-base) |
-| 0xE5000..0xECFFF | 8 x 4 KB | preset banks (PLAT_XDATA1): 7 banks (KIT + 6 sound engines) + 1 spare |
-| 0xED000..0xFBFFF | 60 KB | PLAT_XDATA1: free |
+| 0xE5000..0xF4FFF | 16 x 4 KB | preset banks (PLAT_XDATA1): 15 banks (every engine id 0..15 but MIDI's) + 1 spare |
+| 0xF5000..0xFBFFF | 28 KB | PLAT_XDATA1: free |
 | 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
 
 - Why 8 projects: a region must hold the biggest project (`project_t` 27,280 B + the head: 7 sectors, 1,360 B to
   grow) and a slot store needs one spare region. The data area below the store objects is 69 sectors: 9 regions.
   The preset banks went to XDATA1 so the projects get the whole data area; there the update loader reads bytes
   0xF00..0xF07 of a sector as its record, so a bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32).
-  The 60 KB free in XDATA1 could hold two more project regions only with the data split around each sector's
+  The preset store grew in place on 2026-11-29 from 8 regions (7 banks) to 16 (15: `JSTORE_MAXREG`), the same base,
+  magic and head: the scan finds the old regions' copies where they are, so the banks saved before survive the update
+  (test_store.c saves with the old geometry and reads with the new). Engines 0..6 keep banks 0..6, engines 8..15 take
+  7..14 (`preset_bank_of`: MIDI has none); slice 3's four engines have theirs already. The 28 KB still free in XDATA1
+  could hold a project region only with the data split around each sector's
   0xF00 bytes; not worth it before 1.0.
 - `app_end` stays at its default. Raising it (a bigger app slot) moves `PLAT_DATA_LO` above 0x97000 and the project
   regions must shrink or move: the compile-time check fails first.
@@ -804,7 +895,10 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   SLIDE, WOODY, POPPED; VA: SAW LEAD, SQR LEAD, WARM PAD, SUB BASS, SQUELCH, SYNC LD, PLUCK, WOBBLE; FM2: BELL, GLASS,
   FM BASS, MARIMBA, GROWL, FM HORN, MUSICBOX, FM ORGAN; STRINGS: STR PAD, PIZZ, CELLO, SOLO VLN, STAB STR, DBL BASS,
   HARP, DARK STR; BRASS: MUTE TPT, HORN SEC, SOFT HRN, BONE, TUBA, SAX, CUP TPT, STABS; KEYS: DARK EP, REED EP,
-  BRIGHTEP, TREM EP, CLAV FNK, TOY BELL, MELLOW, REED TRM) and 4 kits (BOOM, DUSTY, CRISP, LATIN), each listed as the
+  BRIGHTEP, TREM EP, CLAV FNK, TOY BELL, MELLOW, REED TRM; SUB: DEEP SUB, GLIDE, KNOCK, BOOM, ROUND SQ, WARM, POLY
+  SUB, BRIGHT; ORGAN: GOSPEL, JAZZ PRC, SOUL BAR, FULL, MELLOW, SMOKY, CHIME, ORG BASS; MALLETS: MARIMBA, LO VIBES,
+  KALIMBA, SUN PAN, MUSICBOX, XYLO, WOODY, TREMBELL; ENSEMBLE: STR MACH, VIOLINS, CELLOS, LUSH, DUSTY, SWELL, BRIGHT,
+  STAB) and 4 kits (BOOM, DUSTY, CRISP, LATIN), each listed as the
   values that differ from the registered defaults. Generic names only.
 
 ### The gestures (docs § Controls)

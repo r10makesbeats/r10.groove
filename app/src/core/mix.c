@@ -57,6 +57,13 @@ void mix_init(core_t *c)
     if (ok)
         mem += FXR_MEM_BYTES;
     fxp_init(&m->pin, ok ? mem : 0, FXP_MEM_BYTES);
+    if (ok)
+        mem += FXP_MEM_BYTES;
+    for (t = 0; t < GROOVE_TRACKS; t++) {   /* the engines' post blocks (reset when a track's engine wants one) */
+        m->post_mem[t] = ok ? mem + t * ENGINE_POST_BYTES : 0;
+        m->post_eng[t] = 0xFFu;
+        m->post_live[t] = 0;
+    }
     m->buf = c->bufs;
     for (t = 0; t < GROOVE_TRACKS; t++)
         for (i = 0; i < 4u; i++)
@@ -313,8 +320,19 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         fxi_t *f0 = &m->ins[t][0], *f1 = &m->ins[t][1];
         int ins = f0->type != FX_NONE || f1->type != FX_NONE, here = pin_live && tgt == t + 1u;
         float *x = B->trk[t], *y, pre = 0.0f, post, vol, pan, px, gl, gr, sa, sb, dgl, dgr, dsa, dsb, *g = m->g[t];
+        uint32_t eng = P->trk[t].engine;
+        const engine_post_t *pe = m->post_mem[t] ? engine_post(eng) : 0;
+        int pon = 0;
+        if (pe) {                     /* the engine's post hook: from scratch when the track's engine came to it */
+            if (m->post_eng[t] != eng) {
+                pe->reset(m->post_mem[t]);
+                m->post_eng[t] = (uint8_t)eng;
+                m->post_live[t] = 0;
+            }
+            pon = (bus->used & bit) || m->post_live[t];
+        }
         if (!(bus->used & bit)) {
-            if (!ins && !here)
+            if (!ins && !here && !pon)
                 continue;             /* nothing sounds and nothing makes sound: free */
             zero(x, n);
             if (bus->y[t])
@@ -322,6 +340,15 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             bus->used |= (uint8_t)bit;
         }
         y = (bus->stereo & bit) ? bus->y[t] : 0;
+        if (pon) {                    /* after the voices, before the inserts: the track is stereo from here */
+            mctx_t px0;
+            px0.c = c;
+            px0.t = t;
+            if (!y)
+                y = bus->y[t] ? bus->y[t] : B->wr;
+            m->post_live[t] = (uint8_t)(pe->run(m->post_mem[t], x, y, n, tget, &px0) != 0);
+            fm += pe->pm;
+        }
         if (ins)
             pre = fm_maxf(peak1(x, n), y ? peak1(y, n) : 0.0f);
         for (s = 0; s < 2u; s++) {

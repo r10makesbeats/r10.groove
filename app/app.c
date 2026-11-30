@@ -31,6 +31,7 @@ typedef char grv_prj_in_data[FMAP_PRJ_BASE >= PLAT_DATA_LO && FMAP_PRJ_END <= FM
 typedef char grv_pre_in_xdata1[FMAP_PRE_BASE >= PLAT_XDATA1_LO && FMAP_PRE_END <= PLAT_XDATA1_HI ? 1 : -1];
 typedef char grv_store_above[FMAP_STORE_LO == 0xDC000u ? 1 : -1];   /* (app.h APP_STORE_MAP's lowest object) */
 typedef char grv_nav_slots[NAV_PRJ_SLOTS == FMAP_PRJ_SLOTS ? 1 : -1];
+typedef char grv_pre_banks[PRESET_BANKS == FMAP_PRE_SLOTS ? 1 : -1];   /* a bank for every engine but MIDI */
 
 static settings_t set;
 static uint8_t grv_set_saved;                /* the settings record in the flash matches set */
@@ -146,8 +147,9 @@ static int grv_load(uint32_t slot)
 
 static const preset_bank_t *grv_bank(uint32_t engine)   /* a user preset bank, in place in the flash */
 {
-    const preset_bank_t *b = (const preset_bank_t *)(const void *)jstore_data(&grv_pre_js, engine);
-    return jstore_size(&grv_pre_js, engine) == (int)sizeof *b && preset_bank_valid(b, engine) ? b : 0;
+    int k = preset_bank_of(engine);
+    const preset_bank_t *b = k >= 0 ? (const preset_bank_t *)(const void *)jstore_data(&grv_pre_js, (uint32_t)k) : 0;
+    return b && jstore_size(&grv_pre_js, (uint32_t)k) == (int)sizeof *b && preset_bank_valid(b, engine) ? b : 0;
 }
 
 static void grv_store_refresh(void)
@@ -411,7 +413,7 @@ static void grv_preset_save(uint32_t slot)
     const preset_bank_t *cur = grv_bank(eng);
     if (!grv_stopped("TO SAVE"))
         return;
-    if (slot >= preset_user_slots(eng))
+    if (slot >= preset_user_slots(eng) || preset_bank_of(eng) < 0)
         return;
     if (cur)
         grv_pbank = *cur;
@@ -421,7 +423,7 @@ static void grv_preset_save(uint32_t slot)
         preset_capture_kit(&prj, prj.trk[nav.track].kit, nav.name, &grv_pbank.u.kit[slot]);
     else
         preset_capture_sound(&prj, nav.track, nav.name, &grv_pbank.u.snd[slot]);
-    if (jstore_save(&grv_pre_js, eng, &grv_pbank, sizeof grv_pbank)) {
+    if (jstore_save(&grv_pre_js, (uint32_t)preset_bank_of(eng), &grv_pbank, sizeof grv_pbank)) {
         app_say("SAVE", "FAILED");
         return;
     }
@@ -496,6 +498,14 @@ static void copy8(char *d, const char *s)
 {
     uint32_t i;
     for (i = 0; i < 7u && s && s[i]; i++)
+        d[i] = s[i];
+    d[i] = 0;
+}
+
+static void copy10(char *d, const char *s)   /* (an engine's full name: ENSEMBLE is 8) */
+{
+    uint32_t i;
+    for (i = 0; i < 9u && s && s[i]; i++)
         d[i] = s[i];
     d[i] = 0;
 }
@@ -638,7 +648,7 @@ static void grv_view_main(screen_view_t *v)
                 l->notes[i] = 0;
         } else {
             param_sel_t sel = project_sel(&prj, t, 0);
-            copy8(m->u.snd.eng, ENG[prj.trk[t].engine % ENG_COUNT]);
+            copy10(m->u.snd.eng, ENG[prj.trk[t].engine % ENG_COUNT]);
             for (i = 0; i < PRESET_NAME && nav.preset_name[t][i]; i++)
                 m->u.snd.preset[i] = nav.preset_name[t][i];
             for (i = 0; i < 16u; i++) {
@@ -788,7 +798,13 @@ static void view(screen_view_t *v)
     }
     /* head */
     v->head.track = (int16_t)nav.track;
-    copy8(v->head.engine, ENG[prj.trk[nav.track].engine % ENG_COUNT]);
+    {   /* the head's room: 7 characters (a longer name, ENSEMBLE, by its short one) */
+        const char *e = ENG[prj.trk[nav.track].engine % ENG_COUNT];
+        uint32_t len = 0;
+        while (e[len])
+            len++;
+        copy8(v->head.engine, len > 7u ? GRV_ENG3[prj.trk[nav.track].engine % ENG_COUNT] : e);
+    }
     if (prj.trk[nav.track].engine != ENG_MIDI && prj.trk[nav.track].route != ROUTE_MIDI) {
         uint32_t r = vpool_rate(&core.seq, nav.track, nav.track, 0);   /* lowered: a tag, the engine's short name */
         if (r) {
@@ -957,7 +973,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "prj_used"))        /* a bit per project slot that holds a save */
         *got = (int)jstore_used(&grv_prj_js);
     else if (!strcmp(what, "pre_used"))        /* a bit per engine with a user preset bank */
-        *got = (int)jstore_used(&grv_pre_js);
+        *got = (int)jstore_used(&grv_pre_js);   /* (a bit per bank: preset_bank_of, engine ids up to MIDI's) */
     else if (!strcmp(what, "count"))           /* a count-in's beats left (0: none) */
         *got = (int32_t)core_count_beat(&core);
     else if (!strcmp(what, "clickhits"))       /* metronome clicks begun since boot */

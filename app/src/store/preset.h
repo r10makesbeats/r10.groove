@@ -8,7 +8,7 @@
  *
  * Each engine browses its factory presets (const tables, store/factory.c) then its user bank: one bank per engine
  * (the KIT's holds kits), PRESET_USER sounds or KIT_USER kits, saved whole into its slot of the preset store
- * (store/flash_map.h). A user bank read from the flash is checked (preset_bank_valid) and every value applied is
+ * (store/flash_map.h, preset_bank_of). A user bank read from the flash is checked (preset_bank_valid) and every value applied is
  * clamped to its parameter's range, so a bad bank can't put a voice out of range. Pure: no platform calls. */
 #pragma once
 #include <stdint.h>
@@ -22,7 +22,9 @@
 #define KIT_FACTORY 4u
 #define PBANK_MAGIC 0x4B4E4250u       /* "PBNK" */
 #define PBANK_VERSION 1u
-#define PRESET_ENGINES 7u             /* engine ids 0..6 have presets (ENG_KIT's are kits); MIDI has none */
+/* every engine id but MIDI has presets and a user bank (ENG_KIT's are kits): engines 0..6 in banks 0..6, 8..15 in
+ * 7..14 (store/flash_map.h FMAP_PRE_SLOTS; slice 3's four engines get theirs by appending their ids) */
+#define PRESET_BANKS 15u
 
 typedef struct {
     char name[PRESET_NAME];           /* upper case, unused bytes 0; name[0] == 0: an empty slot */
@@ -66,6 +68,7 @@ extern const factory_sound_t FACTORY_SOUNDS[];
 extern const uint32_t FACTORY_SOUNDS_N;
 extern const factory_kit_t FACTORY_KITS[KIT_FACTORY];
 
+int preset_bank_of(uint32_t engine);  /* the engine's slot in the preset store, -1: none (MIDI, an unknown id) */
 void preset_bank_init(preset_bank_t *b, uint32_t engine);
 int preset_bank_valid(const preset_bank_t *b, uint32_t engine);   /* (b may be 0: not valid) */
 uint32_t preset_user_slots(uint32_t engine);                      /* PRESET_USER, KIT_USER for the KIT, 0 MIDI */

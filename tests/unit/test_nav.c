@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
+#include <string.h>
 #include "t.h"
 #include "fixture.h"
 #include "engines/kit.h"
@@ -256,10 +257,23 @@ void test_nav(void)
     /* the engine: a third KIT is refused */
     nav_turn(&N, EN_ALGO, 4);
     CHECK(N.track == 4u && F_core.sel_track == 4u);
-    nav_turn(&N, EN_K3, -4);                           /* FM2 -> KIT */
+    nav_turn(&N, EN_K3, 2);                            /* the grouped list's order: FM2 -> STRINGS -> ENSEMBLE */
+    CHECK(F_prj.trk[4].engine == ENG_ENSEMBLE);
+    {
+        nav_pick_t pk;
+        uint32_t i, heads = 0;
+        nav_pick(&N, &pk);
+        CHECK(pk.n == NAV_PICK_ROWS && !strcmp(pk.item[pk.sel], "ENSEMBLE"));
+        for (i = 0; i < pk.n; i++)
+            heads += pk.group[i][0] != 0;
+        CHECK(heads >= 2u);                            /* (SYNTH, ORCH: headings over their engines) */
+    }
+    nav_turn(&N, EN_K3, -4);                           /* ENSEMBLE -> STRINGS FM2 VA MALLETS */
+    CHECK(F_prj.trk[4].engine == ENG_MALLETS);
+    nav_turn(&N, EN_K3, -12);                          /* -> KIT (the list's first) */
     CHECK(F_prj.trk[4].engine == ENG_KIT);
     nav_turn(&N, EN_ALGO, 1);
-    nav_turn(&N, EN_K3, -5);
+    nav_turn(&N, EN_K3, -12);
     CHECK(F_prj.trk[5].engine == ENG_STRINGS && N.msg_new);   /* (refused: it stays) */
 
     /* play mode on a melodic track: notes on the keys, in key */

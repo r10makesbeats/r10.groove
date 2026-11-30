@@ -124,6 +124,27 @@ static void test_jstore(void)
             i |= FL[FMAP_PRE_BASE - FL_BASE + k * 0x1000u + j] ^ 0xFFu;
     }
     CHECK(i == 0u);
+    /* the preset store grew from slice 6A's 8 regions (7 banks) to 16 (15) in place: what the old one saved is found
+     * by the new one (the same base, magic, head), and the map stays where it was pinned */
+    CHECK(FMAP_PRE_BASE == 0xE5000u && FMAP_PRE_REGIONS == 16u && FMAP_PRE_SLOTS == 15u && FMAP_PRE_END == 0xF5000u);
+    for (k = 0; k < FMAP_PRE_REGIONS * 0x1000u; k++)
+        FL[FMAP_PRE_BASE - FL_BASE + k] = 0xFFu;
+    jstore_init(&S, &FLASH, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION, FMAP_PRE_ROOM - JSTORE_HEAD, 8u, 7u);
+    jstore_scan(&S);
+    for (k = 0; k < 7u; k++) {
+        a[0] = (uint8_t)(0x40u + k);
+        CHECK(jstore_save(&S, k, a, 4) == 0);
+    }
+    a[0] = 0x55u;
+    CHECK(jstore_save(&S, 3, a, 4) == 0);   /* (a newer copy of bank 3, in the old store's spare region) */
+    jstore_init(&S, &FLASH, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION, FMAP_PRE_ROOM - JSTORE_HEAD,
+                FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+    jstore_scan(&S);
+    CHECK(jstore_used(&S) == 0x7Fu);
+    for (k = 0; k < 7u; k++)
+        CHECK(jstore_size(&S, k) == 4 && jstore_data(&S, k)[0] == (k == 3u ? 0x55u : 0x40u + k));
+    a[0] = 0x66u;
+    CHECK(jstore_save(&S, 14, a, 4) == 0 && jstore_data(&S, 14)[0] == 0x66u && jstore_data(&S, 3)[0] == 0x55u);
     CHECK(jstore_crc32(0, (const uint8_t *)"123456789", 9) == 0xCBF43926u);   /* the standard check value */
 }
 

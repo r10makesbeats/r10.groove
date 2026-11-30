@@ -17,6 +17,10 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/kit.h"
+#include "engines/sub.h"
+#include "engines/organ.h"
+#include "engines/mallets.h"
+#include "engines/ensemble.h"
 
 typedef struct { int16_t p[PID_COUNT]; } rctx_t;
 static int32_t rget(const void *c, uint32_t pid) { return ((const rctx_t *)c)->p[pid & 127u]; }
@@ -41,7 +45,7 @@ static uint32_t rrender(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t r
     engine_control_fn ctl = engine_control(eng);
     engine_note_t n;
     n.note = (uint8_t)note, n.vel = 100, n.accent = 0, n.kit = (uint8_t)kit, n.lane = 0;
-    n.rsv[0] = n.rsv[1] = n.rsv[2] = 0;
+    n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = rget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
     ops->note_on(st, &n);
@@ -111,6 +115,24 @@ static void test_tune(void)
         {ENG_STRINGS, STRINGS_PARAMS, STR_NPARAMS, 57,
          {{STR_MODE, STR_PLUCKED}, {STR_VIB, 0}, {STR_ENSEM, 0}, {-1, 0}}, 5.0, "STRINGS plucked"},
         {ENG_BRASS, BRASS_PARAMS, BR_NPARAMS, 57, {{BR_VIB, 0}, {BR_ENSEM, 0}, {-1, 0}, {-1, 0}}, 3.0, "BRASS"},
+        {ENG_SUB, SUB_PARAMS, SUB_NPARAMS, 45, {{SUB_CLICK, 0}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "SUB"},
+        {ENG_SUB, SUB_PARAMS, SUB_NPARAMS, 45, {{SUB_WAVE, 100}, {SUB_HARM, 60}, {SUB_CLICK, 0}, {-1, 0}}, 3.0,
+         "SUB square"},
+        {ENG_ORGAN, ORGAN_PARAMS, ORGAN_NPARAMS, 57,
+         {{ORGAN_DB16, 0}, {ORGAN_DB513, 0}, {ORGAN_LEAK, 0}, {ORGAN_CLICK, 0}}, 3.0, "ORGAN 8'"},
+        {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_MARIMBA}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "MALLETS marimba"},
+        {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_VIBES}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "MALLETS vibes"},
+        {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_KALIMBA}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "MALLETS kalimba"},
+        {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_STEELPAN}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "MALLETS pan"},
+        {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_GLOCK}, {MAL_HARD, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "MALLETS glock"},
+        {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_XYLO}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "MALLETS xylo"},
+        {ENG_ENSEMBLE, ENSEMBLE_PARAMS, ENS_NPARAMS, 57, {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "ENSEMBLE"},
     };
     uint32_t i, r, k;
     rctx_t c;

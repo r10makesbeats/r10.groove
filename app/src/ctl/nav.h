@@ -29,7 +29,8 @@
  *   GLO page     MIX, TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
  *                COUNT-IN), CLICK (CLICK LEVEL), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
- *                LIMITER. A list of more than 3 choices (an insert's TYPE, grouped) shows as a picklist while turned */
+ *                LIMITER. A list of more than 3 choices (an insert's TYPE and the track's ENGINE, grouped) shows as a
+ *                picklist while turned */
 #pragma once
 #include <stdint.h>
 #include "../core/core.h"
@@ -69,9 +70,10 @@ typedef struct {
 /* the lights: bright, the middle level (plat_lights_mid), dim; LED_PLAY_GREEN (bit NB) in btn: PLAY green */
 typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav_leds_t;
 #define NAV_PICK_ROWS 6u
+enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE };   /* nav_t.pick_grouped: whose grouped list */
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
     char title[8];
-    char item[NAV_PICK_ROWS][8], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
+    char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
     uint8_t n, sel;                   /* rows shown (0: no list), the chosen one */
 } nav_pick_t;
 
@@ -109,7 +111,7 @@ typedef struct {
     uint8_t fx_held, fx_used;         /* FX is down; a key or a turn made it the punch-in layer, not a tap */
     uint16_t pin_keys;                /* the white keys holding a punch-in (each lets its own go) */
     uint8_t pick_left;                /* frames the picklist stays up */
-    uint8_t pick_grouped;             /* it is an insert's TYPE (grouped) */
+    uint8_t pick_grouped;             /* NAV_PICK_*: an insert's TYPE or the ENGINE (grouped), else plain */
     int16_t pick_val;
     const param_def_t *pick_def;
 } nav_t;
@@ -134,3 +136,5 @@ void nav_target_text(const nav_t *n, char *o);  /* the punch-ins' target: MASTER
 /* an insert type's place in the grouped list, and back (fx/fx.h ids are stored: the list order is the UI's) */
 uint32_t nav_fx_order(uint32_t type);
 uint32_t nav_fx_at(uint32_t pos);
+uint32_t nav_eng_order(uint32_t engine);   /* the ENGINE picklist's order (the ids are stored, not this) */
+uint32_t nav_eng_at(uint32_t pos);

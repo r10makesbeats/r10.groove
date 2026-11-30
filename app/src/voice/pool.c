@@ -5,23 +5,30 @@
 #include "../engines/bass.h"
 #include "../engines/keys.h"
 #include "../engines/strings.h"
+#include "../engines/sub.h"
+#include "../engines/organ.h"
 #include "fastmath.h"
 
 /* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: VA and FM2 hold a 4-note chord;
- * BASS has a string each. Costs: a voice with the filter bypassed, per mille of one device core (an estimate);
- * the filter on adds VPOOL_FILTER_PM */
-const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0};
-const uint16_t VPOOL_COST_PM[ENG_COUNT] = {31, 44, 33, 28, 69, 44, 33, 0};   /* the dearest model: STRINGS plucked,
-                                                                                * KEYS reed */
-/* the models' own (tools/bench.sh, docs/DESIGN.md § CPU budget): KEYS by KEYS_MODEL, STRINGS by STR_MODE */
+ * BASS has a string each; SUB 4 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
+ * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
+const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
+                                      4, 8, 6, 6};
+const uint16_t VPOOL_COST_PM[ENG_COUNT] = {31, 44, 33, 28, 69, 44, 33, 0, 50, 42, 18, 21};   /* the dearest model:
+                                                * STRINGS plucked, KEYS reed, ORGAN with a drawbar above 2' out, SUB
+                                                * with all on re-struck (a lone voice: its track's share in it) */
+/* the models' own (tools/bench.sh, docs/DESIGN.md § CPU budget): KEYS by KEYS_MODEL, STRINGS by STR_MODE, ORGAN by
+ * its top drawbar (up to 2': the recurrence stops at harmonic 8 of f / 2) */
 static const uint8_t KEYS_PM[KEYS_MODELS] = {27, 33, 31, 20};   /* TINE REED CLAV TOY */
 static const uint8_t STR_PM[2] = {51, 69};                      /* BOWED PLUCKED */
+#define ORGAN_LOW_PM 27u                                        /* no 1 3/5', 1 1/3' or 1' out */
 
 /* a voice's cost at 22 / 11 kHz, % of its full rate's, by engine (tools/bench.sh, docs/DESIGN.md § CPU budget: the
  * engine and the chain at the rate, the set's interpolator shared out; STRINGS and KEYS by their dearest model's) */
 const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES] = {
     {100, 67, 45}, {100, 73, 57}, {100, 69, 46}, {100, 76, 56}, {100, 66, 47}, {100, 68, 51}, {100, 74, 56},
-    {100, 100, 100}};   /* (VA: GRIT's, a hair over CLEAN's) */
+    {100, 100, 100}, {100, 87, 75}, {100, 65, 41}, {100, 75, 54}, {100, 81, 62}};   /* (VA: GRIT's, a hair over
+                                                                                        * CLEAN's) */
 
 uint32_t vpool_rate(const seq_t *s, uint32_t t, uint32_t lane, uint32_t *grit)
 {
@@ -50,6 +57,11 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
         m = seq_value(s, t, lane, PID_ENGINE + STR_MODE);
         return m >= 0 && m < 2 ? STR_PM[m] : VPOOL_COST_PM[ENG_STRINGS];
     }
+    if (engine == ENG_ORGAN)
+        return seq_value(s, t, lane, PID_ENGINE + ORGAN_DB135) > 0 || seq_value(s, t, lane, PID_ENGINE + ORGAN_DB113) > 0
+                       || seq_value(s, t, lane, PID_ENGINE + ORGAN_DB1) > 0
+                   ? VPOOL_COST_PM[ENG_ORGAN]
+                   : ORGAN_LOW_PM;
     return VPOOL_COST_PM[engine < ENG_COUNT ? engine : 0];
 }
 
@@ -220,7 +232,7 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     n->accent = v->accent;
     n->kit = v->kit;
     n->lane = (uint8_t)(v->kit ? (v->lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS : 0u);
-    n->rsv[0] = n->rsv[1] = n->rsv[2] = 0;
+    n->legato = ENGINE_LEGATO_NONE, n->rsv[0] = n->rsv[1] = 0;
     n->get = ctx_get;
     n->getf = ctx_getf;
     n->ctx = x;
@@ -372,19 +384,54 @@ static uint32_t victim(const vpool_t *p, uint32_t mask, int track, int lane)
     return best;
 }
 
-/* BASS legato: the track's newest held BASS voice, when its GLIDE is up; GROOVE_VOICES: none */
-static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane)
+/* a track's voice cap at a note: its engine's, SUB by its MODE (one voice but in POLY) */
+static uint32_t cap_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
 {
-    uint32_t i, best = GROOVE_VOICES;
-    if (seq_value(p->seq, t, lane, PID_ENGINE + BASS_GLIDE) <= 0)
+    if (engine == ENG_SUB && seq_value(p->seq, t, lane, PID_ENGINE + SUB_MODE) != SUB_POLY)
+        return 1u;
+    return VPOOL_CAP[engine < ENG_COUNT ? engine : 0];
+}
+
+/* legato (engines/engine.h ENGINE_LEGATO_*): how a new note on the lane takes the track's sounding voice. BASS with
+ * its GLIDE up and SUB LEGATO slide the newest held one (SLIDE); SUB RETRIG takes the newest sounding one, held or
+ * releasing (RETRIG: a new attack from the pitch it had). GROOVE_VOICES: none (a fresh voice) */
+static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t engine,
+                             uint32_t *how)
+{
+    uint32_t i, best = GROOVE_VOICES, held = 1;
+    if (engine == ENG_BASS) {
+        if (seq_value(p->seq, t, lane, PID_ENGINE + BASS_GLIDE) <= 0)
+            return GROOVE_VOICES;
+        *how = ENGINE_LEGATO_SLIDE;
+    } else if (engine == ENG_SUB) {
+        int32_t m = seq_value(p->seq, t, lane, PID_ENGINE + SUB_MODE);
+        if (m == SUB_POLY)
+            return GROOVE_VOICES;
+        *how = m == SUB_RETRIG ? ENGINE_LEGATO_RETRIG : ENGINE_LEGATO_SLIDE;
+        held = m != SUB_RETRIG;
+    } else {
         return GROOVE_VOICES;
+    }
     for (i = 0; i < GROOVE_VOICES; i++) {
         const vc_voice_t *v = &p->v[i];
-        if ((mask >> i & 1u) && v->on && v->gate && v->track == t && v->engine == ENG_BASS && !v->kit
-            && (best == GROOVE_VOICES || v->age > p->v[best].age))
+        if ((mask >> i & 1u) && v->on && (v->gate || !held) && !v->choke && v->track == t && v->engine == engine
+            && !v->kit && (best == GROOVE_VOICES || v->age > p->v[best].age))
             best = i;
     }
     return best;
+}
+
+/* a fresh voice's legato: HELD when another note of the track is held and has begun to sound (its amp has risen:
+ * the notes of one chord come in one frame, before any of them renders), else NONE */
+static uint32_t held_on(const vpool_t *p, uint32_t mask, uint32_t t)
+{
+    uint32_t i;
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        const vc_voice_t *v = &p->v[i];
+        if ((mask >> i & 1u) && v->on && v->gate && !v->kit && v->track == t && v->amp > 0.0f)
+            return ENGINE_LEGATO_HELD;
+    }
+    return ENGINE_LEGATO_NONE;
 }
 
 /* a kit hit fades out the sound's own ringing hit (one drum struck again), and the track's voices in its model's
@@ -402,10 +449,22 @@ static void choke(vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t
     }
 }
 
+/* RETRIG and ONE SHOT LFOs restart on a note of the track */
+static void lfo_retrig(vpool_t *p, uint32_t t)
+{
+    uint32_t i;
+    for (i = 0; i < VPOOL_LFOS; i++) {
+        uint32_t b = PID_LFO1 + 8u * i;
+        uint32_t mode = (uint32_t)seq_value(p->seq, t, t, b + CH_MODE);
+        if (mode == LFO_RETRIG || mode == LFO_ONESHOT)
+            lfo_restart(&p->lfo[t][i], (float)seq_value(p->seq, t, t, b + CH_PHASE) * 0.01f);
+    }
+}
+
 void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent)
 {
     const project_t *P = p->seq->prj;
-    uint32_t engine = P->trk[t & 7u].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0, gi, mask;
+    uint32_t engine = P->trk[t & 7u].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0, gi, mask, how = 0, leg;
     int kit = lane >= GROOVE_TRACKS;
     vc_grp_t *G;
     vc_voice_t *v;
@@ -417,13 +476,21 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     G = &p->g[gi];
     mask = G->mask;
     ensure_tick(p, gi);
-    if (engine == ENG_BASS && !kit && (pick = legato_voice(p, mask, t, lane)) < GROOVE_VOICES) {
+    if (!kit && engine < ENG_COUNT && (pick = legato_voice(p, mask, t, lane, engine, &how)) < GROOVE_VOICES) {
         v = &p->v[pick];              /* legato: the same voice, its state kept: the engine slides */
         v->note = (uint8_t)note;
         v->vel = (uint8_t)(vel > 127u ? 127u : vel);
         v->accent = (uint8_t)(accent != 0u);
         v->age = ++G->vage;
+        if (how == ENGINE_LEGATO_RETRIG) {   /* a new attack: the envelopes again, from their level (no click) */
+            v->gate = 1;
+            env_start(&v->aenv);
+            env_start(&v->fenv);
+            lfo_retrig(p, t);
+            p->lc[lane % GROOVE_LANES].stamp = 0;
+        }
         engine_note(v, &en, &x, p);
+        en.legato = (uint8_t)how;
         engine_ops(engine)->note_on(v->st, &en);
         return;
     }
@@ -439,7 +506,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         }
     if (kit && ns >= VPOOL_PER_SOUND)
         pick = victim(p, mask, (int)t, (int)lane);
-    else if (n >= VPOOL_CAP[engine < ENG_COUNT ? engine : 0])
+    else if (n >= cap_of(p, t, lane, engine))
         pick = victim(p, mask, (int)t, -1);
     for (i = 0; i < GROOVE_VOICES && pick == GROOVE_VOICES; i++)
         if ((mask >> i & 1u) && !p->v[i].on)
@@ -448,6 +515,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         pick = victim(p, mask, -1, -1);
     if (pick == GROOVE_VOICES)        /* (a group with no voice: vpool_split does not leave one with notes so) */
         return;
+    leg = kit ? ENGINE_LEGATO_NONE : held_on(p, mask, t);
     v = &p->v[pick];
     tl = v->tl;
     tr = v->tr;
@@ -487,16 +555,12 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     }
     v->cpm = (uint8_t)rate_pm(full_pm(p->seq, t, lane, engine), engine, v->rsh);
     v->age = ++G->vage;
-    for (i = 0; i < VPOOL_LFOS; i++) {   /* RETRIG and ONE SHOT LFOs restart on a note of the track */
-        uint32_t b = PID_LFO1 + 8u * i;
-        uint32_t mode = (uint32_t)seq_value(p->seq, t, t, b + CH_MODE);
-        if (mode == LFO_RETRIG || mode == LFO_ONESHOT)
-            lfo_restart(&p->lfo[t][i], (float)seq_value(p->seq, t, t, b + CH_PHASE) * 0.01f);
-    }
+    lfo_retrig(p, t);
     p->lc[lane % GROOVE_LANES].stamp = 0;   /* the trig's locks: read again */
     env_start(&v->aenv);
     env_start(&v->fenv);
     engine_note(v, &en, &x, p);
+    en.legato = (uint8_t)leg;
     engine_ops(engine)->note_on(v->st, &en);
     control(p, G->tick, v, GROOVE_CTL - G->pos, 1);
 }
@@ -974,7 +1038,8 @@ void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
 }
 
 /* engines whose voices share state across tracks (a class bit each): such tracks render in one group */
-static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u};
+static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u,
+                                             0u, 0u, 32u, 0u};   /* (MALLETS: its tremolo motor's phase) */
 
 static uint32_t eng_class(uint32_t e) { return e < ENG_COUNT ? ENG_CLASS[e] : 0u; }
 

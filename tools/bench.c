@@ -15,6 +15,10 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/keys.h"
+#include "engines/sub.h"
+#include "engines/organ.h"
+#include "engines/mallets.h"
+#include "engines/ensemble.h"
 
 void fe_bench(uint32_t blocks);
 
@@ -358,6 +362,104 @@ static void s_busy_worst(void)
     busy_notes();
 }
 
+/* the slice-2 engines on track 4: SUB (one voice held; the worst re-struck in RETRIG), ORGAN chords (the default
+ * registration, every drawbar out with percussion, leakage, click and the scanner), MALLETS (4 struck every 186 ms
+ * per model), ENSEMBLE (a held 4-note chord, its ensemble on) */
+static void eng3(uint32_t e) { core_set_engine(&core, 3, e); }
+static void a_t3(void)
+{
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+        seq_live(&core.seq, 3, 3, 48u + 5u * i, 0);
+    hold(3, 4);
+}
+static void s_sub(void)
+{
+    eng3(ENG_SUB);
+    seq_live(&core.seq, 3, 3, 36, 100);
+}
+static void a_sub(void)
+{
+    seq_live(&core.seq, 3, 3, 36u + (bnote % 7u), 0);
+    seq_live(&core.seq, 3, 3, 36u + (++bnote % 7u), 110);
+}
+static void s_sub_worst(void)
+{
+    eng3(ENG_SUB);
+    set(3, PID_ENGINE + SUB_MODE, SUB_RETRIG);
+    set(3, PID_ENGINE + SUB_WAVE, 100);
+    set(3, PID_ENGINE + SUB_HARM, 60);
+    set(3, PID_ENGINE + SUB_DRIVE, 60);
+    set(3, PID_ENGINE + SUB_CLICK, 100);
+    set(3, PID_ENGINE + SUB_GLIDE, 40);
+    seq_live(&core.seq, 3, 3, 36, 100);
+}
+static void s_organ(void)
+{
+    eng3(ENG_ORGAN);
+    hold(3, 4);
+}
+static void s_organ_full(void)
+{
+    uint32_t i;
+    eng3(ENG_ORGAN);
+    for (i = 0; i < ORGAN_DRAWBARS; i++)
+        set(3, PID_ENGINE + ORGAN_DB16 + i, 8);
+    set(3, PID_ENGINE + ORGAN_LEAK, 100);
+    set(3, PID_ENGINE + ORGAN_PERC, ORGAN_PERC_3RD);
+    set(3, PID_ENGINE + ORGAN_CLICK, 100);
+    set(3, PID_ENGINE + ORGAN_VIB, ORGAN_VIB_C3);
+    hold(3, 8);
+}
+static uint32_t mal_model;
+static void s_mallets(void)
+{
+    eng3(ENG_MALLETS);
+    set(3, PID_ENGINE + MAL_MODEL, (int32_t)mal_model);
+    set(3, PID_ENGINE + MAL_TREM, 40);
+    hold(3, 4);
+}
+static void s_marimba(void) { mal_model = MAL_MARIMBA, s_mallets(); }
+static void s_vibes(void) { mal_model = MAL_VIBES, s_mallets(); }
+static void s_kalimba(void) { mal_model = MAL_KALIMBA, s_mallets(); }
+static void s_pan(void) { mal_model = MAL_STEELPAN, s_mallets(); }
+static void s_glock(void) { mal_model = MAL_GLOCK, s_mallets(); }
+static void s_xylo(void) { mal_model = MAL_XYLO, s_mallets(); }
+static void s_ensemble(void)
+{
+    eng3(ENG_ENSEMBLE);
+    set(3, PID_ENGINE + ENS_DEPTH, 100);
+    hold(3, 4);
+}
+
+/* the post hooks alone (a track's, a block): ORGAN's scanner at C3, ENSEMBLE's ensemble at full depth */
+static int16_t post_p[16];
+static float post_get(const void *ctx, uint32_t pid) { (void)ctx; return (float)post_p[pid & 15u]; }
+static uint32_t post_mem[ENGINE_POST_BYTES / 4u];
+static const engine_post_t *post_hook;
+static void run_post(void)
+{
+    static float x[GROOVE_BLOCK], y[GROOVE_BLOCK];
+    uint32_t b, i, r = 1u;
+    post_hook->reset(post_mem);
+    for (b = 0; b < BLOCKS; b++) {
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            r = r * 1664525u + 1013904223u;
+            x[i] = (float)(int32_t)r * (0.3f / 2147483648.0f);
+        }
+        post_hook->run(post_mem, x, y, GROOVE_BLOCK, post_get, 0);
+    }
+}
+static double post_pct(uint32_t engine, const param_def_t *tab, uint32_t n, uint32_t pid, int32_t v, double fe)
+{
+    uint32_t i;
+    for (i = 0; i < 16u; i++)
+        post_p[i] = (int16_t)(i < n ? tab[i].def : 0);
+    post_p[pid] = (int16_t)v;
+    post_hook = engine_post(engine);
+    return best(run_post) / BLOCKS / fe * ANALOG_DEVICE_PCT;
+}
+
 int main(void)
 {
     static const struct { const char *name; void (*fn)(void), (*again)(void); } S[] = {
@@ -378,6 +480,17 @@ int main(void)
         {"STRINGS bowed, held", s_bowed, 0},
         {"STRINGS plucked, re-plucked every 186 ms", s_plucked, a_plucked},
         {"BRASS (trumpet), held", s_brass, 0},
+        {"SUB, one held", s_sub, 0},
+        {"SUB worst (RETRIG every 186 ms, all on)", s_sub_worst, a_sub},
+        {"ORGAN default, 4 held", s_organ, 0},
+        {"ORGAN full (all bars, perc, leak, C3), 8", s_organ_full, 0},
+        {"MALLETS marimba, 4 struck every 186 ms", s_marimba, a_t3},
+        {"MALLETS vibes, 4 struck every 186 ms", s_vibes, a_t3},
+        {"MALLETS kalimba, 4 struck every 186 ms", s_kalimba, a_t3},
+        {"MALLETS steel pan, 4 struck every 186 ms", s_pan, a_t3},
+        {"MALLETS glock, 4 struck every 186 ms", s_glock, a_t3},
+        {"MALLETS xylo, 4 struck every 186 ms", s_xylo, a_t3},
+        {"ENSEMBLE, 4 held (+ its post / 4)", s_ensemble, 0},
     };
     double fe = best(run_fe) / (8.0 * BLOCKS), base;
     unsigned i;
@@ -412,8 +525,15 @@ int main(void)
             {"STRINGS bowed", s_bowed, 0},
             {"STRINGS plucked", s_plucked, a_plucked},
             {"BRASS (trumpet)", s_brass, 0},
+            {"SUB worst", s_sub_worst, a_sub},
+            {"ORGAN full", s_organ_full, 0},
+            {"MALLETS vibes", s_vibes, a_t3},
+            {"ENSEMBLE (+ its post / 4: full rate)", s_ensemble, 0},
         };
         double sum[3] = {0.0, 0.0, 0.0};
+        printf("the post hooks, a track (engines/engine.h engine_post_t): ORGAN scanner C3 %.2f %%, ENSEMBLE depth 100 "
+               "%.2f %%\n", post_pct(ENG_ORGAN, ORGAN_PARAMS, ORGAN_NPARAMS, ORGAN_VIB, ORGAN_VIB_C3, fe),
+               post_pct(ENG_ENSEMBLE, ENSEMBLE_PARAMS, ENS_NPARAMS, ENS_DEPTH, 100, fe));
         printf("the lo-fi rate: %% of a core a voice at 44 / 22 / 11 kHz CLEAN (the factors against 44)\n");
         for (i = 0; i < sizeof R / sizeof R[0]; i++) {
             double v[3];

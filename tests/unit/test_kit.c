@@ -43,7 +43,7 @@ static kstat_t krun(const kctx_t *c, uint8_t vel, uint8_t accent)
     kstat_t s = {0.0f, 0, 0, 0, 0};
     uint32_t peak_at = 0;
     n.note = 0, n.vel = vel, n.accent = accent, n.kit = 1, n.lane = 0;
-    n.rsv[0] = n.rsv[1] = n.rsv[2] = 0;
+    n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = kget;
     n.getf = 0;
     n.ctx = c;

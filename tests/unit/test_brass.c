@@ -39,7 +39,7 @@ static engine_note_t brnote(const bctx_t *c, uint8_t note, uint8_t vel)
 {
     engine_note_t n;
     n.note = note, n.vel = vel, n.accent = 1, n.kit = 0, n.lane = 0;
-    n.rsv[0] = n.rsv[1] = n.rsv[2] = 0;
+    n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = bget;
     n.getf = 0;
     n.ctx = c;

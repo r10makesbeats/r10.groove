@@ -11,7 +11,8 @@ int main(void)
         {"pattern", test_pattern}, {"project", test_project}, {"seq", test_seq}, {"core", test_core}, {"nav", test_nav},
         /* kit after suites that render kit hits (core, voice): kit_seed_reset keeps it independent of the order */
         {"voice", test_voice}, {"kit", test_kit}, {"bass", test_bass},
-        {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass}, {"store", test_store},
+        {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass},
+        {"sub", test_sub}, {"organ", test_organ}, {"mallets", test_mallets}, {"ensemble", test_ensemble}, {"store", test_store},
         {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}, {"rate", test_rate}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {

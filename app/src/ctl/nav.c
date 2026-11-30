@@ -210,6 +210,23 @@ uint32_t nav_fx_order(uint32_t type)
     return 0;
 }
 
+/* the grouped list of the engines (ids are stored: this order is the UI's only; slice 3 adds WAVETABLE after FM2,
+ * FLUTE and CHOIR after BRASS, TEXTURE before MIDI) */
+static const uint8_t ENG_ORDER[ENG_COUNT] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_KEYS, ENG_ORGAN, ENG_MALLETS, ENG_VA,
+                                             ENG_FM2, ENG_STRINGS, ENG_ENSEMBLE, ENG_BRASS, ENG_MIDI};
+static const char *const ENG_GROUPS[ENG_COUNT] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "SYNTH",
+                                                  "SYNTH", "ORCH", "ORCH", "ORCH", "OTHER"};
+
+uint32_t nav_eng_at(uint32_t pos) { return ENG_ORDER[pos < ENG_COUNT ? pos : 0u]; }
+uint32_t nav_eng_order(uint32_t engine)
+{
+    uint32_t i;
+    for (i = 0; i < ENG_COUNT; i++)
+        if (ENG_ORDER[i] == engine)
+            return i;
+    return 0;
+}
+
 static int32_t step_type(int32_t type, int32_t det)
 {
     int32_t pos = (int32_t)nav_fx_order((uint32_t)type) + det;
@@ -252,6 +269,11 @@ static const char *const CLICK_NAMES[CK_COUNT] = {"OFF", "REC ONLY", "ALWAYS"};
 static const param_def_t QUANT_DEF = {"QUANT", 0, QG_COUNT - 1, QG_16, PF_ENUM, PC_LIN, 0, PF_NOLOCK, QUANT_NAMES,
                                       0.0f, 0.0f};
 
+/* ENGINE is a track value, not a parameter: this only lends it the grouped picklist */
+static const param_def_t ENGINE_DEF = {"ENGINE", 0, ENG_COUNT - 1, ENG_KIT, PF_ENUM, PC_LIN, 0, PF_NOLOCK, ENG_NAMES,
+                                       0.0f, 0.0f};
+
+/* grouped: NAV_PICK_FX (an insert's TYPE) or NAV_PICK_ENGINE, in their lists' order with headings; 0 the plain list */
 static void pick_show(nav_t *n, const param_def_t *d, int32_t v, int grouped)
 {
     if (d->fmt != PF_ENUM || d->max - d->min < 3 || !d->labels)
@@ -273,7 +295,7 @@ static void turn_fxg(nav_t *n, uint32_t id, int32_t det)
         int32_t t = step_type(*v, det);
         if (t != *v)
             core_set_insert(n->c, GROOVE_TRACKS, g - FXG_MINS1, (uint32_t)t);
-        pick_show(n, d, t, 1);
+        pick_show(n, d, t, NAV_PICK_FX);
         return;
     }
     *v = (int16_t)params_step(d, *v, det);
@@ -681,7 +703,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 else
                     copy_txt(v, "GLB", 8);
                 break;
-            case TV_ENGINE: copy_txt(v, ENG_NAMES[t->engine < ENG_COUNT ? t->engine : 0], 8); break;
+            case TV_ENGINE: copy_txt(v, ENG_NAMES[t->engine < ENG_COUNT ? t->engine : 0], 10); break;
             case TV_ROUTE: copy_txt(v, t->route == ROUTE_MIDI || t->engine == ENG_MIDI ? "MIDI" : "INT", 8); break;
             default: params_int_text(t->chan + 1, v); break;
             }
@@ -848,7 +870,7 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         int32_t t = step_type(base_of(n, id), det);
         if (t != base_of(n, id))
             core_set_insert(c, n->track, id == PID_INS2, (uint32_t)t);
-        pick_show(n, d, t, 1);
+        pick_show(n, d, t, NAV_PICK_FX);
         return;
     }
     {
@@ -888,8 +910,8 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
         p->trk[n->track].swing = (uint8_t)(x == 49 ? 0 : x);
         break;
     }
-    case TV_ENGINE: {
-        int32_t e = clampi(t->engine + det, 0, ENG_COUNT - 1);
+    case TV_ENGINE: {                 /* in the grouped list's order (more than 3 choices: the picklist) */
+        int32_t e = (int32_t)nav_eng_at((uint32_t)clampi((int32_t)nav_eng_order(t->engine) + det, 0, ENG_COUNT - 1));
         if (e != t->engine && core_set_engine(c, n->track, (uint32_t)e))
             say(n, "2 KITS MAX", "");
         else if (e != t->engine || n->preset_idx[n->track] != 0xFF) {
@@ -897,6 +919,7 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
             n->preset_name[n->track][0] = 0;
         }
         n->sound[n->track] = 0;
+        pick_show(n, &ENGINE_DEF, t->engine, NAV_PICK_ENGINE);
         break;
     }
     case TV_ROUTE:
@@ -1456,17 +1479,26 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
         return;
     copy_txt(o->title, d->name, sizeof o->title);
     cnt = d->max - d->min + 1;
-    sel = n->pick_grouped ? (int32_t)nav_fx_order((uint32_t)n->pick_val) : n->pick_val - d->min;
+    sel = n->pick_grouped == NAV_PICK_FX       ? (int32_t)nav_fx_order((uint32_t)n->pick_val)
+          : n->pick_grouped == NAV_PICK_ENGINE ? (int32_t)nav_eng_order((uint32_t)n->pick_val)
+                                               : n->pick_val - d->min;
     first = sel - (int32_t)NAV_PICK_ROWS / 2;
     first = first > cnt - (int32_t)NAV_PICK_ROWS ? cnt - (int32_t)NAV_PICK_ROWS : first;
     first = first < 0 ? 0 : first;
     for (i = 0; i < (int32_t)NAV_PICK_ROWS && first + i < cnt; i++) {
-        int32_t at = first + i, v = n->pick_grouped ? (int32_t)nav_fx_at((uint32_t)at) : d->min + at;
+        int32_t at = first + i, v = d->min + at;
+        const char *const *grp = 0;
+        if (n->pick_grouped == NAV_PICK_FX) {
+            v = (int32_t)nav_fx_at((uint32_t)at);
+            grp = FX_GROUPS;
+        } else if (n->pick_grouped == NAV_PICK_ENGINE) {
+            v = (int32_t)nav_eng_at((uint32_t)at);
+            grp = ENG_GROUPS;
+        }
         copy_txt(o->item[i], d->labels[v - d->min], sizeof o->item[i]);
         o->group[i][0] = 0;
-        if (n->pick_grouped && (i == 0 || FX_GROUPS[at][0] != FX_GROUPS[at - 1][0]
-                                || FX_GROUPS[at][1] != FX_GROUPS[at - 1][1]))
-            copy_txt(o->group[i], FX_GROUPS[at], sizeof o->group[i]);
+        if (grp && (i == 0 || grp[at][0] != grp[at - 1][0] || grp[at][1] != grp[at - 1][1]))
+            copy_txt(o->group[i], grp[at], sizeof o->group[i]);
         if (at == sel)
             o->sel = (uint8_t)i;
     }

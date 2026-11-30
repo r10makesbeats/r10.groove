@@ -39,10 +39,21 @@ typedef enum {
     ENG_BRASS,                       /* modelled trumpet / horn / trombone */
     ENG_KEYS,                        /* tine and reed electric pianos, clav-like keys */
     ENG_MIDI,                        /* no sound: the track's notes go out over USB and BLE MIDI */
+    ENG_SUB,                         /* 8: a tonal sub bass (sine .. rounded square, pitch drop, glide, click) */
+    ENG_ORGAN,                       /* 9: a drawbar tonewheel organ (9 drawbars, percussion, scanner vibrato) */
+    ENG_MALLETS,                     /* 10: modal struck bars and tines (marimba .. xylophone) */
+    ENG_ENSEMBLE,                    /* 11: a divide-down string-machine pad with its three-phase ensemble */
+    /* 12..15 are taken (append here, in this order): FLUTE, CHOIR, WAVETABLE, TEXTURE */
     ENG_COUNT
 } engine_id_t;
 
-#define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI"}
+/* engine ids stay below 16: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS), and the preset
+ * store has a bank for each of them but MIDI (store/flash_map.h FMAP_PRE_BANKS) */
+#define ENGINE_IDS 16u
+typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
+
+#define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
+                      "ENSEMBLE"}
 
 /* the kit's drum models (a kit sound's MODEL), stored in projects: append only */
 typedef enum {
@@ -62,10 +73,18 @@ extern const uint8_t DRUM_CHOKE[DRUM_COUNT];
 #define ENGINE_RATES 3u              /* voice rates: GROOVE_SR >> rsh, rsh 0..2 (44.1, 22.05, 11.03 kHz) */
 #define ENGINE_CTL(rsh) (GROOVE_CTL >> (rsh))   /* a control tick in a voice's frames at its rate */
 
+/* engine_note_t.legato: how the note came (voice/pool.c sets it). NONE a fresh voice (zeroed state), no other note of
+ * the track sounding through its attack; HELD a fresh voice while another note of the track is held and past its
+ * start (a legato group's later note: an organ's single-trigger percussion skips it; the notes of one chord all
+ * come as NONE); SLIDE the voice that sounds, its state kept, moved to the new note (no new attack: BASS with GLIDE,
+ * SUB LEGATO); RETRIG the voice that sounds, its state kept, a new attack from the pitch it had (SUB RETRIG: the
+ * glide from the last note; the chain's envelopes restart from their level) */
+enum { ENGINE_LEGATO_NONE, ENGINE_LEGATO_HELD, ENGINE_LEGATO_SLIDE, ENGINE_LEGATO_RETRIG };
+
 typedef struct {
     uint8_t note, vel, accent;
     uint8_t kit, lane;                /* a kit sound (lane: which, 0..10), else a melodic note */
-    uint8_t rsv[3];
+    uint8_t legato, rsv[2];           /* ENGINE_LEGATO_* */
     int32_t (*get)(const void *ctx, uint32_t pid);   /* a parameter's value for this note (locks applied) */
     const void *ctx;
     float (*getf)(const void *ctx, uint32_t pid);    /* the same unrounded (LFO moves between raw steps) */
@@ -88,4 +107,24 @@ typedef void (*engine_control_fn)(void *voice, const engine_note_t *n);
 
 const engine_ops_t *engine_ops(uint32_t engine);   /* never NULL (an unknown id: the test voice) */
 engine_control_fn engine_control(uint32_t engine);   /* the engine's control hook (above), NULL: none */
+
+/* The post hook (optional, per track, after the voices: docs/DESIGN.md § Engines): an engine whose sound needs one
+ * process over the track's sum rather than one per voice (ENSEMBLE's three-phase ensemble, ORGAN's scanner vibrato)
+ * gives one. The mix (core/mix.c mix_end, the first core, once a block, before the track's inserts) runs it on the
+ * track's mono voice sum at the full rate (ENGINE_SR[0]: the pool has brought lowered voices back up): x holds n
+ * frames (n <= GROOVE_BLOCK) in, and comes back as the left channel; y (n frames, written whole) the right. mem is
+ * the track's ENGINE_POST_BYTES (word aligned, the pool: MIX_MEM_BYTES has one per track), state and line in one;
+ * reset makes it silent (boot, a load, the track's engine changed to this one). get reads the track's live value
+ * of a parameter id (the base or the track lane's lock, plus the LFOs: the control rate, once a block), ctx its
+ * context. run returns 1 while it still sounds: once the voices have stopped the mix keeps calling it with x zeroed
+ * until it returns 0 (its tail). pm: its cost, per mille of one core, a track (tools/bench.sh). No allocation, no
+ * locks, bounded work; float only, the same rules as render */
+#define ENGINE_POST_BYTES 576u
+typedef float (*engine_getf_fn)(const void *ctx, uint32_t pid);
+typedef struct {
+    void (*reset)(void *mem);
+    int (*run)(void *mem, float *x, float *y, uint32_t n, engine_getf_fn get, const void *ctx);
+    uint16_t pm;
+} engine_post_t;
+const engine_post_t *engine_post(uint32_t engine);   /* NULL: the engine has none */
 void engine_register_params(void);                 /* every engine's parameter tables into the registry */

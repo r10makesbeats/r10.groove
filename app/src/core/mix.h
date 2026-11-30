@@ -4,7 +4,7 @@
  *
  *   voices ──> track t's mono buffer (a kit track's pair once a panned sound plays; a kit sound's own sends go
  *              straight to the buses)
- *   track t ─> INSERT 1 ─> INSERT 2 (mono; from a slot that widens, CHORUS, stereo) ─> [PUNCH-IN, its target]
+ *   track t ─> [the engine's post hook: ENSEMBLE, ORGAN (engines/engine.h engine_post_t), stereo out] ─> INSERT 1 ─> INSERT 2 (mono; from a slot that widens, CHORUS, stereo) ─> [PUNCH-IN, its target]
  *           ─> VOL x PAN ─┬─> the master sum
  *                         ├─> x SEND A ─> the DELAY bus
  *                         └─> x SEND B ─> the REVERB bus
@@ -28,7 +28,10 @@
 #include "../voice/pool.h"
 
 #define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 16 tracks' and the master's 2 */
-#define MIX_MEM_BYTES (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
+/* the FX lines, then each track's engine post-process block (engines/engine.h ENGINE_POST_BYTES: ENSEMBLE's
+ * ensemble line, ORGAN's scanner; 8 x 576 B) */
+#define MIX_POST_OFFSET (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
+#define MIX_MEM_BYTES (MIX_POST_OFFSET + GROOVE_TRACKS * ENGINE_POST_BYTES)
 #define MIX_BASE_PM 9u                /* the empty machine (seq + pool tick), per mille (docs/DESIGN.md § CPU) */
 #define MIX_CORE_PM 850u              /* a core's estimate over it: the governor sheds that core's released voices (the
                                        * estimate reads low for the dearest settings: docs/DESIGN.md § CPU budget) */
@@ -55,6 +58,9 @@ typedef struct {
     float g[GROOVE_TRACKS][4];        /* the gains reached at the last block's end: L R, send A, send B */
     uint16_t idle[2];                 /* blocks each send bus has been silent */
     uint8_t pin_tgt, rsv[3];          /* the punch-ins' target this block (0 the master, 1..8 a track) */
+    void *post_mem[GROOVE_TRACKS];    /* each track's ENGINE_POST_BYTES (NULL: not attached) */
+    uint8_t post_eng[GROOVE_TRACKS];  /* the engine whose post state a block holds (another: reset first); 0xFF none */
+    uint8_t post_live[GROOVE_TRACKS]; /* the post still sounds (its tail runs on after the voices) */
     /* step FX (render) */
     uint32_t lane_on;                 /* punch-ins the lane engaged */
     int32_t lane_left[FXP_COUNT];     /* frames from this block's start to each one's release */

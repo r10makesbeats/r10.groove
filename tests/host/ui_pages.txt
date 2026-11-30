@@ -149,3 +149,36 @@ spin K3 1
 wait 100
 expect pick 0
 shot glo_lofi_grit.png
+# the ENGINE choice (GLO's TRACK bank, track 7): the grouped picklist, then each new engine's SEL page (after the
+# rest: their times kept)
+spin ALGO 4
+wait 40
+expect track 6
+spin SELECT -1
+spin K3 -8
+wait 60
+expect pick 6
+shot pick_engine.png
+wait 1700
+tap SEL
+wait 100
+shot sel_sub.png
+tap GLO
+spin K3 2
+wait 1700
+tap SEL
+wait 100
+shot sel_organ.png
+tap GLO
+spin K3 1
+wait 1700
+tap SEL
+wait 100
+shot sel_mallets.png
+tap GLO
+spin K3 4
+wait 1700
+tap SEL
+wait 100
+shot sel_ensemble.png
+expect cv_cuts 0

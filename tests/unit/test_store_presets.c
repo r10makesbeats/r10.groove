@@ -56,8 +56,13 @@ static void test_factory_tables(void)
 {
     uint32_t e, i, j, k;
     fx_reset();
-    for (e = 0; e < PRESET_ENGINES; e++)
-        CHECK(preset_factory_count(e) == (e == ENG_KIT ? KIT_FACTORY : PRESET_FACTORY));
+    for (e = 0; e < ENG_COUNT; e++)
+        if (e != ENG_MIDI)
+            CHECK(preset_factory_count(e) == (e == ENG_KIT ? KIT_FACTORY : PRESET_FACTORY));
+    /* a bank for every engine id but MIDI, the first seven where slice 6A put them (saved banks survive) */
+    CHECK(preset_bank_of(ENG_KIT) == 0 && preset_bank_of(ENG_KEYS) == 6 && preset_bank_of(ENG_MIDI) == -1);
+    CHECK(preset_bank_of(ENG_SUB) == 7 && preset_bank_of(ENG_ENSEMBLE) == 10 && preset_bank_of(ENG_COUNT) == -1);
+    CHECK(preset_user_slots(ENG_ORGAN) == PRESET_USER && preset_user_slots(ENG_MIDI) == 0u);
     CHECK(preset_factory_count(ENG_MIDI) == 0u && preset_count(ENG_MIDI, 0) == 0u);
     for (i = 0; i < FACTORY_SOUNDS_N; i++) {
         const factory_sound_t *f = &FACTORY_SOUNDS[i];
@@ -91,17 +96,19 @@ static void test_factory_tables(void)
 static void test_factory_sound(void)
 {
     uint32_t e, i, t;
-    for (e = 1; e < PRESET_ENGINES; e++)
+    for (e = 1; e < ENG_COUNT; e++)
         for (i = 0; i < preset_factory_count(e); i++) {
             snd_preset_t sp;
             float on, tail, end;
             uint32_t note;
             fx_reset();
             t = track_of(e);
+            if (F_prj.trk[t].engine != e)     /* (an engine the default project has no track of: track 4 takes it) */
+                CHECK(core_set_engine(&F_core, t = 3u, e) == 0);
             CHECK(F_prj.trk[t].engine == e);
             CHECK(preset_get_sound(e, 0, i, &sp) == 0 && sp.engine == e);
             CHECK(preset_apply_sound(&F_prj, t, &sp) == 0);
-            note = e == ENG_BASS ? 40u : 57u;
+            note = e == ENG_BASS || e == ENG_SUB ? 40u : 57u;
             bad = 0;
             core_live(&F_core, t, 0, note, 100);
             on = render(26470);        /* 0.6 s held */

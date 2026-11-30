@@ -15,6 +15,15 @@ static void name_copy(char *d, const char *s)
         d[i] = 0;
 }
 
+int preset_bank_of(uint32_t engine)
+{
+    if (engine >= ENG_COUNT || engine == ENG_MIDI)
+        return -1;
+    return (int)(engine < ENG_MIDI ? engine : engine - 1u);   /* (the banks were laid out before MIDI's id) */
+}
+
+typedef char grv_banks_fit[ENGINE_IDS - 1u == PRESET_BANKS ? 1 : -1];
+
 void preset_bank_init(preset_bank_t *b, uint32_t engine)
 {
     uint8_t *p = (uint8_t *)b;
@@ -30,12 +39,12 @@ void preset_bank_init(preset_bank_t *b, uint32_t engine)
 int preset_bank_valid(const preset_bank_t *b, uint32_t engine)
 {
     return b && b->magic == PBANK_MAGIC && b->version == PBANK_VERSION && b->size == sizeof *b
-        && b->engine == engine && engine < PRESET_ENGINES;
+        && b->engine == engine && preset_bank_of(engine) >= 0;
 }
 
 uint32_t preset_user_slots(uint32_t engine)
 {
-    return engine == ENG_KIT ? KIT_USER : engine < PRESET_ENGINES ? PRESET_USER : 0u;
+    return engine == ENG_KIT ? KIT_USER : preset_bank_of(engine) >= 0 ? PRESET_USER : 0u;
 }
 
 const char *preset_user_name(const preset_bank_t *b, uint32_t engine, uint32_t slot)
@@ -67,7 +76,7 @@ static uint32_t user_used(uint32_t engine, const preset_bank_t *u, uint32_t belo
 
 uint32_t preset_count(uint32_t engine, const preset_bank_t *u)
 {
-    return engine < PRESET_ENGINES ? preset_factory_count(engine) + user_used(engine, u, PRESET_USER) : 0u;
+    return preset_bank_of(engine) >= 0 ? preset_factory_count(engine) + user_used(engine, u, PRESET_USER) : 0u;
 }
 
 uint32_t preset_index_of_user(uint32_t engine, const preset_bank_t *u, uint32_t slot)
@@ -136,7 +145,7 @@ int preset_get_sound(uint32_t engine, const preset_bank_t *u, uint32_t idx, snd_
 {
     uint32_t i, k = 0;
     int us;
-    if (engine == ENG_KIT || engine >= PRESET_ENGINES)
+    if (engine == ENG_KIT || preset_bank_of(engine) < 0)
         return -1;
     for (i = 0; i < FACTORY_SOUNDS_N; i++)
         if (FACTORY_SOUNDS[i].engine == engine && k++ == idx) {

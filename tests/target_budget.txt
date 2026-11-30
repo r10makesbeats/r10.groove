@@ -9,6 +9,11 @@
 2490	STRINGS, a voice
 521	BRASS, a voice
 779	KEYS, a voice
+668	SUB, a voice
+1604	ORGAN, a voice
+603	MALLETS, a voice
+66	ENSEMBLE, a voice
+528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
 10670	insert, stereo (every type's loops summed: the bound of all)
 7719	insert, mono (every type's loops summed)
 722	EQ3 kernel + COMP kernel (stereo)
@@ -16,4 +21,4 @@
 834	REVERB bus
 184	master (EQ, glue COMP, LIMITER)
 6763	punch-ins (every one's loops summed)
-492	the mix's faders, sends, meters, a track (the FX apart)
+573	the mix's faders, sends, meters, a track (the FX apart)

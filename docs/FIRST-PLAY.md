@@ -121,6 +121,21 @@ While FX is held the screen shows the 16 effects on their keys, the ones soundin
 - **SEL + SAVE**: name and save the track's sound (or kit) as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot; SAVE stores it.
 
+## More engines
+
+GLO's TRACK bank, K3 ENGINE: turn it for a grouped list (DRUMS: KIT; BASS: BASS, SUB; KEYS: KEYS, ORGAN, MALLETS;
+SYNTH: VA, FM2; ORCH: STRINGS, ENSEMBLE, BRASS; OTHER: MIDI). The track takes the engine's defaults; SEL + PRESETS
+then browses its 8 factory sounds.
+
+- **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
+  every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
+- **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh
+  chord, VIB for the scanner's vibrato and chorus.
+- **MALLETS:** marimba, vibes, kalimba, steel pan, glock and xylophone for lo-fi melodies; HARD is the mallet, RESON
+  the tube under the bar, TREM the vibes' motor.
+- **ENSEMBLE:** a 70s string machine for slow pads: VIOLIN / VIOLA / CELLO set the tone, DEPTH and RATE its lush
+  ensemble (the presets bring the slow swell).
+
 ## Lo-fi rate
 
 GLO's LO-FI bank (GLO, then SELECT to its third bank): K1 RATE plays the track's sound at 44, 22 or 11 kHz (GLB: the

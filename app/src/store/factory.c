@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The factory presets (read only, in the image): 8 sounds per sound engine and 4 kits, for hip hop. Each lists only
+/* The factory presets (read only, in the image): 8 sounds per sound engine (slice 3's engines append theirs here) and 4 kits, for hip hop. Each lists only
  * what differs from the registered defaults (the engines' tables, voice/chain.c, engines/kit_tables.c), as raw
  * values: an exponential knob's raw value is 127 * ln(v / lo) / ln(hi / lo) (AMP ENV DEC / REL: 1..20000 ms, so
  * 64 is about 150 ms, 77 400 ms, 89 1 s, 98 2 s; ATK: 0.5..10000 ms, 52 about 30 ms, 77 200 ms, 93 700 ms; CUTOFF
@@ -14,6 +14,10 @@
 #include "../engines/strings.h"
 #include "../engines/brass.h"
 #include "../engines/keys.h"
+#include "../engines/sub.h"
+#include "../engines/organ.h"
+#include "../engines/mallets.h"
+#include "../engines/ensemble.h"
 #include "../voice/chain.h"
 
 #define P(id, v) {(uint8_t)((id) + 1u), (int16_t)(v)}
@@ -134,6 +138,76 @@ const factory_sound_t FACTORY_SOUNDS[] = {
     {"MELLOW", ENG_KEYS, {E(KEYS_MODEL, KEYS_TINE), E(KEYS_TONE, 30), E(KEYS_BARK, 10), E(KEYS_HAMMER, 20),
                           E(KEYS_BELL, 20), E(KEYS_DECAY, 40), FLT(CH_CUTOFF, 84)}},
     {"REED TRM", ENG_KEYS, {E(KEYS_MODEL, KEYS_REED), E(KEYS_TREM, 50), E(KEYS_TONE, 35), E(KEYS_BARK, 30)}},
+    /* SUB: the tonal sub bass, played low (the track's notes sit around C2: OCT 0 plays them where they are) */
+    {"DEEP SUB", ENG_SUB, {E(SUB_HARM, 10), E(SUB_CLICK, 10), E(SUB_TONE, 70), AE(CH_REL, 70)}},
+    {"GLIDE", ENG_SUB, {E(SUB_GLIDE, 70), E(SUB_WAVE, 15), E(SUB_HARM, 30), E(SUB_CLICK, 15), AE(CH_REL, 66)}},
+    {"KNOCK", ENG_SUB, {E(SUB_MODE, SUB_RETRIG), E(SUB_DROP, 12), E(SUB_DTIME, 40), E(SUB_CLICK, 70),
+                        E(SUB_CTONE, 60), E(SUB_WAVE, 10), E(SUB_HARM, 25), AE(CH_DEC, 80), AE(CH_SUS, 40),
+                        AE(CH_REL, 68)}},
+    {"BOOM", ENG_SUB, {E(SUB_MODE, SUB_RETRIG), E(SUB_DROP, 7), E(SUB_DTIME, 95), E(SUB_HARM, 15), E(SUB_CLICK, 30),
+                       E(SUB_CTONE, 40), AE(CH_DEC, 92), AE(CH_SUS, 0), AE(CH_REL, 85)}},
+    {"ROUND SQ", ENG_SUB, {E(SUB_WAVE, 85), E(SUB_HARM, 0), E(SUB_TONE, 65), E(SUB_CLICK, 20)}},
+    {"WARM", ENG_SUB, {E(SUB_WAVE, 30), E(SUB_HARM, 30), E(SUB_DRIVE, 25), E(SUB_TONE, 80), E(SUB_GLIDE, 40)}},
+    {"POLY SUB", ENG_SUB, {E(SUB_MODE, SUB_POLY), E(SUB_WAVE, 50), E(SUB_HARM, 15), E(SUB_CLICK, 5), AE(CH_ATK, 40),
+                           AE(CH_REL, 80)}},
+    {"BRIGHT", ENG_SUB, {E(SUB_MODE, SUB_RETRIG), E(SUB_HARM, 85), E(SUB_WAVE, 25), E(SUB_TONE, 115),
+                         E(SUB_CLICK, 35), E(SUB_CTONE, 90), E(SUB_GLIDE, 30)}},
+    /* ORGAN: drawbar registrations (the defaults: 88 8000 000, PERC OFF, CLICK 35, LEAK 15, VIB C3); every sound
+     * with an organ's quick release and no velocity on the level (an organ has none) */
+    {"GOSPEL", ENG_ORGAN, {E(ORGAN_DB4, 8), E(ORGAN_DB1, 8), E(ORGAN_PERC, ORGAN_PERC_3RD), E(ORGAN_CLICK, 50),
+                           E(ORGAN_LEAK, 20), AE(CH_REL, 47), AE(CH_AVEL, 0)}},
+    {"JAZZ PRC", ENG_ORGAN, {E(ORGAN_PERC, ORGAN_PERC_3RD), E(ORGAN_PLVL, 75), E(ORGAN_VIB, ORGAN_VIB_C2),
+                             E(ORGAN_CLICK, 45), AE(CH_REL, 45), AE(CH_AVEL, 0)}},
+    {"SOUL BAR", ENG_ORGAN, {E(ORGAN_DB4, 8), E(ORGAN_CLICK, 55), E(ORGAN_LEAK, 25), AE(CH_REL, 47),
+                             AE(CH_AVEL, 0)}},
+    {"FULL", ENG_ORGAN, {E(ORGAN_DB4, 8), E(ORGAN_DB223, 8), E(ORGAN_DB2, 8), E(ORGAN_DB135, 8), E(ORGAN_DB113, 8),
+                         E(ORGAN_DB1, 8), E(ORGAN_VIB, ORGAN_VIB_V3), E(ORGAN_CLICK, 40), E(ORGAN_LEAK, 20),
+                         AE(CH_REL, 50), AE(CH_AVEL, 0)}},
+    {"MELLOW", ENG_ORGAN, {E(ORGAN_DB16, 0), E(ORGAN_DB513, 0), E(ORGAN_DB8, 5), E(ORGAN_DB4, 3), E(ORGAN_DB223, 2),
+                           E(ORGAN_VIB, ORGAN_VIB_C1), E(ORGAN_CLICK, 15), E(ORGAN_LEAK, 10), AE(CH_REL, 55),
+                           AE(CH_AVEL, 0)}},
+    {"SMOKY", ENG_ORGAN, {E(ORGAN_DB16, 6), E(ORGAN_DB513, 0), E(ORGAN_DB4, 4), E(ORGAN_VIB, ORGAN_VIB_C2),
+                          E(ORGAN_CLICK, 20), E(ORGAN_LEAK, 35), FLT(CH_CUTOFF, 96), AE(CH_REL, 52), AE(CH_AVEL, 0)}},
+    {"CHIME", ENG_ORGAN, {E(ORGAN_DB16, 0), E(ORGAN_DB513, 0), E(ORGAN_PERC, ORGAN_PERC_2ND),
+                          E(ORGAN_PDEC, ORGAN_PDEC_SLOW), E(ORGAN_PLVL, 80), E(ORGAN_VIB, ORGAN_VIB_OFF),
+                          E(ORGAN_CLICK, 30), AE(CH_REL, 60), AE(CH_AVEL, 0)}},
+    {"ORG BASS", ENG_ORGAN, {E(ORGAN_DB513, 0), E(ORGAN_OCT, -1), E(ORGAN_PERC, ORGAN_PERC_2ND), E(ORGAN_PLVL, 50),
+                             E(ORGAN_VIB, ORGAN_VIB_OFF), E(ORGAN_CLICK, 50), AE(CH_REL, 42), AE(CH_AVEL, 0)}},
+    /* MALLETS: struck bars and tines for lo-fi melodies (the chain's release long: the engine's DAMP and decays
+     * shape the note; AMP ENV REL 89 is about 1 s, DAMP raw 89 about 1 s, 104 2 s, 112 3 s) */
+    {"MARIMBA", ENG_MALLETS, {E(MAL_HARD, 30), E(MAL_POS, 15), E(MAL_RESON, 70), AE(CH_REL, 89)}},
+    {"LO VIBES", ENG_MALLETS, {E(MAL_MODEL, MAL_VIBES), E(MAL_HARD, 25), E(MAL_TREM, 45), E(MAL_TRATE, 55),
+                               E(MAL_RESON, 80), E(MAL_DECAY, 60), E(MAL_DAMP, 104), AE(CH_REL, 95),
+                               FLT(CH_CUTOFF, 86)}},
+    {"KALIMBA", ENG_MALLETS, {E(MAL_MODEL, MAL_KALIMBA), E(MAL_HARD, 55), E(MAL_RESON, 60), E(MAL_DECAY, 45),
+                              AE(CH_REL, 86)}},
+    {"SUN PAN", ENG_MALLETS, {E(MAL_MODEL, MAL_STEELPAN), E(MAL_HARD, 45), E(MAL_POS, 35), E(MAL_RESON, 70),
+                              E(MAL_DAMP, 100), AE(CH_REL, 92)}},
+    {"MUSICBOX", ENG_MALLETS, {E(MAL_MODEL, MAL_GLOCK), E(MAL_HARD, 60), E(MAL_POS, 40), E(MAL_DECAY, 40),
+                               E(MAL_RESON, 20), E(MAL_OCT, 1), E(MAL_DAMP, 110), AE(CH_REL, 95),
+                               FLT(CH_CUTOFF, 103)}},
+    {"XYLO", ENG_MALLETS, {E(MAL_MODEL, MAL_XYLO), E(MAL_HARD, 70), E(MAL_RESON, 60), AE(CH_REL, 80)}},
+    {"WOODY", ENG_MALLETS, {E(MAL_HARD, 10), E(MAL_POS, 5), E(MAL_RESON, 90), E(MAL_DECAY, 65), E(MAL_VEL, 40),
+                            AE(CH_REL, 95)}},
+    {"TREMBELL", ENG_MALLETS, {E(MAL_MODEL, MAL_VIBES), E(MAL_HARD, 55), E(MAL_TREM, 70), E(MAL_TRATE, 85),
+                               E(MAL_DECAY, 75), E(MAL_RESON, 60), E(MAL_DAMP, 112), AE(CH_REL, 98)}},
+    /* ENSEMBLE: the string machine's pads; the slow swell and release are the AMP ENV's (ATK raw 86 about 400 ms,
+     * 93 700 ms, 104 1.7 s; REL raw 88 1 s, 94 1.5 s, 100 2.5 s) */
+    {"STR MACH", ENG_ENSEMBLE, {E(ENS_VIOLIN, 80), E(ENS_VIOLA, 60), E(ENS_CELLO, 40), AE(CH_ATK, 86), AE(CH_REL, 92)}},
+    {"VIOLINS", ENG_ENSEMBLE, {E(ENS_VIOLIN, 100), E(ENS_VIOLA, 20), E(ENS_CELLO, 0), E(ENS_TONE, 70),
+                               AE(CH_ATK, 80), AE(CH_REL, 88)}},
+    {"CELLOS", ENG_ENSEMBLE, {E(ENS_VIOLIN, 0), E(ENS_VIOLA, 40), E(ENS_CELLO, 100), E(ENS_TONE, 40),
+                              E(ENS_BODY, 60), E(ENS_OCT, -1), AE(CH_ATK, 82), AE(CH_REL, 90)}},
+    {"LUSH", ENG_ENSEMBLE, {E(ENS_VIOLIN, 75), E(ENS_VIOLA, 60), E(ENS_CELLO, 50), E(ENS_DEPTH, 100),
+                            E(ENS_RATE, 90), AE(CH_ATK, 93), AE(CH_REL, 100)}},
+    {"DUSTY", ENG_ENSEMBLE, {E(ENS_CELLO, 50), E(ENS_TONE, 25), E(ENS_BODY, 70), E(ENS_DEPTH, 55),
+                             AE(CH_ATK, 88), AE(CH_REL, 94)}},
+    {"SWELL", ENG_ENSEMBLE, {E(ENS_VIOLA, 60), E(ENS_DEPTH, 85), E(ENS_RATE, 85), AE(CH_ATK, 104),
+                             AE(CH_REL, 102)}},
+    {"BRIGHT", ENG_ENSEMBLE, {E(ENS_VIOLIN, 100), E(ENS_VIOLA, 50), E(ENS_CELLO, 10), E(ENS_TONE, 85),
+                              E(ENS_DEPTH, 80), E(ENS_RATE, 110), AE(CH_ATK, 70), AE(CH_REL, 85)}},
+    {"STAB", ENG_ENSEMBLE, {E(ENS_TONE, 65), E(ENS_DEPTH, 60), AE(CH_ATK, 30), AE(CH_DEC, 64), AE(CH_SUS, 40),
+                            AE(CH_REL, 70)}},
 };
 const uint32_t FACTORY_SOUNDS_N = sizeof FACTORY_SOUNDS / sizeof FACTORY_SOUNDS[0];
 

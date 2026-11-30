@@ -49,7 +49,7 @@ typedef struct {                      /* the step grid */
 typedef struct {                      /* the main box (what does not move by itself) */
     uint8_t kind, page, bank, nbanks;
     union {
-        struct { char eng[8], preset[10], names[4][4][8]; uint8_t lo; } snd;
+        struct { char eng[10], preset[10], names[4][4][8]; uint8_t lo; } snd;
         struct { char names[11][8]; uint8_t sel; uint16_t trigs; } kit;
         struct { int16_t fc, reso, type, envamt, fe[6], ae[6]; } env;
         struct { uint8_t idx, shape, random, rsv; int16_t depth, phase; char dest[8]; } lfo;
@@ -392,7 +392,8 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"STEP", "STEP"},
     {"CHORD", "ARP"}};
 static const char *const GRV_KIT_BANKS[4] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS"};
-static const char *const GRV_ENG3[ENG_COUNT] = {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID"};
+static const char *const GRV_ENG3[ENG_COUNT] = {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG",
+                                                "MAL", "ENS"};
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
 static const char *const GRV_FXP[FXP_COUNT] = FXP_NAMES;
 

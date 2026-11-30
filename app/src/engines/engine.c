@@ -10,6 +10,10 @@
 #include "keys.h"
 #include "strings.h"
 #include "brass.h"
+#include "sub.h"
+#include "organ.h"
+#include "mallets.h"
+#include "ensemble.h"
 
 const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O HAT", "SHAKER", "LO TOM", "MD TOM",
                                             "HI TOM", "CONGA", "BONGO", "COWBEL", "CLAVE", "RIM", "TAMB", "TIMBAL",
@@ -31,7 +35,7 @@ void engine_note_rate(engine_note_t *n, uint32_t rsh)
     n->dt = ENGINE_DT[rsh];
 }
 
-/* every engine but MIDI (no sound); an unknown id plays the test voice */
+/* every engine but MIDI (no sound); an unknown id plays the test voice (slice 3's ids: append a case each) */
 const engine_ops_t *engine_ops(uint32_t engine)
 {
     switch (engine) {
@@ -49,6 +53,14 @@ const engine_ops_t *engine_ops(uint32_t engine)
         return &BRASS_OPS;
     case ENG_KEYS:
         return &KEYS_OPS;
+    case ENG_SUB:
+        return &SUB_OPS;
+    case ENG_ORGAN:
+        return &ORGAN_OPS;
+    case ENG_MALLETS:
+        return &MALLETS_OPS;
+    case ENG_ENSEMBLE:
+        return &ENSEMBLE_OPS;
     default:
         return &TESTVOICE_OPS;
     }
@@ -69,6 +81,26 @@ engine_control_fn engine_control(uint32_t engine)
         return brass_control;
     case ENG_KEYS:
         return keys_control;
+    case ENG_SUB:
+        return sub_control;
+    case ENG_ORGAN:
+        return organ_control;
+    case ENG_MALLETS:
+        return mallets_control;
+    case ENG_ENSEMBLE:
+        return ensemble_control;
+    default:
+        return 0;
+    }
+}
+
+const engine_post_t *engine_post(uint32_t engine)
+{
+    switch (engine) {
+    case ENG_ORGAN:
+        return &ORGAN_POST;
+    case ENG_ENSEMBLE:
+        return &ENSEMBLE_POST;
     default:
         return 0;
     }
@@ -86,4 +118,8 @@ void engine_register_params(void)
     strings_register();
     brass_register();
     keys_register();
+    sub_register();
+    organ_register();
+    mallets_register();
+    ensemble_register();
 }

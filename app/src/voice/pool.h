@@ -7,8 +7,11 @@
  * Stealing: in the track (or sound) at its cap, else in the pool when it is full: the oldest released voice, then
  * the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
  * A kit hit also fades out its own sound's previous hit (one drum struck again: the per-sound limit is then only
- * the fade's overlap). Legato on BASS (its GLIDE above 0 and its newest voice still held): the new note goes to that voice, not zeroed,
- * its envelopes running on, so the engine slides the string without a new pluck. Choke: a kit hit of a model in a
+ * the fade's overlap). Legato (engines/engine.h ENGINE_LEGATO_*): on BASS (its GLIDE above 0) and SUB LEGATO the new
+ * note goes to the track's newest held voice, not zeroed, its envelopes running on (SLIDE: the engine slides without a
+ * new attack); SUB RETRIG takes the newest sounding voice, held or releasing, and restarts its envelopes from their
+ * level (RETRIG: a new attack, the glide from the pitch it had). SUB holds one voice but in POLY. A fresh voice comes
+ * as HELD while another note of the track is held and sounding (ORGAN's single-trigger percussion). Choke: a kit hit of a model in a
  * choke group (engine.h DRUM_CHOKE: the closed and the open hat) fades the track's other voices of that group out
  * over VPOOL_CHOKE_MS.
  *
@@ -132,7 +135,8 @@ typedef struct {
 
 /* per-track voice caps by engine, and the estimated cost of a voice, its filter bypassed (per mille of one 360 MHz
  * core; the filter on adds about 28): VPOOL_COST_PM the engine's dearest model, vpool_voice_pm a note's own (KEYS
- * and STRINGS by the track's model / mode at the note, every other engine its VPOOL_COST_PM) */
+ * and STRINGS by the track's model / mode at the note, ORGAN by its top drawbar, every other engine its
+ * VPOOL_COST_PM). VPOOL_CAP[ENG_SUB] is its POLY cap (one voice in LEGATO, RETRIG) */
 extern const uint8_t VPOOL_CAP[ENG_COUNT];
 extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
 /* a voice's cost at 22 and 11 kHz by engine, % of its full-rate cost (the bench: the engine and the chain at that
@@ -168,7 +172,7 @@ void vpool_unsplit(vpool_t *p);
 void vpool_render_grp(vpool_t *p, uint32_t g, vpool_bus_t *b, uint32_t from, uint32_t n);
 void vpool_join(vpool_t *p);
 /* the units the split may not cut: a bit per engine class with state shared across its voices (the KIT's noise
- * seed, the BASS lines, the STRINGS and BRASS slots, the KEYS tremolo): unit[t] the lowest track of the tracks that
+ * seed, the BASS lines, the STRINGS and BRASS slots, the KEYS and MALLETS tremolos): unit[t] the lowest track of the tracks that
  * share one with track t (its engine's or a voice's still sounding there) */
 void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS]);
 #define VPOOL_CLASS_KIT 1u            /* cls: the unit holds kit voices (their own sends write the send buses) */
