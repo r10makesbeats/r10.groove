@@ -151,7 +151,7 @@ def bench(args):
     if t["flags"] & FLAG_BENCH:
         print("a bench is already running on the FM-1: wait for it to end.")
         return 2
-    print("stopped: starting the bench (the FM-1 is silent and ignores its panel until it ends, about 3 minutes)")
+    print("stopped: starting the bench (the FM-1 is silent and ignores its panel until it ends, about 6 minutes)")
     frames(inp)
     if args.core2:
         send(mido, out, BENCH, 1)     # (opt-in: the engines timed on the second core too)

@@ -961,7 +961,7 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
     {
         int32_t v = pstep(n, d, base_of(n, id), det);
         project_t *P = c->prj;
-        pick_show(n, d, v, 0);
+        pick_show(n, d, v, id == KP_MODEL ? NAV_PICK_DRUM : 0);   /* (MODEL: grouped by family, in id order) */
         if (id == KP_MODEL && v != base_of(n, id)) {   /* a new model: its own defaults, the mix kept */
             ksound_t *ks = &P->ks[P->trk[n->track].kit][n->sound[n->track]];
             int16_t keep[4];
@@ -1689,10 +1689,9 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             uint32_t f = pattern_step_c(p, lane, s)->flags;
             if (s == ph || (n->held >> i & 1u))
                 o->keys |= 1u << WHITE[i];     /* the playhead, the held steps: bright */
-            else if ((f & SF_TRIG) && (f & SF_LOCKS))
-                o->dim_keys |= 1u << WHITE[i]; /* a trig with p-locks: dim */
-            else if (f & SF_TRIG)
-                o->mid_keys |= 1u << WHITE[i]; /* a trig: lit (the middle level) */
+            else if (f & SF_TRIG)          /* a trig, with p-locks or not: lit (the middle level; the screen's step
+                                            * grid marks the locks) */
+                o->mid_keys |= 1u << WHITE[i];
         }
     }
     if (is_kit(n)) {                  /* the sounds: the selected one bright, the ones with trigs here dim */
@@ -1756,8 +1755,12 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
         }
         copy_txt(o->item[i], d->labels[v - d->min], sizeof o->item[i]);
         o->group[i][0] = 0;
-        if (grp && (i == 0 || grp[at][0] != grp[at - 1][0] || grp[at][1] != grp[at - 1][1]))
+        if (n->pick_grouped == NAV_PICK_DRUM) {   /* (in id order: each family's models appended together) */
+            if (i == 0 || drum_group((uint32_t)at) != drum_group((uint32_t)at - 1u))
+                copy_txt(o->group[i], DRUM_GROUP_NAMES[drum_group((uint32_t)at)], sizeof o->group[i]);
+        } else if (grp && (i == 0 || grp[at][0] != grp[at - 1][0] || grp[at][1] != grp[at - 1][1])) {
             copy_txt(o->group[i], grp[at], sizeof o->group[i]);
+        }
         if (at == sel)
             o->sel = (uint8_t)i;
     }

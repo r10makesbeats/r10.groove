@@ -68,7 +68,11 @@ static const char *const ENG[ENGINE_IDS] = ENGINE_NAMES;
 static const char *const DRUM[DRUM_COUNT] = {"kick", "snare", "clap", "closed hat", "open hat", "shaker", "low tom",
                                              "mid tom", "high tom", "conga", "bongo", "cowbell", "clave", "rim",
                                              "tambourine", "timbale", "guiro", "cabasa", "triangle", "woodblock",
-                                             "snap"};
+                                             "snap", "thump kick", "boom kick", "knock kick", "smack snare",
+                                             "hands clap", "tock rim", "thud tom", "clang bell", "clack", "rattle",
+                                             "tight hat", "loose hat", "wash cymbal", "zap kick", "bend tom",
+                                             "spark snare", "chip hat", "glass hat", "sheen cymbal", "skin kick",
+                                             "shell tom", "taut snare", "seeds", "edge rim", "bronze cymbal"};
 /* the export's drum notes (General MIDI percussion): the firmware's MIDI-out table (engines/engine.c DRUM_GM_NOTE)
  * but for the toms, spread over the usual three (41 / 45 / 48) */
 static uint32_t drum_note(uint32_t model)

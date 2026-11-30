@@ -96,8 +96,8 @@ void test_nav(void)
     CHECK((p->kit[0][1][6].flags & SF_TRIG) && (p->kit[0][1][6].flags & SF_LOCKS));
     CHECK(lock_value(p->lock[pattern_lock_find(p, kl + 1u, 6, PID_DRUM)]) == KIT_TABLES[DRUM_SNARE][0].def + 3);
     CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def);   /* the base did not move */
-    nav_leds(&N, &l);                  /* a trig with p-locks: dim; a plain trig: the middle level */
-    CHECK((l.dim_keys >> W[6] & 1u) && !(l.mid_keys >> W[6] & 1u) && (l.mid_keys >> W[4] & 1u));
+    nav_leds(&N, &l);                  /* a trig with p-locks lights as a plain trig: the middle level */
+    CHECK(!(l.dim_keys >> W[6] & 1u) && (l.mid_keys >> W[6] & 1u) && (l.mid_keys >> W[4] & 1u));
     /* without a held step: the base */
     nav_turn(&N, EN_K1, -2);
     CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def - 2);

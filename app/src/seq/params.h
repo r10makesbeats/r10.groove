@@ -39,7 +39,7 @@ enum { KP_MODEL = PID_KIT, KP_LEVEL, KP_PAN, KP_SEND_A, KP_SEND_B };
 enum { PG_ENGINE, PG_FILTER, PG_FENV, PG_AENV, PG_LFO1, PG_LFO2, PG_LFO3, PG_INS1, PG_INS2, PG_MIX, PG_TRACK,
        PG_DRUM, PG_KIT, PG_COUNT };
 enum { PK_NONE, PK_ENGINE, PK_FX, PK_DRUM };
-#define PARAM_KEYS 32u                /* engine, FX and drum-model ids below this */
+#define PARAM_KEYS 48u                /* engine, FX and drum-model ids below this (46 drum models) */
 
 enum { PF_INT, PF_PCT, PF_BIP, PF_PAN, PF_ENUM, PF_NOTE, PF_MS, PF_HZ, PF_ST, PF_ONOFF,
        PF_DEST };                     /* how it shows; PF_DEST: a parameter id (-1 OFF), the UI shows its name */

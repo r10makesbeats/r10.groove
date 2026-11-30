@@ -327,8 +327,9 @@ static inline float rstep(const ramp_t *r, float fn) { return (r->t - r->c) * fn
 typedef struct {
     ramp_t g, out, mix, tone, bias;
     float b0;                         /* soft(bias): taken off, the curve stays centred */
-    float hp[2], lp[2];
-    uint32_t mode;
+    float hp[2], hq[2], hc[2], lp[2]; /* the DC: its two one-poles (a chunk's rate), the value ramping to it; TONE */
+    float u1[2], x1[2];               /* the anti-aliasing's last input to the curve; the dry's last sample */
+    uint32_t mode, live;              /* live: those hold a real last sample (a fresh state takes the first one) */
 } sat_t;
 typedef struct {
     ramp_t g, ceil, mix;
@@ -355,6 +356,7 @@ typedef struct {
     float wow, flut, sat, hiss, age, mix;
     float pw, pf, rnd, rt, jit, d, dd;   /* wow, flutter phases; the drift, its target; jitter; the delay, its step */
     float lp1[2], lp2[2], hp[2], hh;  /* age's filters; the hiss's high-pass */
+    float su[2], sv[2];               /* SAT's anti-aliasing: the last input to the curve, the line's last sample */
     uint32_t w, cnt, rng;
 } tape_t;
 typedef struct {
@@ -569,46 +571,106 @@ static void recompute(fxi_t *f, int first)
 }
 
 /* ---- the processes: each core is written once, for 1 or 2 channels (st), and specialised twice -------------- */
-FXI_INL void sat_core(sat_t *a, float *l, float *r, uint32_t n, const int st, const int rp, const int tn)
+/* SAT's curve: fxu_soft, the low half bent sooner in TUBE (ng 1.6); Fs its antiderivative (continuous at 0) */
+static inline float sat_f(float u, float ng, float ing) { return u > 0.0f ? fxu_soft(u) : fxu_soft(u * ng) * ing; }
+static inline float sat_F(float u, float ng, float ing)
+{
+    return u > 0.0f ? fxu_soft_F(u) : fxu_soft_F(u * ng) * ing * ing;
+}
+/* the curve anti-aliased (fx_dsp.h fxu_soft_adaa): each half is the soft curve (the low one scaled by ng); a step
+ * inside one half's cubic, or past its knee, is inline; a knee or 0 crossed (a few samples a cycle) is a call */
+static __attribute__((noinline)) float sat_cross(float u0, float u1, float ng, float ing)
+{
+    float d = u1 - u0;
+    if (u0 >= 0.0f && u1 >= 0.0f)
+        return fxu_soft_knee(u0, u1);
+    if (u0 <= 0.0f && u1 <= 0.0f)
+        return fxu_soft_knee(u0 * ng, u1 * ng) * ing;
+    if (fm_fabsf(d) < 1e-3f)
+        return sat_f(0.5f * (u0 + u1), ng, ing);
+    return (sat_F(u1, ng, ing) - sat_F(u0, ng, ing)) / d;
+}
+FXI_INL float sat_adaa(float u0, float u1, float ng, float ing)
+{
+    float v0 = u0 > 0.0f ? u0 : u0 * ng, v1 = u1 > 0.0f ? u1 : u1 * ng;   /* (the low half bent sooner) */
+    if (v0 > -1.5f && v0 < 1.5f && v1 > -1.5f && v1 < 1.5f && (u0 > 0.0f) == (u1 > 0.0f)) {
+        float m = (v0 + v1) * (0.5f - 0.037037037f * (v0 * v0 + v1 * v1));
+        return u0 > 0.0f ? m : m * ing;
+    }
+    if (v0 >= 1.5f && v1 >= 1.5f)
+        return 1.0f;
+    if (v0 <= -1.5f && v1 <= -1.5f)
+        return -ing;
+    return sat_cross(u0, u1, ng, ing);
+}
+
+/* SAT: the curve anti-aliased (half a sample late: the dry too, so MIX does not comb), the bias's DC taken off (an
+ * 8 Hz two-pole low-pass on each 32-frame chunk's mean, its output ramped straight across the next chunk: no
+ * recursion a sample, no step; the second pole keeps the tone's own ripple out of it), TONE's tilt. Before 2026-11-29 the curve ran raw (a driven kick's harmonics folded back as
+ * metallic partials) and the DC came off in 32-frame steps (a staircase at 1.38 kHz) */
+FXI_INL void sat_core(sat_t *a, float *l, float *r, uint32_t n, const int st, const int rp, const int tn, const int tb)
 {
     float fn = 1.0f / (float)n, cdc = fxu_lpc(8.0f, SR / 32.0f), clp = fxu_lpc(900.0f, SR);
     float dg = rstep(&a->g, fn), dout = rstep(&a->out, fn), dmix = rstep(&a->mix, fn), dtone = rstep(&a->tone, fn);
     float dbias = rstep(&a->bias, fn), ng = a->mode == SAT_TUBE ? 1.6f : 1.0f, ing = 1.0f / ng;
     float g = a->g.c, out = a->out.c, mix = a->mix.c, tone = a->tone.c, bias = a->bias.c;
     float b0 = fxu_soft(a->bias.c), db0 = (fxu_soft(a->bias.t) - b0) * fn;
-    float h0 = a->hp[0], h1 = a->hp[1], q0 = a->lp[0], q1 = a->lp[1];
+    float h0 = a->hp[0], h1 = a->hp[1], k0 = a->hq[0], k1 = a->hq[1], c0 = a->hc[0], c1 = a->hc[1];
+    float q0 = a->lp[0], q1 = a->lp[1], ua, ub, xa, xb;
     uint32_t i, j, m;
+    if (!a->live && n) {              /* a fresh state: no step from silence into the first sample */
+        a->live = 1u;
+        a->u1[0] = g * l[0] + bias, a->u1[1] = g * r[0] + bias;
+        a->x1[0] = l[0], a->x1[1] = r[0];
+    }
+    ua = a->u1[0], ub = a->u1[1], xa = a->x1[0], xb = a->x1[1];
     for (i = 0; i < n; i += m) {
-        float s0 = 0.0f, s1 = 0.0f;   /* the chunk's sums: the bias's DC, followed every 32 frames */
+        float s0 = 0.0f, s1 = 0.0f, im, e0, e1;   /* the chunk's sums; the DC's ramp a frame */
         m = n - i < 32u ? n - i : 32u;
+        im = m == 32u ? (1.0f / 32.0f) : 1.0f / (float)m;
+        e0 = (k0 - c0) * im, e1 = (k1 - c1) * im;
         for (j = i; j < i + m; j++) {
-            float u0, y0;
+            float u0, y0, d0;
             if (rp)
                 g += dg, out += dout, mix += dmix, tone += dtone, bias += dbias, b0 += db0;
             u0 = g * l[j] + bias;
-            y0 = (u0 > 0.0f ? fxu_soft(u0) : fxu_soft(u0 * ng) * ing) - b0;   /* TUBE: the low half bends sooner */
+            y0 = (tb ? sat_adaa(ua, u0, ng, ing) : fxu_soft_adaa(ua, u0)) - b0;   /* (tb 0: TAPE, symmetric) */
+            ua = u0;
             s0 += y0;
-            y0 -= h0;
+            c0 += e0;
+            y0 -= c0;
             if (tn) {                 /* TONE: a tilt about 900 Hz (none at 0) */
                 q0 += clp * (y0 - q0) + FXU_DN;
                 y0 += tone * (y0 - q0);
             }
-            l[j] += mix * (out * y0 - l[j]);
+            d0 = 0.5f * (l[j] + xa);
+            xa = l[j];
+            l[j] = d0 + mix * (out * y0 - d0);
             if (st) {
-                float u1 = g * r[j] + bias, y1 = (u1 > 0.0f ? fxu_soft(u1) : fxu_soft(u1 * ng) * ing) - b0;
+                float u1 = g * r[j] + bias, y1 = (tb ? sat_adaa(ub, u1, ng, ing) : fxu_soft_adaa(ub, u1)) - b0, d1;
+                ub = u1;
                 s1 += y1;
-                y1 -= h1;
+                c1 += e1;
+                y1 -= c1;
                 if (tn) {
                     q1 += clp * (y1 - q1) + FXU_DN;
                     y1 += tone * (y1 - q1);
                 }
-                r[j] += mix * (out * y1 - r[j]);
+                d1 = 0.5f * (r[j] + xb);
+                xb = r[j];
+                r[j] = d1 + mix * (out * y1 - d1);
             }
         }
-        h0 += cdc * (s0 / (float)m - h0) + FXU_DN;
-        h1 += cdc * (s1 / (float)m - h1) + FXU_DN;
+        c0 = k0, c1 = k1;             /* (the ramp lands exactly) */
+        h0 += cdc * (s0 * im - h0) + FXU_DN;
+        h1 += cdc * (s1 * im - h1) + FXU_DN;
+        k0 += cdc * (h0 - k0) + FXU_DN;
+        k1 += cdc * (h1 - k1) + FXU_DN;
     }
-    a->hp[0] = fm_flush(h0), a->hp[1] = fm_flush(h1), a->lp[0] = fm_flush(q0), a->lp[1] = fm_flush(q1);
+    a->hp[0] = fm_flush(h0), a->hp[1] = fm_flush(h1), a->hq[0] = fm_flush(k0), a->hq[1] = fm_flush(k1);
+    a->hc[0] = fm_flush(c0), a->hc[1] = fm_flush(c1);
+    a->lp[0] = fm_flush(q0), a->lp[1] = fm_flush(q1);
+    a->u1[0] = ua, a->u1[1] = ub, a->x1[0] = xa, a->x1[1] = xb;
     a->g.c = a->g.t, a->out.c = a->out.t, a->mix.c = a->mix.t, a->tone.c = a->tone.t, a->bias.c = a->bias.t;
 }
 static int sat_steady(const sat_t *a)
@@ -616,6 +678,8 @@ static int sat_steady(const sat_t *a)
     return a->g.c == a->g.t && a->out.c == a->out.t && a->mix.c == a->mix.t && a->tone.c == a->tone.t &&
            a->bias.c == a->bias.t;
 }
+/* the steady paths: TONE on, or off and then by MODE (TAPE's symmetric curve folded in: the common case); a moving
+ * value takes the general one */
 static void p_sat(sat_t *a, float *l, float *r, uint32_t n)
 {
     int tn = a->tone.c != 0.0f || a->tone.t != 0.0f;
@@ -623,11 +687,13 @@ static void p_sat(sat_t *a, float *l, float *r, uint32_t n)
         if (a->mix.t == 0.0f)         /* fully dry: free (its filters rest) */
             return;
         if (tn)
-            sat_core(a, l, r, n, 1, 0, 1);
+            sat_core(a, l, r, n, 1, 0, 1, 1);
+        else if (a->mode == SAT_TUBE)
+            sat_core(a, l, r, n, 1, 0, 0, 1);
         else
-            sat_core(a, l, r, n, 1, 0, 0);
+            sat_core(a, l, r, n, 1, 0, 0, 0);
     } else {
-        sat_core(a, l, r, n, 1, 1, 1);
+        sat_core(a, l, r, n, 1, 1, 1, 1);
     }
 }
 static void p_sat1(sat_t *a, float *x, uint32_t n)
@@ -637,11 +703,13 @@ static void p_sat1(sat_t *a, float *x, uint32_t n)
         if (a->mix.t == 0.0f)
             return;
         if (tn)
-            sat_core(a, x, x, n, 0, 0, 1);
+            sat_core(a, x, x, n, 0, 0, 1, 1);
+        else if (a->mode == SAT_TUBE)
+            sat_core(a, x, x, n, 0, 0, 0, 1);
         else
-            sat_core(a, x, x, n, 0, 0, 0);
+            sat_core(a, x, x, n, 0, 0, 0, 0);
     } else {
-        sat_core(a, x, x, n, 0, 1, 1);
+        sat_core(a, x, x, n, 0, 1, 1, 1);
     }
 }
 
@@ -882,6 +950,7 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
     float clp = fxu_lpc(20000.0f * fm_exp2f(-3.0f * a->age), SR), chp = fxu_lpc(5.0f + 115.0f * a->age * a->age, SR);
     float hiss = a->hiss * 0.022f, d0 = a->d, dd = a->dd, hh = a->hh;
     float p0 = a->lp1[0], p1 = a->lp1[1], q0 = a->lp2[0], q1 = a->lp2[1], h0 = a->hp[0], h1 = a->hp[1];
+    float su0 = a->su[0], su1 = a->su[1], sv0 = a->sv[0], sv1 = a->sv[1];
     uint32_t i, rng = a->rng;
     for (i = 0; i < n; i++) {
         float pos, fr, v0, s0, dv0, w1 = 0.0f;
@@ -916,8 +985,12 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
         s0 = fxu_from16(m[i0]);
         v0 = s0 + fr * (fxu_from16(m[i1]) - s0);
         dv0 = fxu_from16(m[dry]);
-        if (sat > 0.0f)
-            v0 += sat * (fxu_soft(g * v0) * gc - v0);
+        if (sat > 0.0f) {             /* SAT anti-aliased (fx_dsp.h fxu_soft_adaa), the line half a sample late with it */
+            float u = g * v0, mid = 0.5f * (v0 + sv0);
+            sv0 = v0;
+            v0 = mid + sat * (fxu_soft_adaa(su0, u) * gc - mid);
+            su0 = u;
+        }
         if (hiss > 0.0f) {            /* the hiss: one draw, two halves */
             uint32_t z = fxu_rng(&rng);
             float w0 = (float)(int32_t)(z << 16) * (1.0f / 2147483648.0f);
@@ -931,8 +1004,12 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
             s0 = fxu_from16(m[i0 + 1u]);
             v1 = s0 + fr * (fxu_from16(m[i1 + 1u]) - s0);
             dv1 = fxu_from16(m[dry + 1u]);
-            if (sat > 0.0f)
-                v1 += sat * (fxu_soft(g * v1) * gc - v1);
+            if (sat > 0.0f) {
+                float u = g * v1, mid = 0.5f * (v1 + sv1);
+                sv1 = v1;
+                v1 = mid + sat * (fxu_soft_adaa(su1, u) * gc - mid);
+                su1 = u;
+            }
             v1 += w1;
             p1 += clp * (v1 - p1) + FXU_DN;
             q1 += clp * (p1 - q1) + FXU_DN;
@@ -948,6 +1025,7 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
     a->d = d0;
     a->dd = dd;
     a->hh = fm_flush(hh);
+    a->su[0] = su0, a->su[1] = su1, a->sv[0] = sv0, a->sv[1] = sv1;
     a->rng = rng;
     a->lp1[0] = fm_flush(p0), a->lp1[1] = fm_flush(p1), a->lp2[0] = fm_flush(q0), a->lp2[1] = fm_flush(q1);
     a->hp[0] = fm_flush(h0), a->hp[1] = fm_flush(h1);

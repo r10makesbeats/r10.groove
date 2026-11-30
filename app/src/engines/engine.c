@@ -21,12 +21,21 @@
 
 const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O HAT", "SHAKER", "LO TOM", "MD TOM",
                                             "HI TOM", "CONGA", "BONGO", "COWBEL", "CLAVE", "RIM", "TAMB", "TIMBAL",
-                                            "GUIRO", "CABASA", "TRIANG", "WOODBL", "SNAP"};
+                                            "GUIRO", "CABASA", "TRIANG", "WOODBL", "SNAP",
+                                            "THUMP", "BOOM", "KNOCK", "SMACK", "HANDS", "TOCK", "THUD", "CLANG",
+                                            "CLACK", "RATTLE", "TIGHT", "LOOSE", "WASH",
+                                            "ZAP", "BEND", "SPARK", "CHIP", "GLASS", "SHEEN",
+                                            "SKIN", "SHELL", "TAUT", "SEEDS", "EDGE", "BRONZE"};
+const char *const DRUM_GROUP_NAMES[DRUM_GROUPS] = {"CLASSIC", "ANALOG", "FM DRUM", "MODAL"};
 const uint8_t DRUM_GM_NOTE[DRUM_COUNT] = {36, 38, 39, 42, 46, 70, 45, 47, 50, 63, 60, 56, 75, 37, 54, 65, 73, 69, 81,
-                                          76, 39};
+                                          76, 39,
+                                          36, 35, 36, 38, 39, 37, 45, 56, 75, 70, 42, 46, 51,
+                                          36, 45, 40, 42, 46, 49,
+                                          35, 47, 38, 70, 37, 51};
 const uint8_t KIT_DEFAULT_MODELS[11] = {DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_LTOM,
                                         DRUM_MTOM, DRUM_HTOM, DRUM_RIM, DRUM_COWBELL, DRUM_SHAKER};
-const uint8_t DRUM_CHOKE[DRUM_COUNT] = {[DRUM_CHAT] = 1, [DRUM_OHAT] = 1};
+const uint8_t DRUM_CHOKE[DRUM_COUNT] = {[DRUM_CHAT] = 1, [DRUM_OHAT] = 1, [DRUM_TIGHT] = 1, [DRUM_LOOSE] = 1,
+                                        [DRUM_CHIP] = 1, [DRUM_GLASS] = 1};
 
 const float ENGINE_SR[ENGINE_RATES] = {GROOVE_SR, GROOVE_SR * 0.5f, GROOVE_SR * 0.25f};
 const float ENGINE_DT[ENGINE_RATES] = {1.0f / GROOVE_SR, 2.0f / GROOVE_SR, 4.0f / GROOVE_SR};

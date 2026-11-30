@@ -4,14 +4,9 @@
  * blocks only instability and runaway level. Defaults are a hip-hop kit: a deep round kick with a little knock, a
  * cracking snare with body, a wide clap, crisp hats. Exponential knobs have 128 steps (0..127); a default's raw value
  * is 127 * ln(def / lo) / ln(hi / lo). */
-#include "kit.h"
+#include "kit_voice.h"
 
-#define HZ(nm, d, lo, hi) {nm, 0, 127, d, PF_HZ, PC_EXP, 0, 0, 0, lo, hi}
-#define MS(nm, d, lo, hi) {nm, 0, 127, d, PF_MS, PC_EXP, 0, 0, 0, lo, hi}
-#define PCT(nm, d) {nm, 0, 100, d, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f}
-#define QX(nm, d, lo, hi) {nm, 0, 127, d, PF_PCT, PC_EXP, 0, 0, 0, lo, hi}   /* a filter's Q, shown as a % */
-#define ST(nm, mn, mx, d) {nm, mn, mx, d, PF_ST, PC_LIN, 0, 0, 0, (float)(mn), (float)(mx)}
-#define INT(nm, mn, mx, d) {nm, mn, mx, d, PF_INT, PC_LIN, 0, 0, 0, (float)(mn), (float)(mx)}
+typedef char grv_kit_keys[DRUM_COUNT <= PARAM_KEYS ? 1 : -1];   /* (the registry keys tables by model) */
 
 /* KICK: TUNE the tail's pitch, DECAY its T60, PITCH and PTIME the sweep (start interval, time constant), CLICK and
  * TONE the beater click (level, low-pass 500 Hz..14 kHz), PUNCH a hold at full level (0..150 ms) before the decay,
@@ -77,7 +72,28 @@ static const param_def_t TRIANGLE[] = MODAL_TAB(58, 600.0f, 3500.0f, 82, 200.0f,
 const param_def_t *const KIT_TABLES[DRUM_COUNT] = {
     KICK, SNARE, CLAP, CHAT, OHAT, SHAKER, LTOM, MTOM, HTOM, CONGA, BONGO, COWBELL, CLAVE, RIM, TAMB, TIMBALE, GUIRO,
     CABASA, TRIANGLE, WOODBL, SNAP,
+    KAN_TABLES[0], KAN_TABLES[1], KAN_TABLES[2], KAN_TABLES[3], KAN_TABLES[4], KAN_TABLES[5], KAN_TABLES[6],
+    KAN_TABLES[7], KAN_TABLES[8], KAN_TABLES[9], KAN_TABLES[10], KAN_TABLES[11], KAN_TABLES[12],
+    KFM_TABLES[0], KFM_TABLES[1], KFM_TABLES[2], KFM_TABLES[3], KFM_TABLES[4], KFM_TABLES[5],
+    KMD_TABLES[0], KMD_TABLES[1], KMD_TABLES[2], KMD_TABLES[3], KMD_TABLES[4], KMD_TABLES[5],
 };
+typedef char grv_kit_tables[DRUM_COUNT - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
+                            ? 1 : -1];
+
+float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i)
+{
+    return params_phys(&KIT_TABLES[m][i], n->get(n->ctx, PID_DRUM + i));
+}
+
+float kit_t60(float ms, float sr) { return dsp_t60(ms, sr); }
+float kit_tau(float ms, float sr) { return dsp_tau(ms, sr); }
+float kit_lp1(float hz, float sr) { return dsp_lp1(hz, sr); }
+float kit_pow(float x, float y) { return fm_powf(x, y); }
+float kit_exp2(float x) { return fm_exp2f(x); }
+float kit_sqrt(float x) { return fm_sqrtf(x); }
+float kit_rsqrt(float x) { return fm_rsqrtf(x); }
+void kit_bp_set(dsp_bp_t *f, float hz, float q, float sr) { dsp_bp_set(f, hz, q, sr); }
+float kit_bp_gain(float hz, float q, float sr) { return dsp_bp_noise_gain(hz, q, sr); }
 
 void kit_register(void)
 {

@@ -28,3 +28,56 @@ Code borrowed later from Felucca (GPL-3.0) or Felucca-Engines (MIT) is listed he
   (@kurogedelic), Hugelton Instruments: its ANALOG engine is the prior art of app/src/engines/va.c (redone in float
   for r10.groove's voice chain; no code copied). tools/bench.sh clones it into build/ and compiles ANALOG beside the
   bench as the CPU reference (host only, never in the firmware or this repository).
+
+The KIT's newer drum families (2026-11-29; docs/DESIGN.md § Kit track):
+
+- ANALOG and MODAL (app/src/engines/kit_analog.c, app/src/engines/kit_modal.c): re-implemented, sound-alike, in
+  r10.groove's own float code from the plain-word fit notes and measured constants (mode ratios, line frequencies,
+  sweep depths and times) that the OP-XY-MNMD project publishes for its own drum voices (reference/README.md,
+  docs/VOICES.md, voices/, lib/), https://github.com/mmockett/OP-XY-MNMD at commit
+  9f9a59ff60f6ba9d33847ae02bc6f664843be323, by the OP-XY-MNMD contributors, MIT. No code, table, sample or ROM data
+  of that project is in r10.groove; its notes' figures are used under its licence:
+
+    MIT License
+
+    Copyright (c) 2026 OP-XY MNMD contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+- FM DRUM (app/src/engines/kit_fm.c): a modified port of the drum voices of the LXR desktop firmware (Erica
+  Synths), https://github.com/erica-synths/lxr-desktop-app at commit 5de79e03baeaab386f084df0f6497f79756ac4f0,
+  Core/Src/Soundengine/DSPAudio/ (DrumVoice.c, Snare.c, HiHat.c, CymbalVoice.c, snapEg.c, SlopeEg2.c, Decay.c,
+  ResonantFilter.c, distortion.c), Copyright (C) 2012-2026 Erica Synths, GPL-3.0-only. Modified for r10.groove:
+  rewritten in float C99 for its voice contract (its sine table instead of the original's band-limited wavetables,
+  per-sample envelope ramps, coefficients from the voice's rate, r10.groove's state-variable filter), and its
+  sampled transients (transientTables.c) are neither used nor ported: the click is procedural. r10.groove is not
+  that firmware, does not come from, and is not approved by or affiliated with its authors. That project's
+  additional terms under GNU GPL version 3 section 7 (its NOTICE.md), which apply to that part:
+
+    1. Trademarks (section 7(e)). This licence does not grant any rights under trademark law in the names
+       "Erica Synths", "LXR" and "LXR-02" or in the associated logos. They may not be used for any product,
+       modified firmware, service or other activity, commercial or not, in a way that suggests that it comes from,
+       is approved by or is affiliated with Erica Synths, without prior written permission from Erica Synths.
+       Truthful statements of compatibility, such as "custom firmware for the Erica Synths LXR-02", are allowed.
+    2. Marking of modified versions (section 7(c)). Modified versions must be marked in reasonable ways as different
+       from the original version. At a minimum, the start-up screen of the device must show that the firmware is
+       modified (for example a different name or version text), and a modified version must not be presented as
+       official Erica Synths firmware.
+
+  r10.groove meets them: those names appear only in this notice, as credit, and r10.groove starts with its own name.

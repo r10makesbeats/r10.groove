@@ -8,73 +8,11 @@
  * click, crack and stick. The accent (which the chain leaves to the engine) is +1.7 dB. Levels: an accent peaks
  * about 0.9 for the kick, 0.5..0.8 for the rest (the unit tests sweep every knob to both ends and random mixes of
  * them, and hold every peak under 1). */
-#include "kit.h"
-#include "dsp_kit.h"
+#include "kit_voice.h"
 #include "../ram_math.h"   /* (after every header: this unit has RAM code) */
 
-#define KIT_SILENT 1e-4f              /* -80 dB: the voice is done (was -94: tails rang on, inaudible, for CPU) */
-
-typedef struct {                      /* KICK */
-    float ph, inc, pe, pk, pamt;      /* body phase, base increment, pitch envelope, its decay, sweep depth */
-    float ce, clp, clc, clvl;         /* click envelope, its low-pass state and coefficient, level */
-    float knock;
-    uint32_t hold;                    /* samples left at full level */
-} kick_t;
-
-typedef struct {                      /* SNARE */
-    float ph1, ph2, inc, be, bk;      /* two shell modes, the shell's envelope and decay */
-    float pe, pamt;                   /* the pitch drop (and the crack's envelope) */
-    float hs, hc, ls, lc;             /* wires: high-pass state / coefficient, low-pass state / coefficient */
-    float crack;
-} snare_t;
-
-typedef struct {                      /* CLAP: aux = bursts left, u16 = burst spacing (samples) */
-    dsp_bp_t bp;
-    float be, bk;                     /* the burst envelope */
-    uint32_t cnt;                     /* samples to the next burst */
-    float prev, snap, tail, gain;
-} clap_t;
-
-typedef struct {                      /* HAT: u16 = base increment (16-bit phase), aux = SPREAD 0..255 */
-    uint16_t ph[6];
-    dsp_bp_t bp;
-    float hs, mg, ng, te;             /* high-pass state; metal and noise gains; the stick's envelope (from TICK) */
-} hat_t;
-
-typedef struct {                      /* NOISE: u16 = tick period (0: random beads) */
-    dsp_bp_t bp;
-    float ae, ak;                     /* attack: amplitude is env * (1 - ae) */
-    float bead, grain;
-    uint32_t cnt;
-    float prev, air;
-} noise_t;
-
-typedef struct {                      /* MODAL: mode 1's envelope is the voice's; aux = click 0..255, u16 = pitch decay */
-    float ph1, inc1, ph2, inc2, e2, k2, ph3, inc3, e3, k3;
-    float pe, pamt;
-} modal_t;
-
-typedef struct {
-    float env, k;                     /* the main envelope (it carries the velocity) and its per-sample decay */
-    uint32_t rng;
-    uint8_t model, aux;
-    uint16_t u16;
-    uint8_t rsh, rsv[3];              /* the voice's rate (engine.h): the loops' fixed constants follow it */
-    float sr;
-    union {
-        kick_t kick;
-        snare_t sn;
-        clap_t clap;
-        hat_t hat;
-        noise_t nz;
-        modal_t md;
-    } u;
-} kit_voice_t;
-
-typedef char grv_kit_voice_fits[sizeof(kit_voice_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
-
 enum { FAM_KICK, FAM_SNARE, FAM_CLAP, FAM_HAT, FAM_NOISE, FAM_MODAL };
-static const uint8_t FAMILY[DRUM_COUNT] = {
+static const uint8_t FAMILY[DRUM_CLASSIC_N] = {
     FAM_KICK, FAM_SNARE, FAM_CLAP, FAM_HAT, FAM_HAT, FAM_NOISE, FAM_MODAL, FAM_MODAL, FAM_MODAL, FAM_MODAL, FAM_MODAL,
     FAM_MODAL, FAM_MODAL, FAM_MODAL, FAM_NOISE, FAM_MODAL, FAM_NOISE, FAM_NOISE, FAM_MODAL, FAM_MODAL, FAM_NOISE,
 };
@@ -84,11 +22,7 @@ static uint32_t grv_kit_seed = KIT_SEED0;      /* advances per hit: VARY and the
 
 void kit_seed_reset(void) { grv_kit_seed = KIT_SEED0; }
 
-/* a parameter's physical value (locks applied) by its model's table */
-static float kp(const engine_note_t *n, uint32_t m, uint32_t i)
-{
-    return params_phys(&KIT_TABLES[m][i], n->get(n->ctx, PID_DRUM + i));
-}
+#define kp kit_kp
 
 static float wrap1(float ph) { return ph >= 1.0f ? ph - 1.0f : ph; }
 
@@ -291,7 +225,7 @@ GRV_INLINE int clap_run(kit_voice_t *v, float *out, uint32_t n)
 static const uint16_t HAT_RA[6] = {1024, 1518, 1843, 2607, 2693, 3990};
 static const uint16_t HAT_RB[6] = {1024, 1751, 2396, 3246, 3871, 5243};
 
-static float vary(uint32_t *r, float amt) { return 1.0f + amt * (dsp_rand01(r) - 0.5f); }
+#define vary kit_vary
 
 static void hat_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv)
 {
@@ -407,7 +341,7 @@ typedef struct {
     float ptau, damp;                 /* pitch-drop time constant (ms); how much DAMP can shorten modes 2-3 */
 } modal_def_t;
 
-static const modal_def_t MODAL[DRUM_COUNT] = {
+static const modal_def_t MODAL[DRUM_CLASSIC_N] = {
     [DRUM_LTOM] = {{1.594f, 2.136f}, {1.50f, 2.00f}, 0.50f, 0.28f, 45.0f, 0.85f},
     [DRUM_MTOM] = {{1.594f, 2.136f}, {1.50f, 2.00f}, 0.50f, 0.28f, 35.0f, 0.85f},
     [DRUM_HTOM] = {{1.594f, 2.136f}, {1.50f, 2.00f}, 0.50f, 0.28f, 28.0f, 0.85f},
@@ -510,6 +444,18 @@ static void kit_on(void *vv, const engine_note_t *n)
     v->model = (uint8_t)m;
     v->rsh = (uint8_t)n->rsh;
     v->sr = n->sr;
+    if (m >= DRUM_MODAL0) {
+        kmd_on(v, n, (uint32_t)m, g, hv);
+        return;
+    }
+    if (m >= DRUM_FM0) {
+        kfm_on(v, n, (uint32_t)m, g, hv);
+        return;
+    }
+    if (m >= DRUM_ANALOG0) {
+        kan_on(v, n, (uint32_t)m, g, hv);
+        return;
+    }
     switch (FAMILY[m]) {
     case FAM_KICK: kick_on(v, n, g, hv); break;
     case FAM_SNARE: snare_on(v, n, g, hv); break;
@@ -522,11 +468,11 @@ static void kit_on(void *vv, const engine_note_t *n)
 
 static void kit_off(void *vv) { (void)vv; }   /* one-shots: a drum plays out its decay */
 
-GRV_RAM static int kit_render(void *vv, float *out, uint32_t n)   /* (RAM code: groove.h GRV_RAM) */
+/* CLASSIC's loops run from RAM (groove.h GRV_RAM); the newer families' from flash (their first device bench
+ * decides whether any earns RAM: docs/DESIGN.md § CPU budget) */
+GRV_RAM static int kit_render_classic(void *vv, float *out, uint32_t n)
 {
     kit_voice_t *v = (kit_voice_t *)vv;
-    if (v->model >= DRUM_COUNT)
-        return 0;
     switch (FAMILY[v->model]) {
     case FAM_KICK: return kick_run(v, out, n);
     case FAM_SNARE: return snare_run(v, out, n);
@@ -535,6 +481,20 @@ GRV_RAM static int kit_render(void *vv, float *out, uint32_t n)   /* (RAM code: 
     case FAM_NOISE: return noise_run(v, out, n);
     default: return modal_run(v, out, n);
     }
+}
+
+static int kit_render(void *vv, float *out, uint32_t n)
+{
+    kit_voice_t *v = (kit_voice_t *)vv;
+    if (v->model < DRUM_CLASSIC_N)
+        return GRV_FAR(kit_render_classic)(vv, out, n);
+    if (v->model < DRUM_FM0)
+        return kan_run(v, out, n);
+    if (v->model < DRUM_MODAL0)
+        return kfm_run(v, out, n);
+    if (v->model < DRUM_COUNT)
+        return kmd_run(v, out, n);
+    return 0;
 }
 
 const engine_ops_t KIT_OPS = {"KIT", kit_on, kit_off, kit_render};

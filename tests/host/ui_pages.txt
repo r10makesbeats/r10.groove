@@ -266,3 +266,34 @@ tap SEQ
 wait 100
 expect arpn 0
 expect cv_cuts 0
+# the kit's MODEL (after the rest: their times kept), track 1, its first sound: the picklist grouped by family
+# (CLASSIC, ANALOG, FM DRUM, MODAL), then a newer family's model on each SEL page (BOOM, ZAP, SKIN)
+spin ALGO -2
+wait 40
+expect track 0
+tap SEL
+tapkey b0
+wait 2000
+spin SELECT -4
+spin SELECT 2
+spin K1 22
+wait 60
+expect pick 6
+shot pick_drum.png
+wait 1700
+spin SELECT -2
+wait 100
+shot sel_kit_analog.png
+spin SELECT 2
+spin K1 12
+wait 1700
+spin SELECT -2
+wait 100
+shot sel_kit_fm.png
+spin SELECT 2
+spin K1 6
+wait 1700
+spin SELECT -2
+wait 100
+shot sel_kit_modal.png
+expect cv_cuts 0

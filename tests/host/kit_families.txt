@@ -1,0 +1,69 @@
+# A kit mixing the newer drum families (docs/DESIGN.md § Kit track): track 1's kick becomes ANALOG's THUMP, its
+# snare MODAL's TAUT, its closed hat FM DRUM's CHIP and its open hat ANALOG's LOOSE (one hi-hat: they choke each
+# other); p-locks on THUMP's TUNE and RAMP and on CHIP's DECAY; the starter's beat plays them, with the estimate's
+# placeholders (voice/cost_tables.h) and no underrun
+wait 600
+expect track 0
+tap SEL
+wait 1500
+spin SELECT -4
+spin SELECT 2
+tapkey b0
+wait 40
+spin K1 21
+wait 40
+expect base120 21
+tapkey b1
+wait 40
+spin K1 41
+wait 40
+expect base120 42
+tapkey b3
+wait 40
+spin K1 34
+wait 40
+expect base120 37
+tapkey b4
+wait 40
+spin K1 28
+wait 40
+expect base120 32
+# the kick (its lane: steps 1, 8, 11): step 8 locked lower and swept harder (bank 1: TUNE DECAY RAMP RTIME)
+spin SELECT -2
+tapkey b0
+wait 2000
+key w7 down 100
+wait 40
+spin K1 -20
+wait 60
+spin K3 40
+wait 200
+key w7 up
+wait 40
+expect locks8 2
+expect trig8 1
+# the closed hat: step 3 a longer DECAY
+tapkey b3
+wait 40
+key w2 down 100
+wait 40
+spin K2 30
+wait 200
+key w2 up
+wait 40
+expect locks3 1
+expect trig3 1
+# play the beat: every family sounds, the locks with it
+peakreset
+expect meterreset 0
+wav kit_families.wav
+tap PLAY
+wait 3000
+tap PLAY
+wait 600
+wavstop
+expect clicks >20
+expect peak_db_min -24
+expect peak_db_max -0.5
+expect cpu_total <1000
+expect cv_cuts 0

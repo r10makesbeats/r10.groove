@@ -23,6 +23,7 @@
 #include "engines/flute.h"
 #include "engines/wavetable.h"
 #include "engines/texture.h"
+#include "engines/kit.h"
 
 void fe_bench(uint32_t blocks);
 
@@ -257,6 +258,56 @@ static void a_plucked(void)
 }
 static void s_brass(void) { hold(6, 4); }
 static void a_kit(void) { kit_hits(); }
+
+/* one drum model alone: 4 sounds of it hit together every 186 ms, at its defaults (the per-model table: the
+ * calibration's placeholders for models the device bench has not timed yet, tools/calibrate.py) */
+static uint32_t kit_model;
+static void km_hits(void)
+{
+    uint32_t s0 = project_lane0(&prj, 0), k;
+    for (k = 0; k < 4u; k++) {
+        seq_live(&core.seq, 0, s0 + k, k, 0);
+        seq_live(&core.seq, 0, s0 + k, k, 100);
+    }
+}
+/* the engine alone: 4 voices of kit_model, struck every 32 blocks, rendered as the pool does (64 frames a call) */
+#define KE_BLOCKS 2048u
+static int32_t ke_get(const void *c, uint32_t id)
+{
+    (void)c;
+    return id == KP_MODEL ? (int32_t)kit_model : id >= PID_DRUM && id < PID_DRUM + KIT_PARAMS
+                                                     ? KIT_TABLES[kit_model][id - PID_DRUM].def : 0;
+}
+static float ke_sink;
+static void run_kit_engine(void)
+{
+    static uint32_t st[4][ENGINE_VOICE_BYTES / 4u];
+    static float x[GROOVE_CTL];
+    engine_note_t n;
+    uint32_t b, v, c, i;
+    n.note = 0, n.vel = 100, n.accent = 0, n.kit = 1, n.lane = 0, n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
+    n.get = ke_get, n.ctx = 0, n.getf = 0;
+    engine_note_rate(&n, 0);
+    for (b = 0; b < KE_BLOCKS; b++) {
+        if (!(b & 31u))
+            for (v = 0; v < 4u; v++)
+                KIT_OPS.note_on(st[v], &n);
+        for (v = 0; v < 4u; v++)
+            for (c = 0; c < GROOVE_BLOCK / GROOVE_CTL; c++) {
+                for (i = 0; i < GROOVE_CTL; i++)
+                    x[i] = 0.0f;
+                KIT_OPS.render(st[v], x, GROOVE_CTL);
+                ke_sink += x[7];
+            }
+    }
+}
+static void s_kit_model(void)
+{
+    uint32_t k;
+    for (k = 0; k < 4u; k++)
+        project_reset_sound(&prj, 0, k, kit_model);
+    km_hits();
+}
 static void a_bass(void) { bass_hits(); }
 static void a_busy(void)
 {
@@ -600,6 +651,35 @@ int main(void)
         avg = vsum / BLOCKS;          /* the voices sounding on average (one-shots end, then come again) */
         v = (t - base) / (avg > 0.1 ? avg : 1.0);
         printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", S[i].name, v * 1e9, v / fe * ANALOG_DEVICE_PCT, avg);
+    }
+    {   /* every drum model: its engine alone (4 voices struck every 186 ms, render only, timed as ANALOG is), and with
+         * the chain's share a voice (the CLASSIC models' pool figure less their engine's, the median: what the
+         * governor's KIT table counts). tools/calibrate.py HOST_KIT holds the second column of the newer families
+         * as its placeholders (x 2.5) until the device bench times them */
+        double eng[DRUM_COUNT], full[DRUM_COUNT], chain[DRUM_CLASSIC_N], ch;
+        uint32_t a, b2, nc = 0;
+        for (kit_model = 0; kit_model < DRUM_COUNT; kit_model++) {
+            double t, avg;
+            eng[kit_model] = best(run_kit_engine) / (4.0 * KE_BLOCKS) / fe * ANALOG_DEVICE_PCT;
+            setup = s_kit_model;
+            again = km_hits;
+            t = best(run_core) / BLOCKS;
+            avg = vsum / BLOCKS;
+            full[kit_model] = (t - base) / (avg > 0.1 ? avg : 1.0) / fe * ANALOG_DEVICE_PCT;
+            if (kit_model < DRUM_CLASSIC_N && !DRUM_CHOKE[kit_model] && avg > 3.5)   /* (4 sounding: no choke) */
+                chain[nc++] = full[kit_model] - eng[kit_model];
+        }
+        for (a = 1; a < nc; a++)          /* (sort for the median) */
+            for (b2 = a; b2 > 0 && chain[b2 - 1] > chain[b2]; b2--) {
+                double x = chain[b2];
+                chain[b2] = chain[b2 - 1];
+                chain[b2 - 1] = x;
+            }
+        ch = nc ? chain[nc / 2] : 0.0;
+        printf("KIT per model: %% of a core a voice, the engine alone / with the chain (%.2f %%, the median)\n", ch);
+        for (kit_model = 0; kit_model < DRUM_COUNT; kit_model++)
+            printf("  kit %2u %-7s %5.2f / %5.2f %%   (pool, 4 struck: %5.2f)\n", (unsigned)kit_model,
+                   DRUM_NAMES[kit_model], eng[kit_model], eng[kit_model] + ch, full[kit_model]);
     }
     {   /* the lo-fi rate: each voice at 22 and 11 kHz (CLEAN; GRIT on the VA), its cost against the full rate's */
         static const struct { const char *name; void (*fn)(void), (*again)(void); } R[] = {

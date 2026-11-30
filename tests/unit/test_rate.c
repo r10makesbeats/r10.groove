@@ -192,6 +192,29 @@ static void test_tune(void)
         printf("  rate: KIT low tom %.1f Hz: 22 kHz %+.2f, 11 kHz %+.2f cents\n", f[0], cents_of(f[1], f[0]),
                cents_of(f[2], f[0]));
     }
+    {   /* the newer families (tests/unit/test_kit_families.c holds their levels and lengths at each rate): a tonal
+         * model each, its sweep and its strike off, the longest DECAY: in tune at 44 / 22 / 11 kHz */
+        static const struct { uint32_t m; int32_t set[3][2]; const char *name; } K[] = {
+            {DRUM_THUD, {{2, 0}, {4, 0}, {5, 0}}, "ANALOG THUD"},     /* RAMP, DAMP, CLICK */
+            {DRUM_BEND, {{2, 0}, {4, 0}, {6, 0}}, "FM DRUM BEND"},    /* PITCH, FM, CLICK */
+            {DRUM_SKIN, {{2, 0}, {5, 0}, {6, 0}}, "MODAL SKIN"},      /* TENS, STRIKE, MODE2 */
+        };
+        uint32_t k, j;
+        for (k = 0; k < sizeof K / sizeof K[0]; k++) {
+            double f[ENGINE_RATES], ft = (double)params_phys(&KIT_TABLES[K[k].m][0], KIT_TABLES[K[k].m][0].def);
+            rdefaults(&c, KIT_TABLES[K[k].m], KIT_PARAMS, PID_DRUM);
+            c.p[KP_MODEL] = (int32_t)K[k].m;
+            c.p[PID_DRUM + 1] = 127;
+            for (j = 0; j < 3u; j++)
+                c.p[PID_DRUM + (uint32_t)K[k].set[j][0]] = K[k].set[j][1];
+            for (r = 0; r < ENGINE_RATES; r++)
+                f[r] = pitch_at(ENG_KIT, &c, 0, r, ft, 1);
+            CHECK(fabs(cents_of(f[1], f[0])) < 1.0 && fabs(cents_of(f[2], f[0])) < 1.0);
+            CHECK(fabs(cents_of(f[0], ft)) < 20.0);
+            printf("  rate: KIT %-12s %.1f Hz: 22 kHz %+.2f, 11 kHz %+.2f cents\n", K[k].name, f[0],
+                   cents_of(f[1], f[0]), cents_of(f[2], f[0]));
+        }
+    }
 }
 
 /* ------------------------------------------------------------ the machine --- */

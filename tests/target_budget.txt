@@ -3,7 +3,10 @@
 3837	voice chain (filter, amp, pan), a voice
 106	voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice
 869	voice control tick (envelopes, targets), a voice
-686	KIT (every drum family's loop summed), a voice
+686	KIT CLASSIC (its six loops summed), a voice
+3580	KIT ANALOG (its eight loops summed), a voice
+13128	KIT FM DRUM (its four loops summed), a voice
+462	KIT MODAL (its three loops summed), a voice
 331	BASS, a voice
 2240	VA, a voice
 138	FM2, a voice
@@ -19,8 +22,8 @@
 2081	WAVETABLE, a voice (every warp's loop summed, one oscillator)
 267	TEXTURE, a voice
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
-10670	insert, stereo (every type's loops summed: the bound of all)
-7719	insert, mono (every type's loops summed)
+37058	insert, stereo (every type's loops summed: the bound of all)
+19082	insert, mono (every type's loops summed)
 722	EQ3 kernel + COMP kernel (stereo)
 429	DELAY bus
 834	REVERB bus

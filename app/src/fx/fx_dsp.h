@@ -14,10 +14,43 @@
 
 /* a soft clip without a division: the cubic x - 4/27 x^3 to +-1.5 (unity slope at 0, flat at +-1 from there on);
  * |soft(x)| <= min(|x|, 1) */
-static inline float fxu_soft(float x)
+static inline __attribute__((always_inline)) float fxu_soft(float x)
 {
     x = fm_clampf(x, -1.5f, 1.5f);
     return x - 0.14814815f * x * x * x;
+}
+
+/* fxu_soft's antiderivative (0 at 0, even): x^2 / 2 - x^4 / 27 to |x| = 1.5, then |x| - 0.5625 */
+static inline __attribute__((always_inline)) float fxu_soft_F(float x)
+{
+    float a = fm_fabsf(x), a2;
+    if (a >= 1.5f)
+        return a - 0.5625f;
+    a2 = a * a;
+    return a2 * (0.5f - 0.037037037f * a2);
+}
+
+/* fxu_soft anti-aliased (first-order antiderivative anti-aliasing): the curve's mean between the last input u0 and
+ * this one u1, half a sample late. Both inside the cubic: its mean in closed form, (s / 2)(1 - 2 (u0^2 + u1^2) / 27)
+ * with s = u0 + u1 (no divide); both past the same knee: +-1; across a knee (a few samples a cycle, out of line):
+ * (F(u1) - F(u0)) / (u1 - u0), a step under 1e-3 the curve at the midpoint. A hard-driven input then folds far less
+ * of its harmonics back under Nyquist (no inharmonic, metallic partials) */
+static __attribute__((noinline)) float fxu_soft_knee(float u0, float u1)
+{
+    float d = u1 - u0;
+    if (fm_fabsf(d) < 1e-3f)
+        return fxu_soft(0.5f * (u0 + u1));
+    return (fxu_soft_F(u1) - fxu_soft_F(u0)) / d;
+}
+static inline __attribute__((always_inline)) float fxu_soft_adaa(float u0, float u1)
+{
+    if (fm_fabsf(u0) < 1.5f && fm_fabsf(u1) < 1.5f)
+        return (u0 + u1) * (0.5f - 0.037037037f * (u0 * u0 + u1 * u1));
+    if (u0 >= 1.5f && u1 >= 1.5f)
+        return 1.0f;
+    if (u0 <= -1.5f && u1 <= -1.5f)
+        return -1.0f;
+    return fxu_soft_knee(u0, u1);
 }
 
 static inline uint32_t fxu_rng(uint32_t *s)

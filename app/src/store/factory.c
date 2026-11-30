@@ -328,4 +328,69 @@ const factory_kit_t FACTORY_KITS[KIT_FACTORY] = {
         {DRUM_COWBELL, {LV(85), PN(-30)}},
         {DRUM_GUIRO, {LV(85), PN(10)}},
     }},
+    /* the newer families (engines/kit_tables.c and each family's file for their parameters): ANALOG's THUMP TUNE
+     * DECAY RAMP RTIME CLICK NOISE HARM CLIP, BOOM TUNE DECAY RAMP HOLD TICK NOISE DIRT DRIVE, KNOCK / THUD TUNE DECAY
+     * RAMP RTIME DAMP CLICK DRIVE HPF, SMACK TUNE DECAY BDECAY BUMP SNAP WIRES RING CLIP, HANDS TUNE DECAY COUNT RATE
+     * HARD RICH ROOM RES, TOCK TUNE DECAY RIM RTUNE RLEN TONE BODY DRIVE, CLANG TUNE DECAY TONE BODY DAMP BUMP BEAT
+     * LINE, CLACK TUNE DECAY DUAL HARD SECOND RATIO CLICK BEND, RATTLE TUNE DECAY ATTACK RETURN GRAIN GLEN DAMP RES,
+     * TIGHT / LOOSE TUNE DECAY GAP HPF LPF METAL TICK RING, WASH TUNE DECAY TOP TTUNE SIZE RICH PEAK TDEC; FM DRUM's
+     * ZAP TUNE DECAY PITCH PTIME FM RATIO CLICK DRIVE (BEND: FILTER last), SPARK TUNE DECAY PITCH PTIME NOISE FILTER
+     * RES CLICK, CHIP / GLASS TUNE DECAY FM RATIO NOISE FILTER RES CLICK, SHEEN TUNE DECAY FM1 RATIO1 FM2 RATIO2
+     * FILTER NOISE; MODAL's SKIN TUNE DECAY TENS TTIME HAMMER STRIKE MODE2 DAMP, SHELL TUNE DECAY RATIO POS SIZE
+     * SHELL DAMP HARD, TAUT TUNE DECAY TENS RING WIRES WDECAY HARD TONE, SEEDS TUNE DECAY GRAINS GLEN HARD ATTACK
+     * HISS VARY, EDGE TUNE DECAY CRACK CTONE RIM HEAD SPREAD DAMP, BRONZE TUNE DECAY BRIGHT RING SPREAD NOISE GRAB
+     * STRIKE */
+    {"CIRCUIT", {  /* ANALOG: a long thumping kick with a little clip, a ringing snare, toms, a boom under it */
+        {DRUM_THUMP, {D(0, 36), D(1, 74), D(2, 45), D(4, 60), D(7, 20), LV(110)}},
+        {DRUM_SMACK, {D(0, 70), D(1, 70), D(4, 55), D(5, 70)}},
+        {DRUM_HANDS, {D(2, 5), D(6, 65)}},
+        {DRUM_TIGHT, {D(1, 40), D(5, 70)}},
+        {DRUM_LOOSE, {D(1, 70), D(2, 80)}},
+        {DRUM_THUD, {D(0, 30), D(1, 80)}},
+        {DRUM_THUD, {D(0, 62)}},
+        {DRUM_TOCK, {D(2, 70), LV(90)}},
+        {DRUM_CLANG, {D(3, 70), LV(80)}},
+        {DRUM_BOOM, {D(0, 40), D(3, 60), LV(100)}},
+        {DRUM_WASH, {D(1, 80), LV(80)}},
+    }},
+    {"FM BITS", {  /* FM DRUM: a zapping kick, a bright snare, glassy hats, toms, a ringing cymbal */
+        {DRUM_ZAP, {D(2, 36), D(4, 25), D(7, 15), LV(110)}},
+        {DRUM_SPARK, {D(4, 70), D(5, 90), D(7, 50)}},
+        {DRUM_SPARK, {D(0, 100), D(1, 50), D(4, 30), PN(20)}},
+        {DRUM_CHIP, {D(1, 52), D(2, 70)}},
+        {DRUM_GLASS, {D(1, 70), D(2, 70)}},
+        {DRUM_BEND, {D(0, 40), D(2, 16)}},
+        {DRUM_BEND, {D(0, 70), D(2, 16)}},
+        {DRUM_ZAP, {D(0, 90), D(1, 30), D(4, 60), D(5, 19), LV(85)}},
+        {DRUM_CHIP, {D(0, 100), D(2, 85), PN(-20)}},
+        {DRUM_SHEEN, {D(1, 80), LV(80)}},
+        {DRUM_GLASS, {D(0, 30), D(1, 100), D(6, 60), LV(75)}},
+    }},
+    {"MODAL", {    /* MODAL: a two-mode kick, a wired snare, shells, a rim, seeds and a bronze */
+        {DRUM_SKIN, {D(0, 40), D(1, 80), D(2, 55), LV(110)}},
+        {DRUM_TAUT, {D(4, 75), D(5, 80)}},
+        {DRUM_EDGE, {D(2, 75)}},
+        {DRUM_SEEDS, {D(1, 50), D(2, 65)}},
+        {DRUM_SEEDS, {D(1, 90), D(3, 70), D(4, 50)}},
+        {DRUM_SHELL, {D(0, 25), D(1, 85)}},
+        {DRUM_SHELL, {D(0, 50)}},
+        {DRUM_SHELL, {D(0, 75), D(1, 60)}},
+        {DRUM_TAUT, {D(0, 100), D(1, 40), D(4, 20), PN(15)}},
+        {DRUM_BRONZE, {D(1, 80), LV(80)}},
+        {DRUM_SKIN, {D(0, 20), D(1, 110), D(5, 20), LV(100)}},
+    }},
+    {"MIXTAPE", {  /* the families mixed for a hip-hop kit: ANALOG kick and open hat, MODAL snare, FM closed hat
+                    * (the two hats choke each other: one hi-hat) */
+        {DRUM_THUMP, {D(0, 40), D(1, 80), D(4, 40), D(6, 25), LV(112)}},
+        {DRUM_TAUT, {D(0, 70), D(4, 80), D(5, 70), D(6, 70)}},
+        {DRUM_HANDS, {D(3, 70), D(6, 45)}},
+        {DRUM_CHIP, {D(1, 50), D(5, 80), LV(85)}},
+        {DRUM_LOOSE, {D(1, 60), LV(80)}},
+        {DRUM_SKIN, {D(0, 25), D(1, 100), D(4, 80), LV(105)}},
+        {DRUM_SHELL, {D(0, 55)}},
+        {DRUM_EDGE, {LV(90)}},
+        {DRUM_SEEDS, {PN(20)}},
+        {DRUM_ZAP, {D(0, 80), D(1, 25), D(5, 12), PN(-15), LV(80)}},
+        {DRUM_BRONZE, {D(2, 70), D(6, 40), LV(75)}},
+    }},
 };

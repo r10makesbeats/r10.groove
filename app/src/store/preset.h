@@ -19,7 +19,7 @@
 #define PRESET_USER 24u               /* user sound presets per engine */
 #define KIT_USER 10u                  /* user kits */
 #define PRESET_FACTORY 8u             /* factory sounds per engine */
-#define KIT_FACTORY 4u
+#define KIT_FACTORY 8u               /* (4 CLASSIC, then one per newer family and a mixed one, 2026-11-29) */
 #define PBANK_MAGIC 0x4B4E4250u       /* "PBNK" */
 #define PBANK_VERSION 1u
 /* every engine id but MIDI has presets and a user bank (ENG_KIT's are kits): engines 0..6 in banks 0..6, 8..15 in

@@ -82,7 +82,7 @@ typedef struct {
 /* the lights: bright, the middle level (plat_lights_mid), dim; LED_PLAY_GREEN (bit NB) in btn: PLAY green */
 typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav_leds_t;
 #define NAV_PICK_ROWS 6u
-enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD };   /* nav_t.pick_grouped: whose list */
+enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DRUM };   /* nav_t.pick_grouped */
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
     char title[8];
     char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */

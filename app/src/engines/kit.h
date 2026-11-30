@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KIT engine: 21 synthesized drum models (engine.h drum_model_t), written new for r10.groove, behind the voice
- * contract. A kit note's sound picks its model with KP_MODEL; the model's 8 parameters are ids 112..119 (PID_DRUM),
+/* The KIT engine: 46 synthesized drum models (engine.h drum_model_t) in four families, behind the voice contract. A kit note's sound picks its model with KP_MODEL; the model's 8 parameters are ids 112..119 (PID_DRUM),
  * one table per model (kit_tables.c); LEVEL and PAN are the kit sound's own (KP_LEVEL, KP_PAN, applied by the
  * core). Parameter 0 is always TUNE and 1 always DECAY.
  *
- * Six families share the render code, each with its own constants per model:
+ * CLASSIC (models 0-20, kit.c, written new for r10.groove): six loops share the render code, each with its own
+ * constants per model:
  *   KICK     a swept sine with a hold, a filtered noise click and a second-harmonic knock
  *   SNARE    two membrane modes with a pitch drop, high-passed and low-passed noise (the wires), a crack
  *   CLAP     bandpassed noise in 1-6 spaced bursts and a tail
@@ -13,8 +13,14 @@
  *   NOISE    bandpassed noise with an attack, bead grains or a tick train (shaker, tambourine, guiro, cabasa, snap)
  *   MODAL    three decaying modes with a pitch drop and a noise click (toms, conga, bongo, cowbell, clave, rim,
  *            timbale, woodblock, triangle)
- * A voice is 72 bytes (of ENGINE_VOICE_BYTES) and costs a few sines or one biquad per sample. Kit voices are one-shots:
- * note_off does nothing. */
+ * A CLASSIC voice is 72 bytes (of ENGINE_VOICE_BYTES) and costs a few sines or one biquad per sample.
+ * ANALOG (21-33, kit_analog.c): circuit-style drums re-implemented from published fit notes of an MIT-licensed
+ * project (NOTICE): kicks, a snare, a clap, a rim, a tom, a cowbell, a clave, maracas, hats and a cymbal.
+ * FM DRUM (34-39, kit_fm.c): two-operator kick and tom, a tone-and-noise snare, FM hats and a three-operator
+ * cymbal, ported from a GPL-3.0 drum firmware (NOTICE) and rewritten in float for this contract.
+ * MODAL (40-45, kit_modal.c): decaying-mode drums (a two-mode kick, a tom with its shell, a snare with wires,
+ * seeds ringing in a shell, a rim, a partial cymbal), re-implemented from the same MIT project's fit notes.
+ * Kit voices are one-shots: note_off does nothing. A voice never holds more than ENGINE_VOICE_BYTES (kit_voice.h). */
 #pragma once
 #include <stdint.h>
 #include "engine.h"

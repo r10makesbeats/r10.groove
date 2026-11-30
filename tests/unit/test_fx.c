@@ -5,6 +5,7 @@
  * never runs away; the compressor takes the expected gain off a steady tone; the limiter never passes its ceiling;
  * the EQ and the DJ filter move the right way; CRUSH reduces the bit depth; every punch-in FX engages and releases
  * without a click; a slot's type change does not click. Register it in t.h and test_main.c: test_fx. */
+#include <math.h>
 #include "t.h"
 #include "fx/fx.h"
 #include "groove.h"
@@ -550,12 +551,71 @@ static void t_punch(void)
     }
 }
 
+/* SAT's aliasing (2026-11-29: the curve anti-aliased, its DC taken off without steps): a bin-exact sine through it,
+ * the energy off its harmonics (folded-back partials, the old DC blocker's 1.38 kHz staircase) against the whole.
+ * The harmonics are orthogonal over the window, so the projection is exact. dB */
+#define TA_N 8192u
+#define TA_W 22050u                   /* 0.5 s first: the DC blocker settles */
+static float grv_ta[TA_W + TA_N];
+static double ta_offharm(uint32_t type, int32_t drive, int32_t mode, int32_t bias, uint32_t k)
+{
+    uint32_t i, h;
+    double tot = 0.0, harm = 0.0, mean = 0.0;
+    fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&grv_ti, type);
+    if (type == FX_SAT) {
+        fxi_set(&grv_ti, SAT_DRIVE, (float)drive);
+        fxi_set(&grv_ti, SAT_MODE, (float)mode);
+        fxi_set(&grv_ti, SAT_BIAS, (float)bias);
+    } else {
+        fxi_set(&grv_ti, TAPE_SAT, (float)drive);
+        fxi_set(&grv_ti, TAPE_WOW, 0.0f);
+        fxi_set(&grv_ti, TAPE_FLUTTER, 0.0f);
+        fxi_set(&grv_ti, TAPE_HISS, 0.0f);
+        fxi_set(&grv_ti, TAPE_AGE, 0.0f);
+    }
+    for (i = 0; i < TA_W + TA_N; i++)
+        grv_ta[i] = 0.8f * fm_sin_turns((float)((i * k) % TA_N) / (float)TA_N);
+    for (i = 0; i < TA_W + TA_N; i += 256u)
+        fxi_process_mono(&grv_ti, grv_ta + i, 256u);
+    for (i = 0; i < TA_N; i++)
+        mean += (double)grv_ta[TA_W + i];
+    mean /= (double)TA_N;
+    for (i = 0; i < TA_N; i++) {
+        double y = (double)grv_ta[TA_W + i] - mean;
+        tot += y * y;
+    }
+    for (h = k; h < TA_N / 2u; h += k) {
+        double c = 0.0, sn = 0.0;
+        for (i = 0; i < TA_N; i++) {
+            double y = (double)grv_ta[TA_W + i], w = 6.283185307179586 * (double)((h * i) % TA_N) / (double)TA_N;
+            c += y * cos(w);
+            sn += y * sin(w);
+        }
+        harm += 2.0 * (c * c + sn * sn) / (double)TA_N;
+    }
+    return 10.0 * log10(fmax(tot - harm, 1e-30) / tot);
+}
+
+static void t_sat_alias(void)
+{
+    double a30 = ta_offharm(FX_SAT, 100, SAT_TAPE, 0, 575u);    /* 3,097 Hz at 30 dB: was -15 dB */
+    double a18 = ta_offharm(FX_SAT, 60, SAT_TUBE, 100, 575u);   /* TUBE, 18 dB, BIAS 100: was -20 */
+    double a6 = ta_offharm(FX_SAT, 20, SAT_TAPE, 20, 233u);     /* 1,255 Hz at 6 dB: was -44 */
+    double dc = ta_offharm(FX_SAT, 60, SAT_TUBE, 100, 9u);      /* 48.5 Hz: the DC blocker's steps, was -40 */
+    double tp = ta_offharm(FX_TAPE, 100, 0, 0, 575u);           /* TAPE's SAT at the top: was -21 */
+    CHECK(a30 < -23.0 && a18 < -25.0 && a6 < -60.0 && dc < -75.0 && tp < -27.0);
+    printf("     SAT off-harmonic energy: 30 dB %.1f, TUBE 18 dB %.1f, 6 dB %.1f, DC steps %.1f, TAPE %.1f dB\n", a30, a18,
+           a6, dc, tp);
+}
+
 void test_fx(void)
 {
     t_inserts();
     t_mono();
     t_eq_dj_comp_crush();
     t_type_switch();
+    t_sat_alias();
     t_delay();
     t_reverb();
     t_master();

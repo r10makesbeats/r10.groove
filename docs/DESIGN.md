@@ -89,6 +89,13 @@ Slice 6A (storage) measured by `./build.sh`: image 253,656 B (+16.5 KB: the stor
 .data + .bss 49,156 B (+4 KB: a preset save's bank copy, 3,612 B); the pool unchanged (210,308 B before the FX). The
 flash budget for saves is in § Storage.
 
+The KIT's newer families (ANALOG, FM DRUM, MODAL, 2026-11-29) measured by `./build.sh`: image 615,592 B of 737,212
+(+30,816 B over 0.1.8's 584,776: their loops and note-ons about 25 KB, their tables 5.6 KB, the 4 factory kits; the
+note-ons' maths out of line, `kit_t60` ..., saved 23 KB against inlining it); RAM code `.ram_text` 20,156 B (+60: the
+dispatch into CLASSIC's RAM loop); .data + .bss 76,368 B of 98,304 (+228: the registry's 48 keys); **pool 332,992 B
+of 344,064 (11,072 B free, unchanged)**: their voices fit `ENGINE_VOICE_BYTES`. With SAT's anti-aliasing (§ FX, the
+same day): image 622,600 B (114,612 B left in the app slot).
+
 The lo-fi rate and the CPU pass (2026-11-29) measured by `./build.sh`: image 381,884 B of 581,564; .data + .bss
 68,296 B of 98,304; **pool 315,992 B of 344,064 (28,072 B free)**: the rate's 4.2 KB in the voice pool and 4 B more in
 each BASS, STRINGS and BRASS slot (their voice's rate). The second core's job's static worst stack 1,348 B (was 1,048:
@@ -365,18 +372,37 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Each sound has its own sub-sequence (a lane) with its own steps and p-locks, sharing the track's length. Select a
   sound with its black key; the 16 white keys then show and edit that sound's steps. (Per-lane length would be cheap:
   a byte per lane and a modulo in the render; left out to keep one length per track on the screen and the keys.)
-- Every kit sound picks its drum model from a menu: kick, snare, clap, closed hat, open hat, shaker, low tom, mid tom,
-  high tom, conga, bongo, cowbell, clave, rim, tambourine, timbale, guiro, cabasa, triangle, woodblock, snap.
-- Each model has about 8 parameters (ids 112-119), plus the sound's own MODEL, LEVEL, PAN, SEND A, SEND B.
-- Wide ranges: every knob is audible across its whole range; only instability or runaway level is blocked.
-- Written new for r10.groove: none of r10's existing drum engines are ported.
+- Every kit sound picks its drum model (MODEL, a grouped picklist: more than 3 choices) from four families; a kit
+  mixes them freely. The ids are stored (`drum_model_t`, engines/engine.h): each family was appended whole, so the
+  list's groups follow the ids (`drum_group`), and nothing was renumbered.
+
+| Family (ids) | Models (6 characters on the screen) | Code |
+| --- | --- | --- |
+| CLASSIC (0-20) | KICK SNARE CLAP C HAT O HAT SHAKER LO TOM MD TOM HI TOM CONGA BONGO COWBEL CLAVE RIM TAMB TIMBAL GUIRO CABASA TRIANG WOODBL SNAP | kit.c: six loops (swept-sine kick, membrane snare, burst clap, square hats, noise family, modal family), written new |
+| ANALOG (21-33) | THUMP (sine kick: a fixed thump, RAMP's sweep, a click, NOISE, HARM, CLIP), BOOM (long kick: swell, HOLD, TICK, DIRT, DRIVE), KNOCK (second kick: downward click, damped sine, HPF), SMACK (body sine, ring-modulated wires, held SNAP), HANDS (hands' band, narrow ROOM), TOCK (pitch-led tone, held saw rim), THUD (KNOCK's model as a tom), CLANG (pulse beating a sine, a line), CLACK (sine, DUAL strike, opposite-phase SECOND), RATTLE (gated grains), TIGHT / LOOSE (six squares over noise, hold then GAP), WASH (the squares as a cymbal, a TOP band) | kit_analog.c: eight loops, sound-alike from an MIT project's published fit notes (NOTICE) |
+| FM DRUM (34-39) | ZAP (FM kick, waveshaper), BEND (FM tom, low-pass), SPARK (tone + resonant-band noise snare), CHIP / GLASS (carrier modulated by a sine and by noise, resonant high-pass), SHEEN (three-operator cymbal) | kit_fm.c: a modified GPL-3.0-only port (NOTICE), sampled transients replaced by a procedural click |
+| MODAL (40-45) | SKIN (two head modes stretched at the strike), SHELL (head modes over two tube modes), TAUT (head modes, RING's longer mode, wires), SEEDS (seeds ringing in a shell band), EDGE (rim modes over a head mode, a crack), BRONZE (ten partials struck afresh, GRAB) | kit_modal.c: three loops, sound-alike from the same MIT project's notes |
+
+- Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 always DECAY), plus the sound's own MODEL, LEVEL,
+  PAN, SEND A, SEND B. The registry keys a table per model (`PARAM_KEYS` 48: 46 models).
+- Wide ranges: every knob is audible across its whole range; only instability or runaway level is blocked. Each
+  newer model's note-on divides its parts' worst-case peaks into about 0.9, so any knob mix stays under full scale;
+  saturation (CLIP, DRIVE, DIRT, the waveshaper) is a mix-in, clean at 0. tests/unit/test_kit_families.c checks each
+  family (both ends of every knob finite, bounded, ending and audible, the models told apart, level and length at 22
+  / 11 kHz), test_kit.c every model (random knob mixes, DECAY's reach), test_rate.c a tonal model of each in tune.
+- A voice stays inside `ENGINE_VOICE_BYTES` (engines/kit_voice.h: a 24-byte head, then each family's union member,
+  checked in its file); kit voices draw no amp envelope, filter or pan of their own beyond what makes the drum (the
+  chain's are on top, as for CLASSIC). Note-on maths runs out of line (`kit_t60`, `kit_pow` ...: flash, not speed).
+- Factory kits (store/factory.c): BOOM DUSTY CRISP LATIN (CLASSIC), CIRCUIT (ANALOG), FM BITS (FM DRUM), MODAL, and
+  MIXTAPE (all three newer families mixed).
 
 ## Voices
 
 - A shared voice pool of 24 voices (`GROOVE_VOICES`, `app/src/voice/pool.h`). A track holds at most its engine's
   cap (below); a kit sound at most 2: a new hit fades its sound's last one out over 5 ms (one drum struck again).
 - Choke groups per drum model (`DRUM_CHOKE`, engines/engine.h): a hit fades out the kit's ringing voices of its
-  group over 5 ms. Group 1: closed and open hat.
+  group over 5 ms. Group 1: every family's closed and open hats (C HAT, O HAT, TIGHT, LOOSE, CHIP, GLASS): one
+  hi-hat a kit, whichever families make it.
 - BASS legato: with GLIDE above 0, a note over the track's held BASS voice goes to that voice (not restarted, its
   envelopes running on), and the string slides without a new pluck. SUB the same in LEGATO; in RETRIG a note takes
   the track's sounding SUB voice, held or releasing, restarts its envelopes from their level and the engine strikes
@@ -438,6 +464,21 @@ at every rate and compared: the difference at most -70 dB under the signal, most
   (under -120 dB), the snare's shell modes and pitch drop once under -120 dB (the wires alone), a modal drum's
   modes 2 and 3, its stick and drop once under -80 dB (mode 1 alone). The family loops' static sum (target budget)
   fell from 2,786 to 686, mostly the code's layout: read it with the bench.
+
+**The KIT's newer families (2026-11-29, § Kit track):** host bench (`tools/bench.sh`, "KIT per model": the engine
+alone, 4 voices struck every 186 ms, plus the chain's share a voice, 1.36 %, the CLASSIC models' median), % of a
+core a voice: CLASSIC 2.74 (RIM) .. 4.03 (HI TOM); ANALOG 2.50 (TOCK) .. 4.03 (THUMP); FM DRUM 2.43 (CHIP) ..
+4.74 (SHEEN: three sines, the noise and the high-pass a frame; BEND 4.12, GLASS 4.21); MODAL 2.96 (BRONZE, ten
+partials: 6 / 8 / 10 benched 2.56 / 2.83 / 3.30 ns a frame engine-only, all under the CLASSIC hats' 4.9, so ten)
+.. 4.20 (SHELL, six modes). Four sit over the dearest CLASSIC model (SHEEN by 18 %, BEND, SHELL and GLASS by 2-4 %). Their
+loops run from flash (kit.c's CLASSIC loops stay RAM code: `kit_render` dispatches); the device bench times every
+model automatically (`NVAR` is `DRUM_COUNT`: 150 more items, about 6 minutes in all). Until it does, the governor
+counts them as placeholders: `tools/calibrate.py` `HOST_KIT` (the host figures above) x 2.5 (`HOST_KIT_X`; the
+device read the CLASSIC models 1.0-1.3 x the host), so `CT_KIT_PM` holds 68 .. 132 per mille for models 21-45 (the
+CLASSIC ones 28 .. 46, measured), noted in the generated header; a measured row always replaces its placeholder, and
+the KIT's `VPOOL_COST_PM` stays the dearest measured model. Target budget (`tools/target_budget.sh`): a row a
+family (CLASSIC 686, ANALOG 3,580, FM DRUM 13,128 (its 16-frame envelope segments nest a loop: a bound, not a
+load), MODAL 462).
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
 2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
@@ -863,7 +904,16 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   then 7 values (64-71, 72-79); `fx_register_params` registers each type's table in both groups, and
   `fxi_control(slot, getf, ctx, PID_INS1)` reads them live.
   - SAT: DRIVE (0-30 dB), TONE (tilt), BIAS (even harmonics), MODE (TAPE / TUBE: the low half bends sooner), MIX,
-    LEVEL. A division-free cubic soft clip, a DC blocker after the bias; louder small signals, quieter peaks (g^-0.4).
+    LEVEL. The cubic soft clip (x - 4/27 x^3 to |x| = 1.5) with first-order antiderivative anti-aliasing (the curve's
+    mean between two inputs: closed form, no divide, inside the cubic; +-1 past a knee; a call with one divide where
+    a knee or 0 is crossed), half a sample late (the dry too: MIX does not comb); the bias's DC taken off by an 8 Hz
+    two-pole low-pass of each 32-frame chunk's mean, ramped across the next chunk (no recursion a sample, no step);
+    louder small signals, quieter peaks (g^-0.4). 2026-11-29 (r10: "a weird metallic sound on the kick"): the curve
+    ran raw (a driven kick folded its harmonics back as inharmonic partials) and the DC came off in 32-frame steps
+    (a staircase at 1.38 kHz). Energy off the harmonics of a bin-exact sine (0.8), before -> after: the staircase at
+    50 Hz -40 -> -86 dB (every setting); 1,250 / 3,100 Hz at 18 dB -41 / -22 -> -53 / -30 dB, at 30 dB -21 / -15 ->
+    -28 / -25 dB; 6 dB -44 / -51 -> -68 / -72 dB (tests/unit/test_fx.c t_sat_alias bounds it). Host, scalar: +34 %
+    at the defaults, +4 % at the dearest (a device bench recalibrates `CT_FXI_COST_PM`); flash about +7 KB.
   - CLIP: DRIVE (0-36 dB), CEIL (where it clips and its output), KNEE (hard .. round), MODE (SMOOTH: first-order
     antiderivative anti-aliasing; GRIT: the raw clip, aliasing on purpose), MIX.
   - COMP: THRESH, RATIO, ATTACK (0.1-100 ms), RELEASE (10 ms - 2 s), MAKEUP, MIX (parallel), MODE (PEAK, RMS, PUNCH:
@@ -877,7 +927,8 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   - DJ FILTER: one knob, low-pass left (20 kHz -> 40 Hz), high-pass right (12 Hz -> 9 kHz), dry and free in the
     middle; RESO to Q ~7, the input dropping ~5 dB at the top so the peak stays bounded.
   - CRUSH: BITS 1-16 (continuous), RATE (44.1 kHz -> 300 Hz, sample and hold: the aliasing is the point), MIX.
-  - TAPE: WOW (a sine plus drift, up to ~1 % at 1.4 Hz), FLUTTER, SAT (mixed in), HISS, AGE (low-pass 20 -> 2.5 kHz
+  - TAPE: WOW (a sine plus drift, up to ~1 % at 1.4 Hz), FLUTTER, SAT (mixed in; SAT's anti-aliased curve since
+    2026-11-29: 3,100 Hz at the top -21 -> -30 dB off its harmonics), HISS, AGE (low-pass 20 -> 2.5 kHz
     and a rising low cut), MIX. A 128-frame stereo line (2.9 ms) read 1.45 ms back: TAPE adds 1.45 ms latency; the
     dry of MIX comes off the same line (no comb).
   - VINYL: CRACKLE (density), POPS, WEAR (band-limits and narrows), RUMBLE, HISS. It makes its own noise in silence.
@@ -1033,8 +1084,9 @@ panel.
   starts on the tracks). HOME + SEQ + a mute or solo: the opposite MUTE AT for that tap (§ Mutes). HOME + OCT- / OCT+
   no longer page the steps.
 - LEDs (three levels: bright, the middle one, dim): in step entry the playhead and held steps bright, the page's
-  trigs at the middle level, trigs with p-locks dim, steps past the length dark; the selected kit sound bright and
-  the sounds with trigs on the page dim; the page's button; OCT- / OCT+ when there is a page or an octave that way;
+  trigs at the middle level (with p-locks too, since 2026-11-30: the screen's step grid marks the locks), steps past
+  the length dark; the selected kit sound bright and the sounds with trigs on the page dim; the page's button;
+  OCT- / OCT+ when there is a page or an octave that way;
   PLAY green while playing, red while playing with REC armed; REC, SEQ, HOME while held, SAVE while the project has
   unsaved changes. In the HOME layer: unmuted tracks bright, muted dim, solos bright, the function keys dim, FILL
   bright when on, OCT+ lit (to the SOUNDS page); on the SOUNDS page the playing sounds' black keys bright, muted dim,
@@ -1362,7 +1414,10 @@ Found here, for fm1-base (its files are not edited here: CLAUDE.md):
 
 ## Licence
 
-GPL-3.0-only (fm1.toml `licence`). fm1-base and felucca-bsp stay MPL-2.0 file by file (NOTICE). Bluetooth runs on
+GPL-3.0-only (fm1.toml `licence`). The KIT's FM DRUM family (engines/kit_fm.c) is a modified port of a GPL-3.0-only
+drum firmware, under that project's section 7 terms (no use of its names suggesting affiliation; modified versions
+marked as different), and ANALOG and MODAL are re-implemented from an MIT project's published fit notes: both
+credited, with their terms, in NOTICE only (no brand names anywhere else). fm1-base and felucca-bsp stay MPL-2.0 file by file (NOTICE). Bluetooth runs on
 fm1-base's own stack (`ble_stack = "own"`): JieLi's closed BLE / WiFi libraries and fm1_open's `libfm1_engine.a` are
 never linked. Felucca (GPL-3.0) and Felucca-Engines (MIT) code may be borrowed with attribution; check fm1-x0x's and
 bb1-firmware's licences before borrowing from them.

@@ -549,6 +549,22 @@ static void choke_legato(void)
     core_live(&F_core, 0, 0, 0, 120);
     run(1024, 1024);
     CHECK(track_voices(0, (int)(l0 + 4u)) == 1u && track_voices(0, (int)(l0 + 3u)) == 0u);
+    /* the newer families' hats choke the same way, and each other across families (one hi-hat a kit) */
+    {
+        static const uint8_t HH[3][2] = {{DRUM_TIGHT, DRUM_LOOSE}, {DRUM_CHIP, DRUM_GLASS}, {DRUM_CHIP, DRUM_LOOSE}};
+        uint32_t h;
+        for (h = 0; h < 3u; h++) {
+            fx_reset();
+            project_reset_sound(&F_prj, F_prj.trk[0].kit, 3, HH[h][0]);
+            project_reset_sound(&F_prj, F_prj.trk[0].kit, 4, HH[h][1]);
+            core_live(&F_core, 0, 4, 4, 120);         /* the open one rings */
+            run(0, 8192);
+            CHECK(track_voices(0, (int)(l0 + 4u)) == 1u && peak(4096, 8192) > 0.01f);
+            core_live(&F_core, 0, 3, 3, 120);         /* the closed one: the open one fades within ~5 ms */
+            run(8192, 1024);
+            CHECK(track_voices(0, (int)(l0 + 4u)) == 0u && track_voices(0, (int)(l0 + 3u)) == 1u);
+        }
+    }
     /* BASS: with GLIDE up, a note over a held one goes to the same voice; with it at 0, a new voice */
     fx_reset();
     setp(1, PID_ENGINE + BASS_GLIDE, 60);

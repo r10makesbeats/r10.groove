@@ -58,17 +58,38 @@ typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
 #define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
                       "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"}
 
-/* the kit's drum models (a kit sound's MODEL), stored in projects: append only */
+/* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Four families (the MODEL picklist's
+ * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM
+ * DRUM (34-39, engines/kit_fm.c) and MODAL (40-45, physical modal drums, engines/kit_modal.c) */
 typedef enum {
     DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_SHAKER, DRUM_LTOM, DRUM_MTOM, DRUM_HTOM, DRUM_CONGA,
     DRUM_BONGO, DRUM_COWBELL, DRUM_CLAVE, DRUM_RIM, DRUM_TAMB, DRUM_TIMBALE, DRUM_GUIRO, DRUM_CABASA, DRUM_TRIANGLE,
-    DRUM_WOODBLOCK, DRUM_SNAP, DRUM_COUNT
+    DRUM_WOODBLOCK, DRUM_SNAP,
+    /* ANALOG (2026-11-29) */
+    DRUM_THUMP, DRUM_BOOM, DRUM_KNOCK, DRUM_SMACK, DRUM_HANDS, DRUM_TOCK, DRUM_THUD, DRUM_CLANG, DRUM_CLACK,
+    DRUM_RATTLE, DRUM_TIGHT, DRUM_LOOSE, DRUM_WASH,
+    /* FM DRUM */
+    DRUM_ZAP, DRUM_BEND, DRUM_SPARK, DRUM_CHIP, DRUM_GLASS, DRUM_SHEEN,
+    /* MODAL */
+    DRUM_SKIN, DRUM_SHELL, DRUM_TAUT, DRUM_SEEDS, DRUM_EDGE, DRUM_BRONZE,
+    DRUM_COUNT
 } drum_model_t;
+#define DRUM_CLASSIC_N DRUM_THUMP     /* the first family's models: 0 .. DRUM_CLASSIC_N - 1 */
+#define DRUM_ANALOG0 DRUM_THUMP
+#define DRUM_FM0 DRUM_ZAP
+#define DRUM_MODAL0 DRUM_SKIN
+enum { DRUM_GRP_CLASSIC, DRUM_GRP_ANALOG, DRUM_GRP_FM, DRUM_GRP_MODAL, DRUM_GROUPS };
+extern const char *const DRUM_GROUP_NAMES[DRUM_GROUPS];   /* the picklist's headings */
+static inline uint32_t drum_group(uint32_t m)
+{
+    return m < DRUM_ANALOG0 ? DRUM_GRP_CLASSIC : m < DRUM_FM0 ? DRUM_GRP_ANALOG : m < DRUM_MODAL0 ? DRUM_GRP_FM
+                                                                                                  : DRUM_GRP_MODAL;
+}
 extern const char *const DRUM_NAMES[DRUM_COUNT];   /* short names (6 characters) for the screen */
 extern const uint8_t DRUM_GM_NOTE[DRUM_COUNT];     /* the General MIDI percussion note a MIDI kit sends */
 extern const uint8_t KIT_DEFAULT_MODELS[11];       /* a new kit's sounds, black key 1..11 */
 /* choke groups: a hit of a model in group g > 0 fades out (~5 ms) the ringing voices of the same kit in group g
- * (the closed hat cuts the open hat). 0: none */
+ * (the closed hat cuts the open hat). 0: none. Every family's hats share group 1: one kit has one hi-hat */
 extern const uint8_t DRUM_CHOKE[DRUM_COUNT];
 
 #define ENGINE_VOICE_BYTES 128u           /* slice 3: 64 -> 128 (VA, FM2 keep ramp targets) */

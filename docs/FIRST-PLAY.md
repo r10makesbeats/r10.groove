@@ -33,10 +33,23 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 
 ![The KIT view](img/page-kit.png)
 
+- **Drum models:** SEL's third bank, K1 MODEL, picks a sound's model from a list grouped in four families; any kit
+  can mix them (the factory kits CIRCUIT, FM BITS and MODAL hold one family each, MIXTAPE all of them):
+  - **CLASSIC:** the first 21 (kick, snare, clap, hats, toms, hand percussion).
+  - **ANALOG:** circuit-style drums: THUMP and BOOM kicks (RAMP sweeps in from above, CLIP / DRIVE grit them up),
+    KNOCK, SMACK snare, HANDS clap with its ROOM, TOCK rim, THUD tom, CLANG cowbell, CLACK, RATTLE maracas, TIGHT
+    and LOOSE hats (DECAY holds, GAP falls), the WASH cymbal.
+  - **FM DRUM:** frequency-modulated drums: ZAP kick and BEND tom (PITCH / PTIME the drop, FM / RATIO the bite,
+    CLICK the snap), SPARK snare, CHIP and GLASS hats, the SHEEN cymbal.
+  - **MODAL:** struck physical drums: SKIN kick (TENS stretches it at the hit), SHELL tom, TAUT snare with its
+    WIRES, SEEDS shaker, EDGE rim, the BRONZE cymbal (GRAB chokes it by hand).
+  Every family's closed hat chokes every open hat in the same kit (one hi-hat).
+
 - **The step grid:** a filled step has a trig (white: an accent), a checker means it plays only sometimes (a
   probability or a condition), a number is its ratchet count, a violet bar under it means p-locks, the green
   outline is the playhead and the mark under a step is the one EDIT and ARP act on.
-- **The lights:** in step entry the trigs are lit, trigs with p-locks dimmer, the playhead and held steps bright.
+- **The lights:** in step entry the trigs are lit (with p-locks or not: the screen's step grid marks the locks), the
+  playhead and held steps bright.
   PLAY is green while playing, red while recording.
 
 ## P-locks
@@ -155,7 +168,7 @@ While FX is held the screen shows the 16 effects on their keys, the ones soundin
   0.1.5 once, at its first start; presets and settings stay.
 
 ![The project picker](img/overlay-picker.png)
-- **SEL + PRESETS** (hold SEL, turn PRESETS): browse the track's presets (8 factory sounds per engine, 4 factory
+- **SEL + PRESETS** (hold SEL, turn PRESETS): browse the track's presets (8 factory sounds per engine, 8 factory
   kits on the KIT, then your own); each detent loads one.
 - **SEL + SAVE**: name and save the track's sound (or kit) as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot; SAVE stores it.
