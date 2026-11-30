@@ -100,7 +100,7 @@ static void t_sends(void)
     setp(TRK_BASS, PID_SEND_A, 120);
     fx_trig(TRK_BASS, 0, 110);
     fx_trig(TRK_BASS, 4, 110);
-    F_core.seq.mute = 1u << TRK_BASS;
+    F_core.seq.want[SM_MUTE] = 1u << TRK_BASS;
     fx_play();
     render(ms(600));
     CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.trk_peak[TRK_BASS] == 0.0f);

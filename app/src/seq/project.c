@@ -237,6 +237,7 @@ void project_defaults(project_t *p)
     p->clock = CLOCK_INT;
     p->clock_out = 1;
     project_rec_defaults(p);
+    project_perf_defaults(p);
     p->seed = 0x2F6B1D35u;
     for (t = 0; t < GROOVE_TRACKS; t++)   /* no kit slot taken before any engine is set */
         p->trk[t].kit = KIT_NONE;
@@ -266,6 +267,17 @@ void project_rec_defaults(project_t *p)
     p->rec.click_lvl = 60;
 }
 
+void project_perf_defaults(project_t *p)
+{
+    uint32_t k;
+    for (k = 0; k < GROOVE_KIT_SLOTS; k++)
+        p->perf.kmute[k] = p->perf.ksolo[k] = 0;
+    p->perf.mute_tm = MT_NOW;
+    p->perf.key_vel = KV_ON;
+    p->perf.key_lvl = KEY_LVL_DEFAULT;
+    p->perf.rsv = 0;
+}
+
 int project_valid(const project_t *p)
 {
     uint32_t t, used = 0;
@@ -273,8 +285,13 @@ int project_valid(const project_t *p)
         || p->bpm > GROOVE_BPM_MAX || p->swing < 50u || p->swing > 75u || p->scale >= SCALE_COUNT || p->root > 11u
         || p->clock > CLOCK_EXT || p->pattern >= GROOVE_PATTERNS || project_bank_used(p) > GROOVE_BANK_BYTES
         || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
-        || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT)
+        || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
+        || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
+        || p->perf.key_lvl > 127u)
         return 0;
+    for (t = 0; t < GROOVE_KIT_SLOTS; t++)
+        if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)
+            return 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const track_t *k = &p->trk[t];
         if (k->engine >= ENG_COUNT || k->route >= ROUTE_COUNT || k->chan > 15u || k->note > 127u)

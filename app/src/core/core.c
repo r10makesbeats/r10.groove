@@ -108,8 +108,18 @@ void core_reload(core_t *c)
     mix_bufs_t *bufs = c->bufs;
     core_init(c, prj, a, b, undo, clip, &hk);
     core_attach(c, fxmem, fxbytes, bufs);
-    c->seq.mute = prj->mute;
-    c->seq.solo = prj->solo;
+    {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
+        uint32_t i;
+        uint16_t m[SM_N];
+        m[SM_MUTE] = prj->mute;
+        m[SM_SOLO] = prj->solo;
+        for (i = 0; i < GROOVE_KIT_SLOTS; i++) {
+            m[SM_KMUTE + i] = prj->perf.kmute[i];
+            m[SM_KSOLO + i] = prj->perf.ksolo[i];
+        }
+        for (i = 0; i < SM_N; i++)
+            c->seq.want[i] = c->seq.on[i] = c->seq.shown[i] = m[i];
+    }
 }
 
 void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs)
@@ -184,8 +194,13 @@ void core_punch(core_t *c, uint32_t id, int on, int rec)
 
 void core_store_mutes(core_t *c)
 {
-    c->prj->mute = c->seq.mute;
-    c->prj->solo = c->seq.solo;
+    uint32_t i;
+    c->prj->mute = (uint8_t)c->seq.want[SM_MUTE];
+    c->prj->solo = (uint8_t)c->seq.want[SM_SOLO];
+    for (i = 0; i < GROOVE_KIT_SLOTS; i++) {
+        c->prj->perf.kmute[i] = c->seq.want[SM_KMUTE + i];
+        c->prj->perf.ksolo[i] = c->seq.want[SM_KSOLO + i];
+    }
 }
 
 void core_demo(core_t *c)
@@ -235,7 +250,7 @@ void core_demo(core_t *c)
      * a touch darker, about half their voices' CPU */
     project_set_base(c->prj, 2, 0, PID_RATE, TRATE_22);
     project_set_base(c->prj, 5, 0, PID_RATE, TRATE_22);
-    c->seq.mute = (uint8_t)(1u << 3 | 1u << 4 | 1u << 5 | 1u << 6);
+    c->seq.want[SM_MUTE] = (uint16_t)(1u << 3 | 1u << 4 | 1u << 5 | 1u << 6);
     core_commit(c);
 }
 
@@ -680,8 +695,49 @@ void core_set_bpm(core_t *c, int32_t bpm)
     transport_req_bpm(&c->seq.tp, c->prj->bpm);
 }
 
-void core_toggle_mute(core_t *c, uint32_t t) { c->seq.mute = (uint8_t)(c->seq.mute ^ (1u << (t & 7u))); }
-void core_toggle_solo(core_t *c, uint32_t t) { c->seq.solo = (uint8_t)(c->seq.solo ^ (1u << (t & 7u))); }
+static void mute_flip(core_t *c, uint32_t w, uint32_t bit, uint32_t tm)   /* the timing first, then the change */
+{
+    uint32_t b = 1u << bit;
+    c->seq.at_bar[w] = (uint16_t)(tm == MT_BAR ? c->seq.at_bar[w] | b : c->seq.at_bar[w] & ~b);
+    c->seq.at_pat[w] = (uint16_t)(tm == MT_PAT ? c->seq.at_pat[w] | b : c->seq.at_pat[w] & ~b);
+    c->seq.want[w] = (uint16_t)(c->seq.want[w] ^ b);
+}
+
+void core_toggle_mute(core_t *c, uint32_t t) { mute_flip(c, SM_MUTE, t & 7u, MT_NOW); }
+void core_toggle_solo(core_t *c, uint32_t t) { mute_flip(c, SM_SOLO, t & 7u, MT_NOW); }
+
+uint32_t core_mute_waiting(const core_t *c, uint32_t w)
+{
+    const seq_t *s = &c->seq;
+    return w < SM_N ? (uint32_t)((s->want[w] ^ s->shown[w]) & (s->at_bar[w] | s->at_pat[w])) : 0u;
+}
+
+uint32_t core_mute_view(const core_t *c, uint32_t w)
+{
+    const seq_t *s = &c->seq;
+    uint32_t now;
+    if (w >= SM_N)
+        return 0;
+    now = (uint32_t)((s->want[w] ^ s->shown[w]) & ~(s->at_bar[w] | s->at_pat[w]));
+    return (s->shown[w] ^ now) & 0xFFFFu;
+}
+
+int core_mute_tap(core_t *c, uint32_t w, uint32_t bit, int inv)
+{
+    uint32_t tm = c->prj->perf.mute_tm < MT_COUNT ? c->prj->perf.mute_tm : MT_NOW;
+    if (w >= SM_N || bit >= 16u)
+        return CORE_MT_NOW;
+    if (core_mute_waiting(c, w) >> bit & 1u) {   /* tapped again before it landed: it does not happen */
+        c->seq.want[w] = (uint16_t)(c->seq.want[w] ^ (1u << bit));
+        return CORE_MT_CANCEL;
+    }
+    if (inv)
+        tm = tm == MT_NOW ? MT_PAT : MT_NOW;
+    if (!c->seq.tp.playing)           /* stopped: at once (the render lands everything while stopped anyway) */
+        tm = MT_NOW;
+    mute_flip(c, w, bit, tm);
+    return tm == MT_NOW ? CORE_MT_NOW : CORE_MT_QUEUED;
+}
 
 uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound)
 {

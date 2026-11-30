@@ -53,7 +53,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps on melodic tracks: NOTE 1-4, ARP RATE |
 
@@ -80,6 +80,17 @@ the sound is doing right now:
 - Try it now: hold HOME and tap white 4, 5, 6 and 7 to bring in the lead, bells, pad and stabs.
 
 ![HOME held](img/overlay-home.png)
+
+**Mute drums:** hold HOME and press OCT+ for the kit's SOUNDS page (the selected track's kit, else the first KIT
+track). The black keys mute its 11 sounds (lit: playing, dim: muted), the white keys 1-11 solo them (several at once
+play together; tap again to clear). OCT- or letting go of HOME goes back. A muted sound plays nothing from the
+steps, but its key still sounds it, so you can still edit and record it.
+
+**Mute timing:** GLO's PERFORM bank, K1 MUTE AT: NOW, NEXT BAR or PATTERN (when the pattern comes round, where a
+queued pattern starts). It counts for every mute and solo, tracks and kit sounds. A waiting change blinks its key
+until it lands; tap it again to cancel. Hold SEQ with HOME for the opposite on that tap (NOW waits for the pattern;
+NEXT BAR and PATTERN go at once). Stopped, every change is at once. K2 KEY VEL FIXED plays the FM-1's keys at K3
+LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own velocity).
 
 ## Record live
 

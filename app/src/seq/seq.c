@@ -184,11 +184,28 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     }
 }
 
+/* the main loop's mutes and solos into on: a waiting bit on its boundary (bar, pat: this step is one), the rest now */
+static void mutes_land(seq_t *s, int bar, int pat)
+{
+    uint32_t i;
+    for (i = 0; i < SM_N; i++) {
+        uint32_t d = (uint32_t)(s->want[i] ^ s->on[i]), wb = s->at_bar[i], wp = s->at_pat[i];
+        if (d)
+            s->on[i] = (uint16_t)(s->on[i] ^ ((d & ~(wb | wp)) | (bar ? d & wb : 0u) | (pat ? d & wp : 0u)));
+    }
+}
+
+static int lane_out(const seq_t *s, uint32_t kit, uint32_t l)   /* a kit sound muted, or out by another's solo */
+{
+    uint32_t m = s->on[SM_KMUTE + kit], so = s->on[SM_KSOLO + kit];
+    return (m >> l & 1u) || (so && !(so >> l & 1u));
+}
+
 static void process_step(seq_t *s, float T, float spp)
 {
     const project_t *P = s->prj;
     const pattern_t *pat;
-    uint32_t t, odd = s->gnext & 1u, r;
+    uint32_t t, odd = s->gnext & 1u, r, ml;
     if (s->queue_on && s->queue_gen != s->queue_done && s->pnext % pattern_master_len(s->slot[s->cur]) == 0u) {
         s->cur ^= 1u;                 /* the queued pattern takes over at the end of this one */
         s->queue_done = s->queue_gen;
@@ -197,10 +214,14 @@ static void process_step(seq_t *s, float T, float spp)
             s->pre[t] = 0;
     }
     pat = s->slot[s->cur];
+    ml = pattern_master_len(pat);
+    mutes_land(s, s->pnext % 16u == 0u, s->pnext % (ml ? ml : 16u) == 0u);   /* (before this step's trigs) */
     r = s->sring_w++ & 7u;
     s->sring[r].pstep = s->pnext;
     s->sring[r].gstep = s->gnext;
     s->sring[r].slot = s->cur;
+    for (t = 0; t < SM_N; t++)
+        s->sring[r].m[t] = s->on[t];
     push(s, T, EV_STEP, 0, 0, 0, 0, 0, (int32_t)r);
     if (s->gnext % 4u == 0u && (P->rec.click == CK_ALWAYS || (P->rec.click == CK_REC && s->rec)))
         push(s, T, EV_CLICK, 0, 0, 0, 0, s->gnext % 16u == 0u, 0);   /* a beat; pid 1: a bar's first */
@@ -209,12 +230,13 @@ static void process_step(seq_t *s, float T, float spp)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         uint32_t len = pat->trk[t].len ? pat->trk[t].len : 16u, sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing;
-        uint32_t l, lane0 = project_lane0(P, t), nl = project_lanes(P, t);
+        uint32_t l, lane0 = project_lane0(P, t), nl = project_lanes(P, t), kit = P->trk[t].kit;
         float delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
-        if ((s->mute >> t & 1u) || (s->solo && !(s->solo >> t & 1u)))
+        if ((s->on[SM_MUTE] >> t & 1u) || (s->on[SM_SOLO] && !(s->on[SM_SOLO] >> t & 1u)))
             continue;
         for (l = 0; l < nl; l++)
-            fire(s, pat, t, lane0 + l, l, s->pnext % len, s->pnext / len, T + delay, spp);
+            if (kit >= GROOVE_KIT_SLOTS || !lane_out(s, kit, l))
+                fire(s, pat, t, lane0 + l, l, s->pnext % len, s->pnext / len, T + delay, spp);
     }
     s->gnext++;
     s->pnext++;
@@ -268,6 +290,10 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
     const project_t *P = s->prj;
     uint32_t r, got = 0, i, k;
     float spp;
+    mutes_land(s, !s->tp.playing, !s->tp.playing);   /* stopped: everything at once; playing: what does not wait */
+    if (!s->tp.playing)
+        for (i = 0; i < SM_N; i++)
+            s->shown[i] = s->on[i];
     r = transport_apply(&s->tp);
     if (r == TRANSPORT_STARTED) {
         uint32_t pre = s->tp.req_pre;
@@ -329,6 +355,8 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
             s->counting = 0;
             s->now_pstep = s->sring[ri].pstep;
             s->now_slot = s->sring[ri].slot;
+            for (k = 0; k < SM_N; k++)
+                s->shown[k] = s->sring[ri].m[k];
             s->tp.step = s->sring[ri].gstep;
             s->tp.steps_fired++;
             s->step_frame = s->frames + (uint32_t)e->at;

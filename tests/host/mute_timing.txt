@@ -1,0 +1,83 @@
+# Mute timing (GLO > PERFORM: MUTE AT) and the kit's SOUNDS page while playing (docs/DESIGN.md § Mutes): a queued
+# mute waits for the next bar (a bar is 2 s at 120 BPM), a re-tap cancels it, SEQ held lands it now; HOME + OCT+ mutes
+# the kit's sounds; a muted sound still plays from its key
+wait 600
+tap GLO
+spin SELECT 7
+spin K1 1
+wait 50
+tap PLAY
+wait 500
+# the bass (track 2) at the next bar: not yet, then landed (tracks 4-7 start muted: 120)
+press HOME
+tapkey w1
+release HOME
+wait 50
+expect mute 120
+expect mwait 1
+wait 1000
+expect mute 120
+expect mwait 1
+wait 600
+expect mute 122
+expect mwait 0
+# tapped again before it lands: cancelled, the next bar changes nothing
+press HOME
+tapkey w1
+wait 50
+expect mwait 1
+tapkey w1
+wait 50
+expect mwait 0
+release HOME
+wait 2200
+expect mute 122
+# SEQ held with HOME: the opposite for that tap (NEXT BAR -> now); the step mode does not flip
+press HOME
+press SEQ
+tapkey w1
+release SEQ
+release HOME
+wait 200
+expect mute 120
+expect mwait 0
+expect stepmode 1
+# the SOUNDS page: black 1 mutes the kick at the next bar
+press HOME
+tap OCT+
+expect homepage 1
+tapkey b0
+wait 50
+expect kmute 0
+expect mwait 1
+wait 2100
+expect kmute 1
+expect mwait 0
+# white 2 and 4 solo the snare and the closed hat (both play, the rest of the kit not), at the next bar
+tapkey w1
+tapkey w3
+wait 2100
+expect ksolo 10
+release HOME
+expect homepage 0
+# the next HOME starts on the tracks: white 1 mutes track 1 (the kit), now and then back
+press HOME
+expect homepage 0
+press SEQ
+tapkey w0
+wait 300
+expect mute 121
+tapkey w0
+release SEQ
+release HOME
+wait 300
+expect mute 120
+# stopped, the kick still muted: its key still plays it (play mode), the mute kept
+tap PLAY
+wait 1500
+expect voices 0
+tap SEQ
+expect stepmode 0
+tapkey b0
+expect voices >0
+expect kmute 1

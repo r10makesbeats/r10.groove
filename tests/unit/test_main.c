@@ -13,7 +13,8 @@ int main(void)
         {"voice", test_voice}, {"kit", test_kit}, {"bass", test_bass},
         {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass},
         {"sub", test_sub}, {"organ", test_organ}, {"mallets", test_mallets}, {"ensemble", test_ensemble}, {"store", test_store},
-        {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}, {"rate", test_rate}};
+        {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}, {"rate", test_rate},
+        {"mutes", test_mutes}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {
         int before = t_fail;

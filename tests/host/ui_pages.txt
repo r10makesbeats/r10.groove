@@ -55,7 +55,7 @@ shot glo.png
 spin SELECT 4
 wait 100
 shot glo_scale.png
-spin SELECT 7
+spin SELECT 8
 wait 100
 shot glo_eq.png
 spin SELECT 1
@@ -132,7 +132,7 @@ expect cv_cuts 0
 # GLO's live record banks (last, so the shots above keep their times): REC (the grid on 16 steps, the strength, the
 # count-in), CLICK (a bar's beats, the level)
 tap GLO
-spin SELECT -7
+spin SELECT -8
 wait 100
 shot glo_rec.png
 spin SELECT 1
@@ -181,4 +181,30 @@ wait 1700
 tap SEL
 wait 100
 shot sel_ensemble.png
+expect cv_cuts 0
+# GLO's PERFORM bank (after the rest: their times kept): MUTE AT NEXT BAR, KEY VEL FIXED at LEVEL 100 (the flat line)
+tap GLO
+spin SELECT 6
+spin K1 1
+spin K2 1
+spin K3 -27
+wait 100
+shot glo_perform.png
+# HOME + OCT+: the SOUNDS page of the first KIT (track 7 is no kit): the low tom muted at the bar, then the clap's
+# mute and the snare's solo waiting for the next one (outlined in glow, AT NEXT BAR lit)
+tap PLAY
+wait 100
+press HOME
+tap OCT+
+tapkey b5
+wait 2000
+tapkey b2
+tapkey w1
+wait 1400
+expect homepage 1
+expect mwait 2
+expect kmute 32
+shot sounds.png
+release HOME
+tap PLAY
 expect cv_cuts 0

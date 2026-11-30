@@ -622,9 +622,36 @@ static void grv_view_main(screen_view_t *v)
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
     }
+    if (nav_home(&nav) && nav.home_page == NH_SOUNDS) {   /* a kit's sounds: mutes, solos, the ones sounding */
+        int kt = nav_sounds_track(&nav);
+        m->kind = GRV_MK_SOUNDS;
+        m->u.sounds.tm = prj.perf.mute_tm;
+        l->hits = 0;
+        if (kt < 0) {
+            m->u.sounds.track = 0xFF;
+            return;
+        }
+        m->u.sounds.track = (uint8_t)kt;
+        k = prj.trk[kt].kit;
+        for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {
+            int32_t md = prj.ks[k][i].p[KP_MODEL - PID_DRUM];
+            copy8(m->u.sounds.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+        }
+        m->u.sounds.mute = (uint16_t)core_mute_view(&core, SM_KMUTE + k);
+        m->u.sounds.solo = (uint16_t)core_mute_view(&core, SM_KSOLO + k);
+        m->u.sounds.wmute = (uint16_t)core_mute_waiting(&core, SM_KMUTE + k);
+        m->u.sounds.wsolo = (uint16_t)core_mute_waiting(&core, SM_KSOLO + k);
+        grv_voices((uint32_t)kt, 0, &l->hits);
+        return;
+    }
     if (nav_home(&nav)) {
         m->kind = GRV_MK_HOME;
-        m->u.home.mute = core.seq.mute, m->u.home.solo = core.seq.solo, m->u.home.fill = core.seq.fill;
+        m->u.home.mute = (uint8_t)core_mute_view(&core, SM_MUTE);
+        m->u.home.solo = (uint8_t)core_mute_view(&core, SM_SOLO);
+        m->u.home.fill = core.seq.fill;
+        m->u.home.wmute = (uint8_t)core_mute_waiting(&core, SM_MUTE);
+        m->u.home.wsolo = (uint8_t)core_mute_waiting(&core, SM_SOLO);
+        m->u.home.tm = prj.perf.mute_tm;
         return;
     }
     m->kind = KIND[m->page];
@@ -724,7 +751,9 @@ static void grv_view_main(screen_view_t *v)
     case PAGE_GLO: {
         param_sel_t s0;
         const param_def_t *pd;
-        m->u.glo.sel = (uint8_t)t, m->u.glo.mute = core.seq.mute, m->u.glo.solo = core.seq.solo;
+        m->u.glo.sel = (uint8_t)t, m->u.glo.mute = (uint8_t)core.seq.shown[SM_MUTE];
+        m->u.glo.solo = (uint8_t)core.seq.shown[SM_SOLO];
+        m->u.glo.mtm = prj.perf.mute_tm, m->u.glo.kvel = prj.perf.key_vel, m->u.glo.klvl = prj.perf.key_lvl;
         for (i = 0; i < GROOVE_TRACKS; i++) {
             s0 = project_sel(&prj, i, 0);
             pd = params_def(&s0, PID_PAN);
@@ -909,7 +938,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     if (strcmp(cmd, "stress"))
         return 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        if (core.seq.mute >> t & 1u)
+        if (core.seq.want[SM_MUTE] >> t & 1u)
             core_toggle_mute(&core, t);
         for (k = 0; k < 2u; k++)
             core_set_insert(&core, t, k, INS[t][k]);
@@ -1000,10 +1029,20 @@ int app_expect(const char *what, int *got)
         *got = nav.stepmode;
     else if (!strcmp(what, "rec"))
         *got = nav.rec;
-    else if (!strcmp(what, "mute"))
-        *got = core.seq.mute;
+    else if (!strcmp(what, "mute"))  /* the mutes and solos sounding (a waiting change: not yet) */
+        *got = core.seq.shown[SM_MUTE];
     else if (!strcmp(what, "solo"))
-        *got = core.seq.solo;
+        *got = core.seq.shown[SM_SOLO];
+    else if (!strcmp(what, "kmute") || !strcmp(what, "ksolo")) {   /* the SOUNDS page's kit's (-1: no kit) */
+        int kt = nav_sounds_track(&nav);
+        *got = kt < 0 ? -1 : core.seq.shown[(what[1] == 'm' ? SM_KMUTE : SM_KSOLO) + prj.trk[kt].kit];
+    } else if (!strcmp(what, "mwait")) {   /* the mutes and solos waiting for their boundary (all six words) */
+        uint32_t w, nw = 0;
+        for (w = 0; w < SM_N; w++)
+            nw += core_mute_waiting(&core, w) ? 1u : 0u;
+        *got = (int32_t)nw;
+    } else if (!strcmp(what, "homepage"))
+        *got = nav.home_page;
     else if (!strcmp(what, "len"))
         *got = p->trk[nav.track].len;
     else if (!strcmp(what, "nlock"))

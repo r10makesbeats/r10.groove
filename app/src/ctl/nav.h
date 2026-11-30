@@ -17,7 +17,11 @@
  *   HOME held    white 1-8 mute, 9-16 solo tracks 1-8; black 1 TAP, 2 COPY (a held step, else the page),
  *                3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE
  *                (the track, or its held steps, to the grid);
- *                K1 BPM K2 SWING K3 PATTERN K4 LEN
+ *                K1 BPM K2 SWING K3 PATTERN K4 LEN; OCT+ the SOUNDS page (OCT- or letting HOME go: back): the kit's
+ *                black 1-11 mute its sounds, white 1-11 solo them (the selected track's kit, else the first KIT's).
+ *                A mute or solo lands at GLO's MUTE AT (NOW, NEXT BAR, PATTERN: the pattern's start); hold SEQ too
+ *                for the opposite on that tap (NOW: the pattern's start; the others: now); a waiting one blinks,
+ *                tapped again it is cancelled
  *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *   SEL + PRESETS  browse the track's presets (factory, then user), each turn loads one (a KIT: whole kits)
@@ -27,7 +31,7 @@
  *                ALGORITHM the target (MASTER, track 1-8), black 7 clears the step-FX lane. A tap of FX: the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
  *   GLO page     MIX, TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
- *                COUNT-IN), CLICK (CLICK LEVEL), then the master:
+ *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
  *                LIMITER. A list of more than 3 choices (an insert's TYPE and the track's ENGINE, grouped) shows as a
  *                picklist while turned */
@@ -45,14 +49,16 @@ enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT,
        SV_NOTE4, SV_ARP, SV_RATE };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
-       GV_CLICKLVL, GV_RATE, GV_GRIT };
+       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
-#define NAV_GLO_BANKS 14u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK, then the master's 7 (MASTER0 on) */
+#define NAV_GLO_BANKS 15u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK PERFORM, then the master's 7 */
 enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC, NAV_GLO_CLICK,
-       NAV_GLO_MASTER0 };
+       NAV_GLO_PERF, NAV_GLO_MASTER0 };
 #define NAV_GLO_MIXER(b) ((b) <= NAV_GLO_TRACK || (b) == NAV_GLO_MIDI)   /* the banks the 8-track mixer shows on */
 /* HOME's black keys */
 enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
+enum { NH_HOME, NH_SOUNDS };          /* the HOME layer's pages: the tracks and functions, a kit's sounds */
+#define NAV_BLINK_FRAMES 8u           /* a waiting mute's key: 8 frames lit, 8 dark (about 4 a second) */
 enum { NM_NONE, NM_PROJECT, NM_NAME };                     /* the modes (above) */
 enum { NW_NONE, NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR, NW_PRESET_SAVE };   /* what the app does */
 enum { PA_LOAD, PA_SAVE, PA_NEW, PA_CLEAR, PA_COUNT };     /* the picker's actions */
@@ -82,6 +88,9 @@ typedef struct {
     uint8_t page, bank[PAGE_COUNT];
     uint8_t track, sound[GROOVE_TRACKS];
     uint8_t steppage, stepmode, rec;
+    uint8_t home_page;                /* NH_*: HOME + OCT+ the SOUNDS page; back at OCT- or HOME let go */
+    uint8_t seq_flip;                 /* SEQ's press flipped the step mode (a mute tap with SEQ held puts it back) */
+    uint32_t tick;                    /* frames (a waiting mute's blink) */
     int8_t oct;
     uint8_t sel_step;                 /* the step the EDIT / ARP pages show without one held */
     uint16_t held;                    /* the page's steps held (bit per white key) */
@@ -129,6 +138,7 @@ const char *nav_page_name(const nav_t *n);
 uint32_t nav_banks(const nav_t *n);
 uint32_t nav_lane(const nav_t *n);    /* the lane on the keys: the track's, or its selected sound's */
 int nav_home(const nav_t *n);         /* HOME is held */
+int nav_sounds_track(const nav_t *n); /* the SOUNDS page's kit track: the selected one if a KIT, else the first; -1 */
 void nav_loaded(nav_t *n);            /* after a project load (or a new one): nothing held, the presets forgotten */
 int nav_mode_text(const nav_t *n, char *a, char *b);   /* a mode's two header lines (23 characters): 1 in a mode */
 void nav_pick(const nav_t *n, nav_pick_t *o);   /* the picklist to show (o->n 0: none) */

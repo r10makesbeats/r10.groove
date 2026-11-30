@@ -52,6 +52,17 @@ static void two_digits(char *o, uint32_t v)
 static int is_kit(const nav_t *n) { return project_is_kit(n->c->prj, n->track); }
 uint32_t nav_lane(const nav_t *n) { return core_lane(n->c, n->track, n->sound[n->track]); }
 int nav_home(const nav_t *n) { return (n->btn >> B_HOME & 1u) != 0u; }
+
+int nav_sounds_track(const nav_t *n)
+{
+    uint32_t t;
+    if (is_kit(n))
+        return n->track;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (project_is_kit(n->c->prj, t))
+            return (int)t;
+    return -1;
+}
 static uint32_t track_len(const nav_t *n) { return core_pat(n->c)->trk[n->track].len; }
 static uint32_t pages_of(const nav_t *n) { return (track_len(n) + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS; }
 
@@ -116,6 +127,8 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         /* live record, the click */
         {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
         {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), NONE_, NONE_},
+        /* PERFORM: when a mute or solo lands, the FM-1's keys' velocity */
+        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), NONE_},
         /* the master: its two slots, then EQ, glue COMP, LIMITER */
         {G_(FXG_MINS1, 0), G_(FXG_MINS1, 1), G_(FXG_MINS1, 2), G_(FXG_MINS1, 3)},
         {G_(FXG_MINS1, 4), G_(FXG_MINS1, 5), G_(FXG_MINS1, 6), G_(FXG_MINS1, 7)},
@@ -265,6 +278,7 @@ static const param_def_t *fxg_def(const nav_t *n, uint32_t id)
 static const char *const QUANT_NAMES[QG_COUNT] = {"OFF", "1/16", "1/8", "1/4"};
 static const char *const COUNTIN_NAMES[CI_COUNT] = {"OFF", "1 BAR", "2 BARS"};
 static const char *const CLICK_NAMES[CK_COUNT] = {"OFF", "REC ONLY", "ALWAYS"};
+static const char *const MUTETM_NAMES[MT_COUNT] = {"NOW", "NEXT BAR", "PATTERN"};
 /* QUANT is a project value, not a parameter: this only lends it the picklist */
 static const param_def_t QUANT_DEF = {"QUANT", 0, QG_COUNT - 1, QG_16, PF_ENUM, PC_LIN, 0, PF_NOLOCK, QUANT_NAMES,
                                       0.0f, 0.0f};
@@ -605,7 +619,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                                              "NOTE 1", "NOTE 2", "NOTE 3", "NOTE 4", "ARP", "RATE"};
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
-                                               "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT"};
+                                               "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
+                                               "MUTE AT", "KEY VEL", "LEVEL"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
@@ -727,11 +742,16 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_CLICK: copy_txt(v, CLICK_NAMES[P->rec.click < CK_COUNT ? P->rec.click : 0], 10); break;
             case GV_RATE: copy_txt(v, LR_NAMES[P->lofi.rate < LR_COUNT ? P->lofi.rate : 0], 8); break;
             case GV_GRIT: copy_txt(v, P->lofi.grit == LG_GRIT ? "GRIT" : "CLEAN", 8); break;
+            case GV_MUTETM: copy_txt(v, MUTETM_NAMES[P->perf.mute_tm < MT_COUNT ? P->perf.mute_tm : 0], 10); break;
+            case GV_KEYVEL: copy_txt(v, P->perf.key_vel == KV_FIXED ? "FIXED" : "ON", 8); break;
+            case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
             default: params_int_text(P->rec.click_lvl, v); break;
             }
             cell(c, GLOBAL_LABEL[s.id], v, 1);
             if (s.id == GV_QSTR || s.id == GV_CLICKLVL)   /* (the knob's LED bar) */
                 c->unit = (int16_t)((s.id == GV_QSTR ? P->rec.qstr : P->rec.click_lvl) * 256 / 100);
+            if (s.id == GV_KEYLVL)
+                c->unit = (int16_t)(P->perf.key_lvl * 256 / 127);
             break;
         case NV_HOME:
             switch (s.id) {
@@ -951,6 +971,9 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_CLICK: P->rec.click = (uint8_t)clampi(P->rec.click + det, 0, CK_COUNT - 1); break;
     case GV_RATE: P->lofi.rate = (uint8_t)clampi(P->lofi.rate + det, 0, LR_COUNT - 1); break;   /* (next notes) */
     case GV_GRIT: P->lofi.grit = det > 0 ? LG_GRIT : LG_CLEAN; break;
+    case GV_MUTETM: P->perf.mute_tm = (uint8_t)clampi(P->perf.mute_tm + det, 0, MT_COUNT - 1); break;
+    case GV_KEYVEL: P->perf.key_vel = det > 0 ? KV_FIXED : KV_ON; break;
+    case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
 }
@@ -1082,13 +1105,23 @@ void nav_buttons(nav_t *n, uint32_t held)
                 say(n, n->rec ? "REC ON" : "REC OFF", "");
                 break;
             case B_SEQ:
+                n->seq_flip = 0;
+                if (nav_home(n))      /* HOME + SEQ: the mute timing's opposite for the taps (no step mode flip) */
+                    break;
                 n->stepmode ^= 1u;
+                n->seq_flip = 1;
                 n->held = 0;
                 say(n, n->stepmode ? "STEP ENTRY" : "PLAY KEYS", "");
                 break;
             case B_OCTDN:
             case B_OCTUP: {
                 int32_t d = b == B_OCTUP ? 1 : -1;
+                if (nav_home(n)) {    /* HOME + OCT+: the kit's SOUNDS page; OCT-: back */
+                    n->home_page = b == B_OCTUP ? NH_SOUNDS : NH_HOME;
+                    if (n->home_page == NH_SOUNDS && nav_sounds_track(n) < 0)
+                        say(n, "NO KIT", "");
+                    break;
+                }
                 if (n->stepmode)
                     n->steppage = (uint8_t)clampi(n->steppage + d, 0, (int32_t)pages_of(n) - 1);
                 else
@@ -1103,6 +1136,10 @@ void nav_buttons(nav_t *n, uint32_t held)
                 break;
             }
         }
+        if ((up >> b & 1u) && b == B_HOME)
+            n->home_page = NH_HOME;   /* (the next HOME starts on the tracks) */
+        if ((up >> b & 1u) && b == B_SEQ)
+            n->seq_flip = 0;
         if ((up >> b & 1u) && b == B_SAVE && !n->save_used)
             save_tap(n);              /* a tap of SAVE (not a SAVE + turn) */
         if ((up >> b & 1u) && b == B_FX) {
@@ -1139,25 +1176,69 @@ static void tap_tempo(nav_t *n, uint32_t ms)
     say(n, "TAP", "");
 }
 
+/* a mute or solo tapped in the HOME layer: at MUTE AT, SEQ held the opposite (its press's step mode flip undone) */
+static void mute_tap(nav_t *n, uint32_t word, uint32_t bit, const char *what)
+{
+    static const char *const WHEN[MT_COUNT] = {"", " NEXT BAR", " PATTERN"};
+    core_t *c = n->c;
+    int inv = (n->btn >> B_SEQ & 1u) != 0u, r;
+    uint32_t solo = word == SM_SOLO || (word >= SM_KSOLO && word < SM_N), tm = c->prj->perf.mute_tm % MT_COUNT;
+    char m[16];
+    uint32_t i = 0, k;
+    if (inv && n->seq_flip) {
+        n->stepmode ^= 1u;
+        n->seq_flip = 0;
+    }
+    n->dirty = 1;                     /* (mutes and solos are saved with the project) */
+    r = core_mute_tap(c, word, bit, inv);
+    for (k = 0; what[k] && i < 6u; k++)
+        m[i++] = what[k];
+    if (r == CORE_MT_QUEUED) {        /* when it lands: MUTE AT, or SEQ's opposite (the pattern's start) */
+        const char *w = WHEN[inv ? MT_PAT : tm];
+        for (k = 0; w[k] && i < 15u; k++)
+            m[i++] = w[k];
+    }
+    m[i] = 0;
+    if (r == CORE_MT_CANCEL)
+        say(n, "CANCEL", m);
+    else
+        say(n, (c->seq.want[word] >> bit & 1u) ? (solo ? "SOLO" : "MUTE") : (solo ? "UNSOLO" : "UNMUTE"), m);
+}
+
+/* the SOUNDS page (HOME + OCT+): black 1-11 mute the kit's sounds, white 1-11 solo them */
+static void sounds_key(nav_t *n, int w, int bk)
+{
+    const project_t *P = n->c->prj;
+    int t = nav_sounds_track(n);
+    uint32_t s, kit, md;
+    if (t < 0) {
+        if (w >= 0 || bk >= 0)
+            say(n, "NO KIT", "");
+        return;
+    }
+    if (bk < 0 && (w < 0 || w >= (int)GROOVE_KIT_SOUNDS))
+        return;
+    s = (uint32_t)(bk >= 0 ? bk : w);
+    kit = P->trk[t].kit;
+    md = (uint32_t)P->ks[kit][s].p[KP_MODEL - PID_DRUM];
+    mute_tap(n, (bk >= 0 ? SM_KMUTE : SM_KSOLO) + kit, s, DRUM_NAMES[md < DRUM_COUNT ? md : 0]);
+}
+
 static void home_key(nav_t *n, int w, int bk, uint32_t ms)
 {
     core_t *c = n->c;
     uint8_t steps[16];
     uint32_t cnt = target_steps(n, steps);
     char t[4];
-    if (w >= 0 || bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR
-        || bk == HK_CLEAR_PAT)
-        n->dirty = 1;                 /* (mutes and solos are saved with the project) */
-    if (w >= 0 && w < 8) {
-        core_toggle_mute(c, (uint32_t)w);
-        two_digits(t, (uint32_t)w + 1u);
-        say(n, c->seq.mute >> w & 1u ? "MUTE" : "UNMUTE", t);
+    if (n->home_page == NH_SOUNDS) {
+        sounds_key(n, w, bk);
         return;
     }
-    if (w >= 8) {
-        core_toggle_solo(c, (uint32_t)w - 8u);
-        two_digits(t, (uint32_t)w - 7u);
-        say(n, c->seq.solo >> (w - 8) & 1u ? "SOLO" : "UNSOLO", t);
+    if (bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR || bk == HK_CLEAR_PAT)
+        n->dirty = 1;
+    if (w >= 0) {
+        two_digits(t, (uint32_t)(w & 7) + 1u);
+        mute_tap(n, w < 8 ? SM_MUTE : SM_SOLO, (uint32_t)w & 7u, t);
         return;
     }
     switch (bk) {
@@ -1258,6 +1339,8 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     if (down) {
         n->keys |= 1u << key;
         n->key_vel[key] = (uint8_t)(vel ? vel : 100u);
+        if (c->prj->perf.key_vel == KV_FIXED)   /* KEY VEL FIXED: every key at LEVEL (MIDI in keeps its own) */
+            n->key_vel[key] = c->prj->perf.key_lvl;
         n->undo_armed = 1;
         if (n->fx_held) {             /* the punch-in layer */
             n->fx_used = 1;
@@ -1358,6 +1441,7 @@ void nav_frame(nav_t *n)
 {
     core_t *c = n->c;
     uint32_t note, vel;
+    n->tick++;
     if (n->pick_left)
         n->pick_left--;
     core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
@@ -1374,6 +1458,24 @@ void nav_frame(nav_t *n)
 }
 
 /* ------------------------------------------------------------------- LEDs --- */
+/* the keys of one mute / solo word: a mute's key lit while it plays, dim muted; a solo's lit soloed, else dark;
+ * a change waiting for its boundary blinks (lit, dark) */
+static void mute_leds(const nav_t *n, nav_leds_t *o, uint32_t word, const uint8_t *key, uint32_t cnt, int mute)
+{
+    uint32_t v = core_mute_view(n->c, word), wt = core_mute_waiting(n->c, word), i;
+    int blink = (n->tick / NAV_BLINK_FRAMES & 1u) != 0u;
+    for (i = 0; i < cnt; i++) {
+        if (wt >> i & 1u) {
+            if (blink)
+                o->keys |= 1u << key[i];
+        } else if (mute ? !(v >> i & 1u) : (v >> i & 1u)) {
+            o->keys |= 1u << key[i];
+        } else if (mute) {
+            o->dim_keys |= 1u << key[i];
+        }
+    }
+}
+
 void nav_leds(const nav_t *n, nav_leds_t *o)
 {
     static const uint8_t PAGE_BTN[PAGE_COUNT] = {B_SEL, B_ENV, B_LFO, B_FX, B_GLO, B_EDIT, B_ARP};
@@ -1392,20 +1494,25 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
         o->btn |= 1u << B_FX;
     if (nav_home(n))
         o->btn |= 1u << B_HOME;
-    if (n->stepmode ? n->steppage > 0u : n->oct < 0)
+    if (nav_home(n))                  /* HOME: OCT+ to the SOUNDS page, OCT- back */
+        o->btn |= 1u << (n->home_page == NH_SOUNDS ? B_OCTDN : B_OCTUP);
+    else if (n->stepmode ? n->steppage > 0u : n->oct < 0)
         o->btn |= 1u << B_OCTDN;
-    if (n->stepmode ? n->steppage + 1u < pages_of(n) : n->oct > 0)
+    if (!nav_home(n) && (n->stepmode ? n->steppage + 1u < pages_of(n) : n->oct > 0))
         o->btn |= 1u << B_OCTUP;
     o->dim_btn = ((1u << NB) - 1u) & ~o->btn & ~(o->btn & LED_PLAY_GREEN ? 1u << B_PLAY : 0u);
-    if (nav_home(n)) {                /* the shift layer: mutes, solos, the functions */
-        for (i = 0; i < 8u; i++) {
-            if (c->seq.mute >> i & 1u)
-                o->dim_keys |= 1u << WHITE[i];
-            else
-                o->keys |= 1u << WHITE[i];
-            if (c->seq.solo >> i & 1u)
-                o->keys |= 1u << WHITE[8 + i];
+    if (nav_home(n) && n->home_page == NH_SOUNDS) {   /* a kit's sounds: playing lit, muted dim; solos lit */
+        int t = nav_sounds_track(n);
+        if (t >= 0) {
+            uint32_t kit = c->prj->trk[t].kit;
+            mute_leds(n, o, SM_KMUTE + kit, BLACK, GROOVE_KIT_SOUNDS, 1);
+            mute_leds(n, o, SM_KSOLO + kit, WHITE, GROOVE_KIT_SOUNDS, 0);
         }
+        return;
+    }
+    if (nav_home(n)) {                /* the shift layer: mutes, solos, the functions */
+        mute_leds(n, o, SM_MUTE, WHITE, 8u, 1);
+        mute_leds(n, o, SM_SOLO, WHITE + 8, 8u, 0);
         for (i = 0; i <= HK_QUANT; i++)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)

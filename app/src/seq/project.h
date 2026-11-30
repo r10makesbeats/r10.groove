@@ -16,12 +16,13 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 and 3, which store/projfile.c migrates
- * (3 lacks project_lofi_t, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the
- * bank's used bytes). */
-#define PROJECT_VERSION 4u            /* 4: the lo-fi rate's globals (project_lofi_t); 3: live record's settings
+ * refused cleanly (the factory project loads instead), except versions 2 to 4, which store/projfile.c migrates
+ * (4 lacks project_perf_t, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
+ * the struct up to the bank's used bytes). */
+#define PROJECT_VERSION 5u            /* 5: the kit sounds' mutes and solos, MUTE TIMING, KEY VEL (project_perf_t);
+                                       * 4: the lo-fi rate's globals (project_lofi_t); 3: live record's settings
                                        * (project_rec_t); 2: the FX state, the step-FX lane */
-#define PROJECT_BYTES 27288u          /* sizeof (project_t) at PROJECT_VERSION */
+#define PROJECT_BYTES 27300u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
@@ -78,6 +79,19 @@ typedef struct {
     uint8_t rsv[2];
 } project_lofi_t;
 
+/* performance (docs/DESIGN.md § Mutes): the kit sounds' mutes and solos (a bit per sound, by kit slot, as saved: the
+ * seq's), when a mute or solo lands (MUTE TIMING), and the FM-1's own keys' velocity (KEY VEL, its LEVEL) */
+enum { MT_NOW, MT_BAR, MT_PAT, MT_COUNT };    /* at once; at the next bar; at the pattern's start (its end) */
+enum { KV_ON, KV_FIXED, KV_COUNT };           /* the keys play their touch velocity, or LEVEL */
+#define KEY_LVL_DEFAULT 127u
+typedef struct {
+    uint16_t kmute[GROOVE_KIT_SLOTS], ksolo[GROOVE_KIT_SLOTS];
+    uint8_t mute_tm;                  /* MT_* */
+    uint8_t key_vel;                  /* KV_* */
+    uint8_t key_lvl;                  /* 1..127: what a key plays at KV_FIXED */
+    uint8_t rsv;
+} project_perf_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -96,6 +110,7 @@ typedef struct {
     project_fx_t fx;
     project_rec_t rec;
     project_lofi_t lofi;
+    project_perf_t perf;
     uint16_t bank_len[GROOVE_PATTERNS];
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
@@ -125,6 +140,7 @@ void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t m
 void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t type);
 void project_fx_defaults(project_t *p);   /* the sends', the master's and the punch-in target's defaults */
 void project_rec_defaults(project_t *p);  /* live record's: 1/16 at 100 %, a bar of count-in, click when recording */
+void project_perf_defaults(project_t *p); /* nothing muted, MUTE TIMING NOW, KEY VEL ON at LEVEL 127 */
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
 int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */

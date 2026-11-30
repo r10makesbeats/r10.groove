@@ -212,7 +212,7 @@ void test_nav(void)
     tapk(BK[HK_FILL]);
     nav_leds(&N, &l);
     release(B_HOME);
-    CHECK(F_core.seq.mute == 2u && F_core.seq.solo == 4u && F_core.seq.fill);
+    CHECK(F_core.seq.want[SM_MUTE] == 2u && F_core.seq.want[SM_SOLO] == 4u && F_core.seq.fill);
     CHECK((l.dim_keys >> W[1] & 1u) && (l.keys >> W[0] & 1u) && (l.keys >> W[10] & 1u) && (l.btn >> B_HOME & 1u));
     /* HOME + K1: the tempo; HOME + TAP x3 at 500 ms: 120 */
     press(B_HOME);

@@ -13,32 +13,36 @@ typedef char grv_prj_bank_last[offsetof(project_t, bank) + GROOVE_BANK_BYTES == 
 /* the biggest project fits a slot's region (store/flash_map.h): grow FMAP_PRJ_REGION when it no longer does */
 typedef char grv_prj_fits[sizeof(project_t) + JSTORE_HEAD <= FMAP_PRJ_REGION ? 1 : -1];
 
-/* version 3 is version 4 without project_lofi_t, version 2 without project_rec_t too: the same bytes up to the
- * gap, the rest that many bytes earlier (rec then lofi sit together just before bank_len) */
+/* the fields after fx sit together just before bank_len, in the order they came: version 4 lacks project_perf_t,
+ * version 3 project_lofi_t too, version 2 project_rec_t too. An older blob is the same bytes up to the first field it
+ * lacks (its _AT), the rest that many bytes (its _GAP) earlier */
+#define V4_AT ((uint32_t)offsetof(project_t, perf))
 #define V3_AT ((uint32_t)offsetof(project_t, lofi))
-#define V3_GAP ((uint32_t)sizeof(project_lofi_t))
 #define V2_AT ((uint32_t)offsetof(project_t, rec))
-#define V2_GAP ((uint32_t)(sizeof(project_rec_t) + sizeof(project_lofi_t)))
-typedef char grv_prj_v3_gap[offsetof(project_t, bank_len) - offsetof(project_t, lofi) == sizeof(project_lofi_t) ? 1
+#define V_GAP(at) ((uint32_t)offsetof(project_t, bank_len) - (at))
+typedef char grv_prj_v4_gap[offsetof(project_t, bank_len) - offsetof(project_t, perf) == sizeof(project_perf_t) ? 1
                                                                                                             : -1];
+typedef char grv_prj_v3_gap[offsetof(project_t, perf) - offsetof(project_t, lofi) == sizeof(project_lofi_t) ? 1 : -1];
 typedef char grv_prj_v2_gap[offsetof(project_t, lofi) - offsetof(project_t, rec) == sizeof(project_rec_t) ? 1 : -1];
 
 uint32_t projfile_len(const project_t *p) { return PROJFILE_HEAD_BYTES + project_bank_used(p); }
 
 static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 
-/* how many bytes short of this version's layout the blob is (0, V3_GAP for version 3, V2_GAP for 2), -2 another
- * version */
+/* where an older version's blob first lacks a field (this version's: sizeof, no gap); 0 another version */
+static uint32_t at_of(uint32_t v)
+{
+    return v == PROJECT_VERSION ? (uint32_t)offsetof(project_t, bank_len) : v == 4u ? V4_AT : v == 3u ? V3_AT
+           : v == 2u ? V2_AT : 0u;
+}
+
+/* how many bytes short of this version's layout the blob is (0 this version's), -2 another version or size */
 static int gap_of(const uint8_t *b)
 {
-    uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size));
-    if (v == PROJECT_VERSION && sz == (sizeof(project_t) & 0xFFFFu))
-        return 0;
-    if (v == 3u && sz == ((sizeof(project_t) - V3_GAP) & 0xFFFFu))
-        return (int)V3_GAP;
-    if (v == 2u && sz == ((sizeof(project_t) - V2_GAP) & 0xFFFFu))
-        return (int)V2_GAP;
-    return -2;
+    uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at = at_of(v);
+    if (!at || sz != ((sizeof(project_t) - V_GAP(at)) & 0xFFFFu))
+        return -2;
+    return (int)V_GAP(at);
 }
 
 int projfile_check(const uint8_t *b, uint32_t len)
@@ -68,7 +72,7 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
     if (r)
         return r;
     gap = (uint32_t)gap_of(b);
-    at = gap == V2_GAP ? V2_AT : V3_AT;
+    at = (uint32_t)offsetof(project_t, bank_len) - gap;
     for (i = 0; i < len && i < at; i++)
         d[i] = b[i];
     for (; i < len; i++)              /* (an older version: everything after the missing fields' place moves up) */
@@ -77,15 +81,18 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
         d[i] = 0;
     for (i = 0; gap && i < gap; i++)  /* the missing fields: zero, then their defaults below */
         d[at + i] = 0;
-    if (gap == V2_GAP) {              /* a version 2 project: the grid it had (1: to the step, 0: OFF) at 100 % */
+    if (at == V2_AT) {                /* a version 2 project: the grid it had (1: to the step, 0: OFF) at 100 % */
         uint8_t q = p->quant ? QG_16 : QG_OFF;
         project_rec_defaults(p);
         p->quant = q;
     }
-    if (gap) {                        /* version 2 or 3: the lo-fi globals at 44 kHz, CLEAN (project_lofi_t's 0s);
+    if (at <= V3_AT) {                /* version 2 or 3: the lo-fi globals at 44 kHz, CLEAN (project_lofi_t's 0s);
                                        * every track's RATE and GRIT were spare ids (0: GLOBAL) */
         p->lofi.rate = LR_44;
         p->lofi.grit = LG_CLEAN;
+    }
+    if (gap) {                        /* version 2 to 4: no kit sound muted, MUTE TIMING NOW, KEY VEL ON at 127 */
+        project_perf_defaults(p);
         p->version = PROJECT_VERSION;
         p->size = (uint16_t)(sizeof *p & 0xFFFFu);
     }

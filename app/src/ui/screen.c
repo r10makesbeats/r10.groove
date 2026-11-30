@@ -25,7 +25,7 @@
 #define GRV_LIVE_MS 40u               /* the live rectangle's fastest push (25 a second) */
 
 enum { GRV_MK_SOUND, GRV_MK_KIT, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT, GRV_MK_ARP,
-       GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME, GRV_MK_COUNT };
+       GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME, GRV_MK_COUNT, GRV_MK_SOUNDS };
 
 typedef struct {                      /* the header strip */
     int16_t track, pattern, queued, bpm, cpu;
@@ -57,11 +57,13 @@ typedef struct {                      /* the main box (what does not move by its
         struct { int16_t vol[8], pan[8]; uint8_t mute, solo, sel, rsv, eng[8]; uint16_t scale; uint8_t root, rsv2;
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
                  uint8_t quant, qstr, cin, click, clvl, rsv3[3];   /* (REC, CLICK: project_rec_t's) */
-                 uint8_t rate[8], grit, rsv4[3]; } glo;   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
+                 uint8_t rate[8], grit;   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
+                 uint8_t mtm, kvel, klvl; } glo;   /* PERFORM: MUTE AT, KEY VEL, LEVEL (project_perf_t's) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { int16_t note[4]; uint8_t mode, rate, kit, lo; } arp;
         nav_pick_t pick;
-        struct { uint8_t mute, solo, fill, rsv; } home;
+        struct { uint8_t mute, solo, fill, tm, wmute, wsolo, rsv[2]; } home;   /* w*: waiting; tm: MUTE AT */
+        struct { char names[11][8]; uint16_t mute, solo, wmute, wsolo; uint8_t track, tm, rsv[2]; } sounds;
         struct { char target[10]; uint8_t rec, writing; } punch;
         struct { uint8_t slot, action, cur, rsv; uint32_t used; } prj;
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
@@ -387,8 +389,8 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "SENDS", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"MIX", "TRACK", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "M INS 1", "M INS 1", "M INS 2", "M INS 2", "EQ",
-     "COMP", "LIMITER"},
+    {"MIX", "TRACK", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
+     "EQ", "COMP", "LIMITER"},
     {"STEP", "STEP"},
     {"CHORD", "ARP"}};
 static const char *const GRV_KIT_BANKS[4] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS"};
@@ -783,6 +785,31 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         grv_rect(12, 98, 216, 6, GC(CAP));
         if (on && w)
             grv_rect(12, 98, w, 6, GC(V2));
+    } else if (b == NAV_GLO_PERF) {                   /* PERFORM: when a mute lands; the keys' velocity in -> out */
+        static const char *const TN[3] = {"NOW", "NEXT BAR", "PATTERN"};
+        int fixed = m->u.glo.kvel != 0u;
+        int32_t py = 0, lv = (int32_t)m->u.glo.klvl;
+        char t3[4];
+        for (i = 0; i < 3; i++) {
+            int32_t x = 12 + i * 74;
+            if ((uint32_t)i == m->u.glo.mtm % 3u) {
+                grv_rect(x, 46, 68, 18, GC(GLOW));
+                grv_text_c(x, 68, 50, &FONT_XS, TN[i], GC(BLACK));
+            } else {
+                grv_outline(x, 46, 68, 18, GC(CAP));
+                grv_text_c(x, 68, 50, &FONT_XS, TN[i], GC(DIM));
+            }
+        }
+        grv_int(t3, lv, 1);
+        grv_kv(12, 72, "KEY VEL", fixed ? "FIXED" : "ON", GC(TEXT));
+        if (fixed)
+            grv_kv(120, 72, "LEVEL", t3, GC(TEXT));
+        grv_outline(12, 86, 216, 44, GC(CAP));        /* a key's touch (left to right) -> the velocity played */
+        for (i = 0; i <= 208; i += 2) {
+            int32_t yy = 126 - ((fixed ? lv : 1 + i * 126 / 208) * 36 / 127 & ~1);
+            grv_vrun(16 + i, i ? py : yy, yy, fixed ? GC(GLOW) : GC(V2));
+            py = yy;
+        }
     } else {                                          /* the master chain (its banks from NAV_GLO_MASTER0) */
         static const char *const ST[3] = {"EQ", "COMP", "LIMIT"};
         b = b - NAV_GLO_MASTER0 + 4u;
@@ -943,6 +970,76 @@ static void grv_page_pick(const nav_pick_t *p)
 
 static const uint8_t GRV_BLACK_AT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};   /* the white key left of each */
 
+/* the title row's right end: when a mute lands (MUTE AT), shown unless NOW; glow while one waits */
+static void grv_when(uint32_t tm, int waiting)
+{
+    static const char *const W[3] = {"", "AT NEXT BAR", "AT PATTERN"};
+    if (tm % 3u)
+        grv_text(230 - text_w(&FONT_XS, W[tm % 3u]), 32, &FONT_XS, W[tm % 3u], waiting ? GC(GLOW) : GC(MUTED));
+}
+
+/* HOME + OCT+: a kit's 11 sounds, mutes on the black keys (lit: playing), solos on the white ones; names under */
+static void grv_page_sounds(const scr_main_t *m, const scr_live_t *l)
+{
+    char t[10];
+    int32_t i;
+    if (m->u.sounds.track >= GROOVE_TRACKS) {
+        grv_title("SOUNDS", "NO KIT", 0, 0);
+        grv_text(12, 60, &FONT_XS, "NO KIT TRACK: SET ONE ON GLO > TRACK", GC(DIM));
+        return;
+    }
+    grv_copy(t, "TRACK ", sizeof t);
+    t[6] = (char)('1' + m->u.sounds.track), t[7] = 0;
+    grv_title("SOUNDS", t, 0, 0);
+    grv_when(m->u.sounds.tm, (m->u.sounds.wmute | m->u.sounds.wsolo) != 0u);
+    for (i = 0; i < 11; i++) {                        /* the black keys: mute (filled: playing) */
+        int32_t x = 8 + GRV_BLACK_AT[i] * 14 + 7;   /* (12 wide: two digits fit) */
+        int play = !(m->u.sounds.mute >> i & 1u), out = !play || (m->u.sounds.solo && !(m->u.sounds.solo >> i & 1u));
+        grv_int(t, i + 1, 1);
+        if (m->u.sounds.wmute >> i & 1u) {
+            grv_outline(x, 46, 12, 14, GC(GLOW));
+            grv_text_c(x, 12, 47, &FONT_XS, t, GC(GLOW));
+        } else if (play && !out) {
+            grv_rect(x, 46, 12, 14, GC(V2));
+            grv_text_c(x, 12, 47, &FONT_XS, t, GC(BLACK));
+        } else if (play) {                            /* (out by another sound's solo) */
+            grv_outline(x, 46, 12, 14, GC(V2));
+            grv_text_c(x, 12, 47, &FONT_XS, t, GC(TEXT));
+        } else {
+            grv_outline(x, 46, 12, 14, GC(CAP));
+            grv_text_c(x, 12, 47, &FONT_XS, t, GC(DIM));
+        }
+    }
+    for (i = 0; i < 16; i++) {                        /* the white keys 1-11: solo */
+        int32_t x = 8 + i * 14;
+        grv_int(t, i + 1, 1);
+        if (i >= 11) {
+            grv_outline(x, 62, 12, 30, GC(DIM));
+            continue;
+        }
+        if (m->u.sounds.wsolo >> i & 1u) {
+            grv_outline(x, 62, 12, 30, GC(GLOW));
+            grv_text_c(x, 12, 78, &FONT_XS, t, GC(GLOW));
+        } else if (m->u.sounds.solo >> i & 1u) {
+            grv_rect(x, 62, 12, 30, GC(LAMPON));
+            grv_text_c(x, 12, 78, &FONT_XS, t, GC(BLACK));
+        } else {
+            grv_outline(x, 62, 12, 30, GC(CAP));
+            grv_text_c(x, 12, 78, &FONT_XS, t, GC(DIM));
+        }
+        if (l->hits >> i & 1u)                        /* the sound sounding now */
+            grv_rect(x, 94, 12, 4, GC(GLOW));
+    }
+    for (i = 0; i < 11; i++) {                        /* the names: playing text, out dim, soloed glow */
+        int32_t x = 8 + (i & 3) * 56, y = 98 + (i >> 2) * 12;
+        int solo = m->u.sounds.solo >> i & 1u;
+        int out = (m->u.sounds.mute >> i & 1u) || (m->u.sounds.solo && !solo);
+        grv_int(t, i + 1, 1);
+        x = grv_text(x, y, &FONT_XS, t, GC(MUTED));
+        grv_text(x + 6, y, &FONT_XS, m->u.sounds.names[i], solo ? GC(GLOW) : out ? GC(DIM) : GC(TEXT));
+    }
+}
+
 static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
 {
     static const char *const FN[9] = {"TAP", "COPY", "CP PAT", "PASTE", "UNDO", "DOUBLE", "CLEAR", "FILL",
@@ -963,11 +1060,15 @@ static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
             grv_text(x + 2, 47, &FONT_XS, t, GC(TEXT));
         }
     }
+    grv_when(m->u.home.tm, (m->u.home.wmute | m->u.home.wsolo) != 0u);
     for (i = 0; i < 16; i++) {                        /* the white keys: 1-8 mute, 9-16 solo */
         int32_t x = 8 + i * 14, tr = i & 7;
         int on = i < 8 ? !(m->u.home.mute >> tr & 1u) : (m->u.home.solo >> tr & 1u);
         grv_int(t, tr + 1, 1);
-        if (on) {
+        if ((i < 8 ? m->u.home.wmute : m->u.home.wsolo) >> tr & 1u) {   /* waiting for its boundary */
+            grv_outline(x, 62, 12, 30, GC(GLOW));
+            grv_text(x + 3, 78, &FONT_XS, t, GC(GLOW));
+        } else if (on) {
             grv_rect(x, 62, 12, 30, i < 8 ? GC(V2) : GC(LAMPON));
             grv_text(x + 3, 78, &FONT_XS, t, GC(BLACK));
         } else {
@@ -1097,7 +1198,7 @@ static void grv_live_rect(const scr_main_t *m, int32_t *r)
     case GRV_MK_ENV: r[1] = 44, r[3] = m->bank >= 2u ? 88 : 0; break;
     case GRV_MK_LFO: r[1] = 58, r[3] = 74; break;
     case GRV_MK_GLO: r[1] = 46, r[3] = m->bank < 3u ? 10 : 0; break;
-    case GRV_MK_HOME: r[1] = 94, r[3] = 4; break;
+    case GRV_MK_HOME: case GRV_MK_SOUNDS: r[1] = 94, r[3] = 4; break;
     case GRV_MK_PUNCH: r[1] = 46, r[3] = 86; break;
     default: r[2] = 0; break;
     }
@@ -1153,6 +1254,7 @@ static void grv_main(const screen_view_t *v)
     case GRV_MK_PUNCH: grv_page_punch(m, l); break;
     case GRV_MK_PROJECT: grv_page_project(m); break;
     case GRV_MK_COUNT: grv_page_count(m); break;
+    case GRV_MK_SOUNDS: grv_page_sounds(m, l); break;
     default: grv_page_name(m); break;
     }
     if (v->toast.msg[0][0] && grv_hit(7, 31, 226, 38))

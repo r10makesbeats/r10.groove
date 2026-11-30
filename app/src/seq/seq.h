@@ -18,7 +18,14 @@
  * P-locks: a trig's locks apply from its time until the lane's next trig (seq_value gives the live value).
  * Count-in (INT clock): a start with tp.req_pre steps puts step 0 that far ahead, the count-in's clicks queued on its
  * beats; counting is published until step 0 sounds. The click: EV_CLICK on every 4th step from the start (pid 1 on
- * a bar's first beat), while the project's CLICK says so (CK_ALWAYS, or CK_REC with rec set); never a note. */
+ * a bar's first beat), while the project's CLICK says so (CK_ALWAYS, or CK_REC with rec set); never a note.
+ * Mutes and solos (docs/DESIGN.md § Mutes): six words (SM_*), the tracks' mutes and solos and each kit slot's sounds'.
+ * The main loop writes what it wants (want) and, per bit, whether that bit's change waits for the next bar (at_bar:
+ * pattern step % 16 == 0) or the pattern's start (at_pat: pattern step % the master length == 0, where a queued
+ * pattern takes over); the render lands a change (on, what process_step judges with) on that step, before its trigs
+ * are judged, so it is heard from the boundary's frame. A bit in neither waits for nothing; while stopped every
+ * change lands at once. shown is what plays, published as each step sounds (its EV_STEP). A muted or un-soloed lane
+ * fires nothing (its ringing notes ring out); live notes (the keys, MIDI in) still play it. */
 #pragma once
 #include <stdint.h>
 #include "../groove.h"
@@ -29,6 +36,8 @@
 #define SEQ_QUEUE 320u                /* events waiting (a step's ratchets, arps, note-offs, locks, clocks) */
 #define SEQ_ACT 16u                   /* locks live at once per lane */
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
+
+enum { SM_MUTE, SM_SOLO, SM_KMUTE, SM_KSOLO = SM_KMUTE + GROOVE_KIT_SLOTS, SM_N = SM_KSOLO + GROOVE_KIT_SLOTS };
 
 enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_START, EV_STOP, EV_CONTINUE, EV_CLICK };
 
@@ -65,7 +74,8 @@ typedef struct {
     seq_ev_t q[SEQ_QUEUE];
     uint16_t nq;
     uint8_t live_r, sring_w;
-    struct { uint32_t pstep, gstep; uint8_t slot, rsv[3]; } sring[8];
+    struct { uint32_t pstep, gstep; uint8_t slot, rsv; uint16_t m[SM_N]; } sring[8];
+    uint16_t on[SM_N];                /* the mutes and solos the steps are judged with */
     /* published (render writes, the main loop reads) */
     volatile uint32_t now_pstep;      /* the pattern step sounding */
     volatile uint32_t now_frames;     /* frames since it began */
@@ -75,9 +85,12 @@ typedef struct {
     volatile float ext_bpm;           /* EXT: the tempo of the clock in, 0 not known */
     volatile uint8_t counting;        /* a count-in runs: step 0 sounds at frame cnt_at */
     volatile uint32_t cnt_at;
+    volatile uint16_t shown[SM_N];    /* the mutes and solos sounding */
     /* requests (the main loop writes, single writer each) */
     volatile uint8_t queue_gen, queue_on;   /* queue_on and a new gen: the other slot takes over at the end */
-    volatile uint8_t fill, mute, solo;      /* the fill condition; mute and solo bit per track */
+    volatile uint8_t fill;                  /* the fill condition */
+    volatile uint16_t want[SM_N];           /* the mutes and solos: a bit per track, per kit slot's sound */
+    volatile uint16_t at_bar[SM_N], at_pat[SM_N];   /* a bit's change waits for the next bar, the pattern's start */
     volatile uint8_t rec;                   /* REC is armed (CK_REC's click) */
     volatile uint8_t live_w;
     volatile uint32_t live[SEQ_LIVE];

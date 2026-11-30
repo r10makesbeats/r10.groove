@@ -106,8 +106,15 @@ void core_play(core_t *c);            /* toggle; from stopped with REC armed (co
 void core_set_rec(core_t *c, int on); /* REC armed: the count-in and CK_REC's click follow it */
 uint32_t core_count_beat(const core_t *c);   /* a count-in runs: the beats left (1 the last), else 0 */
 void core_set_bpm(core_t *c, int32_t bpm);
-void core_toggle_mute(core_t *c, uint32_t track);
+void core_toggle_mute(core_t *c, uint32_t track);   /* at once (no MUTE TIMING: the app's and the tests') */
 void core_toggle_solo(core_t *c, uint32_t track);
+/* a mute or solo tapped (docs/DESIGN.md § Mutes): word SM_* (seq/seq.h), bit; at MUTE TIMING, inv (SEQ held): the
+ * opposite for this tap (NOW: waits for the pattern's start; NEXT BAR or PATTERN START: now). A change still waiting
+ * is cancelled instead. Stopped: at once. CORE_MT_NOW (or the next step), CORE_MT_QUEUED, CORE_MT_CANCEL */
+enum { CORE_MT_NOW, CORE_MT_QUEUED, CORE_MT_CANCEL };
+int core_mute_tap(core_t *c, uint32_t word, uint32_t bit, int inv);
+uint32_t core_mute_view(const core_t *c, uint32_t word);   /* what to show: what plays, a change at once as done */
+uint32_t core_mute_waiting(const core_t *c, uint32_t word);   /* the bits whose change waits for its boundary */
 uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound);
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);   /* vel 0: off */
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);   /* -1: no kit slot left */
