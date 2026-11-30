@@ -1,4 +1,4 @@
-# The slice-2 engines (SUB, ORGAN, MALLETS, ENSEMBLE) on track 4: each chosen on GLO > TRACK > ENGINE, a 4-step
+# The slice-2 and slice-3 engines (SUB, ORGAN, MALLETS, ENSEMBLE; WAVETABLE, FLUTE, CHOIR, TEXTURE) on track 4: each chosen on GLO > TRACK > ENGINE, a 4-step
 # pattern with p-locks on two steps and LFO 1 on an engine parameter, played while its factory presets are browsed
 # (each turn loads one, the notes keep coming): it sounds, nothing runs away, the estimate stays in budget, and the
 # voices end after the stop
@@ -172,7 +172,7 @@ wait 4500
 expect voices 0
 # ENSEMBLE
 tap GLO
-spin K3 4
+spin K3 5
 wait 1700
 tap SEL
 wait 60
@@ -208,6 +208,194 @@ wait 400
 spin PRESET 2
 wait 400
 shot ensemble.png
+release SEL
+wait 600
+expect playing 1
+expect cpu_total <600
+expect peak_db_min -40
+expect peak_db_max -0.5
+tap PLAY
+wait 4500
+expect voices 0
+# WAVETABLE (POS and WARP locked; each step keeps the lock before it too: 2 a step)
+tap GLO
+spin K3 -2
+wait 1700
+tap SEL
+wait 60
+key w4 down 100
+wait 40
+spin K3 30
+wait 40
+key w4 up
+key w8 down 100
+wait 40
+spin K4 40
+wait 40
+key w8 up
+wait 40
+expect locks5 2
+expect locks9 2
+tap LFO
+spin K3 60
+spin K4 -6
+wait 40
+tap SEL
+wait 40
+peakreset
+tap PLAY
+wait 1200
+press SEL
+spin PRESET 1
+wait 400
+spin PRESET 1
+wait 400
+spin PRESET 3
+wait 400
+spin PRESET 2
+wait 400
+shot wavetable.png
+release SEL
+wait 600
+expect playing 1
+expect cpu_total <600
+expect peak_db_min -40
+expect peak_db_max -0.5
+tap PLAY
+wait 4500
+expect voices 0
+# FLUTE (OCT and BREATH locked: MODE is not lockable)
+tap GLO
+spin K3 4
+wait 1700
+tap SEL
+wait 60
+key w4 down 100
+wait 40
+spin K2 20
+wait 40
+key w4 up
+key w8 down 100
+wait 40
+spin K4 30
+wait 40
+key w8 up
+wait 40
+expect locks5 2
+expect locks9 2
+tap LFO
+spin K3 60
+spin K4 -6
+wait 40
+tap SEL
+wait 40
+peakreset
+tap PLAY
+wait 1200
+press SEL
+spin PRESET 1
+wait 400
+spin PRESET 1
+wait 400
+spin PRESET 3
+wait 400
+spin PRESET 2
+wait 400
+shot flute.png
+release SEL
+wait 600
+expect playing 1
+expect cpu_total <600
+expect peak_db_min -40
+expect peak_db_max -0.5
+tap PLAY
+wait 4500
+expect voices 0
+# CHOIR (OCT and GENDER locked)
+tap GLO
+spin K3 1
+wait 1700
+tap SEL
+wait 60
+key w4 down 100
+wait 40
+spin K2 20
+wait 40
+key w4 up
+key w8 down 100
+wait 40
+spin K3 -15
+wait 40
+key w8 up
+wait 40
+expect locks5 2
+expect locks9 2
+tap LFO
+spin K3 60
+spin K4 -6
+wait 40
+tap SEL
+wait 40
+peakreset
+tap PLAY
+wait 1200
+press SEL
+spin PRESET 1
+wait 400
+spin PRESET 1
+wait 400
+spin PRESET 3
+wait 400
+spin PRESET 2
+wait 400
+shot choir.png
+release SEL
+wait 600
+expect playing 1
+expect cpu_total <600
+expect peak_db_min -40
+expect peak_db_max -0.5
+tap PLAY
+wait 4500
+expect voices 0
+# TEXTURE (DENSITY and TONE locked)
+tap GLO
+spin K3 1
+wait 1700
+tap SEL
+wait 60
+key w4 down 100
+wait 40
+spin K2 20
+wait 40
+key w4 up
+key w8 down 100
+wait 40
+spin K3 -15
+wait 40
+key w8 up
+wait 40
+expect locks5 2
+expect locks9 2
+tap LFO
+spin K3 60
+spin K4 -6
+wait 40
+tap SEL
+wait 40
+peakreset
+tap PLAY
+wait 1200
+press SEL
+spin PRESET 1
+wait 400
+spin PRESET 1
+wait 400
+spin PRESET 3
+wait 400
+spin PRESET 2
+wait 400
+shot texture.png
 release SEL
 wait 600
 expect playing 1

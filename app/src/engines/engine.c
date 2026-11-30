@@ -14,6 +14,10 @@
 #include "organ.h"
 #include "mallets.h"
 #include "ensemble.h"
+#include "flute.h"
+#include "choir.h"
+#include "wavetable.h"
+#include "texture.h"
 
 const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O HAT", "SHAKER", "LO TOM", "MD TOM",
                                             "HI TOM", "CONGA", "BONGO", "COWBEL", "CLAVE", "RIM", "TAMB", "TIMBAL",
@@ -61,6 +65,14 @@ const engine_ops_t *engine_ops(uint32_t engine)
         return &MALLETS_OPS;
     case ENG_ENSEMBLE:
         return &ENSEMBLE_OPS;
+    case ENG_FLUTE:
+        return &FLUTE_OPS;
+    case ENG_CHOIR:
+        return &CHOIR_OPS;
+    case ENG_WAVETABLE:
+        return &WAVETABLE_OPS;
+    case ENG_TEXTURE:
+        return &TEXTURE_OPS;
     default:
         return &TESTVOICE_OPS;
     }
@@ -89,6 +101,14 @@ engine_control_fn engine_control(uint32_t engine)
         return mallets_control;
     case ENG_ENSEMBLE:
         return ensemble_control;
+    case ENG_FLUTE:
+        return flute_control;
+    case ENG_CHOIR:
+        return choir_control;
+    case ENG_WAVETABLE:
+        return wavetable_control;
+    case ENG_TEXTURE:
+        return texture_control;
     default:
         return 0;
     }
@@ -122,4 +142,8 @@ void engine_register_params(void)
     organ_register();
     mallets_register();
     ensemble_register();
+    flute_register();
+    choir_register();
+    wavetable_register();
+    texture_register();
 }

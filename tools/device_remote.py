@@ -20,7 +20,8 @@ import fm1ports  # noqa: E402  (fm1-base's, read only)
 
 RG = [0x7D, 0x52, 0x47]
 TELEMETRY, BENCH, TEXT, END = 0x01, 0x03, 0x10, 0x11
-ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE"]
+ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
+           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"]
 FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR = 1, 2, 4
 
 
@@ -89,6 +90,8 @@ def governor():
     g["keys"] = nums(re.search(r"KEYS_PM\[KEYS_MODELS\] = \{([^}]*)\}", pool).group(1))
     g["str"] = nums(re.search(r"STR_PM\[2\] = \{([^}]*)\}", pool).group(1))
     g["organ_low"] = int(re.search(r"ORGAN_LOW_PM (\d+)", pool).group(1))
+    g["choir"] = [int(re.search(r"CHOIR_PM_%s (\d+)" % k, pool).group(1)) for k in ("BASE", "SINGER")]
+    g["wt"] = {k: int(re.search(r"WT_PM_%s (\d+)" % k, pool).group(1)) for k in ("BASE", "OSC", "MIRROR", "SUB")}
     g["filter"] = int(re.search(r"VPOOL_FILTER_PM (\d+)", pool).group(1))
     rate = re.search(r"VPOOL_RATE_PCT\[ENG_COUNT\]\[ENGINE_RATES\] = \{(.*?)\};", pool, re.S).group(1)
     g["rate"] = [nums(x) for x in re.findall(r"\{([^{}]*)\}", rate)]
@@ -127,6 +130,11 @@ def estimate(g, w):
                 full = g["str"][m]
             elif w[1] == "ORGAN":
                 full = g["cost"][e] if m else g["organ_low"]
+            elif w[1] == "CHOIR":           # (the variants: one singer, four)
+                full = g["choir"][0] + g["choir"][1] * (4 if m else 1)
+            elif w[1] == "WAVETABLE":       # (the default; UNISON 3, MIRROR, the sub)
+                wt = g["wt"]
+                full = wt["BASE"] + (3 * wt["MIRROR"] + wt["SUB"] if m else wt["OSC"])
             if (w[1] == "VA" and m) or (w[1] == "FM2" and m):
                 full += g["filter"]     # (the variants with the filter on: the pool adds it)
             return full * g["rate"][e][r] / 100.0 if r else float(full)

@@ -14,12 +14,17 @@
 #include "../engines/organ.h"
 #include "../engines/mallets.h"
 #include "../engines/ensemble.h"
+#include "../engines/flute.h"
+#include "../engines/choir.h"
+#include "../engines/wavetable.h"
+#include "../engines/texture.h"
 
 typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 1 : -1];
 
 /* ---------------------------------------------------------------- the items --- */
 /* each engine's variants whose cost differs (bench.h), by engine id; MIDI has no voice */
-static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1};
+static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1,
+                                        1, 2, 2, TX_MODELS};
 static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
 static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",  "SAT",   "CLIP", "COMP",  "CHORUS", "EQ3",
                                                      "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"};
@@ -338,6 +343,25 @@ static int variant(core_t *c, uint32_t e, uint32_t v)
         return 1;
     case ENG_ENSEMBLE:
         set0(c, PID_ENGINE + ENS_DEPTH, 100);
+        return 0;
+    case ENG_FLUTE:                   /* (POLY: the chord's four voices) */
+        set0(c, PID_ENGINE + FL_MODE, FL_POLY);
+        set0(c, PID_ENGINE + FL_VIB, 60);
+        return 0;
+    case ENG_CHOIR:                   /* one singer, a full section of four */
+        set0(c, PID_ENGINE + CHR_SIZE, v ? 4 : 1);
+        return 0;
+    case ENG_WAVETABLE:               /* the default; the dearest: three in unison, MIRROR (two reads each), the sub */
+        if (v) {
+            set0(c, PID_ENGINE + WT_UNISON, 3);
+            set0(c, PID_ENGINE + WT_WMODE, WT_MIRROR);
+            set0(c, PID_ENGINE + WT_WARP, 60);
+            set0(c, PID_ENGINE + WT_SUB, 50);
+        }
+        return 0;
+    case ENG_TEXTURE:                 /* each bed, its events at full density */
+        set0(c, PID_ENGINE + TX_MODEL, (int32_t)v);
+        set0(c, PID_ENGINE + TX_DENSITY, 100);
         return 0;
     default:
         return 0;

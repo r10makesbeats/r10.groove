@@ -113,6 +113,15 @@ Live chords and arp (2026-11-29) measured by `./build.sh`: image 444,604 B of 58
 98,304 (+176: the control map's chord per key); **pool 331,216 B of 344,064 (12,848 B free)**: +528 B, the seq's 8
 live arps (`seq_arp_t`, 40 B each), their record ring (16 x 8 B) and the project's `project_live_t` (8 x 8 B).
 
+The slice-3 engines (FLUTE, CHOIR, WAVETABLE, TEXTURE, 2026-11-29) measured by `./build.sh`: image 544,112 B of
+581,564 (+99.5 KB; **37,452 B left in the app slot**): WAVETABLE's tables 70,464 B (`engines/wt_tables.c`, below), the
+four engines' code about 26 KB, their 32 factory sounds; .data + .bss 75,508 B of 98,304 (+16); **pool 332,968 B of
+344,064 (11,096 B free)**: +1,752 B, CHOIR's 6 slots (`GROOVE_CHOIR_SLOTS` x 292 B). FLUTE (116 B), WAVETABLE (72 B)
+and TEXTURE (120 B) voices fit `ENGINE_VOICE_BYTES` and need nothing attached: FLUTE is a source-filter model (no bore
+line), so it costs no pool at all. The flash left is the tight budget now: the slot cannot grow past 0x92FFF while
+the projects sit at 0x97000 (§ Flash budget), so a later slice that needs room trims the tables first (their top
+levels: 16 KB a table at 64 harmonics, 8 KB at 32).
+
 Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
 `.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
 311,116 B of 344,064** (32,948 B free). The second core's stack: fm1-base's default 2,816 B; the job's static worst
@@ -393,6 +402,10 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | ORGAN 4 held, 88 8000 000 / 8 held, every drawbar out, PERC, LEAK 100, CLICK 100, VIB C3 | 2.7 / 4.2 |
 | MALLETS, 4 struck every 186 ms (5.5 sounding): every model | 1.7-1.8 |
 | ENSEMBLE, 4 held at DEPTH 100 (its post shared over the 4) | 2.8 |
+| FLUTE POLY, 4 held (vibrato on) | 4.2 |
+| CHOIR, 4 held: one singer / a section of four | 5.0 / 6.2 |
+| WAVETABLE, 4 held: default / UNISON 3 / MIRROR 60 / dearest (UNISON 3, MIRROR, SUB) | 3.2 / 6.8 / 5.0 / 13.3 |
+| TEXTURE, one bed held (DENSITY 100): vinyl / tape / rain / room / radio / fire (a lone voice: its track's share) | 3.5-4.6 |
 | the post hooks alone, a track: ORGAN's scanner at C3 / ENSEMBLE at DEPTH 100 | 1.7 / 2.9 |
 | the starter (kit, bass, keys chords) | 46 (50 with the master chain, 5B) |
 | the starter + FX: COMP on the kit, SAT on the bass, CHORUS on the keys, both sends, the master chain (5B) | 63 (the meter's estimate 57) |
@@ -424,7 +437,11 @@ second core is needed for a full pattern, not a margin. Lower caps were the othe
 VA / FM2 was judged worse (open for review). The slice-2 engines (2026-11-29): SUB 4 in POLY, one voice in LEGATO
 and RETRIG (`VPOOL_COST_PM` 50: its worst, a lone voice); ORGAN 8 (gospel chords: 42 a voice with a drawbar above 2'
 out, 27 without, by `vpool_voice_pm`: 8 x 42 = 336 per mille at its dearest); MALLETS 6 (18); ENSEMBLE 6 (21, its
-post 29 a track). The posts' `pm` (ORGAN 17, ENSEMBLE 29) joins the FX's estimate. KIT and BASS figures include their engines' own costs (their builder
+post 29 a track). The posts' `pm` (ORGAN 17, ENSEMBLE 29) joins the FX's estimate. The slice-3 engines (2026-11-29):
+FLUTE 4 in POLY, one voice in LEGATO (43); CHOIR 6 (`GROOVE_CHOIR_SLOTS`; by `vpool_voice_pm` 46 + 4 a singer: 50 ..
+62); WAVETABLE 4 (by `vpool_voice_pm` 13 + 18 an oscillator, 37 with MIRROR's second read, + 9 with the SUB: 31 ..
+133; its dearest, 4 x 133, is half a core for one track, which the governor sheds from: a pad keeps UNISON or MIRROR,
+rarely both); TEXTURE 1 (46: one bed a track, a new note crossfades over the steal's fade). KIT and BASS figures include their engines' own costs (their builder
 measured them at 0.6x and 0.71x a two-oscillator voice).
 
 An estimate, and a rough one: ANALOG is fixed point and ours float (the device's single-precision FPU may cost more
@@ -568,9 +585,13 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | ORGAN | (id 9) a drawbar tonewheel-style organ: 9 drawbars (16' .. 1', 0-8) as sine partials, single-trigger PERC (2ND / 3RD, FAST / SLOW, P LVL), key CLICK, LEAK, the scanner vibrato / chorus (VIB V1-3, C1-3) in the post hook; up to 8 voices |
 | MALLETS | (id 10) modal struck bars and tines: MARIMBA, VIBES, KALIMBA, STEEL PAN, GLOCK, XYLO, each its own mode ratios and decays; HARD (the mallet), POS, DECAY, DAMP, RESON (the tube / box / shell), TREM / T RATE (the motor) |
 | ENSEMBLE | (id 11) a 70s divide-down string machine: 8' and 4' saws with a VIOLIN / VIOLA / CELLO tone balance and TONE, the chain's slow envelope, and per track (the post hook) BODY and the three-phase ensemble (DEPTH, RATE) |
+| FLUTE | (id 12) the breath-driven flute family, a source-filter model: FLUTE, ALTO (low flute), PAN pipe, RECORDER, WHISTLE; BREATH, TONE, OVERBL (to the octave register, always clean), CHIFF, breath VIB (V RATE, V DLY), MODE LEGATO (slurs over SLUR) / POLY |
+| CHOIR | (id 13) a small section of formant voices: VOWEL (OO OH AH EH EE MM), GENDER (bass .. soprano formants), SIZE 1-4 singers with SPREAD (detune, entry), BREATH, VIB / V RATE, SOFT (the onset), TONE |
+| WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE, SUB |
+| TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
 
-Ids 12-15 are taken for slice 3 (FLUTE, CHOIR, WAVETABLE, TEXTURE, in that order): 16 engine ids at most
-(`ENGINE_IDS`: the ENGINE group is keyed per engine, the preset store has a bank for every id but MIDI's).
+Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE): the 16 engine ids are all taken (`ENGINE_IDS`: the
+ENGINE group is keyed per engine, the preset store has a bank for every id but MIDI's).
 
 
 The slice-2 engines (2026-11-29), in detail:
@@ -615,10 +636,50 @@ The slice-2 engines (2026-11-29), in detail:
   left and right different blends of the three (width; each blend sums to 1, so the level holds: a chord measured
   -0.4 dB at full DEPTH), the lows under ~180 Hz dry and centred; DEPTH 0 is the dry voices, mono. Its memory: 568 of
   the track's 576 post bytes (88 B of state, a 240-sample 16-bit line at half rate: 10.9 ms); its tail ~12 ms.
+- **FLUTE** (`engines/flute.c`, id 12): a source-filter flute, chosen over a bore waveguide for its sound per cycle and
+  its memory (no delay line, no slot: 116 B a voice) and because it is in tune by construction (overblown too). The
+  tone is eight harmonics of one unit phasor by the sine recurrence (each faded out under 0.4 of the voice's rate),
+  weighted by the model's recipe (FLUTE, ALTO darker and breathier, PAN a closed pipe: odd over even, much air,
+  RECORDER little air and a quick clean speech, WHISTLE bright), tilted by TONE and by the breath's pressure (a
+  fuller breath is brighter; velocity adds: timbre only). The jet's noise is white noise through a two-integrator
+  band-pass at the sounding pitch (normalised by its Q and corner: the same air at every pitch and rate), pulsing with
+  the tone, plus a little broadband air. An internal breath envelope (two cascaded one-poles: the air leads the tone)
+  starts and ends the note like a flute; the chain's envelope still sets the level. OVERBL blends toward the octave
+  register (harmonic 2j takes the recipe's j): no squeal or split note is reachable. CHIFF: a noise burst at the pipe's
+  pitch and harmonics 2-4 spitting in, decaying in 16-34 ms. VIB: breath vibrato (the level +-18 %, the pitch +-15
+  cents) after V DLY. MODE (the pool's): LEGATO one voice, an overlapping note slurs there over SLUR (`legato` SLIDE: no
+  new chiff, the breath runs on); POLY 4.
+- **CHOIR** (`engines/choir.c`, id 13): a section of formant voices. Each singer is a polyBLEP saw a few cents off the
+  note (SPREAD: to +-11 cents) entering a few ms late (to 40 ms), with its own vibrato; the section's sum through a
+  spectral tilt (a one-pole: darker while the voices come in, TONE and velocity open it) and the breath (aspiration
+  noise pulsing with the voice) goes through four parallel TPT band-passes: the vowel's formants (published sung-vowel
+  measurements for a bass and a soprano section, widened a little), their coefficients set once a control tick from
+  the eased VOWEL and GENDER (formants interpolated in log frequency), each level lifted by its centre over F1's to the
+  0.8 (the saw's fall), the width held to Q 14 at most (no whistle). A note over F1 lifts F1 above it (as a trained
+  singer tunes it). SOFT is the onset (20..350 ms). The section's state lives in slots (`choir_attach`, 292 B,
+  `GROOVE_CHOIR_SLOTS` 6, a class in pool.c ENG_CLASS), as BRASS does.
+- **WAVETABLE** (`engines/wavetable.c`, id 14): 12 tables x 8 frames in flash, generated by `tools/gen_wavetables.py`
+  from first principles (BASIC sine -> triangle -> saw -> square, PWM, FORMNT a sweeping resonance, VOCAL sung vowels on
+  a 110 Hz voice, ORGAN registrations, HARMS added one by one, ODDS toward a square, DIGI a quantised sine, FM, hard
+  SYNC, WARM soft spectra, GLASS sparse partials). Each frame is mip-mapped by octave: level l keeps harmonics
+  1..64 >> l, the top half of them tapered, stored 2x oversampled (4 x H samples) as int16 with guard samples; a table
+  whose content stops lower starts at a lower level (ORGAN at 16 harmonics, six tables at 32, five at 64): 70,464 B.
+  A call reads the level whose harmonics sit under 0.48 of the voice's rate at its fastest oscillator (WARP's
+  bandwidth counted; down at once, up with a 20 % margin), with a Catmull-Rom cubic over the two frames under POS
+  crossfaded. Measured (test_wavetable.c): CLEAN aliasing under -40 dB for the bright tables at C5 and C6 at 44 kHz
+  (C4, C5 at 22), -37 dB at C7; the warps (phase maps: a bend's corner, a mirror's turn, a sync's window) under
+  -25 dB to C6. UNISON 1-3 (DETUNE to +-25 cents), SUB a sine an octave under. 72 B a voice.
+- **TEXTURE** (`engines/texture.c`, id 15): a played bed. Per sample a noise through three one-poles (the hiss: the
+  TONE corner less a low one; the rumble), events struck at random into one damped rotating phasor retuned per event
+  (vinyl's clicks, rain's drops, radio's crackle, fire's crackles and pops), the hum's and the whistle's unit phasors;
+  per call MOTION's two slow random walks (level / density, colour: TAPE's quick one is its wow), the clusters (RADIO's
+  bursts, FIRE's), each noise's level normalised by its band (the bed sits the same at every rate). MIX balances
+  events against noise; the note moves the colour (+-1 octave over +-2 octaves from C4). One voice a track
+  (VPOOL_CAP 1); it runs while the note is held and ends with the chain's envelope. 120 B a voice.
 
 - **Legato** (`engine_note_t.legato`, set by the pool: § Voices): NONE a fresh voice; HELD a fresh voice while another
   note of the track is held and sounding (the notes of one chord all come as NONE: ORGAN's single-trigger percussion);
-  SLIDE the sounding voice moved to the new note, no new attack (BASS with GLIDE, SUB LEGATO); RETRIG the sounding
+  SLIDE the sounding voice moved to the new note, no new attack (BASS with GLIDE, SUB LEGATO, FLUTE LEGATO); RETRIG the sounding
   voice (held or releasing) with a new attack from the pitch it had, the chain's envelopes restarted from their level
   (SUB RETRIG).
 - **The post hook** (`engine_post_t`, engines/engine.h; 2026-11-29): an engine whose sound is one process over the
@@ -686,7 +747,11 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | ORGAN full | 4.2 / 2.7 / 1.7 | 0.65 / 0.41 |
 | MALLETS vibes | 1.8 / 1.3 / 1.0 | 0.75 / 0.54 |
 | ENSEMBLE (the voice; its post stays at the full rate) | 2.1 / 1.7 / 1.3 | 0.81 / 0.62 |
-| all of them, summed | | 0.68 / 0.50 |
+| FLUTE POLY | 4.2 / 3.0 / 2.2 | 0.70 / 0.52 |
+| CHOIR four singers | 6.2 / 4.2 / 3.1 | 0.67 / 0.50 |
+| WAVETABLE dearest (its reads halve with the rate) | 13.3 / 7.3 / 4.2 | 0.55 / 0.32 |
+| TEXTURE rain (a lone voice: the set dominates) | 4.6 / 3.9 / 3.3 | 0.85 / 0.72 |
+| all of them, summed | | 0.69 / 0.50 |
 
 ## FX
 
@@ -869,8 +934,8 @@ panel.
   FILTER; MOTION: CHORUS; LO-FI: TAPE VINYL), shown as a picklist in the main box for 1.5 s; any other list of more
   than 3 choices shows its picklist too. A new type takes its own defaults (`project_set_insert`). The track's ENGINE
   (GLO's TRACK, K3) turns through a grouped list the same way (DRUMS: KIT; BASS: BASS SUB; KEYS: KEYS ORGAN MALLETS;
-  SYNTH: VA FM2; ORCH: STRINGS ENSEMBLE BRASS; OTHER: MIDI; `nav.c` ENG_ORDER, the UI's order only: the ids are
-  stored). Slice 3 slots WAVETABLE into SYNTH, FLUTE and CHOIR into ORCH, TEXTURE into OTHER.
+  SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI; `nav.c` ENG_ORDER, the UI's
+  order only: the ids are stored).
 - Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
   (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
@@ -1053,7 +1118,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   BRIGHTEP, TREM EP, CLAV FNK, TOY BELL, MELLOW, REED TRM; SUB: DEEP SUB, GLIDE, KNOCK, BOOM, ROUND SQ, WARM, POLY
   SUB, BRIGHT; ORGAN: GOSPEL, JAZZ PRC, SOUL BAR, FULL, MELLOW, SMOKY, CHIME, ORG BASS; MALLETS: MARIMBA, LO VIBES,
   KALIMBA, SUN PAN, MUSICBOX, XYLO, WOODY, TREMBELL; ENSEMBLE: STR MACH, VIOLINS, CELLOS, LUSH, DUSTY, SWELL, BRIGHT,
-  STAB) and 4 kits (BOOM, DUSTY, CRISP, LATIN), each listed as the
+  STAB; FLUTE: CONCERT, BREATHY, LO FLUTE, PAN PIPE, RECORDER, WHISTLE, OCTAVE, SOFT AIR; CHOIR: AAH, OOH, MEN, WOMEN,
+  HUM, SOLO, AIRY, BRIGHT; WAVETABLE: SAW LEAD, PWM PAD, VOX PAD, FORMANT, WARM BS, DIGI KEY, SYNC LD, GLASS; TEXTURE:
+  VINYL, TAPE, RAIN, ROOM, RADIO, FIRE, DUSTY, STORM) and 4 kits (BOOM, DUSTY, CRISP, LATIN), each listed as the
   values that differ from the registered defaults. Generic names only.
 
 ### The gestures (docs § Controls)

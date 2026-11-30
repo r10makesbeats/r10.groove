@@ -13,6 +13,10 @@
 1604	ORGAN, a voice
 603	MALLETS, a voice
 66	ENSEMBLE, a voice
+143	FLUTE, a voice
+531	CHOIR, a voice (four singers)
+2142	WAVETABLE, a voice (every warp's loop summed, one oscillator)
+267	TEXTURE, a voice
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
 10670	insert, stereo (every type's loops summed: the bound of all)
 7719	insert, mono (every type's loops summed)

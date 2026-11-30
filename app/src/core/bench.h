@@ -16,7 +16,8 @@
  *   c2 job    a do-nothing job handed to the second core and waited for (subtracted from every c2 figure)
  *   eng       every engine and model / mode whose cost differs (KIT each drum model, BASS each style, VA and FM2
  *             default / worst (/ VA's filter), STRINGS bowed / plucked, BRASS each instrument, KEYS and MALLETS each
- *             model, SUB POLY / RETRIG worst, ORGAN default / full, ENSEMBLE), at 44 / 22 / 11 kHz, 1 voice and 4
+ *             model, SUB POLY / RETRIG worst, ORGAN default / full, ENSEMBLE, FLUTE POLY, CHOIR 1 / 4
+ *             singers, WAVETABLE default / dearest, TEXTURE each bed), at 44 / 22 / 11 kHz, 1 voice and 4
  *             (the engine's cap if lower): per voice, the engine and the chain (vpool_render). One-shots are struck
  *             again every BENCH_RESTRIKE blocks; a block's time is divided by the voices sounding in it. At 44 kHz
  *             a third of the blocks run on the second core too (the job, waited for), only when asked (BENCH_CORE2:

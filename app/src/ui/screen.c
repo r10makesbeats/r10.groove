@@ -401,7 +401,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"CHORD", "ARP", "LIVE CHORD", "LIVE ARP"}};
 static const char *const GRV_KIT_BANKS[4] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS"};
 static const char *const GRV_ENG3[ENG_COUNT] = {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG",
-                                                "MAL", "ENS"};
+                                                "MAL", "ENS", "FLU", "CHO", "WAV", "TEX"};
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
 static const char *const GRV_FXP[FXP_COUNT] = FXP_NAMES;
 

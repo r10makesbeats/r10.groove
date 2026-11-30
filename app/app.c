@@ -18,6 +18,7 @@
 #include "engines/bass.h"
 #include "engines/strings.h"
 #include "engines/brass.h"
+#include "engines/choir.h"
 #include "ctl/nav.h"
 #include "store/settings.h"
 #include "store/flash_map.h"
@@ -50,6 +51,7 @@ static core_t core PLAT_POOL;
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u] PLAT_POOL;   /* the BASS strings */
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u] PLAT_POOL;   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u] PLAT_POOL;
+static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u] PLAT_POOL;
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u] PLAT_POOL;   /* the FX lines: delay, reverb, punch-in capture, inserts */
 static mix_bufs_t grv_mixbuf;                 /* the mix's block buffers (15 KB): .bss, beside the render's own */
 static nav_t nav;
@@ -201,6 +203,7 @@ void app_init(void)
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
+    choir_attach(choir_mem, sizeof choir_mem);
     jstore_init(&grv_prj_js, &grv_flash, FMAP_PRJ_MAGIC, FMAP_PRJ_BASE, FMAP_PRJ_REGION,
                 FMAP_PRJ_REGION - JSTORE_HEAD, FMAP_PRJ_REGIONS, FMAP_PRJ_SLOTS);
     jstore_init(&grv_pre_js, &grv_flash, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION,

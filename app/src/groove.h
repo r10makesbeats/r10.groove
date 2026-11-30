@@ -27,5 +27,6 @@
 #define GROOVE_VOICES 24u             /* the shared voice pool (voice/pool.h) */
 #define GROOVE_BASS_LINES 2u          /* BASS strings in the pool (engines/bass.h: ~8.4 KB each); its voice cap */
 #define GROOVE_STRINGS_SLOTS 4u       /* STRINGS voices (engines/strings.h: ~4.4 KB a slot, 16-bit lines); its cap */
+#define GROOVE_CHOIR_SLOTS 6u         /* CHOIR voices (engines/choir.h: a section a slot); its cap */
 #define GROOVE_BRASS_SLOTS 6u         /* BRASS voices (engines/brass.h: 256 B a slot); its cap */
 #define GROOVE_CTL 64u                /* frames per control tick: envelopes, LFOs, parameter ramps (1.45 ms) */

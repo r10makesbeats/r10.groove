@@ -1,9 +1,9 @@
-# Flashing r10.groove 0.1.4 (macOS)
+# Flashing r10.groove 0.1.5 (macOS)
 
-The package is `dist/r10.groove-0.1.4.fwsc` (616,816 bytes; SHA-256
-`a52e85f25f9ad7cf92ee54c153cfac26b1a6aa1e646b6711e2e0de35fe9af364`). Build it again with
-`./build.sh --release 0.1.4` and copy `app/build/r10.groove-0.1.4.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000104` after the install.
+The package is `dist/r10.groove-0.1.5.fwsc` (616,816 bytes; SHA-256
+`871358b197ed5b74ff622e39711869b1e382c894311c2a67606b2685e6889bb0`). Build it again with
+`./build.sh --release 0.1.5` and copy `app/build/r10.groove-0.1.5.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000105` after the install.
 
 ## 1. Before you start
 
@@ -42,7 +42,7 @@ tools/flash_web.sh
 ```
 
 1. It builds the installer page for the newest `dist/r10.groove-*.fwsc` into `build/site/` (or give it a package:
-   `tools/flash_web.sh dist/r10.groove-0.1.4.fwsc`).
+   `tools/flash_web.sh dist/r10.groove-0.1.5.fwsc`).
 2. It serves the page on this computer only (`http://127.0.0.1:8765/install/`, or the next free port) and opens
    it in Chrome.
 3. Plug the FM-1 in by USB and press Install. Allow MIDI when the browser asks.
@@ -56,7 +56,7 @@ page goes on <https://r10makesbeats.github.io/r10.groove/install/>.
 
 ```sh
 cd "r10.groove"
-~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.4.fwsc
+~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.5.fwsc
 ```
 
 It finds the FM-1 by itself (`--port NAME` picks one), asks before it writes (`--yes` skips the question), installs,

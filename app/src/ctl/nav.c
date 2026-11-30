@@ -243,12 +243,13 @@ uint32_t nav_fx_order(uint32_t type)
     return 0;
 }
 
-/* the grouped list of the engines (ids are stored: this order is the UI's only; slice 3 adds WAVETABLE after FM2,
- * FLUTE and CHOIR after BRASS, TEXTURE before MIDI) */
+/* the grouped list of the engines (ids are stored: this order is the UI's only) */
 static const uint8_t ENG_ORDER[ENG_COUNT] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_KEYS, ENG_ORGAN, ENG_MALLETS, ENG_VA,
-                                             ENG_FM2, ENG_STRINGS, ENG_ENSEMBLE, ENG_BRASS, ENG_MIDI};
+                                             ENG_FM2, ENG_WAVETABLE, ENG_STRINGS, ENG_ENSEMBLE, ENG_BRASS,
+                                             ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
 static const char *const ENG_GROUPS[ENG_COUNT] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "SYNTH",
-                                                  "SYNTH", "ORCH", "ORCH", "ORCH", "OTHER"};
+                                                  "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH", "ORCH",
+                                                  "OTHER", "OTHER"};
 
 uint32_t nav_eng_at(uint32_t pos) { return ENG_ORDER[pos < ENG_COUNT ? pos : 0u]; }
 uint32_t nav_eng_order(uint32_t engine)

@@ -163,12 +163,12 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 373 items, about 3 minutes. At the end the project's head (everything but the
+flattered by back-to-back runs). About 421 items, about 3.5 minutes. At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
 
-    bench start items 373 blocks 64 c2 on fw 0.1.4          (the answer's head)
+    bench start items 421 blocks 64 c2 on fw 0.1.5          (the answer's head)
     pool r44 pm 4.1                                         (the pool's block with no voice: taken off every eng row)
     c2 job pm 1.2                                           (a do-nothing job handed to core 2 and waited for; "c2 job off": one core)
     eng VA m0 r44 v1 pm 33.1 c2 40.2                        (a voice: engine + chain; m the variant, r the rate, v voices held)
@@ -185,8 +185,10 @@ Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the styl
 default, 1 worst (feedback, half-sine, the filter); STRINGS 0 bowed, 1 plucked; BRASS the instrument (trumpet, horn,
 trombone, tuba, sax); KEYS the model (tine, reed, clav, toy); SUB 0 POLY, 1 RETRIG with everything on (one voice);
 ORGAN 0 default, 1 full (every drawbar, percussion, leakage, click, scanner C3); MALLETS the model (marimba, vibes,
-kalimba, steel pan, glock, xylo); ENSEMBLE 0 (DEPTH 100). Rates 44 / 22 / 11 kHz CLEAN; voices 1 and 4 (the engine's
-cap where lower: BASS 2, SUB RETRIG 1). One-shots (KIT, BASS, KEYS, MALLETS, STRINGS plucked, SUB RETRIG) are struck
+kalimba, steel pan, glock, xylo); ENSEMBLE 0 (DEPTH 100); FLUTE 0 (POLY); CHOIR 0 one singer, 1 four; WAVETABLE 0
+default, 1 dearest (UNISON 3, MIRROR warp 60, SUB 50); TEXTURE the bed (vinyl, tape, rain, room, radio, fire) at
+DENSITY 100. Rates 44 / 22 / 11 kHz CLEAN; voices 1 and 4 (the engine's cap where lower: BASS 2, SUB RETRIG 1,
+TEXTURE 1). One-shots (KIT, BASS, KEYS, MALLETS, STRINGS plucked, SUB RETRIG) are struck
 again every 32 blocks; a block's time is divided by the voices sounding in it.
 
 The second core (opt-in: `03 01`, `tools/device_bench.sh --core2`, the page's CORE 2 box; the default times core 1

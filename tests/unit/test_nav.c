@@ -257,7 +257,8 @@ void test_nav(void)
     /* the engine: a third KIT is refused */
     nav_turn(&N, EN_ALGO, 4);
     CHECK(N.track == 4u && F_core.sel_track == 4u);
-    nav_turn(&N, EN_K3, 2);                            /* the grouped list's order: FM2 -> STRINGS -> ENSEMBLE */
+    nav_turn(&N, EN_K3, 3);                            /* the grouped list's order: FM2 -> WAVETABLE -> STRINGS ->
+                                                        * ENSEMBLE */
     CHECK(F_prj.trk[4].engine == ENG_ENSEMBLE);
     {
         nav_pick_t pk;
@@ -268,9 +269,9 @@ void test_nav(void)
             heads += pk.group[i][0] != 0;
         CHECK(heads >= 2u);                            /* (SYNTH, ORCH: headings over their engines) */
     }
-    nav_turn(&N, EN_K3, -4);                           /* ENSEMBLE -> STRINGS FM2 VA MALLETS */
+    nav_turn(&N, EN_K3, -5);                           /* ENSEMBLE -> STRINGS WAVETABLE FM2 VA MALLETS */
     CHECK(F_prj.trk[4].engine == ENG_MALLETS);
-    nav_turn(&N, EN_K3, -12);                          /* -> KIT (the list's first) */
+    nav_turn(&N, EN_K3, -15);                          /* -> KIT (the list's first) */
     CHECK(F_prj.trk[4].engine == ENG_KIT);
     nav_turn(&N, EN_ALGO, 1);
     nav_turn(&N, EN_K3, -12);

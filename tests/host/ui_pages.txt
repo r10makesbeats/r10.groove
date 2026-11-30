@@ -155,7 +155,7 @@ spin ALGO 4
 wait 40
 expect track 6
 spin SELECT -1
-spin K3 -8
+spin K3 -9
 wait 60
 expect pick 6
 shot pick_engine.png
@@ -176,11 +176,35 @@ tap SEL
 wait 100
 shot sel_mallets.png
 tap GLO
-spin K3 4
+spin K3 5
 wait 1700
 tap SEL
 wait 100
 shot sel_ensemble.png
+tap GLO
+spin K3 -2
+wait 1700
+tap SEL
+wait 100
+shot sel_wavetable.png
+tap GLO
+spin K3 4
+wait 1700
+tap SEL
+wait 100
+shot sel_flute.png
+tap GLO
+spin K3 1
+wait 1700
+tap SEL
+wait 100
+shot sel_choir.png
+tap GLO
+spin K3 1
+wait 1700
+tap SEL
+wait 100
+shot sel_texture.png
 expect cv_cuts 0
 # GLO's PERFORM bank (after the rest: their times kept): MUTE AT NEXT BAR, KEY VEL FIXED at LEVEL 100 (the flat line)
 tap GLO

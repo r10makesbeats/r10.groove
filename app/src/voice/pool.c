@@ -7,27 +7,41 @@
 #include "../engines/strings.h"
 #include "../engines/sub.h"
 #include "../engines/organ.h"
+#include "../engines/flute.h"
+#include "../engines/choir.h"
+#include "../engines/wavetable.h"
 #include "fastmath.h"
 
 /* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: VA and FM2 hold a 4-note chord;
  * BASS has a string each; SUB 4 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
  * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
-                                      4, 8, 6, 6};
-const uint16_t VPOOL_COST_PM[ENG_COUNT] = {31, 44, 33, 28, 69, 44, 33, 0, 50, 42, 18, 21};   /* the dearest model:
+                                      4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1};
+const uint16_t VPOOL_COST_PM[ENG_COUNT] = {31, 44, 33, 28, 69, 44, 33, 0, 50, 42, 18, 21,
+                                           43, 62, 133, 46};   /* the dearest model:
                                                 * STRINGS plucked, KEYS reed, ORGAN with a drawbar above 2' out, SUB
-                                                * with all on re-struck (a lone voice: its track's share in it) */
+                                                * with all on re-struck (a lone voice: its track's share in it),
+                                                * CHOIR four singers, WAVETABLE three in unison with MIRROR and the
+                                                * sub, TEXTURE (one voice: its track's share in it) */
 /* the models' own (tools/bench.sh, docs/DESIGN.md § CPU budget): KEYS by KEYS_MODEL, STRINGS by STR_MODE, ORGAN by
  * its top drawbar (up to 2': the recurrence stops at harmonic 8 of f / 2) */
 static const uint8_t KEYS_PM[KEYS_MODELS] = {27, 33, 31, 20};   /* TINE REED CLAV TOY */
 static const uint8_t STR_PM[2] = {51, 69};                      /* BOWED PLUCKED */
 #define ORGAN_LOW_PM 27u                                        /* no 1 3/5', 1 1/3' or 1' out */
+#define CHOIR_PM_BASE 46u                                       /* CHOIR: + CHOIR_PM_SINGER a singer (SIZE) */
+#define CHOIR_PM_SINGER 4u
+#define WT_PM_BASE 13u                                          /* WAVETABLE: + an oscillator's (UNISON), MIRROR's */
+#define WT_PM_OSC 18u                                           /* (warped: two reads), + the sub's */
+#define WT_PM_MIRROR 37u
+#define WT_PM_SUB 9u
 
 /* a voice's cost at 22 / 11 kHz, % of its full rate's, by engine (tools/bench.sh, docs/DESIGN.md § CPU budget: the
  * engine and the chain at the rate, the set's interpolator shared out; STRINGS and KEYS by their dearest model's) */
 const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES] = {
     {100, 67, 45}, {100, 73, 57}, {100, 69, 46}, {100, 76, 56}, {100, 66, 47}, {100, 68, 51}, {100, 74, 56},
-    {100, 100, 100}, {100, 87, 75}, {100, 65, 41}, {100, 75, 54}, {100, 81, 62}};   /* (VA: GRIT's, a hair over
+    {100, 100, 100}, {100, 87, 75}, {100, 65, 41}, {100, 75, 54}, {100, 81, 62},
+    {100, 70, 52}, {100, 67, 50}, {100, 55, 32}, {100, 85, 72}};   /* (FLUTE, CHOIR, WAVETABLE: its dearest,
+                                                                   * TEXTURE) */   /* (VA: GRIT's, a hair over
                                                                                         * CLEAN's) */
 
 uint32_t vpool_rate(const seq_t *s, uint32_t t, uint32_t lane, uint32_t *grit)
@@ -56,6 +70,18 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
     if (engine == ENG_STRINGS) {
         m = seq_value(s, t, lane, PID_ENGINE + STR_MODE);
         return m >= 0 && m < 2 ? STR_PM[m] : VPOOL_COST_PM[ENG_STRINGS];
+    }
+    if (engine == ENG_CHOIR) {
+        m = seq_value(s, t, lane, PID_ENGINE + CHR_SIZE);
+        return CHOIR_PM_BASE + CHOIR_PM_SINGER * (uint32_t)(m >= 1 && m <= 4 ? m : 4);
+    }
+    if (engine == ENG_WAVETABLE) {
+        int32_t u = seq_value(s, t, lane, PID_ENGINE + WT_UNISON);
+        int mir = seq_value(s, t, lane, PID_ENGINE + WT_WMODE) == WT_MIRROR
+                  && seq_value(s, t, lane, PID_ENGINE + WT_WARP) > 0;
+        u = u >= 1 && u <= 3 ? u : 3;
+        return WT_PM_BASE + (uint32_t)u * (mir ? WT_PM_MIRROR : WT_PM_OSC)
+               + (seq_value(s, t, lane, PID_ENGINE + WT_SUB) > 0 ? WT_PM_SUB : 0u);
     }
     if (engine == ENG_ORGAN)
         return seq_value(s, t, lane, PID_ENGINE + ORGAN_DB135) > 0 || seq_value(s, t, lane, PID_ENGINE + ORGAN_DB113) > 0
@@ -384,17 +410,19 @@ static uint32_t victim(const vpool_t *p, uint32_t mask, int track, int lane)
     return best;
 }
 
-/* a track's voice cap at a note: its engine's, SUB by its MODE (one voice but in POLY) */
+/* a track's voice cap at a note: its engine's, SUB and FLUTE by their MODE (one voice but in POLY) */
 static uint32_t cap_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
 {
     if (engine == ENG_SUB && seq_value(p->seq, t, lane, PID_ENGINE + SUB_MODE) != SUB_POLY)
+        return 1u;
+    if (engine == ENG_FLUTE && seq_value(p->seq, t, lane, PID_ENGINE + FL_MODE) != FL_POLY)
         return 1u;
     return VPOOL_CAP[engine < ENG_COUNT ? engine : 0];
 }
 
 /* legato (engines/engine.h ENGINE_LEGATO_*): how a new note on the lane takes the track's sounding voice. BASS with
- * its GLIDE up and SUB LEGATO slide the newest held one (SLIDE); SUB RETRIG takes the newest sounding one, held or
- * releasing (RETRIG: a new attack from the pitch it had). GROOVE_VOICES: none (a fresh voice) */
+ * its GLIDE up, SUB LEGATO and FLUTE LEGATO slide the newest held one (SLIDE); SUB RETRIG takes the newest
+ * sounding one, held or releasing (RETRIG: a new attack from the pitch it had). GROOVE_VOICES: none (a fresh voice) */
 static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t engine,
                              uint32_t *how)
 {
@@ -409,6 +437,10 @@ static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32
             return GROOVE_VOICES;
         *how = m == SUB_RETRIG ? ENGINE_LEGATO_RETRIG : ENGINE_LEGATO_SLIDE;
         held = m != SUB_RETRIG;
+    } else if (engine == ENG_FLUTE) {
+        if (seq_value(p->seq, t, lane, PID_ENGINE + FL_MODE) == FL_POLY)
+            return GROOVE_VOICES;
+        *how = ENGINE_LEGATO_SLIDE;   /* LEGATO: an overlapping note slurs (a fresh one if none is held) */
     } else {
         return GROOVE_VOICES;
     }
@@ -1039,7 +1071,9 @@ void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
 
 /* engines whose voices share state across tracks (a class bit each): such tracks render in one group */
 static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u,
-                                             0u, 0u, 32u, 0u};   /* (MALLETS: its tremolo motor's phase) */
+                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u};   /* (MALLETS: its tremolo
+                                                                                     * motor's phase; CHOIR: its
+                                                                                     * slots) */
 
 static uint32_t eng_class(uint32_t e) { return e < ENG_COUNT ? ENG_CLASS[e] : 0u; }
 

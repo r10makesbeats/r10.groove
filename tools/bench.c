@@ -14,11 +14,15 @@
 #include "engines/bass.h"
 #include "engines/strings.h"
 #include "engines/brass.h"
+#include "engines/choir.h"
 #include "engines/keys.h"
 #include "engines/sub.h"
 #include "engines/organ.h"
 #include "engines/mallets.h"
 #include "engines/ensemble.h"
+#include "engines/flute.h"
+#include "engines/wavetable.h"
+#include "engines/texture.h"
 
 void fe_bench(uint32_t blocks);
 
@@ -30,6 +34,7 @@ static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
+static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
 static mix_bufs_t fx_bufs;
 
@@ -100,6 +105,7 @@ static void run_core(void)
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
+    choir_attach(choir_mem, sizeof choir_mem);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, 0);
     core_attach(&core, fx_mem, sizeof fx_mem, &fx_bufs);
@@ -432,6 +438,74 @@ static void s_ensemble(void)
     hold(3, 4);
 }
 
+/* the slice-3 engines on track 4: FLUTE (POLY, 4 held, vibrato on), CHOIR (4 held: one singer, a section of four),
+ * WAVETABLE (4 held: the default; the dearest: three in unison, MIRROR, the sub), TEXTURE (one bed held, each at
+ * DENSITY 100) */
+static void s_flute(void)
+{
+    eng3(ENG_FLUTE);
+    set(3, PID_ENGINE + FL_MODE, FL_POLY);
+    set(3, PID_ENGINE + FL_VIB, 60);
+    set(3, PID_ENGINE + FL_VDELAY, 0);
+    hold(3, 4);
+}
+static void s_choir1(void)
+{
+    eng3(ENG_CHOIR);
+    set(3, PID_ENGINE + CHR_SIZE, 1);
+    hold(3, 4);
+}
+static void s_choir4(void)
+{
+    eng3(ENG_CHOIR);
+    set(3, PID_ENGINE + CHR_SIZE, 4);
+    hold(3, 4);
+}
+static void s_wt(void)
+{
+    eng3(ENG_WAVETABLE);
+    set(3, PID_ENGINE + WT_POS, 50);
+    hold(3, 4);
+}
+static void s_wt_uni3(void)
+{
+    eng3(ENG_WAVETABLE);
+    set(3, PID_ENGINE + WT_POS, 50);
+    set(3, PID_ENGINE + WT_UNISON, 3);
+    hold(3, 4);
+}
+static void s_wt_mirror(void)
+{
+    eng3(ENG_WAVETABLE);
+    set(3, PID_ENGINE + WT_POS, 50);
+    set(3, PID_ENGINE + WT_WMODE, WT_MIRROR);
+    set(3, PID_ENGINE + WT_WARP, 60);
+    hold(3, 4);
+}
+static void s_wt_worst(void)
+{
+    eng3(ENG_WAVETABLE);
+    set(3, PID_ENGINE + WT_UNISON, 3);
+    set(3, PID_ENGINE + WT_WMODE, WT_MIRROR);
+    set(3, PID_ENGINE + WT_WARP, 60);
+    set(3, PID_ENGINE + WT_SUB, 50);
+    hold(3, 4);
+}
+static uint32_t tx_model;
+static void s_texture(void)
+{
+    eng3(ENG_TEXTURE);
+    set(3, PID_ENGINE + TX_MODEL, (int32_t)tx_model);
+    set(3, PID_ENGINE + TX_DENSITY, 100);
+    hold(3, 1);
+}
+static void s_vinyl(void) { tx_model = TX_VINYL, s_texture(); }
+static void s_tape(void) { tx_model = TX_TAPE, s_texture(); }
+static void s_rain(void) { tx_model = TX_RAIN, s_texture(); }
+static void s_room(void) { tx_model = TX_ROOM, s_texture(); }
+static void s_radio(void) { tx_model = TX_RADIO, s_texture(); }
+static void s_fire(void) { tx_model = TX_FIRE, s_texture(); }
+
 /* the post hooks alone (a track's, a block): ORGAN's scanner at C3, ENSEMBLE's ensemble at full depth */
 static int16_t post_p[16];
 static float post_get(const void *ctx, uint32_t pid) { (void)ctx; return (float)post_p[pid & 15u]; }
@@ -491,6 +565,19 @@ int main(void)
         {"MALLETS glock, 4 struck every 186 ms", s_glock, a_t3},
         {"MALLETS xylo, 4 struck every 186 ms", s_xylo, a_t3},
         {"ENSEMBLE, 4 held (+ its post / 4)", s_ensemble, 0},
+        {"FLUTE POLY, 4 held (vibrato)", s_flute, 0},
+        {"CHOIR one singer, 4 held", s_choir1, 0},
+        {"CHOIR four singers, 4 held", s_choir4, 0},
+        {"WAVETABLE default, 4 held", s_wt, 0},
+        {"WAVETABLE unison 3, 4 held", s_wt_uni3, 0},
+        {"WAVETABLE MIRROR 60, 4 held", s_wt_mirror, 0},
+        {"WAVETABLE worst (unison 3, MIRROR, sub), 4", s_wt_worst, 0},
+        {"TEXTURE vinyl (DENSITY 100)", s_vinyl, 0},
+        {"TEXTURE tape", s_tape, 0},
+        {"TEXTURE rain (DENSITY 100)", s_rain, 0},
+        {"TEXTURE room", s_room, 0},
+        {"TEXTURE radio (DENSITY 100)", s_radio, 0},
+        {"TEXTURE fire (DENSITY 100)", s_fire, 0},
     };
     double fe = best(run_fe) / (8.0 * BLOCKS), base;
     unsigned i;
@@ -529,6 +616,10 @@ int main(void)
             {"ORGAN full", s_organ_full, 0},
             {"MALLETS vibes", s_vibes, a_t3},
             {"ENSEMBLE (+ its post / 4: full rate)", s_ensemble, 0},
+            {"FLUTE POLY", s_flute, 0},
+            {"CHOIR four singers", s_choir4, 0},
+            {"WAVETABLE worst", s_wt_worst, 0},
+            {"TEXTURE rain", s_rain, 0},
         };
         double sum[3] = {0.0, 0.0, 0.0};
         printf("the post hooks, a track (engines/engine.h engine_post_t): ORGAN scanner C3 %.2f %%, ENSEMBLE depth 100 "

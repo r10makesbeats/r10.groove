@@ -43,7 +43,10 @@ typedef enum {
     ENG_ORGAN,                       /* 9: a drawbar tonewheel organ (9 drawbars, percussion, scanner vibrato) */
     ENG_MALLETS,                     /* 10: modal struck bars and tines (marimba .. xylophone) */
     ENG_ENSEMBLE,                    /* 11: a divide-down string-machine pad with its three-phase ensemble */
-    /* 12..15 are taken (append here, in this order): FLUTE, CHOIR, WAVETABLE, TEXTURE */
+    ENG_FLUTE,                       /* 12: the breath-driven flute family (flute, alto, pan pipe, recorder, whistle) */
+    ENG_CHOIR,                       /* 13: a small section of formant voices (vowels, gender, size) */
+    ENG_WAVETABLE,                   /* 14: morphing mip-mapped wavetables (position, warp, unison, sub) */
+    ENG_TEXTURE,                     /* 15: a played lo-fi bed (vinyl, tape, rain, room, radio, fire) */
     ENG_COUNT
 } engine_id_t;
 
@@ -53,7 +56,7 @@ typedef enum {
 typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
 
 #define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
-                      "ENSEMBLE"}
+                      "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"}
 
 /* the kit's drum models (a kit sound's MODEL), stored in projects: append only */
 typedef enum {

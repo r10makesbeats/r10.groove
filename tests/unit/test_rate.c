@@ -21,6 +21,10 @@
 #include "engines/organ.h"
 #include "engines/mallets.h"
 #include "engines/ensemble.h"
+#include "engines/flute.h"
+#include "engines/choir.h"
+#include "engines/wavetable.h"
+#include "engines/texture.h"
 
 typedef struct { int16_t p[PID_COUNT]; } rctx_t;
 static int32_t rget(const void *c, uint32_t pid) { return ((const rctx_t *)c)->p[pid & 127u]; }
@@ -133,6 +137,15 @@ static void test_tune(void)
         {ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS, 57, {{MAL_MODEL, MAL_XYLO}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
          "MALLETS xylo"},
         {ENG_ENSEMBLE, ENSEMBLE_PARAMS, ENS_NPARAMS, 57, {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0, "ENSEMBLE"},
+        {ENG_FLUTE, FLUTE_PARAMS, FL_NPARAMS, 69, {{FL_VIB, 0}, {FL_BREATH, 0}, {-1, 0}, {-1, 0}}, 3.0, "FLUTE"},
+        {ENG_FLUTE, FLUTE_PARAMS, FL_NPARAMS, 69, {{FL_VIB, 0}, {FL_MODEL, FL_PAN}, {FL_BREATH, 0}, {-1, 0}}, 3.0,
+         "FLUTE pan"},
+        {ENG_CHOIR, CHOIR_PARAMS, CHOIR_NPARAMS, 57, {{CHR_VIB, 0}, {CHR_SPREAD, 0}, {CHR_BREATH, 0}, {-1, 0}}, 3.0,
+         "CHOIR"},
+        {ENG_WAVETABLE, WAVETABLE_PARAMS, WT_NPARAMS, 57, {{WT_POS, 67}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "WAVETABLE saw"},
+        {ENG_WAVETABLE, WAVETABLE_PARAMS, WT_NPARAMS, 57, {{WT_TABLE, 3}, {WT_POS, 50}, {WT_SUB, 50}, {-1, 0}}, 3.0,
+         "WAVETABLE vocal"},
     };
     uint32_t i, r, k;
     rctx_t c;
@@ -149,6 +162,22 @@ static void test_tune(void)
             worst = fabs(ct) > worst ? fabs(ct) : worst;
         }
         printf("  rate: %-16s in tune at 44 / 22 / 11 kHz: worst %.2f cents\n", E[i].name, worst);
+    }
+    {   /* TEXTURE (no pitch): the bed's level and colour the same at every rate (its rms within 1.5 dB; the hiss's
+         * corner sits under the lowest rate's Nyquist) */
+        double rms[ENGINE_RATES];
+        rdefaults(&c, TEXTURE_PARAMS, TX_NPARAMS, PID_ENGINE);
+        c.p[PID_ENGINE + TX_MODEL] = TX_ROOM;
+        c.p[PID_ENGINE + TX_MOTION] = 0;
+        for (r = 0; r < ENGINE_RATES; r++) {
+            uint32_t n = rrender(ENG_TEXTURE, &c, 60, r, 0), j;
+            double e = 0.0;
+            for (j = n / 4u; j < n; j++)
+                e += (double)grv_rc[j] * grv_rc[j];
+            rms[r] = sqrt(e / (n - n / 4u));
+        }
+        printf("  rate: TEXTURE room rms %.4f / %.4f / %.4f at 44 / 22 / 11 kHz\n", rms[0], rms[1], rms[2]);
+        CHECK(fabs(20.0 * log10(rms[1] / rms[0])) < 1.5 && fabs(20.0 * log10(rms[2] / rms[0])) < 1.5);
     }
     {   /* KIT: a low tom's mode (after its pitch drop) the same at every rate */
         double f[ENGINE_RATES], ft = (double)params_phys(&KIT_TABLES[DRUM_LTOM][0], KIT_TABLES[DRUM_LTOM][0].def);

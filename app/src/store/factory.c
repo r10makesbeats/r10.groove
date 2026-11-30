@@ -18,6 +18,10 @@
 #include "../engines/organ.h"
 #include "../engines/mallets.h"
 #include "../engines/ensemble.h"
+#include "../engines/flute.h"
+#include "../engines/choir.h"
+#include "../engines/wavetable.h"
+#include "../engines/texture.h"
 #include "../voice/chain.h"
 
 #define P(id, v) {(uint8_t)((id) + 1u), (int16_t)(v)}
@@ -208,6 +212,62 @@ const factory_sound_t FACTORY_SOUNDS[] = {
                               E(ENS_DEPTH, 80), E(ENS_RATE, 110), AE(CH_ATK, 70), AE(CH_REL, 85)}},
     {"STAB", ENG_ENSEMBLE, {E(ENS_TONE, 65), E(ENS_DEPTH, 60), AE(CH_ATK, 30), AE(CH_DEC, 64), AE(CH_SUS, 40),
                             AE(CH_REL, 70)}},
+    /* FLUTE: played in its register (the track's notes around C5: the models fold a note into their own range);
+     * LEGATO slurs overlapping notes. AMP ENV REL 64 is about 150 ms (the breath's own release under it) */
+    {"CONCERT", ENG_FLUTE, {E(FL_VIB, 30), AE(CH_REL, 64)}},
+    {"BREATHY", ENG_FLUTE, {E(FL_BREATH, 70), E(FL_TONE, 35), E(FL_CHIFF, 50), E(FL_VIB, 35), AE(CH_REL, 66)}},
+    {"LO FLUTE", ENG_FLUTE, {E(FL_MODEL, FL_ALTO), E(FL_OCT, -1), E(FL_BREATH, 50), E(FL_VIB, 25), AE(CH_REL, 68)}},
+    {"PAN PIPE", ENG_FLUTE, {E(FL_MODEL, FL_PAN), E(FL_BREATH, 55), E(FL_CHIFF, 70), E(FL_VIB, 15),
+                             AE(CH_REL, 64)}},
+    {"RECORDER", ENG_FLUTE, {E(FL_MODEL, FL_RECORDER), E(FL_BREATH, 20), E(FL_CHIFF, 45), E(FL_VIB, 10),
+                             E(FL_TONE, 55), AE(CH_REL, 60)}},
+    {"WHISTLE", ENG_FLUTE, {E(FL_MODEL, FL_WHISTLE), E(FL_OCT, 1), E(FL_BREATH, 25), E(FL_VIB, 35),
+                            E(FL_VDELAY, 30), E(FL_SLUR, 30), AE(CH_REL, 60)}},
+    {"OCTAVE", ENG_FLUTE, {E(FL_OVER, 70), E(FL_TONE, 62), E(FL_BREATH, 40), E(FL_VIB, 30), AE(CH_REL, 64)}},
+    {"SOFT AIR", ENG_FLUTE, {E(FL_BREATH, 85), E(FL_TONE, 20), E(FL_CHIFF, 15), E(FL_VIB, 20), E(FL_MODE, FL_POLY),
+                             AE(CH_ATK, 60), AE(CH_REL, 80)}},
+    /* CHOIR: sung pads (VOWEL 0 OO, 20 OH, 40 AH, 60 EH, 80 EE, 100 MM); the swell and release are the AMP ENV's
+     * (ATK raw 77 about 200 ms, 86 400 ms; REL 88 1 s, 94 1.5 s) */
+    {"AAH", ENG_CHOIR, {AE(CH_ATK, 77), AE(CH_REL, 92)}},
+    {"OOH", ENG_CHOIR, {E(CHR_VOWEL, 0), E(CHR_GENDER, 55), E(CHR_SOFT, 60), AE(CH_ATK, 80), AE(CH_REL, 94)}},
+    {"MEN", ENG_CHOIR, {E(CHR_GENDER, 5), E(CHR_VOWEL, 30), E(CHR_OCT, -1), E(CHR_SIZE, 4), AE(CH_ATK, 80),
+                        AE(CH_REL, 92)}},
+    {"WOMEN", ENG_CHOIR, {E(CHR_GENDER, 95), E(CHR_SIZE, 4), E(CHR_VIB, 35), AE(CH_ATK, 80), AE(CH_REL, 92)}},
+    {"HUM", ENG_CHOIR, {E(CHR_VOWEL, 100), E(CHR_SOFT, 70), E(CHR_BREATH, 10), AE(CH_ATK, 86), AE(CH_REL, 94)}},
+    {"SOLO", ENG_CHOIR, {E(CHR_SIZE, 1), E(CHR_VIB, 45), E(CHR_VOWEL, 45), E(CHR_GENDER, 70), E(CHR_SOFT, 25),
+                         AE(CH_ATK, 70), AE(CH_REL, 86)}},
+    {"AIRY", ENG_CHOIR, {E(CHR_BREATH, 60), E(CHR_VOWEL, 20), E(CHR_TONE, 35), E(CHR_SPREAD, 70), AE(CH_ATK, 86),
+                         AE(CH_REL, 96)}},
+    {"BRIGHT", ENG_CHOIR, {E(CHR_VOWEL, 60), E(CHR_TONE, 80), E(CHR_GENDER, 60), AE(CH_ATK, 77), AE(CH_REL, 90)}},
+    /* WAVETABLE: leads, pads and a bass; the pads' LFO 1 moves POS slowly (the morph is the sound) */
+    {"SAW LEAD", ENG_WAVETABLE, {E(WT_POS, 67), E(WT_UNISON, 2), E(WT_DETUNE, 20), FLT(CH_CUTOFF, 100),
+                                 AE(CH_REL, 60)}},
+    {"PWM PAD", ENG_WAVETABLE, {E(WT_TABLE, 1), E(WT_POS, 30), E(WT_UNISON, 3), E(WT_DETUNE, 35),
+                                L1(CH_DEST, PID_ENGINE + WT_POS), L1(CH_DEPTH, 40), L1(CH_RATE, 25), AE(CH_ATK, 86),
+                                AE(CH_REL, 94)}},
+    {"VOX PAD", ENG_WAVETABLE, {E(WT_TABLE, 3), E(WT_POS, 40), E(WT_UNISON, 3), E(WT_DETUNE, 25),
+                                L1(CH_DEST, PID_ENGINE + WT_POS), L1(CH_DEPTH, 45), L1(CH_RATE, 20), AE(CH_ATK, 86),
+                                AE(CH_REL, 94)}},
+    {"FORMANT", ENG_WAVETABLE, {E(WT_TABLE, 2), E(WT_POS, 30), L1(CH_DEST, PID_ENGINE + WT_POS), L1(CH_DEPTH, 50),
+                                L1(CH_RATE, 40), AE(CH_REL, 60)}},
+    {"WARM BS", ENG_WAVETABLE, {E(WT_TABLE, 10), E(WT_POS, 70), E(WT_OCT, -1), E(WT_SUB, 60), FLT(CH_CUTOFF, 90),
+                                AE(CH_REL, 55)}},
+    {"DIGI KEY", ENG_WAVETABLE, {E(WT_TABLE, 7), E(WT_POS, 50), AE(CH_DEC, 70), AE(CH_SUS, 40), AE(CH_REL, 70)}},
+    {"SYNC LD", ENG_WAVETABLE, {E(WT_POS, 67), E(WT_WMODE, WT_SYNC), E(WT_WARP, 45), L1(CH_DEST, PID_ENGINE + WT_WARP),
+                                L1(CH_DEPTH, 30), L1(CH_RATE, 35), AE(CH_REL, 60)}},
+    {"GLASS", ENG_WAVETABLE, {E(WT_TABLE, 11), E(WT_POS, 50), E(WT_UNISON, 2), E(WT_DETUNE, 12), AE(CH_REL, 90)}},
+    /* TEXTURE: beds to hold under a loop (a held note is a running bed; ATK 70 fades it in, REL 85 out) */
+    {"VINYL", ENG_TEXTURE, {AE(CH_ATK, 70), AE(CH_REL, 85), AE(CH_AVEL, 0)}},
+    {"TAPE", ENG_TEXTURE, {E(TX_MODEL, TX_TAPE), E(TX_MOTION, 50), AE(CH_ATK, 70), AE(CH_REL, 85), AE(CH_AVEL, 0)}},
+    {"RAIN", ENG_TEXTURE, {E(TX_MODEL, TX_RAIN), E(TX_DENSITY, 55), AE(CH_ATK, 80), AE(CH_REL, 88), AE(CH_AVEL, 0)}},
+    {"ROOM", ENG_TEXTURE, {E(TX_MODEL, TX_ROOM), E(TX_LEVEL, 85), AE(CH_ATK, 80), AE(CH_REL, 88), AE(CH_AVEL, 0)}},
+    {"RADIO", ENG_TEXTURE, {E(TX_MODEL, TX_RADIO), E(TX_MOTION, 55), AE(CH_ATK, 70), AE(CH_REL, 80),
+                            AE(CH_AVEL, 0)}},
+    {"FIRE", ENG_TEXTURE, {E(TX_MODEL, TX_FIRE), E(TX_DENSITY, 50), AE(CH_ATK, 80), AE(CH_REL, 88), AE(CH_AVEL, 0)}},
+    {"DUSTY", ENG_TEXTURE, {E(TX_DENSITY, 80), E(TX_TONE, 30), E(TX_MIX, 65), AE(CH_ATK, 70), AE(CH_REL, 85),
+                            AE(CH_AVEL, 0)}},
+    {"STORM", ENG_TEXTURE, {E(TX_MODEL, TX_RAIN), E(TX_DENSITY, 90), E(TX_TONE, 40), E(TX_MOTION, 70),
+                            AE(CH_ATK, 86), AE(CH_REL, 92), AE(CH_AVEL, 0)}},
 };
 const uint32_t FACTORY_SOUNDS_N = sizeof FACTORY_SOUNDS / sizeof FACTORY_SOUNDS[0];
 

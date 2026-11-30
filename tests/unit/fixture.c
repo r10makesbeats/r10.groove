@@ -5,6 +5,7 @@
 #include "engines/bass.h"
 #include "engines/strings.h"
 #include "engines/brass.h"
+#include "engines/choir.h"
 
 project_t F_prj;
 pattern_t F_pat[2];
@@ -17,6 +18,7 @@ static uint32_t now;
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
+static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
 static seq_ev_t blk_ev[SEQ_QUEUE];
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u];   /* the FX lines (the pool on the device) */
 static mix_bufs_t fx_bufs;
@@ -34,6 +36,7 @@ void fx_reset(void)
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
+    choir_attach(choir_mem, sizeof choir_mem);
     project_defaults(&F_prj);
     core_init(&F_core, &F_prj, &F_pat[0], &F_pat[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core_attach(&F_core, fx_mem, sizeof fx_mem, &fx_bufs);
