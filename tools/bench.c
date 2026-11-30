@@ -633,6 +633,46 @@ static void run_pin(void)
     }
 }
 
+/* an insert slot alone (fx/fx_insert.c) on noise, mono or stereo, at its defaults or the six new types' dearest
+ * settings (as core/bench.c INS_MAX): tools/calibrate.py's HOST_FXI placeholders until a device bench */
+static fxi_t ins_b;
+static int16_t ins_mem[FXI_MEM_BYTES / 2u];
+static uint32_t ins_type, ins_max, ins_st;
+static const int16_t INS_DEAR[6][5][2] = {
+    {{PH_STAGES, PH_12}, {PH_FDBK, 100}, {PH_STEREO, 100}, {PH_RATE, 100}, {-1, 0}},
+    {{GT_MODE, GT_PAN}, {GT_RATE, GT_RATES - 1}, {GT_SWING, 75}, {GT_SHAPE, 100}, {-1, 0}},
+    {{FZ_MODE, FZ_FOLD}, {FZ_DRIVE, 100}, {FZ_GATE, 60}, {FZ_TONE, 80}, {FZ_MIX, 70}},
+    {{VS_DRIVE, 100}, {VS_NOISE, 100}, {VS_MIX, 70}, {-1, 0}, {-1, 0}},
+    {{TR_SUSTAIN, 100}, {TR_CLIP, 100}, {TR_MIX, 70}, {-1, 0}, {-1, 0}},
+    {{RM_SHAPE, RM_TRI}, {RM_SWEEP, 100}, {RM_KEY, 2}, {RM_MIX, 70}, {-1, 0}}};
+static void run_ins(void)
+{
+    uint32_t b, i, s = 1u;
+    fxi_init(&ins_b, ins_mem, FXI_MEM_BYTES);
+    fxi_type(&ins_b, ins_type);
+    if (ins_type == FX_EQ3)
+        fxi_set(&ins_b, EQ_LOW, 6);
+    if (ins_type == FX_DJFILTER)
+        fxi_set(&ins_b, DJ_FILTER, -50);
+    if (ins_max && ins_type >= FX_PHASER)
+        for (i = 0; i < 5u && INS_DEAR[ins_type - FX_PHASER][i][0] >= 0; i++)
+            fxi_set(&ins_b, (uint32_t)INS_DEAR[ins_type - FX_PHASER][i][0], (float)INS_DEAR[ins_type - FX_PHASER][i][1]);
+    for (b = 0; b < BLOCKS; b++) {
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            s = s * 1664525u + 1013904223u;
+            L[i] = (float)(int32_t)s * (0.3f / 2147483648.0f);
+            R[i] = -L[i];
+        }
+        fxi_clock(&ins_b, (float)b * (float)GROOVE_BLOCK / 5500.0f, 5500.0f, 1u, 50u, 0);
+        if (ins_type != FX_NONE) {
+            if (ins_st)
+                fxi_process(&ins_b, L, R, GROOVE_BLOCK);
+            else
+                fxi_process_mono(&ins_b, L, GROOVE_BLOCK);
+        }
+    }
+}
+
 int main(void)
 {
     static const struct { const char *name; void (*fn)(void), (*again)(void); } S[] = {
@@ -743,6 +783,26 @@ int main(void)
             x = best(run_pin) / BLOCKS / fe * ANALOG_DEVICE_PCT;
             printf("  pin %2u %-7s %5.2f / %5.2f %%\n", (unsigned)pin_id, PN[pin_id], d, x);
         }
+    }
+    {   /* the inserts, one slot alone: defaults (typ) and the new types' dearest (max), mono / stereo */
+        static const char *const IN[FX_INSERT_COUNT] = FX_INSERT_NAMES;
+        double z;
+        ins_type = FX_NONE;
+        ins_st = 1;
+        z = best(run_ins) / BLOCKS;   /* (the noise alone) */
+        printf("inserts: %% of a core a slot (defaults mono / stereo, dearest mono / stereo), host\n");
+        for (ins_type = 1; ins_type < FX_INSERT_COUNT; ins_type++) {
+            double v[4];
+            uint32_t q;
+            for (q = 0; q < 4u; q++) {
+                ins_max = q >> 1;
+                ins_st = q & 1u;
+                v[q] = (best(run_ins) / BLOCKS - z) / fe * ANALOG_DEVICE_PCT;
+            }
+            printf("  ins %2u %-10s %5.2f / %5.2f   %5.2f / %5.2f %%\n", (unsigned)ins_type, IN[ins_type], v[0], v[1],
+                   v[2], v[3]);
+        }
+        ins_max = ins_st = 0;
     }
     {   /* the lo-fi rate: each voice at 22 and 11 kHz (CLEAN; GRIT on the VA), its cost against the full rate's */
         static const struct { const char *name; void (*fn)(void), (*again)(void); } R[] = {

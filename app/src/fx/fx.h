@@ -14,7 +14,7 @@
  *   X_reset(x)                silence the state (clear the lines) and keep the parameters and the memory
  *
  * Placements:
- *   INSERT   fxi_t: one slot, any insert type (SAT .. DUCK); 2 per track (parameter ids 64-71 and 72-79, the slot's
+ *   INSERT   fxi_t: one slot, any insert type (SAT .. RING); 2 per track (parameter ids 64-71 and 72-79, the slot's
  *            TYPE in the first: fxi_control reads them), 2 free on the master (fxm_t holds them).
  *   SEND     fxd_t DELAY and fxr_t REVERB: one each, on the send buses, 100 % wet (the bus in, the return out).
  *   MASTER   fxm_t: its 2 insert slots, then a fixed EQ3, glue COMP and LIMITER (always last).
@@ -22,7 +22,8 @@
  *            values each (fxp_sends: the three that play through the send buses)
  *
  * Memory (the pool on the device; docs/DESIGN.md § RAM and flash has the table):
- *   FXI_MEM_BYTES     512 B an insert slot (CHORUS's and TAPE's short lines; the other types use none)
+ *   FXI_MEM_BYTES     512 B an insert slot (CHORUS's and TAPE's short lines; the other types use none: their state
+ *                     fits fxi_t.st)
  *   FXD_MEM_BYTES  40,956 B the DELAY (one 12-bit line at half rate, 27,304 samples: 1.24 s; stereo taps)
  *   FXR_MEM_BYTES  14,868 B the REVERB (8-line FDN, 16-bit at a third of the rate, 100 ms pre-delay)
  *   FXP_MEM_BYTES  24,576 B the punch-in capture (8,192 frames of 12-bit stereo, rate chosen per engage)
@@ -38,8 +39,9 @@
  *             (DUCK: fxi_duck_hit(&ins[s], frame) for each note of its key source this block, or
  *             fxi_duck_key(&ins[s], key_buf) with the source's audio; the source is fxi_duck_source(&ins[s]))
  *             fxi_process_mono(&ins[0], x, n); fxi_process_mono(&ins[1], x, n);
- *             (a slot that widens, fxi_widens: CHORUS: copy x to a right buffer and run it, and the slots after it,
- *             with fxi_process(&ins[s], x, r, n); the pan then balances the pair)
+ *             (a slot that widens, fxi_widens: CHORUS, PHASER's STEREO, GATE's PAN: copy x to a right buffer and run
+ *             it, and the slots after it, with fxi_process(&ins[s], x, r, n); the pan then balances the pair)
+ *             (GATE, PHASER, RING: fxi_clock(&ins[s], ...) first, the transport's place and the track's last note)
  *             then the track's volume / pan, the sends into the bus buffers, the rest into the master buffer
  *   the meter fxi_cost_pm, fxd_cost_pm, fxr_cost_pm, fxm_cost_pm, fxp_cost_pm: per mille of a core, a block
  *   the sends fxd_set / fxr_set when a value moved; fxd_process(&dly, al, ar, n, spstep); fxr_process(&rev, bl, br,
@@ -67,10 +69,17 @@ typedef enum {                       /* insert slots: 2 per track, 2 free on the
     FX_TAPE,
     FX_VINYL,
     FX_DUCK,
+    FX_PHASER,                        /* (2026-11-30: the six below) */
+    FX_GATE,                          /* GATE / TREMOLO / AUTOPAN, on the transport's grid */
+    FX_FUZZ,                          /* FUZZ / RECTIFY / FOLD */
+    FX_SAMPLER,                       /* the vintage sampler's colour */
+    FX_TRANSIENT,
+    FX_RING,                          /* RING MOD / AM */
     FX_INSERT_COUNT
 } fx_insert_t;
 
-#define FX_INSERT_NAMES {"NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJ FILTER", "CRUSH", "TAPE", "VINYL", "DUCK"}
+#define FX_INSERT_NAMES {"NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJ FILTER", "CRUSH", "TAPE", "VINYL", "DUCK", \
+                         "PHASER", "GATE/TREM", "FUZZ/FOLD", "SAMPLER", "TRANSIENT", "RING MOD"}
 
 typedef enum { FX_SEND_DELAY, FX_SEND_REVERB, FX_SEND_COUNT } fx_send_t;   /* the two send buses */
 
@@ -86,10 +95,28 @@ enum { CR_BITS, CR_RATE, CR_MIX, CR_N };
 enum { TAPE_WOW, TAPE_FLUTTER, TAPE_SAT, TAPE_HISS, TAPE_AGE, TAPE_MIX, TAPE_N };
 enum { VIN_CRACKLE, VIN_POPS, VIN_WEAR, VIN_RUMBLE, VIN_HISS, VIN_N };
 enum { DUCK_SOURCE, DUCK_DEPTH, DUCK_ATTACK, DUCK_HOLD, DUCK_RELEASE, DUCK_CURVE, DUCK_MODE, DUCK_N };
+enum { PH_RATE, PH_DEPTH, PH_CENTER, PH_FDBK, PH_STAGES, PH_STEREO, PH_MIX, PH_N };
+enum { GT_MODE, GT_RATE, GT_PATTERN, GT_SHAPE, GT_DEPTH, GT_SWING, GT_SMOOTH, GT_N };
+enum { FZ_MODE, FZ_DRIVE, FZ_SHAPE, FZ_TONE, FZ_GATE, FZ_MIX, FZ_LEVEL, FZ_N };
+enum { VS_BITS, VS_RATE, VS_SPEED, VS_DRIVE, VS_NOISE, VS_MIX, VS_N };
+enum { TR_ATTACK, TR_SUSTAIN, TR_SPEED, TR_CLIP, TR_MIX, TR_OUT, TR_N };
+enum { RM_FREQ, RM_FINE, RM_KEY, RM_MODE, RM_SHAPE, RM_SWEEP, RM_MIX, RM_N };
 enum { SAT_TAPE, SAT_TUBE };          /* SAT MODE */
 enum { CLIP_SMOOTH, CLIP_GRIT };      /* CLIP MODE: antiderivative anti-aliasing, or the raw clip (aliasing grit) */
 enum { COMP_PEAK, COMP_RMS, COMP_PUNCH };   /* COMP MODE (PUNCH: peak with a dual release) */
 enum { DUCK_TRIG, DUCK_FOLLOW };      /* DUCK MODE: a hit envelope per key note, or the key's level */
+/* PHASER RATE (PF_RATE): raw -PH_SYNCS..-1 a tempo division (4 BAR .. 1/32, slow to fast), 0..100 free Hz */
+#define PH_SYNCS 9
+enum { PH_4, PH_6, PH_8, PH_12 };     /* PHASER STAGES */
+enum { GT_GATE, GT_TREM, GT_PAN };    /* GATE MODE: the step pattern; a tremolo; an autopan (it widens) */
+#define GT_RATES 9                    /* GATE RATE: 1 BAR .. 1/32 */
+#define GT_PATTERNS 16                /* GATE PATTRN (GATE mode): 16-step patterns, the last RANDOM */
+#define GT_SWING_TRACK 49             /* GATE SWING at its minimum: the track's (the project's on the master) */
+enum { FZ_FUZZ, FZ_RECT, FZ_FOLD };   /* FUZZ MODE */
+#define VS_RATES 7                    /* SAMPLER RATE: 39 .. 8 kHz */
+enum { RM_RING, RM_AM };              /* RING MODE */
+enum { RM_SINE, RM_TRI, RM_SQUARE };  /* RING SHAPE */
+#define RM_KEYS 7                     /* RING KEY: FREE, then ratios to the track's last note */
 /* DUCK SOURCE (wired at integration): 0 OFF, 1..8 track 1..8, 9..19 kit slot 1's sounds 1..11, 20..30 slot 2's */
 #define DUCK_SOURCES 31
 
@@ -120,8 +147,16 @@ void fxi_process(fxi_t *f, float *l, float *r, uint32_t n);
  * stereo path's cost. A type that widens (fxi_widens: CHORUS) choruses its left side only here: for its width,
  * copy the buffer to a right one at that slot and run it, and every slot after it, through fxi_process */
 void fxi_process_mono(fxi_t *f, float *x, uint32_t n);
+/* the slots that widen: CHORUS always; PHASER with STEREO up (and for a second after it went to 0: the sides meet
+ * again first); GATE in PAN mode */
 int fxi_widens(const fxi_t *f);
 void fxi_reset(fxi_t *f);
+/* the transport for the next process call (GATE, PHASER's and RING's synced rates; kept in their state, so a slot
+ * costs no more memory): pos the grid's place at its first frame in 16ths (seq: gnext - next / spp), spp frames a
+ * 16th, playing (stopped: they run on at the tempo), swing 50..75 (the track's), transpose the track's PITCH
+ * (semitones, on RING KEY's note). Not called: 120 BPM, free-running, no swing. Other types: ignored */
+void fxi_clock(fxi_t *f, float pos, float spp, uint32_t playing, uint32_t swing, int32_t transpose);
+void fxi_note(fxi_t *f, uint32_t note);   /* RING KEY: a note-on of the track (C3 until one comes) */
 /* the CPU meter (docs/DESIGN.md § CPU budget): costs in per mille of one device core a 256-frame block, by the bench's
  * calibration at the defaults (like VPOOL_COST_PM). fx_cost_est: an insert type's on the mono path; fxi_cost_pm: a
  * slot's now (0 at a neutral setting: DJ FILTER centred, SAT MIX 0, EQ3 flat; EQ3 by its bands; stereo: the stereo

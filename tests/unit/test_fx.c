@@ -4,7 +4,10 @@
  * and bounded, and goes quiet after its input; the delay lands on its division at a known tempo and its feedback
  * never runs away; the compressor takes the expected gain off a steady tone; the limiter never passes its ceiling;
  * the EQ and the DJ filter move the right way; CRUSH reduces the bit depth; every punch-in FX engages and releases
- * without a click; a slot's type change does not click. Register it in t.h and test_main.c: test_fx. */
+ * without a click; a slot's type change does not click. The six of 2026-11-30 (PHASER GATE FUZZ SAMPLER TRANSIENT
+ * RING): every value audible, no click switching them in or jumping a value, FUZZ's aliasing bounded, GATE on the
+ * grid, PHASER's notches, TRANSIENT's dB on a drum, SAMPLER's band-limit, their cost meter. Register it in t.h and
+ * test_main.c: test_fx. */
 #include <math.h>
 #include "t.h"
 #include "fx/fx.h"
@@ -95,8 +98,10 @@ static void run_insert(uint32_t type, const float *vals, float bound, int *ok)
             for (i = 0; i < N; i++)
                 tail = fm_maxf(tail, fm_maxf(fm_fabsf(grv_tl[i]), fm_fabsf(grv_tr[i])));
     }
-    /* VINYL and TAPE make their own noise (crackle, hiss, rumble): quiet means under -4 dBFS peak for them */
-    if (s.bad || s.peak > bound || tail > ((type == FX_VINYL || type == FX_TAPE) ? 0.6f : 1e-4f)) {
+    /* VINYL and TAPE make their own noise (crackle, hiss, rumble): quiet means under -4 dBFS peak for them; the
+     * SAMPLER's converter floor under -34 dBFS (NOISE at its top) */
+    if (s.bad || s.peak > bound ||
+        tail > ((type == FX_VINYL || type == FX_TAPE) ? 0.6f : type == FX_SAMPLER ? 0.02f : 1e-4f)) {
         if (*ok)
             printf("     insert %u: bad %d peak %.2f tail %.6f\n", (unsigned)type, s.bad, (double)s.peak,
                    (double)tail);
@@ -143,11 +148,12 @@ static void t_inserts(void)
  * reads 0 at the neutral settings */
 static void t_mono(void)
 {
-    static const uint8_t T[7] = {FX_SAT, FX_CLIP, FX_COMP, FX_EQ3, FX_DJFILTER, FX_CRUSH, FX_DUCK};
+    static const uint8_t T[12] = {FX_SAT,    FX_CLIP, FX_COMP, FX_EQ3,       FX_DJFILTER, FX_CRUSH,
+                                  FX_DUCK,   FX_PHASER, FX_GATE, FX_FUZZ, FX_TRANSIENT, FX_RING};
     static fxi_t a, b;
     uint32_t k, i, blk, j;
     float worst = 0.0f, m[N];
-    for (k = 0; k < 7u; k++) {
+    for (k = 0; k < 12u; k++) {
         fxi_init(&a, grv_tmem[0], FXI_MEM_BYTES);
         fxi_init(&b, grv_tmem[1], FXI_MEM_BYTES);
         fxi_type(&a, T[k]);
@@ -663,6 +669,382 @@ static void t_sat_alias(void)
            a6, dc, tp);
 }
 
+
+/* ---- 2026-11-30: PHASER GATE FUZZ SAMPLER TRANSIENT RING ------------------------------------------------------ */
+static const uint8_t NEW_T[6] = {FX_PHASER, FX_GATE, FX_FUZZ, FX_SAMPLER, FX_TRANSIENT, FX_RING};
+
+/* run a type with its defaults and value j at v over the test signal (a fresh state, the same input each time):
+ * the output into out (n frames, both sides interleaved) */
+#define NV_BLK 48u
+static float grv_nv[2][NV_BLK * N * 2u];
+static void nv_run(uint32_t type, int32_t j, float v, float *out, float amp)
+{
+    uint32_t b, i;
+    fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&grv_ti, type);
+    if (j >= 0)
+        fxi_set(&grv_ti, (uint32_t)j, v);
+    grv_tph = 0;
+    grv_trng = 777u;
+    for (b = 0; b < NV_BLK; b++) {
+        tsig(grv_tl, grv_tr, N, amp);
+        fxi_process(&grv_ti, grv_tl, grv_tr, N);
+        for (i = 0; i < N; i++) {
+            out[2u * (b * N + i)] = grv_tl[i];
+            out[2u * (b * N + i) + 1u] = grv_tr[i];
+        }
+    }
+}
+
+/* every value of the six is audible: at its minimum and at its maximum (the others at their defaults) the outputs
+ * differ by more than -50 dB of the signal (SAMPLER's BITS 8 against 16 on a 0.6 signal: -45) */
+static void t_new_audible(void)
+{
+    uint32_t k, j, i, quiet = 0;
+    for (k = 0; k < 6u; k++) {
+        const param_def_t *d = FXI_PARAMS[NEW_T[k]];
+        for (j = 0; j + 1u < FXI_COUNT[NEW_T[k]]; j++) {
+            double e = 0.0, s = 0.0;
+            nv_run(NEW_T[k], (int32_t)j, (float)d[1u + j].min, grv_nv[0], 0.6f);
+            nv_run(NEW_T[k], (int32_t)j, (float)d[1u + j].max, grv_nv[1], 0.6f);
+            for (i = 0; i < NV_BLK * N * 2u; i++) {
+                double dd = (double)(grv_nv[0][i] - grv_nv[1][i]);
+                e += dd * dd;
+                s += (double)(grv_nv[0][i] * grv_nv[0][i]) + (double)(grv_nv[1][i] * grv_nv[1][i]);
+            }
+            if (!(e > 1e-5 * s)) {
+                printf("     %s %s: min / max differ by %.1f dB\n", FXI_PARAMS[NEW_T[k]][0].labels[NEW_T[k]],
+                       d[1u + j].name, 10.0 * log10(e / (s + 1e-30) + 1e-30));
+                quiet++;
+            }
+        }
+    }
+    CHECK(quiet == 0u);
+}
+
+/* the largest step between two output samples over a run on a low tone (80 Hz, 0.3): with values moved (a jump
+ * at block 20, back at 30), or at fixed ones */
+static float nv_steps(uint32_t type, int32_t j, float a, float b, int move)
+{
+    uint32_t blk, i;
+    float last = 0.0f, worst = 0.0f, ph = 0.0f;
+    fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&grv_ti, type);
+    if (j >= 0)
+        fxi_set(&grv_ti, (uint32_t)j, a);
+    for (blk = 0; blk < 40u; blk++) {
+        if (j >= 0 && move && blk == 20u)
+            fxi_set(&grv_ti, (uint32_t)j, b);
+        if (j >= 0 && move && blk == 30u)
+            fxi_set(&grv_ti, (uint32_t)j, a);
+        for (i = 0; i < N; i++) {
+            grv_tl[i] = grv_tr[i] = 0.3f * fm_sin_turns(ph);
+            ph += 80.0f / GROOVE_SR;
+            ph -= ph >= 1.0f ? 1.0f : 0.0f;
+        }
+        fxi_process(&grv_ti, grv_tl, grv_tr, N);
+        for (i = 0; i < N; i++) {
+            if (blk > 4u)
+                worst = fm_maxf(worst, fm_fabsf(grv_tl[i] - last));
+            last = grv_tl[i];
+        }
+    }
+    return worst;
+}
+
+/* the six switch in and out without a click (NONE -> type -> NONE on a low tone), and a value's jump end to end
+ * adds no step beyond what its two settings make themselves (choices left out: they switch) */
+static void t_new_clicks(void)
+{
+    uint32_t k, j, b, i, bad = 0;
+    for (k = 0; k < 6u; k++) {
+        float last = 0.0f, worst = 0.0f, ph = 0.0f;
+        const param_def_t *d = FXI_PARAMS[NEW_T[k]];
+        fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+        for (b = 0; b < 40u; b++) {
+            if (b == 10u)
+                fxi_type(&grv_ti, NEW_T[k]);
+            if (b == 30u)
+                fxi_type(&grv_ti, FX_NONE);
+            for (i = 0; i < N; i++) {
+                grv_tl[i] = grv_tr[i] = 0.3f * fm_sin_turns(ph);
+                ph += 80.0f / GROOVE_SR;
+                ph -= ph >= 1.0f ? 1.0f : 0.0f;
+            }
+            fxi_process(&grv_ti, grv_tl, grv_tr, N);
+            for (i = 0; i < N; i++) {
+                if (b > 2u && (b == 10u || b == 30u))
+                    worst = fm_maxf(worst, fm_fabsf(grv_tl[i] - last));
+                last = grv_tl[i];
+            }
+        }
+        if (worst > 0.05f) {
+            printf("     %s: type switch step %.4f\n", d[0].labels[NEW_T[k]], (double)worst);
+            bad++;
+        }
+        for (j = 0; j + 1u < FXI_COUNT[NEW_T[k]]; j++) {
+            const param_def_t *p = &d[1u + j];
+            float lo = (float)p->min, hi = (float)p->max, own, mv;
+            if (p->fmt == PF_ENUM)
+                continue;
+            if (p->fmt == PF_RATE)    /* (its free half: a division to Hz is a choice) */
+                lo = 0.0f;
+            own = fm_maxf(nv_steps(NEW_T[k], (int32_t)j, lo, hi, 0), nv_steps(NEW_T[k], (int32_t)j, hi, lo, 0));
+            mv = nv_steps(NEW_T[k], (int32_t)j, lo, hi, 1);
+            if (mv > 1.25f * own + 0.02f) {
+                printf("     %s %s: a jump steps %.4f (its ends %.4f)\n", d[0].labels[NEW_T[k]], p->name, (double)mv,
+                       (double)own);
+                bad++;
+            }
+        }
+    }
+    CHECK(bad == 0u);
+}
+
+/* FUZZ's aliasing: a bin-exact sine (0.8) at the top drive in each mode, the energy off its harmonics (dB) */
+static double fz_offharm(uint32_t mode, int32_t drive, int32_t shape, uint32_t k)
+{
+    uint32_t i, h;
+    double tot = 0.0, harm = 0.0, mean = 0.0;
+    fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&grv_ti, FX_FUZZ);
+    fxi_set(&grv_ti, FZ_MODE, (float)mode);
+    fxi_set(&grv_ti, FZ_DRIVE, (float)drive);
+    fxi_set(&grv_ti, FZ_SHAPE, (float)shape);
+    fxi_set(&grv_ti, FZ_TONE, 0.0f);
+    for (i = 0; i < TA_W + TA_N; i++)
+        grv_ta[i] = 0.8f * fm_sin_turns((float)((i * k) % TA_N) / (float)TA_N);
+    for (i = 0; i < TA_W + TA_N; i += 256u)
+        fxi_process_mono(&grv_ti, grv_ta + i, 256u);
+    for (i = 0; i < TA_N; i++)
+        mean += (double)grv_ta[TA_W + i];
+    mean /= (double)TA_N;
+    for (i = 0; i < TA_N; i++) {
+        double y = (double)grv_ta[TA_W + i] - mean;
+        tot += y * y;
+    }
+    for (h = k; h < TA_N / 2u; h += k) {
+        double c = 0.0, sn = 0.0;
+        for (i = 0; i < TA_N; i++) {
+            double y = (double)grv_ta[TA_W + i], w = 6.283185307179586 * (double)((h * i) % TA_N) / (double)TA_N;
+            c += y * cos(w);
+            sn += y * sin(w);
+        }
+        harm += 2.0 * (c * c + sn * sn) / (double)TA_N;
+    }
+    return 10.0 * log10(fmax(tot - harm, 1e-30) / tot);
+}
+
+static void t_fuzz_alias(void)
+{
+    double b[3], h[3], m[3];
+    uint32_t md;
+    for (md = 0; md < 3u; md++) {
+        b[md] = fz_offharm(md, 100, md == FZ_RECT ? 100 : 0, 20u);     /* 108 Hz: a bass */
+        m[md] = fz_offharm(md, 60, md == FZ_RECT ? 100 : 0, 233u);     /* 1,255 Hz at 60 % */
+        h[md] = fz_offharm(md, 100, md == FZ_RECT ? 100 : 0, 233u);    /* 1,255 Hz at the top: a kick's click */
+    }
+    printf("     FUZZ off-harmonic energy (108 Hz top / 1,255 Hz 60 %% / top): FUZZ %.1f / %.1f / %.1f, RECTFY %.1f / "
+           "%.1f / %.1f, FOLD %.1f / %.1f / %.1f dB\n", b[0], m[0], h[0], b[1], m[1], h[1], b[2], m[2], h[2]);
+    /* (2026-11-30, first-order antiderivative anti-aliasing, no oversampling: bass -40.4 / -39.6 / -56.6, 1,255 Hz at
+     * 60 % -29.1 / -27.4 / -34.9, at the top -26.9 / -23.8 / -27.9) */
+    CHECK(b[0] < -38.0 && b[1] < -37.0 && b[2] < -50.0);
+    CHECK(m[0] < -26.0 && m[1] < -25.0 && m[2] < -32.0);
+    CHECK(h[0] < -24.0 && h[1] < -21.0 && h[2] < -25.0);
+}
+
+/* GATE on the grid: a 4THS pattern at 1/16 (1000 1000 ..) over a steady input, the clock given (5,000 frames a 16th,
+ * from 2.5 16ths in: mid-step), playing: on in each beat's first 16th, off in the three after, at the song's place
+ * (not the run's start); stopped, it runs on at the tempo in the same phase */
+static void t_gate_grid(void)
+{
+    static float g[96u * N];
+    uint32_t b, i, on_bad = 0, off_bad = 0, s;
+    float sp = 5000.0f, pos = 2.5f;
+    fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&grv_ti, FX_GATE);
+    fxi_set(&grv_ti, GT_PATTERN, 3.0f);   /* 4THS */
+    fxi_set(&grv_ti, GT_SHAPE, 0.0f);
+    fxi_set(&grv_ti, GT_SMOOTH, 0.0f);
+    for (b = 0; b < 96u; b++) {
+        for (i = 0; i < N; i++)
+            grv_tl[i] = grv_tr[i] = 0.5f;
+        fxi_clock(&grv_ti, pos, sp, b < 60u, 50u, 0);
+        fxi_process(&grv_ti, grv_tl, grv_tr, N);
+        for (i = 0; i < N; i++)
+            g[b * N + i] = grv_tl[i] * 2.0f;
+        pos += (float)N / sp;
+    }
+    for (s = 4u; s < 96u * N / 5000u; s++) {   /* each 16th's middle: frame (s - 2.5) x 5,000 + 2,500 */
+        int32_t f = (int32_t)(((float)s - 2.5f) * sp + 2500.0f);
+        float v;
+        if (f < 600 || f >= (int32_t)(96u * N))
+            continue;
+        v = g[f];
+        if (s % 4u == 0u && v < 0.95f)
+            on_bad++;
+        if (s % 4u != 0u && v > 0.05f)
+            off_bad++;
+    }
+    CHECK(on_bad == 0u && off_bad == 0u);
+    if (on_bad || off_bad)
+        printf("     gate grid: %u on steps low, %u off steps high\n", (unsigned)on_bad, (unsigned)off_bad);
+}
+
+/* PHASER: its sweep held (DEPTH 0, FDBK 0, MIX 50), the impulse response's spectrum has stages / 2 notches */
+static void t_phaser_notches(void)
+{
+    static float ir[8192];
+    static const uint32_t NS[4] = {4u, 6u, 8u, 12u};
+    uint32_t st, i, b, k;
+    for (st = 0; st < 4u; st++) {
+        double mag[480];
+        uint32_t notches = 0;
+        fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+        fxi_type(&grv_ti, FX_PHASER);
+        fxi_set(&grv_ti, PH_DEPTH, 0.0f);
+        fxi_set(&grv_ti, PH_FDBK, 0.0f);
+        fxi_set(&grv_ti, PH_MIX, 50.0f);
+        fxi_set(&grv_ti, PH_STAGES, (float)st);
+        for (b = 0; b < 8u; b++) {    /* (the slot's start settles) */
+            for (i = 0; i < N; i++)
+                grv_tl[i] = grv_tr[i] = 0.0f;
+            fxi_process(&grv_ti, grv_tl, grv_tr, N);
+        }
+        for (i = 0; i < 8192u; i++)
+            ir[i] = i == 0u ? 1.0f : 0.0f;
+        for (i = 0; i < 8192u; i += N)
+            fxi_process_mono(&grv_ti, ir + i, N);
+        for (k = 0; k < 480u; k++) {  /* 25 Hz .. 20 kHz, log-spaced */
+            double f = 25.0 * pow(800.0, (double)k / 479.0), c = 0.0, sn = 0.0;
+            for (i = 0; i < 8192u; i++) {
+                double w = 6.283185307179586 * f * (double)i / 44117.647;
+                c += (double)ir[i] * cos(w);
+                sn += (double)ir[i] * sin(w);
+            }
+            mag[k] = 10.0 * log10(c * c + sn * sn + 1e-30);
+        }
+        for (k = 1; k + 1u < 480u; k++)
+            if (mag[k] < mag[k - 1u] && mag[k] <= mag[k + 1u] && mag[k] < -15.0)
+                notches++;
+        CHECK(notches == NS[st] / 2u);
+        if (notches != NS[st] / 2u)
+            printf("     phaser %u stages: %u notches\n", (unsigned)NS[st], (unsigned)notches);
+    }
+}
+
+/* TRANSIENT on a drum (a noise and 60 Hz hit, 25 ms decay, every 0.25 s): ATTACK +100 raises the first 2 ms's peak,
+ * -100 lowers it, both by over 8 dB; the tail (60 .. 120 ms) moves under 1.5 dB; SUSTAIN +100 raises the tail */
+static void tr_drum(float *x, uint32_t n, uint32_t *t0)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++, (*t0)++) {
+        uint32_t p = *t0 % 11029u;
+        float e = fm_expf(-(float)p / (0.025f * GROOVE_SR));
+        x[i] = 0.5f * e * (0.6f * tnoise() + fm_sin_turns((float)p * 60.0f / GROOVE_SR));
+    }
+}
+static void tr_levels(int32_t att, int32_t sus, float *head, float *tail)
+{
+    static float x[44032], y[44032];
+    uint32_t i, t0 = 0;
+    float h = 0.0f, hh = 0.0f, tl = 0.0f, tt = 0.0f;
+    grv_trng = 99u;
+    tr_drum(x, 44032u, &t0);
+    for (i = 0; i < 44032u; i++)
+        y[i] = x[i];
+    fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&grv_ti, FX_TRANSIENT);
+    fxi_set(&grv_ti, TR_ATTACK, (float)att);
+    fxi_set(&grv_ti, TR_SUSTAIN, (float)sus);
+    for (i = 0; i < 44032u; i += N)
+        fxi_process_mono(&grv_ti, y + i, N);
+    for (i = 11029u; i < 44032u; i++) {   /* (from the second hit on) */
+        uint32_t p = i % 11029u;
+        if (p < 88u)
+            h = fm_maxf(h, fm_fabsf(y[i])), hh = fm_maxf(hh, fm_fabsf(x[i]));
+        else if (p > 2647u && p < 5294u)
+            tl = fm_maxf(tl, fm_fabsf(y[i])), tt = fm_maxf(tt, fm_fabsf(x[i]));
+    }
+    *head = 20.0f * fm_log2f(h / hh) * 0.30103f;
+    *tail = 20.0f * fm_log2f(tl / tt) * 0.30103f;
+}
+static void t_transient(void)
+{
+    float hu, tu, hd, td, hs, ts;
+    tr_levels(100, 0, &hu, &tu);
+    tr_levels(-100, 0, &hd, &td);
+    tr_levels(0, 100, &hs, &ts);
+    printf("     TRANSIENT on a drum: ATTACK +100 head %+.1f tail %+.1f dB, -100 head %+.1f tail %+.1f, SUSTAIN +100 tail "
+           "%+.1f\n", (double)hu, (double)tu, (double)hd, (double)td, (double)ts);
+    CHECK(hu > 8.0f && hd < -8.0f && fm_fabsf(tu) < 1.5f && fm_fabsf(td) < 1.5f && ts > 5.0f);
+}
+
+/* SAMPLER's band-limit: at 8 kHz a 2 kHz tone passes and a 6 kHz one (its image included) is down over 15 dB; at
+ * 26 kHz 6 kHz passes and 13 kHz is down; SPEED +12 there (13 kHz) takes 8 kHz down */
+static float vs_gain(uint32_t rate, int32_t speed, float hz)
+{
+    float v[VS_N];
+    v[VS_BITS] = 16, v[VS_RATE] = (float)rate, v[VS_SPEED] = (float)speed, v[VS_DRIVE] = 0, v[VS_NOISE] = 0;
+    v[VS_MIX] = 100;
+    return tgain(FX_SAMPLER, v, VS_N, hz, 0.3f);
+}
+static void t_sampler_band(void)
+{
+    float a = vs_gain(6, 0, 2000.0f), b = vs_gain(6, 0, 6000.0f), c = vs_gain(2, 0, 6000.0f);
+    float d = vs_gain(2, 0, 13000.0f), e = vs_gain(2, 12, 8000.0f);
+    printf("     SAMPLER: 8K 2 kHz %+.1f 6 kHz %+.1f, 26K 6 kHz %+.1f 13 kHz %+.1f, 26K +12 st 8 kHz %+.1f dB\n",
+           (double)a, (double)b, (double)c, (double)d, (double)e);
+    CHECK(a > -3.0f && b < -15.0f && c > -3.0f && d < -12.0f && e < -12.0f);
+}
+
+/* the six's cost meter: 0 at their neutral settings, more on the stereo path; PHASER STEREO and GATE PAN widen */
+static void t_new_cost(void)
+{
+    static fxi_t a;
+    float m[N];
+    uint32_t i;
+    for (i = 0; i < N; i++)
+        m[i] = 0.1f;
+    fxi_init(&a, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_type(&a, FX_PHASER);
+    CHECK(!fxi_widens(&a));
+    fxi_set(&a, PH_STEREO, 50);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_widens(&a));
+    fxi_set(&a, PH_MIX, 0);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == 0u);
+    fxi_type(&a, FX_GATE);
+    CHECK(!fxi_widens(&a));
+    fxi_set(&a, GT_MODE, GT_PAN);
+    fxi_process(&a, m, m, N);
+    CHECK(fxi_widens(&a));
+    fxi_type(&a, FX_GATE);
+    fxi_set(&a, GT_DEPTH, 0);
+    for (i = 0; i < 40u; i++)
+        fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == 0u);
+    fxi_type(&a, FX_FUZZ);
+    fxi_set(&a, FZ_MIX, 0);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == 0u);
+    fxi_type(&a, FX_SAMPLER);
+    fxi_set(&a, VS_MIX, 0);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == 0u);
+    fxi_type(&a, FX_TRANSIENT);
+    fxi_set(&a, TR_ATTACK, 0);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == 0u);
+    fxi_type(&a, FX_RING);
+    fxi_set(&a, RM_MIX, 0);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == 0u);
+    for (i = 0; i < 6u; i++)
+        CHECK(fx_cost_est(NEW_T[i]) > 0u);
+}
+
 void test_fx(void)
 {
     t_inserts();
@@ -670,6 +1052,14 @@ void test_fx(void)
     t_eq_dj_comp_crush();
     t_type_switch();
     t_sat_alias();
+    t_new_audible();
+    t_new_clicks();
+    t_fuzz_alias();
+    t_gate_grid();
+    t_phaser_notches();
+    t_transient();
+    t_sampler_band();
+    t_new_cost();
     t_delay();
     t_reverb();
     t_master();

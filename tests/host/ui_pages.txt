@@ -339,3 +339,43 @@ shot punch_page2.png
 tap OCT-
 tap FX
 wait 100
+# 2026-11-30: the six new inserts on track 4 (VA): the TYPE picklist at PHASER (MOTION), then each new type's first
+# bank (TYPE and its first three values) in the grouped order's steps
+spin ALGO 1
+wait 40
+expect track 3
+tap FX
+wait 1700
+expect page 3
+spin SELECT -9
+spin K1 11
+wait 60
+expect pick 6
+expect base64 11
+shot pick_fx_new.png
+wait 1700
+shot fx_phaser.png
+spin K1 1
+wait 1700
+expect base64 12
+shot fx_gate.png
+spin K1 1
+wait 1700
+expect base64 16
+shot fx_ring.png
+spin K1 -9
+wait 1700
+expect base64 13
+shot fx_fuzz.png
+spin K1 3
+wait 1700
+expect base64 15
+shot fx_transient.png
+spin K1 9
+wait 1700
+expect base64 14
+shot fx_sampler.png
+spin K1 -16
+wait 1700
+expect base64 0
+expect cv_cuts 0

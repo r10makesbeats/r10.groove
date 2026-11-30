@@ -5,6 +5,7 @@
  * block: a voice's (its engine and the chain, the filter apart), an FX's while it runs, the machine's. */
 /* PLACEHOLDERS in CT_KIT_PM: drum models 21-45 have no device row: host bench x 2.5 (calibrate.py HOST_KIT) */
 /* PLACEHOLDERS in CT_FXP_COST_PM: punch-ins 16-31 have no device row: host bench x 2.5 (calibrate.py HOST_PIN) */
+/* PLACEHOLDERS in CT_FXI_COST_PM: inserts PHASER .. RING have no device row: host bench x 2.5, PHASER SAMPLER x 1 (calibrate.py HOST_FXI) */
 #pragma once
 
 #define CT_VPOOL_FILTER_PM 12u
@@ -24,7 +25,7 @@
 #define CT_WT_PM_SUB 10u
 #define CT_VPOOL_RATE_PCT {{100, 65, 43}, {100, 76, 54}, {100, 59, 37}, {100, 70, 51}, {100, 60, 38}, {100, 60, 37}, {100, 68, 48}, {100, 100, 100}, {100, 100, 88}, {100, 61, 39}, {100, 70, 47}, {100, 69, 47}, {100, 65, 44}, {100, 60, 39}, {100, 54, 30}, {100, 100, 100}}
 #define CT_VPOOL_SET_PM {0, 17, 16}
-#define CT_FXI_COST_PM {{0, 13, 18, 8, 24, 13, 8, 7, 29, 25, 16}, {0, 24, 37, 9, 40, 27, 16, 11, 55, 47, 19}}
+#define CT_FXI_COST_PM {{0, 13, 18, 8, 24, 13, 8, 7, 29, 25, 16, 188, 39, 90, 31, 69, 36}, {0, 24, 37, 9, 40, 27, 16, 11, 55, 47, 19, 215, 52, 181, 50, 92, 36}}
 #define CT_FXI_EQ_BAND_PM {5, 9}
 #define CT_FXP_COST_PM {30, 59, 58, 58, 30, 62, 34, 80, 29, 32, 37, 34, 81, 46, 54, 28, 127, 134, 184, 21, 21, 21, 216, 152, 188, 138, 115, 148, 125, 193, 184, 159}
 #define CT_FXD_COST_PM 33u

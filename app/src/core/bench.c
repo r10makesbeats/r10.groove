@@ -27,8 +27,10 @@ typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 
 static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1,
                                         1, 2, 2, TX_MODELS};
 static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
-static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",  "SAT",   "CLIP", "COMP",  "CHORUS", "EQ3",
-                                                     "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"};
+static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",   "SAT",    "CLIP",  "COMP",    "CHORUS",
+                                                     "EQ3",    "DJFILT", "CRUSH", "TAPE",    "VINYL",
+                                                     "DUCK",   "PHASER", "GATE",  "FUZZ",    "SAMPLER",
+                                                     "TRANSIENT", "RING"};
 static const char *const PIN_NAME[FXP_COUNT] = {
     "STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE",  "CHOP",  "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
     "PUMP",    "OCTDOWN",  "WOBBLE",  "HALFTIME", "ROLL", "SCRATCH", "BACKSPIN", "SPINUP", "THROW", "WASH",
@@ -453,7 +455,7 @@ static float bget(const void *ctx, uint32_t pid) { return (float)project_base((c
 typedef struct { int8_t i; int16_t v; } fxset_t;
 static const fxset_t INS_TYP[FX_INSERT_COUNT][2] = {
     {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{EQ_LOW, 6}, {-1, 0}}, {{DJ_FILTER, -50}, {-1, 0}},
-    {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}};
+    {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}};
 static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
     {{-1, 0}},
     {{SAT_MODE, SAT_TUBE}, {SAT_DRIVE, 100}, {SAT_TONE, 60}, {SAT_BIAS, 80}, {-1, 0}},
@@ -465,7 +467,13 @@ static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
     {{CR_BITS, 3}, {CR_RATE, 100}, {CR_MIX, 60}, {-1, 0}},
     {{TAPE_WOW, 100}, {TAPE_FLUTTER, 100}, {TAPE_SAT, 100}, {TAPE_HISS, 100}, {TAPE_AGE, 100}, {-1, 0}},
     {{VIN_CRACKLE, 100}, {VIN_POPS, 100}, {VIN_WEAR, 100}, {VIN_RUMBLE, 100}, {VIN_HISS, 100}, {-1, 0}},
-    {{DUCK_MODE, DUCK_FOLLOW}, {DUCK_DEPTH, 100}, {-1, 0}}};
+    {{DUCK_MODE, DUCK_FOLLOW}, {DUCK_DEPTH, 100}, {-1, 0}},
+    {{PH_STAGES, PH_12}, {PH_FDBK, 100}, {PH_STEREO, 100}, {PH_RATE, 100}, {-1, 0}},
+    {{GT_MODE, GT_PAN}, {GT_RATE, GT_RATES - 1}, {GT_SWING, 75}, {GT_SHAPE, 100}, {-1, 0}},
+    {{FZ_MODE, FZ_FOLD}, {FZ_DRIVE, 100}, {FZ_GATE, 60}, {FZ_TONE, 80}, {FZ_MIX, 70}, {-1, 0}},
+    {{VS_DRIVE, 100}, {VS_NOISE, 100}, {VS_MIX, 70}, {-1, 0}},
+    {{TR_SUSTAIN, 100}, {TR_CLIP, 100}, {TR_MIX, 70}, {-1, 0}},
+    {{RM_SHAPE, RM_TRI}, {RM_SWEEP, 100}, {RM_KEY, 2}, {RM_MIX, 70}, {-1, 0}}};
 
 /* ------------------------------------------------------------ the chip's primitives --- */
 /* BK_MICRO: MI_N passes of one operation (bench.h MI_*), in flash code as most of the render is. x, y: the mix's

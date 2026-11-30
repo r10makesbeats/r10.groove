@@ -5,8 +5,8 @@ wait 30
 expect track 1
 tap FX
 wait 30
-# NONE SAT CLIP CRUSH COMP DUCK
-spin K1 5
+# NONE SAT CLIP CRUSH FUZZ COMP DUCK
+spin K1 6
 wait 40
 expect base64 10
 expect base65 9

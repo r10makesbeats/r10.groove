@@ -98,6 +98,10 @@ float params_phys(const param_def_t *d, int32_t v) { return params_physf(d, (flo
 
 float params_physf(const param_def_t *d, float v)
 {
+    if (d->fmt == PF_RATE) {          /* (the free half only: a division reads 0) */
+        float u = d->max > 0 ? fm_clampf(v / (float)d->max, 0.0f, 1.0f) : 0.0f;
+        return v < 0.0f || d->lo <= 0.0f ? 0.0f : d->lo * fm_powf(d->hi / d->lo, u);
+    }
     float u = d->max > d->min ? fm_clampf((v - (float)d->min) / (float)(d->max - d->min), 0.0f, 1.0f) : 0.0f;
     if (d->curve == PC_EXP && d->lo > 0.0f && d->hi > 0.0f)
         return d->lo * fm_powf(d->hi / d->lo, u);
@@ -155,6 +159,12 @@ void params_format(const param_def_t *d, int32_t v, char *out)
     int32_t i;
     v = params_clamp(d, v);
     out[0] = 0;
+    if (d->fmt == PF_INT && d->labels && v == d->min) {   /* (its minimum's name: GATE SWING's TRACK) */
+        for (i = 0; i < 7 && d->labels[0][i]; i++)
+            out[i] = d->labels[0][i];
+        out[i] = 0;
+        return;
+    }
     switch (d->fmt) {
     case PF_PCT:
         params_int_text((v - d->min) * 100 / (d->max > d->min ? d->max - d->min : 1), out);
@@ -216,6 +226,15 @@ void params_format(const param_def_t *d, int32_t v, char *out)
         }
         break;
     }
+    case PF_RATE:
+        if (v < 0) {
+            const char *s = d->labels ? d->labels[v - d->min] : "SYNC";
+            for (i = 0; i < 7 && s[i]; i++)
+                out[i] = s[i];
+            out[i] = 0;
+            break;
+        }
+        /* fall through: free Hz */
     case PF_HZ: {
         float f = params_phys(d, v);
         int32_t hz = (int32_t)(f + 0.5f);

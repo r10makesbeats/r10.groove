@@ -1,0 +1,75 @@
+# The six new inserts (2026-11-30) while playing: TRANSIENT and SAMPLER on the kit (track 1), GATE / TREM and PHASER
+# on the bass (track 2), RING MOD and FUZZ / FOLD on the master; LFO 1 of track 1 on TRANSIENT's ATTACK, of track 2
+# on GATE's DEPTH. Rendered 3 s: finite, under the limiter's ceiling, the FX counted, no underrun
+wait 600
+expect track 0
+tap FX
+wait 1700
+expect page 3
+spin SELECT -9
+# insert 1: TRANSIENT (the grouped list's 8th), insert 2 (bank 2): SAMPLER (the last)
+spin K1 7
+wait 40
+expect base64 15
+spin SELECT 2
+spin K1 16
+wait 40
+expect base72 14
+# track 2: insert 1 GATE (13th), insert 2 PHASER (12th), its STEREO up (bank 3's third)
+spin ALGO 1
+wait 40
+expect track 1
+spin SELECT -9
+spin K1 12
+wait 40
+expect base64 12
+spin SELECT 2
+spin K1 11
+wait 40
+expect base72 11
+spin SELECT 1
+spin K3 60
+wait 40
+expect base78 60
+# the master's slots (GLO: M INS 1 / 2): RING MOD, FUZZ / FOLD
+tap GLO
+wait 100
+spin SELECT 8
+spin K1 13
+wait 40
+spin SELECT 2
+spin K1 4
+wait 1700
+shot glo_mins_new.png
+# LFO 1 of track 1 (the kit) on TRANSIENT's ATTACK, of track 2 on GATE's DEPTH
+spin ALGO -1
+wait 40
+expect track 0
+tap LFO
+spin K4 -200
+spin K4 42
+wait 1700
+expect base43 65
+spin K3 80
+spin ALGO 1
+wait 40
+expect track 1
+spin K4 -200
+spin K4 58
+wait 1700
+expect base43 69
+spin K3 -90
+tap PLAY
+wait 30
+expect meterreset 0
+wav fx_new.wav
+wait 3000
+wavstop
+expect insgain1 <100
+expect fx_pm >100
+expect outpeak <100
+expect outpeak >5
+expect drops 0
+expect cv_cuts 0
+tap PLAY
+wait 30

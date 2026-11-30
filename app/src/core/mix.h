@@ -97,7 +97,8 @@ typedef struct {
 struct core;
 void mix_init(struct core *c);        /* the FX from scratch on the attached memory (boot, a load) */
 void mix_begin(struct core *c, uint32_t n);   /* block start: the slots' live values, the buses cleared */
-void mix_note(struct core *c, uint32_t track, uint32_t lane, uint32_t at);   /* a note-on: DUCK keys */
+/* a note-on: DUCK keys; a melodic lane's note (the track's) is RING KEY's */
+void mix_note(struct core *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t note);
 void mix_step(struct core *c, uint32_t ring, uint32_t at);   /* a grid step (EV_STEP): the step-FX lane */
 void mix_end(struct core *c, float *l, float *r, uint32_t n);   /* the tracks, sends and master into l, r */
 void mix_click(struct core *c, uint32_t at, uint32_t accent);   /* EV_CLICK: a beat's click from frame at */

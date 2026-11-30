@@ -42,7 +42,10 @@ enum { PK_NONE, PK_ENGINE, PK_FX, PK_DRUM };
 #define PARAM_KEYS 48u                /* engine, FX and drum-model ids below this (46 drum models) */
 
 enum { PF_INT, PF_PCT, PF_BIP, PF_PAN, PF_ENUM, PF_NOTE, PF_MS, PF_HZ, PF_ST, PF_ONOFF,
-       PF_DEST };                     /* how it shows; PF_DEST: a parameter id (-1 OFF), the UI shows its name */
+       PF_DEST,                       /* how it shows; PF_DEST: a parameter id (-1 OFF), the UI shows its name */
+       PF_RATE };                     /* a rate knob: min..-1 a tempo division (labels[v - min], slow to fast), then
+                                       * 0..max free Hz (lo..hi, exponential) */
+/* a PF_INT with labels shows labels[0] at its minimum (GATE's SWING: TRACK, then 50..75) */
 enum { PC_LIN, PC_EXP, PC_SQR };                     /* how params_phys maps it: lo..hi straight, exponential, x^2 */
 #define PF_NOLOCK 1u                  /* flags: not lockable (a choice that would make no sense per step) */
 

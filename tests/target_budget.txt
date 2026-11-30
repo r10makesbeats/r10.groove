@@ -22,8 +22,8 @@
 3616	WAVETABLE, a voice (every warp's loop summed, one oscillator)
 267	TEXTURE, a voice
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
-37058	insert, stereo (every type's loops summed: the bound of all)
-19082	insert, mono (every type's loops summed)
+46448	insert, stereo (every type's loops summed: the bound of all)
+44374	insert, mono (every type's loops summed)
 722	EQ3 kernel + COMP kernel (stereo)
 429	DELAY bus
 834	REVERB bus

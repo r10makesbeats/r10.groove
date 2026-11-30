@@ -553,7 +553,7 @@ static uint32_t midi_out_note(core_t *c, const seq_ev_t *e, int on)
 static void voice_on(core_t *c, const seq_ev_t *e)
 {
     vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
-    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0));
+    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
     c->int_notes++;
 }
 
@@ -794,7 +794,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
             }
             if (c->vp.grp[e->track & 7u]) {   /* group 1's note: its voice is the job's, its DUCK keys are here */
                 if (e->type == EV_NOTE_ON) {
-                    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0));
+                    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
                     c->int_notes++;
                 }
                 continue;

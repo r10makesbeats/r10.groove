@@ -10,6 +10,8 @@
 #include "fixture.h"
 #include "store/projfile.h"
 #include "engines/kit.h"
+#include "voice/chain.h"
+#include "fastmath.h"
 
 #define TRK_KIT 0u
 #define TRK_BASS 1u
@@ -451,6 +453,94 @@ static void t_governor(void)
     CHECK(F_core.vp.sheds > 0u && F_core.mix.total_pm > F_core.mix.fx_pm);
 }
 
+/* GATE on the grid in the machine: 4THS at 1/16 (SHAPE 0, SMOOTH 0) on a held VA note while playing: each beat's
+ * first 16th is open, the three after it shut, at the seq's steps (the first block's first frame is step 0) */
+static void t_gate_machine(void)
+{
+    uint32_t b, i, s;
+    double on = 0.0, off = 0.0;
+    float spp;
+    fx_reset();
+    project_set_insert(&F_prj, TRK_VA, 0, FX_GATE);
+    setp(TRK_VA, PID_INS1 + 1u + GT_PATTERN, 3);
+    setp(TRK_VA, PID_INS1 + 1u + GT_SHAPE, 0);
+    setp(TRK_VA, PID_INS1 + 1u + GT_SMOOTH, 0);
+    core_live(&F_core, TRK_VA, 0, 52, 100);
+    fx_play();
+    spp = fx_spp();
+    for (b = 0; b < 300u; b++) {
+        render(GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            float a = (float)(b * GROOVE_BLOCK + i), ph;
+            float x = F_core.bufs->trk[TRK_VA][i];
+            s = (uint32_t)(a / spp);
+            ph = a / spp - (float)s;
+            if (s < 4u || ph < 0.2f || ph > 0.8f)
+                continue;
+            if (s % 4u == 0u)
+                on += (double)(x * x);
+            else
+                off += (double)(x * x) / 3.0;
+        }
+    }
+    CHECK(on > 1.0 && off < on * 1e-3);
+    printf("  mix: GATE 4THS on the seq's grid: open steps %.1f dB over the shut ones\n",
+           10.0 * log10(on / (off + on * 1e-12)));
+}
+
+/* the six on tracks and the master while playing, an LFO on a value of each track's: finite, under the limiter's
+ * ceiling, the FX counted */
+static void t_new_inserts_playing(void)
+{
+    uint32_t kick, snare, b, i, bad = 0;
+    float pk = 0.0f;
+    fx_reset();
+    kick = project_lane0(&F_prj, TRK_KIT);
+    snare = kick + 1u;
+    for (i = 0; i < 16u; i += 4u)
+        fx_trig(kick, i, 110), fx_trig(snare, i + 2u, 90);
+    project_set_insert(&F_prj, TRK_KIT, 0, FX_TRANSIENT);
+    project_set_insert(&F_prj, TRK_KIT, 1, FX_SAMPLER);
+    project_set_insert(&F_prj, TRK_VA, 0, FX_PHASER);
+    project_set_insert(&F_prj, TRK_VA, 1, FX_GATE);
+    project_set_insert(&F_prj, TRK_KEYS, 0, FX_RING);
+    project_set_insert(&F_prj, TRK_KEYS, 1, FX_FUZZ);
+    project_set_insert(&F_prj, GROOVE_TRACKS, 0, FX_PHASER);
+    project_set_insert(&F_prj, GROOVE_TRACKS, 1, FX_FUZZ);
+    F_prj.fx.mins[0][1 + PH_STEREO] = 60;
+    F_prj.fx.mins[1][1 + FZ_MODE] = FZ_FOLD;
+    setp(TRK_VA, PID_INS1 + 1u + PH_STEREO, 70);
+    setp(TRK_VA, PID_INS2 + 1u + GT_MODE, GT_PAN);
+    setp(TRK_KEYS, PID_INS1 + 1u + RM_KEY, 4);
+    setp(TRK_KEYS, PID_INS2 + 1u + FZ_MODE, FZ_RECT);
+    setp(TRK_KIT, PID_LFO1 + CH_DEST, PID_INS1 + 1u + TR_ATTACK);
+    setp(TRK_KIT, PID_LFO1 + CH_DEPTH, 100);
+    setp(TRK_KIT, PID_LFO1 + CH_RATE, 110);
+    setp(TRK_VA, PID_LFO1 + CH_DEST, PID_INS1 + 1u + PH_CENTER);
+    setp(TRK_VA, PID_LFO1 + CH_DEPTH, 100);
+    setp(TRK_VA, PID_LFO2 + CH_DEST, PID_INS2 + 1u + GT_DEPTH);
+    setp(TRK_VA, PID_LFO2 + CH_DEPTH, -100);
+    setp(TRK_KEYS, PID_LFO1 + CH_DEST, PID_INS1 + 1u + RM_FINE);
+    setp(TRK_KEYS, PID_LFO1 + CH_DEPTH, 100);
+    setp(TRK_KEYS, PID_LFO2 + CH_DEST, PID_INS2 + 1u + FZ_DRIVE);
+    setp(TRK_KEYS, PID_LFO2 + CH_DEPTH, 100);
+    setp(TRK_KEYS, PID_LFO2 + CH_RATE, 120);
+    core_live(&F_core, TRK_VA, 0, 45, 100);
+    core_live(&F_core, TRK_KEYS, 0, 60, 100);
+    fx_play();
+    for (b = 0; b < 520u; b++) {      /* 3 s */
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            if (!(L[i] == L[i]) || !(R[i] == R[i]))
+                bad++;
+            pk = fm_maxf(pk, fm_maxf(fm_fabsf(L[i]), fm_fabsf(R[i])));
+        }
+    }
+    CHECK(bad == 0u && pk > 0.05f && pk <= 1.0f && F_core.mix.fx_pm > 0u && F_core.seq.drops == 0u);
+    printf("  mix: the six on 3 tracks and the master, LFOs on their values: peak %.3f, FX %u per mille\n", (double)pk,
+           (unsigned)F_core.mix.fx_pm);
+}
+
 void test_mix(void)
 {
     t_export_stems();
@@ -463,4 +553,6 @@ void test_mix(void)
     t_sends_pin();
     t_target();
     t_governor();
+    t_gate_machine();
+    t_new_inserts_playing();
 }

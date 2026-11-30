@@ -13,8 +13,9 @@
 #define SRH_ (0.5f * GROOVE_SR)
 
 /* ---- the tables ------------------------------------------------------------------------------------------------ */
-static const char *const TYPES[FX_INSERT_COUNT] = {"NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3",
-                                                   "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"};
+static const char *const TYPES[FX_INSERT_COUNT] = {"NONE", "SAT",   "CLIP",   "COMP",  "CHORUS", "EQ3",
+                                                   "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK", "PHASER",
+                                                   "GATE",  "FUZZ",  "SAMPLR", "TRANS", "RING"};
 static const char *const SATM[2] = {"TAPE", "TUBE"};
 static const char *const CLIPM[2] = {"SMOOTH", "GRIT"};
 static const char *const COMPM[3] = {"PEAK", "RMS", "PUNCH"};
@@ -23,6 +24,28 @@ static const char *const DUCKSRC[DUCK_SOURCES] = {
     "OFF",   "TRK 1", "TRK 2", "TRK 3", "TRK 4", "TRK 5", "TRK 6", "TRK 7", "TRK 8", "K1 S1", "K1 S2",
     "K1 S3", "K1 S4", "K1 S5", "K1 S6", "K1 S7", "K1 S8", "K1 S9", "K1 S10", "K1 S11", "K2 S1", "K2 S2",
     "K2 S3", "K2 S4", "K2 S5", "K2 S6", "K2 S7", "K2 S8", "K2 S9", "K2 S10", "K2 S11"};
+
+static const char *const PHSYNC[PH_SYNCS] = {"4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/32"};
+static const float PH_SYNC_STEPS[PH_SYNCS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 4.0f / 3.0f, 1.0f, 0.5f};
+static const char *const PHST[4] = {"4", "6", "8", "12"};
+static const char *const GTM[3] = {"GATE", "TREM", "PAN"};
+static const char *const GTRATE[GT_RATES] = {"1 BAR", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
+static const float GT_RATE_STEPS[GT_RATES] = {16.0f, 8.0f, 4.0f, 8.0f / 3.0f, 2.0f, 4.0f / 3.0f, 1.0f, 2.0f / 3.0f,
+                                              0.5f};
+static const char *const GTPAT[GT_PATTERNS] = {"ALL",    "8THS",  "OFFBEAT", "4THS", "DOTTED", "3-3-2",
+                                               "GALLOP", "BOUNCE", "TRANCE1", "TRANCE2", "CHOP", "HALVES",
+                                               "BUILD",  "SYNCO", "PUMP",    "RANDOM"};
+/* the patterns' 16 steps, the first in the top bit (RANDOM: drawn a bar at a time) */
+static const uint16_t GT_PAT[GT_PATTERNS] = {0xFFFFu, 0xAAAAu, 0x2222u, 0x8888u, 0x9249u, 0x9292u, 0xBBBBu, 0xDDDDu,
+                                             0xEEEEu, 0xDADAu, 0xCCCCu, 0xFF00u, 0x88AFu, 0x9229u, 0x7777u, 0x0000u};
+static const char *const GTSW[1] = {"TRACK"};
+static const char *const FZM[3] = {"FUZZ", "RECTFY", "FOLD"};
+static const char *const VSRATE[VS_RATES] = {"39K", "32K", "26K", "22K", "16K", "11K", "8K"};
+static const float VS_RATE_HZ[VS_RATES] = {39062.0f, 32000.0f, 26040.0f, 22050.0f, 16000.0f, 11025.0f, 8000.0f};
+static const char *const RMKEY[RM_KEYS] = {"FREE", "x1/2", "x1", "x3/2", "x2", "x3", "x4"};
+static const float RM_KEY_X[RM_KEYS] = {0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+static const char *const RMM[2] = {"RING", "AM"};
+static const char *const RMS[3] = {"SINE", "TRI", "SQUARE"};
 
 #define TYPEDEF {"TYPE", 0, FX_INSERT_COUNT - 1, FX_NONE, PF_ENUM, PC_LIN, 0, PF_NOLOCK, TYPES, 0.0f, 0.0f}
 
@@ -112,10 +135,71 @@ static const param_def_t T_DUCK[1 + DUCK_N] = {
     {"MODE", 0, 1, DUCK_TRIG, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DUCKM, 0.0f, 0.0f},
 };
 
-const param_def_t *const FXI_PARAMS[FX_INSERT_COUNT] = {T_NONE, T_SAT, T_CLIP, T_COMP, T_CHO, T_EQ,
-                                                        T_DJ,   T_CRUSH, T_TAPE, T_VINYL, T_DUCK};
-const uint8_t FXI_COUNT[FX_INSERT_COUNT] = {1, 1 + SAT_N, 1 + CLIP_N, 1 + COMP_N, 1 + CHO_N, 1 + EQ_N,
-                                            1 + DJ_N, 1 + CR_N, 1 + TAPE_N, 1 + VIN_N, 1 + DUCK_N};
+static const param_def_t T_PHASER[1 + PH_N] = {
+    TYPEDEF,
+    {"RATE", -PH_SYNCS, 100, -7, PF_RATE, PC_EXP, 0, 0, PHSYNC, 0.02f, 12.0f},   /* 1 BAR; 0..100 free Hz */
+    {"DEPTH", 0, 100, 60, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 3.0f},         /* the sweep: +- octaves */
+    {"CENTER", 0, 100, 50, PF_HZ, PC_EXP, 0, 0, 0, 120.0f, 5000.0f},
+    {"FDBK", -100, 100, 30, PF_BIP, PC_LIN, 0, 0, 0, -0.9f, 0.9f},
+    {"STAGES", 0, 3, PH_6, PF_ENUM, PC_LIN, 0, PF_NOLOCK, PHST, 0.0f, 0.0f},
+    {"STEREO", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 0.5f},         /* the right sweep's phase offset (cycles) */
+    {"MIX", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},           /* 50: the deepest notches; 100 vibrato */
+};
+static const param_def_t T_GATE[1 + GT_N] = {
+    TYPEDEF,
+    {"MODE", 0, 2, GT_GATE, PF_ENUM, PC_LIN, 0, 0, GTM, 0.0f, 0.0f},
+    {"RATE", 0, GT_RATES - 1, 6, PF_ENUM, PC_LIN, 0, 0, GTRATE, 0.0f, 0.0f},   /* a step (GATE), a cycle: 1/16 */
+    {"PATTRN", 0, GT_PATTERNS - 1, 8, PF_ENUM, PC_LIN, 0, 0, GTPAT, 0.0f, 0.0f},   /* TRANCE1 */
+    {"SHAPE", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* square .. sine */
+    {"DEPTH", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"SWING", GT_SWING_TRACK, 75, GT_SWING_TRACK, PF_INT, PC_LIN, 0, 0, GTSW, 49.0f, 75.0f},   /* TRACK, 50..75 % */
+    {"SMOOTH", 0, 100, 25, PF_MS, PC_EXP, 0, 0, 0, 0.5f, 40.0f},       /* the edges (ms) */
+};
+static const param_def_t T_FUZZ[1 + FZ_N] = {
+    TYPEDEF,
+    {"MODE", 0, 2, FZ_FUZZ, PF_ENUM, PC_LIN, 0, 0, FZM, 0.0f, 0.0f},
+    {"DRIVE", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},          /* FUZZ / RECTFY 0..48 dB; FOLD 1..8 folds */
+    {"SHAPE", -100, 100, 20, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},     /* FUZZ, FOLD: the bias; RECTFY half .. full */
+    {"TONE", -100, 100, -20, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},
+    {"GATE", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},           /* the input's gate (OFF, -72 .. -12 dBFS) */
+    {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"LEVEL", -24, 12, 0, PF_BIP, PC_LIN, 0, 0, 0, -24.0f, 12.0f},
+};
+static const param_def_t T_SAMPLER[1 + VS_N] = {
+    TYPEDEF,
+    {"BITS", 8, 16, 12, PF_INT, PC_LIN, 0, 0, 0, 8.0f, 16.0f},
+    {"RATE", 0, VS_RATES - 1, 2, PF_ENUM, PC_LIN, 0, 0, VSRATE, 0.0f, 0.0f},   /* 26 kHz */
+    {"SPEED", 0, 24, 0, PF_ST, PC_LIN, 0, 0, 0, 0.0f, 24.0f},           /* sampled +N st fast, played back down */
+    {"DRIVE", 0, 100, 20, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"NOISE", 0, 100, 15, PF_PCT, PC_SQR, 0, 0, 0, 0.0f, 1.0f},
+    {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+};
+static const param_def_t T_TRANS[1 + TR_N] = {
+    TYPEDEF,
+    {"ATTACK", -100, 100, 40, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},    /* +-15 dB on the onsets */
+    {"SUSTN", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},      /* +-12 dB on the tails */
+    {"SPEED", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* fast .. slow detectors */
+    {"CLIP", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"OUT", -24, 12, 0, PF_BIP, PC_LIN, 0, 0, 0, -24.0f, 12.0f},
+};
+static const param_def_t T_RING[1 + RM_N] = {
+    TYPEDEF,
+    {"FREQ", 0, 100, 65, PF_HZ, PC_EXP, 0, 0, 0, 0.5f, 5000.0f},
+    {"FINE", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},       /* +- a semitone */
+    {"KEY", 0, RM_KEYS - 1, 0, PF_ENUM, PC_LIN, 0, 0, RMKEY, 0.0f, 0.0f},   /* FREE, or x the track's last note */
+    {"MODE", 0, 1, RM_RING, PF_ENUM, PC_LIN, 0, 0, RMM, 0.0f, 0.0f},
+    {"SHAPE", 0, 2, RM_SINE, PF_ENUM, PC_LIN, 0, 0, RMS, 0.0f, 0.0f},
+    {"SWEEP", 0, 100, 0, PF_PCT, PC_SQR, 0, 0, 0, 0.0f, 2.0f},          /* +- octaves, a cycle a bar */
+    {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+};
+
+const param_def_t *const FXI_PARAMS[FX_INSERT_COUNT] = {T_NONE,   T_SAT,     T_CLIP,  T_COMP, T_CHO,    T_EQ,
+                                                        T_DJ,     T_CRUSH,   T_TAPE,  T_VINYL, T_DUCK,  T_PHASER,
+                                                        T_GATE,   T_FUZZ,    T_SAMPLER, T_TRANS, T_RING};
+const uint8_t FXI_COUNT[FX_INSERT_COUNT] = {1,           1 + SAT_N, 1 + CLIP_N, 1 + COMP_N, 1 + CHO_N, 1 + EQ_N,
+                                            1 + DJ_N,    1 + CR_N,  1 + TAPE_N, 1 + VIN_N,  1 + DUCK_N, 1 + PH_N,
+                                            1 + GT_N,    1 + FZ_N,  1 + VS_N,   1 + TR_N,   1 + RM_N};
 
 void fx_register_params(void)
 {
@@ -247,6 +331,15 @@ static void bq_peak(fxk_bq_t *q, float db, float f, float Q)
     q->a2 = (1.0f - al / A) / a0;
 }
 
+static void bq_lp(fxk_bq_t *q, float f, float Q)
+{
+    float w = FM_TWO_PI * fm_clampf(f, 10.0f, 0.45f * SR) / SR, cs = fm_cosf(w), al = fm_sinf(w) / (2.0f * Q);
+    float a0 = 1.0f + al, b = (1.0f - cs) * 0.5f / a0;
+    q->b0 = b, q->b1 = 2.0f * b, q->b2 = b;
+    q->a1 = -2.0f * cs / a0;
+    q->a2 = (1.0f - al) / a0;
+}
+
 void fxk_eq_set(fxk_eq_t *e, float low, float lf, float mid, float mf, float mq, float high, float hf)
 {
     bq_shelf(&e->q[0], low, lf, 0);
@@ -369,6 +462,52 @@ typedef struct {
     uint32_t stage, hcnt, mode;       /* 0 idle, 1 attack, 2 hold, 3 release */
 } duck_t;
 
+typedef struct {                      /* the transport (fxi_clock): the first member of PHASER's, GATE's, RING's */
+    float pos, spp;
+    uint8_t play, sw, note;
+    int8_t tr;
+} fxclk_t;
+typedef struct {
+    fxclk_t clk;
+    float s[2][12];                   /* the allpasses' states, left and right */
+    float a[2], y1[2];                /* the stages' coefficient now (straight between control points); the last out */
+    float ph, fpos;                   /* FREE's sweep phase (cycles); the transport's place while stopped */
+    float hz, cyc, depth, lc, fb, in, off, mix, mixc, lcs, dps, fbc;   /* lcs, dps, fbc: CENTER, DEPTH, FDBK
+                                                                        * where they are (eased, ramped) */   /* free Hz or a division's 16ths a cycle (0: free); log2
+                                                         * centre; MIX, and where it is (ramped) */
+    uint32_t ns, wide, hold, live;    /* stages; widened (held a second after STEREO went to 0) */
+} phaser_t;
+typedef struct {
+    fxclk_t clk;
+    float g[2], lin[2];               /* the gains now (smoothed) and the straight lines they follow */
+    float fpos, shape, depth, k, steps, sw;   /* k: SMOOTH's one-pole; steps: RATE in 16ths; sw: own swing or 0 */
+    uint32_t mode, pat, rbar, rbits, live;
+} gate_t;
+typedef struct {
+    ramp_t g, out, mix, bias;
+    float u1[2], x1[2], f1[2], hp[2], q[2], e[2], gg[2], pr[2];   /* pr: RECTFY's DC before the curve */   /* the curve's last input (FOLD: its antiderivative too);
+                                                            * the dry's; DC; TONE; the gate's follower, gain */
+    float tone, th, ka, kr, kg, h1, h2, b0;
+    uint32_t mode, live;
+} fuzz_t;
+typedef struct {
+    fxk_bq_t q[3];                    /* the anti-alias filter (two sections), the reconstruction filter */
+    float z[2][3][2];                 /* [channel][section][state] */
+    float hold[2], su[2], sx[2];      /* the held samples; DRIVE's anti-aliasing (the curve's last input, the dry's) */
+    float ph, inc, L, iL, gd, gc, drive, noise, mix, mixc, drc, vr, vrt;   /* drc DRIVE, vr the rate: where they are */
+    uint32_t rng, live, dlive;
+} vsamp_t;
+typedef struct {
+    float e1, e2, e3, g;              /* the followers (fast, slow attack, slow release), the gain now */
+    float k1, k2, kr, kr3, att, sus, clip, mix, out, mixc, outc, clipc, x1[2], c1[2];   /* (..c: ramped) */
+    uint32_t live, clive;
+} trans_t;
+typedef struct {
+    fxclk_t clk;
+    float c, s, ph, fpos, mix, mixc, sweep, base, fine;   /* the carrier (a rotating pair, and its phase for TRI) */
+    uint32_t mode, shape, key, live;
+} ring_t;
+
 typedef union {
     sat_t sat;
     clip_t clip;
@@ -380,6 +519,12 @@ typedef union {
     tape_t tape;
     vinyl_t vin;
     duck_t duck;
+    phaser_t ph;
+    gate_t gt;
+    fuzz_t fz;
+    vsamp_t vs;
+    trans_t tr;
+    ring_t rm;
 } fxi_state_t;
 typedef char grv_fxi_state_fits[sizeof(fxi_state_t) <= FXI_STATE_WORDS * 4u ? 1 : -1];
 
@@ -404,9 +549,14 @@ static void state_clear(fxi_t *f)
         ST(f)->tape.rng = 0x2545F491u;
     if (f->type == FX_VINYL)
         ST(f)->vin.rng = 0x9E3779B9u;
+    if (f->type == FX_SAMPLER)
+        ST(f)->vs.rng = 0x7F4A7C15u;
+    if (f->type == FX_PHASER || f->type == FX_GATE || f->type == FX_RING)
+        ST(f)->gt.clk.sw = 50u, ST(f)->gt.clk.note = 48u;   /* (the common first member) */
 }
 
 static void recompute(fxi_t *f, int first);
+static void vs_coefs(vsamp_t *a);
 static uint32_t vin_gap(uint32_t *rng, float p);
 
 void fxi_init(fxi_t *f, void *mem, uint32_t bytes)
@@ -454,6 +604,23 @@ void fxi_control(fxi_t *f, float (*getf)(const void *ctx, uint32_t pid), const v
         fxi_type(f, t);
     for (i = 0; i + 1u < FXI_COUNT[f->type]; i++)
         fxi_set(f, i, getf(ctx, first + 1u + i));
+}
+
+void fxi_clock(fxi_t *f, float pos, float spp, uint32_t playing, uint32_t swing, int32_t transpose)
+{
+    fxclk_t *k = &ST(f)->gt.clk;
+    if (f->type != FX_PHASER && f->type != FX_GATE && f->type != FX_RING)
+        return;
+    k->pos = pos;
+    k->spp = spp;
+    k->play = (uint8_t)(playing != 0u);
+    k->sw = (uint8_t)(swing < 50u ? 50u : swing > 75u ? 75u : swing);
+    k->tr = (int8_t)(transpose < -48 ? -48 : transpose > 48 ? 48 : transpose);
+}
+void fxi_note(fxi_t *f, uint32_t note)
+{
+    if (f->type == FX_RING)
+        ST(f)->rm.clk.note = (uint8_t)(note & 127u);
 }
 
 void fxi_duck_hit(fxi_t *f, uint32_t at)
@@ -563,6 +730,109 @@ static void recompute(fxi_t *f, int first)
         a->fa = fxu_tc(P(f, DUCK_ATTACK), SR);
         a->fr = fxu_tc(P(f, DUCK_RELEASE) * 0.5f, SR);
         a->mode = PI_(f, DUCK_MODE);
+        break;
+    }
+    case FX_PHASER: {
+        phaser_t *a = &s->ph;
+        static const uint8_t NS[4] = {4u, 6u, 8u, 12u};
+        float rv = f->p[PH_RATE];
+        int32_t ri = (int32_t)fm_floorf(rv + 0.5f);
+        a->cyc = ri < 0 ? PH_SYNC_STEPS[ri < -PH_SYNCS ? 0 : ri + PH_SYNCS] : 0.0f;
+        a->hz = ri < 0 ? 0.0f : params_physf(&T_PHASER[1u + PH_RATE], rv);
+        a->depth = P(f, PH_DEPTH);
+        a->lc = fm_log2f(P(f, PH_CENTER));
+        a->fb = P(f, PH_FDBK);
+        a->in = 1.0f - 0.45f * fm_fabsf(a->fb);   /* (the resonance's peak held down) */
+        a->off = P(f, PH_STEREO);
+        a->mix = P(f, PH_MIX);
+        a->ns = NS[PI_(f, PH_STAGES) & 3u];
+        if (first)                    /* (a fresh slot fades its wet in: the allpasses start from rest) */
+            a->mixc = 0.0f, a->lcs = a->lc, a->dps = a->depth, a->fbc = a->fb;
+        if (a->off > 0.0f && a->mix > 0.0f)
+            a->wide = 1u, a->hold = 172u;   /* (widened: a second after STEREO goes back to 0) */
+        break;
+    }
+    case FX_GATE: {
+        gate_t *a = &s->gt;
+        float sw = f->p[GT_SWING];
+        a->mode = PI_(f, GT_MODE);
+        a->steps = GT_RATE_STEPS[PI_(f, GT_RATE) < GT_RATES ? PI_(f, GT_RATE) : 6u];
+        a->pat = PI_(f, GT_PATTERN);
+        a->shape = P(f, GT_SHAPE);
+        a->depth = P(f, GT_DEPTH);
+        a->sw = sw < (float)GT_SWING_TRACK + 0.5f ? 0.0f : fm_clampf(sw, 50.0f, 75.0f);
+        a->k = fxu_tc(P(f, GT_SMOOTH), SR);
+        break;
+    }
+    case FX_FUZZ: {
+        fuzz_t *a = &s->fz;
+        float u = P(f, FZ_DRIVE), sh = P(f, FZ_SHAPE), g, gt;
+        a->mode = PI_(f, FZ_MODE);
+        g = a->mode == FZ_FOLD ? 1.0f + 7.0f * u * fm_sqrtf(u) : fm_db2lin(48.0f * u);
+        a->g.t = g;
+        a->bias.t = a->mode == FZ_RECT ? 0.0f : 0.6f * sh;
+        a->h1 = 0.25f * (1.0f - sh);  /* RECTFY: half-wave (-100) .. full-wave (+100) */
+        a->h2 = 0.75f + 0.25f * sh;
+        a->mix.t = P(f, FZ_MIX);
+        a->out.t = fm_db2lin(P(f, FZ_LEVEL)) * (a->mode == FZ_FOLD ? 0.8f : fm_maxf(0.5f, fm_rsqrtf(g)));
+        a->tone = P(f, FZ_TONE);
+        gt = P(f, FZ_GATE);
+        a->th = gt > 0.0f ? fm_db2lin(-72.0f + 60.0f * gt) : 0.0f;   /* -72 .. -12 dBFS */
+        a->ka = fxu_tc(0.2f, SR);
+        a->kr = fxu_tc(6.0f, SR);
+        a->kg = fxu_tc(0.4f, SR);
+        if (first)
+            a->g.c = a->g.t, a->out.c = a->out.t, a->mix.c = a->mix.t, a->bias.c = a->bias.t;
+        break;
+    }
+    case FX_SAMPLER: {
+        vsamp_t *a = &s->vs;
+        uint32_t ri = PI_(f, VS_RATE);
+        float d;
+        a->vrt = VS_RATE_HZ[ri < VS_RATES ? ri : 2u] * fm_exp2f(-P(f, VS_SPEED) * (1.0f / 12.0f));
+        if (first) {
+            a->vr = a->vrt;
+            vs_coefs(a);
+        }
+        a->L = fm_exp2f(P(f, VS_BITS) - 1.0f);
+        a->iL = 1.0f / a->L;
+        d = P(f, VS_DRIVE);
+        a->drive = d;
+        a->gd = 4.0f;                 /* (12 dB into the curve, mixed in by DRIVE: no step when it moves) */
+        a->gc = 0.5f;
+        a->noise = P(f, VS_NOISE) * 0.006f;
+        a->mix = P(f, VS_MIX);
+        if (first)
+            a->mixc = 0.0f, a->drc = d;   /* (a fresh slot fades its wet in: the filters start from rest) */
+        break;
+    }
+    case FX_TRANSIENT: {
+        trans_t *a = &s->tr;
+        float k = fm_exp2f((P(f, TR_SPEED) - 0.5f) * 3.0f), sr8 = SR / 8.0f;   /* x 0.35 .. 2.8 */
+        a->k1 = fxu_tc(0.3f, sr8);
+        a->k2 = fxu_tc(12.0f * k, sr8);
+        a->kr = fxu_tc(40.0f * k, sr8);
+        a->kr3 = fxu_tc(400.0f * k, sr8);
+        a->att = P(f, TR_ATTACK) * 15.0f;
+        a->sus = P(f, TR_SUSTAIN) * 12.0f;
+        a->clip = P(f, TR_CLIP);
+        a->mix = P(f, TR_MIX);
+        a->out = fm_db2lin(P(f, TR_OUT));
+        if (first)
+            a->g = 1.0f, a->mixc = a->mix, a->outc = a->out, a->clipc = a->clip;
+        break;
+    }
+    case FX_RING: {
+        ring_t *a = &s->rm;
+        a->base = P(f, RM_FREQ);
+        a->fine = fm_exp2f(P(f, RM_FINE) * (1.0f / 12.0f));
+        a->key = PI_(f, RM_KEY);
+        a->mode = PI_(f, RM_MODE);
+        a->shape = PI_(f, RM_SHAPE);
+        a->sweep = P(f, RM_SWEEP);
+        a->mix = P(f, RM_MIX);
+        if (first)
+            a->c = 1.0f, a->s = 0.0f, a->mixc = a->mix;
         break;
     }
     default:
@@ -1174,6 +1444,466 @@ FXI_INL void duck_core(duck_t *a, const uint16_t *hit, uint32_t nhit, const floa
     a->fol = a->fol < 1e-6f ? 0.0f : a->fol;
 }
 
+/* ---- 2026-11-30: PHASER, GATE, FUZZ, SAMPLER, TRANSIENT, RING (their state in fxi_t.st: no pool memory). PHASER's
+ * stages are specialised for the mono and stereo paths like the older types; the other five are one copy each, the
+ * path a steady branch (flash: about 25 KB for the six) ------------------------------------------------------------ */
+/* the transport's place (16ths) at this call's first frame, frames a 16th (fxi_clock; none: 120 BPM); stopped, a
+ * slot runs on from where it was at the tempo (fpos: its own place, kept while playing too) */
+static float clk_at(const fxclk_t *k, float *fpos, uint32_t n, float *spp)
+{
+    float sp = k->spp > 1.0f ? k->spp : SR * 0.125f, p = k->play ? k->pos : *fpos;
+    *fpos = p + (float)n / sp;
+    if (*fpos > 1048576.0f)           /* (2^20 16ths: a whole number of every division's cycles) */
+        *fpos -= 1048576.0f;
+    *spp = sp;
+    return p;
+}
+static inline float frac1(float x) { return x - fm_floorf(x); }
+/* the grid's place from the swung one (seq/live.c live_swing's inverse: the off-beat 16ths came d later) */
+static inline float unswing(float p, float d, float i1, float i2)
+{
+    float k = 2.0f * fm_floorf(p * 0.5f), r = p - k;
+    return r <= 1.0f + d ? k + r * i1 : k + 1.0f + (r - 1.0f - d) * i2;
+}
+
+/* PHASER: 4-12 first-order allpasses on one coefficient (all the stages' breaks together: stages / 2 notches), the
+ * last stage fed back (FDBK +-0.9, the input lowered with it), mixed with the dry (MIX 50: the deepest notches). The
+ * sweep moves the break exponentially about CENTER by DEPTH octaves, a sine at RATE (free, or a division locked to
+ * the song's place while playing); the coefficient is worked out every 32 frames (one tan) and runs straight
+ * between. STEREO offsets the right side's sweep (up to half a cycle): it widens the track. On the mono path the
+ * right side's state follows the left (a widening starts from it, no step). */
+#define PH_CHUNK 32u
+static float ph_coef(float lc, float oct)
+{
+    float hz = fm_clampf(fm_exp2f(lc + oct), 20.0f, 0.42f * SR), t = fm_tanf(FM_PI * hz / SR);
+    return (t - 1.0f) / (t + 1.0f);
+}
+FXI_INL void ph_core(phaser_t *a, float *l, float *r, uint32_t n, const int st)
+{
+    float spp, p = clk_at(&a->clk, &a->fpos, n, &spp), y0 = a->y1[0], y1 = a->y1[1], fb = a->fbc, dfb = (a->fb - fb) / (float)n;
+    float mix = a->mixc, dm = (a->mix - a->mixc) / (float)n, in;
+    float sl[12], sr[12], al = a->a[0], ar = a->a[1];
+    uint32_t i, j, k, m, ns = a->ns;
+    for (k = 0; k < 12u; k++)
+        sl[k] = a->s[0][k], sr[k] = a->s[1][k];
+    if (!a->live) {                   /* a fresh state: the coefficient starts where the sweep is */
+        a->live = 1u;
+        al = ar = ph_coef(a->lcs, 0.0f);
+    }
+    for (i = 0; i < n; i += m) {
+        float ph, dal, dar = 0.0f;
+        m = n - i < PH_CHUNK ? n - i : PH_CHUNK;
+        if (a->cyc > 0.0f) {
+            ph = frac1((p + (float)(i + m) / spp) / a->cyc);
+        } else {
+            a->ph = frac1(a->ph + a->hz * (float)m / SR);
+            ph = a->ph;
+        }
+        a->lcs += 0.12f * (a->lc - a->lcs);   /* (CENTER and DEPTH eased, ~6 ms: a jump does not ring the stages) */
+        a->dps += 0.12f * (a->depth - a->dps);
+        dal = (ph_coef(a->lcs, a->dps * fm_sin_turns(ph)) - al) / (float)m;
+        if (st)
+            dar = (ph_coef(a->lcs, a->dps * fm_sin_turns(ph + a->off)) - ar) / (float)m;
+        for (j = i; j < i + m; j++) {
+            float x = l[j], v, y;
+            fb += dfb;
+            in = 1.0f - 0.45f * fm_fabsf(fb);
+            v = x * in + fb * y0 + FXU_DN;
+            al += dal;
+            mix += dm;
+            for (k = 0; k < ns; k++) {
+                y = al * v + sl[k];
+                sl[k] = v - al * y;
+                v = y;
+            }
+            y0 = v;
+            l[j] = x + mix * (v - x);
+            if (st) {
+                x = r[j];
+                v = x * in + fb * y1 + FXU_DN;
+                ar += dar;
+                for (k = 0; k < ns; k++) {
+                    y = ar * v + sr[k];
+                    sr[k] = v - ar * y;
+                    v = y;
+                }
+                y1 = v;
+                r[j] = x + mix * (v - x);
+            }
+        }
+    }
+    for (k = 0; k < 12u; k++) {       /* (mono: the right side follows) */
+        a->s[0][k] = fm_flush(sl[k]);
+        a->s[1][k] = st ? fm_flush(sr[k]) : a->s[0][k];
+    }
+    a->a[0] = al, a->a[1] = st ? ar : al;
+    a->mixc = a->mix, a->fbc = a->fb;
+    a->y1[0] = fm_flush(y0), a->y1[1] = st ? fm_flush(y1) : a->y1[0];
+}
+
+/* GATE: a gain from the transport's grid (phase-locked to the song's place while playing, on at the tempo while
+ * stopped), the swing (the track's, or its own) applied as the seq applies it. GATE: RATE a step, the PATTRN's 16
+ * steps, each on step's shape square (legato: on steps join) .. a sine bump (each its own); TREM and PAN: RATE a
+ * cycle, square .. sine (PAN: the gain balances the sides, equal power; it widens the track). Worked out every 16
+ * frames (0.36 ms), straight between, then SMOOTH's one-pole: no click at any edge. DEPTH 0: free */
+#define GT_CHUNK 16u
+static uint32_t gt_bits(gate_t *a, int32_t bar)
+{
+    if (a->pat < GT_PATTERNS - 1u)
+        return GT_PAT[a->pat];
+    if ((uint32_t)bar != a->rbar || !a->live) {   /* RANDOM: a bar's steps from its number (the same each pass) */
+        uint32_t h = (uint32_t)bar * 2654435761u ^ 0x5BD1E995u;
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        a->rbits = (h | 0x8000u) & 0xFFFFu;
+        a->rbar = (uint32_t)bar;
+    }
+    return a->rbits;
+}
+static __attribute__((noinline)) void gt_core(gate_t *a, float *l, float *r, uint32_t n, int st)
+{
+    float spp, p = clk_at(&a->clk, &a->fpos, n, &spp), sw = a->sw > 0.0f ? a->sw : (float)(a->clk.sw ? a->clk.sw : 50u);
+    float d = (sw - 50.0f) * (1.0f / 50.0f), i1 = 1.0f / (1.0f + d), i2 = 1.0f / (1.0f - d), is = 1.0f / a->steps;
+    float g0 = a->g[0], g1 = a->g[1], q0 = a->lin[0], q1 = a->lin[1], k = a->k, sh = a->shape, dep = a->depth;
+    uint32_t i, j, m, pan = a->mode == GT_PAN;
+    if (!a->live)                     /* (fresh: from where the gain is now, below) */
+        g0 = g1 = q0 = q1 = 1.0f;
+    for (i = 0; i < n; i += m) {
+        float t = p + (float)(i + m) / spp, u, e, d0, d1;
+        m = n - i < GT_CHUNK ? n - i : GT_CHUNK;
+        t = p + (float)(i + m) / spp;
+        u = (d != 0.0f ? unswing(t, d, i1, i2) : t) * is;
+        if (a->mode == GT_GATE) {
+            float id = fm_floorf(u), ph = u - id;
+            int32_t ii = (int32_t)id, bar = ii >= 0 ? ii / 16 : -((15 - ii) / 16), at = ii - 16 * bar;
+            e = gt_bits(a, bar) >> (15 - at) & 1u ? 1.0f - sh + sh * fm_sin_turns(0.5f * ph) : 0.0f;
+        } else {
+            float ph = frac1(u);
+            e = (ph < 0.5f ? 1.0f - sh : 0.0f) + sh * (0.5f + 0.5f * fm_sin_turns(ph + 0.25f));
+        }
+        if (pan) {                    /* the balance, equal power: the centre 1 / 1, a side sqrt 2 / 0 */
+            float pp = dep * (2.0f * e - 1.0f);
+            d0 = (fm_sqrtf(1.0f - pp) - q0) / (float)m;
+            d1 = (fm_sqrtf(1.0f + pp) - q1) / (float)m;
+        } else {
+            d0 = d1 = (1.0f - dep * (1.0f - e) - q0) / (float)m;
+        }
+        if (!a->live) {
+            a->live = 1u;
+            q0 += d0 * (float)m, q1 += d1 * (float)m, g0 = q0, g1 = q1, d0 = d1 = 0.0f;
+        }
+        for (j = i; j < i + m; j++) {
+            q0 += d0;
+            g0 += k * (q0 - g0) + FXU_DN;
+            l[j] *= g0;
+            if (st) {
+                q1 += d1;
+                g1 += k * (q1 - g1) + FXU_DN;
+                r[j] *= g1;
+            }
+        }
+    }
+    if (q0 == 1.0f && fm_fabsf(g0 - 1.0f) < 1e-5f)   /* (settled at 1: exactly, so a DEPTH of 0 rests) */
+        g0 = 1.0f;
+    if (q1 == 1.0f && fm_fabsf(g1 - 1.0f) < 1e-5f)
+        g1 = 1.0f;
+    a->g[0] = g0, a->g[1] = st ? g1 : g0, a->lin[0] = q0, a->lin[1] = st ? q1 : q0;
+}
+
+/* FUZZ: MODE FUZZ the soft curve (fx_dsp.h fxu_soft, anti-aliased as SAT's) driven up to 48 dB, SHAPE its bias (even
+ * harmonics); RECTFY the curve then rectified (SHAPE half-wave .. full-wave: the octave up); FOLD a triangle folder
+ * (1..8 folds, SHAPE its offset) with first-order antiderivative anti-aliasing (a divide a sample). Then the DC off
+ * (a 12 Hz one-pole), TONE's tilt, MIX with the dry half a sample late (no comb), LEVEL. GATE gates the input
+ * before the curve with a fast follower (6 ms): a decaying note sputters near the threshold */
+static inline float fold_T(float x)
+{
+    float w = x + 1.0f;
+    w -= 4.0f * fm_floorf(w * 0.25f);
+    return 1.0f - fm_fabsf(w - 2.0f);
+}
+static inline float fold_G(float x)   /* the triangle's antiderivative (periodic, continuous) */
+{
+    float w = x + 1.0f;
+    w -= 4.0f * fm_floorf(w * 0.25f);
+    return w <= 2.0f ? w * (0.5f * w - 1.0f) : w * (3.0f - 0.5f * w) - 4.0f;
+}
+FXI_INL void fz_chan(fuzz_t *a, float *x, uint32_t n, uint32_t c, const int mode, const int gate, const int rp)
+{
+    float fn = 1.0f / (float)n, dg = rstep(&a->g, fn), dout = rstep(&a->out, fn), dmix = rstep(&a->mix, fn);
+    float dbias = rstep(&a->bias, fn), g = a->g.c, out = a->out.c, mix = a->mix.c, bias = a->bias.c;
+    float u0 = a->u1[c], F0 = a->f1[c], x1 = a->x1[c], hp = a->hp[c], q = a->q[c], e = a->e[c], gg = a->gg[c];
+    float pr = a->pr[c], cpr = fxu_lpc(20.0f, SR);
+    float cdc = fxu_lpc(12.0f, SR), clp = fxu_lpc(900.0f, SR), tone = a->tone, b0 = a->b0, h1 = a->h1, h2 = a->h2;
+    float th = a->th, ka = a->ka, kr = a->kr, kg = a->kg;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float xi = x[i], u, y, dd;
+        if (rp)
+            g += dg, out += dout, mix += dmix, bias += dbias;
+        if (gate) {
+            float ax = fm_fabsf(xi);
+            e += (ax > e ? ka : kr) * (ax - e) + FXU_DN;
+            gg += kg * ((e > th ? 1.0f : 0.0f) - gg);
+            u = g * xi * gg + bias;
+        } else {
+            u = g * xi + bias;
+        }
+        if (mode == FZ_RECT) {        /* rectified first (half .. full wave: the octave), centred, then the curve */
+            float v = h1 * xi + h2 * fm_fabsf(xi);
+            pr += cpr * (v - pr) + FXU_DN;
+            u = g * (v - pr) * (gate ? gg : 1.0f);
+        }
+        if (mode == FZ_FOLD) {
+            float F1 = fold_G(u), du = u - u0;
+            y = fm_fabsf(du) < 1e-3f ? fold_T(0.5f * (u + u0)) : (F1 - F0) / du;
+            F0 = F1;
+        } else {
+            y = fxu_soft_adaa(u0, u);
+            if (mode != FZ_RECT)
+                y -= rp ? fxu_soft(bias) : b0;
+        }
+        u0 = u;
+        hp += cdc * (y - hp) + FXU_DN;
+        y -= hp;
+        q += clp * (y - q) + FXU_DN;
+        y += tone * (y - q);
+        dd = 0.5f * (xi + x1);
+        x1 = xi;
+        x[i] = dd + mix * (out * y - dd);
+    }
+    a->u1[c] = u0, a->f1[c] = F0, a->x1[c] = x1, a->hp[c] = fm_flush(hp), a->q[c] = fm_flush(q);
+    a->e[c] = fm_flush(e), a->gg[c] = fm_flush(gg), a->pr[c] = fm_flush(pr);
+}
+/* (three copies: a steady FUZZ and a steady FOLD, the common cases, and one for the rest: RECTFY, the gate on, a
+ * value moving) */
+static __attribute__((noinline)) void fz_fuzz(fuzz_t *a, float *x, uint32_t n, uint32_t c)
+{
+    fz_chan(a, x, n, c, FZ_FUZZ, 0, 0);
+}
+static __attribute__((noinline)) void fz_fold(fuzz_t *a, float *x, uint32_t n, uint32_t c)
+{
+    fz_chan(a, x, n, c, FZ_FOLD, 0, 0);
+}
+static __attribute__((noinline)) void fz_any(fuzz_t *a, float *x, uint32_t n, uint32_t c, int mode, int gate)
+{
+    if (mode == FZ_FOLD)
+        fz_chan(a, x, n, c, FZ_FOLD, gate, 1);
+    else
+        fz_chan(a, x, n, c, mode == FZ_RECT ? FZ_RECT : FZ_FUZZ, gate, 1);
+}
+static void fz_run(fuzz_t *a, float *l, float *r, uint32_t n, int st)
+{
+    uint32_t c, nc = st ? 2u : 1u;
+    int rp = !(a->g.c == a->g.t && a->out.c == a->out.t && a->mix.c == a->mix.t && a->bias.c == a->bias.t);
+    if (!rp && a->mix.t == 0.0f) {    /* dry: free (and from scratch when it comes back: no stale last sample) */
+        a->live = 0u;
+        return;
+    }
+    a->b0 = fxu_soft(a->bias.t);
+    if (!a->live) {                   /* fresh: the curve's history from the first sample (no step from 0) */
+        a->live = 1u;
+        for (c = 0; c < 2u; c++) {
+            float x0 = c ? r[0] : l[0];
+            a->pr[c] = a->h1 * x0 + a->h2 * fm_fabsf(x0);
+            a->u1[c] = a->mode == FZ_RECT ? 0.0f : a->g.c * x0 + a->bias.c;
+            a->f1[c] = fold_G(a->u1[c]);
+            a->x1[c] = x0;
+            a->e[c] = fm_fabsf(x0);
+            a->gg[c] = 1.0f;
+        }
+    }
+    for (c = 0; c < nc; c++) {
+        float *x = c ? r : l;
+        if (!rp && a->th <= 0.0f && a->mode == FZ_FUZZ)
+            fz_fuzz(a, x, n, c);
+        else if (!rp && a->th <= 0.0f && a->mode == FZ_FOLD)
+            fz_fold(a, x, n, c);
+        else
+            fz_any(a, x, n, c, (int)a->mode, a->th > 0.0f);
+    }
+    a->g.c = a->g.t, a->out.c = a->out.t, a->mix.c = a->mix.t, a->bias.c = a->bias.t;
+}
+
+/* SAMPLER: an old sampler's colour, not CRUSH's raw aliasing: DRIVE (the curve mixed in, anti-aliased), a 4-pole
+ * anti-alias filter at 0.42 x the rate, the sample taken at the rate (39 .. 8 kHz; SPEED: as if sampled N semitones
+ * fast and played back down, the rate lowered by them: darker and grittier, the pitch kept) and held, quantised to
+ * BITS with the converter's NOISE at that rate, then a 2-pole reconstruction filter (the hold's images partly left:
+ * its grit). The filters' coefficients when a value moved (once a block at most) */
+static void vs_coefs(vsamp_t *a)    /* a 4-pole Butterworth before, a 2-pole after: the old machines' darkness */
+{
+    float fc = fm_minf(0.42f * a->vr, 0.45f * SR);
+    bq_lp(&a->q[0], fc, 0.54f);
+    bq_lp(&a->q[1], fc, 1.31f);
+    bq_lp(&a->q[2], fm_minf(0.45f * a->vr, 0.45f * SR), 0.707f);
+    a->inc = a->vr / SR;
+}
+FXI_INL float bq1(const fxk_bq_t *q, float *z, float x)
+{
+    float y = q->b0 * x + z[0];
+    z[0] = (q->b1 * x + z[1]) - q->a1 * y;
+    z[1] = q->b2 * x - q->a2 * y;
+    return y;
+}
+static __attribute__((noinline)) void vs_core(vsamp_t *a, float *l, float *r, uint32_t n, int st, int drv)
+{
+    float ph = a->ph, inc, L = a->L, iL = a->iL, gd = a->gd, gc = a->gc, dr = a->drc, nz = a->noise;
+    float ddr = (a->drive - dr) / (float)n;
+    float mix = a->mixc, dm = (a->mix - a->mixc) / (float)n, h0 = a->hold[0], h1 = a->hold[1];
+    uint32_t i, rng = a->rng;
+    if (a->vr != a->vrt) {            /* a new rate glides (~45 ms): the filters move a block at a time, no ring */
+        a->vr += 0.12f * (a->vrt - a->vr);
+        if (fm_fabsf(a->vrt - a->vr) < 0.002f * a->vrt)
+            a->vr = a->vrt;
+        vs_coefs(a);
+    }
+    inc = a->inc;
+    if (!a->live || (drv && !a->dlive)) {   /* (DRIVE's history from here: no step from a stale one) */
+        a->live = 1u;
+        a->su[0] = gd * l[0], a->su[1] = gd * r[0], a->sx[0] = l[0], a->sx[1] = r[0];
+    }
+    a->dlive = (uint32_t)drv;
+    for (i = 0; i < n; i++) {
+        float x0 = l[i], v0 = x0, x1 = 0.0f, v1 = 0.0f;
+        mix += dm;
+        dr += ddr;
+        if (drv) {                    /* DRIVE: the soft curve mixed in, half a sample late with its dry */
+            float u = gd * x0, md = 0.5f * (x0 + a->sx[0]);
+            a->sx[0] = x0;
+            v0 = md + dr * (fxu_soft_adaa(a->su[0], u) * gc - md);
+            a->su[0] = u;
+        }
+        v0 = bq1(&a->q[1], a->z[0][1], bq1(&a->q[0], a->z[0][0], v0 + FXU_DN));
+        if (st) {
+            x1 = v1 = r[i];
+            if (drv) {
+                float u = gd * x1, md = 0.5f * (x1 + a->sx[1]);
+                a->sx[1] = x1;
+                v1 = md + dr * (fxu_soft_adaa(a->su[1], u) * gc - md);
+                a->su[1] = u;
+            }
+            v1 = bq1(&a->q[1], a->z[1][1], bq1(&a->q[0], a->z[1][0], v1 + FXU_DN));
+        }
+        ph += inc;
+        if (ph >= 1.0f) {             /* a new sample: quantised, with the converter's floor */
+            ph -= 1.0f;
+            h0 = fm_floorf(fm_clampf(v0 + nz * fxu_noise(&rng), -1.0f, 1.0f) * L + 0.5f) * iL;
+            if (st)
+                h1 = fm_floorf(fm_clampf(v1 + nz * fxu_noise(&rng), -1.0f, 1.0f) * L + 0.5f) * iL;
+        }
+        l[i] = x0 + mix * (bq1(&a->q[2], a->z[0][2], h0 + FXU_DN) - x0);
+        if (st)
+            r[i] = x1 + mix * (bq1(&a->q[2], a->z[1][2], h1 + FXU_DN) - x1);
+    }
+    for (i = 0; i < 6u; i++) {
+        a->z[0][i >> 1][i & 1u] = fm_flush(a->z[0][i >> 1][i & 1u]);
+        a->z[1][i >> 1][i & 1u] = st ? fm_flush(a->z[1][i >> 1][i & 1u]) : a->z[0][i >> 1][i & 1u];
+    }
+    a->ph = ph, a->hold[0] = h0, a->hold[1] = st ? h1 : h0, a->rng = rng, a->mixc = a->mix, a->drc = a->drive;
+}
+
+/* TRANSIENT: an envelope difference, stereo-linked, every 8 frames (0.18 ms) on the chunk's peak: a fast follower
+ * against a slow-attack one finds the onsets (ATTACK +-15 dB on them), a slow-release one against the fast finds the
+ * tails (SUSTAIN +-12 dB); SPEED scales the slow ones' times (x 0.35 .. 2.8). The gain runs straight across each
+ * chunk; CLIP a soft clip after it (anti-aliased, mixed in), MIX parallel, OUT. Neutral (no ATTACK, SUSTAIN, CLIP) or
+ * dry: free */
+#define TR_CHUNK 8u
+static __attribute__((noinline)) void tr_core(trans_t *a, float *l, float *r, uint32_t n, int st, int clp)
+{
+    float e1 = a->e1, e2 = a->e2, e3 = a->e3, g = a->g, k1 = a->k1, k2 = a->k2, kr = a->kr, kr3 = a->kr3;
+    float att = a->att * (1.0f / DB_PER_LOG2), sus = a->sus * (1.0f / DB_PER_LOG2), mix = a->mixc, out = a->outc;
+    float dm = (a->mix - mix) / (float)n, dout = (a->out - out) / (float)n;
+    float cl = a->clipc, dcl = (a->clip - cl) / (float)n, c0, c1, x0, x1;
+    uint32_t i, j, m;
+    if (clp && !a->clive)             /* (CLIP's history from here) */
+        a->c1[0] = a->x1[0] = l[0] * g, a->c1[1] = a->x1[1] = r[0] * g;
+    a->clive = (uint32_t)clp;
+    c0 = a->c1[0], c1 = a->c1[1], x0 = a->x1[0], x1 = a->x1[1];
+    for (i = 0; i < n; i += m) {
+        float pk = 0.0f, ta, ts, gt, dg;
+        m = n - i < TR_CHUNK ? n - i : TR_CHUNK;
+        for (j = i; j < i + m; j++)
+            pk = fm_maxf(pk, st ? fm_maxf(fm_fabsf(l[j]), fm_fabsf(r[j])) : fm_fabsf(l[j]));
+        e1 += (pk > e1 ? k1 : kr) * (pk - e1) + FXU_DN;
+        e2 += (e1 > e2 ? k2 : 1.0f) * (e1 - e2) + FXU_DN;   /* (the fast one, slowly up, at once down) */
+        e3 += (e1 > e3 ? 1.0f : kr3) * (e1 - e3) + FXU_DN;  /* (the fast one, at once up, slowly down) */
+        ta = fm_maxf(e1 - e2, 0.0f) / (e1 + 1e-6f);
+        ts = fm_maxf(e3 - e1, 0.0f) / (e3 + 1e-6f);
+        gt = fm_exp2f(att * ta + sus * ts);
+        dg = (gt - g) / (float)m;
+        for (j = i; j < i + m; j++) {
+            float y, w;
+            g += dg;
+            mix += dm, out += dout, cl += dcl;
+            y = w = l[j] * g;
+            if (clp) {                /* the clip half a sample late, its dry with it */
+                float md = 0.5f * (w + x0);
+                x0 = w;
+                y = md + cl * (fxu_soft_adaa(c0, w) - md);
+                c0 = w;
+                w = md;
+            }
+            l[j] = out * (l[j] + mix * (y - l[j]));
+            if (st) {
+                y = w = r[j] * g;
+                if (clp) {
+                    float md = 0.5f * (w + x1);
+                    x1 = w;
+                    y = md + cl * (fxu_soft_adaa(c1, w) - md);
+                    c1 = w;
+                }
+                r[j] = out * (r[j] + mix * (y - r[j]));
+            }
+        }
+        g = gt;                       /* (the line lands exactly: 1 at rest) */
+    }
+    a->mixc = a->mix, a->outc = a->out, a->clipc = a->clip;
+    a->e1 = fm_flush(e1), a->e2 = fm_flush(e2), a->e3 = fm_flush(e3), a->g = g;
+    a->c1[0] = c0, a->c1[1] = c1, a->x1[0] = x0, a->x1[1] = x1;
+}
+
+/* RING: the input times a carrier (RING), or times 0.5 + 0.5 carrier (AM: the input kept); FREQ free (0.5 Hz: a
+ * tremolo .. 5 kHz: metallic) or KEY x the track's last note, FINE +- a semitone, SWEEP +- 2 octaves a cycle a bar
+ * (on the song's place while playing). The carrier a rotating pair (SINE; SQUARE its soft clip), TRI from its phase:
+ * the frequency set once a block, no function a sample */
+static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uint32_t n, int st)
+{
+    float spp, p = clk_at(&a->clk, &a->fpos, n, &spp), hz, kc, ks, c = a->c, s = a->s, ph = a->ph, inc, mix = a->mixc;
+    float dm = (a->mix - mix) / (float)n;
+    float am = a->mode == RM_AM ? 0.5f : 0.0f, cm = 1.0f - am, nr;
+    uint32_t i, shape = a->shape;
+    hz = a->key ? 440.0f * fm_exp2f(((float)a->clk.note + (float)a->clk.tr - 69.0f) * (1.0f / 12.0f)) *
+                      RM_KEY_X[a->key % RM_KEYS]
+                : a->base;
+    if (a->sweep > 0.0f)
+        hz *= fm_exp2f(a->sweep * fm_sin_turns((p + 0.5f * (float)n / spp) * (1.0f / 16.0f)));
+    hz = fm_clampf(hz * a->fine, 0.1f, 0.45f * SR);
+    inc = hz / SR;
+    ks = fm_sin_turns(inc);
+    kc = fm_sin_turns(inc + 0.25f);
+    for (i = 0; i < n; i++) {
+        float car, c2 = c * kc - s * ks, g;
+        mix += dm;
+        s = s * kc + c * ks;
+        c = c2;
+        if (shape == RM_SINE) {
+            car = s;
+        } else if (shape == RM_TRI) {
+            ph += inc;
+            ph -= ph >= 1.0f ? 1.0f : 0.0f;
+            car = 4.0f * fm_fabsf(ph - 0.5f) - 1.0f;
+        } else {
+            car = fxu_soft(1.5f * s);
+        }
+        g = 1.0f + mix * (am + cm * car - 1.0f);   /* (the carrier and MIX folded into one gain) */
+        l[i] *= g;
+        if (st)
+            r[i] *= g;
+    }
+    nr = fm_rsqrtf(c * c + s * s + 1e-20f);   /* (the pair's rounding drift, a block's) */
+    a->c = c * nr, a->s = s * nr, a->ph = ph, a->mixc = a->mix;
+}
+
 /* one process for 1 or 2 channels */
 FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
 {
@@ -1227,6 +1957,41 @@ FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
     case FX_DUCK:
         duck_core(&s->duck, f->hit, f->nhit, f->key, l, r, n, st);
         break;
+    case FX_PHASER:
+        if (s->ph.mix > 0.0f || s->ph.mixc > 0.0f)
+            ph_core(&s->ph, l, r, n, st);
+        if (!(s->ph.off > 0.0f && s->ph.mix > 0.0f) && s->ph.hold && --s->ph.hold == 0u)
+            s->ph.wide = 0u;          /* (a second on: the sides have met again) */
+        break;
+    case FX_GATE:
+        if (s->gt.depth > 0.0f || s->gt.g[0] != 1.0f || s->gt.g[1] != 1.0f)
+            gt_core(&s->gt, l, r, n, st);
+        break;
+    case FX_FUZZ:
+        fz_run(&s->fz, l, r, n, st);
+        break;
+    case FX_SAMPLER:
+        vs_core(&s->vs, l, r, n, st, s->vs.drive > 0.0f || s->vs.drc > 0.0f);
+        break;
+    case FX_TRANSIENT:
+        if ((s->tr.mix > 0.0f || s->tr.mixc > 0.0f) &&
+            (s->tr.att != 0.0f || s->tr.sus != 0.0f || s->tr.clip > 0.0f || s->tr.clipc > 0.0f || s->tr.g != 1.0f)) {
+            tr_core(&s->tr, l, r, n, st, s->tr.clip > 0.0f || s->tr.clipc > 0.0f);
+        } else if (s->tr.out != 1.0f || s->tr.outc != 1.0f) {   /* (OUT alone: the gain, ramped) */
+            float o = s->tr.outc, d = (s->tr.out - o) / (float)n;
+            for (i = 0; i < n; i++) {
+                o += d;
+                l[i] *= o;
+                if (st)
+                    r[i] *= o;
+            }
+            s->tr.outc = s->tr.out;
+        }
+        break;
+    case FX_RING:
+        if (s->rm.mix > 0.0f || s->rm.mixc > 0.0f)
+            rm_core(&s->rm, l, r, n, st);
+        break;
     default:
         break;
     }
@@ -1253,21 +2018,36 @@ FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
 
 void fxi_process(fxi_t *f, float *l, float *r, uint32_t n) { slot_run(f, l, r, n, 1); }
 void fxi_process_mono(fxi_t *f, float *x, uint32_t n) { slot_run(f, x, x, n, 0); }
-int fxi_widens(const fxi_t *f) { return f->type == FX_CHORUS; }
+int fxi_widens(const fxi_t *f)
+{
+    const fxi_state_t *s = ST(f);
+    return f->type == FX_CHORUS || (f->type == FX_PHASER && s->ph.wide) ||
+           (f->type == FX_GATE && s->gt.mode == GT_PAN && (s->gt.depth > 0.0f || s->gt.g[0] != s->gt.g[1]));
+}
 
 /* the cost estimates (per mille of one device core a block; docs/DESIGN.md § CPU budget) */
 static const uint8_t COST_PM[2][FX_INSERT_COUNT] = CT_FXI_COST_PM;   /* mono, stereo: NONE SAT CLIP COMP CHORUS EQ3
-                                                                      * DJ CRUSH TAPE VINYL DUCK (voice/cost_tables.h:
+                                                                      * DJ CRUSH TAPE VINYL DUCK PHASER GATE FUZZ
+                                                                      * SAMPLER TRANSIENT RING (voice/cost_tables.h:
                                                                       * the on-device bench, tools/calibrate.py) */
 static const uint8_t EQ_BAND_PM[2] = CT_FXI_EQ_BAND_PM;   /* EQ3 a band on, mono / stereo */
 uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0][type] : 0u; }
 uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
 {
     const fxi_state_t *s = ST(f);
+    if (f->type == FX_PHASER && !(s->ph.mix == 0.0f && s->ph.mixc == 0.0f))   /* the table's: 12 stages */
+        return COST_PM[stereo ? 1 : 0][FX_PHASER] * s->ph.ns / 12u;
     if (f->type == FX_EQ3)            /* about 4 a band on, either path */
         return (uint32_t)(s->eq.k.on[0] + s->eq.k.on[1] + s->eq.k.on[2]) * EQ_BAND_PM[stereo ? 1 : 0];
     if ((f->type == FX_DJFILTER && s->dj.vt == 0.0f && s->dj.v == 0.0f) ||
-        (f->type == FX_SAT && s->sat.mix.t == 0.0f && s->sat.mix.c == 0.0f))
+        (f->type == FX_SAT && s->sat.mix.t == 0.0f && s->sat.mix.c == 0.0f) ||
+        (f->type == FX_PHASER && s->ph.mix == 0.0f && s->ph.mixc == 0.0f) ||
+        (f->type == FX_GATE && s->gt.depth == 0.0f && s->gt.g[0] == 1.0f && s->gt.g[1] == 1.0f) ||
+        (f->type == FX_FUZZ && s->fz.mix.t == 0.0f && s->fz.mix.c == 0.0f) ||
+        (f->type == FX_SAMPLER && s->vs.mix == 0.0f && s->vs.mixc == 0.0f) ||
+        (f->type == FX_TRANSIENT && ((s->tr.mix == 0.0f && s->tr.mixc == 0.0f) ||
+                                     (s->tr.att == 0.0f && s->tr.sus == 0.0f && s->tr.clip == 0.0f && s->tr.g == 1.0f))) ||
+        (f->type == FX_RING && s->rm.mix == 0.0f && s->rm.mixc == 0.0f))
         return 0u;                    /* at their neutral settings: free */
     return COST_PM[stereo ? 1 : 0][f->type < FX_INSERT_COUNT ? f->type : 0u];
 }

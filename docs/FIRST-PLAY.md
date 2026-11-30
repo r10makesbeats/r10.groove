@@ -34,7 +34,7 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 ![The KIT view](img/page-kit.png)
 
 - **Drum models:** SEL's third bank, K1 MODEL, picks a sound's model from a list grouped in four families; any kit
-  can mix them (the factory kits CIRCUIT, FM BITS and MODAL hold one family each, MIXTAPE all of them):
+  can mix them (the factory kits CIRCUIT, FM BITS and MODAL hold one family each, MIXTAPE mixes those three newer families):
   - **CLASSIC:** the first 21 (kick, snare, clap, hats, toms, hand percussion).
   - **ANALOG:** circuit-style drums: THUMP and BOOM kicks (RAMP sweeps in from above, CLIP / DRIVE grit them up),
     KNOCK, SMACK snare, HANDS clap with its ROOM, TOCK rim, THUD tom, CLANG cowbell, CLACK, RATTLE maracas, TIGHT
@@ -147,6 +147,24 @@ for LIVE ARP):
 
 The ARP page shows the chord on the keyboard with its notes' names, and the arp's notes in the order they play (the
 one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds the arp with no key down.
+
+## Inserts
+
+FX page, bank 1 (and 3 for INSERT 2): K1 picks the slot's TYPE from a grouped list, the other knobs and the next bank
+are its values. Besides SAT CLIP CRUSH (DRIVE), COMP DUCK (DYNAMICS), EQ3 DJ FILTER (TONE), CHORUS (MOTION), TAPE
+VINYL (LO-FI), six more:
+
+- **FUZZ / FOLD** (DRIVE): MODE FUZZ (up to 48 dB), RECTFY (the octave up: SHAPE half .. full wave) or FOLD (a
+  wavefolder); SHAPE, TONE, GATE (a gate before the fuzz: dying notes sputter), MIX, LEVEL.
+- **TRANSIENT** (DYNAMICS): ATTACK +- (snap a drum up or soften it), SUSTN +- (the tails), SPEED, CLIP, MIX, OUT.
+- **PHASER** (MOTION): RATE (4 BAR .. 1/32 locked to the song, then free Hz), DEPTH, CENTER, FDBK +-, STAGES 4-12,
+  STEREO (spreads the sides: the track turns stereo), MIX (50: the deepest notches, 100: a wobble).
+- **GATE / TREM** (MOTION): MODE GATE (16-step patterns: TRANCE1, OFFBEAT, 3-3-2 .. RANDOM), TREM or PAN, RATE 1 BAR ..
+  1/32 on the song's grid, PATTRN, SHAPE (square .. sine), DEPTH, SWING (TRACK: the track's), SMOOTH (the edges).
+- **RING MOD** (MOTION): FREQ (0.5 Hz: a tremolo .. 5 kHz: metal), FINE, KEY (x1/2 .. x4 the track's last note),
+  MODE RING / AM, SHAPE, SWEEP (+-2 octaves a bar), MIX.
+- **SAMPLER** (LO-FI): an old sampler's colour: BITS (12 by default), RATE 39K .. 8K with its filters' darkness,
+  SPEED (+N semitones: as if sampled fast and played back down, the pitch kept), DRIVE, NOISE, MIX.
 
 ## Punch-in FX (hold FX)
 
@@ -270,7 +288,7 @@ SEL's last bank is **TUNE** on every engine: K1 **PITCH** (-24..+24 semitones) a
 the whole track (a KIT: every drum together, on top of each one's own TUNE; a MIDI track: whole semitones transpose
 the notes, the rest goes out as pitch bend over GLO MIDI's **BEND RNG**, set it to your synth's, 2 by default). Both
 lock per step: lock PITCH -12 on a step for a drop. For a **vibrato**, LFO page: DEST **FINE** (the list's TRACK
-group, right after OFF), DEPTH about 10 (+-20 cents), RATE about 5 Hz; DEST **PITCH** at DEPTH 1 is a wide one
+group: OFF, PITCH, then FINE), DEPTH about 10 (+-20 cents), RATE about 5 Hz; DEST **PITCH** at DEPTH 1 is a wide one
 (+-half a semitone). Changing a track's engine keeps the LFOs and locks that the new engine can take (by name: TONE
 stays TONE; a drum's PITCH or TUNE becomes the track's PITCH); the rest turn OFF.
 

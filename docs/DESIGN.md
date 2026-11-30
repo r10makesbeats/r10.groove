@@ -971,7 +971,8 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 ## FX
 
 - Per track: 2 insert slots, each one of SAT, CLIP, COMP, CHORUS, EQ3, DJ FILTER, CRUSH (bit / rate), TAPE (wow,
-  flutter, saturation), VINYL (crackle, wear), DUCK (sidechain from any track or kit sound).
+  flutter, saturation), VINYL (crackle, wear), DUCK (sidechain from any track or kit sound), and since 2026-11-30
+  PHASER, GATE / TREM, FUZZ / FOLD, SAMPLER, TRANSIENT, RING MOD (below).
 - 2 send buses: DELAY (tempo-synced, ping-pong, filtered feedback; may run at a reduced rate to save RAM) and REVERB.
   Delay and reverb are sends only, because of RAM.
 - Master: 2 free insert slots, then a fixed EQ, COMP (glue) and LIMITER (always last).
@@ -983,7 +984,8 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   it. `fx.h`'s header comment lists the exact integration calls. Prefixes `fxi_` (insert slot), `fxd_` (delay),
   `fxr_` (reverb), `fxm_` (master), `fxp_` (punch-in); the unit fixture already owns `fx_reset` / `fx_run`.
 - Inserts run mono by default (`fxi_process_mono`: before the pan, on the track's mono buffer, about half the cost);
-  `fxi_process` is the stereo path (the master's slots, and a track from a slot that widens: `fxi_widens`, CHORUS:
+  `fxi_process` is the stereo path (the master's slots, and a track from a slot that widens: `fxi_widens`, CHORUS;
+  PHASER with STEREO up; GATE in PAN mode:
   copy the buffer to a right one there and run that slot and the ones after it stereo; the pan then balances).
   `fx_cost_est(type)` / `fxi_cost_pm(slot, stereo)` and `fxd_ / fxr_ / fxm_ / fxp_cost_pm` give the CPU meter each
   one's cost (per mille of a core, the bench's figures below; 0 at a neutral setting).
@@ -1022,6 +1024,51 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   - DUCK: SOURCE (OFF, a track, or a kit sound of kit slot 1 or 2; default kit 1's kick: § Mixer), DEPTH, ATTACK, HOLD,
     RELEASE, CURVE (the release's bend), MODE (TRIG: an envelope from each key note, `fxi_duck_hit(slot, frame)`;
     FOLLOW: the key's audio, `fxi_duck_key(slot, buf)`, -12 dBFS ducks fully).
+  - 2026-11-30, six more (ids 11-16, appended; r10's picks). The TYPE picklist's groups: DRIVE SAT CLIP CRUSH FUZZ;
+    DYNAMICS COMP DUCK TRANSIENT; TONE EQ3 DJ FILTER; MOTION CHORUS PHASER GATE RING (RING sits in MOTION: at a low
+    FREQ it is a tremolo; no one-item SPECTRAL group); LO-FI TAPE VINYL SAMPLER. Their state fits `fxi_t.st` (288 B):
+    none uses the slot's 512 B line or any new pool memory; the transport they sync to (`fxi_clock`: the grid's place
+    at the block's first frame, `gnext - (next + n) / spp` after the seq ran, frames a 16th, playing, the track's
+    swing, its PITCH) is kept inside PHASER's, GATE's and RING's state, so `fxi_t` did not grow. Stopped, a synced one
+    runs on at the tempo from where it was; playing, it is phase-locked to the song's place (a jump in: SMOOTH's edge).
+  - PHASER: RATE (`PF_RATE`: raw -9..-1 a division 4 BAR .. 1/32, 0..100 free 0.02-12 Hz), DEPTH (+- 0-3 octaves),
+    CENTER (120 Hz - 5 kHz), FDBK (+-0.9, the input lowered with it), STAGES (4 6 8 12), STEREO (the right sweep up to
+    half a cycle ahead), MIX (50: the deepest notches). First-order allpasses on one coefficient: stages / 2 notches
+    (unit-tested); the coefficient (one tan) every 32 frames, straight between; CENTER and DEPTH eased (~6 ms), FDBK
+    and MIX ramped. It widens while STEREO and MIX are up, and a second after STEREO went to 0 (the sides meet
+    first); on the mono path the right side's state follows the left, so a widening starts with no step.
+  - GATE / TREM: MODE (GATE: RATE is a step of a 16-step PATTRN, 16 patterns, the last RANDOM drawn a bar at a time;
+    TREM / PAN: RATE is a cycle), RATE (1 BAR .. 1/32), SHAPE (square: on steps join .. a sine bump each), DEPTH,
+    SWING (TRACK at its minimum, else 50-75 %: the inverse of the seq's swing on the grid's place), SMOOTH (0.5-40
+    ms). Worked out every 16 frames, straight between, then SMOOTH's one-pole. PAN balances the sides at equal power
+    (it widens). No MIX: DEPTH is the mix of a gain.
+  - FUZZ / FOLD: MODE FUZZ (fxu_soft driven 0-48 dB, anti-aliased as SAT's, SHAPE its bias), RECTFY (half .. full
+    wave by SHAPE, centred, then the curve: the octave up), FOLD (a triangle folder 1-8 folds, first-order
+    antiderivative anti-aliasing: a divide a sample); DC off at 12 Hz, TONE's tilt, GATE (-72 .. -12 dBFS before the
+    curve, a 6 ms follower: sputter), MIX (the dry half a sample late), LEVEL. Energy off the harmonics of a bin-exact
+    sine (0.8) (test_fx.c t_fuzz_alias): 108 Hz at the top FUZZ -40, RECTFY -40, FOLD -57 dB; 1,255 Hz at 60 % -29 /
+    -27 / -35, at the top -27 / -24 / -28 (first order, no oversampling: a kick and a bass stay clean; a high note
+    at the top drive keeps some fold-back, SAT's at its top is alike).
+  - SAMPLER: BITS (8-16, 12), RATE (39 32 26 22 16 11 8 kHz), SPEED (0-24 st: the rate lowered by them, as if
+    sampled fast and played back down: darker and grittier, the pitch kept), DRIVE (the curve at 12 dB, mixed in),
+    NOISE (the converter's floor at the rate: it hisses in silence, up to -44 dBFS), MIX. A 4-pole anti-alias filter
+    at 0.42 x the rate, sample and hold at it, quantised, a 2-pole reconstruction at 0.45 x (the hold's images partly
+    left). A new rate glides (~45 ms) so the filters do not ring. Unlike CRUSH it filters: dark, not aliased.
+  - TRANSIENT: ATTACK (+-15 dB on onsets), SUSTN (+-12 dB on tails), SPEED (the slow detectors x 0.35-2.8), CLIP (a
+    soft clip after, anti-aliased, mixed in), MIX, OUT. Every 8 frames on the chunk's peak, stereo-linked: a fast
+    follower; a slow-attack copy of it (onsets: their difference); a slow-release copy (tails). On a drum
+    (test_fx.c): ATTACK +100 +13.5 dB on the first 2 ms, -100 -12 dB, the tail untouched; SUSTN +100 the tail +7 dB.
+  - RING MOD: FREQ (0.5 Hz - 5 kHz), FINE (+-1 st), KEY (FREE, x1/2 x1 x3/2 x2 x3 x4 the track's last note and its
+    PITCH; the master's: any track's; C3 until a note), MODE (RING, AM: the input kept), SHAPE (SINE, TRI, SQUARE: a
+    soft-clipped sine), SWEEP (+-2 octaves, a cycle a bar), MIX. The carrier a rotating pair (no function a sample).
+  - Their cost: no transcendental call a sample (coefficients every 8-32 frames, ramped); 0 at a neutral setting
+    (MIX 0; GATE DEPTH 0; TRANSIENT with nothing to do); PHASER's meter scales by its stages. Host bench (tools/bench.sh
+    "inserts", % of a core, defaults mono / stereo, dearest mono / stereo): PHASER 10.5 / 11.2, 18.8 / 21.5 (6 and 12
+    stages: a recursive chain, the host's worst case; the device ran EQ3 / DJ FILTER's chains at 0.4-0.55 x the
+    host); GATE 1.5 / 1.6, 1.6 / 2.1; FUZZ 2.8 / 5.5, 3.6 / 7.3; SAMPLER 3.1 / 5.0; TRANSIENT 1.0 / 1.5, 2.8 / 3.7;
+    RING 1.4. `CT_FXI_COST_PM` holds placeholders (calibrate.py HOST_FXI: x 2.5, PHASER and SAMPLER x 1) until a
+    device bench times their rows. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
+    copy each); RAM and pool: none.
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
   ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for
   the line halves until it fits (still in time); a time change glides like tape. MODE: MONO, PING (left at T, right
@@ -1145,6 +1192,9 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 - RAM and flash (2026-11-30, `./build.sh`): image 663,800 B of 737,212 (+27,372 B over 0.1.10's 636,428); .data + .bss
   76,448 B; **pool 335,836 B of 344,064 (8,228 B free: the build's 8,192 B headroom line, just)**: `fxp_t` 1,312 B
   (values as int16, the state 1,032 B), the patterns' lanes +2 x 128 B, the project +128 B.
+- The six new inserts (2026-11-30, § FX): image 685,124 B (+21,324 B; 52,088 B left in the app slot); .data + .bss
+  and the pool unchanged (8,228 B free): their state lives in the slot's `st`, the transport too (a first try with
+  it in `fxi_t` cost 228 B of pool and broke the headroom line).
 
 ## Mixer
 

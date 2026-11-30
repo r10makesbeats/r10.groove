@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "core.h"
 #include "fastmath.h"
+#include "../voice/chain.h"
 
 typedef char grv_mix_counts[DUCK_SOURCES == 1u + GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS ? 1 : -1];
 typedef char grv_mix_sfx_ids[FXP_COUNT == 32u ? 1 : -1];   /* (a bit each in lane_on, key_on) */
@@ -193,10 +194,17 @@ static void duck_hit(fxi_t *f, uint32_t track, uint32_t lane, uint32_t at)
         fxi_duck_hit(f, at);          /* (a kit sound has no audio of its own: FOLLOW keys from its hits too) */
 }
 
-void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at)
+void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t note)
 {
     mix_t *m = &c->mix;
     uint32_t t;
+    if (lane < GROOVE_TRACKS && track < GROOVE_TRACKS) {   /* RING KEY: the track's notes (a kit lane's is its
+                                                             * sound); the master's from any track */
+        fxi_note(&m->ins[track][0], note);
+        fxi_note(&m->ins[track][1], note);
+        fxi_note(&m->mst.ins[0], note);
+        fxi_note(&m->mst.ins[1], note);
+    }
     for (t = 0; t < GROOVE_TRACKS; t++) {
         if (m->ins[t][0].type == FX_DUCK)
             duck_hit(&m->ins[t][0], track, lane, at);
@@ -440,7 +448,9 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     vpool_bus_t *bus = &m->bus;
     const project_t *P = c->prj;
     float spp = seq_spp(&c->seq), fn = (float)n, inv = 1.0f / fn;
-    uint32_t t, s, i, fm = 0, tgt, pin_live, total, t0 = PROF_T();
+    uint32_t t, s, i, fm = 0, tgt, pin_live, total, t0 = PROF_T(), play = c->seq.tp.playing != 0;
+    /* the grid's place at this block's first frame (the seq ran: its next step is next frames past the block's end) */
+    float gpos = play && spp > 0.0f ? (float)c->seq.gnext - (c->seq.next + fn) / spp : 0.0f;
     if (!B)
         return;
     pev_prepare(c, n);
@@ -491,6 +501,11 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             fxi_t *f = &m->ins[t][s];
             if (f->type == FX_NONE)
                 continue;
+            if (f->type == FX_PHASER || f->type == FX_GATE || f->type == FX_RING) {   /* their grid, swing, PITCH */
+                const ptrack_t *pt = &core_pat(c)->trk[t];
+                fxi_clock(f, gpos, spp, play, pt->swing ? pt->swing : P->swing,
+                          f->type == FX_RING ? (int32_t)fm_floorf(tval(c, t, PID_PITCH) + 0.5f) : 0);
+            }
             if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {
                 uint32_t src = fxi_duck_source(f);
                 if (src >= 1u && src <= GROOVE_TRACKS && (bus->used >> (src - 1u) & 1u))
@@ -605,6 +620,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         }
         for (s = 0; s < 2u; s++) {
             fxi_t *f = &m->mst.ins[s];
+            fxi_clock(f, gpos, spp, play, P->swing, 0);
             if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {
                 uint32_t src = fxi_duck_source(f);
                 if (src >= 1u && src <= GROOVE_TRACKS && (bus->used >> (src - 1u) & 1u))

@@ -1,14 +1,15 @@
-# Flashing r10.groove 0.1.10 (macOS)
+# Flashing r10.groove 0.1.11 (macOS)
 
-The package is `dist/r10.groove-0.1.10.fwsc` (772,455 bytes; SHA-256
-`648bd0fa73264900d172d94a1dfcb52ebdfdef3aa00e6334aa2ecf6eeff73589`). Build it again with
-`./build.sh --release 0.1.10` and copy `app/build/r10.groove-0.1.10.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000110` after the install.
+The package is `dist/r10.groove-0.1.11.fwsc` (772,455 bytes; SHA-256
+`8a804f3628e23a205bd972a205386afa3a80f8bbe1eab5b6253d612392380970`). Build it again with
+`./build.sh --release 0.1.11` and copy `app/build/r10.groove-0.1.11.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000111` after the install.
 
-0.1.10 brings the track PITCH / FINE (the SEL page's TUNE bank on every engine), the LFO DEST as a grouped picklist,
-the arp re-strike fix, the live-only ARP page and the solo-aware mute LEDs. Projects move to version 7 (the MIDI bend
-range) and are carried over. It keeps 0.1.6's flash layout: projects, presets and settings stay. After installing,
-`tools/device_bench.sh` (stopped) and `tools/calibrate.py build/device_bench.txt` recalibrate.
+0.1.11 brings the punch-in latch (FX held over 2 s keeps the layer on), 4 knobs per punch-in (K1-K4 edit the held or
+last-touched one) and punch-in page 2 (OCT+ / OCT- flip it: SCRATCH, BACKSPIN, SPIN-UP, DUB THROW .. DOUBLE TIME).
+Projects move to version 8 and patterns to version 3 (the punch-in values) and are carried over. It keeps 0.1.6's
+flash layout: projects, presets and settings stay. After installing, `tools/device_bench.sh` (stopped) and
+`tools/calibrate.py build/device_bench.txt` recalibrate.
 
 **Coming from 0.1.5 or older: 0.1.6 moved the project area** (a bigger app slot, 4 project slots instead of 8):
 **projects saved under 0.1.5 or older are erased at the first start** (presets and settings are kept). 0.1.5 has no
@@ -57,7 +58,7 @@ tools/flash_web.sh
 ```
 
 1. It builds the installer page for the newest `dist/r10.groove-*.fwsc` into `build/site/` (or give it a package:
-   `tools/flash_web.sh dist/r10.groove-0.1.10.fwsc`).
+   `tools/flash_web.sh dist/r10.groove-0.1.11.fwsc`).
 2. It serves the page on this computer only (`http://127.0.0.1:8765/install/`, or the next free port) and opens
    it in Chrome.
 3. Plug the FM-1 in by USB and press Install. Allow MIDI when the browser asks.
@@ -71,7 +72,7 @@ page goes on <https://r10makesbeats.github.io/r10.groove/install/>.
 
 ```sh
 cd "r10.groove"
-~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.10.fwsc
+~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.11.fwsc
 ```
 
 It finds the FM-1 by itself (`--port NAME` picks one), asks before it writes (`--yes` skips the question), installs,
