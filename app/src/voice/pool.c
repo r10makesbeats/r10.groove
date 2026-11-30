@@ -307,6 +307,38 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     engine_note_rate(n, v->rsh);
 }
 
+/* engines whose control hook is a function of the voice's engine values only (its note and rate fixed at the
+ * note-on): with those unchanged since the hook last ran, running it again sets the same targets, so it is skipped.
+ * FM2's runs its index envelope a tick (and KIT and MIDI have none) */
+static const uint8_t ENG_PURE_CTL[ENG_COUNT] = {0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1};
+
+/* the lane's engine values' generation this tick (0: the hook must run: not a pure engine, or an LFO on one of the
+ * track's engine values, which moves it every tick) */
+static uint32_t eng_gen(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane, uint32_t engine)
+{
+    vc_lane_t *L = &p->lc[lane % GROOVE_LANES];
+    uint32_t i, moved = 0;
+    t &= 7u;
+    if (engine >= ENG_COUNT || !ENG_PURE_CTL[engine])
+        return 0u;
+    for (i = 0; i < VPOOL_LFOS; i++)  /* (an LFO on an engine value moves it every tick; on the chain's: no matter) */
+        if (p->mod[t][i].on && p->mod[t][i].dest >= (int16_t)PID_ENGINE && p->mod[t][i].dest < (int16_t)(PID_ENGINE + 16))
+            return 0u;
+    if (L->estamp != tick || !L->egen) {
+        L->estamp = tick;
+        for (i = 0; i < 16u; i++) {
+            int32_t v = live_value(p->seq, t, lane, PID_ENGINE + i);
+            if (v != L->eraw[i]) {
+                L->eraw[i] = (int16_t)v;
+                moved = 1;
+            }
+        }
+        if (moved || !L->egen)
+            L->egen = L->egen + 1u ? L->egen + 1u : 1u;
+    }
+    return L->egen;
+}
+
 /* the voice's control for the next frames (a tick, or what is left of it): envelopes, targets, ramps.
  * first: a new voice (start at the targets, but the amp, which ramps up from 0) */
 static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, int first)
@@ -365,10 +397,14 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, i
         v->sb = L->sb;
     }
     if (ctl) {
-        engine_note_t n;
-        vc_ctx_t x;
-        engine_note(v, &n, &x, p);
-        ctl(v->st, &n);
+        uint32_t gen = eng_gen(p, tick, v->track, v->lane, v->engine);
+        if (!gen || gen != v->cgen) {   /* (the same values as when it last ran: the same targets) */
+            engine_note_t n;
+            vc_ctx_t x;
+            engine_note(v, &n, &x, p);
+            ctl(v->st, &n);
+        }
+        v->cgen = gen;
     }
 }
 
@@ -582,6 +618,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         engine_note(v, &en, &x, p);
         en.legato = (uint8_t)how;
         engine_ops(engine)->note_on(v->st, &en);
+        v->cgen = 0;                  /* (a new note: its hook runs at the next tick) */
         return;
     }
     pick = GROOVE_VOICES;

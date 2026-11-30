@@ -203,7 +203,39 @@ GRV_RAM static int wt_render(void *vv, float *out, uint32_t n)   /* (RAM code: g
     /* one oscillator at a time over the call (its phase and increment stay in registers), the mode's loop each */
     for (j = 0; j < nu; j++) {
         float p = ph[j], in = inc[j], d = dinc[j], f = fp;
-        if (v->mode == WT_BEND && w0 <= 0.0f && w1 <= 0.0f) {
+        if (dfp == 0.0f && dw == 0.0f && w1 == w0 && dm1 == 0.0f && dm2 == 0.0f && v->mode != WT_SYNC) {
+            /* POS and the warp still over the call (a held note: the usual call): the frame pair and the warp are the
+             * call's constants, out of the loop (a step of 0 added changes nothing: the same frames) */
+            WT_FRAME(f);
+            if (v->mode == WT_BEND && w0 <= 0.0f) {
+                for (i = 0; i < n; i++) {
+                    acc[i] += rd2(A, B, fr, p, Lf, L);
+                    p = osc_wrap(p + in);
+                    in += d;
+                }
+            } else if (v->mode == WT_BEND) {
+                float kb = 0.5f - 0.35f * w0;
+                for (i = 0; i < n; i++) {
+                    acc[i] += rd2(A, B, fr, bend(p, kb, m1a, m2a), Lf, L);
+                    p = osc_wrap(p + in);
+                    in += d;
+                }
+            } else if (w0 > 0.0f) {
+                for (i = 0; i < n; i++) {
+                    float a, m = p < 0.5f ? 2.0f * p : 2.0f - 2.0f * p;
+                    a = rd2(A, B, fr, p, Lf, L);
+                    acc[i] += a + w0 * (rd2(A, B, fr, m, Lf, L) - a);
+                    p = osc_wrap(p + in);
+                    in += d;
+                }
+            } else {
+                for (i = 0; i < n; i++) {
+                    acc[i] += rd2(A, B, fr, p, Lf, L);
+                    p = osc_wrap(p + in);
+                    in += d;
+                }
+            }
+        } else if (v->mode == WT_BEND && w0 <= 0.0f && w1 <= 0.0f) {
             for (i = 0; i < n; i++) {
                 WT_FRAME(f);
                 acc[i] += rd2(A, B, fr, p, Lf, L);

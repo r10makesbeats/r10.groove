@@ -2,13 +2,13 @@
 # in app/build/r10.groove.dis; a build whose count grows over +10 % fails. BUDGET_UPDATE=1 rewrites.
 3837	voice chain (filter, amp, pan), a voice
 106	voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice
-869	voice control tick (envelopes, targets), a voice
+1156	voice control tick (envelopes, targets), a voice
 686	KIT CLASSIC (its six loops summed), a voice
 3580	KIT ANALOG (its eight loops summed), a voice
 13128	KIT FM DRUM (its four loops summed), a voice
 462	KIT MODAL (its three loops summed), a voice
 331	BASS, a voice
-2240	VA, a voice
+6044	VA, a voice
 138	FM2, a voice
 5543	STRINGS, a voice
 521	BRASS, a voice
@@ -19,7 +19,7 @@
 66	ENSEMBLE, a voice
 143	FLUTE, a voice
 531	CHOIR, a voice (four singers)
-2081	WAVETABLE, a voice (every warp's loop summed, one oscillator)
+3616	WAVETABLE, a voice (every warp's loop summed, one oscillator)
 267	TEXTURE, a voice
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
 37058	insert, stereo (every type's loops summed: the bound of all)
@@ -29,5 +29,5 @@
 834	REVERB bus
 163	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
 36850	punch-ins (every one's loops summed)
-576	the mix's faders, sends, meters, a track (the FX apart)
+602	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track

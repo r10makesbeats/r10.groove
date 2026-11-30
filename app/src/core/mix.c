@@ -259,6 +259,30 @@ GRV_RAM static float fader_ram(float *x, const float *yy, float *wr, float *l, f
     return pk;
 }
 
+/* fader_ram for a mono track with no sends this block (the usual one): x read once, the right side not kept (no send
+ * reads it), no export mask: nine live values, so nothing spills to the stack a frame (the in-order core pays a
+ * cycle or more an instruction, and fader_ram's twelve spill two). The same arithmetic, frame for frame */
+GRV_RAM static float fader_mono_ram(float *x, float *l, float *r, uint32_t n, float a, float dgl, float b, float dgr,
+                                    float pk)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float o, q, ao, aq, m;
+        a += dgl;
+        b += dgr;
+        o = x[i] * a;
+        q = x[i] * b;
+        x[i] = o;                     /* (the faded track: a later DUCK's key) */
+        l[i] += o;
+        r[i] += q;
+        ao = o < 0.0f ? -o : o;
+        aq = q < 0.0f ? -q : q;
+        m = ao > aq ? ao : aq;
+        pk = pk > m ? pk : m;
+    }
+    return pk;
+}
+
 /* the faded track into both send buses, each by its ramping level */
 GRV_RAM static void sends_ram(const float *x, const float *wr, float *al, float *ar, float *bl, float *br, uint32_t n,
                               float ka, float dsa, float kb, float dsb)
@@ -456,7 +480,10 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             float a = g[0], b = g[1], pk = m->trk_peak[t];
             int qt = (int)(m->quiet >> t & 1u);   /* (the export: another track's stem; 0 on the FM-1) */
             float keep = qt ? 0.0f : 1.0f;   /* (its chain ran, its DUCK keys, its state: only its sum stays out) */
-            pk = GRV_FAR(fader_ram)(x, yy, B->wr, l, r, n, a, dgl, b, dgr, keep, pk);
+            if (!y && !qt && !(sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f))
+                pk = GRV_FAR(fader_mono_ram)(x, l, r, n, a, dgl, b, dgr, pk);
+            else
+                pk = GRV_FAR(fader_ram)(x, yy, B->wr, l, r, n, a, dgl, b, dgr, keep, pk);
             m->trk_peak[t] = pk;
             if (!qt && (sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f)) {
                 float ka = g[2], kb = g[3], *al, *ar, *bl, *br;

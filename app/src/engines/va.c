@@ -137,7 +137,7 @@ GRV_INLINE float wave(uint32_t w, float t, float dt, float inv, float sh, float 
  * so its switches fold away), full: sync, sub and noise may sound (0 only when all three are off and their gains sit
  * at 0 across the call: then their branches could never be taken, and the form leaves them out). The same
  * arithmetic in every form: they render alike to the bit */
-GRV_INLINE void va_run(va_t *v, float *out, uint32_t n, uint32_t w1, uint32_t w2, int full)
+GRV_INLINE void va_run(va_t *v, float *out, uint32_t n, uint32_t w1, uint32_t w2, int full, int still)
 {
     float p1 = v->p1, p2 = v->p2, ps = v->ps, i1 = v->i1, i2 = v->i2, sh = v->sh;
     float g1 = v->g1, g2 = v->g2, gs = v->gs, gn = v->gn, pend = v->pend;
@@ -152,11 +152,13 @@ GRV_INLINE void va_run(va_t *v, float *out, uint32_t n, uint32_t w1, uint32_t w2
     int edge2 = 1;
     for (k = 0; k < n; k++) {
         float a, b, y;
-        i1 += di1;
-        i2 += di2;
-        sh += dsh;
-        g1 += dg1;
-        g2 += dg2;
+        if (!still) {                 /* (still: every step 0, adding it would change nothing) */
+            i1 += di1;
+            i2 += di2;
+            sh += dsh;
+            g1 += dg1;
+            g2 += dg2;
+        }
         if (full) {
             gs += dgs;
             gn += dgn;
@@ -204,18 +206,22 @@ GRV_INLINE void va_run(va_t *v, float *out, uint32_t n, uint32_t w1, uint32_t w2
     v->rng = rng;
 }
 
-/* RAM code (groove.h GRV_RAM): the dearest voice loop of the starter's synths, out of the flash cache's way. Three
- * forms: the default (two saws, nothing else), any two waves with sync, sub and noise off, and everything */
+/* RAM code (groove.h GRV_RAM): the dearest voice loop of the starter's synths. Four forms: the default (two saws,
+ * nothing else) held still (no ramp: its steps are all 0, so the pitches, shape and gains are the call's constants and
+ * fewer values live in registers a frame), the default, any two waves with sync, sub and noise off, and everything */
 GRV_RAM static int va_render(void *vv, float *out, uint32_t n)
 {
     va_t *v = (va_t *)vv;
     int lean = !v->sync && v->gs == 0.0f && v->tgs == 0.0f && v->gn == 0.0f && v->tgn == 0.0f;
-    if (lean && v->w1 == VA_SAW && v->w2 == VA_SAW)
-        va_run(v, out, n, VA_SAW, VA_SAW, 0);
+    int still = v->t1 == v->i1 && v->t2 == v->i2 && v->tsh == v->sh && v->tg1 == v->g1 && v->tg2 == v->g2;
+    if (lean && still && v->w1 == VA_SAW && v->w2 == VA_SAW)
+        va_run(v, out, n, VA_SAW, VA_SAW, 0, 1);   /* (a held note: nothing ramps; the usual call) */
+    else if (lean && v->w1 == VA_SAW && v->w2 == VA_SAW)
+        va_run(v, out, n, VA_SAW, VA_SAW, 0, 0);
     else if (lean)
-        va_run(v, out, n, v->w1, v->w2, 0);
+        va_run(v, out, n, v->w1, v->w2, 0, 0);
     else
-        va_run(v, out, n, v->w1, v->w2, 1);
+        va_run(v, out, n, v->w1, v->w2, 1, 0);
     return 1;                         /* the amp envelope ends the voice */
 }
 

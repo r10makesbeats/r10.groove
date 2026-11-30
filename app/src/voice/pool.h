@@ -70,6 +70,7 @@ typedef struct {
     float xin;                        /* the engine's last sample (the filter's warm start) */
     float ol, orr;                    /* the last frame out (left, right): a steal fades it */
     float tl, tr;                     /* a stolen voice's fading tail */
+    uint32_t cgen;                    /* the lane's engine values its control hook last ran on (0: run it) */
     uint32_t st[ENGINE_VOICE_BYTES / 4u];
 } vc_voice_t;
 
@@ -82,6 +83,8 @@ typedef struct {                      /* a lane's chain values on this tick (res
     float velsens, gl, gr, sa, sb;
     env_par_t aenv, fenv;
     uint8_t type, open, rsv[2];
+    uint32_t estamp, egen;            /* the engine's values (eraw) checked on tick estamp; egen: bumped when they move */
+    int16_t eraw[16];                 /* (PID_ENGINE .. + 15 as the hooks read them, locks in, LFOs apart) */
 } vc_lane_t;
 
 typedef struct {

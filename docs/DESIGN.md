@@ -638,6 +638,38 @@ moved (70.9 -> 60.8): the bench reaches it with the master still releasing the m
   in both): identical to the bit. `tests/target_budget.txt`: the control tick's bound 458 -> 869 (the value reads
   inline now, where they were calls the count does not follow).
 
+**The 0.1.8 bench (round 3).** mix empty 61 -> 18.5 (the master's rest, real), eight VA voices and the mix 500 ->
+427. The stage rows: the engine's render is most of a voice (WAVETABLE dearest 125, CHOIR four singers 79, STRINGS
+72, ORGAN full 64, BRASS 59, VA worst 56 / default 24, BASS 41, KEYS 33 a voice), the control tick 3.5-12, the gains
+3.3, the filter up to 5.6; eight VA tracks' faders 54 a block. The micro rows: every instruction costs the chip some
+cycles (an int load, add and store a pass 14.7; a float add chain 8.6; a load and an add 11.6-12.6 from the pool,
+.bss or the flash alike; a divide 15.6, a conversion about 14, denormals no dearer; a call 27.7, `fm_exp2f` 60,
+`fm_sin_turns` 55, the sine table 40). So no instruction is the culprit; the count is, and above all the stack
+traffic of loops whose values do not fit the 16 registers (the engines' inner loops spill 10-35 % of their
+instructions to the stack and back). The engines have few per-frame transcendentals (WAVETABLE's sub sine, ORGAN's
+scanner, a bass pluck's onset window): the rest is per call. Unrolling by two made the compiler's loops worse here
+(it gives up its counted loop and post-increment loads, and spills more): kept rolled. 0.1.9:
+
+- **The control tick:** an engine whose control hook depends only on its engine values (all but FM2, whose index
+  envelope runs a tick; KIT and MIDI have none) skips it while those values (locks in) are what they were when it last
+  ran and no LFO moves one of them: the lane's 16 engine values compared once a tick (`vc_lane_t.eraw`, a generation
+  `egen`, the voice's `cgen`); a note-on runs it. Host: the control stage of a voice 0.3-0.5 -> 0.1-0.2 (x10 host
+  per mille).
+- **The faders:** a mono track with no sends this block (the usual one) has its own fader loop (`fader_mono_ram`):
+  its signal read once, no right side kept, no export mask, nine live values: 18 instructions a frame and no spill,
+  against 24 and two stack loads.
+- **VA held still:** a fourth form for two saws whose every ramp is 0 this call (pitches, shape and gains at their
+  targets: a held note), the ramps out of the loop: fewer live values (its loop 191 instructions with 26 stack
+  accesses, against 221 and 41).
+- **WAVETABLE:** with POS and the warp still over the call (a held note), the frame pair, its fraction and the warp
+  are worked out once a call, not a frame (the per-frame float-to-int, clamp and the warp's int-to-float gone).
+- `cost_tables.h` from 0.1.8's bench (`tools/calibrate.py build/device_bench_0.1.8.txt`; the new drum models 21-45
+  keep their host x 2.5 placeholders). The same sound: every bench item (691, the new drums in) rendered before and
+  after, also with engine values and an LFO moved under the voices, and the starter project's export (8 WAVs):
+  identical to the bit. RAM code 18,440 B of the app's (22,484 with the platform's) of 32,768.
+  `tests/target_budget.txt`: VA 6,044 (its four forms summed), WAVETABLE 3,616 (the still loops beside the moving
+  ones), the control tick 1,156 (the engine values' check inline).
+
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
 
