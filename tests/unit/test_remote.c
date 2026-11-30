@@ -150,14 +150,14 @@ static void sheds(void)
     static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
     uint32_t b, raw, i, t;
     fx_reset();
-    for (t = 3; t < 6u; t++)                              /* VA, FM2, STRINGS: 4 notes each */
-        for (i = 0; i < 4u; i++)
+    for (t = 3; t < 6u; t++)                              /* VA, FM2, STRINGS: 3 notes each */
+        for (i = 0; i < 3u; i++)
             vpool_note_on(&F_core.vp, t, t, 48u + 5u * i, 100, 0);
     for (b = 0; b < 8u; b++)
         core_render(&F_core, l, r, GROOVE_BLOCK);
     raw = F_core.vp.sheds;
     CHECK(raw == 0u && F_core.mix.total_pm < MIX_CORE_PM && F_core.mix.total_pm > 300u);
-    for (i = 0; i < 4u; i++)
+    for (i = 0; i < 3u; i++)
         vpool_note_off(&F_core.vp, 3, 3, 48u + 5u * i);   /* released: the governor's to shed */
     F_core.gov.ratio[0] = GOV_HI;
     for (b = 0; b < 4u; b++)

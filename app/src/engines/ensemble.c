@@ -7,6 +7,7 @@
  * then the line at half rate (a pair's mean in, three taps read with linear interpolation once a half-rate tick, the
  * taps' delays stepped from the LFOs every 16 ticks), the wet blended left and right and interpolated back up. */
 #include "ensemble.h"
+#include "../voice/cost_tables.h"
 #include "osc.h"
 #include "dsp_kit.h"
 
@@ -297,4 +298,5 @@ int ens_post_run(void *mem, float *x, float *y, uint32_t n, engine_getf_fn get, 
     return 1;
 }
 
-const engine_post_t ENSEMBLE_POST = {ens_post_reset, ens_post_run, 29u};   /* (tools/bench.sh: DEPTH 100) */
+const engine_post_t ENSEMBLE_POST = {ens_post_reset, ens_post_run, CT_ENSEMBLE_POST_PM};   /* (DEPTH 100:
+                                                                                             * voice/cost_tables.h) */

@@ -14,6 +14,7 @@
  * The other six stack on top (in this order): FILTER SWEEP LP, FILTER SWEEP HP, LOFI RADIO, BITCRUSH, GATE CHOP,
  * SIDECHAIN PUMP. Chop and pump count from their engage (the layer above can engage on a step). */
 #include "fx.h"
+#include "../voice/cost_tables.h"
 #include "fx_dsp.h"
 #include "../voice/svf.h"
 
@@ -110,7 +111,7 @@ static uint32_t pick(float a, uint32_t n)
 }
 
 /* ---- the capture ----------------------------------------------------------------------------------------------- */
-static void cap_put(fxp_t *p, float l, float r)
+GRV_INLINE void cap_put(fxp_t *p, float l, float r)
 {
     pin_t *s = PS(p);
     if (s->D == 1u) {
@@ -131,7 +132,7 @@ static void cap_put(fxp_t *p, float l, float r)
 
 /* the capture at time tau (frames since the engage, fractional); 0 if it is not captured yet (then the caller
  * plays the live input, which is what it would hold) */
-static int cap_get(const fxp_t *p, float tau, float *l, float *r)
+GRV_INLINE int cap_get(const fxp_t *p, float tau, float *l, float *r)
 {
     const pin_t *s = PS(p);
     float q = s->D == 1u ? tau : (tau - 0.5f * (float)(s->D - 1u)) * s->iD, fr, la, ra, lb, rb;
@@ -149,7 +150,7 @@ static int cap_get(const fxp_t *p, float tau, float *l, float *r)
     *r = ra + fr * (rb - ra);
     return 1;
 }
-static void cap_or(const fxp_t *p, float tau, float xl, float xr, float *l, float *r)
+GRV_INLINE void cap_or(const fxp_t *p, float tau, float xl, float xr, float *l, float *r)
 {
     if (!cap_get(p, tau, l, r))
         *l = xl, *r = xr;
@@ -248,7 +249,7 @@ static void start_buffer(fxp_t *p, uint32_t id, float sp)
 
 /* the granular shifter: two heads 1024 frames apart in delay, sin^2 windows; r the speed (0.5: an octave down) */
 #define SHW 1024.0f
-static void shifter(fxp_t *p, float r, float xl, float xr, float *ol, float *orr)
+GRV_INLINE void shifter(fxp_t *p, float r, float xl, float xr, float *ol, float *orr)
 {
     pin_t *s = PS(p);
     float ph = s->sh, ph2 = ph + 0.5f, c, w1, w2, al, ar, bl, br;
@@ -266,11 +267,10 @@ static void shifter(fxp_t *p, float r, float xl, float xr, float *ol, float *orr
         s->sh -= 1.0f;
 }
 
-/* one frame of the capture FX: x in, the wet out */
-static void buffer_fx(fxp_t *p, float sp, float xl, float xr, float *yl, float *yr)
+/* one frame of the capture FX: x in, the wet out. id: s->bfx (a constant in the one-FX loops: its switch folds) */
+GRV_INLINE void buffer_fx_id(fxp_t *p, uint32_t id, float sp, float xl, float xr, float *yl, float *yr)
 {
     pin_t *s = PS(p);
-    uint32_t id = (uint32_t)s->bfx;
     float t = (float)s->t, L = s->L, F = s->F, a = p->ra[id], b = p->rb[id], ml, mr, ol, orr, w;
     *yl = xl, *yr = xr;
     switch (id) {
@@ -444,10 +444,34 @@ static void buffer_fx(fxp_t *p, float sp, float xl, float xr, float *yl, float *
     }
 }
 
-static inline void mixin(float *l, float *r, float g, float wl, float wr)
+static void buffer_fx(fxp_t *p, float sp, float xl, float xr, float *yl, float *yr)
+{
+    buffer_fx_id(p, (uint32_t)PS(p)->bfx, sp, xl, xr, yl, yr);
+}
+
+GRV_INLINE void mixin(float *l, float *r, float g, float wl, float wr)
 {
     *l += g * (wl - *l);
     *r += g * (wr - *r);
+}
+
+/* the frames of one held capture FX (fxp_process's loop with only its parts: its fade in, the capture, the FX) */
+GRV_INLINE void one_fx(fxp_t *p, const uint32_t id, float *l, float *r, uint32_t n, float sp)
+{
+    pin_t *s = PS(p);
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float xl = l[i], xr = r[i], yl, yr;
+        if (s->g[id] < 1.0f)
+            s->g[id] = fm_minf(1.0f, s->g[id] + FADE);
+        if (!s->wlim || s->t < s->wlim)
+            cap_put(p, xl, xr);
+        buffer_fx_id(p, id, sp, xl, xr, &yl, &yr);
+        mixin(&xl, &xr, s->g[id], yl, yr);
+        s->t++;
+        l[i] = xl;
+        r[i] = xr;
+    }
 }
 
 void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
@@ -488,7 +512,25 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
         if (!act)
             return;
     }
-    {
+    if (s->bfx >= 0 && p->cap && act == 1u << (uint32_t)s->bfx && (s->held & act) && s->bpend < 0) {
+        /* one capture FX held, nothing else sounding (a punch-in's usual block): its own loop, its switch folded
+         * (one_fx); the same frames as the loop below (which holds CHOP's and PUMP's gains at 1 while they rest) */
+        s->gate = 1.0f;
+        s->pump = 1.0f;
+        switch ((uint32_t)s->bfx) {
+        case FXP_STUTTER: one_fx(p, FXP_STUTTER, l, r, n, sp); break;
+        case FXP_TAPESTOP: one_fx(p, FXP_TAPESTOP, l, r, n, sp); break;
+        case FXP_BRAKE: one_fx(p, FXP_BRAKE, l, r, n, sp); break;
+        case FXP_PITCHDROP: one_fx(p, FXP_PITCHDROP, l, r, n, sp); break;
+        case FXP_FREEZE: one_fx(p, FXP_FREEZE, l, r, n, sp); break;
+        case FXP_REVERSE: one_fx(p, FXP_REVERSE, l, r, n, sp); break;
+        case FXP_OCTDOWN: one_fx(p, FXP_OCTDOWN, l, r, n, sp); break;
+        case FXP_WOBBLE: one_fx(p, FXP_WOBBLE, l, r, n, sp); break;
+        case FXP_HALFTIME: one_fx(p, FXP_HALFTIME, l, r, n, sp); break;
+        case FXP_ROLL: one_fx(p, FXP_ROLL, l, r, n, sp); break;
+        default: one_fx(p, (uint32_t)s->bfx, l, r, n, sp); break;
+        }
+    } else {
         /* the stacking FX's per-block values */
         float rc = 600.0f * fm_exp2f(2.0f * p->ra[FXP_RADIO]), rdr = 1.0f + 8.0f * p->rb[FXP_RADIO];
         float rch = fxu_lpc(0.5f * rc, SR), rcl = fxu_lpc(2.5f * rc, SR);
@@ -612,7 +654,7 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
 }
 
 /* the CPU meter: each one's while it sounds (per mille of a core a block, the bench: fx.h) */
-static const uint8_t COST_PM[FXP_COUNT] = {50, 35, 54, 56, 15, 31, 24, 76, 60, 55, 29, 24, 85, 42, 63, 39};
+static const uint8_t COST_PM[FXP_COUNT] = CT_FXP_COST_PM;   /* (voice/cost_tables.h: the on-device bench) */
 uint32_t fxp_cost_pm(const fxp_t *p)
 {
     uint32_t m = fxp_sounding(p), c = 0, k;

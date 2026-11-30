@@ -27,6 +27,7 @@
  * diffusion), PLATE (dense, bright, a little movement), HALL (long lines, more movement). SIZE glides the lengths.
  * Lines are 16-bit (+-4 full scale, truncated toward zero: a tail ends in silence). */
 #include "fx.h"
+#include "../voice/cost_tables.h"
 #include "fx_dsp.h"
 
 #define SR GROOVE_SR
@@ -483,9 +484,10 @@ void fxr_process(fxr_t *v, float *l, float *r, uint32_t n)
 }
 
 /* the CPU meter (per mille of a core a block, the bench: fx.h) */
-uint32_t fxd_cost_pm(const fxd_t *d) { return d->p[DLY_LOFI] > 0.5f ? 30u : 23u; }
+/* (voice/cost_tables.h: the on-device bench, tools/calibrate.py) */
+uint32_t fxd_cost_pm(const fxd_t *d) { return d->p[DLY_LOFI] > 0.5f ? CT_FXD_LOFI_PM : CT_FXD_COST_PM; }
 uint32_t fxr_cost_pm(const fxr_t *v)
 {
     (void)v;
-    return 31u;
+    return CT_FXR_COST_PM;
 }

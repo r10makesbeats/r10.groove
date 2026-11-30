@@ -98,6 +98,8 @@ typedef struct {
 enum { VPOOL_LO_L, VPOOL_LO_R, VPOOL_LO_SA, VPOOL_LO_SB = VPOOL_LO_SA + 2, VPOOL_LO_N = VPOOL_LO_SB + 2 };
 typedef struct {
     uint32_t mask;                    /* a bit per voice (GROOVE_VOICES <= 32) */
+    uint32_t busy;                    /* the voices that may sound or fade (a superset: set at a note-on, worked out
+                                       * again each tick): the render walks mask & busy only */
     uint32_t tick, vage, steals, pm;  /* pm: its voices' estimate at its last tick, per mille */
     float tmp[GROOVE_CTL];
     float lo[VPOOL_LO_N][VPOOL_LO];   /* a CLEAN set's sum at its rate: left (mono), right, send A, send B (L R) */
@@ -147,6 +149,7 @@ extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
 /* a voice's cost at 22 and 11 kHz by engine, % of its full-rate cost (the bench: the engine and the chain at that
  * rate, the set's interpolator shared out); vpool_voice_pm counts it, at the rate the note would take */
 extern const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES];
+extern const uint8_t VPOOL_SET_PM[ENGINE_RATES];   /* a track's lowered set (its interpolators), per rate */
 uint32_t vpool_voice_pm(const seq_t *s, uint32_t track, uint32_t lane, uint32_t engine);
 /* the rate a note on the lane takes (rsh, engines/engine.h) and whether it is GRIT: its RATE / GRIT (base or lock),
  * GLOBAL the project's (seq/project.h project_lofi_t) */

@@ -16,6 +16,8 @@
 #define APP_SYSEX                        /* app_sysex: r10.groove's own frames F0 7D 52 47 (core/remote.h, docs/REMOTE.md) */
 #define APP_LOOP                         /* app_loop: their answers, the telemetry and the bench's rows (main loop) */
 #define APP_REDRAW                       /* app_redraw: the screen mirror (fm1.toml mirror) lost a part: draw it all */
+#define APP_DIM_LEVELS                   /* plat_dim_ns: the dim layer's pulse set by the app (app_ui_init: the
+                                          * middle level then keeps fm1-base's 1 frame in 8; docs/DESIGN.md § Controls) */
 
 /* the store: the app's objects, the panel calibration (the platform's) and Bluetooth's address and pairing (own
  * stack), and their flash offsets (never below 0x4000: the boot area) */

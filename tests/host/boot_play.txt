@@ -1,5 +1,7 @@
 # Boot, PLAY the starter beat, render, stop, tempo, save (tools/test.sh runs it: build/host/r10.groove_host SCRIPT OUTDIR)
 wait 600
+# the dim layer is the app's pulse (glow 1's width), so the middle level keeps 1 frame in 8 (docs/DESIGN.md § Controls)
+expect dim_ns 1600
 expect playing 0
 expect step -1
 expect bpm 120

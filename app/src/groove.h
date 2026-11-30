@@ -5,6 +5,26 @@
 #pragma once
 #include <stdint.h>
 
+/* The render's hottest loops run from RAM on the FM-1 (docs/DESIGN.md § CPU budget, "RAM code"): fm1-base's
+ * PLAT_RAM_CODE section (.app_ram, 32 KB shared with the platform's), out of the flash cache's misses. Such a function
+ * may call only RAM code (the build checks it: fm1-base tools/ramcode.py), so it calls nothing but GRV_INLINE helpers
+ * and plain arithmetic (no struct copies: memcpy; no 64-bit divides); flash code calls it through GRV_FAR (a direct
+ * call does not reach RAM). On the host both are plain. GRV_INLINE: a helper the compiler must not keep out of line
+ * (a loop's per-sample call costs the in-order core its registers; RAM code may not call it at all). */
+#if defined(__PI32V2__) || defined(__pi32v2__)
+#define GRV_RAM __attribute__((section(".app_ram"), noinline))
+static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
+{
+    void *volatile held = fn;         /* read back from memory: the compiler no longer knows the target */
+    return held;
+}
+#define GRV_FAR(fn) ((__typeof__(&(fn)))grv_far_ptr((void *)&(fn)))
+#else
+#define GRV_RAM
+#define GRV_FAR(fn) (&(fn))
+#endif
+#define GRV_INLINE static inline __attribute__((always_inline))
+
 #define GROOVE_SR 44117.647f          /* the FM-1's real output rate (fm1-base's I2S clock), Hz */
 #define GROOVE_BLOCK 256u             /* frames per render block (app.h APP_BLOCK): 5.8 ms */
 #define GROOVE_TRACKS 8u              /* tracks per project */

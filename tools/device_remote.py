@@ -83,81 +83,26 @@ def nums(text):
 
 
 def governor():
-    """the estimate's tables as the firmware holds them (per mille of a core): parsed from the sources"""
-    pool = src("app/src/voice/pool.c")
+    """the estimate's tables as the firmware holds them (per mille of a core): the generated header
+    (app/src/voice/cost_tables.h, tools/calibrate.py), parsed"""
     g = {}
-    g["cost"] = nums(re.search(r"VPOOL_COST_PM\[ENG_COUNT\] = \{([^}]*)\}", pool).group(1))
-    g["keys"] = nums(re.search(r"KEYS_PM\[KEYS_MODELS\] = \{([^}]*)\}", pool).group(1))
-    g["str"] = nums(re.search(r"STR_PM\[2\] = \{([^}]*)\}", pool).group(1))
-    g["organ_low"] = int(re.search(r"ORGAN_LOW_PM (\d+)", pool).group(1))
-    g["choir"] = [int(re.search(r"CHOIR_PM_%s (\d+)" % k, pool).group(1)) for k in ("BASE", "SINGER")]
-    g["wt"] = {k: int(re.search(r"WT_PM_%s (\d+)" % k, pool).group(1)) for k in ("BASE", "OSC", "MIRROR", "SUB")}
-    g["filter"] = int(re.search(r"VPOOL_FILTER_PM (\d+)", pool).group(1))
-    rate = re.search(r"VPOOL_RATE_PCT\[ENG_COUNT\]\[ENGINE_RATES\] = \{(.*?)\};", pool, re.S).group(1)
-    g["rate"] = [nums(x) for x in re.findall(r"\{([^{}]*)\}", rate)]
-    ins = src("app/src/fx/fx_insert.c")
-    cost = re.search(r"COST_PM\[2\]\[FX_INSERT_COUNT\] = \{(.*?)\};", ins, re.S).group(1)
-    g["ins"] = [nums(re.sub(r"/\*.*?\*/", "", x)) for x in re.findall(r"\{([^{}]*)\}", cost)]
-    g["pin"] = nums(re.search(r"COST_PM\[FXP_COUNT\] = \{([^}]*)\}", src("app/src/fx/fx_punch.c")).group(1))
-    snd = src("app/src/fx/fx_send.c")
-    m = re.search(r"DLY_LOFI\] > 0\.5f \? (\d+)u : (\d+)u", snd)
-    g["delay"] = (int(m.group(2)), int(m.group(1)))
-    g["reverb"] = int(re.search(r"fxr_cost_pm.*?return (\d+)u", snd, re.S).group(1))
-    mst = src("app/src/fx/fx_master.c")
-    m = re.search(r"return (\d+)u \+ \(uint32_t\).*?\* (\d+)u", mst, re.S)
-    g["master"] = (int(m.group(1)), int(m.group(2)))
-    g["post"] = {"ORGAN": int(re.search(r"ORGAN_POST = \{[^}]*?(\d+)u\}", src("app/src/engines/organ.c")).group(1)),
-                 "ENSEMBLE": int(re.search(r"ENSEMBLE_POST = \{[^}]*?(\d+)u\}",
-                                           src("app/src/engines/ensemble.c")).group(1))}
-    g["base"] = int(re.search(r"MIX_BASE_PM (\d+)u", src("app/src/core/mix.h")).group(1))
+    for m in re.finditer(r"^#define CT_(\w+) (.*)$", src("app/src/voice/cost_tables.h"), re.M):
+        v = m.group(2).strip()
+        if v.startswith("{{"):
+            g[m.group(1)] = [nums(x) for x in re.findall(r"\{([^{}]*)\}", v)]
+        elif v.startswith("{"):
+            g[m.group(1)] = nums(v)
+        else:
+            g[m.group(1)] = int(nums(v)[0])
     return g
 
 
-FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"]
-PIN = ["STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE", "CHOP", "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
-       "PUMP", "OCTDOWN", "WOBBLE", "HALFTIME", "ROLL"]
-
-
 def estimate(g, w):
-    """the governor's figure for a bench row (its words), per mille; None where it has none"""
-    try:
-        if w[0] == "eng":
-            e, m, r = ENGINES.index(w[1]), int(w[2][1:]), {"r44": 0, "r22": 1, "r11": 2}[w[3]]
-            full = g["cost"][e]
-            if w[1] == "KEYS":
-                full = g["keys"][m]
-            elif w[1] == "STRINGS":
-                full = g["str"][m]
-            elif w[1] == "ORGAN":
-                full = g["cost"][e] if m else g["organ_low"]
-            elif w[1] == "CHOIR":           # (the variants: one singer, four)
-                full = g["choir"][0] + g["choir"][1] * (4 if m else 1)
-            elif w[1] == "WAVETABLE":       # (the default; UNISON 3, MIRROR, the sub)
-                wt = g["wt"]
-                full = wt["BASE"] + (3 * wt["MIRROR"] + wt["SUB"] if m else wt["OSC"])
-            if (w[1] == "VA" and m) or (w[1] == "FM2" and m):
-                full += g["filter"]     # (the variants with the filter on: the pool adds it)
-            return full * g["rate"][e][r] / 100.0 if r else float(full)
-        if w[0] == "fx":
-            t, st = FX.index(w[1]), w[3] == "st"
-            if w[1] == "EQ3":
-                return (3 if w[2] == "max" else 1) * (5 if st else 4)
-            return g["ins"][1 if st else 0][t]
-        if w[0] == "send":
-            return g["delay"][w[2] == "max"] if w[1] == "DELAY" else g["reverb"]
-        if w[0] == "master":
-            return g["master"][0] + (3 * g["master"][1] if w[1] == "max" else 0)
-        if w[0] == "pin":
-            return g["pin"][PIN.index(w[1])]
-        if w[0] == "post":
-            return g["post"][w[1]]
-        if w[0] == "mix":
-            return g["base"] + g["master"][0] + (8 * g["cost"][ENGINES.index("VA")] if w[1] == "8va" else 0)
-        if w[0] == "pool":
-            return g["base"]
-    except (ValueError, KeyError, IndexError):
-        return None
-    return None
+    """the governor's figure for a bench row (its words), per mille; None where it has none (tools/calibrate.py's
+    reading of the same tables)"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import calibrate
+    return calibrate.predict(g, w)
 
 
 def row_values(w):

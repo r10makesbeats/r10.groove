@@ -10,39 +10,39 @@
 #include "../engines/flute.h"
 #include "../engines/choir.h"
 #include "../engines/wavetable.h"
+#include "../engines/va.h"
+#include "../engines/fm2.h"
 #include "fastmath.h"
+#include "cost_tables.h"
 
 /* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: VA and FM2 hold a 4-note chord;
  * BASS has a string each; SUB 4 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
  * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
                                       4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1};
-const uint16_t VPOOL_COST_PM[ENG_COUNT] = {31, 44, 33, 28, 69, 44, 33, 0, 50, 42, 18, 21,
-                                           43, 62, 133, 46};   /* the dearest model:
-                                                * STRINGS plucked, KEYS reed, ORGAN with a drawbar above 2' out, SUB
-                                                * with all on re-struck (a lone voice: its track's share in it),
-                                                * CHOIR four singers, WAVETABLE three in unison with MIRROR and the
-                                                * sub, TEXTURE (one voice: its track's share in it) */
-/* the models' own (tools/bench.sh, docs/DESIGN.md § CPU budget): KEYS by KEYS_MODEL, STRINGS by STR_MODE, ORGAN by
- * its top drawbar (up to 2': the recurrence stops at harmonic 8 of f / 2) */
-static const uint8_t KEYS_PM[KEYS_MODELS] = {27, 33, 31, 20};   /* TINE REED CLAV TOY */
-static const uint8_t STR_PM[2] = {51, 69};                      /* BOWED PLUCKED */
-#define ORGAN_LOW_PM 27u                                        /* no 1 3/5', 1 1/3' or 1' out */
-#define CHOIR_PM_BASE 46u                                       /* CHOIR: + CHOIR_PM_SINGER a singer (SIZE) */
-#define CHOIR_PM_SINGER 4u
-#define WT_PM_BASE 13u                                          /* WAVETABLE: + an oscillator's (UNISON), MIRROR's */
-#define WT_PM_OSC 18u                                           /* (warped: two reads), + the sub's */
-#define WT_PM_MIRROR 37u
-#define WT_PM_SUB 9u
+const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest model (voice/cost_tables.h, measured on
+                                                * the FM-1: tools/calibrate.py): STRINGS plucked, KEYS reed, ORGAN with
+                                                * a drawbar above 2' out, SUB with all on re-struck (a lone voice: its
+                                                * track's share in it), CHOIR four singers, WAVETABLE three in unison with
+                                                * MIRROR and the sub, TEXTURE (one voice: its track's share in it) */
+/* the models' own (the on-device bench's rows, docs/DESIGN.md § CPU budget): KIT by the sound's MODEL, KEYS by
+ * KEYS_MODEL, STRINGS by STR_MODE, ORGAN by its top drawbar (up to 2': the recurrence stops at harmonic 8 of f / 2),
+ * VA and FM2 lean (VA two saws, no sync, sub or noise; FM2 no feedback, a sine modulator) or not, SUB in POLY */
+static const uint8_t KIT_PM[DRUM_COUNT] = CT_KIT_PM;
+static const uint8_t KEYS_PM[KEYS_MODELS] = CT_KEYS_PM;        /* TINE REED CLAV TOY */
+static const uint8_t STR_PM[2] = CT_STR_PM;                    /* BOWED PLUCKED */
+#define ORGAN_LOW_PM CT_ORGAN_LOW_PM                           /* no 1 3/5', 1 1/3' or 1' out */
+#define CHOIR_PM_BASE CT_CHOIR_PM_BASE                         /* CHOIR: + CHOIR_PM_SINGER a singer (SIZE) */
+#define CHOIR_PM_SINGER CT_CHOIR_PM_SINGER
+#define WT_PM_BASE CT_WT_PM_BASE                               /* WAVETABLE: + an oscillator's (UNISON), MIRROR's */
+#define WT_PM_OSC CT_WT_PM_OSC                                 /* (warped: two reads), + the sub's */
+#define WT_PM_MIRROR CT_WT_PM_MIRROR
+#define WT_PM_SUB CT_WT_PM_SUB
 
-/* a voice's cost at 22 / 11 kHz, % of its full rate's, by engine (tools/bench.sh, docs/DESIGN.md § CPU budget: the
- * engine and the chain at the rate, the set's interpolator shared out; STRINGS and KEYS by their dearest model's) */
-const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES] = {
-    {100, 67, 45}, {100, 73, 57}, {100, 69, 46}, {100, 76, 56}, {100, 66, 47}, {100, 68, 51}, {100, 74, 56},
-    {100, 100, 100}, {100, 87, 75}, {100, 65, 41}, {100, 75, 54}, {100, 81, 62},
-    {100, 70, 52}, {100, 67, 50}, {100, 55, 32}, {100, 85, 72}};   /* (FLUTE, CHOIR, WAVETABLE: its dearest,
-                                                                   * TEXTURE) */   /* (VA: GRIT's, a hair over
-                                                                                        * CLEAN's) */
+/* a voice's cost at 22 / 11 kHz, % of its full rate's, by engine (the bench's marginal voice at each rate); and a
+ * track's lowered set's own (its interpolators), per mille a tick's block, once a track and rate with CLEAN voices */
+const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES] = CT_VPOOL_RATE_PCT;
+const uint8_t VPOOL_SET_PM[ENGINE_RATES] = CT_VPOOL_SET_PM;
 
 uint32_t vpool_rate(const seq_t *s, uint32_t t, uint32_t lane, uint32_t *grit)
 {
@@ -83,6 +83,22 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
         return WT_PM_BASE + (uint32_t)u * (mir ? WT_PM_MIRROR : WT_PM_OSC)
                + (seq_value(s, t, lane, PID_ENGINE + WT_SUB) > 0 ? WT_PM_SUB : 0u);
     }
+    if (engine == ENG_KIT) {
+        m = seq_value(s, t, lane, KP_MODEL);
+        return m >= 0 && m < (int32_t)DRUM_COUNT ? KIT_PM[m] : VPOOL_COST_PM[ENG_KIT];
+    }
+    if (engine == ENG_VA)
+        return seq_value(s, t, lane, PID_ENGINE + VA_WAVE1) == VA_SAW && seq_value(s, t, lane, PID_ENGINE + VA_WAVE2) == VA_SAW
+                       && seq_value(s, t, lane, PID_ENGINE + VA_SYNC) == 0 && seq_value(s, t, lane, PID_ENGINE + VA_SUB) == 0
+                       && seq_value(s, t, lane, PID_ENGINE + VA_NOISE) == 0
+                   ? CT_VA_LEAN_PM
+                   : VPOOL_COST_PM[ENG_VA];
+    if (engine == ENG_FM2)
+        return seq_value(s, t, lane, PID_ENGINE + FM2_FEEDBK) == 0 && seq_value(s, t, lane, PID_ENGINE + FM2_MWAVE) == FM2_SINE
+                   ? CT_FM2_LEAN_PM
+                   : VPOOL_COST_PM[ENG_FM2];
+    if (engine == ENG_SUB && seq_value(s, t, lane, PID_ENGINE + SUB_MODE) == SUB_POLY)
+        return CT_SUB_POLY_PM;
     if (engine == ENG_ORGAN)
         return seq_value(s, t, lane, PID_ENGINE + ORGAN_DB135) > 0 || seq_value(s, t, lane, PID_ENGINE + ORGAN_DB113) > 0
                        || seq_value(s, t, lane, PID_ENGINE + ORGAN_DB1) > 0
@@ -95,7 +111,7 @@ uint32_t vpool_voice_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
 {
     return rate_pm(full_pm(s, t, lane, engine), engine, vpool_rate(s, t, lane, 0));
 }
-#define VPOOL_FILTER_PM 28u
+#define VPOOL_FILTER_PM CT_VPOOL_FILTER_PM
 #define TAIL_K 0.9955f
 #define VPOOL_ALL ((1u << GROOVE_VOICES) - 1u)   /* every voice's bit (a group's mask is 32 bits) */
 typedef char grv_vpool_mask_fits[GROOVE_VOICES < 32u ? 1 : -1];                /* a stolen voice's tail: about 5 ms */
@@ -210,6 +226,10 @@ static void lfo_tick(vpool_t *p, uint32_t gi)
         int have_sel = 0;
         if (p->grp[t] != gi)          /* the other group's track (its core runs its LFOs) */
             continue;
+        if (!p->seq->nact[t] && !p->mod[t][0].on && !p->mod[t][1].on && !p->mod[t][2].on
+            && !P->trk[t].p[PID_LFO1 + CH_DEPTH] && !P->trk[t].p[PID_LFO1 + 8u + CH_DEPTH]
+            && !P->trk[t].p[PID_LFO1 + 16u + CH_DEPTH])
+            continue;                 /* every depth 0 (no lock, no LFO on another's): all three off, as below */
         for (k = 0; k < VPOOL_LFOS; k++) {
             uint32_t b = PID_LFO1 + 8u * k, shape, sync, mode;
             int32_t dest;
@@ -333,7 +353,7 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, i
 static void tick_all(vpool_t *p, uint32_t gi)
 {
     vc_grp_t *G = &p->g[gi];
-    uint32_t i, t, act = 0, pm = 0;
+    uint32_t i, t, act = 0, pm = 0, mk, sets = 0;
     G->tick++;                        /* (the lanes' cache is stamped with it: 0 never matches; both groups count
                                        * the same ticks, so a lane that changes group keeps a stamp that cannot match) */
     if (!G->tick)
@@ -342,18 +362,27 @@ static void tick_all(vpool_t *p, uint32_t gi)
     for (t = 0; t < GROOVE_TRACKS; t++)
         if (p->grp[t] == gi)
             p->trk_pm[t] = 0;
-    for (i = 0; i < GROOVE_VOICES; i++) {
+    for (i = 0, mk = G->mask & G->busy, G->busy = 0; mk; i++, mk >>= 1) {   /* (the group's voices that may sound) */
         vc_voice_t *v = &p->v[i];
         uint32_t c;
-        if (!(G->mask >> i & 1u) || !v->on)
+        if (!(mk & 1u))
+            continue;
+        if (v->tl != 0.0f || v->tr != 0.0f)
+            G->busy |= 1u << i;
+        if (!v->on)
             continue;
         if ((v->aenv.stage == ENV_IDLE || (v->choke && v->chk <= 0.0f)) && v->amp < 1e-6f) {   /* silent */
             v->on = 0;
             continue;
         }
+        G->busy |= 1u << i;
         control(p, G->tick, v, GROOVE_CTL, 0);
         act++;
         c = v->cpm + (v->fbyp ? 0u : rate_pm(VPOOL_FILTER_PM, v->engine, v->rsh));
+        if (v->rsh && !v->grit && !(sets >> (2u * (v->track & 7u) + v->rsh - 1u) & 1u)) {
+            sets |= 1u << (2u * (v->track & 7u) + v->rsh - 1u);   /* (the set's interpolators: once a track and rate) */
+            c += VPOOL_SET_PM[v->rsh < ENGINE_RATES ? v->rsh : 0u];
+        }
         pm += c;
         p->trk_pm[v->track & 7u] += c;
     }
@@ -387,6 +416,7 @@ void vpool_init(vpool_t *p, const seq_t *s)
         b[i] = 0;
     p->seq = s;
     p->g[0].mask = VPOOL_ALL;   /* one group: every voice */
+    p->g[0].busy = p->g[1].busy = VPOOL_ALL;
     for (i = 0; i < GROOVE_TRACKS; i++)
         for (k = 0; k < VPOOL_LFOS; k++)
             lfo_init(&p->lfo[i][k], 0x9E3779B9u * (i * VPOOL_LFOS + k + 1u));
@@ -564,6 +594,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     v->tl = tl;
     v->tr = tr;
     v->on = 1;
+    G->busy |= 1u << pick;
     v->gate = 1;
     v->track = (uint8_t)t;
     v->lane = (uint8_t)lane;
@@ -585,7 +616,10 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->rsh = (uint8_t)(sh < ENGINE_RATES ? sh : 0u);
         v->grit = (uint8_t)g;
     }
-    v->cpm = (uint8_t)rate_pm(full_pm(p->seq, t, lane, engine), engine, v->rsh);
+    {
+        uint32_t c = rate_pm(full_pm(p->seq, t, lane, engine), engine, v->rsh);
+        v->cpm = (uint8_t)(c > 255u ? 255u : c);
+    }
     v->age = ++G->vage;
     lfo_retrig(p, t);
     p->lc[lane % GROOVE_LANES].stamp = 0;   /* the trig's locks: read again */
@@ -651,6 +685,86 @@ static void bus_sends(vpool_bus_t *b)
     b->sends = 1;
 }
 
+/* ---------------------------------------------------------- RAM code --- */
+/* The chain's per-frame loops (groove.h GRV_RAM: from RAM on the FM-1, out of the flash cache's way): the filter, and
+ * a voice's gains into its track. State in locals, fields copied one by one (a struct copy is a memcpy call, which
+ * RAM code may not make); the same arithmetic as before, frame for frame */
+GRV_INLINE void svf_loop(svf_coef_t *cc, const svf_coef_t *dc, svf_t *ff, float *x, uint32_t n, const uint32_t type)
+{
+    svf_coef_t c;
+    svf_t f;
+    float d1 = dc->a1, d2 = dc->a2, d3 = dc->a3, dk = dc->k;
+    uint32_t i;
+    c.a1 = cc->a1, c.a2 = cc->a2, c.a3 = cc->a3, c.k = cc->k;
+    f.ic1 = ff->ic1, f.ic2 = ff->ic2;
+    for (i = 0; i < n; i++) {
+        c.a1 += d1;
+        c.a2 += d2;
+        c.a3 += d3;
+        c.k += dk;
+        x[i] = svf_tick(&f, &c, x[i], type);
+    }
+    cc->a1 = c.a1, cc->a2 = c.a2, cc->a3 = c.a3, cc->k = c.k;
+    ff->ic1 = f.ic1, ff->ic2 = f.ic2;
+}
+
+GRV_RAM static void svf_run(svf_coef_t *c, const svf_coef_t *dc, svf_t *f, float *x, uint32_t n, uint32_t type)
+{
+    if (type == SVF_LP)               /* (a loop a type: no choice a frame) */
+        svf_loop(c, dc, f, x, n, SVF_LP);
+    else if (type == SVF_BP)
+        svf_loop(c, dc, f, x, n, SVF_BP);
+    else
+        svf_loop(c, dc, f, x, n, type);
+}
+
+/* a centred voice into a mono track: o += x * g (g ramping by dg), plus its stolen tail t (decaying by tk) */
+GRV_RAM static void add_mono(float *o, const float *x, uint32_t n, float *gp, float dg, float *tp, float tk)
+{
+    float g = *gp, t = *tp;
+    uint32_t i;
+    if (t == 0.0f) {
+        for (i = 0; i < n; i++) {
+            g += dg;
+            o[i] += x[i] * g;
+        }
+    } else {
+        for (i = 0; i < n; i++) {
+            g += dg;
+            o[i] += x[i] * g + t;
+            t *= tk;
+        }
+    }
+    *gp = g, *tp = t;
+}
+
+/* .. into a stereo track: each side its gain and tail */
+GRV_RAM static void add_stereo(float *ol, float *orr, const float *x, uint32_t n, float *glp, float dl, float *grp,
+                               float dr, float *tlp, float *trp, float tk)
+{
+    float gl = *glp, gr = *grp, tl = *tlp, tr = *trp;
+    uint32_t i;
+    if (tl == 0.0f && tr == 0.0f) {
+        for (i = 0; i < n; i++) {
+            gl += dl;
+            gr += dr;
+            ol[i] += x[i] * gl;
+            orr[i] += x[i] * gr;
+        }
+    } else {
+        for (i = 0; i < n; i++) {
+            gl += dl;
+            gr += dr;
+            ol[i] += x[i] * gl + tl;
+            orr[i] += x[i] * gr + tr;
+            tl *= tk;
+            tr *= tk;
+        }
+    }
+    *glp = gl, *grp = gr, *tlp = tl, *trp = tr;
+}
+
+/* the voice's frames to the full-rate track */
 /* the engine's n frames (at the voice's rate) into x, then the filter: 0 once the engine has ended */
 static int voice_src(float *x, vc_voice_t *v, uint32_t n)
 {
@@ -661,19 +775,9 @@ static int voice_src(float *x, vc_voice_t *v, uint32_t n)
     alive = engine_ops(v->engine)->render(v->st, x, n);
     v->xin = x[n - 1u];
     if (!v->fbyp) {
-        svf_coef_t c = v->c;
-        svf_t f = v->f;
-        uint32_t type = v->ftype;
-        for (i = 0; i < n; i++) {
-            c.a1 += v->dc.a1;
-            c.a2 += v->dc.a2;
-            c.a3 += v->dc.a3;
-            c.k += v->dc.k;
-            x[i] = svf_tick(&f, &c, x[i], type);
-        }
-        v->c = c;
-        v->f.ic1 = fm_flush(f.ic1);
-        v->f.ic2 = fm_flush(f.ic2);
+        GRV_FAR(svf_run)(&v->c, &v->dc, &v->f, x, n, v->ftype);
+        v->f.ic1 = fm_flush(v->f.ic1);
+        v->f.ic2 = fm_flush(v->f.ic2);
     }
     return alive;
 }
@@ -716,36 +820,11 @@ static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t fro
         float sl0 = gl0, sr0 = gr0;
         if (!orr) {                   /* a mono track: the voice is centred (gl = gr) */
             tl = 0.5f * (tl + tr);
-            if (tl == 0.0f) {
-                for (i = 0; i < n; i++) {
-                    gl0 += dl;
-                    ol[i] += x[i] * gl0;
-                }
-            } else {
-                for (i = 0; i < n; i++) {
-                    gl0 += dl;
-                    ol[i] += x[i] * gl0 + tl;
-                    tl *= TAIL_K;
-                }
-            }
+            GRV_FAR(add_mono)(ol, x, n, &gl0, dl, &tl, TAIL_K);
             gr0 = gl0;
             tr = tl;
-        } else if (tl == 0.0f && tr == 0.0f) {
-            for (i = 0; i < n; i++) {
-                gl0 += dl;
-                gr0 += dr;
-                ol[i] += x[i] * gl0;
-                orr[i] += x[i] * gr0;
-            }
         } else {
-            for (i = 0; i < n; i++) {
-                gl0 += dl;
-                gr0 += dr;
-                ol[i] += x[i] * gl0 + tl;
-                orr[i] += x[i] * gr0 + tr;
-                tl *= TAIL_K;
-                tr *= TAIL_K;
-            }
+            GRV_FAR(add_stereo)(ol, orr, x, n, &gl0, dl, &gr0, dr, &tl, &tr, TAIL_K);
         }
         if ((v->sa > 0.0f || v->sb > 0.0f) && b->sa[0] && !(vq & VQ_NOSEND)) {   /* a kit sound's own sends: after
                                                                                      * its level and pan */
@@ -925,16 +1004,15 @@ static const float UPB[VPOOL_UPB / 2u] = {0.024707241f, -0.126939788f, 0.6022325
 
 /* 2x: n inputs x into 2n outputs y (written), the history h (its last 2M inputs) kept. Output 2j is the input M
  * frames back, 2j + 1 the halfway point between it and the next */
-static void up2_a(float *h, const float *x, uint32_t n, float *y)
+GRV_RAM static void up2_a(float *h, const float *x, uint32_t n, float *y)
 {
     float w[VPOOL_UPA + VPOOL_LO];
     uint32_t i, j;
     for (i = 0; i < VPOOL_UPA; i++)
         w[i] = h[i];
-    for (i = 0; i < n; i++)
-        w[VPOOL_UPA + i] = x[i];
-    for (j = 0; j < n; j++) {
+    for (j = 0; j < n; j++) {         /* (each input stored as the frame that first needs it comes) */
         const float *q = w + j + 1u;
+        w[VPOOL_UPA + j] = x[j];
         y[2u * j] = q[7];
         y[2u * j + 1u] = UPA[0] * (q[0] + q[15]) + UPA[1] * (q[1] + q[14]) + UPA[2] * (q[2] + q[13])
                          + UPA[3] * (q[3] + q[12]) + UPA[4] * (q[4] + q[11]) + UPA[5] * (q[5] + q[10])
@@ -944,16 +1022,15 @@ static void up2_a(float *h, const float *x, uint32_t n, float *y)
         h[i] = w[n + i];
 }
 
-static void up2_b(float *h, const float *x, uint32_t n, float *y)
+GRV_RAM static void up2_b(float *h, const float *x, uint32_t n, float *y)
 {
     float w[VPOOL_UPB + VPOOL_LO];
     uint32_t i, j;
     for (i = 0; i < VPOOL_UPB; i++)
         w[i] = h[i];
-    for (i = 0; i < n; i++)
-        w[VPOOL_UPB + i] = x[i];
     for (j = 0; j < n; j++) {
         const float *q = w + j + 1u;
+        w[VPOOL_UPB + j] = x[j];
         y[2u * j] = q[2];
         y[2u * j + 1u] = UPB[0] * (q[0] + q[5]) + UPB[1] * (q[1] + q[4]) + UPB[2] * (q[2] + q[3]);
     }
@@ -963,7 +1040,7 @@ static void up2_b(float *h, const float *x, uint32_t n, float *y)
 
 /* one channel of a set: its n frames at 2^sh lower back to the full rate, added into out (and into out2: a mono set
  * on a stereo track) */
-static void up_add(float *h, uint32_t sh, const float *x, uint32_t n, float *out, float *out2)
+GRV_RAM static void up_add(float *h, uint32_t sh, const float *x, uint32_t n, float *out, float *out2)
 {
     float y[GROOVE_CTL], m[VPOOL_LO];
     uint32_t i, k = n << sh;
@@ -1036,15 +1113,15 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
             render_lo(G->tmp, v, &d, k, vq_of(p, v));
     }
     r = bus_track(b, t, stereo);      /* (the right buffer once the track is stereo: a mono set adds there too) */
-    up_add(S->h, sh, G->lo[VPOOL_LO_L], k, b->x[t] + at, r && !stereo ? r + at : 0);
+    GRV_FAR(up_add)(S->h, sh, G->lo[VPOOL_LO_L], k, b->x[t] + at, r && !stereo ? r + at : 0);
     if (stereo)                       /* (stereo: X and r are there) */
-        up_add(X->h[0], sh, G->lo[VPOOL_LO_R], k, r + at, 0);
+        GRV_FAR(up_add)(X->h[0], sh, G->lo[VPOOL_LO_R], k, r + at, 0);
     if (sends) {
         bus_sends(b);
-        up_add(X->h[1], sh, G->lo[VPOOL_LO_SA], k, b->sa[0] + at, 0);
-        up_add(X->h[2], sh, G->lo[VPOOL_LO_SA + 1], k, b->sa[1] + at, 0);
-        up_add(X->h[3], sh, G->lo[VPOOL_LO_SB], k, b->sb[0] + at, 0);
-        up_add(X->h[4], sh, G->lo[VPOOL_LO_SB + 1], k, b->sb[1] + at, 0);
+        GRV_FAR(up_add)(X->h[1], sh, G->lo[VPOOL_LO_SA], k, b->sa[0] + at, 0);
+        GRV_FAR(up_add)(X->h[2], sh, G->lo[VPOOL_LO_SA + 1], k, b->sa[1] + at, 0);
+        GRV_FAR(up_add)(X->h[3], sh, G->lo[VPOOL_LO_SB], k, b->sb[0] + at, 0);
+        GRV_FAR(up_add)(X->h[4], sh, G->lo[VPOOL_LO_SB + 1], k, b->sb[1] + at, 0);
     }
     if (!has)
         S->live = count_down(S->live, k);
@@ -1058,13 +1135,14 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
 {
     vc_grp_t *G = &p->g[gi & 1u];
     while (n) {
-        uint32_t m = GROOVE_CTL - G->pos, i, t, low = 0;   /* low: a bit per track and lowered rate with CLEAN voices */
+        uint32_t m = GROOVE_CTL - G->pos, i, t, low = 0, mk;   /* low: a bit per track and lowered rate with CLEAN
+                                                                 * voices */
         if (m > n)
             m = n;
         ensure_tick(p, gi & 1u);
-        for (i = 0; i < GROOVE_VOICES; i++) {
+        for (i = 0, mk = G->mask & G->busy; mk; i++, mk >>= 1) {
             vc_voice_t *v = &p->v[i];
-            if (!(G->mask >> i & 1u))
+            if (!(mk & 1u))
                 continue;
             if (v->on && v->rsh && !v->grit)
                 low |= 1u << (2u * (v->track & 7u) + v->rsh - 1u);
@@ -1150,6 +1228,7 @@ int vpool_split(vpool_t *p, const uint8_t grp[GROOVE_TRACKS], const uint32_t nee
         if (v->on || v->tl != 0.0f || v->tr != 0.0f)
             p->g[p->grp[v->track & 7u]].mask |= 1u << i;
     }
+    A->busy = B->busy = A->mask | B->mask;   /* (the free voices join busy at their note-ons) */
     for (i = 0; i < GROOVE_VOICES; i++) {   /* the free ones: where this block's notes are, then in turn */
         uint32_t g;
         if ((A->mask | B->mask) >> i & 1u)
@@ -1177,6 +1256,7 @@ void vpool_unsplit(vpool_t *p)
         p->grp[i] = 0;
     p->g[0].mask = VPOOL_ALL;
     p->g[1].mask = 0;
+    p->g[0].busy |= p->g[1].busy;
     p->g[0].vage = p->g[0].vage > p->g[1].vage ? p->g[0].vage : p->g[1].vage;
 }
 

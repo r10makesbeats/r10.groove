@@ -3,6 +3,7 @@
 #include "fm2.h"
 #include "osc.h"
 #include "../seq/params.h"
+#include "../ram_math.h"   /* (after every header: this unit has RAM code) */
 
 typedef char fm2_fits[sizeof(fm2_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
 
@@ -103,7 +104,7 @@ static void fm2_off(void *vv)
 
 void fm2_control(void *vv, const engine_note_t *n) { fm2_targets((fm2_t *)vv, n, (float)GROOVE_CTL); }
 
-static int fm2_render(void *vv, float *out, uint32_t n)
+GRV_RAM static int fm2_render(void *vv, float *out, uint32_t n)   /* (RAM code: groove.h GRV_RAM) */
 {
     fm2_t *v = (fm2_t *)vv;
     float pc = v->pc, pm = v->pm, ic = v->ic, im = v->im, idx = v->idx, fb = v->fb, y1 = v->y1, y2 = v->y2;

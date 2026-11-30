@@ -303,12 +303,14 @@ static void test_images(void)
 /* the CPU estimate: a lowered voice at its rate's share */
 static void test_cost(void)
 {
-    uint32_t pm[3], k, i;
+    uint32_t pm[3], k, i, t0 = 0, va;
     for (k = 0; k < 3u; k++) {
         static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
         fx_reset();
         mset(2, PID_RATE, (int32_t)(TRATE_44 + k));
-        CHECK(vpool_voice_pm(&F_core.seq, 2, 2, ENG_KEYS) == (k ? (27u * VPOOL_RATE_PCT[ENG_KEYS][k] + 50u) / 100u : 27u));
+        if (!k)
+            t0 = vpool_voice_pm(&F_core.seq, 2, 2, ENG_KEYS);   /* (the tine's: voice/cost_tables.h) */
+        CHECK(t0 > 0u && vpool_voice_pm(&F_core.seq, 2, 2, ENG_KEYS) == (k ? (t0 * VPOOL_RATE_PCT[ENG_KEYS][k] + 50u) / 100u : t0));
         for (i = 0; i < 4u; i++)
             seq_live(&F_core.seq, 2, 2, 48u + 5u * i, 100);
         core_render(&F_core, L, R, GROOVE_BLOCK);
@@ -316,14 +318,15 @@ static void test_cost(void)
         pm[k] = vpool_cpu_pm(&F_core.vp);
     }
     printf("  rate: 4 KEYS voices estimated at %u / %u / %u per mille\n", pm[0], pm[1], pm[2]);
-    CHECK(pm[0] == 4u * 27u && pm[1] == 4u * ((27u * VPOOL_RATE_PCT[ENG_KEYS][1] + 50u) / 100u));
+    CHECK(pm[0] == 4u * t0 && pm[1] == 4u * ((t0 * VPOOL_RATE_PCT[ENG_KEYS][1] + 50u) / 100u) + VPOOL_SET_PM[1]);
     CHECK(pm[1] < pm[0] && pm[2] < pm[1]);
     /* the project's RATE reaches a track at GLOBAL; a lock plays that note at its own */
     fx_reset();
+    va = vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA);
     F_prj.lofi.rate = LR_11;
-    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) < VPOOL_COST_PM[ENG_VA] / 2u);
+    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) < va / 2u);
     mset(3, PID_RATE, TRATE_44);
-    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) == VPOOL_COST_PM[ENG_VA]);
+    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) == va);
 }
 
 /* a kit at 22 kHz CLEAN with a panned sound and sends, then GRIT, then back: finite, stereo, and silent at the end */

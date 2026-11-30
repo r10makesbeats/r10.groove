@@ -40,6 +40,8 @@ DIV = re.compile(r"= r\d+ / r\d+")
 # are the engines (through a pointer: not followed) and the FX (reported apart)
 REPORT = [
     ("chain", "voice chain (filter, amp, pan), a voice", ["vpool_render_grp"], 1, 0),
+    ("chain", "voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice", ["svf_run", "add_stereo",
+                                                                                          "up_add"], 0, 1),
     ("chain", "voice control tick (envelopes, targets), a voice", ["control"], 0, 0),
     ("engine", "KIT (every drum family's loop summed), a voice", ["kit_render"], 0, 1),
     ("engine", "BASS, a voice", ["bass_render"], 0, 1),
@@ -62,9 +64,12 @@ REPORT = [
     ("fx", "EQ3 kernel + COMP kernel (stereo)", ["fxk_eq_run", "fxk_comp_run"], 0, 1),
     ("fx", "DELAY bus", ["fxd_process"], 0, 1),
     ("fx", "REVERB bus", ["fxr_process"], 0, 1),
-    ("fx", "master (EQ, glue COMP, LIMITER)", ["fxm_process"], 0, 1),
+    ("fx", "master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)", ["limiter", "fxm_silent"],
+     0, 1),
     ("fx", "punch-ins (every one's loops summed)", ["fxp_process"], 0, 1),
     ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end"], 1, 0),
+    ("mix", "the mix's RAM loops (fader, sends, a return, a meter), a track", ["fader_ram", "sends_ram", "sum2_ram",
+                                                                                "peak1_ram"], 0, 1),
 ]
 
 

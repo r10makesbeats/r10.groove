@@ -84,7 +84,7 @@ static inline void fxu_put12x2(uint8_t *b, uint32_t i, float l, float r)
     p[1] = (uint8_t)(a >> 8 | (c & 0xFu) << 4);
     p[2] = (uint8_t)(c >> 4);
 }
-static inline void fxu_get12x2(const uint8_t *b, uint32_t i, float *l, float *r)
+GRV_INLINE void fxu_get12x2(const uint8_t *b, uint32_t i, float *l, float *r)
 {
     const uint8_t *p = b + 3u * i;
     int32_t a = (int32_t)(p[0] | (uint32_t)(p[1] & 0xFu) << 8), c = (int32_t)(p[1] >> 4 | (uint32_t)p[2] << 4);

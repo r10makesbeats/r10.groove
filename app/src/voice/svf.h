@@ -42,7 +42,7 @@ static inline void svf_coef(svf_coef_t *c, float hz, float k)
 }
 
 /* one sample through the filter; type: SVF_* */
-static inline float svf_tick(svf_t *f, const svf_coef_t *c, float x, uint32_t type)
+GRV_INLINE float svf_tick(svf_t *f, const svf_coef_t *c, float x, uint32_t type)
 {
     float v3 = x - f->ic2;
     float v1 = c->a1 * f->ic1 + c->a2 * v3;

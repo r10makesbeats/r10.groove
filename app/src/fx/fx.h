@@ -189,6 +189,8 @@ typedef struct {
     uint32_t dqt[64];                 /* a power of two above FXM_LOOK + 1, the index masked) */
     float lbox[FXM_LOOK];             /* .. and the averaging window */
     uint32_t li, dqh, dqn, lt;
+    uint32_t rest;                    /* a silent block left the chain as it was: the next silent one is skipped */
+    uint32_t ran;                     /* the last block ran (0: skipped at rest; fxm_cost_pm is then 0) */
 } fxm_t;
 void fxm_init(fxm_t *m, void *mem0, void *mem1, uint32_t bytes);   /* the two insert slots' memory */
 void fxm_set(fxm_t *m, uint32_t i, float v);

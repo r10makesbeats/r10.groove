@@ -104,7 +104,7 @@ static uint32_t benum(const engine_note_t *n, uint32_t i)
     return (uint32_t)params_clamp(&BRASS_PARAMS[i], n->get(n->ctx, PID_ENGINE + i));
 }
 
-static brass_slot_t *slot_of(const brass_voice_t *v)
+GRV_INLINE brass_slot_t *slot_of(const brass_voice_t *v)
 {
     if (!v->live || v->slot >= grv_br_n || grv_br_slot[v->slot].gen != v->gen)
         return 0;

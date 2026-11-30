@@ -3,6 +3,7 @@
 #include "va.h"
 #include "osc.h"
 #include "../seq/params.h"
+#include "../ram_math.h"   /* (after every header: this unit has RAM code) */
 
 typedef char va_fits[sizeof(va_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
 
@@ -89,7 +90,7 @@ static void va_off(void *vv) { (void)vv; }
 void va_control(void *vv, const engine_note_t *n) { va_targets((va_t *)vv, n); }
 
 /* the wave without its band-limiting (the sync's step size) */
-static float naive(uint32_t w, float t, float sh)
+GRV_INLINE float naive(uint32_t w, float t, float sh)
 {
     switch (w) {
     case VA_PULSE:
@@ -106,7 +107,7 @@ static float naive(uint32_t w, float t, float sh)
 }
 
 /* one sample of a wave; edge: 0 when the phase was just restarted by sync (its own wrap step is not one) */
-static inline float wave(uint32_t w, float t, float dt, float inv, float sh, float ish, float ish2, int edge)
+GRV_INLINE float wave(uint32_t w, float t, float dt, float inv, float sh, float ish, float ish2, int edge)
 {
     switch (w) {
     case VA_PULSE: {
@@ -132,9 +133,12 @@ static inline float wave(uint32_t w, float t, float dt, float inv, float sh, flo
     }
 }
 
-static int va_render(void *vv, float *out, uint32_t n)
+/* the voice's loop, inlined into each of its forms (va_render): W1 / W2 the waves (constants in the default's form,
+ * so its switches fold away), full: sync, sub and noise may sound (0 only when all three are off and their gains sit
+ * at 0 across the call: then their branches could never be taken, and the form leaves them out). The same
+ * arithmetic in every form: they render alike to the bit */
+GRV_INLINE void va_run(va_t *v, float *out, uint32_t n, uint32_t w1, uint32_t w2, int full)
 {
-    va_t *v = (va_t *)vv;
     float p1 = v->p1, p2 = v->p2, ps = v->ps, i1 = v->i1, i2 = v->i2, sh = v->sh;
     float g1 = v->g1, g2 = v->g2, gs = v->gs, gn = v->gn, pend = v->pend;
     float fn = 1.0f / (float)n;
@@ -144,7 +148,7 @@ static int va_render(void *vv, float *out, uint32_t n)
     float ish = 1.0f / mid, ish2 = 1.0f / (1.0f - mid);
     float inv1 = 1.0f / (i1 + 0.5f * di1 * (float)n), inv2 = 1.0f / (i2 + 0.5f * di2 * (float)n);
     float subk = v->subo ? 0.25f : 0.5f, invs = inv1 / subk;
-    uint32_t w1 = v->w1, w2 = v->w2, sync = v->sync, rng = v->rng, k;
+    uint32_t sync = full ? v->sync : 0u, rng = v->rng, k;
     int edge2 = 1;
     for (k = 0; k < n; k++) {
         float a, b, y;
@@ -153,14 +157,16 @@ static int va_render(void *vv, float *out, uint32_t n)
         sh += dsh;
         g1 += dg1;
         g2 += dg2;
-        gs += dgs;
-        gn += dgn;
+        if (full) {
+            gs += dgs;
+            gn += dgn;
+        }
         a = wave(w1, p1, i1, inv1, sh, ish, ish2, 1);
-        b = wave(w2, p2, i2, inv2, sh, ish, ish2, edge2) + pend;
+        b = wave(w2, p2, i2, inv2, sh, ish, ish2, full ? edge2 : 1) + pend;
         pend = 0.0f;
         edge2 = 1;
         y = g1 * a;
-        if (sync && p1 + i1 >= 1.0f) {
+        if (full && sync && p1 + i1 >= 1.0f) {
             /* OSC 1 wraps before the next sample: OSC 2 restarts there. The step it makes, band-limited across
              * the two samples around it (the residual's halves: now, and kept for the next sample) */
             float f = (p1 + i1 - 1.0f) * inv1, q = osc_wrap(p2 + i2 * (1.0f - f));
@@ -173,13 +179,13 @@ static int va_render(void *vv, float *out, uint32_t n)
             p2 = osc_wrap(p2 + i2);
         }
         y += g2 * b;
-        if (gs > 0.0f) {
+        if (full && gs > 0.0f) {
             float s = (ps < 0.5f ? 1.0f : -1.0f) + osc_blep(ps, i1 * subk, invs)
                       - osc_blep(osc_wrap(ps + 0.5f), i1 * subk, invs);
             y += gs * s;
         }
         ps = osc_wrap(ps + i1 * subk);
-        if (gn > 0.0f)
+        if (full && gn > 0.0f)
             y += gn * osc_noise(&rng);
         p1 = osc_wrap(p1 + i1);
         out[k] += y;
@@ -196,6 +202,20 @@ static int va_render(void *vv, float *out, uint32_t n)
     v->gn = v->tgn;
     v->pend = pend;
     v->rng = rng;
+}
+
+/* RAM code (groove.h GRV_RAM): the dearest voice loop of the starter's synths, out of the flash cache's way. Three
+ * forms: the default (two saws, nothing else), any two waves with sync, sub and noise off, and everything */
+GRV_RAM static int va_render(void *vv, float *out, uint32_t n)
+{
+    va_t *v = (va_t *)vv;
+    int lean = !v->sync && v->gs == 0.0f && v->tgs == 0.0f && v->gn == 0.0f && v->tgn == 0.0f;
+    if (lean && v->w1 == VA_SAW && v->w2 == VA_SAW)
+        va_run(v, out, n, VA_SAW, VA_SAW, 0);
+    else if (lean)
+        va_run(v, out, n, v->w1, v->w2, 0);
+    else
+        va_run(v, out, n, v->w1, v->w2, 1);
     return 1;                         /* the amp envelope ends the voice */
 }
 

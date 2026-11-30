@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+"""The governor's cost tables from an on-device bench (docs/DESIGN.md § CPU budget, docs/REMOTE.md § The bench).
+
+    tools/calibrate.py build/device_bench.txt [--out app/src/voice/cost_tables.h] [--margin 10]
+
+Reads the bench's rows (tools/device_bench.sh saves them; the table it prints under them is ignored) and writes the
+generated header every estimate reads: the voices' (voice/pool.c: VPOOL_COST_PM, the per-model tables, the filter,
+the lo-fi rate's factors and its interpolators' per-track cost), the inserts' and punch-ins' (fx/fx_insert.c,
+fx/fx_punch.c), the sends', the master's, the post hooks' and the empty machine's (core/mix.h MIX_BASE_PM). Each
+figure is the bench's (per mille of one core a 5.8 ms block) times 1 + margin %, rounded up. Then prints what the
+new tables say beside every row, and the whole-mix check (mix 8va). The measured / estimated correction
+(core/govern.c) stays the backstop for the units' spread and for what the bench does not cover.
+
+Which rows: a voice is its engine's v4 row (4 voices held, a block's time over the 4: its per-voice share of the
+track's fixed cost in it), or the engine's largest count where its cap is lower; an engine's dearest model is its
+VPOOL_COST_PM; VA, FM2, KEYS, STRINGS, KIT, ORGAN, CHOIR and WAVETABLE have their own tables or terms (pool.c
+full_pm). A lowered rate's factor is its v4 row over the 44 kHz one; what one voice at that rate costs above that
+(the interpolators: a track's, not a voice's) is VPOOL_SET_PM. Host only, numpy-free."""
+import argparse
+import math
+import os
+import re
+import statistics
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
+           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"]
+FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"]
+PIN = ["STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE", "CHOP", "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
+       "PUMP", "OCTDOWN", "WOBBLE", "HALFTIME", "ROLL"]
+DRUMS = 21                            # (engines/engine.h DRUM_COUNT)
+# WAVETABLE's terms (pool.c: BASE + UNISON x (OSC, or MIRROR when warped) + SUB) have two bench rows (the default,
+# the dearest) for four unknowns: their split is the host bench's (tools/bench.sh 2026-11-29: default 3.18, UNISON 3
+# 6.78, MIRROR 60 5.05, the dearest 13.29 %), the default row scaling BASE and OSC, the dearest MIRROR and SUB
+WT_HOST = {"BASE": 1.38, "OSC": 1.80, "MIRROR": 3.67, "SUB": 0.90}
+
+
+def parse(path):
+    """{row words before 'pm': pm}, and the head's firmware version"""
+    rows, fw = {}, None
+    with open(path, encoding="utf-8") as f:
+        for ln in f:
+            w = ln.split()
+            if not w:
+                continue
+            if w[0] == "bench" and "fw" in w:
+                fw = w[w.index("fw") + 1]
+                continue
+            if w[0] == "row":                  # (the printed table below the rows: done)
+                break
+            if "pm" in w and w.index("pm") + 1 < len(w):
+                try:
+                    rows[" ".join(w[:w.index("pm")])] = float(w[w.index("pm") + 1])
+                except ValueError:
+                    pass
+    if not rows:
+        sys.exit(f"calibrate: no bench rows in {path}")
+    return rows, fw
+
+
+def version(v):
+    try:
+        return tuple(int(x) for x in v.split("."))
+    except (AttributeError, ValueError):
+        return (0, 0, 0)
+
+
+class Cal:
+    def __init__(self, rows, margin):
+        self.rows, self.k = rows, 1.0 + margin / 100.0
+        self.missing = []
+
+    def get(self, name, default=0.0):
+        if name in self.rows:
+            return self.rows[name]
+        self.missing.append(name)
+        return default
+
+    def up(self, x):
+        return max(0, int(math.ceil(x * self.k - 1e-9)))
+
+    def marginal(self, eng, m, rate):
+        """one more voice's cost: (4 v4 - v1) / 3 (the track's fixed part out), else its row"""
+        k1, k4 = f"eng {eng} m{m} r{rate} v1", f"eng {eng} m{m} r{rate} v4"
+        if k1 in self.rows and k4 in self.rows:
+            return max(0.0, (4.0 * self.rows[k4] - self.rows[k1]) / 3.0)
+        return self.voice(eng, m, rate)
+
+    def voice(self, eng, m, rate=44):
+        """an engine variant's per-voice row: v4, else the largest count it has"""
+        for v in (4, 2, 1):
+            key = f"eng {eng} m{m} r{rate} v{v}"
+            if key in self.rows:
+                return self.rows[key]
+        self.missing.append(f"eng {eng} m{m} r{rate}")
+        return 0.0
+
+
+def tables(c):
+    """the generated values: {name: int or list}"""
+    t = {}
+    filt = max(0.0, c.voice("VA", 2) - c.voice("VA", 0))   # the filter (and its envelope, an LFO) on a VA voice
+    t["VPOOL_FILTER_PM"] = c.up(filt)
+    va_worst = c.voice("VA", 1) - filt
+    fm_worst = c.voice("FM2", 1) - filt
+    keys = [c.voice("KEYS", m) for m in range(4)]
+    strs = [c.voice("STRINGS", m) for m in range(2)]
+    kit = [c.voice("KIT", m) for m in range(DRUMS)]
+    full = {
+        "KIT": max(kit), "BASS": max(c.voice("BASS", m) for m in range(3)), "VA": va_worst, "FM2": fm_worst,
+        "STRINGS": max(strs), "BRASS": max(c.voice("BRASS", m) for m in range(5)), "KEYS": max(keys), "MIDI": 0.0,
+        "SUB": max(c.voice("SUB", 0), c.voice("SUB", 1)), "ORGAN": c.voice("ORGAN", 1),
+        "MALLETS": max(c.voice("MALLETS", m) for m in range(6)), "ENSEMBLE": c.voice("ENSEMBLE", 0),
+        "FLUTE": c.voice("FLUTE", 0), "CHOIR": c.voice("CHOIR", 1), "WAVETABLE": c.voice("WAVETABLE", 1),
+        "TEXTURE": max(c.voice("TEXTURE", m) for m in range(6)),
+    }
+    t["VPOOL_COST_PM"] = [c.up(full[e]) for e in ENGINES]
+    t["KIT_PM"] = [c.up(x) for x in kit]
+    t["KEYS_PM"] = [c.up(x) for x in keys]
+    t["STR_PM"] = [c.up(x) for x in strs]
+    t["VA_LEAN_PM"] = c.up(c.voice("VA", 0))
+    t["FM2_LEAN_PM"] = c.up(c.voice("FM2", 0))
+    t["SUB_POLY_PM"] = c.up(c.voice("SUB", 0))
+    t["ORGAN_LOW_PM"] = c.up(c.voice("ORGAN", 0))
+    one, four = c.voice("CHOIR", 0), c.voice("CHOIR", 1)
+    singer = max(0.0, (four - one) / 3.0)
+    t["CHOIR_PM_BASE"], t["CHOIR_PM_SINGER"] = c.up(one - singer), c.up(singer)
+    d0, d1 = c.voice("WAVETABLE", 0), c.voice("WAVETABLE", 1)
+    k0 = d0 / (WT_HOST["BASE"] + WT_HOST["OSC"])
+    base = WT_HOST["BASE"] * k0
+    k1 = max(0.0, d1 - base) / (3.0 * WT_HOST["MIRROR"] + WT_HOST["SUB"])
+    t["WT_PM_BASE"], t["WT_PM_OSC"] = c.up(base), c.up(WT_HOST["OSC"] * k0)
+    t["WT_PM_MIRROR"], t["WT_PM_SUB"] = c.up(WT_HOST["MIRROR"] * k1), c.up(WT_HOST["SUB"] * k1)
+    # the lo-fi rate: each engine's factor (its dearest variant's v4 at 22 / 11 over 44), and a track's set cost
+    pct, extra = [], {22: [], 11: []}
+    dear = {"KIT": None, "VA": 1, "FM2": 1, "STRINGS": 1, "CHOIR": 1, "WAVETABLE": 1, "ORGAN": 1, "SUB": 1,
+            "KEYS": 1}
+    for e in ENGINES:
+        if e == "MIDI":
+            pct.append([100, 100, 100])
+            continue
+        if e == "KIT":
+            m = max(range(DRUMS), key=lambda i: kit[i])
+        else:
+            m = dear.get(e, 0) or 0
+        r44 = c.marginal(e, m, 44)
+        row = [100]
+        for r in (22, 11):
+            row.append(min(100, int(round(100.0 * c.marginal(e, m, r) / r44))) if r44 > 0 else 100)
+            k1v, k4v = f"eng {e} m{m} r{r} v1", f"eng {e} m{m} r{r} v4"
+            b1, b4 = f"eng {e} m{m} r44 v1", f"eng {e} m{m} r44 v4"
+            if all(k in c.rows for k in (k1v, k4v, b1, b4)):
+                extra[r].append((c.rows[k1v] - c.rows[k4v]) - (c.rows[b1] - c.rows[b4]))
+        pct.append(row)
+    t["VPOOL_RATE_PCT"] = pct
+    # a lowered set's own cost (its interpolators), a track a block: what 1 voice costs there over its v4 share,
+    # less the same at 44 kHz, x 4 / 3 (the v4 row holds a quarter of it); the engines' median
+    t["VPOOL_SET_PM"] = [0] + [c.up(max(0.0, statistics.median(extra[r]) * 4.0 / 3.0) if extra[r] else 0.0)
+                               for r in (22, 11)]
+    # the inserts: each type's dearer of its typical and dearest rows; EQ3 by its bands on (the three-band row / 3)
+    ins = [[0] * len(FX), [0] * len(FX)]
+    for i, f in enumerate(FX[1:], 1):
+        for s, path in enumerate(("mono", "st")):
+            ins[s][i] = c.up(max(c.get(f"fx {f} typ {path}"), c.get(f"fx {f} max {path}")))
+    t["FXI_COST_PM"] = ins
+    t["FXI_EQ_BAND_PM"] = [c.up(c.get("fx EQ3 max mono") / 3.0), c.up(c.get("fx EQ3 max st") / 3.0)]
+    t["FXP_COST_PM"] = [c.up(c.get(f"pin {p}")) for p in PIN]
+    t["FXD_COST_PM"] = c.up(c.get("send DELAY typ"))
+    t["FXD_LOFI_PM"] = c.up(max(c.get("send DELAY typ"), c.get("send DELAY max")))
+    t["FXR_COST_PM"] = c.up(max(c.get("send REVERB typ"), c.get("send REVERB max")))
+    mt, mm = c.get("master typ"), c.get("master max")
+    t["FXM_BASE_PM"] = c.up(mt)
+    t["FXM_BAND_PM"] = c.up(max(0.0, mm - mt) / 3.0)
+    t["ORGAN_POST_PM"] = c.up(max(c.get("post ORGAN typ"), c.get("post ORGAN max")))
+    t["ENSEMBLE_POST_PM"] = c.up(max(c.get("post ENSEMBLE typ"), c.get("post ENSEMBLE max")))
+    return t
+
+
+def c_list(v):
+    if isinstance(v, list) and v and isinstance(v[0], list):
+        return "{" + ", ".join(c_list(x) for x in v) + "}"
+    if isinstance(v, list):
+        return "{" + ", ".join(str(x) for x in v) + "}"
+    return f"{v}u"
+
+
+def header(t, src, fw, margin, stamp):
+    lines = ["/* SPDX-License-Identifier: GPL-3.0-only",
+             " * Copyright (C) 2026 r10makesbeats */",
+             f"/* generated by tools/calibrate.py from {src} (firmware {fw}, {stamp}, margin {margin:g} %): do not",
+             " * edit; run it again on a new bench (docs/DESIGN.md § CPU budget). Per mille of one device core a 5.8 ms",
+             " * block: a voice's (its engine and the chain, the filter apart), an FX's while it runs, the machine's. */",
+             "#pragma once", ""]
+    for k, v in t.items():
+        lines.append(f"#define CT_{k} {c_list(v)}")
+    return "\n".join(lines) + "\n"
+
+
+def predict(t, w):
+    """what the new tables give for a bench row (its words), per mille; None where they say nothing"""
+    try:
+        if w[0] == "eng":
+            e, m, r = w[1], int(w[2][1:]), {"r44": 0, "r22": 1, "r11": 2}[w[3]]
+            i = ENGINES.index(e)
+            full = t["VPOOL_COST_PM"][i]
+            if e == "KIT":
+                full = t["KIT_PM"][m]
+            elif e == "KEYS":
+                full = t["KEYS_PM"][m]
+            elif e == "STRINGS":
+                full = t["STR_PM"][m]
+            elif e == "ORGAN" and not m:
+                full = t["ORGAN_LOW_PM"]
+            elif e == "CHOIR":
+                full = t["CHOIR_PM_BASE"] + t["CHOIR_PM_SINGER"] * (4 if m else 1)
+            elif e == "WAVETABLE":
+                full = t["WT_PM_BASE"] + (3 * t["WT_PM_MIRROR"] + t["WT_PM_SUB"] if m else t["WT_PM_OSC"])
+            elif e == "VA" and m != 1:
+                full = t["VA_LEAN_PM"]
+            elif e == "FM2" and not m:
+                full = t["FM2_LEAN_PM"]
+            elif e == "SUB" and not m:
+                full = t["SUB_POLY_PM"]
+            filt = t["VPOOL_FILTER_PM"] if (e == "VA" and m) or (e == "FM2" and m) else 0
+            pm = (full + filt) * t["VPOOL_RATE_PCT"][i][r] / 100.0
+            v = int(w[4][1:])
+            return pm + (t["VPOOL_SET_PM"][r] / v if r else 0.0)
+        if w[0] == "fx":
+            s = 1 if w[3] == "st" else 0
+            if w[1] == "EQ3":
+                return (3 if w[2] == "max" else 1) * t["FXI_EQ_BAND_PM"][s]
+            return t["FXI_COST_PM"][s][FX.index(w[1])]
+        if w[0] == "send":
+            if w[1] == "DELAY":
+                return t["FXD_LOFI_PM"] if w[2] == "max" else t["FXD_COST_PM"]
+            return t["FXR_COST_PM"]
+        if w[0] == "master":
+            return t["FXM_BASE_PM"] + (3 * t["FXM_BAND_PM"] if w[1] == "max" else 0)
+        if w[0] == "pin":
+            return t["FXP_COST_PM"][PIN.index(w[1])]
+        if w[0] == "post":
+            return t[w[1] + "_POST_PM"]
+        if w[0] == "mix":
+            return t["MIX_BASE_PM"] + ((t["FXM_BASE_PM"] + 8 * (t["VA_LEAN_PM"] + t["VPOOL_SET_PM"][0]))
+                                       if w[1] == "8va" else 0)
+        if w[0] == "pool":
+            return None
+    except (ValueError, KeyError, IndexError):
+        return None
+    return None
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("bench", help="the bench's rows (tools/device_bench.sh: build/device_bench.txt)")
+    ap.add_argument("--out", default=os.path.join(ROOT, "app/src/voice/cost_tables.h"))
+    ap.add_argument("--margin", type=float, default=10.0, help="%% over each measured figure (default 10)")
+    a = ap.parse_args(argv)
+    rows, fw = parse(a.bench)
+    c = Cal(rows, a.margin)
+    t = tables(c)
+    # the empty machine: core_render with nothing sounding (its seq, pool and mix), less the master when it ran
+    # there (before 0.1.7 the master ran every block; since, a silent block at rest skips it)
+    empty = c.get("mix empty")
+    if version(fw) < (0, 1, 7):
+        empty -= c.get("master typ")
+    t["MIX_BASE_PM"] = c.up(max(empty, c.get("pool r44")))
+    if c.missing:
+        print(f"calibrate: {len(c.missing)} rows missing (0 used): {', '.join(sorted(set(c.missing))[:8])}")
+    stamp = ""
+    with open(a.bench, encoding="utf-8") as f:
+        head = f.readline().strip()
+        m = re.search(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)", head)
+        stamp = m.group(1) if m else "undated"
+    rel = os.path.relpath(os.path.abspath(a.bench), ROOT)
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write(header(t, rel, fw or "?", a.margin, stamp))
+    print(f"wrote {os.path.relpath(a.out, ROOT)} from {rel} (firmware {fw}, margin {a.margin:g} %)")
+    print(f"{'row':34} {'device':>8} {'tables':>8} {'ratio':>6}")
+    for k, v in rows.items():
+        p = predict(t, k.split())
+        if p is None:
+            continue
+        print(f"{k:34} {v:8.1f} {p:8.1f} {v / p if p else 0:6.2f}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

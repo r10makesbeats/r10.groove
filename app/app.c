@@ -72,6 +72,21 @@ static float gain_now;                        /* glides to MASTER: no step at a 
 static uint32_t grv_bad;                      /* (host) blocks with a sample not finite or past 4x full scale */
 #endif
 
+/* the output's 24-bit words under MASTER (its gain eased over ~5 ms): RAM code, every frame through it (docs/DESIGN.md
+ * § CPU budget, "RAM code"); returns the gain reached */
+PLAT_RAM_CODE static float grv_to24(int32_t *lr, const float *l, const float *r, uint32_t n, float gain, float g)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float a = l[i] < -1.0f ? -1.0f : l[i] > 1.0f ? 1.0f : l[i];
+        float b = r[i] < -1.0f ? -1.0f : r[i] > 1.0f ? 1.0f : r[i];
+        g += (gain - g) * 0.004f;     /* ~5 ms */
+        lr[2 * i] = (int32_t)(a * g);
+        lr[2 * i + 1] = (int32_t)(b * g);
+    }
+    return g;
+}
+
 static void grv_render_block(int32_t *lr, uint32_t n, float gain)
 {
     uint32_t i;
@@ -83,11 +98,7 @@ static void grv_render_block(int32_t *lr, uint32_t n, float gain)
             break;
         }
 #endif
-    for (i = 0; i < n; i++) {
-        gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms */
-        lr[2 * i] = (int32_t)(fm_clampf(bufl[i], -1.0f, 1.0f) * gain_now);
-        lr[2 * i + 1] = (int32_t)(fm_clampf(bufr[i], -1.0f, 1.0f) * gain_now);
-    }
+    gain_now = PLAT_FAR(grv_to24)(lr, bufl, bufr, n, gain, gain_now);
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -533,6 +544,11 @@ void app_input_only(void) { input(); }
 void app_ui_init(void)
 {
     touch_on(1);
+    /* the dim layer's pulse set here (today's glow 1 width, 1,600 ns at the 10 kHz scan), so plat_lights leaves the
+     * middle level at its 1 frame in 8: glow 1's own 1 in 12 is a multiple of the probe's 3-frame cycle and on about
+     * one boot in 3 locked onto the probe frame, which blanks the top row (keys 34..40: their trigs never showed the
+     * middle level). docs/DESIGN.md § Upstream notes */
+    plat_dim_ns(1600u);
     screen_init();
     ui.redraw_all = 1;
 }

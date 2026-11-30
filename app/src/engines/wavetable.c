@@ -7,6 +7,7 @@
 #include "wavetable.h"
 #include "osc.h"
 #include "dsp_kit.h"
+#include "../ram_math.h"   /* (after every header: this unit has RAM code) */
 
 #define WT_UNI 3u
 #define WT_OUT (0.45f / 32768.0f)
@@ -49,7 +50,7 @@ static int32_t epar(const engine_note_t *n, uint32_t id)
     return params_clamp(&WAVETABLE_PARAMS[id], n->get(n->ctx, PID_ENGINE + id));
 }
 
-uint32_t wavetable_level(float inc, float bw)
+GRV_INLINE uint32_t level_of(float inc, float bw)   /* (inline: wt_render is RAM code) */
 {
     float h = 0.48f / fm_maxf(inc * bw, 1e-6f);   /* the harmonics that fit under 0.48 of the rate */
     uint32_t l = 0;
@@ -57,6 +58,7 @@ uint32_t wavetable_level(float inc, float bw)
         l++;
     return l;
 }
+uint32_t wavetable_level(float inc, float bw) { return level_of(inc, bw); }
 
 static void targets(wt_t *v, const engine_note_t *n)
 {
@@ -106,7 +108,7 @@ void wavetable_control(void *vv, const engine_note_t *n)
 
 /* a crossfaded pair of reads: frames A and B (frame fr of the way from A to B; each with its guard sample before
  * index 0 and two after L - 1), at phase p of a level L long: the four samples crossfaded, then a Catmull-Rom cubic */
-static inline float rd2(const int16_t *A, const int16_t *B, float fr, float p, float Lf, uint32_t Lm)
+GRV_INLINE float rd2(const int16_t *A, const int16_t *B, float fr, float p, float Lf, uint32_t Lm)
 {
     float x = p * Lf, f, p0, p1, p2, p3;
     uint32_t i = (uint32_t)x;
@@ -124,7 +126,7 @@ static inline float rd2(const int16_t *A, const int16_t *B, float fr, float p, f
 
 /* the warp's phase maps: BEND squeezes the first half of the cycle into kb (a phase bend, continuous); SYNC reads
  * r cycles in one (windowed at the reset: no step); MIRROR plays it forward then back */
-static inline float bend(float p, float kb, float m1, float m2) { return p < kb ? p * m1 : 0.5f + (p - kb) * m2; }
+GRV_INLINE float bend(float p, float kb, float m1, float m2) { return p < kb ? p * m1 : 0.5f + (p - kb) * m2; }
 
 /* the frame pair under POS (f: frames, fractional) and the fraction between them */
 #define WT_FRAME(f)                                                                                                \
@@ -136,11 +138,20 @@ static inline float bend(float p, float kb, float m1, float m2) { return p < kb 
     A = base + fi * S;                                                                                             \
     B = A + S
 
-static int wt_render(void *vv, float *out, uint32_t n)
+/* the unison's increments this call (flash code: fm_exp2f; wt_render, RAM code, calls it once a call through a
+ * pointer: fm1.toml ram_code_allow) */
+static __attribute__((noinline)) void wt_incs(const wt_t *v, uint32_t nu, float dt, float *t)
+{
+    uint32_t j;
+    for (j = 0; j < nu; j++)
+        t[j] = osc_inc(v->note + 0.25f * v->det * UNI_DET[nu - 1u][j], dt);
+}
+
+GRV_RAM static int wt_render(void *vv, float *out, uint32_t n)   /* (RAM code: groove.h GRV_RAM) */
 {
     wt_t *v = (wt_t *)vv;
     float dt = ENGINE_DT[v->rsh], fn, inc[WT_UNI], dinc[WT_UNI], ph[WT_UNI], mx = 0.0f, bw, w0, w1, dw, fp, dfp;
-    float sub, dsub, sph, g, Lf, m1a, m2a, dm1, dm2, acc[GROOVE_CTL];
+    float sub, dsub, sph, g, Lf, m1a, m2a, dm1, dm2, acc[GROOVE_CTL], tg[WT_UNI];
     const int16_t *base;
     uint32_t i, j, nu, L, S, need, top;
     if (!v->live || !n)
@@ -156,8 +167,9 @@ static int wt_render(void *vv, float *out, uint32_t n)
     v->sub += 0.35f * (v->tsub - v->sub);
     w1 = v->warp;
     dw = (w1 - w0) * fn;
+    GRV_FAR(wt_incs)(v, nu, dt, tg);
     for (j = 0; j < nu; j++) {
-        float t = osc_inc(v->note + 0.25f * v->det * UNI_DET[nu - 1u][j], dt);
+        float t = tg[j];
         inc[j] = v->inc[j];
         dinc[j] = (t - inc[j]) * fn;
         ph[j] = v->ph[j];
@@ -170,8 +182,8 @@ static int wt_render(void *vv, float *out, uint32_t n)
              : v->mode == WT_SYNC ? (1.0f + 3.0f * w) * (w > 0.0f ? 1.3f : 1.0f)
                                   : (w > 0.0f ? 2.0f : 1.0f);
     }
-    need = wavetable_level(mx, bw);
-    if (need > v->lvl || wavetable_level(mx * 1.2f, bw) < v->lvl)   /* down at once, up with a margin */
+    need = level_of(mx, bw);
+    if (need > v->lvl || level_of(mx * 1.2f, bw) < v->lvl)   /* down at once, up with a margin */
         v->lvl = (uint8_t)need;
     top = WT_TOP[v->table];
     base = WT_DATA + WT_OFF[v->table][v->lvl > top ? v->lvl : top] + 1u;   /* (past the guard sample) */

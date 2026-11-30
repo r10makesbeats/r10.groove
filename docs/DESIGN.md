@@ -122,6 +122,10 @@ line), so it costs no pool at all. The flash left is the tight budget now: the s
 the projects sat at 0x97000 (§ Flash budget). 0.1.6 moved them up instead (4 slots, `app_end = 0xB9000`): the app
 slot is now 737,212 B.
 
+The device CPU pass (0.1.7, § CPU budget) measured by `./build.sh`: image 579,888 B of 737,212; RAM code `.ram_text`
+20,068 B of 32,768 (16,024 B the app's `.app_ram`); .data + .bss 76,004 B of 98,304; **pool 332,992 B of 344,064
+(11,072 B free)**: +16 B, the voice groups' busy masks and the master's rest flags.
+
 Backup, restore and export (0.1.6, § Export) measured by `./build.sh`: image 547,368 B of **737,212** (189,844 B left;
 the transfer code about 3 KB); .data + .bss 76,004 B of 98,304 (+496: a restore piece's 448-byte buffer, the dump's and
 the restore's state); **pool 332,976 B of 344,064 (11,088 B free)**: +8 B, the voice pool's export masks. No RAM
@@ -437,7 +441,7 @@ at every rate and compared: the difference at most -70 dB under the signal, most
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
 2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
-notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KEYS by its model (tine 27, reed 33, clav 31, toy 20 per mille) and STRINGS by its mode (bowed 51, plucked 69), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model (KIT 31, KEYS 33, STRINGS 69), each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
+notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). The slice-2 engines (2026-11-29): SUB 4 in POLY, one voice in LEGATO
@@ -515,6 +519,51 @@ Two answers, both in 0.1.4:
   (opt-in: its job's stack depth is bounded only loosely). Its rows beside
   these tables give the factors to recalibrate them (`VPOOL_COST_PM`, `KEYS_PM`, `STR_PM`, `VPOOL_RATE_PCT`, the FX
   `cost_pm`): the next step once a reading is in (the correction then sits near 1 and only follows the units' spread).
+
+**On the device (0.1.7): the governor's numbers come from the chip.** The 0.1.6 bench (`build/device_bench_0.1.6.txt`)
+read the whole pipeline 2-2.6x dearer than the host bench predicts: the empty machine 71 per mille (31 estimated),
+the empty pool 22.5 (9), the master 34-59 (22-37), a VA voice 68-98 (33), eight VA voices and the mix 760 (295).
+
+- **Calibration, one command:** `tools/calibrate.py build/device_bench.txt` writes `app/src/voice/cost_tables.h`
+  (generated, "do not edit"), every table the estimate reads: `VPOOL_COST_PM` (each engine's dearest variant),
+  KIT by the sound's model, KEYS by model, STRINGS by mode, VA and FM2 lean or not (VA two saws without sync, sub or
+  noise; FM2 no feedback and a sine modulator), SUB in POLY, ORGAN low, CHOIR's base and singer, WAVETABLE's terms
+  (two rows for four terms: split as the host bench splits them), the filter, `VPOOL_RATE_PCT` (the marginal voice
+  at 22 / 11 over 44: (4 v4 - v1) / 3), `VPOOL_SET_PM` (a lowered track's interpolators, once a track and rate: why
+  one voice at 22 kHz cost more than at 44), the inserts (each type's dearer of typical and dearest; EQ3 a band),
+  the punch-ins, DELAY (and LOFI), REVERB, the master (base and a band), the post hooks and `MIX_BASE_PM` (the empty
+  machine). A voice is its v4 row (4 held: its share of the track's fixed cost in it). Each figure + 10 %
+  (`--margin`), then it prints the new tables beside every row. `tools/device_bench.sh` prints its governor column
+  from the same header (through calibrate.py). The correction (`core/govern.c`) stays the backstop, now expected
+  near 1. The host bench and `tools/target_budget.sh` stay the host's regression checks. The tables in 0.1.7 are
+  0.1.6's bench, so they read high for what 0.1.7 made cheaper: recalibrate on 0.1.7's bench.
+- **RAM code** (`groove.h` `GRV_RAM`: fm1-base's `.app_ram`, copied at boot, out of the flash cache's misses; it
+  calls only RAM code, flash code reaches it through `GRV_FAR`, the build checks it): 16,024 B of the app's, 20,068 B
+  with the platform's of 32,768. In it: the chain's filter loop (`svf_run`, a loop a type), a voice's gains into its
+  track (`add_mono`, `add_stereo`), the lo-fi interpolators (`up2_a`, `up2_b`, `up_add`), VA's render, KIT's, FM2's
+  and WAVETABLE's (its unison increments' `fm_exp2f` once a call through a pointer: `ram_code_allow`), the master's
+  LIMITER and its silence check, the mix's fader, sends, returns and meter loops, the app's 24-bit conversion. The
+  fastmath one-liners are re-spelt forced-inline for those units (`ram_math.h`: the compiler kept `fm_minf` out of
+  line in flash). BASS, BRASS and CHOIR stay in flash for now (per-call `fm_powf`, `fm_sqrtf`, `fm_exp2f` inside their
+  renders: a split into a flash set-up and a RAM loop is next if the bench says RAM pays).
+- **Fixed costs:** the pool walks only the voices that may sound (`vc_grp_t.busy`, set at a note-on, worked out
+  again each tick: the empty pool no longer reads 24 voices 8 times a block); an LFO set whose three depths are 0
+  (no lock, no LFO on another) costs a test; the master at rest (a silent block left its EQ, COMP and LIMITER as
+  they were, its slots empty) skips the next silent block whole (`fxm_t.rest`: silence in, silence out, the same
+  state: exact) and its meter; the LIMITER's queue, window and delay in locals. Host bench: the empty machine 2,202
+  -> 434 ns a block.
+- **Engines and punch-ins:** VA's loop in three forms (two saws and nothing else; any waves without sync, sub or
+  noise; everything), its wave and its band-limiting always inline (0.1.6 called `wave` twice a frame with nine
+  arguments on the stack); the oscillator, filter and kit helpers always inline (`GRV_INLINE`); STRINGS' Lagrange
+  read inline (four calls a frame before); a punch-in held alone runs its own loop with its switch folded
+  (`one_fx`), its capture read inline (two calls a frame for the pitch shifters). Host: PITCH DROP 8.2 -> 4.8,
+  OCTAVE DOWN 7.8 -> 4.9, TAPE STOP 5.3 -> 3.6, BRAKE 6.4 -> 4.5, HALF TIME 5.5 -> 3.4 (per mille, host time); eight
+  VA voices and the mix 34 -> 25; the busy pattern 85 -> 81 %, the starter 51 -> 49 %. The device gains more than
+  the host shows (an in-order core pays for every call, spill and reload the host hides).
+- **The same sound:** every bench item (421: each engine, model and rate, insert, send, master, punch-in, the mixes)
+  rendered 200 blocks before and after on the host: identical to the bit. `tests/target_budget.txt` rewritten: the
+  VA bound sums its three forms (2,240; a frame runs one), STRINGS' its inlined reads (5,543), the punch-ins' their
+  ten one-FX loops (36,850); the chain's and the mix's RAM loops and the LIMITER have their own rows now.
 
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
@@ -958,7 +1007,10 @@ panel.
   unsaved changes. In the HOME layer: unmuted tracks bright, muted dim, solos bright, the function keys dim, FILL
   bright when on, OCT+ lit (to the SOUNDS page); on the SOUNDS page the playing sounds' black keys bright, muted dim,
   solos' white keys bright, OCT- lit; a mute or solo waiting for its boundary blinks. While FX is held: the
-  punch-ins sounding bright, the others dim.
+  punch-ins sounding bright, the others dim. The dim layer's pulse is the app's (`APP_DIM_LEVELS`, `plat_dim_ns(1600)`
+  in `app_ui_init`: glow 1's width), so the middle level stays at fm1-base's 1 frame in 8: with glow 1 it was 1 in
+  12, a multiple of the key probe's 3-frame cycle, and on about one boot in 3 it locked onto the probe frame and the
+  top row (key ids 34..40: white keys 13-16, the top C#, D#, F#) never showed it (0.1.7; § Upstream notes).
 - PLAY starts and stops (EXT clock: the clock does). REC arms live record; PLAY from stopped with REC armed counts
   in first (§ Live record); REC while playing punches in at once.
 
@@ -1192,9 +1244,10 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   core's share, refused and dropped: the same bits each time.
 - The governor (§ Mixer) splits too: each core's estimate (`mix.core_pm[]`), a core over `MIX_CORE_PM` sheds its
   own group's oldest released voice; APP_OVERLOAD sheds on the core the estimate finds dearer.
-- No RAM code of the app's: fm1-x0x measured its split from the flash (83 -> 53 %) and the build's RAM-code room is
-  better kept until a device measurement shows the shared instruction cache thrashing (the hot engine, chain and FX
-  loops are about 87 KB; RAM code has 28 KB free).
+- RAM code (0.1.7, § CPU budget): the 0.1.6 bench showed the chip 2-2.6x the host's prediction everywhere, so the
+  hottest loops (the chain's filter and gains, the interpolators, VA, KIT, FM2, WAVETABLE, the LIMITER, the mix's
+  loops, the 24-bit conversion) run from RAM: 16 KB of the app's, 12.7 KB of the 32 KB left. Until 0.1.6 there was
+  none (fm1-x0x had measured its split from the flash, 83 -> 53 %); the 0.1.7 bench says whether it pays.
 
 **Robustness.** Saves (projects, presets, the boot slot) only while stopped (`grv_stopped`); fm1-base's update
 entry and safe mode untouched (nothing below 0x4000; its safe mode after two failed starts, REC held at power-on for
@@ -1264,6 +1317,16 @@ stems and MIDI with the firmware's own code.
 - No instrument or product brand names anywhere: code, comments, tests, docs, UI copy. No drum-machine model
   numbers, no electric-piano or synth brand names: describe sounds generically. Naming the target hardware (FM-1) and
   crediting open-source dependencies is fine.
+
+## Upstream notes
+
+Found here, for fm1-base (its files are not edited here: CLAUDE.md):
+
+- **The LEDs' middle level and the key probe (0.1.7).** With `fm1_an.probe` set, the probe frame (phase 2) blanks PA6
+  for cols 0..6 while `fm1__mid_ph` counts every frame; with `FM1_LED_MID_N_LO` 12 (a multiple of the 3-phase cycle)
+  the mid frame locks to one phase and on 1 boot in 3 that is the probe phase, so ids 34..40 never show
+  `plat_lights_mid`. Suggest advancing `fm1__mid_ph` only on non-probe frames (or carrying a missed mid frame), and a
+  probe-on case in `input_rate_test`. r10.groove works around it with `plat_dim_ns(1600)` (§ Controls).
 
 ## Licence
 

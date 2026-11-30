@@ -26,13 +26,14 @@
 #include "../groove.h"
 #include "../fx/fx.h"
 #include "../voice/pool.h"
+#include "../voice/cost_tables.h"
 
 #define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 16 tracks' and the master's 2 */
 /* the FX lines, then each track's engine post-process block (engines/engine.h ENGINE_POST_BYTES: ENSEMBLE's
  * ensemble line, ORGAN's scanner; 8 x 576 B) */
 #define MIX_POST_OFFSET (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
 #define MIX_MEM_BYTES (MIX_POST_OFFSET + GROOVE_TRACKS * ENGINE_POST_BYTES)
-#define MIX_BASE_PM 9u                /* the empty machine (seq + pool tick), per mille (docs/DESIGN.md § CPU) */
+#define MIX_BASE_PM CT_MIX_BASE_PM    /* the empty machine (seq, pool, mix), per mille (voice/cost_tables.h) */
 #define MIX_CORE_PM 850u              /* a core's estimate over it: the governor sheds that core's released voices (the
                                        * estimate reads low for the dearest settings: docs/DESIGN.md § CPU budget) */
 #define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */

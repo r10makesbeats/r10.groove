@@ -9,6 +9,7 @@
  * click is a few ms of low-passed noise in its own pass. The scanner is the post hook (ORGAN_POST): a 128-sample
  * float line at the full rate swept by a sine. */
 #include "organ.h"
+#include "../voice/cost_tables.h"
 #include "osc.h"
 #include "dsp_kit.h"
 
@@ -394,4 +395,5 @@ static int organ_post_run(void *mem, float *x, float *y, uint32_t n, engine_getf
     return p->quiet < 2u * ORG_LINE;  /* the line's tail has run out */
 }
 
-const engine_post_t ORGAN_POST = {organ_post_reset, organ_post_run, 17u};   /* (tools/bench.sh: the scanner at C3) */
+const engine_post_t ORGAN_POST = {organ_post_reset, organ_post_run, CT_ORGAN_POST_PM};   /* (the scanner at C3:
+                                                                                         * voice/cost_tables.h) */

@@ -486,7 +486,7 @@ static void lag_w(float f, float *h)
     h[3] = fp1 * f * fm1 * (1.0f / 6.0f);
 }
 
-static inline float lag_read(lag_t *r, const int16_t *b, uint32_t w, float d)
+GRV_INLINE float lag_read(lag_t *r, const int16_t *b, uint32_t w, float d)
 {
     uint32_t di = (uint32_t)d, ip = w - di - 1u;
     float f = 1.0f - (d - (float)di), c1, c2, c3;

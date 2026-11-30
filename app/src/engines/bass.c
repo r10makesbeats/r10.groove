@@ -95,7 +95,7 @@ static float note_hz(const engine_note_t *n)
     return hz;
 }
 
-static bass_line_t *line_of(const bass_voice_t *v)
+GRV_INLINE bass_line_t *line_of(const bass_voice_t *v)
 {
     if (!v->live || v->line >= grv_bass_n || grv_bass_line[v->line].gen != v->gen)
         return 0;

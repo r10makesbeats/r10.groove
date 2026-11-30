@@ -612,7 +612,11 @@ static void costs(void)
     setp(STRK, PID_ENGINE + STR_MODE, STR_PLUCKED);
     sp = vpool_voice_pm(&F_core.seq, STRK, STRK, ENG_STRINGS);
     CHECK(sb < sp && sp == VPOOL_COST_PM[ENG_STRINGS]);
-    CHECK(vpool_voice_pm(&F_core.seq, TRK_VA, TRK_VA, ENG_VA) == VPOOL_COST_PM[ENG_VA]);
+    sb = vpool_voice_pm(&F_core.seq, TRK_VA, TRK_VA, ENG_VA);   /* VA lean (two saws), then with the sub: dearest */
+    setp(TRK_VA, PID_ENGINE + VA_SUB, 50);
+    sp = vpool_voice_pm(&F_core.seq, TRK_VA, TRK_VA, ENG_VA);
+    CHECK(sb < sp && sp == VPOOL_COST_PM[ENG_VA]);
+    setp(TRK_VA, PID_ENGINE + VA_SUB, 0);
     setp(KTRK, PID_ENGINE + KEYS_MODEL, KEYS_REED);
     note(KTRK, 60, 100);
     run(0, GROOVE_BLOCK);

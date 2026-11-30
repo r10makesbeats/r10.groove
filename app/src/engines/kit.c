@@ -10,6 +10,7 @@
  * them, and hold every peak under 1). */
 #include "kit.h"
 #include "dsp_kit.h"
+#include "../ram_math.h"   /* (after every header: this unit has RAM code) */
 
 #define KIT_SILENT 1e-4f              /* -80 dB: the voice is done (was -94: tails rang on, inaudible, for CPU) */
 
@@ -119,7 +120,7 @@ static void kick_on(kit_voice_t *v, const engine_note_t *n, float g, float hv)
     v->k = dsp_t60(kp(n, DRUM_KICK, 1), v->sr);
 }
 
-static int kick_run(kit_voice_t *v, float *out, uint32_t n)
+GRV_INLINE int kick_run(kit_voice_t *v, float *out, uint32_t n)
 {
     kick_t *s = &v->u.kick;
     float ph = s->ph, pe = s->pe, env = v->env, ce = s->ce, clp = s->clp;
@@ -189,7 +190,7 @@ static void snare_on(kit_voice_t *v, const engine_note_t *n, float g, float hv)
     v->k = dsp_t60(kp(n, DRUM_SNARE, 1), v->sr);
 }
 
-static int snare_run(kit_voice_t *v, float *out, uint32_t n)
+GRV_INLINE int snare_run(kit_voice_t *v, float *out, uint32_t n)
 {
     snare_t *s = &v->u.sn;
     float ph1 = s->ph1, ph2 = s->ph2, be = s->be, pe = s->pe, hs = s->hs, ls = s->ls, env = v->env;
@@ -252,7 +253,7 @@ static void clap_on(kit_voice_t *v, const engine_note_t *n, float g, float hv)
     v->k = dsp_t60(kp(n, DRUM_CLAP, 1), v->sr);
 }
 
-static int clap_run(kit_voice_t *v, float *out, uint32_t n)
+GRV_INLINE int clap_run(kit_voice_t *v, float *out, uint32_t n)
 {
     clap_t *s = &v->u.clap;
     float be = s->be, env = v->env, prev = s->prev;
@@ -309,7 +310,7 @@ static void hat_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, 
     v->k = dsp_t60(kp(n, m, 1) * vary(&v->rng, vy * 0.3f), v->sr);
 }
 
-static int hat_run(kit_voice_t *v, float *out, uint32_t n)
+GRV_INLINE int hat_run(kit_voice_t *v, float *out, uint32_t n)
 {
     hat_t *s = &v->u.hat;
     uint32_t inc[6], j, i, r = v->rng, sp = v->aux, base = v->u16;
@@ -364,7 +365,7 @@ static void noise_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g
     v->k = dsp_t60(kp(n, m, 1) * vary(&v->rng, vy * 0.3f), v->sr);
 }
 
-static int noise_run(kit_voice_t *v, float *out, uint32_t n)
+GRV_INLINE int noise_run(kit_voice_t *v, float *out, uint32_t n)
 {
     noise_t *s = &v->u.nz;
     float ae = s->ae, bead = s->bead, prev = s->prev, env = v->env;
@@ -448,7 +449,7 @@ static void modal_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g
     s->ph1 = s->ph2 = s->ph3 = 0.0f;
 }
 
-static int modal_run(kit_voice_t *v, float *out, uint32_t n)
+GRV_INLINE int modal_run(kit_voice_t *v, float *out, uint32_t n)
 {
     modal_t *s = &v->u.md;
     float ph1 = s->ph1, ph2 = s->ph2, ph3 = s->ph3, e1 = v->env, e2 = s->e2, e3 = s->e3, pe = s->pe;
@@ -521,7 +522,7 @@ static void kit_on(void *vv, const engine_note_t *n)
 
 static void kit_off(void *vv) { (void)vv; }   /* one-shots: a drum plays out its decay */
 
-static int kit_render(void *vv, float *out, uint32_t n)
+GRV_RAM static int kit_render(void *vv, float *out, uint32_t n)   /* (RAM code: groove.h GRV_RAM) */
 {
     kit_voice_t *v = (kit_voice_t *)vv;
     if (v->model >= DRUM_COUNT)

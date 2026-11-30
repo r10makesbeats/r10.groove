@@ -221,13 +221,67 @@ void mix_step(core_t *c, uint32_t ring, uint32_t at)
     m->lane_left[id] = (int32_t)at + (int32_t)((float)e->len * spp * (1.0f / (float)SFX_LEN_UNIT) + 0.5f);
 }
 
-static float peak1(const float *x, uint32_t n)
+/* RAM code (groove.h GRV_RAM): the mix's per-frame loops, every block through them. The same arithmetic as the
+ * fastmath helpers they replace (spelled out: RAM code calls nothing) */
+GRV_RAM static float peak1_ram(const float *x, uint32_t n)
 {
     float p = 0.0f;
     uint32_t i;
-    for (i = 0; i < n; i++)
-        p = fm_maxf(p, fm_fabsf(x[i]));
+    for (i = 0; i < n; i++) {
+        float a = x[i] < 0.0f ? -x[i] : x[i];
+        p = p > a ? p : a;
+    }
     return p;
+}
+static float peak1(const float *x, uint32_t n) { return GRV_FAR(peak1_ram)(x, n); }
+
+/* a track's fader: x (and yy: x again on a mono track) by the ramping gains into the master sum (keep: 0 for an
+ * export's other stem), x and wr left holding the faded signal for the sends; returns its peak (from pk) */
+GRV_RAM static float fader_ram(float *x, const float *yy, float *wr, float *l, float *r, uint32_t n, float a, float dgl,
+                               float b, float dgr, float keep, float pk)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float ol, orr, al, ar, m;
+        a += dgl;
+        b += dgr;
+        ol = x[i] * a;
+        orr = yy[i] * b;
+        x[i] = ol;                    /* (kept for the sends below) */
+        wr[i] = orr;
+        l[i] += ol * keep;
+        r[i] += orr * keep;
+        al = ol < 0.0f ? -ol : ol;
+        ar = orr < 0.0f ? -orr : orr;
+        m = al > ar ? al : ar;
+        pk = pk > m ? pk : m;
+    }
+    return pk;
+}
+
+/* the faded track into both send buses, each by its ramping level */
+GRV_RAM static void sends_ram(const float *x, const float *wr, float *al, float *ar, float *bl, float *br, uint32_t n,
+                              float ka, float dsa, float kb, float dsb)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        ka += dsa;
+        kb += dsb;
+        al[i] += x[i] * ka;
+        ar[i] += wr[i] * ka;
+        bl[i] += x[i] * kb;
+        br[i] += wr[i] * kb;
+    }
+}
+
+/* a send's return into the master sum */
+GRV_RAM static void sum2_ram(float *l, float *r, const float *bl, const float *br, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        l[i] += bl[i];
+        r[i] += br[i];
+    }
 }
 
 static void zero(float *x, uint32_t n)
@@ -402,31 +456,13 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             float a = g[0], b = g[1], pk = m->trk_peak[t];
             int qt = (int)(m->quiet >> t & 1u);   /* (the export: another track's stem; 0 on the FM-1) */
             float keep = qt ? 0.0f : 1.0f;   /* (its chain ran, its DUCK keys, its state: only its sum stays out) */
-            for (i = 0; i < n; i++) {
-                float ol, orr;
-                a += dgl;
-                b += dgr;
-                ol = x[i] * a;
-                orr = yy[i] * b;
-                x[i] = ol;            /* (kept for the sends below) */
-                B->wr[i] = orr;
-                l[i] += ol * keep;
-                r[i] += orr * keep;
-                pk = fm_maxf(pk, fm_maxf(fm_fabsf(ol), fm_fabsf(orr)));
-            }
+            pk = GRV_FAR(fader_ram)(x, yy, B->wr, l, r, n, a, dgl, b, dgr, keep, pk);
             m->trk_peak[t] = pk;
             if (!qt && (sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f)) {
                 float ka = g[2], kb = g[3], *al, *ar, *bl, *br;
                 sends_ready(m, n);
                 al = B->sa[0], ar = B->sa[1], bl = B->sb[0], br = B->sb[1];
-                for (i = 0; i < n; i++) {
-                    ka += dsa;
-                    kb += dsb;
-                    al[i] += x[i] * ka;
-                    ar[i] += B->wr[i] * ka;
-                    bl[i] += x[i] * kb;
-                    br[i] += B->wr[i] * kb;
-                }
+                GRV_FAR(sends_ram)(x, B->wr, al, ar, bl, br, n, ka, dsa, kb, dsb);
             }
         }
         g[0] = gl;
@@ -454,10 +490,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             m->idle[s] = 0;
         else if (m->idle[s] < SEND_IDLE)
             m->idle[s]++;
-        for (i = 0; i < n; i++) {
-            l[i] += bl[i];
-            r[i] += br[i];
-        }
+        GRV_FAR(sum2_ram)(l, r, bl, br, n);
     }
     /* the master: the punch-ins (target MASTER), then its slots, EQ, glue COMP, LIMITER */
     if (m->no_master) {               /* (the export's stems: the sum before the master chain; never on the FM-1) */
@@ -478,7 +511,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         fxm_process(&m->mst, l, r, n);
         fm += fxm_cost_pm(&m->mst);
         m->npev = 0;
-        m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
+        if (m->mst.ran)               /* (skipped at rest: the sum was silent, and so is its output) */
+            m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
         click_run(m, l, r, n);            /* the metronome: after the master chain and its meter */
     }
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;

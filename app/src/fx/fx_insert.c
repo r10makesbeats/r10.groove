@@ -5,6 +5,7 @@
  * same thing; targets are recomputed once a block when one moved and ramped across the block. Saturation is never
  * baked in: SAT, CLIP and TAPE's SAT are mixed in, and every other type is clean at its defaults' drive. */
 #include "fx.h"
+#include "../voice/cost_tables.h"
 #include "fx_dsp.h"
 #include "../voice/svf.h"
 
@@ -1176,16 +1177,17 @@ void fxi_process(fxi_t *f, float *l, float *r, uint32_t n) { slot_run(f, l, r, n
 void fxi_process_mono(fxi_t *f, float *x, uint32_t n) { slot_run(f, x, x, n, 0); }
 int fxi_widens(const fxi_t *f) { return f->type == FX_CHORUS; }
 
-/* the cost estimates (per mille of one device core a block, the bench at the defaults; docs/DESIGN.md § CPU) */
-static const uint8_t COST_PM[2][FX_INSERT_COUNT] = {
-    {0, 4, 8, 8, 16, 13, 13, 5, 28, 17, 6},     /* mono: NONE SAT CLIP COMP CHORUS EQ3 DJ CRUSH TAPE VINYL DUCK */
-    {0, 7, 15, 9, 21, 14, 17, 6, 42, 21, 6}};   /* stereo */
+/* the cost estimates (per mille of one device core a block; docs/DESIGN.md § CPU budget) */
+static const uint8_t COST_PM[2][FX_INSERT_COUNT] = CT_FXI_COST_PM;   /* mono, stereo: NONE SAT CLIP COMP CHORUS EQ3
+                                                                      * DJ CRUSH TAPE VINYL DUCK (voice/cost_tables.h:
+                                                                      * the on-device bench, tools/calibrate.py) */
+static const uint8_t EQ_BAND_PM[2] = CT_FXI_EQ_BAND_PM;   /* EQ3 a band on, mono / stereo */
 uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0][type] : 0u; }
 uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
 {
     const fxi_state_t *s = ST(f);
     if (f->type == FX_EQ3)            /* about 4 a band on, either path */
-        return (uint32_t)(s->eq.k.on[0] + s->eq.k.on[1] + s->eq.k.on[2]) * (stereo ? 5u : 4u);
+        return (uint32_t)(s->eq.k.on[0] + s->eq.k.on[1] + s->eq.k.on[2]) * EQ_BAND_PM[stereo ? 1 : 0];
     if ((f->type == FX_DJFILTER && s->dj.vt == 0.0f && s->dj.v == 0.0f) ||
         (f->type == FX_SAT && s->sat.mix.t == 0.0f && s->sat.mix.c == 0.0f))
         return 0u;                    /* at their neutral settings: free */
