@@ -55,7 +55,7 @@ or the whole lane with none held).
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
 | **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
-| **ARP** | chords and arps on melodic tracks: NOTE 1-4, ARP RATE |
+| **ARP** | chords and arps on melodic tracks: the step's NOTE 1-4, ARP RATE; then the track's LIVE CHORD (CHORD VOICING INVERT ARP) and LIVE ARP (MODE RATE OCTAVES GATE) for the keys in play mode (see Live chords and arp) |
 
 EDIT and ARP act on the held steps, else on the last step you touched. Each page draws what its knobs do, and what
 the sound is doing right now:
@@ -107,6 +107,32 @@ LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own
 - **HOME + black 10 (QUANTIZE)** applies the grid and strength to the notes already on the track (every sound of a
   KIT, with their p-locks), or to the held steps only. Again pulls them closer; HOME + black 5 (UNDO) reverts it.
   Two notes on one step: the louder stays. With QUANT OFF it says QUANT OFF and does nothing.
+
+## Live chords and arp
+
+In PLAY KEYS mode (SEQ off) a melodic track's keys can play a whole chord, or run an arp, from one key. The settings
+are the track's own (saved with the project), on the ARP page's last two banks (press ARP until the title says LIVE
+CHORD):
+
+- **LIVE CHORD:** K1 **CHORD** (a picklist: OFF; IN KEY: TRIAD, 7TH, 9TH, built from GLO's SCALE and ROOT, so every key
+  gives its chord in the key; SHAPES: MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT, the same shape on any key).
+  K2 **VOICING** (CLOSE, SPREAD: wide and open, DROP: the second note from the top an octave down), K3 **INVERT**
+  (-3..+3: each + moves the lowest note up an octave, each - the highest down), K4 **ARP** (OFF, ON while you hold
+  keys, LATCH: it keeps running after you let go; the next keys you play replace its notes).
+- **LIVE ARP:** K1 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played), K2 **RATE** (1/4 1/8 1/8T 1/16 1/16T 1/32),
+  K3 **OCTAVES** (1-4), K4 **GATE** (5 % short and staccato .. 100 % legato).
+- One key plays its chord; several keys each play theirs. With ARP on the arp plays the held notes (or their
+  chords): the first note at once, then in time with the pattern and with the track's swing. Stopped, it runs on
+  its own at the tempo, so you can try it out.
+- **Recording** (REC) takes what you hear: a chord lands on its step as a chord (a 9th leaves out its 5th: a step
+  holds 4 notes, and the 9th chords always play without it), the arp's notes land one by one on their steps (QUANT
+  and STRENGTH as for played notes). An arp faster than a step (1/16T, 1/32) becomes that step's own arp instead:
+  its chord the notes you held, the same mode, as long as you held them.
+- A KIT ignores CHORD and ARP. On a MIDI track the chord and the arp go out as MIDI notes. KEY VEL FIXED plays the
+  arp at LEVEL too.
+
+The ARP page shows the chord on the keyboard with its notes' names, and the arp's notes in the order they play (the
+one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds the arp with no key down.
 
 ## Punch-in FX (hold FX)
 

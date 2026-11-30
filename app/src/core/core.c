@@ -3,6 +3,7 @@
 #include "core.h"
 #include "fastmath.h"
 #include "../voice/chain.h"
+#include "../seq/live.h"
 
 /* ------------------------------------------------------------ parameters --- */
 static const param_def_t MIX_PARAMS[] = {
@@ -788,6 +789,12 @@ void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_
     seq_live(&c->seq, track, core_lane(c, track, sound), kit ? sound : note, vel);
 }
 
+void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel)
+{
+    if (!project_is_kit(c->prj, track))
+        seq_live_arp(&c->seq, track, note, vel);
+}
+
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine)
 {
     uint32_t f = L(c);
@@ -996,14 +1003,14 @@ int core_rec_step(const core_t *c, uint32_t track)
     return (int)quant_split(t, len, &m);
 }
 
-int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel)
+/* a note into the steps at tick (1/24 steps in the track's loop of len), quantised: its step */
+static uint32_t rec_put(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel, int32_t tick,
+                        uint32_t len)
 {
     pattern_t *p = core_pat(c);
-    int32_t micro, tick;
-    uint32_t step, lane = core_lane(c, track, sound), k, len;
+    int32_t micro;
+    uint32_t step, lane = core_lane(c, track, sound), k;
     step_t *st;
-    if (!rec_tick(c, track, &tick, &len))
-        return -1;
     tick = quant_tick(tick, len, QG_STEPS(c->prj->quant), c->prj->rec.qstr);
     step = quant_split(tick, len, &micro);
     st = pattern_step(p, lane, step);
@@ -1028,7 +1035,90 @@ int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32
     c->rec_lane = (uint8_t)lane;
     c->rec_step = (uint8_t)step;
     c->rec_gstep = c->seq.tp.step;
-    return (int)step;
+    return step;
+}
+
+int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel)
+{
+    int32_t tick;
+    uint32_t len;
+    if (!rec_tick(c, track, &tick, &len))
+        return -1;
+    return (int)rec_put(c, track, sound, note, vel, tick, len);
+}
+
+static uint8_t len8(float steps)      /* a length in steps as step_t.len (1/8 steps, 1..STEP_LEN_MAX) */
+{
+    int32_t v = (int32_t)(steps * (float)STEP_LEN_UNIT + 0.5f);
+    return (uint8_t)(v < 1 ? 1 : v > (int32_t)STEP_LEN_MAX ? (int32_t)STEP_LEN_MAX : v);
+}
+
+/* a fast arp's step: its chord from the arp's notes as played (up to 4; with OCTAVES, the room left filled an
+ * octave up), its mode and rate */
+static void arec_chord(core_t *c, uint32_t track, uint32_t step, const project_live_t *L)
+{
+    const seq_arp_t *a = &c->seq.arp[track & 7u];
+    uint8_t *nt = pattern_notes(core_pat(c), track & 7u, step), got[GROOVE_CHORD];
+    uint32_t n = a->n < SEQ_ARP_NOTES ? a->n : SEQ_ARP_NOTES, k = 0, i, o;
+    for (i = 0; i < n && k < GROOVE_CHORD; i++)
+        got[k++] = a->note[i];
+    for (o = 1; o < L->oct && k < GROOVE_CHORD; o++)
+        for (i = 0; i < n && k < GROOVE_CHORD; i++)
+            if (got[i] + 12u * o <= 127u)
+                got[k++] = (uint8_t)(got[i] + 12u * o);
+    if (!k)
+        return;                       /* (the arp stopped since: the step keeps its note) */
+    for (i = 0; i < GROOVE_CHORD; i++)
+        nt[i] = i < k ? got[i] : GROOVE_NOTE_NONE;
+    pattern_step(core_pat(c), track & 7u, step)->arp = ARP_MAKE(L->mode, live_rate_step_arp(L->rate));
+}
+
+uint32_t core_record_arps(core_t *c)
+{
+    seq_arec_t e;
+    uint32_t got = 0;
+    while (seq_take_arec(&c->seq, &e)) {
+        uint32_t t = e.track & 7u, len = core_pat(c)->trk[t].len ? core_pat(c)->trk[t].len : 16u, step;
+        const project_live_t *L = &c->prj->live[t];
+        float iv = live_rate_steps(L->rate);
+        int32_t loop = (int32_t)len * QUANT_TICKS, tick = e.tick;
+        step_t *st;
+        got++;
+        if (project_is_kit(c->prj, t) || tick < 1 - STEP_MICRO_MAX)
+            continue;                 /* (a count-in's: only its last half step records, as a played note's) */
+        if (tick >= 0)
+            tick %= loop;
+        if (live_rate_step_arp(L->rate) == 0xFFu) {   /* one note a step or slower: each note onto its step */
+            step = rec_put(c, t, 0, e.note, e.vel, tick, len);
+            st = pattern_step(core_pat(c), t, step);
+            st->arp = 0;
+            step_set_ratchet(st, 1);
+            st->len = len8(iv * (float)L->gate * 0.01f);
+            c->arec_on = 0;
+            continue;
+        }
+        /* faster than a step: the run's first note starts a step of its own arp, which grows with the run (up to
+         * 16 steps, or the loop); the loop coming round, a new run or more than that starts the next */
+        if (!c->arec_on || c->arec_track != t || (e.flags & ARF_START) || tick < c->arec_tick0
+            || (float)(tick - c->arec_tick0) / (float)QUANT_TICKS + iv
+                   > (float)(len < STEP_LEN_MAX / STEP_LEN_UNIT ? len : STEP_LEN_MAX / STEP_LEN_UNIT)) {
+            step = rec_put(c, t, 0, e.note, e.vel, tick, len);
+            st = pattern_step(core_pat(c), t, step);
+            step_set_ratchet(st, 1);
+            st->len = len8(iv);
+            arec_chord(c, t, step, L);
+            c->arec_on = 1;
+            c->arec_track = (uint8_t)t;
+            c->arec_step = (uint8_t)step;
+            c->arec_tick0 = tick;
+            continue;
+        }
+        st = pattern_step(core_pat(c), t, c->arec_step);
+        st->len = len8((float)(tick - c->arec_tick0) / (float)QUANT_TICKS + iv);
+        if (e.flags & ARF_CHG)        /* the notes held changed: the step's chord follows */
+            arec_chord(c, t, c->arec_step, L);
+    }
+    return got;
 }
 
 void core_record_len(core_t *c, uint32_t lane, uint32_t step, uint32_t frames)

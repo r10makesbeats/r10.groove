@@ -77,7 +77,7 @@ wait 200
 shot arp.png
 spin SELECT 1
 spin K1 1
-spin K2 3
+spin K2 4
 wait 200
 shot arp_up.png
 # HOME held: mutes and solos as keys, the functions on the black keys
@@ -207,4 +207,38 @@ expect kmute 32
 shot sounds.png
 release HOME
 tap PLAY
+expect cv_cuts 0
+# ARP's LIVE banks (after the rest: their times kept), track 3 (KEYS), stopped: CHORD's grouped picklist (MIN7),
+# a key held in play mode (the chord on the keyboard, its names, ARP OFF), then ARP LATCH on LIVE ARP with OCTAVES 2:
+# the key let go, LATCH holds the arp (its lamp lit), its cycle playing
+spin ALGO -4
+wait 40
+expect track 2
+tap ARP
+spin SELECT 1
+spin K1 7
+wait 60
+expect pick 6
+shot pick_chord.png
+wait 1700
+tap SEQ
+wait 1400
+key 7 down
+wait 200
+shot arp_live_chord.png
+key 7 up
+spin K4 2
+spin SELECT 1
+spin K3 1
+key 7 down
+wait 300
+key 7 up
+wait 400
+expect arpn 4
+shot arp_live.png
+spin SELECT -1
+spin K4 -2
+tap SEQ
+wait 100
+expect arpn 0
 expect cv_cuts 0

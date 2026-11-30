@@ -825,7 +825,30 @@ static void grv_view_main(screen_view_t *v)
         m->u.arp.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
         for (i = 0; i < 4u; i++)
             m->u.arp.note[i] = -1;
-        if (!kit) {
+        if (!kit && m->bank >= NAV_ARP_LIVE0) {   /* LIVE: the track's live chord and arp, as they play */
+            const project_live_t *L = &prj.live[t];
+            const seq_arp_t *a = &core.seq.arp[t];
+            uint32_t n = a->n < SEQ_ARP_NOTES ? a->n : SEQ_ARP_NOTES, j;
+            m->u.arp.live = 1;
+            m->u.arp.larp = L->arp, m->u.arp.lmode = L->mode, m->u.arp.loct = L->oct, m->u.arp.lgate = L->gate;
+            for (i = 0; i < n; i++)            /* (the render's: read as it is, a frame's glitch at most) */
+                l->anote[i] = a->note[i];
+            if (L->mode != ARP_ORDER)          /* by pitch, as it plays them */
+                for (i = 1; i < n; i++)
+                    for (j = i; j > 0 && l->anote[j - 1u] > l->anote[j]; j--) {
+                        uint8_t x = l->anote[j];
+                        l->anote[j] = l->anote[j - 1u], l->anote[j - 1u] = x;
+                    }
+            l->an = (uint8_t)(L->arp ? n : 0u);
+            if (l->an) {
+                uint32_t cyc = live_arp_cycle(L->mode, n * (L->oct ? L->oct : 1u));
+                l->acur = (uint8_t)((a->cyc + cyc - 1u) % cyc);   /* (cyc: the next one's place) */
+                l->alast = a->last;
+                l->alatch = (uint8_t)(L->arp == LA_LATCH && !a->held);
+            }
+            for (i = 0; i < 4u; i++)
+                l->chord[i] = nav.live_chord[i];
+        } else if (!kit) {
             pattern_t *p = core_pat(&core);
             const step_t *st = pattern_step_c(p, nav_lane(&nav), nav.sel_step);
             const uint8_t *nt = pattern_notes(p, nav_lane(&nav), nav.sel_step);
@@ -1245,6 +1268,16 @@ int app_expect(const char *what, int *got)
         *got = (pattern_step_c(p, lane, (uint32_t)atoi(what + 4) - 1u)->flags & SF_TRIG) != 0u;
     else if (!strncmp(what, "locks", 5) && what[5])
         *got = (int)pattern_lock_count(p, lane, atoi(what + 5) - 1);
+    else if (!strncmp(what, "notes", 5) && what[5]) {   /* notesN: step N's chord notes on the lane */
+        const uint8_t *nt = pattern_notes((pattern_t *)p, lane, (uint32_t)atoi(what + 5) - 1u);
+        uint32_t k, c = 0;
+        for (k = 0; nt && k < GROOVE_CHORD; k++)
+            c += nt[k] <= 127u;
+        *got = (int)c;
+    } else if (!strncmp(what, "sarp", 4) && what[4])   /* sarpN: step N's arp (mode | rate << 3), 0 none */
+        *got = pattern_step_c(p, lane, (uint32_t)atoi(what + 4) - 1u)->arp;
+    else if (!strcmp(what, "arpn"))          /* the selected track's live arp: the notes it holds */
+        *got = core.seq.arp[nav.track & 7u].n;
     else if (!strncmp(what, "vel", 3) && what[3])
         *got = pattern_step_c(p, lane, (uint32_t)atoi(what + 3) - 1u)->vel;
     else if (!strcmp(what, "fx_pm"))         /* the FX's estimated load, per mille of one core */

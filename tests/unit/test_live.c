@@ -1,0 +1,506 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* Live chords and the live arp (docs/DESIGN.md § Live chords and arp): each chord type's notes in a few scales, the
+ * voicings and inversions; the arp's order in every mode, its octaves, gate, swing, latch and clocks (the render's
+ * events); live record of what is heard (a chord onto its step, arp notes one by one, a fast arp as the step's own
+ * arp); the keys through the control map */
+#include "t.h"
+#include "fixture.h"
+#include "seq/live.h"
+#include "plat.h"
+
+static int notes_are(const uint8_t *got, uint32_t n, const uint8_t *want, uint32_t wn)
+{
+    uint32_t i;
+    if (n != wn)
+        return 0;
+    for (i = 0; i < n; i++)
+        if (got[i] != want[i])
+            return 0;
+    return 1;
+}
+
+static int chord_is(uint32_t root, const uint8_t *want, uint32_t wn)
+{
+    uint8_t o[LIVE_CHORD_MAX];
+    uint32_t n = live_chord(&F_prj, 2, (int32_t)root, o);
+    if (!notes_are(o, n, want, wn))
+        printf("  chord of %u: %u notes %u %u %u %u\n", root, n, o[0], n > 1 ? o[1] : 0, n > 2 ? o[2] : 0,
+               n > 3 ? o[3] : 0);
+    return notes_are(o, n, want, wn);
+}
+
+static void chords(void)
+{
+    project_live_t *L = &F_prj.live[2];
+    fx_reset();
+    /* OFF: the note alone; a KIT ignores CHORD */
+    {
+        static const uint8_t ONE[] = {60};
+        uint8_t o[4];
+        CHECK(chord_is(60, ONE, 1));
+        F_prj.live[0].chord = CHD_MAJ7;
+        CHECK(live_chord(&F_prj, 0, 60, o) == 1 && o[0] == 60);
+    }
+    /* IN KEY: stacked thirds of the scale. C major: C, Dm, G7, C9 (no 5th) */
+    F_prj.scale = SCALE_MAJOR, F_prj.root = 0;
+    L->chord = CHD_TRIAD;
+    {
+        static const uint8_t C[] = {60, 64, 67}, DM[] = {62, 65, 69}, BDIM[] = {59, 62, 65};
+        CHECK(chord_is(60, C, 3) && chord_is(62, DM, 3) && chord_is(59, BDIM, 3));
+    }
+    L->chord = CHD_7TH;
+    {
+        static const uint8_t G7[] = {67, 71, 74, 77}, CM7[] = {60, 64, 67, 71};
+        CHECK(chord_is(67, G7, 4) && chord_is(60, CM7, 4));
+    }
+    L->chord = CHD_9TH;
+    {
+        static const uint8_t C9[] = {60, 64, 71, 74}, D9[] = {62, 65, 72, 76};
+        CHECK(chord_is(60, C9, 4) && chord_is(62, D9, 4));
+    }
+    /* A minor: Am, Bm7b5, and E minor's on G: G B D */
+    F_prj.scale = SCALE_MINOR, F_prj.root = 9;
+    L->chord = CHD_TRIAD;
+    {
+        static const uint8_t AM[] = {57, 60, 64}, G[] = {55, 59, 62};
+        CHECK(chord_is(57, AM, 3) && chord_is(55, G, 3));
+    }
+    L->chord = CHD_7TH;
+    {
+        static const uint8_t BM7B5[] = {59, 62, 65, 69};
+        CHECK(chord_is(59, BM7B5, 4));
+    }
+    /* a pentatonic stacks in its parent: A minor pentatonic's C is a C major triad (not C D G) */
+    F_prj.scale = SCALE_MINPENTA;
+    L->chord = CHD_TRIAD;
+    {
+        static const uint8_t C[] = {60, 64, 67};
+        CHECK(chord_is(60, C, 3));
+    }
+    /* no scale: the major family on every key */
+    F_prj.scale = SCALE_OFF;
+    {
+        static const uint8_t DB[] = {61, 65, 68}, DB7[] = {61, 65, 68, 72}, DB9[] = {61, 65, 72, 75};
+        CHECK(chord_is(61, DB, 3));
+        L->chord = CHD_7TH;
+        CHECK(chord_is(61, DB7, 4));
+        L->chord = CHD_9TH;
+        CHECK(chord_is(61, DB9, 4));
+    }
+    /* SHAPES: the same on any key, whatever the scale */
+    F_prj.scale = SCALE_DORIAN, F_prj.root = 2;
+    {
+        static const struct { uint8_t type, n, notes[4]; } S[] = {
+            {CHD_MAJ, 3, {60, 64, 67}},      {CHD_MIN, 3, {60, 63, 67}},      {CHD_MAJ7, 4, {60, 64, 67, 71}},
+            {CHD_MIN7, 4, {60, 63, 67, 70}}, {CHD_DOM7, 4, {60, 64, 67, 70}}, {CHD_MIN9, 4, {60, 63, 70, 74}},
+            {CHD_SUS2, 3, {60, 62, 67}},     {CHD_SUS4, 3, {60, 65, 67}},     {CHD_POWER, 3, {60, 67, 72}},
+            {CHD_OCT, 2, {60, 72}}};
+        uint32_t i;
+        for (i = 0; i < sizeof S / sizeof S[0]; i++) {
+            L->chord = S[i].type;
+            CHECK(chord_is(60, S[i].notes, S[i].n));
+            CHECK(chord_is(61, (const uint8_t[]){(uint8_t)(S[i].notes[0] + 1), (uint8_t)(S[i].notes[1] + 1),
+                                                 (uint8_t)(S[i].notes[2] + 1), (uint8_t)(S[i].notes[3] + 1)},
+                           S[i].n));
+        }
+    }
+    /* INVERT: + the lowest up an octave per step, - the highest down; an inverted OCT folds onto itself */
+    L->chord = CHD_MAJ;
+    {
+        static const uint8_t I1[] = {64, 67, 72}, I2[] = {67, 72, 76}, M1[] = {55, 60, 64}, M3[] = {48, 52, 55};
+        static const uint8_t O1[] = {72};
+        L->invert = 1;
+        CHECK(chord_is(60, I1, 3));
+        L->invert = 2;
+        CHECK(chord_is(60, I2, 3));
+        L->invert = -1;
+        CHECK(chord_is(60, M1, 3));
+        L->invert = -3;
+        CHECK(chord_is(60, M3, 3));
+        L->chord = CHD_OCT, L->invert = 1;
+        CHECK(chord_is(60, O1, 1));
+        L->invert = 0;
+    }
+    /* VOICING: SPREAD the 2nd and 4th up an octave, DROP the second from the top down */
+    L->chord = CHD_MAJ7;
+    {
+        static const uint8_t SP[] = {60, 67, 76, 83}, DR[] = {55, 60, 64, 71}, SP3[] = {60, 67, 76};
+        static const uint8_t D1[] = {59, 64, 67, 72};   /* the first inversion E G B C, its B dropped */
+        L->voicing = CV_SPREAD;
+        CHECK(chord_is(60, SP, 4));
+        L->voicing = CV_DROP;
+        CHECK(chord_is(60, DR, 4));
+        L->invert = 1;
+        CHECK(chord_is(60, D1, 4));
+        L->invert = 0;
+        L->chord = CHD_MAJ, L->voicing = CV_SPREAD;
+        CHECK(chord_is(60, SP3, 3));
+    }
+    /* the top of MIDI's range folds down by octaves */
+    L->chord = CHD_MAJ, L->voicing = CV_CLOSE;
+    {
+        static const uint8_t TOP[] = {116, 119, 124};   /* 124 128 131: the two past 127 an octave down */
+        CHECK(chord_is(124, TOP, 3));
+    }
+}
+
+/* the arp's note-ons on a lane since event e0: their notes and frames */
+static uint32_t arp_ons(uint32_t e0, uint32_t lane, uint8_t *note, uint32_t *t, uint32_t max)
+{
+    uint32_t i, k = 0;
+    for (i = e0; i < F_nev && k < max; i++)
+        if (F_ev[i].e.type == EV_NOTE_ON && F_ev[i].e.lane == lane) {
+            note[k] = F_ev[i].e.note;
+            t[k++] = F_ev[i].t;
+        }
+    return k;
+}
+
+static void hold(uint32_t t, const uint8_t *nt, uint32_t n, uint32_t vel)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        seq_live_arp(&F_core.seq, t, nt[i], vel);
+}
+
+static void arp_modes(void)
+{
+    static const uint8_t HELD[3] = {64, 60, 67};   /* as played: E C G */
+    static const struct { uint8_t mode, oct, n, want[8]; } M[] = {
+        {ARP_UP, 1, 7, {60, 64, 67, 60, 64, 67, 60}},
+        {ARP_DOWN, 1, 7, {67, 64, 60, 67, 64, 60, 67}},
+        {ARP_UPDOWN, 1, 8, {60, 64, 67, 64, 60, 64, 67, 64}},
+        {ARP_ORDER, 1, 7, {64, 60, 67, 64, 60, 67, 64}},
+        {ARP_UP, 2, 8, {60, 64, 67, 72, 76, 79, 60, 64}},
+        {ARP_DOWN, 2, 7, {79, 76, 72, 67, 64, 60, 79}},
+        {ARP_ORDER, 3, 8, {64, 60, 67, 76, 72, 79, 88, 84}}};
+    uint8_t note[16];
+    uint32_t at[16], i, k, n;
+    float spp;
+    for (i = 0; i < sizeof M / sizeof M[0]; i++) {
+        fx_reset();
+        F_prj.live[2].arp = LA_ON, F_prj.live[2].mode = M[i].mode, F_prj.live[2].oct = M[i].oct;
+        F_prj.live[2].rate = AR_16;
+        spp = fx_spp();
+        hold(2, HELD, 3, 90);
+        fx_run((uint32_t)((float)M[i].n * spp - 0.5f * spp), 256);
+        n = arp_ons(0, 2, note, at, 16);
+        CHECK(n == M[i].n && notes_are(note, n, M[i].want, M[i].n));
+        if (n != M[i].n || !notes_are(note, n, M[i].want, M[i].n))
+            printf("  arp mode %u oct %u: %u notes, %u %u %u %u %u %u\n", M[i].mode, M[i].oct, n, note[0], note[1],
+                   note[2], note[3], note[4], note[5]);
+        /* stopped: its own clock at the tempo, the first note at once, a 1/16 a step apart */
+        CHECK(n && at[0] < 256u);
+        for (k = 1; k < n; k++)
+            CHECK_NEAR((float)(at[k] - at[0]), (float)k * spp, 2.0f);
+    }
+    /* RANDOM: every note one of the held, from its own dice (the pattern's run still repeats) */
+    fx_reset();
+    F_prj.live[2].arp = LA_ON, F_prj.live[2].mode = ARP_RANDOM;
+    hold(2, HELD, 3, 90);
+    {
+        uint32_t seed = F_core.seq.rng, hit[3] = {0, 0, 0};
+        fx_run((uint32_t)(15.5f * fx_spp()), 256);
+        n = arp_ons(0, 2, note, at, 16);
+        CHECK(n == 16u && F_core.seq.rng == seed);
+        for (k = 0; k < n; k++) {
+            CHECK(note[k] == 60 || note[k] == 64 || note[k] == 67);
+            hit[note[k] == 60 ? 0 : note[k] == 64 ? 1 : 2]++;
+        }
+        CHECK(hit[0] && hit[1] && hit[2]);
+    }
+}
+
+static void arp_timing(void)
+{
+    static const uint8_t TWO[2] = {60, 64};
+    uint8_t note[32];
+    uint32_t at[32], n, i;
+    float spp;
+    /* the rates, stopped: 1/4 1/8 1/8T 1/16T 1/32 apart */
+    {
+        static const struct { uint8_t rate; float steps; } R[] = {
+            {AR_4, 4.0f}, {AR_8, 2.0f}, {AR_8T, 4.0f / 3.0f}, {AR_16T, 2.0f / 3.0f}, {AR_32, 0.5f}};
+        for (i = 0; i < sizeof R / sizeof R[0]; i++) {
+            fx_reset();
+            F_prj.live[2].arp = LA_ON, F_prj.live[2].rate = R[i].rate;
+            spp = fx_spp();
+            hold(2, TWO, 2, 100);
+            fx_run((uint32_t)(R[i].steps * 4.5f * spp), 256);
+            n = arp_ons(0, 2, note, at, 32);
+            CHECK(n == 5u);
+            CHECK(n >= 5u && note[0] == 60 && note[1] == 64 && note[2] == 60);
+            CHECK(n >= 5u && at[4] - at[0] >= (uint32_t)(4.0f * R[i].steps * spp) - 3u
+                  && at[4] - at[0] <= (uint32_t)(4.0f * R[i].steps * spp) + 3u);
+        }
+    }
+    /* GATE: the note-off that share of its slot later; 100 %: legato, after the next note's on */
+    fx_reset();
+    F_prj.live[2].arp = LA_ON, F_prj.live[2].gate = 25;
+    spp = fx_spp();
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(2.5f * spp), 256);
+    {
+        const fx_ev_t *on = fx_nth(EV_NOTE_ON, 2, 1), *off = fx_nth(EV_NOTE_OFF, 2, 1);
+        CHECK(on && off && off->e.note == on->e.note);
+        CHECK(on && off && (float)(off->t - on->t) > 0.25f * spp - 2.0f && (float)(off->t - on->t) < 0.25f * spp + 2.0f);
+    }
+    fx_reset();
+    F_prj.live[2].arp = LA_ON, F_prj.live[2].gate = 100;
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(2.5f * fx_spp()), 256);
+    {
+        const fx_ev_t *on1 = fx_nth(EV_NOTE_ON, 2, 1), *off0 = fx_nth(EV_NOTE_OFF, 2, 0);
+        CHECK(on1 && off0 && off0->t >= on1->t && off0->t <= on1->t + 2u && off0->e.note == 60);
+    }
+    /* the velocity: the key's (KEY VEL FIXED gives every key LEVEL: the control map's) */
+    CHECK(fx_nth(EV_NOTE_ON, 2, 0)->e.vel == 100u);
+
+    /* playing: on the grid. The first note at once, the next on the next 16th at least half a note later; the
+     * off-beat 16ths take the track's swing, as the steps do */
+    fx_reset();
+    F_prj.live[2].arp = LA_ON;
+    fx_pat()->trk[2].swing = 75;
+    fx_play();
+    spp = fx_spp();
+    fx_run((uint32_t)(3.3f * spp), 256);            /* 30 % into step 3 */
+    hold(2, TWO, 2, 100);
+    {
+        uint32_t e0 = F_nev, k;
+        fx_run((uint32_t)(5.0f * spp), 256);
+        n = arp_ons(e0, 2, note, at, 32);
+        CHECK(n == 6u);
+        CHECK(at[0] - (uint32_t)(3.3f * spp) < 300u);   /* at once (the next block) */
+        /* steps 4 5 6 7 8: even on the grid, odd half a step late (swing 75) */
+        for (k = 1; k < n; k++) {
+            float want = (float)(3u + k) * spp + ((3u + k) & 1u ? 0.5f * spp : 0.0f);
+            CHECK_NEAR((float)at[k], want, 2.0f);
+        }
+    }
+    /* stopped again: its own clock, still a step apart */
+    fx_play();
+    {
+        uint32_t e0 = F_nev;
+        fx_run((uint32_t)(4.0f * spp), 256);
+        n = arp_ons(e0, 2, note, at, 32);
+        CHECK(n >= 3u && n <= 5u);
+        for (i = 2; i < n; i++)
+            CHECK_NEAR((float)(at[i] - at[i - 1u]), spp, 2.0f);
+    }
+}
+
+static void arp_latch(void)
+{
+    static const uint8_t TWO[2] = {60, 64}, G = 67;
+    uint8_t note[32];
+    uint32_t at[32], n, e0, i;
+    float spp;
+    /* ARP ON: letting go stops it */
+    fx_reset();
+    F_prj.live[2].arp = LA_ON;
+    spp = fx_spp();
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(1.5f * spp), 256);
+    hold(2, TWO, 2, 0);
+    e0 = F_nev;
+    fx_run((uint32_t)(4.0f * spp), 256);
+    CHECK(arp_ons(e0, 2, note, at, 32) == 0u && F_core.seq.arp[2].n == 0u);
+    /* LATCH: it runs on after the keys go; the next keys replace the notes (from the start) */
+    F_prj.live[2].arp = LA_LATCH;
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(1.5f * spp), 256);
+    hold(2, TWO, 2, 0);
+    e0 = F_nev;
+    fx_run((uint32_t)(4.0f * spp), 256);
+    n = arp_ons(e0, 2, note, at, 32);
+    CHECK(n == 4u && F_core.seq.arp[2].n == 2u && !F_core.seq.arp[2].held);
+    hold(2, &G, 1, 100);
+    e0 = F_nev;
+    fx_run((uint32_t)(3.5f * spp), 256);
+    n = arp_ons(e0, 2, note, at, 32);
+    CHECK(n == 4u);
+    for (i = 0; i < n; i++)
+        CHECK(note[i] == 67);
+    /* a second key while one is held adds to it (no restart) */
+    hold(2, TWO, 1, 100);
+    fx_run((uint32_t)(2.0f * spp), 256);
+    CHECK(F_core.seq.arp[2].n == 2u && F_core.seq.arp[2].held == 2u);
+    /* LATCH off: what it kept goes once no key holds it */
+    hold(2, &G, 1, 0);
+    hold(2, TWO, 1, 0);
+    fx_run(256, 256);
+    CHECK(F_core.seq.arp[2].n == 2u);
+    F_prj.live[2].arp = LA_ON;
+    fx_run(256, 256);
+    CHECK(F_core.seq.arp[2].n == 0u);
+    /* ARP OFF stops it, a KIT never runs one */
+    F_prj.live[2].arp = LA_ON;
+    hold(2, TWO, 2, 100);
+    fx_run(512, 256);
+    CHECK(F_core.seq.arp[2].n == 2u);
+    F_prj.live[2].arp = LA_OFF;
+    e0 = F_nev;
+    fx_run((uint32_t)(3.0f * spp), 256);
+    CHECK(F_core.seq.arp[2].n == 0u && arp_ons(e0, 2, note, at, 32) == 0u);
+    F_prj.live[0].arp = LA_ON;
+    core_live_arp(&F_core, 0, 36, 100);
+    fx_run(512, 256);
+    CHECK(F_core.seq.arp[0].n == 0u && fx_count(EV_NOTE_ON, 0) == 0u);
+}
+
+static void record(void)
+{
+    static const uint8_t TWO[2] = {60, 64};
+    pattern_t *p;
+    float spp;
+    uint32_t s;
+    /* slow (1/16): each arp note onto its own step, at GATE's length, no step arp */
+    fx_reset();
+    p = fx_pat();
+    F_prj.live[2].arp = LA_ON, F_prj.live[2].gate = 50;
+    core_set_rec(&F_core, 1);
+    fx_play();
+    spp = fx_spp();
+    fx_run((uint32_t)(1.9f * spp), 256);            /* just before step 2 */
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(4.6f * spp), 256);            /* at once (step 2), then on steps 3 4 5 6 */
+    hold(2, TWO, 2, 0);
+    CHECK(core_record_arps(&F_core) == 5u);
+    for (s = 2; s <= 6; s++)
+        CHECK((p->mel[2][s].flags & SF_TRIG) && p->mel[2][s].arp == 0u && p->mel[2][s].len == 4u
+              && p->note[2][s][0] == (s & 1u ? 64 : 60) && p->note[2][s][1] == GROOVE_NOTE_NONE);
+    CHECK(!(p->mel[2][7].flags & SF_TRIG) && !(p->mel[2][1].flags & SF_TRIG));
+    /* not recording: nothing goes in (the render keeps no notes for it) */
+    core_set_rec(&F_core, 0);
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(3.0f * spp), 256);
+    hold(2, TWO, 2, 0);
+    CHECK(core_record_arps(&F_core) == 0u);
+
+    /* fast (1/32): one step with its own arp, the held notes its chord, UP x2, as long as the run */
+    fx_reset();
+    p = fx_pat();
+    F_prj.live[2].arp = LA_ON, F_prj.live[2].rate = AR_32;
+    core_set_rec(&F_core, 1);
+    fx_play();
+    spp = fx_spp();
+    fx_run((uint32_t)(4.0f * spp), 256);
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(4.0f * spp), 256);
+    hold(2, TWO, 2, 0);
+    core_record_arps(&F_core);
+    CHECK((p->mel[2][4].flags & SF_TRIG) && ARP_MODE(p->mel[2][4].arp) == ARP_UP && ARP_RATE(p->mel[2][4].arp) == 1u);
+    CHECK(p->note[2][4][0] == 60 && p->note[2][4][1] == 64 && p->note[2][4][2] == GROOVE_NOTE_NONE);
+    CHECK(p->mel[2][4].len >= 28u && p->mel[2][4].len <= 36u);   /* about 4 steps */
+    for (s = 5; s < 9; s++)
+        CHECK(!(p->mel[2][s].flags & SF_TRIG));
+    /* .. and it plays back the same: 60 64 60 64 .. 2 a step from step 4 */
+    {
+        uint8_t note[16];
+        uint32_t at[16], n, e0, k;
+        core_set_rec(&F_core, 0);
+        fx_play();
+        fx_run(512, 256);
+        fx_play();
+        e0 = F_nev;
+        fx_run((uint32_t)(6.0f * spp), 256);
+        n = arp_ons(e0, 2, note, at, 16);
+        CHECK(n >= 4u && note[0] == 60 && note[1] == 64 && note[2] == 60 && note[3] == 64);
+        for (k = 1; k < n && k < 4u; k++)
+            CHECK_NEAR((float)(at[k] - at[k - 1u]), 0.5f * spp, 2.0f);
+    }
+    /* 1/16T with OCTAVES 2 and DOWN: x1.5, the chord filled an octave up */
+    fx_reset();
+    p = fx_pat();
+    F_prj.live[2].arp = LA_ON, F_prj.live[2].rate = AR_16T, F_prj.live[2].mode = ARP_DOWN, F_prj.live[2].oct = 2;
+    core_set_rec(&F_core, 1);
+    fx_play();
+    spp = fx_spp();
+    fx_run((uint32_t)(2.0f * spp), 256);
+    hold(2, TWO, 2, 100);
+    fx_run((uint32_t)(2.0f * spp), 256);
+    core_record_arps(&F_core);
+    CHECK(ARP_MODE(p->mel[2][2].arp) == ARP_DOWN && ARP_RATE(p->mel[2][2].arp) == ARP_RATE_X1_5);
+    CHECK(p->note[2][2][0] == 60 && p->note[2][2][1] == 64 && p->note[2][2][2] == 72 && p->note[2][2][3] == 76);
+}
+
+static void keys(void)
+{
+    static nav_t NV;
+    nav_t *N = &NV;
+    pattern_t *p;
+    uint32_t i, ms = 0;
+    fx_reset();
+    p = fx_pat();
+    nav_init(N, &F_core);
+    nav_turn(N, EN_ALGO, 2);          /* track 3 (KEYS) */
+    nav_buttons(N, 1u << B_SEQ);
+    nav_buttons(N, 0);
+    CHECK(!N->stepmode);
+    /* CHORD MIN7 from the ARP page's LIVE CHORD bank: K1 */
+    nav_buttons(N, 1u << B_ARP);
+    nav_buttons(N, 0);
+    nav_turn(N, EN_SELECT, 2);
+    {
+        nav_cell_t c[4];
+        nav_cells(N, c);
+        CHECK(c[0].label[0] == 'C' && c[1].label[0] == 'V' && c[2].label[0] == 'I' && c[3].label[0] == 'A');
+    }
+    nav_turn(N, EN_K1, CHD_MIN7);
+    CHECK(F_prj.live[2].chord == CHD_MIN7 && N->pick_left);
+    /* a key sounds the chord (4 live notes), its let-go all four off */
+    {
+        uint8_t w0 = F_core.seq.live_w;
+        nav_key(N, 7, 1, 90, ms += 10);   /* C4 */
+        CHECK((uint8_t)(F_core.seq.live_w - w0) == 4u && F_prj.trk[2].note == 60u);
+        CHECK(N->live_chord[0] == 60 && N->live_chord[1] == 63 && N->live_chord[2] == 67 && N->live_chord[3] == 70);
+        nav_key(N, 7, 0, 0, ms += 10);
+        CHECK((uint8_t)(F_core.seq.live_w - w0) == 8u);
+    }
+    /* recording: the chord onto the step */
+    nav_buttons(N, 1u << B_PLAY);
+    nav_buttons(N, 0);
+    nav_buttons(N, 1u << B_REC);
+    nav_buttons(N, 0);
+    fx_run((uint32_t)(5.0f * fx_spp()), 256);
+    nav_key(N, 7, 1, 90, ms += 10);
+    fx_run((uint32_t)(1.0f * fx_spp()), 256);
+    nav_key(N, 7, 0, 0, ms += 10);
+    CHECK((p->mel[2][5].flags & SF_TRIG) && p->note[2][5][0] == 60 && p->note[2][5][1] == 63
+          && p->note[2][5][2] == 67 && p->note[2][5][3] == 70);
+    /* ARP on (LIVE CHORD's K4): the key's chord goes into the arp, not out as notes; nav_frame records its notes */
+    nav_turn(N, EN_K4, 1);
+    CHECK(F_prj.live[2].arp == LA_ON);
+    F_prj.perf.key_vel = KV_FIXED, F_prj.perf.key_lvl = 70;
+    nav_key(N, 7, 1, 90, ms += 10);
+    fx_run((uint32_t)(0.2f * fx_spp()), 256);
+    CHECK(F_core.seq.arp[2].n == 4u && F_core.seq.arp[2].vel[0] == 70u);
+    fx_run((uint32_t)(3.0f * fx_spp()), 256);
+    nav_frame(N);
+    nav_key(N, 7, 0, 0, ms += 10);
+    fx_run(512, 256);
+    CHECK(F_core.seq.arp[2].n == 0u);
+    for (i = 0; i < 3u; i++)          /* (one by one onto the steps, at LEVEL) */
+        CHECK(p->mel[2][i + 7u].flags & SF_TRIG && p->note[2][i + 7u][1] == GROOVE_NOTE_NONE
+              && p->mel[2][i + 7u].vel == 70u);
+    /* LIVE ARP (the next bank): MODE RATE OCTAVES GATE; a KIT track shows none of them */
+    nav_turn(N, EN_SELECT, 1);
+    nav_turn(N, EN_K2, 1);
+    nav_turn(N, EN_K3, 2);
+    nav_turn(N, EN_K4, -3);
+    CHECK(F_prj.live[2].rate == AR_16T && F_prj.live[2].oct == 3u && F_prj.live[2].gate == 35u);
+    nav_turn(N, EN_ALGO, -2);
+    CHECK(nav_slot(N, 0).kind == NV_NONE);
+    fx_reset();
+}
+
+void test_live(void)
+{
+    chords();
+    arp_modes();
+    arp_timing();
+    arp_latch();
+    record();
+    keys();
+}

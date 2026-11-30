@@ -16,13 +16,14 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 4, which store/projfile.c migrates
- * (4 lacks project_perf_t, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
+ * refused cleanly (the factory project loads instead), except versions 2 to 5, which store/projfile.c migrates
+ * (5 lacks project_live_t, 4 project_perf_t too, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
  * the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 5u            /* 5: the kit sounds' mutes and solos, MUTE TIMING, KEY VEL (project_perf_t);
-                                       * 4: the lo-fi rate's globals (project_lofi_t); 3: live record's settings
-                                       * (project_rec_t); 2: the FX state, the step-FX lane */
-#define PROJECT_BYTES 27300u          /* sizeof (project_t) at PROJECT_VERSION */
+#define PROJECT_VERSION 6u            /* 6: the tracks' live chords and arps (project_live_t); 5: the kit sounds'
+                                       * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
+                                       * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
+                                       * FX state, the step-FX lane */
+#define PROJECT_BYTES 27364u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
@@ -92,6 +93,29 @@ typedef struct {
     uint8_t rsv;
 } project_perf_t;
 
+/* live chords and the live arp (docs/DESIGN.md § Live chords and arp), per track: what a key played in play mode
+ * makes (seq/live.h live_chord) and the arp the held notes run (seq.c, in the render's event timing). A KIT ignores
+ * them. CHORD: OFF; IN KEY (stacked in the project's scale: TRIAD, 7TH, 9TH); SHAPES (the same on any key) */
+enum { CHD_OFF, CHD_TRIAD, CHD_7TH, CHD_9TH, CHD_MAJ, CHD_MIN, CHD_MAJ7, CHD_MIN7, CHD_DOM7, CHD_MIN9, CHD_SUS2,
+       CHD_SUS4, CHD_POWER, CHD_OCT, CHD_COUNT };
+enum { CV_CLOSE, CV_SPREAD, CV_DROP, CV_COUNT };   /* VOICING: as stacked; the 2nd and 4th up an octave; drop-2 */
+enum { LA_OFF, LA_ON, LA_LATCH, LA_COUNT };         /* ARP: off, while keys are held, held on after they go */
+enum { AR_4, AR_8, AR_8T, AR_16, AR_16T, AR_32, AR_COUNT };   /* the arp's RATE: 1/4 .. 1/32 (a 1/16 is a step) */
+#define LIVE_INV_MAX 3                /* INVERT -3..+3: + the lowest note up an octave per step, - the highest down */
+#define LIVE_OCT_MAX 4u               /* OCTAVES 1..4 */
+#define LIVE_GATE_MIN 5u              /* GATE 5..100 % of the note's slot (100: legato, the next one starts first) */
+#define LIVE_GATE_DEFAULT 50u
+typedef struct {
+    uint8_t chord;                    /* CHD_* */
+    uint8_t voicing;                  /* CV_* */
+    int8_t invert;                    /* -LIVE_INV_MAX..LIVE_INV_MAX */
+    uint8_t arp;                      /* LA_* */
+    uint8_t mode;                     /* ARP_UP..ARP_ORDER (seq/pattern.h: the step arp's) */
+    uint8_t rate;                     /* AR_* */
+    uint8_t oct;                      /* 1..LIVE_OCT_MAX */
+    uint8_t gate;                     /* LIVE_GATE_MIN..100 % */
+} project_live_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -111,6 +135,7 @@ typedef struct {
     project_rec_t rec;
     project_lofi_t lofi;
     project_perf_t perf;
+    project_live_t live[GROOVE_TRACKS];
     uint16_t bank_len[GROOVE_PATTERNS];
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
@@ -141,6 +166,7 @@ void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t ty
 void project_fx_defaults(project_t *p);   /* the sends', the master's and the punch-in target's defaults */
 void project_rec_defaults(project_t *p);  /* live record's: 1/16 at 100 %, a bar of count-in, click when recording */
 void project_perf_defaults(project_t *p); /* nothing muted, MUTE TIMING NOW, KEY VEL ON at LEVEL 127 */
+void project_live_defaults(project_t *p); /* every track: CHORD OFF, ARP OFF (UP 1/16, 1 octave, GATE 50 %) */
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
 int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */

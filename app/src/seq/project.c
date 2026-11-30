@@ -238,6 +238,7 @@ void project_defaults(project_t *p)
     p->clock_out = 1;
     project_rec_defaults(p);
     project_perf_defaults(p);
+    project_live_defaults(p);
     p->seed = 0x2F6B1D35u;
     for (t = 0; t < GROOVE_TRACKS; t++)   /* no kit slot taken before any engine is set */
         p->trk[t].kit = KIT_NONE;
@@ -278,6 +279,22 @@ void project_perf_defaults(project_t *p)
     p->perf.rsv = 0;
 }
 
+void project_live_defaults(project_t *p)
+{
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        project_live_t *l = &p->live[t];
+        l->chord = CHD_OFF;
+        l->voicing = CV_CLOSE;
+        l->invert = 0;
+        l->arp = LA_OFF;
+        l->mode = ARP_UP;
+        l->rate = AR_16;
+        l->oct = 1;
+        l->gate = LIVE_GATE_DEFAULT;
+    }
+}
+
 int project_valid(const project_t *p)
 {
     uint32_t t, used = 0;
@@ -292,6 +309,13 @@ int project_valid(const project_t *p)
     for (t = 0; t < GROOVE_KIT_SLOTS; t++)
         if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)
             return 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        const project_live_t *l = &p->live[t];
+        if (l->chord >= CHD_COUNT || l->voicing >= CV_COUNT || l->invert < -LIVE_INV_MAX || l->invert > LIVE_INV_MAX
+            || l->arp >= LA_COUNT || l->mode < ARP_UP || l->mode > ARP_ORDER || l->rate >= AR_COUNT || l->oct < 1u
+            || l->oct > LIVE_OCT_MAX || l->gate < LIVE_GATE_MIN || l->gate > 100u)
+            return 0;
+    }
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const track_t *k = &p->trk[t];
         if (k->engine >= ENG_COUNT || k->route >= ROUTE_COUNT || k->chan > 15u || k->note > 127u)

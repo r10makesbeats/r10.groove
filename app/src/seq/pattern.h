@@ -35,11 +35,12 @@ void cond_text(uint32_t cond, char *out);
 
 /* arp (step_t.arp): mode in bits 0..2, rate index in bits 3..5 */
 enum { ARP_OFF, ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_RANDOM, ARP_ORDER, ARP_MODES };
-#define ARP_RATES 6u                  /* notes per step: 1 2 3 4 6 8 */
+#define ARP_RATES 7u                  /* notes per step: 1 2 3 4 6 8, then 1.5 (3 in 2 steps: a live 1/16T recorded) */
+#define ARP_RATE_X1_5 6u
 #define ARP_MODE(a) ((a) & 7u)
 #define ARP_RATE(a) (((a) >> 3) & 7u)
 #define ARP_MAKE(m, r) ((uint8_t)(((m) & 7u) | ((r) & 7u) << 3))
-uint32_t arp_rate_hits(uint32_t rate_index);
+float arp_rate_iv(uint32_t rate_index);   /* steps between the arp's notes: 1, 1/2 .. 1/8, 2/3 */
 
 #define STEP_LEN_UNIT 8u              /* step_t.len counts 1/8 steps: 1..STEP_LEN_MAX */
 #define STEP_LEN_MAX 128u             /* 16 steps */

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
 #include "seq.h"
+#include "live.h"
 
 #define CLOCKS_PER_STEP 6u            /* MIDI clock: 24 a quarter note */
 
@@ -15,6 +16,7 @@ void seq_init(seq_t *s, const project_t *prj, const pattern_t *a, const pattern_
     s->slot[1] = b;
     transport_init(&s->tp, prj->bpm);
     s->rng = prj->seed | 1u;
+    s->arng = 0x6A09E667u;
 }
 
 static uint32_t rnd(seq_t *s)          /* xorshift32: repeatable from the seed */
@@ -96,21 +98,7 @@ static int cond_pass(seq_t *s, const step_t *st, uint32_t lane, uint32_t loop)
 
 static uint32_t arp_pick(seq_t *s, uint32_t mode, uint32_t i, uint32_t n)
 {
-    uint32_t per;
-    switch (mode) {
-    case ARP_DOWN:
-        return n - 1u - i % n;
-    case ARP_UPDOWN:
-        if (n < 2u)
-            return 0;
-        per = 2u * n - 2u;
-        i %= per;
-        return i < n ? i : per - i;
-    case ARP_RANDOM:
-        return rnd(s) % n;
-    default:                          /* UP (sorted) and ORDER (as entered) */
-        return i % n;
-    }
+    return live_arp_pick(&s->rng, mode, i, n);   /* (the live arp's orders: one meaning for both) */
 }
 
 static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint32_t sound, uint32_t st_i,
@@ -153,7 +141,7 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     len = (float)st->len * spp * (1.0f / (float)STEP_LEN_UNIT);
     if (ARP_MODE(st->arp) != ARP_OFF && lane < GROOVE_TRACKS) {
         uint32_t mode = ARP_MODE(st->arp), cnt;
-        float iv = spp / (float)arp_rate_hits(ARP_RATE(st->arp));
+        float iv = spp * arp_rate_iv(ARP_RATE(st->arp));
         if (mode != ARP_ORDER)        /* sorted for the directions; ORDER plays them as entered */
             for (i = 1; i < n; i++)
                 for (k = i; k > 0 && notes[k - 1u] > notes[k]; k--) {
@@ -161,7 +149,7 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
                     notes[k] = notes[k - 1u];
                     notes[k - 1u] = x;
                 }
-        cnt = (uint32_t)(len / iv);
+        cnt = (uint32_t)(len / iv + 0.001f);   /* (x1.5's 2/3 step: 3 in a 2-step length) */
         cnt = cnt < 1u ? 1u : cnt > 64u ? 64u : cnt;
         for (i = 0; i < cnt && room(s, 2); i++) {
             uint32_t nn = notes[arp_pick(s, mode, i, n)];
@@ -240,6 +228,163 @@ static void process_step(seq_t *s, float T, float spp)
     }
     s->gnext++;
     s->pnext++;
+}
+
+/* -------------------------------------------------------------- live arp --- */
+/* docs/DESIGN.md § Live chords and arp. The main loop sends each key's notes (or its chord's) held and let go
+ * (seq_live_arp); the arp plays them in the track's order at its rate, in the render's event timing: on the global
+ * step grid while playing (with the track's swing, so a 1/16 arp lands where its steps do), on its own clock at the
+ * tempo while stopped. The first note of a run sounds at once, the next on the grid at least half a note later */
+static void arp_remove(seq_arp_t *a, uint32_t i)
+{
+    for (; i + 1u < a->n; i++) {
+        a->note[i] = a->note[i + 1u];
+        a->ref[i] = a->ref[i + 1u];
+        a->vel[i] = a->vel[i + 1u];
+    }
+    a->n--;
+}
+
+static void arp_key(seq_t *s, uint32_t t, uint32_t note, uint32_t vel)
+{
+    seq_arp_t *a = &s->arp[t];
+    const project_live_t *L = &s->prj->live[t];
+    uint32_t i;
+    if (L->arp == LA_OFF || project_is_kit(s->prj, t))
+        return;
+    if (vel && !a->held) {            /* nothing held: the new keys replace what LATCH kept, from the start */
+        a->n = 0;
+        a->go = 1;
+        a->cyc = 0;
+    }
+    for (i = 0; i < a->n && a->note[i] != note; i++)
+        ;
+    if (vel) {
+        if (i < a->n) {
+            a->ref[i]++;
+            a->vel[i] = (uint8_t)vel;
+        } else if (a->n < SEQ_ARP_NOTES) {
+            a->note[a->n] = (uint8_t)note;
+            a->ref[a->n] = 1;
+            a->vel[a->n++] = (uint8_t)vel;
+        } else {
+            return;                   /* (full: that note is not in it, and its let-go finds nothing) */
+        }
+        a->held++;
+        a->chg = 1;
+        return;
+    }
+    if (i >= a->n || !a->ref[i])
+        return;
+    a->ref[i]--;
+    a->held--;
+    if (!a->ref[i] && L->arp != LA_LATCH) {
+        arp_remove(a, i);
+        a->chg = 1;
+    }
+}
+
+static float ceil_to(float x, float iv)   /* the grid of iv's first point at or after x */
+{
+    return -live_floor(-x / iv) * iv;
+}
+
+/* one note of the arp at frame f (gp: its place on the grid, for live record), off after GATE of its slot */
+static void arp_note(seq_t *s, uint32_t t, seq_arp_t *a, const project_live_t *L, float f, float ifr, float gp,
+                     int first)
+{
+    uint8_t idx[SEQ_ARP_NOTES];
+    uint32_t i, k, nn = a->n, len = nn * (L->oct ? L->oct : 1u), j, note;
+    float off;
+    for (i = 0; i < nn; i++)
+        idx[i] = (uint8_t)i;
+    if (L->mode != ARP_ORDER)         /* by pitch for the directions; ORDER as played */
+        for (i = 1; i < nn; i++)
+            for (k = i; k > 0 && a->note[idx[k - 1u]] > a->note[idx[k]]; k--) {
+                uint8_t x = idx[k];
+                idx[k] = idx[k - 1u];
+                idx[k - 1u] = x;
+            }
+    j = live_arp_pick(&s->arng, L->mode, a->cyc, len);
+    note = a->note[idx[j % nn]] + 12u * (j / nn);   /* OCTAVES: the list again an octave up */
+    while (note > 127u)
+        note -= 12u;
+    off = L->gate >= 100u ? f + ifr + 1.0f : f + ifr * (float)L->gate * 0.01f;   /* legato: after the next on */
+    if (room(s, 2)) {
+        push(s, f, EV_NOTE_ON, t, t, note, a->vel[idx[j % nn]], 0, 0);
+        push(s, off, EV_NOTE_OFF, t, t, note, 0, 0, 0);
+    }
+    a->last = (uint8_t)j;
+    a->cyc = (uint8_t)((a->cyc + 1u) % live_arp_cycle(L->mode, len));
+    if (s->tp.playing && s->rec && (uint8_t)(s->arec_w - s->arec_r) < SEQ_AREC) {   /* for live record */
+        seq_arec_t *e = &s->arec[s->arec_w % SEQ_AREC];
+        float x = (gp - (float)s->gnext + (float)s->pnext) * (float)QUANT_TICKS;
+        e->tick = (int32_t)(x >= 0.0f ? x + 0.5f : x - 0.5f);
+        e->track = (uint8_t)t;
+        e->note = (uint8_t)note;
+        e->vel = a->vel[idx[j % nn]];
+        e->flags = (uint8_t)((first ? ARF_START : 0) | (a->chg ? ARF_CHG : 0));
+        s->arec_w = (uint8_t)(s->arec_w + 1u);
+    }
+    a->chg = 0;
+}
+
+static void arp_run(seq_t *s, uint32_t n, float spp)
+{
+    const project_t *P = s->prj;
+    const pattern_t *pat = s->slot[s->cur];
+    int grid = s->tp.playing != 0;
+    float g0 = grid ? (float)s->gnext - s->next / spp : 0.0f;   /* the grid's place at the block's first frame */
+    uint32_t t, i, k;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        seq_arp_t *a = &s->arp[t];
+        const project_live_t *L = &P->live[t];
+        uint32_t sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing;
+        float iv, ifr, f = 0.0f;
+        if (a->n && (L->arp == LA_OFF || project_is_kit(P, t)))
+            a->n = a->held = 0;       /* ARP turned off (or the track a KIT): it stops */
+        if (a->n && L->arp != LA_LATCH)   /* LATCH turned off: what it kept goes */
+            for (i = a->n; i > 0; i--)
+                if (!a->ref[i - 1u])
+                    arp_remove(a, i - 1u);
+        if (!a->n) {
+            a->go = 0;
+            a->grid = (uint8_t)grid;
+            continue;
+        }
+        iv = live_rate_steps(L->rate);
+        ifr = iv * spp;
+        if (!a->go && grid && !a->grid)   /* PLAY: from its own clock onto the grid, at the next of its points */
+            a->pos = ceil_to(g0 + (a->fr > 0.0f ? a->fr : 0.0f) / spp, iv);
+        a->grid = (uint8_t)grid;
+        for (k = 0; k < 16u; k++) {
+            float gp = g0;
+            int first = a->go;
+            if (first)
+                f = 0.0f;
+            else if (grid)
+                f = (live_swing(a->pos, sw) - g0) * spp, gp = a->pos;
+            else
+                f = a->fr;
+            if (f >= (float)n)
+                break;
+            if (f < 0.0f)
+                f = 0.0f;
+            arp_note(s, t, a, L, f, ifr, gp, first);
+            if (first) {
+                a->go = 0;
+                if (grid)
+                    a->pos = ceil_to(g0 + 0.5f * iv, iv);
+                else
+                    a->fr = ifr;
+            } else if (grid) {
+                a->pos += iv;
+            } else {
+                a->fr = f + ifr;
+            }
+        }
+        a->fr = grid ? (live_swing(a->pos, sw) - g0) * spp - (float)n : a->fr - (float)n;
+    }
 }
 
 /* ----------------------------------------------------------------- block --- */
@@ -325,7 +470,9 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
     }
     while (s->live_r != s->live_w) {  /* the main loop's live notes, on the first frame */
         uint32_t e = s->live[s->live_r++ % SEQ_LIVE];
-        if (room(s, 1))
+        if (e & SEQ_LIVE_ARP)
+            arp_key(s, e >> 28 & 7u, e >> 15 & 127u, e >> 8 & 127u);
+        else if (room(s, 1))
             push(s, 0.0f, e >> 31 ? EV_NOTE_ON : EV_NOTE_OFF, e >> 28 & 7u, e >> 22 & 63u, e >> 15 & 127u,
                  e >> 8 & 127u, 0, 0);
     }
@@ -345,6 +492,7 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
             }
         }
     }
+    arp_run(s, n, spp);
     /* hand out what falls in this block, in order */
     for (i = 0; i < s->nq && s->q[i].at < (int32_t)n; i++) {
         seq_ev_t *e = &s->q[i];
@@ -461,6 +609,25 @@ void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t v
     s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (track & 7u) << 28 | (lane & 63u) << 22 | (note & 127u) << 15
         | (vel & 127u) << 8;
     s->live_w = (uint8_t)(w + 1u);
+}
+
+void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel)
+{
+    uint8_t w = s->live_w;
+    if ((uint8_t)(w - s->live_r) >= SEQ_LIVE)
+        return;
+    s->live[w % SEQ_LIVE] = (track & 7u) << 28 | (track & 7u) << 22 | (note & 127u) << 15 | (vel & 127u) << 8
+        | SEQ_LIVE_ARP;
+    s->live_w = (uint8_t)(w + 1u);
+}
+
+int seq_take_arec(seq_t *s, seq_arec_t *e)
+{
+    if (s->arec_r == s->arec_w)
+        return 0;
+    *e = s->arec[s->arec_r % SEQ_AREC];
+    s->arec_r = (uint8_t)(s->arec_r + 1u);
+    return 1;
 }
 
 void seq_req_queue(seq_t *s)

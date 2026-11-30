@@ -6,8 +6,8 @@ product's design reference: every later slice builds from it. A decision changes
 Status: slices 1-6 (the sequencer, the voices and every engine, the FX and the mixer, storage) and slice 7's
 engine room: the render split across the two cores with the one-core fallback (§ Render), the CPU budget for two
 cores (§ CPU budget), the robustness checks and the 0.1.0 release build (docs/FLASHING.md, docs/FIRST-PLAY.md). The
-CANDY-32 pages came next, then the lo-fi rate (§ Lo-fi rate) and a CPU pass on the engines. What each slice delivers
-is in § Build order.
+CANDY-32 pages came next, then the lo-fi rate (§ Lo-fi rate) and a CPU pass on the engines, then live chords and a
+live arp for play mode's keys (§ Live chords and arp). What each slice delivers is in § Build order.
 
 ## Platform and budgets
 
@@ -109,6 +109,10 @@ about 1 KB, the answers' queue); **pool 330,688 B of 344,064 (13,376 B free)**: 
 buffers, about 9.8 KB (docs/REMOTE.md § The screen mirror). The bench keeps the project's head (2,692 B) in the preset
 save's bank copy (idle while the bench runs: no save can start).
 
+Live chords and arp (2026-11-29) measured by `./build.sh`: image 444,604 B of 581,564; .data + .bss 75,492 B of
+98,304 (+176: the control map's chord per key); **pool 331,216 B of 344,064 (12,848 B free)**: +528 B, the seq's 8
+live arps (`seq_arp_t`, 40 B each), their record ring (16 x 8 B) and the project's `project_live_t` (8 x 8 B).
+
 Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
 `.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
 311,116 B of 344,064** (32,948 B free). The second core's stack: fm1-base's default 2,816 B; the job's static worst
@@ -187,8 +191,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
   project at every start, so a run repeats exactly. FILL is a latch (HOME + black 8).
 - Ratchets 1-8 per step, evenly in the step, with a velocity ramp (-100..+100 %: the last hit's velocity relative to
   the first; each hit 3/4 of its slot at most).
-- A chord per step (up to 4 notes) and an arp per step (mode UP DOWN UPDOWN RANDOM ORDER, rate 1 2 3 4 6 8 notes a
-  step) that plays the chord's notes in turn for the step's length. An arp step ignores the ratchet.
+- A chord per step (up to 4 notes) and an arp per step (mode UP DOWN UPDOWN RANDOM ORDER, rate 1 1.5 2 3 4 6 8 notes
+  a step: 1.5 is 3 notes in 2 steps, a live 1/16T recorded; stored as index 6, the knob's order puts it second) that
+  plays the chord's notes in turn for the step's length (a note that starts inside the length plays: a default 0.75
+  step at x4 is 3 notes; before 2026-11-29 a float rounding dropped the third). An arp step ignores the ratchet.
 - Per step: accent (+20 velocity on MIDI, louder on the voices), velocity, note length (1/8 step to 16 steps).
 - P-locks apply from their trig until the lane's next trig. On a KIT track a lock lives on the sound's lane, so a
   lock of a track parameter (VOL, a filter) acts on that sound's voices only.
@@ -277,6 +283,60 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - **KEY VEL** (PERFORM K2, ON / FIXED) and **LEVEL** (K3, 1-127, default 127): FIXED plays the FM-1's own keys at
   LEVEL: live play, live record, a kit's audition (`nav_key`). MIDI in keeps its velocity; step entry's taps stay at
   127.
+
+### Live chords and arp
+
+- **What.** Play mode's keys on a melodic track (SEQ off) play the track's live chord and run its live arp. Per track,
+  in the project (`project_live_t`, `seq/project.h`): CHORD, VOICING, INVERT, ARP (OFF ON LATCH), MODE, RATE, OCTAVES,
+  GATE; the ARP page's LIVE CHORD and LIVE ARP banks (§ Controls). A KIT ignores them; MIDI in plays single notes as
+  before (no chord, no arp: a later slice could route it through the same path).
+- **The chord** (`seq/live.c` `live_chord`, the main loop's): OFF the note; IN KEY stacks the project's scale in thirds
+  from the key (TRIAD 1 3 5, 7TH 1 3 5 7, 9TH 1 3 7 9: scale degrees, so every key of the scale gives its diatonic
+  chord); a pentatonic or BLUES stacks in its seven-note parent (minor pentatonic and blues: the minor scale; major
+  pentatonic: the major), so a key still makes a triad; with no scale (OFF, chromatic) IN KEY plays the major family
+  on every key (TRIAD major, 7TH major 7th, 9TH major 9th). SHAPES are semitones over the key (MAJ MIN MAJ7 MIN7 DOM7
+  MIN9 SUS2 SUS4, POWER 1 5 8, OCT 1 8). A chord is 4 notes at most (`LIVE_CHORD_MAX`): the 9ths leave out their 5th,
+  live as well as recorded, so what is recorded is what was heard (and a 4-voice engine plays it whole). INVERT +n
+  moves the lowest note up an octave n times, -n the highest down; VOICING then: SPREAD the 2nd and 4th from the bottom
+  up an octave (open), DROP the second from the top down an octave (drop-2). Notes past MIDI's range fold by octaves;
+  repeats go (an inverted OCT is one note). Several keys: each its own chord; the engine's voice cap is the limit
+  (a 4-voice engine's second chord takes the first's oldest voices: the pool's usual stealing).
+- **The keys** (nav.c `play_live`): a key's chord is worked out at its press and kept per key (`key_chord`, with
+  whether it went to the arp), so its release lets go of exactly those notes whatever changed meanwhile. Without ARP
+  they go out as live notes (`core_live`, the render's next block, as before); with ARP they go into the track's arp
+  (`core_live_arp`: the live ring with `SEQ_LIVE_ARP`, a note held or let go).
+- **The arp** runs in the render (seq.c `arp_run`, after the block's steps, before its events are handed out), so its
+  notes are queued events at exact frames like the sequencer's. Its list (`seq_arp_t`, 8 notes at most, in the order
+  played, each with a count of keys holding it and the velocity it was played at: KEY VEL FIXED gives LEVEL) plays in
+  MODE's order (`live_arp_pick`, the step arp's own: UP DOWN sorted, UPDOWN without repeating its ends, ORDER as
+  played, RANDOM from its own xorshift so a pattern's dice still repeat), the list again an octave up for each of
+  OCTAVES. A run starts when a key goes down with none held: the first note at once, then the next on the grid; a key
+  added while others are held joins without a restart. GATE is the note's share of its slot (5-100 %; 100 % lets
+  the note go just after the next one starts: legato for a mono engine).
+- **Its clock.** Playing: the global step grid. RATE in steps (1/4 4, 1/8 2, 1/8T 4/3, 1/16 1, 1/16T 2/3, 1/32 1/2:
+  `live_rate_steps`), its points multiples of that from the start, so the triplets line up with the bar; the next
+  note after a run's first is the first grid point at least half a note later. The track's swing moves the grid
+  (`live_swing`): the off-beat 16ths half the swing later, as `process_step` plays them, the places between stretched
+  to match (a 1/32 between swung 16ths stays between them). Stopped: its own frames at the project tempo (so it can be
+  auditioned); PLAY moves it onto the grid at the next of its points, STOP back to its own clock. Decision: it runs
+  stopped too, not only while playing.
+- **LATCH** keeps the notes (count 0) after their keys go; the next key pressed with none held replaces them and
+  starts over. ARP turned OFF stops the arp at once (its notes' note-offs are queued); LATCH turned off drops what it
+  kept. A MIDI track sends the arp's notes as MIDI (dispatch, as any note).
+- **Live record** (REC, playing): a chord's notes go through `core_record` as played notes (the first replaces the
+  step's notes, the rest build its chord; 4 at most). The arp's notes do not: the render puts each one it plays into a
+  ring (`seq_arec_t`: its place in the pattern in 1/24 steps, from its grid point (before the swing), or the frame for
+  a run's first note; the note, its velocity, whether it started a run or the held notes changed), and the main loop
+  (`nav_frame` -> `core_record_arps`) writes them: at 1/16 or slower each note onto its step through the live record
+  maths (QUANT, STRENGTH, the count-in's last half step), length GATE's share of its slot, the step's own arp and
+  ratchet cleared (playback matches); faster than a step (1/16T, 1/32) a run is one step's own arp: the run's first
+  note's step (quantised) gets the held notes as its chord (4 at most, in the order played; OCTAVES fill the room left
+  an octave up), MODE, rate x1.5 or x2, its length growing with the run (a new step when the run restarts, the loop
+  comes round or it passes 16 steps or the track's length). The step arp restarts its order at the step and holds 4
+  notes: a run with more notes or octaves than that plays back shorter.
+- Unit-tested (`test_live.c`): every chord type in several scales, voicings and inversions, the arp's order in every
+  mode with octaves, gate, the rates, swing on the grid, latch, OFF, a KIT; record (1/16 note by note, 1/32 and 1/16T
+  as a step's arp, played back); the keys through the control map. Host: `tests/host/live_arp.txt`.
 
 ## Kit track
 
@@ -792,7 +852,11 @@ panel.
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL), PERFORM (MUTE AT: NOW NEXT BAR
   PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; 3 and 2 choices: no picklist), then the master's 7;
   EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = chord / arp (NOTE 1-4,
-  ARP RATE; melodic tracks). EDIT and ARP act on the held steps, else on the selected step (the last one touched).
+  ARP RATE; melodic tracks), then LIVE CHORD (CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7
+  MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT; VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE:
+  a picklist UP DOWN UPDN RAND ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4; GATE 5-100 % in 5s):
+  the track's, for play mode's keys (§ Live chords and arp). EDIT and ARP's first two banks act on the held steps,
+  else on the selected step (the last one touched).
   A slot with nothing registered shows "--".
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
@@ -873,7 +937,10 @@ panel.
   (VOL, PAN, mute / solo, a lamp while sounding), the scale on an octave (root glow), the master chain with the EQ's
   curve and the COMP's transfer with the ceiling in hot. EDIT: the step on a steady 48 px-a-step axis (micro
   offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
-  order over one step.
+  order over one step; on the LIVE banks the live chord played last (or the arp's notes) on the keyboard with their
+  names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
+  plays: a bar a note by pitch, its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
+  RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are the LIVE rectangle (rows 48-129).
 - The overlays: the picklist; HOME (the keys: white 1-8 mutes, 9-16 solos, black 1-8 the functions, the tracks
   sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS
   (HOME + OCT+: the kit's 11 sounds as its black keys, filled voice 2 while playing, outlined voice 2 when out by a
@@ -923,7 +990,7 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 | 0xF5000..0xFBFFF | 28 KB | PLAT_XDATA1: free |
 | 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
 
-- Why 8 projects: a region must hold the biggest project (`project_t` 27,300 B + the head: 7 sectors, 1,340 B to
+- Why 8 projects: a region must hold the biggest project (`project_t` 27,364 B + the head: 7 sectors, 1,276 B to
   grow) and a slot store needs one spare region. The data area below the store objects is 69 sectors: 9 regions.
   The preset banks went to XDATA1 so the projects get the whole data area; there the update loader reads bytes
   0xF00..0xF07 of a sector as its record, so a bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32).
@@ -944,14 +1011,17 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   bank's used bytes; the bank is the last field. Everything is saved: the 16 patterns (the playing one packed back
   first, `core_commit`), each track's engine, output and all 112 base values (sound, chain, LFOs, inserts, mixer), the
   kit sounds, tempo, swing, scale and root, clock settings, live record's (quantise grid and strength, count-in,
-  click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL.
+  click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL, each track's live chord and arp.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
-  before it copies anything (another version, versions 2 to 4 apart: OLD PROJECT, nothing changes), then `project_valid` and
+  before it copies anything (another version, versions 2 to 5 apart: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
   (`project_defaults` + the starter beat), never a crash.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 6: `project_live_t live[8]` (8 B a track: CHORD VOICING INVERT ARP MODE RATE OCTAVES GATE) after
+  `perf`. A version 5 project loads (`projfile_read` moves its bytes after `perf` up 64 and sets every track's CHORD
+  OFF, ARP OFF: UP 1/16, 1 octave, GATE 50 %), and versions 2 to 4 as below, with the same.
 - PROJECT_VERSION 5: `project_perf_t perf` (12 B: each kit slot's sounds' mutes and solos, MUTE AT, KEY VEL, LEVEL)
   after `lofi`. Versions 2 to 4 load: `projfile_read` moves the bytes after the first field the version lacks up by
   what it lacks (4: 12 B, 3: 16, 2: 20; the fields after `fx` sit together before `bank_len`) and sets their defaults:

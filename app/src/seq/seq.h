@@ -36,6 +36,10 @@
 #define SEQ_QUEUE 320u                /* events waiting (a step's ratchets, arps, note-offs, locks, clocks) */
 #define SEQ_ACT 16u                   /* locks live at once per lane */
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
+#define SEQ_LIVE_ARP 0x80u            /* a live entry for the track's arp (a key held / let go), not a note */
+#define SEQ_ARP_NOTES 8u              /* notes a live arp holds (keys, or their chords) */
+#define SEQ_AREC 16u                  /* arp notes played while recording, waiting for the main loop */
+enum { ARF_START = 1, ARF_CHG = 2 };  /* an arp note: the first of a run; the held notes changed before it */
 
 enum { SM_MUTE, SM_SOLO, SM_KMUTE, SM_KSOLO = SM_KMUTE + GROOVE_KIT_SLOTS, SM_N = SM_KSOLO + GROOVE_KIT_SLOTS };
 
@@ -47,6 +51,23 @@ typedef struct {
     uint8_t vel, pid;                 /* note on: pid = 1 accented; lock: the param id */
     int16_t value;                    /* lock: the value; step: its ring slot */
 } seq_ev_t;
+
+/* a track's live arp (docs/DESIGN.md § Live chords and arp): the notes held, as played (ref 0: kept by LATCH after
+ * their keys went), and its clock: on the global step grid while playing, its own frames at the tempo while stopped */
+typedef struct {
+    uint8_t note[SEQ_ARP_NOTES], ref[SEQ_ARP_NOTES], vel[SEQ_ARP_NOTES];
+    uint8_t n, held;                  /* notes in the list; keys holding them (the refs' sum) */
+    uint8_t cyc, last;                /* the next note's place in the order's cycle; the list place last played */
+    uint8_t go, grid;                 /* a first note now; the last block ran on the grid (playing) */
+    uint8_t chg, rsv;                 /* the notes changed since the last one played */
+    float pos;                        /* on the grid: the next note's place (global steps, before the swing) */
+    float fr;                         /* frames from the block's start to the next note */
+} seq_arp_t;
+
+typedef struct {                      /* an arp note heard while recording: the main loop writes it into the steps */
+    int32_t tick;                     /* where in the pattern (1/24 steps from its step 0; negative: a count-in) */
+    uint8_t track, note, vel, flags;  /* ARF_* */
+} seq_arec_t;
 
 typedef struct {
     transport_t tp;                   /* the tempo and play / stop requests; tp.step: the global step sounding */
@@ -76,6 +97,11 @@ typedef struct {
     uint8_t live_r, sring_w;
     struct { uint32_t pstep, gstep; uint8_t slot, rsv; uint16_t m[SM_N]; } sring[8];
     uint16_t on[SM_N];                /* the mutes and solos the steps are judged with */
+    seq_arp_t arp[GROOVE_TRACKS];     /* the live arps (render-owned; the screen and live record read them) */
+    uint32_t arng;                    /* the live arps' RANDOM (not the dice: a run still repeats) */
+    seq_arec_t arec[SEQ_AREC];
+    volatile uint8_t arec_w;          /* render writes */
+    uint8_t arec_r;                   /* the main loop reads */
     /* published (render writes, the main loop reads) */
     volatile uint32_t now_pstep;      /* the pattern step sounding */
     volatile uint32_t now_frames;     /* frames since it began */
@@ -109,6 +135,8 @@ float seq_spp(const seq_t *s);        /* frames a step now */
 
 /* main loop */
 void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel);   /* vel 0: off */
+void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel);   /* a note into the arp; vel 0: let go */
+int seq_take_arec(seq_t *s, seq_arec_t *e);   /* an arp note heard while recording: 1 */
 void seq_req_queue(seq_t *s);         /* the spare slot takes over at the end of the pattern */
 void seq_req_unqueue(seq_t *s);
 int seq_queued(const seq_t *s);       /* a takeover is pending */

@@ -14,7 +14,7 @@ int main(void)
         {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass},
         {"sub", test_sub}, {"organ", test_organ}, {"mallets", test_mallets}, {"ensemble", test_ensemble}, {"store", test_store},
         {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}, {"rate", test_rate},
-        {"mutes", test_mutes}, {"remote", test_remote}, {"bench", test_bench}};
+        {"mutes", test_mutes}, {"live", test_live}, {"remote", test_remote}, {"bench", test_bench}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {
         int before = t_fail;

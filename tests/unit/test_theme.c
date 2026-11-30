@@ -57,6 +57,11 @@ void test_theme(void)
         {TH_VOICE3, TH_MENU_TOP, 3.0, "p-lock bars, the note length, the reverb tail"},
         {TH_HOT, TH_MENU_TOP, 3.0, "a warning's outline, the limiter's ceiling"},
         {TH_CAP, TH_MENU_TOP, 3.0, "white keys, node outlines, the knobs' unlit blocks"},
+        /* ARP's LIVE banks: LATCH's lamp on its black chip (lit while it holds the arp), the note names, the cycle */
+        {TH_LAMP_ON, 0x000000u, 3.0, "the LATCH lamp lit"},
+        {TH_LAMP_OFF, 0x000000u, 3.0, "the LATCH lamp off"},
+        {TH_GLOW, TH_MENU_TOP, 4.5, "the live chord's first note name"},
+        {TH_GLOW, TH_MENU_TOP, 3.0, "the arp's note sounding in its cycle"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

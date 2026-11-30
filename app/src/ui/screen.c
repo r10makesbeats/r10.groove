@@ -21,6 +21,7 @@
  * only from theme.h. No allocation, float only. */
 #include "ui/theme.h"
 #include "voice/chain.h"
+#include "seq/live.h"
 
 #define GRV_LIVE_MS 40u               /* the live rectangle's fastest push (25 a second) */
 
@@ -60,7 +61,8 @@ typedef struct {                      /* the main box (what does not move by its
                  uint8_t rate[8], grit;   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
                  uint8_t mtm, kvel, klvl; } glo;   /* PERFORM: MUTE AT, KEY VEL, LEVEL (project_perf_t's) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
-        struct { int16_t note[4]; uint8_t mode, rate, kit, lo; } arp;
+        struct { int16_t note[4]; uint8_t mode, rate, kit, lo;
+                 uint8_t live, larp, lmode, loct, lgate, rsv[3]; } arp;   /* live: a LIVE bank (the track's) */
         nav_pick_t pick;
         struct { uint8_t mute, solo, fill, tm, wmute, wsolo, rsv[2]; } home;   /* w*: waiting; tm: MUTE AT */
         struct { char names[11][8]; uint16_t mute, solo, wmute, wsolo; uint8_t track, tm, rsv[2]; } sounds;
@@ -78,6 +80,10 @@ typedef struct {                      /* the live part of the main box */
     uint8_t ph, rsv;                  /* LFO: phase 0..255 */
     int8_t out;                       /* LFO: output -127..127 (before DEPTH) */
     int8_t scope[54];                 /* LFO random shapes: the last output in each 4 px of the cycle */
+    /* ARP's LIVE banks: the track's live arp (its notes in play order: sorted, or as played for ORDER), the place
+     * in its cycle of the note playing, the list place last played, LATCH holding it with no key; the live chord */
+    uint8_t an, acur, alast, alatch;
+    uint8_t anote[8], chord[4];
 } scr_live_t;
 
 typedef struct { char msg[2][24]; uint8_t warn, rsv[3]; } scr_toast_t;
@@ -392,7 +398,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"MIX", "TRACK", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
      "EQ", "COMP", "LIMITER"},
     {"STEP", "STEP"},
-    {"CHORD", "ARP"}};
+    {"CHORD", "ARP", "LIVE CHORD", "LIVE ARP"}};
 static const char *const GRV_KIT_BANKS[4] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS"};
 static const char *const GRV_ENG3[ENG_COUNT] = {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG",
                                                 "MAL", "ENS"};
@@ -906,13 +912,72 @@ static uint32_t grv_arp_order(const int16_t *note, uint32_t mode, uint8_t *o, ui
     return n;
 }
 
+/* the LIVE banks: the keyboard with the live chord (or the arp's notes), their names, LATCH's lamp, and the arp's
+ * cycle as it plays (a bar a note by pitch, its width GATE's share, the one sounding in glow) */
+static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
+{
+    int16_t mark[8];
+    uint32_t nm = 0, k;
+    int32_t x = 10, lim = m->u.arp.larp == LA_LATCH ? 150 : 228;
+    char t[6];
+    const uint8_t *src = l->an ? l->anote : l->chord;
+    uint32_t ns = l->an ? l->an : 4u;
+    for (k = 0; k < ns && nm < 8u; k++)
+        if (src[k] <= 127u)
+            mark[nm++] = src[k];
+    grv_keys(48, 32, m->u.arp.lo, l->notes, mark, nm);
+    if (!nm)
+        grv_text(10, 86, &FONT_XS, m->u.arp.larp ? "HOLD A KEY" : "PLAY A KEY", GC(DIM));
+    for (k = 0; k < nm; k++) {        /* the notes' names, as far as they fit */
+        params_note_text(mark[k], t);
+        if (x + text_w(&FONT_XS, t) > lim)
+            break;
+        x = grv_text(x, 86, &FONT_XS, t, k ? GC(TEXT) : GC(GLOW)) + 6;
+    }
+    if (m->u.arp.larp == LA_LATCH) {  /* the lamp: lit while LATCH holds the notes with no key */
+        int32_t lx = 216;
+        grv_text(lx - 6 - text_w(&FONT_XS, "LATCH"), 86, &FONT_XS, "LATCH", GC(MUTED));
+        grv_rect(lx, 84, 14, 14, GC(BLACK));
+        grv_rect(lx + 4, 88, 6, 6, l->alatch ? GC(LAMPON) : GC(LAMPOFF));
+    }
+    grv_rect(12, 128, 216, 2, GC(CAP));
+    if (!m->u.arp.larp) {
+        grv_text(12, 108, &FONT_XS, "ARP OFF", GC(DIM));
+        return;
+    }
+    if (!l->an)
+        return;
+    {
+        uint32_t len = l->an * (m->u.arp.loct ? m->u.arp.loct : 1u), rnd = m->u.arp.lmode == ARP_RANDOM;
+        uint32_t cyc = rnd ? len : live_arp_cycle(m->u.arp.lmode, len), shown = cyc < 16u ? cyc : 16u, first, cur;
+        int32_t w = (216 / (int32_t)shown) & ~1, bw, lo = 127, hi = 0;
+        cur = rnd ? l->alast : l->acur;
+        first = cur / shown * shown;  /* (a cycle longer than 16: the 16 around the note playing) */
+        for (k = 0; k < len; k++) {
+            int32_t nt = l->anote[k % l->an] + 12 * (int32_t)(k / l->an);
+            lo = nt < lo ? nt : lo, hi = nt > hi ? nt : hi;
+        }
+        bw = grv_max(2, ((w - 4) * m->u.arp.lgate / 100) & ~1);
+        for (k = 0; k < shown && first + k < cyc; k++) {
+            uint32_t j = rnd ? first + k : live_arp_pick(0, m->u.arp.lmode, first + k, len);
+            int32_t nt = l->anote[j % l->an] + 12 * (int32_t)(j / l->an);
+            int32_t h = (8 + (hi > lo ? (nt - lo) * 28 / (hi - lo) : 14)) & ~1;
+            grv_rect(12 + (int32_t)k * w + 2, 126 - h, bw, h, first + k == cur ? GC(GLOW) : GC(V2));
+        }
+    }
+}
+
 static void grv_page_arp(const scr_main_t *m, const scr_live_t *l)
 {
-    static const uint8_t RATE[ARP_RATES] = {1, 2, 3, 4, 6, 8};
-    grv_title("ARP", GRV_BANKS[PAGE_ARP][m->bank & 1u], m->bank, m->nbanks);
+    static const uint8_t RATE[ARP_RATES] = {1, 2, 3, 4, 6, 8, 3};   /* (x1.5: its 3 notes, over 2 steps) */
+    grv_title("ARP", GRV_BANKS[PAGE_ARP][m->bank % NAV_ARP_BANKS], m->bank, m->nbanks);
     if (m->u.arp.kit) {
         grv_text(10, 60, &FONT_XS, "CHORDS AND ARPS", GC(DIM));
         grv_text(10, 74, &FONT_XS, "ARE FOR MELODIC TRACKS", GC(DIM));
+        return;
+    }
+    if (m->u.arp.live) {
+        grv_page_arp_live(m, l);
         return;
     }
     grv_keys(48, 32, m->u.arp.lo, l->notes, m->u.arp.note, 4);
@@ -1193,7 +1258,7 @@ static void grv_live_rect(const scr_main_t *m, int32_t *r)
     r[0] = 8, r[2] = 224, r[1] = r[3] = 0;
     switch (m->kind) {
     case GRV_MK_SOUND: r[1] = 116, r[3] = 14; break;
-    case GRV_MK_ARP: r[1] = 48, r[3] = 32; break;
+    case GRV_MK_ARP: r[1] = 48, r[3] = m->u.arp.live ? 82 : 32; break;   /* LIVE: the names and the cycle too */
     case GRV_MK_KIT: r[1] = 46, r[3] = 30; break;
     case GRV_MK_ENV: r[1] = 44, r[3] = m->bank >= 2u ? 88 : 0; break;
     case GRV_MK_LFO: r[1] = 58, r[3] = 74; break;

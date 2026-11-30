@@ -44,10 +44,10 @@ void cond_text(uint32_t cond, char *o)
     }
 }
 
-uint32_t arp_rate_hits(uint32_t r)
+float arp_rate_iv(uint32_t r)
 {
-    static const uint8_t HITS[ARP_RATES] = {1, 2, 3, 4, 6, 8};
-    return HITS[r < ARP_RATES ? r : 0u];
+    static const float IV[ARP_RATES] = {1.0f, 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f, 2.0f / 3.0f};
+    return IV[r < ARP_RATES ? r : 0u];
 }
 
 void step_default(step_t *s)

@@ -1,0 +1,94 @@
+# Live chords and the live arp (docs/DESIGN.md § Live chords and arp) in play mode (SEQ off) on track 3 (KEYS):
+# CHORD MIN7 from the ARP page's LIVE CHORD bank, a key sounding the chord; recording it (PLAY, then REC: a punch-in
+# at once), then the arp's notes one by one (1/16) and a 1/32 run as one step's own arp; LATCH while stopped; the
+# arp on a MIDI track (its notes go out as played). 120 BPM: a step is 125 ms
+wait 600
+expect bpm 120
+spin ALGO 2
+wait 40
+expect track 2
+# the starter's chords off the track (HOME + black 7: CLEAR TRACK)
+press HOME
+tapkey b6
+release HOME
+tap ARP
+spin SELECT 2
+spin K1 7
+wait 60
+expect pick 6
+wait 1700
+tap SEQ
+expect stepmode 0
+# a key: its chord, four voices
+key 7 down
+wait 100
+expect voices 4
+key 7 up
+wait 1500
+# recording: the chord onto step 4 (the taps and spins take their time: 3 steps in; QUANT 1/16 at 100 %)
+tap PLAY
+tap REC
+wait 270
+key 7 down
+wait 60
+key 7 up
+expect trig4 1
+expect notes4 4
+expect sarp4 0
+# ARP ON (K4): a key held from step 7 to past step 10: the arp's notes, one a step, each onto its own step
+spin K4 1
+wait 300
+key 7 down
+wait 400
+key 7 up
+wait 30
+expect trig7 1
+expect trig8 1
+expect trig9 1
+expect trig10 1
+expect notes7 1
+expect notes8 1
+expect sarp7 0
+# LIVE ARP (the next bank), RATE 1/32 (K2): a run from step 13 is that step's own arp (UP x2: 9), the chord its notes
+spin SELECT 1
+spin K2 2
+wait 320
+key 7 down
+wait 380
+key 7 up
+wait 30
+expect trig13 1
+expect sarp13 9
+expect notes13 4
+expect trig14 0
+expect trig15 0
+shot recorded.png
+tap REC
+# the next pass plays it back: the chord, the arp's notes, the 1/32 run
+wait 2000
+expect int_notes >40
+tap PLAY
+wait 300
+# stopped: LATCH (LIVE CHORD's K4) keeps it running on its own clock after the key goes
+spin SELECT -1
+spin K4 1
+key 7 down
+wait 100
+key 7 up
+wait 600
+expect arpn 4
+expect voices >0
+spin K4 -2
+wait 300
+expect arpn 0
+# a MIDI track (8): the arp's notes go out as MIDI
+spin ALGO 5
+wait 40
+expect track 7
+spin K4 1
+key 7 down
+wait 300
+key 7 up
+wait 30
+expect midi_notes >1
+expect bad_blocks 0

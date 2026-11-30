@@ -34,7 +34,8 @@ void test_pattern(void)
         }
     cond_text(cond_ab(3, 4), t);
     CHECK(t[0] == '3' && t[1] == ':' && t[2] == '4' && !t[3]);
-    CHECK(arp_rate_hits(5) == 8u);
+    CHECK(arp_rate_iv(5) == 0.125f);
+    CHECK_NEAR(arp_rate_iv(ARP_RATE_X1_5) * 3.0f, 2.0f, 1e-6f);
 
     /* the empty pattern */
     pattern_clear(&A);

@@ -62,6 +62,8 @@ typedef struct core {
     uint16_t undo_len, clip_len;
     uint8_t rec_lane, rec_step;       /* live record: the last step written, and when */
     uint32_t rec_gstep;
+    uint8_t arec_on, arec_track, arec_step, rsv_a;   /* live record of a fast arp: the step its run went on */
+    int32_t arec_tick0;               /* .. and that run's first note (1/24 steps in the track's loop) */
     /* the render's view of the main loop's choices */
     volatile uint8_t sel_track;       /* MIDI in plays it */
     volatile uint8_t sel_sound;
@@ -134,6 +136,8 @@ uint32_t core_mute_view(const core_t *c, uint32_t word);   /* what to show: what
 uint32_t core_mute_waiting(const core_t *c, uint32_t word);   /* the bits whose change waits for its boundary */
 uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound);
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);   /* vel 0: off */
+/* a note held into (vel 0: let go from) the track's live arp, which the render plays (docs § Live chords and arp) */
+void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);   /* -1: no kit slot left */
 
 /* edits of the playing pattern */
@@ -158,3 +162,7 @@ int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32
 void core_record_len(core_t *c, uint32_t lane, uint32_t step, uint32_t frames);   /* the note's length, held */
 int core_rec_step(const core_t *c, uint32_t track);   /* the step a lock goes on while recording (nearest) */
 int core_take_midi_note(core_t *c, uint32_t *note, uint32_t *vel);   /* a MIDI note in, for recording */
+/* live record of the arp (main loop, each frame): the arp notes the render played while recording, each onto its
+ * step (QUANT / STRENGTH) at GATE's length; a rate faster than a step (1/16T, 1/32) becomes one step's own arp (the
+ * held notes as its chord, the mode, x1.5 / x2) as long as the run. The arp notes taken */
+uint32_t core_record_arps(core_t *c);

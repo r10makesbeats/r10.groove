@@ -30,6 +30,8 @@
  *   FX held      the 16 white keys are the punch-ins (held: engaged; REC on and playing: into the step-FX lane),
  *                ALGORITHM the target (MASTER, track 1-8), black 7 clears the step-FX lane. A tap of FX: the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
+ *   ARP page     CHORD (NOTE 1-4), ARP (ARP RATE): the held or selected step's; LIVE CHORD (CHORD VOICING INVERT
+ *                ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's, for play mode's keys
  *   GLO page     MIX, TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
  *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
@@ -41,7 +43,7 @@
 #include "../store/preset.h"
 
 enum { PAGE_SOUND, PAGE_ENV, PAGE_LFO, PAGE_FX, PAGE_GLO, PAGE_EDIT, PAGE_ARP, PAGE_COUNT };
-enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG };
+enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE };
 /* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
@@ -51,6 +53,10 @@ enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
+/* the ARP page's LIVE banks (the track's project_live_t): LIVE CHORD, LIVE ARP */
+enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
+#define NAV_ARP_BANKS 4u              /* CHORD, ARP (the steps'), LIVE CHORD, LIVE ARP (the track's) */
+#define NAV_ARP_LIVE0 2u
 #define NAV_GLO_BANKS 15u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK PERFORM, then the master's 7 */
 enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC, NAV_GLO_CLICK,
        NAV_GLO_PERF, NAV_GLO_MASTER0 };
@@ -76,7 +82,7 @@ typedef struct {
 /* the lights: bright, the middle level (plat_lights_mid), dim; LED_PLAY_GREEN (bit NB) in btn: PLAY green */
 typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav_leds_t;
 #define NAV_PICK_ROWS 6u
-enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE };   /* nav_t.pick_grouped: whose grouped list */
+enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD };   /* nav_t.pick_grouped: whose list */
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
     char title[8];
     char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
@@ -100,6 +106,9 @@ typedef struct {
     uint8_t ntap;
     uint8_t key_vel[27], key_note[27], key_sound[27], key_track[27], key_rec[27], key_lane[27];
     uint32_t key_on[27];              /* the seq's frame count at the press (a recorded note's length) */
+    uint8_t key_chord[27][4];         /* play mode: the notes a key sounds (its live chord; GROOVE_NOTE_NONE) */
+    uint8_t key_arp[27];              /* .. into the track's live arp, not as notes */
+    uint8_t live_chord[4];            /* the live chord played last (the ARP page's keyboard) */
     uint32_t aud_keys;                /* step entry: the black keys sounding a kit audition (let go: its off) */
     char msg[2][16];
     uint8_t msg_new;
