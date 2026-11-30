@@ -486,12 +486,19 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
 {
     uint32_t got, i, pos = 0, t_run = 0, t_wait = 0;
     int on2 = 0;
+    uint32_t t0 = PROF_T();
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
+    PROF_ADD(PF_CLEAR, t0);
+    t0 = PROF_T();
     mix_begin(c, n);
+    PROF_ADD(PF_BEGIN, t0);
+    t0 = PROF_T();
     got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE);
+    PROF_ADD(PF_SEQ, t0);
+    t0 = PROF_T();
     c->blk_n = n;
     c->blk_ev = got;
     c->split = (uint8_t)core_split(c);
@@ -558,6 +565,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         }
         core_merge(c);
     }
+    PROF_ADD(PF_VOICES, t0);
     mix_end(c, l, r, n);
     {   /* the governor's sums (core_govern): the job's time only where this core waited for it (then exact) */
         core_acc_t *a = &c->acc;

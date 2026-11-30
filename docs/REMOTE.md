@@ -168,7 +168,7 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 421 items, about 3.5 minutes. At the end the project's head (everything but the
+flattered by back-to-back runs). About 541 items, about 4.5 minutes. At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
@@ -183,7 +183,23 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     master typ pm 22.0                                      (the master's EQ, glue COMP, LIMITER; max: EQ and COMP on)
     pin STUTTER pm 50.0                                     (a punch-in while it sounds)
     mix empty pm 31.0                                       (core_render with nothing sounding; mix 8va: a VA voice on each track, one core)
+    micro FDIV pm 2.1 cyc 17.1                              (a primitive 256 times: cyc, its CPU cycles a pass)
+    stage VA m0 v4 eng pm 25.0                              (a stage of a voice: zero eng svf add ctl tick)
+    mixst 8va master pm 30.0                                (a stage of the mix: clear begin seq voices tracks sends master tail)
     bench done
+
+The finer items (0.1.8, docs/DESIGN.md § CPU budget): `micro` times one primitive in a loop of 256 (LOOP an int
+load, add and store; FADD a float add chain; FMUL independent multiplies with a load and store; FMAC a multiply-add
+chain; FDIV a divide; F2I, I2F the conversions; LD16, ST16 a 16-bit line's read and write; STLD a load right after a
+store to the same word; POOL, BSS, FLASH16 loads from the pool, .bss and the flash; DENORM FMUL on denormals; BRANCH a
+choice on noise; CALL a call; EXP2, SINT, OSCSIN `fm_exp2f`, `fm_sin_turns`, the sine table; CONV24 the 24-bit
+output), `cyc` its cycles a pass at 360 MHz (the loop's own included: LOOP's). `stage` runs an engine item (r44, its
+v4 count) with the render's stage profile on (`vpool_prof`) and gives one stage a voice: zero (the buffer's clear),
+eng, svf, add (the gains into the track), ctl (the control tick of a voice) and tick (the whole tick, the LFOs and the
+walk too); for VA m0 and m1, FM2 m1, STRINGS m0, BRASS m0, CHOIR m1, WAVETABLE m1, ORGAN m1, KIT m0 and m6, BASS m0,
+KEYS m1, MALLETS m0, ENSEMBLE m0. `mixst` gives one stage of "mix empty" / "mix 8va" a block: clear, begin, seq,
+voices, tracks, sends, master, tail. A profiled interval's own ticks (two readings back to back) are taken off each.
+The mix items start the master from scratch (0.1.8).
 
 Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the style (finger, pick, slap); VA 0 default,
 1 worst (pulse + sync + sub + noise, the filter), 2 the default with the filter, its envelope and an LFO; FM2 0

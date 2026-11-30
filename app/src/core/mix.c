@@ -360,7 +360,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     vpool_bus_t *bus = &m->bus;
     const project_t *P = c->prj;
     float spp = seq_spp(&c->seq), fn = (float)n, inv = 1.0f / fn;
-    uint32_t t, s, i, fm = 0, tgt, pin_live, total;
+    uint32_t t, s, i, fm = 0, tgt, pin_live, total, t0 = PROF_T();
     if (!B)
         return;
     pev_prepare(c, n);
@@ -470,6 +470,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         g[2] = sa;
         g[3] = sb;
     }
+    PROF_ADD(PF_TRACKS, t0);
+    t0 = PROF_T();
     /* the send buses: 100 % wet, the returns into the master sum */
     for (s = 0; s < 2u; s++) {
         float *bl = s ? B->sb[0] : B->sa[0], *br = s ? B->sb[1] : B->sa[1], in, out;
@@ -492,6 +494,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             m->idle[s]++;
         GRV_FAR(sum2_ram)(l, r, bl, br, n);
     }
+    PROF_ADD(PF_SENDS, t0);
+    t0 = PROF_T();
     /* the master: the punch-ins (target MASTER), then its slots, EQ, glue COMP, LIMITER */
     if (m->no_master) {               /* (the export's stems: the sum before the master chain; never on the FM-1) */
         m->npev = 0;
@@ -511,6 +515,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         fxm_process(&m->mst, l, r, n);
         fm += fxm_cost_pm(&m->mst);
         m->npev = 0;
+        PROF_ADD(PF_MASTER, t0);
+        t0 = PROF_T();
         if (m->mst.ran)               /* (skipped at rest: the sum was silent, and so is its output) */
             m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
         click_run(m, l, r, n);            /* the metronome: after the master chain and its meter */
@@ -554,4 +560,5 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     }
     if (m->over_hold)
         m->over_hold--;
+    PROF_ADD(PF_TAIL, t0);
 }

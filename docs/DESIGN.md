@@ -565,6 +565,38 @@ the empty pool 22.5 (9), the master 34-59 (22-37), a VA voice 68-98 (33), eight 
   VA bound sums its three forms (2,240; a frame runs one), STRINGS' its inlined reads (5,543), the punch-ins' their
   ten one-FX loops (36,850); the chain's and the mix's RAM loops and the LIMITER have their own rows now.
 
+**The 0.1.7 bench (round 2).** Per mille, 0.1.6 -> 0.1.7: the empty pool 22.5 -> 6.9, a VA voice (two saws) 68.5 ->
+40.5, PITCH DROP 115 -> 72, OCTAVE DOWN 116 -> 73, eight VA voices and the mix 760 -> 500; but KIT, FM2 and
+WAVETABLE, moved to RAM, did not change (32 -> 32, 46 -> 46, 136 -> 136), nor did the voice filter's cost (VA's
+filtered variant minus its plain one: 10.8 -> 10.3). So RAM code does not pay on this chip (its flash cache holds a
+block's loops); the gains were the work cut (calls, spills, idle work). RAM code stays where it is (the 32 KB region is
+fm1-base's own, nothing else uses it: neutral, no cost), and BASS, BRASS and CHOIR stay in flash. "mix empty" barely
+moved (70.9 -> 60.8): the bench reaches it with the master still releasing the master items' noise (the glue COMP's
+550 ms), so it ran there. 0.1.8:
+
+- **Finer bench items** (docs/REMOTE.md § The bench), so the chip says where it spends: `micro` rows time one
+  primitive 256 times (a float add chain, independent multiplies, a multiply-add chain, a divide, float to int and
+  back, a 16-bit line's read and write, a load right after a store, loads from the pool, .bss and the flash, denormal
+  inputs, a branch on noise, a call, `fm_exp2f`, `fm_sin_turns`, the sine table, the 24-bit conversion), in cycles a
+  pass; `stage` rows split a voice of 14 engine variants into the buffer's clear, the engine, the filter, the gains,
+  the control tick and the whole tick (`vpool_prof`, voice/pool.h: the render adds each stage's ticks while the bench
+  sets it, one test a chunk otherwise); `mixst` rows split the empty machine and eight VA voices into the output's
+  clear, mix_begin, the sequencer, the voices, the tracks' faders, the sends, the master and the rest.
+- **The master rests for real:** the LIMITER's gain is snapped back to 1 once a block when within 1e-6 of it (in
+  float its release stalled a hair under 1 for good, -0.00001 dB, so the chain never rested after any limiting: under
+  -120 dB); the rest test is now "silent in and out, the LIMITER at 1 with a silent delay, the COMP's reduction under
+  0.0001 dB at its makeup, the EQ's states under 1e-12" (what a skipped block would still move changes the next sound
+  by less than -150 dB); the bench's mix items start the master from scratch, so "mix empty" is the idle machine.
+  Host: mix empty 3.0 -> 0.7 (x10 host per mille).
+- **The control tick's reads:** a live value is the project's base read inline when the lane has no lock active and
+  the track no LFO on (the control tick reads about 20 a lane and 10-15 a voice, each two calls and three loops
+  before). Host: a voice 5-13 % cheaper (KIT 2.3 -> 2.0, VA 2.0 -> 1.8, STRINGS 4.7 -> 4.5), eight VA voices and the
+  mix 25.3 -> 22.5.
+- The tables (`cost_tables.h`) are 0.1.7's bench now (`tools/calibrate.py build/device_bench_0.1.7.txt`; its "mix
+  empty" less the master, as before 0.1.8). Every bench item rendered before and after (the mix items' master reset
+  in both): identical to the bit. `tests/target_budget.txt`: the control tick's bound 458 -> 869 (the value reads
+  inline now, where they were calls the count does not follow).
+
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
 

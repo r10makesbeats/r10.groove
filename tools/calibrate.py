@@ -35,6 +35,7 @@ DRUMS = 21                            # (engines/engine.h DRUM_COUNT)
 # WAVETABLE's terms (pool.c: BASE + UNISON x (OSC, or MIRROR when warped) + SUB) have two bench rows (the default,
 # the dearest) for four unknowns: their split is the host bench's (tools/bench.sh 2026-11-29: default 3.18, UNISON 3
 # 6.78, MIRROR 60 5.05, the dearest 13.29 %), the default row scaling BASE and OSC, the dearest MIRROR and SUB
+OLD_MIX = False                       # (main: the bench's firmware ran the master in "mix empty")
 WT_HOST = {"BASE": 1.38, "OSC": 1.80, "MIRROR": 3.67, "SUB": 0.90}
 
 
@@ -243,9 +244,9 @@ def predict(t, w):
             return t["FXP_COST_PM"][PIN.index(w[1])]
         if w[0] == "post":
             return t[w[1] + "_POST_PM"]
-        if w[0] == "mix":
+        if w[0] == "mix":             # (a bench before 0.1.8 ran the master in "mix empty": OLD_MIX)
             return t["MIX_BASE_PM"] + ((t["FXM_BASE_PM"] + 8 * (t["VA_LEAN_PM"] + t["VPOOL_SET_PM"][0]))
-                                       if w[1] == "8va" else 0)
+                                       if w[1] == "8va" else (t["FXM_BASE_PM"] if OLD_MIX else 0))
         if w[0] == "pool":
             return None
     except (ValueError, KeyError, IndexError):
@@ -263,9 +264,13 @@ def main(argv):
     c = Cal(rows, a.margin)
     t = tables(c)
     # the empty machine: core_render with nothing sounding (its seq, pool and mix), less the master when it ran
-    # there (before 0.1.7 the master ran every block; since, a silent block at rest skips it)
+    # there (before 0.1.7 the master ran every block; 0.1.7's bench reached "mix empty" with the master still
+    # releasing the items before it, so it ran there too; from 0.1.8 the bench resets it and a silent block at rest
+    # skips it)
+    global OLD_MIX
     empty = c.get("mix empty")
-    if version(fw) < (0, 1, 7):
+    OLD_MIX = version(fw) < (0, 1, 8)
+    if OLD_MIX:
         empty -= c.get("master typ")
     t["MIX_BASE_PM"] = c.up(max(empty, c.get("pool r44")))
     if c.missing:

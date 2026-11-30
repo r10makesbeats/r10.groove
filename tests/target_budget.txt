@@ -1,8 +1,8 @@
 # r10.groove's target cost budget (tools/target_budget.sh): each hot function's weighted loop count
 # in app/build/r10.groove.dis; a build whose count grows over +10 % fails. BUDGET_UPDATE=1 rewrites.
-3812	voice chain (filter, amp, pan), a voice
+3837	voice chain (filter, amp, pan), a voice
 106	voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice
-458	voice control tick (envelopes, targets), a voice
+869	voice control tick (envelopes, targets), a voice
 686	KIT (every drum family's loop summed), a voice
 331	BASS, a voice
 2240	VA, a voice
@@ -26,5 +26,5 @@
 834	REVERB bus
 163	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
 36850	punch-ins (every one's loops summed)
-574	the mix's faders, sends, meters, a track (the FX apart)
+576	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track

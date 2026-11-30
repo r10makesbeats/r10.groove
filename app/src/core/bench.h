@@ -49,7 +49,11 @@
 #define BENCH_TICKS_PM 139.265f       /* plat_ticks24 ticks in a thousandth of a 256-frame block (5.803 ms) */
 #define BENCH_C2_LIMIT 62000u         /* a core-1 block over this (2.6 ms): never handed to the second core */
 
-enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX };
+enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX, BK_MICRO, BK_STAGE, BK_MIXST };
+/* the chip's primitives (BK_MICRO, id): 256 of one operation in a loop, timed alone (docs/REMOTE.md § The bench) */
+enum { MI_LOOP, MI_FADD, MI_FMUL, MI_FMAC, MI_FDIV, MI_F2I, MI_I2F, MI_LD16, MI_ST16, MI_STLD, MI_POOL, MI_BSS,
+       MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_COUNT };
+#define BENCH_STAGES 8u               /* BK_MIXST's (BK_STAGE's: 6); an item a stage, its index in rate */
 enum { BR_C2 = 1u, BR_STEREO = 2u, BR_MAX = 4u, BR_NONE = 8u };   /* pm2 holds the second core's; BR_NONE: no timing */
 #define BENCH_CORE2 1u               /* bench_start flags: time the engines on the second core too (opt-in) */
 enum { BENCH_OK = 0, BENCH_PLAYING = -1, BENCH_BUSY = -2, BENCH_NOROOM = -3 };
@@ -84,6 +88,8 @@ typedef struct {
     uint32_t max1;                    /* the item's dearest core-1 block (ticks) */
     float base, base2;                /* the pool's empty block, the job's hand-over (ticks) */
     float s1[BENCH_SAMPLES], s2[BENCH_C2_SAMPLES];
+    vpool_prof_t prof;                            /* their ticks a block (voice/pool.h) */
+    float povh;                                   /* one profiled interval's own ticks (taken off each) */
     vpool_bus_t bus;
     uint32_t seed;                    /* the noise */
     uint32_t sheds, steals;           /* the pool's counters, kept across its fresh starts */

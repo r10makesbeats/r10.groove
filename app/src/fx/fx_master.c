@@ -124,6 +124,9 @@ GRV_RAM static void limiter(fxm_t *m, mst_t *s, float *l, float *r, uint32_t n)
         l[i] = ol < -ceil ? -ceil : ol > ceil ? ceil : ol;
         r[i] = orr < -ceil ? -ceil : orr > ceil ? ceil : orr;
     }
+    if (rl > 0.999999f && rl < 1.0f)  /* back at 1 exactly, once a block: the release's last steps stall a hair under
+                                       * it in float for good (-0.00001 dB), which kept the chain from ever resting */
+        rl = 1.0f;
     sum = 0.0f;                       /* the running sum, exact again once a block (no drift) */
     for (k = 0; k < FXM_LOOK; k++)
         sum += lbox[k];
@@ -140,35 +143,20 @@ GRV_RAM static uint32_t fxm_silent(const float *l, const float *r, uint32_t n)
     return !any;
 }
 
-/* the chain's state a silent block could move (the limiter's queue and window positions aside: at rest every entry
- * in them is the same, so where they stand cannot be heard) */
-typedef struct { float comp[4], z[12], rl, sum; } mst_snap_t;
-static __attribute__((noinline)) void snap(const fxm_t *m, mst_snap_t *q)
-{
-    const mst_t *s = MS(m);
-    uint32_t b, c;
-    q->comp[0] = s->comp.gs, q->comp[1] = s->comp.gs2, q->comp[2] = s->comp.ms, q->comp[3] = s->comp.g;
-    for (b = 0; b < 3u; b++)
-        for (c = 0; c < 2u; c++)
-            q->z[4u * b + 2u * c] = s->eq.z[b][c][0], q->z[4u * b + 2u * c + 1u] = s->eq.z[b][c][1];
-    q->rl = s->rl, q->sum = s->sum;
-}
-static __attribute__((noinline)) int snap_same(const mst_snap_t *a, const mst_snap_t *b)
-{
-    uint32_t i;
-    for (i = 0; i < 4u; i++)
-        if (a->comp[i] != b->comp[i])
-            return 0;
-    for (i = 0; i < 12u; i++)
-        if (a->z[i] != b->z[i])
-            return 0;
-    return a->rl == b->rl && a->sum == b->sum;
-}
-
-/* the limiter's delay silent and its window all 1 */
+/* at rest after a silent block: the LIMITER's delay silent, its window and gain all 1 (where its queue and window
+ * stand cannot be heard then), the COMP's gain settled at its makeup with under 0.0001 dB of reduction left, the EQ's
+ * states under 1e-12 (FXU_DN's floor). What a skipped silent block would still have moved (the COMP's detectors
+ * decaying, the EQ's last 1e-12) changes the next sound by less than -150 dB */
 static __attribute__((noinline)) int at_rest(const fxm_t *m)
 {
-    uint32_t i;
+    const mst_t *s = MS(m);
+    uint32_t i, b, c;
+    if (MS(m)->rl != 1.0f || s->comp.gs >= 1e-4f || s->comp.gs2 >= 1e-4f || s->comp.g != s->comp.makeup)
+        return 0;
+    for (b = 0; b < 3u; b++)
+        for (c = 0; c < 2u; c++)
+            if (fm_fabsf(s->eq.z[b][c][0]) > 1e-12f || fm_fabsf(s->eq.z[b][c][1]) > 1e-12f)
+                return 0;
     for (i = 0; i < FXM_LOOK; i++)
         if (m->lbuf[0][i] != 0.0f || m->lbuf[1][i] != 0.0f || m->lbox[i] != 1.0f)
             return 0;
@@ -178,23 +166,20 @@ static __attribute__((noinline)) int at_rest(const fxm_t *m)
 void fxm_process(fxm_t *m, float *l, float *r, uint32_t n)
 {
     mst_t *s = MS(m);
-    mst_snap_t before, after;
     uint32_t quiet;
     if (m->dirty) {
         targets(m);
         m->dirty = 0;
         m->rest = 0;
     }
-    /* at rest (docs/DESIGN.md § CPU budget): a silent block through a chain whose last silent block changed
-     * nothing gives silence and changes nothing again, so it is skipped (the empty machine's biggest fixed cost) */
+    /* at rest (docs/DESIGN.md § CPU budget): a silent block through a chain at rest (at_rest) gives silence, so it
+     * is skipped (the empty machine's biggest fixed cost) */
     quiet = m->ins[0].type == FX_NONE && m->ins[1].type == FX_NONE && GRV_FAR(fxm_silent)(l, r, n);
     m->ran = 1;
     if (quiet && m->rest) {
         m->ran = 0;
         return;
     }
-    if (quiet)
-        snap(m, &before);
     fxi_process(&m->ins[0], l, r, n);
     fxi_process(&m->ins[1], l, r, n);
     fxk_eq_run(&s->eq, l, r, n);
@@ -202,10 +187,8 @@ void fxm_process(fxm_t *m, float *l, float *r, uint32_t n)
         fxk_comp_run(&s->comp, l, r, n);
     GRV_FAR(limiter)(m, s, l, r, n);
     m->rest = 0;
-    if (quiet && s->rl == 1.0f && GRV_FAR(fxm_silent)(l, r, n)) {
-        snap(m, &after);
-        m->rest = (uint32_t)(snap_same(&before, &after) && at_rest(m));
-    }
+    if (quiet && s->rl == 1.0f && GRV_FAR(fxm_silent)(l, r, n))
+        m->rest = (uint32_t)at_rest(m);
 }
 
 uint32_t fxm_cost_pm(const fxm_t *m)    /* (the bench: fx.h) */

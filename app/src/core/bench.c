@@ -18,6 +18,7 @@
 #include "../engines/choir.h"
 #include "../engines/wavetable.h"
 #include "../engines/texture.h"
+#include "../engines/osc.h"
 
 typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 1 : -1];
 
@@ -31,6 +32,19 @@ static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",  "SAT",   "CLIP", 
 static const char *const PIN_NAME[FXP_COUNT] = {"STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH",   "BRAKE",
                                                 "CHOP",    "PITCHDROP", "FREEZE", "REVERSE", "RADIO",  "PUMP",
                                                 "OCTDOWN", "WOBBLE",   "HALFTIME", "ROLL"};
+
+static const char *const MI_NAME[MI_COUNT] = {"LOOP", "FADD", "FMUL", "FMAC", "FDIV", "F2I", "I2F", "LD16",
+                                             "ST16", "STLD", "POOL", "BSS", "FLASH16", "DENORM", "BRANCH", "CALL",
+                                             "EXP2", "SINT", "OSCSIN", "CONV24"};
+/* the engines whose voice the stage items split (engine, variant): the dear ones and a cheap one (the floor) */
+static const uint8_t STAGE_ITEMS[][2] = {{ENG_VA, 0},     {ENG_VA, 1},      {ENG_FM2, 1},     {ENG_STRINGS, 0},
+                                         {ENG_BRASS, 0},  {ENG_CHOIR, 1},   {ENG_WAVETABLE, 1}, {ENG_ORGAN, 1},
+                                         {ENG_KIT, 0},    {ENG_KIT, 6},     {ENG_BASS, 0},    {ENG_KEYS, 1},
+                                         {ENG_MALLETS, 0}, {ENG_ENSEMBLE, 0}};
+#define STAGE_N (sizeof STAGE_ITEMS / sizeof STAGE_ITEMS[0])
+static const char *const ST_ENG[6] = {"zero", "eng", "svf", "add", "ctl", "tick"};
+static const char *const ST_MIX[BENCH_STAGES] = {"clear", "begin", "seq", "voices", "tracks", "sends", "master",
+                                                "tail"};
 
 static uint32_t vmax(uint32_t e, uint32_t var)
 {
@@ -78,6 +92,14 @@ static uint32_t walk(uint32_t idx, bench_item_t *it, int *found)
         EMIT(BK_PIN, e, 0, 0, 0);
     EMIT(BK_MIX, 0, 0, 0, 0);
     EMIT(BK_MIX, 1, 0, 0, 8);
+    for (e = 0; e < MI_COUNT; e++)
+        EMIT(BK_MICRO, e, 0, 0, 0);
+    for (e = 0; e < STAGE_N; e++)
+        for (s = 0; s < 6u; s++)
+            EMIT(BK_STAGE, STAGE_ITEMS[e][0], STAGE_ITEMS[e][1], s, vmax(STAGE_ITEMS[e][0], STAGE_ITEMS[e][1]));
+    for (e = 0; e < 2u; e++)
+        for (s = 0; s < BENCH_STAGES; s++)
+            EMIT(BK_MIXST, e, 0, s, e ? 8u : 0u);
 #undef EMIT
     return k;
 }
@@ -181,6 +203,24 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
         rg_cat(t, &k, max, "pin ");
         rg_cat(t, &k, max, r->id < FXP_COUNT ? PIN_NAME[r->id] : "?");
         break;
+    case BK_MICRO:
+        rg_cat(t, &k, max, "micro ");
+        rg_cat(t, &k, max, r->id < MI_COUNT ? MI_NAME[r->id] : "?");
+        break;
+    case BK_STAGE:                    /* "stage VA m0 v4 eng pm 25.1": a voice's share */
+        rg_cat(t, &k, max, "stage ");
+        rg_cat(t, &k, max, r->id < ENG_COUNT ? ENG_NAME[r->id] : "?");
+        rg_cat(t, &k, max, " m");
+        rg_cat_int(t, &k, max, r->var);
+        rg_cat(t, &k, max, " v");
+        rg_cat_int(t, &k, max, r->voices);
+        rg_cat(t, &k, max, " ");
+        rg_cat(t, &k, max, ST_ENG[r->rate < 6u ? r->rate : 0u]);
+        break;
+    case BK_MIXST:                    /* "mixst empty master pm 30.2": a block's */
+        rg_cat(t, &k, max, r->id ? "mixst 8va " : "mixst empty ");
+        rg_cat(t, &k, max, ST_MIX[r->rate < BENCH_STAGES ? r->rate : 0u]);
+        break;
     default:
         rg_cat(t, &k, max, r->id ? "mix 8va" : "mix empty");
         break;
@@ -194,6 +234,10 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
     if (r->flags & BR_C2) {
         rg_cat(t, &k, max, " c2 ");
         rg_cat_dec1(t, &k, max, r->pm2);
+    }
+    if (r->kind == BK_MICRO) {        /* (a loop pass in CPU cycles: 1 per mille = 2,089 cycles, over 256) */
+        rg_cat(t, &k, max, " cyc ");
+        rg_cat_dec1(t, &k, max, r->pm * (360.0f * 5803.6f / 1000.0f / 256.0f));
     }
     return k;
 }
@@ -419,6 +463,140 @@ static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
     {{VIN_CRACKLE, 100}, {VIN_POPS, 100}, {VIN_WEAR, 100}, {VIN_RUMBLE, 100}, {VIN_HISS, 100}, {-1, 0}},
     {{DUCK_MODE, DUCK_FOLLOW}, {DUCK_DEPTH, 100}, {-1, 0}}};
 
+/* ------------------------------------------------------------ the chip's primitives --- */
+/* BK_MICRO: MI_N passes of one operation (bench.h MI_*), in flash code as most of the render is. x, y: the mix's
+ * block buffers (.bss), h one as 16-bit words, fl the wavetables (the flash's data, through its cache), pool a part of
+ * the FX lines (the pool) */
+#define MI_N 256u
+static volatile float grv_mi_sink;    /* (the result kept: the loop is not optimised away) */
+static __attribute__((noinline)) float mi_call1(float x) { return x * 1.0001f; }
+static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int16_t *h, const int16_t *fl, float *pool)
+{
+    uint32_t i;
+    float s = 0.0f, k = 0.999f, g = 0.5f;
+    int32_t *iy = (int32_t *)(void *)y, *o24 = (int32_t *)(void *)(pool + MI_N);
+    volatile float *acc = &y[0];
+    switch (id) {
+    case MI_LOOP:                     /* an int load, add, store: the loop's own cost */
+        for (i = 0; i < MI_N; i++)
+            iy[i] += 1;
+        break;
+    case MI_FADD:                     /* a float add a pass, each waiting on the last (its latency) */
+        for (i = 0; i < MI_N; i++)
+            s = s + k;
+        break;
+    case MI_FMUL:                     /* independent multiplies, a load and a store each */
+        for (i = 0; i < MI_N; i++)
+            y[i] = x[i] * k;
+        break;
+    case MI_FMAC:                     /* a multiply-add chain (a one-pole's) */
+        for (i = 0; i < MI_N; i++)
+            s = s * k + x[i];
+        break;
+    case MI_FDIV:
+        for (i = 0; i < MI_N; i++)
+            y[i] = k / x[i];
+        break;
+    case MI_F2I:
+        for (i = 0; i < MI_N; i++)
+            iy[i] = (int32_t)(x[i] * 1000.0f);
+        break;
+    case MI_I2F:
+        for (i = 0; i < MI_N; i++)
+            y[i] = (float)iy[i];
+        break;
+    case MI_LD16:                     /* a 16-bit line's read */
+        for (i = 0; i < MI_N; i++)
+            y[i] = (float)h[i] * k;
+        break;
+    case MI_ST16:                     /* .. and its write */
+        for (i = 0; i < MI_N; i++)
+            h[i] = (int16_t)(int32_t)(x[i] * 1000.0f);
+        break;
+    case MI_STLD:                     /* a load right after a store to the same word (a state kept in memory) */
+        for (i = 0; i < MI_N; i++)
+            *acc = *acc + x[i];
+        break;
+    case MI_POOL:                     /* a load and an add chain: from the pool .. */
+        for (i = 0; i < MI_N; i++)
+            s += pool[i];
+        break;
+    case MI_BSS:                      /* .. from .bss */
+        for (i = 0; i < MI_N; i++)
+            s += x[i];
+        break;
+    case MI_FLASH16:                  /* .. 16-bit words from the flash (a wavetable's) */
+        for (i = 0; i < MI_N; i++)
+            s += (float)fl[i * 37u];
+        break;
+    case MI_DENORM:                   /* FMUL on denormal inputs (x filled with 1e-40) */
+        for (i = 0; i < MI_N; i++)
+            y[i] = x[i] * k;
+        break;
+    case MI_BRANCH:                   /* a choice a pass on the sign of noise */
+        for (i = 0; i < MI_N; i++)
+            y[i] = x[i] > 0.0f ? x[i] * k : x[i] + g;
+        break;
+    case MI_CALL:                     /* a call a pass (a helper the compiler kept out of line) */
+        for (i = 0; i < MI_N; i++)
+            s += mi_call1(x[i]);
+        break;
+    case MI_EXP2:
+        for (i = 0; i < MI_N; i++)
+            y[i] = fm_exp2f(x[i]);
+        break;
+    case MI_SINT:
+        for (i = 0; i < MI_N; i++)
+            y[i] = fm_sin_turns(x[i]);
+        break;
+    case MI_OSCSIN:                   /* the engines' sine table */
+        for (i = 0; i < MI_N; i++)
+            y[i] = osc_sin(x[i]);
+        break;
+    default: {                        /* MI_CONV24: app.c's 24-bit output, a frame a pass (both channels) */
+        float gn = 8388607.0f * 0.7f, gg = gn * 0.9f;
+        for (i = 0; i < MI_N; i++) {
+            float a = x[i] < -1.0f ? -1.0f : x[i] > 1.0f ? 1.0f : x[i];
+            float bb = pool[i] < -1.0f ? -1.0f : pool[i] > 1.0f ? 1.0f : pool[i];
+            gg += (gn - gg) * 0.004f;
+            o24[2u * i] = (int32_t)(a * gg);
+            o24[2u * i + 1u] = (int32_t)(bb * gg);
+        }
+        s = gg;
+        break;
+    }
+    }
+    grv_mi_sink = s;
+}
+
+static void micro_ready(bench_t *b, core_t *c)
+{
+    float *x = c->bufs->trk[0], *pool = (float *)c->fxmem;
+    int16_t *h = (int16_t *)(void *)c->bufs->trk[2];
+    int32_t *iy = (int32_t *)(void *)c->bufs->trk[1];
+    uint32_t i;
+    noise(b, x, MI_N);
+    noise(b, pool, MI_N);
+    for (i = 0; i < MI_N; i++) {
+        if (b->it.id == MI_DENORM)
+            x[i] = 1e-40f;
+        h[i] = (int16_t)(i * 97u);
+        iy[i] = (int32_t)(i * 12345u);
+    }
+}
+
+/* one profiled interval's own ticks: two readings back to back (taken off each stage's intervals) */
+static float prof_ovh(bench_t *b)
+{
+    float v[9];
+    uint32_t i;
+    for (i = 0; i < 9u; i++) {
+        uint32_t t0 = tk(b), t1 = tk(b);
+        v[i] = (float)(t1 - t0);
+    }
+    return median(v, 9u);
+}
+
 static void setup(bench_t *b, core_t *c)
 {
     project_t *P = c->prj;
@@ -428,9 +606,13 @@ static void setup(bench_t *b, core_t *c)
     b->blk = b->k1 = b->k2 = 0;
     b->max1 = 0;
     fresh_pool(b, c);
-    switch (it->kind) {
+    b->povh = it->kind == BK_STAGE || it->kind == BK_MIXST ? prof_ovh(b) : 0.0f;
+    switch (it->kind == BK_STAGE ? (uint32_t)BK_ENG : it->kind == BK_MIXST ? (uint32_t)BK_MIX : it->kind) {
+    case BK_MICRO:
+        micro_ready(b, c);
+        break;
     case BK_ENG:
-        bench_track(c, 0, it->id, it->rate);
+        bench_track(c, 0, it->id, it->kind == BK_STAGE ? 0u : it->rate);
         b->oneshot = (uint8_t)variant(c, it->id, it->var);
         strike(b, c, 0);
         break;
@@ -497,6 +679,7 @@ static void setup(bench_t *b, core_t *c)
         project_set_insert(P, GROOVE_TRACKS, 1, FX_NONE);
         P->fx.pin_target = PRJ_PIN_MASTER;
         fxp_reset(&m->pin);
+        fxm_reset(&m->mst);           /* (from scratch: not still releasing the master items' noise, 1-2 s) */
         c->hk.cpu2_on = 0;
         if (it->id)
             for (t = 0; t < GROOVE_TRACKS; t++)
@@ -520,6 +703,16 @@ static int c2_eligible(const bench_t *b)
     return b->c2ok && b->it.kind == BK_ENG && b->it.rate == 0u && b->max1 < BENCH_C2_LIMIT;
 }
 
+static void prof_on(bench_t *b)      /* the stage profile for this block (voice/pool.h vpool_prof) */
+{
+    uint32_t i;
+    for (i = 0; i < PF_N; i++)
+        b->prof.t[i] = b->prof.n[i] = 0u;
+    b->prof.ticks = b->hk.ticks;
+    if (b->prof.ticks)
+        vpool_prof = &b->prof;
+}
+
 /* one block of the item: 1 when it has its samples */
 static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
 {
@@ -532,7 +725,8 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     switch (it->kind) {
     case BK_POOL:
     case BK_ENG:
-        if (it->kind == BK_ENG && b->oneshot && b->blk && b->blk % BENCH_RESTRIKE == 0u)
+    case BK_STAGE:
+        if (it->kind != BK_POOL && b->oneshot && b->blk && b->blk % BENCH_RESTRIKE == 0u)
             strike(b, c, 1);
         nv = sounding(c);
         bus_ready(b, c, n);
@@ -552,10 +746,18 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
                 t1 = tk(b);
             }
         } else {
+            if (it->kind == BK_STAGE)
+                prof_on(b);
             t0 = tk(b);
             vpool_render(&c->vp, &b->bus, 0, n);
             t1 = tk(b);
+            vpool_prof = 0;
         }
+        break;
+    case BK_MICRO:
+        t0 = tk(b);
+        micro(it->id, B->trk[0], B->trk[1], (int16_t *)(void *)B->trk[2], WT_DATA, (float *)c->fxmem);
+        t1 = tk(b);
         break;
     case BK_C2JOB:
         if (!b->c2ok)
@@ -619,10 +821,13 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
             fxp_process(&m->pin, l, r, n, spp);
         t1 = tk(b);
         break;
-    default:                          /* BK_MIX */
+    default:                          /* BK_MIX, BK_MIXST */
+        if (it->kind == BK_MIXST)
+            prof_on(b);
         t0 = tk(b);
         core_render(c, l, r, n);
         t1 = tk(b);
+        vpool_prof = 0;
         break;
     }
     b->blk++;
@@ -639,6 +844,14 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
             }
             if (!on2 && dt > b->max1)
                 b->max1 = dt;
+        } else if (it->kind == BK_STAGE) {   /* the stage's ticks, a voice's share */
+            uint32_t k = it->rate < 6u ? it->rate : 0u;
+            if (nv && b->k1 < BENCH_SAMPLES)
+                b->s1[b->k1++] = fm_maxf(0.0f, (float)b->prof.t[k] - (float)b->prof.n[k] * b->povh) / (float)nv;
+        } else if (it->kind == BK_MIXST) {
+            uint32_t k = PF_CLEAR + (it->rate < BENCH_STAGES ? it->rate : 0u);
+            if (b->k1 < BENCH_SAMPLES)
+                b->s1[b->k1++] = fm_maxf(0.0f, (float)b->prof.t[k] - (float)b->prof.n[k] * b->povh);
         } else if (b->k1 < BENCH_SAMPLES) {
             b->s1[b->k1++] = v;
         }

@@ -151,6 +151,28 @@ extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
 extern const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES];
 extern const uint8_t VPOOL_SET_PM[ENGINE_RATES];   /* a track's lowered set (its interpolators), per rate */
 uint32_t vpool_voice_pm(const seq_t *s, uint32_t track, uint32_t lane, uint32_t engine);
+
+/* The bench's stage profile (core/bench.c BK_STAGE, BK_MIXST; docs/REMOTE.md § The bench): while vpool_prof is set
+ * (only by the bench, one core, stopped) the render adds each stage's ticks (and how many intervals) here; NULL
+ * otherwise (a test a voice-chunk: free). Voices: the buffer's clear, the engine, the filter, the gains into the
+ * track, the control tick (envelopes, targets, the engine's hook) and the tick as a whole (the LFOs and the walk
+ * too); the machine: the output's clear, mix_begin, the sequencer, the voices, the mix's tracks, its sends, the
+ * master (its punch-ins, slots, EQ, COMP, LIMITER) and the rest (the meter, the click, the estimate) */
+enum { PF_ZERO, PF_ENG, PF_SVF, PF_ADD, PF_CTL, PF_TICK, PF_CLEAR, PF_BEGIN, PF_SEQ, PF_VOICES, PF_TRACKS, PF_SENDS,
+       PF_MASTER, PF_TAIL, PF_N };
+typedef struct {
+    uint32_t (*ticks)(void);
+    uint32_t t[PF_N], n[PF_N];
+} vpool_prof_t;
+extern vpool_prof_t *vpool_prof;
+#define PROF_T() (vpool_prof ? vpool_prof->ticks() : 0u)
+#define PROF_ADD(k, t0)                                                                                        \
+    do {                                                                                                       \
+        if (vpool_prof) {                                                                                      \
+            vpool_prof->t[k] += vpool_prof->ticks() - (t0);                                                    \
+            vpool_prof->n[k]++;                                                                                \
+        }                                                                                                      \
+    } while (0)
 /* the rate a note on the lane takes (rsh, engines/engine.h) and whether it is GRIT: its RATE / GRIT (base or lock),
  * GLOBAL the project's (seq/project.h project_lofi_t) */
 uint32_t vpool_rate(const seq_t *s, uint32_t track, uint32_t lane, uint32_t *grit);

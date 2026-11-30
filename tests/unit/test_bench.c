@@ -7,6 +7,7 @@
 #include "t.h"
 #include "fixture.h"
 #include "core/bench.h"
+#include "core/remote.h"
 
 static uint32_t clk;
 static uint32_t ticks(void) { return clk += 700u; }   /* (every timed span 700 ticks: 5.0 per mille) */
@@ -29,7 +30,7 @@ void test_bench(void)
     bench_res_t res;
     char row[64];
     uint32_t calls = 0, rows = 0, loud = 0, bad = 0, c2rows = 0, i, total = bench_items();
-    int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0;
+    int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0, seen_st = 0, seen_mi = 0, seen_ms = 0;
     fx_reset();
     core_demo(&F_core);
     F_core.hk.ticks = ticks;
@@ -37,7 +38,7 @@ void test_bench(void)
     F_core.hk.cpu2_run = run2;
     F_core.hk.cpu2_wait = wait2;
     F_core.vp.sheds = 36;
-    CHECK(total > 300u && total < 500u);
+    CHECK(total > 300u && total < 700u);
     fx_play();
     core_render(&F_core, l, r, GROOVE_BLOCK);
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2) == BENCH_PLAYING);   /* refused while playing */
@@ -66,7 +67,8 @@ void test_bench(void)
             rows++;
             if (!(starts(row, "pool ") || starts(row, "c2 job") || starts(row, "eng ") || starts(row, "post ") ||
                   starts(row, "fx ") || starts(row, "send ") || starts(row, "master ") || starts(row, "pin ") ||
-                  starts(row, "mix ")) ||
+                  starts(row, "mix ") || starts(row, "micro ") || starts(row, "stage ") || starts(row, "mixst ")) ||
+                strlen(row) > RG_TEXT_MAX ||
                 !(strstr(row, " pm ") || strstr(row, " off") || strstr(row, " none")))
                 bad++;
             if (strstr(row, " c2 "))
@@ -76,18 +78,21 @@ void test_bench(void)
             seen_fx |= !strcmp(row, "fx TAPE max st pm 5.0");
             seen_mix |= !strcmp(row, "mix 8va pm 5.0");
             seen_c2 |= !strcmp(row, "c2 job pm 5.0");
+            seen_st |= starts(row, "stage VA m0 v4 eng pm ") || starts(row, "stage VA m0 v4 eng none");
+            seen_mi |= starts(row, "micro CONV24 pm ") && strstr(row, " cyc ") != 0;
+            seen_ms |= starts(row, "mixst 8va master pm ");
         }
     }
     CHECK(calls < 100000u && !B.active && B.done);
     CHECK(rows == total && bad == 0u && loud == 0u);
-    CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2);
+    CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms);
     CHECK(c2rows > 40u);              /* the 44 kHz engine rows */
     CHECK(!memcmp(before, &F_prj, sizeof before));        /* the project as it was */
     CHECK(F_core.hk.cpu2_on == on2 && F_core.vp.sheds == 36u && vpool_voices(&F_core.vp) == 0u);
     CHECK(!F_core.seq.tp.playing);
     {   /* the second core gone: no c2 figures, the job's row says so */
         bench_item_t it;
-        CHECK(bench_item(0, &it) && it.kind == BK_POOL && bench_item(total - 1u, &it) && it.kind == BK_MIX);
+        CHECK(bench_item(0, &it) && it.kind == BK_POOL && bench_item(total - 1u, &it) && it.kind == BK_MIXST);
         CHECK(!bench_item(total, &it));
     }
     B.done = 0;                       /* the default: core 1 only, though the second core runs */

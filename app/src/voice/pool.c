@@ -112,6 +112,7 @@ uint32_t vpool_voice_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
     return rate_pm(full_pm(s, t, lane, engine), engine, vpool_rate(s, t, lane, 0));
 }
 #define VPOOL_FILTER_PM CT_VPOOL_FILTER_PM
+vpool_prof_t *vpool_prof;             /* (the bench's stage profile: pool.h) */
 #define TAIL_K 0.9955f
 #define VPOOL_ALL ((1u << GROOVE_VOICES) - 1u)   /* every voice's bit (a group's mask is 32 bits) */
 typedef char grv_vpool_mask_fits[GROOVE_VOICES < 32u ? 1 : -1];                /* a stolen voice's tail: about 5 ms */
@@ -122,11 +123,31 @@ typedef struct {
 } vc_ctx_t;
 
 /* -------------------------------------------------------------- values --- */
-float vpool_value(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t pid)
+/* seq_value inline where it is only the project's base (no lock active on the lane: nearly always): the control
+ * tick reads some 20 values a lane and 10-15 a voice (docs/DESIGN.md § CPU budget) */
+typedef char grv_vpool_lfos[VPOOL_LFOS == 3u ? 1 : -1];   /* (vpool_value's test of the three) */
+GRV_INLINE int32_t live_value(const seq_t *s, uint32_t t, uint32_t lane, uint32_t pid)
 {
-    float v = (float)seq_value(p->seq, t, lane, pid);
+    const project_t *P;
+    const track_t *T;
+    if (lane < GROOVE_LANES && s->nact[lane])
+        return seq_value(s, t, lane, pid);
+    P = s->prj;
+    T = &P->trk[t & 7u];
+    if (pid < PID_TRACK_COUNT)
+        return T->p[pid];
+    if (pid < PID_COUNT && T->kit < GROOVE_KIT_SLOTS && lane >= GROOVE_TRACKS)
+        return P->ks[T->kit][(lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS].p[pid - PID_DRUM];
+    return seq_value(s, t, lane, pid);   /* (the rest: as seq_value has it) */
+}
+
+GRV_INLINE float value_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t pid)
+{
+    float v = (float)live_value(p->seq, t, lane, pid);
     uint32_t k;
     t &= 7u;
+    if (!(p->mod[t][0].on | p->mod[t][1].on | p->mod[t][2].on))
+        return v;
     for (k = 0; k < VPOOL_LFOS; k++) {
         const vc_mod_t *m = &p->mod[t][k];
         if (m->on && (uint32_t)m->dest == pid)
@@ -134,11 +155,12 @@ float vpool_value(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t pid)
     }
     return v;
 }
+float vpool_value(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t pid) { return value_of(p, t, lane, pid); }
 
 static float ctx_getf(const void *ctx, uint32_t pid)
 {
     const vc_ctx_t *x = (const vc_ctx_t *)ctx;
-    return vpool_value(x->p, x->track, x->lane, pid);
+    return value_of(x->p, x->track, x->lane, pid);
 }
 
 static int32_t ctx_get(const void *ctx, uint32_t pid)
@@ -171,7 +193,7 @@ static const vc_lane_t *lane_values(vpool_t *p, uint32_t tick, uint32_t t, uint3
     if (L->stamp == tick)
         return L;
     for (i = 0; i < n; i++) {
-        w[i] = vpool_value(p, t, lane, RAW_IDS[i]);
+        w[i] = value_of(p, t, lane, RAW_IDS[i]);
         same &= w[i] == L->raw[i];
     }
     L->stamp = tick;
@@ -376,7 +398,11 @@ static void tick_all(vpool_t *p, uint32_t gi)
             continue;
         }
         G->busy |= 1u << i;
-        control(p, G->tick, v, GROOVE_CTL, 0);
+        {
+            uint32_t t1 = PROF_T();
+            control(p, G->tick, v, GROOVE_CTL, 0);
+            PROF_ADD(PF_CTL, t1);
+        }
         act++;
         c = v->cpm + (v->fbyp ? 0u : rate_pm(VPOOL_FILTER_PM, v->engine, v->rsh));
         if (v->rsh && !v->grit && !(sets >> (2u * (v->track & 7u) + v->rsh - 1u) & 1u)) {
@@ -394,7 +420,9 @@ static void ensure_tick(vpool_t *p, uint32_t gi)
 {
     vc_grp_t *G = &p->g[gi];
     if (G->pos == 0 && !G->ticked) {
+        uint32_t t0 = PROF_T();
         tick_all(p, gi);
+        PROF_ADD(PF_TICK, t0);
         G->ticked = 1;
     }
 }
@@ -768,16 +796,21 @@ GRV_RAM static void add_stereo(float *ol, float *orr, const float *x, uint32_t n
 /* the engine's n frames (at the voice's rate) into x, then the filter: 0 once the engine has ended */
 static int voice_src(float *x, vc_voice_t *v, uint32_t n)
 {
-    uint32_t i;
+    uint32_t i, t0 = PROF_T();
     int alive;
     for (i = 0; i < n; i++)
         x[i] = 0.0f;
+    PROF_ADD(PF_ZERO, t0);
+    t0 = PROF_T();
     alive = engine_ops(v->engine)->render(v->st, x, n);
+    PROF_ADD(PF_ENG, t0);
     v->xin = x[n - 1u];
     if (!v->fbyp) {
+        t0 = PROF_T();
         GRV_FAR(svf_run)(&v->c, &v->dc, &v->f, x, n, v->ftype);
         v->f.ic1 = fm_flush(v->f.ic1);
         v->f.ic2 = fm_flush(v->f.ic2);
+        PROF_ADD(PF_SVF, t0);
     }
     return alive;
 }
@@ -803,9 +836,10 @@ static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t fro
 {
     float *x = tmp, amp = v->amp, gl = v->gl, gr = v->gr, tl = v->tl, tr = v->tr, y;
     float *ol, *orr;
-    uint32_t i;
+    uint32_t i, t0;
     int alive, panned = gl != gr || v->dgl != v->dgr || tl != tr;
     alive = voice_src(x, v, n);
+    t0 = PROF_T();
     if (vq & VQ_QUIET)
         vq_zero(x, n);
     orr = bus_track(b, v->track, panned);
@@ -850,6 +884,7 @@ static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t fro
         gl = l1;
         gr = r1;
     }
+    PROF_ADD(PF_ADD, t0);
     v->amp = amp < 1e-7f ? 0.0f : amp;   /* (a ramp to 0 may end a hair below) */
     v->gl = gl;
     v->gr = gr;
