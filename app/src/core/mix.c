@@ -74,6 +74,7 @@ void mix_init(core_t *c)
     m->key_on = 0;
     m->overload = m->over = m->over_hold = 0;
     m->fx_pm = m->total_pm = 0;
+    m->quiet = m->no_master = 0;
     mix_meter_reset(m);
 }
 
@@ -399,6 +400,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         {
             const float *yy = y ? y : x;
             float a = g[0], b = g[1], pk = m->trk_peak[t];
+            int qt = (int)(m->quiet >> t & 1u);   /* (the export: another track's stem; 0 on the FM-1) */
+            float keep = qt ? 0.0f : 1.0f;   /* (its chain ran, its DUCK keys, its state: only its sum stays out) */
             for (i = 0; i < n; i++) {
                 float ol, orr;
                 a += dgl;
@@ -407,12 +410,12 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                 orr = yy[i] * b;
                 x[i] = ol;            /* (kept for the sends below) */
                 B->wr[i] = orr;
-                l[i] += ol;
-                r[i] += orr;
+                l[i] += ol * keep;
+                r[i] += orr * keep;
                 pk = fm_maxf(pk, fm_maxf(fm_fabsf(ol), fm_fabsf(orr)));
             }
             m->trk_peak[t] = pk;
-            if (sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f) {
+            if (!qt && (sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f)) {
                 float ka = g[2], kb = g[3], *al, *ar, *bl, *br;
                 sends_ready(m, n);
                 al = B->sa[0], ar = B->sa[1], bl = B->sb[0], br = B->sb[1];
@@ -457,23 +460,27 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         }
     }
     /* the master: the punch-ins (target MASTER), then its slots, EQ, glue COMP, LIMITER */
-    if (!tgt && pin_live) {
-        pin_run(m, l, r, n, spp);
-        fm += fxp_cost_pm(&m->pin);
-    }
-    for (s = 0; s < 2u; s++) {
-        fxi_t *f = &m->mst.ins[s];
-        if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {
-            uint32_t src = fxi_duck_source(f);
-            if (src >= 1u && src <= GROOVE_TRACKS && (bus->used >> (src - 1u) & 1u))
-                fxi_duck_key(f, B->trk[src - 1u]);
+    if (m->no_master) {               /* (the export's stems: the sum before the master chain; never on the FM-1) */
+        m->npev = 0;
+    } else {
+        if (!tgt && pin_live) {
+            pin_run(m, l, r, n, spp);
+            fm += fxp_cost_pm(&m->pin);
         }
+        for (s = 0; s < 2u; s++) {
+            fxi_t *f = &m->mst.ins[s];
+            if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {
+                uint32_t src = fxi_duck_source(f);
+                if (src >= 1u && src <= GROOVE_TRACKS && (bus->used >> (src - 1u) & 1u))
+                    fxi_duck_key(f, B->trk[src - 1u]);
+            }
+        }
+        fxm_process(&m->mst, l, r, n);
+        fm += fxm_cost_pm(&m->mst);
+        m->npev = 0;
+        m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
+        click_run(m, l, r, n);            /* the metronome: after the master chain and its meter */
     }
-    fxm_process(&m->mst, l, r, n);
-    fm += fxm_cost_pm(&m->mst);
-    m->npev = 0;
-    m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
-    click_run(m, l, r, n);            /* the metronome: after the master chain and its meter */
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;
      * with none left to shed, the meter flashes (docs/DESIGN.md § CPU budget) */
     total = vpool_cpu_pm(&c->vp) + fm + MIX_BASE_PM;

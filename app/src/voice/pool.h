@@ -128,6 +128,10 @@ typedef struct {
     vc_setx_t setx[GROOVE_KIT_SLOTS][ENGINE_RATES - 1u];   /* a kit track's (by its kit slot) */
     uint32_t trk_pm[GROOVE_TRACKS];   /* each track's voices' estimate at its group's last tick (the split's weights) */
     uint8_t grp[GROOVE_TRACKS];       /* each track's group this block (vpool_split) */
+    /* the export's (tools/render.c; 0 on the FM-1, vpool_init): a bit per lane whose voices play but add nothing (a
+     * stem of another kit sound), and whose own sends add nothing (a stem of another track): the voices run as they
+     * do in the full mix, so every pass plays the same notes, steals and envelopes */
+    uint32_t quiet, nosend;
     volatile uint8_t active;          /* voices sounding (the UI) */
     volatile uint16_t cpu_pm;         /* estimated load of the voices, per mille of one core (docs/DESIGN.md) */
     volatile uint32_t steals;         /* (tests) */

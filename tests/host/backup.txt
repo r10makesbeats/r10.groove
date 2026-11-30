@@ -1,0 +1,42 @@
+# Backup and restore over r10.groove's SysEx (core/xfer.h, docs/REMOTE.md § Backup and restore): the first start of
+# the 0.1.6 layout on a blank flash erases nothing; DUMP of the project in RAM works while playing (no flash access)
+# and its frames go to build/tests/host/backup/dump.syx (tools/export_project.py --syx reads them: tests/export/);
+# an empty or missing slot is refused; RESTORE refuses while playing and before a begin, and a bad slot
+wait 600
+expect layout 2
+expect wiped 0
+expect store_writes 0
+sysex_log build/tests/host/backup/dump.syx
+tap PLAY
+wait 50
+expect playing 1
+sysex F0 7D 52 47 04 7F F7
+wait 5
+expect dumping 1
+wait 500
+expect dumping 0
+sysex_log off
+sysex_out
+sysex F0 7D 52 47 04 00 F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 75 6D 70 3A 20 65 6D 70 74 79 20 73 6C 6F 74 20 31 F7
+sysex F0 7D 52 47 04 08 F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 75 6D 70 3A 20 6E 6F 20 73 6C 6F 74 20 39 F7
+# restore: refused while playing, a slot past the 4, a piece before a begin
+sysex F0 7D 52 47 05 00 00 10 00 00 00 00 01 02 03 04 05 F7
+wait 50
+expect_sysex F0 7D 52 47 10 72 65 73 74 6F 72 65 3A 20 73 74 6F 70 20 66 69 72 73 74 F7
+expect restoring 0
+tap PLAY
+wait 50
+expect playing 0
+sysex F0 7D 52 47 05 00 04 10 00 00 00 00 01 02 03 04 05 F7
+wait 50
+expect_sysex F0 7D 52 47 10 72 65 73 74 6F 72 65 3A 20 6E 6F 20 73 6C 6F 74 20 35 F7
+sysex F0 7D 52 47 05 01 00 00 00 00 00 00 01 02 03 F7
+wait 50
+expect_sysex F0 7D 52 47 10 72 65 73 74 6F 72 65 3A 20 6E 6F 74 20 62 65 67 75 6E F7
+expect restoring 0
+expect prj_used 0
+expect store_writes 0

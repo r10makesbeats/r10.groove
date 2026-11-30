@@ -4,6 +4,7 @@
  * track; the limiter's ceiling holds on a loud full mix; DUCK keyed from the kick dips the bass on the kick's hits;
  * the FX state survives a save and a load; the step-FX lane records a punch-in and plays it back; the CPU estimate
  * counts the FX. */
+#include <math.h>
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
@@ -134,6 +135,90 @@ static void t_limiter(void)
         pk = render(ms(2000));
         CHECK(pk <= ceil + 1e-4f && pk > 0.5f * ceil);
     }
+}
+
+/* the export's passes (tools/render.c; core/mix.h quiet, no_master; voice/pool.h quiet, nosend): the starter with
+ * the snare sent to the REVERB, the bass to the DELAY, DUCK on the bass keyed from the kick. Each pass from the same
+ * start: the full mix before the master chain; each track alone; each kit sound alone. The tracks' stems sum to the
+ * mix; the kit's sounds sum to the kit's stem; the snare's stem carries its reverb (without the send it is drier),
+ * and the kick's stem has none of it */
+#define XS_FRAMES (GROOVE_BLOCK * 400u)
+static float xs_out[6][XS_FRAMES];
+enum { XS_MIX, XS_KIT, XS_BASS, XS_KICK, XS_SNARE, XS_HATS };
+
+static void xs_pass(uint32_t which, int snare_send, float *out)
+{
+    uint32_t l0, at = 0, i, kits;
+    fx_reset();
+    kit_seed_reset();
+    core_demo(&F_core);
+    F_core.seq.want[SM_MUTE] |= 1u << TRK_KEYS;   /* (KEYS keeps its tremolo's phase in a static: the renderer forks) */
+    project_set_base(&F_prj, TRK_KIT, 1, KP_SEND_B, snare_send ? 110 : 0);
+    setp(TRK_BASS, PID_SEND_A, 90);
+    core_set_insert(&F_core, TRK_BASS, 0, FX_DUCK);
+    l0 = project_lane0(&F_prj, TRK_KIT);
+    kits = 0x7FFu << l0;
+    F_core.mix.no_master = 1;
+    if (which != XS_MIX) {
+        uint32_t t = which == XS_BASS ? TRK_BASS : TRK_KIT;
+        F_core.mix.quiet = (uint8_t)(~(1u << t) & 0xFFu);
+        F_core.vp.nosend = t == TRK_KIT ? 0u : kits;
+        F_core.vp.quiet = which == XS_KICK ? kits & ~(1u << l0) : which == XS_SNARE ? kits & ~(2u << l0)
+                          : which == XS_HATS ? kits & (3u << l0) : 0u;   /* (HATS: every sound but the kick, snare) */
+    }
+    fx_play();
+    while (at < XS_FRAMES) {
+        F_core.mix.idle[0] = F_core.mix.idle[1] = 0;
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK; i++)
+            out[at + i] = L[i] + R[i];
+        at += GROOVE_BLOCK;
+    }
+}
+
+static float xs_diff(const float *a, const float *b, const float *c, const float *ref)   /* max |a + b (+ c) - ref| */
+{
+    float m = 0.0f;
+    uint32_t i;
+    for (i = 0; i < XS_FRAMES; i++) {
+        float d = a[i] + b[i] + (c ? c[i] : 0.0f) - ref[i];
+        d = d < 0.0f ? -d : d;
+        m = d > m ? d : m;
+    }
+    return m;
+}
+
+static float xs_rms(const float *a, const float *b)
+{
+    double e = 0.0;
+    uint32_t i;
+    for (i = 0; i < XS_FRAMES; i++) {
+        float d = a[i] - (b ? b[i] : 0.0f);
+        e += (double)d * (double)d;
+    }
+    return (float)sqrt(e / XS_FRAMES);
+}
+
+static void t_export_stems(void)
+{
+    static float dry[XS_FRAMES], kick_dry[XS_FRAMES];
+    uint32_t k;
+    float mix_rms, d;
+    for (k = 0; k < 6u; k++)
+        xs_pass(k, 1, xs_out[k]);
+    mix_rms = xs_rms(xs_out[XS_MIX], 0);
+    d = xs_diff(xs_out[XS_KIT], xs_out[XS_BASS], 0, xs_out[XS_MIX]);
+    printf("  mix: export stems: tracks' sum vs the mix %.2g (mix rms %.3f)", (double)d, (double)mix_rms);
+    CHECK(mix_rms > 0.01f && d < 1e-4f);
+    d = xs_diff(xs_out[XS_KICK], xs_out[XS_SNARE], xs_out[XS_HATS], xs_out[XS_KIT]);
+    printf(", kit sounds' sum vs the kit %.2g", (double)d);
+    CHECK(d < 1e-4f);
+    xs_pass(XS_SNARE, 0, dry);        /* the snare's reverb is in its stem */
+    xs_pass(XS_KICK, 0, kick_dry);
+    printf(", snare stem with / without its send %.3f, kick stem %.2g\n", (double)xs_rms(xs_out[XS_SNARE], dry),
+           (double)xs_rms(xs_out[XS_KICK], kick_dry));
+    CHECK(xs_rms(xs_out[XS_SNARE], dry) > 0.002f && xs_rms(xs_out[XS_KICK], kick_dry) < 1e-6f);
+    CHECK(xs_rms(xs_out[XS_BASS], 0) > 0.005f);
 }
 
 /* DUCK on a sustained track (the VA), keyed (its default) from kit 1's kick: low just after each kick, back up
@@ -297,6 +382,7 @@ static void t_governor(void)
 
 void test_mix(void)
 {
+    t_export_stems();
     t_insert_own_track();
     t_sends();
     t_limiter();

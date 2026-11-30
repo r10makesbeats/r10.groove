@@ -68,7 +68,7 @@ enum { NH_HOME, NH_SOUNDS };          /* the HOME layer's pages: the tracks and 
 enum { NM_NONE, NM_PROJECT, NM_NAME };                     /* the modes (above) */
 enum { NW_NONE, NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR, NW_PRESET_SAVE };   /* what the app does */
 enum { PA_LOAD, PA_SAVE, PA_NEW, PA_CLEAR, PA_COUNT };     /* the picker's actions */
-#define NAV_PRJ_SLOTS 8u              /* (store/flash_map.h FMAP_PRJ_SLOTS: app.c checks they agree) */
+#define NAV_PRJ_SLOTS 4u              /* (store/flash_map.h FMAP_PRJ_SLOTS: app.c checks they agree) */
 #define NAV_NAME_CHARS " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
 typedef const preset_bank_t *(*nav_bank_fn)(uint32_t engine);   /* an engine's user bank, 0: none yet */
 

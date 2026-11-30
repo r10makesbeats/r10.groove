@@ -627,12 +627,84 @@ function benchLine(text) {
   $("benchTable").tBodies[0].append(tr);
   if (benchRows.length % 20 === 0) laterSay(`bench: ${benchRows.length} rows...`);
 }
+// backup and restore (firmware 0.1.6 on: docs/REMOTE.md § Backup and restore): BACKUP downloads the project (the one
+// in RAM, or a saved slot) as a .r10g; RESTORE writes a .r10g into a slot, a piece at a time, each answered (stopped
+// only: the page holds it back while the telemetry says playing, and the FM-1 refuses anyway). Rendering the stems
+// stays on the command line: tools/export_project.sh --file BACKUP.r10g
+let xfDump = null, xfWait = null, xfBusy = false;
+function xfText(text) {
+  if (xfWait && text.startsWith(xfWait.prefix)) { const w = xfWait; xfWait = null; clearTimeout(w.t); w.resolve(text); return true; }
+  if (xfDump && text.startsWith("dump:")) { xfDump = null; laterSay(`backup: the FM-1 says ${text}`); return true; }
+  return false;
+}
+const waitText = (prefix, ms) => new Promise((resolve) => {
+  xfWait = { prefix, resolve, t: setTimeout(() => { xfWait = null; resolve(null); }, ms) };
+});
+function backup() {
+  if (!port) { laterSay("connect the FM-1 first"); return; }
+  const src = Number($("xfSrc").value);
+  xfDump = F.createDump();
+  xfDump.src = src;
+  send(F.dumpRequest(src));
+  laterSay("backup asked...");
+  clearTimeout(backup.t);
+  backup.t = setTimeout(() => { if (xfDump) { xfDump = null; laterSay("backup: no answer (r10.groove 0.1.6 adds it)"); } }, 15000);
+}
+function dumpFrame(body) {
+  const d = xfDump;
+  if (!d) return;
+  d.feed(body);
+  if (d.error) { xfDump = null; laterSay(`backup: ${d.error}: try again`); return; }
+  if (!d.done) return;
+  xfDump = null;
+  clearTimeout(backup.t);
+  const name = d.src === F.XF_CURRENT ? "current" : `project ${String(d.src + 1).padStart(2, "0")}`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([d.bytes], { type: "application/octet-stream" }));
+  a.download = `${name}.r10g`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  laterSay(`backup: ${name}.r10g, ${d.bytes.length} bytes, CRC ok (render it: tools/export_project.sh --file)`);
+}
+async function restore() {
+  const file = $("restoreFile").files?.[0], slot = Number($("xfSlot").value);
+  if (!port) { laterSay("connect the FM-1 first"); return; }
+  if (!file) { laterSay("restore: pick a .r10g backup first"); return; }
+  if (xfBusy) return;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!F.PROJECT_MAGIC.every((b, i) => bytes[i] === b)) { laterSay(`restore: ${file.name} is not an r10.groove backup`); return; }
+  if (lastTel?.playing) { laterSay("restore: the FM-1 is playing: stop it first"); return; }
+  xfBusy = true;
+  try {
+    const frames = F.restoreFrames(bytes, slot);
+    let a = null;
+    for (const [i, fr] of frames.entries()) {
+      send(fr);
+      a = await waitText("restore:", i ? 5000 : 10000);
+      const ok = a && /^restore: (ready|got|done)/.test(a);
+      if (!ok) {
+        send(F.rgFrame(F.RG_RESTORE, F.XF_ABORT));
+        laterSay(`restore: ${a ? `the FM-1 says ${a}` : "no answer"}: slot ${slot + 1} is as it was`);
+        return;
+      }
+      if (i && i < frames.length - 1) laterSay(`restore: ${a.slice(9)} of ${bytes.length} bytes`);
+    }
+    laterSay(`${a}: HOME + SAVE, slot ${slot + 1}, LOAD plays it`);
+  } finally {
+    xfBusy = false;
+  }
+}
+
 function appFrame(c) {
-  if (c.cmd === F.RG_TELEMETRY) {
+  if (c.cmd === F.RG_DUMP) {
+    dumpFrame(c.body);
+  } else if (c.cmd === F.RG_TELEMETRY) {
     const t = F.parseTelemetry(c.body);
     if (t) telemetryFrame(t);
   } else if (c.cmd === F.RG_TEXT) {
     const text = String.fromCharCode(...c.body);
+    if (xfText(text)) return;
     if (benchOn || text.startsWith("bench")) benchLine(text);
     else logp(`app: ${text}`, "app");
   } else if (c.cmd === F.RG_END) {
@@ -672,6 +744,8 @@ $("mirrorBtn").onclick = (e) => setMirror(e.currentTarget.getAttribute("aria-pre
 $("telBtn").onclick = (e) => setTelemetry(e.currentTarget.getAttribute("aria-pressed") !== "true");
 $("benchBtn").onclick = bench;
 $("benchCopy").onclick = copyBench;
+$("backupBtn").onclick = backup;
+$("restoreBtn").onclick = restore;
 window.addEventListener("pagehide", () => { if (port) { try { port.output.send(F.srByeFrame()); } catch { /* gone */ } } });
 
 setInterval(() => port && listening() && send(F.srHelloFrame()), 2000);   // a reader not heard for 5 s is let go

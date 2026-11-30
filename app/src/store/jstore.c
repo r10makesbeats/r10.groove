@@ -142,12 +142,12 @@ static int sector_erased(const jstore_t *s, uint32_t off)
     return 1;
 }
 
-int jstore_save(jstore_t *s, uint32_t slot, const void *src, uint32_t len)
+int jstore_begin(jstore_t *s, jstore_tx_t *tx, uint32_t slot, uint32_t len)
 {
-    uint8_t h[JSTORE_HEAD];
-    const uint8_t *back;
-    uint32_t r = 0, k, off, nsec, crc, i;
+    uint32_t r = 0, k, off, nsec;
     int found = 0;
+    tx->on = 0;
+    tx->got = tx->len = 0;
     if (slot >= s->nslot || len > s->room)
         return -1;
     for (k = 0; k < s->nreg && !found; k++) {
@@ -162,18 +162,50 @@ int jstore_save(jstore_t *s, uint32_t slot, const void *src, uint32_t len)
     for (k = 0; k < nsec; k++)        /* the head's sector first: a cut from here on leaves no head */
         if (!sector_erased(s, off + k * 0x1000u) && s->fl->erase(off + k * 0x1000u))
             return -2;
-    crc = jstore_crc32(0, (const uint8_t *)src, len);
-    if (len && s->fl->write(off + JSTORE_HEAD, src, len))
+    tx->slot = slot;
+    tx->len = len;
+    tx->got = 0;
+    tx->reg = r;
+    tx->on = 1;
+    return 0;
+}
+
+int jstore_put(jstore_t *s, jstore_tx_t *tx, const void *src, uint32_t n)
+{
+    if (!tx->on || n > tx->len - tx->got)
+        return -1;
+    if (n && s->fl->write(reg_off(s, tx->reg) + JSTORE_HEAD + tx->got, src, n)) {
+        tx->on = 0;
         return -2;
+    }
+    tx->got += n;
+    return 0;
+}
+
+const uint8_t *jstore_tx_data(const jstore_t *s, const jstore_tx_t *tx)
+{
+    const uint8_t *h = tx->on ? s->fl->read(reg_off(s, tx->reg)) : 0;
+    return h ? h + JSTORE_HEAD : 0;
+}
+
+int jstore_commit(jstore_t *s, jstore_tx_t *tx, uint32_t crc)
+{
+    uint8_t h[JSTORE_HEAD];
+    const uint8_t *back;
+    uint32_t off, i, r = tx->reg;
+    if (!tx->on || tx->got != tx->len)
+        return -1;
+    tx->on = 0;
+    off = reg_off(s, r);
     back = s->fl->read(off + JSTORE_HEAD);
-    if (!back || jstore_crc32(0, back, len) != crc)
-        return -2;
+    if (!back || jstore_crc32(0, back, tx->len) != crc)
+        return -1;
     for (i = 0; i < JSTORE_HEAD; i++)
         h[i] = 0;
     wr32(h + H_MAGIC, s->magic);
-    wr32(h + H_SLOT, slot);
+    wr32(h + H_SLOT, tx->slot);
     wr32(h + H_SEQ, s->top + 1u);
-    wr32(h + H_LEN, len);
+    wr32(h + H_LEN, tx->len);
     wr32(h + H_DCRC, crc);
     wr32(h + H_HCRC, jstore_crc32(0, h, H_HCRC));
     if (s->fl->write(off, h, JSTORE_HEAD))
@@ -183,12 +215,39 @@ int jstore_save(jstore_t *s, uint32_t slot, const void *src, uint32_t len)
         if (back[i] != h[i])
             return -2;
     s->top++;
-    s->slot[r] = (uint8_t)slot;
+    s->slot[r] = (uint8_t)tx->slot;
     s->seq[r] = s->top;
-    s->len[r] = len;
+    s->len[r] = tx->len;
     s->next = (uint8_t)((r + 1u) % s->nreg);
     s->saves++;
     return 0;
+}
+
+int jstore_save(jstore_t *s, uint32_t slot, const void *src, uint32_t len)
+{
+    jstore_tx_t tx;
+    int r = jstore_begin(s, &tx, slot, len);
+    if (!r)
+        r = jstore_put(s, &tx, src, len);
+    if (!r)
+        r = jstore_commit(s, &tx, jstore_crc32(0, (const uint8_t *)src, len));
+    return r == -1 && tx.got == len ? -2 : r;   /* (written whole but not read back right: the flash) */
+}
+
+int jstore_wipe(jstore_t *s)
+{
+    uint32_t off, end = reg_off(s, s->nreg);
+    int n = 0;
+    for (off = s->base; off < end; off += 0x1000u) {
+        if (sector_erased(s, off))
+            continue;
+        if (s->fl->erase(off))
+            return -1;
+        n++;
+    }
+    for (off = 0; off < JSTORE_MAXREG; off++)
+        s->slot[off] = JSTORE_NONE;
+    return n;
 }
 
 int jstore_clear(jstore_t *s, uint32_t slot)

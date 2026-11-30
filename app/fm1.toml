@@ -9,6 +9,10 @@ mmio_skip = ["src/ui/theme.h"]   # colour literals (0xRRGGBB), not register addr
 # the pure-C modules, compiled as separate -O2 units (DSP speed); src/ui/ is part of the unity build (app.c)
 o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c", "src/core/*.c", "src/ctl/*.c"]
 words = "words.tsv"
+# a bigger app slot (0.1.6; docs/DESIGN.md § Storage, store/flash_map.h): [0x4000, 0xB9000), app.bin up to 737,212 B
+# (was 581,564 at the default 0x93000). The data area starts here: the 4 project slots at 0xB9000..0xDBFFF meet it,
+# the store objects (0xDC000.., 0xFC000), the preset banks (0xE5000..) and the update's staging (0xE0000) stay put
+app_end = 0xB9000
 ble = true                     # Bluetooth MIDI (out to a computer or phone)
 ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed libraries is linked (GPL)
 # the second core (docs/DESIGN.md § Render): half the tracks' voices render there, one job a block. Some FM-1s misread

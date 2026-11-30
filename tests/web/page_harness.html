@@ -39,6 +39,20 @@ const output = { id: "out1", name: "r10.groove", state: "connected", type: "outp
   if (h === "125,82,71" && d[4] === 1 && d[5]) reply([0xF0, 0x7D, 0x52, 0x47, 1, 1, 57, 14, 28, 9, 4, 0, 2,
     3, 2, 4, 0, 0, 0, 0, 0, 0, 1, 6, 3, 2, 4, 5, 7, 6, 12, 18, 127, 127, 127, 127, 127, 3, 20, 127,
     36, 0, 79, 1, 30, 1, standPlaying ? 1 : 0, 127, 0xF7]);
+  if (h === "125,82,71" && d[4] === 4) {
+    const P = standProject;
+    reply([0xF0, 0x7D, 0x52, 0x47, 4, 0, d[5], ...s35(P.length), ...s35(crc(P)), 0xF7]);
+    for (let off = 0; off < P.length; off += 196) reply([0xF0, 0x7D, 0x52, 0x47, 4, 1, ...s35(off), ...p7(P.slice(off, off + 196)), 0xF7]);
+    reply([0xF0, 0x7D, 0x52, 0x47, 4, 2, ...s35(crc(P)), 0xF7]);
+  }
+  if (h === "125,82,71" && d[4] === 5) {
+    restored.push(d[5]);
+    const t = standPlaying ? "restore: stop first" : d[5] === 0 ? `restore: ready ${700}` : d[5] === 1 ? "restore: got 448"
+            : `restore: done slot ${restoreSlot + 1}`;
+    if (d[5] === 0) restoreSlot = d[6];
+    reply([0xF0, 0x7D, 0x52, 0x47, 0x10, ...ascii(t), 0xF7]);
+    reply([0xF0, 0x7D, 0x52, 0x47, 0x11, 1, 0xF7]);
+  }
   if (h === "125,82,71" && d[4] === 3) {
     const rows = standPlaying ? ["bench: stop first"] : ["bench start items 3 blocks 64 c2 on", "pool r44 pm 0.4",
                                                          "eng VA m0 r44 v1 pm 61.2 c2 70.5", "fx SAT typ mono pm 0.9", "bench done"];
@@ -46,7 +60,17 @@ const output = { id: "out1", name: "r10.groove", state: "connected", type: "outp
     reply([0xF0, 0x7D, 0x52, 0x47, 0x11, rows.length, 0xF7]);
   }
 } };
-let standPlaying = false, copied = "";
+let standPlaying = false, copied = "", restoreSlot = 0, downloads = [];
+const origCreate = URL.createObjectURL;
+URL.createObjectURL = (blob) => { downloads.push(blob); return origCreate.call(URL, blob); };
+HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+// backup and restore (firmware 0.1.6): a stand-in project dumped in pieces; a restore's frames answered one by one
+const standProject = Array.from({ length: 700 }, (_, i) => (i < 4 ? [0x31, 0x47, 0x52, 0x50][i] : (i * 37 + 11) & 255));
+const p7 = (b) => { const o = []; for (let i = 0; i < b.length; i += 7) { const g = b.slice(i, i + 7);
+  o.push(g.reduce((t, v, j) => t | (((v >> 7) & 1) << j), 0), ...g.map((v) => v & 127)); } return o; };
+const s35 = (v) => [0, 1, 2, 3, 4].map((i) => (v >>> (7 * i)) & 127);
+const crc = (b) => { let c = 0xFFFFFFFF; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; } return (c ^ 0xFFFFFFFF) >>> 0; };
+const restored = [];
 Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { copied = t; } } });
 const otherOut = { id: "out2", name: "IAC Driver Bus 1", state: "connected", type: "output", send(d) { sent.push("other " + hex(d)); } };
 const access = { inputs: new Map([["in1", input], ["in2", other]]), outputs: new Map([["out1", output], ["out2", otherOut]]),
@@ -98,14 +122,30 @@ Object.defineProperty(navigator, "permissions", { value: { query: async () => ({
   const benchRows = [...document.querySelectorAll("#benchTable tbody tr")].map((tr) => tr.textContent);
   document.getElementById("benchCopy").click(); await wait(100);
   const benchSay = document.getElementById("laterSay").textContent;
+  // BACKUP of the current project: downloaded whole; RESTORE of it into slot 2: begin, the pieces, commit
+  document.getElementById("backupBtn").click(); await wait(500);
+  const blob = downloads.find((x) => x instanceof Blob), dlName = downloads.find((x) => typeof x === "string");
+  const dlBytes = blob ? Array.from(new Uint8Array(await blob.arrayBuffer())) : [];
+  const backupSay = document.getElementById("laterSay").textContent;
+  const dt = new DataTransfer();
+  dt.items.add(new File([Uint8Array.from(standProject)], "current.r10g"));
+  document.getElementById("restoreFile").files = dt.files;
+  document.getElementById("xfSlot").value = "1";
+  document.getElementById("restoreBtn").click();
+  for (let i = 0; i < 60 && !/restore: (done|the FM-1|no answer)/.test(document.getElementById("laterSay").textContent); i++) await wait(50);
+  const restoreSay = document.getElementById("laterSay").textContent, restoreOps = restored.slice();
   // playing (as the telemetry says): BENCH is not sent
   standPlaying = true;
   document.getElementById("telBtn").click(); await wait(100);
   document.getElementById("telBtn").click(); await wait(400);
   document.getElementById("benchBtn").click(); await wait(300);
   const playSay = document.getElementById("laterSay").textContent, playState = document.getElementById("t-state").textContent;
+  document.getElementById("restoreBtn").click();                       // playing: RESTORE held back too
+  for (let i = 0; i < 60 && !document.getElementById("laterSay").textContent.startsWith("restore"); i++) await wait(50);
+  const restorePlaySay = document.getElementById("laterSay").textContent;
   document.getElementById("result").textContent = JSON.stringify({
-    tel, benchRows, benchSay, copied, playSay, playState,
+    tel, benchRows, benchSay, copied, playSay, playState, dlName, backupSay, restoreSay, restoreOps, restorePlaySay,
+    dlSame: dlBytes.length === standProject.length && dlBytes.every((b, i) => b === standProject[i]),
     status: document.getElementById("status").textContent, fw: document.getElementById("fw").textContent,
     ...logReadout,
     say: document.getElementById("sayOut").textContent, sent, errors,

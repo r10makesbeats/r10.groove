@@ -8,10 +8,31 @@ void settings_defaults(settings_t *s)
     s->magic = SETTINGS_MAGIC;
     s->slot = 0;
     s->level = 80;
-    s->rsv[0] = s->rsv[1] = 0;
+    s->layout = 0;
+    s->rsv = 0;
 }
 
 int settings_valid(const settings_t *s, int len)
 {
-    return len == (int)sizeof *s && s->magic == SETTINGS_MAGIC && s->slot < FMAP_PRJ_SLOTS && s->level <= 100u;
+    return len == (int)sizeof *s && s->magic == SETTINGS_MAGIC && s->slot < SETTINGS_OLD_SLOTS && s->level <= 100u;
+}
+
+int settings_layout(settings_t *s, jstore_t *prj, int *erased)
+{
+    int n = 0, moved = s->slot >= FMAP_PRJ_SLOTS;
+    if (s->layout == FMAP_LAYOUT && !moved) {
+        *erased = 0;
+        return 0;
+    }
+    if (s->layout != FMAP_LAYOUT && !jstore_used(prj)) {
+        n = jstore_wipe(prj);
+        jstore_scan(prj);
+    }
+    *erased = n;
+    if (n < 0)
+        return 0;                    /* (not marked: the next start tries again) */
+    s->layout = FMAP_LAYOUT;
+    if (moved)
+        s->slot = 0;
+    return n > 0 || moved;           /* (an area already blank needs no write: the next save of the settings marks it) */
 }

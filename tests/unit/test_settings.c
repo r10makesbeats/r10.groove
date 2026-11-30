@@ -13,8 +13,11 @@ void test_settings(void)
     CHECK(s.slot == 0);
     CHECK(!settings_valid(&s, -1));                    /* nothing saved */
     CHECK(!settings_valid(&s, (int)sizeof s - 1));     /* a short record */
-    s.slot = FMAP_PRJ_SLOTS;
+    s.slot = FMAP_PRJ_SLOTS;          /* (a record from before 0.1.6 may name slots 5..8: settings_layout takes it back) */
+    CHECK(settings_valid(&s, (int)sizeof s));
+    s.slot = SETTINGS_OLD_SLOTS;
     CHECK(!settings_valid(&s, (int)sizeof s));
+    CHECK(sizeof s == 8u && s.layout == 0u);
     settings_defaults(&s);
     s.level = 101;
     CHECK(!settings_valid(&s, (int)sizeof s));

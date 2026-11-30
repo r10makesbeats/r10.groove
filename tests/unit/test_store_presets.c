@@ -257,13 +257,13 @@ static void test_preset_nav(void)
     tapb(B_SAVE);
     release(B_HOME);
     CHECK(N.mode == NM_PROJECT && N.prj_slot == 1u && N.prj_action == PA_SAVE && !N.want_save);
-    nav_turn(&N, EN_PRESET, 3);
+    nav_turn(&N, EN_PRESET, 5);       /* (held at the last of the 4 slots) */
     nav_turn(&N, EN_K2, -1);
     nav_cells(&N, c);
-    CHECK(!strcmp(c[0].value, "05") && !strcmp(c[1].value, "LOAD") && !c[2].used && !c[3].used);
-    CHECK(nav_mode_text(&N, a, b) && !strcmp(a, "LOAD 05"));
+    CHECK(!strcmp(c[0].value, "04") && !strcmp(c[1].value, "LOAD") && !c[2].used && !c[3].used);
+    CHECK(nav_mode_text(&N, a, b) && !strcmp(a, "LOAD 04"));
     tapb(B_SAVE);
-    CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && N.want_slot == 4u);
+    CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && N.want_slot == 3u);
     N.want = NW_NONE;
     /* a plain SAVE tap: the project save; edits light dirty */
     tapb(B_SAVE);

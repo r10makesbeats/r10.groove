@@ -375,3 +375,71 @@ export function parseBenchRow(text) {
   const rest = w.slice(i + 2), k = rest.indexOf("c2");
   return { name: w.slice(0, i).join(" "), pm: Number(w[i + 1]), c2: k >= 0 && k + 1 < rest.length ? Number(rest[k + 1]) : null };
 }
+
+// ------------------------------------------------------------------------------------------------ backup and restore
+// DUMP and RESTORE (firmware 0.1.6 on: app/src/core/xfer.h, docs/REMOTE.md § Backup and restore). A project goes as the
+// bytes a save writes, 7-bit packed in groups (a byte of the group's top bits, bit i byte i's, then up to 7 bytes'
+// low 7 bits); offsets, lengths and CRC-32s as 5 bytes of 7 bits, lowest first. tools/export_project.py speaks the same.
+export const RG_DUMP = 0x04, RG_RESTORE = 0x05;
+export const XF_HEAD = 0, XF_DATA = 1, XF_END = 2, XF_ABORT = 3, XF_CURRENT = 0x7F, XF_RX_MAX = 448;
+export const PROJECT_MAGIC = [0x31, 0x47, 0x52, 0x50];   // "1GRP": a project's first bytes
+export function xfPack7(bytes) {
+  const out = [];
+  for (let i = 0; i < bytes.length; i += 7) {
+    const g = Array.from(bytes.slice(i, i + 7));
+    out.push(g.reduce((t, b, j) => t | (((b >> 7) & 1) << j), 0), ...g.map((b) => b & 0x7F));
+  }
+  return out;
+}
+export function xfUnpack7(src) {
+  const out = [];
+  for (let i = 0; i < src.length;) {
+    const top = src[i++], g = src.slice(i, i + 7);
+    if (!g.length) return null;
+    g.forEach((b, j) => out.push((b & 0x7F) | (((top >> j) & 1) << 7)));
+    i += g.length;
+  }
+  return out;
+}
+export const u35 = (v) => [0, 1, 2, 3, 4].map((i) => (v >>> (7 * i)) & 0x7F);
+export const get35 = (b, o) => (b[o] | (b[o + 1] << 7) | (b[o + 2] << 14) | (b[o + 3] << 21) | ((b[o + 4] & 15) << 28)) >>> 0;
+const CRC_T = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+export function crc32(bytes) {        // the usual CRC-32 (the firmware's jstore_crc32)
+  let c = 0xFFFFFFFF;
+  for (const b of bytes) c = CRC_T[(c ^ b) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+export const dumpRequest = (src) => rgFrame(RG_DUMP, src);   // 0..3 a saved slot, XF_CURRENT the project in RAM
+// RESTORE's frames for bytes into slot (0-based): begin, the pieces, commit; each answered "restore: ..." (a text line)
+export function restoreFrames(bytes, slot) {
+  const b = Array.from(bytes), out = [sx(...RG, RG_RESTORE, XF_HEAD, slot & 0x7F, ...u35(b.length), ...u35(crc32(b)))];
+  for (let off = 0; off < b.length; off += XF_RX_MAX)
+    out.push(sx(...RG, RG_RESTORE, XF_DATA, ...u35(off), ...xfPack7(b.slice(off, off + XF_RX_MAX))));
+  out.push(sx(...RG, RG_RESTORE, XF_END));
+  return out;
+}
+// a dump's frames (classify()'s app bodies of cmd RG_DUMP, in order) gathered: feed() each; done / error / bytes
+export function createDump() {
+  const st = { len: -1, crc: 0, bytes: null, done: false, error: "" };
+  st.feed = (body) => {
+    if (body[0] === XF_HEAD && body.length >= 12) {
+      st.len = get35(body, 2); st.crc = get35(body, 7); st.bytes = new Uint8Array(st.len);
+    } else if (body[0] === XF_DATA && st.bytes) {
+      const off = get35(body, 1), d = xfUnpack7(body.slice(6));
+      if (!d || off + d.length > st.len) { st.error = "a bad piece"; return; }
+      st.bytes.set(d, off);
+    } else if (body[0] === XF_END && st.bytes) {
+      st.done = true;
+      if (get35(body, 1) !== st.crc || crc32(st.bytes) !== st.crc) st.error = "the CRC does not hold";
+    }
+  };
+  return st;
+}

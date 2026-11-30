@@ -9,8 +9,10 @@
  *   in   01 hz        telemetry at hz frames a second (1..30), 00 off: a lease, off RG_LEASE_MS after the last
  *        03 [f]       the bench (core/bench.h): only while stopped, else the one line "bench: stop first"; f bit 0:
  *                     the engines timed on the second core too (opt-in)
+ *        04 src, 05 ..  DUMP and RESTORE of a project (core/xfer.h, 0.1.6)
  *   out  01 body      a telemetry frame (RG_TEL_BYTES, below)
- *        10 ascii     a text line (the bench's rows, its refusals)
+ *        04 ..        a dump's head, pieces and end (core/xfer.h)
+ *        10 ascii     a text line (the bench's rows, its refusals, the dump's and restore's answers)
  *        11 n         the end of an answer: n lines were sent (7 bits) */
 #pragma once
 #include <stdint.h>

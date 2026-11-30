@@ -21,7 +21,7 @@ python3 -m http.server --bind 127.0.0.1 "$PORT" --directory "$OUT" >/dev/null 2>
 SERVER=$!
 trap 'kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; rm -rf "$PROFILE" "$OUT/harness.html"' EXIT
 for _ in $(seq 50); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
-"$CHROME" --headless=new --disable-gpu --no-first-run --user-data-dir="$PROFILE" --virtual-time-budget=15000 \
+"$CHROME" --headless=new --disable-gpu --no-first-run --user-data-dir="$PROFILE" --virtual-time-budget=30000 \
   --dump-dom "http://127.0.0.1:$PORT/harness.html" 2>/dev/null > "$PROFILE/dom.html"
 python3 - "$PROFILE/dom.html" <<'PY'
 import html, json, re, sys
@@ -45,6 +45,11 @@ want = [
     ("bench copied", r["copied"].startswith("bench start items 3") and "fx SAT typ mono pm 0.9" in r["copied"]),
     ("playing: bench held back", "stop it" in r["playSay"] and r["playState"] == "PLAYING"),
     ("bench asked once", sum(s.startswith("f0 7d 52 47 03") for s in sent) == 1),
+    ("backup downloaded", r["dlName"] == "current.r10g" and r["dlSame"] and "CRC ok" in r["backupSay"]),
+    ("restore: begin, 2 pieces, commit", r["restoreOps"] == [0, 1, 1, 2]),
+    ("restore done said", "restore: done slot 2" in r["restoreSay"]),
+    ("playing: restore held back", "stop it first" in r["restorePlaySay"]),
+    ("restore begun once", sum(s.startswith("f0 7d 52 47 05 00") for s in sent) == 1),
     ("no script error", not r["errors"]),
 ]
 seq = [
@@ -60,11 +65,13 @@ seq = [
     "f0 7d 4c 43 01 00 10 f7", "f0 7d 4c 43 03 06 3e f7", "f0 7d 4c 43 04 00 10 f7",   # script: tap REC, K4 -2, master 2048
     "f0 7d 52 47 01 0a f7",                                        # TELEMETRY on, 10 a second
     "f0 7d 52 47 03 01 f7",                                        # BENCH (stopped), CORE 2 ticked
+    "f0 7d 52 47 04 7f f7",                                        # BACKUP: DUMP of the current project
+    "f0 7d 52 47 05 00 01 3c 05 00 00 00",                         # RESTORE begin: slot 2, 700 bytes (then the CRC)
     "f0 7d 52 47 01 00 f7", "f0 7d 52 47 01 0a f7",                # TELEMETRY off, on
 ]
 pos = 0
 for s in sent:
-    if pos < len(seq) and s == seq[pos]:
+    if pos < len(seq) and s.startswith(seq[pos]):
         pos += 1
 want.append((f"frames in order (missing from: {seq[pos] if pos < len(seq) else '-'})", pos == len(seq)))
 want.append(("no frame to the other port but HELLOs", all(s.startswith("other f0 7d 53 52 01") for s in sent if s.startswith("other"))))

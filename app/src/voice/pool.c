@@ -678,14 +678,32 @@ static int voice_src(float *x, vc_voice_t *v, uint32_t n)
     return alive;
 }
 
+/* the export's lane masks (vpool_t quiet, nosend): VQ_QUIET the voice's output is zeroed after its source (its state
+ * runs on), VQ_NOSEND its own sends are dropped; 0 on the FM-1 */
+enum { VQ_QUIET = 1, VQ_NOSEND = 2 };
+static uint32_t vq_of(const vpool_t *p, const vc_voice_t *v)
+{
+    uint32_t bit = 1u << (v->lane & 31u);
+    return ((p->quiet & bit) ? (uint32_t)VQ_QUIET : 0u) | ((p->nosend & bit) ? (uint32_t)VQ_NOSEND : 0u);
+}
+
+static void vq_zero(float *x, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        x[i] = 0.0f;
+}
+
 /* x: the track's (mono or left) buffer at the chunk, y its right one or NULL (mono: the voice is centred) */
-static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n)
+static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n, uint32_t vq)
 {
     float *x = tmp, amp = v->amp, gl = v->gl, gr = v->gr, tl = v->tl, tr = v->tr, y;
     float *ol, *orr;
     uint32_t i;
     int alive, panned = gl != gr || v->dgl != v->dgr || tl != tr;
     alive = voice_src(x, v, n);
+    if (vq & VQ_QUIET)
+        vq_zero(x, n);
     orr = bus_track(b, v->track, panned);
     ol = b->x[v->track] + from;
     if (orr)
@@ -729,7 +747,8 @@ static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t fro
                 tr *= TAIL_K;
             }
         }
-        if ((v->sa > 0.0f || v->sb > 0.0f) && b->sa[0]) {   /* a kit sound's own sends: after its level and pan */
+        if ((v->sa > 0.0f || v->sb > 0.0f) && b->sa[0] && !(vq & VQ_NOSEND)) {   /* a kit sound's own sends: after
+                                                                                     * its level and pan */
             float *al = b->sa[0] + from, *ar = b->sa[1] + from, *bl = b->sb[0] + from, *br = b->sb[1] + from;
             float ka = v->sa, kb = v->sb;
             bus_sends(b);
@@ -761,10 +780,18 @@ static void render_voice(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t fro
         v->on = 0;
 }
 
-static void render_tail(vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n)
+static void render_tail(vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n, uint32_t vq)
 {
-    float tl = v->tl, tr = v->tr, *l, *r = bus_track(b, v->track, tl != tr);
+    float tl = v->tl, tr = v->tr, *l, *r;
     uint32_t i;
+    if (vq & VQ_QUIET) {              /* (the export: its decay only) */
+        for (i = 0; i < n; i++)
+            tl *= TAIL_K, tr *= TAIL_K;
+        v->tl = fm_fabsf(tl) < 1e-6f ? 0.0f : tl;
+        v->tr = fm_fabsf(tr) < 1e-6f ? 0.0f : tr;
+        return;
+    }
+    r = bus_track(b, v->track, tl != tr);
     l = b->x[v->track] + from;
     if (r) {
         r += from;
@@ -800,7 +827,7 @@ static const float TAIL_KR[ENGINE_RATES] = {TAIL_K, TAIL_K * TAIL_K, TAIL_K * TA
 
 /* render_voice's gains for a lowered voice: its ramps step per voice frame (control set them so), its frames
  * repeated d->rep times */
-static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n)
+static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n, uint32_t vq)
 {
     float *x = tmp, amp = v->amp, gl = v->gl, gr = v->gr, tl = v->tl, tr = v->tr, tk = d->tk;
     float fn = (float)n, a1 = amp + v->damp * fn, l1 = gl + v->dgl * fn, r1 = gr + v->dgr * fn;
@@ -808,6 +835,8 @@ static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n)
     float sl0 = gl0, sr0 = gr0, *ol = d->l, *orr = d->r, y;
     uint32_t i, j, rep = d->rep;
     int alive = voice_src(x, v, n);
+    if (vq & VQ_QUIET)
+        vq_zero(x, n);
     if (!orr) {                       /* centred */
         tl = 0.5f * (tl + tr);
         for (i = 0; i < n; i++) {
@@ -835,7 +864,8 @@ static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n)
             }
         }
     }
-    if ((v->sa > 0.0f || v->sb > 0.0f) && d->sa[0]) {   /* a kit sound's own sends: after its level and pan */
+    if ((v->sa > 0.0f || v->sb > 0.0f) && d->sa[0] && !(vq & VQ_NOSEND)) {   /* a kit sound's own sends: after its
+                                                                               * level and pan */
         float ka = v->sa, kb = v->sb;
         for (i = 0; i < n; i++) {
             float sl, sr;
@@ -864,7 +894,7 @@ static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n)
 }
 
 /* a GRIT voice: its frames repeated 2 or 4 times straight into the track's buffers (no image filter) */
-static void render_grit(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n)
+static void render_grit(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t from, uint32_t n, uint32_t vq)
 {
     uint32_t sh = v->rsh, lo = from >> sh, k = ((from + n) >> sh) - lo, at = lo << sh;
     int panned = v->gl != v->gr || v->dgl != v->dgr || v->tl != v->tr;
@@ -882,7 +912,7 @@ static void render_grit(float *tmp, vc_voice_t *v, vpool_bus_t *b, uint32_t from
     }
     d.rep = 1u << sh;
     d.tk = TAIL_KR[sh];
-    render_lo(tmp, v, &d, k);
+    render_lo(tmp, v, &d, k, vq);
 }
 
 /* the halfbands (equiripple: a linear program on the odd phase, 16 and 6 taps, its coefficients outer to inner;
@@ -1003,7 +1033,7 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
     for (i = 0; i < GROOVE_VOICES && has; i++) {
         vc_voice_t *v = &p->v[i];
         if ((G->mask >> i & 1u) && v->on && v->track == t && v->rsh == sh && !v->grit)
-            render_lo(G->tmp, v, &d, k);
+            render_lo(G->tmp, v, &d, k, vq_of(p, v));
     }
     r = bus_track(b, t, stereo);      /* (the right buffer once the track is stereo: a mono set adds there too) */
     up_add(S->h, sh, G->lo[VPOOL_LO_L], k, b->x[t] + at, r && !stereo ? r + at : 0);
@@ -1039,11 +1069,11 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
             if (v->on && v->rsh && !v->grit)
                 low |= 1u << (2u * (v->track & 7u) + v->rsh - 1u);
             else if (v->on && v->rsh)
-                render_grit(G->tmp, v, b, from, m);
+                render_grit(G->tmp, v, b, from, m, vq_of(p, v));
             else if (v->on)
-                render_voice(G->tmp, v, b, from, m);
+                render_voice(G->tmp, v, b, from, m, vq_of(p, v));
             else if (v->tl != 0.0f || v->tr != 0.0f)
-                render_tail(v, b, from, m);
+                render_tail(v, b, from, m, vq_of(p, v));
         }
         for (t = 0; t < GROOVE_TRACKS; t++) {
             if (p->grp[t] != (gi & 1u))

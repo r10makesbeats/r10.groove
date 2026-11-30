@@ -5,6 +5,7 @@
 #   tools/test.sh               everything
 #   tools/test.sh unit          the unit tests only
 #   tools/test.sh host [NAME]   the scenarios only (NAME: one of tests/host/NAME.txt)
+#   tools/test.sh export        the export end to end only (tests/export/test_export.sh)
 # Output: build/tests/ (logs, the unit binary, each scenario's WAVs and PNG shots in build/tests/host/NAME/); then
 # the screen's golden images (tools/golden.py: tests/golden/ against the ui_pages shots, with a tolerance)
 set -u
@@ -51,6 +52,12 @@ if [ "$what" = all ] || [ "$what" = host ]; then
     else
         echo "  FAIL the host simulator did not build:"; tail -20 "$OUT/host_build.log" | sed 's/^/       /'; FAIL=1
     fi
+fi
+
+# the export end to end (tests/export/: the host's dump, the renderer, the stems and the MIDI checked, a restore)
+if [ "$what" = all ] || [ "$what" = export ]; then
+    [ -x app/build/host/r10.groove_render ] || ./build.sh --host > "$OUT/host_build.log" 2>&1
+    tests/export/test_export.sh || FAIL=1
 fi
 
 # the screen's golden images: the ui_pages shots against tests/golden/ (tools/golden.py --bless after a look)

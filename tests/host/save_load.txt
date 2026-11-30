@@ -74,9 +74,9 @@ said STOP FIRST
 tap PLAY
 wait 50
 expect playing 0
-# a byte of slot 1's copy (region 0: 0x97000, its head 32 bytes) damaged: the boot finds no good copy there and
+# a byte of slot 1's copy (region 0: 0xB9000, its head 32 bytes) damaged: the boot finds no good copy there and
 # starts from the factory project (the starter beat: no step 3, the kick's TUNE at its default)
-data_write 0x97084 00
+data_write 0xB9084 00
 reboot
 wait 600
 expect prj_slot 0

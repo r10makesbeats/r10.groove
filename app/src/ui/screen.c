@@ -1219,6 +1219,8 @@ static void grv_page_project(const scr_main_t *m)
         if (i == m->u.prj.cur)
             grv_text(x + 26, y + 6, &FONT_XS, "NOW", sel ? GC(BLACK) : GC(GLOW));
     }
+    /* 4 slots since 0.1.6 (docs/DESIGN.md § Storage): more live on the computer */
+    grv_text(10, 96, &FONT_XS, "BACKUP AND EXPORT: ON A COMPUTER", GC(MUTED));
 }
 
 static void grv_page_name(const scr_main_t *m)

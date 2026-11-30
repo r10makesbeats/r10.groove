@@ -148,15 +148,50 @@ While FX is held the screen shows the 16 effects on their keys, the ones soundin
 
 - **SAVE** (tap, stopped): saves the project to its slot. While playing it says STOP FIRST (saving silences the
   audio for a moment).
-- **HOME + SAVE**: the project picker. PRESETS or K1 picks the slot (01-08), K2 the action (LOAD, SAVE, NEW, CLEAR),
+- **HOME + SAVE**: the project picker. PRESETS or K1 picks the slot (01-04), K2 the action (LOAD, SAVE, NEW, CLEAR),
   SAVE does it; a page button or HOME cancels. NEW is the starter project; CLEAR empties a slot. The screen shows the
-  8 slots (used or empty, NOW the one you are in).
+  4 slots (used or empty, NOW the one you are in). From 0.1.6 the FM-1 keeps **4 projects** (it had 8): the room
+  went to the firmware. Keep more on the computer (Export and backup, below). 0.1.6 erases the projects saved under
+  0.1.5 once, at its first start; presets and settings stay.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS): browse the track's presets (8 factory sounds per engine, 4 factory
   kits on the KIT, then your own); each detent loads one.
 - **SEL + SAVE**: name and save the track's sound (or kit) as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot; SAVE stores it.
+
+## Export and backup
+
+On a Mac with the FM-1 on USB (r10.groove 0.1.6 or later; the FM-1 can keep playing for a backup or an export of
+the current project, a restore needs it stopped):
+
+```sh
+tools/export_project.sh                    # the project playing now: backup + stems + MIDI
+tools/export_project.sh --slot 2           # saved slot 2 instead
+tools/export_project.sh --backup-only      # just the backup file (.r10g)
+tools/export_project.sh --file "current.r10g" --loops 8 --rate 48000   # render a backup again, no FM-1 needed
+tools/export_project.sh --restore "current.r10g" --slot 3              # a backup back into slot 3 (stopped)
+```
+
+The export lands in `~/Music/r10.groove exports/<name> <date>/` (`--out DIR` elsewhere): the backup `<name>.r10g`
+first, a `README.txt` (tempo, swing, scale, the tracks, each pattern's length), and for every pattern with steps a
+folder `P01` .. `P16`:
+
+- `master.wav`: the whole mix through the master chain, as the FM-1 plays it.
+- `T1 KIT.wav`, `T2 BASS.wav` ...: each track alone, with its own share of the delay and the reverb (the snare's
+  reverb is in the snare). By default before the master chain: the stems add up to the mix before the master's EQ,
+  COMP and LIMITER (`--master on` runs each stem through the master chain on its own).
+- `T1 KIT/kick.wav`, `T1 KIT/snare.wav` ...: each kit sound alone, with its own sends.
+- `pattern.mid`: the notes as they played (swing, ratchets, arps, chance), kit sounds as drum notes on channel 10,
+  each track on its own channel.
+
+Each file is the pattern played 4 times (`--loops N`), longer when tracks of odd lengths need it to line up again;
+the loop before plays first, so the reverb and delay tails are in the file and it loops cleanly. The files are
+24-bit at 44,100 Hz (or `--rate 48000`), exactly on the tempo grid of a DAW. The rendering runs on the Mac with the
+firmware's own code, so it sounds like the FM-1 (one difference: the FM-1's MASTER knob is not applied).
+
+The remote page (`tools/remote_web.sh`) has **BACKUP** (downloads the `.r10g`) and **RESTORE** (pick a file and a
+slot) too; the stems come from the command line.
 
 ## More engines
 

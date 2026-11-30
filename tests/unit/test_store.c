@@ -11,6 +11,9 @@
 #include "store/jstore.h"
 #include "store/projfile.h"
 #include "store/flash_map.h"
+#include "store/settings.h"
+#include "core/xfer.h"
+#include "core/remote.h"
 
 #define FL_BASE FMAP_PRJ_BASE
 #define FL_END FMAP_PRE_END
@@ -97,17 +100,17 @@ static void test_jstore(void)
     /* a corrupt byte in a copy's data: the scan drops it (its CRC), the slot is empty */
     {
         int r;
-        const uint8_t *d = jstore_data(&S, 5);
+        const uint8_t *d = jstore_data(&S, 3);
         r = (int)(d - FL);
         FL[r + 100] ^= 0x10u;
-        CHECK(!jstore_check(&S, 5));
+        CHECK(!jstore_check(&S, 3));
         prj_store();
-        CHECK(!(jstore_used(&S) >> 5 & 1u) && jstore_size(&S, 5) < 0);
+        CHECK(jstore_size(&S, 3) < 0 || jstore_data(&S, 3)[0] != (uint8_t)(3u + 48u));   /* (empty, or an older copy) */
     }
     /* clear: every copy goes */
-    CHECK(jstore_save(&S, 6, b, sizeof b) == 0 && jstore_clear(&S, 6) == 0);
+    CHECK(jstore_save(&S, 1, b, sizeof b) == 0 && jstore_clear(&S, 1) == 0);
     prj_store();
-    CHECK(jstore_size(&S, 6) < 0);
+    CHECK(jstore_size(&S, 1) < 0);
     /* refused: a slot past the count, data past a region */
     CHECK(jstore_save(&S, FMAP_PRJ_SLOTS, a, 4) == -1);
     CHECK(jstore_save(&S, 0, b, FMAP_PRJ_REGION) == -1);
@@ -146,6 +149,116 @@ static void test_jstore(void)
     a[0] = 0x66u;
     CHECK(jstore_save(&S, 14, a, 4) == 0 && jstore_data(&S, 14)[0] == 0x66u && jstore_data(&S, 3)[0] == 0x55u);
     CHECK(jstore_crc32(0, (const uint8_t *)"123456789", 9) == 0xCBF43926u);   /* the standard check value */
+    /* the 0.1.6 map: 4 project slots in 5 regions of 7 sectors from app_end up to the store objects */
+    CHECK(FMAP_PRJ_BASE == 0xB9000u && FMAP_PRJ_REGION == 0x7000u && FMAP_PRJ_REGIONS == 5u && FMAP_PRJ_SLOTS == 4u);
+    CHECK(FMAP_PRJ_END == 0xDC000u && FMAP_PRJ_END == FMAP_STORE_LO && FMAP_LAYOUT == 2u);
+    CHECK(FMAP_PRJ_MAGIC == 0x34505247u);
+}
+
+/* the piecewise save (a restore from the computer): the new copy becomes current only at the commit; a cut anywhere
+ * before it (a piece missing, the head never written, a power cut in a piece or in the head) leaves the old one */
+static void test_jstore_tx(void)
+{
+    static uint8_t a[9000], b[9000];
+    jstore_tx_t tx;
+    uint32_t i, k, crc;
+    memset(FL, 0xFF, sizeof FL);
+    prj_store();
+    for (i = 0; i < sizeof a; i++)
+        a[i] = (uint8_t)(i * 7u + 3u), b[i] = (uint8_t)(i * 11u + 9u);
+    CHECK(jstore_save(&S, 2, a, sizeof a) == 0);
+    crc = jstore_crc32(0, b, sizeof b);
+    /* stopped after each of the pieces (and before the commit): a reboot finds the old copy whole */
+    for (k = 0; k <= 3u; k++) {
+        CHECK(jstore_begin(&S, &tx, 2, sizeof b) == 0);
+        for (i = 0; i < k; i++)
+            CHECK(jstore_put(&S, &tx, b + i * 3000u, 3000u) == 0);
+        prj_store();
+        CHECK(jstore_size(&S, 2) == (int)sizeof a && !memcmp(jstore_data(&S, 2), a, sizeof a) && jstore_check(&S, 2));
+    }
+    /* out of order or past the length: refused; a wrong CRC: no commit */
+    CHECK(jstore_begin(&S, &tx, 2, sizeof b) == 0);
+    CHECK(jstore_put(&S, &tx, b, sizeof b + 1u) == -1);
+    CHECK(jstore_put(&S, &tx, b, sizeof b) == 0 && jstore_commit(&S, &tx, crc ^ 1u) == -1);
+    CHECK(jstore_size(&S, 2) == (int)sizeof a && !memcmp(jstore_data(&S, 2), a, sizeof a));
+    CHECK(jstore_begin(&S, &tx, 2, sizeof b) == 0 && jstore_put(&S, &tx, b, 100) == 0);
+    CHECK(jstore_commit(&S, &tx, crc) == -1);   /* (not all there) */
+    /* a power cut in a piece, then one in the head: the old copy */
+    for (k = 0; k < 2u; k++) {
+        CHECK(jstore_begin(&S, &tx, 2, sizeof b) == 0);
+        if (!k)
+            fl_fail_at = 0;
+        CHECK(jstore_put(&S, &tx, b, sizeof b) == (k ? 0 : -2));
+        if (k) {
+            fl_fail_at = 0;
+            CHECK(jstore_commit(&S, &tx, crc) == -2);
+        }
+        prj_store();
+        CHECK(jstore_size(&S, 2) == (int)sizeof a && !memcmp(jstore_data(&S, 2), a, sizeof a));
+    }
+    /* whole: the new copy is current, and stays so across a reboot */
+    CHECK(jstore_begin(&S, &tx, 2, sizeof b) == 0);
+    for (i = 0; i < 3u; i++)
+        CHECK(jstore_put(&S, &tx, b + i * 3000u, 3000u) == 0);
+    CHECK(!memcmp(jstore_tx_data(&S, &tx), b, sizeof b) && jstore_commit(&S, &tx, crc) == 0);
+    CHECK(jstore_size(&S, 2) == (int)sizeof b && !memcmp(jstore_data(&S, 2), b, sizeof b));
+    prj_store();
+    CHECK(jstore_size(&S, 2) == (int)sizeof b && !memcmp(jstore_data(&S, 2), b, sizeof b));
+    CHECK(jstore_begin(&S, &tx, FMAP_PRJ_SLOTS, 4) == -1 && jstore_begin(&S, &tx, 0, FMAP_PRJ_REGION) == -1);
+}
+
+/* the 0.1.6 layout's first start (store/settings.h settings_layout): 0.1.5's projects left in the new area (heads with
+ * the old magic, data across region edges) and junk in its old free sectors are erased once; the settings keep their
+ * click level and come back into the 4 slots; the presets (another area) are untouched; a second start does nothing;
+ * a settings record lost after a save never costs that save */
+static void test_layout(void)
+{
+    static uint8_t a[5000];
+    jstore_t old, pre;
+    settings_t st;
+    uint32_t i, k, dirty;
+    int er;
+    memset(FL, 0xFF, sizeof FL);
+    for (i = 0; i < sizeof a; i++)
+        a[i] = (uint8_t)(i * 5u + 1u);
+    /* a blank area (a fresh FM-1, or after the erase): marked in RAM, no write */
+    prj_store();
+    settings_defaults(&st);
+    CHECK(settings_layout(&st, &S, &er) == 0 && er == 0 && st.layout == FMAP_LAYOUT);
+    /* 0.1.5: 9 regions from 0x97000 (only its regions 5..8, 0xBA000.., lie in the new area: the rest is code now) */
+    jstore_init(&old, &FLASH, 0x4A505247u, 0x97000u + 5u * FMAP_PRJ_REGION, FMAP_PRJ_REGION,
+                FMAP_PRJ_REGION - JSTORE_HEAD, 4u, 3u);
+    jstore_scan(&old);
+    for (k = 0; k < 3u; k++)
+        CHECK(jstore_save(&old, k, a, sizeof a) == 0);
+    FL[0xD7000u - FL_BASE] = 0x12u;   /* (and something in the old free sectors) */
+    jstore_init(&pre, &FLASH, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION, FMAP_PRE_ROOM - JSTORE_HEAD,
+                FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+    jstore_scan(&pre);
+    CHECK(jstore_save(&pre, 4, a, 200) == 0);
+    prj_store();
+    CHECK(jstore_used(&S) == 0u);     /* (the new magic: nothing old reads as a copy) */
+    for (i = FMAP_PRJ_BASE, dirty = 0; i < FMAP_PRJ_END; i += 0x1000u)
+        dirty += FL[i - FL_BASE + 0x20u] != 0xFFu || FL[i - FL_BASE] != 0xFFu;
+    CHECK(dirty > 0u);
+    settings_defaults(&st);
+    st.slot = 6;                      /* a 0.1.5 record: slot 7 of 8, layout 0 */
+    st.level = 33;
+    CHECK(settings_valid(&st, (int)sizeof st));
+    CHECK(settings_layout(&st, &S, &er) == 1 && er > 0);
+    CHECK(st.layout == FMAP_LAYOUT && st.slot == 0 && st.level == 33);
+    for (i = FMAP_PRJ_BASE - FL_BASE, dirty = 0; i < FMAP_PRJ_END - FL_BASE; i++)
+        dirty |= FL[i] ^ 0xFFu;
+    CHECK(dirty == 0u);
+    jstore_scan(&pre);
+    CHECK(jstore_size(&pre, 4) == 200 && !memcmp(jstore_data(&pre, 4), a, 200));
+    /* once: the next start finds the layout set and erases nothing, even with a save there now */
+    CHECK(jstore_save(&S, 1, a, sizeof a) == 0);
+    CHECK(settings_layout(&st, &S, &er) == 0 && er == 0 && jstore_size(&S, 1) == (int)sizeof a);
+    /* the settings lost (defaults, layout 0) with a project saved: marked, nothing erased (and nothing to write) */
+    settings_defaults(&st);
+    CHECK(settings_layout(&st, &S, &er) == 0 && er == 0 && st.layout == FMAP_LAYOUT);
+    CHECK(jstore_size(&S, 1) == (int)sizeof a && !memcmp(jstore_data(&S, 1), a, sizeof a));
 }
 
 /* a busy project: the starter beat, edited sounds, mutes, scale, swing, and 6 more patterns with locks */
@@ -210,11 +323,11 @@ static void test_projfile(void)
     /* through the slot store and back: byte for byte */
     memset(FL, 0xFF, sizeof FL);
     prj_store();
-    CHECK(jstore_save(&S, 4, &F_prj, len) == 0);
+    CHECK(jstore_save(&S, 3, &F_prj, len) == 0);
     prj_store();
-    CHECK(jstore_size(&S, 4) == (int)len);
+    CHECK(jstore_size(&S, 3) == (int)len);
     memset(&P2, 0x5A, sizeof P2);
-    CHECK(projfile_read(&P2, jstore_data(&S, 4), len) == 0);
+    CHECK(projfile_read(&P2, jstore_data(&S, 3), len) == 0);
     len2 = projfile_len(&P2);
     CHECK(len2 == len && !memcmp(&P2, &F_prj, len));
     for (i = len; i < sizeof P2; i++)     /* the bank's tail is zeroed, not left over */
@@ -321,8 +434,157 @@ static void test_projfile(void)
     CHECK(projfile_read(&P2, blob2, len) == 0 && P2.trk[2].p[PID_FILTER] == 127);
 }
 
+/* a RESTORE frame from the computer's side (docs/REMOTE.md § Backup and restore), as app_sysex has it (no F0 / F7) */
+static uint32_t rx_frame(uint8_t *f, uint32_t op, const uint8_t *data, uint32_t n, uint32_t a, uint32_t b)
+{
+    uint32_t k = 5;
+    f[0] = RG_ID0, f[1] = RG_ID1, f[2] = RG_ID2, f[3] = RG_RESTORE, f[4] = (uint8_t)op;
+    if (op == XF_HEAD) {
+        f[k++] = (uint8_t)a;          /* the slot */
+        xf_put35(f + k, n);
+        xf_put35(f + k + 5u, b);      /* the CRC */
+        k += 10u;
+    } else if (op == XF_DATA) {
+        xf_put35(f + k, a);           /* the offset */
+        k += 5u;
+        k += xf_pack7(data, n, f + k);
+    }
+    return k;
+}
+
+/* the 7-bit packing, a dump's frames read back whole, and a restore streamed into a slot: refused while playing, out of
+ * order, with a wrong CRC or another version's bytes; cut off anywhere before its commit (and across a reboot) the
+ * slot's old copy stays current; whole, the new copy loads as the project it was */
+static void test_xfer(void)
+{
+    static uint8_t got[PROJFILE_MAX], fr[XF_FRAME_MAX], in[600], old[3000];
+    uint8_t t8[256], u8[256];
+    char ans[RG_TEXT_MAX + 1u];
+    xf_dump_t d;
+    xf_rx_t rx;
+    uint32_t len, i, n, k, crc, frames = 0, glen = 0, gcrc = 0, ecrc = 0;
+    int m;
+    for (i = 0; i < 256u; i++)
+        t8[i] = (uint8_t)(255u - i * 3u);
+    for (n = 0; n <= 20u; n++) {      /* every group length round trips; the packed bytes are 7-bit */
+        k = xf_pack7(t8, n, in);
+        CHECK(k == xf_packed_len(n));
+        for (i = 0; i < k; i++)
+            CHECK(in[i] < 0x80u);
+        m = xf_unpack7(in, k, u8, sizeof u8);
+        CHECK(m == (int)n && !memcmp(u8, t8, n));
+    }
+    CHECK(xf_unpack7(in, 1, u8, sizeof u8) == -1);   /* (a lone top-bits byte) */
+    xf_put35(in, 0xDEADBEEFu);
+    CHECK(xf_get35(in) == 0xDEADBEEFu && in[4] < 0x80u);
+    /* a dump of a busy project: every frame 7-bit and within XF_FRAME_MAX, the bytes and the CRC back as they were */
+    busy_project();
+    len = projfile_len(&F_prj);
+    xf_dump_start(&d, (const uint8_t *)&F_prj, len, XF_CURRENT);
+    while ((n = xf_dump_next(&d, fr)) != 0) {
+        CHECK(n <= XF_FRAME_MAX && fr[0] == 0xF0u && fr[n - 1u] == 0xF7u && fr[4] == RG_DUMP);
+        for (i = 1; i + 1u < n; i++)
+            CHECK(fr[i] < 0x80u);
+        if (fr[5] == XF_HEAD) {
+            CHECK(fr[6] == XF_CURRENT && n == 18u);
+            glen = xf_get35(fr + 7);
+            gcrc = xf_get35(fr + 12);
+        } else if (fr[5] == XF_DATA) {
+            uint32_t off = xf_get35(fr + 6);
+            m = xf_unpack7(fr + 11, n - 12u, got + off, sizeof got - off);
+            CHECK(m > 0 && m <= (int)XF_CHUNK);
+        } else {
+            ecrc = xf_get35(fr + 6);
+        }
+        frames++;
+    }
+    CHECK(glen == len && gcrc == ecrc && gcrc == jstore_crc32(0, (const uint8_t *)&F_prj, len));
+    CHECK(!memcmp(got, &F_prj, len) && frames == 2u + (len + XF_CHUNK - 1u) / XF_CHUNK && !xf_dump_busy(&d));
+    /* the slot's old copy: the starter project */
+    memset(FL, 0xFF, sizeof FL);
+    prj_store();
+    for (i = 0; i < sizeof old; i++)
+        old[i] = (uint8_t)(i * 3u);
+    CHECK(jstore_save(&S, 2, old, sizeof old) == 0);
+    crc = jstore_crc32(0, (const uint8_t *)&F_prj, len);
+    memset(&rx, 0, sizeof rx);
+    n = rx_frame(in, XF_HEAD, 0, len, 2, crc);
+    CHECK(xf_restore(&rx, &S, in, n, 1, ans) == 0 && !strcmp(ans, "restore: stop first") && !rx.on);
+    n = rx_frame(in, XF_HEAD, 0, len, FMAP_PRJ_SLOTS, crc);
+    CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && !strcmp(ans, "restore: no slot 5"));
+    n = rx_frame(in, XF_DATA, (const uint8_t *)&F_prj, 100, 0, 0);
+    CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && !strcmp(ans, "restore: not begun"));
+    /* cut off after each third of the pieces: a reboot (the scan) finds the old copy */
+    for (k = 0; k < 3u; k++) {
+        uint32_t off = 0, stop = len * k / 3u;
+        memset(&rx, 0, sizeof rx);
+        n = rx_frame(in, XF_HEAD, 0, len, 2, crc);
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && !strncmp(ans, "restore: ready", 14) && rx.on);
+        while (off < stop) {
+            uint32_t c = len - off < XF_RX_MAX ? len - off : XF_RX_MAX;
+            n = rx_frame(in, XF_DATA, (const uint8_t *)&F_prj + off, c, off, 0);
+            CHECK(n <= 638u && xf_restore(&rx, &S, in, n, 0, ans) == 0 && !strncmp(ans, "restore: got", 12));
+            off += c;
+        }
+        if (k == 2u) {                /* (and the commit too early: refused) */
+            n = rx_frame(in, XF_END, 0, 0, 0, 0);
+            CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && !strcmp(ans, "restore: short"));
+        }
+        prj_store();
+        CHECK(jstore_size(&S, 2) == (int)sizeof old && !memcmp(jstore_data(&S, 2), old, sizeof old));
+    }
+    /* a piece out of order: dropped; a wrong CRC, another version's bytes: whole, but not committed */
+    for (k = 0; k < 3u; k++) {
+        uint32_t off = 0;
+        uint8_t *b = (uint8_t *)&B2;
+        memcpy(b, &F_prj, len);
+        if (k == 2u)
+            b[offsetof(project_t, version)] = 99u;
+        memset(&rx, 0, sizeof rx);
+        n = rx_frame(in, XF_HEAD, 0, len, 2, k == 1u ? crc ^ 4u : jstore_crc32(0, b, len));
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && rx.on);
+        if (!k) {
+            n = rx_frame(in, XF_DATA, b + 10, 50, 10, 0);
+            CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && !strcmp(ans, "restore: out of order") && !rx.on);
+            continue;
+        }
+        while (off < len) {
+            uint32_t c = len - off < XF_RX_MAX ? len - off : XF_RX_MAX;
+            n = rx_frame(in, XF_DATA, b + off, c, off, 0);
+            CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
+            off += c;
+        }
+        n = rx_frame(in, XF_END, 0, 0, 0, 0);
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
+        CHECK(!strcmp(ans, k == 1u ? "restore: bad crc" : "restore: other version"));
+        CHECK(jstore_size(&S, 2) == (int)sizeof old && !memcmp(jstore_data(&S, 2), old, sizeof old));
+    }
+    /* whole: committed, current across a reboot, and it loads as the project it was */
+    {
+        uint32_t off = 0;
+        memset(&rx, 0, sizeof rx);
+        n = rx_frame(in, XF_HEAD, 0, len, 2, crc);
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
+        while (off < len) {
+            uint32_t c = len - off < XF_RX_MAX ? len - off : XF_RX_MAX;
+            n = rx_frame(in, XF_DATA, (const uint8_t *)&F_prj + off, c, off, 0);
+            CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
+            off += c;
+        }
+        n = rx_frame(in, XF_END, 0, 0, 0, 0);
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 1 && !strcmp(ans, "restore: done slot 3"));
+        prj_store();
+        CHECK(jstore_size(&S, 2) == (int)len && !memcmp(jstore_data(&S, 2), &F_prj, len));
+        memset(&P2, 0x5A, sizeof P2);
+        CHECK(projfile_read(&P2, jstore_data(&S, 2), len) == 0 && !memcmp(&P2, &F_prj, len));
+    }
+}
+
 void test_store(void)
 {
+    test_xfer();
+    test_jstore_tx();
+    test_layout();
     test_jstore();
     test_projfile();
 }

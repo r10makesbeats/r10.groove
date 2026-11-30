@@ -26,6 +26,7 @@
 #include "store/projfile.h"
 #include "store/preset.h"
 #include "core/remote.h"
+#include "core/xfer.h"
 #include "core/bench.h"
 #include "ui/screen.c"
 
@@ -41,6 +42,10 @@ static uint8_t grv_set_saved;                /* the settings record in the flash
 static const jflash_t grv_flash = {plat_data, plat_data_erase, plat_data_write};
 static jstore_t grv_prj_js, grv_pre_js;      /* the project slots, the preset banks */
 static preset_bank_t grv_pbank;              /* a preset save's copy of its bank (3.6 KB) */
+static xf_dump_t grv_dump;                   /* a project going out to the computer (core/xfer.h) */
+static xf_rx_t grv_rx;                       /* .. or coming in from it, into a slot */
+static int grv_wiped;                        /* (tests) the sectors the layout's first start erased */
+static void grv_answer_later(const char *t);  /* (the remote's: below) */
 static volatile uint8_t grv_hold;            /* the render outputs silence: the main loop is swapping the project */
 
 /* the big buffers live in the pool (docs/DESIGN.md § RAM and flash) */
@@ -199,6 +204,8 @@ void app_init(void)
     if (!grv_set_saved)
         settings_defaults(&set);
     grv_hold = 0;
+    xf_restore_cancel(&grv_rx);      /* (nothing under way at a start: the host's reboot keeps the statics) */
+    grv_dump.src = 0;
     core_register_params();
     bass_attach(bass_mem, sizeof bass_mem);
     strings_attach(strings_mem, sizeof strings_mem);
@@ -210,6 +217,11 @@ void app_init(void)
                 FMAP_PRE_ROOM - JSTORE_HEAD, FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
     jstore_scan(&grv_prj_js);
     jstore_scan(&grv_pre_js);
+    /* the first start of this flash layout (0.1.6 moved the projects: docs/DESIGN.md § Storage): the project area
+     * erased once, before the audio, when it holds nothing of this layout; the settings keep their place (the
+     * presets too: they did not move), the slot taken into the 4 */
+    if (settings_layout(&set, &grv_prj_js, &grv_wiped))
+        grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     /* the second core (docs/DESIGN.md § Render): now or never (before the audio). fm1.toml cpu2_fallback: a unit
      * that misreads on it, faults or runs late goes on with one core (the render does everything there, the
      * governor on one core's budget); barred after such a failure until power-off: one core from the start */
@@ -365,11 +377,21 @@ static int grv_stopped(const char *what)   /* a flash erase silences the audio f
     return 0;
 }
 
+static void grv_xfer_cancel(void)    /* a save, load or clear from the panel: a transfer under way is dropped */
+{
+    if (grv_rx.on)
+        grv_answer_later("restore: abandoned");
+    xf_restore_cancel(&grv_rx);
+    if (xf_dump_busy(&grv_dump) && grv_dump.from != XF_CURRENT)
+        grv_dump.stage = 3;           /* (a slot's copy may move under it: the computer sees no end and retries) */
+}
+
 static void grv_save(uint32_t slot)
 {
     char t[16];
     if (!grv_stopped("TO SAVE"))
         return;
+    grv_xfer_cancel();
     if (core_commit(&core)) {                /* the playing pattern back into the bank first */
         app_say("MEMORY FULL", "NOT SAVED");
         return;
@@ -397,6 +419,7 @@ static void grv_project(uint32_t want, uint32_t slot)
     }
     if (!grv_stopped(want == NW_PRJ_LOAD ? "TO LOAD" : want == NW_PRJ_NEW ? "FOR NEW" : "TO CLEAR"))
         return;
+    grv_xfer_cancel();
     if (want == NW_PRJ_CLEAR) {
         if (jstore_clear(&grv_prj_js, slot))
             app_say("CLEAR", "FAILED");
@@ -1018,6 +1041,41 @@ static void grv_answer(const char *t)  /* a one-line answer, then its end */
     grv_end_due = 1;
 }
 
+static void grv_answer_later(const char *t) { grv_answer(t); }
+
+/* DUMP (core/xfer.h): the project in RAM as a save would write it (no flash: also while playing), or a slot's saved
+ * copy read in place */
+static void grv_dump_start(uint32_t src)
+{
+    char t[RG_TEXT_MAX + 1u];
+    uint32_t k = 0;
+    if (grv_bench.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+        grv_answer("dump: busy");
+        return;
+    }
+    if (src == XF_CURRENT) {
+        if (core_commit(&core)) {     /* the playing pattern back into the bank first, as a save does */
+            grv_answer("dump: memory full");
+            return;
+        }
+        core_store_mutes(&core);
+        xf_dump_start(&grv_dump, (const uint8_t *)&prj, projfile_len(&prj), XF_CURRENT);
+        return;
+    }
+    t[0] = 0;
+    if (src >= FMAP_PRJ_SLOTS) {
+        rg_cat(t, &k, sizeof t, "dump: no slot ");
+        rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
+    } else if (jstore_size(&grv_prj_js, src) < 0 || !jstore_check(&grv_prj_js, src)) {
+        rg_cat(t, &k, sizeof t, "dump: empty slot ");
+        rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
+    } else {
+        xf_dump_start(&grv_dump, jstore_data(&grv_prj_js, src), (uint32_t)jstore_size(&grv_prj_js, src), src);
+        return;
+    }
+    grv_answer(t);
+}
+
 int app_sysex(const uint8_t *p, uint32_t n)
 {
     uint32_t arg, k = 0;
@@ -1027,6 +1085,25 @@ int app_sysex(const uint8_t *p, uint32_t n)
         return 0;
     if (cmd == RG_TELEMETRY) {
         rg_lease(&grv_tel, arg, plat_ms(), plat_usb_session());
+    } else if (cmd == RG_DUMP) {
+        grv_dump_start(arg);
+    } else if (cmd == RG_RESTORE) {
+        if (grv_bench.active || xf_dump_busy(&grv_dump)) {
+            xf_restore_cancel(&grv_rx);
+            grv_answer("restore: busy");
+        } else {
+            uint32_t slot = grv_rx.tx.slot;
+            int done = xf_restore(&grv_rx, &grv_prj_js, p, n, core.seq.tp.playing, t);
+            grv_answer(t);
+            if (done) {               /* the slot's new copy is current: the picker shows it; LOAD plays it */
+                char w[16];
+                if (slot == set.slot)
+                    nav.dirty = 1;    /* (what plays is not what that slot holds now) */
+                grv_store_refresh();
+                slot_word(w, "PROJECT", slot);
+                app_say("RESTORED", w);
+            }
+        }
     } else if (cmd == RG_BENCH) {
         /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in) */
         r = bench_start(&grv_bench, &core, &grv_pbank, sizeof grv_pbank, arg & BENCH_CORE2);
@@ -1123,6 +1200,17 @@ void app_loop(void)
             grv_out("bench done");
             grv_end_due = 1;
             app_say("BENCH DONE", "");
+        }
+    }
+    if (grv_out_r == grv_out_w && xf_dump_busy(&grv_dump)) {   /* a dump's frames, as room allows */
+        uint8_t d[XF_FRAME_MAX];
+        if (!sess)
+            grv_dump.stage = 3;       /* (nobody to send it to) */
+        for (k = 0; k < 4u && sess && grv_room(XF_FRAME_MAX); k++) {
+            n = xf_dump_next(&grv_dump, d);
+            if (!n)
+                break;
+            (void)plat_sysex_send(d, n);
         }
     }
     if (grv_end_due && grv_out_r == grv_out_w) {
@@ -1333,6 +1421,14 @@ int app_expect(const char *what, int *got)
         *got = grv_bench.active;
     else if (!strcmp(what, "bench_item"))
         *got = grv_bench.item;
+    else if (!strcmp(what, "dumping"))       /* a project dump under way (core/xfer.h) */
+        *got = xf_dump_busy(&grv_dump);
+    else if (!strcmp(what, "restoring"))     /* a restore begun and not yet committed */
+        *got = grv_rx.on;
+    else if (!strcmp(what, "layout"))        /* the settings' flash layout (store/flash_map.h FMAP_LAYOUT) */
+        *got = set.layout;
+    else if (!strcmp(what, "wiped"))         /* the sectors this start's layout check erased */
+        *got = grv_wiped;
     else if (!strcmp(what, "gov1") || !strcmp(what, "gov2"))   /* the governor's correction, x 100 */
         *got = (int)(core.gov.ratio[what[3] == '2'] * 100.0f + 0.5f);
     else

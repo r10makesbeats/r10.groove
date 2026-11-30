@@ -95,6 +95,26 @@ eq("bench own lines", [F.parseBenchRow("bench start items 373"), F.parseBenchRow
 eq("bench frame", F.benchRequest(), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0xF7]);
 eq("bench frame core 2", F.benchRequest(true), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x01, 0xF7]);
 eq("telemetry on", F.telemetryOn(10), [0xF0, 0x7D, 0x52, 0x47, 0x01, 10, 0xF7]);
+// 6. backup and restore (firmware 0.1.6): the restore's frames byte for byte with tools/export_project.py, a dump
+// gathered back from its frames, the CRC's check value
+const proj = Array.from({ length: 1000 }, (_, i) => (i * 73 + 5) & 255);
+const pyx = JSON.parse(execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(join(here, "..", "..", "tools"))})
+import export_project as e
+d = bytes((i * 73 + 5) & 255 for i in range(1000))
+print(json.dumps([[0xF0, *f, 0xF7] for f in e.restore_frames(d, 2)]))`], { encoding: "utf8" }));
+eq("restore frames vs export_project.py", F.restoreFrames(proj, 2), pyx);
+eq("crc32 check value", F.crc32(Array.from("123456789", (c) => c.charCodeAt(0))), 0xCBF43926);
+eq("pack7 round trip", F.xfUnpack7(F.xfPack7(proj)), proj);
+{
+  const d = F.createDump(), s35 = F.u35, crc = F.crc32(proj);
+  d.feed([F.XF_HEAD, 0x7F, ...s35(proj.length), ...s35(crc)]);
+  for (let off = 0; off < proj.length; off += 196) d.feed([F.XF_DATA, ...s35(off), ...F.xfPack7(proj.slice(off, off + 196))]);
+  d.feed([F.XF_END, ...s35(crc)]);
+  eq("dump gathered", [d.done, d.error, Array.from(d.bytes)], [true, "", proj]);
+}
+eq("dump request", F.dumpRequest(F.XF_CURRENT), [0xF0, 0x7D, 0x52, 0x47, 0x04, 0x7F, 0xF7]);
 
 console.log(`${checks - fails}/${checks} checks passed (${LINES.length} command lines against fm1_remote.py)`);
 process.exit(fails ? 1 : 0);

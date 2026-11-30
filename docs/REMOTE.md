@@ -5,7 +5,7 @@
 A page on this computer that plays a connected FM-1 running r10.groove over USB (Web MIDI, SysEx) and shows what it
 answers: the panel under the mouse and the computer keyboard, the screen in words, the log, the crash history and the
 debug stats, with a live CPU readout. From firmware 0.1.4: device telemetry, the screen mirrored and an on-device bench
-(§ The app's frames).
+(§ The app's frames); from 0.1.6 BACKUP and RESTORE of a project (§ Backup and restore).
 
     tools/remote_web.sh            # serves it on 127.0.0.1:8770 (or the next free port), opens Chrome (else Edge)
     NO_OPEN=1 tools/remote_web.sh  # serve only; PORT=NNNN picks the port; Ctrl-C stops it
@@ -55,7 +55,9 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   readout above, and per track the engine, voices and peak; STATE, the governor's CORRECTION per core (measured /
   estimate, docs/DESIGN.md § CPU budget), SHEDS, the bench's progress. **BENCH** (stopped only: the page holds it back
   while the telemetry says playing, and the FM-1 refuses anyway) fills the table row by row; **COPY** puts the rows on
-  the clipboard as text. **MIRROR** shows the FM-1's own screen.
+  the clipboard as text. **MIRROR** shows the FM-1's own screen. **BACKUP** (0.1.6) downloads the project (CURRENT,
+  the one playing, or a saved slot) as a `.r10g`; **RESTORE** writes a picked `.r10g` into the slot chosen beside it
+  (stopped only). The stems and MIDI come from `tools/export_project.sh --file BACKUP.r10g`.
 
 ## The frames it uses
 
@@ -110,6 +112,9 @@ terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device
 | `01` | host -> FM-1 | telemetry on at `hz` (1..30, more is 30), `00` off: `F0 7D 52 47 01 hz F7`; a lease, off 5 s after the last one, and at a new USB connection |
 | `01` | FM-1 -> host | a telemetry frame (below), `hz` times a second while on (one skipped when the ring has no room) |
 | `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
+| `04` | host -> FM-1 | DUMP (0.1.6): `F0 7D 52 47 04 src F7`, src 0..3 a saved slot, 7F the project in RAM; answered with the dump's frames (below) or one line ("dump: empty slot N", "dump: busy" ...) |
+| `04` | FM-1 -> host | the dump: `04 00 src len5 crc5`, then `04 01 off5 packed` pieces, then `04 02 crc5` (§ Backup and restore) |
+| `05` | host -> FM-1 | RESTORE (0.1.6): `05 00 slot len5 crc5` begin, `05 01 off5 packed` pieces, `05 02` commit, `05 03` abandon; each answered with one line "restore: ..." and its end |
 | `10` | FM-1 -> host | a text line: `F0 7D 52 47 10 <ASCII> F7` (the bench's rows, its refusals), 60 characters at most |
 | `11` | FM-1 -> host | the end of an answer: `F0 7D 52 47 11 n F7` (n lines sent, 7 bits of the count) |
 
@@ -205,6 +210,33 @@ prints each row beside the governor's figure (`voice/pool.c` `VPOOL_COST_PM`, `K
 `VPOOL_FILTER_PM`; `fx_insert.c`, `fx_send.c`, `fx_master.c`, `fx_punch.c` cost tables; the post hooks' `pm`) and the
 ratio, with the median ratio per kind (`--core2`: the c2 column too). `tools/device_telemetry.sh [SECONDS]` prints a line a second.
 
+### Backup and restore (`04`, `05`, firmware 0.1.6)
+
+`app/src/core/xfer.h` has the design, `tools/export_project.py` and `web/remote/frames.js` speak it (the export:
+docs/DESIGN.md § Export). A project travels as the bytes a save writes (`.r10g`). Its bytes are 7-bit packed in groups
+of 7: a byte of the group's top bits (bit i: byte i's), then the 7 bytes' low 7 bits (n bytes take n + ceil(n / 7)).
+Numbers (offsets, lengths, CRC-32s: the usual CRC-32, `jstore_crc32`) go as 5 bytes of 7 bits, lowest first.
+
+- **DUMP** (`04 src`): the FM-1 answers with a head `04 00 src len5 crc5`, pieces `04 01 off5 packed` of 196 bytes
+  (a 236-byte frame, 79 USB-MIDI packets: one at a time as the SysEx ring has room, from `app_loop`; nothing waits
+  for the computer) and an end `04 02 crc5`. src 7F, the project in RAM: the playing pattern is packed back into the
+  bank and the mutes stored first, as SAVE does, and no flash is touched, so it works while playing; the CRC is
+  taken at the start (an edit during the dump fails the computer's check: ask again). src 0..3: that slot's saved
+  copy, read in place from the flash. Refused: "dump: no slot N", "dump: empty slot N", "dump: memory full" (the
+  playing pattern does not pack back), "dump: busy" (a dump, a restore or the bench under way). A save, load or
+  clear from the panel stops a slot's dump (the computer sees no end and asks again).
+- **RESTORE** (`05`): stopped only (every frame while playing: "restore: stop first", and the restore is dropped).
+  `05 00 slot len5 crc5` takes a free region of the project store and erases what len needs ("restore: ready len";
+  "restore: no slot N", "restore: not a project", "restore: no room", "restore: flash failed"); each `05 01 off5
+  packed` (at most 448 bytes, a 523-byte frame, under the 640 a frame may be) is written straight into it in order
+  ("restore: got N", the bytes so far; "restore: out of order", "restore: too long"); `05 02` reads the region back
+  against the CRC and checks it as a project this firmware loads, then writes its head ("restore: done slot N";
+  "restore: short", "restore: bad crc", "restore: other version", "restore: not a project": nothing committed).
+  Until the head is written the slot's old copy stays current: a restore cut off anywhere (the cable, the power, a
+  save from the panel, `05 03`) leaves the slot as it was. The computer sends a frame and waits for its answer before
+  the next. After a restore into the slot the FM-1 is playing from, SAVE lights (what plays is not that slot's now);
+  LOAD plays the restored one. No RAM buffer: a piece is unpacked into 448 bytes and written.
+
 ## Tests
 
     tests/web/test_page.sh        # both below; writes only build/remote_web/
@@ -216,5 +248,10 @@ the mirror decoder on frames made there.
 `test_page.sh` then loads the page in headless Chrome with a stand-in Web MIDI and FM-1 (`tests/web/page_harness.html`):
 it must find the FM-1 by its HELLO answer, send the right frames for a click, a key, a latch, a wheel turn, LOG,
 SCREEN, RELEASE ALL and a script, fill the readout from the log lines, fill the telemetry pane from a telemetry
-frame, run BENCH (its rows in the table, COPY), and hold BENCH back while the telemetry says playing. Neither needs a
-device. The firmware side: `tests/unit/test_remote.c`, `test_bench.c` and the host scenario `tests/host/remote.txt`.
+frame, run BENCH (its rows in the table, COPY), and hold BENCH back while the telemetry says playing; BACKUP must
+download the stand-in's project whole and RESTORE send begin, pieces and commit, each after its answer, and be held
+back while playing. `test_frames.mjs` also checks the restore's frames byte for byte against
+`tools/export_project.py`. Neither needs a
+device. The firmware side: `tests/unit/test_remote.c`, `test_bench.c`, `test_store.c` (the packing, a dump read back,
+restores cut off and whole on a RAM flash) and the host scenarios `tests/host/remote.txt`, `backup.txt`;
+`tests/export/test_export.sh` dumps the host's project, renders it and restores it into the host.

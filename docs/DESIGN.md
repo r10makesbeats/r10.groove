@@ -35,7 +35,7 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 | Render budget | 256 frames at 44,117.6 Hz = 5.80 ms a block | over 90 % calls `app_overload`; underruns counted (`plat_xruns`: XR on the meter) |
 | SRAM | ~511 KB total, no PSRAM | fm1-base's fixed layout: 32 KB RAM code, 96 KB .data/.bss, 336 KB pool |
 | Bluetooth (own stack, MIDI only) | about +41-46 KB flash, +10 KB RAM, +1 KB pool | measured by fm1-base on the template |
-| Flash | 1 MB part (UC25HQ80, JEDEC 0xB36014, or 0x856014) | app slot 581 KB, up to 823 KB with `app_end = 0xCE000` |
+| Flash | 1 MB part (UC25HQ80, JEDEC 0xB36014, or 0x856014) | app slot 737,212 B since 0.1.6 (`app_end = 0xB9000`; 581,564 before; fm1-base allows up to 0xE0000) |
 | Flash writes | an erase silences audio 8-17 ms | save only while stopped |
 | Screen | 240 x 240 RGB565 over SPI | a full push ~77 ms; draw changed strips only; canvas 240 x 144 px max per blit |
 | Audio format | stereo interleaved int32 holding 24-bit samples | full scale +-8,388,607 |
@@ -119,8 +119,14 @@ four engines' code about 26 KB, their 32 factory sounds; .data + .bss 75,508 B o
 344,064 (11,096 B free)**: +1,752 B, CHOIR's 6 slots (`GROOVE_CHOIR_SLOTS` x 292 B). FLUTE (116 B), WAVETABLE (72 B)
 and TEXTURE (120 B) voices fit `ENGINE_VOICE_BYTES` and need nothing attached: FLUTE is a source-filter model (no bore
 line), so it costs no pool at all. The flash left is the tight budget now: the slot cannot grow past 0x92FFF while
-the projects sit at 0x97000 (§ Flash budget), so a later slice that needs room trims the tables first (their top
-levels: 16 KB a table at 64 harmonics, 8 KB at 32).
+the projects sat at 0x97000 (§ Flash budget). 0.1.6 moved them up instead (4 slots, `app_end = 0xB9000`): the app
+slot is now 737,212 B.
+
+Backup, restore and export (0.1.6, § Export) measured by `./build.sh`: image 547,368 B of **737,212** (189,844 B left;
+the transfer code about 3 KB); .data + .bss 76,004 B of 98,304 (+496: a restore piece's 448-byte buffer, the dump's and
+the restore's state); **pool 332,976 B of 344,064 (11,088 B free)**: +8 B, the voice pool's export masks. No RAM
+buffer for a project: a dump streams the project in RAM (or a slot's copy in place in the flash) a piece at a time
+into the SysEx ring, a restore writes each piece straight into its region.
 
 Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
 `.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
@@ -1013,7 +1019,7 @@ panel.
   names under them, dim when out, glow when soloed); GLO's PERFORM bank (MUTE AT as three cells, the chosen one in
   glow; KEY VEL and LEVEL; a key's touch -> the velocity played: the diagonal in voice 2 when ON, a flat glow line at
   LEVEL when FIXED); punch-in while FX is held (the 16 white keys and their FX names, the ones sounding in glow, the
-  target, a REC lamp while writing); the project picker (8 slots, used / empty, NOW); the name editor (8 letters,
+  target, a REC lamp while writing); the project picker (4 slots, used / empty, NOW); the name editor (8 letters,
   the cursor, the user slots).
 - Tests: `tests/host/ui_pages.txt` shoots every page and overlay; `tools/golden.py` compares them with
   `tests/golden/` (a pixel differs past 24 a channel, a shot fails past 0.3 %); `--bless` after a look.
@@ -1045,30 +1051,40 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 
 | Range | Size | What |
 | --- | --- | --- |
-| 0x4000..0x92FFF | 581,564 B app slot | the image: 253,656 B (slice 6A) |
-| 0x93000..0x96FFF | 16 KB | PLAT_XDATA0: unused |
-| 0x97000..0xD5FFF | 9 x 28 KB | projects: 9 regions of 7 sectors = **8 project slots** + 1 spare |
-| 0xD6000..0xDBFFF | 24 KB | free (6 sectors) |
+| 0x4000..0xB8FFF | 737,212 B app slot | fm1.toml `app_end = 0xB9000` (0.1.6; was 0x93000, 581,564 B); the image: 547,368 B (0.1.6) |
+| 0xB9000..0xDBFFF | 5 x 28 KB | projects: 5 regions of 7 sectors = **4 project slots** + 1 spare (PLAT_DATA_LO = app_end) |
 | 0xDC000..0xDFFFF | 16 KB | store objects OBJ_PANEL, OBJ_BLE (A/B pairs) |
-| 0xE0000..0xE4FFF | 20 KB | the update's staging (fm1-base) |
+| 0xE0000..0xE4FFF | 20 KB | the update's staging (fm1-base; its crash history at 0xE2000): untouched |
 | 0xE5000..0xF4FFF | 16 x 4 KB | preset banks (PLAT_XDATA1): 15 banks (every engine id 0..15 but MIDI's) + 1 spare |
 | 0xF5000..0xFBFFF | 28 KB | PLAT_XDATA1: free |
 | 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
 
-- Why 8 projects: a region must hold the biggest project (`project_t` 27,364 B + the head: 7 sectors, 1,276 B to
-  grow) and a slot store needs one spare region. The data area below the store objects is 69 sectors: 9 regions.
-  The preset banks went to XDATA1 so the projects get the whole data area; there the update loader reads bytes
-  0xF00..0xF07 of a sector as its record, so a bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32).
-  The preset store grew in place on 2026-11-29 from 8 regions (7 banks) to 16 (15: `JSTORE_MAXREG`), the same base,
-  magic and head: the scan finds the old regions' copies where they are, so the banks saved before survive the update
-  (test_store.c saves with the old geometry and reads with the new). Engines 0..6 keep banks 0..6, engines 8..15 take
-  7..14 (`preset_bank_of`: MIDI has none); slice 3's four engines have theirs already. The 28 KB still free in XDATA1
-  could hold a project region only with the data split around each sector's
-  0xF00 bytes; not worth it before 1.0.
-- `app_end` stays at its default. Raising it (a bigger app slot) moves `PLAT_DATA_LO` above 0x97000 and the project
-  regions must shrink or move: the compile-time check fails first.
+- Why 4 projects (0.1.6, r10's call): the app slot was full (544 KB of 581 with about 90 KB of features queued), and
+  the only room to grow it was the project area. A region must hold the biggest project (`project_t` 27,364 B + the
+  head: 7 sectors, 1,276 B to grow) and a slot store needs one spare region: 5 regions are 35 sectors, from the store
+  objects (0xDC000) down to 0xB9000, which takes the 24 KB that were free at 0xD6000..0xDBFFF too; the app slot ends
+  there. 8 slots would cost 9 regions, 252 KB. Projects beyond 4 live on a computer now (§ Export: BACKUP, RESTORE).
+- The move: an install of 0.1.6 writes code over 0x93000..0xB8FFF (fm1-base: a bigger slot loses what was kept below
+  its end) and leaves 0.1.5's regions 5..8 and junk at 0xB9000..0xDBFFF. Nothing old can load as a project: the
+  project heads carry a new magic ("GRP4"), and no old head lies at a new region's start. The first start of the new
+  layout (`settings_t.layout` != `FMAP_LAYOUT` 2, `store/settings.c settings_layout`) erases every sector of the area
+  that is not erased, in `app_init`, stopped, before the audio (35 sectors at most, under a second), when the store
+  holds no copy of the new layout; then the settings are saved with the marker. A settings record lost later never
+  costs a project (a store with a copy is never erased); a blank area needs no write (the marker goes in with the next
+  settings save; until then each start reads the 140 KB again). The settings (OBJ_SETTINGS) and the presets
+  (XDATA1) did not move and survive; a 0.1.5 settings record naming slot 5..8 comes back to slot 1. `fm1.toml` has no
+  `app_clear_end`: the app's own start does the erase on every install path (m-bootloader's MIDI mode too).
+- The preset banks are in XDATA1, where the update loader reads bytes 0xF00..0xF07 of a sector as its record, so a
+  bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32). The preset store grew in place on 2026-11-29
+  from 8 regions (7 banks) to 16 (15: `JSTORE_MAXREG`), the same base, magic and head: the scan finds the old regions'
+  copies where they are (test_store.c saves with the old geometry and reads with the new). Engines 0..6 keep banks
+  0..6, engines 8..15 take 7..14 (`preset_bank_of`: MIDI has none). The 28 KB still free in XDATA1 could hold a
+  project region only with the data split around each sector's 0xF00 bytes; not worth it before 1.0.
+- The app slot cannot grow again without moving the projects (the compile-time check fails first).
 - A save erases and writes only what the project uses: the struct up to the bank's used bytes (typically 4-10 KB,
-  1-3 sectors; at most 7).
+  1-3 sectors; at most 7). A restore from the computer (§ Export) is the same save in pieces (`jstore_begin / put /
+  commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
+  this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
 ### Projects (`store/projfile.c`)
 
@@ -1101,7 +1117,7 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   `seq/project.h`, the one place. `store/projfile.c` fails the build when `sizeof (project_t) != PROJECT_BYTES` or
   the bank is not last or the biggest project no longer fits a region; `tests/unit/test_store.c` pins the field
   offsets of the version.
-- Projects have slot numbers, no names (01-08). The settings record (version 2: the tempo moved into the project)
+- Projects have slot numbers, no names (01-04). The settings record (version 2: the tempo moved into the project)
   keeps the slot that loads at boot; an empty slot boots the factory project.
 
 ### Presets (`store/preset.c`, `store/factory.c`)
@@ -1126,7 +1142,7 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 ### The gestures (docs § Controls)
 
 - SAVE tap: save the project to its slot. HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
-  NEW / CLEAR; the main box shows the 8 slots, used or empty, and the one in use; SAVE does it; a page button or
+  NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
   HOME cancels).
   LOAD drops unsaved changes without asking (SAVE's light warns).
 - Hold SEL + turn PRESETS: browse the track's presets, each detent loads one (a KIT track: whole kits). The press of
@@ -1187,7 +1203,7 @@ factory one ("SAFE START"), so a project that crashes the FM-1 cannot lock it ou
 settings record that fails its check is replaced by defaults; a project that fails its checks loads the factory one.
 `crash_history = true` keeps crash records across power-offs (`tools/fm1_remote.py crashes`); `app_log` adds the
 cores, load, underruns, jobs and sheds to `tools/fm1_remote.py log`. Boot adds the slot stores' scan to fm1-base's
-start: at most about 270 KB of CRC (9 project regions, 8 preset banks, only what each holds), on the order of 10-20
+start: at most about 270 KB of CRC (5 project regions, 16 preset banks, only what each holds), on the order of 10-20
 ms. The host scenario `stress.txt` runs every track, chords, ratchets, every insert and punch-ins on two cores and
 then one: finite, the limiter under its ceiling, the governor shedding on one core.
 
@@ -1196,12 +1212,51 @@ then one: finite, the limiter under its ceiling, the governor shedding on one co
 A computer talks to the FM-1 over USB-MIDI SysEx beside fm1-base's own frames (docs/REMOTE.md has the bytes): the page
 (`tools/remote_web.sh`, web/remote/) and `tools/device_telemetry.sh` / `tools/device_bench.sh`. r10.groove's frames are
 `F0 7D 52 47` cmd (`core/remote.h`): 01 telemetry on a lease (stops by itself 5 s after the last request or at a new
-connection), 03 the bench (stopped only), 10 text lines and 11 an answer's end back. Rules: everything goes out from
+connection), 03 the bench (stopped only), 04 DUMP and 05 RESTORE (0.1.6, `core/xfer.h`, § Export), 10 text lines and
+11 an answer's end back. Rules: everything goes out from
 `app_loop` (main loop), only into the room the SysEx ring has (`plat_sysex_room`): a telemetry frame without room is
 skipped, the bench's rows wait for room (and the bench waits for its rows: a ring of 16 results); nothing waits for
 the computer. The bench owns the machine while it runs (the render runs it instead of the sequencer, MIDI in dropped,
 the panel ignored, saves impossible: nothing reaches them) and puts the project and the FX back after. The screen
 mirror is fm1-base's (`mirror = true`, `APP_REDRAW`).
+
+## Export
+
+0.1.6 (r10's decisions). A project leaves the FM-1 as a backup and comes back from one; the computer turns it into
+stems and MIDI with the firmware's own code.
+
+- **The backup** (`.r10g`) is the bytes a save writes (`store/projfile.h`): `project_t` up to the bank's used bytes.
+  DUMP sends the project in RAM (the playing pattern packed back first, the mutes stored: what SAVE would write; no
+  flash access, so also while playing) or a saved slot's copy, read in place; RESTORE writes one into a slot, stopped
+  only, a piece at a time straight into a free region of the slot store, the head last (§ Storage). Frames:
+  docs/REMOTE.md § Backup and restore. A dump of the project in RAM takes its CRC at the start: an edit during the
+  second it takes fails the computer's check, and it asks again.
+- **The renderer** (`tools/render.c`, built by `./build.sh --host` as `app/build/host/r10.groove_render`; driven by
+  `tools/export_project.sh`): app/src's modules on the computer, one core, no governor (the computer has the time),
+  the send buses never skipped, the click off. For each pattern with a trig: `master.wav` (the whole chain, before
+  the MASTER pot), a stem per track that played, a WAV per kit sound that played, `pattern.mid`; a README.txt.
+- **Stems carry their own sends.** Each pass renders the whole project, the same notes, steals and envelopes; only
+  the stem's source reaches the output and the send buses: `mix_t.quiet` (a track's chain runs, its fader's sum and
+  sends stay out: DUCK still keys from every track) and `vpool_t.quiet` / `nosend` (a lane's voices play, their
+  output zeroed after the source; or their own sends dropped: another track's kit sounds). Both are 0 on the FM-1
+  (a multiply by 1 in the fader loop, a branch a voice). `--master off` (default): `mix_t.no_master` skips the master
+  chain, and the stems sum to the mix before it (to -130 dB: float rounding); `--master on` prints each stem through
+  the master chain alone. A kit sound's stem has the kit track's inserts on it alone: a COMP there behaves otherwise
+  than on the whole kit, so the sounds sum to the kit's stem exactly only when its inserts are linear. Every pass is
+  its own process forked from one machine set up once, so the engines' statics (the kit's noise seed, the KEYS and
+  MALLETS tremolos) and the dice start alike in every pass.
+- **Length**: the longest track (with a trig) x N loops (4), made up to the next point where every such track's loop
+  lines up again (and the step-FX lane's, when it has entries) when that cycle is 16 bars or less (else the longest x
+  N). A cycle of pre-roll (or the longest track's loop) plays first; the capture starts after it, with the tails of
+  the loop before: the file loops seamlessly in a DAW. Mutes as saved (a muted track has no stem), the project's
+  seed (`--seed` another): probability and conditions as that render played them, in the WAVs and the MIDI alike.
+- **Rate**: the FM-1 runs at 44,117.6 Hz (`GROOVE_SR`); the capture is resampled (a Kaiser-windowed sinc, 256 taps,
+  flat to about 21 kHz, 100 dB down past the lower Nyquist) to exactly 44,100 or 48,000 Hz, so a file's length is the
+  bars' length at the tempo; 24-bit WAV.
+- **MIDI**: SMF type 1, 960 ticks a quarter, the tempo and 4/4 on the first track, a track per track (named `T1 KIT`,
+  `T2 BASS` ...: projects keep no preset names), the notes as played (swing, micro-timing, ratchets, arps, conditions,
+  probability). Kit sounds on channel 10 by their model (the firmware's MIDI-out table, `DRUM_GM_NOTE`, but the toms
+  41 / 45 / 48), the other tracks on channel N for track N.
 
 ## Branding
 
@@ -1229,3 +1284,4 @@ bb1-firmware's licences before borrowing from them.
 | 6 | FX (inserts, sends, master), punch-in / step FX, mixer, storage (projects, presets, factory content) |
 | 7 | Second core and the fallback, two-core CPU budget, robustness, the 0.1.0 release (done); the CANDY-32 pages (done, 6B); CPU tuning on the device |
 | 8 | The lo-fi rate (44 / 22 / 11 kHz per track and project, CLEAN / GRIT) and a CPU pass on the engines (done, 2026-11-29); 8 new engines, 6 inserts and 16 punch-ins next |
+| 0.1.6 | The project area moved (4 slots, a 737 KB app slot), backup / restore over SysEx, the export (stems with their sends, MIDI) on the computer (§ Export) |

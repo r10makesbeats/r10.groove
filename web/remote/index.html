@@ -198,11 +198,12 @@ th { font: 11px var(--pixel); color: var(--muted); font-weight: 400; }
 
 <section class="band">
   <div class="wrap pane later">
-    <div class="row"><h2>DEVICE TELEMETRY / SCREEN MIRROR / BENCH</h2><span class="grow"></span>
+    <div class="row"><h2>DEVICE TELEMETRY / SCREEN MIRROR / BENCH / BACKUP</h2><span class="grow"></span>
       <span class="muted">r10.groove 0.1.4 or later (docs/REMOTE.md § The app's frames)</span></div>
     <p class="note">The mirror is fm1-base's own (built in with <code>mirror = true</code>); telemetry and the bench are
       r10.groove's frames F0 7D 52 47. The bench runs only while the FM-1 is stopped: about 3 minutes, silent, its
-      panel ignored until it ends. An older firmware answers none of them: the buttons say so.</p>
+      panel ignored until it ends. BACKUP and RESTORE (0.1.6) move a project as a .r10g file; the stems and the MIDI
+      come from <code>tools/export_project.sh</code>. An older firmware answers none of them: the buttons say so.</p>
     <div class="row" style="margin-top:8px">
       <button id="mirrorBtn" aria-pressed="false">MIRROR</button>
       <button id="telBtn" aria-pressed="false">TELEMETRY</button>
@@ -210,6 +211,14 @@ th { font: 11px var(--pixel); color: var(--muted); font-weight: 400; }
       <label class="muted" title="Also time the engines on the second core (its job's stack: opt-in)"><input type="checkbox" id="benchC2"> CORE 2</label>
       <button id="benchCopy" title="The bench's rows as text, to paste">COPY</button>
       <span class="muted" id="laterSay" role="status"></span>
+    </div>
+    <div class="row" style="margin-top:8px" aria-label="Backup and restore">
+      <span class="muted" title="r10.groove 0.1.6 or later">PROJECT</span>
+      <select id="xfSrc" aria-label="Back up from" title="What BACKUP takes"><option value="127">CURRENT</option><option value="0">SLOT 1</option><option value="1">SLOT 2</option><option value="2">SLOT 3</option><option value="3">SLOT 4</option></select>
+      <button id="backupBtn" title="Download the project as a .r10g backup (render it: tools/export_project.sh --file)">BACKUP</button>
+      <input type="file" id="restoreFile" accept=".r10g" aria-label="A backup to restore">
+      <select id="xfSlot" aria-label="Restore into" title="The slot RESTORE writes"><option value="0">SLOT 1</option><option value="1">SLOT 2</option><option value="2">SLOT 3</option><option value="3">SLOT 4</option></select>
+      <button id="restoreBtn" title="Write the backup into the slot (stopped only; cut off, the slot stays as it was)">RESTORE</button>
     </div>
     <div class="readout" style="margin-top:8px" aria-label="Telemetry">
       <div class="cell"><div class="k">STATE</div><div class="v" id="t-state">-</div></div>

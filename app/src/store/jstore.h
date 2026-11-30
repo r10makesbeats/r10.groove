@@ -45,5 +45,22 @@ int jstore_check(const jstore_t *s, uint32_t slot);           /* 1: the current 
 /* 0 saved; -1 refused (no such slot, too big); -2 the flash failed (the previous copy stays current) */
 int jstore_save(jstore_t *s, uint32_t slot, const void *src, uint32_t len);
 int jstore_clear(jstore_t *s, uint32_t slot);   /* every copy of the slot erased (oldest first): 0, -2 flash */
+/* a save in pieces (a restore streamed from the computer, docs/REMOTE.md § Backup and restore): begin takes a free
+ * region for len bytes and erases what it needs, put writes the next piece (in order), commit reads the data back
+ * against crc and writes the head last. Until the commit the slot's previous copy stays current: a restore cut off
+ * anywhere (or abandoned: nothing to undo) leaves it as it was. begin: 0, -1 refused (slot, too big, no region), -2
+ * flash; put: 0, -1 out of order or past len, -2 flash; commit: 0, -1 not all there or the CRC does not hold (nothing
+ * committed), -2 flash */
+typedef struct {
+    uint32_t slot, len, got, reg;     /* (reg: the region taken) */
+    uint8_t on;
+} jstore_tx_t;
+int jstore_begin(jstore_t *s, jstore_tx_t *tx, uint32_t slot, uint32_t len);
+int jstore_put(jstore_t *s, jstore_tx_t *tx, const void *src, uint32_t n);
+int jstore_commit(jstore_t *s, jstore_tx_t *tx, uint32_t crc);
+const uint8_t *jstore_tx_data(const jstore_t *s, const jstore_tx_t *tx);   /* the bytes written so far, in place */
+/* every sector of the store's regions that is not erased, erased (a new flash layout's first start: store/settings.h
+ * settings_layout); the store holds nothing after it (scan it again). The sectors erased, -1 an erase failed */
+int jstore_wipe(jstore_t *s);
 uint32_t jstore_used(const jstore_t *s);         /* a bit per slot that has a copy */
 uint32_t jstore_crc32(uint32_t crc, const uint8_t *p, uint32_t n);   /* the usual CRC-32 (start at 0) */
