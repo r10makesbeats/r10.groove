@@ -4,8 +4,8 @@
 
 A page on this computer that plays a connected FM-1 running r10.groove over USB (Web MIDI, SysEx) and shows what it
 answers: the panel under the mouse and the computer keyboard, the screen in words, the log, the crash history and the
-debug stats, with a live CPU readout. Later firmware adds device telemetry, the screen mirrored and an on-device bench
-(§ Proposed).
+debug stats, with a live CPU readout. From firmware 0.1.4: device telemetry, the screen mirrored and an on-device bench
+(§ The app's frames).
 
     tools/remote_web.sh            # serves it on 127.0.0.1:8770 (or the next free port), opens Chrome (else Edge)
     NO_OPEN=1 tools/remote_web.sh  # serve only; PORT=NNNN picks the port; Ctrl-C stops it
@@ -51,6 +51,11 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   core 1 measured), C2 JOB (`groove c2`, the second core's job as % of a block), EST (`est a/b`, the estimate per core),
   XRUNS (with the growth since the last ask), CORES (`gave_up` when 1: docs/FLASHING.md § 3), VOICES, REDO, SHEDS.
   **POLL** asks every 2 s and draws the last 3 minutes (the dotted line is 75 %, the smoke test's limit).
+- **TELEMETRY / BENCH / MIRROR pane** (0.1.4). **TELEMETRY** asks for 10 frames a second (renewed every 2 s): the
+  readout above, and per track the engine, voices and peak; STATE, the governor's CORRECTION per core (measured /
+  estimate, docs/DESIGN.md § CPU budget), SHEDS, the bench's progress. **BENCH** (stopped only: the page holds it back
+  while the telemetry says playing, and the FM-1 refuses anyway) fills the table row by row; **COPY** puts the rows on
+  the clipboard as text. **MIRROR** shows the FM-1's own screen.
 
 ## The frames it uses
 
@@ -73,95 +78,130 @@ All fm1-base's (read there, never changed here); `web/remote/frames.js` builds a
 The page sends one frame at a time, 30 ms apart (60 ms after a press, so a click is held long enough to be scanned):
 back to back the FM-1 may drop one, as `fm1_remote.py release-all` notes. Turns are summed for 25 ms into one frame.
 
-## Proposed: the app-side frames for firmware 0.2
+## The app's frames (firmware 0.1.4)
 
-Nothing below exists in firmware 0.1. The page already reads these frames (`frames.js` `parseTelemetry`, the bench
-table) and says "needs firmware 0.2" when nothing answers.
+Built in 0.1.4 (`app/src/core/remote.c`, `core/bench.c`, `core/govern.c`, the glue in `app/app.c`). The page reads them
+(`frames.js` `parseTelemetry`, `parseBenchRow`) and says "r10.groove 0.1.4 adds it" when nothing answers. From a
+terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device_remote.py`, below).
 
-### How app SysEx gets in and out (what fm1-base has)
+### How app SysEx gets in and out (what fm1-base has, checked against it)
 
 - **In:** `#define APP_SYSEX` in `app/app.h` and `int app_sysex(const uint8_t *p, uint32_t n)` in `app/app.c`. The
   main loop (device/main_fm1.c, after `app_loop`) offers each SysEx from USB to the platform's own readers first (the
   screen reader, log, crash history, stats, remote, then WiFi / Bluetooth ones when built), then to `app_sysex`; `p` is
-  the bytes between F0 and F7, at most 640 (`OTA_FRAME_MAX`, felucca-bsp ota.c); return 1 when the frame is the app's.
-  Longer frames would need `APP_SYSEX_BYTE` (every byte, in the USB interrupt). Main loop only, never the render.
+  the bytes between F0 and F7, at most 640 (`OTA_FRAME_MAX`, felucca-bsp `chip/ota.c`); return 1 when the frame is the
+  app's. Longer frames would need `APP_SYSEX_BYTE` (every byte, in the USB interrupt). Main loop only, never the
+  render. The host simulator routes a script's `sysex HEX` the same way (`expect_sysex`, `sysex_out`: plat_host.c).
 - **Out:** `plat_sysex_send(frame, n)` puts a whole F0..F7 frame in the SysEx send ring: 128 USB-MIDI packets of 3
-  bytes (`SXQ`, device/unity.c), about 384 bytes, sent before notes. It returns -1 with no computer, and it can wait up
-  to 200 ms when the computer stops reading, so a periodic sender checks `plat_sysex_room()` first and skips a tick
-  rather than wait. `plat_sysex_begin / put / end` stream one long frame (a put gives up after 30 ms without a packet
-  read; an open stream is cut after 250 ms). `plat_usb_session()` changes on every new connection: drop a client then.
-  These calls are built only with `APP_SYSEX`.
+  bytes (`SXQ`, device/unity.c; felucca-bsp's own default is 64), about 384 bytes, sent before notes. It returns -1 with
+  no computer, and it can wait up to 200 ms when the computer stops reading, so a sender checks `plat_sysex_room()`
+  first (a frame of n bytes takes ceil(n / 3) packets: `app.c grv_room`) and skips or waits a pass rather than block.
+  `plat_sysex_begin / put / end` stream one long frame (a put gives up after 30 ms without a packet read; an open stream
+  is cut after 250 ms). `plat_usb_session()` changes on every new connection: the telemetry lease is dropped then.
+  `plat_sysex_room`, `plat_sysex_queued`, `plat_usb_session` and the stream calls are built only with `APP_SYSEX`
+  (`plat_sysex_send` always exists; with `APP_SYSEX` it also returns -1 before a computer has set the FM-1 up).
 - **The id:** under `F0 7D` (non-commercial) fm1-base uses `4C 41`, `4C 43`, `4C 44`, `4C 47`, `4C 48`, `4C 53`, `4C 57`
-  ("L" + a letter) and `53 52` ("SR"); the update framing (backup, mirror, installs) starts `F0 00 ..`. Proposed for
-  r10.groove: **`F0 7D 52 47` ("RG") cmd ...**, 7-bit bytes. `52 47` appears nowhere in fm1-base's device code today;
-  if fm1-base takes it later, the app moves (the page has the id in one place, `frames.js` `RG`).
+  ("L" + a letter) and `53 52` ("SR"); the update framing (backup, mirror, installs) starts `F0 00 ..`. r10.groove's is
+  **`F0 7D 52 47` ("RG") cmd ...**, 7-bit bytes; `52 47` appears nowhere in fm1-base's device code. If fm1-base takes
+  it later, the app moves (the page has the id in one place, `frames.js` `RG`; the firmware in `core/remote.h`).
 
 | cmd | Direction | Frame |
 | --- | --- | --- |
-| `01` | host -> FM-1 | telemetry on at `hz` (1..30), `00` off: `F0 7D 52 47 01 hz F7`; a lease, off 5 s after the last one (as the screen reader's HELLO) |
-| `01` | FM-1 -> host | a telemetry frame (below), `hz` times a second while on |
-| `02` | | reserved: r10.groove's own screen strips, only if fm1-base's mirror can't be built in (below) |
-| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7` |
-| `10` | FM-1 -> host | a text line: `F0 7D 52 47 10 <ASCII> F7` (the bench's rows, "bench: stop first") |
-| `11` | FM-1 -> host | the end of an answer: `F0 7D 52 47 11 n F7` (n lines sent, 7-bit) |
+| `01` | host -> FM-1 | telemetry on at `hz` (1..30, more is 30), `00` off: `F0 7D 52 47 01 hz F7`; a lease, off 5 s after the last one, and at a new USB connection |
+| `01` | FM-1 -> host | a telemetry frame (below), `hz` times a second while on (one skipped when the ring has no room) |
+| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
+| `10` | FM-1 -> host | a text line: `F0 7D 52 47 10 <ASCII> F7` (the bench's rows, its refusals), 60 characters at most |
+| `11` | FM-1 -> host | the end of an answer: `F0 7D 52 47 11 n F7` (n lines sent, 7 bits of the count) |
+
+Other commands with the id are taken (`app_sysex` returns 1) and ignored. `02` stays reserved (r10.groove's own screen
+strips: not needed, fm1-base's mirror fits).
 
 ### Telemetry (`01`)
 
-A 35-byte body, every value 7-bit, made in the main loop from what the app already keeps:
+A 43-byte body (version 1), every value 7-bit, made in the main loop from what the app keeps; 49 bytes on the wire (17
+USB-MIDI packets), 490 B/s at 10 a second:
 
 | Byte | Value | From |
 | --- | --- | --- |
 | 0 | version 1 | |
-| 1, 2 | CPU % core 1, core 2's job % of a block | `plat_cpu_pct()`, `core.job_ticks` (as `groove c2`) |
-| 3, 4 | the estimate % per core | `core.mix.core_pm[0..1] / 10` |
+| 1, 2 | CPU % core 1, core 2's job % of a block | `plat_cpu_pct()` (core 1's whole time in the render, its wait for core 2 in it), `core.job_ticks` (as `groove c2`) |
+| 3, 4 | the estimate % per core (raw: before the correction) | `core.mix.core_pm[0..1] / 10` |
 | 5, 6 | underruns, low 7 bits then the next 7 | `plat_xruns()` |
 | 7 | cores running (1, 2) | `plat_cpu2_on()` |
-| 8-15 | voices sounding per track | new: a per-track count from the pool (`vpool_voices` counts them all today) |
+| 8-15 | voices sounding per track | the pool's voices, counted by track (main loop, 24 reads) |
 | 16-23 | engine id per track (`engines/engine.h`) | the project |
-| 24-31 | each track's peak since the last frame, dB below full scale 0..126, 127 silent | `core.mix.trk_peak[]`, then `mix_meter_reset` |
-| 32 | the master's peak (after the limiter), same scale | `core.mix.out_peak` (one value: the mix keeps no L / R today) |
+| 24-31 | each track's peak since the last frame, dB below full scale 0..126, 127 silent | `core.mix.trk_peak[]`, then `mix_meter_reset` (nothing else reads the meters on the device: the host scenarios' `expect meterreset` only) |
+| 32 | the master's peak (after the limiter), same scale | `core.mix.out_peak` (one value: the mix keeps no L / R) |
 | 33, 34 | send A and B input peaks | `core.mix.send_in[0..1]` |
-
-41 bytes on the wire (14 USB-MIDI packets); at 10 a second 410 B/s. Sent only when `plat_sysex_room() >= 41`. Unknown:
-whether resetting the meters every frame disturbs anything else that reads them (the host scenarios' `expect
-meterreset` path does the same), and the cost of the per-track voice count (a loop over the pool, main loop only).
+| 35, 36 | voices the governor shed, 14 bits | `core.vp.sheds` |
+| 37-40 | the governor's correction per core x 100, 14 bits each | `core.gov.ratio[0..1]` (docs/DESIGN.md § CPU budget) |
+| 41 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in | |
+| 42 | the bench's progress %, 127 none | |
 
 ### The screen mirror
 
-The screen has no framebuffer in RAM: the app draws 240 x <= 144 px canvas strips and blits them. fm1-base already
-streams exactly that: `mirror = true` in `app/fm1.toml` (FM1B_MIRROR, device/mirror.c) hooks `lcd_blit` / `lcd_fill`
+Built in (`mirror = true` in `app/fm1.toml`, `APP_REDRAW` sets `ui.redraw_all`). The screen has no framebuffer in RAM:
+the app draws 240 x <= 144 px canvas strips and blits them; fm1-base's device/mirror.c hooks `lcd_blit` / `lcd_fill`
 and sends each rectangle as it is pushed, run-length coded on RGB565 with a 64-colour cache, in the update framing
 (`F0 pack7(00 59 cmd len24 body ~sum8) F7`), in its own 4 KB ring after the notes. A rect that does not fit is dropped
-and its rows marked dirty; with `APP_REDRAW` the app is asked to draw them again, and a hash per 30 px row segment skips
-what the viewer already has. Input reports (buttons, keys, the lights) come 50 a second at most. A host keeps it on
-with a request every 2 s (off after 6 s). **Proposal: build 0.2 with `mirror = true` and an `app_redraw` (APP_REDRAW)
-that sets `ui.redraw_all`, rather than a stream of our own.** The page already decodes it (`frames.js`
-`createMirror`, checked in `tests/web/test_frames.mjs`): **MIRROR** draws the screen over the drawn panel and lights its
-buttons and keys from the input reports.
+and its rows marked dirty; `app_redraw` then draws the whole screen again, and a hash per 30 px row segment skips what
+the viewer already has. Input reports (buttons, keys, the lights) come 50 a second at most. A host keeps it on with a
+request every 2 s (off after 6 s). The page decodes it (`frames.js` `createMirror`): **MIRROR** draws the screen over
+the drawn panel and lights its buttons and keys from the input reports.
 
-Costs and unknowns: RAM about 20 KB (row hashes 240 x 8 x 4 = 7.5 KB and the events-mode state 6 KB in the pool, the
-4 KB ring, ~2.5 KB of frame buffers) against r10.groove's pool margin (fm1-base keeps 8 KB of the pool spare by
-default; app/fm1.toml sets no `pool_spare`: measure with a build); the flash for mirror.c; the main-loop time to code
-each blit (bounded by the ring's room, never in the audio interrupt). If it does not fit, `RG 02` would carry r10.groove's own strips (y, h, seq, the same run-length code,
-rate-limited to the ring's room, a strip that does not fit re-sent at the next redraw), which is mirror.c again with
-fewer features: only worth it if the 20 KB can't be found.
+Its cost, measured by `./build.sh` (0.1.4): about 9.8 KB of the pool (the row hashes `mr_seg` 240 x 8 x 4 = 7,680 B,
+the frame buffers `mr_msg` and `mr_wire` about 2.1 KB) and about 5 KB of .bss (the ring `mr_q` 4 KB in felucca-bsp's
+usb.c, the frame's hashes 1 KB); the events mode's 6 KB state is not built (no `APP_MIRROR_STATE`). The pool keeps
+13,376 B free (fm1-base's default 8 KB spare holds). `MR_SEGW` 60 in app.h would give 3.75 KB back if the pool is
+needed later (coarser skips). The main loop's time to code a blit is bounded by the ring's room (never in the audio
+interrupt).
 
 ### The bench (`03`)
 
-While stopped (else one line "bench: stop first"), time on the FM-1 what `tools/bench.sh` estimates on the host:
-each engine's voice (a note at the track's rate, 16 blocks of 256 frames into a scratch track buffer, the fastest
-block), each FX type on a noise input, and the mix with no voices. One text line a row, then `11 n`:
+`core/bench.h` has the design. In short: only while stopped (it refuses while playing and says why); it runs in the
+render, one timed bench block (256 frames) an audio block, in place of the machine, the output silent, MIDI in
+dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
+`plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
+after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
+flattered by back-to-back runs). About 373 items, about 3 minutes. At the end the project's head (everything but the
+bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
-    F0 7D 52 47 10 "bench engine VA us 312 pct 5.4" F7      (us: one block; pct: of a 5.8 ms block on one core)
-    F0 7D 52 47 10 "bench fx DELAY us 120 pct 2.1" F7
-    F0 7D 52 47 11 n F7
+Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
 
-Unknowns to settle in the slice: where it runs (in the main loop the audio interrupt cuts into each timing, so take
-the fastest of the 16; or one item per block inside the render while stopped, which is exact but must keep the
-output silent); a scratch voice outside the pool (its state is `ENGINE_VOICE_BYTES`, the FX memory comes from
-`core_attach`: the bench must use the track's own and put it back); the second core (time on core 1 only, and say so);
-and the timing clock (`PLAT_TICKS_PER_US`, plat.h). The bench's numbers would replace the host estimate's calibration
-(docs/DESIGN.md § CPU budget) with measured ones.
+    bench start items 373 blocks 64 c2 on fw 0.1.4          (the answer's head)
+    pool r44 pm 4.1                                         (the pool's block with no voice: taken off every eng row)
+    c2 job pm 1.2                                           (a do-nothing job handed to core 2 and waited for; "c2 job off": one core)
+    eng VA m0 r44 v1 pm 33.1 c2 40.2                        (a voice: engine + chain; m the variant, r the rate, v voices held)
+    post ORGAN typ pm 17.0                                  (an engine's post hook, a track)
+    fx SAT typ mono pm 4.0                                  (an insert, a block: typ / max, mono / st)
+    send DELAY max pm 30.0                                  (DELAY / REVERB, typ / max)
+    master typ pm 22.0                                      (the master's EQ, glue COMP, LIMITER; max: EQ and COMP on)
+    pin STUTTER pm 50.0                                     (a punch-in while it sounds)
+    mix empty pm 31.0                                       (core_render with nothing sounding; mix 8va: a VA voice on each track, one core)
+    bench done
+
+Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the style (finger, pick, slap); VA 0 default,
+1 worst (pulse + sync + sub + noise, the filter), 2 the default with the filter, its envelope and an LFO; FM2 0
+default, 1 worst (feedback, half-sine, the filter); STRINGS 0 bowed, 1 plucked; BRASS the instrument (trumpet, horn,
+trombone, tuba, sax); KEYS the model (tine, reed, clav, toy); SUB 0 POLY, 1 RETRIG with everything on (one voice);
+ORGAN 0 default, 1 full (every drawbar, percussion, leakage, click, scanner C3); MALLETS the model (marimba, vibes,
+kalimba, steel pan, glock, xylo); ENSEMBLE 0 (DEPTH 100). Rates 44 / 22 / 11 kHz CLEAN; voices 1 and 4 (the engine's
+cap where lower: BASS 2, SUB RETRIG 1). One-shots (KIT, BASS, KEYS, MALLETS, STRINGS plucked, SUB RETRIG) are struck
+again every 32 blocks; a block's time is divided by the voices sounding in it.
+
+The second core (opt-in: `03 01`, `tools/device_bench.sh --core2`, the page's CORE 2 box; the default times core 1
+only, because the job runs on core 2's 2,816 B stack and its exact depth through `vpool_render` was not measured with
+the IR: the loose bound is 3,008 B, the same callees as the render's own job): at 44 kHz a third of an engine item's
+timed blocks are handed to core 2 as a job (core 1 waits; the
+hand-over, `c2 job`, taken off), when it runs and the item's dearest block on core 1 is under 2.6 ms, so a job never
+nears fm1-base's 8 ms limit (a late job would give the second core up until power-off). Only the engines are timed
+there (the FX and the mix run on core 1 in play).
+
+`tools/device_bench.sh` asks one telemetry frame first and refuses unless the FM-1 says it is stopped (it never
+stops it: ask the person at the FM-1), runs the bench, saves `build/device_bench.txt` (the rows, then the table) and
+prints each row beside the governor's figure (`voice/pool.c` `VPOOL_COST_PM`, `KEYS_PM`, `STR_PM`, `VPOOL_RATE_PCT`,
+`VPOOL_FILTER_PM`; `fx_insert.c`, `fx_send.c`, `fx_master.c`, `fx_punch.c` cost tables; the post hooks' `pm`) and the
+ratio, with the median ratio per kind (`--core2`: the c2 column too). `tools/device_telemetry.sh [SECONDS]` prints a line a second.
 
 ## Tests
 
@@ -169,7 +209,10 @@ and the timing clock (`PLAT_TICKS_PER_US`, plat.h). The bench's numbers would re
     node tests/web/test_frames.mjs
 
 `test_frames.mjs` compares `frames.js` with `fm1_remote.py` (35 command lines, byte for byte: python's `FM1` class run
-with a stand-in port, `tests/web/remote_frames.py`), then the parsers and the mirror decoder on frames made there.
+with a stand-in port, `tests/web/remote_frames.py`), then the parsers (the log lines, telemetry, the bench's rows) and
+the mirror decoder on frames made there.
 `test_page.sh` then loads the page in headless Chrome with a stand-in Web MIDI and FM-1 (`tests/web/page_harness.html`):
 it must find the FM-1 by its HELLO answer, send the right frames for a click, a key, a latch, a wheel turn, LOG,
-SCREEN, RELEASE ALL and a script, and fill the readout from the log lines. Neither needs a device.
+SCREEN, RELEASE ALL and a script, fill the readout from the log lines, fill the telemetry pane from a telemetry
+frame, run BENCH (its rows in the table, COPY), and hold BENCH back while the telemetry says playing. Neither needs a
+device. The firmware side: `tests/unit/test_remote.c`, `test_bench.c` and the host scenario `tests/host/remote.txt`.

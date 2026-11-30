@@ -67,6 +67,7 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
         c->hk = *hk;
     seq_init(&c->seq, prj, a, b);
     vpool_init(&c->vp, &c->seq);
+    gov_init(&c->gov);
     for (i = 0; i < FXP_COUNT; i++)
         c->sfx_at[i] = 0xFF;
     pattern_clear(b);
@@ -106,7 +107,9 @@ void core_reload(core_t *c)
     void *fxmem = c->fxmem;
     uint32_t fxbytes = c->fxbytes;
     mix_bufs_t *bufs = c->bufs;
+    gov_t gov = c->gov;               /* (the chip is the same after a load: its correction stays) */
     core_init(c, prj, a, b, undo, clip, &hk);
+    c->gov = gov;
     core_attach(c, fxmem, fxbytes, bufs);
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
@@ -421,7 +424,7 @@ static int core_split(core_t *c)
         if (e->type == EV_NOTE_ON && voice_event(c, e))
             cost[unit[e->track & 7u]] += vpool_voice_pm(&c->seq, e->track & 7u, e->lane, eng);
     }
-    load[0] = (uint32_t)c->mix.fx_pm + MIX_BASE_PM;
+    load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx_pm + MIX_BASE_PM);   /* (each core's at its measured ratio) */
     load[1] = 0;
     if (c->bias > 0)                  /* the timing's correction of the estimate (core_render) */
         load[0] += (uint32_t)c->bias;
@@ -436,7 +439,7 @@ static int core_split(core_t *c)
             break;
         g = load[1] < load[0];
         ug[best] = (uint8_t)g;
-        load[g] += cost[best];
+        load[g] += gov_scale(&c->gov, g, cost[best]);
         done |= (uint8_t)(1u << best);
     }
     if (load[1] <= (c->bias < 0 ? (uint32_t)-c->bias : 0u))   /* nothing to hand over */
@@ -555,6 +558,41 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         core_merge(c);
     }
     mix_end(c, l, r, n);
+    {   /* the governor's sums (core_govern): the job's time only where this core waited for it (then exact) */
+        core_acc_t *a = &c->acc;
+        a->n++;
+        a->est[0] += c->mix.core_pm[0];
+        a->est[1] += c->mix.core_pm[1];
+        if (c->split && c->job_ticks) {
+            a->wait += c->wait_ticks;
+            if (c->wait_ticks > CORE_TICKS_PM / 8u) {
+                a->jobn++;
+                a->job += c->job_ticks;
+                a->jest += c->mix.core_pm[1];
+            }
+        }
+    }
+}
+
+void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing)
+{
+    core_acc_t now, *s = &c->acc_seen;
+    uint32_t f = L(c), n, jn;
+    now.n = c->acc.n, now.est[0] = c->acc.est[0], now.est[1] = c->acc.est[1], now.wait = c->acc.wait;
+    now.jobn = c->acc.jobn, now.job = c->acc.job, now.jest = c->acc.jest;
+    U(c, f);
+    n = now.n - s->n;
+    jn = now.jobn - s->jobn;
+    if (n && playing) {
+        float fn = (float)n, wait = (float)(now.wait - s->wait) / fn * (1.0f / (float)CORE_TICKS_PM);
+        float m0 = (float)cpu_pct * 10.0f - wait;   /* the first core's own work: its time less its wait */
+        gov_feed(&c->gov, 0, m0, (float)(now.est[0] - s->est[0]) / fn, dt);
+        if (jn)
+            gov_feed(&c->gov, 1, (float)(now.job - s->job) / (float)jn * (1.0f / (float)CORE_TICKS_PM),
+                     (float)(now.jest - s->jest) / (float)jn, dt);
+    }
+    s->n = now.n, s->est[0] = now.est[0], s->est[1] = now.est[1], s->wait = now.wait;
+    s->jobn = now.jobn, s->job = now.job, s->jest = now.jest;
 }
 
 static uint32_t kit_sound_of(const core_t *c, uint32_t t, uint32_t note)

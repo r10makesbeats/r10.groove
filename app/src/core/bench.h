@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The on-device bench (docs/DESIGN.md § CPU budget, docs/REMOTE.md § The bench): what each piece of the render costs
+ * on the chip, timed with the platform's clock (core_hooks_t.ticks: plat_ticks24, 24 per microsecond), so the
+ * governor's tables (voice/pool.c VPOOL_COST_PM, VPOOL_RATE_PCT, fx/ *_cost_pm) can be set from the device instead of
+ * a host bench calibrated on one engine.
+ *
+ * Where it runs: in the render, in place of core_render, one bench block (256 frames) an audio block, while the
+ * output is silent. So nothing cuts into a timing (the audio interrupt is the one it would be cut by), the main loop
+ * runs between two timed blocks as it does between two real ones (the flash cache sees what it sees in play), and a
+ * block never takes more than the piece it times. Only while stopped (bench_start refuses while playing); the main
+ * loop ignores the panel and the render drops MIDI in until it ends (app.c).
+ *
+ * What it times, item by item, each a few warm-up blocks then BENCH_SAMPLES timed blocks, the median taken:
+ *   pool      the voice pool's block with no voice (subtracted from every engine row)
+ *   c2 job    a do-nothing job handed to the second core and waited for (subtracted from every c2 figure)
+ *   eng       every engine and model / mode whose cost differs (KIT each drum model, BASS each style, VA and FM2
+ *             default / worst (/ VA's filter), STRINGS bowed / plucked, BRASS each instrument, KEYS and MALLETS each
+ *             model, SUB POLY / RETRIG worst, ORGAN default / full, ENSEMBLE), at 44 / 22 / 11 kHz, 1 voice and 4
+ *             (the engine's cap if lower): per voice, the engine and the chain (vpool_render). One-shots are struck
+ *             again every BENCH_RESTRIKE blocks; a block's time is divided by the voices sounding in it. At 44 kHz
+ *             a third of the blocks run on the second core too (the job, waited for), only when asked (BENCH_CORE2:
+ *             its stack is the job's, unmeasured exactly), when it runs and the item is light enough never to near
+ *             the job's 8 ms limit
+ *   post      the engines' post hooks (ORGAN's scanner, ENSEMBLE's ensemble), typical and dearest, a track
+ *   fx        every insert type, typical (its defaults; a moved setting where the default is free) and dearest,
+ *             on the mono path and the stereo one, a block
+ *   send      DELAY and REVERB, typical and dearest; master: the fixed chain, typical and EQ / COMP on
+ *   pin       each punch-in while it sounds (master target, stereo)
+ *   mix       the whole core_render with nothing sounding (seq, pool, mix, master chain), and with one VA voice on
+ *             each of the 8 tracks (one core: the split held off)
+ * Noise is the input wherever an FX needs one (made before the clock starts).
+ *
+ * Results: per mille of one core (a 5.8 ms block = 1000), as records the main loop takes (bench_pop) and turns into
+ * the text rows (bench_row) app.c sends as SysEx. At the end the project's head (everything but the bank) comes back
+ * from the copy bench_start took, the voices and the FX start from scratch (stopped: nothing is lost but tails), and
+ * the hooks are put back. Pure C: no platform calls (the clock and the second core through the hooks). */
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include "core.h"
+
+#define BENCH_SAMPLES 64u             /* timed blocks an item (the median) */
+#define BENCH_C2_SAMPLES 32u          /* .. on the second core, at 44 kHz */
+#define BENCH_WARM 4u                 /* blocks before the timing starts */
+#define BENCH_RESTRIKE 32u            /* one-shots struck again (186 ms) */
+#define BENCH_RING 16u
+#define BENCH_TICKS_PM 139.265f       /* plat_ticks24 ticks in a thousandth of a 256-frame block (5.803 ms) */
+#define BENCH_C2_LIMIT 62000u         /* a core-1 block over this (2.6 ms): never handed to the second core */
+
+enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX };
+enum { BR_C2 = 1u, BR_STEREO = 2u, BR_MAX = 4u, BR_NONE = 8u };   /* pm2 holds the second core's; BR_NONE: no timing */
+#define BENCH_CORE2 1u               /* bench_start flags: time the engines on the second core too (opt-in) */
+enum { BENCH_OK = 0, BENCH_PLAYING = -1, BENCH_BUSY = -2, BENCH_NOROOM = -3 };
+
+typedef struct {
+    uint8_t kind, id, var, rate, voices, flags;   /* rate: rsh (0 44 kHz, 1 22, 2 11) */
+    uint16_t n;                                   /* the samples the median came from */
+    float pm, pm2;                                /* per mille of a core (a voice for eng), core 1 / core 2 */
+} bench_res_t;
+
+typedef struct {
+    uint8_t kind, id, var, rate, voices;
+} bench_item_t;
+
+typedef struct {
+    /* main loop -> render */
+    volatile uint8_t active;          /* the render runs the bench instead of the machine */
+    /* render -> main loop */
+    volatile uint8_t done;            /* finished and put back (the main loop clears it after the last row) */
+    volatile uint16_t item;           /* items done */
+    uint16_t total;
+    bench_res_t res[BENCH_RING];
+    volatile uint32_t rw;             /* render writes */
+    uint32_t rr;                      /* main loop reads */
+    /* the render's own */
+    void *snap;                       /* the project's head as it was */
+    core_hooks_t hk;                  /* the hooks as they were (the mix rows hold the split off) */
+    bench_item_t it;
+    uint16_t blk, k1, k2, fresh;      /* this item's blocks, its samples on each core; fresh: set up next */
+    uint8_t oneshot;                  /* the item's notes are struck again every BENCH_RESTRIKE blocks */
+    uint8_t c2ok;                     /* the second core takes jobs (cleared when it drops one) */
+    uint32_t max1;                    /* the item's dearest core-1 block (ticks) */
+    float base, base2;                /* the pool's empty block, the job's hand-over (ticks) */
+    float s1[BENCH_SAMPLES], s2[BENCH_C2_SAMPLES];
+    vpool_bus_t bus;
+    uint32_t seed;                    /* the noise */
+    uint32_t sheds, steals;           /* the pool's counters, kept across its fresh starts */
+} bench_t;
+
+/* main loop: start (stopped only): the project's head copied into snap (snap_bytes >= BENCH_SNAP_BYTES). BENCH_OK,
+ * or PLAYING / BUSY (one runs) / NOROOM */
+#define BENCH_SNAP_BYTES ((uint32_t)offsetof(project_t, bank_len))
+int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags);
+uint32_t bench_items(void);           /* the items a run times */
+int bench_item(uint32_t idx, bench_item_t *it);   /* the idx-th item (0: past the end) */
+/* render: one block of the bench (l, r: n frames, zeroed: the output stays silent) */
+void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n);
+/* main loop: the next result (0: none yet); a row of text for it ("eng VA m0 r44 v1 pm 33.1 c2 40.2") */
+int bench_pop(bench_t *b, bench_res_t *r);
+uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max);

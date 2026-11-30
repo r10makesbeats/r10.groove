@@ -13,6 +13,9 @@
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 #define APP_OVERLOAD                     /* app_overload: the render ran over 90 % of its time (the governor) */
 #define APP_LOG                          /* app_log: the cores and the load in tools/fm1_remote.py log */
+#define APP_SYSEX                        /* app_sysex: r10.groove's own frames F0 7D 52 47 (core/remote.h, docs/REMOTE.md) */
+#define APP_LOOP                         /* app_loop: their answers, the telemetry and the bench's rows (main loop) */
+#define APP_REDRAW                       /* app_redraw: the screen mirror (fm1.toml mirror) lost a part: draw it all */
 
 /* the store: the app's objects, the panel calibration (the platform's) and Bluetooth's address and pairing (own
  * stack), and their flash offsets (never below 0x4000: the boot area) */
@@ -29,6 +32,9 @@ void app_input_only(void);               /* between frames: input only */
 void app_say(const char *a, const char *b);   /* a short message on the screen and to a screen reader */
 void app_overload(void);                 /* audio interrupt: the last render took over 90 % of its time */
 void app_log(void (*line)(const char *t));   /* main loop: the development readout's own lines */
+int app_sysex(const uint8_t *p, uint32_t n);   /* main loop: a SysEx frame no platform reader took (1: ours) */
+void app_loop(void);                     /* main loop, every pass */
+void app_redraw(void);                   /* main loop: the whole screen again at the next frame */
 
 /* the host simulator's checks (host/plat_host.c "expect"): playing, step, bpm, level, clicks, dirty, steps_fired */
 #define APP_HOST_EXPECT

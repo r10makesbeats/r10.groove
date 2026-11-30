@@ -506,7 +506,7 @@ function setPoll(on) {
   if (on) { askLog(false); pollTimer = setInterval(() => port && askLog(false), 2000); }
 }
 
-// ------------------------------------------------------------------------------------------------ firmware 0.2
+// ------------------------------------------------------------------------------------------------ firmware 0.1.4: mirror, telemetry, bench
 // the screen mirror: fm1-base's own (device/mirror.c), in a firmware built with mirror = true
 const mctx = $("mirror").getContext("2d"), mimg = mctx.createImageData(240, 240);
 let mirrorOn = false, mirrorTimer = 0, mirrorHeard = false, mirrorPaint = 0;
@@ -550,63 +550,93 @@ function setMirror(on, quiet) {
 }
 const laterSay = (t) => { $("laterSay").textContent = t; logp(t, "app"); };
 
-// telemetry and the bench: r10.groove's own frames, proposed (F0 7D 52 47)
-let telOn = false, telHeard = 0, benchRows = [];
+// telemetry and the bench: r10.groove's own frames (F0 7D 52 47: app/src/core/remote.h, docs/REMOTE.md)
+let telOn = false, telHeard = 0, telTimer = 0, lastTel = null, benchRows = [], benchText = [], benchOn = false;
 function setTelemetry(on) {
   telOn = on;
   $("telBtn").setAttribute("aria-pressed", String(on));
+  clearInterval(telTimer);
   if (!port) { if (on) { laterSay("not connected"); setTelemetry(false); } return; }
   send(F.telemetryOn(on ? 10 : 0));
   if (on) {
     const asked = performance.now();
+    telTimer = setInterval(() => port && send(F.telemetryOn(10)), 2000);   // the lease: off 5 s after the last ask
     setTimeout(() => {
-      if (telOn && telHeard < asked) { laterSay("no telemetry from this firmware: firmware 0.2 adds it"); setTelemetry(false); }
+      if (telOn && telHeard < asked) { laterSay("no telemetry from this firmware: r10.groove 0.1.4 adds it"); setTelemetry(false); }
     }, 1500);
   }
 }
 function bench() {
   if (!port) { laterSay("not connected"); return; }
+  if (lastTel && performance.now() - telHeard < 3000 && lastTel.playing) {
+    laterSay("the FM-1 is playing: stop it (PLAY) first, then BENCH");   // (it would refuse anyway)
+    return;
+  }
   benchRows = [];
+  benchText = [];
+  benchOn = true;
   $("benchTable").tBodies[0].replaceChildren();
-  send(F.benchRequest());
+  send(F.benchRequest($("benchC2").checked));
   laterSay("bench asked (the FM-1 must be stopped)...");
   clearTimeout(bench.t);
-  bench.t = setTimeout(() => { if (!benchRows.length) laterSay("no bench in this firmware: firmware 0.2 adds it"); }, 3000);
+  bench.t = setTimeout(() => { if (!benchText.length) { benchOn = false; laterSay("no bench in this firmware: r10.groove 0.1.4 adds it"); } }, 3000);
+}
+async function copyBench() {
+  const text = benchText.join("\n");
+  if (!text) { laterSay("no bench rows yet"); return; }
+  try { await navigator.clipboard.writeText(text + "\n"); laterSay(`bench: ${benchRows.length} rows copied`); }
+  catch { laterSay("the clipboard is not allowed here: the rows are in the LOG pane"); logp(text, "app"); }
+}
+function telemetryFrame(t) {
+  telHeard = performance.now();
+  lastTel = t;
+  const tb = $("telTable").tBodies[0];
+  tb.replaceChildren(...t.voices.map((v, i) => {
+    const tr = document.createElement("tr");
+    const db = t.peaks[i] >= 127 ? null : t.peaks[i];     // dB below full scale; 127 silent
+    for (const s of [String(i + 1), ENGINES[t.engines[i]] || `#${t.engines[i]}`, String(v)]) {
+      const td = document.createElement("td"); td.textContent = s; tr.append(td);
+    }
+    const td = document.createElement("td"), bar = document.createElement("span");
+    bar.className = "bar";
+    bar.style.width = `${db === null ? 0 : Math.max(0, 120 - db * 2)}px`;   // 0 dB: 120 px, -60 dB: none
+    td.append(bar, ` ${db === null ? "-" : "-" + db} dB`);
+    tr.append(td);
+    return tr;
+  }));
+  const set = (id, text, cls) => { const el = $(id); el.textContent = text; if (cls !== undefined) el.className = "v " + cls; };
+  set("t-state", t.playing ? "PLAYING" : "STOPPED", t.playing ? "lime" : "");
+  set("t-corr", `x${t.ratio[0].toFixed(2)} / x${t.ratio[1].toFixed(2)}`);   // the governor's measured / estimate
+  set("t-sheds", String(t.sheds));
+  set("t-bench", t.bench === null ? "-" : `${t.bench}%`, t.bench === null ? "" : "sky");
+  readout([`groove cpu ${t.cpu[0]} xruns ${t.xruns} est ${t.est[0]}/${t.est[1]}`, `groove c2 ${t.cpu[1]}`,
+           `groove cores ${t.cores}`, `groove sheds ${t.sheds}`]);
+}
+function benchLine(text) {
+  const r = F.parseBenchRow(text);
+  benchText.push(text);
+  if (!r) {                                               // the answer's own lines
+    if (text.startsWith("bench: ")) { benchOn = false; laterSay(text); }
+    else laterSay(text);
+    return;
+  }
+  benchRows.push(r);
+  const tr = document.createElement("tr");
+  for (const s of [r.name, r.pm ?? "-", r.c2 ?? "-"]) { const td = document.createElement("td"); td.textContent = String(s); tr.append(td); }
+  $("benchTable").tBodies[0].append(tr);
+  if (benchRows.length % 20 === 0) laterSay(`bench: ${benchRows.length} rows...`);
 }
 function appFrame(c) {
   if (c.cmd === F.RG_TELEMETRY) {
     const t = F.parseTelemetry(c.body);
-    if (!t) return;
-    telHeard = performance.now();
-    const tb = $("telTable").tBodies[0];
-    tb.replaceChildren(...t.voices.map((v, i) => {
-      const tr = document.createElement("tr");
-      const db = t.peaks[i] >= 127 ? null : t.peaks[i];     // dB below full scale; 127 silent
-      for (const s of [String(i + 1), ENGINES[t.engines[i]] || `#${t.engines[i]}`, String(v)]) {
-        const td = document.createElement("td"); td.textContent = s; tr.append(td);
-      }
-      const td = document.createElement("td"), bar = document.createElement("span");
-      bar.className = "bar";
-      bar.style.width = `${db === null ? 0 : Math.max(0, 120 - db * 2)}px`;   // 0 dB: 120 px, -60 dB: none
-      td.append(bar, ` ${db === null ? "-" : "-" + db} dB`);
-      tr.append(td);
-      return tr;
-    }));
-    readout([`groove cpu ${t.cpu[0]} xruns ${t.xruns} est ${t.est[0]}/${t.est[1]}`, `groove c2 ${t.cpu[1]}`,
-             `groove cores ${t.cores}`]);
+    if (t) telemetryFrame(t);
   } else if (c.cmd === F.RG_TEXT) {
     const text = String.fromCharCode(...c.body);
-    const w = text.split(/\s+/);                          // "bench KIND NAME us N pct N"
-    if (w[0] === "bench" && w.length >= 3) {
-      const kv = {};
-      for (let i = 3; i + 1 < w.length; i += 2) kv[w[i]] = w[i + 1];
-      benchRows.push(w);
-      const tr = document.createElement("tr");
-      for (const s of [w[1], w[2], kv.us ?? "-", kv.pct ?? "-"]) { const td = document.createElement("td"); td.textContent = s; tr.append(td); }
-      $("benchTable").tBodies[0].append(tr);
-    } else logp(`app: ${text}`, "app");
+    if (benchOn || text.startsWith("bench")) benchLine(text);
+    else logp(`app: ${text}`, "app");
   } else if (c.cmd === F.RG_END) {
-    laterSay(`bench: ${benchRows.length} rows`);
+    if (benchOn) laterSay(`bench: ${benchRows.length} rows (COPY puts them on the clipboard)`);
+    benchOn = false;
   }
 }
 
@@ -640,6 +670,7 @@ $("clearLog").onclick = () => $("logOut").replaceChildren();
 $("mirrorBtn").onclick = (e) => setMirror(e.currentTarget.getAttribute("aria-pressed") !== "true");
 $("telBtn").onclick = (e) => setTelemetry(e.currentTarget.getAttribute("aria-pressed") !== "true");
 $("benchBtn").onclick = bench;
+$("benchCopy").onclick = copyBench;
 window.addEventListener("pagehide", () => { if (port) { try { port.output.send(F.srByeFrame()); } catch { /* gone */ } } });
 
 setInterval(() => port && listening() && send(F.srHelloFrame()), 2000);   // a reader not heard for 5 s is let go

@@ -1,0 +1,688 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+#include <stddef.h>
+#include "bench.h"
+#include "remote.h"
+#include "../voice/chain.h"
+#include "../engines/va.h"
+#include "../engines/fm2.h"
+#include "../engines/bass.h"
+#include "../engines/strings.h"
+#include "../engines/brass.h"
+#include "../engines/keys.h"
+#include "../engines/sub.h"
+#include "../engines/organ.h"
+#include "../engines/mallets.h"
+#include "../engines/ensemble.h"
+
+typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 1 : -1];
+
+/* ---------------------------------------------------------------- the items --- */
+/* each engine's variants whose cost differs (bench.h), by engine id; MIDI has no voice */
+static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1};
+static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
+static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",  "SAT",   "CLIP", "COMP",  "CHORUS", "EQ3",
+                                                     "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"};
+static const char *const PIN_NAME[FXP_COUNT] = {"STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH",   "BRAKE",
+                                                "CHOP",    "PITCHDROP", "FREEZE", "REVERSE", "RADIO",  "PUMP",
+                                                "OCTDOWN", "WOBBLE",   "HALFTIME", "ROLL"};
+
+static uint32_t vmax(uint32_t e, uint32_t var)
+{
+    uint32_t cap = e == ENG_KIT ? 4u : e == ENG_SUB ? (var ? 1u : 4u) : VPOOL_CAP[e];
+    return cap < 4u ? cap : 4u;
+}
+
+/* the idx-th item, in the order they run; the count when idx is past the end (it then returns 0) */
+static uint32_t walk(uint32_t idx, bench_item_t *it, int *found)
+{
+    uint32_t k = 0, e, v, r, s;
+#define EMIT(K, I, V, R, N)                                                                                    \
+    do {                                                                                                       \
+        if (k++ == idx) {                                                                                      \
+            it->kind = (uint8_t)(K), it->id = (uint8_t)(I), it->var = (uint8_t)(V), it->rate = (uint8_t)(R); \
+            it->voices = (uint8_t)(N);                                                                         \
+            *found = 1;                                                                                        \
+            return k;                                                                                          \
+        }                                                                                                      \
+    } while (0)
+    *found = 0;
+    EMIT(BK_POOL, 0, 0, 0, 0);
+    EMIT(BK_C2JOB, 0, 0, 0, 0);
+    for (e = 0; e < ENG_COUNT; e++)
+        for (v = 0; v < NVAR[e]; v++)
+            for (r = 0; r < ENGINE_RATES; r++) {
+                EMIT(BK_ENG, e, v, r, 1);
+                if (vmax(e, v) > 1u)
+                    EMIT(BK_ENG, e, v, r, vmax(e, v));
+            }
+    for (v = 0; v < 2u; v++) {
+        EMIT(BK_POST, ENG_ORGAN, v, 0, 0);
+        EMIT(BK_POST, ENG_ENSEMBLE, v, 0, 0);
+    }
+    for (e = 1; e < FX_INSERT_COUNT; e++)
+        for (v = 0; v < 2u; v++)
+            for (s = 0; s < 2u; s++)
+                EMIT(BK_INS, e, v, 0, s);
+    for (e = 0; e < 2u; e++)
+        for (v = 0; v < 2u; v++)
+            EMIT(BK_SEND, e, v, 0, 0);
+    EMIT(BK_MASTER, 0, 0, 0, 0);
+    EMIT(BK_MASTER, 0, 1, 0, 0);
+    for (e = 0; e < FXP_COUNT; e++)
+        EMIT(BK_PIN, e, 0, 0, 0);
+    EMIT(BK_MIX, 0, 0, 0, 0);
+    EMIT(BK_MIX, 1, 0, 0, 8);
+#undef EMIT
+    return k;
+}
+
+int bench_item(uint32_t idx, bench_item_t *it)
+{
+    int found;
+    (void)walk(idx, it, &found);
+    return found;
+}
+
+uint32_t bench_items(void)
+{
+    bench_item_t it;
+    int found;
+    return walk(0xFFFFFFFFu, &it, &found);
+}
+
+/* --------------------------------------------------------------- main loop --- */
+int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags)
+{
+    const uint8_t *p = (const uint8_t *)c->prj;
+    uint8_t *q = (uint8_t *)snap, *z = (uint8_t *)b;
+    uint32_t i;
+    if (c->seq.tp.playing || c->seq.tp.req_play)
+        return BENCH_PLAYING;
+    if (b->active || b->done)
+        return BENCH_BUSY;
+    if (!snap || snap_bytes < BENCH_SNAP_BYTES || !c->bufs)
+        return BENCH_NOROOM;
+    for (i = 0; i < BENCH_SNAP_BYTES; i++)
+        q[i] = p[i];
+    for (i = 0; i < (uint32_t)sizeof *b; i++)
+        z[i] = 0;
+    b->snap = snap;
+    b->hk = c->hk;
+    b->total = (uint16_t)bench_items();
+    b->fresh = 1;
+    b->c2ok = (uint8_t)((flags & BENCH_CORE2) && c->hk.cpu2_on && c->hk.cpu2_run && c->hk.cpu2_wait && c->hk.cpu2_on());
+    b->seed = 0x1234567u;
+    b->sheds = c->vp.sheds;
+    b->steals = c->vp.steals;
+    b->active = 1;                    /* (last: the render takes it over from its next block) */
+    return BENCH_OK;
+}
+
+int bench_pop(bench_t *b, bench_res_t *r)
+{
+    if (b->rr == b->rw)
+        return 0;
+    *r = b->res[b->rr % BENCH_RING];
+    b->rr++;
+    return 1;
+}
+
+static void cat_rate(char *t, uint32_t *k, uint32_t max, uint32_t rsh)
+{
+    rg_cat(t, k, max, rsh == 2u ? " r11" : rsh == 1u ? " r22" : " r44");
+}
+
+uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
+{
+    uint32_t k = 0;
+    t[0] = 0;
+    switch (r->kind) {
+    case BK_POOL:
+        rg_cat(t, &k, max, "pool");
+        cat_rate(t, &k, max, 0);
+        break;
+    case BK_C2JOB:
+        rg_cat(t, &k, max, "c2 job");
+        break;
+    case BK_ENG:
+        rg_cat(t, &k, max, "eng ");
+        rg_cat(t, &k, max, r->id < ENG_COUNT ? ENG_NAME[r->id] : "?");
+        rg_cat(t, &k, max, " m");
+        rg_cat_int(t, &k, max, r->var);
+        cat_rate(t, &k, max, r->rate);
+        rg_cat(t, &k, max, " v");
+        rg_cat_int(t, &k, max, r->voices);
+        break;
+    case BK_POST:
+        rg_cat(t, &k, max, "post ");
+        rg_cat(t, &k, max, r->id < ENG_COUNT ? ENG_NAME[r->id] : "?");
+        rg_cat(t, &k, max, r->flags & BR_MAX ? " max" : " typ");
+        break;
+    case BK_INS:
+        rg_cat(t, &k, max, "fx ");
+        rg_cat(t, &k, max, r->id < FX_INSERT_COUNT ? INS_NAME[r->id] : "?");
+        rg_cat(t, &k, max, r->flags & BR_MAX ? " max" : " typ");
+        rg_cat(t, &k, max, r->flags & BR_STEREO ? " st" : " mono");
+        break;
+    case BK_SEND:
+        rg_cat(t, &k, max, r->id ? "send REVERB" : "send DELAY");
+        rg_cat(t, &k, max, r->flags & BR_MAX ? " max" : " typ");
+        break;
+    case BK_MASTER:
+        rg_cat(t, &k, max, r->flags & BR_MAX ? "master max" : "master typ");
+        break;
+    case BK_PIN:
+        rg_cat(t, &k, max, "pin ");
+        rg_cat(t, &k, max, r->id < FXP_COUNT ? PIN_NAME[r->id] : "?");
+        break;
+    default:
+        rg_cat(t, &k, max, r->id ? "mix 8va" : "mix empty");
+        break;
+    }
+    if (r->flags & BR_NONE) {
+        rg_cat(t, &k, max, r->kind == BK_C2JOB ? " off" : " none");
+        return k;
+    }
+    rg_cat(t, &k, max, " pm ");
+    rg_cat_dec1(t, &k, max, r->pm);
+    if (r->flags & BR_C2) {
+        rg_cat(t, &k, max, " c2 ");
+        rg_cat_dec1(t, &k, max, r->pm2);
+    }
+    return k;
+}
+
+/* ------------------------------------------------------------------ render --- */
+static bench_t *grv_bj;               /* the job's bench and machine (one at a time) */
+static core_t *grv_bjc;
+static void bench_job(uint32_t arg)   /* the second core: the bench's voices, a block */
+{
+    (void)arg;
+    vpool_render(&grv_bjc->vp, &grv_bj->bus, 0, grv_bj->bus.n);
+}
+static void bench_nop(uint32_t arg) { (void)arg; }
+
+static uint32_t tk(const bench_t *b) { return b->hk.ticks ? b->hk.ticks() : 0u; }
+
+static void noise(bench_t *b, float *x, uint32_t n)
+{
+    uint32_t i, s = b->seed;
+    for (i = 0; i < n; i++) {
+        s = s * 1664525u + 1013904223u;
+        x[i] = (float)(int32_t)s * (0.3f / 2147483648.0f);
+    }
+    b->seed = s;
+}
+
+static float median(float *v, uint32_t n)
+{
+    uint32_t i, k;
+    if (!n)
+        return 0.0f;
+    for (i = 1; i < n; i++)           /* (64 at most: insertion sort) */
+        for (k = i; k > 0 && v[k] < v[k - 1u]; k--) {
+            float t = v[k];
+            v[k] = v[k - 1u];
+            v[k - 1u] = t;
+        }
+    return n & 1u ? v[n / 2u] : 0.5f * (v[n / 2u - 1u] + v[n / 2u]);
+}
+
+static void fresh_pool(bench_t *b, core_t *c)   /* every voice gone, the pool from scratch (its counters kept) */
+{
+    vpool_init(&c->vp, &c->seq);
+    c->vp.sheds = b->sheds;
+    c->vp.steals = b->steals;
+}
+
+/* track t at engine e, every parameter at its default, its rate rsh CLEAN, no inserts; a KIT takes kit slot 0 */
+static void bench_track(core_t *c, uint32_t t, uint32_t e, uint32_t rsh)
+{
+    project_t *P = c->prj;
+    track_t *T = &P->trk[t];
+    param_sel_t sel;
+    uint32_t id, u;
+    for (u = 0; u < GROOVE_TRACKS; u++)
+        if (u != t && P->trk[u].kit == 0u && e == ENG_KIT)
+            P->trk[u].kit = KIT_NONE;
+    T->engine = (uint8_t)e;
+    T->route = ROUTE_INT;
+    T->kit = e == ENG_KIT ? 0u : KIT_NONE;
+    T->p[PID_INS1] = T->p[PID_INS2] = FX_NONE;
+    sel = project_sel(P, t, 0);
+    for (id = 0; id < PID_TRACK_COUNT; id++) {
+        const param_def_t *d = params_def(&sel, id);
+        project_set_base(P, t, 0, id, d ? d->def : 0);
+    }
+    project_set_base(P, t, 0, PID_RATE, (int32_t)(TRATE_44 + rsh));
+    project_set_base(P, t, 0, PID_GRIT, TGRIT_CLEAN);
+}
+
+static void set0(core_t *c, uint32_t pid, int32_t v) { project_set_base(c->prj, 0, 0, pid, v); }
+
+static void filter_on(core_t *c)
+{
+    set0(c, PID_FILTER + CH_CUTOFF, 80);
+    set0(c, PID_FILTER + CH_RESO, 50);
+    set0(c, PID_FILTER + CH_ENVAMT, 40);
+    set0(c, PID_LFO1 + CH_DEPTH, 20);
+}
+
+/* an engine's variant (bench.h); 1: its notes are one-shots (struck again every BENCH_RESTRIKE blocks) */
+static int variant(core_t *c, uint32_t e, uint32_t v)
+{
+    uint32_t i;
+    switch (e) {
+    case ENG_KIT:
+        for (i = 0; i < 4u; i++)
+            project_reset_sound(c->prj, 0, i, v);
+        return 1;
+    case ENG_BASS:
+        set0(c, PID_ENGINE + BASS_STYLE, (int32_t)v);
+        return 1;
+    case ENG_VA:
+        if (v == 1u) {                /* the worst: pulse + sync + sub + noise, the filter */
+            set0(c, PID_ENGINE + VA_WAVE1, VA_PULSE);
+            set0(c, PID_ENGINE + VA_WAVE2, VA_SAW);
+            set0(c, PID_ENGINE + VA_SHAPE, 20);
+            set0(c, PID_ENGINE + VA_SYNC, 1);
+            set0(c, PID_ENGINE + VA_SEMI2, 7);
+            set0(c, PID_ENGINE + VA_SUB, 60);
+            set0(c, PID_ENGINE + VA_NOISE, 30);
+        }
+        if (v)
+            filter_on(c);             /* (2: the default with the filter, its envelope and an LFO) */
+        return 0;
+    case ENG_FM2:
+        if (v) {
+            set0(c, PID_ENGINE + FM2_FEEDBK, 60);
+            set0(c, PID_ENGINE + FM2_MWAVE, FM2_HALF);
+            filter_on(c);
+        }
+        return 0;
+    case ENG_STRINGS:
+        set0(c, PID_ENGINE + STR_MODE, v ? STR_PLUCKED : STR_BOWED);
+        return v != 0u;
+    case ENG_BRASS:
+        set0(c, PID_ENGINE + BR_INSTR, (int32_t)v);
+        return 0;
+    case ENG_KEYS:
+        set0(c, PID_ENGINE + KEYS_MODEL, (int32_t)v);
+        return 1;
+    case ENG_SUB:
+        if (!v) {
+            set0(c, PID_ENGINE + SUB_MODE, SUB_POLY);
+            return 0;
+        }
+        set0(c, PID_ENGINE + SUB_MODE, SUB_RETRIG);
+        set0(c, PID_ENGINE + SUB_WAVE, 100);
+        set0(c, PID_ENGINE + SUB_HARM, 60);
+        set0(c, PID_ENGINE + SUB_DRIVE, 60);
+        set0(c, PID_ENGINE + SUB_CLICK, 100);
+        set0(c, PID_ENGINE + SUB_GLIDE, 40);
+        return 1;
+    case ENG_ORGAN:
+        if (v) {
+            for (i = 0; i < ORGAN_DRAWBARS; i++)
+                set0(c, PID_ENGINE + ORGAN_DB16 + i, 8);
+            set0(c, PID_ENGINE + ORGAN_LEAK, 100);
+            set0(c, PID_ENGINE + ORGAN_PERC, ORGAN_PERC_3RD);
+            set0(c, PID_ENGINE + ORGAN_CLICK, 100);
+            set0(c, PID_ENGINE + ORGAN_VIB, ORGAN_VIB_C3);
+        }
+        return 0;
+    case ENG_MALLETS:
+        set0(c, PID_ENGINE + MAL_MODEL, (int32_t)v);
+        set0(c, PID_ENGINE + MAL_TREM, 40);
+        return 1;
+    case ENG_ENSEMBLE:
+        set0(c, PID_ENGINE + ENS_DEPTH, 100);
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+static uint32_t note_of(const bench_t *b, uint32_t i) { return b->it.id == ENG_KIT ? i : 48u + 5u * i; }
+static uint32_t lane_of(const bench_t *b, const core_t *c, uint32_t i)
+{
+    return b->it.id == ENG_KIT ? project_lane0(c->prj, 0) + i : 0u;
+}
+
+static void strike(bench_t *b, core_t *c, int again)
+{
+    uint32_t i;
+    for (i = 0; i < b->it.voices; i++) {
+        if (again)
+            vpool_note_off(&c->vp, 0, lane_of(b, c, i), note_of(b, i));
+        vpool_note_on(&c->vp, 0, lane_of(b, c, i), note_of(b, i), 100, 0);
+    }
+}
+
+static void bus_ready(bench_t *b, core_t *c, uint32_t n)
+{
+    const project_t *P = c->prj;
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        b->bus.x[t] = c->bufs->trk[t];
+        b->bus.y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? c->bufs->kr[P->trk[t].kit] : 0;
+    }
+    b->bus.sa[0] = c->bufs->sa[0], b->bus.sa[1] = c->bufs->sa[1];
+    b->bus.sb[0] = c->bufs->sb[0], b->bus.sb[1] = c->bufs->sb[1];
+    b->bus.n = n;
+    b->bus.used = b->bus.stereo = b->bus.sends = 0;
+}
+
+static float bget(const void *ctx, uint32_t pid) { return (float)project_base((const project_t *)ctx, 0, 0, pid); }
+
+/* the inserts' settings (bench.h): typical where the default is free, and the dearest; raw values, the FX's own
+ * indices (fx/fx.h), -1 ends */
+typedef struct { int8_t i; int16_t v; } fxset_t;
+static const fxset_t INS_TYP[FX_INSERT_COUNT][2] = {
+    {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{EQ_LOW, 6}, {-1, 0}}, {{DJ_FILTER, -50}, {-1, 0}},
+    {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}};
+static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
+    {{-1, 0}},
+    {{SAT_MODE, SAT_TUBE}, {SAT_DRIVE, 100}, {SAT_TONE, 60}, {SAT_BIAS, 80}, {-1, 0}},
+    {{CLIP_DRIVE, 36}, {CLIP_KNEE, 100}, {-1, 0}},
+    {{COMP_THRESH, -48}, {COMP_RATIO, 20}, {COMP_ATTACK, 0}, {COMP_MIX, 60}, {-1, 0}},
+    {{CHO_DEPTH, 100}, {CHO_RATE, 100}, {CHO_FDBK, 100}, {CHO_VOICES, 2}, {-1, 0}},
+    {{EQ_LOW, 9}, {EQ_MID, -9}, {EQ_HIGH, 9}, {EQ_MQ, 100}, {-1, 0}},
+    {{DJ_FILTER, 80}, {DJ_RESO, 100}, {-1, 0}},
+    {{CR_BITS, 3}, {CR_RATE, 100}, {CR_MIX, 60}, {-1, 0}},
+    {{TAPE_WOW, 100}, {TAPE_FLUTTER, 100}, {TAPE_SAT, 100}, {TAPE_HISS, 100}, {TAPE_AGE, 100}, {-1, 0}},
+    {{VIN_CRACKLE, 100}, {VIN_POPS, 100}, {VIN_WEAR, 100}, {VIN_RUMBLE, 100}, {VIN_HISS, 100}, {-1, 0}},
+    {{DUCK_MODE, DUCK_FOLLOW}, {DUCK_DEPTH, 100}, {-1, 0}}};
+
+static void setup(bench_t *b, core_t *c)
+{
+    project_t *P = c->prj;
+    mix_t *m = &c->mix;
+    const bench_item_t *it = &b->it;
+    uint32_t i, t;
+    b->blk = b->k1 = b->k2 = 0;
+    b->max1 = 0;
+    fresh_pool(b, c);
+    switch (it->kind) {
+    case BK_ENG:
+        bench_track(c, 0, it->id, it->rate);
+        b->oneshot = (uint8_t)variant(c, it->id, it->var);
+        strike(b, c, 0);
+        break;
+    case BK_POST:
+        bench_track(c, 0, it->id, 0);
+        if (it->var)
+            set0(c, it->id == ENG_ORGAN ? PID_ENGINE + ORGAN_VIB : PID_ENGINE + ENS_DEPTH,
+                 it->id == ENG_ORGAN ? ORGAN_VIB_C3 : 100);
+        if (m->post_mem[0] && engine_post(it->id))
+            engine_post(it->id)->reset(m->post_mem[0]);
+        m->post_eng[0] = 0xFFu;       /* (the mix resets it again after the bench) */
+        break;
+    case BK_INS: {
+        const fxset_t *s = it->var ? INS_MAX[it->id] : INS_TYP[it->id];
+        fxi_type(&m->ins[0][0], it->id);
+        for (i = 0; i < 7u && s[i].i >= 0; i++)
+            fxi_set(&m->ins[0][0], (uint32_t)s[i].i, (float)s[i].v);
+        break;
+    }
+    case BK_SEND:
+        if (it->id) {
+            fxr_reset(&m->rev);
+            for (i = 0; i < REV_N; i++)
+                fxr_set(&m->rev, i, (float)FXR_PARAMS[i].def);
+            if (it->var) {
+                fxr_set(&m->rev, REV_TYPE, REV_HALL);
+                fxr_set(&m->rev, REV_SIZE, 100.0f);
+                fxr_set(&m->rev, REV_DECAY, 100.0f);
+            }
+        } else {
+            fxd_reset(&m->dly);
+            for (i = 0; i < DLY_N; i++)
+                fxd_set(&m->dly, i, (float)FXD_PARAMS[i].def);
+            if (it->var) {
+                fxd_set(&m->dly, DLY_MOD, 100.0f);
+                fxd_set(&m->dly, DLY_LOFI, 100.0f);
+                fxd_set(&m->dly, DLY_FDBK, 100.0f);
+                fxd_set(&m->dly, DLY_MODE, DLY_PING);
+            }
+        }
+        break;
+    case BK_MASTER:
+        fxi_type(&m->mst.ins[0], FX_NONE);
+        fxi_type(&m->mst.ins[1], FX_NONE);
+        fxm_reset(&m->mst);
+        for (i = 0; i < MST_N; i++)
+            fxm_set(&m->mst, i, (float)FXM_PARAMS[i].def);
+        if (it->var) {
+            fxm_set(&m->mst, MST_LOW, 6.0f);
+            fxm_set(&m->mst, MST_MID, 6.0f);
+            fxm_set(&m->mst, MST_HIGH, 6.0f);
+            fxm_set(&m->mst, MST_THRESH, -36.0f);
+        }
+        break;
+    case BK_PIN:
+        fxp_reset(&m->pin);
+        fxp_engage(&m->pin, it->id, FXP_DEF_A[it->id], FXP_DEF_B[it->id]);
+        break;
+    case BK_MIX:                      /* every track VA, no inserts or sends, the FX at their defaults; one core */
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            bench_track(c, t, ENG_VA, 0);
+        project_fx_defaults(P);
+        project_set_insert(P, GROOVE_TRACKS, 0, FX_NONE);
+        project_set_insert(P, GROOVE_TRACKS, 1, FX_NONE);
+        P->fx.pin_target = PRJ_PIN_MASTER;
+        fxp_reset(&m->pin);
+        c->hk.cpu2_on = 0;
+        if (it->id)
+            for (t = 0; t < GROOVE_TRACKS; t++)
+                vpool_note_on(&c->vp, t, t, 60, 100, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+static uint32_t sounding(const core_t *c)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < GROOVE_VOICES; i++)
+        n += c->vp.v[i].on;
+    return n;
+}
+
+static int c2_eligible(const bench_t *b)
+{
+    return b->c2ok && b->it.kind == BK_ENG && b->it.rate == 0u && b->max1 < BENCH_C2_LIMIT;
+}
+
+/* one block of the item: 1 when it has its samples */
+static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
+{
+    const bench_item_t *it = &b->it;
+    mix_t *m = &c->mix;
+    mix_bufs_t *B = c->bufs;
+    uint32_t t0 = 0, t1 = 0, nv = 0;
+    int timed = b->blk >= BENCH_WARM, on2 = 0;
+    float spp = seq_spp(&c->seq);
+    switch (it->kind) {
+    case BK_POOL:
+    case BK_ENG:
+        if (it->kind == BK_ENG && b->oneshot && b->blk && b->blk % BENCH_RESTRIKE == 0u)
+            strike(b, c, 1);
+        nv = sounding(c);
+        bus_ready(b, c, n);
+        if (timed && c2_eligible(b) && b->k1 >= 4u && b->k2 < BENCH_C2_SAMPLES && b->blk % 3u == 2u) {
+            grv_bj = b, grv_bjc = c;
+            t0 = tk(b);
+            if (b->hk.cpu2_run(bench_job, 0)) {
+                on2 = b->hk.cpu2_wait() == 0 ? 1 : -1;
+                t1 = tk(b);
+            }
+            if (on2 != 1) {           /* not taken, or dropped: here, and no more jobs */
+                b->c2ok = 0;
+                on2 = 0;
+                bus_ready(b, c, n);
+                t0 = tk(b);
+                vpool_render(&c->vp, &b->bus, 0, n);
+                t1 = tk(b);
+            }
+        } else {
+            t0 = tk(b);
+            vpool_render(&c->vp, &b->bus, 0, n);
+            t1 = tk(b);
+        }
+        break;
+    case BK_C2JOB:
+        if (!b->c2ok)
+            return 1;
+        t0 = tk(b);
+        if (!b->hk.cpu2_run(bench_nop, 0) || b->hk.cpu2_wait() != 0) {
+            b->c2ok = 0;
+            return 1;
+        }
+        t1 = tk(b);
+        break;
+    case BK_POST: {
+        const engine_post_t *pe = engine_post(it->id);
+        if (!pe || !m->post_mem[0])
+            return 1;
+        noise(b, B->trk[0], n);
+        t0 = tk(b);
+        (void)pe->run(m->post_mem[0], B->trk[0], B->wr, n, bget, c->prj);
+        t1 = tk(b);
+        break;
+    }
+    case BK_INS: {
+        fxi_t *f = &m->ins[0][0];
+        noise(b, B->trk[0], n);
+        if (it->voices)
+            noise(b, B->wr, n);
+        if (it->id == FX_DUCK) {
+            if (it->var) {
+                noise(b, B->trk[1], n);
+                fxi_duck_key(f, B->trk[1]);
+            } else if (b->blk % BENCH_RESTRIKE == 0u) {
+                fxi_duck_hit(f, 0);
+            }
+        }
+        t0 = tk(b);
+        if (it->voices)
+            fxi_process(f, B->trk[0], B->wr, n);
+        else
+            fxi_process_mono(f, B->trk[0], n);
+        t1 = tk(b);
+        break;
+    }
+    case BK_SEND:
+        noise(b, B->sa[0], n);
+        noise(b, B->sa[1], n);
+        t0 = tk(b);
+        if (it->id)
+            fxr_process(&m->rev, B->sa[0], B->sa[1], n);
+        else
+            fxd_process(&m->dly, B->sa[0], B->sa[1], n, spp);
+        t1 = tk(b);
+        break;
+    case BK_MASTER:
+    case BK_PIN:
+        noise(b, l, n);
+        noise(b, r, n);
+        t0 = tk(b);
+        if (it->kind == BK_MASTER)
+            fxm_process(&m->mst, l, r, n);
+        else
+            fxp_process(&m->pin, l, r, n, spp);
+        t1 = tk(b);
+        break;
+    default:                          /* BK_MIX */
+        t0 = tk(b);
+        core_render(c, l, r, n);
+        t1 = tk(b);
+        break;
+    }
+    b->blk++;
+    if (timed) {
+        uint32_t dt = t1 - t0;
+        float v = (float)dt;
+        if (it->kind == BK_ENG) {
+            if (nv) {
+                v = (v - b->base - (on2 ? b->base2 : 0.0f)) / (float)nv;
+                if (on2)
+                    b->s2[b->k2++] = v;
+                else
+                    b->s1[b->k1++] = v;
+            }
+            if (!on2 && dt > b->max1)
+                b->max1 = dt;
+        } else if (b->k1 < BENCH_SAMPLES) {
+            b->s1[b->k1++] = v;
+        }
+    }
+    if (b->blk >= BENCH_WARM + 3u * (BENCH_SAMPLES + BENCH_C2_SAMPLES))
+        return 1;                     /* (one-shots that rarely sounded: what there is) */
+    return b->k1 >= BENCH_SAMPLES && (b->k2 >= BENCH_C2_SAMPLES || !c2_eligible(b));
+}
+
+static void finish_item(bench_t *b, core_t *c)
+{
+    bench_res_t *o = &b->res[b->rw % BENCH_RING];
+    const bench_item_t *it = &b->it;
+    o->kind = it->kind, o->id = it->id, o->var = it->var, o->rate = it->rate, o->voices = it->voices;
+    o->flags = (uint8_t)((it->kind == BK_INS && it->voices ? BR_STEREO : 0u) | (it->var ? BR_MAX : 0u));
+    if (it->kind == BK_ENG)
+        o->flags &= (uint8_t)~BR_MAX;
+    o->n = b->k1;
+    o->pm = median(b->s1, b->k1) * (1.0f / BENCH_TICKS_PM);
+    o->pm2 = 0.0f;
+    if (b->k2) {
+        o->pm2 = median(b->s2, b->k2) * (1.0f / BENCH_TICKS_PM);
+        o->flags |= BR_C2;
+    }
+    if (!b->k1)
+        o->flags |= BR_NONE;
+    if (it->kind == BK_POOL)
+        b->base = o->pm * BENCH_TICKS_PM;
+    if (it->kind == BK_C2JOB)
+        b->base2 = o->pm * BENCH_TICKS_PM;
+    if (it->kind == BK_PIN)
+        fxp_reset(&c->mix.pin);
+    b->rw++;
+    b->item++;
+    b->fresh = 1;
+}
+
+static void finish(bench_t *b, core_t *c)   /* everything back as it was (stopped: only tails are lost) */
+{
+    const uint8_t *q = (const uint8_t *)b->snap;
+    uint8_t *p = (uint8_t *)c->prj;
+    uint32_t i;
+    for (i = 0; i < BENCH_SNAP_BYTES; i++)
+        p[i] = q[i];
+    fresh_pool(b, c);
+    c->hk = b->hk;
+    mix_init(c);
+    b->active = 0;
+    b->done = 1;
+}
+
+void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
+{
+    uint32_t i;
+    if (n > GROOVE_BLOCK)
+        n = GROOVE_BLOCK;
+    if (b->active && c->bufs && b->rw - b->rr < BENCH_RING) {
+        if (b->fresh) {               /* a block of its own for the set-up (untimed) */
+            if (!bench_item(b->item, &b->it))
+                finish(b, c);
+            else {
+                setup(b, c);
+                b->fresh = 0;
+            }
+        } else if (step(b, c, l, r, n)) {
+            finish_item(b, c);
+        }
+    }
+    for (i = 0; i < n; i++)
+        l[i] = r[i] = 0.0f;
+}

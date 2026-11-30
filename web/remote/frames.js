@@ -9,14 +9,14 @@
 //   F0 7D 4C 48 F7          the crash history (device/crashlog.c), F0 7D 4C 53 F7 the debug stats (device/dbgstats.c)
 //   F0 7D 53 52 cmd .. F7   the screen reader (device/announce.c): 1 HELLO, 2 BYE, 3 WHERE; 16 SAY flags text
 //   F0 pack7(00 59 ..) F7   the screen mirror, only in a firmware built with mirror = true (device/mirror.c)
-// and, proposed for firmware 0.2 (docs/REMOTE.md), r10.groove's own: F0 7D 52 47 ("RG") cmd ... F7.
+// and r10.groove's own (firmware 0.1.4 on, docs/REMOTE.md § The app's frames): F0 7D 52 47 ("RG") cmd ... F7.
 
 export const BTN = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"];
 export const ENC = ["SELECT", "ALGO", "PRESET", "K1", "K2", "K3", "K4"];
 export const NKEYS = 27;
 export const LC = [0x7D, 0x4C, 0x43], LG = [0x7D, 0x4C, 0x47], LH = [0x7D, 0x4C, 0x48], LS = [0x7D, 0x4C, 0x53];
 export const SR = [0x7D, 0x53, 0x52];
-export const RG = [0x7D, 0x52, 0x47];      // proposed: r10.groove's own frames (docs/REMOTE.md § Proposed)
+export const RG = [0x7D, 0x52, 0x47];      // r10.groove's own frames (core/remote.h, docs/REMOTE.md)
 export const MASTER_POT = 4097;            // MASTER back to the pot's own
 
 const sx = (...b) => [0xF0, ...b, 0xF7];
@@ -343,20 +343,35 @@ export function createMirror(on = {}) {
 }
 export const rgb565 = (c) => [((c >> 11) & 31) * 255 / 31 | 0, ((c >> 5) & 63) * 255 / 63 | 0, (c & 31) * 255 / 31 | 0];
 
-// ------------------------------------------------------------------------------------------------ proposed: 0.2
-// r10.groove's own frames (docs/REMOTE.md § Proposed), F0 7D 52 47 cmd ... F7, 7-bit bytes. A firmware without them
-// never answers; the page says so. Written here so the page can read them the day the firmware sends them.
+// ------------------------------------------------------------------------------------------------ r10.groove's own
+// r10.groove's own frames (app/src/core/remote.h, docs/REMOTE.md § The app's frames), F0 7D 52 47 cmd ... F7, 7-bit
+// bytes, firmware 0.1.4 on. An older firmware never answers; the page says so.
 export const RG_TELEMETRY = 0x01, RG_STRIP = 0x02, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11;
+export const RG_F_PLAYING = 1, RG_F_BENCH = 2, RG_F_MIRROR = 4;
 export const rgFrame = (cmd, ...body) => sx(...RG, cmd, ...body.map((b) => b & 0x7F));
 export const telemetryOn = (hz) => rgFrame(RG_TELEMETRY, Math.max(0, Math.min(30, hz | 0)));   // 0 = off
-export const benchRequest = () => rgFrame(RG_BENCH);
+export const benchRequest = (core2 = false) => (core2 ? rgFrame(RG_BENCH, 1) : rgFrame(RG_BENCH));   // core2: opt-in
 const u14 = (b, o) => (b[o] | (b[o + 1] << 7));
-// a telemetry body (docs/REMOTE.md § Telemetry): version 1, cpu % core 1, core 2 (its job), est % core 1, core 2,
-// xruns (u14, two 7-bit bytes, low first), cores running, voices per track (8), engine id per track (8), peak per track
-// (8: dB below full scale, 0..126; 127 silent), master out peak, send A and B input peaks (the same dB scale): 35 bytes
+// a telemetry body, version 1 (docs/REMOTE.md § Telemetry), 43 bytes: cpu % core 1, core 2 (its job), est % core 1,
+// core 2, xruns (u14: two 7-bit bytes, low first), cores running, voices per track (8), engine id per track (8), peak
+// per track (8: dB below full scale 0..126, 127 silent), master out peak, send A and B input peaks (the same scale),
+// sheds (u14), the governor's correction per core (u14 each, x 100), flags (1 playing, 2 bench, 4 mirror built), the
+// bench's progress % (127: none)
 export function parseTelemetry(b) {
-  if (b.length < 35 || b[0] !== 1) return null;
+  if (b.length < 43 || b[0] !== 1) return null;
   const tr = (o) => b.slice(o, o + 8);
   return { cpu: [b[1], b[2]], est: [b[3], b[4]], xruns: u14(b, 5), cores: b[7], voices: tr(8), engines: tr(16),
-           peaks: tr(24), out: b[32], sends: [b[33], b[34]] };
+           peaks: tr(24), out: b[32], sends: [b[33], b[34]], sheds: u14(b, 35),
+           ratio: [u14(b, 37) / 100, u14(b, 39) / 100], flags: b[41], playing: !!(b[41] & RG_F_PLAYING),
+           bench: b[41] & RG_F_BENCH ? b[42] : null, mirror: !!(b[41] & RG_F_MIRROR) };
+}
+// a bench row (core/bench.h bench_row): "eng VA m0 r44 v1 pm 33.1 c2 40.2", "fx SAT typ mono pm 0.3", "c2 job off"
+// -> { name, pm, c2 } (pm, c2 null when absent); the answer's own lines ("bench start ..", "bench: ..", "bench done"): null
+export function parseBenchRow(text) {
+  const w = String(text).trim().split(/\s+/);
+  if (!w[0] || w[0].startsWith("bench")) return null;
+  const i = w.indexOf("pm");
+  if (i < 0) return { name: w.join(" "), pm: null, c2: null };
+  const rest = w.slice(i + 2), k = rest.indexOf("c2");
+  return { name: w.slice(0, i).join(" "), pm: Number(w[i + 1]), c2: k >= 0 && k + 1 < rest.length ? Number(rest[k + 1]) : null };
 }

@@ -104,7 +104,7 @@ kbd { font: 600 12px var(--mono); color: var(--ink); background: var(--muted); p
 .keyline .c1::before { background: var(--lime); } .keyline .c2::before { background: var(--sky); }
 .keyline .c3::before { background: var(--grape); }
 
-/* firmware 0.2 */
+/* telemetry, mirror, bench (firmware 0.1.4 on) */
 .later { border: 1px dashed var(--grape); }
 #mirror { width: 240px; height: 240px; image-rendering: pixelated; background: #000; border: 1px solid var(--rule); display: block; }
 @media (min-width: 600px) { #mirror { width: 480px; height: 480px; } }
@@ -199,22 +199,30 @@ th { font: 11px var(--pixel); color: var(--muted); font-weight: 400; }
 <section class="band">
   <div class="wrap pane later">
     <div class="row"><h2>DEVICE TELEMETRY / SCREEN MIRROR / BENCH</h2><span class="grow"></span>
-      <span class="muted">needs firmware 0.2 (docs/REMOTE.md § Proposed)</span></div>
-    <p class="note">Firmware 0.1 has none of these frames: the buttons ask, and say so when nothing answers. The mirror is
-      fm1-base's own (a build with <code>mirror = true</code>); telemetry and the bench are r10.groove's frames
-      F0 7D 52 47, proposed for the next firmware slice.</p>
+      <span class="muted">r10.groove 0.1.4 or later (docs/REMOTE.md § The app's frames)</span></div>
+    <p class="note">The mirror is fm1-base's own (built in with <code>mirror = true</code>); telemetry and the bench are
+      r10.groove's frames F0 7D 52 47. The bench runs only while the FM-1 is stopped: about 3 minutes, silent, its
+      panel ignored until it ends. An older firmware answers none of them: the buttons say so.</p>
     <div class="row" style="margin-top:8px">
       <button id="mirrorBtn" aria-pressed="false">MIRROR</button>
       <button id="telBtn" aria-pressed="false">TELEMETRY</button>
-      <button id="benchBtn">BENCH</button>
+      <button id="benchBtn" title="Time every engine, FX and the mix on the FM-1 (stopped only)">BENCH</button>
+      <label class="muted" title="Also time the engines on the second core (its job's stack: opt-in)"><input type="checkbox" id="benchC2"> CORE 2</label>
+      <button id="benchCopy" title="The bench's rows as text, to paste">COPY</button>
       <span class="muted" id="laterSay" role="status"></span>
+    </div>
+    <div class="readout" style="margin-top:8px" aria-label="Telemetry">
+      <div class="cell"><div class="k">STATE</div><div class="v" id="t-state">-</div></div>
+      <div class="cell"><div class="k">CORRECTION</div><div class="v grape" id="t-corr">-</div></div>
+      <div class="cell"><div class="k">SHEDS</div><div class="v" id="t-sheds">-</div></div>
+      <div class="cell"><div class="k">BENCH</div><div class="v" id="t-bench">-</div></div>
     </div>
     <div class="cols" style="margin-top:10px">
       <div><canvas id="mirror" width="240" height="240" aria-label="The FM-1's screen, mirrored"></canvas></div>
       <div>
         <table id="telTable" aria-label="Per track"><thead><tr><th>TRACK</th><th>ENGINE</th><th>VOICES</th><th>PEAK</th></tr></thead>
           <tbody></tbody></table>
-        <table id="benchTable" style="margin-top:12px" aria-label="Bench"><thead><tr><th>WHAT</th><th>NAME</th><th>US</th><th>% CORE</th></tr></thead>
+        <table id="benchTable" style="margin-top:12px" aria-label="Bench"><thead><tr><th>ROW</th><th>PM</th><th>C2</th></tr></thead>
           <tbody></tbody></table>
       </div>
     </div>

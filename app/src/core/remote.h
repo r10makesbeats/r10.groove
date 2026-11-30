@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* r10.groove's own SysEx (docs/REMOTE.md § The app's frames): F0 7D 52 47 ("RG") cmd ... F7, every byte 7-bit, in
+ * and out over USB beside fm1-base's own frames. The platform hands the app each frame no reader of its own took
+ * (app_sysex, the main loop); app.c answers through plat_sysex_send, checking plat_sysex_room first so a periodic
+ * frame never waits. Pure C: the frames' bytes, the telemetry lease, and the small text formatter the bench's rows
+ * and the telemetry need (no libc string calls in firmware paths).
+ *
+ *   in   01 hz        telemetry at hz frames a second (1..30), 00 off: a lease, off RG_LEASE_MS after the last
+ *        03 [f]       the bench (core/bench.h): only while stopped, else the one line "bench: stop first"; f bit 0:
+ *                     the engines timed on the second core too (opt-in)
+ *   out  01 body      a telemetry frame (RG_TEL_BYTES, below)
+ *        10 ascii     a text line (the bench's rows, its refusals)
+ *        11 n         the end of an answer: n lines were sent (7 bits) */
+#pragma once
+#include <stdint.h>
+
+#define RG_ID0 0x7Du                  /* (non-commercial) */
+#define RG_ID1 0x52u                  /* "R" */
+#define RG_ID2 0x47u                  /* "G" */
+enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11 };
+#define RG_LEASE_MS 5000u             /* telemetry stops this long after the last request (a page that went away) */
+#define RG_HZ_MAX 30u
+#define RG_TEXT_MAX 60u               /* a text line's characters at most */
+#define RG_FRAME_MAX (6u + RG_TEXT_MAX + 1u)
+
+/* the telemetry body, version 1 (docs/REMOTE.md § Telemetry): */
+#define RG_TEL_VERSION 1u
+#define RG_TEL_BYTES 43u
+#define RG_TEL_FRAME (5u + RG_TEL_BYTES + 1u)   /* F0 7D 52 47 01 body F7 */
+enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u };   /* the flags byte */
+typedef struct {
+    uint32_t cpu[2];                  /* measured %: core 1 (plat_cpu_pct), core 2's job of a block */
+    uint32_t est[2];                  /* the estimate per core, % (raw: before the correction) */
+    uint32_t xruns, sheds;
+    uint32_t cores;                   /* 1 or 2 */
+    uint8_t voices[8], engine[8];     /* per track: voices sounding, engine id */
+    float peak[8];                    /* each track's peak since the last frame (linear, 1 full scale) */
+    float out, send[2];               /* the master's after the limiter, the send buses' inputs */
+    float ratio[2];                   /* the governor's correction per core (core/govern.h) */
+    uint32_t flags;                   /* RG_F_* */
+    uint32_t bench_done, bench_total; /* the bench's items (0 / 0: none) */
+} rg_tel_t;
+
+/* the telemetry lease (main loop) */
+typedef struct {
+    uint32_t hz, until, next;         /* the rate (0 off), when the lease ends, the next frame's time (ms) */
+    uint32_t session;                 /* plat_usb_session at the request: a new connection drops it */
+    uint32_t sent;                    /* frames sent (the app counts them: tests) */
+} rg_lease_t;
+
+/* a frame's bytes between F0 and F7: the command (RG_*) or -1 (not ours, or too short); *arg its first byte (0) */
+int rg_parse(const uint8_t *p, uint32_t n, uint32_t *arg);
+void rg_lease(rg_lease_t *l, uint32_t hz, uint32_t now, uint32_t session);
+int rg_due(rg_lease_t *l, uint32_t now, uint32_t session);   /* 1: send a frame now (the next one scheduled) */
+
+uint32_t rg_tel_frame(uint8_t out[RG_TEL_FRAME], const rg_tel_t *t);   /* the whole F0 .. F7 frame: its length */
+uint32_t rg_text_frame(uint8_t out[RG_FRAME_MAX], const char *text);   /* F0 7D 52 47 10 text F7 */
+uint32_t rg_end_frame(uint8_t out[8], uint32_t lines);                  /* F0 7D 52 47 11 n F7 */
+uint32_t rg_db(float peak);           /* dB below full scale, 0..126; 127 silent (under -126 dB) */
+uint32_t rg_u7(uint32_t v);           /* v held to 0..127 */
+
+/* text: appends at t[*k] (kept below max - 1, 0-terminated) */
+void rg_cat(char *t, uint32_t *k, uint32_t max, const char *s);
+void rg_cat_int(char *t, uint32_t *k, uint32_t max, int32_t v);
+void rg_cat_dec1(char *t, uint32_t *k, uint32_t max, float v);   /* one decimal, rounded: "33.1", "-0.4", "0.0" */

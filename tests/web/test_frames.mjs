@@ -78,11 +78,23 @@ M.feed(bad);
 eq("mirror checksum", M.stats.bad, 1);
 eq("rgb565", F.rgb565(0xFFFF), [255, 255, 255]);
 
-// 4. the proposed telemetry (docs/REMOTE.md): a frame made by its layout reads back
-const tb = [1, 41, 30, 38, 35, 5, 0, 2, ...[1, 0, 2, 0, 0, 0, 3, 1], ...[0, 0, 1, 2, 3, 4, 5, 6], ...Array(8).fill(10), 6, 7, 8];
+// 4. r10.groove's telemetry (docs/REMOTE.md § Telemetry, app/src/core/remote.c): a frame made by its layout reads back
+const tb = [1, 41, 30, 38, 35, 5, 0, 2, ...[1, 0, 2, 0, 0, 0, 3, 1], ...[0, 0, 1, 2, 3, 4, 5, 6], ...Array(8).fill(10), 6, 7, 8,
+            36, 0, 79, 1, 70, 0, 3, 42];
 const tf = F.classify(F.rgFrame(F.RG_TELEMETRY, ...tb));
 const t = F.parseTelemetry(tf.body);
 eq("telemetry", [tf.kind, t.cpu, t.xruns, t.cores, t.voices[2], t.engines[7], t.out, t.sends], ["app", [41, 30], 5, 2, 2, 6, 6, [7, 8]]);
+eq("telemetry 0.1.4", [t.sheds, t.ratio, t.playing, t.bench, t.mirror], [36, [2.07, 0.7], true, 42, false]);
+eq("telemetry short", F.parseTelemetry(tb.slice(0, 35)), null);
+// 5. the bench's rows (app/src/core/bench.c bench_row)
+eq("bench row eng", F.parseBenchRow("eng VA m0 r44 v1 pm 33.1 c2 40.2"), { name: "eng VA m0 r44 v1", pm: 33.1, c2: 40.2 });
+eq("bench row fx", F.parseBenchRow("fx SAT typ mono pm 0.3"), { name: "fx SAT typ mono", pm: 0.3, c2: null });
+eq("bench row c2 job", F.parseBenchRow("c2 job pm 0.4"), { name: "c2 job", pm: 0.4, c2: null });
+eq("bench row off", F.parseBenchRow("c2 job off"), { name: "c2 job off", pm: null, c2: null });
+eq("bench own lines", [F.parseBenchRow("bench start items 373"), F.parseBenchRow("bench: stop first")], [null, null]);
+eq("bench frame", F.benchRequest(), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0xF7]);
+eq("bench frame core 2", F.benchRequest(true), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x01, 0xF7]);
+eq("telemetry on", F.telemetryOn(10), [0xF0, 0x7D, 0x52, 0x47, 0x01, 10, 0xF7]);
 
 console.log(`${checks - fails}/${checks} checks passed (${LINES.length} command lines against fm1_remote.py)`);
 process.exit(fails ? 1 : 0);

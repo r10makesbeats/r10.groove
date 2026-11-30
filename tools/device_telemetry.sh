@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+# r10.groove's telemetry (docs/REMOTE.md § Telemetry) from a connected FM-1 (0.1.4 or later): on for SECONDS (30),
+# a line a second: measured CPU per core, the estimate, the governor's correction, cores, xruns, sheds, and per
+# track the voices, the engine and the peak (dB). Read-only: it asks for telemetry and turns it off at the end.
+# Needs mido and python-rtmidi (PY=/path/to/python with them; default python3).
+#   tools/device_telemetry.sh [SECONDS] [--port NAME] [--hz N]
+set -u
+cd "$(dirname "$0")/.."
+PY="${PY:-python3}"
+exec "$PY" tools/device_remote.py telemetry "$@"

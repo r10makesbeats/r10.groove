@@ -103,6 +103,12 @@ The slice-2 engines (SUB, ORGAN, MALLETS, ENSEMBLE, 2026-11-29) measured by `./b
 344,064 (23,416 B free)**: the tracks' post blocks, 8 x 576 = 4,608 B at the end of `MIX_MEM_BYTES`. The voices need
 nothing attached (SUB 104 B, ORGAN 128, MALLETS 120, ENSEMBLE 44: inside `ENGINE_VOICE_BYTES`).
 
+The remote (0.1.4: telemetry, the bench, the correction, the screen mirror) measured by `./build.sh`: image 436,960 B
+of 581,564; .data + .bss 75,316 B of 98,304 (+7 KB: the mirror's 4 KB ring and 1 KB of row hashes, the bench's state
+about 1 KB, the answers' queue); **pool 330,688 B of 344,064 (13,376 B free)**: the mirror's row hashes and frame
+buffers, about 9.8 KB (docs/REMOTE.md § The screen mirror). The bench keeps the project's head (2,692 B) in the preset
+save's bank copy (idle while the bench runs: no save can start).
+
 Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: image 334,716 B of 581,564; RAM code
 `.ram_text` 4,052 B of 32,768 (fm1-base's; the app has none: § Render); .data + .bss 68,040 B of 98,304; **pool
 311,116 B of 344,064** (32,948 B free). The second core's stack: fm1-base's default 2,816 B; the job's static worst
@@ -401,6 +407,31 @@ every case of a switch), so it does not replace the bench: it is a regression ch
 +10 % (BUDGET_UPDATE=1 rewrites it). Where it can be compared, voice + chain: VA 7.4 % (bench 3.5-7.8), BASS 5.9
 (4.9-7.3), STRINGS 9.9 (5.3 bowed, 10.1 plucked), BRASS 6.5 (4.6), KEYS 7.0 (bench 2.0-4.9 by model; the bound sums every model's loop): the bench is not optimistic by
 more than about 2x anywhere. The device's own numbers come from `tools/device_smoke.sh` (the log's per-core load).
+
+**On the device (0.1.4): measured, and a governor that does not trust the estimate.** The first reading on an FM-1
+(0.1.3, a pattern with 4-7 voices sounding) measured about twice the estimate: core 1 56-61 % against 26-30 %, the
+second core's job 14-22 % against 5-12 %; 4 underruns since power-on and 36 voices shed. So the tables above (one host
+bench calibrated on one engine, ANALOG) read low on the chip, by about 2x, and the governor acted on half the load.
+Two answers, both in 0.1.4:
+
+- **The correction** (`core/govern.c`, `core_govern`): four times a second while playing, the main loop takes, per
+  core, the measured load against the render's own estimate over the same quarter second, and moves a ratio a step
+  of dt / (4 s + dt) towards measured / estimate, that target held to 0.7 .. 3.0 (`GOV_LO`, `GOV_HI`). Core 1's
+  measurement is `plat_cpu_pct` (its whole render time, platform overhead and all: what makes it underrun) less its
+  wait for the second core; core 2's is the job's time over the blocks core 1 waited for it (only then is the job's
+  time exact). Not fed under 6 % of estimate (the fixed costs swamp the ratio) nor while stopped (the ratio holds;
+  a load keeps it: the chip is the same). The render scales its estimate by the ratio wherever it acts: each core's
+  shedding line (`MIX_CORE_PM`, mix_end) and the split's weights (core_split), so both act on what the chip takes
+  even before the tables are recalibrated; `core_pm` and the log's `est` stay the raw estimate, the ratio shows in the
+  telemetry (docs/REMOTE.md § Telemetry; the page's CORRECTION). Bounded both ways: a wrong reading can neither make
+  the governor reckless (0.7) nor silence a pattern that plays (3.0, at which a 28 % estimate reads 84 %).
+- **The on-device bench** (`core/bench.h`, `tools/device_bench.sh`, docs/REMOTE.md § The bench): every engine and
+  model at 44 / 22 / 11 kHz, 1 and 4 voices, the post hooks, every insert typical and dearest on both paths, the sends,
+  the master, the punch-ins and the whole mix, timed on the chip with `plat_ticks24` inside the render (one timed
+  block an audio block, the output silent, only while stopped), core 2 too for the engines at 44 kHz when asked
+  (opt-in: its job's stack depth is bounded only loosely). Its rows beside
+  these tables give the factors to recalibrate them (`VPOOL_COST_PM`, `KEYS_PM`, `STR_PM`, `VPOOL_RATE_PCT`, the FX
+  `cost_pm`): the next step once a reading is in (the correction then sits near 1 and only follows the units' spread).
 
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
@@ -1022,6 +1053,18 @@ cores, load, underruns, jobs and sheds to `tools/fm1_remote.py log`. Boot adds t
 start: at most about 270 KB of CRC (9 project regions, 8 preset banks, only what each holds), on the order of 10-20
 ms. The host scenario `stress.txt` runs every track, chords, ratchets, every insert and punch-ins on two cores and
 then one: finite, the limiter under its ceiling, the governor shedding on one core.
+
+## Remote
+
+A computer talks to the FM-1 over USB-MIDI SysEx beside fm1-base's own frames (docs/REMOTE.md has the bytes): the page
+(`tools/remote_web.sh`, web/remote/) and `tools/device_telemetry.sh` / `tools/device_bench.sh`. r10.groove's frames are
+`F0 7D 52 47` cmd (`core/remote.h`): 01 telemetry on a lease (stops by itself 5 s after the last request or at a new
+connection), 03 the bench (stopped only), 10 text lines and 11 an answer's end back. Rules: everything goes out from
+`app_loop` (main loop), only into the room the SysEx ring has (`plat_sysex_room`): a telemetry frame without room is
+skipped, the bench's rows wait for room (and the bench waits for its rows: a ring of 16 results); nothing waits for
+the computer. The bench owns the machine while it runs (the render runs it instead of the sequencer, MIDI in dropped,
+the panel ignored, saves impossible: nothing reaches them) and puts the project and the FX back after. The screen
+mirror is fm1-base's (`mirror = true`, `APP_REDRAW`).
 
 ## Branding
 

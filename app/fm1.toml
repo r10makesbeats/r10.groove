@@ -16,7 +16,10 @@ ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed
 # switched off, instead of a restart (the governor then works to one core's budget)
 cpu2 = true
 cpu2_fallback = true
-crash_history = true           # crash records kept across power-offs (tools/fm1_remote.py crashes), stacks' room
+crash_history = true
+# the screen mirrored over USB (fm1-base device/mirror.c; web/remote/ draws it, docs/REMOTE.md § The screen mirror):
+# about 9.6 KB of the pool (the row hashes, its frame buffers), its 4 KB ring in .bss; APP_REDRAW redraws what it drops
+mirror = true           # crash records kept across power-offs (tools/fm1_remote.py crashes), stacks' room
 # the site and firmware.json
 tagline = "a hip-hop groovebox for the FM-1"
 repo = "https://github.com/r10makesbeats/r10.groove"

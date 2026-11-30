@@ -17,6 +17,7 @@
 #include "../engines/engine.h"
 #include "../voice/pool.h"
 #include "mix.h"
+#include "govern.h"
 
 #define CORE_NONE 0xFFu
 
@@ -31,6 +32,13 @@ typedef struct {
     uint32_t (*ticks)(void);          /* a free-running clock (plat_ticks, read by the first core only) to time the
                                        * job; NULL: not timed */
 } core_hooks_t;
+
+/* the render's sums for the governor's correction (core_govern): blocks, each core's raw estimate (per mille), the
+ * first core's wait for the second (ticks); and over the blocks the first core waited (the job's time then exact:
+ * core_render), the job's ticks and the second core's estimate */
+typedef struct {
+    volatile uint32_t n, est[2], wait, jobn, job, jest;
+} core_acc_t;
 
 enum { CLIP_NONE, CLIP_STEP, CLIP_PAGE, CLIP_PATTERN };
 
@@ -72,6 +80,11 @@ typedef struct core {
     volatile uint32_t redo2;          /* .. it would not take, or dropped: rendered here instead */
     volatile uint32_t job_ticks;      /* the last job's time on the second core at most (hk.ticks units; 0: none) */
     volatile uint32_t wait_ticks;     /* .. of it, the first core's wait for it (0: it was done first) */
+    /* the governor's correction (core/govern.h): the main loop's ratios, which the render's shedding and split
+     * scale their estimate by; and the render's running sums the main loop takes them from (core_govern) */
+    gov_t gov;
+    core_acc_t acc;                   /* render: summed since boot (wrapping) */
+    core_acc_t acc_seen;              /* main loop: the sums at its last look */
 } core_t;
 
 void core_register_params(void);      /* the registry from scratch: the engines', the mixer's, the kit's */
@@ -85,7 +98,11 @@ void core_store_mutes(core_t *c);     /* the mutes and solos into the project (b
 /* the FX memory (MIX_MEM_BYTES, word aligned: the pool) and the mix's block buffers (.bss): after core_init, once;
  * a core_reload keeps them. Without them the render outputs silence */
 void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs);
-void core_overload(core_t *c);        /* the platform: the last render ran long (the governor sheds voices) */
+void core_overload(core_t *c);
+/* main loop, a few times a second: the governor's correction (core/govern.h) from the measured load (cpu_pct: the
+ * platform's, core 1's whole time in the render, the wait for core 2 included) against the render's estimate since the
+ * last call, dt seconds apart; fed only while playing (stopped: the ratios hold) */
+void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing);        /* the platform: the last render ran long (the governor sheds voices) */
 /* punch-ins (main loop): a key held down / let go; while REC is on and playing they go into the step-FX lane */
 void core_punch(core_t *c, uint32_t id, int on, int rec);
 void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 8: the master's */

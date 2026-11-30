@@ -37,6 +37,15 @@ want = [
     ("readout cpu", r["cpu"] == "41%"), ("readout est", r["est"] == "38/35"), ("readout xruns", r["xruns"] == "2"),
     ("readout cores", r["cores"] == "2"), ("readout voices", r["voices"] == "9"),
     ("SAY printed", "screen: TRACK 1 KIT STOPPED" in r["say"]),
+    ("telemetry state", r["tel"]["state"] == "STOPPED"), ("telemetry correction", r["tel"]["corr"] == "x2.07 / x1.58"),
+    ("telemetry sheds", r["tel"]["sheds"] == "36"), ("telemetry tracks", r["tel"]["tracks"] == 8),
+    ("telemetry engine", r["tel"]["eng1"] == "KIT"), ("telemetry readout cpu", r["tel"]["cpu"] == "57%"),
+    ("bench rows", len(r["benchRows"]) == 3 and r["benchRows"][1] == "eng VA m0 r44 v161.270.5"),
+    ("bench end said", "bench: 3 rows" in r["benchSay"]),
+    ("bench copied", r["copied"].startswith("bench start items 3") and "fx SAT typ mono pm 0.9" in r["copied"]),
+    ("playing: bench held back", "stop it" in r["playSay"] and r["playState"] == "PLAYING"),
+    ("bench asked once", sum(s.startswith("f0 7d 52 47 03") for s in sent) == 1),
+    ("no script error", not r["errors"]),
 ]
 seq = [
     "f0 7d 4c 43 01 00 08 f7", "f0 7d 4c 43 01 00 00 f7",        # PLAY down, up (bit 10)
@@ -49,6 +58,9 @@ seq = [
     "f0 7d 53 52 03 f7",                                           # WHERE
     "f0 7d 4c 43 04 01 20 f7",                                     # release all: MASTER the pot's
     "f0 7d 4c 43 01 00 10 f7", "f0 7d 4c 43 03 06 3e f7", "f0 7d 4c 43 04 00 10 f7",   # script: tap REC, K4 -2, master 2048
+    "f0 7d 52 47 01 0a f7",                                        # TELEMETRY on, 10 a second
+    "f0 7d 52 47 03 01 f7",                                        # BENCH (stopped), CORE 2 ticked
+    "f0 7d 52 47 01 00 f7", "f0 7d 52 47 01 0a f7",                # TELEMETRY off, on
 ]
 pos = 0
 for s in sent:

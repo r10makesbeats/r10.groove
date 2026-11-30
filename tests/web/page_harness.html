@@ -35,7 +35,19 @@ const output = { id: "out1", name: "r10.groove", state: "connected", type: "outp
       reply([0xF0, 0x7D, 0x4C, 0x47, ...ascii(l), 0xF7]);
   }
   if (h === "125,76,67") reply([0xF0, 0x7D, 0x4C, 0x43, d[4], 0xF7]);
+  // r10.groove's own (firmware 0.1.4): a telemetry frame for each request on, the bench's answer (stopped only)
+  if (h === "125,82,71" && d[4] === 1 && d[5]) reply([0xF0, 0x7D, 0x52, 0x47, 1, 1, 57, 14, 28, 9, 4, 0, 2,
+    3, 2, 4, 0, 0, 0, 0, 0, 0, 1, 6, 3, 2, 4, 5, 7, 6, 12, 18, 127, 127, 127, 127, 127, 3, 20, 127,
+    36, 0, 79, 1, 30, 1, standPlaying ? 1 : 0, 127, 0xF7]);
+  if (h === "125,82,71" && d[4] === 3) {
+    const rows = standPlaying ? ["bench: stop first"] : ["bench start items 3 blocks 64 c2 on", "pool r44 pm 0.4",
+                                                         "eng VA m0 r44 v1 pm 61.2 c2 70.5", "fx SAT typ mono pm 0.9", "bench done"];
+    for (const l of rows) reply([0xF0, 0x7D, 0x52, 0x47, 0x10, ...ascii(l), 0xF7]);
+    reply([0xF0, 0x7D, 0x52, 0x47, 0x11, rows.length, 0xF7]);
+  }
 } };
+let standPlaying = false, copied = "";
+Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { copied = t; } } });
 const otherOut = { id: "out2", name: "IAC Driver Bus 1", state: "connected", type: "output", send(d) { sent.push("other " + hex(d)); } };
 const access = { inputs: new Map([["in1", input], ["in2", other]]), outputs: new Map([["out1", output], ["out2", otherOut]]),
                  onstatechange: null, sysexEnabled: true };
@@ -75,11 +87,27 @@ Object.defineProperty(navigator, "permissions", { value: { query: async () => ({
   document.getElementById("releaseAll").click(); await wait(300);
   document.getElementById("script").value = "tap REC turn K4 -2 master 2048";
   document.getElementById("run").click(); await wait(600);
+  const logReadout = Object.fromEntries(["cpu", "est", "xruns", "cores", "voices"].map((k) => [k, document.getElementById("r-" + k).textContent]));
+  // telemetry on: the readout and the per-track table fill; then the bench (stopped), its rows, COPY
+  document.getElementById("telBtn").click(); await wait(400);
+  const tel = { state: document.getElementById("t-state").textContent, corr: document.getElementById("t-corr").textContent,
+                sheds: document.getElementById("t-sheds").textContent, tracks: document.querySelectorAll("#telTable tbody tr").length,
+                eng1: document.querySelector("#telTable tbody tr td:nth-child(2)")?.textContent, cpu: document.getElementById("r-cpu").textContent };
+  document.getElementById("benchC2").checked = true;
+  document.getElementById("benchBtn").click(); await wait(600);
+  const benchRows = [...document.querySelectorAll("#benchTable tbody tr")].map((tr) => tr.textContent);
+  document.getElementById("benchCopy").click(); await wait(100);
+  const benchSay = document.getElementById("laterSay").textContent;
+  // playing (as the telemetry says): BENCH is not sent
+  standPlaying = true;
+  document.getElementById("telBtn").click(); await wait(100);
+  document.getElementById("telBtn").click(); await wait(400);
+  document.getElementById("benchBtn").click(); await wait(300);
+  const playSay = document.getElementById("laterSay").textContent, playState = document.getElementById("t-state").textContent;
   document.getElementById("result").textContent = JSON.stringify({
+    tel, benchRows, benchSay, copied, playSay, playState,
     status: document.getElementById("status").textContent, fw: document.getElementById("fw").textContent,
-    cpu: document.getElementById("r-cpu").textContent, est: document.getElementById("r-est").textContent,
-    xruns: document.getElementById("r-xruns").textContent, cores: document.getElementById("r-cores").textContent,
-    voices: document.getElementById("r-voices").textContent,
+    ...logReadout,
     say: document.getElementById("sayOut").textContent, sent, errors,
   }, null, 1);
 })().catch((e) => { document.getElementById("result").textContent = "ERROR " + (e.stack || e); });

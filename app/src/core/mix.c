@@ -485,9 +485,11 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     }
     if (c->split) {                   /* two cores: each one's share (the first runs the mix), each its own governor */
         uint32_t p0 = c->vp.g[0].pm + fm + MIX_BASE_PM, p1 = c->vp.g[1].pm;
-        int hot0 = p0 > MIX_CORE_PM, hot1 = p1 > MIX_CORE_PM, over = 0;
+        uint32_t q0 = gov_scale(&c->gov, 0, p0), q1 = gov_scale(&c->gov, 1, p1);   /* (at each core's measured
+                                                                                     * ratio: core/govern.h) */
+        int hot0 = q0 > MIX_CORE_PM, hot1 = q1 > MIX_CORE_PM, over = 0;
         if (m->over_hold) {           /* measured over: shed on the core the estimate finds dearer */
-            if (p1 > p0)
+            if (q1 > q0)
                 hot1 = 1;
             else
                 hot0 = 1;
@@ -501,7 +503,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->core_pm[1] = (uint16_t)(p1 > 65535u ? 65535u : p1);
         m->cores = 2;
     } else {
-        if (total > MIX_CORE_PM || m->over_hold)
+        if (gov_scale(&c->gov, 0, total) > MIX_CORE_PM || m->over_hold)
             m->over = (uint8_t)!vpool_shed(&c->vp);
         else
             m->over = 0;
