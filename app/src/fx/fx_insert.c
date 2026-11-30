@@ -2035,8 +2035,10 @@ uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0]
 uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
 {
     const fxi_state_t *s = ST(f);
-    if (f->type == FX_PHASER && !(s->ph.mix == 0.0f && s->ph.mixc == 0.0f))   /* the table's: 12 stages */
-        return COST_PM[stereo ? 1 : 0][FX_PHASER] * s->ph.ns / 12u;
+    if (f->type == FX_PHASER && !(s->ph.mix == 0.0f && s->ph.mixc == 0.0f))   /* the table's: 12 stages; the
+                                                                                 * rest a third (0.2.0's bench: 6
+                                                                                 * stages 0.62 x 12's) */
+        return COST_PM[stereo ? 1 : 0][FX_PHASER] * (s->ph.ns + 6u) / 18u;
     if (f->type == FX_EQ3)            /* about 4 a band on, either path */
         return (uint32_t)(s->eq.k.on[0] + s->eq.k.on[1] + s->eq.k.on[2]) * EQ_BAND_PM[stereo ? 1 : 0];
     if ((f->type == FX_DJFILTER && s->dj.vt == 0.0f && s->dj.v == 0.0f) ||

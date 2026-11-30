@@ -688,6 +688,28 @@ scanner, a bass pluck's onset window): the rest is per call. Unrolling by two ma
   `tests/target_budget.txt`: VA 6,044 (its four forms summed), WAVETABLE 3,616 (the still loops beside the moving
   ones), the control tick 1,156 (the engine values' check inline).
 
+**The 0.2.0 bench (2026-11-30, `build/device_bench_0.2.0.txt`, 763 items): no placeholders left.** `cost_tables.h` is
+`tools/calibrate.py build/device_bench_0.2.0.txt` (0.2.1): every engine, KIT models 0-45, the 32 punch-ins at their
+defaults and their tops, every insert; calibrate.py takes a measured row over its `HOST_KIT` / `HOST_PIN` /
+`HOST_FXI` placeholder and reported none left. The new items, per mille of a core (device, before the 10 % margin):
+
+| Item | device per mille |
+| --- | --- |
+| PHASER typical (6 stages) mono / stereo; dearest (12 stages, FDBK) mono / stereo | 24 / 46; 39 / 74 |
+| SAMPLER mono / stereo (typical and dearest alike) | 39 / 63 |
+| FUZZ / FOLD typical mono / stereo; dearest | 21 / 41; 24 / 48 |
+| TRANSIENT mono / stereo, typical .. dearest (CLIP on) | 14 .. 18 / 17 .. 27 |
+| GATE / TREM, any | 6-8 |
+| RING MOD, any | 9-12 |
+| KIT ANALOG / FM DRUM / MODAL, a voice (v4) | 20 (m26) .. 47; MODAL SHELL / TAUT / EDGE 63 / 60 / 56 |
+| punch-ins page 2 (the dearer of defaults and tops) | 38 (DUB THROW) .. 111 (RISER) |
+| mix empty / eight VA voices and the mix | 23.6 / 339 |
+
+Against the host x 2.5 placeholders: the six inserts read 0.13-0.34 x them, except SAMPLER at 1.27 x (its three
+biquads a frame cost the chip what the host's out-of-order core hides; the placeholder was x 1); the page-2 punch-ins
+0.44-0.51 x. PHASER's table row is its 12 stages; `fxi_cost_pm` takes (stages + 6) / 18 of it (the 6-stage row is
+0.62 x the 12-stage one). The 8 VA + mix row moved 427 -> 339 since 0.1.8 (0.1.9's round 3).
+
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
 
@@ -1066,8 +1088,8 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     "inserts", % of a core, defaults mono / stereo, dearest mono / stereo): PHASER 10.5 / 11.2, 18.8 / 21.5 (6 and 12
     stages: a recursive chain, the host's worst case; the device ran EQ3 / DJ FILTER's chains at 0.4-0.55 x the
     host); GATE 1.5 / 1.6, 1.6 / 2.1; FUZZ 2.8 / 5.5, 3.6 / 7.3; SAMPLER 3.1 / 5.0; TRANSIENT 1.0 / 1.5, 2.8 / 3.7;
-    RING 1.4. `CT_FXI_COST_PM` holds placeholders (calibrate.py HOST_FXI: x 2.5, PHASER and SAMPLER x 1) until a
-    device bench times their rows. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
+    RING 1.4. Their device figures (0.2.0's bench, § CPU budget) are in `CT_FXI_COST_PM` since 0.2.1: PHASER 24 /
+    46 per mille (74 at 12 stages stereo), SAMPLER 39 / 63, FUZZ 21 / 41, TRANSIENT 14-27, GATE ~7, RING ~10. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
     copy each); RAM and pool: none.
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
   ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for

@@ -35,7 +35,7 @@ FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE",
 # stereo) x HOST_FXI_X, until a device bench holds their rows ("fx NAME typ|max mono|st"); measured rows always win.
 # PHASER and SAMPLER are chains of recursive filters (each stage waits on the last), which the host runs dear: the
 # device ran EQ3's and DJ FILTER's at 0.4-0.55 x their host figure (0.1.8), so theirs take x HOST_FXI_CHAIN_X (still
-# about 2 x what that ratio says). PHASER's row is its 12 stages: fx_insert.c scales it by the stages in use
+# about 2 x what that ratio says). PHASER's row is its 12 stages: fx_insert.c scales it by (stages + 6) / 18
 HOST_FXI_X = 2.5
 HOST_FXI_CHAIN_X = 1.0
 HOST_FXI = {"PHASER": (18.82, 21.54), "GATE": (1.57, 2.07), "FUZZ": (3.62, 7.25), "SAMPLER": (3.07, 4.98),
