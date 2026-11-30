@@ -39,6 +39,93 @@ static int streq(const char *a, const char *b)
     return *a == *b;
 }
 
+/* the punch-in layer: the latch (FX held over 2 s), a tap to leave, OCT+ / OCT- the page, K1-K4 the values of the
+ * one held or touched last (into the project, live), the cells and LEDs */
+static void hold_fx(uint32_t for_ms)
+{
+    nav_time(&N, ms += 10);
+    press(B_FX);
+    nav_time(&N, ms += for_ms);
+    nav_frame(&N);
+    release(B_FX);
+}
+static void test_nav_punch(void)
+{
+    nav_cell_t c[4];
+    nav_leds_t l;
+    nav_pick_t pk;
+    uint32_t id;
+    N.stepmode = 0;
+    N.mode = NM_NONE;
+    /* 1.9 s: not latched (a press with nothing done: the FX page); 2.1 s: latched */
+    N.page = PAGE_SOUND;
+    hold_fx(1900u);
+    CHECK(!N.fx_latched && !nav_pin_layer(&N) && N.page == PAGE_FX);
+    N.page = PAGE_SOUND;              /* (the FX page would light FX itself) */
+    hold_fx(2100u);
+    CHECK(N.fx_latched && nav_pin_layer(&N) && !N.fx_held);
+    nav_leds(&N, &l);
+    CHECK((l.mid_btn >> B_FX & 1u) && !(l.btn >> B_FX & 1u) && !(l.dim_btn >> B_FX & 1u));
+    CHECK(l.btn >> B_OCTUP & 1u);     /* page 2 is up there */
+    /* latched: the keys play while held (hold-to-play), FX up */
+    nav_key(&N, W[0], 1, 100, ms += 10);
+    CHECK(F_core.mix.key_on == 1u << FXP_STUTTER && N.pin_sel == FXP_STUTTER);
+    nav_key(&N, W[0], 0, 0, ms += 10);
+    CHECK(F_core.mix.key_on == 0u);
+    /* the knobs: the one touched last (STUTTER): RATE one step on (1/8 -> 1/8T), a picklist (7 choices) */
+    nav_turn(&N, EN_K1, 1);
+    CHECK(F_prj.pin[FXP_STUTTER][0] == 3u && F_core.mix.pin.v[FXP_STUTTER][0] == 3);
+    nav_pick(&N, &pk);
+    CHECK(pk.n > 0u && streq(pk.title, "RATE") && streq(pk.item[pk.sel], "1/8T"));
+    nav_turn(&N, EN_K3, 5);           /* PITCH +5 */
+    CHECK(core_pin_raw(&F_core, FXP_STUTTER, 2) == 5 && F_prj.pin[FXP_STUTTER][2] == 17u);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "RATE") && streq(c[0].value, "1/8T") && streq(c[2].label, "PITCH")
+          && streq(c[2].value, "+5") && streq(c[3].label, "MIX") && c[3].used);
+    /* OCT+: page 2; white 1 is SCRATCH; its knobs; the latch keeps the page */
+    tapb(B_OCTUP);
+    CHECK(N.pin_page == 1u && N.fx_latched);
+    nav_leds(&N, &l);
+    CHECK((l.btn >> B_OCTDN & 1u) && !(l.btn >> B_OCTUP & 1u));
+    nav_key(&N, W[3], 1, 100, ms += 10);   /* white 4 on page 2: DUB THROW */
+    id = FXP_THROW;
+    CHECK(F_core.mix.key_on == 1u << id && N.pin_sel == id);
+    nav_turn(&N, EN_K2, -30);         /* FDBK 80 -> 50, while it is held */
+    CHECK(core_pin_raw(&F_core, id, 1) == 50 && F_core.mix.pin.v[id][1] == 50);
+    tapb(B_OCTDN);                    /* a page flip while held: its key still lets the right one go */
+    CHECK(N.pin_page == 0u);
+    nav_key(&N, W[3], 0, 0, ms += 10);
+    CHECK(F_core.mix.key_on == 0u);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "SEND") && streq(c[1].value, "50%"));
+    /* KILL LOW has 3 values: K4 shows nothing and turns nothing */
+    tapb(B_OCTUP);
+    nav_key(&N, W[7], 1, 100, ms += 10);
+    nav_key(&N, W[7], 0, 0, ms += 10);
+    CHECK(N.pin_sel == FXP_KILLLO);
+    nav_cells(&N, c);
+    CHECK(!c[3].used && c[0].used && streq(c[0].label, "FREQ"));
+    nav_turn(&N, EN_K4, 3);
+    CHECK(F_prj.pin[FXP_KILLLO][3] == 0u);
+    /* a tap of FX leaves the latch (and opens nothing) */
+    N.page = PAGE_SOUND;
+    hold_fx(150u);
+    CHECK(!N.fx_latched && !nav_pin_layer(&N) && N.page == PAGE_SOUND);
+    nav_leds(&N, &l);
+    CHECK(!(l.mid_btn >> B_FX & 1u));
+    /* latched again, then a long hold (over 2 s) keeps it latched; FX + ALGORITHM still the target */
+    hold_fx(2500u);
+    CHECK(N.fx_latched);
+    hold_fx(2500u);
+    CHECK(N.fx_latched);
+    nav_turn(&N, EN_ALGO, 2);
+    CHECK(F_prj.fx.pin_target == 2u);
+    nav_turn(&N, EN_ALGO, -2);
+    hold_fx(100u);
+    CHECK(!N.fx_latched);
+    project_pin_defaults(&F_prj);
+}
+
 void test_nav(void)
 {
     pattern_t *p;
@@ -368,4 +455,5 @@ void test_nav(void)
         CHECK(F_core.seq.live_w == (uint8_t)(w0 + 2u));
         CHECK(kit_trigs(fx_pat(), 0) == k0 && fx_pat()->nlock == nl && N.sound[0] == 0u);
     }
+    test_nav_punch();
 }

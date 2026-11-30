@@ -18,7 +18,8 @@
  *            TYPE in the first: fxi_control reads them), 2 free on the master (fxm_t holds them).
  *   SEND     fxd_t DELAY and fxr_t REVERB: one each, on the send buses, 100 % wet (the bus in, the return out).
  *   MASTER   fxm_t: its 2 insert slots, then a fixed EQ3, glue COMP and LIMITER (always last).
- *   PUNCH-IN fxp_t: 16 momentary FX on one shared capture buffer, engage / release, two depths each.
+ *   PUNCH-IN fxp_t: 32 momentary FX (two pages of 16) on one shared capture buffer, engage / release, up to 4
+ *            values each (fxp_sends: the three that play through the send buses)
  *
  * Memory (the pool on the device; docs/DESIGN.md § RAM and flash has the table):
  *   FXI_MEM_BYTES     512 B an insert slot (CHORUS's and TAPE's short lines; the other types use none)
@@ -200,43 +201,86 @@ float fxm_gr_db(const fxm_t *m);      /* the glue COMP's gain reduction now (dB,
 uint32_t fxm_cost_pm(const fxm_t *m);   /* its fixed chain and its two slots (stereo) */
 
 /* ---- PUNCH-IN / step FX --------------------------------------------------------------------------------------- */
-typedef enum {                        /* stored in step-FX lanes: append only */
-    FXP_STUTTER,                      /* a: 1/4 1/8 1/16 1/32, b: repeats fade */
-    FXP_TAPESTOP,                     /* a: time 1/8 .. 1 bar, b: curve */
-    FXP_SWEEPLP,                      /* a: sweep time, b: how low */
-    FXP_SWEEPHP,                      /* a: sweep time, b: how high */
-    FXP_CRUSH,                        /* a: bits, b: rate */
-    FXP_BRAKE,                        /* a: time 1/16 .. 1/2, b: darkening */
-    FXP_CHOP,                         /* a: 1/8 1/16 1/32, b: duty */
-    FXP_PITCHDROP,                    /* a: glide time, b: drop 1 .. 24 semitones */
-    FXP_FREEZE,                       /* a: 1/8 3/16 1/4, b: hold (repeats' level) */
-    FXP_REVERSE,                      /* a: 1/4 1/8 1/16, b: wet */
-    FXP_RADIO,                        /* a: band, b: drive */
-    FXP_PUMP,                         /* a: 1/4 1/8, b: depth */
-    FXP_OCTDOWN,                      /* a: level, b: tone */
-    FXP_WOBBLE,                       /* a: 1/2 .. 1/16, b: depth */
-    FXP_HALFTIME,                     /* a: 1/4 1/8 1/16, b: wet */
-    FXP_ROLL,                         /* a: start 1/4 1/8, b: build speed */
+typedef enum {                        /* stored in step-FX lanes and projects: append only. Page 1 (white 1-16): */
+    FXP_STUTTER,                      /* RATE (1/4 .. 1/32, triplets), DECAY, PITCH (st a repeat), MIX */
+    FXP_TAPESTOP,                     /* TIME (1/8 .. 1 bar), CURVE, DARK, MIX */
+    FXP_SWEEPLP,                      /* TIME, DEPTH (how low), RESO, MODE (ONCE LOOP BOUNCE) */
+    FXP_SWEEPHP,                      /* TIME, DEPTH (how high), RESO, MODE */
+    FXP_CRUSH,                        /* BITS, RATE, JITTER, MIX */
+    FXP_BRAKE,                        /* TIME (1/16 .. 1/2), DARK, WOW, MIX */
+    FXP_CHOP,                         /* RATE, DUTY, EDGE, DEPTH */
+    FXP_PITCHDROP,                    /* TIME (the glide), DROP (1 .. 24 st), CURVE, MIX */
+    FXP_FREEZE,                       /* SIZE, LEVEL (the loop's), DARKEN, DRY */
+    FXP_REVERSE,                      /* SIZE, SWELL, TONE, MIX */
+    FXP_RADIO,                        /* BAND, DRIVE, NOISE, MIX */
+    FXP_PUMP,                         /* RATE, SHAPE, OFFSET, DEPTH */
+    FXP_OCTDOWN,                      /* LEVEL, TONE, OCT (-1 -2), DRY */
+    FXP_WOBBLE,                       /* RATE, DEPTH, SHAPE (SINE TRI RANDOM), MIX */
+    FXP_HALFTIME,                     /* SIZE, SPEED (1/2 1/3 1/4), TONE, MIX */
+    FXP_ROLL,                         /* PATTRN (BUILD STEADY TRIPLT SWING RANDOM), START, RISE, FADE */
+    /* page 2 (FX + OCT+: white 1-16 again) */
+    FXP_SCRATCH,                      /* RATE, DEPTH, STYLE (BABY CHIRP TRANS), MIX: back and forth over the last audio */
+    FXP_BACKSPIN,                     /* TIME, SPEED, CURVE, MIX: the last audio spun back to a stop */
+    FXP_SPINUP,                       /* TIME, MODE (ENGAGE RELEAS), DARK, MIX: from a stop up to speed */
+    FXP_THROW,                        /* SEND, FDBK, TONE, TIME: DUB THROW, the target into the DELAY */
+    FXP_WASH,                         /* SEND, DECAY, DAMP, DRY: the target into the REVERB */
+    FXP_ECHOOUT,                      /* TAIL, THROW, SPACE, CUT: the dry cut, only the tails ring */
+    FXP_RISER,                        /* TIME, NOISE, PITCH, FILTER: a noise + filter + pitch build */
+    FXP_KILLLO,                       /* FREQ, DEPTH, RESO: the isolator's low kill */
+    FXP_KILLMID,                      /* LOW, HIGH, DEPTH: the mid kill */
+    FXP_KILLHI,                       /* FREQ, DEPTH, RESO: the high kill */
+    FXP_JET,                          /* RATE, DEPTH, FDBK, MIX: a flanger sweep */
+    FXP_VOWEL,                        /* RATE, RANGE, RESO, MIX: a formant sweep */
+    FXP_RING,                         /* FREQ, SWEEP, SHAPE, MIX: ring mod */
+    FXP_GRAIN,                        /* SIZE, SPREAD, PITCH (jitter), MIX: a granular smear */
+    FXP_OCTUP,                        /* LEVEL, TONE, OCT (+1 +2), DRY */
+    FXP_DOUBLE,                       /* SIZE, TONE, MIX: DOUBLE TIME, each chunk at double speed, in time */
     FXP_COUNT
 } fxp_id_t;
+#define FXP_PAGE 16u                  /* punch-ins a page of white keys */
 #define FXP_NAMES {"STUTTR", "TAPSTP", "SWP LP", "SWP HP", "CRUSH", "BRAKE", "CHOP", "PDROP", "FREEZE", "REVRSE", \
-                   "RADIO", "PUMP", "OCT DN", "WOBBLE", "HALF T", "ROLL"}
-extern const float FXP_DEF_A[FXP_COUNT], FXP_DEF_B[FXP_COUNT];   /* good first depths (0..1) */
+                   "RADIO", "PUMP", "OCT DN", "WOBBLE", "HALF T", "ROLL", "SCRTCH", "BKSPIN", "SPINUP", "THROW",   \
+                   "WASH", "ECHOUT", "RISER", "KILL L", "KILL M", "KILL H", "JET", "VOWEL", "RING", "GRAIN",       \
+                   "OCT UP", "DOUBLE"}
+/* Each punch-in's knobs (K1-K4 in the punch-in layer, docs/DESIGN.md § Punch-in and step FX): up to FXP_NPAR raw
+ * values in their tables' ranges (a span of 255 at most: stored as a byte, raw - min, in the project and in a
+ * step-FX entry). FXP_NP: how many a punch-in has (the rest are 0-name entries) */
+#define FXP_NPAR 4u
+extern const param_def_t FXP_PARAMS[FXP_COUNT][FXP_NPAR];
+extern const uint8_t FXP_NP[FXP_COUNT];
+void fxp_defaults(uint32_t id, uint8_t *v);   /* a punch-in's default bytes (FXP_NPAR) */
+/* a recorded entry of PATTERN_VERSION 2 (two depths, 0..255 each, the 16 of page 1) as this version's bytes */
+void fxp_from_v2(uint32_t id, uint32_t a, uint32_t b, uint8_t *v);
 #define FXP_CAP_FRAMES 8192u
 #define FXP_MEM_BYTES (FXP_CAP_FRAMES * 3u)
-#define FXP_STATE_WORDS 160u
+#define FXP_STATE_WORDS 258u
 typedef struct {
     uint8_t *cap;
     uint32_t capn;
     volatile uint32_t req_on, req_off;   /* the main loop's engage / release bits (the render applies them) */
-    float ra[FXP_COUNT], rb[FXP_COUNT];  /* the depths, as last set */
+    volatile uint32_t arm;            /* main loop: the punch-in layer is open (the capture keeps a pre-roll) */
+    uint32_t arm_lane;                /* render: frames the step-FX lane wants the pre-roll for (SCRATCH, BACKSPIN) */
+    int16_t v[FXP_COUNT][FXP_NPAR];   /* the raw values, as last set (whole knob steps) */
     uint32_t st[FXP_STATE_WORDS];
 } fxp_t;
+/* the send punch-ins' work for the mix (THROW, WASH, ECHO OUT): what the target adds into each send bus, what its
+ * dry keeps, what the buses' other input keeps, and the sends' values while they play (fxp_sends, a block) */
+typedef struct {
+    float thr[2], thr0[2];            /* the target into the DELAY, the REVERB bus: this block's end, its start */
+    float dry, dry0;                  /* the target's dry (ECHO OUT, WASH DRY): end, start */
+    float bus, bus0;                  /* the buses' other input (ECHO OUT on the MASTER: cut too) */
+    float wd, fdbk, lp;               /* the DELAY's FDBK and LP (raw 0..100) at weight wd (0: the project's) */
+    int32_t dtime;                    /* the DELAY's TIME while it plays (-1: the project's) */
+    float wr, decay, damp;            /* the REVERB's DECAY and DAMP (raw) at weight wr */
+} fxp_send_t;
 void fxp_init(fxp_t *p, void *mem, uint32_t bytes);
-void fxp_engage(fxp_t *p, uint32_t id, float a, float b);   /* main loop: start (a, b: 0..1) */
-void fxp_depth(fxp_t *p, uint32_t id, float a, float b);    /* main loop or render: new depths while it plays */
+/* main loop (or the render, for the lane): start, with its values (FXP_NPAR bytes, raw - min; NULL: as set) */
+void fxp_engage(fxp_t *p, uint32_t id, const uint8_t *v);
+void fxp_values(fxp_t *p, uint32_t id, const uint8_t *v);   /* all its values (bytes), live */
+void fxp_set(fxp_t *p, uint32_t id, uint32_t k, float raw); /* one value (raw), live: it ramps */
 void fxp_release(fxp_t *p, uint32_t id);
 void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float spstep);
+void fxp_sends(fxp_t *p, uint32_t n, float spstep, fxp_send_t *o);   /* render, a block (the mix's start) */
 void fxp_reset(fxp_t *p);
-uint32_t fxp_sounding(const fxp_t *p);   /* a bit per FX still sounding (fading out included) */
+uint32_t fxp_sounding(const fxp_t *p);   /* a bit per FX still sounding (fading out and tails included) */
 uint32_t fxp_cost_pm(const fxp_t *p);

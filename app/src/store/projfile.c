@@ -13,15 +13,19 @@ typedef char grv_prj_bank_last[offsetof(project_t, bank) + GROOVE_BANK_BYTES == 
 /* the biggest project fits a slot's region (store/flash_map.h): grow FMAP_PRJ_REGION when it no longer does */
 typedef char grv_prj_fits[sizeof(project_t) + JSTORE_HEAD <= FMAP_PRJ_REGION ? 1 : -1];
 
-/* the fields after fx sit together just before bank_len, in the order they came: version 5 lacks project_live_t,
+/* the fields after fx sit together just before bank_len, in the order they came: version 7 (and 6) lacks the
+ * punch-ins' values, version 5 project_live_t too,
  * version 4 project_perf_t too, version 3 project_lofi_t too, version 2 project_rec_t too. An older blob is the same
  * bytes up to the first field it lacks (its _AT), the rest that many bytes (its _GAP) earlier */
+#define V7_AT ((uint32_t)offsetof(project_t, pin))
 #define V5_AT ((uint32_t)offsetof(project_t, live))
 #define V4_AT ((uint32_t)offsetof(project_t, perf))
 #define V3_AT ((uint32_t)offsetof(project_t, lofi))
 #define V2_AT ((uint32_t)offsetof(project_t, rec))
 #define V_GAP(at) ((uint32_t)offsetof(project_t, bank_len) - (at))
-typedef char grv_prj_v5_gap[offsetof(project_t, bank_len) - offsetof(project_t, live)
+typedef char grv_prj_v7_gap[offsetof(project_t, bank_len) - offsetof(project_t, pin)
+                                    == PRJ_PINS * PRJ_PIN_VALS ? 1 : -1];
+typedef char grv_prj_v5_gap[offsetof(project_t, pin) - offsetof(project_t, live)
                                     == sizeof(project_live_t) * GROOVE_TRACKS ? 1 : -1];
 typedef char grv_prj_v4_gap[offsetof(project_t, live) - offsetof(project_t, perf) == sizeof(project_perf_t) ? 1 : -1];
 typedef char grv_prj_v3_gap[offsetof(project_t, perf) - offsetof(project_t, lofi) == sizeof(project_lofi_t) ? 1 : -1];
@@ -34,7 +38,8 @@ static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 /* where an older version's blob first lacks a field (this version's: sizeof, no gap); 0 another version */
 static uint32_t at_of(uint32_t v)
 {
-    return v == PROJECT_VERSION || v == 6u ? (uint32_t)offsetof(project_t, bank_len) : v == 5u ? V5_AT : v == 4u ? V4_AT
+    return v == PROJECT_VERSION ? (uint32_t)offsetof(project_t, bank_len) : v == 7u || v == 6u ? V7_AT
+           : v == 5u ? V5_AT : v == 4u ? V4_AT
            : v == 3u ? V3_AT : v == 2u ? V2_AT : 0u;
 }
 
@@ -96,11 +101,14 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
     }
     if (at <= V4_AT)                  /* version 2 to 4: no kit sound muted, MUTE TIMING NOW, KEY VEL ON at 127 */
         project_perf_defaults(p);
-    if (gap)                          /* version 2 to 5: every track's CHORD OFF and ARP OFF */
+    if (at <= V5_AT)                  /* version 2 to 5: every track's CHORD OFF and ARP OFF */
         project_live_defaults(p);
-    if (ver != PROJECT_VERSION) {     /* version 2 to 6: BEND RANGE 2 (its byte was spare: 0); every track's PITCH
+    if (gap)                          /* version 2 to 7: every punch-in's values at their defaults */
+        project_pin_defaults(p);
+    if (ver < 7u)                     /* version 2 to 6: BEND RANGE 2 (its byte was spare: 0); every track's PITCH
                                        * and FINE were spare ids (0: in tune) */
         p->bend = PROJECT_BEND_DEFAULT;
+    if (ver != PROJECT_VERSION) {
         p->version = PROJECT_VERSION;
         p->size = (uint16_t)(sizeof *p & 0xFFFFu);
     }

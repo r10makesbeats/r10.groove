@@ -65,7 +65,7 @@ typedef struct {                      /* the main box (what does not move by its
         nav_pick_t pick;
         struct { uint8_t mute, solo, fill, tm, wmute, wsolo, rsv[2]; } home;   /* w*: waiting; tm: MUTE AT */
         struct { char names[11][8]; uint16_t mute, solo, wmute, wsolo; uint8_t track, tm, rsv[2]; } sounds;
-        struct { char target[10]; uint8_t rec, writing; } punch;
+        struct { char target[10]; uint8_t rec, writing, page, latched, sel, cur; } punch;   /* sel: on this page */
         struct { uint8_t slot, action, cur, rsv; uint32_t used; } prj;
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
         struct { uint8_t left, beats, rsv[2]; } count;   /* the count-in: beats left (1: the last), of beats */
@@ -1112,15 +1112,20 @@ static void grv_page_count(const scr_main_t *m)
 static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
 {
     char t[4];
-    int32_t i, x;
+    int32_t i, x, pg = m->u.punch.page ? (int32_t)FXP_PAGE : 0;
     x = grv_text(10, 32, &FONT_XS, "PUNCH-IN", GC(MUTED));
+    x = grv_text(x + 6, 32, &FONT_XS, m->u.punch.page ? "2" : "1", GC(TEXT));
     x = grv_text(x + 6, 32, &FONT_XS, "TO", GC(MUTED));
     grv_text(x + 6, 32, &FONT_XS, m->u.punch.target, GC(GLOW));
+    if (m->u.punch.latched) {         /* the layer stays open with FX up (a tap of FX closes it) */
+        grv_rect(146, 31, 48, 14, GC(GLOW));
+        grv_text_c(146, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
+    }
     grv_rect(196, 31, 34, 14, GC(BLACK));             /* REC while playing: written to the step-FX lane */
     grv_text(201, 32, &FONT_XS, "REC", m->u.punch.writing ? GC(LAMPON) : GC(LAMPOFF));
     for (i = 0; i < 16; i++) {
         int32_t kx = 8 + i * 14;
-        grv_int(t, i + 1, 1);
+        grv_int(t, i + 1, 1);         /* (the key's place: its page is in the title) */
         if (l->hits >> i & 1u) {
             grv_rect(kx, 48, 12, 26, GC(GLOW));
             grv_text_c(kx, 12, 56, &FONT_XS, t, GC(BLACK));
@@ -1128,12 +1133,16 @@ static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
             grv_outline(kx, 48, 12, 26, GC(CAP));
             grv_text_c(kx, 12, 56, &FONT_XS, t, GC(TEXT));
         }
+        if (i == m->u.punch.sel)      /* the one K1-K4 edit */
+            grv_rect(kx, 76, 12, 2, GC(TEXT));
     }
     for (i = 0; i < 16; i++) {
         int32_t lx = 8 + (i & 3) * 56, y = 80 + (i >> 2) * 12;
         grv_int(t, i + 1, 1);
         lx = grv_text(lx, y, &FONT_XS, t, GC(MUTED));
-        grv_text(lx + 4, y, &FONT_XS, GRV_FXP[i], l->hits >> i & 1u ? GC(GLOW) : GC(TEXT));
+        lx = grv_text(lx + 4, y, &FONT_XS, GRV_FXP[pg + i], l->hits >> i & 1u ? GC(GLOW) : GC(TEXT));
+        if (i == m->u.punch.sel)
+            grv_rect(lx - text_w(&FONT_XS, GRV_FXP[pg + i]), y + 10, text_w(&FONT_XS, GRV_FXP[pg + i]), 2, GC(TEXT));
     }
 }
 

@@ -1,0 +1,57 @@
+# The punch-in layer latched (FX held over 2 s), page 2 (OCT+), punch-ins recorded with their knobs turned, then
+# played back from the step-FX lane while the layer stays open; a tap of FX closes it (120 BPM: 2 s a pass)
+wait 600
+tap PLAY
+press FX
+wait 1900
+expect latched 0
+wait 300
+expect latched 1
+release FX
+wait 30
+expect latched 1
+# STUTTER touched: K1 RATE to 1/16 (2 detents), K2 DECAY up; then REC on and played into the lane
+tapkey w0
+expect pinsel 0
+spin K1 2
+spin K2 20
+tap REC
+wait 30
+key w0 down
+wait 300
+expect pin 1
+key w0 up
+wait 200
+# page 2: white 6 is ECHO OUT, white 15 OCT UP (touched, recorded too; its K1 LEVEL turned down, then held)
+tap OCT+
+expect pinpage 1
+key w5 down
+wait 300
+expect pin 2097152
+key w5 up
+wait 150
+tapkey w14
+expect pinsel 30
+spin K1 -20
+wait 200
+key w14 down
+wait 300
+key w14 up
+tap REC
+wait 30
+expect sfx >2
+expect lane_hits 0
+expect latched 1
+wav lane.wav
+wait 2100
+wavstop
+expect lane_hits >2
+expect drops 0
+# the latch keeps the page; a tap of FX closes it
+expect pinpage 1
+tap FX
+wait 30
+expect latched 0
+expect page 0
+tap PLAY
+wait 30

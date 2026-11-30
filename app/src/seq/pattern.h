@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 2u            /* 2: the step-FX lane */
+#define PATTERN_VERSION 3u            /* 3: a step-FX entry's 4 values; 2: the step-FX lane */
 
 /* step flags */
 #define SF_TRIG 0x01u
@@ -71,7 +71,7 @@ typedef struct {
 typedef struct {
     uint8_t id;                       /* the punch-in (fx/fx.h fxp_id_t) + 1; 0: none */
     uint8_t len;                      /* how long it stays engaged, 1/4 steps (1..255) */
-    uint8_t a, b;                     /* its two depths, 0..255 (0..1) */
+    uint8_t v[4];                     /* its values as recorded (fx/fx.h FXP_PARAMS: raw - min) */
 } sfx_t;
 
 typedef struct {

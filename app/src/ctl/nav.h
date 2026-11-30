@@ -27,8 +27,12 @@
  *   SEL + PRESETS  browse the track's presets (factory, then user), each turn loads one (a KIT: whole kits)
  *   SEL + SAVE   save the track's sound (a KIT: the kit) as a user preset (NM_NAME): K1 the letter's place, K2 the
  *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode
- *   FX held      the 16 white keys are the punch-ins (held: engaged; REC on and playing: into the step-FX lane),
- *                ALGORITHM the target (MASTER, track 1-8), black 7 clears the step-FX lane. A tap of FX: the FX page
+ *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
+ *                the step-FX lane), OCT+ / OCT- their page (1: STUTTER .. ROLL, 2: SCRATCH .. DOUBLE TIME), K1-K4
+ *                the values of the one held or touched last (saved with the project), ALGORITHM the target
+ *                (MASTER, track 1-8), black 7 clears the step-FX lane. Held over 2 s (NAV_LATCH_MS): the layer
+ *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
+ *                held), a tap of FX closes it. A tap of FX (not latched): the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
  *   ARP page     CHORD (NOTE 1-4), ARP (ARP RATE): the held or selected step's; LIVE CHORD (CHORD VOICING INVERT
  *                ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's, for play mode's keys
@@ -129,13 +133,22 @@ typedef struct {
     /* FX (slice 5B) */
     uint8_t fx_held, fx_used;         /* FX is down; a key or a turn made it the punch-in layer, not a tap */
     uint16_t pin_keys;                /* the white keys holding a punch-in (each lets its own go) */
+    uint8_t fx_latched;               /* the punch-in layer stays open with FX up (FX held over NAV_LATCH_MS) */
+    uint8_t fx_was_latched;           /* FX went down while latched: a short press closes the latch */
+    uint8_t pin_page, pin_sel;        /* the white keys' page of punch-ins (0, 1); the one the knobs edit */
+    uint8_t key_pin[16];              /* the punch-in each white key engaged (a page flip keeps its release) */
+    uint32_t ms, fx_down_ms;          /* nav_time's clock; when FX went down */
     uint8_t pick_left;                /* frames the picklist stays up */
     uint8_t pick_grouped;             /* NAV_PICK_*: an insert's TYPE or the ENGINE (grouped), else plain */
     int16_t pick_val;
     const param_def_t *pick_def;
 } nav_t;
 
+#define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer */
+
 void nav_init(nav_t *n, core_t *c);
+void nav_time(nav_t *n, uint32_t ms); /* the clock (ms), before nav_buttons: the latch's timing */
+int nav_pin_layer(const nav_t *n);    /* the punch-in layer is open (FX held, or latched) */
 void nav_buttons(nav_t *n, uint32_t held);
 void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms);
 void nav_turn(nav_t *n, uint32_t enc, int32_t det);

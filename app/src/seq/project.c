@@ -240,6 +240,7 @@ void project_defaults(project_t *p)
     project_rec_defaults(p);
     project_perf_defaults(p);
     project_live_defaults(p);
+    project_pin_defaults(p);
     p->seed = 0x2F6B1D35u;
     for (t = 0; t < GROOVE_TRACKS; t++)   /* no kit slot taken before any engine is set */
         p->trk[t].kit = KIT_NONE;
@@ -278,6 +279,15 @@ void project_perf_defaults(project_t *p)
     p->perf.key_vel = KV_ON;
     p->perf.key_lvl = KEY_LVL_DEFAULT;
     p->perf.rsv = 0;
+}
+
+typedef char grv_prj_pins[PRJ_PINS == FXP_COUNT && PRJ_PIN_VALS == FXP_NPAR ? 1 : -1];
+
+void project_pin_defaults(project_t *p)
+{
+    uint32_t i;
+    for (i = 0; i < PRJ_PINS; i++)
+        fxp_defaults(i, p->pin[i]);
 }
 
 void project_live_defaults(project_t *p)
@@ -389,6 +399,10 @@ void project_clamp(project_t *p)
 {
     uint32_t t, s, id;
     clamp_fx(p);
+    for (t = 0; t < PRJ_PINS; t++)    /* a punch-in value past its range: its default */
+        for (s = 0; s < PRJ_PIN_VALS; s++)
+            if ((int32_t)p->pin[t][s] > FXP_PARAMS[t][s].max - FXP_PARAMS[t][s].min)
+                p->pin[t][s] = (uint8_t)(FXP_PARAMS[t][s].def - FXP_PARAMS[t][s].min);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         param_sel_t sel = project_sel(p, t, 0);
         for (id = 0; id < PID_TRACK_COUNT; id++) {

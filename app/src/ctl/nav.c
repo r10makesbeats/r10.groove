@@ -664,6 +664,21 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
         mode_cells(n, out);
         return;
     }
+    if (nav_pin_layer(n)) {           /* the punch-in held or touched last: its values */
+        uint32_t id = n->pin_sel < FXP_COUNT ? n->pin_sel : 0u;
+        for (k = 0; k < 4u; k++) {
+            const param_def_t *d = &FXP_PARAMS[id][k];
+            int32_t x = core_pin_raw(n->c, id, k);
+            if (k >= FXP_NP[id]) {
+                cell(&out[k], "", "", 0);
+                continue;
+            }
+            params_format(d, x, v);
+            cell(&out[k], d->name, v, 1);
+            out[k].unit = unit_of(d, x);
+        }
+        return;
+    }
     for (k = 0; k < 4u; k++) {
         nav_slot_t s = nav_slot(n, k);
         nav_cell_t *c = &out[k];
@@ -1051,6 +1066,25 @@ static void pick_pattern(nav_t *n, int32_t det)
     n->held = 0;
 }
 
+void nav_time(nav_t *n, uint32_t ms) { n->ms = ms; }
+int nav_pin_layer(const nav_t *n) { return n->fx_held || n->fx_latched; }
+
+/* K1-K4 in the punch-in layer: the values of the punch-in held or touched last (the project's, live) */
+static void turn_pin(nav_t *n, uint32_t k, int32_t det)
+{
+    uint32_t id = n->pin_sel < FXP_COUNT ? n->pin_sel : 0u;
+    const param_def_t *d;
+    int32_t v;
+    if (k >= FXP_NP[id])
+        return;
+    d = &FXP_PARAMS[id][k];
+    v = params_step(d, core_pin_raw(n->c, id, k), det);
+    core_pin_value(n->c, id, k, v);
+    n->fx_used = 1;
+    n->dirty = 1;
+    pick_show(n, d, v, 0);
+}
+
 void nav_turn(nav_t *n, uint32_t enc, int32_t det)
 {
     nav_slot_t s;
@@ -1064,7 +1098,11 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         browse(n, det);
         return;
     }
-    if (enc == EN_ALGO && n->fx_held) {   /* FX + ALGORITHM: the punch-ins' target */
+    if (nav_pin_layer(n) && enc >= EN_K1 && enc <= EN_K4) {
+        turn_pin(n, enc - EN_K1, det);
+        return;
+    }
+    if (enc == EN_ALGO && nav_pin_layer(n)) {   /* FX + ALGORITHM: the punch-ins' target */
         project_t *P = n->c->prj;
         char t[10];
         P->fx.pin_target = (uint8_t)clampi(P->fx.pin_target + det, 0, GROOVE_TRACKS);
@@ -1139,6 +1177,8 @@ void nav_buttons(nav_t *n, uint32_t held)
             if (b == B_FX) {          /* held: the punch-in layer; a tap (released unused): the FX page */
                 n->fx_held = 1;
                 n->fx_used = 0;
+                n->fx_down_ms = n->ms;
+                n->fx_was_latched = n->fx_latched;
                 if (n->mode)
                     n->mode = NM_NONE;
             }
@@ -1173,6 +1213,11 @@ void nav_buttons(nav_t *n, uint32_t held)
             case B_OCTDN:
             case B_OCTUP: {
                 int32_t d = b == B_OCTUP ? 1 : -1;
+                if (nav_pin_layer(n)) {   /* the punch-ins' page: OCT+ the second 16, OCT- back */
+                    n->pin_page = b == B_OCTUP ? 1u : 0u;
+                    n->fx_used = 1;
+                    break;
+                }
                 if (nav_home(n)) {    /* HOME + OCT+: the kit's SOUNDS page; OCT-: back */
                     n->home_page = b == B_OCTUP ? NH_SOUNDS : NH_HOME;
                     if (n->home_page == NH_SOUNDS && nav_sounds_track(n) < 0)
@@ -1200,8 +1245,19 @@ void nav_buttons(nav_t *n, uint32_t held)
         if ((up >> b & 1u) && b == B_SAVE && !n->save_used)
             save_tap(n);              /* a tap of SAVE (not a SAVE + turn) */
         if ((up >> b & 1u) && b == B_FX) {
+            uint32_t held_ms = n->ms - n->fx_down_ms;
             n->fx_held = 0;
-            if (!n->fx_used) {
+            if (n->fx_was_latched) {  /* latched: a tap (any press under NAV_LATCH_MS) closes it */
+                n->fx_was_latched = 0;
+                if (held_ms <= NAV_LATCH_MS) {
+                    n->fx_latched = 0;
+                    say(n, "PUNCH-IN", "CLOSED");
+                }
+            } else if (n->fx_latched || held_ms > NAV_LATCH_MS) {   /* held over 2 s: it stays open */
+                if (!n->fx_latched)
+                    say(n, "PUNCH-IN", "LATCHED");
+                n->fx_latched = 1;
+            } else if (!n->fx_used) {
                 if (n->page == PAGE_FX)
                     n->bank[PAGE_FX] = (uint8_t)((n->bank[PAGE_FX] + 1u) % 9u);
                 else
@@ -1436,6 +1492,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     core_t *c = n->c;
     if (key >= 27u)
         return;
+    n->ms = ms;
     if (down) {
         n->keys |= 1u << key;
         n->key_chord[key][0] = GROOVE_NOTE_NONE;   /* (play_live fills it) */
@@ -1443,15 +1500,20 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         if (c->prj->perf.key_vel == KV_FIXED)   /* KEY VEL FIXED: every key at LEVEL (MIDI in keeps its own) */
             n->key_vel[key] = c->prj->perf.key_lvl;
         n->undo_armed = 1;
-        if (n->fx_held) {             /* the punch-in layer */
+        if (nav_pin_layer(n)) {       /* the punch-in layer */
             n->fx_used = 1;
             if (w >= 0) {
+                uint32_t id = (uint32_t)w + (n->pin_page ? FXP_PAGE : 0u);
                 if (n->rec && c->seq.tp.playing) {
                     mark(n);
                     n->dirty = 1;
                 }
+                if (n->pin_keys >> w & 1u)   /* (held already: let the old one go first) */
+                    core_punch(c, n->key_pin[w], 0, n->rec);
                 n->pin_keys |= (uint16_t)(1u << w);
-                core_punch(c, (uint32_t)w, 1, n->rec);
+                n->key_pin[w] = (uint8_t)id;
+                n->pin_sel = (uint8_t)id;
+                core_punch(c, id, 1, n->rec);
             } else if (bk == HK_CLEAR) {
                 mark(n);
                 core_sfx_clear(c);
@@ -1508,7 +1570,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     n->keys &= ~(1u << key);
     if (w >= 0 && (n->pin_keys >> w & 1u)) {   /* a punch-in let go (FX itself may be up by now) */
         n->pin_keys &= (uint16_t)~(1u << w);
-        core_punch(c, (uint32_t)w, 0, n->rec);
+        core_punch(c, n->key_pin[w], 0, n->rec);
         return;
     }
     if (n->aud_keys >> key & 1u) {    /* a step entry audition let go (HOME or SEQ may have changed since) */
@@ -1516,7 +1578,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         core_live(c, n->key_track[key], n->key_sound[key], n->key_note[key], 0);
         return;
     }
-    if (n->fx_held)
+    if (nav_pin_layer(n))
         return;
     if (n->stepmode && w >= 0 && (n->held >> w & 1u)) {
         uint32_t step = n->steppage * GROOVE_PAGE_STEPS + (uint32_t)w;
@@ -1556,6 +1618,11 @@ void nav_frame(nav_t *n)
     n->tick++;
     if (n->pick_left)
         n->pick_left--;
+    if (n->fx_held && !n->fx_latched && !n->fx_was_latched && n->ms - n->fx_down_ms > NAV_LATCH_MS) {
+        n->fx_latched = 1;            /* (shown as soon as it latches, FX still down) */
+        say(n, "PUNCH-IN", "LATCHED");
+    }
+    c->mix.pin.arm = (uint32_t)nav_pin_layer(n);   /* the capture's pre-roll while the layer is open */
     core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
     core_poll(c);
     if (c->seq.arec_r != c->seq.arec_w) {   /* the live arp's notes heard while recording: into the steps */
@@ -1615,6 +1682,8 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
     o->btn |= 1u << PAGE_BTN[n->page];
     if (n->fx_held)
         o->btn |= 1u << B_FX;
+    else if (n->fx_latched)
+        o->mid_btn |= 1u << B_FX;    /* latched: the middle level */
     if (nav_home(n))
         o->btn |= 1u << B_HOME;
     if (nav_home(n))                  /* HOME: OCT+ to the SOUNDS page, OCT- back */
@@ -1624,6 +1693,7 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
     if (!nav_home(n) && (n->stepmode ? n->steppage + 1u < pages_of(n) : n->oct > 0))
         o->btn |= 1u << B_OCTUP;
     o->dim_btn = ((1u << NB) - 1u) & ~o->btn & ~(o->btn & LED_PLAY_GREEN ? 1u << B_PLAY : 0u);
+    o->dim_btn &= ~o->mid_btn;
     if (nav_home(n) && n->home_page == NH_SOUNDS) {   /* a kit's sounds: playing lit, muted dim; solos lit */
         int t = nav_sounds_track(n);
         if (t >= 0) {
@@ -1642,8 +1712,11 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             o->keys |= 1u << BLACK[HK_FILL];
         return;
     }
-    if (n->fx_held) {                 /* the punch-in layer: the ones sounding bright, the others dim */
-        uint32_t on = fxp_sounding(&c->mix.pin) | c->mix.key_on;
+    if (nav_pin_layer(n)) {           /* the punch-in layer: the page's ones sounding bright, the others dim */
+        uint32_t on = (fxp_sounding(&c->mix.pin) | c->mix.key_on) >> (n->pin_page ? FXP_PAGE : 0u);
+        o->btn &= ~(1u << B_OCTDN | 1u << B_OCTUP);
+        o->btn |= 1u << (n->pin_page ? B_OCTDN : B_OCTUP);   /* where the other page is */
+        o->dim_btn &= ~(1u << (n->pin_page ? B_OCTDN : B_OCTUP));
         for (i = 0; i < 16u; i++) {
             if (on >> i & 1u)
                 o->keys |= 1u << WHITE[i];

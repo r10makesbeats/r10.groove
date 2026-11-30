@@ -608,6 +608,31 @@ static double post_pct(uint32_t engine, const param_def_t *tab, uint32_t n, uint
     return best(run_post) / BLOCKS / fe * ANALOG_DEVICE_PCT;
 }
 
+/* a punch-in alone on noise, a block's time (its defaults, or every value at its top) */
+static fxp_t pin_b;
+static uint8_t pin_cap[FXP_MEM_BYTES];
+static uint32_t pin_id, pin_max;
+static void run_pin(void)
+{
+    uint8_t v[FXP_NPAR];
+    uint32_t b, i, s = 1u;
+    fxp_init(&pin_b, pin_cap, sizeof pin_cap);
+    fxp_defaults(pin_id, v);
+    for (i = 0; pin_max && i < FXP_NPAR; i++)
+        v[i] = (uint8_t)(FXP_PARAMS[pin_id][i].max - FXP_PARAMS[pin_id][i].min);
+    pin_b.arm = 1u;
+    for (b = 0; b < BLOCKS; b++) {
+        if (b == 16u)
+            fxp_engage(&pin_b, pin_id, v);
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            s = s * 1664525u + 1013904223u;
+            L[i] = (float)(int32_t)s * (0.3f / 2147483648.0f);
+            R[i] = -L[i];
+        }
+        fxp_process(&pin_b, L, R, GROOVE_BLOCK, 5500.0f);
+    }
+}
+
 int main(void)
 {
     static const struct { const char *name; void (*fn)(void), (*again)(void); } S[] = {
@@ -706,6 +731,18 @@ int main(void)
         for (kit_model = 0; kit_model < DRUM_COUNT; kit_model++)
             printf("  kit %2u %-7s %5.2f / %5.2f %%   (pool, 4 struck: %5.2f)\n", (unsigned)kit_model,
                    DRUM_NAMES[kit_model], eng[kit_model], eng[kit_model] + ch, full[kit_model]);
+    }
+    {   /* the punch-ins (fx/fx_punch.c), one sounding: tools/calibrate.py's placeholders until a device bench */
+        static const char *const PN[FXP_COUNT] = FXP_NAMES;
+        printf("punch-ins: %% of a core while one sounds (defaults / every value at its top), host\n");
+        for (pin_id = 0; pin_id < FXP_COUNT; pin_id++) {
+            double d, x;
+            pin_max = 0;
+            d = best(run_pin) / BLOCKS / fe * ANALOG_DEVICE_PCT;
+            pin_max = 1;
+            x = best(run_pin) / BLOCKS / fe * ANALOG_DEVICE_PCT;
+            printf("  pin %2u %-7s %5.2f / %5.2f %%\n", (unsigned)pin_id, PN[pin_id], d, x);
+        }
     }
     {   /* the lo-fi rate: each voice at 22 and 11 kHz (CLEAN; GRIT on the VA), its cost against the full rate's */
         static const struct { const char *name; void (*fn)(void), (*again)(void); } R[] = {

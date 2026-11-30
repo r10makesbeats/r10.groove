@@ -505,6 +505,7 @@ static void input(void)
             (void)plat_enc((int)k);
         return;
     }
+    nav_time(&nav, plat_ms());
     nav_buttons(&nav, plat_buttons());   /* buttons first: HOME and SAVE change what keys and knobs do */
     touch_poll();                        /* the keys' presses and velocities */
     keys = touch_keys();
@@ -671,13 +672,19 @@ static void grv_view_main(screen_view_t *v)
         grv_fx_at = 0;
     else if (!grv_fx_at)
         grv_fx_at = plat_ms() | 1u;
-    /* the punch-in layer: once FX is used or held a moment (a tap of FX is the FX page: no flash of the overlay) */
-    if (nav.fx_held && (nav.fx_used || plat_ms() - grv_fx_at >= 200u)) {
+    /* the punch-in layer: latched, or once FX is used or held a moment (a tap of FX is the FX page: no flash of the
+     * overlay) */
+    if (nav.fx_latched || (nav.fx_held && (nav.fx_used || plat_ms() - grv_fx_at >= 200u))) {
+        uint32_t pg = nav.pin_page ? FXP_PAGE : 0u;
         m->kind = GRV_MK_PUNCH;
         nav_target_text(&nav, m->u.punch.target);
         m->u.punch.rec = nav.rec;
         m->u.punch.writing = nav.rec && core.seq.tp.playing;
-        l->hits = (uint16_t)(fxp_sounding(&core.mix.pin) | core.mix.key_on);
+        m->u.punch.page = nav.pin_page;
+        m->u.punch.latched = nav.fx_latched;
+        m->u.punch.sel = nav.pin_sel >= pg && nav.pin_sel < pg + FXP_PAGE ? (uint8_t)(nav.pin_sel - pg) : 0xFFu;
+        m->u.punch.cur = nav.pin_sel;
+        l->hits = (uint16_t)((fxp_sounding(&core.mix.pin) | core.mix.key_on) >> pg);
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
         return;
@@ -1394,6 +1401,16 @@ int app_expect(const char *what, int *got)
         *got = prj.fx.pin_target;
     else if (!strcmp(what, "sfx"))           /* step-FX entries in the playing pattern */
         *got = (int)pattern_sfx_count(p);
+    else if (!strcmp(what, "latched"))       /* the punch-in layer is latched open */
+        *got = nav.fx_latched;
+    else if (!strcmp(what, "pinpage"))       /* the punch-ins' page on the white keys (0, 1) */
+        *got = nav.pin_page;
+    else if (!strcmp(what, "pinsel"))        /* the punch-in the knobs edit */
+        *got = nav.pin_sel;
+    else if (!strncmp(what, "sfxid", 5) && what[5])   /* step N's step-FX entry: its punch-in + 1 (0 none) */
+        *got = p->sfx[((uint32_t)atoi(what + 5) - 1u) & 63u].id;
+    else if (!strncmp(what, "sfxk2", 5) && what[5])   /* .. its second value (K2), as stored (raw - min) */
+        *got = p->sfx[((uint32_t)atoi(what + 5) - 1u) & 63u].v[1];
     else if (!strcmp(what, "lane_hits"))     /* punch-ins the step-FX lane played */
         *got = (int)core.mix.lane_hits;
     else if (!strcmp(what, "meterreset")) {  /* (always 0) the mix's meters start over */

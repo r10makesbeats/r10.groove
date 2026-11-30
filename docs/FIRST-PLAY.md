@@ -150,13 +150,47 @@ one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds th
 
 ## Punch-in FX (hold FX)
 
-While FX is held the 16 white keys are momentary effects, on while held: 1 STUTTER, 2 TAPE STOP, 3 SWEEP LP,
+While FX is held the 16 white keys are momentary effects, on while held. Page 1: 1 STUTTER, 2 TAPE STOP, 3 SWEEP LP,
 4 SWEEP HP, 5 BITCRUSH, 6 VINYL BRAKE, 7 GATE CHOP, 8 PITCH DROP, 9 ECHO FREEZE, 10 REVERSE, 11 LOFI RADIO,
-12 SIDECHAIN PUMP, 13 OCTAVE DOWN, 14 WOBBLE, 15 HALF TIME, 16 ROLL. FX + ALGORITHM picks where they play (MASTER or
-a track). With REC on while playing, they are written into the pattern's step-FX lane; FX + black 7 clears it.
-While FX is held the screen shows the 16 effects on their keys, the ones sounding in green, and the target.
+12 SIDECHAIN PUMP, 13 OCTAVE DOWN, 14 WOBBLE, 15 HALF TIME, 16 ROLL. **OCT+** flips the keys to page 2 (**OCT-**
+back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISER, 8 KILL LOW, 9 KILL MID, 10 KILL HIGH,
+11 JET, 12 VOWEL, 13 RING, 14 GRAIN, 15 OCTAVE UP, 16 DOUBLE TIME. The lit OCT button points to the other page.
 
-![FX held: the punch-ins](img/overlay-punch.png)
+- **Latch**: hold FX for more than 2 seconds and the layer stays open after you let go (the screen says LATCHED, the FX
+  button glows at half brightness). The keys still play only while held, so one hand plays them and the other turns
+  the knobs. A tap of FX closes it. A quick tap of FX without the latch still opens the FX page.
+- **Knobs**: K1-K4 set the values of the punch-in held, or the one touched last (its keys' bar and its name are
+  underlined; the knob strip shows its 4 values). Turn them while it plays: it follows smoothly. The values are kept
+  per effect and saved with the project. Choices of more than 3 (STUTTER's RATE, ROLL's PATTRN ...) show a list.
+- FX + ALGORITHM picks where they play (MASTER or a track). With REC on while playing, they are written into the
+  pattern's step-FX lane with the values they had (turning the knobs later does not change what was recorded);
+  FX + black 7 clears the lane.
+- SCRATCH and BACKSPIN work on what just played: they reach back about a third of a second, so open the layer (or
+  latch it) a moment before. DUB THROW and WASH send the target into the delay / reverb with the feedback (or decay)
+  up while held; the tail rings out after. ECHO OUT throws the moment into the echoes and cuts the dry: only the
+  tails go on. SPIN-UP's MODE RELEAS holds the record stopped while the key is down and spins it up when you let go.
+
+| Page 1 | K1 | K2 | K3 | K4 | Page 2 | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| STUTTER | RATE | DECAY | PITCH | MIX | SCRATCH | RATE | DEPTH | STYLE | MIX |
+| TAPE STOP | TIME | CURVE | DARK | MIX | BACKSPIN | TIME | SPEED | CURVE | MIX |
+| SWEEP LP | TIME | DEPTH | RESO | MODE | SPIN-UP | TIME | MODE | DARK | MIX |
+| SWEEP HP | TIME | DEPTH | RESO | MODE | DUB THROW | SEND | FDBK | TONE | TIME |
+| BITCRUSH | BITS | RATE | JITTER | MIX | WASH | SEND | DECAY | DAMP | DRY |
+| VINYL BRAKE | TIME | DARK | WOW | MIX | ECHO OUT | TAIL | THROW | SPACE | CUT |
+| GATE CHOP | RATE | DUTY | EDGE | DEPTH | RISER | TIME | NOISE | PITCH | FILTER |
+| PITCH DROP | TIME | DROP | CURVE | MIX | KILL LOW | FREQ | DEPTH | RESO | |
+| ECHO FREEZE | SIZE | LEVEL | DARKEN | DRY | KILL MID | LOW | HIGH | DEPTH | |
+| REVERSE | SIZE | SWELL | TONE | MIX | KILL HIGH | FREQ | DEPTH | RESO | |
+| LOFI RADIO | BAND | DRIVE | NOISE | MIX | JET | RATE | DEPTH | FDBK | MIX |
+| SIDECHAIN PUMP | RATE | SHAPE | OFFSET | DEPTH | VOWEL | RATE | RANGE | RESO | MIX |
+| OCTAVE DOWN | LEVEL | TONE | OCT | DRY | RING | FREQ | SWEEP | SHAPE | MIX |
+| WOBBLE | RATE | DEPTH | SHAPE | MIX | GRAIN | SIZE | SPREAD | PITCH | MIX |
+| HALF TIME | SIZE | SPEED | TONE | MIX | OCTAVE UP | LEVEL | TONE | OCT | DRY |
+| ROLL | PATTRN | START | RISE | FADE | DOUBLE TIME | SIZE | TONE | MIX | |
+
+![The punch-in layer, latched: page 1](img/overlay-punch.png)
+![Page 2 (OCT+)](img/overlay-punch2.png)
 
 ## Save and presets
 

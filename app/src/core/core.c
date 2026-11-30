@@ -345,20 +345,20 @@ void core_sfx_clear(core_t *c)
 
 void core_punch(core_t *c, uint32_t id, int on, int rec)
 {
-    uint32_t bit = 1u << id;
+    uint32_t bit = 1u << id, k;
     if (id >= FXP_COUNT)
         return;
     if (on) {
         c->mix.key_on |= bit;
-        fxp_engage(&c->mix.pin, id, FXP_DEF_A[id], FXP_DEF_B[id]);
+        fxp_engage(&c->mix.pin, id, c->prj->pin[id]);   /* (the project's values: the knobs') */
         c->sfx_at[id] = 0xFF;
-        if (rec && c->seq.tp.playing && !c->seq.counting) {   /* into the lane: the depths, its length when let go */
+        if (rec && c->seq.tp.playing && !c->seq.counting) {   /* into the lane: the values, its length when let go */
             uint32_t st = sfx_pos(c);
             sfx_t *e = &core_pat(c)->sfx[st];
             e->id = 0;                /* (the render reads id last: a half-written entry never plays) */
             e->len = SFX_LEN_UNIT;
-            e->a = (uint8_t)(FXP_DEF_A[id] * 255.0f + 0.5f);
-            e->b = (uint8_t)(FXP_DEF_B[id] * 255.0f + 0.5f);
+            for (k = 0; k < FXP_NPAR; k++)
+                e->v[k] = c->prj->pin[id][k];
             e->id = (uint8_t)(id + 1u);
             c->sfx_at[id] = (uint8_t)st;
             c->sfx_t0[id] = c->seq.frames;
@@ -372,10 +372,31 @@ void core_punch(core_t *c, uint32_t id, int on, int rec)
         float spp = seq_spp(&c->seq);
         uint32_t q = (uint32_t)((float)(c->seq.frames - c->sfx_t0[id]) * (float)SFX_LEN_UNIT / fm_maxf(spp, 1.0f)
                                 + 0.5f);
-        if (e->id == id + 1u)
+        if (e->id == id + 1u) {       /* its length, and the values it ended on (a knob turned while held) */
             e->len = (uint8_t)(q < 1u ? 1u : q > 255u ? 255u : q);
+            for (k = 0; k < FXP_NPAR; k++)
+                e->v[k] = c->prj->pin[id][k];
+        }
         c->sfx_at[id] = 0xFF;
     }
+}
+
+void core_pin_value(core_t *c, uint32_t id, uint32_t k, int32_t raw)
+{
+    const param_def_t *d;
+    if (id >= FXP_COUNT || k >= FXP_NP[id])
+        return;
+    d = &FXP_PARAMS[id][k];
+    raw = params_clamp(d, raw);
+    c->prj->pin[id][k] = (uint8_t)(raw - d->min);
+    fxp_set(&c->mix.pin, id, k, (float)raw);   /* live: a punch-in sounding follows (it ramps) */
+}
+
+int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k)
+{
+    if (id >= FXP_COUNT || k >= FXP_NPAR)
+        return 0;
+    return FXP_PARAMS[id][k].min + (int32_t)c->prj->pin[id][k];
 }
 
 void core_store_mutes(core_t *c)

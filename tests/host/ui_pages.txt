@@ -320,3 +320,22 @@ expect base43 91
 shot pick_dest.png
 wait 1700
 expect cv_cuts 0
+# FX held over 2 s: the layer latched (FX up); white 3 (SWEEP LP) touched, its knobs turned; OCT+: page 2, white 1
+# (SCRATCH) touched, its DEPTH turned; a tap of FX closes it
+press FX
+wait 2200
+release FX
+wait 1500
+tapkey w2
+spin K2 -10
+wait 1600
+shot punch_latched.png
+tap OCT+
+tapkey w0
+spin K2 15
+spin K3 1
+wait 1600
+shot punch_page2.png
+tap OCT-
+tap FX
+wait 100

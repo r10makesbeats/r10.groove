@@ -29,9 +29,10 @@ static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_
 static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
 static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",  "SAT",   "CLIP", "COMP",  "CHORUS", "EQ3",
                                                      "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK"};
-static const char *const PIN_NAME[FXP_COUNT] = {"STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH",   "BRAKE",
-                                                "CHOP",    "PITCHDROP", "FREEZE", "REVERSE", "RADIO",  "PUMP",
-                                                "OCTDOWN", "WOBBLE",   "HALFTIME", "ROLL"};
+static const char *const PIN_NAME[FXP_COUNT] = {
+    "STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE",  "CHOP",  "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
+    "PUMP",    "OCTDOWN",  "WOBBLE",  "HALFTIME", "ROLL", "SCRATCH", "BACKSPIN", "SPINUP", "THROW", "WASH",
+    "ECHOOUT", "RISER",    "KILLLO",  "KILLMID", "KILLHI", "JET",   "VOWEL", "RING",      "GRAIN",  "OCTUP",  "DOUBLE"};
 
 static const char *const MI_NAME[MI_COUNT] = {"LOOP", "FADD", "FMUL", "FMAC", "FDIV", "F2I", "I2F", "LD16",
                                              "ST16", "STLD", "POOL", "BSS", "FLASH16", "DENORM", "BRANCH", "CALL",
@@ -88,8 +89,9 @@ static uint32_t walk(uint32_t idx, bench_item_t *it, int *found)
             EMIT(BK_SEND, e, v, 0, 0);
     EMIT(BK_MASTER, 0, 0, 0, 0);
     EMIT(BK_MASTER, 0, 1, 0, 0);
-    for (e = 0; e < FXP_COUNT; e++)
-        EMIT(BK_PIN, e, 0, 0, 0);
+    for (e = 0; e < FXP_COUNT; e++)       /* each punch-in at its defaults, then at its knobs' dearest ends */
+        for (v = 0; v < 2u; v++)
+            EMIT(BK_PIN, e, v, 0, 0);
     EMIT(BK_MIX, 0, 0, 0, 0);
     EMIT(BK_MIX, 1, 0, 0, 8);
     for (e = 0; e < MI_COUNT; e++)
@@ -202,6 +204,8 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
     case BK_PIN:
         rg_cat(t, &k, max, "pin ");
         rg_cat(t, &k, max, r->id < FXP_COUNT ? PIN_NAME[r->id] : "?");
+        if (r->flags & BR_MAX)
+            rg_cat(t, &k, max, " max");
         break;
     case BK_MICRO:
         rg_cat(t, &k, max, "micro ");
@@ -667,10 +671,24 @@ static void setup(bench_t *b, core_t *c)
             fxm_set(&m->mst, MST_THRESH, -36.0f);
         }
         break;
-    case BK_PIN:
+    case BK_PIN: {                    /* var 1: every value at its top (the choices too: the shortest, the most) */
+        uint8_t v[FXP_NPAR];
         fxp_reset(&m->pin);
-        fxp_engage(&m->pin, it->id, FXP_DEF_A[it->id], FXP_DEF_B[it->id]);
+        fxp_defaults(it->id, v);
+        for (i = 0; it->var && i < FXP_NPAR; i++)
+            v[i] = (uint8_t)(FXP_PARAMS[it->id][i].max - FXP_PARAMS[it->id][i].min);
+        if (m->buf && (it->id == FXP_SCRATCH || it->id == FXP_BACKSPIN)) {   /* a pre-roll to read back */
+            m->pin.arm_lane = 4096u;
+            for (i = 0; i < 12u; i++) {
+                noise(b, m->buf->sb[0], GROOVE_BLOCK);
+                noise(b, m->buf->sb[1], GROOVE_BLOCK);
+                fxp_process(&m->pin, m->buf->sb[0], m->buf->sb[1], GROOVE_BLOCK, 5500.0f);
+            }
+            m->pin.arm_lane = 0u;
+        }
+        fxp_engage(&m->pin, it->id, v);
         break;
+    }
     case BK_MIX:                      /* every track VA, no inserts or sends, the FX at their defaults; one core */
         for (t = 0; t < GROOVE_TRACKS; t++)
             bench_track(c, t, ENG_VA, 0);
@@ -815,10 +833,23 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         noise(b, l, n);
         noise(b, r, n);
         t0 = tk(b);
-        if (it->kind == BK_MASTER)
+        if (it->kind == BK_MASTER) {
             fxm_process(&m->mst, l, r, n);
-        else
+        } else {
             fxp_process(&m->pin, l, r, n, spp);
+            if (it->id >= FXP_THROW && it->id <= FXP_ECHOOUT) {   /* the send punch-ins: the buses they wake */
+                uint32_t j;
+                fxp_sends(&m->pin, n, spp, &m->ps);
+                for (j = 0; j < n; j++)
+                    B->sa[0][j] = l[j] * m->ps.thr[0], B->sa[1][j] = r[j] * m->ps.thr[0];
+                if (it->id != FXP_WASH)
+                    fxd_process(&m->dly, B->sa[0], B->sa[1], n, spp);
+                for (j = 0; j < n; j++)
+                    B->sb[0][j] = l[j] * m->ps.thr[1], B->sb[1][j] = r[j] * m->ps.thr[1];
+                if (it->id != FXP_THROW)
+                    fxr_process(&m->rev, B->sb[0], B->sb[1], n);
+            }
+        }
         t1 = tk(b);
         break;
     default:                          /* BK_MIX, BK_MIXST */

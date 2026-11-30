@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "pattern.h"
 #include "params.h"
+#include "../fx/fx.h"
 
 uint32_t cond_ab(uint32_t a, uint32_t b)
 {
@@ -99,7 +100,7 @@ void pattern_sfx_clear(pattern_t *p)
 {
     uint32_t s;
     for (s = 0; s < GROOVE_MAX_STEPS; s++)
-        p->sfx[s].id = p->sfx[s].len = p->sfx[s].a = p->sfx[s].b = 0;
+        p->sfx[s].id = p->sfx[s].len = p->sfx[s].v[0] = p->sfx[s].v[1] = p->sfx[s].v[2] = p->sfx[s].v[3] = 0;
 }
 
 uint32_t pattern_sfx_count(const pattern_t *p)
@@ -482,10 +483,12 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 
 /* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), 8 x ptrack_t, the lane mask (u32);
  * then per lane in the mask: 8 bytes of step mask, then each step in it (8 bytes, + 4 notes on a melodic lane);
- * then the locks, 4 bytes each (little-endian); then the step-FX entries, 5 bytes each (step, id, len, a, b) */
+ * then the locks, 4 bytes each (little-endian); then the step-FX entries, 7 bytes each (step, id, len, 4 values;
+ * version 2: 5, step, id, len and two depths, which fxp_from_v2 turns into this version's values) */
 #define HDR 44u
-#define SFX_BYTES 5u
-#define SFX_IDS 16u                   /* (fx/fx.h FXP_COUNT: the ids a lane may hold) */
+#define SFX_BYTES 7u
+#define SFX_BYTES_V2 5u
+#define SFX_IDS FXP_COUNT             /* the ids a lane may hold (version 2: page 1's 16) */
 
 static void put16(uint8_t *o, uint32_t v) { o[0] = (uint8_t)v, o[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *o, uint32_t v) { put16(o, v), put16(o + 2, v >> 16); }
@@ -568,7 +571,8 @@ int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
     for (s = 0; s < GROOVE_MAX_STEPS; s++)
         if (p->sfx[s].id) {
             out[pos++] = (uint8_t)s, out[pos++] = p->sfx[s].id, out[pos++] = p->sfx[s].len;
-            out[pos++] = p->sfx[s].a, out[pos++] = p->sfx[s].b;
+            for (k = 0; k < 4u; k++)
+                out[pos++] = p->sfx[s].v[k];
         }
     put16(out + 4, pos);
     return (int)pos;
@@ -588,10 +592,13 @@ uint32_t pattern_pack_empty(uint8_t *out)
 
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
 {
-    uint32_t pos = HDR, l, s, k, lanes, nlock, nsfx, i, prev = 0;
+    uint32_t pos = HDR, l, s, k, lanes, nlock, nsfx, i, prev = 0, ver, eb;
     pattern_clear(p);
-    if (len < HDR || in[0] != 'G' || in[1] != 'P' || in[2] != PATTERN_VERSION || get16(in + 4) != len)
+    if (len < HDR || in[0] != 'G' || in[1] != 'P' || (in[2] != PATTERN_VERSION && in[2] != 2u)
+        || get16(in + 4) != len)
         return -1;
+    ver = in[2];
+    eb = ver == 2u ? SFX_BYTES_V2 : SFX_BYTES;
     nlock = get16(in + 6);
     nsfx = get16(in + 8);
     lanes = get32(in + 40);
@@ -635,7 +642,7 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
                 }
         }
     }
-    if (nsfx > GROOVE_MAX_STEPS || pos + 4u * nlock + SFX_BYTES * nsfx != len)
+    if (nsfx > GROOVE_MAX_STEPS || pos + 4u * nlock + eb * nsfx != len)
         goto bad;
     for (i = 0; i < nlock; i++, pos += 4u) {
         uint32_t e = get32(in + pos);
@@ -644,13 +651,21 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
         prev = LOCK_KEY(e);
         p->lock[i] = e;
     }
-    for (i = 0; i < nsfx; i++, pos += SFX_BYTES) {
+    for (i = 0; i < nsfx; i++, pos += eb) {
         sfx_t *e;
-        if (in[pos] >= GROOVE_MAX_STEPS || !in[pos + 1] || in[pos + 1] > SFX_IDS || !in[pos + 2]
+        if (in[pos] >= GROOVE_MAX_STEPS || !in[pos + 1] || in[pos + 1] > (ver == 2u ? 16u : SFX_IDS) || !in[pos + 2]
             || p->sfx[in[pos]].id)
             goto bad;
         e = &p->sfx[in[pos]];
-        e->len = in[pos + 2], e->a = in[pos + 3], e->b = in[pos + 4];
+        e->len = in[pos + 2];
+        if (ver == 2u) {              /* (two depths then: the same sound in this version's values) */
+            fxp_from_v2(in[pos + 1] - 1u, in[pos + 3], in[pos + 4], e->v);
+        } else {
+            for (k = 0; k < 4u; k++) {
+                const param_def_t *d = &FXP_PARAMS[in[pos + 1] - 1u][k];
+                e->v[k] = (int32_t)in[pos + 3 + k] > d->max - d->min ? (uint8_t)(d->def - d->min) : in[pos + 3 + k];
+            }
+        }
         e->id = in[pos + 1];
     }
     p->nlock = (uint16_t)nlock;

@@ -45,7 +45,7 @@ typedef struct {
     float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];   /* the send buses */
 } mix_bufs_t;
 
-typedef struct { uint16_t at; uint8_t id, on, a, b, rsv[2]; } mix_pev_t;   /* a, b: the depths, 0..255 */
+typedef struct { uint16_t at; uint8_t id, on, v[4]; } mix_pev_t;   /* v: the entry's values (raw - min) */
 
 typedef struct {
     fxi_t ins[GROOVE_TRACKS][2];
@@ -71,6 +71,7 @@ typedef struct {
     int32_t lane_left[FXP_COUNT];     /* frames from this block's start to each one's release */
     mix_pev_t pev[MIX_PEV];
     uint8_t npev, rsv2[3];
+    fxp_send_t ps;                    /* the send punch-ins' work this block (fxp_sends, at mix_begin) */
     /* main loop -> render */
     volatile uint32_t key_on;         /* punch-ins held on the keys: the lane neither engages nor releases them */
     volatile uint8_t overload;        /* the platform's: the render ran over 90 % of its time */

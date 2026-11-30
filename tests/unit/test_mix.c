@@ -275,7 +275,7 @@ static void t_save_load(void)
     F_prj.fx.mins[1][1 + TAPE_WOW] = 66;
     F_prj.fx.pin_target = 3;
     p = fx_pat();
-    p->sfx[5].len = 8, p->sfx[5].a = 10, p->sfx[5].b = 200, p->sfx[5].id = FXP_TAPESTOP + 1u;
+    p->sfx[5].len = 8, p->sfx[5].v[0] = 2, p->sfx[5].v[1] = 77, p->sfx[5].id = FXP_TAPESTOP + 1u;
     CHECK(core_commit(&F_core) == 0);
     len = projfile_len(&F_prj);
     memcpy(grv_blob, &F_prj, len);
@@ -289,7 +289,7 @@ static void t_save_load(void)
     F_prj = grv_p2;
     core_reload(&F_core);
     p = fx_pat();
-    CHECK(p->sfx[5].id == FXP_TAPESTOP + 1u && p->sfx[5].len == 8u && p->sfx[5].b == 200u
+    CHECK(p->sfx[5].id == FXP_TAPESTOP + 1u && p->sfx[5].len == 8u && p->sfx[5].v[1] == 77u
           && pattern_sfx_count(p) == 1u);
     CHECK(F_core.bufs != 0 && F_core.mix.buf != 0);   /* (a reload keeps the FX memory) */
 }
@@ -305,14 +305,24 @@ static void t_step_lane(void)
     fx_trig(project_lane0(&F_prj, TRK_KIT) + 1u, 4, 100);
     fx_play();
     spp = fx_spp();
+    core_pin_value(&F_core, FXP_STUTTER, 0, 4);   /* the knobs first: 1/16, DECAY 30 */
+    core_pin_value(&F_core, FXP_STUTTER, 1, 30);
     render((uint32_t)(4.0f * spp));   /* (step 4 sounding) */
     core_punch(&F_core, FXP_STUTTER, 1, 1);
     render(GROOVE_BLOCK);
     CHECK(fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u);
+    CHECK(fx_pat()->sfx[4].v[0] == 4u && fx_pat()->sfx[4].v[1] == 30u);
+    core_pin_value(&F_core, FXP_STUTTER, 2, -3);  /* PITCH turned while held: live, and what the entry ends on */
+    CHECK(F_core.mix.pin.v[FXP_STUTTER][2] == -3);
     render((uint32_t)(2.0f * spp) - GROOVE_BLOCK);
     core_punch(&F_core, FXP_STUTTER, 0, 1);
     p = fx_pat();
     CHECK(p->sfx[4].id == FXP_STUTTER + 1u && p->sfx[4].len >= 7u && p->sfx[4].len <= 9u);
+    CHECK(p->sfx[4].v[0] == 4u && p->sfx[4].v[1] == 30u && p->sfx[4].v[2] == 9u && p->sfx[4].v[3] == 100u);
+    /* the knobs move on: the lane keeps what it recorded (playback engages with the entry's values) */
+    core_pin_value(&F_core, FXP_STUTTER, 0, 0);
+    core_pin_value(&F_core, FXP_STUTTER, 1, 90);
+    core_pin_value(&F_core, FXP_STUTTER, 2, 7);
     render(ms(100));
     CHECK(!(fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u));
     /* the next pass (24 steps from step 6): engaged on step 4, let go 2 steps later */
@@ -320,8 +330,11 @@ static void t_step_lane(void)
         uint32_t st;
         render((uint32_t)(spp / 8.0f));
         st = F_core.seq.now_pstep % 16u;
-        if (st == 5u && (fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u))
+        if (st == 5u && (fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u)) {
             seen = 1;
+            CHECK(F_core.mix.pin.v[FXP_STUTTER][0] == 4 && F_core.mix.pin.v[FXP_STUTTER][1] == 30
+                  && F_core.mix.pin.v[FXP_STUTTER][2] == -3);
+        }
         if (seen && st == 8u && !(fxp_sounding(&F_core.mix.pin) >> FXP_STUTTER & 1u))
             gone = 1;
     }
@@ -338,11 +351,69 @@ static void t_step_lane(void)
         static pattern_t q;
         int n;
         p = fx_pat();
-        p->sfx[63].len = 255, p->sfx[63].a = 1, p->sfx[63].b = 2, p->sfx[63].id = FXP_ROLL + 1u;
+        p->sfx[63].len = 255, p->sfx[63].v[0] = 1, p->sfx[63].v[3] = 2, p->sfx[63].id = FXP_ROLL + 1u;
         n = pattern_pack(p, pk, sizeof pk);
         CHECK(n == pattern_packed_size(p) && pattern_unpack(&q, pk, (uint32_t)n) == 0);
         CHECK(q.sfx[63].id == FXP_ROLL + 1u && q.sfx[63].len == 255u && pattern_sfx_count(&q) == 1u);
+        CHECK(q.sfx[63].v[0] == 1u && q.sfx[63].v[1] == 0u && q.sfx[63].v[3] == 2u);
+        /* PATTERN_VERSION 2 (5 bytes an entry: step, id, len, two depths) migrates: STUTTER a 0.6 (1/16), b 0.5
+         * (DECAY 50), PITCH and MIX at their defaults; a page 2 id there is refused */
+        p->sfx[63].id = 0;
+        p->sfx[10].len = 6, p->sfx[10].id = FXP_STUTTER + 1u;
+        n = pattern_pack(p, pk, sizeof pk);
+        CHECK(n > 0);
+        pk[2] = 2u;
+        pk[n - 7 + 3] = 153u, pk[n - 7 + 4] = 128u;   /* (the entry: its 3 bytes, then a, b) */
+        pk[4] = (uint8_t)(n - 2), pk[5] = (uint8_t)((n - 2) >> 8);
+        CHECK(pattern_unpack(&q, pk, (uint32_t)n - 2u) == 0);
+        CHECK(q.sfx[10].id == FXP_STUTTER + 1u && q.sfx[10].len == 6u && q.sfx[10].v[0] == 4u && q.sfx[10].v[1] == 50u
+              && q.sfx[10].v[2] == 12u && q.sfx[10].v[3] == 100u);
+        pk[n - 7 + 1] = FXP_SCRATCH + 1u;
+        CHECK(pattern_unpack(&q, pk, (uint32_t)n - 2u) == -1);
+        p->sfx[10].id = 0;
     }
+    project_pin_defaults(&F_prj);
+}
+
+/* the send punch-ins: DUB THROW sends the master into the DELAY bus (no track sends at all) and its feedback up; after
+ * the release its tail rings on; ECHO OUT cuts the dry and the buses' input after its throw */
+static void t_sends_pin(void)
+{
+    uint32_t i;
+    float sa;
+    fx_reset();
+    core_live(&F_core, TRK_KEYS, 0, 60, 110);
+    render(ms(200));
+    mix_meter_reset(&F_core.mix);
+    render(ms(100));
+    CHECK(F_core.mix.send_in[0] == 0.0f);
+    core_punch(&F_core, FXP_THROW, 1, 0);
+    render(ms(300));
+    CHECK(F_core.mix.send_in[0] > 0.01f);
+    CHECK(F_core.mix.ps.wd > 0.9f && F_core.mix.ps.fdbk == 80.0f);
+    core_punch(&F_core, FXP_THROW, 0, 0);
+    core_live(&F_core, TRK_KEYS, 0, 60, 0);
+    render(ms(400));
+    mix_meter_reset(&F_core.mix);
+    render(ms(100));
+    CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.out_peak > 1e-3f);   /* the tail, nothing more going in */
+    render(ms(2500));
+    CHECK(!(fxp_sounding(&F_core.mix.pin) >> FXP_THROW & 1u) && F_core.mix.ps.wd == 0.0f);
+    /* ECHO OUT: the keys sending into the delay; after the throw (1/8) neither dry nor sends go on */
+    setp(TRK_KEYS, PID_SEND_A, 100);
+    core_live(&F_core, TRK_KEYS, 0, 64, 110);
+    render(ms(300));
+    core_punch(&F_core, FXP_ECHOOUT, 1, 0);
+    render((uint32_t)(3.0f * fx_spp()));
+    for (i = 0, sa = 0.0f; i < 20u; i++) {
+        render(GROOVE_BLOCK);
+        sa = fm_maxf(sa, fm_maxf(F_core.mix.ps.bus, F_core.mix.ps.dry));
+    }
+    CHECK(sa < 0.01f && F_core.mix.ps.wd > 0.9f);
+    core_punch(&F_core, FXP_ECHOOUT, 0, 0);
+    render(ms(50));
+    CHECK(F_core.mix.ps.dry > 0.99f && F_core.mix.ps.bus > 0.99f);
+    core_live(&F_core, TRK_KEYS, 0, 64, 0);
 }
 
 /* the punch-ins on a track: the target track's buffer is the one that goes stereo, the master's untouched */
@@ -389,6 +460,7 @@ void test_mix(void)
     t_duck();
     t_save_load();
     t_step_lane();
+    t_sends_pin();
     t_target();
     t_governor();
 }

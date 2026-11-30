@@ -16,15 +16,15 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 6, which store/projfile.c migrates
- * (6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
+ * refused cleanly (the factory project loads instead), except versions 2 to 7, which store/projfile.c migrates
+ * (7 lacks the punch-ins' values: their defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
  * the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 7u            /* 7: BEND RANGE (project_t.bend, the old spare byte: the same size); 6: the
+#define PROJECT_VERSION 8u            /* 8: the punch-ins' values (project_t.pin); 7: BEND RANGE (project_t.bend, the old spare byte: the same size); 6: the
                                        * tracks' live chords and arps (project_live_t); 5: the kit sounds'
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 27364u          /* sizeof (project_t) at PROJECT_VERSION */
+#define PROJECT_BYTES 27492u          /* sizeof (project_t) at PROJECT_VERSION */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u
@@ -59,6 +59,8 @@ typedef struct { int16_t p[PID_KIT_N]; } ksound_t;   /* a kit sound's base value
 #define PRJ_MST_N 12u
 #define PRJ_MINS_N 8u
 #define PRJ_PIN_MASTER 0u             /* pin_target: 0 the master, 1..8 a track */
+#define PRJ_PINS 32u                  /* (fx/fx.h FXP_COUNT, FXP_NPAR: project.c checks) */
+#define PRJ_PIN_VALS 4u
 typedef struct {
     int16_t dly[PRJ_DLY_N];           /* DELAY (FXD_PARAMS) */
     int16_t rev[PRJ_REV_N];           /* REVERB (FXR_PARAMS) */
@@ -141,6 +143,7 @@ typedef struct {
     project_lofi_t lofi;
     project_perf_t perf;
     project_live_t live[GROOVE_TRACKS];
+    uint8_t pin[PRJ_PINS][PRJ_PIN_VALS];   /* each punch-in's knobs, project-wide (fx/fx.h FXP_PARAMS: raw - min) */
     uint16_t bank_len[GROOVE_PATTERNS];
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
@@ -172,6 +175,7 @@ void project_fx_defaults(project_t *p);   /* the sends', the master's and the pu
 void project_rec_defaults(project_t *p);  /* live record's: 1/16 at 100 %, a bar of count-in, click when recording */
 void project_perf_defaults(project_t *p); /* nothing muted, MUTE TIMING NOW, KEY VEL ON at LEVEL 127 */
 void project_live_defaults(project_t *p); /* every track: CHORD OFF, ARP OFF (UP 1/16, 1 octave, GATE 50 %) */
+void project_pin_defaults(project_t *p);  /* every punch-in's values at its defaults */
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
 int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */

@@ -23,7 +23,8 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   hand (kept for next time).
 - **Buttons and keys.** Pointer down presses, up releases (a drag off the button still releases it). **Shift-click**,
   or any click with **LATCH** on, holds a button or key until clicked again (an outline shows it): latch HOME, then
-  click keys, for HOME + key; latch FX for the punch-ins. **RELEASE ALL** (or Esc) lets everything go and gives MASTER
+  click keys, for HOME + key; latch FX for the punch-ins (or hold FX over 2 s: the FM-1's own latch, a click of FX
+  closes it). **RELEASE ALL** (or Esc) lets everything go and gives MASTER
   back to the pot.
 - **Knobs.** Mouse wheel or drag up / down on SELECT, PRESETS, ALGORITHM, KNOB 1-4: a detent a wheel notch or 6 px of
   drag (up and wheel up turn clockwise). **MASTER** is the slider (or the MASTER knob); **POT** gives it back to the
@@ -181,7 +182,7 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     fx SAT typ mono pm 4.0                                  (an insert, a block: typ / max, mono / st)
     send DELAY max pm 30.0                                  (DELAY / REVERB, typ / max)
     master typ pm 22.0                                      (the master's EQ, glue COMP, LIMITER; max: EQ and COMP on)
-    pin STUTTER pm 50.0                                     (a punch-in while it sounds)
+    pin STUTTER pm 50.0                                     (a punch-in while it sounds; "pin NAME max": every value at its top)
     mix empty pm 31.0                                       (core_render with nothing sounding; mix 8va: a VA voice on each track, one core)
     micro FDIV pm 2.1 cyc 17.1                              (a primitive 256 times: cyc, its CPU cycles a pass)
     stage VA m0 v4 eng pm 25.0                              (a stage of a voice: zero eng svf add ctl tick)

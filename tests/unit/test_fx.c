@@ -462,66 +462,118 @@ static void t_master(void)
     CHECK(fxm_gr_db(&grv_tm) > 2.0f);
 }
 
-/* punch-in: each FX on a 110 Hz tone, engaged mid-block and released 1.2 s later: the transitions jump no more than
- * the dry tone or the FX's own steady sound does */
+/* punch-in: each FX (all 32) on a 110 Hz tone, engaged mid-block and released 1.2 s later, at its defaults, every
+ * value at its bottom and every value at its top: the transitions jump no more than the dry tone or the FX's own
+ * steady sound does, nothing is NaN, the output stays bounded (|y| < 4: 12 dB over the dry's peak), and all of
+ * them are silent again after */
+static float grv_ppk;
+static uint32_t grv_pjt;
+static int punch_one(uint32_t id, const uint8_t *v, float sp, float *jt_o, float *js_o, float *jd_o)
+{
+    float ph = 0.0f, last = 0.0f, jt = 0.0f, js = 0.0f, jd = 0.0f, lastd = 0.0f;
+    int nan = 0;
+    uint32_t eng = SECS(0.3f), rel = SECS(1.5f), b, i, t;
+    fxp_reset(&grv_tp);
+    grv_tp.arm = 1u;                  /* (the layer open: SCRATCH and BACKSPIN have a pre-roll) */
+    grv_ppk = 0.0f;
+    for (b = 0, t = 0; b < SECS(id == FXP_SPINUP ? 5.0f : 3.0f) / N; b++) {   /* (SPIN-UP RELEASE: a bar on) */
+        float dl[N];
+        if (t <= eng && eng < t + N)
+            fxp_engage(&grv_tp, id, v);
+        if (t <= rel && rel < t + N)
+            fxp_release(&grv_tp, id);
+        for (i = 0; i < N; i++) {
+            dl[i] = grv_tl[i] = grv_tr[i] = 0.5f * fm_sin_turns(ph);
+            ph += 110.0f / GROOVE_SR;
+            if (ph >= 1.0f)
+                ph -= 1.0f;
+        }
+        fxp_process(&grv_tp, grv_tl, grv_tr, N, sp);
+        {
+            fxp_send_t so;            /* (the send punch-ins fade here: the mix's block start) */
+            fxp_sends(&grv_tp, N, sp, &so);
+        }
+        for (i = 0; i < N; i++, t++) {
+            float j = fm_fabsf(grv_tl[i] - last), d = fm_fabsf(dl[i] - lastd);
+            uint32_t te = t - (t < eng ? t : eng), tr_ = t - (t < rel ? t : rel);
+            if (bad(grv_tl[i]) || bad(grv_tr[i]))
+                nan = 1;
+            grv_ppk = fm_maxf(grv_ppk, fm_maxf(fm_fabsf(grv_tl[i]), fm_fabsf(grv_tr[i])));
+            if (t > 2u) {
+                jd = fm_maxf(jd, d);
+                if ((t >= eng && te < SECS(0.05f)) || (t >= rel && tr_ < SECS(0.05f))) {
+                    if (j > jt)
+                        grv_pjt = t;
+                    jt = fm_maxf(jt, j);
+                } else if (t > eng + SECS(0.05f) && t < rel)
+                    js = fm_maxf(js, j);
+            }
+            last = grv_tl[i];
+            lastd = dl[i];
+        }
+    }
+    grv_tp.arm = 0u;
+    *jt_o = jt, *js_o = js, *jd_o = jd;
+    return !nan && grv_ppk < 4.0f && jt <= 1.5f * fm_maxf(js, jd) + 0.01f;
+}
+
 static void t_punch(void)
 {
-    float sp = 44117.647f * 60.0f / 90.0f / 4.0f, ph = 0.0f;
-    uint32_t id, b, i, t;
+    float sp = 44117.647f * 60.0f / 90.0f / 4.0f;
+    uint32_t id, b, e, k, i;
     int ok = 1, quiet = 1;
+    uint8_t v[FXP_NPAR];
     fxp_init(&grv_tp, grv_tcap, FXP_MEM_BYTES);
-    for (id = 0; id < FXP_COUNT; id++) {
-        float last = 0.0f, jt = 0.0f, js = 0.0f, jd = 0.0f, lastd = 0.0f;
-        int nan = 0;
-        uint32_t eng = SECS(0.3f), rel = SECS(1.5f);
-        fxp_reset(&grv_tp);
-        for (b = 0, t = 0; b < SECS(2.2f) / N; b++) {
-            float dl[N];
-            if (t <= eng && eng < t + N)
-                fxp_engage(&grv_tp, id, FXP_DEF_A[id], FXP_DEF_B[id]);
-            if (t <= rel && rel < t + N)
-                fxp_release(&grv_tp, id);
-            for (i = 0; i < N; i++) {
-                dl[i] = grv_tl[i] = grv_tr[i] = 0.5f * fm_sin_turns(ph);
-                ph += 110.0f / GROOVE_SR;
-                if (ph >= 1.0f)
-                    ph -= 1.0f;
+    for (id = 0; id < FXP_COUNT; id++)
+        for (e = 0; e < 3u; e++) {    /* the defaults, every value at its bottom, at its top */
+            float jt, js, jd;
+            fxp_defaults(id, v);
+            for (k = 0; e && k < FXP_NPAR; k++)
+                v[k] = e == 1u ? 0u : (uint8_t)(FXP_PARAMS[id][k].max - FXP_PARAMS[id][k].min);
+            if (!punch_one(id, v, sp, &jt, &js, &jd)) {
+                printf("     punch %u (%s): transition %.4f (at %.3f s) steady %.4f dry %.4f peak %.3f\n",
+                       (unsigned)id, e == 0u ? "defaults" : e == 1u ? "bottom" : "top", (double)jt,
+                       (double)grv_pjt / (double)GROOVE_SR, (double)js, (double)jd, (double)grv_ppk);
+                ok = 0;
             }
-            fxp_process(&grv_tp, grv_tl, grv_tr, N, sp);
-            for (i = 0; i < N; i++, t++) {
-                float j = fm_fabsf(grv_tl[i] - last), d = fm_fabsf(dl[i] - lastd);
-                uint32_t te = t - (t < eng ? t : eng), tr_ = t - (t < rel ? t : rel);
-                if (bad(grv_tl[i]))
-                    nan = 1;
-                if (t > 2u) {
-                    jd = fm_maxf(jd, d);
-                    if ((t >= eng && te < SECS(0.05f)) || (t >= rel && tr_ < SECS(0.05f)))
-                        jt = fm_maxf(jt, j);
-                    else if (t > eng + SECS(0.05f) && t < rel)
-                        js = fm_maxf(js, j);
-                }
-                last = grv_tl[i];
-                lastd = dl[i];
+            if (fxp_sounding(&grv_tp)) {
+                printf("     punch %u (%u): still sounding 1.5 s after its release\n", (unsigned)id, (unsigned)e);
+                quiet = 0;
             }
         }
-        if (nan || jt > 1.5f * fm_maxf(js, jd) + 0.01f) {
-            printf("     punch %u: transition %.4f steady %.4f dry %.4f nan %d\n", (unsigned)id, (double)jt,
-                   (double)js, (double)jd, nan);
-            ok = 0;
-        }
-        if (fxp_sounding(&grv_tp))
-            quiet = 0;
-    }
     CHECK(ok);
     CHECK(quiet);
+    /* a value turned while it plays ramps: RADIO's MIX from 100 to 0 in one go moves the output no faster than the
+     * fade (8 ms for the whole swing) */
+    {
+        float lastv = 0.0f, worst = 0.0f;
+        fxp_reset(&grv_tp);
+        fxp_defaults(FXP_RADIO, v);
+        fxp_engage(&grv_tp, FXP_RADIO, v);
+        for (b = 0; b < 40u; b++) {
+            if (b == 20u)
+                fxp_set(&grv_tp, FXP_RADIO, 3, 0.0f);
+            tsig(grv_tl, grv_tr, N, 0.5f);
+            fxp_process(&grv_tp, grv_tl, grv_tr, N, sp);
+            for (i = 0; i < N; i++) {
+                if (b >= 19u && b <= 22u)
+                    worst = fm_maxf(worst, fm_fabsf(grv_tl[i] - lastv));
+                lastv = grv_tl[i];
+            }
+        }
+        CHECK(worst < 0.5f);
+        CHECK(fxp_sounding(&grv_tp) >> FXP_RADIO & 1u);
+    }
     /* a capture FX engaged over another: the first fades, then the second plays */
     fxp_reset(&grv_tp);
-    fxp_engage(&grv_tp, FXP_STUTTER, 0.5f, 0.0f);
+    fxp_defaults(FXP_STUTTER, v);
+    fxp_engage(&grv_tp, FXP_STUTTER, v);
     for (b = 0; b < 20u; b++) {
         tsig(grv_tl, grv_tr, N, 0.5f);
         fxp_process(&grv_tp, grv_tl, grv_tr, N, sp);
     }
-    fxp_engage(&grv_tp, FXP_REVERSE, 0.5f, 1.0f);
+    fxp_defaults(FXP_REVERSE, v);
+    fxp_engage(&grv_tp, FXP_REVERSE, v);
     for (b = 0; b < 20u; b++) {
         tsig(grv_tl, grv_tr, N, 0.5f);
         fxp_process(&grv_tp, grv_tl, grv_tr, N, sp);
@@ -534,7 +586,9 @@ static void t_punch(void)
         uint32_t L = 5500u, tot = 44032u, j;   /* one second, 172 blocks */
         double e = 0.0, en = 0.0;
         fxp_reset(&grv_tp);
-        fxp_engage(&grv_tp, FXP_STUTTER, 0.6f, 0.0f);
+        fxp_defaults(FXP_STUTTER, v);
+        v[0] = 4u;                    /* 1/16 */
+        fxp_engage(&grv_tp, FXP_STUTTER, v);
         for (b = 0; b < tot / N; b++) {
             tsig(grv_tl, grv_tr, N, 0.5f);
             fxp_process(&grv_tp, grv_tl, grv_tr, N, 5500.0f);

@@ -1043,37 +1043,108 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 
 ## Punch-in and step FX
 
-- About 16 momentary FX on the white keys while FX is held: stutter / repeat 1/4 to 1/32, tape stop, filter sweep
-  LP and HP, bitcrush, vinyl brake, gate chop, pitch drop, echo freeze, and so on.
-- The target is MASTER by default, or a chosen track.
-- With REC on they are written to a per-pattern step-FX lane.
-- Code (slice 5A, `fxp_t`, `fx.h` `fxp_id_t`, stored: append only): STUTTER (1/4 1/8 1/16 1/32, repeats fade),
-  TAPE STOP (1/8 .. 1 bar, curve), FILTER SWEEP LP and HP (sweep time, how far), BITCRUSH, VINYL BRAKE (1/16 .. 1/2,
-  darkening as it slows), GATE CHOP (1/8 1/16 1/32, duty), PITCH DROP (glide time, 1-24 semitones), ECHO FREEZE (a
-  loop of 1/8, 3/16 or 1/4 under the live sound, darker each time round), REVERSE (1/4 1/8 1/16, continuous: each
-  chunk plays the one before backwards), LOFI RADIO (band, drive), SIDECHAIN PUMP (1/4 or 1/8, depth), OCTAVE DOWN
-  (level, tone), WOBBLE (synced warble), HALF TIME (each chunk at half speed, in time), ROLL (a stutter that builds,
-  1/8 -> 1/16 -> 1/32). Each has two depths (0..1), fades in and out over 8 ms (unit-tested click-free) and costs
-  nothing once out. `fxp_engage` / `fxp_release` set request bits from the main loop; the render applies them.
-- One shared capture buffer (24,576 B: 8,192 frames of 12-bit stereo) serves the ten that play recorded sound; one
-  of them runs at a time (engaging another fades the first out, then starts). The capture starts at the engage
-  (a stutter's first repeat is the live sound) at the full rate when what the FX needs fits (186 ms), else at 1/2,
+- 32 momentary FX in two pages of 16 on the white keys while the punch-in layer is open (FX held, or latched):
+  character for hip-hop loop design, each unique, depths that go far (the limiter catches them; saturation only as a
+  mix-in). The target is MASTER by default, or a chosen track. With REC on they are written to a per-pattern step-FX
+  lane.
+- Code (`fxp_t`, `fx.h` `fxp_id_t`, stored: append only; page 2 appended 2026-11-30): each has up to 4 values
+  (`FXP_PARAMS[id][4]`, `param_def_t` tables with raw ranges of 255 steps at most, `FXP_NP` how many), the most
+  useful first, DEPTH or MIX last where it fits; continuous values are FX settings (no p-locks); a choice of more than
+  3 shows the picklist. Each fades in and out over 8 ms (unit-tested click-free at engage and release, at its
+  defaults and with every value at its bottom and its top, |out| < 4 on a 0.5 tone) and costs nothing once out. The
+  fade's goal while held is the MIX (or DEPTH): a turned MIX slews at the fade's pace; DRY / LEVEL slew over 5 ms;
+  coefficients move every 16 frames; a loop's choice (RATE, SIZE, PATTRN, START, SPEED) turned while it plays starts
+  it over (fade out, a fresh capture). `fxp_engage(p, id, bytes)` / `fxp_release` set request bits from the main
+  loop; `fxp_set` changes a value live; the render applies them.
+
+| # | Page 1 | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | STUTTER (beat repeat) | RATE 1/4 1/4T 1/8 1/8T 1/16 1/16T 1/32 | DECAY (the repeats fade) | PITCH -12..+12 st a repeat (to +12 / -24) | MIX |
+| 2 | TAPE STOP | TIME 1/8 .. 1 BAR | CURVE | DARK (darker as it slows) | MIX |
+| 3 | SWEEP LP | TIME 1/16 .. 1 BAR | DEPTH (how low) | RESO | MODE ONCE LOOP BOUNCE |
+| 4 | SWEEP HP | TIME | DEPTH (how high) | RESO | MODE |
+| 5 | BITCRUSH | BITS 1-16 | RATE 44.1 kHz .. 1.4 kHz | JITTER (the hold's clock) | MIX |
+| 6 | VINYL BRAKE | TIME 1/16 .. 1/2 | DARK | WOW (the platter wobbles) | MIX |
+| 7 | GATE CHOP | RATE 1/8 .. 1/32, triplets | DUTY 10-90 % | EDGE 10 .. 0.5 ms | DEPTH |
+| 8 | PITCH DROP | TIME (glide) | DROP 1-24 st | CURVE (slow start, then dive) | MIX |
+| 9 | ECHO FREEZE | SIZE 1/16 .. 1/2 (3/16, 3/8) | LEVEL | DARKEN (a pass) | DRY |
+| 10 | REVERSE | SIZE 1/16 .. 1/2 | SWELL | TONE | MIX |
+| 11 | LOFI RADIO | BAND | DRIVE | NOISE (static into the band) | MIX |
+| 12 | SIDECHAIN PUMP | RATE 1/2 .. 1/16 | SHAPE (the dip's curve, ^1 .. ^8) | OFFSET (in the beat) | DEPTH |
+| 13 | OCTAVE DOWN | LEVEL | TONE | OCT -1 -2 | DRY |
+| 14 | WOBBLE | RATE 1/2 .. 1/32 | DEPTH | SHAPE SINE TRI RANDOM | MIX |
+| 15 | HALF TIME | SIZE | SPEED 1/2 1/3 1/4 | TONE | MIX |
+| 16 | ROLL | PATTRN BUILD (1/8 -> 1/16 -> 1/32) STEADY TRIPLT SWING RANDOM (each start split 1, 2 or 4) | START 1/4 1/8 1/16 | RISE 0-12 st over a bar | FADE -100 (in) .. +100 (out) over a bar |
+
+| # | Page 2 | K1 | K2 | K3 | K4 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | SCRATCH (turntable: back and forth over the last audio, in time) | RATE 1/4 1/8 1/8T 1/16 | DEPTH (how far back) | STYLE BABY, CHIRP (forward stroke only), TRANS (8 cuts) | MIX |
+| 2 | BACKSPIN (the last audio spun back to a stop) | TIME 1/8 .. 1 BAR | SPEED 1-8 x | CURVE | MIX |
+| 3 | SPIN-UP (from a stop to speed; up to speed it plays half the TIME late: in time) | TIME | MODE ENGAGE (stops, spins up), RELEAS (held: stopped; let go: spins up, then back to live) | DARK | MIX |
+| 4 | DUB THROW (into the DELAY, its feedback up while held; the tail rings) | SEND | FDBK (capped 95 % by the delay) | TONE (the delay's LP) | TIME SAME 1/16 .. 1/2 (the delay glides there) |
+| 5 | WASH (into the REVERB, DECAY up) | SEND | DECAY | DAMP | DRY |
+| 6 | ECHO OUT (the moment thrown in, then the dry and the buses' input cut: only the tails) | TAIL (feedback / decay) | THROW 1/16 1/8 1/4 | SPACE (delay .. reverb) | CUT |
+| 7 | RISER (noise band rising, the target pitched up and high-passed) | TIME 1/2 .. 4 BAR | NOISE | PITCH 0-24 st | FILTER |
+| 8 | KILL LOW (isolator: 24 dB/oct, two SVF stages) | FREQ 40-800 Hz | DEPTH | RESO | |
+| 9 | KILL MID (low-pass under LOW + high-pass over HIGH) | LOW 100 Hz-2 kHz | HIGH 800 Hz-12 kHz | DEPTH | |
+| 10 | KILL HIGH | FREQ 1-12 kHz | DEPTH | RESO | |
+| 11 | JET (flanger: a triangle sweep 0.05-7 ms, feedback bounded) | RATE 2 BAR .. 1/8 | DEPTH | FDBK -100..+100 (85 % at most) | MIX |
+| 12 | VOWEL (two formants along A E I O U, a triangle in time) | RATE 2 BAR .. 1/16 | RANGE | RESO | MIX |
+| 13 | RING (ring mod, a rotating phasor) | FREQ 30 Hz-3 kHz | SWEEP +-3 oct over a bar | SHAPE SINE SQUARE | MIX |
+| 14 | GRAIN (two triangle-windowed heads, each grain from a new place, half rate) | SIZE 10-200 ms | SPREAD | PITCH jitter 0-12 st | MIX |
+| 15 | OCTAVE UP | LEVEL | TONE | OCT +1 +2 | DRY |
+| 16 | DOUBLE TIME (the chunk before, at twice the speed, twice: in time, an octave up) | SIZE 1/16 .. 1/2 | TONE | MIX | |
+
+- Old step-FX entries (PATTERN_VERSION 2: two depths a, b) migrate on unpack (`fxp_from_v2`): the same sound where a
+  knob kept its meaning (STUTTER 1/4 1/8 1/16 1/32 -> the same rates, TAPE STOP's time to the nearest choice, ...),
+  the new values at their defaults (ROLL's old build speed is gone: BUILD).
+- One shared capture buffer (24,576 B: 8,192 frames of 12-bit stereo) serves the 18 that play recorded sound; one of
+  them runs at a time (engaging another fades the first out, then starts). The capture starts at the engage (a
+  stutter's first repeat is the live sound) at the full rate when what the FX needs fits (186 ms), else at 1/2,
   1/3 .. 1/16 of it, as a sampler holds a long sample at a lower rate: at 90 BPM a 1/16 stutter is full rate, 1/8
-  half rate, 1/4 quarter rate (darker); long tape stops start dull. Loop and chunk ends crossfade over 3 ms. The other
-  six (sweeps, radio, crush, chop, pump) stack on top. Chop and pump count from their engage.
-- The gestures (slice 5B): hold FX; the 16 white keys are the 16 punch-ins in `fxp_id_t` order (white 1 STUTTER ..
-  16 ROLL), held = engaged at their default depths (`FXP_DEF_A / B`), let go = released (each key releases its own,
-  FX up or not). While FX is held ALGORITHM picks the target (MASTER, TRACK 1-8; the punch-in overlay shows it;
-  saved in the project, `project_fx_t.pin_target`), the lit white keys are the punch-ins sounding, and black 7
-  clears the playing pattern's step-FX lane. A key engage applies at the next block (5.8 ms), not quantised.
-- Step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 2): one entry a step, 64 steps, on the pattern's master length (the
-  longest track): `sfx_t` {id = the punch-in + 1 (0 none), len in quarter steps 1..255, a, b depths 0..255}. With REC
-  on and playing, a punch-in's press writes it at the nearest step (past half way: the next), its release the length
-  held (overdub: other steps keep theirs; a second punch-in on the same step replaces it). Playback: the step's grid
-  frame (EV_STEP) engages it, `len` quarter steps later releases it, both at their exact frame (the punch-in's
-  process splits there); a punch-in held on its key is the hand's (the lane leaves it alone); a stop releases the
-  lane's. It packs into the bank after the locks: 5 bytes an entry (step, id, len, a, b), the count in the header's
-  spare u16; undo and the pattern clipboard carry it, a page copy does not.
+  half rate, 1/4 quarter rate (darker); long tape stops start dull; a pitched-up STUTTER or ROLL holds twice its
+  length. Loop and chunk ends crossfade over 3 ms; a stop reads two capture frames behind its head. SCRATCH and
+  BACKSPIN read the **pre-roll**: while the layer is open (`fxp_t.arm`, the main loop) or the lane has one of them in
+  the next 4 steps (`arm_lane`, the render) and no capture FX runs, the buffer records the target at half rate (372
+  ms); they read back from its end at the engage (a jump-free start: the newest frame is the live sound). The meter
+  counts the pre-roll at 2 per mille. The eleven that need no buffer stack on top (sweeps, kills, VOWEL, radio, RING,
+  crush, chop, pump); chop and pump count from their engage.
+- The send punch-ins (DUB THROW, WASH, ECHO OUT) run in the mix (`fxp_sends`, at the block's start): their fades a
+  block at a time; what the target adds into each bus (a track's after its punch-ins, the MASTER's dry sum before the
+  returns), what its dry keeps, the buses' other input (ECHO OUT on the MASTER), all ramped across the block; the
+  DELAY's FDBK / LP / TIME and the REVERB's DECAY / DAMP weighted toward theirs while they play, let go over about 1.5 s
+  after (95 %), then they stop sounding.
+- The gestures: hold FX; the 16 white keys are the page's punch-ins (white 1 STUTTER .. 16 ROLL; OCT+ page 2:
+  SCRATCH .. DOUBLE TIME, OCT- back: the lit OCT points to the other page), held = engaged with the project's values
+  for it, let go = released (each key releases the punch-in it engaged, FX up, page flipped or not). **Latch**: FX held
+  over 2 s (`NAV_LATCH_MS`; shown when it passes, FX still down) keeps the layer open after FX goes up (LATCHED on the
+  overlay, FX's LED at the middle level); the keys stay hold-to-play, so a hand is free for the knobs; a press of FX
+  under 2 s closes it (and opens nothing). A quick tap of FX without the latch is the FX page, as before. **Knobs**:
+  K1-K4 edit the punch-in held or touched last (`nav_t.pin_sel`; the overlay underlines its key and name, the knob
+  strip shows its 4 values): `core_pin_value` writes the project's value and sets it live. While the layer is open
+  ALGORITHM picks the target (MASTER, TRACK 1-8; saved in the project, `project_fx_t.pin_target`), the lit white keys
+  are the page's punch-ins sounding, and black 7 clears the playing pattern's step-FX lane. A key engage applies at
+  the next block (5.8 ms), not quantised.
+- Storage: each punch-in's values are project-wide (not per track or per target: one sound per effect, the same
+  wherever it plays), `project_t.pin[32][4]` (raw - min, PROJECT_VERSION 8, 128 B; versions 2-7 migrate with the
+  defaults). The step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 3): one entry a step, 64 steps, on the pattern's master
+  length (the longest track): `sfx_t` {id = the punch-in + 1 (0 none), len in quarter steps 1..255, v[4] the values
+  as recorded}. With REC on and playing, a punch-in's press writes it at the nearest step (past half way: the next)
+  with the project's values, its release the length held and the values it ended on (a knob turned while held is
+  recorded; turned later, it changes nothing recorded). Playback: the step's grid frame (EV_STEP) engages it with the
+  entry's values, `len` quarter steps later releases it, both at their exact frame (the punch-in's process splits
+  there); a punch-in held on its key is the hand's (the lane leaves it alone); a stop releases the lane's. It packs into
+  the bank after the locks: 7 bytes an entry (step, id, len, 4 values; version 2's 5 bytes still unpack), the count in
+  the header's spare u16; undo and the pattern clipboard carry it, a page copy does not.
+- CPU: one punch-in sounds on top of the machine; `CT_FXP_COST_PM` (the device bench's `pin NAME` and `pin NAME max`
+  rows: the defaults, every value at its top) feeds the meter and the governor. Page 2's are host bench x 2.5
+  placeholders (`tools/calibrate.py HOST_PIN`) until a device bench times them: host 5-9 % of a core for the capture
+  and filter ones, 0.8 % for the send ones (which wake the DELAY / REVERB, their own cost). Page 1's ten capture FX
+  keep the folded one-FX loop (their switch a constant); page 2's capture FX share one out-of-line loop (a switch a
+  frame: +30-60 % on the host, 27 KB less flash).
+- RAM and flash (2026-11-30, `./build.sh`): image 663,800 B of 737,212 (+27,372 B over 0.1.10's 636,428); .data + .bss
+  76,448 B; **pool 335,836 B of 344,064 (8,228 B free: the build's 8,192 B headroom line, just)**: `fxp_t` 1,312 B
+  (values as int16, the state 1,032 B), the patterns' lanes +2 x 128 B, the project +128 B.
 
 ## Mixer
 

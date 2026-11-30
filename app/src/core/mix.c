@@ -4,7 +4,7 @@
 #include "fastmath.h"
 
 typedef char grv_mix_counts[DUCK_SOURCES == 1u + GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS ? 1 : -1];
-typedef char grv_mix_sfx_ids[FXP_COUNT == 16u ? 1 : -1];   /* (seq/pattern.c SFX_IDS) */
+typedef char grv_mix_sfx_ids[FXP_COUNT == 32u ? 1 : -1];   /* (a bit each in lane_on, key_on) */
 
 #define SEND_IDLE 256u                /* blocks (1.5 s) of a silent return with no input: the bus is skipped */
 #define SILENT 1e-5f
@@ -72,6 +72,10 @@ void mix_init(core_t *c)
     m->lane_on = 0;
     m->npev = 0;
     m->key_on = 0;
+    {
+        fxp_send_t z = {{0.0f, 0.0f}, {0.0f, 0.0f}, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, -1.0f, -1, 0.0f, 0.0f, -1.0f};
+        m->ps = z;
+    }
     m->overload = m->over = m->over_hold = 0;
     m->fx_pm = m->total_pm = 0;
     m->quiet = m->no_master = 0;
@@ -158,6 +162,22 @@ void mix_begin(core_t *c, uint32_t n)
         fxr_set(&m->rev, i, (float)P->fx.rev[i]);
     for (i = 0; i < MST_N; i++)
         fxm_set(&m->mst, i, (float)P->fx.mst[i]);
+    /* the send punch-ins (DUB THROW, WASH, ECHO OUT): the DELAY's and REVERB's values while they sound */
+    fxp_sends(&m->pin, n, seq_spp(&c->seq), &m->ps);
+    if (m->ps.wd > 0.0f) {
+        float w = m->ps.wd;
+        fxd_set(&m->dly, DLY_FDBK, (float)P->fx.dly[DLY_FDBK] + w * (m->ps.fdbk - (float)P->fx.dly[DLY_FDBK]));
+        if (m->ps.lp >= 0.0f)
+            fxd_set(&m->dly, DLY_LP, (float)P->fx.dly[DLY_LP] + w * (m->ps.lp - (float)P->fx.dly[DLY_LP]));
+    }
+    if (m->ps.dtime >= 0)
+        fxd_set(&m->dly, DLY_TIME, (float)m->ps.dtime);
+    if (m->ps.wr > 0.0f) {
+        float w = m->ps.wr;
+        fxr_set(&m->rev, REV_DECAY, (float)P->fx.rev[REV_DECAY] + w * (m->ps.decay - (float)P->fx.rev[REV_DECAY]));
+        if (m->ps.damp >= 0.0f)
+            fxr_set(&m->rev, REV_DAMP, (float)P->fx.rev[REV_DAMP] + w * (m->ps.damp - (float)P->fx.rev[REV_DAMP]));
+    }
     m->npev = 0;
 }
 
@@ -189,8 +209,9 @@ void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at)
         duck_hit(&m->mst.ins[1], track, lane, at);
 }
 
-static void pev_push(mix_t *m, uint32_t at, uint32_t id, uint32_t on, uint32_t a, uint32_t b)
+static void pev_push(mix_t *m, uint32_t at, uint32_t id, uint32_t on, const uint8_t *v)
 {
+    uint32_t k;
     mix_pev_t *e;
     if (m->npev >= MIX_PEV)
         return;
@@ -198,24 +219,28 @@ static void pev_push(mix_t *m, uint32_t at, uint32_t id, uint32_t on, uint32_t a
     e->at = (uint16_t)at;
     e->id = (uint8_t)id;
     e->on = (uint8_t)on;
-    e->a = (uint8_t)a;
-    e->b = (uint8_t)b;
+    for (k = 0; k < 4u; k++)
+        e->v[k] = v ? v[k] : 0u;
 }
 
 void mix_step(core_t *c, uint32_t ring, uint32_t at)
 {
     mix_t *m = &c->mix;
     const pattern_t *p = c->slot[c->seq.sring[ring & 7u].slot & 1u];
-    uint32_t ml = pattern_master_len(p), id;
-    const sfx_t *e = &p->sfx[c->seq.sring[ring & 7u].pstep % (ml ? ml : 16u)];
-    float spp;
+    uint32_t ml = pattern_master_len(p), id, k, ps = c->seq.sring[ring & 7u].pstep;
+    const sfx_t *e = &p->sfx[ps % (ml ? ml : 16u)];
+    float spp = seq_spp(&c->seq);
+    for (k = 1; k <= 4u; k++) {       /* a SCRATCH or BACKSPIN up to 4 steps on: the capture keeps a pre-roll */
+        uint32_t nid = p->sfx[(ps + k) % (ml ? ml : 16u)].id;
+        if (nid == FXP_SCRATCH + 1u || nid == FXP_BACKSPIN + 1u)
+            m->pin.arm_lane = (uint32_t)(int32_t)((float)(k + 1u) * spp);
+    }
     if (!e->id || e->id > FXP_COUNT)
         return;
     id = e->id - 1u;
     if (m->key_on >> id & 1u)         /* held on its key right now: the hand plays it */
         return;
-    spp = seq_spp(&c->seq);
-    pev_push(m, at, id, 1, e->a, e->b);
+    pev_push(m, at, id, 1, e->v);
     m->lane_on |= 1u << id;
     m->lane_hits++;
     m->lane_left[id] = (int32_t)at + (int32_t)((float)e->len * spp * (1.0f / (float)SFX_LEN_UNIT) + 0.5f);
@@ -315,6 +340,37 @@ static void zero(float *x, uint32_t n)
         x[i] = 0.0f;
 }
 
+/* the send punch-ins: x, y (the target) into a bus by a gain ramping g0 -> g1 */
+static void throw_into(float *bl, float *br, const float *x, const float *y, uint32_t n, float g0, float g1)
+{
+    float d = (g1 - g0) / (float)n;
+    uint32_t i;
+    if (g0 <= 0.0f && g1 <= 0.0f)
+        return;
+    for (i = 0; i < n; i++) {
+        g0 += d;
+        bl[i] += x[i] * g0;
+        br[i] += y[i] * g0;
+    }
+}
+static void gain_ramp(float *x, float *y, uint32_t n, float g0, float g1)
+{
+    float d = (g1 - g0) / (float)n;
+    uint32_t i;
+    if (g0 >= 1.0f && g1 >= 1.0f)
+        return;
+    for (i = 0; i < n; i++) {
+        g0 += d;
+        x[i] *= g0;
+        y[i] *= g0;
+    }
+}
+static int sends_busy(const fxp_send_t *s)
+{
+    return s->thr[0] > 0.0f || s->thr0[0] > 0.0f || s->thr[1] > 0.0f || s->thr0[1] > 0.0f || s->dry < 1.0f
+           || s->dry0 < 1.0f || s->bus < 1.0f || s->bus0 < 1.0f;
+}
+
 /* the punch-ins on x, y, split at this block's step-FX engages and releases */
 static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp)
 {
@@ -327,7 +383,7 @@ static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp)
             pos = at;
         }
         if (e->on)
-            fxp_engage(&m->pin, e->id, (float)e->a * (1.0f / 255.0f), (float)e->b * (1.0f / 255.0f));
+            fxp_engage(&m->pin, e->id, e->v);
         else
             fxp_release(&m->pin, e->id);
     }
@@ -350,7 +406,7 @@ static void pev_prepare(core_t *c, uint32_t n)
             continue;
         }
         if (!c->seq.tp.playing || m->lane_left[id] < (int32_t)n) {
-            pev_push(m, c->seq.tp.playing && m->lane_left[id] > 0 ? (uint32_t)m->lane_left[id] : 0u, id, 0, 0, 0);
+            pev_push(m, c->seq.tp.playing && m->lane_left[id] > 0 ? (uint32_t)m->lane_left[id] : 0u, id, 0, 0);
             m->lane_on &= ~bit;
         } else {
             m->lane_left[id] -= (int32_t)n;
@@ -393,7 +449,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         fxp_reset(&m->pin);
         m->pin_tgt = (uint8_t)tgt;
     }
-    pin_live = fxp_sounding(&m->pin) || m->pin.req_on || m->pin.req_off || m->npev;
+    pin_live = fxp_sounding(&m->pin) || m->pin.req_on || m->pin.req_off || m->npev || m->pin.arm
+               || m->pin.arm_lane;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         uint32_t bit = 1u << t;
         fxi_t *f0 = &m->ins[t][0], *f1 = &m->ins[t][1];
@@ -458,6 +515,12 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             }
             pin_run(m, x, y, n, spp);
             fm += fxp_cost_pm(&m->pin);
+            if (sends_busy(&m->ps)) {   /* DUB THROW, WASH, ECHO OUT: into the buses, the dry kept or cut */
+                sends_ready(m, n);
+                throw_into(B->sa[0], B->sa[1], x, y, n, m->ps.thr0[0], m->ps.thr[0]);
+                throw_into(B->sb[0], B->sb[1], x, y, n, m->ps.thr0[1], m->ps.thr[1]);
+                gain_ramp(x, y, n, m->ps.dry0, m->ps.dry);
+            }
         }
         if (ins && pre > 1e-4f) {     /* (a meter for the tests: what the inserts did to the level) */
             post = fm_maxf(peak1(x, n), y ? peak1(y, n) : 0.0f);
@@ -499,6 +562,15 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     }
     PROF_ADD(PF_TRACKS, t0);
     t0 = PROF_T();
+    if (!tgt && !m->no_master && sends_busy(&m->ps)) {   /* the send punch-ins on the MASTER: the dry sum so far */
+        sends_ready(m, n);
+        gain_ramp(B->sa[0], B->sa[1], n, m->ps.bus0, m->ps.bus);   /* (ECHO OUT: the tracks' sends cut too) */
+        gain_ramp(B->sb[0], B->sb[1], n, m->ps.bus0, m->ps.bus);
+        throw_into(B->sa[0], B->sa[1], l, r, n, m->ps.thr0[0], m->ps.thr[0]);
+        throw_into(B->sb[0], B->sb[1], l, r, n, m->ps.thr0[1], m->ps.thr[1]);
+        gain_ramp(l, r, n, m->ps.dry0, m->ps.dry);
+    }
+    m->pin.arm_lane = m->pin.arm_lane > n ? m->pin.arm_lane - n : 0u;
     /* the send buses: 100 % wet, the returns into the master sum */
     for (s = 0; s < 2u; s++) {
         float *bl = s ? B->sb[0] : B->sa[0], *br = s ? B->sb[1] : B->sa[1], in, out;

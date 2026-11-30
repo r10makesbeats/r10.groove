@@ -1,14 +1,14 @@
-# Flashing r10.groove 0.1.9 (macOS)
+# Flashing r10.groove 0.1.10 (macOS)
 
-The package is `dist/r10.groove-0.1.9.fwsc` (772,455 bytes; SHA-256
-`a5d6c7c9cf87c204130fd180afdc9e23649b392d4d157314a660563f3e6a8108`). Build it again with
-`./build.sh --release 0.1.9` and copy `app/build/r10.groove-0.1.9.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000109` after the install.
+The package is `dist/r10.groove-0.1.10.fwsc` (772,455 bytes; SHA-256
+`648bd0fa73264900d172d94a1dfcb52ebdfdef3aa00e6334aa2ecf6eeff73589`). Build it again with
+`./build.sh --release 0.1.10` and copy `app/build/r10.groove-0.1.10.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000110` after the install.
 
-0.1.9 brings the KIT's new drum families (ANALOG, FM DRUM, MODAL: models 21-45) and the device CPU pass's third round
-(docs/DESIGN.md § CPU budget): the same sound, the governor's tables from 0.1.8's bench (the new drums' costs are
-placeholders until a bench times them). It keeps 0.1.6's flash layout: projects, presets and settings stay. After
-installing, `tools/device_bench.sh` (stopped) and `tools/calibrate.py build/device_bench.txt` recalibrate.
+0.1.10 brings the track PITCH / FINE (the SEL page's TUNE bank on every engine), the LFO DEST as a grouped picklist,
+the arp re-strike fix, the live-only ARP page and the solo-aware mute LEDs. Projects move to version 7 (the MIDI bend
+range) and are carried over. It keeps 0.1.6's flash layout: projects, presets and settings stay. After installing,
+`tools/device_bench.sh` (stopped) and `tools/calibrate.py build/device_bench.txt` recalibrate.
 
 **Coming from 0.1.5 or older: 0.1.6 moved the project area** (a bigger app slot, 4 project slots instead of 8):
 **projects saved under 0.1.5 or older are erased at the first start** (presets and settings are kept). 0.1.5 has no
@@ -57,7 +57,7 @@ tools/flash_web.sh
 ```
 
 1. It builds the installer page for the newest `dist/r10.groove-*.fwsc` into `build/site/` (or give it a package:
-   `tools/flash_web.sh dist/r10.groove-0.1.9.fwsc`).
+   `tools/flash_web.sh dist/r10.groove-0.1.10.fwsc`).
 2. It serves the page on this computer only (`http://127.0.0.1:8765/install/`, or the next free port) and opens
    it in Chrome.
 3. Plug the FM-1 in by USB and press Install. Allow MIDI when the browser asks.
@@ -71,7 +71,7 @@ page goes on <https://r10makesbeats.github.io/r10.groove/install/>.
 
 ```sh
 cd "r10.groove"
-~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.9.fwsc
+~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.1.10.fwsc
 ```
 
 It finds the FM-1 by itself (`--port NAME` picks one), asks before it writes (`--yes` skips the question), installs,

@@ -114,6 +114,9 @@ void core_overload(core_t *c);
 void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing);        /* the platform: the last render ran long (the governor sheds voices) */
 /* punch-ins (main loop): a key held down / let go; while REC is on and playing they go into the step-FX lane */
 void core_punch(core_t *c, uint32_t id, int on, int rec);
+/* a punch-in's value k (fx/fx.h FXP_PARAMS) to raw: into the project (saved with it), and live if it sounds */
+void core_pin_value(core_t *c, uint32_t id, uint32_t k, int32_t raw);
+int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k);
 void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 8: the master's */
 void core_sfx_clear(core_t *c);       /* the playing pattern's step-FX lane emptied (the lane's punch-ins let go) */
 uint32_t core_lock(core_t *c);        /* the render held off around a multi-field edit (a preset applied) */

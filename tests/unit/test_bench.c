@@ -38,7 +38,7 @@ void test_bench(void)
     F_core.hk.cpu2_run = run2;
     F_core.hk.cpu2_wait = wait2;
     F_core.vp.sheds = 36;
-    CHECK(total > 300u && total < 700u);
+    CHECK(total > 300u && total < 800u);
     fx_play();
     core_render(&F_core, l, r, GROOVE_BLOCK);
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2) == BENCH_PLAYING);   /* refused while playing */
