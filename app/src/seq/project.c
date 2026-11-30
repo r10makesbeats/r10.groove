@@ -236,6 +236,7 @@ void project_defaults(project_t *p)
     p->scale = SCALE_OFF;
     p->clock = CLOCK_INT;
     p->clock_out = 1;
+    p->bend = PROJECT_BEND_DEFAULT;
     project_rec_defaults(p);
     project_perf_defaults(p);
     project_live_defaults(p);
@@ -304,7 +305,7 @@ int project_valid(const project_t *p)
         || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
         || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
         || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
-        || p->perf.key_lvl > 127u)
+        || p->perf.key_lvl > 127u || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX)
         return 0;
     for (t = 0; t < GROOVE_KIT_SLOTS; t++)
         if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)

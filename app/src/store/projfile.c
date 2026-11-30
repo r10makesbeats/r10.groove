@@ -34,7 +34,7 @@ static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 /* where an older version's blob first lacks a field (this version's: sizeof, no gap); 0 another version */
 static uint32_t at_of(uint32_t v)
 {
-    return v == PROJECT_VERSION ? (uint32_t)offsetof(project_t, bank_len) : v == 5u ? V5_AT : v == 4u ? V4_AT
+    return v == PROJECT_VERSION || v == 6u ? (uint32_t)offsetof(project_t, bank_len) : v == 5u ? V5_AT : v == 4u ? V4_AT
            : v == 3u ? V3_AT : v == 2u ? V2_AT : 0u;
 }
 
@@ -69,10 +69,11 @@ int projfile_check(const uint8_t *b, uint32_t len)
 int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
 {
     uint8_t *d = (uint8_t *)p;
-    uint32_t i, gap, at;
+    uint32_t i, gap, at, ver;
     int r = projfile_check(b, len);
     if (r)
         return r;
+    ver = rd16(b + offsetof(project_t, version));
     gap = (uint32_t)gap_of(b);
     at = (uint32_t)offsetof(project_t, bank_len) - gap;
     for (i = 0; i < len && i < at; i++)
@@ -95,8 +96,11 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
     }
     if (at <= V4_AT)                  /* version 2 to 4: no kit sound muted, MUTE TIMING NOW, KEY VEL ON at 127 */
         project_perf_defaults(p);
-    if (gap) {                        /* version 2 to 5: every track's CHORD OFF and ARP OFF */
+    if (gap)                          /* version 2 to 5: every track's CHORD OFF and ARP OFF */
         project_live_defaults(p);
+    if (ver != PROJECT_VERSION) {     /* version 2 to 6: BEND RANGE 2 (its byte was spare: 0); every track's PITCH
+                                       * and FINE were spare ids (0: in tune) */
+        p->bend = PROJECT_BEND_DEFAULT;
         p->version = PROJECT_VERSION;
         p->size = (uint16_t)(sizeof *p & 0xFFFFu);
     }

@@ -48,6 +48,7 @@ static kstat_t krun(const kctx_t *c, uint8_t vel, uint8_t accent)
     n.getf = 0;
     n.ctx = c;
     engine_note_rate(&n, 0);
+    n.pitch = 0.0f;
     KIT_OPS.note_on(st, &n);
     while (f < KMAX_FRAMES) {
         int alive;

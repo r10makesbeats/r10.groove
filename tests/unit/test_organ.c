@@ -64,6 +64,7 @@ static ostat_t orun(octx_t *c, uint8_t note, uint8_t vel, uint32_t legato, uint3
     n.legato = (uint8_t)legato, n.rsv[0] = n.rsv[1] = 0;
     n.get = oget, n.getf = ogetf, n.ctx = c;
     engine_note_rate(&n, rsh);
+    n.pitch = 0.0f;
     ORGAN_OPS.note_on(st, &n);
     for (f = 0; f + k <= frames && f + k <= OCAP; f += k) {
         float *b = grv_to_cap + f;
@@ -341,6 +342,7 @@ static void test_glide(void)
     n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = oget, n.getf = ogetf, n.ctx = &c;
     engine_note_rate(&n, 0);
+    n.pitch = 0.0f;
     ORGAN_OPS.note_on(st, &n);
     for (f = 0; f < 17640u; f += GROOVE_CTL) {
         float b[GROOVE_CTL] = {0};

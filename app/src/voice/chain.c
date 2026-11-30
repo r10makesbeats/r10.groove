@@ -52,6 +52,9 @@ static const char *const GRIT_NAMES[TGRIT_N] = {"GLB", "CLEAN", "GRIT"};
 const param_def_t CH_TRACK[CH_TRACK_N] = {
     {"RATE", 0, TRATE_N - 1, TRATE_GLOBAL, PF_ENUM, PC_LIN, 0, 0, VRATE_NAMES, 0.0f, 0.0f},
     {"GRIT", 0, TGRIT_N - 1, TGRIT_GLOBAL, PF_ENUM, PC_LIN, 0, 0, GRIT_NAMES, 0.0f, 0.0f},
+    /* the track's tuning (every engine; a MIDI track: whole semitones transpose, the rest is pitch bend) */
+    {"PITCH", -24, 24, 0, PF_ST, PC_LIN, 0, 0, 0, -24.0f, 24.0f},
+    {"FINE", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},
 };
 
 void chain_register(void)

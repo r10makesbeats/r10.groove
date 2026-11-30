@@ -65,6 +65,11 @@ static float bp(const engine_note_t *n, uint32_t i)
     return params_phys(&BASS_PARAMS[i], n->get(n->ctx, PID_ENGINE + i));
 }
 
+static float bpf(const engine_note_t *n, uint32_t i)   /* (unrounded: an LFO's moves between raw steps) */
+{
+    return n->getf ? params_physf(&BASS_PARAMS[i], n->getf(n->ctx, PID_ENGINE + i)) : bp(n, i);
+}
+
 /* the one-pole loop low-pass (s += c (x - s)) at angle w: its phase delay in samples, and its gain */
 static float lp_delay(float c, float w)
 {
@@ -84,7 +89,8 @@ static float per_period(float f0, float t60)
     return fm_exp2f(-9.965784f * 1000.0f / (f0 * fm_maxf(t60, 1.0f)));   /* 10^(-3 / (f0 t60)) */
 }
 
-/* the note's pitch: note + OCT octaves, folded by octaves into 27.5 Hz .. 1.4 kHz (the line's range) */
+/* the note's pitch: note + OCT octaves, folded by octaves into 27.5 Hz .. 1.4 kHz (the line's range), then the
+ * track's tuning on top (held inside the line: 20 Hz .. 2.8 kHz) */
 static float note_hz(const engine_note_t *n)
 {
     float hz = 440.0f * fm_exp2f(((float)n->note - 69.0f + 12.0f * bp(n, BASS_OCT)) * (1.0f / 12.0f));
@@ -92,6 +98,8 @@ static float note_hz(const engine_note_t *n)
         hz *= 2.0f;
     while (hz > 1400.0f)
         hz *= 0.5f;
+    if (n->pitch != 0.0f)
+        hz = fm_clampf(hz * fm_exp2f(n->pitch * (1.0f / 12.0f)), 20.0f, 2800.0f);
     return hz;
 }
 
@@ -130,14 +138,13 @@ static void bass_on(void *vv, const engine_note_t *n)
     bass_voice_t *v = (bass_voice_t *)vv;
     bass_line_t *L = line_of(v);
     float hz = note_hz(n), vel = (float)n->vel * (1.0f / 127.0f), velo = bp(n, BASS_VELO), mute = bp(n, BASS_MUTE);
-    float glide = bp(n, BASS_GLIDE), bright = bp(n, BASS_BRIGHT), harm, t60, g, pk;
+    float glide = bp(n, BASS_GLIDE), bright = bp(n, BASS_BRIGHT), harm, t60, g, pk, hk;
     uint32_t style = (uint32_t)params_clamp(&BASS_PARAMS[BASS_STYLE], n->get(n->ctx, PID_ENGINE + BASS_STYLE)), i;
     vel = fm_clampf(vel, 0.0f, 1.0f);
     g = n->accent ? 1.0f : 0.85f;     /* the chain scales the level by velocity; the accent is the engine's */
     /* harmonics the loop keeps: brighter knob, harder hit (VELO), and a pick or a slap all open it; the palm closes */
-    harm = 6.0f * fm_powf(13.33f, bright) * (1.0f + velo * (vel * 1.4f - 0.7f)) * (1.0f - 0.6f * mute);
-    harm *= style == BASS_PICK ? 1.4f : style == BASS_SLAP ? 1.25f : 1.0f;
-    harm = fm_maxf(harm, 3.0f);
+    hk = (1.0f + velo * (vel * 1.4f - 0.7f)) * (style == BASS_PICK ? 1.4f : style == BASS_SLAP ? 1.25f : 1.0f);
+    harm = fm_maxf(6.0f * fm_powf(13.33f, bright) * hk * (1.0f - 0.6f * mute), 3.0f);
 
     if (L && L->gate && glide > 0.5f) {   /* legato on a held string: slide there, no new pluck */
         set_pitch(L, hz, harm);
@@ -169,6 +176,8 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->op = 0.0f;
     L->fh = L->fl = 0.0f;
     L->rng = 0x2545F491u ^ (grv_bass_gen * 2654435761u);
+    L->hk = hk;
+    L->kb = bright, L->km = mute, L->kd = bp(n, BASS_DECAY);
     set_pitch(L, hz, harm);
     L->n = L->nt;
     L->gk = 1.0f;
@@ -220,9 +229,30 @@ void bass_control(void *vv, const engine_note_t *n)
     float hz;
     if (!L)
         return;
+    hz = note_hz(n);                  /* the track's tuning moved: the string's period eases there (about 1 ms) */
+    if (fm_fabsf(hz - L->f0) > 1e-4f * L->f0) {
+        if (fm_fabsf(L->n - L->nt) < 0.01f * L->nt)   /* (a slide under way keeps its own pace) */
+            L->gk = 1.0f - dsp_tau(1.0f, L->sr);
+        L->f0 = hz;
+        L->w0 = FM_TWO_PI * hz / L->sr;
+        L->nt = L->sr / hz;
+        L->kd = -1.0f;                /* (the loop's corner and gain follow the pitch: below) */
+    }
     hz = n->getf ? params_physf(&BASS_PARAMS[BASS_TONE], n->getf(n->ctx, PID_ENGINE + BASS_TONE))
                  : bp(n, BASS_TONE);
     L->tct = dsp_lp1(hz, L->sr);
+    if (L->gate) {                    /* BRIGHT, MUTE, DECAY and RELEAS follow a held string too (the render ramps
+                                       * the loop filter and eases the loop gain: no click); a moved one costs a pow,
+                                       * a low-pass and an exp */
+        float br = bpf(n, BASS_BRIGHT), mu = bpf(n, BASS_MUTE), dk = bpf(n, BASS_DECAY);
+        if (br != L->kb || mu != L->km || dk != L->kd) {
+            float harm = fm_maxf(6.0f * fm_powf(13.33f, br) * L->hk * (1.0f - 0.6f * mu), 3.0f);
+            L->kb = br, L->km = mu, L->kd = dk;
+            L->c = dsp_lp1(fm_minf(L->f0 * harm, 9000.0f), L->sr);
+            L->gper = per_period(L->f0, fm_maxf(dk * (1.0f - 0.93f * mu), 120.0f));
+        }
+        L->rel = bpf(n, BASS_RELEASE);
+    }
 }
 
 static void bass_off(void *vv)

@@ -12,7 +12,7 @@ press HOME
 tapkey b6
 release HOME
 tap ARP
-spin SELECT 2
+spin SELECT -1
 spin K1 7
 wait 60
 expect pick 6

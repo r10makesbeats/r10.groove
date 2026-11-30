@@ -213,7 +213,15 @@ void test_nav(void)
     nav_leds(&N, &l);
     release(B_HOME);
     CHECK(F_core.seq.want[SM_MUTE] == 2u && F_core.seq.want[SM_SOLO] == 4u && F_core.seq.fill);
-    CHECK((l.dim_keys >> W[1] & 1u) && (l.keys >> W[0] & 1u) && (l.keys >> W[10] & 1u) && (l.btn >> B_HOME & 1u));
+    /* track 3 soloed: the mute keys show what is heard: only track 3's lit, the others dark (track 2's mute too) */
+    CHECK(!(l.dim_keys >> W[1] & 1u) && !(l.keys >> W[1] & 1u) && !(l.keys >> W[0] & 1u) && !(l.dim_keys >> W[0] & 1u));
+    CHECK((l.keys >> W[2] & 1u) && (l.keys >> W[10] & 1u) && (l.btn >> B_HOME & 1u));
+    press(B_HOME);
+    tapk(W[10]);                      /* the solo off: playing lit, the muted track 2 dim */
+    nav_leds(&N, &l);
+    CHECK((l.dim_keys >> W[1] & 1u) && (l.keys >> W[0] & 1u) && !(l.keys >> W[10] & 1u));
+    tapk(W[10]);
+    release(B_HOME);
     /* HOME + K1: the tempo; HOME + TAP x3 at 500 ms: 120 */
     press(B_HOME);
     nav_turn(&N, EN_K1, 5);
@@ -309,10 +317,15 @@ void test_nav(void)
     nav_key(&N, 7, 1, 90, ms += 10);
     nav_key(&N, 7, 0, 0, ms += 10);
     CHECK((fx_pat()->mel[2][0].flags & SF_TRIG) && fx_pat()->note[2][0][0] == 72u);
-    /* ARP page on the melodic track: NOTE 2 on that step */
+    /* ARP page on the melodic track: the track's LIVE CHORD, then LIVE ARP (a step's own chord and arp come from
+     * live record, and play back; the page edits neither) */
     tapb(B_ARP);
+    CHECK(nav_banks(&N) == NAV_ARP_BANKS && nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_CHORD);
+    CHECK(nav_slot(&N, 3).id == LV_ARP);
+    tapb(B_ARP);
+    CHECK(nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_MODE && nav_slot(&N, 3).id == LV_GATE);
     nav_turn(&N, EN_K2, 2);
-    CHECK(fx_pat()->note[2][0][1] != GROOVE_NOTE_NONE);
+    CHECK(fx_pat()->note[2][0][1] == GROOVE_NOTE_NONE && F_prj.live[2].rate == AR_32);
     /* REC + playing + a knob on a param page: a lock on the step playing */
     tapb(B_SEL);
     nav_turn(&N, EN_K1, 2);

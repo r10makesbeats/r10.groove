@@ -14,6 +14,7 @@
 #include "store/settings.h"
 #include "core/xfer.h"
 #include "core/remote.h"
+#include "voice/chain.h"
 
 #define FL_BASE FMAP_PRJ_BASE
 #define FL_END FMAP_PRE_END
@@ -303,8 +304,9 @@ static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 6: bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 6u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27364u);
+    /* the layout of PROJECT_VERSION 7: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 7u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27364u);
+    CHECK(offsetof(project_t, bend) == 19u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 17u);
     CHECK(offsetof(project_t, seed) == 20u && offsetof(project_t, trk) == 24u && sizeof(track_t) == 232u);
@@ -379,9 +381,16 @@ static void test_projfile(void)
      * 80; 2: no project_rec_t either, 84). Version 2's quant 1 -> 1/16, 0 -> OFF at 100 %; every missing field its
      * defaults (every track's CHORD OFF and ARP OFF; nothing muted, NOW, KEY VEL ON at 127; 44 kHz CLEAN; live
      * record's) */
-    F_prj.live[3].chord = CHD_MIN7, F_prj.live[3].arp = LA_LATCH;   /* (a v6 project's own: they round-trip) */
+    F_prj.live[3].chord = CHD_MIN7, F_prj.live[3].arp = LA_LATCH;   /* (a v7 project's own: they round-trip) */
+    F_prj.bend = 12u;
     memcpy(blob2, &F_prj, len);
     CHECK(projfile_read(&P2, blob2, len) == 0 && P2.live[3].chord == CHD_MIN7 && P2.live[3].arp == LA_LATCH);
+    CHECK(P2.bend == 12u);
+    /* version 6: the same bytes, BEND RANGE's byte spare (0): BEND RANGE 2, PITCH and FINE (spare ids) 0 */
+    blob2[offsetof(project_t, version)] = 6u, blob2[offsetof(project_t, bend)] = 0u;
+    CHECK(projfile_read(&P2, blob2, len) == 0 && P2.version == PROJECT_VERSION && P2.bend == PROJECT_BEND_DEFAULT);
+    CHECK(P2.trk[2].p[PID_PITCH] == 0 && P2.trk[2].p[PID_FINE] == 0 && P2.live[3].chord == CHD_MIN7);
+    F_prj.bend = PROJECT_BEND_DEFAULT;
     {
         static const uint32_t VER[4] = {2u, 3u, 4u, 5u}, GAP[4] = {84u, 80u, 76u, 64u};
         uint32_t v, q, t;
@@ -409,6 +418,7 @@ static void test_projfile(void)
                     CHECK(P2.lofi.rate == LR_44 && P2.lofi.grit == LG_CLEAN && !P2.lofi.rsv[0] && !P2.lofi.rsv[1]);
                 else
                     CHECK(P2.lofi.rate == B1.lofi.rate && P2.lofi.grit == B1.lofi.grit);
+                CHECK(P2.bend == PROJECT_BEND_DEFAULT);
                 if (VER[v] <= 4u) {
                     CHECK(!P2.perf.kmute[0] && !P2.perf.kmute[1] && !P2.perf.ksolo[0] && !P2.perf.ksolo[1]);
                     CHECK(P2.perf.mute_tm == MT_NOW && P2.perf.key_vel == KV_ON && P2.perf.key_lvl == 127u);

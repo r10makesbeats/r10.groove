@@ -6,6 +6,8 @@
  * engines 4-6, from the CPU bench); a kit sound at most 2 (a third hit of the same sound takes the older one).
  * Stealing: in the track (or sound) at its cap, else in the pool when it is full: the oldest released voice, then
  * the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
+ * A melodic note struck again while its own last voice is released takes that voice over the same way (not a steal):
+ * one voice a note, so a repeated note re-strikes under a long release instead of piling up tails.
  * A kit hit also fades out its own sound's previous hit (one drum struck again: the per-sound limit is then only
  * the fade's overlap). Legato (engines/engine.h ENGINE_LEGATO_*): on BASS (its GLIDE above 0), SUB LEGATO and FLUTE
  * LEGATO the new note goes to the track's newest held voice, not zeroed, its envelopes running on (SLIDE: the engine
@@ -76,6 +78,7 @@ typedef struct {
 
 #define VPOOL_RAWS 23u                /* (the last 4 are a kit sound's: LEVEL PAN SEND A SEND B) */                /* the chain's inputs of a lane (pool.c RAW_IDS) */
 
+#define VPOOL_ERAW 18u                /* the values a pure control hook depends on (pool.c eng_gen) */
 typedef struct {                      /* a lane's chain values on this tick (resolved once a tick per lane) */
     uint32_t stamp;
     float raw[VPOOL_RAWS];            /* the live values they came from: unchanged, nothing is mapped again */
@@ -84,7 +87,8 @@ typedef struct {                      /* a lane's chain values on this tick (res
     env_par_t aenv, fenv;
     uint8_t type, open, rsv[2];
     uint32_t estamp, egen;            /* the engine's values (eraw) checked on tick estamp; egen: bumped when they move */
-    int16_t eraw[16];                 /* (PID_ENGINE .. + 15 as the hooks read them, locks in, LFOs apart) */
+    int16_t eraw[VPOOL_ERAW];         /* (PID_ENGINE .. + 15 as the hooks read them, then the track's PITCH and FINE
+                                       * (engine_note_t.pitch); locks in, LFOs apart) */
 } vc_lane_t;
 
 typedef struct {

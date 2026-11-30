@@ -15,6 +15,7 @@
 #include "fastmath.h"
 #include "groove.h"
 #include "core/core.h"
+#include "voice/chain.h"
 #include "engines/bass.h"
 #include "engines/strings.h"
 #include "engines/brass.h"
@@ -750,6 +751,8 @@ static void grv_view_main(screen_view_t *v)
                 if (d)
                     copy8(m->u.snd.names[i >> 2][i & 3u], d->name);
             }
+            copy8(m->u.snd.names[NAV_SND_TUNE][0], CH_TRACK[CH_PITCH].name);   /* TUNE: every engine's */
+            copy8(m->u.snd.names[NAV_SND_TUNE][1], CH_TRACK[CH_FINE].name);
             m->u.snd.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
             l->hits = 0;
         }
@@ -779,7 +782,7 @@ static void grv_view_main(screen_view_t *v)
         const lfo_t *lf = &core.vp.lfo[t][n];
         int32_t dest = grv_pval(b + CH_DEST);
         param_sel_t sel = project_sel(&prj, t, nav.sound[t]);
-        const param_def_t *dd = dest >= 0 ? params_def(&sel, (uint32_t)dest) : 0;
+        const param_def_t *dd = core_dest_ok(&prj, t, nav.sound[t], dest) ? params_def(&sel, (uint32_t)dest) : 0;
         m->u.lfo.idx = (uint8_t)n;
         m->u.lfo.shape = (uint8_t)grv_pval(b + CH_SHAPE);
         m->u.lfo.random = m->u.lfo.shape == LFO_SH || m->u.lfo.shape == LFO_SMOOTH;
@@ -865,13 +868,10 @@ static void grv_view_main(screen_view_t *v)
     default: {                                  /* ARP */
         m->u.arp.kit = (uint8_t)kit;
         m->u.arp.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
-        for (i = 0; i < 4u; i++)
-            m->u.arp.note[i] = -1;
-        if (!kit && m->bank >= NAV_ARP_LIVE0) {   /* LIVE: the track's live chord and arp, as they play */
+        if (!kit) {                             /* the track's live chord and arp, as they play */
             const project_live_t *L = &prj.live[t];
             const seq_arp_t *a = &core.seq.arp[t];
             uint32_t n = a->n < SEQ_ARP_NOTES ? a->n : SEQ_ARP_NOTES, j;
-            m->u.arp.live = 1;
             m->u.arp.larp = L->arp, m->u.arp.lmode = L->mode, m->u.arp.loct = L->oct, m->u.arp.lgate = L->gate;
             for (i = 0; i < n; i++)            /* (the render's: read as it is, a frame's glitch at most) */
                 l->anote[i] = a->note[i];
@@ -890,13 +890,6 @@ static void grv_view_main(screen_view_t *v)
             }
             for (i = 0; i < 4u; i++)
                 l->chord[i] = nav.live_chord[i];
-        } else if (!kit) {
-            pattern_t *p = core_pat(&core);
-            const step_t *st = pattern_step_c(p, nav_lane(&nav), nav.sel_step);
-            const uint8_t *nt = pattern_notes(p, nav_lane(&nav), nav.sel_step);
-            for (i = 0; i < 4u && nt; i++)
-                m->u.arp.note[i] = nt[i] == GROOVE_NOTE_NONE ? -1 : nt[i];
-            m->u.arp.mode = (uint8_t)ARP_MODE(st->arp), m->u.arp.rate = (uint8_t)ARP_RATE(st->arp);
         }
         l->hits = 0;
         break;
@@ -1305,6 +1298,10 @@ int app_expect(const char *what, int *got)
         *got = prj.bpm;
     else if (!strcmp(what, "clicks") || !strcmp(what, "int_notes"))   /* notes the test voices played */
         *got = (int)core.int_notes;
+    else if (!strcmp(what, "lfoon"))          /* the selected track's LFOs moving a destination now: a bit each */
+        *got = (int)(core.vp.mod[nav.track][0].on | core.vp.mod[nav.track][1].on << 1 | core.vp.mod[nav.track][2].on << 2);
+    else if (!strcmp(what, "midi_bends"))     /* pitch bends a MIDI track sent (its PITCH / FINE / LFO) */
+        *got = (int)core.midi_bends;
     else if (!strcmp(what, "voices"))         /* voices sounding (voice/pool.h) */
         *got = (int)vpool_voices(&core.vp);
     else if (!strcmp(what, "cpu_est"))        /* the voices' estimated load, per mille of one core */

@@ -139,6 +139,8 @@ static float note_hz(const engine_note_t *n)
         hz *= 2.0f;
     while (hz > 4200.0f)
         hz *= 0.5f;
+    if (n->pitch != 0.0f)             /* the track's tuning on top (engine.h) */
+        hz = fm_clampf(hz * fm_exp2f(n->pitch * (1.0f / 12.0f)), 30.0f, 6000.0f);
     return hz;
 }
 
@@ -309,8 +311,16 @@ static void str_on(void *vv, const engine_note_t *n)
 void strings_control(void *vv, const engine_note_t *n)
 {
     strings_slot_t *S = slot_of((const strings_voice_t *)vv);
-    if (S)
+    if (S) {
+        float f0 = note_hz(n), d;
         targets(S, n);
+        if (S->mode == STR_PLUCKED && S->gate && ((d = spf(n, STR_DECAY)) != S->decay || f0 != S->f0)) {
+            S->decay = d;             /* DECAY follows a held string (the render eases the loop gain: ~10 ms) */
+            S->gper = per_period(f0, d);
+            S->rel = fm_minf(d, 320.0f);
+        }
+        S->f0 = f0;                   /* (the track's tuning: each call's pitches and the loop's delay ease there) */
+    }
 }
 
 static void str_off(void *vv)

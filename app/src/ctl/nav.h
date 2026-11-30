@@ -47,16 +47,15 @@ enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE
 /* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
-enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT, SV_NOTE1, SV_NOTE2, SV_NOTE3,
-       SV_NOTE4, SV_ARP, SV_RATE };
+enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
-       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL };
+       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
-/* the ARP page's LIVE banks (the track's project_live_t): LIVE CHORD, LIVE ARP */
+/* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
+ * chords, fast arps) are played and stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
-#define NAV_ARP_BANKS 4u              /* CHORD, ARP (the steps'), LIVE CHORD, LIVE ARP (the track's) */
-#define NAV_ARP_LIVE0 2u
+#define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
 #define NAV_GLO_BANKS 15u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK PERFORM, then the master's 7 */
 enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC, NAV_GLO_CLICK,
        NAV_GLO_PERF, NAV_GLO_MASTER0 };
@@ -82,7 +81,9 @@ typedef struct {
 /* the lights: bright, the middle level (plat_lights_mid), dim; LED_PLAY_GREEN (bit NB) in btn: PLAY green */
 typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav_leds_t;
 #define NAV_PICK_ROWS 6u
-enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DRUM };   /* nav_t.pick_grouped */
+enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DRUM,
+       NAV_PICK_DEST };               /* nav_t.pick_grouped (DEST: an LFO's, core_dests' list, OFF first) */
+#define NAV_SND_TUNE 4u               /* the SEL page's last bank: the track's TUNE (PITCH FINE), every engine's */
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
     char title[8];
     char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */

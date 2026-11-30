@@ -277,7 +277,10 @@ static void lfo_tick(vpool_t *p, uint32_t gi)
                 sel = project_sel(P, t, 0);
                 have_sel = 1;
             }
-            d = dest >= 0 ? params_def(&sel, (uint32_t)dest) : 0;
+            /* (a DRUM / KIT id moves that parameter of every sound of a kit track, its range sound 1's; on another
+             * track it is nothing: a stale id left by an engine change, core_set_engine remaps those) */
+            d = dest >= 0 && (dest < (int32_t)PID_DRUM || P->trk[t].kit < GROOVE_KIT_SLOTS) ? params_def(&sel, (uint32_t)dest)
+                                                                                            : 0;
             m->on = (uint8_t)(d && !(d->flags & PF_NOLOCK) && depth != 0.0f && dest != (int32_t)(b + CH_DEST));
             m->dest = (int16_t)dest;
             if (m->on) {
@@ -305,6 +308,8 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     n->getf = ctx_getf;
     n->ctx = x;
     engine_note_rate(n, v->rsh);
+    /* the track's tuning: PITCH + FINE, the lane's lock and the LFOs in (engines/engine.h) */
+    n->pitch = value_of(p, v->track, v->lane, PID_PITCH) + 0.01f * value_of(p, v->track, v->lane, PID_FINE);
 }
 
 /* engines whose control hook is a function of the voice's engine values only (its note and rate fixed at the
@@ -312,8 +317,12 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
  * FM2's runs its index envelope a tick (and KIT and MIDI have none) */
 static const uint8_t ENG_PURE_CTL[ENG_COUNT] = {0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1};
 
+/* the ids a pure hook's targets follow: the engine's 16, then the track's tuning (engine_note_t.pitch) */
+GRV_INLINE uint32_t eng_pid(uint32_t i) { return i < 16u ? PID_ENGINE + i : i == 16u ? PID_PITCH : PID_FINE; }
+typedef char grv_vpool_eraw[VPOOL_ERAW == 18u ? 1 : -1];
+
 /* the lane's engine values' generation this tick (0: the hook must run: not a pure engine, or an LFO on one of the
- * track's engine values, which moves it every tick) */
+ * track's engine values or its PITCH / FINE, which moves it every tick) */
 static uint32_t eng_gen(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane, uint32_t engine)
 {
     vc_lane_t *L = &p->lc[lane % GROOVE_LANES];
@@ -321,13 +330,15 @@ static uint32_t eng_gen(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane, ui
     t &= 7u;
     if (engine >= ENG_COUNT || !ENG_PURE_CTL[engine])
         return 0u;
-    for (i = 0; i < VPOOL_LFOS; i++)  /* (an LFO on an engine value moves it every tick; on the chain's: no matter) */
-        if (p->mod[t][i].on && p->mod[t][i].dest >= (int16_t)PID_ENGINE && p->mod[t][i].dest < (int16_t)(PID_ENGINE + 16))
+    for (i = 0; i < VPOOL_LFOS; i++)  /* (an LFO on an engine value or the tuning moves it every tick; on the
+                                       * chain's: no matter) */
+        if (p->mod[t][i].on && ((p->mod[t][i].dest >= (int16_t)PID_ENGINE && p->mod[t][i].dest < (int16_t)(PID_ENGINE + 16))
+                                || p->mod[t][i].dest == (int16_t)PID_PITCH || p->mod[t][i].dest == (int16_t)PID_FINE))
             return 0u;
     if (L->estamp != tick || !L->egen) {
         L->estamp = tick;
-        for (i = 0; i < 16u; i++) {
-            int32_t v = live_value(p->seq, t, lane, PID_ENGINE + i);
+        for (i = 0; i < VPOOL_ERAW; i++) {
+            int32_t v = live_value(p->seq, t, lane, eng_pid(i));
             if (v != L->eraw[i]) {
                 L->eraw[i] = (int16_t)v;
                 moved = 1;
@@ -575,6 +586,23 @@ static void choke(vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t
     }
 }
 
+/* a melodic note struck again while its last voice still rings out (released, its tail in the release): that voice,
+ * taken over (its last output fades under the new attack, as a steal's). One voice a note, like one tine or string a
+ * key: a repeated note re-strikes, never piles a voice a strike into what sounds like one held note (a one-note live
+ * arp at GATE 50 % under a long release). A held one is left alone (two keys, or a chord and the arp, on one note).
+ * GROOVE_VOICES: none */
+static uint32_t restrike_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t note)
+{
+    uint32_t i, best = GROOVE_VOICES;
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        const vc_voice_t *v = &p->v[i];
+        if ((mask >> i & 1u) && v->on && !v->gate && !v->kit && !v->choke && v->track == t && v->lane == lane
+            && v->note == note && (best == GROOVE_VOICES || v->age > p->v[best].age))
+            best = i;
+    }
+    return best;
+}
+
 /* RETRIG and ONE SHOT LFOs restart on a note of the track */
 static void lfo_retrig(vpool_t *p, uint32_t t)
 {
@@ -591,7 +619,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
 {
     const project_t *P = p->seq->prj;
     uint32_t engine = P->trk[t & 7u].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0, gi, mask, how = 0, leg;
-    int kit = lane >= GROOVE_TRACKS;
+    int kit = lane >= GROOVE_TRACKS, again = 0;
     vc_grp_t *G;
     vc_voice_t *v;
     engine_note_t en;
@@ -625,16 +653,21 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     if (kit) {
         int32_t m = seq_value(p->seq, t, lane, KP_MODEL);
         choke(p, mask, t, lane, (uint32_t)(m < 0 ? 0 : m));
+    } else {
+        pick = restrike_voice(p, mask, t, lane, note);
+        again = pick < GROOVE_VOICES;
     }
-    for (i = 0; i < GROOVE_VOICES; i++)
-        if ((mask >> i & 1u) && p->v[i].on && p->v[i].track == t) {
-            n++;
-            ns += p->v[i].lane == lane;
-        }
-    if (kit && ns >= VPOOL_PER_SOUND)
-        pick = victim(p, mask, (int)t, (int)lane);
-    else if (n >= cap_of(p, t, lane, engine))
-        pick = victim(p, mask, (int)t, -1);
+    if (!again) {
+        for (i = 0; i < GROOVE_VOICES; i++)
+            if ((mask >> i & 1u) && p->v[i].on && p->v[i].track == t) {
+                n++;
+                ns += p->v[i].lane == lane;
+            }
+        if (kit && ns >= VPOOL_PER_SOUND)
+            pick = victim(p, mask, (int)t, (int)lane);
+        else if (n >= cap_of(p, t, lane, engine))
+            pick = victim(p, mask, (int)t, -1);
+    }
     for (i = 0; i < GROOVE_VOICES && pick == GROOVE_VOICES; i++)
         if ((mask >> i & 1u) && !p->v[i].on)
             pick = i;
@@ -646,10 +679,10 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     v = &p->v[pick];
     tl = v->tl;
     tr = v->tr;
-    if (v->on) {                      /* stolen: its last output fades under the new note */
+    if (v->on) {                      /* stolen (or its own note struck again): its last output fades under it */
         tl += v->ol;
         tr += v->orr;
-        G->steals++;
+        G->steals += again ? 0u : 1u;
     }
     {
         uint8_t *b = (uint8_t *)v;

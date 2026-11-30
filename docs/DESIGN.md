@@ -151,6 +151,12 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
   (OUT = MIDI, CHAN 1-16); the MIDI engine is MIDI out by definition. A MIDI track sends its notes and velocities,
   and for a p-locked parameter with a CC in its definition (VOL 7, PAN 10, SEND A 91, SEND B 93, TONE 74, ...) the CC
   just before the note. A KIT on MIDI sends each sound's General MIDI percussion note (its model's).
+- A MIDI track's tuning (2026-11-30): PITCH's base or lock, rounded, transposes its notes (each note-off goes to the
+  note its note-on went out as, whatever PITCH does meanwhile); the rest (PITCH's fraction, the LFOs' moves on PITCH
+  or FINE, FINE) goes out as pitch bend on its channel over BEND RANGE (GLO's MIDI bank, 1-24 semitones, default 2:
+  the common receivers' default; set it to the receiver's), just before a note when it moved and every 2 blocks
+  (11.6 ms) while it moves (changes of 2 steps of 16384 and up). A KIT on MIDI keeps its drums' notes unmoved, no
+  bend.
 - The TRS jack is MIDI in only (the FM-1 has no MIDI out jack).
 - The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8). Pattern 1 is a
   lo-fi starter (`core_demo`): a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
@@ -175,9 +181,15 @@ and the knobs name parameters by id only, so the sequencer never knows what one 
 | 40-47, 48-55, 56-63 | LFO 1, 2, 3 | one table each |
 | 64-71, 72-79 | INSERT 1, 2 | the slot's FX type (its first id) |
 | 80-87 | MIXER: VOL PAN SEND A SEND B (+4 spare) | one table |
-| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), the rest spare for later per-track parameters | one table |
+| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), the rest spare for later per-track parameters | one table |
 | 112-119 | DRUM: a kit sound's model parameters (8) | the sound's drum model |
 | 120-127 | KIT: MODEL LEVEL PAN SEND A SEND B (+3 spare) | one table |
+
+TRACK's PITCH (-24..+24 semitones, 0) and FINE (-100..+100 cents, 0) tune every engine on top of its own tuning
+(2026-11-30: SEL's last bank, TUNE; lockable, LFO-able): the pool hands their sum to the engine as
+`engine_note_t.pitch` (§ Engines), a KIT's sounds all together on top of each one's TUNE, a MIDI track as transposition
+and bend (§ Tracks). An LFO on PITCH moves it unrounded (DEPTH 1: +-0.48 semitones, a wide vibrato); on FINE, DEPTH 10
+is +-20 cents. No CC (a MIDI track bends instead).
 
 Ids 0-111 are a track's (`track_t.p`), 112-127 each kit sound's own (`ksound_t.p`). A definition (`param_def_t`)
 holds the name (6 characters), the raw range and default (within -8192..8191: a lock keeps 14 bits), how it shows
@@ -314,8 +326,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 - **What.** Play mode's keys on a melodic track (SEQ off) play the track's live chord and run its live arp. Per track,
   in the project (`project_live_t`, `seq/project.h`): CHORD, VOICING, INVERT, ARP (OFF ON LATCH), MODE, RATE, OCTAVES,
-  GATE; the ARP page's LIVE CHORD and LIVE ARP banks (§ Controls). A KIT ignores them; MIDI in plays single notes as
-  before (no chord, no arp: a later slice could route it through the same path).
+  GATE; the ARP page's two banks, LIVE CHORD and LIVE ARP (§ Controls). A KIT ignores them; MIDI in plays single
+  notes as before (no chord, no arp: a later slice could route it through the same path).
 - **The chord** (`seq/live.c` `live_chord`, the main loop's): OFF the note; IN KEY stacks the project's scale in thirds
   from the key (TRIAD 1 3 5, 7TH 1 3 5 7, 9TH 1 3 7 9: scale degrees, so every key of the scale gives its diatonic
   chord); a pentatonic or BLUES stacks in its seven-note parent (minor pentatonic and blues: the minor scale; major
@@ -338,7 +350,9 @@ A new project takes every registered default (`project_defaults`); a new engine 
   played, RANDOM from its own xorshift so a pattern's dice still repeat), the list again an octave up for each of
   OCTAVES. A run starts when a key goes down with none held: the first note at once, then the next on the grid; a key
   added while others are held joins without a restart. GATE is the note's share of its slot (5-100 %; 100 % lets
-  the note go just after the next one starts: legato for a mono engine).
+  the note go just after the next one starts: legato for a mono engine). Each note is a new strike, a one-note arp
+  too: a note struck again takes over its own voice while that one rings out in its release (§ Voices), so a long
+  release cannot pile the repeats into what sounds like one held note.
 - **Its clock.** Playing: the global step grid. RATE in steps (1/4 4, 1/8 2, 1/8T 4/3, 1/16 1, 1/16T 2/3, 1/32 1/2:
   `live_rate_steps`), its points multiples of that from the start, so the triplets line up with the bar; the next
   note after a run's first is the first grid point at least half a note later. The track's swing moves the grid
@@ -409,6 +423,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
   a new attack gliding from the pitch it had; SUB holds one voice in both, 4 in POLY (`cap_of`).
 - Stealing: in the track (or sound) at its cap, else in the pool when it is full: the oldest released voice first,
   then the oldest. A stolen voice's last output fades out over ~5 ms under the new note (no step, no click).
+- A melodic note struck again while its own last voice rings out (released: the same track, lane and note) takes
+  that voice over, its tail faded the same way (`restrike_voice`; not counted as a steal): one voice a note, as one
+  tine or string a key, so a repeated note (a one-note live arp, a 16th-note line) re-strikes under any release
+  instead of piling up tails. A held one (two keys or a chord and the arp on one note) is left alone.
 - The pool publishes the voices sounding (`vpool_voices`) and an estimate of their load (`vpool_cpu_pm`, per mille
   of one core: the costs below summed) for the UI; host scenarios read them as `expect voices` / `expect cpu_est`.
   The header's CPU readout is the measured one, always visible: the busier core's % (`plat_cpu_pct` on the first,
@@ -719,11 +737,26 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 - A kit voice's amp envelope is one-shot: the note-off does not release it (drum models end themselves); A, D and S
   still shape the hit, so REL does nothing on a KIT track (flagged for review).
 - LFOs (40-46, 48-54, 56-62): SHAPE (SINE TRI SAW SQUARE S&H SMOOTH), RATE 0.05-40 Hz (exp) while SYNC is FREE,
-  DEPTH +-100 % of the destination's whole range, DEST (any lockable parameter id of the track, or OFF; the knob
-  steps over registered ids only and shows the name, with F / A / 1-3 in front for the envelopes' and the LFOs'),
+  DEPTH +-100 % of the destination's whole range, DEST (OFF or a lockable parameter the track has now: a grouped
+  picklist, `core_dests`: OFF, TRACK (PITCH FINE RATE GRIT), ENGINE (the engine's own ids only; none on MIDI), FILTER,
+  F ENV, AMP ENV, LFO 1-3, INSERT 1 / 2 (the slot's type's), MIXER, and on a KIT the selected sound's DRUM and KIT
+  ids; the knob strip shows the name, with F / A / 1-3 in front for the envelopes' and the LFOs'),
   SYNC (FREE, 8 bars .. 1/64 with dotted and triplet 1/4 and 1/8; a synced FREE LFO restarts at its phase when the
   transport starts), MODE (FREE; RETRIG: restart on every note of the track; 1 SHOT: one cycle from the note, then
-  hold), PHASE (the restart point). One set per track, not per voice. Modulation adds to the live value (clamped
+  hold), PHASE (the restart point). One set per track, not per voice. A KIT track's LFO on a DRUM / KIT id (112-127)
+  moves that parameter of every sound of the kit (each sound's own value plus the offset; the range sound 1's
+  model's: a model's id 0 is always TUNE, 1 DECAY); the list names them after the selected sound's model. A drum
+  model reads its parameters at the hit, so the LFO's value lands per hit. On a track that is no KIT those ids are
+  nothing (the pool ignores them).
+- An engine change (and an insert's TYPE change: the same within the slot) remaps by name (`core_set_engine`,
+  `core_set_insert`, core.c `remap_id`): every LFO DEST and every p-lock of the track's melodic lane on an id the
+  change took away goes to the new table's parameter of the same 6-character name (TONE -> TONE, OCT -> OCT,
+  DECAY -> DECAY; then the TRACK and MIXER names: an engine's FINE -> FINE, a kit sound's PAN -> PAN), else an
+  engine's or a drum's PITCH or TUNE goes to the track's PITCH, else the DEST turns OFF and the lock goes. A lock's
+  value keeps its place in the range (the same value where the ranges agree, or both are semitones). Done in the
+  playing pattern and a queued one (the render held off), then in every other pattern of the bank (the spare slot,
+  only while nothing is queued: a pattern queued meanwhile keeps the old ids). UNDO's snapshot is dropped when locks
+  moved (it would bring the old ids back); the engine change itself has never been undoable (UNDO is the pattern's). Modulation adds to the live value (clamped
   to the range) and is never written into the base or a lock. An LFO may move another LFO's parameters (a tick
   late for a lower-numbered one). Defaults: LFO 1 on CUTOFF, 2 on VOL, 3 on PAN, at depth 0 (which costs nothing).
 - Envelope and LFO feel match a modern wavetable-synth reference: exponential-feel curves, snappy attacks.
@@ -837,6 +870,28 @@ The slice-2 engines (2026-11-29), in detail:
   events against noise; the note moves the colour (+-1 octave over +-2 octaves from C4). One voice a track
   (VPOOL_CAP 1); it runs while the note is held and ends with the chain's envelope. 120 B a voice.
 
+- **The track's tuning** (`engine_note_t.pitch`, 2026-11-30): PITCH + FINE / 100 in semitones (locks and LFOs in, a
+  float: an LFO is a vibrato), worked out by the pool for the voice's lane at its note-on and every time its control
+  hook runs (round 3's skip re-runs the hook while PITCH or FINE move, and every tick while an LFO is on them:
+  `eng_gen` counts them with the engine's 16 values). Each engine adds it where it makes its pitch, at the note-on and
+  in the hook, phase continuous and stepped once a tick at most (as a glide): VA, FM2 and WAVETABLE in their pitch
+  sums; SUB and FLUTE on top of note, glide / slur and drop (SUB's glide runs between notes, the tuning on top);
+  KEYS, ORGAN and MALLETS turn their phasors' rotations (the partials' decays kept; a partial pushed past the top
+  goes); BASS's string period eases there over about 1 ms (a slide under way keeps its pace), STRINGS' and BRASS'
+  per-call increments and loop delays ramp there; CHOIR's singers and formant rule follow; ENSEMBLE's saws;
+  TEXTURE's colour moves as a note would; a KIT voice takes it at its hit on its model's TUNE (`kit_tune`: semitones
+  added, Hz scaled, held between two octaves under the knob's range and its top: the region the kit's tests hold).
+  test_rate.c holds every engine to it (+7.37 at the note-on, -5.5 moved under the note) at 44 / 22 / 11 kHz. CPU:
+  nothing while it is still; while an LFO moves it the hook runs every tick (host bench: KEYS tine +31 %, MALLETS
+  vibes +36 %, BASS +14 % a voice).
+- Parameters followed under a held note (2026-11-30, the audit): BASS's BRIGHT, MUTE, DECAY and RELEAS, KEYS' DECAY
+  (the note's own ring; the strike's partials keep theirs) and RELEAS, STRINGS' plucked DECAY, MALLETS' DECAY and
+  DAMP were the note-on's only (an LFO or a lock on them did nothing to a held note); now the hook takes them.
+  Still the note-on's (the strike's, a choice, or costly): STYLE PLUCK PICKUP NOISE GLIDE VELO (BASS), MODEL HAMMER
+  BELL KEYTRK VEL (KEYS), MODE ONSET V DLY and plucked POS ENSEM NOISE (STRINGS), INSTR MUTE ATTACK SCOOP V DLY
+  (BRASS), MODE DROP D TIME GLIDE CLICK C TONE VELO and OCT (SUB), PERC P DEC P LVL CLICK (ORGAN), MODEL HARD POS
+  RESON VEL (MALLETS: RESON would have to create the resonator's mode or renormalise the level), MODEL MODE CHIFF
+  V DLY SLUR OCT (FLUTE), SIZE SOFT (CHOIR), TABLE WARP's mode UNISON (WAVETABLE), MODEL (TEXTURE).
 - **Legato** (`engine_note_t.legato`, set by the pool: § Voices): NONE a fresh voice; HELD a fresh voice while another
   note of the track is held and sounding (the notes of one chord all come as NONE: ORGAN's single-trigger percussion);
   SLIDE the sounding voice moved to the new note, no new attack (BASS with GLIDE, SUB LEGATO, FLUTE LEGATO); RETRIG the sounding
@@ -1080,18 +1135,20 @@ panel.
 - ALGORITHM = track, PRESETS = pattern (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
   4 values shown in the bottom strip. A page button again steps to its next bank.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
-  LEVEL PAN, then SEND A B); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
+  LEVEL PAN, then SEND A B), then on every engine TUNE (the track's PITCH FINE, 2 slots "--"); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
-  GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM
+  GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT BEND RNG: a MIDI track's pitch bend range, 1-24 semitones), GLOBAL (BPM
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL), PERFORM (MUTE AT: NOW NEXT BAR
   PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; 3 and 2 choices: no picklist), then the master's 7;
-  EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = chord / arp (NOTE 1-4,
-  ARP RATE; melodic tracks), then LIVE CHORD (CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7
-  MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT; VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE:
-  a picklist UP DOWN UPDN RAND ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4; GATE 5-100 % in 5s):
-  the track's, for play mode's keys (§ Live chords and arp). EDIT and ARP's first two banks act on the held steps,
-  else on the selected step (the last one touched).
+  EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = the track's LIVE CHORD (melodic tracks;
+  CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT;
+  VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE: a picklist UP DOWN UPDN RAND
+  ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4; GATE 5-100 % in 5s):
+  the track's, for play mode's keys (§ Live chords and arp). Decision (2026-11-30, r10): the ARP page is those two
+  banks only; a step's own chord and arp (NOTE 1-4, ARP RATE: what live record writes, a chord or a run faster than
+  a step) are stored and played as before, not edited there. EDIT acts on the held steps, else on the selected step
+  (the last one touched).
   A slot with nothing registered shows "--".
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
@@ -1122,7 +1179,9 @@ panel.
   PLAY green while playing, red while playing with REC armed; REC, SEQ, HOME while held, SAVE while the project has
   unsaved changes. In the HOME layer: unmuted tracks bright, muted dim, solos bright, the function keys dim, FILL
   bright when on, OCT+ lit (to the SOUNDS page); on the SOUNDS page the playing sounds' black keys bright, muted dim,
-  solos' white keys bright, OCT- lit; a mute or solo waiting for its boundary blinks. While FX is held: the
+  solos' white keys bright, OCT- lit; a mute or solo waiting for its boundary blinks. While anything is soloed
+  (a track; on the SOUNDS page a sound of that kit) the mute keys show what is heard: only the soloed ones bright
+  (a soloed one muted dim), every other one dark, muted or not (2026-11-30). While FX is held: the
   punch-ins sounding bright, the others dim. The dim layer's pulse is the app's (`APP_DIM_LEVELS`, `plat_dim_ns(1600)`
   in `app_ui_init`: glow 1's width), so the middle level stays at fm1-base's 1 frame in 8: with glow 1 it was 1 in
   12, a multiple of the key probe's 3-frame cycle, and on about one boot in 3 it locked onto the probe frame and the
@@ -1163,7 +1222,7 @@ panel.
     plays only sometimes (probability or condition), its ratchet count in black, a p-lock bar under it, the playhead
     in glow, held steps white, the selected step (EDIT, ARP) marked under; the page's dots; a kit sound's name.
   - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers.
-- The pages: SOUND the engine's name, the preset, the 4 banks' map (the one on the knobs bright) and a 3-octave
+- The pages: SOUND the engine's name, the preset, the 5 banks' map (the engine's 4, then TUNE; the one on the knobs bright) and a 3-octave
   keyboard lit by the track's notes sounding; on a KIT the KIT view: the 11 sounds as pads laid out like the black
   keys (selected in glow, flashing white while sounding, outlined in voice 2 with trigs on the page) and their
   names. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
@@ -1268,6 +1327,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 7 (2026-11-30): `project_t.bend` (BEND RANGE, 1-24 semitones) where version 6 had a spare byte:
+  the same size and layout. A version 6 project loads with BEND RANGE 2 (and every older one, migrated as below);
+  the tracks' PITCH and FINE (ids 90, 91) were spare ids, 0 in every saved project: in tune.
 - PROJECT_VERSION 6: `project_live_t live[8]` (8 B a track: CHORD VOICING INVERT ARP MODE RATE OCTAVES GATE) after
   `perf`. A version 5 project loads (`projfile_read` moves its bytes after `perf` up 64 and sets every track's CHORD
   OFF, ARP OFF: UP 1/16, 1 octave, GATE 50 %), and versions 2 to 4 as below, with the same.

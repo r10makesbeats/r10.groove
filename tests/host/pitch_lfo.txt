@@ -1,0 +1,49 @@
+# r10's case (2026-11-30): an LFO on a KIT track's drum PITCH, the track switched to KEYS. The DEST is remapped by name
+# to the track's PITCH (it used to keep the drum's id and move nothing), and a held KEYS note has its vibrato
+wait 600
+expect track 0
+# LFO 1 on the kick's PITCH (the DEST list's end is the KIT's SEND B; nine back: DRUM's third, PITCH), DEPTH 1, 5 Hz
+tap LFO
+spin K4 200
+spin K4 -9
+expect base43 114
+spin K2 23
+spin K3 1
+expect base42 1
+expect base41 87
+# the engine: KIT -> KEYS (GLO's TRACK bank, the grouped list's fourth)
+tap GLO
+spin SELECT 1
+spin K3 3
+wait 1700
+expect base43 90
+# play mode, a held A3 with the vibrato on it
+tap SEQ
+wait 100
+wav pitch_lfo.wav
+key 9 down
+wait 1200
+expect voices 1
+expect lfoon 1
+key 9 up
+wait 600
+wavstop
+# a MIDI track: PITCH +2 transposes (key 9, D4, goes out as E4), FINE +50 as bend over BEND RANGE 2 (8192 + 2048)
+# before the note; its note-off to the note sent (track 8, MIDI on channel 8)
+spin ALGO 7
+wait 40
+expect track 7
+tap SEL
+spin SELECT 9
+spin K1 2
+spin K2 50
+expect base90 2
+out
+key 9 down
+wait 100
+expect_out USB E7 00 50
+expect_out USB 97 40 64
+key 9 up
+wait 100
+expect_out USB 87 40 00
+expect cv_cuts 0

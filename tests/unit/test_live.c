@@ -438,10 +438,9 @@ static void keys(void)
     nav_buttons(N, 1u << B_SEQ);
     nav_buttons(N, 0);
     CHECK(!N->stepmode);
-    /* CHORD MIN7 from the ARP page's LIVE CHORD bank: K1 */
+    /* CHORD MIN7 from the ARP page's LIVE CHORD bank (its first): K1 */
     nav_buttons(N, 1u << B_ARP);
     nav_buttons(N, 0);
-    nav_turn(N, EN_SELECT, 2);
     {
         nav_cell_t c[4];
         nav_cells(N, c);

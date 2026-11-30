@@ -52,6 +52,7 @@ static fstat_t frun(const fctx_t *c, uint32_t rsh, float *buf)
     n.note = 0, n.vel = 127, n.accent = 1, n.kit = 1, n.lane = 0, n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = fget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
+    n.pitch = 0.0f;
     KIT_OPS.note_on(st, &n);
     for (i = 0; i < cap; i++)
         buf[i] = 0.0f;

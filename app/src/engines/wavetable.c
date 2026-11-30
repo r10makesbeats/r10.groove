@@ -68,15 +68,22 @@ static void targets(wt_t *v, const engine_note_t *n)
     v->tsub = fpar(n, WT_SUB);
 }
 
-static void wt_on(void *vv, const engine_note_t *n)
+/* the pitch in semitones: note + OCT octaves folded into C0 .. C9, the track's tuning on top (engine.h) */
+static float wt_note(const engine_note_t *n)
 {
-    wt_t *v = (wt_t *)vv;
     float p = (float)n->note + 12.0f * (float)epar(n, WT_OCT);
-    uint32_t j, r = 0x9E3779B9u ^ ((uint32_t)n->note * 2246822519u);
     while (p > 120.0f)
         p -= 12.0f;
     while (p < 12.0f)
         p += 12.0f;
+    return p + n->pitch;
+}
+
+static void wt_on(void *vv, const engine_note_t *n)
+{
+    wt_t *v = (wt_t *)vv;
+    float p = wt_note(n);
+    uint32_t j, r = 0x9E3779B9u ^ ((uint32_t)n->note * 2246822519u);
     v->note = p;
     v->rsh = (uint8_t)n->rsh;
     v->table = (uint8_t)epar(n, WT_TABLE);
@@ -102,8 +109,10 @@ static void wt_off(void *vv) { ((wt_t *)vv)->gate = 0; }
 void wavetable_control(void *vv, const engine_note_t *n)
 {
     wt_t *v = (wt_t *)vv;
-    if (v->live)
+    if (v->live) {
+        v->note = wt_note(n);         /* (the track's tuning: the next call's increments; the mip level follows) */
         targets(v, n);
+    }
 }
 
 /* a crossfaded pair of reads: frames A and B (frame fr of the way from A to B; each with its guard sample before

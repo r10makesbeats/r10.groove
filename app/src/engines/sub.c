@@ -27,6 +27,7 @@ typedef struct {
     float tc, ttc, ts;                /* the low-pass coefficient now, target; its state */
     float kr, ki, cc, cs;             /* the click's rotation and phasor (the output is cs) */
     float f0;                         /* the note's pitch in Hz (the band limit) */
+    float pit;                        /* the track's tuning (semitones, engine.h) on top of note, glide and drop */
     uint8_t live, gate, click, rsh;   /* live: the state runs (a legato note keeps it) */
 } sub_t;
 
@@ -150,7 +151,8 @@ static void sub_on(void *vv, const engine_note_t *n)
     v->dt = n->dt;
     v->rsh = (uint8_t)n->rsh;
     v->gate = 1;
-    v->f0 = 440.0f * fm_exp2f((p - 69.0f) * (1.0f / 12.0f));
+    v->pit = n->pitch;
+    v->f0 = 440.0f * fm_exp2f((p + v->pit - 69.0f) * (1.0f / 12.0f));
     if (keep) {                       /* the voice that sounds: from the pitch it has, its phase kept */
         v->goff = glide > 0.5f ? from - p : 0.0f;
         v->glg = glide > 0.5f ? -6.0f * FM_LOG2E / (glide * 0.001f * n->sr) : 0.0f;   /* 0.25 % in GLIDE */
@@ -177,7 +179,7 @@ static void sub_on(void *vv, const engine_note_t *n)
     v->g = v->tg;
     v->dr = v->tdr;
     v->tc = v->ttc;
-    v->inc = osc_inc(v->note + v->doff, v->dt);
+    v->inc = osc_inc(v->note + v->doff + v->pit, v->dt);
 }
 
 static void sub_off(void *vv) { ((sub_t *)vv)->gate = 0; }
@@ -185,8 +187,13 @@ static void sub_off(void *vv) { ((sub_t *)vv)->gate = 0; }
 void sub_control(void *vv, const engine_note_t *n)
 {
     sub_t *v = (sub_t *)vv;
-    if (v->live)
-        targets(v, n);
+    if (!v->live)
+        return;
+    if (n->pitch != v->pit) {         /* the track's tuning: the next block's pitch (as the glide steps) */
+        v->pit = n->pitch;
+        v->f0 = 440.0f * fm_exp2f((v->note + v->pit - 69.0f) * (1.0f / 12.0f));
+    }
+    targets(v, n);
 }
 
 /* the saturator: a rational tanh (exact enough to |x| 3, held there), one divide; ~1 at small x, 1 at 3 */
@@ -269,7 +276,7 @@ static int sub_render(void *vv, float *out, uint32_t n)
         v->goff = 0.0f;
     if (fm_fabsf(v->doff) < 0.002f)
         v->doff = 0.0f;
-    p1 = v->note + v->goff + v->doff;
+    p1 = v->note + v->goff + v->doff + v->pit;
     inc1 = osc_inc(p1, v->dt);
     ia = 0.5f * (v->inc + inc1);
     rr = fm_sin_turns(ia + 0.25f);

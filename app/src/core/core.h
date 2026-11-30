@@ -20,6 +20,8 @@
 #include "govern.h"
 
 #define CORE_NONE 0xFFu
+#define CORE_MNOTES 16u               /* a MIDI track's notes held at once that keep their own transposition */
+#define CORE_BEND_BLOCKS 2u           /* a MIDI track's pitch bend follows its LFO every this many blocks (11.6 ms) */
 
 typedef struct {
     uint32_t (*lock)(void);           /* hold the render off (plat_lock); NULL in the tests */
@@ -72,7 +74,12 @@ typedef struct core {
     volatile uint8_t rin_w;
     uint8_t rin_r;
     /* counters (tests, the screen) */
-    volatile uint32_t int_notes, midi_notes, midi_ccs;
+    volatile uint32_t int_notes, midi_notes, midi_ccs, midi_bends;
+    /* a MIDI track's tuning (render: docs/DESIGN.md § Tracks): each sounding note as played and as sent (its note-off
+     * goes to the note it went out as: PITCH may move meanwhile; 0xFF free), the bend last sent (8192: centred) */
+    uint8_t mnote[GROOVE_TRACKS][CORE_MNOTES][2];
+    uint16_t mbend[GROOVE_TRACKS];
+    uint8_t mbend_blk, rsv_m[3];
     /* the render split (core_render): this block's frames and events, whether group 1 went to the second core */
     uint32_t blk_n, blk_ev;
     uint8_t split, rsv_s;
@@ -138,7 +145,19 @@ uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound);
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);   /* vel 0: off */
 /* a note held into (vel 0: let go from) the track's live arp, which the render plays (docs § Live chords and arp) */
 void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
-int core_set_engine(core_t *c, uint32_t track, uint32_t engine);   /* -1: no kit slot left */
+/* -1: no kit slot left. A new engine (or an insert's new type, core_set_insert) remaps the track's LFO DESTs and its
+ * locks by name (core.c remap_id; docs/DESIGN.md § Per-track voice chain); UNDO's snapshot goes when locks moved */
+int core_set_engine(core_t *c, uint32_t track, uint32_t engine);
+/* the LFO destinations (DEST) a track offers now: the parameters its engine, inserts and (a KIT) its sound have, in
+ * the picklist's order (TRACK's PITCH FINE RATE GRIT first, then ENGINE .. MIXER, a KIT's DRUM and KIT); grouped by
+ * core_dest_group (CD_*: CORE_DEST_GROUPS' headings). A KIT track's DRUM / KIT id moves that parameter of each of its
+ * sounds (the range of sound: the screen's); ids: PID_COUNT bytes */
+enum { CD_TRACK, CD_ENGINE, CD_FILTER, CD_FENV, CD_AENV, CD_LFO1, CD_LFO2, CD_LFO3, CD_INS1, CD_INS2, CD_MIX, CD_DRUM,
+       CD_KIT, CD_GROUPS };
+extern const char *const CORE_DEST_GROUPS[CD_GROUPS];
+uint32_t core_dest_group(uint32_t id);
+int core_dest_ok(const project_t *p, uint32_t track, uint32_t sound, int32_t id);
+uint32_t core_dests(const project_t *p, uint32_t track, uint32_t sound, uint8_t *ids);
 
 /* edits of the playing pattern */
 void core_undo_mark(core_t *c);       /* before an edit: what UNDO goes back to */

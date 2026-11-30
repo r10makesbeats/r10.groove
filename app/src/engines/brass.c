@@ -151,6 +151,19 @@ static float breath_cutoff(const brass_slot_t *S)
     return fm_minf(S->f0 * I->hmin * fm_powf(I->hmax / I->hmin, hx), I->fcmax);
 }
 
+/* the note's pitch: note + OCT octaves folded into 25 Hz .. 4.2 kHz, the track's tuning on top (engine.h) */
+static float brass_hz(const engine_note_t *n)
+{
+    float hz = 440.0f * fm_exp2f(((float)n->note - 69.0f + 12.0f * bp(n, BR_OCT)) * (1.0f / 12.0f));
+    while (hz < 25.0f)
+        hz *= 2.0f;
+    while (hz > 4200.0f)
+        hz *= 0.5f;
+    if (n->pitch != 0.0f)
+        hz = fm_clampf(hz * fm_exp2f(n->pitch * (1.0f / 12.0f)), 20.0f, 6000.0f);
+    return hz;
+}
+
 static void br_on(void *vv, const engine_note_t *n)
 {
     brass_voice_t *v = (brass_voice_t *)vv;
@@ -175,11 +188,7 @@ static void br_on(void *vv, const engine_note_t *n)
     S->mute = (uint8_t)benum(n, BR_MUTE);
     I = &INSTR[S->instr];
     M = &MUTE[S->mute];
-    hz = 440.0f * fm_exp2f(((float)n->note - 69.0f + 12.0f * bp(n, BR_OCT)) * (1.0f / 12.0f));
-    while (hz < 25.0f)
-        hz *= 2.0f;
-    while (hz > 4200.0f)
-        hz *= 0.5f;
+    hz = brass_hz(n);
     S->sr = n->sr;
     S->f0 = hz;
     S->vel = vel;
@@ -225,8 +234,10 @@ static void br_on(void *vv, const engine_note_t *n)
 void brass_control(void *vv, const engine_note_t *n)
 {
     brass_slot_t *S = slot_of((const brass_voice_t *)vv);
-    if (S)
+    if (S) {
         targets(S, n);
+        S->f0 = brass_hz(n);          /* (the track's tuning: each call's increments ramp there) */
+    }
 }
 
 static void br_off(void *vv)

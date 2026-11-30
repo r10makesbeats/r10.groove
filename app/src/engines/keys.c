@@ -191,17 +191,24 @@ static void mode_set(keys_mode_t *m, float f, float t60, float amp, const engine
     m->s = 0.0f;
 }
 
+/* the note's pitch in semitones: note + OCT octaves folded into A0 .. C8, then the track's tuning on top */
+static float keys_note(const engine_note_t *n)
+{
+    float p = (float)n->note + 12.0f * ipar(n, KEYS_OCT);
+    while (p > 108.0f)                /* the playable range: A0 .. C8 (OCT folds by octaves) */
+        p -= 12.0f;
+    while (p < 21.0f)
+        p += 12.0f;
+    return p + n->pitch;
+}
+
 static void keys_on(void *vv, const engine_note_t *n)
 {
     keys_t *v = (keys_t *)vv;
     uint32_t model = (uint32_t)params_clamp(&KEYS_PARAMS[KEYS_MODEL], n->get(n->ctx, PID_ENGINE + KEYS_MODEL)), k;
     const keys_model_t *M = &grv_keys_models[model];
-    float p = (float)n->note + 12.0f * ipar(n, KEYS_OCT), vel, vt, kt, oc, kfac, hard, dmul, bell, tone, bark;
+    float p = keys_note(n), vel, vt, kt, oc, kfac, hard, dmul, bell, tone, bark;
     float sc = (float)(1u << n->rsh);   /* the partials' Nyquist guard at the voice's rate */
-    while (p > 108.0f)                /* the playable range: A0 .. C8 (OCT folds by octaves) */
-        p -= 12.0f;
-    while (p < 21.0f)
-        p += 12.0f;
     v->model = (uint8_t)model;
     v->gate = 1;
     v->rsh = (uint8_t)n->rsh;
@@ -319,10 +326,61 @@ static void keys_off(void *vv)
     }
 }
 
+/* a new pitch under a held note (the track's PITCH / FINE moved, an LFO on them): the fundamental's rotation and
+ * the partials' (their decay kept: the damper's too) at the new frequency, phase continuous; a partial pushed past
+ * the top goes (no aliasing). The clav: its increment and its corner */
+static void keys_retune(keys_t *v, float f0, const engine_note_t *n)
+{
+    float ratio = f0 / v->f0, wn, cw, sw, nrm;
+    uint32_t k;
+    v->f0 = f0;
+    if (v->model == KEYS_CLAV) {
+        v->u.p.inc = f0 * n->dt;
+        v->u.p.fcs = fm_clampf(v->u.p.fcs * ratio, 250.0f, 15000.0f);
+        return;
+    }
+    wn = FM_TWO_PI * f0 * n->dt;
+    cw = fm_cosf(wn);
+    sw = fm_sinf(wn);
+    nrm = 1.0f / fm_sqrtf(cw * cw + sw * sw);
+    v->u.s.kr = cw * nrm;
+    v->u.s.ki = sw * nrm;
+    for (k = 0; k < KEYS_NP; k++) {
+        keys_mode_t *m = &v->u.s.m[k];
+        float fk = f0 * grv_keys_models[v->model].ratio[k], r;
+        if (!(v->mask & (2u << k)))
+            continue;
+        if (fk > 0.45f * n->sr) {
+            v->mask &= (uint8_t)~(2u << k);
+            m->c = m->s = m->kr = m->ki = 0.0f;
+            continue;
+        }
+        r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki);
+        wn = FM_TWO_PI * fk * n->dt;
+        cw = fm_cosf(wn);
+        sw = fm_sinf(wn);
+        r /= fm_sqrtf(cw * cw + sw * sw);
+        m->kr = r * cw;
+        m->ki = r * sw;
+    }
+}
+
 void keys_control(void *vv, const engine_note_t *n)
 {
     keys_t *v = (keys_t *)vv;
-    float bark = fpar(n, KEYS_BARK);
+    float p = keys_note(n), bark = fpar(n, KEYS_BARK), f0 = 440.0f * fm_exp2f((p - 69.0f) * (1.0f / 12.0f));
+    if (v->mask && fm_fabsf(f0 - v->f0) > 1e-4f * v->f0)
+        keys_retune(v, f0, n);
+    v->relt = fpar(n, KEYS_RELEASE);  /* (the damper at the note-off: the value then) */
+    if (v->gate && v->mask) {         /* DECAY under a held key: the note's own ring from now on (its level kept; the
+                                       * strike's partials are short and keep theirs). Two exps a run of the hook */
+        const keys_model_t *M = &grv_keys_models[v->model];
+        float dk = M->t60 * fm_exp2f(4.0f * (fpar(n, KEYS_DECAY) - 0.5f)) * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f));
+        if (v->model == KEYS_CLAV)
+            v->u.p.ar = dsp_t60(fm_clampf(dk, 0.1f, 12.0f) * 1000.0f, n->sr);
+        else
+            v->u.s.ar = dsp_t60(fm_clampf(dk, 0.35f, 40.0f) * 1000.0f, n->sr);
+    }
     v->ttdep = fpar(n, KEYS_TREM);
     v->tinc = fpar(n, KEYS_TRATE) * n->dt;
     if (v->model == KEYS_CLAV) {

@@ -217,6 +217,24 @@ static void s_bass_filter(void)
 }
 /* KEYS, STRINGS, BRASS: chords held (keys re-struck every 186 ms: a struck note decays) */
 static void s_keys(void) { hold(2, 4); }
+/* the track's tuning under an LFO (2026-11-30: LFO 1 on PITCH, a vibrato): every control tick re-runs the engine's
+ * hook (a retune of its rotations or its period) */
+static void vib(uint32_t t)
+{
+    set(t, PID_LFO1 + CH_DEST, PID_PITCH);
+    set(t, PID_LFO1 + CH_RATE, 87);
+    set(t, PID_LFO1 + CH_DEPTH, 1);
+}
+static void s_keys_vib(void)
+{
+    vib(2);
+    hold(2, 4);
+}
+static void s_bass_vib(void)
+{
+    vib(1);
+    bass_hits();
+}
 static void a_keys(void)
 {
     uint32_t i;
@@ -478,6 +496,11 @@ static void s_mallets(void)
 }
 static void s_marimba(void) { mal_model = MAL_MARIMBA, s_mallets(); }
 static void s_vibes(void) { mal_model = MAL_VIBES, s_mallets(); }
+static void s_vibes_vib(void)
+{
+    vib(3);
+    mal_model = MAL_VIBES, s_mallets();
+}
 static void s_kalimba(void) { mal_model = MAL_KALIMBA, s_mallets(); }
 static void s_pan(void) { mal_model = MAL_STEELPAN, s_mallets(); }
 static void s_glock(void) { mal_model = MAL_GLOCK, s_mallets(); }
@@ -592,6 +615,7 @@ int main(void)
         {"KIT + filter", s_kit_filter, a_kit},
         {"BASS (open filter)", s_bass, a_bass},
         {"BASS + filter, env", s_bass_filter, a_bass},
+        {"BASS + LFO on PITCH", s_bass_vib, a_bass},
         {"VA default (saw x2, open filter)", s_va, 0},
         {"VA + filter, env, LFO", s_va_filter, 0},
         {"VA worst (pulse+sync+sub+noise, filter)", s_va_worst, 0},
@@ -602,6 +626,7 @@ int main(void)
         {"KEYS (reed), 4 struck every 186 ms", s_keys_reed, a_keys},
         {"KEYS (toy), 4 struck every 186 ms", s_keys_toy, a_keys},
         {"KEYS (clav), 4 struck every 186 ms", s_keys_clav, a_keys},
+        {"KEYS (tine) + LFO on PITCH, 4 struck", s_keys_vib, a_keys},
         {"STRINGS bowed, held", s_bowed, 0},
         {"STRINGS plucked, re-plucked every 186 ms", s_plucked, a_plucked},
         {"BRASS (trumpet), held", s_brass, 0},
@@ -611,6 +636,7 @@ int main(void)
         {"ORGAN full (all bars, perc, leak, C3), 8", s_organ_full, 0},
         {"MALLETS marimba, 4 struck every 186 ms", s_marimba, a_t3},
         {"MALLETS vibes, 4 struck every 186 ms", s_vibes, a_t3},
+        {"MALLETS vibes + LFO on PITCH, 4 struck", s_vibes_vib, a_t3},
         {"MALLETS kalimba, 4 struck every 186 ms", s_kalimba, a_t3},
         {"MALLETS steel pan, 4 struck every 186 ms", s_pan, a_t3},
         {"MALLETS glock, 4 struck every 186 ms", s_glock, a_t3},

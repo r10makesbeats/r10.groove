@@ -74,13 +74,19 @@ static void targets(texture_t *v, const engine_note_t *n)
     v->tmix = fm_clampf(fpar(n, TX_MIX), 0.0f, 1.0f);
 }
 
+/* the note's colour: +-1 octave over +-2 octaves from C4, the track's tuning moving it as a note would */
+static float tx_pf(const engine_note_t *n)
+{
+    return fm_clampf(fm_exp2f(((float)n->note + n->pitch - 60.0f) * (1.0f / 24.0f)), 0.5f, 2.0f);
+}
+
 static void tx_on(void *vv, const engine_note_t *n)
 {
     texture_t *v = (texture_t *)vv;
     int keep = v->live;               /* (a voice the pool hands back running: the bed goes on) */
     v->model = (uint8_t)params_clamp(&TEXTURE_PARAMS[TX_MODEL], n->get(n->ctx, PID_ENGINE + TX_MODEL));
     v->rsh = (uint8_t)n->rsh;
-    v->pf = fm_clampf(fm_exp2f(((float)n->note - 60.0f) * (1.0f / 24.0f)), 0.5f, 2.0f);
+    v->pf = tx_pf(n);
     v->gate = 1;
     targets(v, n);
     if (keep)
@@ -108,8 +114,10 @@ static void tx_off(void *vv) { ((texture_t *)vv)->gate = 0; }
 void texture_control(void *vv, const engine_note_t *n)
 {
     texture_t *v = (texture_t *)vv;
-    if (v->live)
+    if (v->live) {
+        v->pf = tx_pf(n);             /* (the colour's corners follow it each call) */
         targets(v, n);
+    }
 }
 
 /* a walk: eased toward its target; a new target, anywhere in -1..1, once it is near */

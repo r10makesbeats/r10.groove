@@ -1,0 +1,64 @@
+# The live arp on one held key (docs/DESIGN.md § Live chords and arp): track 3 (KEYS, TINE) in play mode (SEQ off),
+# LIVE CHORD's CHORD OFF and ARP ON, PLAYING: the key's one note struck again at RATE (1/16: a step, 125 ms at 120
+# BPM) at GATE 50 %, each a new attack: also under long releases (the engine's RELEAS 2 s, AMP REL 20 s), where the
+# note struck again takes over its own ringing voice (one voice, not a pile of tails that sounds like one held note)
+wait 600
+spin ALGO 2
+wait 40
+expect track 2
+# its own chords off the track (HOME + black 7: CLEAR TRACK); tracks 1-2 muted (4-7 start so): only the arp sounds
+press HOME
+tapkey b6
+tapkey w0
+tapkey w1
+release HOME
+tap SEL
+spin SELECT -9
+spin K1 -3
+wait 40
+shot tine.png
+tap SEQ
+expect stepmode 0
+tap ARP
+spin SELECT -1
+spin K4 1
+tap PLAY
+wait 2500
+expect mute 123
+expect voices 0
+expect int_notes 0
+# r10's case: the sound as it comes; a second held: 8 or 9 notes (the first at once, then every step)
+wav restrike.wav
+key 7 down
+wait 30
+expect arpn 1
+wait 1000
+expect int_notes >7
+expect int_notes <10
+expect voices <3
+key 7 up
+wait 600
+expect arpn 0
+expect voices 0
+# long releases: each note still a voice of its own strike, never a pile of the ones before
+tap SEL
+spin SELECT -9
+spin SELECT 1
+spin K3 66
+tap ENV
+spin SELECT -9
+spin SELECT 4
+spin K4 63
+wait 40
+shot release.png
+tap ARP
+key 7 down
+wait 1000
+expect voices 1
+expect int_notes >15
+key 7 up
+wait 30
+expect arpn 0
+wavstop
+expect steals 0
+expect bad_blocks 0

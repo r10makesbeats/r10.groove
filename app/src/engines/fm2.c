@@ -50,7 +50,7 @@ static uint32_t ienum(const engine_note_t *n, uint32_t id, uint32_t top)
 /* the targets; frames: how far the index envelope moves for them (0 at the note-on) */
 static void fm2_targets(fm2_t *v, const engine_note_t *n, float frames)
 {
-    float pitch = (float)v->note + 12.0f * fraw(n, FM2_OCT) + fpar(n, FM2_FINE);
+    float pitch = (float)v->note + 12.0f * fraw(n, FM2_OCT) + fpar(n, FM2_FINE) + n->pitch;   /* (+ the track's) */
     float hz = 440.0f * fm_exp2f((pitch - 69.0f) * (1.0f / 12.0f));
     float cr = C_RATIO_V[ienum(n, FM2_CRATIO, 12)], mr = M_RATIO_V[ienum(n, FM2_MRATIO, 17)] + fpar(n, FM2_MFINE);
     float fc = hz * cr, fmod = hz * mr, e, idx, vs, top;

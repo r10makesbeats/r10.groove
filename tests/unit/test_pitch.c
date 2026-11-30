@@ -1,0 +1,439 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The track's tuning and the LFO destinations (docs/DESIGN.md § Parameters, § Per-track voice chain, § Tracks): PITCH
+ * and FINE through the pool (a held note's measured pitch), an LFO on PITCH making a vibrato on KEYS (the bug: an
+ * LFO left on a drum's PITCH id by an engine change moved nothing), the DEST list each engine offers, an engine or
+ * insert change remapping DESTs and locks by name (in the bank's patterns too), and a MIDI track's transposition and
+ * pitch bend. tests/unit/test_rate.c holds every engine's own response to the tuning at 44 / 22 / 11 kHz. */
+#include <math.h>
+#include <string.h>
+#include "t.h"
+
+#pragma GCC diagnostic ignored "-Wdouble-promotion"   /* (host-only double maths: the measurements) */
+#pragma GCC diagnostic ignored "-Wfloat-conversion"
+#include "fixture.h"
+#include "voice/chain.h"
+#include "engines/bass.h"
+#include "engines/keys.h"
+#include "engines/va.h"
+#include "engines/mallets.h"
+#include "engines/strings.h"
+#include "plat.h"
+
+#define PCAP 48000u
+static float grv_pb[PCAP];
+
+static void pset(uint32_t t, uint32_t pid, int32_t v) { project_set_base(&F_prj, t, 0, pid, v); }
+
+/* track t's buffer (its voices) for blocks, from *pos on */
+static void prun(uint32_t t, uint32_t blocks, uint32_t *pos)
+{
+    static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+    uint32_t b, i;
+    for (b = 0; b < blocks; b++) {
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK && *pos < PCAP; i++)
+            grv_pb[(*pos)++] = F_core.mix.buf->trk[t][i];
+    }
+}
+
+/* the period (frames) nearest p0 over [at, at + w) by normalised autocorrelation, lags 0.9..1.1 p0, interpolated */
+static double pperiod(uint32_t at, uint32_t w, double p0)
+{
+    int32_t lo = (int32_t)(p0 * 0.9), hi = (int32_t)(p0 * 1.1) + 1, L, best = lo;
+    double r[256], rb = -2.0;
+    for (L = lo; L <= hi && L - lo < 256; L++) {
+        double s = 0.0, e0 = 1e-30, e1 = 1e-30;
+        uint32_t i;
+        for (i = at; i < at + w; i++) {
+            s += (double)grv_pb[i] * grv_pb[i + (uint32_t)L];
+            e0 += (double)grv_pb[i] * grv_pb[i];
+            e1 += (double)grv_pb[i + (uint32_t)L] * grv_pb[i + (uint32_t)L];
+        }
+        r[L - lo] = s / sqrt(e0 * e1);
+        if (r[L - lo] > rb)
+            rb = r[L - lo], best = L;
+    }
+    if (best > lo && best < hi) {
+        double a = r[best - 1 - lo], b = r[best - lo], c = r[best + 1 - lo], d = a - 2.0 * b + c;
+        return (double)best + (d < 0.0 ? 0.5 * (a - c) / d : 0.0);
+    }
+    return (double)best;
+}
+
+static double semis(double hz, double ref) { return 12.0 * log2(hz / ref); }
+
+/* a held note on track t (lane t), its pitch's lowest and highest over 10 ms windows from 0.1 s to the end, in
+ * semitones from f0 */
+static void held_swing(uint32_t t, uint32_t note, double f0, double *lo, double *hi, double *mean)
+{
+    uint32_t pos = 0, at, n = 0;
+    double p0 = (double)GROOVE_SR / f0, s = 0.0;
+    seq_live(&F_core.seq, t, t, note, 110);
+    prun(t, 140, &pos);               /* 0.81 s */
+    *lo = 1e9, *hi = -1e9;
+    for (at = 4410u; at + 441u + (uint32_t)(p0 * 1.2) < pos; at += 441u) {
+        double x = semis((double)GROOVE_SR / pperiod(at, 441u + (uint32_t)p0, p0), f0);
+        *lo = x < *lo ? x : *lo;
+        *hi = x > *hi ? x : *hi;
+        s += x, n++;
+    }
+    *mean = n ? s / n : 0.0;
+    seq_live(&F_core.seq, t, t, note, 0);
+}
+
+static int has(const uint8_t *ids, uint32_t n, uint32_t id)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        if (ids[i] == id)
+            return 1;
+    return 0;
+}
+
+static int32_t lock_at(const pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid)
+{
+    int i = pattern_lock_find(p, lane, step, pid);
+    return i < 0 ? -9999 : lock_value(p->lock[i]);
+}
+
+static void tuning(void)
+{
+    double lo, hi, mean, f0 = 440.0 * pow(2.0, (57.0 - 69.0) / 12.0);
+    /* PITCH +3, FINE -50 on the KEYS track (track 3): a held A3 sounds 2.5 semitones up */
+    fx_reset();
+    pset(2, PID_ENGINE + KEYS_TREM, 0);
+    pset(2, PID_PITCH, 3);
+    pset(2, PID_FINE, -50);
+    held_swing(2, 57, f0 * pow(2.0, 2.5 / 12.0), &lo, &hi, &mean);   /* (measured from the expected pitch) */
+    printf("  pitch: KEYS PITCH +3 FINE -50: %+.3f semitones (%.3f .. %.3f)\n", 2.5 + mean, 2.5 + lo, 2.5 + hi);
+    CHECK(fabs(mean) < 0.02 && hi - lo < 0.02);
+    /* the original bug: an LFO on PITCH on KEYS is a vibrato. DEPTH 1 (of PITCH's 48 semitones: +-0.48), 5 Hz */
+    fx_reset();
+    pset(2, PID_ENGINE + KEYS_TREM, 0);
+    pset(2, PID_LFO1 + CH_DEST, PID_PITCH);
+    pset(2, PID_LFO1 + CH_RATE, 87);
+    pset(2, PID_LFO1 + CH_DEPTH, 1);
+    held_swing(2, 57, f0, &lo, &hi, &mean);
+    printf("  pitch: KEYS LFO 1 on PITCH, DEPTH 1: vibrato %+.3f .. %+.3f semitones\n", lo, hi);
+    CHECK(hi > 0.40 && hi < 0.52 && lo < -0.40 && lo > -0.52 && fabs(mean) < 0.12);
+    /* .. and on FINE, DEPTH 10: +-20 cents */
+    pset(2, PID_LFO1 + CH_DEST, PID_FINE);
+    pset(2, PID_LFO1 + CH_DEPTH, 10);
+    held_swing(2, 57, f0, &lo, &hi, &mean);
+    printf("  pitch: KEYS LFO 1 on FINE, DEPTH 10: vibrato %+.3f .. %+.3f semitones\n", lo, hi);
+    CHECK(hi > 0.16 && hi < 0.23 && lo < -0.16 && lo > -0.23);
+    /* the hook's skip (voice/pool.c eng_gen) runs again when PITCH moves (a knob turn under a held note) */
+    fx_reset();
+    pset(2, PID_ENGINE + KEYS_TREM, 0);
+    {
+        uint32_t pos = 0;
+        double p0 = (double)GROOVE_SR / f0, a, b;
+        seq_live(&F_core.seq, 2, 2, 57, 110);
+        prun(2, 40, &pos);
+        pset(2, PID_PITCH, 2);
+        prun(2, 40, &pos);
+        a = semis((double)GROOVE_SR / pperiod(6000u, 2000u, p0), f0);
+        b = semis((double)GROOVE_SR / pperiod(pos - 3000u, 2000u, p0 / 1.12), f0);
+        printf("  pitch: KEYS PITCH 0 -> +2 under a held note: %+.3f then %+.3f\n", a, b);
+        CHECK(fabs(a) < 0.02 && fabs(b - 2.0) < 0.02);
+    }
+}
+
+/* r10's case: a KIT track with an LFO on a drum's PITCH, switched to KEYS: the LFO moves to the track's PITCH (by
+ * name) and the held note has its vibrato */
+static void kit_to_keys(void)
+{
+    double lo, hi, mean, f0 = 440.0 * pow(2.0, (57.0 - 69.0) / 12.0);
+    const param_def_t *d;
+    param_sel_t sel;
+    fx_reset();
+    sel = project_sel(&F_prj, 0, 0);
+    d = params_def(&sel, PID_DRUM + 2);
+    CHECK(d && !strcmp(d->name, "PITCH"));   /* (sound 1, the kick: its sweep's PITCH) */
+    pset(0, PID_LFO1 + CH_DEST, PID_DRUM + 2);
+    pset(0, PID_LFO1 + CH_RATE, 87);
+    pset(0, PID_LFO1 + CH_DEPTH, 1);
+    pset(0, PID_LFO2 + CH_DEST, PID_DRUM + 6);   /* the kick's HOLD: KEYS has none: OFF */
+    CHECK(core_set_engine(&F_core, 0, ENG_KEYS) == 0);
+    CHECK(F_prj.trk[0].p[PID_LFO1 + CH_DEST] == PID_PITCH && F_prj.trk[0].p[PID_LFO2 + CH_DEST] == -1);
+    CHECK(F_prj.trk[0].p[PID_LFO3 + CH_DEST] == PID_PAN);   /* (the mixer's: kept) */
+    pset(0, PID_ENGINE + KEYS_TREM, 0);
+    held_swing(0, 57, f0, &lo, &hi, &mean);
+    printf("  pitch: KIT -> KEYS, the drum PITCH LFO now on PITCH: vibrato %+.3f .. %+.3f semitones\n", lo, hi);
+    CHECK(hi > 0.40 && lo < -0.40);
+    /* and the pool never applies a DRUM id on a track that is no KIT (a stale one moves nothing, as before) */
+    pset(0, PID_LFO1 + CH_DEST, PID_DRUM + 2);
+    held_swing(0, 57, f0, &lo, &hi, &mean);
+    CHECK(hi - lo < 0.02 && !F_core.vp.mod[0][0].on);
+}
+
+static void dest_lists(void)
+{
+    uint8_t ids[PID_COUNT];
+    uint32_t e, n, i, id;
+    fx_reset();
+    for (e = 1; e < ENG_COUNT; e++) {
+        param_sel_t sel;
+        CHECK(core_set_engine(&F_core, 3, e) == 0);
+        n = core_dests(&F_prj, 3, 0, ids);
+        sel = project_sel(&F_prj, 3, 0);
+        CHECK(n > 4u && ids[0] == PID_PITCH && ids[1] == PID_FINE && ids[2] == PID_RATE && ids[3] == PID_GRIT);
+        for (i = 0; i < n; i++) {
+            const param_def_t *d = params_def(&sel, ids[i]);
+            CHECK(d && !(d->flags & PF_NOLOCK) && ids[i] < PID_DRUM);
+            CHECK(core_dest_ok(&F_prj, 3, 0, ids[i]));
+            CHECK(i < 4u || core_dest_group(ids[i]) >= core_dest_group(ids[i - 1u]));   /* grouped, in order */
+        }
+        for (id = 0; id < 16u; id++) {   /* every lockable engine parameter, and only the engine's own */
+            const param_def_t *d = params_def(&sel, id);
+            CHECK(has(ids, n, id) == (e != ENG_MIDI && d && !(d->flags & PF_NOLOCK)));
+        }
+        CHECK(has(ids, n, PID_FILTER + CH_CUTOFF) && has(ids, n, PID_VOL) && has(ids, n, PID_LFO2 + CH_RATE));
+        CHECK(!has(ids, n, PID_LFO1 + CH_DEST) && !has(ids, n, PID_INS1 + 1));   /* (no insert: none of its ids) */
+    }
+    core_set_insert(&F_core, 3, 0, FX_SAT);
+    n = core_dests(&F_prj, 3, 0, ids);
+    CHECK(has(ids, n, PID_INS1 + 1) && !has(ids, n, PID_INS1) && !has(ids, n, PID_INS2 + 1));
+    /* a KIT track: the selected sound's DRUM and KIT ids too (MODEL is no lock: not there) */
+    n = core_dests(&F_prj, 0, 0, ids);
+    CHECK(has(ids, n, PID_DRUM) && has(ids, n, PID_DRUM + 7) && has(ids, n, KP_LEVEL) && !has(ids, n, KP_MODEL));
+    CHECK(!has(ids, n, PID_ENGINE) && ids[0] == PID_PITCH);
+    CHECK(core_dest_group(PID_PITCH) == CD_TRACK && core_dest_group(PID_DRUM) == CD_DRUM && !strcmp(CORE_DEST_GROUPS[CD_MIX], "MIXER"));
+}
+
+static void remaps(void)
+{
+    pattern_t *p;
+    const pattern_t *q;
+    uint32_t len;
+    int32_t tone, vtone;
+    fx_reset();
+    /* the BASS track (track 2): DESTs on DECAY, OCT, STYLE, CUTOFF; locks on TONE, STYLE, OCT, CUTOFF */
+    pset(1, PID_LFO1 + CH_DEST, PID_ENGINE + BASS_DECAY);
+    pset(1, PID_LFO2 + CH_DEST, PID_ENGINE + BASS_STYLE);
+    pset(1, PID_LFO3 + CH_DEST, PID_FILTER + CH_CUTOFF);
+    p = fx_pat();
+    fx_trig(1, 0, 100);
+    CHECK(core_lock_set(&F_core, 1, 0, PID_ENGINE + BASS_TONE, 127) == 0);
+    CHECK(core_lock_set(&F_core, 1, 0, PID_ENGINE + BASS_STYLE, 2) == 0);
+    CHECK(core_lock_set(&F_core, 1, 4, PID_ENGINE + BASS_OCT, -1) == 0);
+    CHECK(core_lock_set(&F_core, 1, 4, PID_FILTER + CH_CUTOFF, 40) == 0);
+    /* the same in pattern 3 (in the bank): pattern 1 committed, 3 picked, locked, 1 picked back */
+    CHECK(core_pick_pattern(&F_core, 2) == 0);
+    CHECK(core_lock_set(&F_core, 1, 7, PID_ENGINE + BASS_TONE, 0) == 0);
+    CHECK(core_lock_set(&F_core, 1, 8, PID_ENGINE + BASS_GLIDE, 50) == 0);
+    CHECK(core_pick_pattern(&F_core, 0) == 0);
+    p = fx_pat();
+    core_undo_mark(&F_core);
+    CHECK(F_core.undo_len > 0u);
+    CHECK(core_set_engine(&F_core, 1, ENG_KEYS) == 0);
+    /* DECAY -> KEYS DECAY, STYLE -> OFF, CUTOFF kept */
+    CHECK(F_prj.trk[1].p[PID_LFO1 + CH_DEST] == PID_ENGINE + KEYS_DECAY);
+    CHECK(F_prj.trk[1].p[PID_LFO2 + CH_DEST] == -1 && F_prj.trk[1].p[PID_LFO3 + CH_DEST] == PID_FILTER + CH_CUTOFF);
+    /* TONE (0..127) -> KEYS TONE (0..100) by its place; STYLE dropped; OCT -> OCT (the same range); CUTOFF kept */
+    tone = lock_at(p, 1, 0, PID_ENGINE + KEYS_TONE);
+    CHECK(tone == 100 && lock_at(p, 1, 0, PID_ENGINE + BASS_STYLE) == -9999 && pattern_lock_count(p, 1, 0) == 1u);
+    CHECK(lock_at(p, 1, 4, PID_ENGINE + KEYS_OCT) == -1 && lock_at(p, 1, 4, PID_FILTER + CH_CUTOFF) == 40);
+    CHECK(pattern_lock_count(p, 1, 4) == 2u && (pattern_step(p, 1, 0)->flags & SF_LOCKS));
+    CHECK(F_core.undo_len == 0u);     /* (UNDO would bring the BASS ids back) */
+    /* the bank's pattern 3: TONE moved, GLIDE (KEYS has none) dropped */
+    {
+        static pattern_t tmp;
+        const uint8_t *b = project_bank_get(&F_prj, 2, &len);
+        CHECK(pattern_unpack(&tmp, b, len) == 0);
+        q = &tmp;
+        vtone = lock_at(q, 1, 7, PID_ENGINE + KEYS_TONE);
+        CHECK(vtone == 0 && lock_at(q, 1, 8, PID_ENGINE + BASS_GLIDE) == -9999 && pattern_lock_count(q, 1, -1) == 1u);
+        CHECK(!(pattern_step_c(q, 1, 8)->flags & SF_LOCKS) && (pattern_step_c(q, 1, 7)->flags & SF_LOCKS));
+    }
+    /* KEYS -> VA: TONE has no namesake (dropped), OCT -> OCT, DECAY's DEST -> OFF; VA -> FM2: FINE -> FINE */
+    pset(1, PID_LFO2 + CH_DEST, PID_ENGINE + KEYS_OCT);
+    CHECK(core_set_engine(&F_core, 1, ENG_VA) == 0);
+    CHECK(F_prj.trk[1].p[PID_LFO1 + CH_DEST] == -1 && F_prj.trk[1].p[PID_LFO2 + CH_DEST] == PID_ENGINE + VA_OCT);
+    CHECK(lock_at(p, 1, 0, PID_ENGINE + KEYS_TONE) == -9999 || KEYS_TONE == VA_OCT);
+    CHECK(lock_at(p, 1, 4, PID_ENGINE + VA_OCT) == -1);
+    /* an engine's own FINE with no namesake: the track's FINE; a PITCH / TUNE: the track's PITCH */
+    pset(1, PID_LFO1 + CH_DEST, PID_ENGINE + VA_FINE);
+    CHECK(core_lock_set(&F_core, 1, 9, PID_ENGINE + VA_FINE, 50) == 0);
+    CHECK(core_set_engine(&F_core, 1, ENG_SUB) == 0);
+    CHECK(F_prj.trk[1].p[PID_LFO1 + CH_DEST] == PID_FINE && lock_at(p, 1, 9, PID_FINE) == 50);
+    /* an insert's new type: by name in its own slot (SAT MIX -> TAPE MIX; SAT DRIVE: TAPE has none, OFF) */
+    core_set_insert(&F_core, 1, 0, FX_SAT);
+    pset(1, PID_LFO1 + CH_DEST, PID_INS1 + 5);   /* SAT MIX */
+    pset(1, PID_LFO2 + CH_DEST, PID_INS1 + 1);   /* SAT DRIVE */
+    CHECK(core_lock_set(&F_core, 1, 3, PID_INS1 + 5, 40) == 0);
+    core_set_insert(&F_core, 1, 0, FX_TAPE);
+    CHECK(F_prj.trk[1].p[PID_LFO1 + CH_DEST] == PID_INS1 + 6 && F_prj.trk[1].p[PID_LFO2 + CH_DEST] == -1);
+    CHECK(lock_at(p, 1, 3, PID_INS1 + 6) == 40 && lock_at(p, 1, 3, PID_INS1 + 5) == -9999);
+    /* a melodic track to a KIT: a VA TUNE-less DEST on OCT has no namesake in the kick: OFF; PITCH stays */
+    CHECK(core_set_engine(&F_core, 1, ENG_VA) == 0);
+    pset(1, PID_LFO1 + CH_DEST, PID_PITCH);
+    pset(1, PID_LFO2 + CH_DEST, PID_ENGINE + VA_OCT);
+    CHECK(core_set_engine(&F_core, 1, ENG_KIT) == 0);
+    CHECK(F_prj.trk[1].p[PID_LFO1 + CH_DEST] == PID_PITCH && F_prj.trk[1].p[PID_LFO2 + CH_DEST] == -1);
+}
+
+/* a MIDI track: PITCH's whole semitones transpose, FINE and the LFO's moves go out as pitch bend over BEND RANGE */
+static uint32_t nth_midi(uint32_t status, uint32_t k, uint32_t *d1, uint32_t *d2)
+{
+    uint32_t i, c = 0;
+    for (i = 0; i < F_nmidi; i++)
+        if ((F_midi[i] >> 8 & 0xFFu) == status && c++ == k) {
+            *d1 = F_midi[i] >> 16 & 127u, *d2 = F_midi[i] >> 24 & 127u;
+            return i + 1u;
+        }
+    return 0;
+}
+
+static void midi_out(void)
+{
+    static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+    uint32_t d1, d2, a, b, i, k, lo = 16383, hi = 0;
+    fx_reset();
+    CHECK(F_prj.bend == PROJECT_BEND_DEFAULT);
+    pset(7, PID_PITCH, 2);
+    pset(7, PID_FINE, 50);            /* +0.5 of BEND RANGE 2: a quarter of the bend up, 8192 + 2048 */
+    seq_live(&F_core.seq, 7, 7, 60, 100);
+    core_render(&F_core, L, R, GROOVE_BLOCK);
+    a = nth_midi(0xE7u, 0, &d1, &d2);
+    CHECK(a && (d1 | d2 << 7) == 10240u);
+    b = nth_midi(0x97u, 0, &d1, &d2);
+    CHECK(b > a && d1 == 62u);        /* the bend before the note it bends */
+    pset(7, PID_PITCH, 5);            /* moved while held: the note-off still goes to the note sent */
+    seq_live(&F_core.seq, 7, 7, 60, 0);
+    core_render(&F_core, L, R, GROOVE_BLOCK);
+    CHECK(nth_midi(0x87u, 0, &d1, &d2) && d1 == 62u);
+    /* BEND RANGE 12 and an LFO on PITCH: the bend follows it (DEPTH 2: +-0.96 semitones of 12) */
+    F_prj.bend = 12u;
+    pset(7, PID_PITCH, 0);
+    pset(7, PID_FINE, 0);
+    pset(7, PID_LFO1 + CH_DEST, PID_PITCH);
+    pset(7, PID_LFO1 + CH_RATE, 87);
+    pset(7, PID_LFO1 + CH_DEPTH, 2);
+    F_nmidi = 0;
+    for (i = 0; i < 80u; i++)
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+    for (k = 0; nth_midi(0xE7u, k, &d1, &d2); k++) {
+        uint32_t v = d1 | d2 << 7;
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+    }
+    printf("  pitch: MIDI LFO on PITCH: %u bends in 80 blocks, %u .. %u\n", k, lo, hi);
+    CHECK(k > 20u && k <= 40u && hi > 8192u + 550u && hi < 8192u + 700u && lo < 8192u - 550u && lo > 8192u - 700u);
+    /* a KIT on MIDI: its drums' General MIDI notes are not moved, no bend for them */
+    fx_reset();
+    F_prj.trk[0].route = ROUTE_MIDI;
+    pset(0, PID_PITCH, 7);
+    seq_live(&F_core.seq, 0, project_lane0(&F_prj, 0), 0, 100);
+    core_render(&F_core, L, R, GROOVE_BLOCK);
+    CHECK(nth_midi(0x90u, 0, &d1, &d2) && d1 == DRUM_GM_NOTE[KIT_DEFAULT_MODELS[0]] && !nth_midi(0xE0u, 0, &d1, &d2));
+}
+
+/* the knobs: SEL's TUNE bank (every engine's, a KIT's too), an LFO's DEST as a grouped picklist (OFF, TRACK first),
+ * GLO MIDI's BEND RANGE */
+static void knobs(void)
+{
+    static nav_t N;
+    nav_pick_t pk;
+    nav_cell_t cells[4];
+    uint32_t t;
+    fx_reset();
+    nav_init(&N, &F_core);
+    for (t = 0; t < 2u; t++) {        /* the KIT (track 1) and the BASS (track 2) */
+        N.track = (uint8_t)t;
+        N.page = PAGE_SOUND;
+        N.bank[PAGE_SOUND] = NAV_SND_TUNE;
+        CHECK(nav_banks(&N) == NAV_SND_TUNE + 1u);
+        CHECK(nav_slot(&N, 0).id == PID_PITCH && nav_slot(&N, 1).id == PID_FINE && nav_slot(&N, 2).kind == NV_NONE);
+        nav_turn(&N, EN_K1, 3);
+        nav_turn(&N, EN_K2, -20);
+        CHECK(F_prj.trk[t].p[PID_PITCH] == 3 && F_prj.trk[t].p[PID_FINE] == -20);
+        nav_cells(&N, cells);
+        CHECK(!strcmp(cells[0].label, "PITCH") && !strcmp(cells[0].value, "+3") && !strcmp(cells[1].value, "-20"));
+        CHECK(!strcmp(cells[2].value, "--"));
+    }
+    /* LFO 1's DEST on the KEYS track: down to OFF, then up the list: PITCH, FINE (TRACK) .. */
+    N.track = 2;
+    N.page = PAGE_LFO;
+    N.bank[PAGE_LFO] = 0;
+    CHECK(nav_slot(&N, 3).id == PID_LFO1 + CH_DEST);
+    nav_turn(&N, EN_K4, -200);
+    CHECK(F_prj.trk[2].p[PID_LFO1 + CH_DEST] == -1);
+    nav_turn(&N, EN_K4, 2);
+    CHECK(F_prj.trk[2].p[PID_LFO1 + CH_DEST] == PID_FINE);
+    nav_pick(&N, &pk);
+    CHECK(pk.n == NAV_PICK_ROWS && !strcmp(pk.title, "DEST") && pk.sel == 2u && !strcmp(pk.item[0], "OFF"));
+    CHECK(!strcmp(pk.item[1], "PITCH") && !strcmp(pk.group[1], "TRACK") && !strcmp(pk.item[2], "FINE"));
+    CHECK(!pk.group[2][0] && !strcmp(pk.item[5], "MODEL") && !strcmp(pk.group[5], "ENGINE"));
+    nav_turn(&N, EN_K4, 200);         /* the end of the list: the mixer's last */
+    CHECK(F_prj.trk[2].p[PID_LFO1 + CH_DEST] == PID_SEND_B);
+    nav_pick(&N, &pk);
+    CHECK(pk.sel == NAV_PICK_ROWS - 1u && !strcmp(pk.item[pk.sel], "SEND B"));
+    /* BEND RANGE: GLO's MIDI bank */
+    N.page = PAGE_GLO;
+    N.bank[PAGE_GLO] = NAV_GLO_MIDI;
+    nav_turn(&N, EN_K4, 10);
+    nav_cells(&N, cells);
+    CHECK(F_prj.bend == 12u && !strcmp(cells[3].label, "BEND RNG") && !strcmp(cells[3].value, "12 ST"));
+    nav_turn(&N, EN_K4, 99);
+    CHECK(F_prj.bend == PROJECT_BEND_MAX);
+}
+
+/* the decays that once were the note-on's only (an LFO or a knob under a held note did nothing): a held note's level
+ * 0.6 s on, DECAY left alone and DECAY turned to its shortest 0.1 s in */
+static double held_tail(uint32_t t, uint32_t eng, const int32_t *set, uint32_t pid, int32_t after)
+{
+    uint32_t pos = 0, i;
+    double e = 0.0;
+    fx_reset();
+    CHECK(core_set_engine(&F_core, t, eng) == 0);
+    for (i = 0; set[i] >= 0; i += 2u)
+        pset(t, (uint32_t)set[i], set[i + 1u]);
+    pset(t, PID_AENV + CH_REL, 127);
+    seq_live(&F_core.seq, t, t, 45, 110);
+    prun(t, 18, &pos);
+    if (after >= 0)
+        pset(t, pid, after);
+    prun(t, 100, &pos);
+    for (i = pos - 8820u; i < pos; i++)
+        e += (double)grv_pb[i] * grv_pb[i];
+    return sqrt(e / 8820.0);
+}
+
+static void live_decays(void)
+{
+    static const struct { uint32_t eng, pid; int32_t set[6]; const char *name; } D[] = {
+        {ENG_BASS, PID_ENGINE + BASS_DECAY, {PID_ENGINE + BASS_DECAY, 127, -1}, "BASS DECAY"},
+        {ENG_BASS, PID_ENGINE + BASS_BRIGHT, {PID_ENGINE + BASS_BRIGHT, 100, -1}, "BASS BRIGHT"},
+        {ENG_KEYS, PID_ENGINE + KEYS_DECAY, {PID_ENGINE + KEYS_DECAY, 100, PID_ENGINE + KEYS_TREM, 0, -1}, "KEYS DECAY"},
+        {ENG_STRINGS, PID_ENGINE + STR_DECAY, {PID_ENGINE + STR_MODE, STR_PLUCKED, PID_ENGINE + STR_DECAY, 127, -1},
+         "STRINGS pluck DECAY"},
+        {ENG_MALLETS, PID_ENGINE + MAL_DECAY, {PID_ENGINE + MAL_MODEL, MAL_VIBES, PID_ENGINE + MAL_DECAY, 100,
+                                               PID_ENGINE + MAL_TREM, 0}, "MALLETS DECAY"},
+    };
+    uint32_t i;
+    for (i = 0; i < sizeof D / sizeof D[0]; i++) {
+        int32_t set[8];
+        uint32_t k;
+        double a, b;
+        for (k = 0; k < 6u && D[i].set[k] >= 0; k++)
+            set[k] = D[i].set[k];
+        set[k] = -1;
+        a = held_tail(1, D[i].eng, set, D[i].pid, -1);
+        b = held_tail(1, D[i].eng, set, D[i].pid, 0);
+        printf("  pitch: %-20s under a held note: rms 0.6 s on %.5f, turned down at 0.1 s %.5f\n", D[i].name, a, b);
+        CHECK(a > 1e-3 && b < a * (D[i].pid == PID_ENGINE + BASS_BRIGHT ? 0.85 : 0.5));   /* (BRIGHT: darker, a dB or two) */
+    }
+}
+
+void test_pitch(void)
+{
+    live_decays();
+    knobs();
+    tuning();
+    kit_to_keys();
+    dest_lists();
+    remaps();
+    midi_out();
+}

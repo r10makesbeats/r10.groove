@@ -140,26 +140,36 @@ static int read_live(organ_t *v, const engine_note_t *n)
     return ch;
 }
 
-static void organ_on(void *vv, const engine_note_t *n)
+/* the 8' pitch: note + OCT octaves folded into C1 .. C8, the track's tuning on top (engine.h) */
+static float organ_hz(const engine_note_t *n)
 {
-    organ_t *v = (organ_t *)vv;
-    float p = (float)n->note + 12.0f * (float)iraw(n, ORGAN_OCT), wn, cw, sw, nrm, vel;
-    int32_t perc = iraw(n, ORGAN_PERC);
+    float p = (float)n->note + 12.0f * (float)iraw(n, ORGAN_OCT);
     while (p > 108.0f)                /* the playable range: C1 .. C8 (OCT folds by octaves) */
         p -= 12.0f;
     while (p < 24.0f)
         p += 12.0f;
-    v->rsh = (uint8_t)n->rsh;
-    v->gate = 1;
-    v->f0 = 440.0f * fm_exp2f((p - 69.0f) * (1.0f / 12.0f));
-    wn = FM_TWO_PI * 0.5f * v->f0 * n->dt;
-    cw = fm_cosf(wn);
-    sw = fm_sinf(wn);
-    nrm = 1.0f / fm_sqrtf(cw * cw + sw * sw);
-    v->c = 1.0f;                      /* the output is the sines: they start at 0 (no click of their own) */
-    v->s = 0.0f;
+    return 440.0f * fm_exp2f((p + n->pitch - 69.0f) * (1.0f / 12.0f));
+}
+
+/* the phasor's rotation at f / 2 (phase continuous: a retune under a held note only turns it faster or slower) */
+static void organ_tune(organ_t *v, float f0, float dt)
+{
+    float wn = FM_TWO_PI * 0.5f * f0 * dt, cw = fm_cosf(wn), sw = fm_sinf(wn), nrm = 1.0f / fm_sqrtf(cw * cw + sw * sw);
+    v->f0 = f0;
     v->kr = cw * nrm;
     v->ki = sw * nrm;
+}
+
+static void organ_on(void *vv, const engine_note_t *n)
+{
+    organ_t *v = (organ_t *)vv;
+    float vel;
+    int32_t perc = iraw(n, ORGAN_PERC);
+    v->rsh = (uint8_t)n->rsh;
+    v->gate = 1;
+    organ_tune(v, organ_hz(n), n->dt);
+    v->c = 1.0f;                      /* the output is the sines: they start at 0 (no click of their own) */
+    v->s = 0.0f;
     read_live(v, n);
     v->q[OQ_PLVL] = (int16_t)(perc != ORGAN_PERC_OFF ? (float)iraw(n, ORGAN_PLVL) * 0.01f * ORG_Q + 0.5f : 0.0f);
     v->q[OQ_CLICK] = (int16_t)((float)iraw(n, ORGAN_CLICK) * 0.01f * ORG_Q + 0.5f);
@@ -187,8 +197,13 @@ static void organ_off(void *vv)
 void organ_control(void *vv, const engine_note_t *n)
 {
     organ_t *v = (organ_t *)vv;
+    float f0 = organ_hz(n);
     if (read_live(v, n))
         v->flags |= OF_DIRTY;
+    if (fm_fabsf(f0 - v->f0) > 1e-4f * v->f0) {   /* the track's tuning moved: the wheels follow (the top fold too) */
+        organ_tune(v, f0, n->dt);
+        v->flags |= OF_DIRTY;
+    }
 }
 
 /* the sample loops, one per top harmonic (4, 8, 12, 16: a registration with no high drawbars runs a shorter

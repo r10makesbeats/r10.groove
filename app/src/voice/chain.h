@@ -13,9 +13,12 @@ enum { CH_CUTOFF, CH_RESO, CH_TYPE, CH_KEYTRK, CH_ENVAMT, CH_VELAMT, CH_FILTER_N
 enum { CH_ATK, CH_DEC, CH_SUS, CH_REL, CH_ACRV, CH_DCRV, CH_AVEL, CH_FENV_N = CH_AVEL, CH_AENV_N };
 enum { CH_SHAPE, CH_RATE, CH_DEPTH, CH_DEST, CH_SYNC, CH_MODE, CH_PHASE, CH_LFO_N };
 /* the TRACK group (ids 88..): RATE (GLOBAL: the project's, or 44 / 22 / 11 kHz) and GRIT (GLOBAL, CLEAN: band-
- * limited back to 44.1 kHz, GRIT: sample repeat, the images kept). Read at each note-on (a lock: that note's) */
-enum { CH_VRATE, CH_GRIT, CH_TRACK_N };
-enum { PID_RATE = PID_TRACK + CH_VRATE, PID_GRIT = PID_TRACK + CH_GRIT };
+ * limited back to 44.1 kHz, GRIT: sample repeat, the images kept), read at each note-on (a lock: that note's); PITCH
+ * (-24..+24 semitones) and FINE (-100..+100 cents), every engine's tuning on top of its own: the pool hands their
+ * sum, locks and LFOs in, to the engine as engine_note_t.pitch (semitones) at the note-on and every control tick */
+enum { CH_VRATE, CH_GRIT, CH_PITCH, CH_FINE, CH_TRACK_N };
+enum { PID_RATE = PID_TRACK + CH_VRATE, PID_GRIT = PID_TRACK + CH_GRIT, PID_PITCH = PID_TRACK + CH_PITCH,
+       PID_FINE = PID_TRACK + CH_FINE };
 enum { TRATE_GLOBAL, TRATE_44, TRATE_22, TRATE_11, TRATE_N };
 enum { TGRIT_GLOBAL, TGRIT_CLEAN, TGRIT_GRIT, TGRIT_N };
 

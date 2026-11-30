@@ -83,6 +83,9 @@ typedef char grv_kit_head[sizeof(kit_voice_t) == ENGINE_VOICE_BYTES ? 1 : -1];
 
 /* a parameter's physical value (locks applied) by its model's table (kit_tables.c), and its raw value */
 float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i);
+/* the track's tuning on a model's TUNE (parameter 0, engine_note_t.pitch: kit_kp applies it): semitones added, Hz
+ * scaled; down to two octaves under the knob's range, up to its top (the region the kit's tests hold stable) */
+float kit_tune(const param_def_t *d, float x, float st);
 static inline int32_t kit_raw(const engine_note_t *n, uint32_t i) { return n->get(n->ctx, PID_DRUM + i); }
 
 /* a per-hit humanise factor around 1 (amt: its full spread) */

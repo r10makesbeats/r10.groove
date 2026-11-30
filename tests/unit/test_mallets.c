@@ -55,6 +55,7 @@ static mstat_t mrun(const mctx_t *c, uint8_t note, uint8_t vel, uint32_t hold, u
     n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = mget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
+    n.pitch = 0.0f;
     MALLETS_OPS.note_on(st, &n);
     while (f < max) {
         int alive;
@@ -374,6 +375,7 @@ static void t_audible(void)
         n.note = 60, n.vel = 100, n.accent = 0, n.kit = 0, n.lane = 0, n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
         n.get = mget, n.getf = 0, n.ctx = &c;
         engine_note_rate(&n, 0);
+        n.pitch = 0.0f;
         MALLETS_OPS.note_on(st, &n);
         for (f = 0; f < 200u; f++) {
             if (f == 100u)

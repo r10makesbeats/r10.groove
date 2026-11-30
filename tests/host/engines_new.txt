@@ -1,7 +1,9 @@
 # The slice-2 and slice-3 engines (SUB, ORGAN, MALLETS, ENSEMBLE; WAVETABLE, FLUTE, CHOIR, TEXTURE) on track 4: each chosen on GLO > TRACK > ENGINE, a 4-step
 # pattern with p-locks on two steps and LFO 1 on an engine parameter, played while its factory presets are browsed
 # (each turn loads one, the notes keep coming): it sounds, nothing runs away, the estimate stays in budget, and the
-# voices end after the stop
+# voices end after the stop. Each engine change remaps the locks by name (docs/DESIGN.md § Per-track voice chain): the
+# last engine's OCT lock moves to the new engine's OCT (step 5 keeps 2 on ORGAN, MALLETS, ENSEMBLE, WAVETABLE; FLUTE
+# and CHOIR lock OCT again: 1), BREATH moves FLUTE -> CHOIR (step 9: 2), every other old lock goes
 wait 600
 press HOME
 tapkey w3
@@ -93,7 +95,7 @@ spin K3 -15
 wait 40
 key w8 up
 wait 40
-expect locks5 1
+expect locks5 2
 expect locks9 1
 tap LFO
 spin K3 60
@@ -140,7 +142,7 @@ spin K3 -15
 wait 40
 key w8 up
 wait 40
-expect locks5 1
+expect locks5 2
 expect locks9 1
 tap LFO
 spin K3 60
@@ -187,7 +189,7 @@ spin K3 -15
 wait 40
 key w8 up
 wait 40
-expect locks5 1
+expect locks5 2
 expect locks9 1
 tap LFO
 spin K3 60
@@ -217,7 +219,7 @@ expect peak_db_max -0.5
 tap PLAY
 wait 4500
 expect voices 0
-# WAVETABLE (POS and WARP locked; each step keeps the lock before it too: 2 a step)
+# WAVETABLE (POS and WARP locked; step 5 keeps ENSEMBLE's OCT, moved to WAVETABLE's: 2; step 9's CELLO goes: 1)
 tap GLO
 spin K3 -2
 wait 1700
@@ -235,7 +237,7 @@ wait 40
 key w8 up
 wait 40
 expect locks5 2
-expect locks9 2
+expect locks9 1
 tap LFO
 spin K3 60
 spin K4 -6
@@ -281,8 +283,8 @@ spin K4 30
 wait 40
 key w8 up
 wait 40
-expect locks5 2
-expect locks9 2
+expect locks5 1
+expect locks9 1
 tap LFO
 spin K3 60
 spin K4 -6
@@ -328,7 +330,7 @@ spin K3 -15
 wait 40
 key w8 up
 wait 40
-expect locks5 2
+expect locks5 1
 expect locks9 2
 tap LFO
 spin K3 60
@@ -375,8 +377,8 @@ spin K3 -15
 wait 40
 key w8 up
 wait 40
-expect locks5 2
-expect locks9 2
+expect locks5 1
+expect locks9 1
 tap LFO
 spin K3 60
 spin K4 -6

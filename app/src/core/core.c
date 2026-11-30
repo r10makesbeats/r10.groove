@@ -71,6 +71,10 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
     gov_init(&c->gov);
     for (i = 0; i < FXP_COUNT; i++)
         c->sfx_at[i] = 0xFF;
+    for (i = 0; i < GROOVE_TRACKS * CORE_MNOTES * 2u; i++)
+        (&c->mnote[0][0][0])[i] = 0xFF;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        c->mbend[i] = 8192u;          /* (a receiver starts centred) */
     pattern_clear(b);
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
@@ -136,11 +140,189 @@ void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs)
 
 void core_overload(core_t *c) { c->mix.overload = 1; }
 
+/* ------------------------------------------------------ LFO destinations --- */
+const char *const CORE_DEST_GROUPS[CD_GROUPS] = {"TRACK", "ENGINE", "FILTER", "F ENV", "AMP ENV", "LFO 1", "LFO 2",
+                                                 "LFO 3", "INSERT 1", "INSERT 2", "MIXER", "DRUM", "KIT"};
+
+uint32_t core_dest_group(uint32_t id)
+{
+    uint32_t g = params_group(id);
+    return g == PG_TRACK ? CD_TRACK : g < PG_TRACK ? g + 1u : g;
+}
+
+int core_dest_ok(const project_t *p, uint32_t track, uint32_t sound, int32_t id)
+{
+    param_sel_t sel;
+    const param_def_t *d;
+    if (id < 0 || id >= (int32_t)PID_COUNT || (PID_IS_KIT(id) && !project_is_kit(p, track))
+        || ((uint32_t)id < 16u && p->trk[track & 7u].engine == ENG_MIDI))   /* (MIDI's own ids: the test voice's) */
+        return 0;
+    sel = project_sel(p, track, sound);
+    d = params_def(&sel, (uint32_t)id);
+    return d && !(d->flags & PF_NOLOCK);
+}
+
+uint32_t core_dests(const project_t *p, uint32_t track, uint32_t sound, uint8_t *ids)
+{
+    static const uint8_t FIRST[4] = {PID_PITCH, PID_FINE, PID_RATE, PID_GRIT};   /* the tuning first */
+    uint32_t n = 0, i, id;
+    for (i = 0; i < 4u; i++)
+        if (core_dest_ok(p, track, sound, FIRST[i]))
+            ids[n++] = FIRST[i];
+    for (id = PID_TRACK; id < PID_TRACK_COUNT; id++)
+        if (id != PID_PITCH && id != PID_FINE && id != PID_RATE && id != PID_GRIT && core_dest_ok(p, track, sound, (int32_t)id))
+            ids[n++] = (uint8_t)id;
+    for (id = 0; id < PID_COUNT; id++)
+        if ((id < PID_TRACK || id >= PID_TRACK_COUNT) && core_dest_ok(p, track, sound, (int32_t)id))
+            ids[n++] = (uint8_t)id;
+    return n;
+}
+
+/* An engine or an insert type changed (docs/DESIGN.md § Per-track voice chain): every LFO DEST and p-lock of the
+ * track on an id the change took away moves to the new table's parameter of the same name (TONE -> TONE; an
+ * engine's or a drum's PITCH or TUNE with no namesake -> the track's PITCH), its value carried by its place in the
+ * range (unless the ranges agree), else the DEST turns OFF and the lock goes */
+typedef struct {
+    param_sel_t o, n;                 /* the track's selectors before and after (sound 1's for the DRUM ids) */
+    uint8_t okit, nkit, ins, midi;    /* ins: 0 an engine change, 1 / 2 that insert slot's type; midi: now ENG_MIDI */
+} remap_t;
+
+static int same_name(const char *a, const char *b)
+{
+    uint32_t i;
+    for (i = 0; a[i] == b[i]; i++)
+        if (!a[i])
+            return 1;
+    return 0;
+}
+
+static const param_def_t *rdef(const param_sel_t *s, int kit, int midi, uint32_t id)
+{
+    const param_def_t *d;
+    if ((PID_IS_KIT(id) && !kit) || (id < 16u && midi))
+        return 0;
+    d = params_def(s, id);
+    return d && !(d->flags & PF_NOLOCK) ? d : 0;
+}
+
+static int32_t rvalue(const param_def_t *d, const param_def_t *e, int32_t v)
+{
+    if ((d->min == e->min && d->max == e->max) || (d->fmt == PF_ST && e->fmt == PF_ST))
+        return params_clamp(e, v);
+    return e->min + (int32_t)(params_unit(d, v) * (float)(e->max - e->min) + 0.5f);
+}
+
+static int32_t remap_id(void *ctx, uint32_t id, int32_t *v)
+{
+    const remap_t *x = (const remap_t *)ctx;
+    uint32_t g = params_group(id), k;
+    const param_def_t *d, *e;
+    static const uint8_t SPAN[4][2] = {{PID_ENGINE, 16}, {PID_DRUM, 8}, {PID_TRACK, PID_TRACK_COUNT - PID_TRACK},
+                                       {PID_MIX, 8}};
+    if (x->ins ? g != PG_INS1 + x->ins - 1u : g != PG_ENGINE && g != PG_DRUM && g != PG_KIT)
+        return (int32_t)id;           /* (not a table the change swapped) */
+    d = x->ins ? params_def(&x->o, id) : rdef(&x->o, x->okit, 0, id);
+    if (!d)
+        return -1;                    /* (already pointing at nothing) */
+    e = x->ins ? params_def(&x->n, id) : rdef(&x->n, x->nkit, x->midi, id);
+    if (e && same_name(e->name, d->name)) {
+        *v = rvalue(d, e, *v);
+        return (int32_t)id;
+    }
+    if (x->ins) {                     /* an insert: its own slot's ids only */
+        uint32_t f = params_first(g);
+        for (k = f + 1u; k < f + 8u; k++)
+            if ((e = params_def(&x->n, k)) != 0 && !(e->flags & PF_NOLOCK) && same_name(e->name, d->name)) {
+                *v = rvalue(d, e, *v);
+                return (int32_t)k;
+            }
+        return -1;
+    }
+    for (g = 0; g < 4u; g++)
+        for (k = SPAN[g][0]; k < (uint32_t)(SPAN[g][0] + SPAN[g][1]); k++)
+            if ((e = rdef(&x->n, x->nkit, x->midi, k)) != 0 && same_name(e->name, d->name)) {
+                *v = rvalue(d, e, *v);
+                return (int32_t)k;
+            }
+    if ((same_name(d->name, "PITCH") || same_name(d->name, "TUNE")) && (e = rdef(&x->n, 0, 0, PID_PITCH)) != 0) {
+        *v = rvalue(d, e, *v);
+        return PID_PITCH;
+    }
+    return -1;
+}
+
+static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx);
+
+/* the track's DESTs and its melodic lane's locks in the playing pattern and the queued one (the render held off) */
+static void remap_track(core_t *c, uint32_t t, remap_t *x)
+{
+    project_t *P = c->prj;
+    uint32_t k;
+    for (k = 0; k < VPOOL_LFOS; k++) {
+        int16_t *d = &P->trk[t].p[PID_LFO1 + 8u * k + CH_DEST];
+        int32_t v = 0, to;
+        if (*d < 0)
+            continue;
+        to = remap_id(x, (uint32_t)*d, &v);
+        *d = (int16_t)(to >= 0 && core_dest_ok(P, t, 0, to) ? to : -1);
+    }
+    if (pattern_lock_map(core_pat(c), t, remap_id, x))
+        c->undo_len = 0;              /* (UNDO would bring the old ids back) */
+    if (c->pat_queued != CORE_NONE)
+        pattern_lock_map(c->slot[(c->seq.cur ^ 1u) & 1u], t, remap_id, x);
+}
+
+/* .. and every other pattern of the bank, when none is queued (the render running: they are worked on in the spare
+ * slot, which it does not read while nothing is queued; core_pick_pattern fills it the same way). A pattern queued
+ * meanwhile keeps its stale ids (flagged: the spare is in use) */
+static void remap_bank(core_t *c, uint32_t t, remap_t *x)
+{
+    project_t *P = c->prj;
+    uint32_t i;
+    if (c->pat_queued != CORE_NONE)
+        return;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        pattern_t *sp = c->slot[(c->seq.cur ^ 1u) & 1u];
+        uint32_t len;
+        const uint8_t *b;
+        if (i == c->pat_cur)
+            continue;
+        b = project_bank_get(P, i, &len);
+        if (len <= PATTERN_PACK_EMPTY || pattern_unpack(sp, b, len))
+            continue;
+        if (pattern_lock_map(sp, t, remap_id, x))
+            commit_from(c, sp, i);    /* (never bigger: a lock is renamed or dropped) */
+    }
+    pattern_clear(c->slot[(c->seq.cur ^ 1u) & 1u]);
+}
+
+static void remap_begin(const core_t *c, uint32_t t, remap_t *x, uint32_t ins)
+{
+    x->o = project_sel(c->prj, t, 0);
+    x->okit = (uint8_t)project_is_kit(c->prj, t);
+    x->ins = (uint8_t)ins;
+}
+
+static void remap_end(core_t *c, uint32_t t, remap_t *x)
+{
+    x->n = project_sel(c->prj, t, 0);
+    x->nkit = (uint8_t)project_is_kit(c->prj, t);
+    x->midi = (uint8_t)(c->prj->trk[t].engine == ENG_MIDI);
+    remap_track(c, t, x);
+}
+
 void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type)
 {
-    uint32_t f = L(c);
+    uint32_t f = L(c), was = track < GROOVE_TRACKS ? (uint32_t)c->prj->trk[track].p[slot ? PID_INS2 : PID_INS1] : type;
+    remap_t x;
+    if (track < GROOVE_TRACKS)
+        remap_begin(c, track, &x, (slot & 1u) + 1u);
     project_set_insert(c->prj, track, slot, type);
+    if (track < GROOVE_TRACKS && type != was)
+        remap_end(c, track, &x);
     U(c, f);
+    if (track < GROOVE_TRACKS && type != was)
+        remap_bank(c, track, &x);
 }
 
 /* the step a punch-in pressed now goes on: the master length's step playing, the next one past half way */
@@ -287,6 +469,66 @@ static uint32_t midi_note(const core_t *c, const seq_ev_t *e)
     return e->note;
 }
 
+/* A MIDI track's tuning (docs/DESIGN.md § Tracks): PITCH's base or lock, rounded, transposes the notes; the rest
+ * (its fraction, the LFOs' moves, FINE) goes out as pitch bend over BEND RANGE. A kit's drum notes are not moved */
+static int32_t midi_semis(const core_t *c, uint32_t t, uint32_t lane)
+{
+    int32_t v = seq_value(&c->seq, t, lane, PID_PITCH);
+    return v < -24 ? -24 : v > 24 ? 24 : v;
+}
+
+static uint32_t midi_bend_of(const core_t *c, uint32_t t, uint32_t lane)
+{
+    float st = vpool_value(&c->vp, t, lane, PID_PITCH) - (float)midi_semis(c, t, lane)
+               + 0.01f * vpool_value(&c->vp, t, lane, PID_FINE);
+    float b = 8192.0f + 8192.0f * st / (float)(c->prj->bend ? c->prj->bend : PROJECT_BEND_DEFAULT);
+    return (uint32_t)fm_clampf(b + 0.5f, 0.0f, 16383.0f);
+}
+
+/* the bend out when it moved (by 2 of its 16384 steps: a still LFO does not chatter) */
+static void midi_bend(core_t *c, uint32_t t, uint32_t lane, int force)
+{
+    uint32_t b = midi_bend_of(c, t, lane), o = c->mbend[t];
+    if (!force && (b > o ? b - o : o - b) < 2u)
+        return;
+    if (b == o)
+        return;
+    c->mbend[t] = (uint16_t)b;
+    midi3(c, 0xE0u | c->prj->trk[t].chan, b & 127u, b >> 7);
+    c->midi_bends++;
+}
+
+/* the note a MIDI track's note goes out as (on: remembered for its note-off; off: the one it went out as) */
+static uint32_t midi_out_note(core_t *c, const seq_ev_t *e, int on)
+{
+    uint32_t t = e->track & 7u, n = midi_note(c, e), k, f = CORE_MNOTES;
+    int32_t x;
+    if (e->lane >= GROOVE_TRACKS && project_is_kit(c->prj, t))
+        return n;                     /* (a drum's General MIDI note: not transposed) */
+    for (k = 0; k < CORE_MNOTES; k++) {
+        if (c->mnote[t][k][0] == n) {
+            uint32_t s = c->mnote[t][k][1];
+            if (!on) {
+                c->mnote[t][k][0] = c->mnote[t][k][1] = 0xFF;
+                return s;
+            }
+            f = k;                    /* (the same note again: its slot) */
+            break;
+        }
+        if (c->mnote[t][k][0] == 0xFF && f == CORE_MNOTES)
+            f = k;
+    }
+    x = (int32_t)n + midi_semis(c, t, e->lane);
+    x = x < 0 ? 0 : x > 127 ? 127 : x;
+    if (on) {
+        if (f == CORE_MNOTES)
+            f = n % CORE_MNOTES;      /* (all 16 held: one gives way) */
+        c->mnote[t][f][0] = (uint8_t)n;
+        c->mnote[t][f][1] = (uint8_t)x;
+    }
+    return (uint32_t)x;
+}
+
 static void voice_on(core_t *c, const seq_ev_t *e)
 {
     vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
@@ -304,7 +546,9 @@ static void dispatch(core_t *c, const seq_ev_t *e)
     case EV_NOTE_ON:
         if (midi_track(c, t)) {
             uint32_t v = e->pid ? (e->vel + 20u > 127u ? 127u : e->vel + 20u) : e->vel;
-            midi3(c, 0x90u | p->trk[t].chan, midi_note(c, e), v ? v : 1u);
+            if (!(e->lane >= GROOVE_TRACKS && project_is_kit(p, t)))
+                midi_bend(c, t, e->lane, 1);   /* (the bend before the note it bends) */
+            midi3(c, 0x90u | p->trk[t].chan, midi_out_note(c, e, 1), v ? v : 1u);
             c->midi_notes++;
         } else {
             voice_on(c, e);
@@ -312,7 +556,7 @@ static void dispatch(core_t *c, const seq_ev_t *e)
         break;
     case EV_NOTE_OFF:
         if (midi_track(c, t))
-            midi3(c, 0x80u | p->trk[t].chan, midi_note(c, e), 0);
+            midi3(c, 0x80u | p->trk[t].chan, midi_out_note(c, e, 0), 0);
         else
             voice_off(c, e);
         break;
@@ -566,6 +810,12 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         core_merge(c);
     }
     PROF_ADD(PF_VOICES, t0);
+    if (++c->mbend_blk >= CORE_BEND_BLOCKS) {   /* a MIDI track's bend follows its LFOs (and FINE's knob) */
+        c->mbend_blk = 0;
+        for (i = 0; i < GROOVE_TRACKS; i++)
+            if (midi_track(c, i) && !project_is_kit(c->prj, i))
+                midi_bend(c, i, i, 0);
+    }
     mix_end(c, l, r, n);
     {   /* the governor's sums (core_govern): the job's time only where this core waited for it (then exact) */
         core_acc_t *a = &c->acc;
@@ -805,9 +1055,16 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel)
 
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine)
 {
-    uint32_t f = L(c);
-    int r = project_set_engine(c->prj, track, engine);
+    uint32_t f = L(c), was = c->prj->trk[track & 7u].engine;
+    remap_t x;
+    int r;
+    remap_begin(c, track & 7u, &x, 0);
+    r = project_set_engine(c->prj, track, engine);
+    if (!r && engine != was)
+        remap_end(c, track & 7u, &x);
     U(c, f);
+    if (!r && engine != was)
+        remap_bank(c, track & 7u, &x);
     return r;
 }
 

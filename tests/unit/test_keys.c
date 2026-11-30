@@ -44,6 +44,7 @@ static engine_note_t knote(const kctx_t *c, uint8_t note, uint8_t vel)
     n.getf = 0;
     n.ctx = c;
     engine_note_rate(&n, 0);
+    n.pitch = 0.0f;
     return n;
 }
 

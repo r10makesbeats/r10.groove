@@ -46,6 +46,7 @@ static estat_t erun(const ectx_t *c, uint8_t note, uint32_t rsh, uint32_t frames
     n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = eget, n.getf = egetf, n.ctx = c;
     engine_note_rate(&n, rsh);
+    n.pitch = 0.0f;
     ENSEMBLE_OPS.note_on(st, &n);
     for (f = 0; f + k <= frames; f += k) {
         float b[GROOVE_CTL];
@@ -248,6 +249,7 @@ static void test_ramp(void)
     n.note = 45, n.vel = 100, n.accent = 0, n.kit = 0, n.lane = 0, n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = eget, n.getf = egetf, n.ctx = &c;
     engine_note_rate(&n, 0);
+    n.pitch = 0.0f;
     ENSEMBLE_OPS.note_on(st, &n);
     for (f = 0; f < 200u; f++) {
         if (f == 100u)

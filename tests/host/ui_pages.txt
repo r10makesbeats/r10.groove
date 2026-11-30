@@ -70,16 +70,15 @@ spin K2 2
 spin K3 -6
 wait 100
 shot edit_ratchet.png
-# track 3 (KEYS): ARP, the chord on the keys, then an UP arp at x4
+# track 3 (KEYS): ARP, the track's LIVE CHORD (no key held), then LIVE ARP
 spin ALGO 1
 tap ARP
 wait 200
 shot arp.png
 spin SELECT 1
-spin K1 1
-spin K2 4
+wait 2
 wait 200
-shot arp_up.png
+shot arp_live_arp.png
 # HOME held: mutes and solos as keys, the functions on the black keys
 press HOME
 wait 200
@@ -239,7 +238,7 @@ spin ALGO -4
 wait 40
 expect track 2
 tap ARP
-spin SELECT 1
+spin SELECT -1
 spin K1 7
 wait 60
 expect pick 6
@@ -296,4 +295,28 @@ wait 1700
 spin SELECT -2
 wait 100
 shot sel_kit_modal.png
+expect cv_cuts 0
+# SEL's TUNE bank (2026-11-30: every engine's last, the kit's too), track 3 (KEYS): PITCH +2, FINE -15; then LFO 1's
+# DEST as a grouped picklist: OFF, TRACK's PITCH FINE RATE GRIT, then the ENGINE's (the ids KEYS has, nothing else)
+spin ALGO 2
+wait 40
+expect track 2
+tap SEL
+spin SELECT 9
+spin K1 2
+spin K2 -15
+wait 100
+expect base90 2
+shot sel_tune.png
+spin K1 -2
+spin K2 15
+tap LFO
+spin SELECT -9
+spin K4 -200
+spin K4 2
+wait 60
+expect pick 6
+expect base43 91
+shot pick_dest.png
+wait 1700
 expect cv_cuts 0

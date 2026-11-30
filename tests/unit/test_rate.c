@@ -41,8 +41,9 @@ static void rdefaults(rctx_t *c, const param_def_t *tab, uint32_t n, uint32_t ba
 #define RCAP 24000u                   /* 0.54 s at 44.1 kHz */
 static float grv_rc[RCAP];
 
-/* the note at rsh into grv_rc (the control hook each tick, as the pool calls it); frames rendered */
-static uint32_t rrender(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, uint32_t kit)
+/* the note at rsh into grv_rc (the control hook each tick, as the pool calls it); the track's tuning (engine_note_t
+ * .pitch) p0 at the note-on, p1 from 0.1 s on (the hook takes it under the held note); frames rendered */
+static uint32_t rrender_p(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, uint32_t kit, float p0, float p1)
 {
     uint32_t st[ENGINE_VOICE_BYTES / 4u] = {0}, f, i, k = ENGINE_CTL(rsh), total = (RCAP >> rsh) / k * k;
     const engine_ops_t *ops = engine_ops(eng);
@@ -52,8 +53,11 @@ static uint32_t rrender(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t r
     n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = rget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
+    n.pitch = p0;
     ops->note_on(st, &n);
     for (f = 0; f < total; f += k) {
+        if (f >= (uint32_t)(0.1f * n.sr))
+            n.pitch = p1;
         if (ctl)
             ctl(st, &n);
         for (i = 0; i < k; i++)
@@ -61,6 +65,11 @@ static uint32_t rrender(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t r
         ops->render(st, grv_rc + f, k);
     }
     return total;
+}
+
+static uint32_t rrender(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, uint32_t kit)
+{
+    return rrender_p(eng, c, note, rsh, kit, 0.0f, 0.0f);
 }
 
 /* the period (frames, fractional) nearest p0 by normalised autocorrelation over [at, at + w), lags 0.85..1.15 p0 */
@@ -91,14 +100,20 @@ static double period(uint32_t at, uint32_t w, double p0)
 
 static double cents_of(double hz, double ref) { return 1200.0 * log2(hz / ref); }
 
-/* a held note's pitch at rsh, in Hz (measured from 0.35 s, 0.1 s of it) */
-static double pitch_at(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, double f0, uint32_t kit)
+/* a held note's pitch at rsh, in Hz (measured from 0.35 s, 0.1 s of it); tuned p0 at the note-on, p1 from 0.1 s */
+static double pitch_at_p(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, double f0, uint32_t kit, float p0,
+                         float p1)
 {
     double sr = (double)ENGINE_SR[rsh];
-    uint32_t n = rrender(eng, c, note, rsh, kit), at = (uint32_t)(0.35 * sr), w = (uint32_t)(0.10 * sr);
+    uint32_t n = rrender_p(eng, c, note, rsh, kit, p0, p1), at = (uint32_t)(0.35 * sr), w = (uint32_t)(0.10 * sr);
     double p = period(at, w, sr / f0);
     CHECK(at + w + (uint32_t)(sr / f0 * 1.2) < n);
     return sr / p;
+}
+
+static double pitch_at(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t rsh, double f0, uint32_t kit)
+{
+    return pitch_at_p(eng, c, note, rsh, f0, kit, 0.0f, 0.0f);
 }
 
 static void test_tune(void)
@@ -162,6 +177,21 @@ static void test_tune(void)
             worst = fabs(ct) > worst ? fabs(ct) : worst;
         }
         printf("  rate: %-16s in tune at 44 / 22 / 11 kHz: worst %.2f cents\n", E[i].name, worst);
+        {   /* the track's tuning (engine_note_t.pitch: PITCH +7, FINE +37 = 7.37 semitones; then -5.5): at the
+             * note-on, and moved under the held note (the control hook), at every rate */
+            double wt = 0.0, ft = f0 * pow(2.0, 7.37 / 12.0), fd = f0 * pow(2.0, -5.5 / 12.0);
+            for (r = 0; r < ENGINE_RATES; r++) {
+                double a = cents_of(pitch_at_p(E[i].eng, &c, E[i].note, r, ft, 0, 7.37f, 7.37f), ft);
+                double b = cents_of(pitch_at_p(E[i].eng, &c, E[i].note, r, fd, 0, 0.0f, -5.5f), fd);
+                CHECK(fabs(a) < E[i].tol + 1.0 && fabs(b) < E[i].tol + 1.0);
+                if (fabs(a) >= E[i].tol + 1.0 || fabs(b) >= E[i].tol + 1.0)
+                    printf("  pitch: %s rate %u: %+.2f / %+.2f cents\n", E[i].name, r, a, b);
+                wt = fabs(a) > wt ? fabs(a) : wt;
+                wt = fabs(b) > wt ? fabs(b) : wt;
+            }
+            printf("  pitch: %-16s +7.37 at the note-on, -5.5 under it, 44 / 22 / 11 kHz: worst %.2f cents\n",
+                   E[i].name, wt);
+        }
     }
     {   /* TEXTURE (no pitch): the bed's level and colour the same at every rate (its rms within 1.5 dB; the hiss's
          * corner sits under the lowest rate's Nyquist) */
@@ -178,6 +208,18 @@ static void test_tune(void)
         }
         printf("  rate: TEXTURE room rms %.4f / %.4f / %.4f at 44 / 22 / 11 kHz\n", rms[0], rms[1], rms[2]);
         CHECK(fabs(20.0 * log10(rms[1] / rms[0])) < 1.5 && fabs(20.0 * log10(rms[2] / rms[0])) < 1.5);
+        {   /* its colour follows the track's tuning as a note would: an octave up, under the held note, brighter
+             * (more zero crossings), an octave down darker */
+            uint32_t zc[3], q, j, nn = 0;
+            static const float P[3] = {0.0f, 12.0f, -12.0f};
+            for (q = 0; q < 3u; q++) {
+                nn = rrender_p(ENG_TEXTURE, &c, 60, 0, 0, 0.0f, P[q]);
+                for (zc[q] = 0, j = nn / 2u; j + 1u < nn; j++)
+                    zc[q] += (grv_rc[j] < 0.0f) != (grv_rc[j + 1u] < 0.0f);
+            }
+            printf("  pitch: TEXTURE room zero crossings %u at 0, %u at +12, %u at -12\n", zc[0], zc[1], zc[2]);
+            CHECK(zc[1] > zc[0] * 11u / 10u && zc[2] * 11u / 10u < zc[0]);
+        }
     }
     {   /* KIT: a low tom's mode (after its pitch drop) the same at every rate */
         double f[ENGINE_RATES], ft = (double)params_phys(&KIT_TABLES[DRUM_LTOM][0], KIT_TABLES[DRUM_LTOM][0].def);
@@ -191,6 +233,18 @@ static void test_tune(void)
         CHECK(fabs(cents_of(f[0], ft)) < 20.0);
         printf("  rate: KIT low tom %.1f Hz: 22 kHz %+.2f, 11 kHz %+.2f cents\n", f[0], cents_of(f[1], f[0]),
                cents_of(f[2], f[0]));
+        {   /* the track's tuning on the sound's own (at the hit): +5.25 and -7 semitones, at every rate */
+            double w = 0.0;
+            for (r = 0; r < ENGINE_RATES; r++) {
+                double up = f[r] * pow(2.0, 5.25 / 12.0), dn = f[r] * pow(2.0, -7.0 / 12.0);
+                double a = cents_of(pitch_at_p(ENG_KIT, &c, 0, r, up, 1, 5.25f, 5.25f), up);
+                double b = cents_of(pitch_at_p(ENG_KIT, &c, 0, r, dn, 1, -7.0f, -7.0f), dn);
+                CHECK(fabs(a) < 10.0 && fabs(b) < 10.0);   /* (the drop under the mode: a few cents) */
+                w = fabs(a) > w ? fabs(a) : w;
+                w = fabs(b) > w ? fabs(b) : w;
+            }
+            printf("  pitch: KIT low tom +5.25 / -7 at 44 / 22 / 11 kHz: worst %.2f cents\n", w);
+        }
     }
     {   /* the newer families (tests/unit/test_kit_families.c holds their levels and lengths at each rate): a tonal
          * model each, its sweep and its strike off, the longest DECAY: in tune at 44 / 22 / 11 kHz */

@@ -231,6 +231,45 @@ uint32_t pattern_lock_clear_range(pattern_t *p, uint32_t lane, uint32_t step0, u
     return n;
 }
 
+uint32_t pattern_lock_map(pattern_t *p, uint32_t lane, int32_t (*fn)(void *ctx, uint32_t pid, int32_t *v), void *ctx)
+{
+    uint32_t i, j, n = 0, w = 0;
+    /* in place: a new id or value (or 0xFFFFFFFF: dropped), then one insertion sort (only a step's own entries can
+     * have moved past each other), then the dropped and the doubled out (a step keeps the first of two) */
+    for (i = 0; i < p->nlock; i++) {
+        uint32_t e = p->lock[i], pid = LOCK_PID(e);
+        int32_t v = lock_value(e), to;
+        if (LOCK_LANE(e) != lane)
+            continue;
+        to = fn(ctx, pid, &v);
+        if (to == (int32_t)pid && v == lock_value(e))
+            continue;
+        n++;
+        v = v < PARAM_VMIN ? PARAM_VMIN : v > PARAM_VMAX ? PARAM_VMAX : v;
+        p->lock[i] = to < 0 || to > 127 ? 0xFFFFFFFFu : LOCK_MAKE(lane, LOCK_STEP(e), (uint32_t)to, v);
+    }
+    if (!n)
+        return 0;
+    for (i = 1; i < p->nlock; i++) {  /* (a dropped entry sorts last: lane 31 is no lane) */
+        uint32_t e = p->lock[i];
+        for (j = i; j > 0 && LOCK_KEY(p->lock[j - 1u]) > LOCK_KEY(e); j--)
+            p->lock[j] = p->lock[j - 1u];
+        p->lock[j] = e;
+    }
+    for (i = 0; i < p->nlock; i++) {
+        uint32_t e = p->lock[i];
+        if (e == 0xFFFFFFFFu || (w && LOCK_KEY(p->lock[w - 1u]) == LOCK_KEY(e)))
+            continue;
+        p->lock[w++] = e;
+    }
+    for (i = w; i < p->nlock; i++)
+        p->lock[i] = 0;
+    p->nlock = (uint16_t)w;
+    for (i = 0; i < GROOVE_MAX_STEPS; i++)
+        flag_locks(p, lane, i);
+    return n;
+}
+
 uint32_t pattern_lock_count(const pattern_t *p, uint32_t lane, int step)
 {
     uint32_t i, n = 0;

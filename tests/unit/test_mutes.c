@@ -182,7 +182,13 @@ static void gestures(void)
     fx_run(256, 256);
     CHECK(F_core.seq.shown[SM_KMUTE] == 1u && F_core.seq.shown[SM_KSOLO] == 2u && N.dirty);
     nav_leds(&N, &l);
-    CHECK((l.dim_keys >> BK[0] & 1u) && (l.keys >> BK[1] & 1u) && (l.keys >> W[1] & 1u) && !(l.keys >> W[0] & 1u));
+    /* a sound soloed: the mute keys show what is heard (the snare lit; the muted kick and the rest dark, not dim) */
+    CHECK(!(l.dim_keys >> BK[0] & 1u) && !(l.keys >> BK[0] & 1u) && (l.keys >> BK[1] & 1u) && (l.keys >> W[1] & 1u));
+    CHECK(!(l.keys >> W[0] & 1u) && !(l.keys >> BK[2] & 1u) && !(l.dim_keys >> BK[2] & 1u));
+    core_mute_tap(&F_core, SM_KSOLO + 0, 1, 0);   /* no solo: playing lit, the muted kick dim again */
+    nav_leds(&N, &l);
+    CHECK((l.dim_keys >> BK[0] & 1u) && (l.keys >> BK[1] & 1u) && (l.keys >> BK[2] & 1u) && !(l.keys >> W[1] & 1u));
+    core_mute_tap(&F_core, SM_KSOLO + 0, 1, 0);
     CHECK(l.btn >> B_OCTDN & 1u);
     /* OCT-: back to HOME (white 1 mutes track 1 again) */
     press(B_OCTDN);

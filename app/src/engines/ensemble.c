@@ -74,19 +74,25 @@ static void ens_targets(ens_t *v, const engine_note_t *n)
     v->tc = dsp_lp1(hz, n->sr);
 }
 
-static void ens_on(void *vv, const engine_note_t *n)
+/* the 8' saw's increment: note + OCT octaves folded into C1 .. C8, the track's tuning on top (engine.h) */
+static float ens_inc(const engine_note_t *n)
 {
-    ens_t *v = (ens_t *)vv;
     float p = (float)n->note + 12.0f * (float)params_clamp(&ENSEMBLE_PARAMS[ENS_OCT],
                                                            n->get(n->ctx, PID_ENGINE + ENS_OCT));
     while (p > 108.0f)                /* C8 at most (OCT folds by octaves) */
         p -= 12.0f;
     while (p < 24.0f)
         p += 12.0f;
+    return osc_inc(p + n->pitch, n->dt);
+}
+
+static void ens_on(void *vv, const engine_note_t *n)
+{
+    ens_t *v = (ens_t *)vv;
     v->note = n->note;
     v->rsh = (uint8_t)n->rsh;
     v->acc = n->accent ? 1.3f : 1.0f;
-    v->inc = osc_inc(p, n->dt);
+    v->inc = ens_inc(n);
     v->ph = 0.37f * (float)(n->note % 7u) * (1.0f / 7.0f);   /* keys of a chord do not start in phase */
     ens_targets(v, n);
     v->g8 = v->tg8;
@@ -97,7 +103,12 @@ static void ens_on(void *vv, const engine_note_t *n)
 
 static void ens_off(void *vv) { (void)vv; }   /* the chain's AMP ENV releases it and ends the voice */
 
-void ensemble_control(void *vv, const engine_note_t *n) { ens_targets((ens_t *)vv, n); }
+void ensemble_control(void *vv, const engine_note_t *n)
+{
+    ens_t *v = (ens_t *)vv;
+    v->inc = ens_inc(n);              /* (the track's tuning: the next call's pitch, phase continuous) */
+    ens_targets(v, n);
+}
 
 int ensemble_render(void *vv, float *out, uint32_t n)
 {

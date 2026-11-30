@@ -59,6 +59,7 @@ typedef struct {
     uint32_t vt, rng;                 /* frames since the note-on; noise */
     float lp, bp, sf, sq;             /* the jet's band-pass (two integrators): states, frequency, damping */
     float vel;
+    float pit;                        /* the track's tuning (semitones, engine.h) on top of the note and the slur */
     uint8_t live, gate, model, rsh;
 } flute_t;
 
@@ -132,6 +133,7 @@ static void fl_on(void *vv, const engine_note_t *n)
     p = 69.0f + 12.0f * fm_log2f(hz * (1.0f / 440.0f));
     v->rsh = (uint8_t)n->rsh;
     v->gate = 1;
+    v->pit = n->pitch;
     v->k = 1.0f - dsp_tau(0.5f * M->att * (1.3f - 0.6f * vel), n->sr);
     targets(v, n);
     if (slide) {                      /* a slur: the breath and the phase run on, the pitch moves over SLUR */
@@ -172,8 +174,10 @@ static void fl_off(void *vv)
 void flute_control(void *vv, const engine_note_t *n)
 {
     flute_t *v = (flute_t *)vv;
-    if (v->live)
+    if (v->live) {
+        v->pit = n->pitch;            /* (the next call's pitch, as the slur steps) */
         targets(v, n);
+    }
 }
 
 static int fl_render(void *vv, float *out, uint32_t n)
@@ -200,7 +204,7 @@ static int fl_render(void *vv, float *out, uint32_t n)
     if (fm_fabsf(v->goff) < 0.002f)
         v->goff = 0.0f;
     cents = 15.0f * v->vib * vs;
-    cent = v->note + v->goff + cents * 0.01f;
+    cent = v->note + v->goff + v->pit + cents * 0.01f;
     ia = osc_inc(cent, dt);
     f0 = ia * sr;
     rr = fm_sin_turns(ia + 0.25f);

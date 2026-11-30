@@ -80,9 +80,19 @@ const param_def_t *const KIT_TABLES[DRUM_COUNT] = {
 typedef char grv_kit_tables[DRUM_COUNT - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
                             ? 1 : -1];
 
+float kit_tune(const param_def_t *d, float x, float st)
+{
+    if (d->fmt == PF_ST)
+        return fm_clampf(x + st, d->lo - 24.0f, d->hi);
+    if (d->fmt == PF_HZ)
+        return fm_clampf(x * fm_exp2f(st * (1.0f / 12.0f)), d->lo * 0.25f, d->hi);
+    return x;
+}
+
 float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i)
 {
-    return params_phys(&KIT_TABLES[m][i], n->get(n->ctx, PID_DRUM + i));
+    float x = params_phys(&KIT_TABLES[m][i], n->get(n->ctx, PID_DRUM + i));
+    return i == 0u && n->pitch != 0.0f ? kit_tune(&KIT_TABLES[m][0], x, n->pitch) : x;   /* the track's tuning */
 }
 
 float kit_t60(float ms, float sr) { return dsp_t60(ms, sr); }

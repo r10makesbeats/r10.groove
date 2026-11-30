@@ -50,6 +50,8 @@ typedef struct {
     float op;                         /* the pickup's last displacement (it hears the velocity) */
     float fe, fk, fh, fl, flev;       /* fret / finger noise: envelope, decay, band states, level */
     float out;                        /* output gain */
+    float hk;                         /* the loop's harmonics' note-on factor (velocity, style): BRIGHT and MUTE on top */
+    float kb, km, kd;                 /* BRIGHT, MUTE, DECAY as the control hook last set the loop from them */
     uint32_t rng;
     float buf[BASS_LINE_FRAMES];
 } bass_line_t;

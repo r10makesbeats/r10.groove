@@ -22,7 +22,12 @@ typedef struct {
     float relt;                       /* the damper's T60 (ms) */
     float at, ka;                     /* the mallet's onset (0 -> 1) and its one-pole coefficient */
     uint8_t model, gate, nm, rsh;     /* nm: live modes (packed at the front); rsh: the voice's rate */
+    uint16_t src;                     /* which of the model's modes each live one is (3 bits each, MAL_SRC): a retune
+                                       * finds its ratio, a new DECAY its ring */
+    float kd;                         /* DECAY (0..1) the modes' rings were set from */
 } mal_t;
+#define MAL_SRC(v, i) (((v)->src >> (3u * (i))) & 7u)
+#define MAL_SRC_SET(v, i, k) ((v)->src = (uint16_t)(((v)->src & ~(7u << (3u * (i)))) | (uint32_t)(k) << (3u * (i))))
 
 typedef char grv_mal_fits[sizeof(mal_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
 
@@ -105,18 +110,26 @@ static void mode_set(mal_mode_t *m, float f, float t60, float amp, const engine_
     m->s = 0.0f;
 }
 
+/* the note's pitch in semitones: note + OCT octaves folded into A0 .. C8, the track's tuning on top (engine.h) */
+static float mal_note(const engine_note_t *n)
+{
+    float p = (float)n->note + 12.0f * ipar(n, MAL_OCT);
+    while (p > 108.0f)                /* A0 .. C8 (OCT folds by octaves) */
+        p -= 12.0f;
+    while (p < 21.0f)
+        p += 12.0f;
+    return p + n->pitch;
+}
+
 static void mal_on(void *vv, const engine_note_t *n)
 {
     mal_t *v = (mal_t *)vv;
     uint32_t model = (uint32_t)params_clamp(&MALLETS_PARAMS[MAL_MODEL], n->get(n->ctx, PID_ENGINE + MAL_MODEL)), k;
     const mal_model_t *M = &grv_mal_models[model];
-    float p = (float)n->note + 12.0f * ipar(n, MAL_OCT), vel, vt, hard, he, hc, pos, dmul, kf, t0, res, amp[MAL_NM];
+    float p = mal_note(n), vel, vt, hard, he, hc, pos, dmul, kf, t0, res, amp[MAL_NM];
     float fr[MAL_NM], dec[MAL_NM], top = 0.4307f * n->sr, iw = 1.0f / (0.0907f * n->sr), coh, rest, tau, fund;
     float h1;
-    while (p > 108.0f)                /* A0 .. C8 (OCT folds by octaves) */
-        p -= 12.0f;
-    while (p < 21.0f)
-        p += 12.0f;
+    v->src = 0;
     v->model = (uint8_t)model;
     v->gate = 1;
     v->rsh = (uint8_t)n->rsh;
@@ -127,7 +140,8 @@ static void mal_on(void *vv, const engine_note_t *n)
     he = fm_clampf(hard + 0.35f * (vt - 0.8f), 0.0f, 1.0f);   /* the mallet as the hand plays it */
     hc = M->hc * fm_exp2f(4.0f * (hard - 0.4f)) * fm_exp2f(2.5f * (vt - 0.8f));
     pos = ipar(n, MAL_POS);
-    dmul = fm_exp2f(4.0f * (ipar(n, MAL_DECAY) - 0.5f));
+    v->kd = ipar(n, MAL_DECAY);
+    dmul = fm_exp2f(4.0f * (v->kd - 0.5f));
     kf = fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f));     /* higher bars ring shorter */
     res = ipar(n, MAL_RESON);
     v->relt = ipar(n, MAL_DAMP);
@@ -170,6 +184,7 @@ static void mal_on(void *vv, const engine_note_t *n)
             coh += a;
         else
             rest += a;
+        MAL_SRC_SET(v, v->nm, k);
         mode_set(&v->m[v->nm++], fr[k], dec[k], a, n);
     }
     fund = coh + 0.7f * rest;
@@ -209,8 +224,58 @@ static void mal_off(void *vv)
 void mallets_control(void *vv, const engine_note_t *n)
 {
     mal_t *v = (mal_t *)vv;
+    float f0 = 440.0f * fm_exp2f((mal_note(n) - 69.0f) * (1.0f / 12.0f)), kd = fpar(n, MAL_DECAY);
     v->ttdep = fpar(n, MAL_TREM);
     v->tinc = fpar(n, MAL_TRATE) * n->dt;
+    v->relt = fpar(n, MAL_DAMP);      /* (the damper at the note-off: the value then) */
+    if (v->gate && v->nm && kd != v->kd) {   /* DECAY under a held bar: each mode's ring from now on (its phase and
+                                              * level kept); the mallet's click is its own */
+        const mal_model_t *M = &grv_mal_models[v->model];
+        float dmul = fm_exp2f(4.0f * (kd - 0.5f)), kf = fm_exp2f(-(mal_note(n) - 60.0f) * (1.0f / 15.0f));
+        float t0 = fm_clampf(M->dec[0] * dmul * kf, 0.05f, 40.0f);
+        uint32_t i;
+        v->kd = kd;
+        for (i = 0; i < v->nm; i++) {
+            mal_mode_t *m = &v->m[i];
+            uint32_t k = MAL_SRC(v, i);
+            float t60, r, rr;
+            if (k > 3u)
+                continue;
+            t60 = k == 3u ? fm_clampf(M->rdec * dmul * kf, 0.05f, 40.0f) : fm_clampf(M->dec[k] * dmul * kf, 0.008f, t0);
+            r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki);
+            rr = dsp_t60(t60 * 1000.0f, n->sr);
+            if (r > 0.0f) {
+                m->kr *= rr / r;
+                m->ki *= rr / r;
+            }
+        }
+    }
+    if (v->nm && fm_fabsf(f0 - v->f0) > 1e-4f * v->f0) {   /* the track's tuning moved: the modes turn at the new
+                                                             * pitch, their decays and phases kept (the click is the
+                                                             * mallet's, not the bar's: it stays) */
+        const mal_model_t *M = &grv_mal_models[v->model];
+        uint32_t i;
+        v->f0 = f0;
+        for (i = 0; i < v->nm; i++) {
+            mal_mode_t *m = &v->m[i];
+            uint32_t k = MAL_SRC(v, i);
+            float f, w, cw, sw, r;
+            if (k > 3u)
+                continue;
+            f = f0 * (k == 3u ? M->rratio : M->ratio[k]);
+            if (f > 0.43f * n->sr) {  /* pushed over the top: gone (the render drops it) */
+                m->c = m->s = m->kr = m->ki = 0.0f;
+                continue;
+            }
+            r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki);
+            w = FM_TWO_PI * f * n->dt;
+            cw = fm_cosf(w);
+            sw = fm_sinf(w);
+            r /= fm_sqrtf(cw * cw + sw * sw);
+            m->kr = r * cw;
+            m->ki = r * sw;
+        }
+    }
 }
 
 /* the tremolo's gain at a phase and depth (1 at phase 0: a note starts at full level) */
@@ -290,6 +355,7 @@ static int mallets_render(void *vv, float *out, uint32_t n)
         mal_mode_t *m = &v->m[k];
         if (m->c * m->c + m->s * m->s < 1e-12f) {
             *m = v->m[--v->nm];
+            MAL_SRC_SET(v, k, MAL_SRC(v, v->nm));
             continue;
         }
         k++;

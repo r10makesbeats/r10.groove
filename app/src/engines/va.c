@@ -50,7 +50,7 @@ static float fraw(const engine_note_t *n, uint32_t id)
 /* the targets from the live values */
 static void va_targets(va_t *v, const engine_note_t *n)
 {
-    float base = (float)v->note + 12.0f * fraw(n, VA_OCT) + fpar(n, VA_FINE);
+    float base = (float)v->note + 12.0f * fraw(n, VA_OCT) + fpar(n, VA_FINE) + n->pitch;   /* (+ the track's) */
     float o2 = base + 12.0f * fraw(n, VA_OCT2) + fraw(n, VA_SEMI2) + fpar(n, VA_DETUNE);
     float mix = fpar(n, VA_MIX), lvl = VA_LEVEL * (v->acc ? 1.25f : 1.0f);
     v->w1 = (uint8_t)ienum(n, VA_WAVE1, VA_WAVES - 1);

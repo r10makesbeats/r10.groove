@@ -8,10 +8,6 @@
 static const uint8_t WHITE[16] = PLAT_WHITE_KEYS, BLACK[11] = PLAT_BLACK_KEYS;
 static const char *const ENG_NAMES[ENG_COUNT] = ENGINE_NAMES;
 static const char *const PAGE_NAMES[PAGE_COUNT] = {"SOUND", "ENV", "LFO", "FX", "GLOBAL", "EDIT", "ARP"};
-static const char *const ARP_NAMES[ARP_MODES] = {"OFF", "UP", "DOWN", "UPDN", "RAND", "ORDER"};
-static const char *const RATE_NAMES[ARP_RATES] = {"x1", "x2", "x3", "x4", "x6", "x8", "x1.5"};
-/* the step arp's RATE knob order (the rates are stored by index: x1.5 came last) */
-static const uint8_t RATE_ORDER[ARP_RATES] = {0, ARP_RATE_X1_5, 1, 2, 3, 4, 5};
 /* the live chord and arp (docs/DESIGN.md § Live chords and arp) */
 static const char *const CHORD_NAMES[CHD_COUNT] = {"OFF", "TRIAD", "7TH", "9TH", "MAJ", "MIN", "MAJ7", "MIN7",
                                                    "DOM7", "MIN9", "SUS2", "SUS4", "POWER", "OCT"};
@@ -120,7 +116,7 @@ void nav_loaded(nav_t *n)
 /* ------------------------------------------------------------------ pages --- */
 uint32_t nav_banks(const nav_t *n)
 {
-    static const uint8_t BANKS[PAGE_COUNT] = {4, 6, 6, 9, NAV_GLO_BANKS, 2, NAV_ARP_BANKS};
+    static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, 6, 6, 9, NAV_GLO_BANKS, 2, NAV_ARP_BANKS};
     return BANKS[n->page];
 }
 
@@ -139,7 +135,7 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_SWING), SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE)},
         /* LO-FI: the track's RATE and GRIT (parameters: a held step locks that note's), the project's */
         {SLOT(NV_PARAM, PID_RATE), SLOT(NV_PARAM, PID_GRIT), SLOT(NV_GLOBAL, GV_RATE), SLOT(NV_GLOBAL, GV_GRIT)},
-        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), NONE_},
+        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), SLOT(NV_GLOBAL, GV_BEND)},
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
         /* live record, the click */
         {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
@@ -165,10 +161,7 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
     static const nav_slot_t EDIT[2][4] = {
         {SLOT(NV_STEP, SV_VEL), SLOT(NV_STEP, SV_LEN), SLOT(NV_STEP, SV_MICRO), SLOT(NV_STEP, SV_PROB)},
         {SLOT(NV_STEP, SV_COND), SLOT(NV_STEP, SV_RATCH), SLOT(NV_STEP, SV_RAMP), SLOT(NV_STEP, SV_ACCENT)}};
-    static const nav_slot_t ARP[NAV_ARP_BANKS][4] = {
-        {SLOT(NV_STEP, SV_NOTE1), SLOT(NV_STEP, SV_NOTE2), SLOT(NV_STEP, SV_NOTE3), SLOT(NV_STEP, SV_NOTE4)},
-        {SLOT(NV_STEP, SV_ARP), SLOT(NV_STEP, SV_RATE), NONE_, NONE_},
-        /* LIVE: the track's chord and arp for play mode's keys */
+    static const nav_slot_t ARP[NAV_ARP_BANKS][4] = {   /* the track's chord and arp for play mode's keys */
         {SLOT(NV_LIVE, LV_CHORD), SLOT(NV_LIVE, LV_VOICING), SLOT(NV_LIVE, LV_INVERT), SLOT(NV_LIVE, LV_ARP)},
         {SLOT(NV_LIVE, LV_MODE), SLOT(NV_LIVE, LV_RATE), SLOT(NV_LIVE, LV_OCT), SLOT(NV_LIVE, LV_GATE)}};
     static const uint8_t FIRST[PAGE_COUNT] = {PID_ENGINE, PID_FILTER, PID_LFO1, PID_INS1, 0, 0, 0};
@@ -182,6 +175,11 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
     }
     switch (n->page) {
     case PAGE_SOUND:
+        if (b == NAV_SND_TUNE) {      /* TUNE: the track's PITCH and FINE (a KIT's: every sound's on top) */
+            s.kind = k < 2u ? NV_PARAM : NV_NONE;
+            s.id = (uint8_t)(k == 0u ? PID_PITCH : k == 1u ? PID_FINE : 0u);
+            return s;
+        }
         if (is_kit(n))
             return KIT_SOUND[b & 3u][k];
         /* fall through: an engine's ids 0..15 */
@@ -319,7 +317,9 @@ static const param_def_t ENGINE_DEF = {"ENGINE", 0, ENG_COUNT - 1, ENG_KIT, PF_E
 /* grouped: NAV_PICK_FX (an insert's TYPE) or NAV_PICK_ENGINE, in their lists' order with headings; 0 the plain list */
 static void pick_show(nav_t *n, const param_def_t *d, int32_t v, int grouped)
 {
-    if (d->fmt != PF_ENUM || d->max - d->min < 3 || !d->labels)
+    if (d->fmt == PF_DEST)
+        grouped = NAV_PICK_DEST;      /* (its names are the destinations': nav_pick lists them) */
+    else if (d->fmt != PF_ENUM || d->max - d->min < 3 || !d->labels)
         return;
     n->pick_def = d;
     n->pick_val = (int16_t)v;
@@ -345,24 +345,34 @@ static void turn_fxg(nav_t *n, uint32_t id, int32_t det)
     pick_show(n, d, *v, 0);
 }
 
-/* a knob turn; an LFO's DEST steps over the ids that have a lockable parameter on this track (OFF below them) */
+static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* an LFO's DEST list (core_dests: OFF first, then what the track's engine, inserts and sound have, grouped) and
+ * where v sits in it (0: OFF, or a stale id) */
+static uint32_t dest_list(const nav_t *n, uint8_t *ids)
+{
+    return core_dests(n->c->prj, n->track, n->sound[n->track], ids);
+}
+
+static int32_t dest_pos(const uint8_t *ids, uint32_t cnt, int32_t v)
+{
+    uint32_t i;
+    for (i = 0; v >= 0 && i < cnt; i++)
+        if (ids[i] == (uint8_t)v)
+            return (int32_t)i + 1;
+    return 0;
+}
+
+/* a knob turn; an LFO's DEST steps along its list (OFF, then the ids valid for the track now) */
 static int32_t pstep(const nav_t *n, const param_def_t *d, int32_t v, int32_t det)
 {
+    uint8_t ids[PID_COUNT];
+    uint32_t cnt;
     if (d->fmt != PF_DEST)
         return params_step(d, v, det);
-    while (det) {
-        int32_t dir = det > 0 ? 1 : -1, x = v;
-        const param_def_t *t;
-        do {
-            x += dir;
-            t = x >= 0 && x <= d->max ? pdef(n, (uint32_t)x) : 0;
-        } while (x >= 0 && x <= d->max && (!t || (t->flags & PF_NOLOCK)));
-        if (x > d->max)
-            break;
-        v = x < 0 ? -1 : x;
-        det -= dir;
-    }
-    return v;
+    cnt = dest_list(n, ids);
+    v = clampi(dest_pos(ids, cnt, v) + det, 0, (int32_t)cnt);
+    return v ? ids[v - 1] : -1;
 }
 
 /* a value as the knob strip shows it: an LFO's DEST by its destination's name */
@@ -597,7 +607,6 @@ static int32_t step_value(const nav_t *n, uint32_t id, uint32_t step)
     pattern_t *p = core_pat(n->c);
     uint32_t lane = nav_lane(n);
     const step_t *st = pattern_step(p, lane, step);
-    const uint8_t *nt = pattern_notes(p, lane, step);
     switch (id) {
     case SV_VEL: return st->vel;
     case SV_LEN: return st->len;
@@ -607,12 +616,7 @@ static int32_t step_value(const nav_t *n, uint32_t id, uint32_t step)
     case SV_RATCH: return (int32_t)step_ratchet(st);
     case SV_RAMP: return st->ramp;
     case SV_ACCENT: return (st->flags & SF_ACCENT) != 0u;
-    case SV_ARP: return (int32_t)ARP_MODE(st->arp);
-    case SV_RATE: return (int32_t)ARP_RATE(st->arp);
-    default:
-        if (id >= SV_NOTE1 && id <= SV_NOTE4 && nt)
-            return nt[id - SV_NOTE1] == GROOVE_NOTE_NONE ? -1 : nt[id - SV_NOTE1];
-        return 0;
+    default: return 0;
     }
 }
 
@@ -644,12 +648,11 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
-    static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT",
-                                             "NOTE 1", "NOTE 2", "NOTE 3", "NOTE 4", "ARP", "RATE"};
+    static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
-                                               "MUTE AT", "KEY VEL", "LEVEL"};
+                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
@@ -723,14 +726,6 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                     params_int_text(x, v);
                 break;
             case SV_ACCENT: copy_txt(v, x ? "ON" : "OFF", 8); break;
-            case SV_ARP: copy_txt(v, ARP_NAMES[x < ARP_MODES ? x : 0], 8); break;
-            case SV_RATE: copy_txt(v, RATE_NAMES[x < (int32_t)ARP_RATES ? x : 0], 8); break;
-            case SV_NOTE1: case SV_NOTE2: case SV_NOTE3: case SV_NOTE4:
-                if (x < 0)
-                    copy_txt(v, "--", 8);
-                else
-                    params_note_text(x, v);
-                break;
             default: params_int_text(x, v); break;
             }
             cell(c, STEP_LABEL[s.id], v, 1);
@@ -774,6 +769,10 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_MUTETM: copy_txt(v, MUTETM_NAMES[P->perf.mute_tm < MT_COUNT ? P->perf.mute_tm : 0], 10); break;
             case GV_KEYVEL: copy_txt(v, P->perf.key_vel == KV_FIXED ? "FIXED" : "ON", 8); break;
             case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
+            case GV_BEND:             /* a MIDI track's pitch bend range, semitones (its receiver's) */
+                params_int_text(P->bend, v);
+                copy_txt(v + (P->bend >= 10u ? 2 : 1), " ST", 4);
+                break;
             default: params_int_text(P->rec.click_lvl, v); break;
             }
             cell(c, GLOBAL_LABEL[s.id], v, 1);
@@ -840,12 +839,10 @@ static void mark(nav_t *n)            /* the first edit after a press: what UNDO
     }
 }
 
-static int32_t clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void turn_step(nav_t *n, uint32_t id, int32_t det)
 {
     pattern_t *p = core_pat(n->c);
-    const project_t *P = n->c->prj;
     uint32_t lane = nav_lane(n), i, cnt;
     uint8_t steps[16];
     cnt = target_steps(n, steps);
@@ -853,13 +850,10 @@ static void turn_step(nav_t *n, uint32_t id, int32_t det)
         steps[0] = n->sel_step;
         cnt = 1;
     }
-    if (id >= SV_NOTE1 && id <= SV_RATE && lane >= GROOVE_TRACKS)
-        return;                       /* (chords and arps are for melodic tracks) */
     mark(n);
     n->held_used = 1;
     for (i = 0; i < cnt; i++) {
         step_t *st = pattern_step(p, lane, steps[i]);
-        uint8_t *nt = pattern_notes(p, lane, steps[i]);
         switch (id) {
         case SV_VEL: st->vel = (uint8_t)clampi(st->vel + det, 1, 127); break;
         case SV_LEN: st->len = (uint8_t)clampi(st->len + det, 1, (int32_t)STEP_LEN_MAX); break;
@@ -869,35 +863,7 @@ static void turn_step(nav_t *n, uint32_t id, int32_t det)
         case SV_RATCH: step_set_ratchet(st, (uint32_t)clampi((int32_t)step_ratchet(st) + det, 1, 8)); break;
         case SV_RAMP: st->ramp = (int8_t)clampi(st->ramp + det * 5, -100, 100); break;
         case SV_ACCENT: st->flags = (uint8_t)(det > 0 ? st->flags | SF_ACCENT : st->flags & ~SF_ACCENT); break;
-        case SV_ARP:
-            st->arp = ARP_MAKE((uint32_t)clampi((int32_t)ARP_MODE(st->arp) + det, 0, ARP_MODES - 1), ARP_RATE(st->arp));
-            break;
-        case SV_RATE: {               /* in RATE_ORDER (x1.5 between x1 and x2) */
-            int32_t o = 0;
-            while (o < (int32_t)ARP_RATES - 1 && RATE_ORDER[o] != ARP_RATE(st->arp))
-                o++;
-            o = clampi(o + det, 0, ARP_RATES - 1);
-            st->arp = ARP_MAKE(ARP_MODE(st->arp), RATE_ORDER[o]);
-            break;
-        }
-        default: {                    /* NOTE 1..4: along the scale in in-key mode; 2..4 turn off below 0 */
-            uint32_t k = id - SV_NOTE1;
-            int32_t x = nt[k] == GROOVE_NOTE_NONE ? -1 : nt[k];
-            if (x < 0) {
-                if (det > 0 && k)
-                    x = scale_move(P->scale, P->root, nt[0], det);
-            } else {
-                x = scale_move(P->scale, P->root, x, det);
-                if (k && det < 0 && x == 0)
-                    x = -1;
-            }
-            if (!k && x < 0)
-                x = 0;
-            nt[k] = x < 0 ? GROOVE_NOTE_NONE : (uint8_t)x;
-            if (!k)
-                n->c->prj->trk[n->track].note = nt[0];
-            break;
-        }
+        default: break;
         }
     }
 }
@@ -1039,6 +1005,7 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_MUTETM: P->perf.mute_tm = (uint8_t)clampi(P->perf.mute_tm + det, 0, MT_COUNT - 1); break;
     case GV_KEYVEL: P->perf.key_vel = det > 0 ? KV_FIXED : KV_ON; break;
     case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
+    case GV_BEND: P->bend = (uint8_t)clampi(P->bend + det, PROJECT_BEND_MIN, PROJECT_BEND_MAX); break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
 }
@@ -1610,7 +1577,11 @@ void nav_frame(nav_t *n)
 /* ------------------------------------------------------------------- LEDs --- */
 /* the keys of one mute / solo word: a mute's key lit while it plays, dim muted; a solo's lit soloed, else dark;
  * a change waiting for its boundary blinks (lit, dark) */
-static void mute_leds(const nav_t *n, nav_leds_t *o, uint32_t word, const uint8_t *key, uint32_t cnt, int mute)
+/* a row of mute keys (mute: lit what plays, dim what is muted; while anything of the row's group is soloed, what is
+ * heard: only the soloed ones lit, a soloed one muted dim, the rest dark) or of solo keys (lit: soloed); a change
+ * waiting for its boundary blinks over it */
+static void mute_leds(const nav_t *n, nav_leds_t *o, uint32_t word, const uint8_t *key, uint32_t cnt, int mute,
+                      uint32_t solo)
 {
     uint32_t v = core_mute_view(n->c, word), wt = core_mute_waiting(n->c, word), i;
     int blink = (n->tick / NAV_BLINK_FRAMES & 1u) != 0u;
@@ -1618,6 +1589,8 @@ static void mute_leds(const nav_t *n, nav_leds_t *o, uint32_t word, const uint8_
         if (wt >> i & 1u) {
             if (blink)
                 o->keys |= 1u << key[i];
+        } else if (mute && solo && !(solo >> i & 1u)) {
+            continue;                 /* (not heard while another is soloed: dark) */
         } else if (mute ? !(v >> i & 1u) : (v >> i & 1u)) {
             o->keys |= 1u << key[i];
         } else if (mute) {
@@ -1655,14 +1628,14 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
         int t = nav_sounds_track(n);
         if (t >= 0) {
             uint32_t kit = c->prj->trk[t].kit;
-            mute_leds(n, o, SM_KMUTE + kit, BLACK, GROOVE_KIT_SOUNDS, 1);
-            mute_leds(n, o, SM_KSOLO + kit, WHITE, GROOVE_KIT_SOUNDS, 0);
+            mute_leds(n, o, SM_KMUTE + kit, BLACK, GROOVE_KIT_SOUNDS, 1, core_mute_view(c, SM_KSOLO + kit));
+            mute_leds(n, o, SM_KSOLO + kit, WHITE, GROOVE_KIT_SOUNDS, 0, 0);
         }
         return;
     }
     if (nav_home(n)) {                /* the shift layer: mutes, solos, the functions */
-        mute_leds(n, o, SM_MUTE, WHITE, 8u, 1);
-        mute_leds(n, o, SM_SOLO, WHITE + 8, 8u, 0);
+        mute_leds(n, o, SM_MUTE, WHITE, 8u, 1, core_mute_view(c, SM_SOLO));
+        mute_leds(n, o, SM_SOLO, WHITE + 8, 8u, 0, 0);
         for (i = 0; i <= HK_QUANT; i++)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
@@ -1725,13 +1698,47 @@ void nav_target_text(const nav_t *n, char *o)
     o[7] = 0;
 }
 
+/* the DEST picklist: OFF, then the groups (TRACK ENGINE FILTER .. MIXER, a KIT's DRUM KIT), each under its heading */
+static void nav_pick_dest(const nav_t *n, nav_pick_t *o)
+{
+    uint8_t ids[PID_COUNT];
+    uint32_t cnt = dest_list(n, ids);
+    int32_t sel = dest_pos(ids, cnt, n->pick_val), first, i, tot = (int32_t)cnt + 1;
+    copy_txt(o->title, "DEST", sizeof o->title);
+    first = sel - (int32_t)NAV_PICK_ROWS / 2;
+    first = first > tot - (int32_t)NAV_PICK_ROWS ? tot - (int32_t)NAV_PICK_ROWS : first;
+    first = first < 0 ? 0 : first;
+    for (i = 0; i < (int32_t)NAV_PICK_ROWS && first + i < tot; i++) {
+        int32_t at = first + i;
+        o->group[i][0] = 0;
+        if (!at) {
+            copy_txt(o->item[i], "OFF", sizeof o->item[i]);
+        } else {
+            const param_def_t *d = pdef(n, ids[at - 1]);
+            uint32_t g = core_dest_group(ids[at - 1]);
+            copy_txt(o->item[i], d ? d->name : "?", sizeof o->item[i]);
+            if (i == 0 || at == 1 || core_dest_group(ids[at - 2]) != g)
+                copy_txt(o->group[i], CORE_DEST_GROUPS[g], sizeof o->group[i]);
+        }
+        if (at == sel)
+            o->sel = (uint8_t)i;
+    }
+    o->n = (uint8_t)i;
+}
+
 void nav_pick(const nav_t *n, nav_pick_t *o)
 {
     const param_def_t *d = n->pick_def;
     int32_t cnt, first, i, sel;
     o->n = o->sel = 0;
     o->title[0] = 0;
-    if (!n->pick_left || !d || !d->labels || n->mode)
+    if (!n->pick_left || !d || n->mode)
+        return;
+    if (n->pick_grouped == NAV_PICK_DEST) {
+        nav_pick_dest(n, o);
+        return;
+    }
+    if (!d->labels)
         return;
     copy_txt(o->title, d->name, sizeof o->title);
     cnt = d->max - d->min + 1;

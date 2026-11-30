@@ -124,6 +124,9 @@ int pattern_lock_set(pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid, i
 int pattern_lock_clear(pattern_t *p, uint32_t lane, uint32_t step, uint32_t pid);   /* 1 one went */
 uint32_t pattern_lock_clear_range(pattern_t *p, uint32_t lane, uint32_t step0, uint32_t nsteps, int pid);
 uint32_t pattern_lock_count(const pattern_t *p, uint32_t lane, int step);   /* step -1: the whole lane */
+/* every lock of a lane through fn (an engine or insert type changed: core.c remaps the ids): fn returns the id the
+ * lock moves to (-1: dropped) and may change *v; two on one step after it: the first stays. The locks it changed */
+uint32_t pattern_lock_map(pattern_t *p, uint32_t lane, int32_t (*fn)(void *ctx, uint32_t pid, int32_t *v), void *ctx);
 
 /* edits */
 void pattern_clear_lane(pattern_t *p, uint32_t lane);

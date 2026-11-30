@@ -50,6 +50,7 @@ static engine_note_t snote(sctx_t *c, uint8_t note, uint8_t vel, uint32_t rsh, u
     n.getf = sgetf;
     n.ctx = c;
     engine_note_rate(&n, rsh);
+    n.pitch = 0.0f;
     return n;
 }
 

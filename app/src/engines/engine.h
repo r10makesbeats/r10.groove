@@ -114,7 +114,16 @@ typedef struct {
     float (*getf)(const void *ctx, uint32_t pid);    /* the same unrounded (LFO moves between raw steps) */
     uint32_t rsh;                     /* the voice's rate: GROOVE_SR / 2^rsh (engine_note_rate sets these three) */
     float sr, dt;                     /* that rate in Hz, and its sample period 1 / sr */
+    float pitch;                      /* the track's PITCH + FINE in semitones (locks and LFOs in): see below */
 } engine_note_t;
+
+/* The track's tuning (engine_note_t.pitch, 2026-11-30): the pool works out the track's PITCH (-24..+24 semitones,
+ * unrounded: an LFO on it is a vibrato) plus FINE / 100 for the voice's lane at its note-on and at every control
+ * tick its hook runs (the hook's skip re-runs while it moves: voice/pool.c eng_gen). Every engine adds it to its
+ * note wherever it makes its pitch: at the note-on, and in its control hook the way it takes its own tuning or
+ * glide (a new increment or rotation for the next call: phase continuous, stepped once a tick at most, as a glide
+ * steps; a delay-line engine's period eases there). A kit voice takes it at its hit, on each model's TUNE
+ * (kit_tune: Hz scaled, semitones added). 0: the engine as it always was. */
 
 extern const float ENGINE_SR[ENGINE_RATES];   /* GROOVE_SR, its half, its quarter (exact: powers of two) */
 extern const float ENGINE_DT[ENGINE_RATES];   /* 1 / each */

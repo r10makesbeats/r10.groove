@@ -47,7 +47,7 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 
 - **The step grid:** a filled step has a trig (white: an accent), a checker means it plays only sometimes (a
   probability or a condition), a number is its ratchet count, a violet bar under it means p-locks, the green
-  outline is the playhead and the mark under a step is the one EDIT and ARP act on.
+  outline is the playhead and the mark under a step is the one EDIT acts on.
 - **The lights:** in step entry the trigs are lit (with p-locks or not: the screen's step grid marks the locks), the
   playhead and held steps bright.
   PLAY is green while playing, red while recording.
@@ -62,15 +62,15 @@ or the whole lane with none held).
 
 | Button | What K1-K4 edit |
 | --- | --- |
-| **SEL** | the sound: the engine's parameters (KIT: the selected sound's 8, then MODEL LEVEL PAN, then SEND A B) |
+| **SEL** | the sound: the engine's parameters (KIT: the selected sound's 8, then MODEL LEVEL PAN, then SEND A B), then TUNE (PITCH, FINE) on every engine |
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
-| **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase) |
+| **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT BEND RNG), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
-| **ARP** | chords and arps on melodic tracks: the step's NOTE 1-4, ARP RATE; then the track's LIVE CHORD (CHORD VOICING INVERT ARP) and LIVE ARP (MODE RATE OCTAVES GATE) for the keys in play mode (see Live chords and arp) |
+| **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
-EDIT and ARP act on the held steps, else on the last step you touched. Each page draws what its knobs do, and what
+EDIT acts on the held steps, else on the last step you touched. Each page draws what its knobs do, and what
 the sound is doing right now:
 
 | | |
@@ -81,11 +81,12 @@ the sound is doing right now:
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
 | ![GLO](img/page-glo.png) | **GLO:** the 8-track mixer (a red lamp while a track sounds), the scale, the master chain |
 | ![EDIT](img/page-edit.png) | **EDIT:** the step on a time line: its hits (ratchets, their ramp), length and nudge |
-| ![ARP](img/page-arp.png) | **ARP:** the chord on the keyboard and the order the arp plays it in |
+| ![ARP](img/page-arp.png) | **ARP:** the live chord on the keyboard with its names, and the arp's notes in the order they play |
 
 ## HOME (hold it)
 
-- White 1-8 **mute** tracks 1-8, white 9-16 **solo** them (the lit keys are the tracks playing).
+- White 1-8 **mute** tracks 1-8, white 9-16 **solo** them (the lit keys are the tracks playing; while a track is
+  soloed only the soloed tracks' mute keys light: what you hear).
 - Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE,
   7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and mix stay; UNDO brings it back),
   10 QUANTIZE (see Record live).
@@ -95,8 +96,8 @@ the sound is doing right now:
 ![HOME held](img/overlay-home.png)
 
 **Mute drums:** hold HOME and press OCT+ for the kit's SOUNDS page (the selected track's kit, else the first KIT
-track). The black keys mute its 11 sounds (lit: playing, dim: muted), the white keys 1-11 solo them (several at once
-play together; tap again to clear). OCT- or letting go of HOME goes back. A muted sound plays nothing from the
+track). The black keys mute its 11 sounds (lit: playing, dim: muted; while a sound is soloed only the soloed ones
+light), the white keys 1-11 solo them (several at once play together; tap again to clear). OCT- or letting go of HOME goes back. A muted sound plays nothing from the
 steps, but its key still sounds it, so you can still edit and record it.
 
 **Mute timing:** GLO's PERFORM bank, K1 MUTE AT: NOW, NEXT BAR or PATTERN (when the pattern comes round, where a
@@ -124,8 +125,8 @@ LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own
 ## Live chords and arp
 
 In PLAY KEYS mode (SEQ off) a melodic track's keys can play a whole chord, or run an arp, from one key. The settings
-are the track's own (saved with the project), on the ARP page's last two banks (press ARP until the title says LIVE
-CHORD):
+are the track's own (saved with the project), on the ARP page's two banks (ARP opens on LIVE CHORD; press it again
+for LIVE ARP):
 
 - **LIVE CHORD:** K1 **CHORD** (a picklist: OFF; IN KEY: TRIAD, 7TH, 9TH, built from GLO's SCALE and ROOT, so every key
   gives its chord in the key; SHAPES: MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT, the same shape on any key).
@@ -135,8 +136,8 @@ CHORD):
 - **LIVE ARP:** K1 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played), K2 **RATE** (1/4 1/8 1/8T 1/16 1/16T 1/32),
   K3 **OCTAVES** (1-4), K4 **GATE** (5 % short and staccato .. 100 % legato).
 - One key plays its chord; several keys each play theirs. With ARP on the arp plays the held notes (or their
-  chords): the first note at once, then in time with the pattern and with the track's swing. Stopped, it runs on
-  its own at the tempo, so you can try it out.
+  chords): the first note at once, then in time with the pattern and with the track's swing, each note struck
+  again (one key's note too, repeated at RATE). Stopped, it runs on its own at the tempo, so you can try it out.
 - **Recording** (REC) takes what you hear: a chord lands on its step as a chord (a 9th leaves out its 5th: a step
   holds 4 notes, and the 9th chords always play without it), the arp's notes land one by one on their steps (QUANT
   and STRENGTH as for played notes). An arp faster than a step (1/16T, 1/32) becomes that step's own arp instead:
@@ -228,6 +229,16 @@ then browses its 8 factory sounds.
   LFO on it: the pads do), WARP bends, syncs or mirrors it, UNISON thickens, SUB adds an octave under.
 - **TEXTURE:** a lo-fi bed to hold under a loop: vinyl crackle, tape hiss and hum, rain, room tone, radio static,
   fire; hold a note to keep it running (one bed a track), DENSITY for more crackle, MOTION for drift.
+
+## Tune and vibrato
+
+SEL's last bank is **TUNE** on every engine: K1 **PITCH** (-24..+24 semitones) and K2 **FINE** (-100..+100 cents) tune
+the whole track (a KIT: every drum together, on top of each one's own TUNE; a MIDI track: whole semitones transpose
+the notes, the rest goes out as pitch bend over GLO MIDI's **BEND RNG**, set it to your synth's, 2 by default). Both
+lock per step: lock PITCH -12 on a step for a drop. For a **vibrato**, LFO page: DEST **FINE** (the list's TRACK
+group, right after OFF), DEPTH about 10 (+-20 cents), RATE about 5 Hz; DEST **PITCH** at DEPTH 1 is a wide one
+(+-half a semitone). Changing a track's engine keeps the LFOs and locks that the new engine can take (by name: TONE
+stays TONE; a drum's PITCH or TUNE becomes the track's PITCH); the rest turn OFF.
 
 ## Lo-fi rate
 

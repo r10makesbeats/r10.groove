@@ -177,6 +177,19 @@ static void formants(choir_slot_t *S)
         S->gk[k] *= 0.45f;
 }
 
+/* the note's pitch: note + OCT octaves folded into 65 Hz .. 1.4 kHz, the track's tuning on top (engine.h) */
+static float choir_hz(const engine_note_t *n)
+{
+    float hz = 440.0f * fm_exp2f(((float)n->note - 69.0f + 12.0f * cp(n, CHR_OCT)) * (1.0f / 12.0f));
+    while (hz < 65.0f)
+        hz *= 2.0f;
+    while (hz > 1400.0f)
+        hz *= 0.5f;
+    if (n->pitch != 0.0f)
+        hz = fm_clampf(hz * fm_exp2f(n->pitch * (1.0f / 12.0f)), 40.0f, 2800.0f);
+    return hz;
+}
+
 static void cr_on(void *vv, const engine_note_t *n)
 {
     choir_voice_t *v = (choir_voice_t *)vv;
@@ -196,11 +209,7 @@ static void cr_on(void *vv, const engine_note_t *n)
     S->busy = 1;
     S->gate = 1;
     S->size = (uint8_t)cp(n, CHR_SIZE);
-    hz = 440.0f * fm_exp2f(((float)n->note - 69.0f + 12.0f * cp(n, CHR_OCT)) * (1.0f / 12.0f));
-    while (hz < 65.0f)
-        hz *= 2.0f;
-    while (hz > 1400.0f)
-        hz *= 0.5f;
+    hz = choir_hz(n);
     S->sr = n->sr;
     S->dt = n->dt;
     S->f0 = hz;
@@ -237,8 +246,10 @@ static void cr_on(void *vv, const engine_note_t *n)
 void choir_control(void *vv, const engine_note_t *n)
 {
     choir_slot_t *S = slot_of((const choir_voice_t *)vv);
-    if (S)
+    if (S) {
+        S->f0 = choir_hz(n);          /* (the track's tuning: the singers' increments ramp there each call) */
         targets(S, n);
+    }
 }
 
 static void cr_off(void *vv)
