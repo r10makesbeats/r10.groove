@@ -1,0 +1,4 @@
+{
+  "//": "SPDX-License-Identifier: GPL-3.0-only. Copyright (C) 2026 r10makesbeats. The page's scripts are ES modules (for tests/web/test_frames.mjs in Node).",
+  "type": "module"
+}

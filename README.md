@@ -69,6 +69,9 @@ The easy way: `tools/flash_web.sh` opens the web installer on this computer, in 
 
     python3 fm1-base/tools/fm1_install.py app/build/r10.groove.fwsc
 
+After the install, `tools/remote_web.sh` opens the remote: the FM-1's panel played from the mouse and the computer
+keyboard, the screen in words, the log and a live CPU readout, in Chrome or Edge ([docs/REMOTE.md](docs/REMOTE.md)).
+
 ## Recovery
 
 - **Update mode:** hold REC while switching the FM-1 on. It starts in the chip's update mode, from which a firmware

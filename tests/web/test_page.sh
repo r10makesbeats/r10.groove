@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+# The remote page without a device: its frames against fm1-base's fm1_remote.py (test_frames.mjs, Node), then the
+# page itself in headless Chrome with a stand-in Web MIDI and FM-1 (page_harness.html): it must load without a script
+# error, find the stand-in by its HELLO answer and send the frames fm1_remote.py would for what is played on it.
+#   tests/web/test_page.sh      (needs node, python3 and Google Chrome; writes only build/remote_web/)
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+node "$ROOT/tests/web/test_frames.mjs" 2>/dev/null
+
+CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+[[ -x "$CHROME" ]] || { echo "page: SKIP (no Chrome at $CHROME; CHROME=...)"; exit 0; }
+"$ROOT/tools/remote_web.sh" --build-only >/dev/null
+OUT="$ROOT/build/remote_web"
+cp "$ROOT/tests/web/page_harness.html" "$OUT/harness.html"
+PROFILE="$(mktemp -d)"
+PORT=8790
+while lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; do PORT=$((PORT + 1)); done
+python3 -m http.server --bind 127.0.0.1 "$PORT" --directory "$OUT" >/dev/null 2>&1 &
+SERVER=$!
+trap 'kill "$SERVER" 2>/dev/null || true; wait "$SERVER" 2>/dev/null || true; rm -rf "$PROFILE" "$OUT/harness.html"' EXIT
+for _ in $(seq 50); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
+"$CHROME" --headless=new --disable-gpu --no-first-run --user-data-dir="$PROFILE" --virtual-time-budget=15000 \
+  --dump-dom "http://127.0.0.1:$PORT/harness.html" 2>/dev/null > "$PROFILE/dom.html"
+python3 - "$PROFILE/dom.html" <<'PY'
+import html, json, re, sys
+dom = open(sys.argv[1]).read()
+m = re.search(r'<pre id="result">(.*?)</pre>', dom, re.S)
+text = html.unescape(m.group(1)) if m else "no result"
+if not text.startswith("{"):
+    sys.exit(f"page: FAIL: {text[:400]}")
+r = json.loads(text)
+sent = r["sent"]
+want = [
+    ("status", r["status"] == "Connected: r10.groove"), ("firmware from HELLO", r["fw"] == "r10.groove 0.1.3"),
+    ("readout cpu", r["cpu"] == "41%"), ("readout est", r["est"] == "38/35"), ("readout xruns", r["xruns"] == "2"),
+    ("readout cores", r["cores"] == "2"), ("readout voices", r["voices"] == "9"),
+    ("SAY printed", "screen: TRACK 1 KIT STOPPED" in r["say"]),
+]
+seq = [
+    "f0 7d 4c 43 01 00 08 f7", "f0 7d 4c 43 01 00 00 f7",        # PLAY down, up (bit 10)
+    "f0 7d 4c 43 02 01 00 00 00 f7", "f0 7d 4c 43 02 00 00 00 00 f7",   # key 0 (Z) down, up
+    "f0 7d 4c 43 01 40 00 f7",                                     # HOME latched (bit 6)
+    "f0 7d 4c 43 02 00 00 00 10 f7", "f0 7d 4c 43 02 00 00 00 00 f7",   # key 25 (9) down, up, HOME still held
+    "f0 7d 4c 43 01 00 00 f7",                                     # HOME let go
+    "f0 7d 4c 43 03 03 42 f7",                                     # K1 +2 (two wheel notches at once: one frame)
+    "f0 7d 4c 47 f7",                                              # LOG
+    "f0 7d 53 52 03 f7",                                           # WHERE
+    "f0 7d 4c 43 04 01 20 f7",                                     # release all: MASTER the pot's
+    "f0 7d 4c 43 01 00 10 f7", "f0 7d 4c 43 03 06 3e f7", "f0 7d 4c 43 04 00 10 f7",   # script: tap REC, K4 -2, master 2048
+]
+pos = 0
+for s in sent:
+    if pos < len(seq) and s == seq[pos]:
+        pos += 1
+want.append((f"frames in order (missing from: {seq[pos] if pos < len(seq) else '-'})", pos == len(seq)))
+want.append(("no frame to the other port but HELLOs", all(s.startswith("other f0 7d 53 52 01") for s in sent if s.startswith("other"))))
+bad = [n for n, ok in want if not ok]
+for n, ok in want:
+    print(("ok   " if ok else "FAIL ") + n)
+if bad:
+    print("sent:", *sent, sep="\n  ")
+    sys.exit(1)
+print(f"page: {len(want)} checks passed")
+PY

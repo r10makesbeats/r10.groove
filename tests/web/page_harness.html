@@ -1,0 +1,87 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) 2026 r10makesbeats
+     tests/web/test_page.sh copies this beside the remote page (build/remote_web/) and loads it in headless Chrome: a
+     stand-in Web MIDI with a stand-in FM-1 (it answers HELLO, WHERE and LOG), the page's own module loaded into it,
+     then a button, a key, an encoder and LOG played, and what went out written to #result for the script to check. -->
+<html lang="en"><head><meta charset="utf-8"><title>remote harness</title></head>
+<body>
+<pre id="result">pending</pre>
+<script>
+"use strict";
+const sent = [], errors = [];
+window.addEventListener("error", (e) => errors.push(e.message + " @" + (e.filename || "") + ":" + (e.lineno || "")));
+const hex = (d) => Array.from(d, (b) => b.toString(16).padStart(2, "0")).join(" ");
+const listeners = new Set();
+const input = { id: "in1", name: "r10.groove", state: "connected", type: "input", onmidimessage: null,
+  open: async () => {}, addEventListener: (t, f) => listeners.add(f), removeEventListener: (t, f) => listeners.delete(f) };
+const other = { id: "in2", name: "IAC Driver Bus 1", state: "connected", type: "input", onmidimessage: null,
+  open: async () => {}, addEventListener() {}, removeEventListener() {} };
+const reply = (bytes) => setTimeout(() => {
+  const e = { data: Uint8Array.from(bytes) };
+  listeners.forEach((f) => f(e));
+  input.onmidimessage?.(e);
+}, 5);
+const ascii = (s) => Array.from(s, (c) => c.charCodeAt(0));
+const output = { id: "out1", name: "r10.groove", state: "connected", type: "output", send(d) {
+  d = Array.from(d);
+  sent.push(hex(d));
+  const h = d.slice(1, 4).join(",");
+  if (h === "125,83,82" && d[4] === 1) reply([0xF0, 0x7D, 0x53, 0x52, 1, 1, ...ascii("r10.groove 0.1.3"), 0, 0xF7]);
+  if (h === "125,83,82" && d[4] === 3) reply([0xF0, 0x7D, 0x53, 0x52, 16, 1, ...ascii("TRACK 1 KIT STOPPED"), 0xF7]);
+  if (h === "125,76,71") {
+    for (const l of ["supply 5v 4980", "groove cores 2 at start 2 gave_up 0 bad 0", "groove cpu 41 xruns 2 est 38/35",
+                     "groove jobs 100 redo 0", "groove c2 30 stk 512 voices 9", "groove sheds 0", "end"])
+      reply([0xF0, 0x7D, 0x4C, 0x47, ...ascii(l), 0xF7]);
+  }
+  if (h === "125,76,67") reply([0xF0, 0x7D, 0x4C, 0x43, d[4], 0xF7]);
+} };
+const otherOut = { id: "out2", name: "IAC Driver Bus 1", state: "connected", type: "output", send(d) { sent.push("other " + hex(d)); } };
+const access = { inputs: new Map([["in1", input], ["in2", other]]), outputs: new Map([["out1", output], ["out2", otherOut]]),
+                 onstatechange: null, sysexEnabled: true };
+Object.defineProperty(navigator, "requestMIDIAccess", { value: async () => access });
+Object.defineProperty(navigator, "permissions", { value: { query: async () => ({ state: "granted" }) } });
+</script>
+<script>
+// the page's body (fetched, so the module finds its elements), then its module
+(async () => {
+  const html = await (await fetch("index.html")).text();
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("style").forEach((s) => document.head.append(s.cloneNode(true)));
+  for (const el of doc.body.children) if (el.tagName !== "SCRIPT") document.body.append(document.importNode(el, true));
+  const m = document.createElement("script");
+  m.type = "module"; m.src = "remote.js";
+  m.onerror = () => errors.push("remote.js did not load");
+  document.body.append(m);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 50 && document.documentElement.dataset.remote !== "ready"; i++) await wait(50);
+  await wait(1800);                                           // the search: HELLO answered
+  if (document.documentElement.dataset.remote !== "ready") throw new Error("the module did not run to its end: " + errors.join("; "));
+  const btn = (label) => [...document.querySelectorAll("#panel text.btn")].find((t) => t.textContent === label).parentNode;
+  const ev = (el, type, o = {}) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, ...o }));
+  sent.length = 0;
+  ev(btn("PLAY"), "pointerdown"); await wait(150); ev(btn("PLAY"), "pointerup"); await wait(150);
+  window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyZ", key: "z" })); await wait(120);
+  window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyZ", key: "z" })); await wait(120);
+  ev(btn("HOME"), "pointerdown", { shiftKey: true }); await wait(100);   // latched
+  window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit9", key: "9" })); await wait(100);
+  window.dispatchEvent(new KeyboardEvent("keyup", { code: "Digit9", key: "9" })); await wait(100);
+  ev(btn("HOME"), "pointerdown", { shiftKey: true }); await wait(100);   // let go
+  const k1 = [...document.querySelectorAll("#panel text.btn")].find((t) => t.textContent === "KNOB1").parentNode;
+  k1.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 }));
+  k1.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -100 })); await wait(150);
+  document.getElementById("log").click(); await wait(400);
+  document.getElementById("where").click(); await wait(400);
+  document.getElementById("releaseAll").click(); await wait(300);
+  document.getElementById("script").value = "tap REC turn K4 -2 master 2048";
+  document.getElementById("run").click(); await wait(600);
+  document.getElementById("result").textContent = JSON.stringify({
+    status: document.getElementById("status").textContent, fw: document.getElementById("fw").textContent,
+    cpu: document.getElementById("r-cpu").textContent, est: document.getElementById("r-est").textContent,
+    xruns: document.getElementById("r-xruns").textContent, cores: document.getElementById("r-cores").textContent,
+    voices: document.getElementById("r-voices").textContent,
+    say: document.getElementById("sayOut").textContent, sent, errors,
+  }, null, 1);
+})().catch((e) => { document.getElementById("result").textContent = "ERROR " + (e.stack || e); });
+</script>
+</body></html>

@@ -84,6 +84,10 @@ an earlier failure, 4 faulted, 5 did not answer at start). Some FM-1s misread me
 r10.groove runs on one core until it is switched off (the meter's CPU is then one number, and busy patterns shed
 release tails sooner). Power off and on to try two cores again.
 
+To play it from the computer and watch it at the same time, `tools/remote_web.sh` opens the remote in Chrome: the
+panel under the mouse and keyboard, what the screen says, the log with CPU, EST and underruns polled live, the crash
+history and the stats ([REMOTE.md](REMOTE.md)).
+
 ## 4. When something goes wrong
 
 - **It shows "RESTARTED AFTER A CRASH"**, or a crash happened: `~/fm1-venv/bin/python fm1-base/tools/fm1_remote.py

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 r10makesbeats
+// The remote page's frames (web/remote/frames.js) against fm1-base's tools/fm1_remote.py: the same commands must
+// give the same bytes. Also the answers' parsers and the screen mirror's decoder, on frames made here.
+//   node tests/web/test_frames.mjs        (needs python3; fm1-base is only read)
+import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as F from "../../web/remote/frames.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+let fails = 0, checks = 0;
+const eq = (what, got, want) => {
+  checks++;
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g !== w) { fails++; console.log(`FAIL ${what}\n  got  ${g}\n  want ${w}`); }
+};
+
+// 1. the commands, byte for byte with fm1_remote.py
+const LINES = [
+  "press FX", "release FX", "tap PLAY", "tap REC", "tap OCT-", "tap OCT+", "press HOME tapkey 6 tapkey 7 release HOME",
+  "press SEL press SAVE release SEL release SAVE", "key 0 down", "key 0 down key 26 down key 0 up key 26 up",
+  "tapkey 13", "tapkey 26", "turn SELECT 1", "turn ALGO -1", "turn PRESET 63", "turn K1 64", "turn K2 -100",
+  "turn K3 200", "turn K4 -63", "master 0", "master 2048", "master 4096", "master 5000", "master -3", "master pot",
+  "release-all", "listen", "screen", "log", "crashes", "crashes --clear", "stats", "stats --clear",
+  "press FX key 0 down wait 2000 key 0 up release FX wait 2000 log",
+  "tap PLAY press HOME tapkey 6 tapkey 7 tapkey 9 tapkey 11 release HOME wait 800 screen log crashes",
+];
+const py = JSON.parse(execFileSync("python3", [join(here, "remote_frames.py"), ...LINES], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+for (const line of LINES) {
+  const js = F.compile(line.split(/\s+/)).flatMap(F.stepFrames);
+  eq(`"${line}"`, js, py[line]);
+}
+
+// 2. answers
+eq("hello", F.classify([0xF0, 0x7D, 0x53, 0x52, 1, 1, ...Buffer.from("r10.groove 0.1.3\0https://x/w.json"), 0xF7]),
+   { kind: "hello", name: "r10.groove 0.1.3", words: "https://x/w.json" });
+eq("hello echo", F.classify(F.srHelloFrame()).kind, "echo");
+eq("say", F.classify([0xF0, 0x7D, 0x53, 0x52, 16, 1, ...Buffer.from("PLAYING"), 0xF7]), { kind: "say", flags: 1, text: "PLAYING" });
+eq("log", F.classify([0xF0, 0x7D, 0x4C, 0x47, ...Buffer.from("end"), 0xF7]), { kind: "log", text: "end" });
+eq("ack", F.classify([0xF0, 0x7D, 0x4C, 0x43, 3, 0xF7]), { kind: "ack", op: 3 });
+eq("other", F.classify([0xF0, 0x41, 0x10, 0xF7]), null);
+eq("groove cores", F.grooveLine("groove cores 2 at start 2 gave_up 0 bad 0"), { cores: 2, coresAtStart: 2, gaveUp: 0, bad: 0 });
+eq("groove cpu", F.grooveLine("groove cpu 41 xruns 3 est 38/35"), { cpu: 41, xruns: 3, est0: 38, est1: 35 });
+eq("groove jobs", F.grooveLine("groove jobs 1200 redo 0"), { jobs: 1200, redo: 0 });
+eq("groove c2", F.grooveLine("groove c2 30 stk 512 voices 9"), { c2: 30, stk: 512, voices: 9 });
+eq("not groove", F.grooveLine("supply 5v 4980"), null);
+const cr = F.parseCrashes(["crash 1/1 n 3 vec 1c pc 00012A40 rets 00012A10 sp 0001F000 ms 5123 emu 0 dbg 0 psr 0 build ABCD seq 7",
+                           "stk 1/1 main 1024 irq 512 c1 -1 guard 0", "end 1"]);
+eq("crash parse", [cr.end, cr.recs.length, cr.recs[0].count, cr.recs[0].pc, cr.recs[0].stk.main], [1, 1, 3, 0x12A40, 1024]);
+eq("crash format", F.formatCrash(cr.recs[0])[0], "crash 1/1: n 3 vec 0x1c pc 00012A40 rets 00012A10");
+const st = F.parseStats(["stat 1/1 seq 4 up 3720 build 1 flags 5 boots 2 crashes 0 late 0 maxus 900 gap 0 lock 0 pass 1 prog 0 cpu2 1 bt 0 wifi 0",
+                         "stk 1/1 main 900 irq 400 ever main 800 irq 300 c1 200", "app 1/1 cpu 40 xr 0", "end 1"]);
+eq("stats parse", [st.end, st.recs[0].up, st.recs[0].flags, st.recs[0].ever.c1, st.recs[0].app.cpu], [1, 3720, 5, 200, 40]);
+eq("stats format", F.formatStats(st.recs[0]).slice(0, 37), "stat 1/1 seq 4 up 1:02 [periodic,play");
+
+// 3. the mirror: pack7 round trip, a hello, a fill and a coded rect (mirror.c's pixel code) read back
+const bytes = Array.from({ length: 300 }, (_, i) => (i * 37 + 11) & 255);
+eq("pack7 round trip", F.unpack7(F.pack7(bytes)).slice(0, 300), bytes);
+eq("pack7 is 7-bit", F.pack7(bytes).every((b) => b < 128), true);
+eq("mirror request", F.classify(F.mirrorRequest(1)).kind, "mirror");
+const got = { rects: [], hello: null, input: null };
+const M = F.createMirror({ rect: (...r) => got.rects.push(r), hello: (h) => (got.hello = h), input: (s) => (got.input = s) });
+M.feed(F.mirrorFrame(F.MR_REQ, [5, 1, 239, 239]));
+eq("mirror hello", got.hello, { version: 5, on: true, w: 240, h: 240 });
+M.feed(F.mirrorFrame(F.MR_FILL, [0, 0, 240, 2, 0, 0xF8, 0x00]));
+eq("mirror fill", [M.screen[0], M.screen[239 + 240]], [0xF800, 0xF800]);
+// a 4 x 2 rect: 3 px 0x07E0 (new colour, n = 2), 1 px 0x001F (new), 1 px of cache[hash(0x07E0)], 3 more (run, n = 2)
+const h = (c) => (Math.imul(c, 40503) >>> 10) & 63;
+const code = [0xC0 | 2, 0x07, 0xE0, 0xC0 | 0, 0x00, 0x1F, 0x80 | h(0x07E0), 2];
+M.feed(F.mirrorFrame(F.MR_RECT, [10, 20, 4, 2, 1, ...code]));
+eq("mirror rect", Array.from([0, 1, 2, 3, 240, 241, 242, 243], (o) => M.screen[20 * 240 + 10 + o]),
+   [0x07E0, 0x07E0, 0x07E0, 0x001F, 0x07E0, 0x07E0, 0x07E0, 0x07E0]);
+eq("mirror rect bad", M.stats.bad, 0);
+const bad = F.mirrorFrame(F.MR_RECT, [10, 20, 4, 2, 2, ...code]);
+bad[bad.length - 2] ^= 1;
+M.feed(bad);
+eq("mirror checksum", M.stats.bad, 1);
+eq("rgb565", F.rgb565(0xFFFF), [255, 255, 255]);
+
+// 4. the proposed telemetry (docs/REMOTE.md): a frame made by its layout reads back
+const tb = [1, 41, 30, 38, 35, 5, 0, 2, ...[1, 0, 2, 0, 0, 0, 3, 1], ...[0, 0, 1, 2, 3, 4, 5, 6], ...Array(8).fill(10), 6, 7, 8];
+const tf = F.classify(F.rgFrame(F.RG_TELEMETRY, ...tb));
+const t = F.parseTelemetry(tf.body);
+eq("telemetry", [tf.kind, t.cpu, t.xruns, t.cores, t.voices[2], t.engines[7], t.out, t.sends], ["app", [41, 30], 5, 2, 2, 6, 6, [7, 8]]);
+
+console.log(`${checks - fails}/${checks} checks passed (${LINES.length} command lines against fm1_remote.py)`);
+process.exit(fails ? 1 : 0);

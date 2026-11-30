@@ -1,0 +1,229 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) 2026 r10makesbeats
+     The remote: drive a connected FM-1 running r10.groove from this computer over Web MIDI (SysEx), and read what it
+     says back. Served by tools/remote_web.sh (docs/REMOTE.md), which adds fm1-base's fm1panel.js and fm1ports.js. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r10.groove remote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* CANDY-32 SMOKE (app/src/ui/theme.h): near-black bands, lime / sky / grape data colours, orange only for warnings.
+ * Every text colour here is at least 4.5:1 on the darkest band it sits on (--band-2, the worst): text 15:1, muted
+ * 8:1, lime 15:1, sky 11:1, grape 7.4:1, hot 7.3:1; ink on lime / sky 15:1 / 11:1. */
+:root {
+  --band-0: #050706; --band-1: #0A0E0C; --band-2: #141816; --band-3: #1C2220; --rule: #3A4240; --cap: #687078;
+  --text: #E8ECEC; --muted: #A0A8AE; --lime: #B8FF38; --sky: #7BD6FF; --grape: #B58CFF; --hot: #FF7030; --lamp: #FF5070;
+  --ink: #0A0E0C;
+  --pixel: "Silkscreen", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --panel-lit: #B8FF38; --panel-lit-ink: #0A0E0C; --panel-lit-white: #D6FF8A; --panel-lit-black: #7BD6FF;
+  --panel-dim: #4A6A20; --panel-dim-white: #C8D8B0; --panel-dim-black: #4A8AA8;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--band-0); color: var(--text); font: 14px/1.45 var(--mono); }
+a { color: var(--sky); }
+h1, h2, h3 { font-family: var(--pixel); font-weight: 400; letter-spacing: .04em; margin: 0; }
+h1 { font-size: 22px; color: var(--lime); }
+h2 { font-size: 15px; color: var(--text); }
+.band { padding: 14px 16px; border-bottom: 2px solid var(--band-0); }
+.band:nth-of-type(odd) { background: var(--band-1); }
+.band:nth-of-type(even) { background: var(--band-2); }
+.wrap { max-width: 1180px; margin: 0 auto; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.grow { flex: 1 1 auto; }
+.muted { color: var(--muted); }
+.note { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.hot { color: var(--hot); }
+button, select, input[type=text] {
+  font: 600 13px/1 var(--mono); color: var(--text); background: var(--band-3); border: 1px solid var(--cap);
+  border-radius: 0; padding: 8px 10px; min-height: 34px;
+}
+button { cursor: pointer; font-family: var(--pixel); font-weight: 400; letter-spacing: .05em; box-shadow: 3px 3px 0 #000; }
+button:hover { border-color: var(--text); }
+button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+button.primary { background: var(--lime); color: var(--ink); border-color: var(--lime); }
+button[aria-pressed=true] { background: var(--sky); color: var(--ink); border-color: var(--sky); }
+button.warn { border-color: var(--hot); color: var(--hot); }
+:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+select { max-width: 280px; }
+input[type=text] { font-weight: 400; min-width: 0; }
+input[type=range] { accent-color: var(--lime); width: 220px; }
+.lamp { display: inline-block; width: 12px; height: 12px; background: var(--cap); border: 1px solid #000; margin-right: 6px;
+        vertical-align: -1px; }
+.lamp.on { background: var(--lime); } .lamp.wait { background: var(--sky); } .lamp.bad { background: var(--lamp); }
+#status { font-weight: 600; }
+#fw { color: var(--grape); }
+
+/* the panel */
+#panelBox { background: var(--band-0); border: 1px solid var(--rule); padding: 8px; }
+#panel { display: block; width: 100%; height: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+#panel .ctl { cursor: pointer; }
+#panel .knob { cursor: ns-resize; }
+#panel .held .btnface { fill: var(--sky); }
+#panel .held text.btn { fill: var(--ink); }
+#panel .held .keyface.white { fill: var(--sky); }
+#panel .held .keyface.black { fill: var(--grape); }
+#panel .latched .btnface, #panel .latched .keyface { stroke: var(--lime); stroke-width: 4; }
+#panel .bezel-text { font-family: var(--pixel); fill: var(--text); }
+#panel .bezel-dim { font-family: var(--pixel); fill: var(--muted); }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 4px 18px; margin-top: 8px;
+          color: var(--muted); font-size: 13px; }
+.legend b { color: var(--text); font-weight: 600; }
+kbd { font: 600 12px var(--mono); color: var(--ink); background: var(--muted); padding: 0 4px; }
+
+/* the two panes */
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+.pane { background: var(--band-1); border: 1px solid var(--rule); padding: 10px; min-width: 0; }
+.pane h2 { margin-bottom: 8px; }
+.out { background: var(--band-0); border: 1px solid var(--rule); height: 260px; overflow: auto; padding: 6px 8px; margin: 8px 0 0;
+       font: 12.5px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; }
+.out .t { color: var(--muted); }
+.out .say { color: var(--text); }
+.out .where { color: var(--lime); }
+.out .warn { color: var(--hot); }
+.out .me { color: var(--sky); }
+.out .app { color: var(--grape); }
+
+/* the readout */
+.readout { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.cell { background: var(--band-0); border: 1px solid var(--rule); padding: 6px 8px; }
+.cell .k { font: 11px var(--pixel); color: var(--muted); letter-spacing: .05em; }
+.cell .v { font: 600 20px/1.2 var(--mono); color: var(--text); }
+.cell .v.lime { color: var(--lime); } .cell .v.sky { color: var(--sky); } .cell .v.grape { color: var(--grape); }
+.cell .v.hot { color: var(--hot); }
+#spark { display: block; width: 100%; height: 70px; background: var(--band-0); border: 1px solid var(--rule); margin-top: 6px; }
+.keyline { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.keyline span::before { content: ""; display: inline-block; width: 14px; height: 3px; vertical-align: 3px; margin: 0 5px 0 10px; }
+.keyline .c1::before { background: var(--lime); } .keyline .c2::before { background: var(--sky); }
+.keyline .c3::before { background: var(--grape); }
+
+/* firmware 0.2 */
+.later { border: 1px dashed var(--grape); }
+#mirror { width: 240px; height: 240px; image-rendering: pixelated; background: #000; border: 1px solid var(--rule); display: block; }
+@media (min-width: 600px) { #mirror { width: 480px; height: 480px; } }
+table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+th, td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--rule); }
+th { font: 11px var(--pixel); color: var(--muted); font-weight: 400; }
+.bar { display: inline-block; height: 8px; background: var(--lime); vertical-align: 1px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap row">
+    <h1>r10.groove REMOTE</h1>
+    <span class="grow"></span>
+    <span><span class="lamp" id="lamp"></span><span id="status" role="status" aria-live="polite">Not connected</span></span>
+    <span id="fw"></span>
+  </div>
+  <div class="wrap row" style="margin-top:10px">
+    <button class="primary" id="connect">CONNECT</button>
+    <label class="muted" for="port">Port</label>
+    <select id="port"><option value="">(none yet)</option></select>
+    <button id="rescan">SEARCH AGAIN</button>
+    <span class="grow"></span>
+    <span class="muted" id="acks"></span>
+  </div>
+  <p class="wrap note" id="hint">Chrome or Edge, with the FM-1 on USB (a data cable, no hub). The page asks for MIDI with
+    SysEx once; nothing leaves this computer.</p>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <div class="row" style="margin-bottom:8px">
+      <h2>PANEL</h2>
+      <span class="grow"></span>
+      <button id="latch" aria-pressed="false" title="On: a click holds a button or key until clicked again (shift-click does it any time)">LATCH</button>
+      <button class="warn" id="releaseAll" title="Every button and key up, MASTER back to the pot (Esc)">RELEASE ALL</button>
+      <label for="master" class="muted">MASTER</label>
+      <input type="range" id="master" min="0" max="4096" value="4096" step="16" aria-describedby="masterVal">
+      <span id="masterVal" class="muted">pot</span>
+      <button id="pot" title="MASTER back to the FM-1's own pot">POT</button>
+    </div>
+    <div id="panelBox"><svg id="panel" viewBox="0 0 1000 640" role="group" aria-label="The FM-1's panel"></svg></div>
+    <div class="legend" aria-label="Computer keyboard">
+      <div><b>Keys, lower</b>: <kbd>Z</kbd>..<kbd>/</kbd> white F3..A4, <kbd>S D F H J L ;</kbd> black</div>
+      <div><b>Keys, upper</b>: <kbd>Q</kbd>..<kbd>O</kbd> white F4..G5, <kbd>2 3 4 6 7 9</kbd> black</div>
+      <div><b>Held while held</b>: <kbd>Space</kbd> PLAY, <kbd>Enter</kbd> REC, <kbd>Tab</kbd> HOME, <kbd>`</kbd> FX</div>
+      <div><kbd>-</kbd> / <kbd>=</kbd> OCT- / OCT+, <kbd>Esc</kbd> release all</div>
+      <div><b>Mouse</b>: press = hold; shift-click or LATCH holds it (HOME + key)</div>
+      <div><b>Knobs</b>: wheel or drag up / down, a detent a notch</div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label for="script" class="muted">Script</label>
+      <input type="text" id="script" class="grow" spellcheck="false" placeholder="fm1_remote.py's commands: press HOME tapkey 6 release HOME wait 500 screen">
+      <button id="run">RUN</button>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap cols">
+    <div class="pane">
+      <div class="row"><h2>SCREEN</h2><span class="grow"></span>
+        <button id="listen" aria-pressed="true" title="The screen reader's channel: every change the FM-1 says">LISTEN</button>
+        <button id="where" title="Everything on the screen now, in words">SCREEN</button>
+        <button id="clearSay">CLEAR</button></div>
+      <div class="out" id="sayOut" aria-live="polite" aria-label="What the FM-1 says"></div>
+    </div>
+    <div class="pane">
+      <div class="row"><h2>LOG</h2><span class="grow"></span>
+        <button id="log">LOG</button><button id="crashes">CRASHES</button><button id="stats">STATS</button>
+        <button id="poll" aria-pressed="false" title="Ask for the log every 2 s and keep the readout live">POLL</button>
+        <button id="clearLog">CLEAR</button></div>
+      <div class="readout" aria-label="The app's load">
+        <div class="cell"><div class="k">CPU</div><div class="v lime" id="r-cpu">-</div></div>
+        <div class="cell"><div class="k">C2 JOB</div><div class="v sky" id="r-c2">-</div></div>
+        <div class="cell"><div class="k">EST</div><div class="v grape" id="r-est">-</div></div>
+        <div class="cell"><div class="k">XRUNS</div><div class="v" id="r-xruns">-</div></div>
+        <div class="cell"><div class="k">CORES</div><div class="v" id="r-cores">-</div></div>
+        <div class="cell"><div class="k">VOICES</div><div class="v" id="r-voices">-</div></div>
+        <div class="cell"><div class="k">REDO</div><div class="v" id="r-redo">-</div></div>
+        <div class="cell"><div class="k">SHEDS</div><div class="v" id="r-sheds">-</div></div>
+      </div>
+      <svg id="spark" viewBox="0 0 300 70" preserveAspectRatio="none" aria-label="CPU history"></svg>
+      <div class="keyline"><span class="c1">CPU %</span><span class="c2">C2 %</span><span class="c3">EST core 1 %</span>
+        <span class="muted" style="margin-left:10px">line: 75 %</span></div>
+      <div class="out" id="logOut" aria-label="Log answers"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap pane later">
+    <div class="row"><h2>DEVICE TELEMETRY / SCREEN MIRROR / BENCH</h2><span class="grow"></span>
+      <span class="muted">needs firmware 0.2 (docs/REMOTE.md § Proposed)</span></div>
+    <p class="note">Firmware 0.1 has none of these frames: the buttons ask, and say so when nothing answers. The mirror is
+      fm1-base's own (a build with <code>mirror = true</code>); telemetry and the bench are r10.groove's frames
+      F0 7D 52 47, proposed for the next firmware slice.</p>
+    <div class="row" style="margin-top:8px">
+      <button id="mirrorBtn" aria-pressed="false">MIRROR</button>
+      <button id="telBtn" aria-pressed="false">TELEMETRY</button>
+      <button id="benchBtn">BENCH</button>
+      <span class="muted" id="laterSay" role="status"></span>
+    </div>
+    <div class="cols" style="margin-top:10px">
+      <div><canvas id="mirror" width="240" height="240" aria-label="The FM-1's screen, mirrored"></canvas></div>
+      <div>
+        <table id="telTable" aria-label="Per track"><thead><tr><th>TRACK</th><th>ENGINE</th><th>VOICES</th><th>PEAK</th></tr></thead>
+          <tbody></tbody></table>
+        <table id="benchTable" style="margin-top:12px" aria-label="Bench"><thead><tr><th>WHAT</th><th>NAME</th><th>US</th><th>% CORE</th></tr></thead>
+          <tbody></tbody></table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap note">r10.groove, GPL-3.0. The panel drawing and the port search are fm1-base's
+  (MPL-2.0); the frames are fm1-base's remote, log and screen reader protocols.</div></footer>
+
+<script type="module" src="remote.js"></script>
+</body>
+</html>
