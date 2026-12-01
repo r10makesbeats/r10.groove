@@ -447,7 +447,7 @@ static void keys(void)
         CHECK(c[0].label[0] == 'C' && c[1].label[0] == 'V' && c[2].label[0] == 'I' && c[3].label[0] == 'A');
     }
     nav_turn(N, EN_K1, CHD_MIN7);
-    CHECK(F_prj.live[2].chord == CHD_MIN7 && N->pick_left);
+    CHECK(F_prj.live[2].chord == CHD_MIN7 && N->pick_on);
     /* a key sounds the chord (4 live notes), its let-go all four off */
     {
         uint8_t w0 = F_core.seq.live_w;

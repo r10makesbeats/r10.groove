@@ -1,16 +1,23 @@
-# The FX page: CRUSH on the kit track (insert 1's TYPE from the grouped picklist), a delay send on the keys, then
-# render the starter: the insert and the send cost, the delay bus gets the keys, the limiter holds the master
+# The FX page: CRUSH on the kit track (insert 1's TYPE from the grouped picklist: browse, then FX confirms), a delay
+# send on the keys, then render the starter: the insert and the send cost, the delay bus gets the keys, the limiter
+# holds the master
 wait 600
 expect track 0
 tap FX
 wait 30
 expect page 3
-# K1 on bank 1 is INSERT 1's TYPE: NONE SAT CLIP CRUSH in the grouped list
+# K1 on bank 1 is INSERT 1's TYPE: NONE SAT CLIP CRUSH in the grouped list (the cursor only, until FX confirms)
 spin K1 3
 wait 40
-expect base64 7
+expect base64 0
 expect pick 6
+expect browse 2
 shot crush_pick.png
+tap FX
+wait 40
+expect browse 0
+expect page 3
+expect base64 7
 # CRUSH's BITS (K2) down to 6
 spin K2 -2
 wait 40

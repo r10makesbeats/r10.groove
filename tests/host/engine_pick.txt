@@ -1,0 +1,86 @@
+# The ENGINE picker (docs/DESIGN.md § Controls): browse, then confirm. On track 9 (ORGAN, no steps) SEL + PRESETS opens
+# the grouped ENGINE list; turns move its cursor only (SEL let go: it stays open, PRESETS moves on), still up 1 s after
+# the last detent (0.2.2's lists vanished in under 0.2 s: their frames were counted on every input poll); 4 s untouched
+# or another knob cancels, SEL or a white key confirms. A live list (QUANT) applies each detent and stays up 1.5 s. On
+# the KIT track SEL + PRESETS browses the kits, and back past the first one ENGINE... opens the list at KIT
+wait 600
+listen
+spin ALGO 8
+expect track 8
+expect engine 9
+press SEL
+spin PRESET 1
+release SEL
+wait 1000
+expect browse 1
+expect pick 6
+expect engine 9
+spin PRESET 2
+wait 50
+expect engine 9
+shot engine_browse.png
+# 4 s untouched: cancelled, nothing changed
+wait 4100
+expect browse 0
+expect pick 0
+expect engine 9
+# another knob (SELECT) cancels
+press SEL
+spin PRESET 3
+release SEL
+wait 50
+expect browse 1
+spin SELECT 1
+wait 50
+expect browse 0
+expect engine 9
+# SEL confirms: ORGAN MALLETS VA FM2
+press SEL
+spin PRESET 3
+release SEL
+wait 50
+expect engine 9
+listen
+tap SEL
+wait 50
+expect browse 0
+expect engine 3
+said FM2
+# GLO's TRACK K3: the same list, a white key confirms (no trig): WAVETABLE
+tap GLO
+spin SELECT 1
+spin K3 1
+wait 1000
+expect pick 6
+expect engine 3
+tapkey w0
+wait 50
+expect browse 0
+expect engine 14
+expect trig1 0
+# a live list: QUANT (GLO's REC bank) applies each detent, up 1.5 s after the last one
+spin SELECT 4
+spin K1 1
+wait 1000
+expect pick 4
+wait 600
+expect pick 0
+# the KIT track: a kit, then back past the first: ENGINE..., the list at KIT (the kit stays); SEL up, it times out
+spin ALGO -8
+expect track 0
+press SEL
+spin PRESET 1
+wait 50
+expect preset 0
+spin PRESET -1
+wait 50
+expect browse 1
+expect pick 6
+expect engine 0
+expect preset 0
+shot engine_kit.png
+release SEL
+wait 4100
+expect browse 0
+expect engine 0
+expect cv_cuts 0

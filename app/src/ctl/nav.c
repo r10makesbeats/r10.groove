@@ -113,6 +113,8 @@ void nav_loaded(nav_t *n)
     n->held = 0;
     n->held_used = 0;
     n->mode = NM_NONE;
+    n->br = NB_NONE;                  /* (a browse open: cancelled) */
+    n->pick_on = 0;
     sfx_close(n);
     n->dirty = 0;
     for (i = 0; i < GROOVE_TRACKS; i++) {
@@ -277,12 +279,6 @@ uint32_t nav_eng_order(uint32_t engine)
     return 0;
 }
 
-static int32_t step_type(int32_t type, int32_t det)
-{
-    int32_t pos = (int32_t)nav_fx_order((uint32_t)type) + det;
-    return (int32_t)nav_fx_at((uint32_t)(pos < 0 ? 0 : pos >= (int32_t)FX_INSERT_COUNT ? FX_INSERT_COUNT - 1 : pos));
-}
-
 /* a project-level FX value (NV_FXG): its definition and where it lives */
 static int16_t *fxg_ptr(const nav_t *n, uint32_t id)
 {
@@ -342,7 +338,94 @@ static void pick_show(nav_t *n, const param_def_t *d, int32_t v, int grouped)
     n->pick_def = d;
     n->pick_val = (int16_t)v;
     n->pick_grouped = (uint8_t)grouped;
-    n->pick_left = 90;                /* about 1.5 s of frames */
+    n->pick_on = 1;                   /* (up NAV_PICK_MS by nav_time's clock: nav_frame) */
+    n->pick_ms = n->ms;
+}
+
+/* ---- browse, then confirm (docs/DESIGN.md § Controls): the track's ENGINE and an insert's TYPE, the big changes. A
+ * turn opens the grouped list and moves its cursor, nothing changes; SEL, the page's button or a white key confirms
+ * (nav_buttons, nav_key); another knob, another button or NAV_BROWSE_MS untouched cancels ---- */
+static int32_t br_now(const nav_t *n)   /* the value in place */
+{
+    const project_t *P = n->c->prj;
+    if (n->br == NB_ENGINE)
+        return P->trk[n->br_track].engine;
+    if (n->br_track >= GROOVE_TRACKS)
+        return P->fx.mins[n->br_slot][0];
+    return base_of(n, n->br_slot ? PID_INS2 : PID_INS1);   /* (br_track is the selected track: ALGO cancels) */
+}
+
+static int32_t br_at(const nav_t *n)    /* the value under the cursor */
+{
+    return n->br == NB_ENGINE ? (int32_t)nav_eng_at((uint32_t)n->br_pos) : (int32_t)nav_fx_at((uint32_t)n->br_pos);
+}
+
+static const param_def_t *br_def(const nav_t *n)
+{
+    if (n->br == NB_ENGINE)
+        return &ENGINE_DEF;
+    if (n->br_track >= GROOVE_TRACKS)
+        return fxg_def(n, FXG(FXG_MINS1 + n->br_slot, 0));
+    return pdef(n, n->br_slot ? PID_INS2 : PID_INS1);
+}
+
+static void br_close(nav_t *n)
+{
+    n->br = NB_NONE;
+    n->pick_on = 0;
+}
+
+static void br_turn(nav_t *n, int32_t det)
+{
+    int32_t cnt = n->br == NB_ENGINE ? (int32_t)ENG_COUNT : (int32_t)FX_INSERT_COUNT, p = n->br_pos + det;
+    const param_def_t *d = br_def(n);
+    n->br_pos = (int16_t)(p < 0 ? 0 : p >= cnt ? cnt - 1 : p);
+    n->br_ms = n->ms;
+    if (!d) {
+        br_close(n);
+        return;
+    }
+    pick_show(n, d, br_at(n), n->br == NB_ENGINE ? NAV_PICK_ENGINE : NAV_PICK_FX);
+}
+
+/* a browse of kind (NB_*) on the track's (GROOVE_TRACKS: the master's) slot, its cursor at the value in place, moved
+ * det; enc the knob that moves it on */
+static void br_open(nav_t *n, uint32_t kind, uint32_t enc, uint32_t track, uint32_t slot, int32_t det)
+{
+    n->br = (uint8_t)kind;
+    n->br_enc = (uint8_t)enc;
+    n->br_track = (uint8_t)track;
+    n->br_slot = (uint8_t)slot;
+    n->br_pos = (int16_t)(kind == NB_ENGINE ? nav_eng_order((uint32_t)br_now(n)) : nav_fx_order((uint32_t)br_now(n)));
+    br_turn(n, det);
+}
+
+static void br_confirm(nav_t *n)
+{
+    core_t *c = n->c;
+    uint32_t kind = n->br, t = n->br_track, slot = n->br_slot;
+    int32_t v = br_at(n), was = br_now(n);
+    const param_def_t *d = br_def(n);
+    br_close(n);
+    if (v == was)
+        return;
+    n->dirty = 1;
+    if (kind == NB_ENGINE) {
+        if (core_set_engine(c, t, (uint32_t)v)) {   /* (a third kit slot: refused, nothing changed) */
+            say(n, "KIT SLOTS FULL", "");
+            return;
+        }
+        n->preset_idx[t] = 0xFF;      /* another engine: no kit preset */
+        n->preset_name[t][0] = 0;
+        n->sound[t] = 0;
+        if (t == n->track)
+            c->sel_sound = 0;
+        say(n, "ENGINE", ENG_NAMES[v]);
+        return;
+    }
+    core_set_insert(c, t, slot, (uint32_t)v);   /* (the type's own defaults: project_set_insert) */
+    say(n, t >= GROOVE_TRACKS ? (slot ? "MASTER INS 2" : "MASTER INS 1") : slot ? "INSERT 2" : "INSERT 1",
+        d && d->labels ? d->labels[v - d->min] : "");
 }
 
 static void turn_fxg(nav_t *n, uint32_t id, int32_t det)
@@ -352,11 +435,8 @@ static void turn_fxg(nav_t *n, uint32_t id, int32_t det)
     uint32_t g = id >> 4;
     if (!d || !v)
         return;
-    if ((g == FXG_MINS1 || g == FXG_MINS2) && !(id & 15u)) {   /* a master slot's TYPE: the grouped list */
-        int32_t t = step_type(*v, det);
-        if (t != *v)
-            core_set_insert(n->c, GROOVE_TRACKS, g - FXG_MINS1, (uint32_t)t);
-        pick_show(n, d, t, NAV_PICK_FX);
+    if ((g == FXG_MINS1 || g == FXG_MINS2) && !(id & 15u)) {   /* a master slot's TYPE: browse, then confirm */
+        br_open(n, NB_TYPE, n->turn_enc, GROOVE_TRACKS, g - FXG_MINS1, det);
         return;
     }
     *v = (int16_t)params_step(d, *v, det);
@@ -430,7 +510,8 @@ static void put_name(char *d, const char *s)   /* up to 8 characters, 0-terminat
     d[i] = 0;
 }
 
-/* SEL + PRESETS: the next (or previous) kit goes onto a KIT track (other engines have no presets: a message) */
+/* SEL + PRESETS: the next (or previous) kit goes onto a KIT track, back past the first one the top entry ENGINE...:
+ * the ENGINE list (browse, then confirm); other tracks (no presets since 2026-12-01): the ENGINE list at once */
 static void browse(nav_t *n, int32_t det)
 {
     core_t *c = n->c;
@@ -443,11 +524,15 @@ static void browse(nav_t *n, int32_t det)
         n->bank[PAGE_SOUND] = n->sel_bank0;   /* the press of SEL stepped the bank: a browse puts it back */
     n->sel_browsed = 1;
     cnt = preset_count(eng, ub);
-    if (!cnt) {                       /* (a melodic track: the sound presets went on 2026-12-01, kits stay) */
-        say(n, "NO PRESETS", "KITS ONLY");
+    if (!cnt) {                       /* (a melodic or MIDI track: the engine picker) */
+        br_open(n, NB_ENGINE, EN_PRESET, n->track, 0, det);
         return;
     }
     i = n->preset_idx[n->track] == 0xFF ? (det > 0 ? -1 : (int32_t)cnt) : n->preset_idx[n->track];
+    if (i + det < 0) {                /* ENGINE...: the engine list, its cursor on the KIT (the kit stays) */
+        br_open(n, NB_ENGINE, EN_PRESET, n->track, 0, 0);
+        return;
+    }
     i = nclamp(i + det, 0, (int32_t)cnt - 1);
     {
         kit_preset_t k;
@@ -951,11 +1036,8 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         }
         return;
     }
-    if (id == PID_INS1 || id == PID_INS2) {   /* an insert's TYPE: the grouped list, the type's own defaults */
-        int32_t t = step_type(base_of(n, id), det);
-        if (t != base_of(n, id))
-            core_set_insert(c, n->track, id == PID_INS2, (uint32_t)t);
-        pick_show(n, d, t, NAV_PICK_FX);
+    if (id == PID_INS1 || id == PID_INS2) {   /* an insert's TYPE: browse, then confirm (its own defaults) */
+        br_open(n, NB_TYPE, n->turn_enc, n->track, id == PID_INS2, det);
         return;
     }
     {
@@ -996,18 +1078,9 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
         p->trk[n->track].swing = (uint8_t)(x == 49 ? 0 : x);
         break;
     }
-    case TV_ENGINE: {                 /* in the grouped list's order (more than 3 choices: the picklist) */
-        int32_t e = (int32_t)nav_eng_at((uint32_t)clampi((int32_t)nav_eng_order(t->engine) + det, 0, ENG_COUNT - 1));
-        if (e != t->engine && core_set_engine(c, n->track, (uint32_t)e))
-            say(n, "KIT SLOTS FULL", "");
-        else if (e != t->engine || n->preset_idx[n->track] != 0xFF) {
-            n->preset_idx[n->track] = 0xFF;   /* another engine: its own presets */
-            n->preset_name[n->track][0] = 0;
-        }
-        n->sound[n->track] = 0;
-        pick_show(n, &ENGINE_DEF, t->engine, NAV_PICK_ENGINE);
+    case TV_ENGINE:                   /* the grouped list: browse, then confirm */
+        br_open(n, NB_ENGINE, n->turn_enc, n->track, 0, det);
         break;
-    }
     case TV_ROUTE:
         if (t->engine != ENG_MIDI)
             t->route = det > 0 ? ROUTE_MIDI : ROUTE_INT;
@@ -1232,6 +1305,14 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         mode_turn(n, enc, det);
         return;
     }
+    if (n->br) {                      /* a browse: its knob moves the cursor; another knob cancels it, then turns */
+        if (enc == n->br_enc) {
+            br_turn(n, det);
+            return;
+        }
+        br_close(n);
+    }
+    n->turn_enc = (uint8_t)enc;
     if (enc == EN_PRESET && (n->btn >> B_SEL & 1u)) {
         browse(n, det);
         return;
@@ -1304,6 +1385,18 @@ void nav_buttons(nav_t *n, uint32_t held)
     core_t *c = n->c;
     n->btn = held;
     for (b = 0; b < NB; b++) {
+        if ((up >> b & 1u) && (n->eat_btn >> b & 1u)) {   /* its press confirmed a browse: nothing else */
+            n->eat_btn &= ~(1u << b);
+            continue;
+        }
+        if ((down >> b & 1u) && n->br) { /* a browse: SEL or the page's button confirms, any other cancels */
+            if (b == B_SEL || (b == B_FX ? n->page == PAGE_FX : PAGE_OF[b] && PAGE_OF[b] - 1u == n->page)) {
+                br_confirm(n);
+                n->eat_btn |= 1u << b;
+                continue;
+            }
+            br_close(n);              /* (then the button does its own) */
+        }
         if (down >> b & 1u) {
             n->undo_armed = 1;
             if (n->mode && (PAGE_OF[b] || b == B_HOME))
@@ -1688,6 +1781,15 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     if (key >= 27u)
         return;
     n->ms = ms;
+    if (w >= 0 && !down && (n->eat_keys >> w & 1u)) {   /* its press confirmed a browse: nothing else */
+        n->eat_keys &= ~(1u << w);
+        return;
+    }
+    if (w >= 0 && down && n->br) {    /* a browse: a white key confirms (the black ones still play) */
+        br_confirm(n);
+        n->eat_keys |= 1u << w;
+        return;
+    }
     if (down) {
         n->keys |= 1u << key;
         n->key_chord[key][0] = GROOVE_NOTE_NONE;   /* (play_live fills it) */
@@ -1824,9 +1926,11 @@ void nav_frame(nav_t *n)
 {
     core_t *c = n->c;
     uint32_t note, vel;
-    n->tick++;
-    if (n->pick_left)
-        n->pick_left--;
+    n->tick = n->ms / 16u;            /* (a blink's frames by the clock: the app polls the input between frames too) */
+    if (n->pick_on && n->ms - n->pick_ms >= NAV_PICK_MS)
+        n->pick_on = 0;
+    if (n->br && n->ms - n->br_ms >= NAV_BROWSE_MS)
+        br_close(n);                  /* untouched: cancelled, nothing changed */
     if (n->fx_held && !n->fx_latched && !n->fx_was_latched && n->ms - n->fx_down_ms > NAV_LATCH_MS) {
         n->fx_latched = 1;            /* (shown as soon as it latches, FX still down) */
         say(n, "PUNCH-IN", "LATCHED");
@@ -2068,9 +2172,11 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
     const param_def_t *d = n->pick_def;
     int32_t cnt, first, i, sel;
     o->n = o->sel = 0;
-    o->title[0] = 0;
-    if (!n->pick_left || !d || n->mode)
+    o->title[0] = o->hint[0] = 0;
+    if ((!n->pick_on && !n->br) || !d || n->mode)
         return;
+    if (n->br)
+        copy_txt(o->hint, "SEL/KEY = OK", sizeof o->hint);
     if (n->pick_grouped == NAV_PICK_DEST) {
         nav_pick_dest(n, o);
         return;

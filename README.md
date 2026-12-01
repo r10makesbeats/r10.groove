@@ -1,12 +1,13 @@
 # r10.groove
 
-An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 12 tracks of drum kits, modelled bass,
-keys, strings and brass, two synths and MIDI out, with p-locks, swing, micro-timing, ratchets, chords, arps and
-punch-in FX. GPL-3.0.
+An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 12 tracks and 64 patterns of drum kits,
+modelled bass, keys, strings, brass, flutes and choir, synths, organ, mallets, textures and MIDI out, with p-locks,
+swing, micro-timing, ratchets, chords, arps and punch-in FX. GPL-3.0.
 
-**Status: 0.1.0, every slice in.** The whole sequencer (8 tracks, 16 patterns, p-locks, swing, conditions,
-ratchets, chords and arps, live record, MIDI out and clock), seven engines, inserts, sends and the master chain,
-punch-in FX, projects and presets, the second core, and the CANDY-32 pages. First steps: [docs/FIRST-PLAY.md](docs/FIRST-PLAY.md).
+**Status: 0.2.3.** The whole sequencer (12 tracks, 64 patterns A1-D16, p-locks, swing, conditions, ratchets, chords
+and arps, live record, MIDI out and clock), 16 engines (kits of 11 or 22 sounds), 16 insert types, sends and the
+master chain, 32 punch-in FX with a step-FX lane, projects and kit presets, stems and MIDI export, the second core,
+and the CANDY-32 pages. First steps: [docs/FIRST-PLAY.md](docs/FIRST-PLAY.md).
 
 | | | |
 | --- | --- | --- |
@@ -30,10 +31,10 @@ Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and [felucca-bsp]
 | `app/` | the firmware: `app.c` / `app.h` (the contract with fm1-base), `fm1.toml` (build settings), `words.tsv` (screen reader) |
 | `app/src/seq/` | sequencer: transport, patterns, steps, locks |
 | `app/src/voice/` | voice pool, filter, envelopes, LFOs |
-| `app/src/engines/` | KIT, BASS, VA, FM2, STRINGS, BRASS, KEYS |
+| `app/src/engines/` | KIT, BASS, SUB, KEYS, ORGAN, MALLETS, VA, FM2, WAVETABLE, STRINGS, ENSEMBLE, BRASS, FLUTE, CHOIR, TEXTURE, MIDI |
 | `app/src/fx/` | inserts, sends, master chain, punch-in FX |
 | `app/src/ui/` | the screen (CANDY-32 tokens in `theme.h`) |
-| `app/src/store/` | saved records: settings, projects, presets |
+| `app/src/store/` | saved records: settings, projects, kit presets |
 | `tests/unit/` | pure-C unit tests of the modules |
 | `tests/host/` | host simulator scenarios |
 | `fm1-base/` | the platform (submodule; felucca-bsp inside it at `fm1-base/bsp/`) |

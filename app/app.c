@@ -1500,6 +1500,10 @@ int app_expect(const char *what, int *got)
         *got = (int)(core.mix.send_in[what[6] == 'B'] * 100.0f + 0.5f);
     else if (!strcmp(what, "outpeak"))       /* the master's peak after the limiter since, % */
         *got = (int)(core.mix.out_peak * 100.0f + 0.5f);
+    else if (!strcmp(what, "browse"))        /* a browse-then-confirm list open: nav's NB_* (1 ENGINE, 2 TYPE) */
+        *got = nav.br;
+    else if (!strcmp(what, "engine"))        /* the selected track's engine id */
+        *got = prj.trk[nav.track].engine;
     else if (!strcmp(what, "pick")) {        /* rows of the picklist on screen (0: none) */
         nav_pick_t pk;
         nav_pick(&nav, &pk);

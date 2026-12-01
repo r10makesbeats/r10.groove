@@ -1429,17 +1429,33 @@ panel.
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
   whole lane). A tap of SAVE (no turn) saves the project, stopped only; HOME + SAVE the project picker, SEL + PRESETS
-  browses kits and SEL + SAVE saves one on a KIT track (other tracks: NO PRESETS, § Storage).
+  browses kits and SEL + SAVE saves one on a KIT track (SEL + SAVE on other tracks: NO PRESETS, § Storage); on a
+  melodic or MIDI track SEL + PRESETS is the ENGINE picker (below).
 - Hold FX = punch-in FX on the keys (§ Punch-in and step FX); a tap (FX released with no key or turn) is the FX
   page, or its next bank. In the layer, SEQ = the step-FX lane editor for the punch-in touched last (white keys its
   steps: tap on / off, hold + tap a span, hold + K1-K4 that entry's values; OCT- / OCT+ its pages; SEQ again: back). GLO's banks after GLOBAL: the master's INSERT 1 (2 banks), INSERT 2 (2), EQ (LOW MID MFREQ
   HIGH), COMP (THRESH RATIO ATTACK RELEAS), MAKEUP GLUE CEIL LIM RL (11 banks).
-- An insert's TYPE turns through a grouped list (NONE; DRIVE: SAT CLIP CRUSH; DYNAMICS: COMP DUCK; TONE: EQ3 DJ
-  FILTER; MOTION: CHORUS; LO-FI: TAPE VINYL), shown as a picklist in the main box for 1.5 s; any other list of more
-  than 3 choices shows its picklist too. A new type takes its own defaults (`project_set_insert`). The track's ENGINE
-  (GLO's TRACK, K3) turns through a grouped list the same way (DRUMS: KIT; BASS: BASS SUB; KEYS: KEYS ORGAN MALLETS;
-  SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI; `nav.c` ENG_ORDER, the UI's
-  order only: the ids are stored).
+- A list of more than 3 choices shows as a picklist in the main box. The small ones (QUANT, an LFO's DEST, CHORD,
+  MODE, RATE, a punch-in's choices, a kit sound's MODEL ...) stay live: each detent applies, and the list stays up
+  1.5 s after the last one (`NAV_PICK_MS`, by the clock: 0.2.2 counted it in input polls, which run between frames
+  too, and the list vanished in under 0.2 s).
+- Browse, then confirm (2026-12-01, r10): the big changes, the track's ENGINE and an insert's TYPE (the track's on the
+  FX page, the master's on GLO), go through their grouped list under a cursor, and nothing changes until a confirm.
+  Turning opens the list (cursor on the value in place, moved by the turn) and moves the cursor; the title row says
+  SEL/KEY = OK. Confirm: SEL, the current page's button (GLO, FX) or a white key (the press does only that: no bank
+  step, no trig, no note); the list closes and a toast names the new engine or type. Cancel, nothing changed: a turn
+  of another knob (which then does its own), any other button (which then does its own) or 4 s untouched
+  (`NAV_BROWSE_MS`). The black keys still play meanwhile. A refused ENGINE (a third kit slot, § Kit track) says KIT
+  SLOTS FULL on the confirm and changes nothing. A new type takes its own defaults (`project_set_insert`).
+  - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
+    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: KEYS ORGAN MALLETS;
+    SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
+    UI's order only: the ids are stored).
+  - The ENGINE picker has two doors: GLO's TRACK bank, K3; and SEL + PRESETS on the track itself (a melodic or MIDI
+    track: the list at once; a KIT track: the kits as before, and turning back past the first kit reaches the top
+    entry ENGINE..., which opens the list with its cursor on KIT, the kit loaded last kept). Once open, PRESETS moves
+    the cursor with or without SEL: letting SEL go does not cancel (the list waits for a confirm or a cancel), and SEL
+    pressed again confirms.
 - Hold HOME = the shift layer: white 1-12 mute tracks 1-12 (13-16 dark, nothing), HOME + OCT- the SOLO page (white
   1-12 solo them; OCT+ or HOME let go: back); black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
@@ -1519,7 +1535,7 @@ panel.
   names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
   plays: a bar a note by pitch, its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
   RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are the LIVE rectangle (rows 48-129).
-- The overlays: the picklist; HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
+- The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right); HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
   SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS
   (HOME + OCT+: the kit's 11 sounds as its black keys (a SIZE 22 kit: the section's, numbered 12-22 in B, TRACK n A / B
   in the title), filled voice 2 while playing, outlined voice 2 when out by a
@@ -1669,8 +1685,8 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - 2026-12-01 (r10's call): the sound presets went, factory (8 per engine) and user (a bank per engine), with their
   gestures on melodic tracks. A new track or engine starts from the engine's registered defaults (each a playable
   start: the first factory sounds were small turns of them, a release, a vibrato, so the defaults stayed as they
-  were); a sound lives in the project. SEL + PRESETS and SEL + SAVE on a melodic (or MIDI) track say NO PRESETS /
-  KITS ONLY and change nothing. Flash: the factory sounds' tables and the sound preset code, about 12 KB; the 15
+  were); a sound lives in the project. SEL + SAVE on a melodic (or MIDI) track says NO PRESETS / KITS ONLY and changes
+  nothing; SEL + PRESETS there is the ENGINE picker (2026-12-01, § Controls). Flash: the factory sounds' tables and the sound preset code, about 12 KB; the 15
   sound banks' sectors (§ Flash budget). 0.2.2's saved sound presets are not carried over (a sound in a saved project
   stays).
 - A kit preset: all 11 kit sounds (ids 112..127 each). 8-character names (A-Z 0-9 space -).
@@ -1686,8 +1702,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
   HOME cancels).
   LOAD drops unsaved changes without asking (SAVE's light warns).
-- Hold SEL + turn PRESETS on a KIT track: browse the kits, each detent loads one. The press of SEL still selects the
-  SOUND page; its bank step is undone by the browse. Another track: NO PRESETS / KITS ONLY, nothing changes.
+- Hold SEL + turn PRESETS on a KIT track: browse the kits, each detent loads one; back past the first kit, ENGINE...:
+  the ENGINE picker. The press of SEL still selects the SOUND page; its bank step is undone by the browse. Another
+  track: the ENGINE picker (browse, then confirm: § Controls).
 - Hold SEL + tap SAVE on a KIT track: name and save the kit as a user preset (another track: NO PRESETS): K1 the letter's place, K2 the
   letter, K3 or PRESETS the user slot (the main box shows the name's letters and the slots, filled when used); SAVE
   stores it (overwriting that slot).

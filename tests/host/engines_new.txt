@@ -34,6 +34,7 @@ wait 40
 # SUB
 tap GLO
 spin K3 -4
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -72,6 +73,7 @@ expect voices 0
 # ORGAN
 tap GLO
 spin K3 2
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -110,6 +112,7 @@ expect voices 0
 # MALLETS
 tap GLO
 spin K3 1
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -148,6 +151,7 @@ expect voices 0
 # ENSEMBLE
 tap GLO
 spin K3 5
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -186,6 +190,7 @@ expect voices 0
 # WAVETABLE (POS and WARP locked; step 5 keeps ENSEMBLE's OCT, moved to WAVETABLE's: 2; step 9's CELLO goes: 1)
 tap GLO
 spin K3 -2
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -224,6 +229,7 @@ expect voices 0
 # FLUTE (OCT and BREATH locked: MODE is not lockable)
 tap GLO
 spin K3 4
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -262,6 +268,7 @@ expect voices 0
 # CHOIR (OCT and GENDER locked)
 tap GLO
 spin K3 1
+tap GLO
 wait 1700
 tap SEL
 wait 60
@@ -300,6 +307,7 @@ expect voices 0
 # TEXTURE (DENSITY and TONE locked)
 tap GLO
 spin K3 1
+tap GLO
 wait 1700
 tap SEL
 wait 60

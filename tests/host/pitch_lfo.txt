@@ -15,6 +15,7 @@ expect base41 87
 tap GLO
 spin SELECT 1
 spin K3 3
+tap GLO
 wait 1700
 expect base43 90
 # play mode, a held A3 with the vibrato on it

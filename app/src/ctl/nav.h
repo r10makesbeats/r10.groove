@@ -27,7 +27,8 @@
  *                tapped again it is cancelled
  *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
- *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; others: NO PRESETS
+ *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; back past the first:
+ *                ENGINE..., the ENGINE list. Other tracks: the ENGINE list (browse, then confirm: below)
  *   SEL + SAVE   a KIT track: save the kit as a user preset (NM_NAME; others: NO PRESETS): K1 the letter's place, K2 the
  *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode
  *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
@@ -45,8 +46,10 @@
  *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL, KEYS PIANO / SCALE:
  *                SCALE plays the project's scale in order on a melodic track's white keys), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
- *                LIMITER. A list of more than 3 choices (an insert's TYPE and the track's ENGINE, grouped) shows as a
- *                picklist while turned */
+ *                LIMITER. A list of more than 3 choices shows as a picklist while turned (NAV_PICK_MS after the last
+ *                detent). The big changes, the track's ENGINE and an insert's TYPE (grouped), browse, then confirm
+ *                (nav_t.br): a turn moves the list's cursor only; SEL, the page's button or a white key confirms;
+ *                another knob, another button or NAV_BROWSE_MS untouched cancels (nothing changed) */
 #pragma once
 #include <stdint.h>
 #include "../core/core.h"
@@ -100,7 +103,11 @@ typedef struct {                      /* a picklist on screen while a choice of 
     char title[8];
     char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
     uint8_t n, sel;                   /* rows shown (0: no list), the chosen one */
+    char hint[14];                    /* a browse: how to confirm (else empty) */
 } nav_pick_t;
+enum { NB_NONE, NB_ENGINE, NB_TYPE }; /* nav_t.br: a browse-then-confirm list open */
+#define NAV_PICK_MS 1500u             /* a live picklist stays up this long after the last detent */
+#define NAV_BROWSE_MS 4000u           /* a browse untouched this long: cancelled */
 
 typedef struct {
     core_t *c;
@@ -154,10 +161,19 @@ typedef struct {
     uint8_t sfx_used;                 /* a span or a turn used the held steps (their release is no tap) */
     uint8_t sfx_first;                /* the step held first (a span's start) */
     uint32_t ms, fx_down_ms;          /* nav_time's clock; when FX went down */
-    uint8_t pick_left;                /* frames the picklist stays up */
+    uint8_t pick_on;                  /* the picklist is up (since pick_ms: nav_time's clock, not frames: the
+                                       * app polls the input between frames too) */
+    uint32_t pick_ms;
     uint8_t pick_grouped;             /* NAV_PICK_*: an insert's TYPE or the ENGINE (grouped), else plain */
     int16_t pick_val;
     const param_def_t *pick_def;
+    /* browse, then confirm (NB_*): the ENGINE or an insert's TYPE under a cursor, nothing changed until confirmed */
+    uint8_t br, br_enc;               /* NB_*; the knob that moves the cursor */
+    uint8_t br_track, br_slot;        /* the track (GROOVE_TRACKS: the master), the insert slot */
+    int16_t br_pos;                   /* the cursor: a place in the grouped list */
+    uint32_t br_ms;                   /* its last touch */
+    uint8_t turn_enc;                 /* the knob turning now (a browse remembers it) */
+    uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 
 #define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer */

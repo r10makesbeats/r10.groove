@@ -42,6 +42,6 @@ site = "https://r10makesbeats.github.io/r10.groove/"
 licence = "GPL-3.0-only"
 credits = "Built on fm1-base and felucca-bsp (MPL-2.0)."
 author = "r10makesbeats"
-description = "An open-source hip-hop groovebox firmware: 8 tracks of drum kits, modelled bass, keys, strings and brass, synths and MIDI, with p-locks, swing, ratchets, chords and punch-in FX."
+description = "An open-source hip-hop groovebox firmware: 12 tracks and 64 patterns with p-locks, swing, ratchets, chords and arps; 16 engines (drum kits of up to 22 sounds, modelled bass, keys, strings, brass, flutes and choir, synths, organ, mallets, textures and MIDI out); 16 insert types, sends and a master chain; 32 punch-in FX with a step-FX lane; stems and MIDI export."
 tags = ["groovebox", "drum-machine", "sequencer", "synth"]
 screenshot = "docs/img/screen-playing.png"   # for firmware hubs (tests/host/boot_play.txt playing.png)

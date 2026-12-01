@@ -969,6 +969,8 @@ static void grv_page_pick(const nav_pick_t *p)
 {
     int32_t i;
     grv_title("PICK", p->title, 0, 0);
+    if (p->hint[0])                   /* a browse: how to confirm (nothing changes before) */
+        grv_text(230 - text_w(&FONT_XS, p->hint), 32, &FONT_XS, p->hint, GC(GLOW));
     for (i = 0; i < (int32_t)p->n; i++) {
         int32_t y = 46 + i * 14;
         if (p->group[i][0])

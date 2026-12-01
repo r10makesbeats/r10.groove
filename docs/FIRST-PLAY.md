@@ -83,7 +83,7 @@ the sound is doing right now:
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
-| ![GLO](img/page-glo.png) | **GLO:** the 8-track mixer (a red lamp while a track sounds), the scale, the master chain |
+| ![GLO](img/page-glo.png) | **GLO:** the mixer, 8 strips of the 12 (1-8, or 5-12 when a track past 8 is selected; a red lamp while a track sounds), the scale, the master chain |
 | ![EDIT](img/page-edit.png) | **EDIT:** the step on a time line: its hits (ratchets, their ramp), length and nudge |
 | ![ARP](img/page-arp.png) | **ARP:** the live chord on the keyboard with its names, and the arp's notes in the order they play |
 
@@ -159,8 +159,9 @@ one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds th
 
 ## Inserts
 
-FX page, bank 1 (and 3 for INSERT 2): K1 picks the slot's TYPE from a grouped list, the other knobs and the next bank
-are its values. Besides SAT CLIP CRUSH (DRIVE), COMP DUCK (DYNAMICS), EQ3 DJ FILTER (TONE), CHORUS (MOTION), TAPE
+FX page, bank 1 (and 3 for INSERT 2): K1 picks the slot's TYPE from a grouped list (browse, then confirm with FX, SEL
+or a white key, like the engine list below; the master's slots on GLO confirm with GLO), the other knobs and the next
+bank are its values. Besides SAT CLIP CRUSH (DRIVE), COMP DUCK (DYNAMICS), EQ3 DJ FILTER (TONE), CHORUS (MOTION), TAPE
 VINYL (LO-FI), six more:
 
 - **FUZZ / FOLD** (DRIVE): MODE FUZZ (up to 48 dB), RECTFY (the octave up: SHAPE half .. full wave) or FOLD (a
@@ -239,8 +240,9 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (8 factory kits, then your own); each
-  detent loads one. Presets are kits only: on any other track it says NO PRESETS (KITS ONLY). A new track or engine
-  starts from the engine's own sound; shape it on SEL, ENV and LFO, and the project keeps it.
+  detent loads one (back past the first one: ENGINE..., see More engines). Presets are kits only (0.2.3: the sound
+  presets are gone): on any other track SEL + PRESETS is the engine picker and SEL + SAVE says NO PRESETS. A new
+  track or engine starts from the engine's own sound; shape it on SEL, ENV and LFO, and the project keeps it.
 - **SEL + SAVE** on a KIT track: name and save the kit as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot (10 of them); SAVE stores it. Kits saved under 0.2.2 or older come along at the first start; sound presets saved
   there do not (a sound in a saved project stays: the project keeps every track's values).
@@ -280,9 +282,14 @@ slot) too; the stems come from the command line.
 
 ## More engines
 
-GLO's TRACK bank, K3 ENGINE: turn it for a grouped list (DRUMS: KIT; BASS: BASS, SUB; KEYS: KEYS, ORGAN, MALLETS;
-SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS, ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). The track takes the engine's defaults, a starting point to
-shape on SEL, ENV and LFO.
+**Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's TRACK bank, K3 ENGINE). A grouped
+list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS,
+ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
+let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn
+another knob, press another button or wait 4 s to **cancel**. On a KIT track SEL + PRESETS browses the kits: turn back
+past the first kit to **ENGINE...** for the same list. The track takes the engine's defaults, a starting point to
+shape on SEL, ENV and LFO; its LFO destinations and p-locks follow by name where the new engine has them. A third
+KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.

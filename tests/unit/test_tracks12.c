@@ -134,6 +134,7 @@ static void kit22(void)
     N.page = PAGE_GLO, N.bank[PAGE_GLO] = NAV_GLO_TRACK;
     for (i = 0; i < 20u; i++)
         nav_turn(&N, EN_K3, -1);      /* (ENGINE: KIT is the list's first) */
+    tapb(B_GLO);                      /* (the confirm) */
     CHECK(F_prj.trk[5].engine != ENG_KIT && !strcmp(N.msg[0], "KIT SLOTS FULL"));
     N.track = 0;
     N.page = PAGE_SOUND;

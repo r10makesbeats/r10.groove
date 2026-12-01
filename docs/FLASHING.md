@@ -1,15 +1,35 @@
-# Flashing r10.groove 0.2.2 (macOS)
+# Flashing r10.groove 0.2.3 (macOS)
 
-The package is `dist/r10.groove-0.2.2.fwsc` (772,455 bytes; SHA-256
-`276c254d101ebffde402b7f4a50bca5f5e09c4424e854896138c0e8e9b244bd8`). Build it again with
-`./build.sh --release 0.2.2` and copy `app/build/r10.groove-0.2.2.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000202` after the install.
+The package is `dist/r10.groove-0.2.3.fwsc` (772,455 bytes; SHA-256
+`eedc29538f7ee77406ac86260b6e5bea0867fc6c71e556abea80d8ce21b76549`). Build it again with
+`./build.sh --release 0.2.3` and copy `app/build/r10.groove-0.2.3.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000203` after the install.
+
+New since 0.2.1 (0.2.2, then 0.2.3):
+
+- 0.2.2 (d266d62): LP / HP FILTER (a DJ's filter), HALF / DOUBLE TIME on 8ths from the beat, VOWEL by hand; the
+  step-FX lane editor (FX layer + SEQ: step-entering punch-ins); KEYS SCALE (GLO PERFORM K4).
+- Room for the expansion (1d199dc): packed SRAM, trimmed fonts, a 240 x 120 canvas, idle inserts cost nothing. **The
+  sound presets are gone** (factory and user): a new track or engine starts from the engine's own sound, and SEL +
+  SAVE on a melodic track says NO PRESETS. Kit presets stay, and the user kits saved under 0.2.2 or older are
+  carried over.
+- 12 tracks, 64 patterns, a 22-sound kit (fc507b3): tracks 9-12 (ORGAN, MALLETS, TEXTURE, MIDI on 12), patterns
+  A1-D16 (PRESETS), HOME + OCT- the SOLO page, a KIT's SIZE 22 (SEL's third bank: both kit slots; HOME + OCT+ again
+  its sounds 12-22).
+- This one: the picklists stay up 1.5 s after the last detent (they vanished in under 0.2 s before), and **browse,
+  then confirm** for the big changes: the ENGINE (GLO TRACK K3, or SEL + PRESETS on the track itself; on a KIT track
+  turn back past the first kit to ENGINE...) and an insert's TYPE only move a cursor until SEL, the page's button or
+  a white key confirms (another knob, another button or 4 s untouched cancels). docs/FIRST-PLAY.md § More engines.
+
+**Projects migrate:** a project saved under 0.2.2 or older loads (version 10 now) with tracks 9-12 added empty and
+patterns 17-64 empty; the flash layout is unchanged, so projects, kits and settings stay. Sound presets saved under
+0.2.2 are not carried over (a sound inside a saved project stays). Everything below about 0.2.2 and 0.2.1 still holds.
 
 0.2.2 is 0.2.1 with: SWEEP LP / HP as LP / HP FILTER (CUTOFF RESO DRIVE MIX, a DJ's filter), HALF TIME and DOUBLE
 TIME on 8ths from the beat (no SIZE), VOWEL by hand (VOWEL RESO SHIFT MIX); step-entering punch-ins (FX layer +
 SEQ: the step-FX lane editor); KEYS SCALE (GLO PERFORM K4: the white keys play the scale in order). Projects move to
 version 9 and patterns to version 4 (those five punch-ins' values start at their defaults; recorded entries are
-carried over). Everything below about 0.2.1 still holds.
+carried over).
 
 0.2.1 is 0.2.0 with the CPU meter and governor calibrated on 0.2.0's device bench (every engine, every drum model,
 all 32 punch-ins, every insert: no placeholder costs left). New since 0.1.7:
@@ -73,7 +93,7 @@ tools/flash_web.sh
 ```
 
 1. It builds the installer page for the newest `dist/r10.groove-*.fwsc` into `build/site/` (or give it a package:
-   `tools/flash_web.sh dist/r10.groove-0.2.2.fwsc`).
+   `tools/flash_web.sh dist/r10.groove-0.2.3.fwsc`).
 2. It serves the page on this computer only (`http://127.0.0.1:8765/install/`, or the next free port) and opens
    it in Chrome.
 3. Plug the FM-1 in by USB and press Install. Allow MIDI when the browser asks.
@@ -87,7 +107,7 @@ page goes on <https://r10makesbeats.github.io/r10.groove/install/>.
 
 ```sh
 cd "r10.groove"
-~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.2.2.fwsc
+~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.2.3.fwsc
 ```
 
 It finds the FM-1 by itself (`--port NAME` picks one), asks before it writes (`--yes` skips the question), installs,

@@ -4,8 +4,8 @@
  * characters, every value inside its parameter's range; every sound of every kit plays non-silent, finite and
  * bounded, and dies away; a user bank browses after the factory kits and round-trips a kit, a bad bank or a bad value
  * can't reach a voice; no other engine has presets or a bank. The panel: on a KIT track SEL + PRESETS browses the
- * kits and SEL + SAVE names one; on a melodic track both say NO PRESETS (KITS ONLY) and change nothing; HOME + SAVE
- * opens the project picker. */
+ * kits and SEL + SAVE names one; on a melodic track SEL + SAVE says NO PRESETS (KITS ONLY), SEL + PRESETS opens the
+ * ENGINE list (test_nav); HOME + SAVE opens the project picker. */
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
@@ -157,17 +157,18 @@ static void test_preset_nav(void)
     nav_init(&N, &F_core);
     preset_bank_init(&UB, ENG_KIT);
     N.user = ub_fn;
-    /* a melodic track: SEL + PRESETS and SEL + SAVE say so, nothing changes */
+    /* a melodic track: SEL + PRESETS opens the ENGINE list (nothing changes before a confirm: SAVE cancels it), SEL +
+     * SAVE says NO PRESETS */
     t = track_of(ENG_BASS);
     nav_turn(&N, EN_ALGO, (int32_t)t);
     CHECK(N.track == t && t != 0u && !N.dirty);
     was = project_base(&F_prj, t, 0, PID_ENGINE);
     press(B_SEL);
     nav_turn(&N, EN_PRESET, 1);
-    CHECK(N.msg_new && !strcmp(N.msg[0], "NO PRESETS") && !strcmp(N.msg[1], "KITS ONLY"));
+    CHECK(N.br == NB_ENGINE && !N.msg_new && F_prj.trk[t].engine == ENG_BASS);
     CHECK(N.preset_idx[t] == 0xFFu && !N.preset_name[t][0] && !N.dirty && project_base(&F_prj, t, 0, PID_ENGINE) == was);
-    N.msg_new = 0;
     tapb(B_SAVE);
+    CHECK(!N.br && F_prj.trk[t].engine == ENG_BASS);
     release(B_SEL);
     CHECK(N.mode == NM_NONE && N.want == NW_NONE && !N.want_save && N.msg_new && !strcmp(N.msg[1], "KITS ONLY"));
     CHECK(F_core.pat_cur == 0u);       /* (PRESETS picked no pattern) */
@@ -181,8 +182,10 @@ static void test_preset_nav(void)
     CHECK(N.msg_new && !strcmp(N.msg[1], "BOOM") && N.dirty);
     nav_turn(&N, EN_PRESET, 1);
     CHECK(N.preset_idx[0] == 1u && project_base(&F_prj, 0, 2, KP_MODEL) == DRUM_SNAP);   /* DUSTY's snap */
-    nav_turn(&N, EN_PRESET, -5);
+    nav_turn(&N, EN_PRESET, -1);
     CHECK(N.preset_idx[0] == 0u);
+    nav_turn(&N, EN_PRESET, -5);       /* back past the first kit: ENGINE..., the ENGINE list (the kit stays) */
+    CHECK(N.preset_idx[0] == 0u && N.br == NB_ENGINE && F_prj.trk[0].engine == ENG_KIT);
     CHECK(F_core.pat_cur == 0u);
     /* SEL + SAVE: name it; K2 changes the letter at K1's place; SAVE stores it */
     tapb(B_SAVE);

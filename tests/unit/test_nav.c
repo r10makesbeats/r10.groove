@@ -49,6 +49,91 @@ static void hold_fx(uint32_t for_ms)
     nav_frame(&N);
     release(B_FX);
 }
+/* browse, then confirm: the ENGINE (GLO's K3, SEL + PRESETS, a KIT's ENGINE... entry) and an insert's TYPE (the
+ * track's, the master's): a turn moves the cursor only; SEL, the page's button or a white key confirms; another knob,
+ * another button or 4 s untouched cancels */
+static void test_nav_browse(void)
+{
+    nav_pick_t pk;
+    uint32_t was;
+    fx_reset();
+    nav_init(&N, &F_core);
+    N.stepmode = 0;
+    nav_time(&N, ms += 10);
+    /* SEL + PRESETS on track 2 (BASS): the ENGINE list, the cursor on SUB; SEL let go: it stays open */
+    nav_turn(&N, EN_ALGO, 1);
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, 1);
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_ENGINE && pk.n && streq(pk.item[pk.sel], "SUB") && streq(pk.title, "ENGINE"));
+    CHECK(F_prj.trk[1].engine == ENG_BASS && !N.msg_new);   /* (no NO PRESETS any more) */
+    release(B_SEL);
+    nav_turn(&N, EN_PRESET, 2);       /* (its knob moves it on, SEL up: no pattern pick) */
+    CHECK(N.br == NB_ENGINE && F_core.pat_cur == 0u && F_prj.trk[1].engine == ENG_BASS);
+    was = N.bank[PAGE_SOUND];
+    tapb(B_SEL);                      /* SEL confirms: ORGAN (its press steps no bank) */
+    CHECK(!N.br && F_prj.trk[1].engine == ENG_ORGAN && N.bank[PAGE_SOUND] == was && streq(N.msg[1], "ORGAN"));
+    /* cancel: another knob (it turns), another button (it does its own), 4 s untouched */
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, -1);
+    release(B_SEL);
+    nav_turn(&N, EN_SELECT, 1);
+    CHECK(!N.br && F_prj.trk[1].engine == ENG_ORGAN && N.bank[PAGE_SOUND] == was + 1u);
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, -1);
+    release(B_SEL);
+    tapb(B_ENV);
+    CHECK(!N.br && F_prj.trk[1].engine == ENG_ORGAN && N.page == PAGE_ENV);
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, -1);
+    release(B_SEL);
+    nav_time(&N, ms += 3900);
+    nav_frame(&N);
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_ENGINE && pk.n && streq(pk.item[pk.sel], "KEYS"));   /* (past the 1.5 s of a live list) */
+    nav_time(&N, ms += 200);
+    nav_frame(&N);
+    nav_pick(&N, &pk);
+    CHECK(!N.br && !pk.n && F_prj.trk[1].engine == ENG_ORGAN);
+    /* the KIT track: SEL + PRESETS browses the kits; back past the first: ENGINE..., the list at KIT */
+    nav_turn(&N, EN_ALGO, -1);
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, 1);
+    CHECK(N.preset_idx[0] == 0u && !N.br);
+    nav_turn(&N, EN_PRESET, -1);
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_ENGINE && streq(pk.item[pk.sel], "KIT") && N.preset_idx[0] == 0u);
+    nav_turn(&N, EN_PRESET, 1);       /* BASS under the cursor */
+    release(B_SEL);
+    CHECK(F_prj.trk[0].engine == ENG_KIT);
+    tapk(W[0]);                       /* (play mode: a white key confirms, no note) */
+    CHECK(!N.br && F_prj.trk[0].engine == ENG_BASS && !N.keys);
+    /* an insert's TYPE on the FX page (track 2): CRUSH under the cursor; FX confirms (no punch-in layer, no bank) */
+    nav_turn(&N, EN_ALGO, 1);
+    N.page = PAGE_FX, N.bank[PAGE_FX] = 0;
+    was = (uint32_t)project_base(&F_prj, 1, 0, PID_INS1);
+    nav_turn(&N, EN_K1, (int32_t)nav_fx_order(FX_CRUSH) - (int32_t)nav_fx_order(was));
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_TYPE && streq(pk.item[pk.sel], "CRUSH") && project_base(&F_prj, 1, 0, PID_INS1) == (int)was);
+    press(B_FX);
+    CHECK(!N.fx_held && !nav_pin_layer(&N) && project_base(&F_prj, 1, 0, PID_INS1) == FX_CRUSH);
+    nav_time(&N, ms += 2500);         /* (held long: still no latch, its release does nothing) */
+    nav_frame(&N);
+    release(B_FX);
+    CHECK(!N.fx_latched && N.page == PAGE_FX && N.bank[PAGE_FX] == 0u);
+    /* the master's TYPE (GLO's M INS 1): GLO confirms */
+    N.page = PAGE_GLO, N.bank[PAGE_GLO] = NAV_GLO_MASTER0;
+    was = (uint32_t)F_prj.fx.mins[0][0];
+    nav_turn(&N, EN_K1, 1);
+    CHECK(N.br == NB_TYPE && (uint32_t)F_prj.fx.mins[0][0] == was);
+    tapb(B_GLO);
+    CHECK(!N.br && (uint32_t)F_prj.fx.mins[0][0] == nav_fx_at(nav_fx_order(was) + 1u)
+          && N.bank[PAGE_GLO] == NAV_GLO_MASTER0);
+    nav_turn(&N, EN_K1, -1);          /* (back as it was) */
+    tapb(B_GLO);
+    CHECK((uint32_t)F_prj.fx.mins[0][0] == was);
+}
+
 static void test_nav_punch(void)
 {
     nav_cell_t c[4];
@@ -374,24 +459,28 @@ void test_nav(void)
     nav_turn(&N, EN_ALGO, 4);
     CHECK(N.track == 4u && F_core.sel_track == 4u);
     nav_turn(&N, EN_K3, 3);                            /* the grouped list's order: FM2 -> WAVETABLE -> STRINGS ->
-                                                        * ENSEMBLE */
-    CHECK(F_prj.trk[4].engine == ENG_ENSEMBLE);
+                                                        * ENSEMBLE, under the cursor only (browse, then confirm) */
+    CHECK(F_prj.trk[4].engine == ENG_FM2 && N.br == NB_ENGINE);
     {
         nav_pick_t pk;
         uint32_t i, heads = 0;
         nav_pick(&N, &pk);
-        CHECK(pk.n == NAV_PICK_ROWS && !strcmp(pk.item[pk.sel], "ENSEMBLE"));
+        CHECK(pk.n == NAV_PICK_ROWS && !strcmp(pk.item[pk.sel], "ENSEMBLE") && streq(pk.hint, "SEL/KEY = OK"));
         for (i = 0; i < pk.n; i++)
             heads += pk.group[i][0] != 0;
         CHECK(heads >= 2u);                            /* (SYNTH, ORCH: headings over their engines) */
     }
     nav_turn(&N, EN_K3, -5);                           /* ENSEMBLE -> STRINGS WAVETABLE FM2 VA MALLETS */
-    CHECK(F_prj.trk[4].engine == ENG_MALLETS);
+    CHECK(F_prj.trk[4].engine == ENG_FM2);
+    tapb(B_GLO);                                       /* the page's button confirms (its bank stays) */
+    CHECK(F_prj.trk[4].engine == ENG_MALLETS && !N.br && N.page == PAGE_GLO && N.bank[PAGE_GLO] == NAV_GLO_TRACK);
     nav_turn(&N, EN_K3, -15);                          /* -> KIT (the list's first) */
-    CHECK(F_prj.trk[4].engine == ENG_KIT);
+    tapk(W[5]);                                        /* a white key confirms (no trig) */
+    CHECK(F_prj.trk[4].engine == ENG_KIT && !N.br && !(pattern_step_c(fx_pat(), nav_lane(&N), 5)->flags & SF_TRIG));
     nav_turn(&N, EN_ALGO, 1);
     nav_turn(&N, EN_K3, -12);
-    CHECK(F_prj.trk[5].engine == ENG_STRINGS && N.msg_new);   /* (refused: it stays) */
+    tapb(B_GLO);
+    CHECK(F_prj.trk[5].engine == ENG_STRINGS && streq(N.msg[0], "KIT SLOTS FULL"));   /* (refused: it stays) */
 
     /* play mode on a melodic track: notes on the keys, in key */
     nav_turn(&N, EN_ALGO, -3);                         /* track 3 (KEYS) */
@@ -451,7 +540,17 @@ void test_nav(void)
     {
         nav_pick_t pk;
         nav_pick(&N, &pk);
-        CHECK(pk.n == 4u && pk.sel == 3u && streq(pk.item[3], "1/4") && streq(pk.title, "QUANT"));
+        CHECK(pk.n == 4u && pk.sel == 3u && streq(pk.item[3], "1/4") && streq(pk.title, "QUANT") && !pk.hint[0]);
+        /* a live list stays up NAV_PICK_MS by the clock, however often the input is polled between frames */
+        nav_time(&N, ms += 1000);
+        for (i = 0; i < 300u; i++)
+            nav_frame(&N);
+        nav_pick(&N, &pk);
+        CHECK(pk.n == 4u);
+        nav_time(&N, ms += 600);
+        nav_frame(&N);
+        nav_pick(&N, &pk);
+        CHECK(pk.n == 0u);
     }
     CHECK(F_prj.quant == QG_4 && F_prj.rec.qstr == 60u && F_prj.rec.count_in == CI_2BARS);
     tapb(B_GLO);
@@ -477,4 +576,5 @@ void test_nav(void)
         CHECK(kit_trigs(fx_pat(), 0) == k0 && fx_pat()->nlock == nl && N.sound[0] == 0u);
     }
     test_nav_punch();
+    test_nav_browse();
 }

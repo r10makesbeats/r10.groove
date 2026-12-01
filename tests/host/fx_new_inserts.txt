@@ -9,10 +9,12 @@ expect page 3
 spin SELECT -9
 # insert 1: TRANSIENT (the grouped list's 8th), insert 2 (bank 2): SAMPLER (the last)
 spin K1 7
+tap FX
 wait 40
 expect base64 15
 spin SELECT 2
 spin K1 16
+tap FX
 wait 40
 expect base72 14
 # track 2: insert 1 GATE (13th), insert 2 PHASER (12th), its STEREO up (bank 3's third)
@@ -21,10 +23,12 @@ wait 40
 expect track 1
 spin SELECT -9
 spin K1 12
+tap FX
 wait 40
 expect base64 12
 spin SELECT 2
 spin K1 11
+tap FX
 wait 40
 expect base72 11
 spin SELECT 1
@@ -36,9 +40,11 @@ tap GLO
 wait 100
 spin SELECT 8
 spin K1 13
+tap GLO
 wait 40
 spin SELECT 2
 spin K1 4
+tap GLO
 wait 1700
 shot glo_mins_new.png
 # LFO 1 of track 1 (the kit) on TRANSIENT's ATTACK, of track 2 on GATE's DEPTH
