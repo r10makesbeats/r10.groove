@@ -184,6 +184,7 @@ void fxi_note(fxi_t *f, uint32_t note);   /* RING KEY: a note-on of the track (C
  * slot's now (0 at a neutral setting: DJ FILTER centred, SAT MIX 0, EQ3 flat; EQ3 by its bands; stereo: the stereo
  * path's). fxd_ / fxr_ / fxm_ / fxp_cost_pm: the sends', the master's, the punch-ins' sounding now */
 uint32_t fx_cost_est(uint32_t type);
+uint32_t fx_cost_est2(uint32_t type, int stereo);   /* .. on either path (the edit-time warning: core_cpu_high) */
 uint32_t fxi_cost_pm(const fxi_t *f, int stereo);
 void fxi_duck_hit(fxi_t *f, uint32_t at);          /* DUCK TRIG: a key note at frame at of the next call */
 void fxi_duck_key(fxi_t *f, const float *key);     /* DUCK FOLLOW: n frames of the key (mono) for the next call */

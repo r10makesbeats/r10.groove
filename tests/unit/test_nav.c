@@ -134,6 +134,39 @@ static void test_nav_browse(void)
     CHECK((uint32_t)F_prj.fx.mins[0][0] == was);
 }
 
+/* the edit-time CPU warning (0.2.4, core_cpu_high): an insert TYPE under the cursor that would put a core's fixed cost
+ * over CORE_FIXED_HIGH_PM shows CPU HIGH in the warning colour; it still confirms, and says so; a light one does not.
+ * (The governor's ratio is set so the line falls between the project as it is and the dear choice) */
+static void test_nav_cpu_high(void)
+{
+    nav_pick_t pk;
+    uint32_t b[2], h[2];
+    float r;
+    fx_reset();
+    nav_init(&N, &F_core);
+    N.stepmode = 0;
+    nav_time(&N, ms += 10);
+    nav_turn(&N, EN_ALGO, 1);         /* track 2 */
+    N.page = PAGE_FX, N.bank[PAGE_FX] = 0;
+    core_fixed_pm(&F_core, CORE_NONE, 0, 0, b);
+    core_fixed_pm(&F_core, 1, 0, FX_PHASER, h);
+    CHECK(h[0] > b[0] + 30u && h[1] == 0u);   /* (one core here: no second core's hooks) */
+    r = 2.0f * (float)CORE_FIXED_HIGH_PM / (float)(b[0] + h[0]);
+    F_core.gov.ratio[0] = r;
+    CHECK(!core_cpu_high(&F_core, CORE_NONE, 0, 0) && core_cpu_high(&F_core, 1, 0, FX_PHASER));
+    CHECK(!core_cpu_high(&F_core, 1, 0, FX_GATE));
+    nav_turn(&N, EN_K1, (int32_t)nav_fx_order(FX_GATE) - (int32_t)nav_fx_order(0u));
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_TYPE && !N.br_hot && !pk.warn && streq(pk.hint, "SEL/KEY = OK"));
+    nav_turn(&N, EN_K1, (int32_t)nav_fx_order(FX_PHASER) - (int32_t)nav_fx_order(FX_GATE));
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_TYPE && N.br_hot && pk.warn && streq(pk.hint, "CPU HIGH") && streq(pk.item[pk.sel], "PHASER"));
+    tapb(B_FX);                       /* still allowed: it confirms, and the message says CPU HIGH */
+    CHECK(!N.br && project_base(&F_prj, 1, 0, PID_INS1) == FX_PHASER && streq(N.msg[0], "CPU HIGH")
+          && streq(N.msg[1], "PHASER") && core_cpu_high(&F_core, CORE_NONE, 0, 0));
+    F_core.gov.ratio[0] = 1.0f;
+}
+
 static void test_nav_punch(void)
 {
     nav_cell_t c[4];
@@ -577,4 +610,5 @@ void test_nav(void)
     }
     test_nav_punch();
     test_nav_browse();
+    test_nav_cpu_high();
 }

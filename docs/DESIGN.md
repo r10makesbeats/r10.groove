@@ -623,6 +623,19 @@ and APP_OVERLOAD shed released voices. Caps unchanged (a 3- or 4-note chord stay
 `MIX_CORE_PM` went from 1000 to 850 per core, because the estimate reads low for the dearest settings (FM2 with
 feedback costs about twice its `VPOOL_COST_PM`).
 
+**The FX estimate and the edit-time warning (0.2.4).** `voice/cost_tables.h` is 0.2.3's device bench
+(`build/device_bench_0.2.3.txt`, `tools/calibrate.py`): SAT and CLIP count at their typical row (12.5 / 9.4 per mille
+mono, +10 %: 14 / 11), not their dearest (the top DRIVE: 33 / 19, which read every slot 2.7 x over: `FXI_TYPICAL`);
+COMP at 0.2.3's 9.4 (the table held 0.2.0's 7). The browse-then-confirm of an insert TYPE or a track's ENGINE (§
+Controls) weighs the choice under its cursor (`core_cpu_high`): the project's fixed cost (every non-MIDI track's post
+hook and inserts at their types' figures, a CHORUS widening what follows; the send buses if any track sends; the
+master, its bands and slots; the machine) dealt to the cores as the split would (the dearest track to the lighter
+core, the first starting with the sends and the master; one core: all of it), each at its governor's measured ratio.
+Over `CORE_FIXED_HIGH_PM` (700, ~70 %) on either core, the picklist's hint reads CPU HIGH in the warning colour
+(else SEL/KEY = OK) and the confirm's message too; the choice is still allowed. The header's CPU readout shows in the
+warning colour (steady) while the project as it is sits over that line (a flash stays the governor's: over a core
+with nothing left to shed). The load tests (probe, two cores, ratio 1): CPU MAX 59 / 58 %, DENSE BEAT 25 / 26 %.
+
 **From the target's code** (`tools/target_budget.sh`, after `./build.sh`): each hot function's loops in
 `app/build/r10.groove.dis`, counted Felucca's way (an instruction in d loops weighs 4^(d - 1), a divide 9, a call
 in a loop its callee), turned into cycles by ANALOG compiled with the same JieLi clang and flags (its count 602 =
@@ -1566,7 +1579,8 @@ panel.
   names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
   plays: a bar a note by pitch, its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
   RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are the LIVE rectangle (rows 48-129).
-- The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right); HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
+- The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right; CPU HIGH in the warning colour
+  when the choice under the cursor would put a core's fixed cost over ~70 %: § CPU budget); HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
   SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS
   (HOME + OCT+: the kit's 11 sounds as its black keys (a SIZE 22 kit: the section's, numbered 12-22 in B, TRACK n A / B
   in the title), filled voice 2 while playing, outlined voice 2 when out by a

@@ -372,6 +372,7 @@ static const param_def_t *br_def(const nav_t *n)
 static void br_close(nav_t *n)
 {
     n->br = NB_NONE;
+    n->br_hot = 0;
     n->pick_on = 0;
 }
 
@@ -385,6 +386,10 @@ static void br_turn(nav_t *n, int32_t det)
         br_close(n);
         return;
     }
+    /* the edit-time CPU warning: the choice would put a core's fixed cost (inserts, post hooks, sends, master) over
+     * ~70 % (still allowed: the hint says CPU HIGH, the confirm too) */
+    n->br_hot = (uint8_t)(br_at(n) != br_now(n)
+                          && core_cpu_high(n->c, n->br_track, n->br == NB_ENGINE ? -1 : (int32_t)n->br_slot, br_at(n)));
     pick_show(n, d, br_at(n), n->br == NB_ENGINE ? NAV_PICK_ENGINE : NAV_PICK_FX);
 }
 
@@ -406,6 +411,7 @@ static void br_confirm(nav_t *n)
     uint32_t kind = n->br, t = n->br_track, slot = n->br_slot;
     int32_t v = br_at(n), was = br_now(n);
     const param_def_t *d = br_def(n);
+    int hot = n->br_hot;
     br_close(n);
     if (v == was)
         return;
@@ -420,11 +426,11 @@ static void br_confirm(nav_t *n)
         n->sound[t] = 0;
         if (t == n->track)
             c->sel_sound = 0;
-        say(n, "ENGINE", ENG_NAMES[v]);
+        say(n, hot ? "CPU HIGH" : "ENGINE", ENG_NAMES[v]);
         return;
     }
     core_set_insert(c, t, slot, (uint32_t)v);   /* (the type's own defaults: project_set_insert) */
-    say(n, t >= GROOVE_TRACKS ? (slot ? "MASTER INS 2" : "MASTER INS 1") : slot ? "INSERT 2" : "INSERT 1",
+    say(n, hot ? "CPU HIGH" : t >= GROOVE_TRACKS ? (slot ? "MASTER INS 2" : "MASTER INS 1") : slot ? "INSERT 2" : "INSERT 1",
         d && d->labels ? d->labels[v - d->min] : "");
 }
 
@@ -2173,10 +2179,13 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
     int32_t cnt, first, i, sel;
     o->n = o->sel = 0;
     o->title[0] = o->hint[0] = 0;
+    o->warn = 0;
     if ((!n->pick_on && !n->br) || !d || n->mode)
         return;
-    if (n->br)
-        copy_txt(o->hint, "SEL/KEY = OK", sizeof o->hint);
+    if (n->br) {
+        copy_txt(o->hint, n->br_hot ? "CPU HIGH" : "SEL/KEY = OK", sizeof o->hint);
+        o->warn = n->br_hot;
+    }
     if (n->pick_grouped == NAV_PICK_DEST) {
         nav_pick_dest(n, o);
         return;

@@ -56,6 +56,7 @@ void test_theme(void)
         {TH_VOICE2, TH_MENU_TOP, 3.0, "live dots (stage, LFO phase), send bars, chord notes"},
         {TH_VOICE3, TH_MENU_TOP, 3.0, "p-lock bars, the note length, the reverb tail"},
         {TH_HOT, TH_MENU_TOP, 3.0, "a warning's outline, the limiter's ceiling"},
+        {TH_HOT, TH_MENU_TOP, 4.5, "CPU HIGH: the browse's hint, the header's CPU readout (0.2.4: the fixed cost)"},
         {TH_CAP, TH_MENU_TOP, 3.0, "white keys, node outlines, the knobs' unlit blocks"},
         /* ARP's LIVE banks: LATCH's lamp on its black chip (lit while it holds the arp), the note names, the cycle */
         {TH_LAMP_ON, 0x000000u, 3.0, "the LATCH lamp lit"},

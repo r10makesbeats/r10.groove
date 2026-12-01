@@ -318,6 +318,7 @@ static struct {
     uint32_t keys;
     uint32_t cpu_at;                     /* the CPU readout's last update (4 a second) */
     int32_t cpu, cpu2, xruns, est, hot;  /* measured % (each core), underruns, the estimate (per mille), flashing */
+    int32_t fixed_hot;                /* the project's fixed FX over CORE_FIXED_HIGH_PM on a core: the readout warns */
     uint8_t redraw_all;
 } ui;
 
@@ -973,7 +974,7 @@ static void view(screen_view_t *v)
     v->head.playing = core.seq.tp.playing;
     v->head.rec = nav.rec;
     v->head.cpu = (int16_t)(ui.cpu2 > ui.cpu ? ui.cpu2 : ui.cpu);
-    v->head.warn = (uint8_t)(ui.hot || ui.xruns > 0);
+    v->head.warn = (uint8_t)(ui.hot || ui.xruns > 0 || ui.fixed_hot);
     /* the message of the moment */
     if (ui.msg_until) {
         for (i = 0; i < 24u; i++) {
@@ -1058,6 +1059,7 @@ void app_frame(void)
         ui.xruns = (int32_t)plat_xruns();
         ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
         ui.hot = core.mix.over ? !ui.hot : 0;   /* over a core with nothing left to shed: it flashes */
+        ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);   /* (steady: the edit-time warning, core.h) */
     }
     if (grv_bench.active) {              /* the bench's progress, on the screen while it runs */
         uint32_t k = 0;
@@ -1502,6 +1504,10 @@ int app_expect(const char *what, int *got)
         *got = (int)(core.mix.out_peak * 100.0f + 0.5f);
     else if (!strcmp(what, "browse"))        /* a browse-then-confirm list open: nav's NB_* (1 ENGINE, 2 TYPE) */
         *got = nav.br;
+    else if (!strcmp(what, "brhot"))         /* the browse's choice under the cursor is CPU HIGH */
+        *got = nav.br_hot;
+    else if (!strcmp(what, "cpuhigh"))       /* the project's fixed FX over CORE_FIXED_HIGH_PM on a core (the header) */
+        *got = core_cpu_high(&core, CORE_NONE, 0, 0);
     else if (!strcmp(what, "engine"))        /* the selected track's engine id */
         *got = prj.trk[nav.track].engine;
     else if (!strcmp(what, "pick")) {        /* rows of the picklist on screen (0: none) */

@@ -103,7 +103,9 @@ typedef struct {                      /* a picklist on screen while a choice of 
     char title[8];
     char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
     uint8_t n, sel;                   /* rows shown (0: no list), the chosen one */
-    char hint[14];                    /* a browse: how to confirm (else empty) */
+    char hint[14];                    /* a browse: how to confirm (else empty), or CPU HIGH */
+    uint8_t warn;                     /* the hint in the warning colour: the choice under the cursor would put a core's
+                                       * fixed cost over CORE_FIXED_HIGH_PM (still allowed) */
 } nav_pick_t;
 enum { NB_NONE, NB_ENGINE, NB_TYPE }; /* nav_t.br: a browse-then-confirm list open */
 #define NAV_PICK_MS 1500u             /* a live picklist stays up this long after the last detent */
@@ -170,6 +172,7 @@ typedef struct {
     /* browse, then confirm (NB_*): the ENGINE or an insert's TYPE under a cursor, nothing changed until confirmed */
     uint8_t br, br_enc;               /* NB_*; the knob that moves the cursor */
     uint8_t br_track, br_slot;        /* the track (GROOVE_TRACKS: the master), the insert slot */
+    uint8_t br_hot;                   /* the choice under the cursor: CPU HIGH (core_cpu_high) */
     int16_t br_pos;                   /* the cursor: a place in the grouped list */
     uint32_t br_ms;                   /* its last touch */
     uint8_t turn_enc;                 /* the knob turning now (a browse remembers it) */

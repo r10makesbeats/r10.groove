@@ -36,6 +36,7 @@ FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE",
 # PHASER and SAMPLER are chains of recursive filters (each stage waits on the last), which the host runs dear: the
 # device ran EQ3's and DJ FILTER's at 0.4-0.55 x their host figure (0.1.8), so theirs take x HOST_FXI_CHAIN_X (still
 # about 2 x what that ratio says). PHASER's row is its 12 stages: fx_insert.c scales it by (stages + 6) / 18
+FXI_TYPICAL = ("SAT", "CLIP")       # the inserts counted at their typical row (above, the mapping's note)
 HOST_FXI_X = 2.5
 HOST_FXI_CHAIN_X = 1.0
 HOST_FXI = {"PHASER": (18.82, 21.54), "GATE": (1.57, 2.07), "FUZZ": (3.62, 7.25), "SAMPLER": (3.07, 4.98),
@@ -198,7 +199,9 @@ def tables(c):
     # less the same at 44 kHz, x 4 / 3 (the v4 row holds a quarter of it); the engines' median
     t["VPOOL_SET_PM"] = [0] + [c.up(max(0.0, statistics.median(extra[r]) * 4.0 / 3.0) if extra[r] else 0.0)
                                for r in (22, 11)]
-    # the inserts: each type's dearer of its typical and dearest rows; EQ3 by its bands on (the three-band row / 3)
+    # the inserts: each type's dearer of its typical and dearest rows; EQ3 by its bands on (the three-band row / 3).
+    # SAT and CLIP by their typical row alone (0.2.4): their dearest is the top DRIVE (the anti-aliasing's crossings
+    # a call each), 2-2.7 x the typical, which made a project's estimate read their every slot at its worst
     ins = [[0] * len(FX), [0] * len(FX)]
     for i, f in enumerate(FX[1:], 1):
         if f in HOST_FXI and not any(f"fx {f} {k} {p}" in c.rows for k in ("typ", "max") for p in ("mono", "st")):
@@ -208,7 +211,8 @@ def tables(c):
             c.fxi_placeholders.append(f)
             continue
         for s, path in enumerate(("mono", "st")):
-            ins[s][i] = c.up(max(c.get(f"fx {f} typ {path}"), c.get(f"fx {f} max {path}")))
+            typ = c.get(f"fx {f} typ {path}")
+            ins[s][i] = c.up(typ if f in FXI_TYPICAL else max(typ, c.get(f"fx {f} max {path}")))
     t["FXI_COST_PM"] = ins
     t["FXI_EQ_BAND_PM"] = [c.up(c.get("fx EQ3 max mono") / 3.0), c.up(c.get("fx EQ3 max st") / 3.0)]
     pin = []

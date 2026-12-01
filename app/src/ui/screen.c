@@ -970,7 +970,7 @@ static void grv_page_pick(const nav_pick_t *p)
     int32_t i;
     grv_title("PICK", p->title, 0, 0);
     if (p->hint[0])                   /* a browse: how to confirm (nothing changes before) */
-        grv_text(230 - text_w(&FONT_XS, p->hint), 32, &FONT_XS, p->hint, GC(GLOW));
+        grv_text(230 - text_w(&FONT_XS, p->hint), 32, &FONT_XS, p->hint, p->warn ? GC(HOT) : GC(GLOW));
     for (i = 0; i < (int32_t)p->n; i++) {
         int32_t y = 46 + i * 14;
         if (p->group[i][0])
@@ -1298,7 +1298,8 @@ static int grv_same(const char *a, const char *b)
 static int grv_warning(const char *a, const char *b)
 {
     static const char *const W[] = {"STOP FIRST", "SAFE START", "MEMORY FULL", "LOCKS FULL", "BAD PROJECT",
-                                    "OLD PROJECT", "KIT SLOTS FULL", "NO LOCK", "TOO BIG", "EXT CLOCK", "NO PRESETS"};
+                                    "OLD PROJECT", "KIT SLOTS FULL", "NO LOCK", "TOO BIG", "EXT CLOCK", "NO PRESETS",
+                                    "CPU HIGH"};
     uint32_t i;
     for (i = 0; i < sizeof W / sizeof W[0]; i++)
         if (grv_same(W[i], a))

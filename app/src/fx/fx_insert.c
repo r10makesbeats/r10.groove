@@ -2156,6 +2156,7 @@ static const uint8_t COST_PM[2][FX_INSERT_COUNT] = CT_FXI_COST_PM;   /* mono, st
                                                                       * the on-device bench, tools/calibrate.py) */
 static const uint8_t EQ_BAND_PM[2] = CT_FXI_EQ_BAND_PM;   /* EQ3 a band on, mono / stereo */
 uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0][type] : 0u; }
+uint32_t fx_cost_est2(uint32_t type, int stereo) { return type < FX_INSERT_COUNT ? COST_PM[stereo ? 1 : 0][type] : 0u; }
 uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
 {
     const fxi_state_t *s = ST(f);

@@ -162,6 +162,15 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
 /* -1: no kit slot left. A new engine (or an insert's new type, core_set_insert) remaps the track's LFO DESTs and its
  * locks by name (core.c remap_id; docs/DESIGN.md § Per-track voice chain); UNDO's snapshot goes when locks moved */
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);
+/* The edit-time CPU warning (docs/DESIGN.md § CPU budget): the fixed cost of the project's FX (every sounding track's
+ * post hook and inserts at their types' figures, the send buses if any track sends, the master chain and its slots,
+ * the machine) dealt to the cores as the split would (the dearest track to the lighter core, the first starting with
+ * the sends and the master), each at its governor's measured ratio, into pm[2] (per mille; one core: pm[1] 0). With a
+ * change in view: track t's insert slot (0, 1; t GROOVE_TRACKS: the master's) at type value, or (slot -1) track t's
+ * engine at value; t CORE_NONE: as it is. core_cpu_high: either core over CORE_FIXED_HIGH_PM */
+#define CORE_FIXED_HIGH_PM 700u
+void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uint32_t pm[2]);
+int core_cpu_high(const core_t *c, uint32_t t, int32_t slot, int32_t value);
 int core_set_kit_size(core_t *c, uint32_t track, uint32_t sounds);   /* a KIT's SIZE 11 / 22; -1 KIT SLOTS FULL */
 /* the LFO destinations (DEST) a track offers now: the parameters its engine, inserts and (a KIT) its sound have, in
  * the picklist's order (TRACK's PITCH FINE RATE GRIT first, then ENGINE .. MIXER, a KIT's DRUM and KIT); grouped by

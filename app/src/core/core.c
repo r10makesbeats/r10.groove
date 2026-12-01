@@ -834,6 +834,68 @@ static int core_split(core_t *c)
     return 1;
 }
 
+/* the edit-time CPU warning (core.h): a track's fixed FX at its types' figures (a CHORUS widens what follows; a post
+ * hook makes the whole track stereo) */
+static uint32_t fixed_track(const core_t *c, uint32_t t, int32_t slot, int32_t value, uint32_t *sends)
+{
+    const project_t *P = c->prj;
+    uint32_t eng = slot < 0 && (uint32_t)value < ENG_COUNT ? (uint32_t)value : P->trk[t].engine, s, pm = 0, st;
+    const engine_post_t *pe = engine_post(eng);
+    if (eng == ENG_MIDI)              /* (no audio: its slots never wake) */
+        return 0;
+    st = pe != 0;
+    pm += pe ? pe->pm : 0u;
+    for (s = 0; s < 2u; s++) {
+        int32_t ty = slot == (int32_t)s ? value : project_base(P, t, 0, s ? PID_INS2 : PID_INS1);
+        if (ty <= 0 || ty >= (int32_t)FX_INSERT_COUNT)
+            continue;
+        pm += fx_cost_est2((uint32_t)ty, (int)st);
+        st |= ty == FX_CHORUS;
+    }
+    if (project_base(P, t, 0, PID_SEND_A) > 0 || project_base(P, t, 0, PID_SEND_B) > 0)
+        *sends = 1;
+    return pm;
+}
+
+void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uint32_t pm[2])
+{
+    const project_t *P = c->prj;
+    uint32_t cost[GROOVE_TRACKS], load[2], done = 0, sends = 0, i, s;
+    int two = c->hk.cpu2_on && c->hk.cpu2_on();
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        cost[i] = fixed_track(c, i, i == t ? slot : 0x7F, value, &sends);
+    load[0] = MIX_BASE_PM + CT_FXM_BASE_PM + CT_FXM_BAND_PM * (uint32_t)((P->fx.mst[MST_LOW] != 0)
+                                                                        + (P->fx.mst[MST_MID] != 0) + (P->fx.mst[MST_HIGH] != 0));
+    for (s = 0; s < 2u; s++) {        /* the master's slots, stereo */
+        int32_t ty = t == GROOVE_TRACKS && slot == (int32_t)s ? value : P->fx.mins[s][0];
+        if (ty > 0 && ty < (int32_t)FX_INSERT_COUNT)
+            load[0] += fx_cost_est2((uint32_t)ty, 1);
+    }
+    if (sends)
+        load[0] += CT_FXD_COST_PM + CT_FXR_COST_PM;
+    load[1] = 0;
+    for (;;) {                        /* the dearest track left to the lighter core (one core: all on the first) */
+        uint32_t best = GROOVE_TRACKS, g;
+        for (i = 0; i < GROOVE_TRACKS; i++)
+            if (!(done >> i & 1u) && cost[i] && (best == GROOVE_TRACKS || cost[i] > cost[best]))
+                best = i;
+        if (best == GROOVE_TRACKS)
+            break;
+        g = two && load[1] < load[0];
+        load[g] += cost[best];
+        done |= 1u << best;
+    }
+    pm[0] = gov_scale(&c->gov, 0, load[0]);
+    pm[1] = two ? gov_scale(&c->gov, 1, load[1]) : 0u;
+}
+
+int core_cpu_high(const core_t *c, uint32_t t, int32_t slot, int32_t value)
+{
+    uint32_t pm[2];
+    core_fixed_pm(c, t, slot, value, pm);
+    return pm[0] > CORE_FIXED_HIGH_PM || pm[1] > CORE_FIXED_HIGH_PM;
+}
+
 static void core_merge(core_t *c)     /* after both groups: one bus again, for the mix */
 {
     vpool_bus_t *b = &c->mix.bus, *b2 = &c->mix.bus2;
