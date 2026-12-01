@@ -22,6 +22,9 @@
 #define CORE_NONE 0xFFu
 #define CORE_MNOTES 16u               /* a MIDI track's notes held at once that keep their own transposition */
 #define CORE_BEND_BLOCKS 2u           /* a MIDI track's pitch bend follows its LFO every this many blocks (11.6 ms) */
+/* CPU MODE (the device's setting, store/settings.h; docs/DESIGN.md § Render): POWER runs the mix's tail (core/mix.h)
+ * a block late on the second core (+5.8 ms on everything heard); LOW LAT runs it in the block, on the first */
+enum { CORE_CPU_POWER, CORE_CPU_LOWLAT };
 
 typedef struct {
     uint32_t (*lock)(void);           /* hold the render off (plat_lock); NULL in the tests */
@@ -83,6 +86,9 @@ typedef struct core {
     /* the render split (core_render): this block's frames and events, whether group 1 went to the second core */
     uint32_t blk_n, blk_ev;
     uint8_t split, rsv_s;
+    volatile uint8_t cpu_mode;        /* main loop -> render: CORE_CPU_* (core_init: LOW LAT, the export's and tests') */
+    uint8_t pmode;                    /* render: the mode this block runs in (cpu_mode read once at its start) */
+    uint8_t rsv_p[2];
     int16_t bias;                     /* the split's correction from the cores' timing, per mille of a core: + moves
                                        * work to the second (it finished first), - back (the first core waited) */
     volatile uint32_t jobs2;          /* blocks group 1 rendered on the second core */

@@ -63,7 +63,8 @@ enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE };   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
-       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS };
+       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS,
+       GV_CPU };                      /* CPU MODE: the device's setting (core.h CORE_CPU_*), not the project's */
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
 /* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
  * chords, fast arps) are played and stored, not edited here */

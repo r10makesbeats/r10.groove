@@ -59,7 +59,8 @@ typedef struct {                      /* the main box (what does not move by its
         struct { int16_t vol[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo; uint8_t sel, rsv,
                  eng[GROOVE_TRACKS]; uint16_t scale; uint8_t root, rsv2;
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
-                 uint8_t quant, qstr, cin, click, clvl, rsv3[3];   /* (REC, CLICK: project_rec_t's) */
+                 uint8_t quant, qstr, cin, click, clvl, cpu, rsv3[2];   /* (REC, CLICK: project_rec_t's; cpu: CPU
+                                                                         * MODE, the device's, core.h CORE_CPU_*) */
                  uint8_t rate[GROOVE_TRACKS];   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
                  uint16_t grit;
                  uint8_t mtm, kvel, klvl, keys; } glo;   /* PERFORM: MUTE AT, KEY VEL, LEVEL, KEYS (project_perf_t's) */
@@ -801,6 +802,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         grv_rect(12, 98, 216, 6, GC(CAP));
         if (on && w)
             grv_rect(12, 98, w, 6, GC(V2));
+        grv_kv(12, 112, "CPU MODE", m->u.glo.cpu ? "LOW LAT" : "POWER", GC(TEXT));   /* (K4: the device's) */
     } else if (b == NAV_GLO_PERF) {                   /* PERFORM: when a mute lands; the keys' velocity in -> out */
         static const char *const TN[3] = {"NOW", "NEXT BAR", "PATTERN"};
         int fixed = m->u.glo.kvel != 0u;

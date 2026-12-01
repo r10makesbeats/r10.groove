@@ -256,6 +256,7 @@ void app_init(void)
     grv_cores = plat_cpu2_set(1) == 0 ? 2u : 1u;
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
+    core.cpu_mode = (uint8_t)(set.cpu == CORE_CPU_LOWLAT ? CORE_CPU_LOWLAT : CORE_CPU_POWER);   /* (the device's) */
     core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
     r = GRV_START_FAILED ? -4 : grv_load(set.slot);
     if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): the starter project */
@@ -885,6 +886,7 @@ static void grv_view_main(screen_view_t *v)
         m->u.glo.ceil = prj.fx.mst[MST_CEIL];
         m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr, m->u.glo.cin = prj.rec.count_in;
         m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl;
+        m->u.glo.cpu = (uint8_t)(core.cpu_mode == CORE_CPU_LOWLAT);
         for (i = 0; i < GROOVE_TRACKS; i++) {   /* LO-FI: the rate and GRIT a note of each track takes now */
             uint32_t g, r = vpool_rate(&core.seq, i, i, &g);
             int midi = prj.trk[i].engine == ENG_MIDI || prj.trk[i].route == ROUTE_MIDI;
@@ -1061,6 +1063,11 @@ void app_frame(void)
         ui.hot = core.mix.over ? !ui.hot : 0;   /* over a core with nothing left to shed: it flashes */
         ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);   /* (steady: the edit-time warning, core.h) */
     }
+    if (core.cpu_mode != set.cpu && !core.seq.tp.playing && !grv_bench.active) {   /* CPU MODE turned (GLO CLICK
+                                                                                     * K4): saved once stopped */
+        set.cpu = core.cpu_mode;
+        grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
+    }
     if (grv_bench.active) {              /* the bench's progress, on the screen while it runs */
         uint32_t k = 0;
         ui.msg[0][0] = 0;
@@ -1231,7 +1238,8 @@ static void grv_tel_send(uint32_t sess)
     mix_meter_reset(&core.mix);       /* (the peaks since the last frame; nothing else reads them on the device) */
     t.ratio[0] = core.gov.ratio[0];
     t.ratio[1] = core.gov.ratio[1];
-    t.flags = (core.seq.tp.playing ? RG_F_PLAYING : 0u) | (grv_bench.active ? RG_F_BENCH : 0u);
+    t.flags = (core.seq.tp.playing ? RG_F_PLAYING : 0u) | (grv_bench.active ? RG_F_BENCH : 0u)
+              | (core.cpu_mode == CORE_CPU_LOWLAT ? RG_F_LOWLAT : 0u);
 #if FM1B_MIRROR
     t.flags |= RG_F_MIRROR;
 #endif
@@ -1543,6 +1551,10 @@ int app_expect(const char *what, int *got)
         *got = xf_dump_busy(&grv_dump);
     else if (!strcmp(what, "restoring"))     /* a restore begun and not yet committed */
         *got = grv_rx.on;
+    else if (!strcmp(what, "cpumode"))       /* CPU MODE (core.h CORE_CPU_*: 0 POWER, 1 LOW LAT), the render's */
+        *got = core.cpu_mode;
+    else if (!strcmp(what, "cpusaved"))      /* .. as the settings hold it (saved once stopped) */
+        *got = set.cpu;
     else if (!strcmp(what, "layout"))        /* the settings' flash layout (store/flash_map.h FMAP_LAYOUT) */
         *got = set.layout;
     else if (!strcmp(what, "wiped"))         /* the sectors this start's layout check erased */

@@ -22,7 +22,7 @@ RG = [0x7D, 0x52, 0x47]
 TELEMETRY, BENCH, TEXT, END = 0x01, 0x03, 0x10, 0x11
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
            "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"]
-FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR = 1, 2, 4
+FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR, FLAG_LOWLAT = 1, 2, 4, 8   # LOWLAT: CPU MODE LOW LAT (0.2.5; clear: POWER)
 
 
 def connect(port):
@@ -219,6 +219,7 @@ def telemetry(args):
                     eng = " ".join(ENGINES[e][:3] if e < len(ENGINES) else str(e) for e in t["engines"])
                     st = ("PLAY" if t["flags"] & FLAG_PLAYING else "stop") + (" BENCH %d%%" % t["bench"]
                                                                             if t["flags"] & FLAG_BENCH else "")
+                    st += " LOWLAT" if t["flags"] & FLAG_LOWLAT else " POWER"   # (CPU MODE; before 0.2.5: POWER)
                     print(f"{time.strftime('%H:%M:%S')} {st:4} cpu {t['cpu'][0]:3}/{t['cpu'][1]:3} est "
                           f"{t['est'][0]:3}/{t['est'][1]:3} x{t['ratio'][0]:.2f}/{t['ratio'][1]:.2f} cores {t['cores']} "
                           f"xruns {t['xruns']} sheds {t['sheds']} | v {' '.join(str(v) for v in t['voices'])} | {eng} "

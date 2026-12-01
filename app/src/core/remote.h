@@ -31,7 +31,8 @@ enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11 };
 #define RG_TEL_TRACKS 12u             /* (GROOVE_TRACKS: app.c checks) */
 #define RG_TEL_BYTES (8u + 3u * RG_TEL_TRACKS + 11u)
 #define RG_TEL_FRAME (5u + RG_TEL_BYTES + 1u)   /* F0 7D 52 47 01 body F7 */
-enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u };   /* the flags byte */
+enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u, RG_F_LOWLAT = 8u };   /* the flags byte (LOWLAT: CPU
+                                                                                  * MODE LOW LAT; clear: POWER) */
 typedef struct {
     uint32_t cpu[2];                  /* measured %: core 1 (plat_cpu_pct), core 2's job of a block */
     uint32_t est[2];                  /* the estimate per core, % (raw: before the correction) */

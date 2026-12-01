@@ -202,6 +202,138 @@ static void balance(void)
     late = 0;
 }
 
+/* ---- CPU MODE (core/mix.h, the tail): POWER's output is LOW LAT's a block (256 frames) later, on one core and
+ * split, whichever way the second core takes its job; a switch mid-play fades over a block (no step) ---- */
+#define PIPE_BLOCKS 360u
+static float pl[4][PIPE_BLOCKS * GROOVE_BLOCK], pr[4][PIPE_BLOCKS * GROOVE_BLOCK];
+
+/* the starter with sends (the tracks' and a kit sound's own), the master's slots (a FOLLOW DUCK keyed by the snare
+ * track, a RING on the notes), its punch-ins from the step-FX lane (an LP FILTER, a SCRATCH's pre-roll, a STUTTER, a DUB
+ * THROW into the delay) and a TAPE and COMP on tracks; sw: CPU MODE per block (0 LOW LAT, 1 POWER, 2 switching) */
+static take_t pipe_take(int m, int sw, float *L, float *R)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    take_t t = {2166136261u, 0.0f, 0.0f, 1, 0};
+    uint32_t b, i;
+    fx_reset();
+    core_demo(&F_core);
+    for (i = 3; i < 6u; i++)
+        core_toggle_mute(&F_core, i);
+    project_set_base(&F_prj, 1, 0, PID_SEND_A, 70);
+    project_set_base(&F_prj, 3, 0, PID_SEND_B, 90);
+    project_set_base(&F_prj, 0, 1, KP_SEND_B, 80);   /* (the kit's voices write the bus while they render) */
+    core_set_insert(&F_core, 1, 1, FX_TAPE);
+    core_set_insert(&F_core, 2, 0, FX_COMP);
+    core_set_insert(&F_core, GROOVE_TRACKS, 0, FX_DUCK);
+    F_prj.fx.mins[0][1 + DUCK_SOURCE] = 2;   /* (track 2) */
+    F_prj.fx.mins[0][1 + DUCK_MODE] = DUCK_FOLLOW;
+    F_prj.fx.mins[0][1 + DUCK_DEPTH] = 80;
+    core_set_insert(&F_core, GROOVE_TRACKS, 1, FX_RING);
+    F_prj.fx.mins[1][1 + RM_KEY] = 3;
+    F_prj.fx.pin_target = 0;          /* (the MASTER: the tail's) */
+    core_sfx_put(&F_core, 2, FXP_SWEEPLP, 2u * SFX_LEN_UNIT, 0);
+    core_sfx_put(&F_core, 6, FXP_THROW, 2u * SFX_LEN_UNIT, 0);
+    core_sfx_put(&F_core, 10, FXP_SCRATCH, SFX_LEN_UNIT, 0);
+    core_sfx_put(&F_core, 13, FXP_STUTTER, 2u * SFX_LEN_UNIT, 0);
+    F_core.hk.cpu2_on = on2;
+    F_core.hk.cpu2_run = run2;
+    F_core.hk.cpu2_wait = wait2;
+    F_core.hk.ticks = 0;
+    mode = m;
+    job_fn = 0;
+    fx_play();
+    for (b = 0; b < PIPE_BLOCKS; b++) {
+        F_core.cpu_mode = (uint8_t)(sw == 2 ? ((b / 40u) & 1u ? CORE_CPU_POWER : CORE_CPU_LOWLAT)
+                                            : sw ? CORE_CPU_POWER : CORE_CPU_LOWLAT);
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        t.splits += F_core.split;
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            uint32_t u, v;
+            L[b * GROOVE_BLOCK + i] = l[i];
+            R[b * GROOVE_BLOCK + i] = r[i];
+            memcpy(&u, &l[i], 4);
+            memcpy(&v, &r[i], 4);
+            t.hash = (t.hash ^ u) * 16777619u;
+            t.hash = (t.hash ^ v) * 16777619u;
+            t.peak = fm_maxf(t.peak, fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i])));
+        }
+    }
+    return t;
+}
+
+/* the largest difference of b (from block 2) against a a block earlier; the first two blocks of b (the start's fade
+ * out and in of the first block) against a's first */
+static float pipe_off(const float *a, const float *b, float *start)
+{
+    float d = 0.0f, s = 0.0f;
+    uint32_t i;
+    for (i = 2u * GROOVE_BLOCK; i < PIPE_BLOCKS * GROOVE_BLOCK; i++)
+        d = fm_maxf(d, fm_fabsf(b[i] - a[i - GROOVE_BLOCK]));
+    for (i = 0; i < GROOVE_BLOCK; i++)
+        s = fm_maxf(s, fm_fabsf(b[i] + b[i + GROOVE_BLOCK] - a[i]));
+    *start = s;
+    return d;
+}
+
+static void pipe_delay(void)
+{
+    take_t low, pow, now, later, refuse, drop, low2;
+    float d1, d2, s1, s2, e = 0.0f;
+    uint32_t i;
+    low = pipe_take(M_NONE, 0, pl[0], pr[0]);
+    pow = pipe_take(M_NONE, 1, pl[1], pr[1]);
+    CHECK(low.peak > 0.1f && pow.peak == low.peak);
+    d1 = fm_maxf(pipe_off(pl[0], pl[1], &s1), pipe_off(pr[0], pr[1], &s2));   /* one core: the very bits, later */
+    CHECK(d1 == 0.0f && s1 < 1e-6f && s2 < 1e-6f);
+    for (i = 0; i < PIPE_BLOCKS * GROOVE_BLOCK; i++)
+        e += pl[0][i] * pl[0][i];
+    CHECK(e > 1.0f);
+    /* split: the job's tail at once, after the first core's share, refused, dropped: the same bits (the cores share
+     * nothing while the job runs), and LOW LAT's split a block later (the groups may differ: the sums' order) */
+    now = pipe_take(M_NOW, 1, pl[1], pr[1]);
+    later = pipe_take(M_LATER, 1, pl[2], pr[2]);
+    refuse = pipe_take(M_REFUSE, 1, pl[2], pr[2]);
+    drop = pipe_take(M_DROP, 1, pl[2], pr[2]);
+    CHECK(now.splits > 200u && now.hash == later.hash && now.hash == refuse.hash && now.hash == drop.hash);
+    /* (the split's groups weigh the tail where it runs, so POWER's may differ from LOW LAT's: the voices' places in
+     * the pool, a voice's start; with LOW LAT's groups forced the bits were the same, 0.2.5) */
+    low2 = pipe_take(M_NOW, 0, pl[2], pr[2]);
+    d2 = fm_maxf(pipe_off(pl[2], pl[1], &s1), pipe_off(pr[2], pr[1], &s2));
+    {
+        float ea = 0.0f, eb = 0.0f;
+        for (i = 0; i < (PIPE_BLOCKS - 1u) * GROOVE_BLOCK; i++) {
+            ea += pl[2][i] * pl[2][i];
+            eb += pl[1][i + GROOVE_BLOCK] * pl[1][i + GROOVE_BLOCK];
+        }
+        CHECK(low2.splits > 200u && s1 < 1e-3f && d2 < 0.1f);
+        CHECK_NEAR(eb / ea, 1.0f, 0.01f);
+        printf("  cpu2: CPU MODE POWER = LOW LAT 256 frames later: one core off by %.1e; split (%u / %u blocks) off by "
+               "%.1e, energy x%.4f\n", (double)d1, (unsigned)now.splits, (unsigned)PIPE_BLOCKS, (double)d2,
+               (double)(eb / ea));
+    }
+}
+
+/* CPU MODE turned every 40 blocks while playing (both ways): no sample's step at a switch beyond the music's own
+ * largest step (in LOW LAT throughout) */
+static void pipe_switch(void)
+{
+    float mx = 0.0f, sw = 0.0f;
+    uint32_t i, k;
+    for (k = 0; k < 2u; k++) {        /* (one core, then split) */
+        float *a = pl[0], *b = pl[1];
+        pipe_take(k ? M_NOW : M_NONE, 0, a, pr[0]);
+        pipe_take(k ? M_NOW : M_NONE, 2, b, pr[1]);
+        for (i = 1; i < PIPE_BLOCKS * GROOVE_BLOCK; i++) {
+            mx = fm_maxf(mx, fm_fabsf(a[i] - a[i - 1u]));
+            if (i / GROOVE_BLOCK % 40u <= 1u && i >= GROOVE_BLOCK)   /* (the switches' blocks and the next) */
+                sw = fm_maxf(sw, fm_fabsf(b[i] - b[i - 1u]));
+        }
+    }
+    CHECK(mx > 0.01f && sw <= mx);
+    printf("  cpu2: CPU MODE switched every 40 blocks: largest step %.3f there, %.3f in the music\n", (double)sw,
+           (double)mx);
+}
+
 void test_cpu2(void)
 {
     same_bits(0);
@@ -210,4 +342,6 @@ void test_cpu2(void)
     stopped_tails();
     governor();
     balance();
+    pipe_delay();
+    pipe_switch();
 }

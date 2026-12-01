@@ -79,6 +79,7 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
     c->rec_lane = CORE_NONE;
+    c->cpu_mode = c->pmode = CORE_CPU_LOWLAT;   /* (the app sets the device's setting: POWER unless chosen) */
     if (unpack_into(c, a, c->pat_cur))
         pattern_clear(a);
 }
@@ -113,8 +114,10 @@ void core_reload(core_t *c)
     uint32_t fxbytes = c->fxbytes;
     mix_bufs_t *bufs = c->bufs;
     gov_t gov = c->gov;               /* (the chip is the same after a load: its correction stays) */
+    uint8_t mode = c->cpu_mode;       /* (the device's setting, not the project's) */
     core_init(c, prj, a, b, undo, clip, &hk);
     c->gov = gov;
+    c->cpu_mode = mode;
     core_attach(c, fxmem, fxbytes, bufs);
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
@@ -737,11 +740,13 @@ static void grp_voices(core_t *c, uint32_t g)
 static core_t *grv_job_core;          /* the machine the second core's job renders (one at a time) */
 
 static void core_job(uint32_t arg)    /* the second core's job: group 1's voices, then its tracks' post hooks and
-                                       * inserts (timed from the first core: the second reads no clock) */
+                                       * inserts, then (POWER) the last block's tail (timed from the first core: the
+                                       * second reads no clock) */
 {
     (void)arg;
     grp_voices(grv_job_core, 1);
     mix_tracks(grv_job_core, 1, grv_job_core->blk_n);
+    mix_tail_job(grv_job_core);
 }
 
 /* every internal note-on's DUCK and RING keys (mix_note), before the voices and the job: the slots they write are
@@ -764,7 +769,7 @@ static int core_split(core_t *c)
     vpool_t *vp = &c->vp;
     const project_t *P = c->prj;
     uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], link[GROOVE_TRACKS];
-    uint32_t done = 0, hit;
+    uint32_t done = 0, hit, g1 = 0;
     uint32_t cost[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
     if (!c->bufs || !c->hk.cpu2_on || !c->hk.cpu2_run || !c->hk.cpu2_wait || !c->hk.cpu2_on())
         return 0;
@@ -791,10 +796,16 @@ static int core_split(core_t *c)
         }
         cost[unit[t]] += vp->trk_pm[t] + fx;
     }
-    /* the first core starts with what it runs alone after the wait (the sends, the punch-ins, the master: the last
-     * block's), each core's at its measured ratio */
-    load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx1_pm + MIX_BASE_PM);
-    load[1] = 0;
+    /* the first core starts with what it runs alone after the wait (the faders, the punch-ins on a track; LOW LAT the
+     * tail too: the sends, the master), the second (POWER) with the stashed tail its job runs; the last block's
+     * figures, each core's at its measured ratio */
+    if (c->pmode == CORE_CPU_POWER && c->mix.tl.state == MIX_ST_PEND) {
+        load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx1_pm + MIX_BASE_PM);
+        load[1] = gov_scale(&c->gov, 1, c->mix.tail_pm);
+    } else {
+        load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx1_pm + c->mix.tail_pm + MIX_BASE_PM);
+        load[1] = 0;
+    }
     if (c->bias > 0)                  /* the timing's correction of the estimate (core_render) */
         load[0] += (uint32_t)c->bias;
     else
@@ -817,12 +828,15 @@ static int core_split(core_t *c)
         grp[t] = ug[unit[t]];
         if (cls[t] & VPOOL_CLASS_KIT)
             kitg = grp[t];
+        g1 |= grp[t];
     }
     for (i = 0; i < c->blk_ev; i++) {
         const seq_ev_t *e = &c->ev[i];
         if (e->type == EV_NOTE_ON && voice_event(c, e))
             need[grp[GROOVE_TRK(e->track)]]++;
     }
+    if (!g1)                          /* (POWER: the second core has only the tail: every free voice the first's) */
+        need[0] = GROOVE_VOICES;
     if (vpool_split(vp, grp, need))
         return 0;
     /* group 1's flags of its own; the kit sounds' own sends write the buses: only the group with the kits has them */
@@ -860,20 +874,22 @@ static uint32_t fixed_track(const core_t *c, uint32_t t, int32_t slot, int32_t v
 void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uint32_t pm[2])
 {
     const project_t *P = c->prj;
-    uint32_t cost[GROOVE_TRACKS], load[2], done = 0, sends = 0, i, s;
+    uint32_t cost[GROOVE_TRACKS], load[2], done = 0, sends = 0, i, s, tail;
     int two = c->hk.cpu2_on && c->hk.cpu2_on();
     for (i = 0; i < GROOVE_TRACKS; i++)
         cost[i] = fixed_track(c, i, i == t ? slot : 0x7F, value, &sends);
-    load[0] = MIX_BASE_PM + CT_FXM_BASE_PM + CT_FXM_BAND_PM * (uint32_t)((P->fx.mst[MST_LOW] != 0)
-                                                                        + (P->fx.mst[MST_MID] != 0) + (P->fx.mst[MST_HIGH] != 0));
+    tail = CT_FXM_BASE_PM + CT_FXM_BAND_PM * (uint32_t)((P->fx.mst[MST_LOW] != 0) + (P->fx.mst[MST_MID] != 0)
+                                                        + (P->fx.mst[MST_HIGH] != 0));
     for (s = 0; s < 2u; s++) {        /* the master's slots, stereo */
         int32_t ty = t == GROOVE_TRACKS && slot == (int32_t)s ? value : P->fx.mins[s][0];
         if (ty > 0 && ty < (int32_t)FX_INSERT_COUNT)
-            load[0] += fx_cost_est2((uint32_t)ty, 1);
+            tail += fx_cost_est2((uint32_t)ty, 1);
     }
     if (sends)
-        load[0] += CT_FXD_COST_PM + CT_FXR_COST_PM;
+        tail += CT_FXD_COST_PM + CT_FXR_COST_PM;
+    load[0] = MIX_BASE_PM;            /* the tail (the sends, the master) on its core: POWER the second (core/mix.h) */
     load[1] = 0;
+    load[two && c->cpu_mode == CORE_CPU_POWER] += tail;
     for (;;) {                        /* the dearest track left to the lighter core (one core: all on the first) */
         uint32_t best = GROOVE_TRACKS, g;
         for (i = 0; i < GROOVE_TRACKS; i++)
@@ -919,6 +935,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     uint32_t t0 = PROF_T();
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
+    c->pmode = c->cpu_mode;           /* (a change takes effect at a block's start: mix_end fades it over the block) */
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
     PROF_ADD(PF_CLEAR, t0);

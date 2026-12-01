@@ -420,7 +420,7 @@ static void t_step_lane(void)
 /* the send punch-ins: DUB THROW sends the master into the DELAY bus (no track sends at all) and its feedback up; after
  * the release its tail rings on; ECHO OUT cuts the dry and the buses' input after its throw */
 static void t_sends_pin(void)
-{
+{                                     /* (the MASTER the target: the send punch-ins' work is the tail's, mix.tl.ps) */
     uint32_t i;
     float sa;
     fx_reset();
@@ -432,7 +432,7 @@ static void t_sends_pin(void)
     core_punch(&F_core, FXP_THROW, 1, 0);
     render(ms(300));
     CHECK(F_core.mix.send_in[0] > 0.01f);
-    CHECK(F_core.mix.ps.wd > 0.9f && F_core.mix.ps.fdbk == 80.0f);
+    CHECK(F_core.mix.tl.ps.wd > 0.9f && F_core.mix.tl.ps.fdbk == 80.0f);
     core_punch(&F_core, FXP_THROW, 0, 0);
     core_live(&F_core, TRK_KEYS, 0, 60, 0);
     render(ms(400));
@@ -440,7 +440,7 @@ static void t_sends_pin(void)
     render(ms(100));
     CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.out_peak > 1e-3f);   /* the tail, nothing more going in */
     render(ms(2500));
-    CHECK(!(fxp_sounding(&F_core.mix.pin) >> FXP_THROW & 1u) && F_core.mix.ps.wd == 0.0f);
+    CHECK(!(fxp_sounding(&F_core.mix.pin) >> FXP_THROW & 1u) && F_core.mix.tl.ps.wd == 0.0f);
     /* ECHO OUT: the keys sending into the delay; after the throw (1/8) neither dry nor sends go on */
     setp(TRK_KEYS, PID_SEND_A, 100);
     core_live(&F_core, TRK_KEYS, 0, 64, 110);
@@ -449,12 +449,12 @@ static void t_sends_pin(void)
     render((uint32_t)(3.0f * fx_spp()));
     for (i = 0, sa = 0.0f; i < 20u; i++) {
         render(GROOVE_BLOCK);
-        sa = fm_maxf(sa, fm_maxf(F_core.mix.ps.bus, F_core.mix.ps.dry));
+        sa = fm_maxf(sa, fm_maxf(F_core.mix.tl.ps.bus, F_core.mix.tl.ps.dry));
     }
-    CHECK(sa < 0.01f && F_core.mix.ps.wd > 0.9f);
+    CHECK(sa < 0.01f && F_core.mix.tl.ps.wd > 0.9f);
     core_punch(&F_core, FXP_ECHOOUT, 0, 0);
     render(ms(50));
-    CHECK(F_core.mix.ps.dry > 0.99f && F_core.mix.ps.bus > 0.99f);
+    CHECK(F_core.mix.tl.ps.dry > 0.99f && F_core.mix.tl.ps.bus > 0.99f);
     core_live(&F_core, TRK_KEYS, 0, 64, 0);
 }
 

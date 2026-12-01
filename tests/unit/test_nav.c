@@ -592,6 +592,21 @@ void test_nav(void)
     nav_turn(&N, EN_K1, 5);
     nav_turn(&N, EN_K2, 100);
     CHECK(F_prj.rec.click == CK_ALWAYS && F_prj.rec.click_lvl == 100u);
+    /* CPU MODE on the CLICK bank's K4: the device's setting (the core's, which the app saves), not the project's */
+    {
+        uint8_t was = N.dirty;
+        N.dirty = 0;
+        F_core.cpu_mode = CORE_CPU_POWER;
+        nav_cells(&N, c);
+        CHECK(!c[2].used && streq(c[3].label, "CPU MODE") && streq(c[3].value, "POWER"));
+        nav_turn(&N, EN_K4, 1);
+        nav_cells(&N, c);
+        CHECK(F_core.cpu_mode == CORE_CPU_LOWLAT && streq(c[3].value, "LOW LAT") && !N.dirty);
+        nav_turn(&N, EN_K4, -1);
+        CHECK(F_core.cpu_mode == CORE_CPU_POWER && !N.dirty);
+        F_core.cpu_mode = CORE_CPU_LOWLAT;
+        N.dirty = was;
+    }
     project_rec_defaults(&F_prj);
     /* step entry on the kit, REC on and playing: a black key auditions its sound and records nothing */
     nav_turn(&N, EN_ALGO, -2);

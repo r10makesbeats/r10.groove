@@ -70,7 +70,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT BEND RNG), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT BEND RNG), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
@@ -125,6 +125,12 @@ Chords, the arp and recording follow the note you hear.
 - **The click** (GLO's CLICK bank): CLICK OFF, REC ONLY (the default: during the count-in and while recording) or
   ALWAYS, and its LEVEL. The first beat of each bar is higher. It goes straight to the output: not into the FX, the
   pattern or MIDI out. With CLICK OFF the count-in is silent (the screen still counts).
+- **CPU MODE** (GLO's CLICK bank, K4; the FM-1's own setting, kept for every project and across power-offs, saved
+  when you stop): **POWER** (the default) hands the sends and the whole master chain to the second core and plays
+  everything 5.8 ms (one block) later: more room for voices and FX before the CPU meter flashes. **LOW LAT** plays
+  with no added delay (as 0.2.4 did) for tight live playing, with less room. Turning it while playing fades over one
+  block. In POWER the click, MIDI out and MIDI clock run 5.8 ms ahead of the sound you hear; exports never have the
+  delay.
 - **QUANT** (GLO's REC bank) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
   1/8 or 1/4. **STRENGTH** (0-100 %, 100 at first) moves a note that share of the way to the nearest grid point.
 - **HOME + black 10 (QUANTIZE)** applies the grid and strength to the notes already on the track (every sound of a

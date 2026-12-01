@@ -95,13 +95,24 @@ void mix_init(core_t *c)
     m->live[0] = m->live[1] = m->wide[0] = m->wide[1] = 0;
     m->fm_g[0] = m->fm_g[1] = 0;
     m->fx1_pm = 0;
+    m->tail_pm = m->tail_c2 = 0;
     m->lane_on = 0;
     m->npev = 0;
     m->key_on = 0;
+    m->arm_req = 0;
     {
         fxp_send_t z = {{0.0f, 0.0f}, {0.0f, 0.0f}, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, -1.0f, -1, 0.0f, 0.0f, -1.0f};
         m->ps = z;
+        m->tl.ps = z;
     }
+    m->mk.note = -1;
+    m->mk.nhit[0] = m->mk.nhit[1] = 0;
+    m->tl.mk = m->mk;
+    m->tl.state = MIX_ST_EMPTY;
+    m->tl.npev = 0;
+    if (m->buf)                       /* (a load: nothing stashed sounds on) */
+        for (i = 0; i < GROOVE_BLOCK; i++)
+            m->buf->st.l[i] = m->buf->st.r[i] = 0.0f;
     m->overload = m->over = m->over_hold = 0;
     m->fx_pm = m->total_pm = 0;
     m->quiet = m->no_master = 0;
@@ -162,7 +173,7 @@ void mix_begin(core_t *c, uint32_t n)
     mix_t *m = &c->mix;
     const project_t *P = c->prj;
     vpool_bus_t *b = &m->bus;
-    uint32_t t, i;
+    uint32_t t;
     if (!m->buf)
         return;
     b->n = n;
@@ -182,6 +193,19 @@ void mix_begin(core_t *c, uint32_t n)
     b->sa[1] = m->buf->sa[1];
     b->sb[0] = m->buf->sb[0];
     b->sb[1] = m->buf->sb[1];
+    /* (the send buses' and the master's values: the tail's, on its core; the send punch-ins' work: mix_end, or the
+     * tail when the MASTER is their target) */
+    m->npev = 0;
+    m->tail_c2 = 0;
+}
+
+/* the send buses' and the master's values for a tail (its core's: they are its FX), the send punch-ins' (DUB THROW,
+ * WASH, ECHO OUT) on the DELAY's and REVERB's while they sound */
+static void tail_values(core_t *c, const fxp_send_t *ps)
+{
+    mix_t *m = &c->mix;
+    const project_t *P = c->prj;
+    uint32_t i;
     fxi_control(&m->mst.ins[0], mget, P->fx.mins[0], 0);
     fxi_control(&m->mst.ins[1], mget, P->fx.mins[1], 0);
     for (i = 0; i < DLY_N; i++)
@@ -190,23 +214,20 @@ void mix_begin(core_t *c, uint32_t n)
         fxr_set(&m->rev, i, (float)P->fx.rev[i]);
     for (i = 0; i < MST_N; i++)
         fxm_set(&m->mst, i, (float)P->fx.mst[i]);
-    /* the send punch-ins (DUB THROW, WASH, ECHO OUT): the DELAY's and REVERB's values while they sound */
-    fxp_sends(&m->pin, n, seq_spp(&c->seq), &m->ps);
-    if (m->ps.wd > 0.0f) {
-        float w = m->ps.wd;
-        fxd_set(&m->dly, DLY_FDBK, (float)P->fx.dly[DLY_FDBK] + w * (m->ps.fdbk - (float)P->fx.dly[DLY_FDBK]));
-        if (m->ps.lp >= 0.0f)
-            fxd_set(&m->dly, DLY_LP, (float)P->fx.dly[DLY_LP] + w * (m->ps.lp - (float)P->fx.dly[DLY_LP]));
+    if (ps->wd > 0.0f) {
+        float w = ps->wd;
+        fxd_set(&m->dly, DLY_FDBK, (float)P->fx.dly[DLY_FDBK] + w * (ps->fdbk - (float)P->fx.dly[DLY_FDBK]));
+        if (ps->lp >= 0.0f)
+            fxd_set(&m->dly, DLY_LP, (float)P->fx.dly[DLY_LP] + w * (ps->lp - (float)P->fx.dly[DLY_LP]));
     }
-    if (m->ps.dtime >= 0)
-        fxd_set(&m->dly, DLY_TIME, (float)m->ps.dtime);
-    if (m->ps.wr > 0.0f) {
-        float w = m->ps.wr;
-        fxr_set(&m->rev, REV_DECAY, (float)P->fx.rev[REV_DECAY] + w * (m->ps.decay - (float)P->fx.rev[REV_DECAY]));
-        if (m->ps.damp >= 0.0f)
-            fxr_set(&m->rev, REV_DAMP, (float)P->fx.rev[REV_DAMP] + w * (m->ps.damp - (float)P->fx.rev[REV_DAMP]));
+    if (ps->dtime >= 0)
+        fxd_set(&m->dly, DLY_TIME, (float)ps->dtime);
+    if (ps->wr > 0.0f) {
+        float w = ps->wr;
+        fxr_set(&m->rev, REV_DECAY, (float)P->fx.rev[REV_DECAY] + w * (ps->decay - (float)P->fx.rev[REV_DECAY]));
+        if (ps->damp >= 0.0f)
+            fxr_set(&m->rev, REV_DAMP, (float)P->fx.rev[REV_DAMP] + w * (ps->damp - (float)P->fx.rev[REV_DAMP]));
     }
-    m->npev = 0;
 }
 
 static uint32_t duck_mode(const fxi_t *f) { return (uint32_t)(int32_t)(f->p[DUCK_MODE] + 0.5f); }
@@ -229,14 +250,19 @@ static __attribute__((noinline)) int slot_live(const fxi_t *f, uint32_t used)
     return duck_mode(f) == DUCK_FOLLOW && src >= 1u && src <= GROOVE_TRACKS && (used >> (src - 1u) & 1u);
 }
 
-static void duck_hit(fxi_t *f, uint32_t track, uint32_t lane, uint32_t at)
+static int duck_match(const fxi_t *f, uint32_t track, uint32_t lane)
 {
     uint32_t src = fxi_duck_source(f);
     if (!src)
-        return;
-    if (src == track + 1u ? duck_mode(f) == DUCK_TRIG
-                          : lane >= GROOVE_TRACKS && src == 1u + GROOVE_TRACKS + (lane - GROOVE_TRACKS))
-        fxi_duck_hit(f, at);          /* (a kit sound has no audio of its own: FOLLOW keys from its hits too) */
+        return 0;
+    return src == track + 1u ? duck_mode(f) == DUCK_TRIG
+                             : lane >= GROOVE_TRACKS && src == 1u + GROOVE_TRACKS + (lane - GROOVE_TRACKS);
+}                                     /* (a kit sound has no audio of its own: FOLLOW keys from its hits too) */
+
+static void duck_hit(fxi_t *f, uint32_t track, uint32_t lane, uint32_t at)
+{
+    if (duck_match(f, track, lane))
+        fxi_duck_hit(f, at);
 }
 
 uint32_t mix_duck_link(const core_t *c, uint32_t t)
@@ -259,8 +285,7 @@ void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t no
                                                              * sound); the master's from any track */
         fxi_note(&m->ins[track][0], note);
         fxi_note(&m->ins[track][1], note);
-        fxi_note(&m->mst.ins[0], note);
-        fxi_note(&m->mst.ins[1], note);
+        m->mk.note = (int16_t)(note & 127u);   /* (the master's: its tail's, on the tail's core) */
     }
     for (t = 0; t < GROOVE_TRACKS; t++) {
         if (m->ins[t][0].type == FX_DUCK)
@@ -268,10 +293,9 @@ void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t no
         if (m->ins[t][1].type == FX_DUCK)
             duck_hit(&m->ins[t][1], track, lane, at);
     }
-    if (m->mst.ins[0].type == FX_DUCK)
-        duck_hit(&m->mst.ins[0], track, lane, at);
-    if (m->mst.ins[1].type == FX_DUCK)
-        duck_hit(&m->mst.ins[1], track, lane, at);
+    for (t = 0; t < 2u; t++)          /* (fxi_duck_hit's 4 at most) */
+        if (m->mst.ins[t].type == FX_DUCK && duck_match(&m->mst.ins[t], track, lane) && m->mk.nhit[t] < 4u)
+            m->mk.hit[t][m->mk.nhit[t]++] = (uint16_t)(at > 0xFFFFu ? 0xFFFFu : at);
 }
 
 static void pev_push(mix_t *m, uint32_t at, uint32_t id, uint32_t on, const uint8_t *v)
@@ -298,7 +322,8 @@ void mix_step(core_t *c, uint32_t ring, uint32_t at)
     for (k = 1; k <= 4u; k++) {       /* a SCRATCH or BACKSPIN up to 4 steps on: the capture keeps a pre-roll */
         uint32_t nid = p->sfx[(ps + k) % (ml ? ml : 16u)].id;
         if (nid == FXP_SCRATCH + 1u || nid == FXP_BACKSPIN + 1u)
-            m->pin.arm_lane = (uint32_t)(int32_t)((float)(k + 1u) * spp);
+            m->arm_req = (uint32_t)(int32_t)((float)(k + 1u) * spp);   /* (mix_end hands it on: the punch-ins may be
+                                                                         * the second core's now, POWER's tail) */
     }
     if (!e->id || e->id > FXP_COUNT)
         return;
@@ -436,12 +461,13 @@ static int sends_busy(const fxp_send_t *s)
            || s->dry0 < 1.0f || s->bus < 1.0f || s->bus0 < 1.0f;
 }
 
-/* the punch-ins on x, y, split at this block's step-FX engages and releases */
-static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp, float gpos)
+/* the punch-ins on x, y, split at the block's step-FX engages and releases (pev, *npev: taken) */
+static void pin_run(mix_t *m, const mix_pev_t *pev, uint8_t *npev, float *x, float *y, uint32_t n, float spp,
+                    float gpos)
 {
     uint32_t pos = 0, k;
-    for (k = 0; k < m->npev; k++) {
-        const mix_pev_t *e = &m->pev[k];
+    for (k = 0; k < *npev; k++) {
+        const mix_pev_t *e = &pev[k];
         uint32_t at = e->at < n ? e->at : n;
         if (at > pos) {
             fxp_clock(&m->pin, gpos < 0.0f ? -1.0f : gpos + (float)pos / spp);
@@ -453,7 +479,7 @@ static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp, float g
         else
             fxp_release(&m->pin, e->id);
     }
-    m->npev = 0;
+    *npev = 0;
     if (pos < n) {
         fxp_clock(&m->pin, gpos < 0.0f ? -1.0f : gpos + (float)pos / spp);
         fxp_process(&m->pin, x + pos, y + pos, n - pos, spp);
@@ -599,24 +625,33 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
     PROF_ADD(PF_TRACKS, t0);
 }
 
-void mix_end(core_t *c, float *l, float *r, uint32_t n)
+/* the faders (the first core, after both groups): the arm and the step FX handed on, the punch-ins on a track, each
+ * track's fader into l, r (the sum) and its sends into the buses; the tail's target and whether the punch-ins sound
+ * into m->tl. Its own FX's cost (the punch-ins on a track), per mille */
+static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n)
 {
     mix_t *m = &c->mix;
     mix_bufs_t *B = m->buf;
     vpool_bus_t *bus = &m->bus;
     const project_t *P = c->prj;
     float spp = seq_spp(&c->seq), fn = (float)n, inv = 1.0f / fn, gpos = grid_pos(c, n);
-    uint32_t t, s, i, fm = 0, tgt, pin_live, total, t0 = PROF_T(), play = c->seq.tp.playing != 0, live, wide;
-    if (!B)
-        return;
+    uint32_t t, i, fm = 0, tgt, pin_live, t0 = PROF_T(), play = c->seq.tp.playing != 0, live, wide;
+    if (m->arm_req) {                 /* the lane's pre-roll wish (mix_step): the punch-ins' now (no tail runs) */
+        m->pin.arm_lane = m->arm_req;
+        m->arm_req = 0;
+    }
     pev_prepare(c, n);
     tgt = P->fx.pin_target <= GROOVE_TRACKS ? P->fx.pin_target : 0u;
     if (tgt != m->pin_tgt) {          /* a new target: the punch-ins start over there */
         fxp_reset(&m->pin);
         m->pin_tgt = (uint8_t)tgt;
     }
+    if (tgt)                          /* the send punch-ins' work on a track (the MASTER's: its tail's) */
+        fxp_sends(&m->pin, n, spp, &m->ps);
     pin_live = fxp_sounding(&m->pin) || m->pin.req_on || m->pin.req_off || m->npev || m->pin.arm
                || m->pin.arm_lane;
+    m->tl.tgt = (uint8_t)tgt;
+    m->tl.pin_live = (uint8_t)(pin_live != 0u);
     live = (uint32_t)(m->live[0] | m->live[1]);
     wide = (uint32_t)(m->wide[0] | m->wide[1]);
     for (t = 0; t < GROOVE_TRACKS; t++) {
@@ -636,7 +671,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                 for (i = 0; i < n; i++)
                     y[i] = x[i];
             }
-            pin_run(m, x, y, n, spp, play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
+            pin_run(m, m->pev, &m->npev, x, y, n, spp, play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
             if (sends_busy(&m->ps)) {   /* DUB THROW, WASH, ECHO OUT: into the buses, the dry kept or cut */
                 sends_ready(m, n);
@@ -679,71 +714,231 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         g[2] = sa;
         g[3] = sb;
     }
-    PROF_ADD(PF_TRACKS, t0);
-    t0 = PROF_T();
-    if (!tgt && !m->no_master && sends_busy(&m->ps)) {   /* the send punch-ins on the MASTER: the dry sum so far */
-        sends_ready(m, n);
-        gain_ramp(B->sa[0], B->sa[1], n, m->ps.bus0, m->ps.bus);   /* (ECHO OUT: the tracks' sends cut too) */
-        gain_ramp(B->sb[0], B->sb[1], n, m->ps.bus0, m->ps.bus);
-        throw_into(B->sa[0], B->sa[1], l, r, n, m->ps.thr0[0], m->ps.thr[0]);
-        throw_into(B->sb[0], B->sb[1], l, r, n, m->ps.thr0[1], m->ps.thr[1]);
-        gain_ramp(l, r, n, m->ps.dry0, m->ps.dry);
-    }
     m->pin.arm_lane = m->pin.arm_lane > n ? m->pin.arm_lane - n : 0u;
+    PROF_ADD(PF_TRACKS, t0);
+    return fm;
+}
+
+/* the block's tail inputs into m->tl: its timing, the step FX and the master keys it carries, its buffers; stash
+ * (POWER): copied into the stash, whose output (the last block's) goes into l, r in place of the sum. The first core,
+ * with no tail running (the job back, or none) */
+static void tail_take(core_t *c, float *l, float *r, uint32_t n, int stash)
+{
+    mix_t *m = &c->mix;
+    mix_bufs_t *B = m->buf;
+    mix_tail_t *s = &m->tl;
+    uint32_t k, i;
+    s->n = (uint16_t)n;
+    s->spp = seq_spp(&c->seq);
+    s->gpos = grid_pos(c, n);
+    s->play = (uint8_t)(c->seq.tp.playing != 0);
+    s->swing = c->prj->swing;
+    s->ps = m->ps;                    /* (a track the target: the work done there; the MASTER: the tail's own) */
+    s->npev = 0;
+    if (!s->tgt) {                    /* the MASTER's step-FX engages: the tail's */
+        for (k = 0; k < m->npev; k++)
+            s->pev[k] = m->pev[k];
+        s->npev = m->npev;
+    }
+    m->npev = 0;
+    s->mk = m->mk;
+    m->mk.note = -1;
+    m->mk.nhit[0] = m->mk.nhit[1] = 0;
+    for (k = 0; k < 2u; k++) {        /* a master FOLLOW DUCK's key: its source track, faded (the next block's
+                                       * render writes the track buffers while a stashed tail runs: a copy) */
+        const fxi_t *f = &m->mst.ins[k];
+        uint32_t src = fxi_duck_source(f);
+        s->key[k] = 0;
+        if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW && src >= 1u && src <= GROOVE_TRACKS
+            && (m->bus.used >> (src - 1u) & 1u)) {
+            const float *x = B->trk[src - 1u];
+            if (stash) {
+                for (i = 0; i < n; i++)
+                    B->st.key[k][i] = x[i];
+                x = B->st.key[k];
+            }
+            s->key[k] = x;
+        }
+    }
+    s->sends = (uint8_t)(m->bus.sends != 0);
+    if (!stash) {
+        s->l = l, s->r = r;
+        s->sa[0] = B->sa[0], s->sa[1] = B->sa[1], s->sb[0] = B->sb[0], s->sb[1] = B->sb[1];
+        return;
+    }
+    s->l = B->st.l, s->r = B->st.r;
+    s->sa[0] = B->st.sa[0], s->sa[1] = B->st.sa[1], s->sb[0] = B->st.sb[0], s->sb[1] = B->st.sb[1];
+    if (s->sends)                     /* (the voices of the next block write the live buses: a copy) */
+        for (k = 0; k < 2u; k++)
+            for (i = 0; i < n; i++) {
+                B->st.sa[k][i] = B->sa[k][i];
+                B->st.sb[k][i] = B->sb[k][i];
+            }
+    for (i = 0; i < n; i++) {         /* this block's sum in, the last block's output out */
+        float a = B->st.l[i], b = B->st.r[i];
+        B->st.l[i] = l[i];
+        B->st.r[i] = r[i];
+        l[i] = a;
+        r[i] = b;
+    }
+}
+
+static void tail_ready(mix_tail_t *s)   /* the tail's buses ready to add into (zeroed: nothing was sent) */
+{
+    if (s->sends)
+        return;
+    zero(s->sa[0], s->n);
+    zero(s->sa[1], s->n);
+    zero(s->sb[0], s->n);
+    zero(s->sb[1], s->n);
+    s->sends = 1;
+}
+
+/* a block's tail (core/mix.h) on s's buffers, in place: the send punch-ins on the MASTER, the send buses into the sum,
+ * the master's punch-ins, slots, EQ, glue COMP, LIMITER and meter. Its core owns the send and master FX meanwhile (and
+ * the punch-ins when the MASTER is their target). Its cost, per mille (kept: the split's next weight) */
+static uint32_t tail_run(core_t *c, mix_tail_t *s)
+{
+    mix_t *m = &c->mix;
+    uint32_t n = s->n, k, j, fm = 0, t0 = PROF_T();
+    float *l = s->l, *r = s->r;
+    if (!s->tgt)                      /* the MASTER's send punch-ins: their work from where its last tail left them */
+        fxp_sends(&m->pin, n, s->spp, &s->ps);
+    tail_values(c, &s->ps);
+    if (s->mk.note >= 0) {            /* the master's RING KEY and DUCK TRIG keys from the block's notes */
+        fxi_note(&m->mst.ins[0], (uint32_t)s->mk.note);
+        fxi_note(&m->mst.ins[1], (uint32_t)s->mk.note);
+    }
+    for (k = 0; k < 2u; k++) {
+        if (m->mst.ins[k].type == FX_DUCK)
+            for (j = 0; j < s->mk.nhit[k]; j++)
+                fxi_duck_hit(&m->mst.ins[k], s->mk.hit[k][j]);
+        s->mk.nhit[k] = 0;
+    }
+    s->mk.note = -1;
+    if (!s->tgt && !m->no_master && sends_busy(&s->ps)) {   /* the send punch-ins on the MASTER: the dry sum so far */
+        tail_ready(s);
+        gain_ramp(s->sa[0], s->sa[1], n, s->ps.bus0, s->ps.bus);   /* (ECHO OUT: the tracks' sends cut too) */
+        gain_ramp(s->sb[0], s->sb[1], n, s->ps.bus0, s->ps.bus);
+        throw_into(s->sa[0], s->sa[1], l, r, n, s->ps.thr0[0], s->ps.thr[0]);
+        throw_into(s->sb[0], s->sb[1], l, r, n, s->ps.thr0[1], s->ps.thr[1]);
+        gain_ramp(l, r, n, s->ps.dry0, s->ps.dry);
+    }
     /* the send buses: 100 % wet, the returns into the master sum */
-    for (s = 0; s < 2u; s++) {
-        float *bl = s ? B->sb[0] : B->sa[0], *br = s ? B->sb[1] : B->sa[1], in, out;
-        if (!bus->sends && m->idle[s] >= MIX_SEND_IDLE)
+    for (k = 0; k < 2u; k++) {
+        float *bl = k ? s->sb[0] : s->sa[0], *br = k ? s->sb[1] : s->sa[1], in, out;
+        if (!s->sends && m->idle[k] >= MIX_SEND_IDLE)
             continue;
-        sends_ready(m, n);
+        tail_ready(s);
         in = fm_maxf(peak1(bl, n), peak1(br, n));
-        m->send_in[s] = fm_maxf(m->send_in[s], in);
-        if (s) {
+        m->send_in[k] = fm_maxf(m->send_in[k], in);
+        if (k) {
             fxr_process(&m->rev, bl, br, n);
             fm += fxr_cost_pm(&m->rev);
         } else {
-            fxd_process(&m->dly, bl, br, n, spp);
+            fxd_process(&m->dly, bl, br, n, s->spp);
             fm += fxd_cost_pm(&m->dly);
         }
         out = fm_maxf(peak1(bl, n), peak1(br, n));
         if (in >= SILENT || out >= SILENT)
-            m->idle[s] = 0;
-        else if (m->idle[s] < MIX_SEND_IDLE)
-            m->idle[s]++;
+            m->idle[k] = 0;
+        else if (m->idle[k] < MIX_SEND_IDLE)
+            m->idle[k]++;
         GRV_FAR(sum2_ram)(l, r, bl, br, n);
     }
     PROF_ADD(PF_SENDS, t0);
     t0 = PROF_T();
     /* the master: the punch-ins (target MASTER), then its slots, EQ, glue COMP, LIMITER */
-    if (m->no_master) {               /* (the export's stems: the sum before the master chain; never on the FM-1) */
-        m->npev = 0;
-    } else {
-        if (!tgt && pin_live) {
-            pin_run(m, l, r, n, spp, play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
+    if (!m->no_master) {              /* (the export's stems: the sum before the master chain; never on the FM-1) */
+        if (!s->tgt && s->pin_live) {
+            pin_run(m, s->pev, &s->npev, l, r, n, s->spp,
+                    s->play && s->spp > 0.0f && s->gpos >= 0.0f ? s->gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
         }
-        for (s = 0; s < 2u; s++) {
-            fxi_t *f = &m->mst.ins[s];
-            fxi_clock(f, gpos, spp, play, P->swing, 0);
-            if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {
-                uint32_t src = fxi_duck_source(f);
-                if (src >= 1u && src <= GROOVE_TRACKS && (bus->used >> (src - 1u) & 1u))
-                    fxi_duck_key(f, B->trk[src - 1u]);
-            }
+        for (k = 0; k < 2u; k++) {
+            fxi_t *f = &m->mst.ins[k];
+            fxi_clock(f, s->gpos, s->spp, s->play, s->swing, 0);
+            if (s->key[k] && f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW)
+                fxi_duck_key(f, s->key[k]);
         }
         fxm_process(&m->mst, l, r, n);
         fm += fxm_cost_pm(&m->mst);
-        m->npev = 0;
-        PROF_ADD(PF_MASTER, t0);
-        t0 = PROF_T();
         if (m->mst.ran)               /* (skipped at rest: the sum was silent, and so is its output) */
             m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
-        click_run(m, l, r, n);            /* the metronome: after the master chain and its meter */
+        PROF_ADD(PF_MASTER, t0);
     }
+    s->npev = 0;
+    m->tail_pm = (uint16_t)(fm > 65535u ? 65535u : fm);
+    return fm;
+}
+
+void mix_tail_job(core_t *c)
+{
+    mix_t *m = &c->mix;
+    uint32_t fm;
+    if (!m->buf || m->tl.state != MIX_ST_PEND)
+        return;
+    fm = tail_run(c, &m->tl);
+    m->tail_c2 = (uint16_t)(fm > 65535u ? 65535u : fm);
+    m->tl.state = MIX_ST_READY;
+}
+
+void mix_end(core_t *c, float *l, float *r, uint32_t n)
+{
+    mix_t *m = &c->mix;
+    mix_bufs_t *B = m->buf;
+    mix_tail_t *s = &m->tl;
+    int pipe = c->pmode == CORE_CPU_POWER && n == GROOVE_BLOCK;
+    uint32_t fm, t1 = 0, t2, i, total, t0;
+    if (!B)
+        return;
+    t2 = m->tail_c2;
+    if (s->state == MIX_ST_PEND) {    /* the last block's tail, which no job ran (one core this block, or it dropped
+                                       * the job): here, first (before this block's faders move the punch-ins). The
+                                       * split's estimate keeps it the second core's, as it does its group's voices
+                                       * redone here (a refusal or a drop is a block's, then one core for good) */
+        uint32_t x = tail_run(c, s);
+        if (c->split)
+            t2 += x;
+        else
+            t1 += x;
+        s->state = MIX_ST_READY;
+    }
+    fm = mix_sum(c, l, r, n);
+    if (pipe && s->state == MIX_ST_READY) {   /* POWER: this block's tail is the next job's; out: the last one's */
+        tail_take(c, l, r, n, 1);
+        s->state = MIX_ST_PEND;
+    } else {
+        uint32_t was = s->state;
+        tail_take(c, l, r, n, 0);     /* this block's tail now, here */
+        t1 += tail_run(c, s);
+        s->state = MIX_ST_EMPTY;
+        if (pipe) {                   /* into POWER (LOW LAT a block ago, or a fresh start): this block's output
+                                       * plays twice, fading out now and in next block (no step, a block's dip) */
+            for (i = 0; i < n; i++) {
+                float w = (float)(i + 1u) * (1.0f / (float)GROOVE_BLOCK);
+                B->st.l[i] = l[i] * w;
+                B->st.r[i] = r[i] * w;
+                l[i] -= B->st.l[i];
+                r[i] -= B->st.r[i];
+            }
+            s->state = MIX_ST_READY;
+        } else if (was == MIX_ST_READY) {   /* into LOW LAT: the last block's output crossfaded into this one's */
+            float k = 1.0f / (float)n;
+            for (i = 0; i < n; i++) {
+                float w = (float)(i + 1u) * k;
+                l[i] = B->st.l[i] + w * (l[i] - B->st.l[i]);
+                r[i] = B->st.r[i] + w * (r[i] - B->st.r[i]);
+            }
+        }
+    }
+    t0 = PROF_T();
+    if (!m->no_master)
+        click_run(m, l, r, n);        /* the metronome: on the output, after the master chain and its meter */
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;
      * with none left to shed, the meter flashes (docs/DESIGN.md § CPU budget) */
-    m->fx1_pm = (uint16_t)(fm > 65535u ? 65535u : fm);   /* (the first core's own: the split's next weights) */
-    fm += m->fm_g[0] + m->fm_g[1];   /* + each group's tracks (post hooks, inserts: mix_tracks) */
+    m->fx1_pm = (uint16_t)(fm > 65535u ? 65535u : fm);   /* (the first core's own before the tail: the split's) */
+    fm += t1 + t2 + m->fm_g[0] + m->fm_g[1];   /* + the tails run (either core) + each group's tracks (mix_tracks) */
     total = vpool_cpu_pm(&c->vp) + fm + MIX_BASE_PM;
     m->fx_pm = (uint16_t)(fm > 65535u ? 65535u : fm);
     m->total_pm = (uint16_t)(total > 65535u ? 65535u : total);
@@ -752,8 +947,9 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->over_hold = 86u;           /* 0.5 s */
     }
     if (c->split) {                   /* two cores: each one's share (each its group's voices and tracks; the first the
-                                       * sum, sends, punch-ins and master), each its own governor */
-        uint32_t p0 = c->vp.g[0].pm + m->fx1_pm + m->fm_g[0] + MIX_BASE_PM, p1 = c->vp.g[1].pm + m->fm_g[1];
+                                       * faders, and the tail where it ran: LOW LAT here, POWER the job's), each its
+                                       * own governor */
+        uint32_t p0 = c->vp.g[0].pm + m->fx1_pm + t1 + m->fm_g[0] + MIX_BASE_PM, p1 = c->vp.g[1].pm + m->fm_g[1] + t2;
         uint32_t q0 = gov_scale(&c->gov, 0, p0), q1 = gov_scale(&c->gov, 1, p1);   /* (at each core's measured
                                                                                      * ratio: core/govern.h) */
         int hot0 = q0 > MIX_CORE_PM, hot1 = q1 > MIX_CORE_PM, over = 0;

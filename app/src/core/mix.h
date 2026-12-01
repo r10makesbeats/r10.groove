@@ -20,11 +20,18 @@
  * or a track's audio (FOLLOW). The step-FX lane engages its punch-ins on their steps' grid frames.
  *
  * The two cores (0.2.4, docs/DESIGN.md § Render): the post hooks, the inserts and their meters run per group of tracks
- * (mix_tracks) on the core that rendered the group's voices; the faders, sends, punch-ins and the master after both,
- * on the first (mix_end). A FOLLOW DUCK keys from its source's buffer after the source's inserts if the source is a
- * lower track (before its fader: since 0.2.4), else before them; the split keeps the two on one core.
+ * (mix_tracks) on the core that rendered the group's voices; the faders (and the punch-ins on a track) after both, on
+ * the first (mix_end). A FOLLOW DUCK keys from its source's buffer after the source's inserts if the source is a lower
+ * track (before its fader: since 0.2.4), else before them; the split keeps the two on one core.
  *
- * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 28 KB: .bss on
+ * The tail (0.2.5, CPU MODE): what follows the sum (the send punch-ins on the MASTER, the send buses, the master's
+ * punch-ins, slots, EQ, COMP, LIMITER, its meter) runs on a mix_tail_t: one block's sum, send buses, timing and
+ * master keys. LOW LAT: in mix_end, on the live buffers, as before. POWER: a block late on the second core: mix_end
+ * stashes the block's sum and buses (mix_stash_t) and plays the last block's output; the next block's job runs the
+ * stash's tail (mix_tail_job) beside its group's voices. The tail's core owns the send and master FX (and the
+ * punch-ins while their target is the MASTER); the first core writes the stash only after the job is back.
+ *
+ * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 36 KB: .bss on
  * the device) are the app's, handed in by core_attach. The CPU estimate and its governor are here too. */
 #pragma once
 #include <stdint.h>
@@ -51,9 +58,35 @@ typedef struct {
      * both on the first core, so a widened track holds its right side until then; before, one shared buffer) */
     float rt[GROOVE_TRACKS][GROOVE_BLOCK];
     float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];   /* the send buses */
+    struct {                          /* CPU MODE POWER's stash: a block's tail inputs, copied (the second core runs
+                                       * its tail while the first renders the next block into the live buffers) */
+        float l[GROOVE_BLOCK], r[GROOVE_BLOCK];   /* the sum; the master's output once the tail ran */
+        float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];
+        float key[2][GROOVE_BLOCK];   /* a master FOLLOW DUCK's key track (faded) */
+    } st;
 } mix_bufs_t;
 
 typedef struct { uint16_t at; uint8_t id, on, v[4]; } mix_pev_t;   /* v: the entry's values (raw - min) */
+
+/* the master slots' keys from a block's notes (mix_note): RING KEY's last note (-1 none), DUCK TRIG's hit frames */
+typedef struct { int16_t note; uint8_t nhit[2]; uint16_t hit[2][4]; } mix_mkey_t;
+
+enum { MIX_ST_EMPTY, MIX_ST_PEND, MIX_ST_READY };   /* mix_tail_t.state */
+
+/* a block's tail (above): its buffers (the live ones in LOW LAT, the stash's in POWER), the block's timing and the
+ * work it carries (the punch-ins' engages when the MASTER is their target, the send punch-ins', the master keys) */
+typedef struct {
+    float *l, *r, *sa[2], *sb[2];
+    const float *key[2];              /* each master slot's FOLLOW key (NULL: none this block) */
+    fxp_send_t ps;                    /* the send punch-ins' work (a track their target; else the tail's own) */
+    float spp, gpos;
+    uint16_t n;
+    uint8_t play, swing, tgt, pin_live, sends, npev;
+    uint8_t state;                    /* POWER: EMPTY, PEND (its tail to run), READY (its output to play) */
+    uint8_t rsv[3];
+    mix_pev_t pev[MIX_PEV];
+    mix_mkey_t mk;
+} mix_tail_t;
 
 typedef struct {
     fxi_t ins[GROOVE_TRACKS][2];
@@ -69,7 +102,7 @@ typedef struct {
     uint16_t live[VPOOL_GROUPS], wide[VPOOL_GROUPS];
     uint32_t fm_g[VPOOL_GROUPS];
     uint16_t trk_fx[GROOVE_TRACKS];   /* each track's post hook + inserts, per mille, its last block (the split) */
-    uint16_t fx1_pm;                  /* the first core's own FX at the last block: sends, punch-ins, master */
+    uint16_t fx1_pm;                  /* the first core's own FX at the last block before the tail: punch-ins on a track */
     uint16_t idle[2];                 /* blocks each send bus has been silent */
     uint8_t pin_tgt;                  /* the punch-ins' target this block (0 the master, 1..12 a track) */
     /* the export's (tools/render.c; 0 on the FM-1, mix_init): a bit per track that runs its whole chain but reaches
@@ -85,7 +118,12 @@ typedef struct {
     int32_t lane_left[FXP_COUNT];     /* frames from this block's start to each one's release */
     mix_pev_t pev[MIX_PEV];
     uint8_t npev, rsv2[3];
-    fxp_send_t ps;                    /* the send punch-ins' work this block (fxp_sends, at mix_begin) */
+    fxp_send_t ps;                    /* the send punch-ins' work this block on a track (fxp_sends, mix_end) */
+    mix_tail_t tl;                    /* the tail's block (LOW LAT: this one's; POWER: the last one's, stashed) */
+    mix_mkey_t mk;                    /* this block's master keys so far (mix_note), until the tail takes them */
+    uint32_t arm_req;                 /* the step-FX lane's pre-roll wish this block (mix_step; mix_end hands it on) */
+    uint16_t tail_pm;                 /* the last tail's cost (per mille), on whichever core ran it */
+    volatile uint16_t tail_c2;        /* the tail the second core's job ran this block (its cost; 0 none) */
     /* main loop -> render */
     volatile uint32_t key_on;         /* punch-ins held on the keys: the lane neither engages nor releases them */
     volatile uint8_t overload;        /* the platform's: the render ran over 90 % of its time */
@@ -112,15 +150,20 @@ struct core;
 void mix_init(struct core *c);        /* the FX from scratch on the attached memory (boot, a load) */
 void mix_begin(struct core *c, uint32_t n);   /* block start: the slots' live values, the buses cleared */
 /* a note-on: DUCK keys; a melodic lane's note (the track's) is RING KEY's. Every note of the block, before the voices
- * and the job (core_render): nothing writes a slot while the job runs */
+ * and the job (core_render): nothing writes a slot while the job runs. The master slots' keys are queued (mix_t.mk)
+ * for the block's tail, which may run on the second core a block later (CPU MODE POWER) */
 void mix_note(struct core *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t note);
 void mix_step(struct core *c, uint32_t ring, uint32_t at);   /* a grid step (EV_STEP): the step-FX lane */
 /* group g's tracks (vpool_t.grp; one core: every track is group 0): each one's post hook, inserts and meter, in place
  * on its buffers, on the core that rendered its voices (the second core's job for group 1). It touches only its
  * group's tracks' buffers, slots and post blocks; every note's DUCK / RING keys came first (mix_note, before the job) */
 void mix_tracks(struct core *c, uint32_t g, uint32_t n);
-/* after both groups (the first core): the punch-ins on their target, the faders into l, r, the sends, the master */
+/* after both groups (the first core): the punch-ins on a track, the faders, then the tail (above): LOW LAT this
+ * block's into l, r; POWER (c->pmode) this block's stashed and the last one's output into l, r (the tail the job left
+ * undone run here first), a switch of mode faded over a block. Then the click and the estimate */
 void mix_end(struct core *c, float *l, float *r, uint32_t n);
+/* the second core's job (after its group's tracks): the stashed tail, if one waits (POWER) */
+void mix_tail_job(struct core *c);
 /* the track whose audio a FOLLOW DUCK on track t keys from (0xFF none): the split keeps the two on one core */
 uint32_t mix_duck_link(const struct core *c, uint32_t t);
 void mix_click(struct core *c, uint32_t at, uint32_t accent);   /* EV_CLICK: a beat's click from frame at */

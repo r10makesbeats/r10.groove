@@ -1,16 +1,22 @@
-# Flashing r10.groove 0.2.4 (macOS)
+# Flashing r10.groove 0.2.5 (macOS)
 
-The package is `dist/r10.groove-0.2.4.fwsc` (772,455 bytes; SHA-256
-`3245b0e8be991284048bf082487ca87a2bc946aaacf6b8b29f94d0ff8f57b5be`). Build it again with
-`./build.sh --release 0.2.4` and copy `app/build/r10.groove-0.2.4.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000204` after the install.
+The package is `dist/r10.groove-0.2.5.fwsc` (772,455 bytes; SHA-256
+`f70481b42dd2aa5fba0ba94f23fd8914ad1a482abdc2f7fe1b639a5d1b51ad83`). Build it again with
+`./build.sh --release 0.2.5` and copy `app/build/r10.groove-0.2.5.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000205` after the install.
 
-0.2.4 is 0.2.3 with the CPU work from the first device load tests: the inserts start asleep and sleep under
+0.2.5 is 0.2.4 with **CPU MODE** (GLO's CLICK bank, K4): POWER, the default, runs the sends and the whole master chain
+a block late on the second core (everything heard 5.8 ms later; the click and MIDI out 5.8 ms ahead of it), which
+took 25-40 % of the first core in 0.2.4's telemetry while the second waited; LOW LAT plays as 0.2.4 did. The setting
+is the FM-1's (not a project's), saved when you stop. Projects, kits and settings carry over unchanged (a 0.2.4
+settings record reads POWER).
+
+0.2.4 was 0.2.3 with the CPU work from the first device load tests: the inserts start asleep and sleep under
 -90 dBFS after 0.25 s (no more overload right after a LOAD); each track's inserts and post hook run on its voices'
 core (`mix_tracks`: the second core shares the FX); the insert estimate from 0.2.3's device bench (SAT / CLIP no
 longer over-read, COMP no longer under-read) and **CPU HIGH** at the ENGINE / TYPE pick and in the header when a
 core's fixed FX cost would pass about 70 %; the project's RATE is a ceiling for every track (GLB RATE 11K lo-fis the
-whole beat); picking an engine on a MIDI track sets its OUT to INT. Projects and kits carry over unchanged.
+whole beat); picking an engine on a MIDI track sets its OUT to INT.
 
 New since 0.2.1 (0.2.2, then 0.2.3):
 

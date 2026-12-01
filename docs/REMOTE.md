@@ -142,7 +142,7 @@ the wire (21 USB-MIDI packets), 610 B/s at 10 a second:
 | 45, 46 | send A and B input peaks | `core.mix.send_in[0..1]` |
 | 47, 48 | voices the governor shed, 14 bits | `core.vp.sheds` |
 | 49-52 | the governor's correction per core x 100, 14 bits each | `core.gov.ratio[0..1]` (docs/DESIGN.md § CPU budget) |
-| 53 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in | |
+| 53 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in, 8 CPU MODE LOW LAT (clear: POWER; 0.2.5) | `core.cpu_mode` |
 | 54 | the bench's progress %, 127 none | |
 
 Version 1's bytes 32-42 are version 2's 44-54 (the per-track runs 8 long).

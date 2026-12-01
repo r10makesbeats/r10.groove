@@ -7,7 +7,9 @@
  *
  * The flash layout (0.1.6): layout says which project area the settings have seen (store/flash_map.h FMAP_LAYOUT; the
  * byte was a reserved 0 before). A record from before (0) is still valid, its slot taken back into the 4 slots: the
- * settings and the presets survive the move; only the projects start over. */
+ * settings and the presets survive the move; only the projects start over.
+ *
+ * CPU MODE (0.2.5) took the reserved byte: no new version (an older record's 0 is POWER, the default). */
 #pragma once
 #include <stdint.h>
 #include "jstore.h"
@@ -20,7 +22,8 @@ typedef struct {
     uint8_t slot;                    /* the project slot that loads at boot, 0 .. FMAP_PRJ_SLOTS - 1 */
     uint8_t level;                   /* test click level, 0..100 % */
     uint8_t layout;                  /* FMAP_LAYOUT once the project area of this layout was set up (0: not yet) */
-    uint8_t rsv;
+    uint8_t cpu;                     /* CPU MODE (core/core.h CORE_CPU_*): 0 POWER, 1 LOW LAT. The device's, not a
+                                      * project's; a reserved 0 before 0.2.5, so an older record reads POWER */
 } settings_t;
 
 void settings_defaults(settings_t *s);   /* (layout 0: a first start checks the project area) */

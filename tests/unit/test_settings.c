@@ -4,6 +4,7 @@
 #include "groove.h"
 #include "store/settings.h"
 #include "store/flash_map.h"
+#include "core/core.h"
 
 void test_settings(void)
 {
@@ -23,5 +24,20 @@ void test_settings(void)
     CHECK(!settings_valid(&s, (int)sizeof s));
     settings_defaults(&s);
     s.magic ^= 1u;
+    CHECK(!settings_valid(&s, (int)sizeof s));
+    /* CPU MODE (0.2.5) in the old reserved byte: a record from before (0 there) loads as POWER; LOW LAT keeps */
+    {
+        static const uint8_t old[8] = {0x31, 0x52, 0x47, 0x32, 2, 80, FMAP_LAYOUT, 0};   /* (0.2.4's bytes) */
+        uint32_t i;
+        uint8_t *b = (uint8_t *)&s;
+        for (i = 0; i < 8u; i++)
+            b[i] = old[i];
+        CHECK(settings_valid(&s, (int)sizeof s) && s.slot == 2u && s.cpu == CORE_CPU_POWER);
+    }
+    settings_defaults(&s);
+    CHECK(s.cpu == CORE_CPU_POWER);
+    s.cpu = CORE_CPU_LOWLAT;
+    CHECK(settings_valid(&s, (int)sizeof s));
+    s.cpu = 2;
     CHECK(!settings_valid(&s, (int)sizeof s));
 }

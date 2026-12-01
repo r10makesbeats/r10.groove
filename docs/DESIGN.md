@@ -58,6 +58,10 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.5 (CPU MODE, § Render)**, measured by `./build.sh --release 0.2.5`: image 650,788 B; SRAM **453,224 B of 475,136
+used, 21,912 B free** (13,720 above the 8 KB spare): .data + .bss 94,464 B (+8,192: `mix_bufs_t.st`, POWER's stash of
+a block's sum, send buses and master DUCK keys; the rest the tail's block in `mix_t`).
+
 **0.2.4 (the inserts on both cores, § Render)**, measured by `./build.sh`: image 647,072 B; SRAM **444,676 B of
 475,136 used, 30,460 B free** (22,268 above the 8 KB spare): .data + .bss 86,272 B (+9,248: `mix_bufs_t.rt`, a right
 buffer a track, for the kit's 2 and the shared one).
@@ -120,7 +124,7 @@ each (the step-FX lane).
 | FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 18: 16 track slots + 2 master; CHORUS and TAPE use them) | 9,216 B | pool | slice 5A |
 | FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,924 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 9,012 B | pool | slice 5A (32-bit sizes) |
 | FX total | 98,628 B (96.3 KB) | pool | budget ~110 KB |
-| Mix block buffers (`mix_bufs_t`: 12 track buffers, 12 right ones (a kit track's pair, a widened track's right: 0.2.4, was 2 kit + 1 shared), the 2 stereo send buses; 256 floats each) | 28,672 B | .bss | slice 5B (`core/mix.h`) |
+| Mix block buffers (`mix_bufs_t`: 12 track buffers, 12 right ones (a kit track's pair, a widened track's right: 0.2.4, was 2 kit + 1 shared), the 2 stereo send buses; CPU MODE POWER's stash (0.2.5: a sum, 2 send buses, 2 master DUCK keys); 256 floats each) | 36,864 B | .bss | slice 5B (`core/mix.h`) |
 
 The project is bigger than slice 1's
 48 KB guess because all 16 (64 since 2026-12-01) patterns can't live unpacked in RAM: one unpacked pattern was 18,980 B
@@ -846,6 +850,16 @@ frames), state in locals (the outputs' and the lines' byte stores alias struct f
 reverb at a third of the rate. Punch-ins are momentary and one capture FX at a time, but on a busy pattern their 5-8 %
 needs the headroom; they are the next to trim (their state, too, sits behind the capture's byte stores). The bench
 leans high for recurrent float code (above).
+
+**CPU MODE POWER (0.2.5, § Render).** 0.2.4's telemetry (`build/telemetry_0.2.4_songs.txt`, `_lofi.txt`) read core 1
+35-45 points over core 2 every time (LOFI pattern B 110-127 % with underruns on about half the blocks, core 2 65-90 %;
+TRAP 60-95 against 30-60), and core 1's correction about 1.75 against core 2's honest 1.2: the tail (sends, master
+punch-ins, the master chain) ran there alone after the wait. POWER moves it to the second core a block late. The
+balancer weighs each core at its ratio, so `r10.groove_mkload --check` (CPU MODE POWER by default, `--lowlat` for
+0.2.4's path, `--ratio 1.75,1.2` for the device's corrections) shows the effect as fewer sheds and lower worst blocks,
+the averages staying balanced (ratio 1: LOFI's worst block 99.9 -> 84.7 % on core 1, 8 -> 0 voices shed; SOUL 34 -> 9
+shed; at 1.75 / 1.2: DENSE BEAT 3,193 -> 1,475 blocks over, LOFI 1,515 -> 1,374, SOUL 3,574 -> 2,986). The device's
+reading is the test: core 1's ratio should come down towards core 2's.
 
 ## Per-track voice chain
 
@@ -1771,7 +1785,8 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
    and inserts, in place (`mix_tracks`, on the core that rendered the track's voices).
 4. The punch-ins on their target, the faders, then sends, then the master chain (inserts, EQ, glue COMP, LIMITER last; § Mixer has the routing
    and `core/mix.c` the code), then MASTER gain and the
-   24-bit conversion.
+   24-bit conversion. Everything after the faders' sum is the **tail** (below: CPU MODE runs it a block late on the
+   second core).
 
 **The split (slice 7, `core_render`, `voice/pool.h` groups).** fm1.toml `cpu2 = true`, `cpu2_fallback = true`; the
 second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on the first core, after steps 1-2:
@@ -1784,7 +1799,8 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
 - The units are dealt greedily, dearest first, to the lighter core: weights are the voices' estimate at the last
   tick plus this block's new notes, plus each track's post hook and inserts at the last block (`mix_t.trk_fx`; a track
   that ran none and has a note now: its slots' types' figures); the first core starts with what it runs alone after
-  the wait (the sends, the punch-ins, the master: `mix_t.fx1_pm`, the last block's), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
+  the wait (the faders' punch-ins on a track, `mix_t.fx1_pm`, and in LOW LAT the tail, `tail_pm`: the last block's;
+  POWER starts the second core with the tail), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
   job: less to the second next time; it did not: a little more). The estimate is rough; the timing is not. With 12
   tracks (2026-12-01) the same greedy deal runs over 12 (the units' masks 16 bits); tracks 9-12's engines (ORGAN,
   MALLETS, TEXTURE, MIDI) add no class: MALLETS joins the MALLETS unit as before, the others share nothing. Unit-tested
@@ -1819,6 +1835,53 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   (taken to every address-taken function), bounds the job at 1,712 B of the 2,816 B stack.
 - The governor (§ Mixer) splits too: each core's estimate (`mix.core_pm[]`), a core over `MIX_CORE_PM` sheds its
   own group's oldest released voice; APP_OVERLOAD sheds on the core the estimate finds dearer.
+
+**CPU MODE (0.2.5: POWER / LOW LAT; `core_t.cpu_mode`, `core/mix.h` the tail).** 0.2.4's device telemetry read core 1
+35-45 points over core 2 in every pattern (LOFI pattern B 110-127 % with underruns on half the blocks, core 2 65-90 %):
+step 4 ran on the first core after the wait, with the second idle, and the tail (the sends, a DELAY about 30 per
+mille, a REVERB 47, the master's punch-ins, its two slots (a SAMPLER 67 stereo), EQ, COMP, LIMITER) was 25-40 % of a
+core. POWER (the default) runs the tail one block late on the second core:
+
+- The tail is a `mix_tail_t`: one block's sum, its send buses, its timing (frames per step, the grid's place, playing,
+  SWING: for the punch-ins, the master slots' clocks, the DELAY's sync), the step FX's engages when the MASTER is
+  their target, the master slots' keys (`mix_mkey_t`: RING KEY's last note, DUCK TRIG's frames, which `mix_note` now
+  queues instead of writing the slots) and a master FOLLOW DUCK's key track. LOW LAT builds it on the live buffers
+  and runs it in `mix_end`: 0.2.4's sound, bit for bit (`r10.groove_mkload --lowlat` prints 0.2.4's numbers).
+- POWER: after the wait, the first core runs the faders into l, r (and the punch-ins when a track is their target),
+  then `tail_take` copies the block's sum, its send buses (kit voices write the live ones while the next block
+  renders) and a master FOLLOW key into the stash (`mix_bufs_t.st`, 8 KB of .bss) and puts the last block's finished
+  output in l, r. The click (and MASTER, the 24-bit conversion) follows on the first core as before. The next block's
+  job runs the stash's tail (`mix_tail_job`) after its group's voices and tracks.
+- Who touches what: while the job runs, the first core renders group 0 and handles the events: `mix_step` writes
+  the lane's engages into `mix_t.pev` and its pre-roll wish into `mix_t.arm_req` (handed on at the faders), `mix_note`
+  queues master keys into `mix_t.mk`, `mix_click` the click: none of them the tail's. The tail reads only its
+  `mix_tail_t` and the stash, writes its buffers, the send and master FX (their values set by the tail itself now,
+  `tail_values`, from the project), the punch-ins when the MASTER is their target (with their send work, `fxp_sends`,
+  computed where they run: the tail, or the faders for a track), and its meters (`send_in`, `idle`, `out_peak`,
+  `tail_pm`, `tail_c2`). The first core writes the stash and the tail's block only after `plat_cpu2_wait`. The main
+  loop never runs during the job (the render holds the first core).
+- One core this block (no split, the second off, the job refused or dropped): the stashed tail runs on the first
+  core before the faders, so the output keeps its block's delay; a new punch-in target is reset only after it.
+- The split (above) starts the second core with the stashed tail's last cost (`mix_t.tail_pm`) and the first with
+  the faders and a track's punch-ins (`fx1_pm`; LOW LAT: both on the first, as 0.2.4). The split may hand the second
+  core the tail alone (no track: every free voice stays the first's). Each core's estimate (`core_pm[]`, the meter,
+  the shedding) counts the tail where it ran: the job's on the second, an inline one on the first, a refused or
+  dropped job's still the second's (as its group's voices are). The edit-time warning (`core_fixed_pm`) deals the
+  master and the sends to the second core in POWER.
+- A turn of CPU MODE takes effect at the next block (`core_render` reads it once: `pmode`). Into POWER: that block's
+  tail runs at once, its output fading out, and plays again next block fading in (a block's dip, no step). Into LOW
+  LAT: the stashed tail runs, and its output crossfades into this block's over the block. The setting is the
+  device's (`settings_t.cpu`, the record's old reserved byte: a record from before reads POWER), saved once stopped.
+- What moves 5.8 ms later in POWER: everything heard. What does not: MIDI out (notes, CCs, the clock), the click,
+  the screen and the LEDs, which now lead the audio by a block; a punch-in or a knob on the master or the sends acts
+  on the block being heard (it reaches the tail that plays next). The export (`tools/render.c`) and the unit
+  fixtures keep LOW LAT (`core_init`'s), so exported audio has no offset.
+- Unit-tested (`test_cpu2.c`): POWER on one core is LOW LAT 256 frames later bit for bit (sends, a kit sound's send,
+  a master FOLLOW DUCK and RING, step-FX punch-ins on the MASTER with a DUB THROW and a SCRATCH's pre-roll), the first
+  two blocks the first one faded out and in; split, the job's tail at once, after the first core's share, refused or
+  dropped gives the same bits; against LOW LAT split it may differ where the groups differ (the voices' places), the
+  bits the same with LOW LAT's groups forced; a switch every 40 blocks steps no more than the music. Host:
+  `cpu_mode.txt`.
 - RAM code (0.1.7, § CPU budget): the 0.1.6 bench showed the chip 2-2.6x the host's prediction everywhere, so the
   hottest loops (the chain's filter and gains, the interpolators, VA, KIT, FM2, WAVETABLE, the LIMITER, the mix's
   loops, the 24-bit conversion) run from RAM: 16 KB of the app's, 12.7 KB of the 32 KB left. Until 0.1.6 there was

@@ -155,7 +155,8 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
         /* live record, the click */
         {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
-        {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), NONE_, NONE_},
+        /* the click; CPU MODE (the device's: POWER plays 5.8 ms late with the tail on the second core) */
+        {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), NONE_, SLOT(NV_GLOBAL, GV_CPU)},
         /* PERFORM: when a mute or solo lands, the FM-1's keys' velocity */
         {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), SLOT(NV_GLOBAL, GV_KEYS)},
         /* the master: its two slots, then EQ, glue COMP, LIMITER */
@@ -753,7 +754,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
-                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS"};
+                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
@@ -894,6 +895,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_KEYVEL: copy_txt(v, P->perf.key_vel == KV_FIXED ? "FIXED" : "ON", 8); break;
             case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
             case GV_KEYS: copy_txt(v, P->perf.keys == KK_SCALE ? "SCALE" : "PIANO", 8); break;
+            case GV_CPU: copy_txt(v, n->c->cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER", 8); break;
             case GV_BEND:             /* a MIDI track's pitch bend range, semitones (its receiver's) */
                 params_int_text(P->bend, v);
                 copy_txt(v + (P->bend >= 10u ? 2 : 1), " ST", 4);
@@ -1129,6 +1131,9 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_KEYVEL: P->perf.key_vel = det > 0 ? KV_FIXED : KV_ON; break;
     case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
     case GV_KEYS: P->perf.keys = det > 0 ? KK_SCALE : KK_PIANO; break;
+    case GV_CPU:                      /* (the render takes it at its next block; the app saves it once stopped) */
+        n->c->cpu_mode = (uint8_t)(det > 0 ? CORE_CPU_LOWLAT : CORE_CPU_POWER);
+        break;
     case GV_BEND: P->bend = (uint8_t)clampi(P->bend + det, PROJECT_BEND_MIN, PROJECT_BEND_MAX); break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
@@ -1358,8 +1363,9 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     if (enc < EN_K1 || enc > EN_K4)
         return;
     s = nav_slot(n, enc - EN_K1);
-    if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN))
-        n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early) */
+    if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN) && !(s.kind == NV_GLOBAL && s.id == GV_CPU))
+        n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE
+                                       * is the device's, not the project's) */
     switch (s.kind) {
     case NV_PARAM: turn_param(n, s.id, det); break;
     case NV_STEP: turn_step(n, s.id, det); break;

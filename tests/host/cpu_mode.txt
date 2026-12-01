@@ -1,0 +1,42 @@
+# CPU MODE (GLO's CLICK bank, K4; docs/DESIGN.md § Render): the device's setting, POWER by default (the mix's tail a
+# block late on the second core), saved in the settings once stopped (not the project: SAVE stays dark), kept across a
+# reboot; a turn while playing takes effect at once and is saved at the stop
+wait 600
+expect cpumode 0
+expect cpusaved 0
+tap GLO
+spin SELECT 6
+wait 100
+spin K4 1
+wait 100
+expect cpumode 1
+expect cpusaved 1
+expect dirty 0
+reboot
+wait 600
+expect cpumode 1
+# LOW LAT plays the starter; turned back to POWER while it plays: the sound goes on, saved at the stop
+tap PLAY
+wait 300
+peakreset
+wav lowlat.wav
+wait 500
+wavstop
+expect peak_db_min -24
+tap GLO
+spin SELECT 6
+spin K4 -1
+wait 100
+expect cpumode 0
+expect cpusaved 1
+peakreset
+wav power.wav
+wait 500
+wavstop
+expect peak_db_min -24
+expect playing 1
+tap PLAY
+wait 100
+expect playing 0
+expect cpusaved 0
+expect dirty 0
