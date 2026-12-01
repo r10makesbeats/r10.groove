@@ -397,13 +397,24 @@ static void test_cost(void)
     printf("  rate: 4 KEYS voices estimated at %u / %u / %u per mille\n", pm[0], pm[1], pm[2]);
     CHECK(pm[0] == 4u * t0 && pm[1] == 4u * ((t0 * VPOOL_RATE_PCT[ENG_KEYS][1] + 50u) / 100u) + VPOOL_SET_PM[1]);
     CHECK(pm[1] < pm[0] && pm[2] < pm[1]);
-    /* the project's RATE reaches a track at GLOBAL; a lock plays that note at its own */
+    /* the project's RATE reaches a track at GLOBAL; it is a ceiling (0.2.4, r10): a track at 44K plays at the
+     * project's 11K, one at 11K stays 11K under a 44K project, 22K under a 22K one */
     fx_reset();
     va = vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA);
     F_prj.lofi.rate = LR_11;
-    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) < va / 2u);
+    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) < va / 2u && vpool_rate(&F_core.seq, 3, 3, 0) == 2u);
     mset(3, PID_RATE, TRATE_44);
-    CHECK(vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) == va);
+    CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 2u && vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) < va / 2u);
+    F_prj.lofi.rate = LR_44;
+    CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 0u && vpool_voice_pm(&F_core.seq, 3, 3, ENG_VA) == va);
+    mset(3, PID_RATE, TRATE_22);
+    CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 1u);
+    F_prj.lofi.rate = LR_22;
+    CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 1u);
+    mset(3, PID_RATE, TRATE_11);
+    CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 2u);
+    mset(3, PID_RATE, TRATE_GLOBAL);
+    CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 1u);
 }
 
 /* a kit at 22 kHz CLEAN with a panned sound and sends, then GRIT, then back: finite, stereo, and silent at the end */

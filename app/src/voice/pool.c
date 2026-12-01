@@ -49,6 +49,9 @@ uint32_t vpool_rate(const seq_t *s, uint32_t t, uint32_t lane, uint32_t *grit)
     const project_t *P = s->prj;
     int32_t r = seq_value(s, t, lane, PID_RATE), g = seq_value(s, t, lane, PID_GRIT);
     uint32_t sh = r > TRATE_GLOBAL && r < TRATE_N ? (uint32_t)(r - TRATE_44) : P->lofi.rate;
+    if (P->lofi.rate > sh && P->lofi.rate < ENGINE_RATES)   /* the project's RATE is a ceiling (r10, 0.2.4): a track
+                                                             * plays at the lower of its own and it */
+        sh = P->lofi.rate;
     if (grit)
         *grit = g > TGRIT_GLOBAL && g < TGRIT_N ? g == TGRIT_GRIT : P->lofi.grit == LG_GRIT;
     return sh < ENGINE_RATES ? sh : 0u;

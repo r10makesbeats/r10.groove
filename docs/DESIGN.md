@@ -1058,7 +1058,11 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 
 - **The settings.** The project's RATE (44 / 22 / 11 kHz, default 44) and GRIT (CLEAN / GRIT, default CLEAN): GLO's
   LO-FI bank, K3 and K4 (`project_lofi_t`, saved with the song). Each track's RATE (GLB: the project's, 44K, 22K,
-  11K) and GRIT (GLB, CLEAN, GRIT), ids 88 and 89 (TRACK group, `CH_TRACK`), GLO's LO-FI K1 and K2. Every internal
+  11K) and GRIT (GLB, CLEAN, GRIT), ids 88 and 89 (TRACK group, `CH_TRACK`), GLO's LO-FI K1 and K2. The project's
+  RATE is a ceiling (r10, 0.2.4; `vpool_rate`): a track plays at the lower of its own RATE and the project's (GLB =
+  the project's, as before), so a project at 11K pulls every track to 11 kHz and one at 44K leaves a 22K track at 22
+  kHz (before, a track's own RATE overrode the project's either way). GRIT stays an override (the track's, or GLB the
+  project's): open whether it should follow the same rule. Every internal
   engine, KIT included; a MIDI track ignores them. Presets do not carry them (a track setting, not a sound).
 - **Per note.** A voice takes its RATE and GRIT at its note-on (the lane's value: a lock and an LFO apply, so a
   p-locked step plays that note at its own rate, at no cost: lockable) and keeps them for its life; a change while

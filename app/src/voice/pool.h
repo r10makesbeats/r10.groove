@@ -181,7 +181,8 @@ extern vpool_prof_t *vpool_prof;
         }                                                                                                      \
     } while (0)
 /* the rate a note on the lane takes (rsh, engines/engine.h) and whether it is GRIT: its RATE / GRIT (base or lock),
- * GLOBAL the project's (seq/project.h project_lofi_t) */
+ * GLOBAL the project's (seq/project.h project_lofi_t). The project's RATE is a ceiling (0.2.4): the lower of the
+ * track's and the project's; GRIT stays an override (the track's, or GLOBAL the project's) */
 uint32_t vpool_rate(const seq_t *s, uint32_t track, uint32_t lane, uint32_t *grit);
 
 void vpool_init(vpool_t *p, const seq_t *s);

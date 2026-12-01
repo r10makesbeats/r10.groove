@@ -361,7 +361,9 @@ stays TONE; a drum's PITCH or TUNE becomes the track's PITCH); the rest turn OFF
 
 GLO's LO-FI bank (GLO, then SELECT to its third bank): K1 RATE plays the track's sound at 44, 22 or 11 kHz (GLB: the
 project's), K2 GRIT how it comes back: CLEAN is just darker, GRIT keeps the aliasing and the steppy images (the
-sampler crunch). K3 and K4 set the project's own, for every track on GLB. A lower rate also costs less CPU: about two
+sampler crunch). K3 and K4 set the project's own: GRIT for every track on GLB; RATE is a ceiling for every track
+(each plays at the lower of its own RATE and the project's: the project at 11K pulls every track to 11 kHz, at 44K
+it leaves a 22K track at 22 kHz; GLB follows the project). A lower rate also costs less CPU: about two
 thirds at 22 kHz, half at 11. The starter's keys and pad play at 22 kHz; the header shows 22K or 11K after a lowered
 track's engine. A change reaches the next notes; hold a step and turn RATE to lower just that note.
 
