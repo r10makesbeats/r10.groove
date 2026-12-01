@@ -1,4 +1,4 @@
-# HOME layer: mute and solo on the white keys, the beat silenced and back; tempo by tap
+# HOME layer: mute on the white keys 1-12 (HOME + OCT-: the SOLO page), the beat silenced and back; tempo by tap
 wait 600
 tap PLAY
 wait 500
@@ -30,9 +30,12 @@ expect mute 120
 peakreset
 wait 1000
 expect peak_db_min -24
-# solo track 8 (MIDI: no sound): silence, once the keys' and the bass's tails have rung out
+# solo track 8 (MIDI: no sound) on the SOLO page: silence, once the keys' and the bass's tails have rung out
 press HOME
-tapkey w15
+tap OCT-
+expect homepage 2
+shot solo_page.png
+tapkey w7
 release HOME
 wait 1500
 expect solo 128
@@ -40,7 +43,10 @@ peakreset
 wait 600
 expect peak_db_max -90
 press HOME
-tapkey w15
+tap OCT-
+tapkey w7
+tap OCT+
+expect homepage 0
 # tap tempo: four taps 600 ms apart = 100 BPM (a tapkey holds 90 ms)
 tapkey b0
 wait 510

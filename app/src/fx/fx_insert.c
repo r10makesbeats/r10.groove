@@ -21,9 +21,9 @@ static const char *const CLIPM[2] = {"SMOOTH", "GRIT"};
 static const char *const COMPM[3] = {"PEAK", "RMS", "PUNCH"};
 static const char *const DUCKM[2] = {"TRIG", "FOLLOW"};
 static const char *const DUCKSRC[DUCK_SOURCES] = {
-    "OFF",   "TRK 1", "TRK 2", "TRK 3", "TRK 4", "TRK 5", "TRK 6", "TRK 7", "TRK 8", "K1 S1", "K1 S2",
-    "K1 S3", "K1 S4", "K1 S5", "K1 S6", "K1 S7", "K1 S8", "K1 S9", "K1 S10", "K1 S11", "K2 S1", "K2 S2",
-    "K2 S3", "K2 S4", "K2 S5", "K2 S6", "K2 S7", "K2 S8", "K2 S9", "K2 S10", "K2 S11"};
+    "OFF",   "TRK 1", "TRK 2", "TRK 3", "TRK 4", "TRK 5", "TRK 6", "TRK 7", "TRK 8", "TRK 9", "TRK 10", "TRK 11",
+    "TRK 12", "K1 S1", "K1 S2", "K1 S3", "K1 S4", "K1 S5", "K1 S6", "K1 S7", "K1 S8", "K1 S9", "K1 S10", "K1 S11",
+    "K2 S1", "K2 S2", "K2 S3", "K2 S4", "K2 S5", "K2 S6", "K2 S7", "K2 S8", "K2 S9", "K2 S10", "K2 S11"};
 
 static const char *const PHSYNC[PH_SYNCS] = {"4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/32"};
 static const float PH_SYNC_STEPS[PH_SYNCS] = {64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 4.0f / 3.0f, 1.0f, 0.5f};
@@ -126,7 +126,7 @@ static const param_def_t T_VINYL[1 + VIN_N] = {
 };
 static const param_def_t T_DUCK[1 + DUCK_N] = {
     TYPEDEF,
-    {"SOURCE", 0, DUCK_SOURCES - 1, 9, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DUCKSRC, 0.0f, 0.0f},   /* kit 1's kick */
+    {"SOURCE", 0, DUCK_SOURCES - 1, DUCK_SRC_KIT, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DUCKSRC, 0.0f, 0.0f},   /* kit 1's kick */
     {"DEPTH", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"ATTACK", 0, 100, 25, PF_MS, PC_EXP, 0, 0, 0, 0.1f, 50.0f},
     {"HOLD", 0, 100, 0, PF_MS, PC_LIN, 0, 0, 0, 0.0f, 300.0f},

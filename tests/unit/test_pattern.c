@@ -40,7 +40,7 @@ void test_pattern(void)
     /* the empty pattern */
     pattern_clear(&A);
     CHECK(A.trk[3].len == 16 && A.nlock == 0 && pattern_master_len(&A) == 16u);
-    CHECK(!pattern_notes(&A, 8, 0) && pattern_notes(&A, 2, 0)[0] == 60u);
+    CHECK(!pattern_notes(&A, GROOVE_TRACKS, 0) && pattern_notes(&A, 2, 0)[0] == 60u && pattern_notes(&A, 11, 0));
     CHECK(pattern_step(&A, GROOVE_TRACKS + 11 + 3, 5) == &A.kit[1][3][5]);   /* kit slot 1, sound 3 */
     n = pattern_pack(&A, buf, sizeof buf);
     CHECK(n == (int)PATTERN_PACK_EMPTY && pattern_packed_size(&A) == n);
@@ -55,13 +55,13 @@ void test_pattern(void)
     CHECK(pattern_lock_set(&A, 3, 10, PID_VOL, 40) == 0);
     CHECK(pattern_lock_set(&A, 3, 2, PID_PAN, -12) == 0);
     CHECK(pattern_lock_set(&A, 1, 63, PID_VOL, PARAM_VMAX) == 0);
-    CHECK(pattern_lock_set(&A, 3, 10, PID_ENGINE, -8192) == 0);
+    CHECK(pattern_lock_set(&A, 3, 10, PID_ENGINE, PARAM_VMIN) == 0);
     CHECK(pattern_lock_set(&A, 3, 10, PID_VOL, 41) == 0);   /* replaces */
     CHECK(A.nlock == 4u);
     for (i = 1; i < A.nlock; i++)
         CHECK(LOCK_KEY(A.lock[i - 1u]) < LOCK_KEY(A.lock[i]));
     CHECK(lock_value(A.lock[pattern_lock_find(&A, 3, 10, PID_VOL)]) == 41);
-    CHECK(lock_value(A.lock[pattern_lock_find(&A, 3, 10, PID_ENGINE)]) == -8192);
+    CHECK(lock_value(A.lock[pattern_lock_find(&A, 3, 10, PID_ENGINE)]) == PARAM_VMIN);
     CHECK(lock_value(A.lock[pattern_lock_find(&A, 1, 63, PID_VOL)]) == PARAM_VMAX);
     CHECK(pattern_lock_find(&A, 3, 11, PID_VOL) < 0);
     CHECK((A.mel[3][10].flags & SF_LOCKS) && (A.mel[3][2].flags & SF_LOCKS) && !(A.mel[3][3].flags & SF_LOCKS));
@@ -142,12 +142,18 @@ void test_pattern(void)
     A.note[1][11][0] = 72;
     pattern_lock_set(&A, 1, 0, PID_VOL, 10);
     pattern_lock_set(&A, 1, 11, PID_VOL, 11);
-    CHECK(pattern_double_track(&A, 1, 1, 1) == 1 && A.trk[1].len == 24);
+    {
+        static const uint8_t L1[1] = {1};
+        CHECK(pattern_double_track(&A, 1, L1, 1) == 1 && A.trk[1].len == 24);
+    }
     CHECK((A.mel[1][12].flags & SF_TRIG) && (A.mel[1][23].flags & SF_TRIG) && A.note[1][23][0] == 72);
     CHECK(lock_value(A.lock[pattern_lock_find(&A, 1, 12, PID_VOL)]) == 10);
     CHECK(lock_value(A.lock[pattern_lock_find(&A, 1, 23, PID_VOL)]) == 11 && A.nlock == 4u);
     A.trk[1].len = 40;
-    CHECK(pattern_double_track(&A, 1, 1, 1) == 0 && A.trk[1].len == 40);
+    {
+        static const uint8_t L1[1] = {1};
+        CHECK(pattern_double_track(&A, 1, L1, 1) == 0 && A.trk[1].len == 40);
+    }
     pattern_clear_lane(&A, 1);
     CHECK(!(A.mel[1][0].flags & SF_TRIG) && pattern_lock_count(&A, 1, -1) == 0u);
 

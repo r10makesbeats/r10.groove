@@ -40,7 +40,7 @@ static uint32_t chord_scale(uint32_t scale)
 
 uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t out[LIVE_CHORD_MAX])
 {
-    const project_live_t *l = &p->live[track & 7u];
+    const project_live_t *l = &p->live[GROOVE_TRK(track)];
     int32_t n[LIVE_CHORD_MAX], inv;
     uint32_t c = 0, i, k;
     root = root < 0 ? 0 : root > 127 ? 127 : root;

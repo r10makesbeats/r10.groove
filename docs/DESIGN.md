@@ -43,7 +43,22 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
-**Now (2026-12-01, the room for part B: 12 tracks, 64 patterns, a 22-sound kit)**, measured by `./build.sh`: image
+**Part B (2026-12-01: 12 tracks, 64 patterns, the 22-sound kit)**, measured by `./build.sh`: image **644,820 B** of
+737,212 (+2,840: 92,392 B left in the app slot); SRAM **435,356 B of 475,136 used, 39,780 B free** (31,588 above the 8
+KB spare; was 63,468): RAM code 22,492 B (the same), .data + .bss 77,024 B (+4,192: the mix's 4 more track buffers, 4
+KB), pool 335,836 B (+19,496: two unpacked patterns 22,452 B each, +3,088 each for 4 melodic lanes; `core_t`'s seq
+lanes, live arps, MIDI notes, LFOs, lane caches, lo-fi sets and 8 more insert states; `project_t` +1,060; the FX
+memory's 8 more insert lines and 4 post blocks, +6,400). `project_t` 28,552 B, 88 B under the project region's room
+(28,640), the flash layout unchanged; the bank stays 24 KB. `PLAT_SPARE`: the kit save's bank copy shares a union with
+the bench's copy of the project's head (3,848 B now, more than the bank's 3,612: `grv_spare`), 12,040 B of the room,
+about 1.8 KB left. CPU (`tools/bench.sh`, host, against the commit before): the empty machine 430 -> 617 ns a block
+(0.79 -> 1.16 % of a core: the 12-track loops of the seq, the LFOs and the mix), the starter 42.3 -> 43.6 %, the
+starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on two the first core's share +1-3 points).
+`tests/target_budget.txt` holds (the mix's per-track loop 508 against 602: `slot_live` out of line, its inlined early
+outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
+`CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
+
+**Before part B (2026-12-01, the room for it: 12 tracks, 64 patterns, a 22-sound kit)**, measured by `./build.sh`: image
 **641,980 B** of 737,212 (was 689,412: -47.4 KB; 95,232 B left in the app slot); one packed SRAM budget (fm1.toml
 `ram_layout = "packed"`, fm1-base `device/app_packed.ld`): **411,668 B of 475,136 used, 63,468 B free** with 8 KB kept
 spare above it (55,276 B to spend; was 40,368 free, 32,176 above the spare, on the fixed map's numbers): RAM code
@@ -85,8 +100,8 @@ each (the step-FX lane).
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
 | Canvas | 56.25 KB (240 x 120 x 2) | pool (fm1-base) | 69 KB (240 x 144) until 2026-12-01 (app.h `APP_CANVAS_PX`) |
-| Project (`project_t`): tracks, kit sounds, settings, the bank | 27.2 KB | pool | the bank is 24 KB of it |
-| Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 18,980 B = 37.1 KB | pool | see below |
+| Project (`project_t`): 12 tracks, kit sounds, settings, the bank | 27.9 KB | pool | the bank is 24 KB of it (27.2 KB with 8 tracks) |
+| Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 22,452 B = 43.9 KB | pool | see below (19,364 B each with 8 tracks) |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
 | Core (`core_t`): seq event queue, live locks, the voice pool (13.2 KB: 24 voices x 268 B, 30 lane caches, 24 LFOs) | 23.4 KB | pool | slice 3 (was 15.3 KB with slice 2's 48 test voices) |
 | The lo-fi rate in the pool (`vpool_t`): each group's scratch (`vc_grp_t.lo`, 6 x 32 floats), the tracks' interpolator histories (`vc_set_t` 8 x 2, `vc_setx_t` 2 kit slots x 2) | 4,192 B | pool | 2026-11-29 (§ Lo-fi rate) |
@@ -104,7 +119,8 @@ each (the step-FX lane).
 | Mix block buffers (`mix_bufs_t`: 8 track buffers, 2 kit right ones, a widened track's right, the 2 stereo send buses; 256 floats each) | 15,360 B | .bss | slice 5B (`core/mix.h`) |
 
 The project is bigger than slice 1's
-48 KB guess because all 16 patterns can't live unpacked in RAM: one unpacked pattern is 18,980 B (8 melodic lanes of
+48 KB guess because all 16 (64 since 2026-12-01) patterns can't live unpacked in RAM: one unpacked pattern was 18,980 B
+(22,452 B with 12 melodic lanes: 12 x 64 x 8 B + 4 notes, the rest as below) (8 melodic lanes of
 64 steps x 8 B + 4 chord notes, 22 kit lanes x 64 x 8 B, a 384-entry lock pool x 4 B), so 16 would be 297 KB. So only
 the playing and the queued pattern are unpacked; the other 14 live packed in the project's bank (only the steps that
 differ from the default, plus the locks: an empty pattern packs to 44 B, a busy one (11 kit lanes, 5 melodic
@@ -173,7 +189,7 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
 
 ## Tracks
 
-- 8 tracks. Each track plays an internal engine (OUT = INT) or sends MIDI out (USB + BLE) on its own channel
+- 12 tracks (8 before 2026-12-01, part B: § RAM and flash). Each track plays an internal engine (OUT = INT) or sends MIDI out (USB + BLE) on its own channel
   (OUT = MIDI, CHAN 1-16); the MIDI engine is MIDI out by definition. A MIDI track sends its notes and velocities,
   and for a p-locked parameter with a CC in its definition (VOL 7, PAN 10, SEND A 91, SEND B 93, TONE 74, ...) the CC
   just before the note. A KIT on MIDI sends each sound's General MIDI percussion note (its model's).
@@ -182,9 +198,12 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
   or FINE, FINE) goes out as pitch bend on its channel over BEND RANGE (GLO's MIDI bank, 1-24 semitones, default 2:
   the common receivers' default; set it to the receiver's), just before a note when it moved and every 2 blocks
   (11.6 ms) while it moves (changes of 2 steps of 16384 and up). A KIT on MIDI keeps its drums' notes unmoved, no
-  bend.
+  bend. A KIT of SIZE 22 sends all 22 sounds' General MIDI notes (each its model's).
 - The TRS jack is MIDI in only (the FM-1 has no MIDI out jack).
-- The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8). Pattern 1 is a
+- The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8), 9 ORGAN, 10 MALLETS,
+  11 TEXTURE, 12 MIDI (channel 12): tracks 9-12 without steps, VOL 62 like the starter's quieter tracks (headroom for
+  all twelve; `project_new_tracks`). A project saved by an older firmware (8 tracks) gets the same tracks 9-12, empty
+  (§ Projects). Pattern 1 (A1) is a
   lo-fi starter (`core_demo`): a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
   a bass line, minor-ninth chords on the keys; a lead (VA), bells (FM2), a pad (STRINGS) and stabs (BRASS) wait
   muted on tracks 4-7 (HOME + white 4-7). The keys and the pad play at 22 kHz (§ Lo-fi rate: RATE 22K, CLEAN by the
@@ -218,7 +237,9 @@ and bend (§ Tracks). An LFO on PITCH moves it unrounded (DEPTH 1: +-0.48 semito
 is +-20 cents. No CC (a MIDI track bends instead).
 
 Ids 0-111 are a track's (`track_t.p`), 112-127 each kit sound's own (`ksound_t.p`). A definition (`param_def_t`)
-holds the name (6 characters), the raw range and default (within -8192..8191: a lock keeps 14 bits), how it shows
+holds the name (6 characters), the raw range and default (within -4096..4095: a lock keeps 13 bits since 2026-12-01,
+14 before, the lane took the bit for 12 tracks' 34 lanes; every registered range is -100..127 today, `test_tracks12.c`
+checks them all), how it shows
 (INT, %, +/-, pan, a list, a note, ms, Hz, semitones, on/off), a curve for the physical value (linear, exponential,
 square, between lo and hi), the CC a MIDI track sends, and NOLOCK.
 
@@ -238,14 +259,19 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 - Up to 64 steps per track, with its own length (1-64) per track: odd lengths and polymeter work. Each track counts
   its own loops (pattern step / its length): A:B and FIRST read that count.
-- 16 patterns per project. Live chaining: the next pattern is queued and starts at the end of the current one (the
+- 64 patterns per project (16 before 2026-12-01), in four banks of 16: PRESETS turns 1-64, shown A1-A16, B1-B16,
+  C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts, HOME's K3). The same 24 KB packed bank holds them:
+  a pattern never written is 0 bytes (an empty pattern: `pattern_unpack`'s), so 64 empty ones cost nothing and a bank
+  that is full says MEMORY FULL as before. Copy / paste of a pattern works across all 64. Live chaining: the next pattern is queued and starts at the end of the current one (the
   pattern's end: every `longest track length` steps). No song mode. While stopped a pick is at once. Without a queue
   the tracks run on freely (polymeter keeps evolving).
 - Pattern double: duplicates the content to 2x the length (64 at most).
 - Mutes and solos of tracks and of a kit's sounds, landing at once, on the next bar or at the pattern's start
   (§ Mutes).
 - P-locks on every parameter (engine, filter, envelopes, LFOs, FX sends and inserts, mixer), stored as a sparse lock
-  pool (step, param, value entries shared by the pattern), not a full per-step parameter copy.
+  pool (step, param, value entries shared by the pattern), not a full per-step parameter copy. An entry is 32 bits:
+  lane 6 (34 lanes: 12 melodic, 2 x 11 kit), step 6, parameter id 7, value 13 (`seq/pattern.h` LOCK_MAKE; PATTERN_VERSION
+  5, 2026-12-01: 5 and 14 before, read by `pattern_unpack`).
 - Swing: global (50-75 %) and per track (GLB: the global, or its own 50-75 %), on the off-beat 16ths of the
   global grid (so an odd-length track keeps the groove's swing). Micro-timing per step: a nudge in 1/24ths of a
   step, up to half a step either way.
@@ -325,8 +351,9 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 ### Mutes
 
-- **What there is.** Each track's mute and solo (HOME + white 1-8, 9-16), and each kit's sounds' mutes and solos
-  (the SOUNDS page, HOME + OCT+: black 1-11 mute, white 1-11 solo). A soloed track plays with the other soloed ones
+- **What there is.** Each track's mute (HOME + white 1-12) and solo (the SOLO page, HOME + OCT-: white 1-12), and each
+  kit's sounds' mutes and solos (the SOUNDS page, HOME + OCT+: black 1-11 mute, white 1-11 solo; a SIZE 22 kit's
+  section B, sounds 12-22, one more OCT+ on). A soloed track plays with the other soloed ones
   only; inside a kit a soloed sound plays with the kit's other soloed sounds only (any solo there: only those). A track
   mute or solo outside the kit still decides whether the kit plays at all.
 - **What a mute does.** A muted (or un-soloed) track or sound fires no trigs from the sequencer: no notes, no locks,
@@ -342,14 +369,15 @@ A new project takes every registered default (`project_defaults`); a new engine 
   at once. A change waiting blinks its key (8 frames lit, 8 dark: `nav_t.tick`, the LEDs have no blink of their own);
   the HOME and SOUNDS pages outline it in glow and say AT NEXT BAR / AT PATTERN (glow while one waits). Tapped again
   before it lands, it is cancelled.
-- **How it lands** (`seq/seq.h`): six 16-bit words (`SM_*`: tracks' mutes, solos, each kit slot's sounds' mutes,
-  solos). The main loop writes `want` and, per bit, `at_bar` / `at_pat` (the timing first, then the change); the render
+- **How it lands** (`seq/seq.h`): six 16-bit words (`SM_*`: tracks' mutes, solos (12 bits), each kit slot's sounds'
+  mutes, solos (11 bits)). A SIZE 22 kit's sounds 12-22 are its other slot's word's (the slot they live in), and its
+  solos are both words together: a solo in either section leaves only the soloed ones of both. The main loop writes `want` and, per bit, `at_bar` / `at_pat` (the timing first, then the change); the render
   owns `on`: at each block start a bit in neither lands (all of them while stopped), and `process_step` lands the
   waiting ones on their boundary step before that step's trigs are judged, so the change is heard from the boundary's
   frame (micro-timing and swing as for any trig of that step). `shown` (what plays, for the LEDs and the screen) is
   published with each step's EV_STEP. A cancel flips `want` back. Unit-tested (`test_mutes.c`): odd lengths, the exact
   frames of the bar and the pattern's start, the cancel, SEQ, kit solos, live notes of a muted sound.
-- **Saved** like the track mutes, in the project: `project_t.mute` / `solo` and `project_perf_t.kmute` / `ksolo` (by kit
+- **Saved** like the track mutes, in the project: `project_t.mute` / `solo` (16 bits since version 10) and `project_perf_t.kmute` / `ksolo` (by kit
   slot: they stay with the slot, as its sounds and lanes do), what was asked (`want`). Not undone (UNDO is the
   pattern's), as before.
 - **KEY VEL** (PERFORM K2, ON / FIXED) and **LEVEL** (K3, 1-127, default 127; K4 is KEYS, § Sequencer): FIXED plays the FM-1's own keys at
@@ -416,7 +444,24 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 - One engine type is KIT. A kit holds 11 sounds, one per black key. At most 2 tracks are KITs (`GROOVE_KIT_SLOTS`):
   each pattern holds 2 x 11 kit lanes, and a third kit's lanes would cost 5.6 KB per unpacked pattern. A track that
-  becomes a KIT takes a free kit slot (else 2 KITS MAX); its sounds and lanes stay with the slot.
+  becomes a KIT takes a free kit slot (else KIT SLOTS FULL); its sounds and lanes stay with the slot.
+- **SIZE 11 / 22** (2026-12-01, r10's call): a KIT is one 11-sound kit or one 22-sound kit; SIZE is SEL's SOUND bank's
+  K4 (MODEL LEVEL PAN SIZE: the kit's own bank; `track_t.kit22`). SIZE 22 takes the other kit slot too (refused with
+  KIT SLOTS FULL while another KIT holds it; and while a 22 exists no second KIT can be made, the same message):
+  sounds 1-11 are section A (its own slot's), 12-22 section B (the other slot's 11 sounds and lanes, as that slot had
+  them). Sound i's lane is `GROOVE_TRACKS + (slot x 11 + i) % 22` (`project_track_lane`): a section's 11 lanes are in
+  a row, and a lane's kit sound is always `ks`'s flat [lane - 12], whichever track owns it, so the render, the locks
+  and the sounds' parameters work on lanes as before. SIZE 11 again lets the other slot go (its sounds and lanes stay
+  there, for the next KIT that takes it). Decision: no data moves on a SIZE change (a 22 on slot 2 wraps round to slot
+  1 for section B).
+- **The sections on the keys.** The black keys (and white 1-11 in play mode) are the selected section's sounds. Play
+  mode: OCT- / OCT+ pick section A / B (an octave means nothing on a kit; OCT- lit in B, OCT+ in A). Step entry, where
+  OCT- / OCT+ page the steps: both together (the second pressed while the first is held) flip the selected sound's
+  section, the first one's page move undone. The section shows on the screen: the KIT page's title KIT A / KIT B with
+  the sounds numbered 1-11 or 12-22, an A / B in glow before the sound's name on the step strip, a SECTION toast. The
+  SOUNDS page's section: § Mutes. A kit preset (11 sounds) loads into, and SEL + SAVE saves from, the selected sound's
+  section (its slot). Copy / paste of a page on a kit: the selected section's 11 lanes. DUCK's SOURCE names the kit
+  sounds by slot (K1 S1 .. K2 S11): a SIZE 22 kit on slot 1 has its sounds 12-22 as K2 S1-S11.
 - Each sound has its own sub-sequence (a lane) with its own steps and p-locks, sharing the track's length. Select a
   sound with its black key; the 16 white keys then show and edit that sound's steps. (Per-lane length would be cheap:
   a byte per lane and a modulo in the render; left out to keep one length per track on the screen and the keys.)
@@ -1260,7 +1305,7 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   under 2 s closes it (and opens nothing). A quick tap of FX without the latch is the FX page, as before. **Knobs**:
   K1-K4 edit the punch-in held or touched last (`nav_t.pin_sel`; the overlay underlines its key and name, the knob
   strip shows its 4 values): `core_pin_value` writes the project's value and sets it live. While the layer is open
-  ALGORITHM picks the target (MASTER, TRACK 1-8; saved in the project, `project_fx_t.pin_target`), the lit white keys
+  ALGORITHM picks the target (MASTER, TRACK 1-12; saved in the project, `project_fx_t.pin_target`), the lit white keys
   are the page's punch-ins sounding, and black 7 clears the playing pattern's step-FX lane. A key engage applies at
   the next block (5.8 ms), not quantised.
 - **The lane editor** (2026-12-01): in the layer, touch a punch-in's key (it engages while held, as always), then SEQ:
@@ -1332,8 +1377,8 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
 - Free when idle: a track with no voice and no insert awake is skipped (an insert sleeps after 0.5 s of silence in and
   out: § FX, idle inserts); a send bus with no input whose return has been under -100 dBFS for 1.5 s is skipped.
 - Mute and solo stay the sequencer's (a muted track fires no notes: its ringing notes and FX tails ring out; § Mutes).
-- DUCK keys (`fxi_duck_source`): SOURCE 1..8 a track, 9..30 a kit sound (9: kit 1's first sound, the kick: the
-  default). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer
+- DUCK keys (`fxi_duck_source`): SOURCE 1..12 a track, 13..34 a kit sound (13: kit 1's first sound, the kick: the
+  default; before PROJECT_VERSION 10 they were 1..8, 9..30, moved up as an older project loads). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer
   (`fxi_duck_key`; a track processed earlier in the block keys after its own inserts); a kit sound has no buffer of
   its own, so FOLLOW from a kit sound keys from its hits.
 - CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the sends that ran, the
@@ -1342,7 +1387,7 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   governor: a core's share over `MIX_CORE_PM` (850; one core: the whole), that core's oldest released voice fades
   out over 5 ms (`vpool_shed_grp`), one a block; when none is left the header's CPU flashes in the warning colour. `app_overload` (fm1-base's
   APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
-  allocation, fixed loops over 8 tracks, 18 slots and 2 buses.
+  allocation, fixed loops over 12 tracks, 26 slots and 2 buses.
 
 ## Controls
 
@@ -1362,10 +1407,10 @@ panel.
   black keys (and white keys 1-11) play its sounds.
 - On KIT tracks the black keys select the sound and play it at the key's velocity (in step entry an audition,
   playing or stopped, never recorded, even with REC on while playing).
-- ALGORITHM = track, PRESETS = pattern (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
+- ALGORITHM = track 1-12, PRESETS = pattern A1-D16 (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
   4 values shown in the bottom strip. A page button again steps to its next bank.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
-  LEVEL PAN, then SEND A B), then on every engine TUNE (the track's PITCH FINE, 2 slots "--"); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
+  LEVEL PAN SIZE, then SEND A B), then on every engine TUNE (the track's PITCH FINE, 2 slots "--"); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT BEND RNG: a MIDI track's pitch bend range, 1-24 semitones), GLOBAL (BPM
@@ -1395,22 +1440,24 @@ panel.
   (GLO's TRACK, K3) turns through a grouped list the same way (DRUMS: KIT; BASS: BASS SUB; KEYS: KEYS ORGAN MALLETS;
   SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI; `nav.c` ENG_ORDER, the UI's
   order only: the ids are stored).
-- Hold HOME = the shift layer: white 1-8 mute tracks 1-8, white 9-16 solo them; black 1 TAP tempo, 2 COPY (a held
+- Hold HOME = the shift layer: white 1-12 mute tracks 1-12 (13-16 dark, nothing), HOME + OCT- the SOLO page (white
+  1-12 solo them; OCT+ or HOME let go: back); black 1 TAP tempo, 2 COPY (a held
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
   (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
   lengths and swings stay; UNDO brings it back), 10 QUANTIZE (the track's trigs, or the held steps, to the QUANT
   grid by STRENGTH: § Live record); K1 BPM, K2 SWING, K3 PATTERN, K4 the track's LEN. HOME + OCT+ flips the layer
   to the SOUNDS page (the selected track's kit, else the first KIT track's; no KIT: it says NO KIT and the keys do
-  nothing): black 1-11 mute the kit's sounds, white 1-11 solo them; OCT- or HOME let go goes back (the next HOME
-  starts on the tracks). HOME + SEQ + a mute or solo: the opposite MUTE AT for that tap (§ Mutes). HOME + OCT- / OCT+
+  nothing): black 1-11 mute the kit's sounds, white 1-11 solo them; on a SIZE 22 kit OCT+ again shows section B
+  (sounds 12-22), OCT- back to A; OCT- on A or HOME let go goes back (the next HOME starts on the tracks). The pages
+  in a row along OCT- / OCT+: SOLO < HOME > SOUNDS A > SOUNDS B; OCT- / OCT+ lit where there is one. HOME + SEQ + a mute or solo: the opposite MUTE AT for that tap (§ Mutes). HOME + OCT- / OCT+
   no longer page the steps.
 - LEDs (three levels: bright, the middle one, dim): in step entry the playhead and held steps bright, the page's
   trigs at the middle level (with p-locks too, since 2026-11-30: the screen's step grid marks the locks), steps past
   the length dark; the selected kit sound bright and the sounds with trigs on the page dim; the page's button;
   OCT- / OCT+ when there is a page or an octave that way;
   PLAY green while playing, red while playing with REC armed; REC, SEQ, HOME while held, SAVE while the project has
-  unsaved changes. In the HOME layer: unmuted tracks bright, muted dim, solos bright, the function keys dim, FILL
-  bright when on, OCT+ lit (to the SOUNDS page); on the SOUNDS page the playing sounds' black keys bright, muted dim,
+  unsaved changes. In the HOME layer: unmuted tracks bright, muted dim (the SOLO page: solos bright), white 13-16
+  dark, the function keys dim, FILL bright when on, OCT- / OCT+ lit toward the SOLO and SOUNDS pages; on the SOUNDS page the playing sounds' black keys bright, muted dim,
   solos' white keys bright, OCT- lit; a mute or solo waiting for its boundary blinks. While anything is soloed
   (a track; on the SOUNDS page a sound of that kit) the mute keys show what is heard: only the soloed ones bright
   (a soloed one muted dim), every other one dark, muted or not (2026-11-30). While FX is held: the
@@ -1442,8 +1489,8 @@ panel.
   knob turns. No decoration: no clock, no level meters on the FX pages.
 - The regions (`app/src/ui/screen.c`), each pushed only when what it shows changed (a byte compare of its part of
   `screen_view_t`, filled by `view()` in app.c); a full-screen push is about 77 ms over SPI, a 48-row strip ~15 ms:
-  - HEAD (rows 0-23): the track number on glow, the engine (a lowered track: its short name and a 22K / 11K tag in
-    glow), a KIT track's last kit preset; P and the pattern (> the
+  - HEAD (rows 0-23): the track number on glow (1-12: the glow box widens for two digits), the engine (a lowered track: its short name and a 22K / 11K tag in
+    glow), a KIT track's last kit preset; the pattern as A1 .. D16 (> the
     queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
     CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left).
   - MAIN (24-143): a menu box with the page's title, its bank's name and a dot per bank, and the page's visual
@@ -1463,17 +1510,19 @@ panel.
   the shape at full depth (dimmed) and at DEPTH (glow), the live dot at the LFO's real phase and output; S&H and
   SMOOTH draw the real output over the last cycle. FX: the track's chain (INSERT 1 > 2 > OUT, the sends' levels),
   DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: on LO-FI each track's rate as three cells (44 22 11, the one it plays filled: voice 2, glow on the selected
-  track, voice 3 for GRIT; a MIDI track dim) and CLN / GRT under; the 8-track mixer
-  (VOL, PAN, mute / solo, a lamp while sounding), the scale on an octave (root glow), the master chain with the EQ's
+  track, voice 3 for GRIT; a MIDI track dim) and CLN / GRT under; the mixer
+  (VOL, PAN, mute / solo, a lamp while sounding; LO-FI and the mixer show 8 strips of the 12: tracks 1-8 while the
+  selected track is one of them, else 5-12, so the 3-letter engine names stay legible at the 28 px strip), the scale on an octave (root glow), the master chain with the EQ's
   curve and the COMP's transfer with the ceiling in hot. EDIT: the step on a steady 48 px-a-step axis (micro
   offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
   order over one step; on the LIVE banks the live chord played last (or the arp's notes) on the keyboard with their
   names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
   plays: a bar a note by pitch, its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
   RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are the LIVE rectangle (rows 48-129).
-- The overlays: the picklist; HOME (the keys: white 1-8 mutes, 9-16 solos, black 1-8 the functions, the tracks
-  sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS
-  (HOME + OCT+: the kit's 11 sounds as its black keys, filled voice 2 while playing, outlined voice 2 when out by a
+- The overlays: the picklist; HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
+  SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS
+  (HOME + OCT+: the kit's 11 sounds as its black keys (a SIZE 22 kit: the section's, numbered 12-22 in B, TRACK n A / B
+  in the title), filled voice 2 while playing, outlined voice 2 when out by a
   solo, dim when muted; white 1-11 the solos, filled in the lamp colour; a bar under a sound while it sounds; the 11
   names under them, dim when out, glow when soloed); GLO's PERFORM bank (MUTE AT as three cells, the chosen one in
   glow; KEY VEL and LEVEL; a key's touch -> the velocity played: the diagonal in voice 2 when ON, a flat glow line at
@@ -1566,17 +1615,29 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 ### Projects (`store/projfile.c`)
 
 - The format is `project_t`'s bytes as they are (magic "1GRP", `PROJECT_VERSION`, `size` = sizeof), up to the
-  bank's used bytes; the bank is the last field. Everything is saved: the 16 patterns (the playing one packed back
+  bank's used bytes; the bank is the last field. Everything is saved: the 64 patterns (the playing one packed back
   first, `core_commit`), each track's engine, output and all 112 base values (sound, chain, LFOs, inserts, mixer), the
   kit sounds, tempo, swing, scale and root, clock settings, live record's (quantise grid and strength, count-in,
   click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL, KEYS, each track's live chord and arp.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
-  before it copies anything (another version, versions 2 to 5 apart: OLD PROJECT, nothing changes), then `project_valid` and
+  before it copies anything (another version, versions 2 to 9 apart: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
   (`project_defaults` + the starter beat), never a crash.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 10 (2026-12-01, part B): 12 tracks (`trk[12]`, `live[12]`), 64 patterns (`bank_len[64]`), the
+  tracks' mutes and solos 16 bits (`mute`, `solo`, after `bend`), a KIT's SIZE (`track_t.kit22`, its spare byte):
+  28,552 B (27,492 at 9), 88 B under the region's room (28,640: `FMAP_PRJ_REGION` - the head; the flash layout did not
+  change). Versions 2 to 9 load: `projfile_read` reads the blob in version 9's layout (`projfile.h` `project_v9_t`,
+  frozen; the gaps of 2 to 8 as before), then `upgrade_v9` moves every field up to its place in place, the last first
+  (no second copy of the project in RAM), and fills what version 9 lacked: tracks 9-12 (`project_new_tracks`, no
+  steps), patterns 17-64 empty (0 bytes), the 16-bit mutes, every KIT SIZE 11, DUCK's kit SOURCE + 4. The patterns stay
+  in the bank in PATTERN_VERSION 4's bytes until a commit packs them anew: `pattern_unpack` reads 2 to 4 (a 44-byte
+  header with 8 tracks' lengths, kit lanes 8.. moved up 4 to 12.., a lock's 5-bit lane and 14-bit value moved to this
+  version's 6 / 13). A restore over SysEx of an older backup (a 0.2.x `.r10g`) is taken as it is (`projfile_check`
+  accepts 2 to 9) and migrates when it loads. Unit-tested (`test_store.c` `test_projfile_old`: a busy project as
+  version 9's blob, and cut down to each older one; a restore of it); the export renders an old `.r10g` the same way.
 - PROJECT_VERSION 9 (2026-12-01): `project_perf_t.keys` (KEYS) where version 8 had a spare byte (0: PIANO), the same
   size; LP / HP FILTER, HALF TIME, VOWEL and DOUBLE TIME's values (`project_t.pin`) of a version 8 project at their
   defaults (their knobs changed: § Punch-in and step FX). Version 8 is read in place (no gap).
@@ -1652,7 +1713,10 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
 - The units are dealt greedily, dearest first, to the lighter core: weights are the voices' estimate at the last
   tick plus this block's new notes; the first core starts with the mix it runs after the wait (the last block's FX
   estimate), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
-  job: less to the second next time; it did not: a little more). The estimate is rough; the timing is not.
+  job: less to the second next time; it did not: a little more). The estimate is rough; the timing is not. With 12
+  tracks (2026-12-01) the same greedy deal runs over 12 (the units' masks 16 bits); tracks 9-12's engines (ORGAN,
+  MALLETS, TEXTURE, MIDI) add no class: MALLETS joins the MALLETS unit as before, the others share nothing. Unit-tested
+  (`test_tracks12.c`: tracks 9-11 sounding, some on the second core).
 - `vpool_split` gives each group the voices it may touch this block: a voice sounding (or fading) stays with its
   track's group, the free ones go where this block's note-ons are. A group whose notes would find no voice at all:
   no split this block. Within a block each group steals only among its own voices (one core's pool overflow cannot
@@ -1737,7 +1801,9 @@ stems and MIDI with the firmware's own code.
 - **MIDI**: SMF type 1, 960 ticks a quarter, the tempo and 4/4 on the first track, a track per track (named `T1 KIT`,
   `T2 BASS` ...: projects keep no preset names), the notes as played (swing, micro-timing, ratchets, arps, conditions,
   probability). Kit sounds on channel 10 by their model (the firmware's MIDI-out table, `DRUM_GM_NOTE`, but the toms
-  41 / 45 / 48), the other tracks on channel N for track N.
+  41 / 45 / 48; every sound of a SIZE 22 kit, a WAV each too), the other tracks on channel N for track N, tracks 10-12
+  one up (11-13: channel 10 is the drums'). A pattern's folder is P01 .. P64 (the README names each as on the FM-1:
+  A1 .. D16); `--patterns` takes 1-64.
 
 ## Branding
 
@@ -1779,3 +1845,4 @@ bb1-firmware's licences before borrowing from them.
 | 7 | Second core and the fallback, two-core CPU budget, robustness, the 0.1.0 release (done); the CANDY-32 pages (done, 6B); CPU tuning on the device |
 | 8 | The lo-fi rate (44 / 22 / 11 kHz per track and project, CLEAN / GRIT) and a CPU pass on the engines (done, 2026-11-29); 8 new engines, 6 inserts and 16 punch-ins next |
 | 0.1.6 | The project area moved (4 slots, a 737 KB app slot), backup / restore over SysEx, the export (stems with their sends, MIDI) on the computer (§ Export) |
+| Part B | 12 tracks, 64 patterns (A1-D16), a KIT of 11 or 22 sounds (two sections), HOME's SOLO page, PROJECT_VERSION 10 / PATTERN_VERSION 5 with the migration of 2 to 9 (2026-12-01; the engine picker and the release follow) |

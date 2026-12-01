@@ -62,14 +62,22 @@ int32_t scale_move(uint32_t scale, uint32_t root, int32_t note, int32_t steps)
     return note < 0 ? 0 : note > 127 ? 127 : note;
 }
 
+/* track t's kit sound s (0..21 on a SIZE 22 kit), NULL: none */
+static ksound_t *ks_of(const project_t *p, uint32_t t, uint32_t sound)
+{
+    const track_t *k = &p->trk[GROOVE_TRK(t)];
+    if (k->kit >= GROOVE_KIT_SLOTS || sound >= (k->kit22 ? GROOVE_KIT_MAX : GROOVE_KIT_SOUNDS))
+        return 0;
+    return (ksound_t *)&p->ks[0][0] + (k->kit * GROOVE_KIT_SOUNDS + sound) % GROOVE_KIT_MAX;
+}
+
 param_sel_t project_sel(const project_t *p, uint32_t track, uint32_t sound)
 {
     param_sel_t s;
-    const track_t *t = &p->trk[track & 7u];
+    const track_t *t = &p->trk[GROOVE_TRK(track)];
+    const ksound_t *k = ks_of(p, track, sound);
     s.engine = t->engine;
-    s.drum = 0;
-    if (t->kit < GROOVE_KIT_SLOTS && sound < GROOVE_KIT_SOUNDS)
-        s.drum = (uint8_t)p->ks[t->kit][sound].p[KP_MODEL - PID_DRUM];
+    s.drum = k ? (uint8_t)k->p[KP_MODEL - PID_DRUM] : 0u;
     s.ins[0] = (uint8_t)t->p[PID_INS1];
     s.ins[1] = (uint8_t)t->p[PID_INS2];
     return s;
@@ -77,32 +85,53 @@ param_sel_t project_sel(const project_t *p, uint32_t track, uint32_t sound)
 
 int32_t project_base(const project_t *p, uint32_t track, uint32_t sound, uint32_t pid)
 {
-    const track_t *t = &p->trk[track & 7u];
+    const ksound_t *k;
     if (pid < PID_TRACK_COUNT)
-        return t->p[pid];
-    if (pid < PID_COUNT && t->kit < GROOVE_KIT_SLOTS && sound < GROOVE_KIT_SOUNDS)
-        return p->ks[t->kit][sound].p[pid - PID_DRUM];
-    return 0;
+        return p->trk[GROOVE_TRK(track)].p[pid];
+    k = pid < PID_COUNT ? ks_of(p, track, sound) : 0;
+    return k ? k->p[pid - PID_DRUM] : 0;
+}
+
+int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uint32_t pid)
+{
+    const ksound_t *k;
+    if (pid < PID_TRACK_COUNT)
+        return p->trk[GROOVE_TRK(track)].p[pid];
+    k = pid < PID_COUNT ? project_lane_ks(p, lane) : 0;
+    return k ? k->p[pid - PID_DRUM] : 0;
 }
 
 void project_set_base(project_t *p, uint32_t track, uint32_t sound, uint32_t pid, int32_t v)
 {
-    track_t *t = &p->trk[track & 7u];
+    ksound_t *k;
     if (pid < PID_TRACK_COUNT)
-        t->p[pid] = (int16_t)v;
-    else if (pid < PID_COUNT && t->kit < GROOVE_KIT_SLOTS && sound < GROOVE_KIT_SOUNDS)
-        p->ks[t->kit][sound].p[pid - PID_DRUM] = (int16_t)v;
+        p->trk[GROOVE_TRK(track)].p[pid] = (int16_t)v;
+    else if (pid < PID_COUNT && (k = ks_of(p, track, sound)) != 0)
+        k->p[pid - PID_DRUM] = (int16_t)v;
 }
 
-int project_is_kit(const project_t *p, uint32_t track) { return p->trk[track & 7u].kit < GROOVE_KIT_SLOTS; }
+int project_is_kit(const project_t *p, uint32_t track) { return p->trk[GROOVE_TRK(track)].kit < GROOVE_KIT_SLOTS; }
 
 uint32_t project_lane0(const project_t *p, uint32_t track)
 {
-    const track_t *t = &p->trk[track & 7u];
+    const track_t *t = &p->trk[GROOVE_TRK(track)];
     return t->kit < GROOVE_KIT_SLOTS ? GROOVE_TRACKS + t->kit * GROOVE_KIT_SOUNDS : track;
 }
 
-uint32_t project_lanes(const project_t *p, uint32_t track) { return project_is_kit(p, track) ? GROOVE_KIT_SOUNDS : 1u; }
+uint32_t project_lanes(const project_t *p, uint32_t track)
+{
+    const track_t *t = &p->trk[GROOVE_TRK(track)];
+    return t->kit >= GROOVE_KIT_SLOTS ? 1u : t->kit22 ? GROOVE_KIT_MAX : GROOVE_KIT_SOUNDS;
+}
+
+uint32_t project_track_lane(const project_t *p, uint32_t track, uint32_t sound)
+{
+    const track_t *t = &p->trk[GROOVE_TRK(track)];
+    if (t->kit >= GROOVE_KIT_SLOTS)
+        return GROOVE_TRK(track);
+    sound %= t->kit22 ? GROOVE_KIT_MAX : GROOVE_KIT_SOUNDS;
+    return GROOVE_TRACKS + (t->kit * GROOVE_KIT_SOUNDS + sound) % GROOVE_KIT_MAX;
+}
 
 uint32_t project_lane_track(const project_t *p, uint32_t lane)
 {
@@ -111,9 +140,43 @@ uint32_t project_lane_track(const project_t *p, uint32_t lane)
         return project_is_kit(p, lane) ? GROOVE_TRACKS : lane;
     slot = (lane - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS;
     for (t = 0; t < GROOVE_TRACKS; t++)
-        if (p->trk[t].kit == slot)
+        if (p->trk[t].kit == slot || (p->trk[t].kit < GROOVE_KIT_SLOTS && p->trk[t].kit22))
             return t;
     return GROOVE_TRACKS;
+}
+
+uint32_t project_lane_sound(const project_t *p, uint32_t lane)
+{
+    uint32_t t = lane >= GROOVE_TRACKS && lane < GROOVE_LANES ? project_lane_track(p, lane) : GROOVE_TRACKS;
+    if (t >= GROOVE_TRACKS)
+        return lane >= GROOVE_TRACKS && lane < GROOVE_LANES ? (lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS : 0u;
+    return (lane - GROOVE_TRACKS + GROOVE_KIT_MAX - p->trk[t].kit * GROOVE_KIT_SOUNDS) % GROOVE_KIT_MAX;
+}
+
+uint32_t project_kit_used(const project_t *p)
+{
+    uint32_t t, used = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (p->trk[t].kit < GROOVE_KIT_SLOTS)
+            used |= p->trk[t].kit22 ? (1u << GROOVE_KIT_SLOTS) - 1u : 1u << p->trk[t].kit;
+    return used;
+}
+
+int project_set_kit_size(project_t *p, uint32_t track, uint32_t sounds)
+{
+    track_t *t = &p->trk[GROOVE_TRK(track)];
+    if (t->kit >= GROOVE_KIT_SLOTS)
+        return -1;
+    if (sounds <= GROOVE_KIT_SOUNDS) {
+        t->kit22 = 0;
+        return 0;
+    }
+    if (!t->kit22) {
+        if (project_kit_used(p) != 1u << t->kit)
+            return -1;                /* (the other slot is another KIT's) */
+        t->kit22 = 1;
+    }
+    return 0;
 }
 
 /* every id of a group from its registered defaults (0 where nothing is registered) */
@@ -149,7 +212,7 @@ void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t ty
     int16_t *v;
     if (type >= FX_INSERT_COUNT)
         type = FX_NONE;
-    v = track >= GROOVE_TRACKS ? p->fx.mins[slot & 1u] : &p->trk[track & 7u].p[slot ? PID_INS2 : PID_INS1];
+    v = track >= GROOVE_TRACKS ? p->fx.mins[slot & 1u] : &p->trk[track].p[slot ? PID_INS2 : PID_INS1];
     v[0] = (int16_t)type;
     for (i = 1; i < PRJ_MINS_N; i++)  /* the values the type does not have rest at 0 */
         v[i] = (int16_t)(i < FXI_COUNT[type] ? FXI_PARAMS[type][i].def : 0);
@@ -194,21 +257,21 @@ static void clamp_fx(project_t *p)
 
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
 {
-    track_t *t = &p->trk[track & 7u];
-    uint32_t slot, u, used = 0;
+    track_t *t = &p->trk[GROOVE_TRK(track)];
+    uint32_t slot, used;
     if (engine >= ENG_COUNT)
         return -1;
     if (engine == ENG_KIT && t->kit >= GROOVE_KIT_SLOTS) {
-        for (u = 0; u < GROOVE_TRACKS; u++)
-            if (p->trk[u].kit < GROOVE_KIT_SLOTS)
-                used |= 1u << p->trk[u].kit;
+        used = project_kit_used(p);
         for (slot = 0; slot < GROOVE_KIT_SLOTS && (used >> slot & 1u); slot++)
             ;
         if (slot >= GROOVE_KIT_SLOTS)
             return -1;
         t->kit = (uint8_t)slot;
+        t->kit22 = 0;
     } else if (engine != ENG_KIT) {
         t->kit = KIT_NONE;
+        t->kit22 = 0;
     }
     t->engine = (uint8_t)engine;
     if (engine == ENG_MIDI)
@@ -217,14 +280,46 @@ int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
     return 0;
 }
 
+/* a new project's tracks (docs/DESIGN.md § Tracks): engines, the note a new step gets, the mix's levels (headroom
+ * for all of them at once; the starter's sends are core_demo's) */
+static const uint8_t DEF_ENG[GROOVE_TRACKS] = {ENG_KIT, ENG_BASS, ENG_KEYS, ENG_VA, ENG_FM2, ENG_STRINGS, ENG_BRASS,
+                                               ENG_MIDI, ENG_ORGAN, ENG_MALLETS, ENG_TEXTURE, ENG_MIDI};
+static const uint8_t DEF_NOTE[GROOVE_TRACKS] = {36, 36, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60};
+#define NEW_TRACK_VOL 62              /* tracks 9-12's VOL: the starter's quieter tracks' level */
+
+static void track_new(project_t *p, uint32_t t)
+{
+    track_t *k = &p->trk[t];
+    uint32_t i;
+    k->engine = ENG_VA;               /* (not a KIT yet: project_set_engine takes a slot for one) */
+    k->kit = KIT_NONE;
+    k->kit22 = 0;
+    k->rsv[0] = k->rsv[1] = 0;
+    k->route = ROUTE_INT;
+    k->chan = (uint8_t)t;
+    k->note = DEF_NOTE[t];
+    for (i = 0; i < PID_TRACK_COUNT; i++)
+        k->p[i] = 0;
+    reset_range(p, t, 0, PID_FILTER, PID_TRACK_COUNT - PID_FILTER);
+    project_set_engine(p, t, DEF_ENG[t]);
+}
+
+void project_new_tracks(project_t *p, uint32_t from)
+{
+    uint32_t t;
+    for (t = from; t < GROOVE_TRACKS; t++) {
+        project_live_t *l = &p->live[t];
+        track_new(p, t);
+        if (t >= 8u && !project_is_kit(p, t))
+            p->trk[t].p[PID_VOL] = NEW_TRACK_VOL;
+        l->chord = CHD_OFF, l->voicing = CV_CLOSE, l->invert = 0, l->arp = LA_OFF;
+        l->mode = ARP_UP, l->rate = AR_16, l->oct = 1, l->gate = LIVE_GATE_DEFAULT;
+    }
+}
+
 void project_defaults(project_t *p)
 {
-    static const uint8_t ENG[GROOVE_TRACKS] = {ENG_KIT, ENG_BASS, ENG_KEYS, ENG_VA, ENG_FM2, ENG_STRINGS, ENG_BRASS,
-                                               ENG_MIDI};
-    static const uint8_t NOTE[GROOVE_TRACKS] = {36, 36, 60, 60, 60, 60, 60, 60};
-    uint8_t empty[PATTERN_PACK_EMPTY];
     uint32_t i, t, s;
-    pattern_pack_empty(empty);
     uint8_t *b = (uint8_t *)p;
     for (i = 0; i < (uint32_t)sizeof *p; i++)
         b[i] = 0;
@@ -244,21 +339,12 @@ void project_defaults(project_t *p)
     p->seed = 0x2F6B1D35u;
     for (t = 0; t < GROOVE_TRACKS; t++)   /* no kit slot taken before any engine is set */
         p->trk[t].kit = KIT_NONE;
-    for (t = 0; t < GROOVE_TRACKS; t++) {
-        track_t *k = &p->trk[t];
-        k->route = ROUTE_INT;
-        k->chan = (uint8_t)t;
-        k->note = NOTE[t];
-        reset_range(p, t, 0, PID_FILTER, PID_TRACK_COUNT - PID_FILTER);
-        project_set_engine(p, t, ENG[t]);
-    }
+    project_new_tracks(p, 0);
     for (s = 0; s < GROOVE_KIT_SLOTS; s++)
         for (i = 0; i < GROOVE_KIT_SOUNDS; i++)
             project_reset_sound(p, s, i, KIT_DEFAULT_MODELS[i]);
     project_fx_defaults(p);
-    /* every bank entry: an empty pattern */
-    for (i = 0; i < GROOVE_PATTERNS; i++)
-        project_bank_put(p, i, empty, sizeof empty);
+    /* every bank entry: an empty pattern (0 bytes: pattern_unpack's empty one) */
 }
 
 void project_rec_defaults(project_t *p)
@@ -315,7 +401,8 @@ int project_valid(const project_t *p)
         || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
         || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
         || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
-        || p->perf.key_lvl > 127u || p->perf.keys >= KK_COUNT || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX)
+        || p->perf.key_lvl > 127u || p->perf.keys >= KK_COUNT || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX
+        || (p->mute | p->solo) >> GROOVE_TRACKS)
         return 0;
     for (t = 0; t < GROOVE_KIT_SLOTS; t++)
         if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)
@@ -331,15 +418,27 @@ int project_valid(const project_t *p)
         const track_t *k = &p->trk[t];
         if (k->engine >= ENG_COUNT || k->route >= ROUTE_COUNT || k->chan > 15u || k->note > 127u)
             return 0;
-        if ((k->engine == ENG_KIT) != (k->kit < GROOVE_KIT_SLOTS))
+        if ((k->engine == ENG_KIT) != (k->kit < GROOVE_KIT_SLOTS) || k->kit22 > 1u
+            || (k->kit22 && k->kit >= GROOVE_KIT_SLOTS))
             return 0;
         if (k->kit < GROOVE_KIT_SLOTS) {
-            if (used >> k->kit & 1u)
+            uint32_t m = k->kit22 ? (1u << GROOVE_KIT_SLOTS) - 1u : 1u << k->kit;
+            if (used & m)
                 return 0;
-            used |= 1u << k->kit;
+            used |= m;
         }
     }
     return 1;
+}
+
+void project_pattern_name(uint32_t idx, char *o)
+{
+    uint32_t b = idx / GROOVE_PAT_BANK % 26u, k = idx % GROOVE_PAT_BANK + 1u, i = 0;
+    o[i++] = (char)('A' + b);
+    if (k >= 10u)
+        o[i++] = (char)('0' + k / 10u);
+    o[i++] = (char)('0' + k % 10u);
+    o[i] = 0;
 }
 
 /* ------------------------------------------------------------------- bank --- */

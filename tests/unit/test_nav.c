@@ -292,23 +292,44 @@ void test_nav(void)
     pattern_sfx_clear(p);
     p->mel[1][3].flags = (uint8_t)(p->mel[1][3].flags & ~SF_TRIG);
 
-    /* HOME: mutes on white 1-8, solos on 9-16, FILL */
+    /* HOME: mutes on white 1-12 (13-16 nothing); HOME + OCT- the SOLO page (white 1-12 solo; OCT+ back), FILL */
     press(B_HOME);
     tapk(W[1]);
-    tapk(W[10]);
+    tapk(W[11]);
+    CHECK(F_core.seq.want[SM_MUTE] == (2u | 1u << 11));
+    tapk(W[11]);
+    tapk(W[12]);                      /* (no track 13) */
+    CHECK(F_core.seq.want[SM_MUTE] == 2u && F_core.seq.want[SM_SOLO] == 0u);
+    press(B_OCTDN);
+    release(B_OCTDN);
+    CHECK(N.home_page == NH_SOLO);
+    tapk(W[2]);
+    nav_leds(&N, &l);
+    CHECK((l.keys >> W[2] & 1u) && !(l.keys >> W[1] & 1u) && (l.btn >> B_OCTUP & 1u) && !(l.btn >> B_OCTDN & 1u));
+    press(B_OCTUP);
+    release(B_OCTUP);
+    CHECK(N.home_page == NH_HOME);
     tapk(BK[HK_FILL]);
     nav_leds(&N, &l);
     release(B_HOME);
     CHECK(F_core.seq.want[SM_MUTE] == 2u && F_core.seq.want[SM_SOLO] == 4u && F_core.seq.fill);
     /* track 3 soloed: the mute keys show what is heard: only track 3's lit, the others dark (track 2's mute too) */
     CHECK(!(l.dim_keys >> W[1] & 1u) && !(l.keys >> W[1] & 1u) && !(l.keys >> W[0] & 1u) && !(l.dim_keys >> W[0] & 1u));
-    CHECK((l.keys >> W[2] & 1u) && (l.keys >> W[10] & 1u) && (l.btn >> B_HOME & 1u));
+    CHECK((l.keys >> W[2] & 1u) && !(l.keys >> W[12] & 1u) && !(l.dim_keys >> W[12] & 1u) && (l.btn >> B_HOME & 1u));
+    CHECK((l.btn >> B_OCTDN & 1u) && (l.btn >> B_OCTUP & 1u));   /* (SOLO one way, SOUNDS the other) */
     press(B_HOME);
-    tapk(W[10]);                      /* the solo off: playing lit, the muted track 2 dim */
+    press(B_OCTDN);
+    release(B_OCTDN);
+    tapk(W[2]);                       /* the solo off: on the mutes again, playing lit, the muted track 2 dim */
+    press(B_OCTUP);
+    release(B_OCTUP);
     nav_leds(&N, &l);
-    CHECK((l.dim_keys >> W[1] & 1u) && (l.keys >> W[0] & 1u) && !(l.keys >> W[10] & 1u));
-    tapk(W[10]);
+    CHECK((l.dim_keys >> W[1] & 1u) && (l.keys >> W[0] & 1u) && (l.keys >> W[2] & 1u));
+    press(B_OCTDN);
+    release(B_OCTDN);
+    tapk(W[2]);
     release(B_HOME);
+    CHECK(N.home_page == NH_HOME && F_core.seq.want[SM_SOLO] == 4u);
     /* HOME + K1: the tempo; HOME + TAP x3 at 500 ms: 120 */
     press(B_HOME);
     nav_turn(&N, EN_K1, 5);

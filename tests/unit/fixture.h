@@ -27,3 +27,9 @@ const fx_ev_t *fx_nth(uint32_t type, int lane, uint32_t n);   /* the n-th such e
 uint32_t fx_now(void);
 float fx_spp(void);
 void fx_trig(uint32_t lane, uint32_t step, uint32_t vel);
+
+/* older formats from this version's, for the migrations' tests: a packed pattern (PATTERN_VERSION 5) as version 4's
+ * bytes (8 tracks: lanes 8-11 must be empty; the bytes written, 0 not possible), and a project as version 9's blob (its
+ * first 8 tracks and 16 patterns; the bytes written; out: sizeof (project_v9_t)) */
+uint32_t fx_pattern_v4(const uint8_t *in, uint32_t n, uint8_t *out);
+uint32_t fx_project_v9(const project_t *p, uint8_t *out);

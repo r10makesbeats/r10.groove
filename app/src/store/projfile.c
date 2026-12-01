@@ -14,74 +14,145 @@ typedef char grv_prj_bank_last[offsetof(project_t, bank) + GROOVE_BANK_BYTES == 
 /* the biggest project fits a slot's region (store/flash_map.h): grow FMAP_PRJ_REGION when it no longer does */
 typedef char grv_prj_fits[sizeof(project_t) + JSTORE_HEAD <= FMAP_PRJ_REGION ? 1 : -1];
 
+#define V9_TRACKS 8u
+#define V9_PATTERNS 16u
+typedef char grv_prj_v9[sizeof(project_v9_t) == 27492u ? 1 : -1];   /* (version 9's PROJECT_BYTES) */
+/* every field of this version sits at or past its version 9 place: upgrade_v9 moves them in place, the last first */
+typedef char grv_prj_v9_up[offsetof(project_t, bank) >= offsetof(project_v9_t, bank)
+                           && offsetof(project_t, seed) >= offsetof(project_v9_t, seed)
+                           && offsetof(project_t, mute) >= offsetof(project_v9_t, mute) ? 1 : -1];
+
 /* the fields after fx sit together just before bank_len, in the order they came: version 7 (and 6) lacks the
- * punch-ins' values, version 5 project_live_t too,
- * version 4 project_perf_t too, version 3 project_lofi_t too, version 2 project_rec_t too. An older blob is the same
- * bytes up to the first field it lacks (its _AT), the rest that many bytes (its _GAP) earlier */
-#define V7_AT ((uint32_t)offsetof(project_t, pin))
-#define V5_AT ((uint32_t)offsetof(project_t, live))
-#define V4_AT ((uint32_t)offsetof(project_t, perf))
-#define V3_AT ((uint32_t)offsetof(project_t, lofi))
-#define V2_AT ((uint32_t)offsetof(project_t, rec))
-#define V_GAP(at) ((uint32_t)offsetof(project_t, bank_len) - (at))
-typedef char grv_prj_v7_gap[offsetof(project_t, bank_len) - offsetof(project_t, pin)
+ * punch-ins' values, version 5 project_live_t too, version 4 project_perf_t too, version 3 project_lofi_t too, version
+ * 2 project_rec_t too. An older blob is version 9's bytes up to the first field it lacks (its _AT), the rest that many
+ * bytes (its _GAP) earlier */
+#define V9_OFF(f) ((uint32_t)offsetof(project_v9_t, f))
+#define V7_AT V9_OFF(pin)
+#define V5_AT V9_OFF(live)
+#define V4_AT V9_OFF(perf)
+#define V3_AT V9_OFF(lofi)
+#define V2_AT V9_OFF(rec)
+#define V_GAP(at) (V9_OFF(bank_len) - (at))
+typedef char grv_prj_v7_gap[offsetof(project_v9_t, bank_len) - offsetof(project_v9_t, pin)
                                     == PRJ_PINS * PRJ_PIN_VALS ? 1 : -1];
-typedef char grv_prj_v5_gap[offsetof(project_t, pin) - offsetof(project_t, live)
-                                    == sizeof(project_live_t) * GROOVE_TRACKS ? 1 : -1];
-typedef char grv_prj_v4_gap[offsetof(project_t, live) - offsetof(project_t, perf) == sizeof(project_perf_t) ? 1 : -1];
-typedef char grv_prj_v3_gap[offsetof(project_t, perf) - offsetof(project_t, lofi) == sizeof(project_lofi_t) ? 1 : -1];
-typedef char grv_prj_v2_gap[offsetof(project_t, lofi) - offsetof(project_t, rec) == sizeof(project_rec_t) ? 1 : -1];
+typedef char grv_prj_v5_gap[offsetof(project_v9_t, pin) - offsetof(project_v9_t, live)
+                                    == sizeof(project_live_t) * V9_TRACKS ? 1 : -1];
+typedef char grv_prj_v4_gap[offsetof(project_v9_t, live) - offsetof(project_v9_t, perf) == sizeof(project_perf_t) ? 1 : -1];
+typedef char grv_prj_v3_gap[offsetof(project_v9_t, perf) - offsetof(project_v9_t, lofi) == sizeof(project_lofi_t) ? 1 : -1];
+typedef char grv_prj_v2_gap[offsetof(project_v9_t, lofi) - offsetof(project_v9_t, rec) == sizeof(project_rec_t) ? 1 : -1];
 
 uint32_t projfile_len(const project_t *p) { return PROJFILE_HEAD_BYTES + project_bank_used(p); }
 
 static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 
-/* where an older version's blob first lacks a field (this version's: sizeof, no gap); 0 another version */
+/* where an older version's blob first lacks a field (version 9's layout: 9 and 8 none, at bank_len); 0 another
+ * version (this one's is read as it is) */
 static uint32_t at_of(uint32_t v)
 {
-    return v == PROJECT_VERSION || v == 8u ? (uint32_t)offsetof(project_t, bank_len) : v == 7u || v == 6u ? V7_AT
-           : v == 5u ? V5_AT : v == 4u ? V4_AT
+    return v == 9u || v == 8u ? V9_OFF(bank_len) : v == 7u || v == 6u ? V7_AT : v == 5u ? V5_AT : v == 4u ? V4_AT
            : v == 3u ? V3_AT : v == 2u ? V2_AT : 0u;
 }
 
-/* how many bytes short of this version's layout the blob is (0 this version's), -2 another version or size */
-static int gap_of(const uint8_t *b)
+/* the layout of a blob: 0 this version's (gap 0), 1 version 9's or older (*gap: how many bytes short of version 9's
+ * it is), -2 another version or size */
+static int layout_of(const uint8_t *b, uint32_t *gap)
 {
-    uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at = at_of(v);
-    if (!at || sz != ((sizeof(project_t) - V_GAP(at)) & 0xFFFFu))
+    uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
+    *gap = 0;
+    if (v == PROJECT_VERSION)
+        return sz == (sizeof(project_t) & 0xFFFFu) ? 0 : -2;
+    at = at_of(v);
+    if (!at || sz != ((sizeof(project_v9_t) - V_GAP(at)) & 0xFFFFu))
         return -2;
-    return (int)V_GAP(at);
+    *gap = V_GAP(at);
+    return 1;
 }
 
 int projfile_check(const uint8_t *b, uint32_t len)
 {
-    uint32_t i, used = 0, head;
+    uint32_t i, used = 0, head, gap, np;
     const uint8_t *bl;
-    int gap;
+    int old;
     if (!b || len < 8u || (b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) != PROJECT_MAGIC)
         return -1;
-    gap = gap_of(b);
-    if (gap < 0)
+    old = layout_of(b, &gap);
+    if (old < 0)
         return -2;
-    head = PROJFILE_HEAD_BYTES - (uint32_t)gap;
-    if (len < head || len > PROJFILE_MAX - (uint32_t)gap)
+    head = old ? V9_OFF(bank) - gap : PROJFILE_HEAD_BYTES;
+    if (len < head || len > (old ? (uint32_t)sizeof(project_v9_t) - gap : PROJFILE_MAX))
         return -1;
-    bl = b + offsetof(project_t, bank_len) - (uint32_t)gap;
-    for (i = 0; i < GROOVE_PATTERNS; i++)
+    bl = b + (old ? V9_OFF(bank_len) - gap : (uint32_t)offsetof(project_t, bank_len));
+    np = old ? V9_PATTERNS : GROOVE_PATTERNS;
+    for (i = 0; i < np; i++)
         used += rd16(bl + 2u * i);
     return used <= GROOVE_BANK_BYTES && len == head + used ? 0 : -1;
+}
+
+/* the bytes [from, from + n) moved to [to, to + n), to >= from (in place: from the end) */
+static void move_up(uint8_t *d, uint32_t to, uint32_t from, uint32_t n)
+{
+    uint32_t i;
+    if (to != from)
+        for (i = n; i-- > 0;)
+            d[to + i] = d[from + i];
+}
+
+#define V10_OFF(f) ((uint32_t)offsetof(project_t, f))
+#define V9_MOVE(d, f, n) move_up((d), V10_OFF(f), V9_OFF(f), (n))
+
+/* a version 9 image (or an older one already in version 9's layout) into this version's, in place: every field moved
+ * up to its place, the last first; then what version 9 did not have: tracks 9-12 (ORGAN MALLETS TEXTURE MIDI, no
+ * steps: project_new_tracks), patterns 17-64 (empty: 0 bytes), the mutes 16 bits wide, every KIT SIZE 11, DUCK's
+ * SOURCE past the 8 tracks moved up to the kit sounds' new numbers. The patterns stay in the bank as they were
+ * (PATTERN_VERSION 4: pattern_unpack moves their lanes, and a commit packs them anew) */
+static void upgrade_v9(project_t *p)
+{
+    uint8_t *d = (uint8_t *)p;
+    uint8_t mute = d[V9_OFF(mute)], solo = d[V9_OFF(solo)], bend = d[V9_OFF(bend)];
+    uint32_t t, k;
+    V9_MOVE(d, bank, GROOVE_BANK_BYTES);
+    V9_MOVE(d, bank_len, 2u * V9_PATTERNS);
+    V9_MOVE(d, pin, PRJ_PINS * PRJ_PIN_VALS);
+    V9_MOVE(d, live, (uint32_t)sizeof(project_live_t) * V9_TRACKS);
+    V9_MOVE(d, perf, (uint32_t)sizeof(project_perf_t));
+    V9_MOVE(d, lofi, (uint32_t)sizeof(project_lofi_t));
+    V9_MOVE(d, rec, (uint32_t)sizeof(project_rec_t));
+    V9_MOVE(d, fx, (uint32_t)sizeof(project_fx_t));
+    V9_MOVE(d, ks, (uint32_t)sizeof p->ks);
+    V9_MOVE(d, trk, (uint32_t)sizeof(track_t) * V9_TRACKS);
+    V9_MOVE(d, seed, 4u);
+    p->bend = bend;
+    p->mute = mute;
+    p->solo = solo;
+    p->rsv = 0;
+    for (k = V9_PATTERNS; k < GROOVE_PATTERNS; k++)
+        p->bank_len[k] = 0;
+    for (t = 0; t < V9_TRACKS; t++) {
+        track_t *x = &p->trk[t];
+        x->kit22 = 0;
+        x->rsv[0] = x->rsv[1] = 0;
+        for (k = 0; k < 2u; k++) {    /* DUCK SOURCE: a kit sound's number past the 4 new tracks */
+            int16_t *v = &x->p[k ? PID_INS2 : PID_INS1];
+            if (v[0] == FX_DUCK && v[1 + DUCK_SOURCE] >= DUCK_SRC_KIT_V9)
+                v[1 + DUCK_SOURCE] = (int16_t)(v[1 + DUCK_SOURCE] + (DUCK_SRC_KIT - DUCK_SRC_KIT_V9));
+        }
+    }
+    for (k = 0; k < 2u; k++)
+        if (p->fx.mins[k][0] == FX_DUCK && p->fx.mins[k][1 + DUCK_SOURCE] >= DUCK_SRC_KIT_V9)
+            p->fx.mins[k][1 + DUCK_SOURCE] = (int16_t)(p->fx.mins[k][1 + DUCK_SOURCE] + (DUCK_SRC_KIT - DUCK_SRC_KIT_V9));
+    project_new_tracks(p, V9_TRACKS);
 }
 
 int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
 {
     uint8_t *d = (uint8_t *)p;
     uint32_t i, gap, at, ver;
-    int r = projfile_check(b, len);
+    int r = projfile_check(b, len), old;
     if (r)
         return r;
     ver = rd16(b + offsetof(project_t, version));
-    gap = (uint32_t)gap_of(b);
-    at = (uint32_t)offsetof(project_t, bank_len) - gap;
+    old = layout_of(b, &gap);
+    at = old ? V9_OFF(bank_len) - gap : (uint32_t)sizeof *p;
     for (i = 0; i < len && i < at; i++)
         d[i] = b[i];
     for (; i < len; i++)              /* (an older version: everything after the missing fields' place moves up) */
@@ -90,19 +161,21 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
         d[i] = 0;
     for (i = 0; gap && i < gap; i++)  /* the missing fields: zero, then their defaults below */
         d[at + i] = 0;
+    if (old)
+        upgrade_v9(p);                /* (this version's layout from here on: the defaults below by field) */
     if (at == V2_AT) {                /* a version 2 project: the grid it had (1: to the step, 0: OFF) at 100 % */
         uint8_t q = p->quant ? QG_16 : QG_OFF;
         project_rec_defaults(p);
         p->quant = q;
     }
-    if (at <= V3_AT) {                /* version 2 or 3: the lo-fi globals at 44 kHz, CLEAN (project_lofi_t's 0s);
+    if (old && at <= V3_AT) {         /* version 2 or 3: the lo-fi globals at 44 kHz, CLEAN (project_lofi_t's 0s);
                                        * every track's RATE and GRIT were spare ids (0: GLOBAL) */
         p->lofi.rate = LR_44;
         p->lofi.grit = LG_CLEAN;
     }
-    if (at <= V4_AT)                  /* version 2 to 4: no kit sound muted, MUTE TIMING NOW, KEY VEL ON at 127 */
+    if (old && at <= V4_AT)           /* version 2 to 4: no kit sound muted, MUTE TIMING NOW, KEY VEL ON at 127 */
         project_perf_defaults(p);
-    if (at <= V5_AT)                  /* version 2 to 5: every track's CHORD OFF and ARP OFF */
+    if (old && at <= V5_AT)           /* version 2 to 5: every track's CHORD OFF and ARP OFF */
         project_live_defaults(p);
     if (gap)                          /* version 2 to 7: every punch-in's values at their defaults */
         project_pin_defaults(p);

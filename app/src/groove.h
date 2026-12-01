@@ -27,18 +27,24 @@ static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
 
 #define GROOVE_SR 44117.647f          /* the FM-1's real output rate (fm1-base's I2S clock), Hz */
 #define GROOVE_BLOCK 256u             /* frames per render block (app.h APP_BLOCK): 5.8 ms */
-#define GROOVE_TRACKS 8u              /* tracks per project */
+#define GROOVE_TRACKS 12u             /* tracks per project (8 before 2026-12-01) */
 #define GROOVE_MAX_STEPS 64u          /* steps per track, at most */
+/* a track index kept in range (a stored or event byte; was "& 7u" with 8 tracks) */
+#define GROOVE_TRK(t) ((uint32_t)(t) < GROOVE_TRACKS ? (uint32_t)(t) : 0u)
 #define GROOVE_PAGE_STEPS 16u         /* steps per page (the 16 white keys) */
 #define GROOVE_PAGES (GROOVE_MAX_STEPS / GROOVE_PAGE_STEPS)
 #define GROOVE_BPM_MIN 30
 #define GROOVE_BPM_MAX 300
 #define GROOVE_BPM_DEFAULT 120
-#define GROOVE_PATTERNS 16u           /* patterns per project */
+#define GROOVE_PATTERNS 64u           /* patterns per project: banks A-D of 16 (16 before 2026-12-01) */
+#define GROOVE_PAT_BANK 16u           /* patterns a bank letter (A1-A16 .. D1-D16) */
 #define GROOVE_KIT_SOUNDS 11u         /* sounds per KIT track: one per black key */
-#define GROOVE_KIT_SLOTS 2u           /* KIT tracks per project, at most (docs/DESIGN.md § Sequencer: RAM) */
+#define GROOVE_KIT_SLOTS 2u           /* KIT tracks per project, at most (docs/DESIGN.md § Kit track: RAM); a 22-sound
+                                       * kit takes both */
+#define GROOVE_KIT_MAX (GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)   /* a KIT track's sounds at most (SIZE 22) */
 #define GROOVE_CHORD 4u               /* notes per step, at most */
-/* lanes: one per track (its melodic steps), then GROOVE_KIT_SOUNDS per kit slot. A lane is one row of steps */
+/* lanes: one per track (its melodic steps), then GROOVE_KIT_SOUNDS per kit slot. A lane is one row of steps (34: a
+ * p-lock keeps 6 bits of lane, seq/pattern.h) */
 #define GROOVE_LANES (GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)
 #define GROOVE_LOCKS 384u             /* p-locks per pattern (the sparse pool) */
 #define GROOVE_BANK_BYTES 24576u      /* the packed patterns of the project (seq/project.h) */

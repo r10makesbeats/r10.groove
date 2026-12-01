@@ -49,13 +49,17 @@ def u14(b, o):
 
 
 def parse_tel(b):
-    """a telemetry body (version 1, 43 bytes: core/remote.h, docs/REMOTE.md § Telemetry) -> dict, or None"""
-    if len(b) < 43 or b[0] != 1:
+    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 2, 12 tracks, 55 bytes; version 1, 8
+    tracks, 43) -> dict, or None"""
+    n = 12 if b and b[0] == 2 else 8 if b and b[0] == 1 else 0
+    if not n or len(b) < 8 + 3 * n + 11:
         return None
-    return {"cpu": (b[1], b[2]), "est": (b[3], b[4]), "xruns": u14(b, 5), "cores": b[7], "voices": list(b[8:16]),
-            "engines": list(b[16:24]), "peaks": list(b[24:32]), "out": b[32], "sends": (b[33], b[34]),
-            "sheds": u14(b, 35), "ratio": (u14(b, 37) / 100.0, u14(b, 39) / 100.0), "flags": b[41],
-            "bench": None if b[42] == 127 else b[42]}
+    o = 8 + 3 * n
+    return {"cpu": (b[1], b[2]), "est": (b[3], b[4]), "xruns": u14(b, 5), "cores": b[7], "voices": list(b[8:8 + n]),
+            "engines": list(b[8 + n:8 + 2 * n]), "peaks": list(b[8 + 2 * n:o]), "out": b[o],
+            "sends": (b[o + 1], b[o + 2]), "sheds": u14(b, o + 3),
+            "ratio": (u14(b, o + 5) / 100.0, u14(b, o + 7) / 100.0), "flags": b[o + 9],
+            "bench": None if b[o + 10] == 127 else b[o + 10]}
 
 
 def one_tel(mido, inp, out, wait=3.0):

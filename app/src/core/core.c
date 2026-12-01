@@ -155,7 +155,7 @@ int core_dest_ok(const project_t *p, uint32_t track, uint32_t sound, int32_t id)
     param_sel_t sel;
     const param_def_t *d;
     if (id < 0 || id >= (int32_t)PID_COUNT || (PID_IS_KIT(id) && !project_is_kit(p, track))
-        || ((uint32_t)id < 16u && p->trk[track & 7u].engine == ENG_MIDI))   /* (MIDI's own ids: the test voice's) */
+        || ((uint32_t)id < 16u && p->trk[GROOVE_TRK(track)].engine == ENG_MIDI))   /* (MIDI's own ids: the test voice's) */
         return 0;
     sel = project_sel(p, track, sound);
     d = params_def(&sel, (uint32_t)id);
@@ -479,8 +479,8 @@ int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k)
 void core_store_mutes(core_t *c)
 {
     uint32_t i;
-    c->prj->mute = (uint8_t)c->seq.want[SM_MUTE];
-    c->prj->solo = (uint8_t)c->seq.want[SM_SOLO];
+    c->prj->mute = c->seq.want[SM_MUTE];
+    c->prj->solo = c->seq.want[SM_SOLO];
     for (i = 0; i < GROOVE_KIT_SLOTS; i++) {
         c->prj->perf.kmute[i] = c->seq.want[SM_KMUTE + i];
         c->prj->perf.ksolo[i] = c->seq.want[SM_KSOLO + i];
@@ -553,15 +553,15 @@ static void midi_rt(core_t *c, uint32_t b)
 
 static int midi_track(const core_t *c, uint32_t t)
 {
-    const track_t *k = &c->prj->trk[t & 7u];
+    const track_t *k = &c->prj->trk[GROOVE_TRK(t)];
     return k->route == ROUTE_MIDI || k->engine == ENG_MIDI;
 }
 
 static uint32_t midi_note(const core_t *c, const seq_ev_t *e)
 {
     const project_t *p = c->prj;
-    if (e->lane >= GROOVE_TRACKS && project_is_kit(p, e->track)) {
-        int32_t m = p->ks[p->trk[e->track].kit][e->note % GROOVE_KIT_SOUNDS].p[KP_MODEL - PID_DRUM];
+    if (e->lane >= GROOVE_TRACKS && project_is_kit(p, e->track)) {   /* (any of a SIZE 22 kit's sounds) */
+        int32_t m = project_lane_ks(p, e->lane)->p[KP_MODEL - PID_DRUM];
         return DRUM_GM_NOTE[m >= 0 && m < DRUM_COUNT ? m : 0];
     }
     return e->note;
@@ -599,7 +599,7 @@ static void midi_bend(core_t *c, uint32_t t, uint32_t lane, int force)
 /* the note a MIDI track's note goes out as (on: remembered for its note-off; off: the one it went out as) */
 static uint32_t midi_out_note(core_t *c, const seq_ev_t *e, int on)
 {
-    uint32_t t = e->track & 7u, n = midi_note(c, e), k, f = CORE_MNOTES;
+    uint32_t t = GROOVE_TRK(e->track), n = midi_note(c, e), k, f = CORE_MNOTES;
     int32_t x;
     if (e->lane >= GROOVE_TRACKS && project_is_kit(c->prj, t))
         return n;                     /* (a drum's General MIDI note: not transposed) */
@@ -629,17 +629,17 @@ static uint32_t midi_out_note(core_t *c, const seq_ev_t *e, int on)
 
 static void voice_on(core_t *c, const seq_ev_t *e)
 {
-    vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
-    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
+    vpool_note_on(&c->vp, GROOVE_TRK(e->track), e->lane, e->note, e->vel, e->pid);
+    mix_note(c, GROOVE_TRK(e->track), e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
     c->int_notes++;
 }
 
-static void voice_off(core_t *c, const seq_ev_t *e) { vpool_note_off(&c->vp, e->track & 7u, e->lane, e->note); }
+static void voice_off(core_t *c, const seq_ev_t *e) { vpool_note_off(&c->vp, GROOVE_TRK(e->track), e->lane, e->note); }
 
 static void dispatch(core_t *c, const seq_ev_t *e)
 {
     const project_t *p = c->prj;
-    uint32_t t = e->track & 7u;
+    uint32_t t = GROOVE_TRK(e->track);
     switch (e->type) {
     case EV_NOTE_ON:
         if (midi_track(c, t)) {
@@ -660,9 +660,7 @@ static void dispatch(core_t *c, const seq_ev_t *e)
         break;
     case EV_LOCK:
         if (midi_track(c, t)) {       /* a lock of a parameter with a CC: the CC, before the note */
-            param_sel_t sel = project_sel(p, t, e->lane >= GROOVE_TRACKS ? (uint32_t)(e->lane - GROOVE_TRACKS)
-                                                                                 % GROOVE_KIT_SOUNDS
-                                                                           : 0u);
+            param_sel_t sel = project_sel(p, t, project_lane_sound(p, e->lane));
             const param_def_t *d = params_def(&sel, e->pid);
             if (d && d->cc) {
                 midi3(c, 0xB0u | p->trk[t].chan, d->cc, params_cc_value(d, e->value));
@@ -702,7 +700,7 @@ static void render_voices(core_t *c, uint32_t from, uint32_t to)
  * keys, the counters) stays on the first core, which also runs the mix after both */
 static int voice_event(const core_t *c, const seq_ev_t *e)
 {
-    return (e->type == EV_NOTE_ON || e->type == EV_NOTE_OFF) && !midi_track(c, e->track & 7u);
+    return (e->type == EV_NOTE_ON || e->type == EV_NOTE_OFF) && !midi_track(c, GROOVE_TRK(e->track));
 }
 
 /* a group's voices over the block: rendered up to each of its events' frames, the event applied (on either core:
@@ -715,7 +713,7 @@ static void grp_voices(core_t *c, uint32_t g)
     for (i = 0; i < c->blk_ev; i++) {
         const seq_ev_t *e = &c->ev[i];
         uint32_t at = (uint32_t)e->at;
-        if (!voice_event(c, e) || c->vp.grp[e->track & 7u] != g)
+        if (!voice_event(c, e) || c->vp.grp[GROOVE_TRK(e->track)] != g)
             continue;
         if (at > n)
             at = n;
@@ -724,9 +722,9 @@ static void grp_voices(core_t *c, uint32_t g)
             pos = at;
         }
         if (e->type == EV_NOTE_ON)
-            vpool_note_on(&c->vp, e->track & 7u, e->lane, e->note, e->vel, e->pid);
+            vpool_note_on(&c->vp, GROOVE_TRK(e->track), e->lane, e->note, e->vel, e->pid);
         else
-            vpool_note_off(&c->vp, e->track & 7u, e->lane, e->note);
+            vpool_note_off(&c->vp, GROOVE_TRK(e->track), e->lane, e->note);
     }
     if (n > pos)
         vpool_render_grp(&c->vp, g, b, pos, n - pos);
@@ -752,7 +750,8 @@ static int core_split(core_t *c)
 {
     vpool_t *vp = &c->vp;
     const project_t *P = c->prj;
-    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], done = 0;
+    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS];
+    uint32_t done = 0;
     uint32_t cost[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
     if (!c->bufs || !c->hk.cpu2_on || !c->hk.cpu2_run || !c->hk.cpu2_wait || !c->hk.cpu2_on())
         return 0;
@@ -763,9 +762,9 @@ static int core_split(core_t *c)
         cost[unit[t]] += vp->trk_pm[t];
     for (i = 0; i < c->blk_ev; i++) {
         const seq_ev_t *e = &c->ev[i];
-        uint32_t eng = P->trk[e->track & 7u].engine;
+        uint32_t eng = P->trk[GROOVE_TRK(e->track)].engine;
         if (e->type == EV_NOTE_ON && voice_event(c, e))
-            cost[unit[e->track & 7u]] += vpool_voice_pm(&c->seq, e->track & 7u, e->lane, eng);
+            cost[unit[GROOVE_TRK(e->track)]] += vpool_voice_pm(&c->seq, GROOVE_TRK(e->track), e->lane, eng);
     }
     load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx_pm + MIX_BASE_PM);   /* (each core's at its measured ratio) */
     load[1] = 0;
@@ -783,7 +782,7 @@ static int core_split(core_t *c)
         g = load[1] < load[0];
         ug[best] = (uint8_t)g;
         load[g] += gov_scale(&c->gov, g, cost[best]);
-        done |= (uint8_t)(1u << best);
+        done |= 1u << best;
     }
     if (load[1] <= (c->bias < 0 ? (uint32_t)-c->bias : 0u))   /* nothing to hand over */
         return 0;
@@ -795,7 +794,7 @@ static int core_split(core_t *c)
     for (i = 0; i < c->blk_ev; i++) {
         const seq_ev_t *e = &c->ev[i];
         if (e->type == EV_NOTE_ON && voice_event(c, e))
-            need[grp[e->track & 7u]]++;
+            need[grp[GROOVE_TRK(e->track)]]++;
     }
     if (vpool_split(vp, grp, need))
         return 0;
@@ -811,8 +810,8 @@ static int core_split(core_t *c)
 static void core_merge(core_t *c)     /* after both groups: one bus again, for the mix */
 {
     vpool_bus_t *b = &c->mix.bus, *b2 = &c->mix.bus2;
-    b->used |= b2->used;
-    b->stereo |= b2->stereo;
+    b->used = (uint16_t)(b->used | b2->used);
+    b->stereo = (uint16_t)(b->stereo | b2->stereo);
     b->sends |= b2->sends;
     b->sa[0] = c->bufs->sa[0];
     b->sa[1] = c->bufs->sa[1];
@@ -869,9 +868,9 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
                 dispatch(c, e);
                 continue;
             }
-            if (c->vp.grp[e->track & 7u]) {   /* group 1's note: its voice is the job's, its DUCK keys are here */
+            if (c->vp.grp[GROOVE_TRK(e->track)]) {   /* group 1's note: its voice is the job's, its DUCK keys are here */
                 if (e->type == EV_NOTE_ON) {
-                    mix_note(c, e->track & 7u, e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
+                    mix_note(c, GROOVE_TRK(e->track), e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
                     c->int_notes++;
                 }
                 continue;
@@ -955,18 +954,18 @@ void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing)
 static uint32_t kit_sound_of(const core_t *c, uint32_t t, uint32_t note)
 {
     const project_t *p = c->prj;
-    uint32_t s;
-    for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
-        int32_t m = p->ks[p->trk[t].kit][s].p[KP_MODEL - PID_DRUM];
+    uint32_t s, n = project_lanes(p, t);
+    for (s = 0; s < n; s++) {         /* (all 22 of a SIZE 22 kit: its General MIDI notes, MIDI out's) */
+        int32_t m = project_base(p, t, s, KP_MODEL);
         if (m >= 0 && m < DRUM_COUNT && DRUM_GM_NOTE[m] == note)
             return s;
     }
-    return note % GROOVE_KIT_SOUNDS;
+    return note % n;
 }
 
 void core_midi_in(core_t *c, uint32_t pkt)
 {
-    uint32_t st = pkt >> 8 & 0xFFu, d1 = pkt >> 16 & 127u, d2 = pkt >> 24 & 127u, t = c->sel_track & 7u;
+    uint32_t st = pkt >> 8 & 0xFFu, d1 = pkt >> 16 & 127u, d2 = pkt >> 24 & 127u, t = GROOVE_TRK(c->sel_track);
     if (st >= 0xF8u) {
         seq_midi_rt(&c->seq, st, 0);
         return;
@@ -975,7 +974,7 @@ void core_midi_in(core_t *c, uint32_t pkt)
         uint32_t vel = (st & 0xF0u) == 0x90u ? d2 : 0u, lane = t, note = d1;
         if (project_is_kit(c->prj, t)) {
             uint32_t s = kit_sound_of(c, t, d1);
-            lane = project_lane0(c->prj, t) + s;
+            lane = project_track_lane(c->prj, t, s);
             note = s;
         }
         seq_note_now(&c->seq, t, lane, note, vel);
@@ -1098,8 +1097,8 @@ static void mute_flip(core_t *c, uint32_t w, uint32_t bit, uint32_t tm)   /* the
     c->seq.want[w] = (uint16_t)(c->seq.want[w] ^ b);
 }
 
-void core_toggle_mute(core_t *c, uint32_t t) { mute_flip(c, SM_MUTE, t & 7u, MT_NOW); }
-void core_toggle_solo(core_t *c, uint32_t t) { mute_flip(c, SM_SOLO, t & 7u, MT_NOW); }
+void core_toggle_mute(core_t *c, uint32_t t) { mute_flip(c, SM_MUTE, GROOVE_TRK(t), MT_NOW); }
+void core_toggle_solo(core_t *c, uint32_t t) { mute_flip(c, SM_SOLO, GROOVE_TRK(t), MT_NOW); }
 
 uint32_t core_mute_waiting(const core_t *c, uint32_t w)
 {
@@ -1134,10 +1133,7 @@ int core_mute_tap(core_t *c, uint32_t w, uint32_t bit, int inv)
     return tm == MT_NOW ? CORE_MT_NOW : CORE_MT_QUEUED;
 }
 
-uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound)
-{
-    return project_is_kit(c->prj, track) ? project_lane0(c->prj, track) + sound % GROOVE_KIT_SOUNDS : track & 7u;
-}
+uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound) { return project_track_lane(c->prj, track, sound); }
 
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel)
 {
@@ -1153,16 +1149,24 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel)
 
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine)
 {
-    uint32_t f = L(c), was = c->prj->trk[track & 7u].engine;
+    uint32_t f = L(c), was = c->prj->trk[GROOVE_TRK(track)].engine;
     remap_t x;
     int r;
-    remap_begin(c, track & 7u, &x, 0);
+    remap_begin(c, GROOVE_TRK(track), &x, 0);
     r = project_set_engine(c->prj, track, engine);
     if (!r && engine != was)
-        remap_end(c, track & 7u, &x);
+        remap_end(c, GROOVE_TRK(track), &x);
     U(c, f);
     if (!r && engine != was)
-        remap_bank(c, track & 7u, &x);
+        remap_bank(c, GROOVE_TRK(track), &x);
+    return r;
+}
+
+int core_set_kit_size(core_t *c, uint32_t track, uint32_t sounds)
+{
+    uint32_t f = L(c);
+    int r = project_set_kit_size(c->prj, track, sounds);
+    U(c, f);
     return r;
 }
 
@@ -1198,7 +1202,7 @@ void core_step_toggle(core_t *c, uint32_t track, uint32_t lane, uint32_t step, u
     if (lane < GROOVE_TRACKS) {       /* a new melodic trig plays the track's note */
         uint8_t *n = pattern_notes(p, lane, step);
         if (n[0] == 60u && n[1] == GROOVE_NOTE_NONE)
-            n[0] = c->prj->trk[track & 7u].note;
+            n[0] = c->prj->trk[GROOVE_TRK(track)].note;
     }
     st->flags |= SF_TRIG;
 }
@@ -1226,10 +1230,23 @@ void core_copy_step(core_t *c, uint32_t lane, uint32_t step)
     c->clip_kind = CLIP_STEP;
 }
 
-void core_copy_page(core_t *c, uint32_t track, uint32_t page)
+/* a page's lanes: the melodic track's, a KIT's 11 of lane's section (a SIZE 22 kit's page is a section's) */
+static uint32_t page_lane0(const core_t *c, uint32_t track, uint32_t lane, uint32_t *n)
 {
-    pattern_copy_steps(core_pat(c), (pclip_t *)(void *)c->clip, project_lane0(c->prj, track),
-                       project_lanes(c->prj, track), page * GROOVE_PAGE_STEPS, GROOVE_PAGE_STEPS);
+    if (!project_is_kit(c->prj, track) || lane < GROOVE_TRACKS || lane >= GROOVE_LANES) {
+        *n = 1u;
+        return project_is_kit(c->prj, track) ? project_lane0(c->prj, track) : GROOVE_TRK(track);
+    }
+    *n = GROOVE_KIT_SOUNDS;
+    return GROOVE_TRACKS + (lane - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS * GROOVE_KIT_SOUNDS;
+}
+
+void core_copy_page(core_t *c, uint32_t track, uint32_t lane, uint32_t page)
+{
+    uint32_t n, l0 = page_lane0(c, track, lane, &n);
+    if (project_is_kit(c->prj, track) && n == 1u)
+        n = GROOVE_KIT_SOUNDS;
+    pattern_copy_steps(core_pat(c), (pclip_t *)(void *)c->clip, l0, n, page * GROOVE_PAGE_STEPS, GROOVE_PAGE_STEPS);
     c->clip_kind = CLIP_PAGE;
     c->clip_track = (uint8_t)track;
 }
@@ -1259,12 +1276,14 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
         return 0;
     case CLIP_PAGE: {
         uint8_t keep = k->nlanes, keep_notes = k->has_notes;
-        nl = project_lanes(c->prj, track);
+        uint32_t l0 = page_lane0(c, track, lane, &nl);
+        if (project_is_kit(c->prj, track))
+            nl = GROOVE_KIT_SOUNDS;   /* (onto lane's section) */
         k->nlanes = (uint8_t)(keep < nl ? keep : nl);   /* a kit page onto a melodic track: its first sound only */
         if (project_is_kit(c->prj, track))
             k->has_notes = 0;
         f = L(c);
-        pattern_paste_steps(core_pat(c), k, project_lane0(c->prj, track), page * GROOVE_PAGE_STEPS);
+        pattern_paste_steps(core_pat(c), k, l0, page * GROOVE_PAGE_STEPS);
         U(c, f);
         k->nlanes = keep;
         k->has_notes = keep_notes;
@@ -1280,19 +1299,30 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
     }
 }
 
+/* a track's lanes (a KIT's every sound's, both sections of a SIZE 22): their count */
+static uint32_t track_lanes(const core_t *c, uint32_t t, uint8_t *lanes)
+{
+    uint32_t n = project_lanes(c->prj, t), i;
+    for (i = 0; i < n; i++)
+        lanes[i] = (uint8_t)project_track_lane(c->prj, t, i);
+    return n;
+}
+
 void core_double(core_t *c)
 {
+    uint8_t lanes[GROOVE_KIT_MAX];
     uint32_t t, f = L(c);
     for (t = 0; t < GROOVE_TRACKS; t++)
-        pattern_double_track(core_pat(c), t, project_lane0(c->prj, t), project_lanes(c->prj, t));
+        pattern_double_track(core_pat(c), t, lanes, track_lanes(c, t, lanes));
     U(c, f);
 }
 
 void core_clear_track(core_t *c, uint32_t track)
 {
-    uint32_t l, f = L(c);
-    for (l = 0; l < project_lanes(c->prj, track); l++)
-        pattern_clear_lane(core_pat(c), project_lane0(c->prj, track) + l);
+    uint8_t lanes[GROOVE_KIT_MAX];
+    uint32_t l, n = track_lanes(c, track, lanes), f = L(c);
+    for (l = 0; l < n; l++)
+        pattern_clear_lane(core_pat(c), lanes[l]);
     U(c, f);
 }
 
@@ -1312,8 +1342,8 @@ void core_clear_pattern(core_t *c)
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps)
 {
     pattern_t *p = core_pat(c);
-    uint8_t sel[GROOVE_MAX_STEPS];
-    uint32_t grid = QG_STEPS(c->prj->quant), l, i, moved = 0, f, len = p->trk[track & 7u].len;
+    uint8_t sel[GROOVE_MAX_STEPS], lanes[GROOVE_KIT_MAX];
+    uint32_t grid = QG_STEPS(c->prj->quant), l, i, moved = 0, f, len = p->trk[GROOVE_TRK(track)].len, n;
     if (!grid)
         return -1;
     for (i = 0; i < GROOVE_MAX_STEPS; i++)
@@ -1321,16 +1351,17 @@ int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nste
     for (i = 0; i < nsteps; i++)
         if (steps[i] < GROOVE_MAX_STEPS)
             sel[steps[i]] = 1;
+    n = track_lanes(c, track, lanes);
     f = L(c);
-    for (l = 0; l < project_lanes(c->prj, track); l++)
-        moved += pattern_quantize(p, project_lane0(c->prj, track) + l, len, nsteps ? sel : 0, grid, c->prj->rec.qstr);
+    for (l = 0; l < n; l++)
+        moved += pattern_quantize(p, lanes[l], len, nsteps ? sel : 0, grid, c->prj->rec.qstr);
     U(c, f);
     return (int)moved;
 }
 
 void core_set_len(core_t *c, uint32_t track, uint32_t len)
 {
-    core_pat(c)->trk[track & 7u].len = (uint8_t)(len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len);
+    core_pat(c)->trk[GROOVE_TRK(track)].len = (uint8_t)(len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len);
 }
 
 /* where a note played now is in the track's loop, in 1/24-step ticks (0: not to be recorded). During a count-in
@@ -1339,7 +1370,7 @@ static int rec_tick(const core_t *c, uint32_t track, int32_t *tick, uint32_t *le
 {
     const pattern_t *p = c->slot[c->seq.now_slot & 1u];
     float spp = seq_spp(&c->seq), frac;
-    *len = p->trk[track & 7u].len ? p->trk[track & 7u].len : 16u;
+    *len = p->trk[GROOVE_TRK(track)].len ? p->trk[GROOVE_TRK(track)].len : 16u;
     if (!c->seq.tp.playing)
         return 0;
     spp = spp > 1.0f ? spp : 1.0f;
@@ -1390,7 +1421,7 @@ static uint32_t rec_put(core_t *c, uint32_t track, uint32_t sound, uint32_t note
             n[0] = (uint8_t)note;
             n[1] = n[2] = n[3] = GROOVE_NOTE_NONE;
         }
-        c->prj->trk[track & 7u].note = (uint8_t)note;
+        c->prj->trk[GROOVE_TRK(track)].note = (uint8_t)note;
     }
     st->vel = (uint8_t)(vel < 1u ? 1u : vel > 127u ? 127u : vel);
     st->micro = (int8_t)micro;
@@ -1420,8 +1451,8 @@ static uint8_t len8(float steps)      /* a length in steps as step_t.len (1/8 st
  * octave up), its mode and rate */
 static void arec_chord(core_t *c, uint32_t track, uint32_t step, const project_live_t *L)
 {
-    const seq_arp_t *a = &c->seq.arp[track & 7u];
-    uint8_t *nt = pattern_notes(core_pat(c), track & 7u, step), got[GROOVE_CHORD];
+    const seq_arp_t *a = &c->seq.arp[GROOVE_TRK(track)];
+    uint8_t *nt = pattern_notes(core_pat(c), GROOVE_TRK(track), step), got[GROOVE_CHORD];
     uint32_t n = a->n < SEQ_ARP_NOTES ? a->n : SEQ_ARP_NOTES, k = 0, i, o;
     for (i = 0; i < n && k < GROOVE_CHORD; i++)
         got[k++] = a->note[i];
@@ -1433,7 +1464,7 @@ static void arec_chord(core_t *c, uint32_t track, uint32_t step, const project_l
         return;                       /* (the arp stopped since: the step keeps its note) */
     for (i = 0; i < GROOVE_CHORD; i++)
         nt[i] = i < k ? got[i] : GROOVE_NOTE_NONE;
-    pattern_step(core_pat(c), track & 7u, step)->arp = ARP_MAKE(L->mode, live_rate_step_arp(L->rate));
+    pattern_step(core_pat(c), GROOVE_TRK(track), step)->arp = ARP_MAKE(L->mode, live_rate_step_arp(L->rate));
 }
 
 uint32_t core_record_arps(core_t *c)
@@ -1441,7 +1472,7 @@ uint32_t core_record_arps(core_t *c)
     seq_arec_t e;
     uint32_t got = 0;
     while (seq_take_arec(&c->seq, &e)) {
-        uint32_t t = e.track & 7u, len = core_pat(c)->trk[t].len ? core_pat(c)->trk[t].len : 16u, step;
+        uint32_t t = GROOVE_TRK(e.track), len = core_pat(c)->trk[t].len ? core_pat(c)->trk[t].len : 16u, step;
         const project_live_t *L = &c->prj->live[t];
         float iv = live_rate_steps(L->rate);
         int32_t loop = (int32_t)len * QUANT_TICKS, tick = e.tick;

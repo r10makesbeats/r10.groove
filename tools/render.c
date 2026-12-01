@@ -281,11 +281,11 @@ static int pattern_scan(uint32_t idx, uint32_t loops, pat_t *o)
     if (!b || !blen || pattern_unpack(&scratch, b, blen))
         return 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        uint32_t l0 = project_lane0(&prj, t), nl = project_is_kit(&prj, t) ? GROOVE_KIT_SOUNDS : 1u;
+        uint32_t nl = project_lanes(&prj, t);   /* (a SIZE 22 kit: both sections) */
         uint32_t len = scratch.trk[t].len ? scratch.trk[t].len : 16u;
-        for (l = l0; l < l0 + nl; l++)
+        for (l = 0; l < nl; l++)
             for (s = 0; s < len; s++)
-                if (pattern_step_c(&scratch, l, s)->flags & SF_TRIG)
+                if (pattern_step_c(&scratch, project_track_lane(&prj, t, l), s)->flags & SF_TRIG)
                     active |= 1u << t;
     }
     if (!active)
@@ -307,16 +307,18 @@ typedef struct {
     uint32_t loops, rate, master_on, seed, has_seed, jobs, stems, premaster;
 } opts_t;
 
-static uint32_t kit_lanes(uint32_t t)  /* a bit per lane of track t's kit (0: not a kit) */
+static uint64_t kit_lanes(uint32_t t)  /* a bit per lane of track t's kit (0: not a kit; 34 lanes: 64 bits) */
 {
-    uint32_t l0, m = 0, s;
+    uint64_t m = 0;
+    uint32_t s;
     if (!project_is_kit(&prj, t))
         return 0;
-    l0 = project_lane0(&prj, t);
-    for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
-        m |= 1u << (l0 + s);
+    for (s = 0; s < project_lanes(&prj, t); s++)
+        m |= (uint64_t)1u << project_track_lane(&prj, t, s);
     return m;
 }
+
+static void lane_words(uint32_t w[2], uint64_t m) { w[0] = (uint32_t)m, w[1] = (uint32_t)(m >> 32); }
 
 typedef struct { uint32_t frame; seq_ev_t e; } evrec_t;
 static evrec_t *evs;
@@ -329,7 +331,8 @@ static void render_pass(const pass_t *ps, const pat_t *pt, const opts_t *o, floa
 {
     float bl[GROOVE_BLOCK], br[GROOVE_BLOCK];
     size_t at = 0;
-    uint32_t t, all_kits = 0;
+    uint32_t t;
+    uint64_t all_kits = 0;
     if (core_pick_pattern(&core, pt->idx) < 0)
         die("a pattern does not unpack", 0);
     prj.rec.click_lvl = 0;            /* (no metronome in an export) */
@@ -340,9 +343,9 @@ static void render_pass(const pass_t *ps, const pat_t *pt, const opts_t *o, floa
         all_kits |= kit_lanes(t);
     core.mix.no_master = (uint8_t)(ps->kind == PASS_PREMASTER || (ps->kind >= PASS_TRACK && !o->master_on));
     if (ps->kind >= PASS_TRACK) {
-        core.mix.quiet = (uint8_t)(~(1u << ps->track) & 0xFFu);
-        core.vp.nosend = all_kits & ~kit_lanes(ps->track);
-        core.vp.quiet = ps->kind == PASS_SOUND ? kit_lanes(ps->track) & ~(1u << ps->lane) : 0u;
+        core.mix.quiet = (uint16_t)(~(1u << ps->track) & ((1u << GROOVE_TRACKS) - 1u));
+        lane_words(core.vp.nosend, all_kits & ~kit_lanes(ps->track));
+        lane_words(core.vp.quiet, ps->kind == PASS_SOUND ? kit_lanes(ps->track) & ~((uint64_t)1u << ps->lane) : 0u);
     }
     core_play(&core);
     while (at < frames) {
@@ -429,19 +432,20 @@ static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t acti
     for (t = 0; t < GROOVE_TRACKS; t++) {
         mev_t *m = 0;
         size_t nm = 0, cm = 0, k;
-        uint32_t last = 0, ch = project_is_kit(&prj, t) ? 9u : t;
+        /* (channel 10 is the drums': tracks 10-12 on 11-13) */
+        uint32_t last = 0, ch = project_is_kit(&prj, t) ? 9u : t < 9u ? t : t + 1u;
         if (!(active >> t & 1u))
             continue;
         for (i = 0; i < nevs; i++) {
             const evrec_t *a = &evs[i];
             size_t j, off;
             uint32_t note, vel, ton, toff;
-            if (a->e.type != EV_NOTE_ON || (a->e.track & 7u) != t || a->frame < cap0 || a->frame >= cap0 + capn)
+            if (a->e.type != EV_NOTE_ON || GROOVE_TRK(a->e.track) != t || a->frame < cap0 || a->frame >= cap0 + capn)
                 continue;
             off = cap0 + capn;        /* its note-off: the first off of the same lane and note after it */
             for (j = i + 1u; j < nevs; j++)
                 if (evs[j].e.type == EV_NOTE_OFF && evs[j].e.lane == a->e.lane && evs[j].e.note == a->e.note
-                    && (evs[j].e.track & 7u) == t) {
+                    && GROOVE_TRK(evs[j].e.track) == t) {
                     off = evs[j].frame;
                     break;
                 }
@@ -450,7 +454,7 @@ static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t acti
             if (off > cap0 + capn)
                 off = cap0 + capn;
             if (project_is_kit(&prj, t)) {
-                const ksound_t *ks = &prj.ks[prj.trk[t].kit][a->e.note % GROOVE_KIT_SOUNDS];
+                const ksound_t *ks = project_lane_ks(&prj, a->e.lane);   /* (a SIZE 22 kit's too) */
                 note = drum_note((uint32_t)ks->p[KP_MODEL - PID_DRUM]);
             } else {
                 note = a->e.note & 127u;
@@ -543,19 +547,20 @@ static void run_pass(const pass_t *ps, const pat_t *pt, const opts_t *o, const c
     if (ps->kind == PASS_MASTER) {    /* the notes: pattern.mid, and which tracks and lanes played (for the stems) */
         char p[4096];
         FILE *f;
-        uint32_t lanes = 0, tracks = 0;
+        uint64_t lanes = 0;
+        uint32_t tracks = 0;
         size_t i;
         for (i = 0; i < nevs; i++)
             if (evs[i].e.type == EV_NOTE_ON && evs[i].frame >= g.pre && evs[i].frame < g.pre + g.capn) {
-                lanes |= 1u << (evs[i].e.lane & 31u);
-                tracks |= 1u << (evs[i].e.track & 7u);
+                lanes |= (uint64_t)1u << (evs[i].e.lane & 63u);
+                tracks |= 1u << GROOVE_TRK(evs[i].e.track);
             }
         snprintf(p, sizeof p, "%s/pattern.mid", pdir);
         write_midi(p, g.pre, g.capn, tracks);
         snprintf(p, sizeof p, "%s/.played", pdir);
         f = fopen(p, "w");
         if (f) {
-            fprintf(f, "%u %u\n", tracks, lanes);
+            fprintf(f, "%u %llu\n", tracks, (unsigned long long)lanes);
             fclose(f);
         }
     }
@@ -599,14 +604,14 @@ static void stem_name(char *out, size_t n, uint32_t t)
     snprintf(out, n, "T%u %s", t + 1u, e < ENGINE_IDS ? ENG[e] : "?");
 }
 
-static void sound_names(uint32_t t, char names[GROOVE_KIT_SOUNDS][40])
+static void sound_names(uint32_t t, char names[GROOVE_KIT_MAX][40])   /* (every sound of a SIZE 22 kit) */
 {
-    uint32_t s, k, kit = prj.trk[t].kit;
-    for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
-        int32_t m = prj.ks[kit][s].p[KP_MODEL - PID_DRUM];
+    uint32_t s, k;
+    for (s = 0; s < project_lanes(&prj, t); s++) {
+        int32_t m = project_base(&prj, t, s, KP_MODEL);
         uint32_t same = 0;
         for (k = 0; k < s; k++)
-            same += prj.ks[kit][k].p[KP_MODEL - PID_DRUM] == m;
+            same += project_base(&prj, t, k, KP_MODEL) == m;
         if (same)
             snprintf(names[s], 40, "%s %u", m >= 0 && m < DRUM_COUNT ? DRUM[m] : "sound", same + 1u);
         else
@@ -630,7 +635,8 @@ int main(int argc, char **argv)
     static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     opts_t o = {4, 44100, 0, 0, 0, 0, 1, 0};
     const char *in = 0, *out = 0, *source = "";
-    uint32_t want = 0xFFFFu, i, t, np = 0;
+    uint64_t want = ~(uint64_t)0;
+    uint32_t i, t, np = 0;
     pat_t pt[GROOVE_PATTERNS];
     uint8_t *blob;
     size_t blen;
@@ -679,8 +685,8 @@ int main(int argc, char **argv)
             want = 0;
             while (*p) {
                 long n = strtol(p, (char **)&p, 10);
-                if (n >= 1 && n <= 16)
-                    want |= 1u << (n - 1);
+                if (n >= 1 && n <= (long)GROOVE_PATTERNS)
+                    want |= (uint64_t)1u << (n - 1);
                 while (*p == ',' || *p == ' ')
                     p++;
                 if (*p && (*p < '0' || *p > '9'))
@@ -738,11 +744,11 @@ int main(int argc, char **argv)
                 k->route == ROUTE_MIDI || k->engine == ENG_MIDI ? " (MIDI out: notes only, no audio)" : "",
                 (prj.mute >> t & 1u) ? " (muted)" : "");
         if (project_is_kit(&prj, t)) {
-            char nm[GROOVE_KIT_SOUNDS][40];
+            char nm[GROOVE_KIT_MAX][40];
             uint32_t s;
             sound_names(t, nm);
             fprintf(rd, "     sounds:");
-            for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
+            for (s = 0; s < project_lanes(&prj, t); s++)
                 fprintf(rd, "%s %s", s ? "," : "", nm[s]);
             fprintf(rd, "\n");
         }
@@ -751,7 +757,9 @@ int main(int argc, char **argv)
                 "loop of pre-roll before it, so the tails are in and it loops seamlessly):\n", o.loops);
     for (i = 0; i < np; i++) {
         double bars = pt[i].steps / 16.0;
-        fprintf(rd, "  P%02u  %g bars (%u steps), longest track %u steps", pt[i].idx + 1u, bars, pt[i].steps,
+        char pn[4];
+        project_pattern_name(pt[i].idx, pn);
+        fprintf(rd, "  P%02u (%s)  %g bars (%u steps), longest track %u steps", pt[i].idx + 1u, pn, bars, pt[i].steps,
                 pt[i].loop);
         if (pt[i].cycle && pt[i].cycle != pt[i].loop)
             fprintf(rd, ", tracks line up every %u steps", pt[i].cycle);
@@ -760,7 +768,8 @@ int main(int argc, char **argv)
         fprintf(rd, "\n");
     }
     fprintf(rd, "\npattern.mid: SMF type 1 at %u BPM; kit sounds on channel 10 (kick 36, snare 38, clap 39, closed hat "
-                "42, open hat 46, toms 41 / 45 / 48), the other tracks on channels 1-8 (track N on channel N).\n",
+                "42, open hat 46, toms 41 / 45 / 48), the other tracks on channels 1-9 and 11-13 (track N on channel N, tracks "
+                "10-12 one up: channel 10 is the drums').\n",
             prj.bpm);
     fclose(rd);
     if (!np) {
@@ -771,7 +780,8 @@ int main(int argc, char **argv)
     for (i = 0; i < np; i++) {
         char pdir[4096];
         pass_t ps;
-        uint32_t tracks = 0, lanes = 0;
+        uint32_t tracks = 0;
+        unsigned long long lanes = 0;
         snprintf(pdir, sizeof pdir, "%s/P%02u", out, pt[i].idx + 1u);
         mkdirs(pdir);
         ps.kind = PASS_MASTER, ps.track = ps.lane = 0;
@@ -788,7 +798,7 @@ int main(int argc, char **argv)
             die("a pass failed", 0);
         snprintf(path, sizeof path, "%s/.played", pdir);
         rd = fopen(path, "r");
-        if (!rd || fscanf(rd, "%u %u", &tracks, &lanes) != 2)
+        if (!rd || fscanf(rd, "%u %llu", &tracks, &lanes) != 2)
             die("the master pass left no notes list: ", path);
         fclose(rd);
         remove(path);
@@ -807,15 +817,16 @@ int main(int argc, char **argv)
             snprintf(ps.path, sizeof ps.path, "%s/%s.wav", pdir, track_name[t]);
             spawn(&ps, &pt[i], &o, pdir);
             if (project_is_kit(&prj, t)) {
-                char nm[GROOVE_KIT_SOUNDS][40], kd[4096];
-                uint32_t s, l0 = project_lane0(&prj, t);
+                char nm[GROOVE_KIT_MAX][40], kd[4096];
+                uint32_t s;
                 sound_names(t, nm);
                 snprintf(kd, sizeof kd, "%s/%s", pdir, track_name[t]);
                 mkdirs(kd);
-                for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
-                    if (!(lanes >> (l0 + s) & 1u))
+                for (s = 0; s < project_lanes(&prj, t); s++) {   /* (each of a SIZE 22 kit's 22: a WAV each) */
+                    uint32_t l = project_track_lane(&prj, t, s);
+                    if (!(lanes >> l & 1u))
                         continue;
-                    ps.kind = PASS_SOUND, ps.track = t, ps.lane = l0 + s;
+                    ps.kind = PASS_SOUND, ps.track = t, ps.lane = l;
                     snprintf(ps.path, sizeof ps.path, "%s/%s.wav", kd, nm[s]);
                     spawn(&ps, &pt[i], &o, pdir);
                 }

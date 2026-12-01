@@ -117,8 +117,12 @@ enum { FZ_FUZZ, FZ_RECT, FZ_FOLD };   /* FUZZ MODE */
 enum { RM_RING, RM_AM };              /* RING MODE */
 enum { RM_SINE, RM_TRI, RM_SQUARE };  /* RING SHAPE */
 #define RM_KEYS 7                     /* RING KEY: FREE, then ratios to the track's last note */
-/* DUCK SOURCE (wired at integration): 0 OFF, 1..8 track 1..8, 9..19 kit slot 1's sounds 1..11, 20..30 slot 2's */
-#define DUCK_SOURCES 31
+/* DUCK SOURCE (wired at integration): 0 OFF, 1..12 track 1..12, 13..23 kit slot 1's sounds 1..11, 24..34 slot 2's
+ * (a SIZE 22 kit in slot 1: its sounds 12-22 are slot 2's). Before PROJECT_VERSION 10 (8 tracks): 9..30 the kit
+ * sounds (store/projfile.c moves them up 4) */
+#define DUCK_SOURCES 35
+#define DUCK_SRC_KIT 13               /* kit slot 1's first sound (the default: the kick) */
+#define DUCK_SRC_KIT_V9 9             /* .. before version 10 */
 
 extern const param_def_t *const FXI_PARAMS[FX_INSERT_COUNT];   /* each type's table: TYPE first, then its own */
 extern const uint8_t FXI_COUNT[FX_INSERT_COUNT];               /* entries in each table (TYPE included) */

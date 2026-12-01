@@ -1,6 +1,6 @@
 # r10.groove
 
-An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 8 tracks of drum kits, modelled bass,
+An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 12 tracks of drum kits, modelled bass,
 keys, strings and brass, two synths and MIDI out, with p-locks, swing, micro-timing, ratchets, chords, arps and
 punch-in FX. GPL-3.0.
 

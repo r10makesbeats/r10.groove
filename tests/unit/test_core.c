@@ -141,10 +141,10 @@ static void edits(void)
     core_copy_step(&F_core, 1, 0);
     CHECK(core_paste(&F_core, 1, 1, 9, 0) == 0 && (p->mel[1][9].flags & SF_TRIG) && pattern_lock_find(p, 1, 9, PID_PAN) >= 0);
     core_set_len(&F_core, 1, 32);
-    core_copy_page(&F_core, 1, 0);
+    core_copy_page(&F_core, 1, 1, 0);
     CHECK(core_paste(&F_core, 1, 1, 0, 1) == 0 && (p->mel[1][25].flags & SF_TRIG) && (p->mel[1][16].flags & SF_TRIG));
     fx_trig(GROOVE_TRACKS + 2, 4, 100);
-    core_copy_page(&F_core, 0, 0);                     /* a kit page onto another kit track */
+    core_copy_page(&F_core, 0, project_lane0(&F_prj, 0), 0);   /* a kit page onto another kit track */
     core_set_engine(&F_core, 5, ENG_KIT);
     CHECK(core_paste(&F_core, 5, 0, 0, 2) == 0 && (p->kit[1][2][36].flags & SF_TRIG));
     CHECK(core_copy_pattern(&F_core) == 0);

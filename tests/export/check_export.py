@@ -95,7 +95,7 @@ def smf(path):
 
 def check_export(out):
     readme = open(os.path.join(out, "README.txt")).read()
-    check("Tempo 120 BPM" in readme and "P01  4 bars (64 steps)" in readme, "README.txt: tempo, P01's length")
+    check("Tempo 120 BPM" in readme and "P01 (A1)  4 bars (64 steps)" in readme, "README.txt: tempo, P01's length")
     check(os.path.getsize(os.path.join(out, "current.r10g")) > 1000, "the .r10g backup is there")
     d = os.path.join(out, "P01")
     check(sorted(os.listdir(out)) == ["P01", "README.txt", "backup.log", "current.r10g", "export.log"],

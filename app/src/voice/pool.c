@@ -133,11 +133,11 @@ GRV_INLINE int32_t live_value(const seq_t *s, uint32_t t, uint32_t lane, uint32_
     if (lane < GROOVE_LANES && s->nact[lane])
         return seq_value(s, t, lane, pid);
     P = s->prj;
-    T = &P->trk[t & 7u];
+    T = &P->trk[GROOVE_TRK(t)];
     if (pid < PID_TRACK_COUNT)
         return T->p[pid];
-    if (pid < PID_COUNT && T->kit < GROOVE_KIT_SLOTS && lane >= GROOVE_TRACKS)
-        return P->ks[T->kit][(lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS].p[pid - PID_DRUM];
+    if (pid < PID_COUNT && T->kit < GROOVE_KIT_SLOTS && lane >= GROOVE_TRACKS && lane < GROOVE_LANES)
+        return (&P->ks[0][0])[lane - GROOVE_TRACKS].p[pid - PID_DRUM];   /* (the lane's own sound: flat) */
     return seq_value(s, t, lane, pid);   /* (the rest: as seq_value has it) */
 }
 
@@ -145,7 +145,7 @@ GRV_INLINE float value_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t 
 {
     float v = (float)live_value(p->seq, t, lane, pid);
     uint32_t k;
-    t &= 7u;
+    t = GROOVE_TRK(t);
     if (!(p->mod[t][0].on | p->mod[t][1].on | p->mod[t][2].on))
         return v;
     for (k = 0; k < VPOOL_LFOS; k++) {
@@ -327,7 +327,7 @@ static uint32_t eng_gen(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane, ui
 {
     vc_lane_t *L = &p->lc[lane % GROOVE_LANES];
     uint32_t i, moved = 0;
-    t &= 7u;
+    t = GROOVE_TRK(t);
     if (engine >= ENG_COUNT || !ENG_PURE_CTL[engine])
         return 0u;
     for (i = 0; i < VPOOL_LFOS; i++)  /* (an LFO on an engine value or the tuning moves it every tick; on the
@@ -452,12 +452,12 @@ static void tick_all(vpool_t *p, uint32_t gi)
         }
         act++;
         c = v->cpm + (v->fbyp ? 0u : rate_pm(VPOOL_FILTER_PM, v->engine, v->rsh));
-        if (v->rsh && !v->grit && !(sets >> (2u * (v->track & 7u) + v->rsh - 1u) & 1u)) {
-            sets |= 1u << (2u * (v->track & 7u) + v->rsh - 1u);   /* (the set's interpolators: once a track and rate) */
+        if (v->rsh && !v->grit && !(sets >> (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u) & 1u)) {
+            sets |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);   /* (the set's interpolators: once a track and rate) */
             c += VPOOL_SET_PM[v->rsh < ENGINE_RATES ? v->rsh : 0u];
         }
         pm += c;
-        p->trk_pm[v->track & 7u] += c;
+        p->trk_pm[GROOVE_TRK(v->track)] += c;
     }
     G->active = (uint8_t)act;
     G->pm = pm;
@@ -618,14 +618,14 @@ static void lfo_retrig(vpool_t *p, uint32_t t)
 void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent)
 {
     const project_t *P = p->seq->prj;
-    uint32_t engine = P->trk[t & 7u].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0, gi, mask, how = 0, leg;
+    uint32_t engine = P->trk[GROOVE_TRK(t)].engine, i, n = 0, pick = GROOVE_VOICES, ns = 0, gi, mask, how = 0, leg;
     int kit = lane >= GROOVE_TRACKS, again = 0;
     vc_grp_t *G;
     vc_voice_t *v;
     engine_note_t en;
     vc_ctx_t x;
     float tl, tr;
-    t &= 7u;
+    t = GROOVE_TRK(t);
     gi = p->grp[t] & 1u;              /* the track's group: only its voices (the other core has the rest) */
     G = &p->g[gi];
     mask = G->mask;
@@ -731,10 +731,10 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
 
 void vpool_note_off(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note)
 {
-    uint32_t i, best = GROOVE_VOICES, mask = p->g[p->grp[t & 7u] & 1u].mask;
+    uint32_t i, best = GROOVE_VOICES, mask = p->g[p->grp[GROOVE_TRK(t)] & 1u].mask;
     for (i = 0; i < GROOVE_VOICES; i++) {   /* the oldest held voice of that note */
         const vc_voice_t *w = &p->v[i];
-        if ((mask >> i & 1u) && w->on && w->gate && w->track == (t & 7u) && w->lane == lane && w->note == note
+        if ((mask >> i & 1u) && w->on && w->gate && w->track == (GROOVE_TRK(t)) && w->lane == lane && w->note == note
             && (best == GROOVE_VOICES || w->age < p->v[best].age))
             best = i;
     }
@@ -761,14 +761,14 @@ static float *bus_track(vpool_bus_t *b, uint32_t t, int stereo)
         if (y)
             for (i = 0; i < b->n; i++)
                 y[i] = 0.0f;
-        b->used |= (uint8_t)bit;
+        b->used = (uint16_t)(b->used | bit);
     }
     if (!y)
         return 0;
     if (stereo && !(b->stereo & bit)) {
         for (i = 0; i < b->n; i++)
             y[i] = x[i];
-        b->stereo |= (uint8_t)bit;
+        b->stereo = (uint16_t)(b->stereo | bit);
     }
     return (b->stereo & bit) ? y : 0;
 }
@@ -890,8 +890,8 @@ static int voice_src(float *x, vc_voice_t *v, uint32_t n)
 enum { VQ_QUIET = 1, VQ_NOSEND = 2 };
 static uint32_t vq_of(const vpool_t *p, const vc_voice_t *v)
 {
-    uint32_t bit = 1u << (v->lane & 31u);
-    return ((p->quiet & bit) ? (uint32_t)VQ_QUIET : 0u) | ((p->nosend & bit) ? (uint32_t)VQ_NOSEND : 0u);
+    uint32_t w = (v->lane >> 5) & 1u, bit = 1u << (v->lane & 31u);
+    return ((p->quiet[w] & bit) ? (uint32_t)VQ_QUIET : 0u) | ((p->nosend[w] & bit) ? (uint32_t)VQ_NOSEND : 0u);
 }
 
 static void vq_zero(float *x, uint32_t n)
@@ -1250,7 +1250,7 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
             if (!(mk & 1u))
                 continue;
             if (v->on && v->rsh && !v->grit)
-                low |= 1u << (2u * (v->track & 7u) + v->rsh - 1u);
+                low |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);
             else if (v->on && v->rsh)
                 render_grit(G->tmp, v, b, from, m, vq_of(p, v));
             else if (v->on)
@@ -1300,7 +1300,7 @@ void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROO
     for (i = 0; i < GROOVE_VOICES; i++) {   /* a voice still sounding where the track changed its engine */
         const vc_voice_t *v = &p->v[i];
         if (v->on || v->tl != 0.0f || v->tr != 0.0f)
-            cls[v->track & 7u] |= (uint8_t)(v->kit ? VPOOL_CLASS_KIT : eng_class(v->engine));
+            cls[GROOVE_TRK(v->track)] |= (uint8_t)(v->kit ? VPOOL_CLASS_KIT : eng_class(v->engine));
     }
     while (again) {                   /* tracks that share a class: one unit (the lowest track's number) */
         again = 0;
@@ -1331,7 +1331,7 @@ int vpool_split(vpool_t *p, const uint8_t grp[GROOVE_TRACKS], const uint32_t nee
     for (i = 0; i < GROOVE_VOICES; i++) {   /* a voice that sounds (or fades) stays with its track */
         const vc_voice_t *v = &p->v[i];
         if (v->on || v->tl != 0.0f || v->tr != 0.0f)
-            p->g[p->grp[v->track & 7u]].mask |= 1u << i;
+            p->g[p->grp[GROOVE_TRK(v->track)]].mask |= 1u << i;
     }
     A->busy = B->busy = A->mask | B->mask;   /* (the free voices join busy at their note-ons) */
     for (i = 0; i < GROOVE_VOICES; i++) {   /* the free ones: where this block's notes are, then in turn */

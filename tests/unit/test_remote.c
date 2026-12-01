@@ -28,7 +28,7 @@ static void frames(void)
     CHECK(n == 7u && f[4] == 0x11 && f[5] == 2u && f[6] == 0xF7);   /* (7 bits of the count) */
     memset(&t, 0, sizeof t);
     t.cpu[0] = 57, t.cpu[1] = 200, t.est[0] = 28, t.est[1] = 9, t.xruns = 300, t.cores = 2, t.sheds = 36;
-    for (i = 0; i < 8u; i++) {
+    for (i = 0; i < RG_TEL_TRACKS; i++) {
         t.voices[i] = (uint8_t)i;
         t.engine[i] = (uint8_t)(i + 1u);
         t.peak[i] = 0.0f;
@@ -36,17 +36,18 @@ static void frames(void)
     t.peak[0] = 1.0f, t.peak[1] = 0.5f, t.peak[2] = 2.0f;
     t.out = 0.1f, t.send[0] = 1e-9f, t.ratio[0] = 2.07f, t.ratio[1] = 0.7f, t.flags = RG_F_PLAYING;
     n = rg_tel_frame(tf, &t);
-    CHECK(n == RG_TEL_FRAME && n == 49u && tf[4] == RG_TELEMETRY && tf[n - 1u] == 0xF7);
+    /* version 2: 12 tracks, a 55-byte body (version 1: 8, 43) */
+    CHECK(n == RG_TEL_FRAME && n == 61u && tf[4] == RG_TELEMETRY && tf[n - 1u] == 0xF7);
     for (i = 1; i + 1u < n; i++)
         CHECK(tf[i] < 0x80u);
-    CHECK(tf[5] == 1u && tf[6] == 57u && tf[7] == 127u && tf[8] == 28u && tf[9] == 9u);
+    CHECK(tf[5] == 2u && tf[6] == 57u && tf[7] == 127u && tf[8] == 28u && tf[9] == 9u);
     CHECK((tf[10] | tf[11] << 7) == 300 && tf[12] == 2u);
-    CHECK(tf[13] == 0u && tf[20] == 7u && tf[21] == 1u && tf[28] == 8u);
-    CHECK(tf[29] == 0u && tf[30] == 6u && tf[31] == 0u && tf[32] == 127u);   /* 0 dB, -6 dB, clipped, silent */
-    CHECK(tf[37] == 20u && tf[38] == 127u && tf[39] == 127u);
-    CHECK((tf[40] | tf[41] << 7) == 36);
-    CHECK((tf[42] | tf[43] << 7) == 207 && (tf[44] | tf[45] << 7) == 70);
-    CHECK(tf[46] == RG_F_PLAYING && tf[47] == 127u);    /* no bench: 127 */
+    CHECK(tf[13] == 0u && tf[24] == 11u && tf[25] == 1u && tf[36] == 12u);   /* voices, engines: 12 each */
+    CHECK(tf[37] == 0u && tf[38] == 6u && tf[39] == 0u && tf[40] == 127u);   /* 0 dB, -6 dB, clipped, silent */
+    CHECK(tf[49] == 20u && tf[50] == 127u && tf[51] == 127u);
+    CHECK((tf[52] | tf[53] << 7) == 36);
+    CHECK((tf[54] | tf[55] << 7) == 207 && (tf[56] | tf[57] << 7) == 70);
+    CHECK(tf[58] == RG_F_PLAYING && tf[59] == 127u);    /* no bench: 127 */
     CHECK(rg_db(0.001f) == 60u && rg_db(0.0f) == 127u);
 }
 

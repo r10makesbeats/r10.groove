@@ -124,25 +124,28 @@ strips: not needed, fm1-base's mirror fits).
 
 ### Telemetry (`01`)
 
-A 43-byte body (version 1), every value 7-bit, made in the main loop from what the app keeps; 49 bytes on the wire (17
-USB-MIDI packets), 490 B/s at 10 a second:
+A 55-byte body (version 2, 2026-12-01: 12 tracks; version 1, firmware 0.1.4 to 0.2.x, was 43 bytes with 8: the page
+and `tools/device_remote.py` read both), every value 7-bit, made in the main loop from what the app keeps; 61 bytes on
+the wire (21 USB-MIDI packets), 610 B/s at 10 a second:
 
 | Byte | Value | From |
 | --- | --- | --- |
-| 0 | version 1 | |
+| 0 | version 2 | |
 | 1, 2 | CPU % core 1, core 2's job % of a block | `plat_cpu_pct()` (core 1's whole time in the render, its wait for core 2 in it), `core.job_ticks` (as `groove c2`) |
 | 3, 4 | the estimate % per core (raw: before the correction) | `core.mix.core_pm[0..1] / 10` |
 | 5, 6 | underruns, low 7 bits then the next 7 | `plat_xruns()` |
 | 7 | cores running (1, 2) | `plat_cpu2_on()` |
-| 8-15 | voices sounding per track | the pool's voices, counted by track (main loop, 24 reads) |
-| 16-23 | engine id per track (`engines/engine.h`) | the project |
-| 24-31 | each track's peak since the last frame, dB below full scale 0..126, 127 silent | `core.mix.trk_peak[]`, then `mix_meter_reset` (nothing else reads the meters on the device: the host scenarios' `expect meterreset` only) |
-| 32 | the master's peak (after the limiter), same scale | `core.mix.out_peak` (one value: the mix keeps no L / R) |
-| 33, 34 | send A and B input peaks | `core.mix.send_in[0..1]` |
-| 35, 36 | voices the governor shed, 14 bits | `core.vp.sheds` |
-| 37-40 | the governor's correction per core x 100, 14 bits each | `core.gov.ratio[0..1]` (docs/DESIGN.md § CPU budget) |
-| 41 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in | |
-| 42 | the bench's progress %, 127 none | |
+| 8-19 | voices sounding per track (12) | the pool's voices, counted by track (main loop, 24 reads) |
+| 20-31 | engine id per track (`engines/engine.h`) | the project |
+| 32-43 | each track's peak since the last frame, dB below full scale 0..126, 127 silent | `core.mix.trk_peak[]`, then `mix_meter_reset` (nothing else reads the meters on the device: the host scenarios' `expect meterreset` only) |
+| 44 | the master's peak (after the limiter), same scale | `core.mix.out_peak` (one value: the mix keeps no L / R) |
+| 45, 46 | send A and B input peaks | `core.mix.send_in[0..1]` |
+| 47, 48 | voices the governor shed, 14 bits | `core.vp.sheds` |
+| 49-52 | the governor's correction per core x 100, 14 bits each | `core.gov.ratio[0..1]` (docs/DESIGN.md § CPU budget) |
+| 53 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in | |
+| 54 | the bench's progress %, 127 none | |
+
+Version 1's bytes 32-42 are version 2's 44-54 (the per-track runs 8 long).
 
 ### The screen mirror
 

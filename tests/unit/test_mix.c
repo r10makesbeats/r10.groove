@@ -163,10 +163,10 @@ static void xs_pass(uint32_t which, int snare_send, float *out)
     F_core.mix.no_master = 1;
     if (which != XS_MIX) {
         uint32_t t = which == XS_BASS ? TRK_BASS : TRK_KIT;
-        F_core.mix.quiet = (uint8_t)(~(1u << t) & 0xFFu);
-        F_core.vp.nosend = t == TRK_KIT ? 0u : kits;
-        F_core.vp.quiet = which == XS_KICK ? kits & ~(1u << l0) : which == XS_SNARE ? kits & ~(2u << l0)
-                          : which == XS_HATS ? kits & (3u << l0) : 0u;   /* (HATS: every sound but the kick, snare) */
+        F_core.mix.quiet = (uint16_t)(~(1u << t) & ((1u << GROOVE_TRACKS) - 1u));
+        F_core.vp.nosend[0] = t == TRK_KIT ? 0u : kits;   /* (the kit in slot 1: lanes 12..22, the first word) */
+        F_core.vp.quiet[0] = which == XS_KICK ? kits & ~(1u << l0) : which == XS_SNARE ? kits & ~(2u << l0)
+                             : which == XS_HATS ? kits & (3u << l0) : 0u;   /* (HATS: every sound but the kick, snare) */
     }
     fx_play();
     while (at < XS_FRAMES) {
@@ -349,7 +349,7 @@ static void t_step_lane(void)
     CHECK(pattern_sfx_count(fx_pat()) == 0u);
     /* packing keeps it */
     {
-        static uint8_t pk[GROOVE_UNDO_BYTES];
+        static uint8_t pk[GROOVE_UNDO_BYTES], pk4[GROOVE_UNDO_BYTES];
         static pattern_t q;
         int n;
         p = fx_pat();
@@ -364,6 +364,9 @@ static void t_step_lane(void)
         p->sfx[10].len = 6, p->sfx[10].id = FXP_STUTTER + 1u;
         n = pattern_pack(p, pk, sizeof pk);
         CHECK(n > 0);
+        n = (int)fx_pattern_v4(pk, (uint32_t)n, pk4);   /* (the old versions' 8-track bytes) */
+        CHECK(n > 0);
+        memcpy(pk, pk4, (size_t)n);
         pk[2] = 2u;
         pk[n - 7 + 3] = 153u, pk[n - 7 + 4] = 128u;   /* (the entry: its 3 bytes, then a, b) */
         pk[4] = (uint8_t)(n - 2), pk[5] = (uint8_t)((n - 2) >> 8);
@@ -393,7 +396,10 @@ static void t_step_lane(void)
                     p->sfx[j * 3u].v[k] = V3[j][k];
             }
             n = pattern_pack(p, pk, sizeof pk);
-            CHECK(n > 0 && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 4u);
+            CHECK(n > 0 && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 5u);
+            n = (int)fx_pattern_v4(pk, (uint32_t)n, pk4);
+            CHECK(n > 0 && pk4[2] == 4u);
+            memcpy(pk, pk4, (size_t)n);
             pk[2] = 3u;
             CHECK(pattern_unpack(&q, pk, (uint32_t)n) == 0);
             CHECK(q.sfx[0].v[0] >= 27u && q.sfx[0].v[0] <= 28u && q.sfx[0].v[1] == 33u && q.sfx[0].v[2] == 0u

@@ -140,7 +140,7 @@ typedef struct {
     /* the export's (tools/render.c; 0 on the FM-1, vpool_init): a bit per lane whose voices play but add nothing (a
      * stem of another kit sound), and whose own sends add nothing (a stem of another track): the voices run as they
      * do in the full mix, so every pass plays the same notes, steals and envelopes */
-    uint32_t quiet, nosend;
+    uint32_t quiet[2], nosend[2];     /* (34 lanes: lanes 0..31, 32..) */
     volatile uint8_t active;          /* voices sounding (the UI) */
     volatile uint16_t cpu_pm;         /* estimated load of the voices, per mille of one core (docs/DESIGN.md) */
     volatile uint32_t steals;         /* (tests) */
@@ -195,7 +195,8 @@ typedef struct {
     float *x[GROOVE_TRACKS], *y[GROOVE_TRACKS];
     float *sa[2], *sb[2];
     uint32_t n;                       /* the block's frames */
-    uint8_t used, stereo, sends, rsv; /* sends: the buses were written this block */
+    uint16_t used, stereo;            /* a bit per track */
+    uint8_t sends, rsv; /* sends: the buses were written this block */
 } vpool_bus_t;
 void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n);   /* frames from..from + n - 1 */
 /* The split (docs/DESIGN.md § Render), at a block's start, before either group renders: each track's group (grp[t]

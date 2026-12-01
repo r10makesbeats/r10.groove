@@ -3,8 +3,8 @@
 /* The pattern: plain POD, no pointers, so it copies by assignment and packs to bytes (pattern_pack: the bank, undo,
  * the clipboard, slice 6's storage).
  *
- * A pattern holds GROOVE_LANES lanes of 64 steps: lane t (0..7) is track t's melodic row, with up to 4 chord notes a
- * step; lanes 8.. are the kit slots' sounds (8 + slot * 11 + sound), without notes (a kit sound's note is its
+ * A pattern holds GROOVE_LANES lanes of 64 steps: lane t (0..11) is track t's melodic row, with up to 4 chord notes a
+ * step; lanes 12.. are the kit slots' sounds (12 + slot * 11 + sound), without notes (a kit sound's note is its
  * model). A track's lanes share its length (ptrack_t.len, 1..64) and swing. P-locks live in one sparse pool per
  * pattern: packed 32-bit entries (lane, step, param id, value) kept sorted, so a step's locks sit together and a
  * lookup is a binary search; a step with any lock has SF_LOCKS set, so the render only searches those.
@@ -16,7 +16,9 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 4u            /* 4: LP / HP FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (3 migrates:
+#define PATTERN_VERSION 5u            /* 5: 12 tracks (lanes 0..11 melodic, 12..33 the kit slots'), the lock's
+                                       * 6-bit lane, a 42-byte header (4 and older unpack: their lanes 8.. move up 4);
+                                       * 4: LP / HP FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (3 migrates:
                                        * fx/fx.h fxp_from_v3); 3: a step-FX entry's 4 values; 2: the step-FX lane */
 
 /* step flags */
@@ -86,14 +88,15 @@ typedef struct {
     uint32_t lock[GROOVE_LOCKS];      /* sorted by LOCK_KEY */
 } pattern_t;
 
-/* a lock entry: lane 5 bits, step 6, param id 7, value 14 (signed) */
+/* a lock entry: lane 6 bits, step 6, param id 7, value 13 (signed; PARAM_VMIN..PARAM_VMAX). PATTERN_VERSION 4 and
+ * older had lane 5, value 14 (LOCK4_*: pattern_unpack moves them) */
 #define LOCK_MAKE(lane, step, pid, v)                                                                              \
-    ((uint32_t)(lane) << 27 | (uint32_t)(step) << 21 | (uint32_t)(pid) << 14 | ((uint32_t)(v) & 0x3FFFu))
-#define LOCK_LANE(e) ((e) >> 27)
-#define LOCK_STEP(e) (((e) >> 21) & 63u)
-#define LOCK_PID(e) (((e) >> 14) & 127u)
-#define LOCK_KEY(e) ((e) >> 14)
-static inline int32_t lock_value(uint32_t e) { return (int32_t)(e << 18) >> 18; }
+    ((uint32_t)(lane) << 26 | (uint32_t)(step) << 20 | (uint32_t)(pid) << 13 | ((uint32_t)(v) & 0x1FFFu))
+#define LOCK_LANE(e) ((e) >> 26)
+#define LOCK_STEP(e) (((e) >> 20) & 63u)
+#define LOCK_PID(e) (((e) >> 13) & 127u)
+#define LOCK_KEY(e) ((e) >> 13)
+static inline int32_t lock_value(uint32_t e) { return (int32_t)(e << 19) >> 19; }
 
 /* a copied run of steps (one step, or a page of a track's lanes), with its locks, lane / step relative */
 #define CLIP_LOCKS 160u
@@ -135,7 +138,7 @@ void pattern_copy_steps(const pattern_t *p, pclip_t *c, uint32_t lane0, uint32_t
                         uint32_t nsteps);
 uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uint32_t step0);   /* locks dropped */
 /* double a track: its lanes' steps 0..len-1 again at len..2len-1 (locks too), len x 2. 0: already over 32 */
-int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t nlanes);
+int pattern_double_track(pattern_t *p, uint32_t track, const uint8_t *lanes, uint32_t nlanes);
 
 /* quantise (docs/DESIGN.md § Live record). Times are 1/24-step ticks in a track's loop of len steps (step * 24 +
  * micro; negative: before step 0, a count-in's last half step). quant_tick moves a tick strength % (0..100) of the
@@ -158,6 +161,7 @@ void pattern_sfx_clear(pattern_t *p);
  * len, a, b, after the locks; their count in the header's spare u16). Bytes written, -1 when over max */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
 int pattern_packed_size(const pattern_t *p);
-int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);   /* 0 ok, -1 refused (p left cleared) */
-#define PATTERN_PACK_EMPTY 44u        /* the packed size of an empty pattern */
+/* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok) */
+int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);
+#define PATTERN_PACK_EMPTY 42u        /* the packed size of an empty pattern (44 before version 5) */
 uint32_t pattern_pack_empty(uint8_t *out);   /* an empty pattern's bytes (PATTERN_PACK_EMPTY), no pattern needed */

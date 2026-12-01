@@ -13,16 +13,28 @@ typedef char grv_mix_sfx_ids[FXP_COUNT == 32u ? 1 : -1];   /* (a bit each in lan
 /* ------------------------------------------------------------- values --- */
 typedef struct { const core_t *c; uint32_t t; } mctx_t;
 
+/* a kit track's sound lane with pid locked now to other than its base (GROOVE_LANES: none): its sounds' lanes, both
+ * sections of a SIZE 22 kit (out of line: the faders' code stays as small as with one kit size) */
+static __attribute__((noinline)) uint32_t kit_locked(const core_t *c, uint32_t t, uint32_t pid)
+{
+    uint32_t n = project_lanes(c->prj, t), i;
+    int32_t base = project_base(c->prj, t, 0, pid);
+    for (i = 0; i < n; i++) {
+        uint32_t l = project_track_lane(c->prj, t, i);
+        if (c->seq.nact[l] && seq_value(&c->seq, t, l, pid) != base)
+            return l;
+    }
+    return GROOVE_LANES;
+}
+
 /* a track-level parameter's live value: the base or the track lane's lock, plus the LFOs; a kit track's from the
  * first of its sounds' lanes with that parameter locked now (else its base) */
 static float tval(const core_t *c, uint32_t t, uint32_t pid)
 {
     if (project_is_kit(c->prj, t)) {
-        uint32_t l0 = project_lane0(c->prj, t), l;
-        int32_t base = project_base(c->prj, t, 0, pid);
-        for (l = l0; l < l0 + GROOVE_KIT_SOUNDS; l++)
-            if (c->seq.nact[l] && seq_value(&c->seq, t, l, pid) != base)
-                return vpool_value(&c->vp, t, l, pid);
+        uint32_t l = kit_locked(c, t, pid);
+        if (l < GROOVE_LANES)
+            return vpool_value(&c->vp, t, l, pid);
     }
     return vpool_value(&c->vp, t, t, pid);
 }
@@ -185,8 +197,9 @@ void mix_begin(core_t *c, uint32_t n)
 static uint32_t duck_mode(const fxi_t *f) { return (uint32_t)(int32_t)(f->p[DUCK_MODE] + 0.5f); }
 
 /* a slot that must run this block: a type, awake (fx.h FXI_IDLE_FRAMES), or a DUCK whose key moves (a note of its
- * source this block, or its source track's audio: used, the same test as its key below) */
-static int slot_live(const fxi_t *f, uint32_t used)
+ * source this block, or its source track's audio: used, the same test as its key below). Out of line: inlined twice
+ * in the faders' loop its early outs laid out as backward jumps there (a cost bound twice as high, nothing run) */
+static __attribute__((noinline)) int slot_live(const fxi_t *f, uint32_t used)
 {
     uint32_t src;
     if (f->type == FX_NONE)
@@ -251,7 +264,7 @@ static void pev_push(mix_t *m, uint32_t at, uint32_t id, uint32_t on, const uint
 void mix_step(core_t *c, uint32_t ring, uint32_t at)
 {
     mix_t *m = &c->mix;
-    const pattern_t *p = c->slot[c->seq.sring[ring & 7u].slot & 1u];
+    const pattern_t *p = c->slot[c->seq.sring[ring & 7u].slot & 1u];   /* (the seq's step ring: 8) */
     uint32_t ml = pattern_master_len(p), id, k, ps = c->seq.sring[ring & 7u].pstep;
     const sfx_t *e = &p->sfx[ps % (ml ? ml : 16u)];
     float spp = seq_spp(&c->seq);
@@ -504,7 +517,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             zero(x, n);
             if (bus->y[t])
                 zero(bus->y[t], n);
-            bus->used |= (uint8_t)bit;
+            bus->used = (uint16_t)(bus->used | bit);
         }
         y = (bus->stereo & bit) ? bus->y[t] : 0;
         if (pon) {                    /* after the voices, before the inserts: the track is stereo from here */

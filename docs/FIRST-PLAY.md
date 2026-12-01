@@ -2,15 +2,16 @@
 
 The FM-1 starts on the starter project: a boom-bap beat on track 1 (KIT), a bass line (2, BASS), minor-ninth chords
 (3, KEYS), and four phrases waiting muted: a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7, BRASS).
-Track 8 sends MIDI on channel 8. Nothing saves by itself: SAVE is lit while there are changes to keep.
+Track 8 sends MIDI on channel 8; tracks 9-12 wait empty for your own parts: an organ (9, ORGAN), mallets (10, MALLETS),
+a lo-fi bed (11, TEXTURE) and MIDI on channel 12 (12). Nothing saves by itself: SAVE is lit while there are changes to keep.
 
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
-**The screen:** the header shows the track (number, engine, a KIT's last kit preset), the pattern (P01; a queued one after
+**The screen:** the header shows the track (number, engine, a KIT's last kit preset), the pattern (A1 .. D16; a queued one after
 `>`), the tempo, play and record lamps, and the CPU load. The big box in the middle is the page you are on; under it
 the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
 
-**The knobs:** ALGORITHM picks the track, PRESETS the pattern (1-16; while playing, the new one waits for the end
+**The knobs:** ALGORITHM picks the track (1-12), PRESETS the pattern (64: A1-A16, B1-B16, C1-C16, D1-D16; while playing, the new one waits for the end
 of the one playing), SELECT the page's bank of four values, K1-K4 change the four values shown at the bottom. MASTER is the volume.
 
 ## Play
@@ -30,6 +31,9 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
   key's velocity so you hear what you picked (never recorded; the starter's kit: kick, snare, clap, closed hat, open
   hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
   out like the black keys: the selected one in green, each flashing white while it sounds.
+- **A 22-sound kit:** SEL's third bank (MODEL LEVEL PAN SIZE): turn SIZE to 22 and the KIT takes both kit slots
+  (no second KIT then). Sounds 12-22 are section B: in play mode OCT- / OCT+ switch the black keys between sounds
+  1-11 (A) and 12-22 (B); in step entry press OCT- and OCT+ together. The KIT page says KIT A or KIT B.
 
 ![The KIT view](img/page-kit.png)
 
@@ -85,8 +89,10 @@ the sound is doing right now:
 
 ## HOME (hold it)
 
-- White 1-8 **mute** tracks 1-8, white 9-16 **solo** them (the lit keys are the tracks playing; while a track is
-  soloed only the soloed tracks' mute keys light: what you hear).
+- White 1-12 **mute** tracks 1-12 (the lit keys are the tracks playing; while a track is soloed only the soloed
+  tracks' mute keys light: what you hear). HOME + OCT- is the **SOLO** page: white 1-12 solo the tracks (OCT+ back).
+  HOME + OCT+ is a kit's **SOUNDS** page (black 1-11 mute its sounds, white 1-11 solo them; a 22-sound kit's sounds
+  12-22 one more OCT+ on).
 - Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE,
   7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and mix stay; UNDO brings it back),
   10 QUANTIZE (see Record live).
@@ -254,7 +260,7 @@ tools/export_project.sh --restore "current.r10g" --slot 3              # a backu
 
 The export lands in `~/Music/r10.groove exports/<name> <date>/` (`--out DIR` elsewhere): the backup `<name>.r10g`
 first, a `README.txt` (tempo, swing, scale, the tracks, each pattern's length), and for every pattern with steps a
-folder `P01` .. `P16`:
+folder `P01` .. `P64` (A1 .. D16 on the FM-1):
 
 - `master.wav`: the whole mix through the master chain, as the FM-1 plays it.
 - `T1 KIT.wav`, `T2 BASS.wav` ...: each track alone, with its own share of the delay and the reverb (the snare's

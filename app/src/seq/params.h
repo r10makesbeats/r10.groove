@@ -22,8 +22,9 @@
 #pragma once
 #include <stdint.h>
 
-#define PARAM_VMIN (-8192)            /* a p-lock keeps 14 bits of value */
-#define PARAM_VMAX 8191
+#define PARAM_VMIN (-4096)            /* a p-lock keeps 13 bits of value (14 before 2026-12-01: the lane took a bit
+                                       * for 12 tracks' 34 lanes); every registered range is far inside (test_params) */
+#define PARAM_VMAX 4095
 
 enum {
     PID_ENGINE = 0, PID_FILTER = 16, PID_FENV = 24, PID_AENV = 32, PID_LFO1 = 40, PID_LFO2 = 48, PID_LFO3 = 56,

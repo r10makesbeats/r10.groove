@@ -85,20 +85,21 @@ uint32_t rg_tel_frame(uint8_t out[RG_TEL_FRAME], const rg_tel_t *t)
     b[4] = (uint8_t)rg_u7(t->est[1]);
     u14(b + 5, t->xruns);
     b[7] = (uint8_t)rg_u7(t->cores);
-    for (i = 0; i < 8u; i++) {
+    for (i = 0; i < RG_TEL_TRACKS; i++) {
         b[8 + i] = (uint8_t)rg_u7(t->voices[i]);
-        b[16 + i] = (uint8_t)rg_u7(t->engine[i]);
-        b[24 + i] = (uint8_t)rg_db(t->peak[i]);
+        b[8 + RG_TEL_TRACKS + i] = (uint8_t)rg_u7(t->engine[i]);
+        b[8 + 2u * RG_TEL_TRACKS + i] = (uint8_t)rg_db(t->peak[i]);
     }
-    b[32] = (uint8_t)rg_db(t->out);
-    b[33] = (uint8_t)rg_db(t->send[0]);
-    b[34] = (uint8_t)rg_db(t->send[1]);
-    u14(b + 35, t->sheds);
-    u14(b + 37, ratio100(t->ratio[0]));
-    u14(b + 39, ratio100(t->ratio[1]));
-    b[41] = (uint8_t)(t->flags & 127u);
-    b[42] = (uint8_t)(t->bench_total ? t->bench_done * 100u / t->bench_total : 127u);
-    b[RG_TEL_BYTES] = 0xF7u;
+    b += 8u + 3u * RG_TEL_TRACKS;     /* (version 1's byte 32 on: the same, 12 later) */
+    b[0] = (uint8_t)rg_db(t->out);
+    b[1] = (uint8_t)rg_db(t->send[0]);
+    b[2] = (uint8_t)rg_db(t->send[1]);
+    u14(b + 3, t->sheds);
+    u14(b + 5, ratio100(t->ratio[0]));
+    u14(b + 7, ratio100(t->ratio[1]));
+    b[9] = (uint8_t)(t->flags & 127u);
+    b[10] = (uint8_t)(t->bench_total ? t->bench_done * 100u / t->bench_total : 127u);
+    b[11] = 0xF7u;
     return RG_TEL_FRAME;
 }
 

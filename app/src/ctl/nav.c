@@ -61,6 +61,18 @@ static void two_digits(char *o, uint32_t v)
 static int is_kit(const nav_t *n) { return project_is_kit(n->c->prj, n->track); }
 static void sfx_close(nav_t *n);
 uint32_t nav_lane(const nav_t *n) { return core_lane(n->c, n->track, n->sound[n->track]); }
+uint32_t nav_section(const nav_t *n) { return is_kit(n) ? n->sound[n->track] / GROOVE_KIT_SOUNDS : 0u; }
+static int kit22(const nav_t *n) { return project_lanes(n->c->prj, n->track) > GROOVE_KIT_SOUNDS; }
+
+uint32_t nav_kit_slot(const nav_t *n)
+{
+    uint32_t l = nav_lane(n);
+    return l >= GROOVE_TRACKS ? (l - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS : 0u;
+}
+
+/* the kit sound on the keys' place k (0..10) in the selected section */
+static uint32_t sec_sound(const nav_t *n, uint32_t k) { return nav_section(n) * GROOVE_KIT_SOUNDS + k; }
+
 int nav_home(const nav_t *n) { return (n->btn >> B_HOME & 1u) != 0u; }
 
 int nav_sounds_track(const nav_t *n)
@@ -106,7 +118,7 @@ void nav_loaded(nav_t *n)
     for (i = 0; i < GROOVE_TRACKS; i++) {
         n->preset_idx[i] = 0xFF;
         n->preset_name[i][0] = 0;
-        if (n->sound[i] >= GROOVE_KIT_SOUNDS)
+        if (n->sound[i] >= project_lanes(n->c->prj, i))
             n->sound[i] = 0;
     }
     if (n->steppage >= pages_of(n))
@@ -129,7 +141,7 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
     static const nav_slot_t KIT_SOUND[4][4] = {
         {SLOT(NV_PARAM, PID_DRUM), SLOT(NV_PARAM, PID_DRUM + 1), SLOT(NV_PARAM, PID_DRUM + 2), SLOT(NV_PARAM, PID_DRUM + 3)},
         {SLOT(NV_PARAM, PID_DRUM + 4), SLOT(NV_PARAM, PID_DRUM + 5), SLOT(NV_PARAM, PID_DRUM + 6), SLOT(NV_PARAM, PID_DRUM + 7)},
-        {SLOT(NV_PARAM, KP_MODEL), SLOT(NV_PARAM, KP_LEVEL), SLOT(NV_PARAM, KP_PAN), NONE_},
+        {SLOT(NV_PARAM, KP_MODEL), SLOT(NV_PARAM, KP_LEVEL), SLOT(NV_PARAM, KP_PAN), SLOT(NV_TRACK, TV_KSIZE)},
         {SLOT(NV_PARAM, KP_SEND_A), SLOT(NV_PARAM, KP_SEND_B), NONE_, NONE_}};
 #define G_(g, i) SLOT(NV_FXG, FXG(g, i))
     static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
@@ -442,7 +454,7 @@ static void browse(nav_t *n, int32_t det)
         if (preset_get_kit(ub, (uint32_t)i, &k))
             return;
         f = core_lock(c);
-        preset_apply_kit(P, P->trk[n->track].kit, &k);
+        preset_apply_kit(P, nav_kit_slot(n), &k);   /* (a SIZE 22 kit: into the selected sound's section) */
         core_unlock(c, f);
         put_name(name, k.name);
     }
@@ -647,7 +659,7 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
     static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
-    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN"};
+    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS"};
@@ -764,6 +776,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 break;
             case TV_ENGINE: copy_txt(v, ENG_NAMES[t->engine < ENG_COUNT ? t->engine : 0], 10); break;
             case TV_ROUTE: copy_txt(v, t->route == ROUTE_MIDI || t->engine == ENG_MIDI ? "MIDI" : "INT", 8); break;
+            case TV_KSIZE: params_int_text((int32_t)project_lanes(P, n->track), v); break;
             default: params_int_text(t->chan + 1, v); break;
             }
             cell(c, TRACK_LABEL[s.id], v, 1);
@@ -838,7 +851,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case HV_BPM: params_int_text(P->bpm, v); break;
             case HV_SWING: params_int_text(P->swing, v); break;
             case HV_PATTERN:
-                two_digits(v, (n->c->pat_queued != CORE_NONE ? n->c->pat_queued : n->c->pat_cur) + 1u);
+                project_pattern_name(n->c->pat_queued != CORE_NONE ? n->c->pat_queued : n->c->pat_cur, v);
                 break;
             default: params_int_text((int32_t)track_len(n), v); break;
             }
@@ -950,12 +963,13 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         project_t *P = c->prj;
         pick_show(n, d, v, id == KP_MODEL ? NAV_PICK_DRUM : 0);   /* (MODEL: grouped by family, in id order) */
         if (id == KP_MODEL && v != base_of(n, id)) {   /* a new model: its own defaults, the mix kept */
-            ksound_t *ks = &P->ks[P->trk[n->track].kit][n->sound[n->track]];
+            uint32_t kl = nav_lane(n) - GROOVE_TRACKS;   /* (the sound's place in ks: its lane's) */
+            ksound_t *ks = &P->ks[0][0] + kl;
             int16_t keep[4];
             uint32_t k;
             for (k = 0; k < 4u; k++)
                 keep[k] = ks->p[KP_LEVEL - PID_DRUM + k];
-            project_reset_sound(P, P->trk[n->track].kit, n->sound[n->track], (uint32_t)v);
+            project_reset_sound(P, kl / GROOVE_KIT_SOUNDS, kl % GROOVE_KIT_SOUNDS, (uint32_t)v);
             for (k = 0; k < 4u; k++)
                 ks->p[KP_LEVEL - PID_DRUM + k] = keep[k];
         } else {
@@ -985,7 +999,7 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
     case TV_ENGINE: {                 /* in the grouped list's order (more than 3 choices: the picklist) */
         int32_t e = (int32_t)nav_eng_at((uint32_t)clampi((int32_t)nav_eng_order(t->engine) + det, 0, ENG_COUNT - 1));
         if (e != t->engine && core_set_engine(c, n->track, (uint32_t)e))
-            say(n, "2 KITS MAX", "");
+            say(n, "KIT SLOTS FULL", "");
         else if (e != t->engine || n->preset_idx[n->track] != 0xFF) {
             n->preset_idx[n->track] = 0xFF;   /* another engine: its own presets */
             n->preset_name[n->track][0] = 0;
@@ -997,6 +1011,15 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
     case TV_ROUTE:
         if (t->engine != ENG_MIDI)
             t->route = det > 0 ? ROUTE_MIDI : ROUTE_INT;
+        break;
+    case TV_KSIZE:                    /* a KIT's SIZE: 22 takes the other kit slot (another KIT there: refused) */
+        if (det > 0 && core_set_kit_size(c, n->track, GROOVE_KIT_MAX))
+            say(n, "KIT SLOTS FULL", "");
+        else if (det < 0) {
+            core_set_kit_size(c, n->track, GROOVE_KIT_SOUNDS);
+            n->sound[n->track] = (uint8_t)(n->sound[n->track] % GROOVE_KIT_SOUNDS);
+            c->sel_sound = n->sound[n->track];
+        }
         break;
     default:
         t->chan = (uint8_t)clampi(t->chan + det, 0, 15);
@@ -1059,13 +1082,14 @@ static void turn_live(nav_t *n, uint32_t id, int32_t det)   /* the track's live 
 static void pick_pattern(nav_t *n, int32_t det)
 {
     core_t *c = n->c;
-    int32_t from = c->pat_queued != CORE_NONE ? c->pat_queued : c->pat_cur, to = clampi(from + det, 0, 15);
+    int32_t from = c->pat_queued != CORE_NONE ? c->pat_queued : c->pat_cur;
+    int32_t to = clampi(from + det, 0, (int32_t)GROOVE_PATTERNS - 1);
     char t[4];
     int r;
     if (to == from)
         return;
     r = core_pick_pattern(c, (uint32_t)to);
-    two_digits(t, (uint32_t)to + 1u);
+    project_pattern_name((uint32_t)to, t);
     if (r < 0)
         say(n, "MEMORY FULL", "");
     else
@@ -1338,6 +1362,7 @@ void nav_buttons(nav_t *n, uint32_t held)
             case B_OCTDN:
             case B_OCTUP: {
                 int32_t d = b == B_OCTUP ? 1 : -1;
+                int both = (held >> B_OCTDN & 1u) && (held >> B_OCTUP & 1u);
                 if (nav_pin_layer(n) && n->sfx_edit) {   /* the lane editor: its pages */
                     n->sfx_page = (uint8_t)clampi(n->sfx_page + d, 0, (int32_t)sfx_pages(n) - 1);
                     n->sfx_held = 0;
@@ -1350,16 +1375,46 @@ void nav_buttons(nav_t *n, uint32_t held)
                     n->fx_used = 1;
                     break;
                 }
-                if (nav_home(n)) {    /* HOME + OCT+: the kit's SOUNDS page; OCT-: back */
-                    n->home_page = b == B_OCTUP ? NH_SOUNDS : NH_HOME;
-                    if (n->home_page == NH_SOUNDS && nav_sounds_track(n) < 0)
-                        say(n, "NO KIT", "");
+                if (nav_home(n)) {    /* HOME: SOLO < HOME > SOUNDS (A > B: a SIZE 22 kit) along OCT- / OCT+ */
+                    int t = nav_sounds_track(n);
+                    int big = t >= 0 && project_lanes(c->prj, (uint32_t)t) > GROOVE_KIT_SOUNDS;
+                    if (n->home_page == NH_HOME) {
+                        n->home_page = b == B_OCTUP ? NH_SOUNDS : NH_SOLO;
+                        n->home_sec = 0;
+                        if (n->home_page == NH_SOUNDS && t < 0)
+                            say(n, "NO KIT", "");
+                    } else if (n->home_page == NH_SOLO) {
+                        if (b == B_OCTUP)
+                            n->home_page = NH_HOME;
+                    } else if (b == B_OCTUP) {
+                        if (big && !n->home_sec)
+                            n->home_sec = 1;
+                    } else if (n->home_sec) {
+                        n->home_sec = 0;
+                    } else {
+                        n->home_page = NH_HOME;
+                    }
                     break;
                 }
-                if (n->stepmode)
+                if (is_kit(n) && kit22(n) && (both || !n->stepmode)) {
+                    /* a SIZE 22 kit's sections: play mode's OCT- / OCT+ (an octave means nothing on a kit), step
+                     * entry's OCT- + OCT+ together (the first one's page move undone) */
+                    uint32_t s = n->sound[n->track] % GROOVE_KIT_SOUNDS, sec = nav_section(n);
+                    sec = both ? sec ^ 1u : b == B_OCTUP ? 1u : 0u;
+                    if (both)
+                        n->steppage = n->oct_page0;
+                    n->sound[n->track] = (uint8_t)(sec * GROOVE_KIT_SOUNDS + s);
+                    c->sel_sound = n->sound[n->track];
+                    say(n, "SECTION", sec ? "B 12-22" : "A 1-11");
+                    n->held = 0;
+                    break;
+                }
+                if (n->stepmode) {
+                    n->oct_page0 = n->steppage;
                     n->steppage = (uint8_t)clampi(n->steppage + d, 0, (int32_t)pages_of(n) - 1);
-                else
+                } else {
                     n->oct = (int8_t)clampi(n->oct + d, -3, 3);
+                }
                 n->held = 0;
                 break;
             }
@@ -1370,8 +1425,10 @@ void nav_buttons(nav_t *n, uint32_t held)
                 break;
             }
         }
-        if ((up >> b & 1u) && b == B_HOME)
+        if ((up >> b & 1u) && b == B_HOME) {
             n->home_page = NH_HOME;   /* (the next HOME starts on the tracks) */
+            n->home_sec = 0;
+        }
         if ((up >> b & 1u) && b == B_SEQ)
             n->seq_flip = 0;
         if ((up >> b & 1u) && b == B_SAVE && !n->save_used)
@@ -1465,10 +1522,12 @@ static void sounds_key(nav_t *n, int w, int bk)
     }
     if (bk < 0 && (w < 0 || w >= (int)GROOVE_KIT_SOUNDS))
         return;
-    s = (uint32_t)(bk >= 0 ? bk : w);
-    kit = P->trk[t].kit;
-    md = (uint32_t)P->ks[kit][s].p[KP_MODEL - PID_DRUM];
-    mute_tap(n, (bk >= 0 ? SM_KMUTE : SM_KSOLO) + kit, s, DRUM_NAMES[md < DRUM_COUNT ? md : 0]);
+    s = (uint32_t)(bk >= 0 ? bk : w) + (project_lanes(P, (uint32_t)t) > GROOVE_KIT_SOUNDS ? n->home_sec : 0u)
+        * GROOVE_KIT_SOUNDS;
+    kit = project_track_lane(P, (uint32_t)t, s) - GROOVE_TRACKS;   /* (the sound's place: its slot's word, bit) */
+    md = (uint32_t)project_base(P, (uint32_t)t, s, KP_MODEL);
+    mute_tap(n, (bk >= 0 ? SM_KMUTE : SM_KSOLO) + kit / GROOVE_KIT_SOUNDS, kit % GROOVE_KIT_SOUNDS,
+             DRUM_NAMES[md < DRUM_COUNT ? md : 0]);
 }
 
 static void home_key(nav_t *n, int w, int bk, uint32_t ms)
@@ -1483,9 +1542,11 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
     }
     if (bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR || bk == HK_CLEAR_PAT)
         n->dirty = 1;
-    if (w >= 0) {
-        two_digits(t, (uint32_t)(w & 7) + 1u);
-        mute_tap(n, w < 8 ? SM_MUTE : SM_SOLO, (uint32_t)w & 7u, t);
+    if (w >= 0) {                     /* white 1-12: the tracks' mutes (the SOLO page: their solos); 13-16 nothing */
+        if (w >= (int)GROOVE_TRACKS)
+            return;
+        two_digits(t, (uint32_t)w + 1u);
+        mute_tap(n, n->home_page == NH_SOLO ? SM_SOLO : SM_MUTE, (uint32_t)w, t);
         return;
     }
     switch (bk) {
@@ -1497,7 +1558,7 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
             core_copy_step(c, nav_lane(n), steps[0]);
             say(n, "COPY", "STEP");
         } else {
-            core_copy_page(c, n->track, n->steppage);
+            core_copy_page(c, n->track, nav_lane(n), n->steppage);
             say(n, "COPY", "PAGE");
         }
         break;
@@ -1671,16 +1732,17 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
                 n->sel_step = (uint8_t)step;
                 n->held_used = 0;
             } else if (bk >= 0 && is_kit(n)) {
-                n->sound[n->track] = (uint8_t)bk;
-                c->sel_sound = (uint8_t)bk;
+                uint32_t s = sec_sound(n, (uint32_t)bk);   /* (the section's) */
+                n->sound[n->track] = (uint8_t)s;
+                c->sel_sound = (uint8_t)s;
                 /* an audition: heard at the key's velocity, playing or not, and never recorded (REC is for
                  * play mode); the key's up ends it, on the track it was pressed on */
                 n->key_track[key] = n->track;
-                n->key_sound[key] = (uint8_t)bk;
-                n->key_note[key] = (uint8_t)bk;
+                n->key_sound[key] = (uint8_t)s;
+                n->key_note[key] = (uint8_t)s;
                 n->key_rec[key] = 0xFF;
                 n->aud_keys |= 1u << key;
-                core_live(c, n->track, (uint32_t)bk, (uint32_t)bk, n->key_vel[key]);
+                core_live(c, n->track, s, s, n->key_vel[key]);
             }
             return;
         }
@@ -1689,6 +1751,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
             int s = bk >= 0 ? bk : w < (int)GROOVE_KIT_SOUNDS ? w : -1;
             if (s < 0)
                 return;
+            s = (int)sec_sound(n, (uint32_t)s);   /* (a SIZE 22 kit: the section OCT- / OCT+ chose) */
             n->sound[n->track] = (uint8_t)s;
             c->sel_sound = (uint8_t)s;
             play_note(n, key, (uint32_t)s, (uint32_t)s, n->key_vel[key]);
@@ -1834,26 +1897,46 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
         o->mid_btn |= 1u << B_FX;    /* latched: the middle level */
     if (nav_home(n))
         o->btn |= 1u << B_HOME;
-    if (nav_home(n))                  /* HOME: OCT+ to the SOUNDS page, OCT- back */
-        o->btn |= 1u << (n->home_page == NH_SOUNDS ? B_OCTDN : B_OCTUP);
-    else if (n->stepmode ? n->steppage > 0u : n->oct < 0)
-        o->btn |= 1u << B_OCTDN;
-    if (!nav_home(n) && (n->stepmode ? n->steppage + 1u < pages_of(n) : n->oct > 0))
-        o->btn |= 1u << B_OCTUP;
+    if (nav_home(n)) {                /* HOME: SOLO < HOME > SOUNDS (> its section B): where there is a page */
+        int t = nav_sounds_track(n);
+        int big = t >= 0 && project_lanes(c->prj, (uint32_t)t) > GROOVE_KIT_SOUNDS;
+        if (n->home_page != NH_SOLO)
+            o->btn |= 1u << B_OCTDN;
+        if (n->home_page == NH_HOME || n->home_page == NH_SOLO || (big && !n->home_sec))
+            o->btn |= 1u << B_OCTUP;
+    } else if (is_kit(n) && kit22(n) && !n->stepmode) {   /* a SIZE 22 kit's sections: the other one's way */
+        o->btn |= 1u << (nav_section(n) ? B_OCTDN : B_OCTUP);
+    } else {
+        if (n->stepmode ? n->steppage > 0u : n->oct < 0)
+            o->btn |= 1u << B_OCTDN;
+        if (n->stepmode ? n->steppage + 1u < pages_of(n) : n->oct > 0)
+            o->btn |= 1u << B_OCTUP;
+    }
     o->dim_btn = ((1u << NB) - 1u) & ~o->btn & ~(o->btn & LED_PLAY_GREEN ? 1u << B_PLAY : 0u);
     o->dim_btn &= ~o->mid_btn;
     if (nav_home(n) && n->home_page == NH_SOUNDS) {   /* a kit's sounds: playing lit, muted dim; solos lit */
         int t = nav_sounds_track(n);
         if (t >= 0) {
-            uint32_t kit = c->prj->trk[t].kit;
-            mute_leds(n, o, SM_KMUTE + kit, BLACK, GROOVE_KIT_SOUNDS, 1, core_mute_view(c, SM_KSOLO + kit));
-            mute_leds(n, o, SM_KSOLO + kit, WHITE, GROOVE_KIT_SOUNDS, 0, 0);
+            uint32_t kit = c->prj->trk[t].kit, w, so;
+            if (project_lanes(c->prj, (uint32_t)t) > GROOVE_KIT_SOUNDS) {   /* SIZE 22: the section's slot */
+                w = n->home_sec ? kit ^ 1u : kit;
+                so = core_mute_view(c, SM_KSOLO + w);
+                if (!so && core_mute_view(c, SM_KSOLO + (w ^ 1u)))
+                    so = 1u << 31;    /* (a solo in the other section: none of these is heard) */
+            } else {
+                w = kit;
+                so = core_mute_view(c, SM_KSOLO + w);
+            }
+            mute_leds(n, o, SM_KMUTE + w, BLACK, GROOVE_KIT_SOUNDS, 1, so);
+            mute_leds(n, o, SM_KSOLO + w, WHITE, GROOVE_KIT_SOUNDS, 0, 0);
         }
         return;
     }
-    if (nav_home(n)) {                /* the shift layer: mutes, solos, the functions */
-        mute_leds(n, o, SM_MUTE, WHITE, 8u, 1, core_mute_view(c, SM_SOLO));
-        mute_leds(n, o, SM_SOLO, WHITE + 8, 8u, 0, 0);
+    if (nav_home(n)) {                /* the shift layer: the tracks' mutes (the SOLO page: solos), the functions */
+        if (n->home_page == NH_SOLO)
+            mute_leds(n, o, SM_SOLO, WHITE, GROOVE_TRACKS, 0, 0);
+        else
+            mute_leds(n, o, SM_MUTE, WHITE, GROOVE_TRACKS, 1, core_mute_view(c, SM_SOLO));
         for (i = 0; i <= HK_QUANT; i++)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
@@ -1914,15 +1997,16 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
                 o->mid_keys |= 1u << WHITE[i];
         }
     }
-    if (is_kit(n)) {                  /* the sounds: the selected one bright, the ones with trigs here dim */
-        uint32_t l0 = project_lane0(c->prj, n->track), s, k;
+    if (is_kit(n)) {                  /* the section's sounds: the selected one bright, the ones with trigs here dim */
+        uint32_t s, k;
         for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
-            if (s == n->sound[n->track]) {
+            uint32_t l = project_track_lane(c->prj, n->track, sec_sound(n, s));
+            if (sec_sound(n, s) == n->sound[n->track]) {
                 o->keys |= 1u << BLACK[s];
                 continue;
             }
             for (k = 0; k < 16u; k++)
-                if (pattern_step_c(p, l0 + s, n->steppage * GROOVE_PAGE_STEPS + k)->flags & SF_TRIG) {
+                if (pattern_step_c(p, l, n->steppage * GROOVE_PAGE_STEPS + k)->flags & SF_TRIG) {
                     o->dim_keys |= 1u << BLACK[s];
                     break;
                 }
@@ -1941,8 +2025,14 @@ void nav_target_text(const nav_t *n, char *o)
         return;
     }
     copy_txt(o, "TRACK ", 8);
-    o[6] = (char)('0' + t);
-    o[7] = 0;
+    if (t >= 10u) {
+        o[6] = (char)('0' + t / 10u);
+        o[7] = (char)('0' + t % 10u);
+        o[8] = 0;
+    } else {
+        o[6] = (char)('0' + t);
+        o[7] = 0;
+    }
 }
 
 /* the DEST picklist: OFF, then the groups (TRACK ENGINE FILTER .. MIXER, a KIT's DRUM KIT), each under its heading */

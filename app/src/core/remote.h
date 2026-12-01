@@ -26,9 +26,10 @@ enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11 };
 #define RG_TEXT_MAX 60u               /* a text line's characters at most */
 #define RG_FRAME_MAX (6u + RG_TEXT_MAX + 1u)
 
-/* the telemetry body, version 1 (docs/REMOTE.md § Telemetry): */
-#define RG_TEL_VERSION 1u
-#define RG_TEL_BYTES 43u
+/* the telemetry body, version 2 (docs/REMOTE.md § Telemetry; version 1 had 8 tracks: 43 bytes): */
+#define RG_TEL_VERSION 2u
+#define RG_TEL_TRACKS 12u             /* (GROOVE_TRACKS: app.c checks) */
+#define RG_TEL_BYTES (8u + 3u * RG_TEL_TRACKS + 11u)
 #define RG_TEL_FRAME (5u + RG_TEL_BYTES + 1u)   /* F0 7D 52 47 01 body F7 */
 enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u };   /* the flags byte */
 typedef struct {
@@ -36,8 +37,8 @@ typedef struct {
     uint32_t est[2];                  /* the estimate per core, % (raw: before the correction) */
     uint32_t xruns, sheds;
     uint32_t cores;                   /* 1 or 2 */
-    uint8_t voices[8], engine[8];     /* per track: voices sounding, engine id */
-    float peak[8];                    /* each track's peak since the last frame (linear, 1 full scale) */
+    uint8_t voices[RG_TEL_TRACKS], engine[RG_TEL_TRACKS];   /* per track: voices sounding, engine id */
+    float peak[RG_TEL_TRACKS];        /* each track's peak since the last frame (linear, 1 full scale) */
     float out, send[2];               /* the master's after the limiter, the send buses' inputs */
     float ratio[2];                   /* the governor's correction per core (core/govern.h) */
     uint32_t flags;                   /* RG_F_* */

@@ -183,10 +183,12 @@ static void mutes_land(seq_t *s, int bar, int pat)
     }
 }
 
-static int lane_out(const seq_t *s, uint32_t kit, uint32_t l)   /* a kit sound muted, or out by another's solo */
+/* a kit lane muted, or out by another's solo: the lane's slot's words (a SIZE 22 kit's section B is the other slot's);
+ * so: the kit's solos, both words of a SIZE 22 (any solo in the kit: only those) */
+static int lane_out(const seq_t *s, uint32_t lane, uint32_t so)
 {
-    uint32_t m = s->on[SM_KMUTE + kit], so = s->on[SM_KSOLO + kit];
-    return (m >> l & 1u) || (so && !(so >> l & 1u));
+    uint32_t k = lane - GROOVE_TRACKS, w = k / GROOVE_KIT_SOUNDS, b = k % GROOVE_KIT_SOUNDS;
+    return (s->on[SM_KMUTE + w] >> b & 1u) || (so && !(s->on[SM_KSOLO + w] >> b & 1u));
 }
 
 static void process_step(seq_t *s, float T, float spp)
@@ -218,13 +220,20 @@ static void process_step(seq_t *s, float T, float spp)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         uint32_t len = pat->trk[t].len ? pat->trk[t].len : 16u, sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing;
-        uint32_t l, lane0 = project_lane0(P, t), nl = project_lanes(P, t), kit = P->trk[t].kit;
+        uint32_t l, nl = project_lanes(P, t), kit = P->trk[t].kit, so;
         float delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
         if ((s->on[SM_MUTE] >> t & 1u) || (s->on[SM_SOLO] && !(s->on[SM_SOLO] >> t & 1u)))
             continue;
-        for (l = 0; l < nl; l++)
-            if (kit >= GROOVE_KIT_SLOTS || !lane_out(s, kit, l))
-                fire(s, pat, t, lane0 + l, l, s->pnext % len, s->pnext / len, T + delay, spp);
+        if (kit >= GROOVE_KIT_SLOTS) {
+            fire(s, pat, t, t, 0, s->pnext % len, s->pnext / len, T + delay, spp);
+            continue;
+        }
+        so = s->on[SM_KSOLO + kit] | (P->trk[t].kit22 ? s->on[SM_KSOLO + (kit ^ 1u)] : 0u);
+        for (l = 0; l < nl; l++) {
+            uint32_t lane = project_track_lane(P, t, l);
+            if (!lane_out(s, lane, so))
+                fire(s, pat, t, lane, l, s->pnext % len, s->pnext / len, T + delay, spp);
+        }
     }
     s->gnext++;
     s->pnext++;
@@ -471,9 +480,9 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
     while (s->live_r != s->live_w) {  /* the main loop's live notes, on the first frame */
         uint32_t e = s->live[s->live_r++ % SEQ_LIVE];
         if (e & SEQ_LIVE_ARP)
-            arp_key(s, e >> 28 & 7u, e >> 15 & 127u, e >> 8 & 127u);
+            arp_key(s, GROOVE_TRK(e & 15u), e >> 15 & 127u, e >> 8 & 127u);
         else if (room(s, 1))
-            push(s, 0.0f, e >> 31 ? EV_NOTE_ON : EV_NOTE_OFF, e >> 28 & 7u, e >> 22 & 63u, e >> 15 & 127u,
+            push(s, 0.0f, e >> 31 ? EV_NOTE_ON : EV_NOTE_OFF, GROOVE_TRK(e & 15u), e >> 22 & 63u, e >> 15 & 127u,
                  e >> 8 & 127u, 0, 0);
     }
     spp = seq_spp(s);
@@ -590,14 +599,12 @@ void seq_note_now(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32
 
 int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid)
 {
-    uint32_t i, sound = 0;
+    uint32_t i;
     if (lane < GROOVE_LANES)
         for (i = 0; i < s->nact[lane]; i++)
             if (LOCK_PID(s->act[lane][i]) == pid)
                 return lock_value(s->act[lane][i]);
-    if (lane >= GROOVE_TRACKS)
-        sound = (lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS;
-    return project_base(s->prj, track, sound, pid);
+    return project_lane_base(s->prj, track, lane, pid);
 }
 
 /* ------------------------------------------------------------- main loop --- */
@@ -606,8 +613,8 @@ void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t v
     uint8_t w = s->live_w;
     if ((uint8_t)(w - s->live_r) >= SEQ_LIVE)
         return;                       /* (a full ring: the render is not running) */
-    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (track & 7u) << 28 | (lane & 63u) << 22 | (note & 127u) << 15
-        | (vel & 127u) << 8;
+    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (lane & 63u) << 22 | (note & 127u) << 15 | (vel & 127u) << 8
+        | GROOVE_TRK(track);
     s->live_w = (uint8_t)(w + 1u);
 }
 
@@ -616,8 +623,8 @@ void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel)
     uint8_t w = s->live_w;
     if ((uint8_t)(w - s->live_r) >= SEQ_LIVE)
         return;
-    s->live[w % SEQ_LIVE] = (track & 7u) << 28 | (track & 7u) << 22 | (note & 127u) << 15 | (vel & 127u) << 8
-        | SEQ_LIVE_ARP;
+    s->live[w % SEQ_LIVE] = GROOVE_TRK(track) << 22 | (note & 127u) << 15 | (vel & 127u) << 8 | SEQ_LIVE_ARP
+        | GROOVE_TRK(track);
     s->live_w = (uint8_t)(w + 1u);
 }
 
@@ -643,6 +650,6 @@ int seq_queued(const seq_t *s) { return s->queue_on && s->queue_gen != s->queue_
 uint32_t seq_track_step(const seq_t *s, uint32_t track)
 {
     const pattern_t *p = s->slot[s->now_slot & 1u];
-    uint32_t len = p->trk[track & 7u].len;
+    uint32_t len = p->trk[GROOVE_TRK(track)].len;
     return s->now_pstep % (len ? len : 16u);
 }

@@ -19,7 +19,7 @@
  * FXI_IDLE_FRAMES); a send bus with no input whose return has been silent for 1.5 s is skipped. DUCK keys from fxi_duck_source: a track's or a kit sound's note-ons (TRIG; a kit sound in FOLLOW too),
  * or a track's audio (FOLLOW). The step-FX lane engages its punch-ins on their steps' grid frames.
  *
- * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 15 KB: .bss on
+ * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 19 KB: .bss on
  * the device) are the app's, handed in by core_attach. The CPU estimate and its governor are here too. */
 #pragma once
 #include <stdint.h>
@@ -28,9 +28,9 @@
 #include "../voice/pool.h"
 #include "../voice/cost_tables.h"
 
-#define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 16 tracks' and the master's 2 */
+#define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 24 tracks' and the master's 2 */
 /* the FX lines, then each track's engine post-process block (engines/engine.h ENGINE_POST_BYTES: ENSEMBLE's
- * ensemble line, ORGAN's scanner; 8 x 576 B) */
+ * ensemble line, ORGAN's scanner; 12 x 576 B) */
 #define MIX_POST_OFFSET (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
 #define MIX_MEM_BYTES (MIX_POST_OFFSET + GROOVE_TRACKS * ENGINE_POST_BYTES)
 #define MIX_BASE_PM CT_MIX_BASE_PM    /* the empty machine (seq, pool, mix), per mille (voice/cost_tables.h) */
@@ -58,11 +58,12 @@ typedef struct {
     vpool_bus_t bus2;                 /* group 1's view of the same buffers (its own flags; core_render merges them) */
     float g[GROOVE_TRACKS][4];        /* the gains reached at the last block's end: L R, send A, send B */
     uint16_t idle[2];                 /* blocks each send bus has been silent */
-    uint8_t pin_tgt;                  /* the punch-ins' target this block (0 the master, 1..8 a track) */
+    uint8_t pin_tgt;                  /* the punch-ins' target this block (0 the master, 1..12 a track) */
     /* the export's (tools/render.c; 0 on the FM-1, mix_init): a bit per track that runs its whole chain but reaches
      * neither the master sum nor the sends (a stem of another track); no_master: the master chain (its punch-ins,
      * slots, EQ, COMP, LIMITER, the click) skipped, l and r the sum before it */
-    uint8_t quiet, no_master, rsv;
+    uint16_t quiet;
+    uint8_t no_master, rsv;
     void *post_mem[GROOVE_TRACKS];    /* each track's ENGINE_POST_BYTES (NULL: not attached) */
     uint8_t post_eng[GROOVE_TRACKS];  /* the engine whose post state a block holds (another: reset first); 0xFF none */
     uint8_t post_live[GROOVE_TRACKS]; /* the post still sounds (its tail runs on after the voices) */

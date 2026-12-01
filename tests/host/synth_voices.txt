@@ -38,9 +38,10 @@ wait 30
 tapkey w12
 wait 40
 expect trig9 1
-# solo track 4 (VA): HOME + white 12
+# solo track 4 (VA): HOME + OCT- (the SOLO page) + white 4
 press HOME
-tapkey w11
+tap OCT-
+tapkey w3
 release HOME
 wait 40
 expect solo 8
@@ -56,8 +57,9 @@ expect peak_db_max -1
 expect voices 0
 # solo track 5 (FM2) instead
 press HOME
-tapkey w11
-tapkey w12
+tap OCT-
+tapkey w3
+tapkey w4
 release HOME
 wait 40
 expect solo 16

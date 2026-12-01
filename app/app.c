@@ -43,9 +43,14 @@ static settings_t set;
 static uint8_t grv_set_saved;                /* the settings record in the flash matches set */
 static const jflash_t grv_flash = {plat_data, plat_data_erase, plat_data_write};
 static jstore_t grv_prj_js, grv_kit_js;      /* the project slots, the kit bank (store/flash_map.h) */
-/* a kit preset save's copy of its bank (3.6 KB; the bench keeps the project's head in it): PLAT_SPARE, NOINIT's room
- * past the reset-kept records, outside the SRAM budget (zeroed at boot as .bss; docs/DESIGN.md § RAM and flash) */
-static preset_bank_t grv_pbank PLAT_SPARE;
+/* a kit preset save's copy of its bank (3.6 KB), and the bench's copy of the project's head (3.8 KB with 12 tracks:
+ * never both at once, a bench runs stopped and nothing saves meanwhile): PLAT_SPARE, NOINIT's room past the reset-kept
+ * records, outside the SRAM budget (zeroed at boot as .bss; docs/DESIGN.md § RAM and flash) */
+static union {
+    preset_bank_t bank;
+    uint8_t snap[BENCH_SNAP_BYTES];
+} grv_spare PLAT_SPARE;
+#define grv_pbank (grv_spare.bank)
 static xf_dump_t grv_dump;                   /* a project going out to the computer (core/xfer.h) */
 static xf_rx_t grv_rx;                       /* .. or coming in from it, into a slot */
 static int grv_wiped;                        /* (tests) the sectors the layout's first start erased */
@@ -485,7 +490,7 @@ static void grv_preset_save(uint32_t slot)
         grv_pbank = *cur;
     else
         preset_bank_init(&grv_pbank, eng);
-    preset_capture_kit(&prj, prj.trk[nav.track].kit, nav.name, &grv_pbank.u.kit[slot]);
+    preset_capture_kit(&prj, nav_kit_slot(&nav), nav.name, &grv_pbank.u.kit[slot]);   /* (a SIZE 22 kit: the section's) */
     if (jstore_save(&grv_kit_js, (uint32_t)preset_bank_of(eng), &grv_pbank, sizeof grv_pbank)) {
         app_say("SAVE", "FAILED");
         return;
@@ -606,11 +611,12 @@ static uint32_t grv_fx_at;                      /* when FX went down (0: up) */
 static int8_t grv_lfo_scope[54];                /* the LFO page's random shapes: the last output per 4 px */
 static uint8_t grv_scope_of = 0xFF;             /* track * 4 + LFO it holds */
 
-/* the voices the screen follows: the track's notes sounding, its kit sounds sounding, the newest voice */
-static const vc_voice_t *grv_voices(uint32_t t, uint32_t notes[4], uint16_t *hits)
+/* the voices the screen follows: the track's notes sounding, its kit sounds sounding (sec: the section's 11, a SIZE
+ * 22 kit's B from 1), the newest voice */
+static const vc_voice_t *grv_voices(uint32_t t, uint32_t sec, uint32_t notes[4], uint16_t *hits)
 {
     const vc_voice_t *best = 0;
-    uint32_t i, l0 = project_lane0(&prj, t);
+    uint32_t i, l0 = project_track_lane(&prj, t, sec * GROOVE_KIT_SOUNDS);
     for (i = 0; i < GROOVE_VOICES; i++) {
         const vc_voice_t *vc = &core.vp.v[i];
         if (!vc->on || vc->track != t)
@@ -669,7 +675,7 @@ static void grv_view_main(screen_view_t *v)
                 m->u.name.used |= 1u << i;
         return;
     }
-    vn = grv_voices(t, l->notes, &l->hits);
+    vn = grv_voices(t, nav_section(&nav), l->notes, &l->hits);
     if (core_count_beat(&core)) {     /* the count-in over the page (the keys still play, the knobs still turn) */
         m->kind = GRV_MK_COUNT;
         m->u.count.left = (uint8_t)core_count_beat(&core);
@@ -725,25 +731,32 @@ static void grv_view_main(screen_view_t *v)
             return;
         }
         m->u.sounds.track = (uint8_t)kt;
-        k = prj.trk[kt].kit;
-        for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {
-            int32_t md = prj.ks[k][i].p[KP_MODEL - PID_DRUM];
-            copy8(m->u.sounds.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+        {   /* the section shown (a SIZE 22 kit: A or B): its 11 sounds, its slot's words */
+            uint32_t big = project_lanes(&prj, (uint32_t)kt) > GROOVE_KIT_SOUNDS, sec = big ? nav.home_sec : 0u;
+            uint32_t l0 = project_track_lane(&prj, (uint32_t)kt, sec * GROOVE_KIT_SOUNDS);
+            k = (l0 - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS;
+            m->u.sounds.sec = (uint8_t)(big ? 'A' + sec : 0u);
+            for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {
+                int32_t md = project_lane_ks(&prj, l0 + i)->p[KP_MODEL - PID_DRUM];
+                copy8(m->u.sounds.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+            }
+            m->u.sounds.xsolo = (uint8_t)(big && core_mute_view(&core, SM_KSOLO + (k ^ 1u)) != 0u);
+            m->u.sounds.mute = (uint16_t)core_mute_view(&core, SM_KMUTE + k);
+            m->u.sounds.solo = (uint16_t)core_mute_view(&core, SM_KSOLO + k);
+            m->u.sounds.wmute = (uint16_t)core_mute_waiting(&core, SM_KMUTE + k);
+            m->u.sounds.wsolo = (uint16_t)core_mute_waiting(&core, SM_KSOLO + k);
+            grv_voices((uint32_t)kt, sec, 0, &l->hits);
         }
-        m->u.sounds.mute = (uint16_t)core_mute_view(&core, SM_KMUTE + k);
-        m->u.sounds.solo = (uint16_t)core_mute_view(&core, SM_KSOLO + k);
-        m->u.sounds.wmute = (uint16_t)core_mute_waiting(&core, SM_KMUTE + k);
-        m->u.sounds.wsolo = (uint16_t)core_mute_waiting(&core, SM_KSOLO + k);
-        grv_voices((uint32_t)kt, 0, &l->hits);
         return;
     }
     if (nav_home(&nav)) {
         m->kind = GRV_MK_HOME;
-        m->u.home.mute = (uint8_t)core_mute_view(&core, SM_MUTE);
-        m->u.home.solo = (uint8_t)core_mute_view(&core, SM_SOLO);
+        m->u.home.mute = (uint16_t)core_mute_view(&core, SM_MUTE);
+        m->u.home.solo = (uint16_t)core_mute_view(&core, SM_SOLO);
         m->u.home.fill = core.seq.fill;
-        m->u.home.wmute = (uint8_t)core_mute_waiting(&core, SM_MUTE);
-        m->u.home.wsolo = (uint8_t)core_mute_waiting(&core, SM_SOLO);
+        m->u.home.solo_page = (uint8_t)(nav.home_page == NH_SOLO);
+        m->u.home.wmute = (uint16_t)core_mute_waiting(&core, SM_MUTE);
+        m->u.home.wsolo = (uint16_t)core_mute_waiting(&core, SM_SOLO);
         m->u.home.tm = prj.perf.mute_tm;
         return;
     }
@@ -752,11 +765,12 @@ static void grv_view_main(screen_view_t *v)
     case PAGE_SOUND:
         if (kit) {
             const pattern_t *p = core_pat(&core);
-            uint32_t l0 = project_lane0(&prj, t), kt = prj.trk[t].kit;
+            uint32_t sec = nav_section(&nav), l0 = project_track_lane(&prj, t, sec * GROOVE_KIT_SOUNDS);
             m->kind = GRV_MK_KIT;
-            m->u.kit.sel = nav.sound[t];
-            for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {
-                int32_t md = prj.ks[kt][i].p[KP_MODEL - PID_DRUM];
+            m->u.kit.sel = (uint8_t)(nav.sound[t] % GROOVE_KIT_SOUNDS);
+            m->u.kit.sec = (uint8_t)(project_lanes(&prj, t) > GROOVE_KIT_SOUNDS ? 'A' + sec : 0u);
+            for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {   /* (the section's: a section's lanes are in a row) */
+                int32_t md = project_lane_ks(&prj, l0 + i)->p[KP_MODEL - PID_DRUM];
                 copy8(m->u.kit.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
                 for (k = 0; k < GROOVE_PAGE_STEPS; k++)
                     if (pattern_step_c(p, l0 + i, nav.steppage * GROOVE_PAGE_STEPS + k)->flags & SF_TRIG) {
@@ -846,8 +860,8 @@ static void grv_view_main(screen_view_t *v)
     case PAGE_GLO: {
         param_sel_t s0;
         const param_def_t *pd;
-        m->u.glo.sel = (uint8_t)t, m->u.glo.mute = (uint8_t)core.seq.shown[SM_MUTE];
-        m->u.glo.solo = (uint8_t)core.seq.shown[SM_SOLO];
+        m->u.glo.sel = (uint8_t)t, m->u.glo.mute = core.seq.shown[SM_MUTE];
+        m->u.glo.solo = core.seq.shown[SM_SOLO];
         m->u.glo.mtm = prj.perf.mute_tm, m->u.glo.kvel = prj.perf.key_vel, m->u.glo.klvl = prj.perf.key_lvl;
         m->u.glo.keys = prj.perf.keys;
         for (i = 0; i < GROOVE_TRACKS; i++) {
@@ -874,7 +888,7 @@ static void grv_view_main(screen_view_t *v)
             uint32_t g, r = vpool_rate(&core.seq, i, i, &g);
             int midi = prj.trk[i].engine == ENG_MIDI || prj.trk[i].route == ROUTE_MIDI;
             m->u.glo.rate[i] = (uint8_t)(midi ? 0xFFu : r);
-            m->u.glo.grit |= (uint8_t)(!midi && g ? 1u << i : 0u);
+            m->u.glo.grit = (uint16_t)(m->u.glo.grit | (!midi && g ? 1u << i : 0u));
         }
         if (!NAV_GLO_MIXER(m->bank))
             l->hits = 0;
@@ -1012,8 +1026,10 @@ static void view(screen_view_t *v)
         v->steps.held = nav.sfx_held;
         copy8(v->steps.lane, PN[nav.pin_sel % FXP_COUNT]);
     } else if (project_is_kit(&prj, nav.track)) {
-        int32_t m = prj.ks[prj.trk[nav.track].kit][nav.sound[nav.track]].p[KP_MODEL - PID_DRUM];
+        int32_t m = project_lane_ks(&prj, lane)->p[KP_MODEL - PID_DRUM];
         copy8(v->steps.lane, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
+        if (project_lanes(&prj, nav.track) > GROOVE_KIT_SOUNDS)
+            v->steps.sec = (uint8_t)('A' + nav_section(&nav));
     }
     /* knobs */
     nav_cells(&nav, cells);
@@ -1160,7 +1176,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         }
     } else if (cmd == RG_BENCH) {
         /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in) */
-        r = bench_start(&grv_bench, &core, &grv_pbank, sizeof grv_pbank, arg & BENCH_CORE2);
+        r = bench_start(&grv_bench, &core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2);
         if (r == BENCH_PLAYING) {
             grv_answer("bench: stop first");
         } else if (r == BENCH_BUSY) {
@@ -1184,6 +1200,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
     }
     return 1;                         /* (ours, known or not) */
 }
+
+typedef char grv_tel_tracks[RG_TEL_TRACKS == GROOVE_TRACKS ? 1 : -1];   /* (one byte a track in the telemetry) */
 
 static void grv_tel_send(uint32_t sess)
 {
@@ -1288,7 +1306,8 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
 {
     static const uint8_t INS[GROOVE_TRACKS][2] = {{FX_COMP, FX_CRUSH},  {FX_SAT, FX_EQ3},     {FX_CHORUS, FX_TAPE},
                                                   {FX_TAPE, FX_DJFILTER}, {FX_VINYL, FX_CLIP}, {FX_DJFILTER, FX_CHORUS},
-                                                  {FX_EQ3, FX_COMP},    {FX_DUCK, FX_SAT}};
+                                                  {FX_EQ3, FX_COMP},    {FX_DUCK, FX_SAT},   {FX_PHASER, FX_COMP},
+                                                  {FX_CHORUS, FX_EQ3},  {FX_TAPE, FX_SAT},   {FX_DUCK, FX_CLIP}};
     uint32_t t, k, st, f;
     (void)b, (void)c, (void)d;
     if (!strcmp(cmd, "cores")) {
@@ -1315,7 +1334,10 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
             step_t *h = pattern_step(p, hat, st);   /* closed hats on every step, ratchets x4 on the odd ones */
             h->flags = (uint8_t)(SF_TRIG | ((st & 1u) ? 3u << SF_RAT_SH : 0u));
             h->vel = 90;
-            for (t = 3; t < 7u; t++) {   /* the lead, bells, pad and stabs: 4-note chords on every step */
+            for (t = 3; t < GROOVE_TRACKS; t++) {   /* the synths, pad, stabs and tracks 9-12: 4-note chords on every
+                                                     * step (the MIDI tracks' go out as MIDI) */
+                if (t == 7u)
+                    continue;
                 step_t *m = pattern_step(p, t, st);
                 uint8_t *nt = pattern_notes(p, t, st);
                 m->flags |= SF_TRIG;
@@ -1399,7 +1421,9 @@ int app_expect(const char *what, int *got)
         *got = core.seq.shown[SM_SOLO];
     else if (!strcmp(what, "kmute") || !strcmp(what, "ksolo")) {   /* the SOUNDS page's kit's (-1: no kit) */
         int kt = nav_sounds_track(&nav);
-        *got = kt < 0 ? -1 : core.seq.shown[(what[1] == 'm' ? SM_KMUTE : SM_KSOLO) + prj.trk[kt].kit];
+        uint32_t w = kt < 0 ? 0u : (project_track_lane(&prj, (uint32_t)kt, nav.home_sec * GROOVE_KIT_SOUNDS)
+                                    - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS;   /* (the section's slot) */
+        *got = kt < 0 ? -1 : core.seq.shown[(what[1] == 'm' ? SM_KMUTE : SM_KSOLO) + w];
     } else if (!strcmp(what, "mwait")) {   /* the mutes and solos waiting for their boundary (all six words) */
         uint32_t w, nw = 0;
         for (w = 0; w < SM_N; w++)
@@ -1469,9 +1493,9 @@ int app_expect(const char *what, int *got)
         mix_meter_reset(&core.mix);
         *got = 0;
     } else if (!strncmp(what, "insgain", 7) && what[7])   /* insgainN: track N's lowest insert gain since, % */
-        *got = (int)(core.mix.ins_gmin[(atoi(what + 7) - 1) & 7] * 100.0f + 0.5f);
+        *got = (int)(core.mix.ins_gmin[GROOVE_TRK(atoi(what + 7) - 1)] * 100.0f + 0.5f);
     else if (!strncmp(what, "trkpeak", 7) && what[7])     /* trkpeakN: track N's peak out since, % of full scale */
-        *got = (int)(core.mix.trk_peak[(atoi(what + 7) - 1) & 7] * 100.0f + 0.5f);
+        *got = (int)(core.mix.trk_peak[GROOVE_TRK(atoi(what + 7) - 1)] * 100.0f + 0.5f);
     else if (!strncmp(what, "sendin", 6) && what[6])      /* sendinA / sendinB: the bus's input peak since, % */
         *got = (int)(core.mix.send_in[what[6] == 'B'] * 100.0f + 0.5f);
     else if (!strcmp(what, "outpeak"))       /* the master's peak after the limiter since, % */

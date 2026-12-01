@@ -302,24 +302,170 @@ static void busy_project(void)
     core_store_mutes(&F_core);
 }
 
+/* versions 2 to 9 (8 tracks, 16 patterns): a busy project as version 9's blob (fixture.c fx_project_v9: its patterns
+ * in PATTERN_VERSION 4's bytes) and, cut down, as each older version's; each loads as this version's: tracks 1-8 and
+ * patterns 1-16 as they were (the kit lanes and a kit lane's lock moved up 4, DUCK's kit SOURCE too), tracks 9-12 new
+ * and empty, patterns 17-64 empty, every missing field's defaults */
+static void test_projfile_old(uint32_t len10)
+{
+    static uint8_t b9[sizeof(project_v9_t)], bv[sizeof(project_v9_t)];
+    static project_t SRC;
+    const project_v9_t *q = (const project_v9_t *)(const void *)b9;
+    uint32_t n9, i, t, k, kl;
+    pattern_t *pt = &F_pat[1];
+    (void)len10;
+    busy_project();
+    kl = project_lane0(&F_prj, 0) + 3u;  /* (a lock on the hats' lane: lane 11 then, 15 now) */
+    CHECK(core_lock_set(&F_core, kl, 2, PID_DRUM + 1, -60) == 0);
+    core_set_insert(&F_core, 2, 1, FX_DUCK);
+    F_prj.trk[2].p[PID_INS2 + 1 + DUCK_SOURCE] = DUCK_SRC_KIT + 1;   /* K1 S2, the snare */
+    CHECK(core_commit(&F_core) == 0);
+    core_store_mutes(&F_core);
+    SRC = F_prj;
+    n9 = fx_project_v9(&SRC, b9);
+    CHECK(n9 > offsetof(project_v9_t, bank) && q->bank_len[0] > 0u && q->trk[2].p[PID_INS2 + 1 + DUCK_SOURCE] == 10);
+    CHECK(projfile_check(b9, n9) == 0 && projfile_check(b9, n9 - 1u) == -1);
+    memset(&P2, 0x5A, sizeof P2);
+    CHECK(projfile_read(&P2, b9, n9) == 0 && P2.version == PROJECT_VERSION && P2.size == sizeof P2);
+    CHECK(!memcmp(P2.trk, SRC.trk, 8u * sizeof(track_t)) && !memcmp(P2.ks, SRC.ks, sizeof P2.ks));
+    CHECK(!memcmp(P2.live, SRC.live, 8u * sizeof(project_live_t)) && !memcmp(&P2.perf, &SRC.perf, sizeof P2.perf));
+    CHECK(P2.mute == SRC.mute && P2.solo == SRC.solo && P2.seed == SRC.seed && P2.bpm == 93u && !P2.rsv);
+    CHECK(P2.trk[8].engine == ENG_ORGAN && P2.trk[9].engine == ENG_MALLETS && P2.trk[10].engine == ENG_TEXTURE);
+    CHECK(P2.trk[11].engine == ENG_MIDI && P2.trk[11].chan == 11u && P2.trk[9].p[PID_VOL] == 62);
+    for (t = 8; t < GROOVE_TRACKS; t++)
+        CHECK(P2.live[t].chord == CHD_OFF && P2.live[t].arp == LA_OFF && !P2.trk[t].kit22);
+    for (i = 16; i < GROOVE_PATTERNS; i++)
+        CHECK(P2.bank_len[i] == 0u);
+    CHECK(project_valid(&P2) && P2.trk[2].p[PID_INS2 + 1 + DUCK_SOURCE] == DUCK_SRC_KIT + 1);
+    for (i = 0; i < 16u; i++) {       /* every pattern as it was (its version 4 bytes unpacked) */
+        uint32_t l1, l2, l, st;
+        const uint8_t *a = project_bank_get(&SRC, i, &l1), *b = project_bank_get(&P2, i, &l2);
+        static pattern_t x, y;
+        CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b, l2) == 0 && (!l1 || b[2] == 4u));
+        CHECK(x.nlock == y.nlock && !memcmp(x.lock, y.lock, sizeof x.lock) && !memcmp(x.trk, y.trk, sizeof x.trk));
+        for (l = 0; l < GROOVE_LANES; l++)
+            for (st = 0; st < GROOVE_MAX_STEPS; st++)
+                if (memcmp(pattern_step_c(&x, l, st), pattern_step_c(&y, l, st), sizeof(step_t)))
+                    break;
+        CHECK(!memcmp(x.mel, y.mel, sizeof x.mel) && !memcmp(x.kit, y.kit, sizeof x.kit));
+        CHECK(!memcmp(x.note, y.note, sizeof x.note) && !memcmp(x.sfx, y.sfx, sizeof x.sfx));
+        if (i == 0u) {
+            int li = pattern_lock_find(&y, kl, 2, PID_DRUM + 1);
+            CHECK(li >= 0 && lock_value(y.lock[li]) == -60 && (pattern_step_c(&y, project_lane0(&P2, 0) + 1u, 4)->flags
+                                                                 & SF_TRIG));   /* the starter snare, the lock */
+        }
+    }
+    /* .. and plays: loaded into the machine, the old pattern 4 comes back, a commit packs it as this version's */
+    memcpy(&F_prj, &P2, sizeof P2);
+    core_reload(&F_core);
+    CHECK(core_pick_pattern(&F_core, 3) == 0 && fx_pat()->trk[3].len == 28u && pattern_lock_find(fx_pat(), 3, 5,
+                                                                                                  PID_FILTER) >= 0);
+    CHECK(core_pick_pattern(&F_core, 40) == 0 && core_commit(&F_core) == 0 && F_prj.bank_len[3] > 0u);
+    {
+        uint32_t l3;
+        CHECK(project_bank_get(&F_prj, 3, &l3)[2] == PATTERN_VERSION);
+    }
+    /* version 8: the same size as 9; the punch-ins whose knobs changed back to their defaults; KEYS PIANO */
+    {
+        uint8_t dv[FXP_NPAR];
+        memcpy(bv, b9, n9);
+        ((project_v9_t *)(void *)bv)->version = 8u;
+        ((project_v9_t *)(void *)bv)->pin[FXP_SWEEPLP][0] = 3u;
+        ((project_v9_t *)(void *)bv)->pin[FXP_ROLL][2] = 7u;
+        CHECK(projfile_read(&P2, bv, n9) == 0 && P2.version == PROJECT_VERSION && P2.perf.keys == KK_PIANO);
+        fxp_defaults(FXP_SWEEPLP, dv);
+        CHECK(P2.pin[FXP_SWEEPLP][0] == dv[0] && P2.pin[FXP_ROLL][2] == 7u);
+    }
+    {
+        /* version 7 and 6: no punch-in values, 128 bytes (6: BEND RANGE's byte spare: 2); 5: no project_live_t
+         * either, 192; 4: no project_perf_t either, 204; 3: no project_lofi_t either, 208; 2: no project_rec_t
+         * either, 212 (version 9's layout up to the first field a version lacks, the rest that many bytes earlier) */
+        static const uint32_t VER[6] = {2u, 3u, 4u, 5u, 6u, 7u}, GAP[6] = {212u, 208u, 204u, 192u, 128u, 128u};
+        uint32_t v, qq;
+        uint8_t dv[FXP_NPAR];
+        for (v = 0; v < 6u; v++)
+            for (qq = 0; qq < (VER[v] == 2u ? 2u : 1u); qq++) {
+                uint32_t at = (uint32_t)offsetof(project_v9_t, bank_len) - GAP[v], sz = 27492u - GAP[v];
+                memcpy(bv, b9, at);
+                memcpy(bv + at, b9 + at + GAP[v], n9 - at - GAP[v]);
+                bv[offsetof(project_v9_t, version)] = (uint8_t)VER[v], bv[offsetof(project_v9_t, version) + 1u] = 0;
+                bv[offsetof(project_v9_t, size)] = (uint8_t)(sz & 255u);
+                bv[offsetof(project_v9_t, size) + 1u] = (uint8_t)(sz >> 8);
+                if (VER[v] == 2u)
+                    bv[offsetof(project_v9_t, quant)] = (uint8_t)qq;
+                if (VER[v] == 6u)
+                    bv[offsetof(project_v9_t, bend)] = 0u;
+                CHECK(projfile_check(bv, n9 - GAP[v]) == 0 && projfile_check(bv, n9) == -1);
+                memset(&P2, 0x5A, sizeof P2);
+                CHECK(projfile_read(&P2, bv, n9 - GAP[v]) == 0);
+                CHECK(P2.version == PROJECT_VERSION && P2.size == sizeof P2);
+                if (VER[v] == 2u) {
+                    CHECK(P2.quant == (qq ? QG_16 : QG_OFF));
+                    CHECK(P2.rec.qstr == 100u && P2.rec.count_in == CI_1BAR && P2.rec.click == CK_REC);
+                } else {
+                    CHECK(P2.rec.qstr == SRC.rec.qstr && P2.rec.click == SRC.rec.click && P2.quant == SRC.quant);
+                }
+                if (VER[v] <= 3u)
+                    CHECK(P2.lofi.rate == LR_44 && P2.lofi.grit == LG_CLEAN && !P2.lofi.rsv[0] && !P2.lofi.rsv[1]);
+                else
+                    CHECK(P2.lofi.rate == SRC.lofi.rate && P2.lofi.grit == SRC.lofi.grit);
+                CHECK(P2.bend == PROJECT_BEND_DEFAULT);
+                for (t = 0; t < FXP_COUNT; t++) {   /* the punch-ins' values: their defaults */
+                    fxp_defaults(t, dv);
+                    for (k = 0; k < FXP_NPAR; k++)
+                        CHECK(P2.pin[t][k] == dv[k]);
+                }
+                if (VER[v] <= 4u) {
+                    CHECK(!P2.perf.kmute[0] && !P2.perf.kmute[1] && !P2.perf.ksolo[0] && !P2.perf.ksolo[1]);
+                    CHECK(P2.perf.mute_tm == MT_NOW && P2.perf.key_vel == KV_ON && P2.perf.key_lvl == 127u);
+                } else {
+                    CHECK(!memcmp(&P2.perf, &SRC.perf, sizeof P2.perf));
+                }
+                for (t = 0; t < GROOVE_TRACKS && VER[v] <= 5u; t++)
+                    CHECK(P2.live[t].chord == CHD_OFF && P2.live[t].arp == LA_OFF && P2.live[t].mode == ARP_UP
+                          && P2.live[t].rate == AR_16 && P2.live[t].oct == 1u && P2.live[t].gate == LIVE_GATE_DEFAULT
+                          && P2.live[t].voicing == CV_CLOSE && !P2.live[t].invert);
+                CHECK(!memcmp(P2.trk, SRC.trk, 8u * sizeof(track_t)) && !memcmp(P2.ks, SRC.ks, sizeof P2.ks));
+                CHECK(!memcmp(&P2.fx, &SRC.fx, sizeof P2.fx) && P2.bpm == SRC.bpm && P2.trk[8].engine == ENG_ORGAN);
+                CHECK(P2.mute == SRC.mute && P2.solo == SRC.solo && P2.seed == SRC.seed);
+                CHECK(!memcmp(P2.bank_len, q->bank_len, sizeof q->bank_len) && !P2.bank_len[16]);
+                CHECK(!memcmp(P2.bank, q->bank, n9 - offsetof(project_v9_t, bank)));
+                bv[offsetof(project_v9_t, size)]++;   /* that version at another size: refused */
+                CHECK(projfile_check(bv, n9 - GAP[v]) == -2);
+            }
+    }
+    /* another version (11, or 1): refused */
+    memcpy(bv, b9, n9);
+    bv[offsetof(project_v9_t, version)] = 11u;
+    CHECK(projfile_check(bv, n9) == -2);
+    bv[offsetof(project_v9_t, version)] = 1u;
+    CHECK(projfile_check(bv, n9) == -2);
+    (void)pt;
+    busy_project();
+}
+
 static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 9: bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 9u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27492u);
-    CHECK(offsetof(project_t, bend) == 19u);
+    /* the layout of PROJECT_VERSION 10: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 10u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 28552u);
+    CHECK(offsetof(project_t, bend) == 17u && offsetof(project_t, solo) == 20u && offsetof(track_t, kit22) == 5u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
-    CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 17u);
-    CHECK(offsetof(project_t, seed) == 20u && offsetof(project_t, trk) == 24u && sizeof(track_t) == 232u);
-    CHECK(offsetof(project_t, ks) == 1880u && sizeof(ksound_t) == 32u && offsetof(project_t, fx) == 2584u);
-    CHECK(sizeof(project_fx_t) == 88u && offsetof(project_t, rec) == 2672u && sizeof(project_rec_t) == 4u);
-    CHECK(offsetof(project_t, lofi) == 2676u && sizeof(project_lofi_t) == 4u);
-    CHECK(offsetof(project_t, perf) == 2680u && sizeof(project_perf_t) == 12u);
-    CHECK(offsetof(project_t, live) == 2692u && sizeof(project_live_t) == 8u);
-    CHECK(offsetof(project_t, pin) == 2756u && sizeof F_prj.pin == 128u);
-    CHECK(offsetof(project_t, quant) == 15u && offsetof(project_t, bank_len) == 2884u);
-    CHECK(offsetof(project_t, bank) == 2916u && PROJFILE_HEAD_BYTES == 2916u);
+    CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 18u);
+    CHECK(offsetof(project_t, seed) == 24u && offsetof(project_t, trk) == 28u && sizeof(track_t) == 232u);
+    CHECK(offsetof(project_t, ks) == 2812u && sizeof(ksound_t) == 32u && offsetof(project_t, fx) == 3516u);
+    CHECK(sizeof(project_fx_t) == 88u && offsetof(project_t, rec) == 3604u && sizeof(project_rec_t) == 4u);
+    CHECK(offsetof(project_t, lofi) == 3608u && sizeof(project_lofi_t) == 4u);
+    CHECK(offsetof(project_t, perf) == 3612u && sizeof(project_perf_t) == 12u);
+    CHECK(offsetof(project_t, live) == 3624u && sizeof(project_live_t) == 8u);
+    CHECK(offsetof(project_t, pin) == 3720u && sizeof F_prj.pin == 128u);
+    CHECK(offsetof(project_t, quant) == 15u && offsetof(project_t, bank_len) == 3848u);
+    CHECK(offsetof(project_t, bank) == 3976u && PROJFILE_HEAD_BYTES == 3976u);
+    /* .. and version 9's, frozen (projfile.h project_v9_t: what versions 2 to 9 are read as) */
+    CHECK(sizeof(project_v9_t) == 27492u && offsetof(project_v9_t, trk) == 24u && offsetof(project_v9_t, ks) == 1880u);
+    CHECK(offsetof(project_v9_t, live) == 2692u && offsetof(project_v9_t, bank_len) == 2884u);
+    CHECK(offsetof(project_v9_t, bank) == 2916u && offsetof(project_v9_t, mute) == 17u);
 
     busy_project();
     len = projfile_len(&F_prj);
@@ -379,12 +525,8 @@ static void test_projfile(void)
     memcpy(blob2, blob, len);
     blob2[offsetof(project_t, trk) + offsetof(track_t, engine)] = 99;
     CHECK(projfile_read(&P2, blob2, len) == -3);
-    /* the older versions migrate: the same bytes up to the first field a version lacks, the rest that many bytes
-     * earlier (version 5: no project_live_t, 64 bytes; 4: no project_perf_t either, 76; 3: no project_lofi_t either,
-     * 80; 2: no project_rec_t either, 84). Version 2's quant 1 -> 1/16, 0 -> OFF at 100 %; every missing field its
-     * defaults (every track's CHORD OFF and ARP OFF; nothing muted, NOW, KEY VEL ON at 127; 44 kHz CLEAN; live
-     * record's) */
-    F_prj.live[3].chord = CHD_MIN7, F_prj.live[3].arp = LA_LATCH;   /* (a v8 project's own: they round-trip) */
+    /* this version's own fields round-trip */
+    F_prj.live[3].chord = CHD_MIN7, F_prj.live[3].arp = LA_LATCH;
     F_prj.bend = 12u;
     F_prj.pin[FXP_ROLL][2] = 7u, F_prj.pin[FXP_GRAIN][1] = 99u;
     memcpy(blob2, &F_prj, len);
@@ -395,87 +537,11 @@ static void test_projfile(void)
     memcpy(blob2, &F_prj, len);
     CHECK(projfile_read(&P2, blob2, len) == 0 && P2.pin[FXP_STUTTER][0] == 2u);
     F_prj.pin[FXP_STUTTER][0] = 2u;
-    {
-        /* version 8: the same size; the punch-ins whose knobs changed (the sweeps, HALF TIME, VOWEL, DOUBLE TIME)
-         * back to their defaults, the others kept; KEYS (its spare byte, 0) PIANO; this version's KEYS SCALE kept */
-        uint8_t dv[FXP_NPAR];
-        uint32_t t, k;
-        F_prj.perf.keys = KK_SCALE;
-        memcpy(blob2, &F_prj, len);
-        CHECK(projfile_read(&P2, blob2, len) == 0 && P2.perf.keys == KK_SCALE);
-        F_prj.perf.keys = KK_PIANO;
-        F_prj.pin[FXP_SWEEPLP][0] = 3u, F_prj.pin[FXP_HALFTIME][0] = 2u, F_prj.pin[FXP_VOWEL][1] = 5u;
-        F_prj.pin[FXP_DOUBLE][1] = 7u, F_prj.pin[FXP_SWEEPHP][3] = 1u;
-        memcpy(blob2, &F_prj, len);
-        blob2[offsetof(project_t, version)] = 8u;
-        CHECK(projfile_read(&P2, blob2, len) == 0 && P2.version == PROJECT_VERSION && P2.perf.keys == KK_PIANO);
-        for (t = 0; t < FXP_COUNT; t++) {
-            fxp_defaults(t, dv);
-            for (k = 0; k < FXP_NPAR; k++)
-                CHECK(P2.pin[t][k] == ((FXP_V4_IDS >> t & 1u) ? dv[k] : F_prj.pin[t][k]));
-        }
-        CHECK(P2.pin[FXP_ROLL][2] == 7u && P2.pin[FXP_GRAIN][1] == 99u && P2.bend == 12u);
-        project_pin_defaults(&F_prj);
-    }
-    F_prj.bend = PROJECT_BEND_DEFAULT;
-    {
-        /* version 7 and 6: no punch-in values, 128 bytes (6: BEND RANGE's byte spare: 2); 5: no project_live_t
-         * either, 192; 4: no project_perf_t either, 204; 3: no project_lofi_t either, 208; 2: no project_rec_t
-         * either, 212 */
-        static const uint32_t VER[6] = {2u, 3u, 4u, 5u, 6u, 7u}, GAP[6] = {212u, 208u, 204u, 192u, 128u, 128u};
-        uint32_t v, q, t, k;
-        uint8_t dv[FXP_NPAR];
-        for (v = 0; v < 6u; v++)
-            for (q = 0; q < (VER[v] == 2u ? 2u : 1u); q++) {
-                uint32_t at = (uint32_t)offsetof(project_t, bank_len) - GAP[v], sz = 27492u - GAP[v];
-                memcpy(blob2, blob, at);
-                memcpy(blob2 + at, blob + at + GAP[v], len - at - GAP[v]);
-                blob2[offsetof(project_t, version)] = (uint8_t)VER[v], blob2[offsetof(project_t, version) + 1u] = 0;
-                blob2[offsetof(project_t, size)] = (uint8_t)(sz & 255u);
-                blob2[offsetof(project_t, size) + 1u] = (uint8_t)(sz >> 8);
-                if (VER[v] == 2u)
-                    blob2[offsetof(project_t, quant)] = (uint8_t)q;
-                if (VER[v] == 6u)
-                    blob2[offsetof(project_t, bend)] = 0u;
-                CHECK(projfile_check(blob2, len - GAP[v]) == 0 && projfile_check(blob2, len) == -1);
-                memset(&P2, 0x5A, sizeof P2);
-                CHECK(projfile_read(&P2, blob2, len - GAP[v]) == 0);
-                CHECK(P2.version == PROJECT_VERSION && P2.size == sizeof P2);
-                if (VER[v] == 2u) {
-                    CHECK(P2.quant == (q ? QG_16 : QG_OFF));
-                    CHECK(P2.rec.qstr == 100u && P2.rec.count_in == CI_1BAR && P2.rec.click == CK_REC);
-                } else {
-                    CHECK(P2.rec.qstr == B1.rec.qstr && P2.rec.click == B1.rec.click && P2.quant == B1.quant);
-                }
-                if (VER[v] <= 3u)
-                    CHECK(P2.lofi.rate == LR_44 && P2.lofi.grit == LG_CLEAN && !P2.lofi.rsv[0] && !P2.lofi.rsv[1]);
-                else
-                    CHECK(P2.lofi.rate == B1.lofi.rate && P2.lofi.grit == B1.lofi.grit);
-                CHECK(P2.bend == PROJECT_BEND_DEFAULT);
-                for (t = 0; t < FXP_COUNT; t++) {   /* the punch-ins' values: their defaults */
-                    fxp_defaults(t, dv);
-                    for (k = 0; k < FXP_NPAR; k++)
-                        CHECK(P2.pin[t][k] == dv[k]);
-                }
-                if (VER[v] <= 4u) {
-                    CHECK(!P2.perf.kmute[0] && !P2.perf.kmute[1] && !P2.perf.ksolo[0] && !P2.perf.ksolo[1]);
-                    CHECK(P2.perf.mute_tm == MT_NOW && P2.perf.key_vel == KV_ON && P2.perf.key_lvl == 127u);
-                } else {
-                    CHECK(!memcmp(&P2.perf, &B1.perf, sizeof P2.perf));
-                }
-                for (t = 0; t < GROOVE_TRACKS && VER[v] <= 5u; t++)
-                    CHECK(P2.live[t].chord == CHD_OFF && P2.live[t].arp == LA_OFF && P2.live[t].mode == ARP_UP
-                          && P2.live[t].rate == AR_16 && P2.live[t].oct == 1u && P2.live[t].gate == LIVE_GATE_DEFAULT
-                          && P2.live[t].voicing == CV_CLOSE && !P2.live[t].invert);
-                CHECK(!memcmp(&P2.trk, &B1.trk, at - offsetof(project_t, trk)) && P2.bpm == B1.bpm);
-                CHECK(P2.mute == B1.mute && P2.solo == B1.solo && P2.seed == B1.seed);
-                CHECK(!memcmp(P2.bank_len, B1.bank_len, sizeof P2.bank_len));
-                CHECK(!memcmp(P2.bank, B1.bank, project_bank_used(&B1)));
-                CHECK(projfile_len(&P2) == len);
-                blob2[offsetof(project_t, size)]++;   /* that version at another size: refused */
-                CHECK(projfile_check(blob2, len - GAP[v]) == -2);
-            }
-    }
+    F_prj.perf.keys = KK_SCALE;
+    memcpy(blob2, &F_prj, len);
+    CHECK(projfile_read(&P2, blob2, len) == 0 && P2.perf.keys == KK_SCALE);
+    F_prj.perf.keys = KK_PIANO;
+    test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);
     B2.trk[2].p[PID_FILTER] = 5000;
@@ -625,6 +691,27 @@ static void test_xfer(void)
         CHECK(jstore_size(&S, 2) == (int)len && !memcmp(jstore_data(&S, 2), &F_prj, len));
         memset(&P2, 0x5A, sizeof P2);
         CHECK(projfile_read(&P2, jstore_data(&S, 2), len) == 0 && !memcmp(&P2, &F_prj, len));
+    }
+    /* an older firmware's backup (a 0.2.x .r10g: version 9, 8 tracks): taken as it is, migrated as it loads */
+    {
+        static uint8_t b9[sizeof(project_v9_t)];
+        uint32_t off = 0, n9 = fx_project_v9(&F_prj, b9), c9 = jstore_crc32(0, b9, n9);
+        memset(&rx, 0, sizeof rx);
+        n = rx_frame(in, XF_HEAD, 0, n9, 1, c9);
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
+        while (off < n9) {
+            uint32_t c = n9 - off < XF_RX_MAX ? n9 - off : XF_RX_MAX;
+            n = rx_frame(in, XF_DATA, b9 + off, c, off, 0);
+            CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
+            off += c;
+        }
+        n = rx_frame(in, XF_END, 0, 0, 0, 0);
+        CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 1 && !strcmp(ans, "restore: done slot 2"));
+        prj_store();
+        memset(&P2, 0x5A, sizeof P2);
+        CHECK(jstore_size(&S, 1) == (int)n9 && projfile_read(&P2, jstore_data(&S, 1), n9) == 0);
+        CHECK(P2.version == PROJECT_VERSION && !memcmp(P2.trk, F_prj.trk, 8u * sizeof(track_t)));
+        CHECK(P2.trk[8].engine == ENG_ORGAN && P2.trk[11].engine == ENG_MIDI && !P2.bank_len[20]);
     }
 }
 

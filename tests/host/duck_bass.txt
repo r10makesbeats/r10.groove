@@ -9,7 +9,7 @@ wait 30
 spin K1 6
 wait 40
 expect base64 10
-expect base65 9
+expect base65 13
 tap PLAY
 wait 600
 expect meterreset 0

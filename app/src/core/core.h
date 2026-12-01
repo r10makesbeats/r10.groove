@@ -117,7 +117,7 @@ void core_punch(core_t *c, uint32_t id, int on, int rec);
 /* a punch-in's value k (fx/fx.h FXP_PARAMS) to raw: into the project (saved with it), and live if it sounds */
 void core_pin_value(core_t *c, uint32_t id, uint32_t k, int32_t raw);
 int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k);
-void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 8: the master's */
+void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 12: the master's */
 void core_sfx_clear(core_t *c);       /* the playing pattern's step-FX lane emptied (the lane's punch-ins let go) */
 /* the step-FX lane editor (docs/DESIGN.md § Punch-in and step FX; nav: FX layer + SEQ). Steps are the pattern's
  * (0..63, on its master length). core_sfx_find: the step whose entry of punch-in id plays at step (it starts there,
@@ -162,6 +162,7 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
 /* -1: no kit slot left. A new engine (or an insert's new type, core_set_insert) remaps the track's LFO DESTs and its
  * locks by name (core.c remap_id; docs/DESIGN.md § Per-track voice chain); UNDO's snapshot goes when locks moved */
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);
+int core_set_kit_size(core_t *c, uint32_t track, uint32_t sounds);   /* a KIT's SIZE 11 / 22; -1 KIT SLOTS FULL */
 /* the LFO destinations (DEST) a track offers now: the parameters its engine, inserts and (a KIT) its sound have, in
  * the picklist's order (TRACK's PITCH FINE RATE GRIT first, then ENGINE .. MIXER, a KIT's DRUM and KIT); grouped by
  * core_dest_group (CD_*: CORE_DEST_GROUPS' headings). A KIT track's DRUM / KIT id moves that parameter of each of its
@@ -180,9 +181,10 @@ void core_step_toggle(core_t *c, uint32_t track, uint32_t lane, uint32_t step, u
 int core_lock_set(core_t *c, uint32_t lane, uint32_t step, uint32_t pid, int32_t v);
 uint32_t core_lock_clear(core_t *c, uint32_t lane, int step, uint32_t pid);   /* step -1: the whole lane */
 void core_copy_step(core_t *c, uint32_t lane, uint32_t step);
-void core_copy_page(core_t *c, uint32_t track, uint32_t page);
+void core_copy_page(core_t *c, uint32_t track, uint32_t lane, uint32_t page);   /* a KIT: lane's section's 11 */
 int core_copy_pattern(core_t *c);
-int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t page);   /* -1 nothing / no fit */
+/* -1 nothing / no fit; a page onto a KIT: lane's section */
+int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t page);
 void core_double(core_t *c);
 void core_clear_track(core_t *c, uint32_t track);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane; lengths, swings kept */

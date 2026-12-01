@@ -6,6 +6,9 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/choir.h"
+#include "store/projfile.h"
+#include <stddef.h>
+#include <string.h>
 
 project_t F_prj;
 pattern_t F_pat[2];
@@ -85,4 +88,78 @@ void fx_trig(uint32_t lane, uint32_t step, uint32_t vel)
     step_t *s = pattern_step(fx_pat(), lane, step);
     s->flags |= SF_TRIG;
     s->vel = (uint8_t)vel;
+}
+
+/* ---- older formats, made from this version's (the migrations' tests) ---- */
+static uint32_t g16(const uint8_t *b) { return (uint32_t)b[0] | (uint32_t)b[1] << 8; }
+static uint32_t g32(const uint8_t *b) { return g16(b) | g16(b + 2) << 16; }
+static void p16(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v, b[1] = (uint8_t)(v >> 8); }
+static void p32(uint8_t *b, uint32_t v) { p16(b, v), p16(b + 2, v >> 16); }
+
+uint32_t fx_pattern_v4(const uint8_t *in, uint32_t n, uint8_t *out)
+{
+    uint32_t l, k, pos = 42u, o = 44u, nlock = g16(in + 6), nsfx = g16(in + 8), kit, m, i;
+    uint64_t lanes = (uint64_t)g32(in + 34) | (uint64_t)g32(in + 38) << 32;
+    if (n < 42u || in[2] != 5u || (lanes >> 8 & 15u))
+        return 0;                     /* (tracks 9-12 had no lanes then) */
+    kit = (uint32_t)(lanes >> GROOVE_TRACKS);
+    m = (uint32_t)(lanes & 0xFFu) | kit << 8;
+    for (k = 0; k < 10u; k++)
+        out[k] = in[k];
+    out[2] = 4u;
+    for (l = 0; l < 8u; l++) {
+        out[10 + 4 * l] = in[10 + 2 * l], out[11 + 4 * l] = in[11 + 2 * l];
+        out[12 + 4 * l] = out[13 + 4 * l] = 0;
+    }
+    p32(out + 40, m);
+    for (l = 0; l < GROOVE_LANES; l++) {   /* the lanes' bytes as they are (only their numbers moved) */
+        uint32_t cnt = 0, s;
+        if (!(lanes >> l & 1u))
+            continue;
+        for (s = 0; s < 64u; s++)
+            cnt += in[pos + s / 8u] >> (s & 7u) & 1u;
+        k = 8u + cnt * (l < GROOVE_TRACKS ? 12u : 8u);
+        for (i = 0; i < k; i++)
+            out[o + i] = in[pos + i];
+        pos += k, o += k;
+    }
+    for (i = 0; i < nlock; i++, pos += 4u, o += 4u) {
+        uint32_t e = g32(in + pos), la = LOCK_LANE(e);
+        la = la < GROOVE_TRACKS ? la : la - (GROOVE_TRACKS - 8u);
+        p32(out + o, la << 27 | LOCK_STEP(e) << 21 | LOCK_PID(e) << 14 | ((uint32_t)lock_value(e) & 0x3FFFu));
+    }
+    for (i = 0; i < nsfx * 7u; i++)
+        out[o++] = in[pos++];
+    p16(out + 4, o);
+    return o;
+}
+
+uint32_t fx_project_v9(const project_t *p, uint8_t *out)
+{
+    project_v9_t *q = (project_v9_t *)(void *)out;
+    uint32_t i, t, k, used = 0;
+    memset(out, 0, sizeof *q);
+    q->magic = p->magic, q->version = 9u, q->size = (uint16_t)sizeof *q, q->bpm = p->bpm;
+    q->swing = p->swing, q->scale = p->scale, q->root = p->root, q->clock = p->clock, q->clock_out = p->clock_out;
+    q->quant = p->quant, q->pattern = p->pattern < 16u ? p->pattern : 0u, q->mute = (uint8_t)p->mute;
+    q->solo = (uint8_t)p->solo, q->bend = p->bend, q->seed = p->seed;
+    memcpy(q->trk, p->trk, sizeof q->trk);
+    for (t = 0; t < 8u; t++)
+        for (k = 0; k < 2u; k++) {    /* DUCK SOURCE: the kit sounds' old numbers */
+            int16_t *v = &q->trk[t].p[k ? PID_INS2 : PID_INS1];
+            if (v[0] == FX_DUCK && v[1 + DUCK_SOURCE] >= DUCK_SRC_KIT)
+                v[1 + DUCK_SOURCE] = (int16_t)(v[1 + DUCK_SOURCE] - (DUCK_SRC_KIT - DUCK_SRC_KIT_V9));
+        }
+    memcpy(q->ks, p->ks, sizeof q->ks);
+    q->fx = p->fx, q->rec = p->rec, q->lofi = p->lofi, q->perf = p->perf;
+    memcpy(q->live, p->live, sizeof q->live);
+    memcpy(q->pin, p->pin, sizeof q->pin);
+    for (i = 0; i < 16u; i++) {       /* the patterns in their version 4 bytes */
+        uint32_t len;
+        const uint8_t *b = project_bank_get(p, i, &len);
+        uint32_t n = len ? fx_pattern_v4(b, len, q->bank + used) : 0u;
+        q->bank_len[i] = (uint16_t)n;
+        used += n;
+    }
+    return (uint32_t)offsetof(project_v9_t, bank) + used;
 }

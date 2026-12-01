@@ -1,0 +1,122 @@
+# 12 tracks, 64 patterns, the 22-sound kit (docs/DESIGN.md § Tracks, § Kit track, § Controls): track 12 and track 10
+# on the keys, track 10's steps playing (muted, soloed on HOME's SOLO page), pattern D16, a SIZE 22 kit's sections in
+# step entry (OCT- + OCT+), play mode (OCT- / OCT+) and on the SOUNDS page (OCT+ twice), a lock on sound 20
+wait 600
+spin ALGO 11
+wait 30
+expect track 11
+shot track12.png
+# track 10 (MALLETS): two steps, playing with the starter (the stress of 12 tracks: the second core too)
+spin ALGO -2
+wait 30
+expect track 9
+tapkey w0
+tapkey w4
+wait 30
+expect trig1 1
+expect trig5 1
+tap PLAY
+wait 800
+expect voices >0
+expect trkpeak10 >0
+press HOME
+wait 20
+shot home12.png
+tapkey w9
+release HOME
+wait 100
+expect mute 632
+press HOME
+tapkey w9
+tap OCT-
+expect homepage 2
+wait 20
+shot solo12.png
+tapkey w9
+release HOME
+wait 100
+expect mute 120
+expect solo 512
+# only track 10 heard (the others' tails rung out)
+wait 1500
+peakreset
+wait 2100
+expect peak_db_min -40
+press HOME
+tap OCT-
+tapkey w9
+release HOME
+wait 50
+expect solo 0
+tap PLAY
+wait 200
+# pattern D16 (the 64th), and back to A1
+spin PRESET 63
+wait 50
+expect pattern 63
+shot pattern_d16.png
+spin PRESET -63
+wait 50
+expect pattern 0
+# track 1 (KIT): SIZE 22 on SEL's SOUND bank (K4)
+spin ALGO -9
+wait 30
+expect track 0
+tap SEL
+tap SEL
+wait 30
+spin K4 1
+wait 50
+shot kit22_size.png
+# step entry: OCT- + OCT+ together: section B; black 9 = sound 20; a step and a lock on it
+press OCT+
+tap OCT-
+release OCT+
+wait 30
+expect sound 11
+tapkey b8
+wait 30
+expect sound 19
+tapkey w2
+wait 30
+expect trig3 1
+tap SEL
+tap SEL
+tap SEL
+wait 30
+key w2 down
+wait 30
+spin K2 6
+key w2 up
+wait 30
+expect locks3 1
+shot kit22_b.png
+tap PLAY
+wait 1200
+expect voices >0
+tap PLAY
+wait 300
+# play mode: OCT- section A, OCT+ section B (black 1: sound 12)
+tap SEQ
+tap OCT-
+wait 30
+tapkey b0
+expect sound 0
+tap OCT+
+wait 30
+tapkey b0
+expect sound 11
+tap SEQ
+# the SOUNDS page: section A, OCT+ section B: black 9 mutes sound 20 (kit slot 2's ninth)
+press HOME
+tap OCT+
+wait 20
+shot sounds22_a.png
+tap OCT+
+wait 20
+tapkey b8
+wait 30
+expect kmute 256
+shot sounds22_b.png
+release HOME
+expect cv_cuts 0

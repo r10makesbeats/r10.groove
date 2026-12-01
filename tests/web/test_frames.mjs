@@ -86,6 +86,13 @@ const t = F.parseTelemetry(tf.body);
 eq("telemetry", [tf.kind, t.cpu, t.xruns, t.cores, t.voices[2], t.engines[7], t.out, t.sends], ["app", [41, 30], 5, 2, 2, 6, 6, [7, 8]]);
 eq("telemetry 0.1.4", [t.sheds, t.ratio, t.playing, t.bench, t.mirror], [36, [2.07, 0.7], true, 42, false]);
 eq("telemetry short", F.parseTelemetry(tb.slice(0, 35)), null);
+// version 2 (12 tracks): the same values, the per-track runs 12 long
+const tb2 = [2, 41, 30, 38, 35, 5, 0, 2, ...[1, 0, 2, 0, 0, 0, 3, 1, 0, 0, 0, 4], ...[0, 0, 1, 2, 3, 4, 5, 6, 9, 10, 15, 7],
+             ...Array(12).fill(10), 6, 7, 8, 36, 0, 79, 1, 70, 0, 3, 42];
+const t2 = F.parseTelemetry(F.classify(F.rgFrame(F.RG_TELEMETRY, ...tb2)).body);
+eq("telemetry v2", [t2.voices.length, t2.voices[11], t2.engines[10], t2.out, t2.sends, t2.sheds, t2.bench],
+   [12, 4, 15, 6, [7, 8], 36, 42]);
+eq("telemetry v2 short", F.parseTelemetry(tb2.slice(0, 54)), null);
 // 5. the bench's rows (app/src/core/bench.c bench_row)
 eq("bench row eng", F.parseBenchRow("eng VA m0 r44 v1 pm 33.1 c2 40.2"), { name: "eng VA m0 r44 v1", pm: 33.1, c2: 40.2 });
 eq("bench row fx", F.parseBenchRow("fx SAT typ mono pm 0.3"), { name: "fx SAT typ mono", pm: 0.3, c2: null });

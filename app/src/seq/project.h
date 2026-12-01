@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The project: the 8 tracks (engine, output, base parameter values), the kit sounds, the global settings, and the
- * bank: all 16 patterns, packed (seq/pattern.h pattern_pack) one after another. Plain POD with a magic + version,
+/* The project: the 12 tracks (engine, output, base parameter values), the kit sounds, the global settings, and the
+ * bank: all 64 patterns, packed (seq/pattern.h pattern_pack) one after another. Plain POD with a magic + version,
  * so slice 6 can store it as it is (docs/DESIGN.md § Storage).
  *
  * Two patterns are unpacked at a time (core.h): the playing one and the queued one. The bank's copy of the playing
@@ -16,17 +16,22 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 7, which store/projfile.c migrates
- * (8 has the old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
- * the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 9u            /* 9: LP / HP FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (fx/fx.h
-                                       * FXP_V4_IDS), KEYS (project_perf_t.keys, the old spare byte: the same size);
+ * refused cleanly (the factory project loads instead), except versions 2 to 9, which store/projfile.c migrates (9:
+ * 8 tracks and 16 patterns: tracks 9-12 come in empty (ORGAN MALLETS TEXTURE MIDI), patterns 17-64 empty; 8 has the
+ * old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their
+ * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
+ * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
+ * used bytes). */
+#define PROJECT_VERSION 10u           /* 10: 12 tracks (trk, live), 64 patterns (bank_len), the tracks' mutes and
+                                       * solos 16 bits, a KIT's SIZE (track_t.kit22, a spare byte before); 9: LP / HP
+                                       * FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (fx/fx.h FXP_V4_IDS), KEYS
+                                       * (project_perf_t.keys, the old spare byte: the same size);
                                        * 8: the punch-ins' values (project_t.pin); 7: BEND RANGE (project_t.bend, the old spare byte: the same size); 6: the
                                        * tracks' live chords and arps (project_live_t); 5: the kit sounds'
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 27492u          /* sizeof (project_t) at PROJECT_VERSION */
+#define PROJECT_BYTES 28552u          /* sizeof (project_t) at PROJECT_VERSION (27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u
@@ -47,7 +52,9 @@ typedef struct {
     uint8_t chan;                     /* MIDI channel 0..15 */
     uint8_t kit;                      /* the kit slot of a KIT track, else KIT_NONE */
     uint8_t note;                     /* the note a new step gets (the last one played) */
-    uint8_t rsv[3];
+    uint8_t kit22;                    /* a KIT's SIZE 22: its slot's 11 sounds (section A), then the other slot's
+                                       * (B: sounds 12-22); both slots taken. 0: SIZE 11 (version 9: spare, 0) */
+    uint8_t rsv[2];
     int16_t p[PID_TRACK_COUNT];       /* base values, ids 0..111 */
 } track_t;
 
@@ -60,7 +67,7 @@ typedef struct { int16_t p[PID_KIT_N]; } ksound_t;   /* a kit sound's base value
 #define PRJ_REV_N 7u
 #define PRJ_MST_N 12u
 #define PRJ_MINS_N 8u
-#define PRJ_PIN_MASTER 0u             /* pin_target: 0 the master, 1..8 a track */
+#define PRJ_PIN_MASTER 0u             /* pin_target: 0 the master, 1..12 a track */
 #define PRJ_PINS 32u                  /* (fx/fx.h FXP_COUNT, FXP_NPAR: project.c checks) */
 #define PRJ_PIN_VALS 4u
 typedef struct {
@@ -135,9 +142,10 @@ typedef struct {
     uint8_t clock_out;                /* send MIDI clock (and start / stop) while it runs on its own */
     uint8_t quant;                    /* live record's quantise grid: QG_* (QG_OFF: the micro-timing as played) */
     uint8_t pattern;                  /* the pattern playing */
-    uint8_t mute, solo;               /* the mutes and solos (seq_t's) as saved: a bit per track */
     uint8_t bend;                     /* BEND RANGE: the semitones a MIDI track's full pitch bend means to its
                                        * receiver (PROJECT_BEND_MIN..MAX; the track's PITCH / FINE send bend) */
+    uint16_t mute, solo;              /* the mutes and solos (seq_t's) as saved: a bit per track */
+    uint16_t rsv;
     uint32_t seed;                    /* the probability dice's seed at each start: repeatable */
     track_t trk[GROOVE_TRACKS];
     ksound_t ks[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS];
@@ -164,12 +172,32 @@ param_sel_t project_sel(const project_t *p, uint32_t track, uint32_t sound);
 int32_t project_base(const project_t *p, uint32_t track, uint32_t sound, uint32_t pid);
 void project_set_base(project_t *p, uint32_t track, uint32_t sound, uint32_t pid, int32_t v);
 int project_is_kit(const project_t *p, uint32_t track);
-uint32_t project_lane0(const project_t *p, uint32_t track);   /* a track's first lane */
-uint32_t project_lanes(const project_t *p, uint32_t track);   /* 11 on a KIT track, else 1 */
+/* A KIT's sounds and lanes (docs/DESIGN.md § Kit track): SIZE 11, its kit slot's; SIZE 22, its slot's 11 (section A)
+ * then the other slot's 11 (section B). Sound i's lane is GROOVE_TRACKS + (slot * 11 + i) % 22, its ksound_t the
+ * same place in ks (a lane's kit sound is always ks's flat [lane - GROOVE_TRACKS], whichever track owns it), so a
+ * section's 11 lanes are always in a row (project_lane0 + 11 * section) */
+uint32_t project_lane0(const project_t *p, uint32_t track);   /* a track's first lane (a KIT: section A's first) */
+uint32_t project_lanes(const project_t *p, uint32_t track);   /* 11 or 22 on a KIT track, else 1 */
+uint32_t project_track_lane(const project_t *p, uint32_t track, uint32_t sound);   /* sound's lane (melodic: track) */
+uint32_t project_lane_sound(const project_t *p, uint32_t lane);   /* a kit lane's sound in its track (0..21), else 0 */
 uint32_t project_lane_track(const project_t *p, uint32_t lane);   /* the track a lane plays on (GROOVE_TRACKS: none) */
+uint32_t project_kit_used(const project_t *p);   /* the kit slots taken: a bit each */
+/* a lane's kit sound (ids 112..127), NULL: not a kit lane */
+static inline const ksound_t *project_lane_ks(const project_t *p, uint32_t lane)
+{
+    return lane >= GROOVE_TRACKS && lane < GROOVE_LANES ? &p->ks[0][0] + (lane - GROOVE_TRACKS) : 0;
+}
+/* a parameter's base on a lane: the track's (ids 0..111) or the lane's kit sound's (112..127, 0 on a melodic lane) */
+int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uint32_t pid);
+/* a KIT's SIZE (11 or 22): 22 takes the other kit slot too (-1: it is taken, nothing changed), 11 lets it go (its
+ * sounds and lanes stay with the slot, as a KIT's do) */
+int project_set_kit_size(project_t *p, uint32_t track, uint32_t sounds);
 
 /* defaults (after the engines registered their parameters) */
 void project_defaults(project_t *p);
+/* tracks from .. 11 as a new project has them: 9 ORGAN, 10 MALLETS, 11 TEXTURE, 12 MIDI (channel 12), the mix's
+ * headroom; no steps (a version 9 project's migration: store/projfile.c) */
+void project_new_tracks(project_t *p, uint32_t from);
 void project_reset_engine(project_t *p, uint32_t track);   /* engine ids 0..15 to the engine's defaults */
 void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t model);
 /* an insert slot's type (slot 0 / 1 of a track; track GROOVE_TRACKS: the master's): the type and its defaults */
@@ -184,7 +212,10 @@ int project_set_engine(project_t *p, uint32_t track, uint32_t engine);
 int project_valid(const project_t *p);   /* the ranges a load must hold (store/projfile.c) */
 void project_clamp(project_t *p);     /* every base value into its parameter's range (a load from the flash) */
 
-/* the bank: 0 ok, -1 no room (nothing changed) */
+/* a pattern's name: its bank letter and number, A1 .. D16 (patterns 0..63; 4 bytes with the 0) */
+void project_pattern_name(uint32_t idx, char *o);
+
+/* the bank: 0 ok, -1 no room (nothing changed); an entry of 0 bytes is an empty pattern (never written) */
 const uint8_t *project_bank_get(const project_t *p, uint32_t idx, uint32_t *len);
 /* make entry idx len bytes long (the rest shifted), *at its bytes to write */
 int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at);

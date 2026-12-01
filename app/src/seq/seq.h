@@ -19,7 +19,8 @@
  * Count-in (INT clock): a start with tp.req_pre steps puts step 0 that far ahead, the count-in's clicks queued on its
  * beats; counting is published until step 0 sounds. The click: EV_CLICK on every 4th step from the start (pid 1 on
  * a bar's first beat), while the project's CLICK says so (CK_ALWAYS, or CK_REC with rec set); never a note.
- * Mutes and solos (docs/DESIGN.md § Mutes): six words (SM_*), the tracks' mutes and solos and each kit slot's sounds'.
+ * Mutes and solos (docs/DESIGN.md § Mutes): six words (SM_*), the tracks' mutes and solos (12 bits) and each kit
+ * slot's sounds' (11 bits; a SIZE 22 kit's section B is the other slot's word, its solos both words together).
  * The main loop writes what it wants (want) and, per bit, whether that bit's change waits for the next bar (at_bar:
  * pattern step % 16 == 0) or the pattern's start (at_pat: pattern step % the master length == 0, where a queued
  * pattern takes over); the render lands a change (on, what process_step judges with) on that step, before its trigs
@@ -36,7 +37,9 @@
 #define SEQ_QUEUE 320u                /* events waiting (a step's ratchets, arps, note-offs, locks, clocks) */
 #define SEQ_ACT 16u                   /* locks live at once per lane */
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
-#define SEQ_LIVE_ARP 0x80u            /* a live entry for the track's arp (a key held / let go), not a note */
+#define SEQ_LIVE_ARP 0x80u            /* a live entry for the track's arp (a key held / let go), not a note. An
+                                       * entry: bit 31 on, 22..27 the lane, 15..21 the note, 8..14 the velocity,
+                                       * 0..3 the track */
 #define SEQ_ARP_NOTES 8u              /* notes a live arp holds (keys, or their chords) */
 #define SEQ_AREC 16u                  /* arp notes played while recording, waiting for the main loop */
 enum { ARF_START = 1, ARF_CHG = 2 };  /* an arp note: the first of a run; the held notes changed before it */
@@ -47,7 +50,7 @@ enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_ST
 
 typedef struct {
     int32_t at;                       /* frames from the block start (the out list: 0..n-1) */
-    uint8_t type, track, lane, note;  /* note: a melodic note, or the sound (0..10) on a kit lane */
+    uint8_t type, track, lane, note;  /* note: a melodic note, or the sound (0..21: its place in the KIT) on a kit lane */
     uint8_t vel, pid;                 /* note on: pid = 1 accented; lock: the param id */
     int16_t value;                    /* lock: the value; step: its ring slot */
 } seq_ev_t;

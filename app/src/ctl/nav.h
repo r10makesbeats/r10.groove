@@ -8,17 +8,20 @@
  *
  * The map, in short:
  *   white keys   steps 1-16 of the page (SEQ lit: step entry; a tap: a trig at 127), else notes (melodic) or the
- *                kit's sounds 1-11 (KIT)
+ *                kit's sounds 1-11 (KIT; a SIZE 22 kit: its section's)
  *   black keys   KIT: pick the sound and play it (step entry: an audition, never recorded); melodic play mode: notes
- *   OCT- / OCT+  step entry: the page (1-16 .. 49-64, within the track's length); play mode: the octave
- *   ALGORITHM    track      PRESETS  pattern (playing: queued)      SELECT  the page's bank of 4 values
+ *   OCT- / OCT+  step entry: the page (1-16 .. 49-64, within the track's length); play mode: the octave (a SIZE 22
+ *                KIT: section A, sounds 1-11 / B, 12-22); step entry on a SIZE 22 KIT: both together flip the
+ *                selected sound's section (the first one's page move undone)
+ *   ALGORITHM    track 1-12  PRESETS  pattern A1-D16 (playing: queued)      SELECT  the page's bank of 4 values
  *   K1-K4        the 4 values shown; hold steps + turn = p-lock them; hold SAVE + turn = clear that lock
  *   SEL ENV LFO FX GLO EDIT ARP   the pages (again: the next bank)
- *   HOME held    white 1-8 mute, 9-16 solo tracks 1-8; black 1 TAP, 2 COPY (a held step, else the page),
- *                3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE
- *                (the track, or its held steps, to the grid);
+ *   HOME held    white 1-12 mute tracks 1-12 (OCT-: the SOLO page, white 1-12 solo them; OCT+ back); black 1 TAP,
+ *                2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK,
+ *                8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE (the track, or its held steps, to the grid);
  *                K1 BPM K2 SWING K3 PATTERN K4 LEN; OCT+ the SOUNDS page (OCT- or letting HOME go: back): the kit's
- *                black 1-11 mute its sounds, white 1-11 solo them (the selected track's kit, else the first KIT's).
+ *                black 1-11 mute its sounds, white 1-11 solo them (the selected track's kit, else the first KIT's;
+ *                a SIZE 22 kit: OCT+ again its section B, sounds 12-22; OCT- back to A).
  *                A mute or solo lands at GLO's MUTE AT (NOW, NEXT BAR, PATTERN: the pattern's start); hold SEQ too
  *                for the opposite on that tap (NOW: the pattern's start; the others: now); a waiting one blinks,
  *                tapped again it is cancelled
@@ -30,7 +33,7 @@
  *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
  *                the step-FX lane), OCT+ / OCT- their page (1: STUTTER .. ROLL, 2: SCRATCH .. DOUBLE TIME), K1-K4
  *                the values of the one held or touched last (saved with the project), ALGORITHM the target
- *                (MASTER, track 1-8), black 7 clears the step-FX lane. SEQ: the lane editor for the punch-in
+ *                (MASTER, track 1-12), black 7 clears the step-FX lane. SEQ: the lane editor for the punch-in
  *                touched last (white keys: its steps; a tap places / removes it, a held step + a later one a span,
  *                held steps + K1-K4 their values; OCT- / OCT+ the pages; SEQ again or the layer closing: back). Held over 2 s (NAV_LATCH_MS): the layer
  *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
@@ -55,7 +58,7 @@ enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
-enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
+enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE };   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
@@ -66,10 +69,12 @@ enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GAT
 #define NAV_GLO_BANKS 15u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK PERFORM, then the master's 7 */
 enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC, NAV_GLO_CLICK,
        NAV_GLO_PERF, NAV_GLO_MASTER0 };
-#define NAV_GLO_MIXER(b) ((b) <= NAV_GLO_TRACK || (b) == NAV_GLO_MIDI)   /* the banks the 8-track mixer shows on */
+#define NAV_GLO_MIXER(b) ((b) <= NAV_GLO_TRACK || (b) == NAV_GLO_MIDI)   /* the banks the 12-track mixer shows on */
 /* HOME's black keys */
 enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
-enum { NH_HOME, NH_SOUNDS };          /* the HOME layer's pages: the tracks and functions, a kit's sounds */
+/* the HOME layer's pages, OCT- / OCT+ along them: SOLO < HOME (mutes, the functions) > SOUNDS (a kit's; a SIZE 22
+ * kit's section B one more OCT+ on: home_sec) */
+enum { NH_HOME, NH_SOUNDS, NH_SOLO };
 #define NAV_BLINK_FRAMES 8u           /* a waiting mute's key: 8 frames lit, 8 dark (about 4 a second) */
 enum { NM_NONE, NM_PROJECT, NM_NAME };                     /* the modes (above) */
 enum { NW_NONE, NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR, NW_PRESET_SAVE };   /* what the app does */
@@ -102,7 +107,9 @@ typedef struct {
     uint8_t page, bank[PAGE_COUNT];
     uint8_t track, sound[GROOVE_TRACKS];
     uint8_t steppage, stepmode, rec;
-    uint8_t home_page;                /* NH_*: HOME + OCT+ the SOUNDS page; back at OCT- or HOME let go */
+    uint8_t home_page;                /* NH_*: HOME + OCT+ the SOUNDS page, OCT- the SOLO page; HOME let go: back */
+    uint8_t home_sec;                 /* the SOUNDS page's section (a SIZE 22 kit: 0 sounds 1-11, 1 12-22) */
+    uint8_t oct_page0;                /* step entry: the page before an OCT press (OCT- + OCT+ undoes its move) */
     uint8_t seq_flip;                 /* SEQ's press flipped the step mode (a mute tap with SEQ held puts it back) */
     uint32_t tick;                    /* frames (a waiting mute's blink) */
     int8_t oct;
@@ -170,12 +177,14 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k);
 const char *nav_page_name(const nav_t *n);
 uint32_t nav_banks(const nav_t *n);
 uint32_t nav_lane(const nav_t *n);    /* the lane on the keys: the track's, or its selected sound's */
+uint32_t nav_section(const nav_t *n); /* a KIT's section on the keys: the selected sound's (0 A, 1 B: SIZE 22) */
+uint32_t nav_kit_slot(const nav_t *n);   /* the kit slot of that section (a kit preset loads into it), else 0 */
 int nav_home(const nav_t *n);         /* HOME is held */
 int nav_sounds_track(const nav_t *n); /* the SOUNDS page's kit track: the selected one if a KIT, else the first; -1 */
 void nav_loaded(nav_t *n);            /* after a project load (or a new one): nothing held, the presets forgotten */
 int nav_mode_text(const nav_t *n, char *a, char *b);   /* a mode's two header lines (23 characters): 1 in a mode */
 void nav_pick(const nav_t *n, nav_pick_t *o);   /* the picklist to show (o->n 0: none) */
-void nav_target_text(const nav_t *n, char *o);  /* the punch-ins' target: MASTER, TRACK 3 (8 characters) */
+void nav_target_text(const nav_t *n, char *o);  /* the punch-ins' target: MASTER, TRACK 3, TRACK 12 (9 bytes) */
 /* an insert type's place in the grouped list, and back (fx/fx.h ids are stored: the list order is the UI's) */
 uint32_t nav_fx_order(uint32_t type);
 uint32_t nav_fx_at(uint32_t pos);

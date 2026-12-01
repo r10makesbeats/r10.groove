@@ -251,7 +251,7 @@ uint32_t pattern_lock_map(pattern_t *p, uint32_t lane, int32_t (*fn)(void *ctx, 
     }
     if (!n)
         return 0;
-    for (i = 1; i < p->nlock; i++) {  /* (a dropped entry sorts last: lane 31 is no lane) */
+    for (i = 1; i < p->nlock; i++) {  /* (a dropped entry sorts last: lane 63 is no lane) */
         uint32_t e = p->lock[i];
         for (j = i; j > 0 && LOCK_KEY(p->lock[j - 1u]) > LOCK_KEY(e); j--)
             p->lock[j] = p->lock[j - 1u];
@@ -339,12 +339,13 @@ uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uin
     return dropped;
 }
 
-int pattern_double_track(pattern_t *p, uint32_t track, uint32_t lane0, uint32_t nlanes)
+int pattern_double_track(pattern_t *p, uint32_t track, const uint8_t *lanes, uint32_t nlanes)
 {
-    uint32_t len = p->trk[track].len, l, s, k, i;
+    uint32_t len = p->trk[track].len, l, s, k, i, j;
     if (len > GROOVE_MAX_STEPS / 2u)
         return 0;
-    for (l = lane0; l < lane0 + nlanes; l++) {
+    for (j = 0; j < nlanes; j++) {
+        l = lanes[j];
         pattern_lock_clear_range(p, l, len, len, -1);
         for (s = 0; s < len; s++) {
             step_t *d = pattern_step(p, l, s + len);
@@ -481,15 +482,22 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
     return moved;
 }
 
-/* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), 8 x ptrack_t, the lane mask (u32);
- * then per lane in the mask: 8 bytes of step mask, then each step in it (8 bytes, + 4 notes on a melodic lane);
- * then the locks, 4 bytes each (little-endian); then the step-FX entries, 7 bytes each (step, id, len, 4 values;
- * version 2: 5, step, id, len and two depths, which fxp_from_v2 turns into this version's values; version 3: 7, the
- * values of the old sweeps, HALF TIME, VOWEL and DOUBLE TIME, which fxp_from_v3 turns into this version's) */
-#define HDR 44u
+/* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), each track's len and swing (2 bytes, 12 tracks), the
+ * lane mask (two u32: lanes 0..31, 32..33); then per lane in the mask: 8 bytes of step mask, then each step in it (8
+ * bytes, + 4 notes on a melodic lane); then the locks, 4 bytes each (little-endian); then the step-FX entries, 7 bytes
+ * each (step, id, len, 4 values; version 2: 5, step, id, len and two depths, which fxp_from_v2 turns into this
+ * version's values; version 3: 7, the values of the old sweeps, HALF TIME, VOWEL and DOUBLE TIME, which fxp_from_v3
+ * turns into this version's). Versions 2 to 4 (8 tracks): a 44-byte header (8 x ptrack_t's 4 bytes, one u32 lane
+ * mask of 30 lanes), the kit lanes at 8.., the lock's lane 5 bits and value 14 */
+#define HDR 42u
+#define HDR4 44u
+#define TRACKS4 8u
+#define LANES4 (TRACKS4 + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)
 #define SFX_BYTES 7u
 #define SFX_BYTES_V2 5u
 #define SFX_IDS FXP_COUNT             /* the ids a lane may hold (version 2: page 1's 16) */
+typedef char grv_pat_hdr[HDR == 10u + 2u * GROOVE_TRACKS + 8u && PATTERN_PACK_EMPTY == HDR && GROOVE_LANES <= 64u ? 1
+                                                                                                             : -1];
 
 static void put16(uint8_t *o, uint32_t v) { o[0] = (uint8_t)v, o[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *o, uint32_t v) { put16(o, v), put16(o + 2, v >> 16); }
@@ -522,16 +530,15 @@ int pattern_packed_size(const pattern_t *p)
 
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
 {
-    uint32_t pos = HDR, l, s, k, lanes = 0, i;
+    uint32_t pos = HDR, l, s, k, lanes[2] = {0, 0}, i;
     if (max < HDR)
         return -1;
     out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION, out[3] = 0;
     put16(out + 6, p->nlock);
     put16(out + 8, pattern_sfx_count(p));
     for (l = 0; l < GROOVE_TRACKS; l++) {
-        out[10 + 4 * l] = p->trk[l].len;
-        out[11 + 4 * l] = p->trk[l].swing;
-        out[12 + 4 * l] = out[13 + 4 * l] = 0;
+        out[10 + 2 * l] = p->trk[l].len;
+        out[11 + 2 * l] = p->trk[l].swing;
     }
     for (l = 0; l < GROOVE_LANES; l++) {
         uint8_t mask[8] = {0};
@@ -543,7 +550,7 @@ int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
             }
         if (!any)
             continue;
-        lanes |= 1u << l;
+        lanes[l >> 5] |= 1u << (l & 31u);
         if (pos + 8u > max)
             return -1;
         for (k = 0; k < 8u; k++)
@@ -562,7 +569,8 @@ int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
                     out[pos++] = p->note[l][s][k];
         }
     }
-    put32(out + 40, lanes);
+    put32(out + HDR - 8u, lanes[0]);
+    put32(out + HDR - 4u, lanes[1]);
     if (pos + 4u * p->nlock > max)
         return -1;
     for (i = 0; i < p->nlock; i++, pos += 4u)
@@ -587,26 +595,54 @@ uint32_t pattern_pack_empty(uint8_t *out)
     out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION;
     put16(out + 4, HDR);
     for (i = 0; i < GROOVE_TRACKS; i++)
-        out[10 + 4 * i] = 16;
+        out[10 + 2 * i] = 16;
     return HDR;
+}
+
+/* a version 2 to 4 lock entry (lane 5 bits, step 6, id 7, value 14) as this version's: its lane moved like the lanes */
+static uint32_t lock_from_v4(uint32_t e)
+{
+    uint32_t lane = e >> 27, v = (uint32_t)((int32_t)(e << 18) >> 18);
+    int32_t x = (int32_t)v;
+    x = x < PARAM_VMIN ? PARAM_VMIN : x > PARAM_VMAX ? PARAM_VMAX : x;
+    return LOCK_MAKE(lane < TRACKS4 ? lane : lane + GROOVE_TRACKS - TRACKS4, e >> 21 & 63u, e >> 14 & 127u, x);
 }
 
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
 {
-    uint32_t pos = HDR, l, s, k, lanes, nlock, nsfx, i, prev = 0, ver, eb;
+    uint32_t pos, l, s, k, lanes[2], nlock, nsfx, i, prev = 0, ver, eb, old, ntrk, hdr;
     pattern_clear(p);
-    if (len < HDR || in[0] != 'G' || in[1] != 'P' || (in[2] != PATTERN_VERSION && in[2] != 2u && in[2] != 3u)
-        || get16(in + 4) != len)
+    if (!len)
+        return 0;                     /* (a bank entry never written: an empty pattern) */
+    if (len < HDR || in[0] != 'G' || in[1] != 'P' || in[2] < 2u || in[2] > PATTERN_VERSION || get16(in + 4) != len)
         return -1;
     ver = in[2];
+    old = ver < 5u;                   /* (8 tracks: the header, the lanes and the locks as they were) */
+    hdr = old ? HDR4 : HDR;
+    ntrk = old ? TRACKS4 : GROOVE_TRACKS;
+    if (len < hdr)
+        return -1;
     eb = ver == 2u ? SFX_BYTES_V2 : SFX_BYTES;
     nlock = get16(in + 6);
     nsfx = get16(in + 8);
-    lanes = get32(in + 40);
-    if (nlock > GROOVE_LOCKS || (GROOVE_LANES < 32u && lanes >> GROOVE_LANES))
+    if (old) {                        /* (lanes 8..29 then: the kit slots' 22 move up to 12..33) */
+        uint32_t m = get32(in + 40), kit = m >> TRACKS4;
+        if (m >> LANES4)
+            goto bad;
+        m &= (1u << TRACKS4) - 1u;
+        lanes[0] = m | kit << GROOVE_TRACKS;
+        lanes[1] = kit >> (32u - GROOVE_TRACKS);
+    } else {
+        lanes[0] = get32(in + HDR - 8u);
+        lanes[1] = get32(in + HDR - 4u);
+        if (lanes[1] >> (GROOVE_LANES - 32u))
+            goto bad;
+    }
+    if (nlock > GROOVE_LOCKS)
         goto bad;
-    for (l = 0; l < GROOVE_TRACKS; l++) {
-        uint32_t ln = in[10 + 4 * l], sw = in[11 + 4 * l];
+    pos = hdr;
+    for (l = 0; l < ntrk; l++) {
+        uint32_t ln = old ? in[10 + 4 * l] : in[10 + 2 * l], sw = old ? in[11 + 4 * l] : in[11 + 2 * l];
         if (ln < 1u || ln > GROOVE_MAX_STEPS || (sw && (sw < 50u || sw > 75u)))
             goto bad;
         p->trk[l].len = (uint8_t)ln;
@@ -614,7 +650,7 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
     }
     for (l = 0; l < GROOVE_LANES; l++) {
         const uint8_t *mask;
-        if (!(lanes >> l & 1u))
+        if (!(lanes[l >> 5] >> (l & 31u) & 1u))
             continue;
         if (pos + 8u > len)
             goto bad;
@@ -647,6 +683,11 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
         goto bad;
     for (i = 0; i < nlock; i++, pos += 4u) {
         uint32_t e = get32(in + pos);
+        if (old) {                    /* (the order holds: the lanes move up together) */
+            if (e >> 27 >= LANES4)
+                goto bad;
+            e = lock_from_v4(e);
+        }
         if (LOCK_LANE(e) >= GROOVE_LANES || (i && LOCK_KEY(e) <= prev))
             goto bad;
         prev = LOCK_KEY(e);
