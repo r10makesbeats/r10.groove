@@ -55,9 +55,10 @@ STAGES2 = ["hand", "voices", "tracks", "tail", "total"]
 
 
 def parse_tel(b):
-    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 3, version 2's 55 bytes and the stage
-    profile; version 2, 12 tracks, 55 bytes; version 1, 8 tracks, 43) -> dict, or None"""
-    n = 12 if b and b[0] in (2, 3) else 8 if b and b[0] == 1 else 0
+    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 4, version 3's and each track's voice time;
+    version 3, version 2's 55 bytes and the stage profile; version 2, 12 tracks, 55 bytes; version 1, 8 tracks, 43)
+    -> dict, or None"""
+    n = 12 if b and b[0] in (2, 3, 4) else 8 if b and b[0] == 1 else 0
     if not n or len(b) < 8 + 3 * n + 11:
         return None
     o = 8 + 3 * n
@@ -70,8 +71,32 @@ def parse_tel(b):
     if b[0] >= 3 and len(b) >= p + 6 and len(b) >= p + 6 + 4 * b[p + 5]:
         k = b[p + 5]
         t["prof"] = {"win": b[p], "blocks": u14(b, p + 1), "xruns": u14(b, p + 3),
-                     "avg": [u14(b, p + 6 + 4 * i) for i in range(k)], "max": [u14(b, p + 8 + 4 * i) for i in range(k)]}
+                     "avg": [u14(b, p + 6 + 4 * i) for i in range(k)], "max": [u14(b, p + 8 + 4 * i) for i in range(k)],
+                     "tracks": None}
+        q = p + 6 + 4 * k
+        if b[0] >= 4 and len(b) > q and len(b) >= q + 1 + 7 * b[q]:
+            t["prof"]["tracks"] = [{"avg": u14(b, q + 1 + 7 * i), "max": u14(b, q + 3 + 7 * i),
+                                    "voices": u14(b, q + 5 + 7 * i) / 10.0, "vmax": b[q + 7 + 7 * i]}
+                                   for i in range(b[q])]
     return t
+
+
+def track_lines(wins, engines):
+    """each track's voices in the windows heard (version 4): engine, voices on average (most), avg/worst per mille"""
+    ws = [w for w in wins if w.get("tracks")]
+    if not ws:
+        return []
+    nb = sum(w["blocks"] for w in ws) or 1
+    out = []
+    for i in range(len(ws[0]["tracks"])):
+        avg = sum(w["tracks"][i]["avg"] * w["blocks"] for w in ws) / nb
+        mx = max(w["tracks"][i]["max"] for w in ws)
+        v = sum(w["tracks"][i]["voices"] * w["blocks"] for w in ws) / nb
+        vm = max(w["tracks"][i]["vmax"] for w in ws)
+        e = engines[i] if i < len(engines) else 0
+        name = ENGINES[e][:3] if e < len(ENGINES) else str(e)
+        out.append(f"T{i + 1} {name} v{v:.1f}({vm}) {avg:.0f}/{mx}")
+    return ["  tracks: " + "  ".join(out[:6]), "          " + "  ".join(out[6:])]
 
 
 def prof_lines(wins):
@@ -255,7 +280,8 @@ def telemetry(args):
                             f"{t['cores']} xruns {t['xruns']} sheds {t['sheds']}")
                     if args.prof:     # (the stage profile in place of the per-track line: 0.2.6 or later)
                         print(head)
-                        print("\n".join(prof_lines(wins)) if wins else "  (no stage profile: r10.groove 0.2.6 or later?)")
+                        print("\n".join(prof_lines(wins) + track_lines(wins, t["engines"])) if wins
+                              else "  (no stage profile: r10.groove 0.2.6 or later?)")
                         wins = []
                     else:
                         print(f"{head} | v {' '.join(str(v) for v in t['voices'])} | {eng} "

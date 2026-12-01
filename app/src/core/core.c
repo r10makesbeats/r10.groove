@@ -780,11 +780,30 @@ static void prof_block(core_t *c)
         if (v > p->win.max[k])
             p->win.max[k] = v;
     }
+    {   /* each track's voices: their time (voice/pool.h trk_tk), how many sound */
+        uint8_t nv[GROOVE_TRACKS];
+        for (k = 0; k < GROOVE_TRACKS; k++)
+            nv[k] = 0;
+        for (k = 0; k < GROOVE_VOICES; k++)
+            if (c->vp.v[k].on && GROOVE_TRK(c->vp.v[k].track) < GROOVE_TRACKS)
+                nv[GROOVE_TRK(c->vp.v[k].track)]++;
+        for (k = 0; k < GROOVE_TRACKS; k++) {
+            uint32_t v = c->vp.trk_tk[k];
+            p->win.trk_sum[k] += v;
+            if (v > p->win.trk_max[k])
+                p->win.trk_max[k] = v;
+            p->win.vsum[k] += nv[k];
+            if (nv[k] > p->win.vmax[k])
+                p->win.vmax[k] = nv[k];
+        }
+    }
     p->win.n++;
     if (p->take) {
         p->out = p->win;
         for (k = 0; k < CP_N; k++)
             p->win.sum[k] = p->win.max[k] = 0;
+        for (k = 0; k < GROOVE_TRACKS; k++)
+            p->win.trk_sum[k] = p->win.trk_max[k] = p->win.vsum[k] = p->win.vmax[k] = 0;
         p->win.n = 0;
         p->seq++;
         p->take = 0;
@@ -979,6 +998,9 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         pb[i] = 0;
     for (i = 0; i < CP_N - CP_CORE1; i++)
         c->prof.job[i] = 0;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        c->vp.trk_tk[i] = 0;
+    c->vp.ticks = c->hk.ticks;        /* (each track's voice time: voice/pool.h) */
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
     c->pmode = c->cpu_mode;           /* (a change takes effect at a block's start: mix_end fades it over the block) */

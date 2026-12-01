@@ -63,6 +63,10 @@ enum { CP_BEGIN, CP_SEQ, CP_SPLIT, CP_DISPATCH, CP_VOICES, CP_TRACKS, CP_WAIT, C
 typedef struct {
     uint32_t n;                       /* blocks */
     uint32_t sum[CP_N], max[CP_N];    /* ticks: summed, the worst block's */
+    /* each track's voices (0.2.7, voice/pool.h trk_tk: on either core): ticks summed and the worst block's, voices
+     * sounding summed over the blocks and the most */
+    uint32_t trk_sum[GROOVE_TRACKS], trk_max[GROOVE_TRACKS], vsum[GROOVE_TRACKS];
+    uint8_t vmax[GROOVE_TRACKS];
 } core_prof_win_t;
 typedef struct {
     uint32_t blk[CP_N];               /* render: this block's (the first core's; the job's below until the wait) */

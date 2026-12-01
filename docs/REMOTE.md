@@ -124,10 +124,10 @@ strips: not needed, fm1-base's mirror fits).
 
 ### Telemetry (`01`)
 
-A 137-byte body (version 3, 0.2.6: version 2's 55 bytes, then the render's stage profile; version 2, 2026-12-01 to
-0.2.5: 55 bytes, 12 tracks; version 1, firmware 0.1.4 to 0.2.x, 43 bytes with 8: the page and
-`tools/device_remote.py` read all three), every value 7-bit, made in the main loop from what the app keeps; 143 bytes
-on the wire (48 USB-MIDI packets), 1.4 KB/s at 10 a second:
+A 222-byte body (version 4, 0.2.7: version 3's 137 bytes, then each track's voice time; version 3, 0.2.6: version 2's
+55 bytes and the render's stage profile; version 2, 2026-12-01 to 0.2.5: 55 bytes, 12 tracks; version 1, firmware
+0.1.4 to 0.2.x, 43 bytes with 8: the page and `tools/device_remote.py` read all four), every value 7-bit, made in the
+main loop from what the app keeps; 228 bytes on the wire (76 USB-MIDI packets), 2.3 KB/s at 10 a second:
 
 | Byte | Value | From |
 | --- | --- | --- |
@@ -149,7 +149,9 @@ on the wire (48 USB-MIDI packets), 1.4 KB/s at 10 a second:
 | 56, 57 | the window's blocks, 14 bits | `core.prof` (core.h `core_prof_t`) |
 | 58, 59 | underruns in the window, 14 bits | `plat_xruns()` at the window's ends |
 | 60 | the stage count S (19) | `CP_N` |
-| 61 .. | per stage, 4 bytes: its average over the window's blocks, then its worst block, per mille of a block (5.8 ms), 14 bits each | the render's clock reads (below) |
+| 61 .. 136 | per stage, 4 bytes: its average over the window's blocks, then its worst block, per mille of a block (5.8 ms), 14 bits each | the render's clock reads (below) |
+| 137 | the track count T (12; version 4) | |
+| 138 .. | per track, 7 bytes: its voices' time on average and in the worst block (per mille, 14 bits each), the voices sounding on average x 10 (14 bits), the most at once (7 bits) | `vpool_t.trk_tk` (a clock read after each voice rendered a chunk, on the core that renders it), the pool's voices counted a block |
 
 Version 1's bytes 32-42 are version 2's 44-54 (the per-track runs 8 long).
 
@@ -165,7 +167,9 @@ less the others: the merge, the bends, the estimate); then the second core's job
 `plat_cpu2_run` call to the job's first instruction), **voices**, **tracks**, **tail** (POWER's stashed tail) and
 **total**. A block with no job has the job's stages 0 (so their averages are over every block).
 `tools/device_telemetry.sh --prof` prints them each second (the windows heard: averages weighted by blocks, the worst
-block of any, the underruns) in place of the per-track line.
+block of any, the underruns) in place of the per-track line, then (version 4) a line a track: its engine, voices on
+average (the most), its voices' time avg/worst. A voice's time is its engine, chain and gains into the track (a
+lowered rate's set too); the control tick (envelopes, LFOs, targets) stays in the voices stage, not the track's.
 
 ### The screen mirror
 
@@ -192,7 +196,7 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 644 items, about 5 minutes (0.2.6: the 6 contention items and the clock read added). At the end the project's head (everything but the
+flattered by back-to-back runs). About 665 items, about 6 minutes (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows). At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
@@ -211,6 +215,13 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     stage VA m0 v4 eng pm 25.0                              (a stage of a voice: zero eng svf add ctl tick)
     mixst 8va master pm 30.0                                (a stage of the mix: clear begin seq voices tracks sends master tail)
     cont 4va c1 pm 120.3 busy 168.2 x1.40                   (the cores' contention: alone, beside the other core's hog, the factor)
+    song pm 812.0 max 990.1                                 (0.2.7: the project in RAM played 2 s on one core: mean, worst block)
+    song T3 KEYS pm 120.4 max 180.2 v2.0                    (.. track 3's voices: mean, worst block, voices sounding on average)
+    mixq 8va pm 350.1 p90 380.2 max 512.0                   ("mix 8va"'s blocks: p50, p90, the worst)
+    mixp 8va pm 352.0                                       (.. its total with the bench's stage profile on, as mixst runs)
+    mixn 8va pm 350.0                                       (.. its total with the render's own clock reads off)
+    mixcp 8va voices pm 250.3                               (.. one of the render's own stages, CP_*, its clock, no bench profile)
+    cache mixed8 pm 300.1 sum 220.0 x1.36                   (the code cache: a block of 8 voices against the sum of their eng rows)
     bench done
 
 The finer items (0.1.8, docs/DESIGN.md § CPU budget): `micro` times one primitive in a loop of 256 (LOOP an int
@@ -234,6 +245,21 @@ other core (a TAPE insert at its dearest on track 12's buffers and a stream over
 ms on core 2, by the clock and never more passes than core 1's pace allows), 32 blocks each way: `pm` alone, `busy`
 beside it, `x` the factor. They run whenever the second core does (the work and the hog are the render's own paths in
 play, the jobs' stack as in play), without `--core2`; one core: `cont ... none`.
+
+The diagnostic items (0.2.7). `song` runs first, while the project is still the one in RAM: its playing pattern from
+the start for 344 blocks (2 s of the song), on one core, every other audio block (an over-full song leaves the main
+loop its time), silent, no MIDI out, the governor shedding nothing (`mix_t.noshed`); then stopped again. One row for
+the whole render (mean, worst block) and one a track (its voices' time from `vpool_t.trk_tk`, mean and worst, the
+voices sounding on average): what a song costs beside what its single-engine rows add up to, with its locks, LFOs and
+envelopes. `mixq`, `mixp`, `mixn`, `mixcp` repeat "mix 8va" (0.2.6 read it 496 against 0.2.4's 348 while its `mixst`
+stages summed 366): the spread of its blocks, its total with the bench's profile on, its total with the render's own
+clock reads off, and each of the render's own stages without the bench's profile; together they say whether the
+extra time is in a stage, between stages, a few slow blocks, or tied to the profiles. `cache` (last, after the rows
+it sums): 8 voices on 8 tracks of one engine (VA m1; KEYS m0), of 8 engines (KEYS STRINGS CHOIR TEXTURE FLUTE BASS SUB
+MALLETS, each m0, 44 kHz), and those 8 with an insert each (TAPE SAT COMP CHORUS EQ3 DJFILT CRUSH PHASER, typical,
+mono): a block of `vpool_render` (and the inserts) less the empty pool, against the sum of the same run's `eng ...
+r44 v1` rows (and `fx ... typ mono` rows), and the factor. One engine near x1 and eight engines far over it is the
+code cache: the I-cache both cores share is filled by one engine's code but not by eight.
 
 Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the style (finger, pick, slap); VA 0 default,
 1 worst (pulse + sync + sub + noise, the filter), 2 the default with the filter, its envelope and an LFO; FM2 0

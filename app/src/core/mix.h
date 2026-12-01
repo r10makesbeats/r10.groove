@@ -109,7 +109,8 @@ typedef struct {
      * neither the master sum nor the sends (a stem of another track); no_master: the master chain (its punch-ins,
      * slots, EQ, COMP, LIMITER, the click) skipped, l and r the sum before it */
     uint16_t quiet;
-    uint8_t no_master, rsv;
+    uint8_t no_master;
+    uint8_t noshed;                   /* the bench's song rows (core/bench.h): the governor sheds nothing (0 in play) */
     void *post_mem[GROOVE_TRACKS];    /* each track's ENGINE_POST_BYTES (NULL: not attached) */
     uint8_t post_eng[GROOVE_TRACKS];  /* the engine whose post state a block holds (another: reset first); 0xFF none */
     uint8_t post_live[GROOVE_TRACKS]; /* the post still sounds (its tail runs on after the voices) */

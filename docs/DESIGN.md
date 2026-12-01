@@ -58,6 +58,10 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.7 (the per-track profile and the diagnostic bench rows, § CPU budget)**, measured by `./build.sh --release
+0.2.7`: image 658,468 B; SRAM **454,908 B of 475,136 used, 20,228 B free** (12,036 above the 8 KB spare): .data +
+.bss 95,304 B (+644: the window's per-track sums, the bench's song and cache figures).
+
 **0.2.6 (the stage profile, § CPU budget)**, measured by `./build.sh --release 0.2.6`: image 654,804 B; SRAM **453,900 B
 of 475,136 used, 21,236 B free** (13,044 above the 8 KB spare): .data + .bss 94,660 B (+196: `core_prof_t`).
 
@@ -883,6 +887,37 @@ as the default (POWER stays on GLO CLICK K4):
 - **The contention rows** (docs/REMOTE.md § The bench, `cont`): 4 VA voices, the master chain with a SAMPLER, the
   REVERB, each on core 1 and on core 2, alone and beside a hog on the other core (a TAPE insert at its dearest and a
   stream through the pool): the factor says whether two busy cores cost more than the sum of one each.
+
+**What 0.2.6 measured (`build/telemetry_0.2.6_prof.txt`, `build/device_bench_0.2.6.txt`).** The cores do not slow
+each other (the `cont` rows x0.93-1.00): that reading is out. LOFI B in LOW LAT: core 1's voices 540-680 per mille,
+its wait 110-170, faders about 100, sends 135, master 120, tracks about 45, the whole 1150-1290; core 2's voices
+680-800, tracks about 60, its job 800-870; about 17 voices (KEYS 4, STRINGS 3, CHOIR 3, then one each on KIT BASS SUB
+FLUTE MALLETS and two TEXTURE). The voices cost about 1.7x their estimate, while every single-engine row matches its
+estimate and the 673 rows 0.2.4 and 0.2.6 share have a median ratio of 1.00. One row moved: "mix 8va" 348 -> 496, its
+`mixst` stages summing about 366 (0.2.4: 354). On the host the same render costs the same in 0.2.4 and now (the 8va
+block 11.76 against 11.82 us, the clock reads included: no new work in LOW LAT), so the extra is the chip's, outside
+the profiled stages or in some blocks only. 0.2.7 adds what tells those apart, and what tells a song from its rows:
+
+- `mixq` / `mixp` / `mixn` / `mixcp` (docs/REMOTE.md § The bench): "mix 8va"'s spread, its total with the bench's
+  profile on and with the render's own clock reads off, each of the render's own stages.
+- Each track's voice time in the telemetry (version 4: `vpool_t.trk_tk`, a clock read after each voice rendered a
+  chunk, about 70 a block for 17 voices: about 2.6k cycles, under 0.2 %), printed a line a track by `--prof`.
+- `cache` rows: 8 voices of one engine against 8 of eight engines (and with an insert each), against the sum of the
+  same run's single-voice rows. A song's voices are many engines' code each block; the per-item bench runs one.
+- `song`: the project in RAM played 2 s on one core inside the bench, per track: a song's own costs (locks, LFOs,
+  envelopes, many engines) beside its rows.
+
+**The code's size and place (0.2.7's build, `app/build/o2` and the ELF's symbols).** Flash code 622 KB in all; the
+render's hot part: the engines 143 KB (STRINGS 19.5, KEYS 15.7, KIT 9.2 + ANALOG 10.4 + MODAL 7.0 + FM 3.9, BASS 10.1,
+MALLETS 9.5, BRASS 9.4, SUB 8.2, ORGAN 7.8, CHOIR 6.7, TEXTURE 6.0, FLUTE 6.0, ENSEMBLE 5.0), the inserts 61 KB, the
+punch-ins 57 KB, the pool and chain 16.5 KB, the mix 10.9 KB, the sends 8.6 KB, the master 1.5 KB (its LIMITER in
+RAM). RAM code 22.5 KB (fm1-base's flash driver and the second core's start 4.6 KB; the app's 18.5 KB: VA 6.4 KB,
+WAVETABLE 4.5, KIT's classic models 4.2, the LIMITER 0.8, FM2 0.7, the SVF 0.4, the up-samplers, the gains, the
+faders, sends, peaks and the 24-bit conversion). The engines LOFI plays (KEYS, STRINGS, CHOIR, KIT ANALOG, BASS, SUB,
+FLUTE, MALLETS, TEXTURE) are about 92 KB of flash code, all of it read each block; fm1-base states one instruction
+cache for both cores (docs/SECOND-CORE.md) and not its size; the data cache is 8 ways of 4 KB (plat.h, the flash's
+data goes through it too). RAM for more hot code: 0.2.7's 12 KB above the 8 KB spare (§ RAM and flash), enough for
+about one or two of those engines' render paths, not for the set.
 
 ## Per-track voice chain
 

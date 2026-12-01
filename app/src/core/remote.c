@@ -108,7 +108,15 @@ uint32_t rg_tel_frame(uint8_t out[RG_TEL_FRAME], const rg_tel_t *t)
         u14(b + 6u + 4u * i, t->pavg[i]);
         u14(b + 8u + 4u * i, t->pmax[i]);
     }
-    b[6u + 4u * RG_TEL_STAGES] = 0xF7u;
+    b += 6u + 4u * RG_TEL_STAGES;     /* version 4: each track's voices */
+    b[0] = (uint8_t)RG_TEL_TRACKS;
+    for (i = 0; i < RG_TEL_TRACKS; i++) {
+        u14(b + 1u + 7u * i, t->tavg[i]);
+        u14(b + 3u + 7u * i, t->tmax[i]);
+        u14(b + 5u + 7u * i, t->tv10[i]);
+        b[7u + 7u * i] = (uint8_t)rg_u7(t->tvmax[i]);
+    }
+    b[1u + 7u * RG_TEL_TRACKS] = 0xF7u;
     return RG_TEL_FRAME;
 }
 

@@ -137,6 +137,11 @@ typedef struct {
     vc_setx_t setx[GROOVE_KIT_SLOTS][ENGINE_RATES - 1u];   /* a kit track's (by its kit slot) */
     uint32_t trk_pm[GROOVE_TRACKS];   /* each track's voices' estimate at its group's last tick (the split's weights) */
     uint8_t grp[GROOVE_TRACKS];       /* each track's group this block (vpool_split) */
+    /* the per-track voice time (0.2.7, the stage profile: core.h core_prof_t): with a clock (the core sets it a block;
+     * NULL: none read), each track's voices' ticks this block, a clock read after each voice a chunk (its group's core
+     * writes its tracks'; the core zeroes them at the block's start) */
+    uint32_t (*ticks)(void);
+    uint32_t trk_tk[GROOVE_TRACKS];
     /* the export's (tools/render.c; 0 on the FM-1, vpool_init): a bit per lane whose voices play but add nothing (a
      * stem of another kit sound), and whose own sends add nothing (a stem of another track): the voices run as they
      * do in the full mix, so every pass plays the same notes, steals and envelopes */

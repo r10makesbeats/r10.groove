@@ -36,6 +36,17 @@
  *             on a spare track's buffer plus a stream over 8 KB of the pool, on the clock for BENCH_HOG_US), blocks
  *             in turn; on the first core (the hog the job) and on the second (the work the job, timed inside it).
  *             Whenever the second core runs (not only with BENCH_CORE2: the paths are the render's own)
+ *   song      (0.2.7, first after the c2 job, while the project is as it was) the project in RAM played from its
+ *             pattern's start for BENCH_SONG_BLOCKS blocks on one core (every other audio block: the main loop keeps
+ *             its time), silent, no MIDI out, nothing shed: the whole render's mean and worst block, and each track's
+ *             voices (voice/pool.h trk_tk), mean, worst, voices sounding on average
+ *   mixq/mixp/mixcp  (0.2.7, after "mix 8va") the same item: its blocks' spread (p50 p90 max); its total with the
+ *             bench's stage profile on (vpool_prof, as mixst runs); each of the render's own stages (core.h CP_*)
+ *   cache     (0.2.7, last) the code cache: 8 voices of one engine (VA m1; KEYS m0) on 8 tracks, against 8 voices of
+ *             8 engines (KEYS STRINGS CHOIR TEXTURE FLUTE BASS SUB MALLETS, each its m0), and those 8 with an insert
+ *             each (TAPE SAT COMP CHORUS EQ3 DJFILT CRUSH PHASER, typical, mono); a block of vpool_render (and the
+ *             inserts) less the empty pool, against the sum of the same run's single-voice eng rows (r44 v1; the
+ *             inserts' typ mono rows)
  * Noise is the input wherever an FX needs one (made before the clock starts).
  *
  * Results: per mille of one core (a 5.8 ms block = 1000), as records the main loop takes (bench_pop) and turns into
@@ -59,9 +70,11 @@
 #define BENCH_HOG_US2 4000u           /* .. on the second (a job: well under its 8 ms limit, also by count) */
 #define BENCH_CONT_SAMPLES 32u        /* each way (alone, beside the hog) */
 enum { BW_VOICES, BW_MASTER, BW_REVERB, BW_COUNT };   /* the contention's work (BK_CONT's id; var: 0 core 1, 1 core 2) */
+#define BENCH_SONG_BLOCKS 344u        /* the song rows' timed blocks (2 s of the song) */
+enum { BC_VA8, BC_KEYS8, BC_MIXED8, BC_MIXED8FX, BC_COUNT };   /* the cache rows (BK_CACHE's id) */
 
 enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX, BK_MICRO, BK_STAGE, BK_MIXST,
-       BK_CONT };
+       BK_CONT, BK_SONG, BK_MIXQ, BK_MIXP, BK_MIXCP, BK_CACHE };
 /* the chip's primitives (BK_MICRO, id): 256 of one operation in a loop, timed alone (docs/REMOTE.md § The bench) */
 enum { MI_LOOP, MI_FADD, MI_FMUL, MI_FMAC, MI_FDIV, MI_F2I, MI_I2F, MI_LD16, MI_ST16, MI_STLD, MI_POOL, MI_BSS,
        MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_TICK, MI_COUNT };
@@ -75,6 +88,7 @@ typedef struct {
     uint8_t kind, id, var, rate, voices, flags;   /* rate: rsh (0 44 kHz, 1 22, 2 11) */
     uint16_t n;                                   /* the samples the median came from */
     float pm, pm2;                                /* per mille of a core (a voice for eng), core 1 / core 2 */
+    float pm3, pm4;                               /* (0.2.7) mixq: max; song: worst block, voices; cache: the sum */
 } bench_res_t;
 
 typedef struct {
@@ -100,6 +114,10 @@ typedef struct {
     uint8_t c2ok;                     /* the second core takes jobs (cleared when it drops one) */
     uint8_t c2on;                     /* .. for the contention rows (whatever BENCH_CORE2 says) */
     uint32_t hog_it, hog_cap;         /* the hog: one pass's ticks on the first core, its passes at most */
+    float eng1[ENG_COUNT][2];         /* this run's eng rows at r44 v1, variants 0 and 1 (the cache rows' sums) */
+    float ins1[FX_INSERT_COUNT];      /* .. and the inserts' typ mono rows */
+    uint32_t ssum, smax, stsum[GROOVE_TRACKS], stmax[GROOVE_TRACKS], svsum[GROOVE_TRACKS];   /* the song's (ticks) */
+    uint8_t oneshot8;                 /* the cache rows: the tracks whose notes are one-shots (struck again) */
     uint32_t max1;                    /* the item's dearest core-1 block (ticks) */
     float base, base2;                /* the pool's empty block, the job's hand-over (ticks) */
     float s1[BENCH_SAMPLES], s2[BENCH_C2_SAMPLES];

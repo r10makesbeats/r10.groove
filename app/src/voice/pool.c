@@ -1243,30 +1243,45 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
 {
     vc_grp_t *G = &p->g[gi & 1u];
     while (n) {
-        uint32_t m = GROOVE_CTL - G->pos, i, t, low = 0, mk;   /* low: a bit per track and lowered rate with CLEAN
-                                                                 * voices */
+        uint32_t m = GROOVE_CTL - G->pos, i, t, low = 0, mk, tk;   /* low: a bit per track and lowered rate with
+                                                                     * CLEAN voices */
         if (m > n)
             m = n;
         ensure_tick(p, gi & 1u);
+        tk = p->ticks ? p->ticks() : 0u;
         for (i = 0, mk = G->mask & G->busy; mk; i++, mk >>= 1) {
             vc_voice_t *v = &p->v[i];
             if (!(mk & 1u))
                 continue;
-            if (v->on && v->rsh && !v->grit)
+            if (v->on && v->rsh && !v->grit) {
                 low |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);
-            else if (v->on && v->rsh)
+                continue;
+            } else if (v->on && v->rsh)
                 render_grit(G->tmp, v, b, from, m, vq_of(p, v));
             else if (v->on)
                 render_voice(G->tmp, v, b, from, m, vq_of(p, v));
             else if (v->tl != 0.0f || v->tr != 0.0f)
                 render_tail(v, b, from, m, vq_of(p, v));
+            else
+                continue;
+            if (p->ticks) {           /* (the per-track profile: one read a voice rendered) */
+                uint32_t t2 = p->ticks();
+                p->trk_tk[GROOVE_TRK(v->track)] += t2 - tk;
+                tk = t2;
+            }
         }
         for (t = 0; t < GROOVE_TRACKS; t++) {
             if (p->grp[t] != (gi & 1u))
                 continue;
             for (i = 1; i < ENGINE_RATES; i++)
-                if ((low >> (2u * t + i - 1u) & 1u) || p->set[t][i - 1u].live)
+                if ((low >> (2u * t + i - 1u) & 1u) || p->set[t][i - 1u].live) {
                     render_set(p, G, b, t, i, from, m);
+                    if (p->ticks) {   /* (a lowered rate's voices render in their set) */
+                        uint32_t t2 = p->ticks();
+                        p->trk_tk[t] += t2 - tk;
+                        tk = t2;
+                    }
+                }
         }
         G->pos = (uint8_t)(G->pos + m);
         if (G->pos >= GROOVE_CTL) {

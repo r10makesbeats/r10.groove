@@ -115,7 +115,7 @@ void mix_init(core_t *c)
             m->buf->st.l[i] = m->buf->st.r[i] = 0.0f;
     m->overload = m->over = m->over_hold = 0;
     m->fx_pm = m->total_pm = 0;
-    m->quiet = m->no_master = 0;
+    m->quiet = m->no_master = m->noshed = 0;
     mix_meter_reset(m);
 }
 
@@ -975,6 +975,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             else
                 hot0 = 1;
         }
+        if (m->noshed)                /* (the bench's song rows: the project as written, nothing shed) */
+            hot0 = hot1 = 0;
         if (hot0)
             over |= !vpool_shed_grp(&c->vp, 0);
         if (hot1)
@@ -984,7 +986,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->core_pm[1] = (uint16_t)(p1 > 65535u ? 65535u : p1);
         m->cores = 2;
     } else {
-        if (gov_scale(&c->gov, 0, total) > MIX_CORE_PM || m->over_hold)
+        if ((gov_scale(&c->gov, 0, total) > MIX_CORE_PM || m->over_hold) && !m->noshed)
             m->over = (uint8_t)!vpool_shed(&c->vp);
         else
             m->over = 0;

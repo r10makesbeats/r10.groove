@@ -235,6 +235,12 @@ static uint32_t grv_prof_pm(uint32_t k, int worst)   /* a stage of the last wind
     float v = worst ? (float)w->max[k] : w->n ? (float)w->sum[k] / (float)w->n : 0.0f;
     return (uint32_t)(v * (1.0f / BENCH_TICKS_PM) + 0.5f);
 }
+static uint32_t grv_prof_trk(uint32_t t, int worst)   /* a track's voices in the last window, per mille of a block */
+{
+    const core_prof_win_t *w = &grv_prof.w;
+    float v = worst ? (float)w->trk_max[t] : w->n ? (float)w->trk_sum[t] / (float)w->n : 0.0f;
+    return (uint32_t)(v * (1.0f / BENCH_TICKS_PM) + 0.5f);
+}
 typedef char grv_tel_stages[RG_TEL_STAGES == CP_N ? 1 : -1];
 /* CPU MODE as the settings hold it (store/settings.h: only a deliberate POWER, 2, is POWER; 0.2.6 defaults LOW LAT) */
 static uint8_t grv_cpu_mode(void) { return set.cpu == SETTINGS_CPU_POWER ? CORE_CPU_POWER : CORE_CPU_LOWLAT; }               /* the cores the render runs on (1: the second off, barred or given up) */
@@ -1277,6 +1283,12 @@ static void grv_tel_send(uint32_t sess)
         t.pavg[i] = (uint16_t)grv_prof_pm(i, 0);
         t.pmax[i] = (uint16_t)grv_prof_pm(i, 1);
     }
+    for (i = 0; i < RG_TEL_TRACKS; i++) {
+        t.tavg[i] = (uint16_t)grv_prof_trk(i, 0);
+        t.tmax[i] = (uint16_t)grv_prof_trk(i, 1);
+        t.tv10[i] = (uint16_t)(grv_prof.w.n ? (grv_prof.w.vsum[i] * 10u + grv_prof.w.n / 2u) / grv_prof.w.n : 0u);
+        t.tvmax[i] = grv_prof.w.vmax[i];
+    }
     t.bench_done = grv_bench.active ? grv_bench.item : 0u;
     t.bench_total = grv_bench.active ? grv_bench.total : 0u;
     n = rg_tel_frame(f, &t);
@@ -1591,6 +1603,11 @@ int app_expect(const char *what, int *got)
         *got = (int)grv_prof_pm(CP_TOTAL, 0);
     else if (!strcmp(what, "prof_job"))      /* .. the second core's job, worst block */
         *got = (int)grv_prof_pm(CP_J_TOTAL, 1);
+    else if (!strncmp(what, "prof_trk", 8))  /* .. track N's voices (1-12), average per mille x 10 */
+        *got = (int)(grv_prof.w.n ? (uint32_t)((float)grv_prof.w.trk_sum[(atoi(what + 8) + 11) % 12]
+                                                  / (float)grv_prof.w.n * (10.0f / BENCH_TICKS_PM)) : 0u);
+    else if (!strncmp(what, "prof_v", 6))    /* .. its voices sounding, average x 10 */
+        *got = (int)(grv_prof.w.n ? grv_prof.w.vsum[(atoi(what + 6) + 11) % 12] * 10u / grv_prof.w.n : 0u);
     else if (!strcmp(what, "cpumode"))       /* CPU MODE (core.h CORE_CPU_*: 0 POWER, 1 LOW LAT), the render's */
         *got = core.cpu_mode;
     else if (!strcmp(what, "cpusaved"))      /* .. as the settings hold it (saved once stopped) */

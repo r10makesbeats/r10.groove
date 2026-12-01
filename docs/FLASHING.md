@@ -1,9 +1,14 @@
-# Flashing r10.groove 0.2.6 (macOS)
+# Flashing r10.groove 0.2.7 (macOS)
 
-The package is `dist/r10.groove-0.2.6.fwsc` (772,455 bytes; SHA-256
-`279045679b1c8453ec4b4c1368e89b276591685fc027927a35f35059e01b4d26`). Build it again with
-`./build.sh --release 0.2.6` and copy `app/build/r10.groove-0.2.6.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000206` after the install.
+The package is `dist/r10.groove-0.2.7.fwsc` (772,455 bytes; SHA-256
+`95da735758f035a59cbe96d1614047138e5c64b2cf21739b6cee494976b92569`). Build it again with
+`./build.sh --release 0.2.7` and copy `app/build/r10.groove-0.2.7.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000207` after the install.
+
+0.2.7 is 0.2.6 with more to measure: each track's voice time in the telemetry (`tools/device_telemetry.sh --prof`
+prints a line a track), and bench rows that play the project in RAM for 2 s (`song`: its first item, the transport
+playing silently meanwhile), take "mix 8va" apart (`mixq`, `mixp`, `mixn`, `mixcp`) and test the code cache (`cache`:
+8 voices of one engine against 8 engines). Nothing heard changes. Projects, kits and settings carry over.
 
 0.2.6 is 0.2.5 measuring itself: CPU MODE is back to **LOW LAT** by default (0.2.5's POWER gave no gain on the FM-1;
 an FM-1 left on POWER comes back on LOW LAT once, and POWER chosen again on GLO CLICK K4 stays), the telemetry carries

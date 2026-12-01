@@ -21,6 +21,8 @@ wait 1000
 expect prof_n >20
 expect prof_total >0
 expect prof_job >0
+expect prof_trk1 >0
+expect prof_v1 >0
 tap GLO
 spin SELECT 6
 spin K4 1

@@ -31,7 +31,7 @@ void test_bench(void)
     char row[64];
     uint32_t calls = 0, rows = 0, loud = 0, bad = 0, c2rows = 0, i, total = bench_items(), mixv = 0;
     int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0, seen_st = 0, seen_mi = 0, seen_ms = 0;
-    int seen_cont = 0;
+    int seen_cont = 0, seen_song = 0, seen_mixd = 0, seen_cache = 0;
     fx_reset();
     core_demo(&F_core);
     F_core.hk.ticks = ticks;
@@ -70,7 +70,8 @@ void test_bench(void)
             rows++;
             if (!(starts(row, "pool ") || starts(row, "c2 job") || starts(row, "eng ") || starts(row, "post ") ||
                   starts(row, "fx ") || starts(row, "send ") || starts(row, "master ") || starts(row, "pin ") ||
-                  starts(row, "mix ") || starts(row, "micro ") || starts(row, "stage ") || starts(row, "mixst ") || starts(row, "cont ")) ||
+                  starts(row, "mix ") || starts(row, "micro ") || starts(row, "stage ") || starts(row, "mixst ") || starts(row, "cont ") || starts(row, "song") ||
+                  starts(row, "mixq ") || starts(row, "mixp ") || starts(row, "mixn ") || starts(row, "mixcp ") || starts(row, "cache ")) ||
                 strlen(row) > RG_TEXT_MAX ||
                 !(strstr(row, " pm ") || strstr(row, " off") || strstr(row, " none")))
                 bad++;
@@ -86,12 +87,17 @@ void test_bench(void)
             seen_ms |= starts(row, "mixst 8va master pm ");
             seen_cont += (starts(row, "cont 4va c1 pm ") || starts(row, "cont REVERB c2 pm ")) && strstr(row, " busy ")
                          && strstr(row, " x");   /* (the contention: alone, beside the hog, the factor) */
-            if (starts(row, "cont "))
+            if (starts(row, "cont ") || starts(row, "cache ") || starts(row, "song") || starts(row, "mixq "))
                 printf("  bench: %s (the stand-in clock)\n", row);
+            seen_song += starts(row, "song pm ") || (starts(row, "song T") && strstr(row, " max ") && strstr(row, " v"));
+            seen_mixd += starts(row, "mixq 8va pm ") || starts(row, "mixp 8va pm ") || starts(row, "mixn 8va pm ")
+                         || starts(row, "mixcp 8va voices pm ");
+            seen_cache += starts(row, "cache ") && strstr(row, " sum ") && strstr(row, " x");
         }
     }
     CHECK(calls < 100000u && !B.active && B.done);
-    CHECK(rows == total && bad == 0u && loud == 0u);
+    CHECK(rows == total + GROOVE_TRACKS && bad == 0u && loud == 0u);   /* (the song: 13 rows, one item) */
+    CHECK(seen_song == 1 + GROOVE_TRACKS && seen_mixd == 4 && seen_cache == BC_COUNT);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms && seen_cont == 2);
     CHECK(c2rows > 40u);              /* the 44 kHz engine rows */
     CHECK(mixv == BENCH_MIX_VOICES && BENCH_MIX_VOICES == 8u && GROOVE_TRACKS > BENCH_MIX_VOICES);
@@ -100,7 +106,7 @@ void test_bench(void)
     CHECK(!F_core.seq.tp.playing);
     {   /* the second core gone: no c2 figures, the job's row says so */
         bench_item_t it;
-        CHECK(bench_item(0, &it) && it.kind == BK_POOL && bench_item(total - 1u, &it) && it.kind == BK_CONT);
+        CHECK(bench_item(0, &it) && it.kind == BK_POOL && bench_item(total - 1u, &it) && it.kind == BK_CACHE);
         CHECK(!bench_item(total, &it));
     }
     B.done = 0;                       /* the default: core 1 only, though the second core runs */
