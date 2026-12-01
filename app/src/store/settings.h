@@ -9,7 +9,7 @@
  * byte was a reserved 0 before). A record from before (0) is still valid, its slot taken back into the 4 slots: the
  * settings and the presets survive the move; only the projects start over.
  *
- * CPU MODE (0.2.5) took the reserved byte: no new version (an older record's 0 is POWER, the default). */
+ * CPU MODE (0.2.5) took the reserved byte: no new version (0.2.6: its 0 reads LOW LAT, the default; above). */
 #pragma once
 #include <stdint.h>
 #include "jstore.h"
@@ -22,9 +22,13 @@ typedef struct {
     uint8_t slot;                    /* the project slot that loads at boot, 0 .. FMAP_PRJ_SLOTS - 1 */
     uint8_t level;                   /* test click level, 0..100 % */
     uint8_t layout;                  /* FMAP_LAYOUT once the project area of this layout was set up (0: not yet) */
-    uint8_t cpu;                     /* CPU MODE (core/core.h CORE_CPU_*): 0 POWER, 1 LOW LAT. The device's, not a
-                                      * project's; a reserved 0 before 0.2.5, so an older record reads POWER */
+    uint8_t cpu;                     /* CPU MODE, the device's (not a project's): SETTINGS_CPU_* below */
 } settings_t;
+
+/* settings_t.cpu: a reserved 0 before 0.2.5; 0.2.5 wrote 0 for POWER (its default) and 1 for LOW LAT. 0.2.6 makes LOW
+ * LAT the default (0.2.5's POWER gained nothing on the device), so 0 now reads LOW LAT (an older record, or a 0.2.5
+ * one left at POWER, is LOW LAT once and from then on) and a deliberate POWER is written as 2, which sticks */
+enum { SETTINGS_CPU_OLD = 0, SETTINGS_CPU_LOWLAT = 1, SETTINGS_CPU_POWER = 2 };
 
 void settings_defaults(settings_t *s);   /* (layout 0: a first start checks the project area) */
 int settings_valid(const settings_t *s, int len);   /* len: the bytes loaded (plat_store_load) */

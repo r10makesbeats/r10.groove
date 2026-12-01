@@ -99,7 +99,16 @@ uint32_t rg_tel_frame(uint8_t out[RG_TEL_FRAME], const rg_tel_t *t)
     u14(b + 7, ratio100(t->ratio[1]));
     b[9] = (uint8_t)(t->flags & 127u);
     b[10] = (uint8_t)(t->bench_total ? t->bench_done * 100u / t->bench_total : 127u);
-    b[11] = 0xF7u;
+    b += 11;                          /* version 3: the stage profile */
+    b[0] = (uint8_t)(t->pwin & 127u);
+    u14(b + 1, t->pblocks);
+    u14(b + 3, t->pxruns);
+    b[5] = (uint8_t)RG_TEL_STAGES;
+    for (i = 0; i < RG_TEL_STAGES; i++) {
+        u14(b + 6u + 4u * i, t->pavg[i]);
+        u14(b + 8u + 4u * i, t->pmax[i]);
+    }
+    b[6u + 4u * RG_TEL_STAGES] = 0xF7u;
     return RG_TEL_FRAME;
 }
 

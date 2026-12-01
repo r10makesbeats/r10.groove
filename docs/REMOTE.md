@@ -124,13 +124,14 @@ strips: not needed, fm1-base's mirror fits).
 
 ### Telemetry (`01`)
 
-A 55-byte body (version 2, 2026-12-01: 12 tracks; version 1, firmware 0.1.4 to 0.2.x, was 43 bytes with 8: the page
-and `tools/device_remote.py` read both), every value 7-bit, made in the main loop from what the app keeps; 61 bytes on
-the wire (21 USB-MIDI packets), 610 B/s at 10 a second:
+A 137-byte body (version 3, 0.2.6: version 2's 55 bytes, then the render's stage profile; version 2, 2026-12-01 to
+0.2.5: 55 bytes, 12 tracks; version 1, firmware 0.1.4 to 0.2.x, 43 bytes with 8: the page and
+`tools/device_remote.py` read all three), every value 7-bit, made in the main loop from what the app keeps; 143 bytes
+on the wire (48 USB-MIDI packets), 1.4 KB/s at 10 a second:
 
 | Byte | Value | From |
 | --- | --- | --- |
-| 0 | version 2 | |
+| 0 | version 3 | |
 | 1, 2 | CPU % core 1, core 2's job % of a block | `plat_cpu_pct()` (core 1's whole time in the render, its wait for core 2 in it), `core.job_ticks` (as `groove c2`) |
 | 3, 4 | the estimate % per core (raw: before the correction) | `core.mix.core_pm[0..1] / 10` |
 | 5, 6 | underruns, low 7 bits then the next 7 | `plat_xruns()` |
@@ -144,8 +145,27 @@ the wire (21 USB-MIDI packets), 610 B/s at 10 a second:
 | 49-52 | the governor's correction per core x 100, 14 bits each | `core.gov.ratio[0..1]` (docs/DESIGN.md § CPU budget) |
 | 53 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in, 8 CPU MODE LOW LAT (clear: POWER; 0.2.5) | `core.cpu_mode` |
 | 54 | the bench's progress %, 127 none | |
+| 55 | the stage profile's window number (7 bits: a new one each quarter second; frames between repeat it) | app.c `grv_prof_take` |
+| 56, 57 | the window's blocks, 14 bits | `core.prof` (core.h `core_prof_t`) |
+| 58, 59 | underruns in the window, 14 bits | `plat_xruns()` at the window's ends |
+| 60 | the stage count S (19) | `CP_N` |
+| 61 .. | per stage, 4 bytes: its average over the window's blocks, then its worst block, per mille of a block (5.8 ms), 14 bits each | the render's clock reads (below) |
 
 Version 1's bytes 32-42 are version 2's 44-54 (the per-track runs 8 long).
+
+The stages (0.2.6, `core.h` `CP_*`; on `plat_ticks24` through `core_hooks_t.ticks`, read by both cores, about 30-60
+reads a block: the bench's `micro TICK` row prices one): the first core's **begin** (the output's clear and
+`mix_begin`), **seq** (`seq_block`), **split** (`mix_keys`, `core_split`, the job's hand-over call), **disp** (the
+events' dispatch: the voice loop's time less its voices), **voices** (its group's, or all on one core, or a refused /
+dropped job's group 1), **tracks** (`mix_tracks`: post hooks, inserts; likewise), **wait** (for the second core),
+**faders** (`mix_sum`: the faders, the sends' inputs, punch-ins on a track), **sends** (the tail's send buses with the
+MASTER's send punch-ins and the slots' values), **pins** (the MASTER's punch-ins), **master** (its slots, EQ, COMP,
+LIMITER, meter), **click**, **tail1** (a stashed POWER tail no job ran) and **total** (the whole `core_render`; total
+less the others: the merge, the bends, the estimate); then the second core's job: **hand** (from the first core's
+`plat_cpu2_run` call to the job's first instruction), **voices**, **tracks**, **tail** (POWER's stashed tail) and
+**total**. A block with no job has the job's stages 0 (so their averages are over every block).
+`tools/device_telemetry.sh --prof` prints them each second (the windows heard: averages weighted by blocks, the worst
+block of any, the underruns) in place of the per-track line.
 
 ### The screen mirror
 
@@ -172,7 +192,7 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 637 items, about 5 minutes. At the end the project's head (everything but the
+flattered by back-to-back runs). About 644 items, about 5 minutes (0.2.6: the 6 contention items and the clock read added). At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
@@ -190,6 +210,7 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     micro FDIV pm 2.1 cyc 17.1                              (a primitive 256 times: cyc, its CPU cycles a pass)
     stage VA m0 v4 eng pm 25.0                              (a stage of a voice: zero eng svf add ctl tick)
     mixst 8va master pm 30.0                                (a stage of the mix: clear begin seq voices tracks sends master tail)
+    cont 4va c1 pm 120.3 busy 168.2 x1.40                   (the cores' contention: alone, beside the other core's hog, the factor)
     bench done
 
 The finer items (0.1.8, docs/DESIGN.md § CPU budget): `micro` times one primitive in a loop of 256 (LOOP an int
@@ -197,13 +218,22 @@ load, add and store; FADD a float add chain; FMUL independent multiplies with a 
 chain; FDIV a divide; F2I, I2F the conversions; LD16, ST16 a 16-bit line's read and write; STLD a load right after a
 store to the same word; POOL, BSS, FLASH16 loads from the pool, .bss and the flash; DENORM FMUL on denormals; BRANCH a
 choice on noise; CALL a call; EXP2, SINT, OSCSIN `fm_exp2f`, `fm_sin_turns`, the sine table; CONV24 the 24-bit
-output), `cyc` its cycles a pass at 360 MHz (the loop's own included: LOOP's). `stage` runs an engine item (r44, its
+output; TICK, 0.2.6, a read of the clock through the hook, the stage profile's unit of cost), `cyc` its cycles a pass
+at 360 MHz (the loop's own included: LOOP's). `stage` runs an engine item (r44, its
 v4 count) with the render's stage profile on (`vpool_prof`) and gives one stage a voice: zero (the buffer's clear),
 eng, svf, add (the gains into the track), ctl (the control tick of a voice) and tick (the whole tick, the LFOs and the
 walk too); for VA m0 and m1, FM2 m1, STRINGS m0, BRASS m0, CHOIR m1, WAVETABLE m1, ORGAN m1, KIT m0 and m6, BASS m0,
 KEYS m1, MALLETS m0, ENSEMBLE m0. `mixst` gives one stage of "mix empty" / "mix 8va" a block: clear, begin, seq,
 voices, tracks, sends, master, tail. A profiled interval's own ticks (two readings back to back) are taken off each.
 The mix items start the master from scratch (0.1.8).
+
+The contention items (0.2.6, `cont`): does a core slow down while the other runs? 4 VA voices (`4va`), the master
+chain with a SAMPLER slot (`master SAMPLER`) and the REVERB send (`REVERB`), each timed on core 1 (`c1`: the hog is
+the job) and on core 2 (`c2`: the work is the job, timed inside it), alternate blocks alone and beside a hog on the
+other core (a TAPE insert at its dearest on track 12's buffers and a stream over 8 KB of the pool, 7 ms on core 1, 4
+ms on core 2, by the clock and never more passes than core 1's pace allows), 32 blocks each way: `pm` alone, `busy`
+beside it, `x` the factor. They run whenever the second core does (the work and the hog are the render's own paths in
+play, the jobs' stack as in play), without `--core2`; one core: `cont ... none`.
 
 Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the style (finger, pick, slap); VA 0 default,
 1 worst (pulse + sync + sub + noise, the filter), 2 the default with the filter, its envelope and an LFO; FM2 0
@@ -228,7 +258,8 @@ there (the FX and the mix run on core 1 in play).
 stops it: ask the person at the FM-1), runs the bench, saves `build/device_bench.txt` (the rows, then the table) and
 prints each row beside the governor's figure (`voice/pool.c` `VPOOL_COST_PM`, `KEYS_PM`, `STR_PM`, `VPOOL_RATE_PCT`,
 `VPOOL_FILTER_PM`; `fx_insert.c`, `fx_send.c`, `fx_master.c`, `fx_punch.c` cost tables; the post hooks' `pm`) and the
-ratio, with the median ratio per kind (`--core2`: the c2 column too). `tools/device_telemetry.sh [SECONDS]` prints a line a second.
+ratio, with the median ratio per kind (`--core2`: the c2 column too). `tools/device_telemetry.sh [SECONDS]` prints a line a second
+(`--prof`: the stage profile, above).
 
 ### Backup and restore (`04`, `05`, firmware 0.1.6)
 

@@ -47,6 +47,36 @@ typedef struct {
 
 enum { CLIP_NONE, CLIP_STEP, CLIP_PAGE, CLIP_PATTERN };
 
+/* The render's stage profile (0.2.6, docs/REMOTE.md § Telemetry, docs/DESIGN.md § CPU budget): every block, on the
+ * device's clock (hk.ticks; none: all 0), each stage's ticks; per window (the main loop's quarter second) their sums
+ * and the worst block's. The first core's: the output's clear and mix_begin, the sequencer, the split (DUCK / RING
+ * keys, the balancer, the job's hand-over call), the events' dispatch, its voices, its tracks (post hooks, inserts),
+ * the wait for the second, the faders, then the tail's sends (with the MASTER's send punch-ins and the slots' values),
+ * the master's punch-ins, the master chain (slots, EQ, COMP, LIMITER, meter), the click, a stashed tail run here (POWER
+ * when no job took it) and the whole block. The second core's job: its hand-over (core_render's call to the job's
+ * first instruction), voices, tracks, the stashed tail, the whole job. A refused or dropped job's work counts on the
+ * first core's voices and tracks */
+enum { CP_BEGIN, CP_SEQ, CP_SPLIT, CP_DISPATCH, CP_VOICES, CP_TRACKS, CP_WAIT, CP_FADERS, CP_SENDS, CP_PINS, CP_MASTER,
+       CP_CLICK, CP_TAIL1, CP_TOTAL, CP_J_HAND, CP_J_VOICES, CP_J_TRACKS, CP_J_TAIL, CP_J_TOTAL, CP_N };
+#define CP_CORE1 14u                  /* the first core's stages: CP_BEGIN .. CP_TOTAL */
+#define CORE_T(c) ((c)->hk.ticks ? (c)->hk.ticks() : 0u)
+typedef struct {
+    uint32_t n;                       /* blocks */
+    uint32_t sum[CP_N], max[CP_N];    /* ticks: summed, the worst block's */
+} core_prof_win_t;
+typedef struct {
+    uint32_t blk[CP_N];               /* render: this block's (the first core's; the job's below until the wait) */
+    uint32_t pad[8];                  /* (the job's words on a cache line of their own) */
+    uint32_t job[CP_N - CP_CORE1];    /* the second core's job: CP_J_HAND .. CP_J_TOTAL */
+    uint32_t pad2[8];
+    uint32_t t_run;                   /* the first core's clock at the job's hand-over call */
+    core_prof_win_t win;              /* render: the window so far */
+    core_prof_win_t out;              /* the last window handed over (render writes it at a take) */
+    volatile uint8_t take;            /* main loop 1: hand the window over; render 0: out holds it */
+    volatile uint8_t seq;             /* windows handed over (wrapping) */
+    uint8_t rsv[2];
+} core_prof_t;
+
 typedef struct core {
     project_t *prj;
     pattern_t *slot[2];
@@ -100,6 +130,7 @@ typedef struct core {
     gov_t gov;
     core_acc_t acc;                   /* render: summed since boot (wrapping) */
     core_acc_t acc_seen;              /* main loop: the sums at its last look */
+    core_prof_t prof;                 /* the stage profile (above) */
 } core_t;
 
 void core_register_params(void);      /* the registry from scratch: the engines', the mixer's, the kit's */

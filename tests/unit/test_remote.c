@@ -35,12 +35,18 @@ static void frames(void)
     }
     t.peak[0] = 1.0f, t.peak[1] = 0.5f, t.peak[2] = 2.0f;
     t.out = 0.1f, t.send[0] = 1e-9f, t.ratio[0] = 2.07f, t.ratio[1] = 0.7f, t.flags = RG_F_PLAYING;
+    t.pwin = 130, t.pblocks = 43, t.pxruns = 20000;
+    for (i = 0; i < RG_TEL_STAGES; i++)
+        t.pavg[i] = (uint16_t)(10u * i), t.pmax[i] = (uint16_t)(1000u + i);
     n = rg_tel_frame(tf, &t);
-    /* version 2: 12 tracks, a 55-byte body (version 1: 8, 43) */
-    CHECK(n == RG_TEL_FRAME && n == 61u && tf[4] == RG_TELEMETRY && tf[n - 1u] == 0xF7);
+    /* version 3: version 2's 55 bytes (12 tracks; version 1: 8, 43), then the profile: 6 + 4 a stage */
+    CHECK(n == RG_TEL_FRAME && n == 61u + 6u + 4u * RG_TEL_STAGES && tf[4] == RG_TELEMETRY && tf[n - 1u] == 0xF7);
     for (i = 1; i + 1u < n; i++)
         CHECK(tf[i] < 0x80u);
-    CHECK(tf[5] == 2u && tf[6] == 57u && tf[7] == 127u && tf[8] == 28u && tf[9] == 9u);
+    CHECK(tf[60] == 2u && tf[61] == 43u && (tf[63] | tf[64] << 7) == 16383 && tf[65] == RG_TEL_STAGES);
+    CHECK((tf[66] | tf[67] << 7) == 0 && (tf[68] | tf[69] << 7) == 1000);
+    CHECK((tf[66 + 4 * 18] | tf[67 + 4 * 18] << 7) == 180 && (tf[68 + 4 * 18] | tf[69 + 4 * 18] << 7) == 1018);
+    CHECK(tf[5] == 3u && tf[6] == 57u && tf[7] == 127u && tf[8] == 28u && tf[9] == 9u);
     CHECK((tf[10] | tf[11] << 7) == 300 && tf[12] == 2u);
     CHECK(tf[13] == 0u && tf[24] == 11u && tf[25] == 1u && tf[36] == 12u);   /* voices, engines: 12 each */
     CHECK(tf[37] == 0u && tf[38] == 6u && tf[39] == 0u && tf[40] == 127u);   /* 0 dB, -6 dB, clipped, silent */

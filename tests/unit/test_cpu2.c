@@ -334,6 +334,48 @@ static void pipe_switch(void)
            (double)mx);
 }
 
+/* the stage profile (core.h core_prof_t, 0.2.6): on the clock every block; a take hands the window over; the job's
+ * stages only where the second core ran it */
+static void prof_stages(void)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    const core_prof_win_t *w = &F_core.prof.out;
+    uint32_t b, k, sum = 0;
+    uint8_t seq;
+    timed = 1;
+    late = 0;
+    take(M_LATER, 0);
+    seq = F_core.prof.seq;
+    F_core.prof.take = 1;
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(!F_core.prof.take && F_core.prof.seq == (uint8_t)(seq + 1u) && w->n > 500u);   /* (the take's whole run) */
+    F_core.prof.take = 1;
+    for (b = 0; b < 20u; b++)
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(w->n == 1u);                /* (the window the take closed: one block) */
+    F_core.prof.take = 1;
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(w->n == 20u && F_core.prof.win.n == 0u);
+    for (k = 0; k < CP_CORE1 - 1u; k++)
+        sum += w->sum[k];
+    CHECK(w->sum[CP_TOTAL] >= sum && w->sum[CP_SEQ] > 0u && w->sum[CP_VOICES] > 0u && w->sum[CP_MASTER] > 0u);
+    CHECK(w->sum[CP_J_TOTAL] > 0u && w->sum[CP_J_VOICES] > 0u && w->max[CP_J_TOTAL] >= w->sum[CP_J_TOTAL] / 20u);
+    CHECK(w->sum[CP_TAIL1] == 0u && w->sum[CP_J_TAIL] <= w->sum[CP_J_VOICES]);   /* (LOW LAT: no stash; the job's
+                                                                                  * tail word only the clock's step) */
+    take(M_REFUSE, 0);                /* refused: no job words, the work on the first core's */
+    F_core.prof.take = 1;
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    F_core.prof.take = 1;
+    for (b = 0; b < 10u; b++)
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+    F_core.prof.take = 1;
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(w->n == 10u && w->sum[CP_J_TOTAL] == 0u && w->sum[CP_VOICES] > 0u);
+    printf("  cpu2: the stage profile, 20 blocks on the fake clock: total %u ticks, the job %u\n",
+           (unsigned)w->sum[CP_TOTAL], (unsigned)w->sum[CP_J_TOTAL]);
+    timed = 0;
+}
+
 void test_cpu2(void)
 {
     same_bits(0);
@@ -344,4 +386,5 @@ void test_cpu2(void)
     balance();
     pipe_delay();
     pipe_switch();
+    prof_stages();
 }

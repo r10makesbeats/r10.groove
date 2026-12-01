@@ -6,7 +6,7 @@ fm1-base's tools/fm1ports.py (read-only use). Sends only r10.groove's frames F0 
 bench) and fm1-base's screen-reader HELLO (to find the port): never a button, a key or an update.
 
   device_remote.py bench [--port NAME] [--out build/device_bench.txt] [--core2]
-  device_remote.py telemetry [SECONDS] [--port NAME] [--hz N]
+  device_remote.py telemetry [SECONDS] [--port NAME] [--hz N] [--prof]
 """
 import argparse
 import os
@@ -48,18 +48,45 @@ def u14(b, o):
     return b[o] | b[o + 1] << 7
 
 
+# the stage profile's stages (version 3, app/src/core/core.h CP_*): the first core's, then the second core's job
+STAGES1 = ["begin", "seq", "split", "disp", "voices", "tracks", "wait", "faders", "sends", "pins", "master", "click",
+           "tail1", "total"]
+STAGES2 = ["hand", "voices", "tracks", "tail", "total"]
+
+
 def parse_tel(b):
-    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 2, 12 tracks, 55 bytes; version 1, 8
-    tracks, 43) -> dict, or None"""
-    n = 12 if b and b[0] == 2 else 8 if b and b[0] == 1 else 0
+    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 3, version 2's 55 bytes and the stage
+    profile; version 2, 12 tracks, 55 bytes; version 1, 8 tracks, 43) -> dict, or None"""
+    n = 12 if b and b[0] in (2, 3) else 8 if b and b[0] == 1 else 0
     if not n or len(b) < 8 + 3 * n + 11:
         return None
     o = 8 + 3 * n
-    return {"cpu": (b[1], b[2]), "est": (b[3], b[4]), "xruns": u14(b, 5), "cores": b[7], "voices": list(b[8:8 + n]),
-            "engines": list(b[8 + n:8 + 2 * n]), "peaks": list(b[8 + 2 * n:o]), "out": b[o],
-            "sends": (b[o + 1], b[o + 2]), "sheds": u14(b, o + 3),
-            "ratio": (u14(b, o + 5) / 100.0, u14(b, o + 7) / 100.0), "flags": b[o + 9],
-            "bench": None if b[o + 10] == 127 else b[o + 10]}
+    t = {"cpu": (b[1], b[2]), "est": (b[3], b[4]), "xruns": u14(b, 5), "cores": b[7], "voices": list(b[8:8 + n]),
+         "engines": list(b[8 + n:8 + 2 * n]), "peaks": list(b[8 + 2 * n:o]), "out": b[o],
+         "sends": (b[o + 1], b[o + 2]), "sheds": u14(b, o + 3),
+         "ratio": (u14(b, o + 5) / 100.0, u14(b, o + 7) / 100.0), "flags": b[o + 9],
+         "bench": None if b[o + 10] == 127 else b[o + 10], "prof": None}
+    p = o + 11
+    if b[0] >= 3 and len(b) >= p + 6 and len(b) >= p + 6 + 4 * b[p + 5]:
+        k = b[p + 5]
+        t["prof"] = {"win": b[p], "blocks": u14(b, p + 1), "xruns": u14(b, p + 3),
+                     "avg": [u14(b, p + 6 + 4 * i) for i in range(k)], "max": [u14(b, p + 8 + 4 * i) for i in range(k)]}
+    return t
+
+
+def prof_lines(wins):
+    """the windows heard in the last second (version 3's stage profile), as three lines: per stage avg/worst per mille
+    of a 5.8 ms block (avg weighted by the windows' blocks, worst the worst block of any)"""
+    nb = sum(w["blocks"] for w in wins)
+    k = min(len(w["avg"]) for w in wins)
+    avg = [sum(w["avg"][i] * w["blocks"] for w in wins) / nb if nb else 0 for i in range(k)]
+    mx = [max(w["max"][i] for w in wins) for i in range(k)]
+    n1 = len(STAGES1)
+    other = avg[n1 - 1] - sum(avg[:n1 - 1]) if k >= n1 else 0
+    c1 = " ".join(f"{s} {avg[i]:.0f}/{mx[i]}" for i, s in enumerate(STAGES1) if i < k)
+    c2 = " ".join(f"{s} {avg[n1 + i]:.0f}/{mx[n1 + i]}" for i, s in enumerate(STAGES2) if n1 + i < k)
+    return [f"  core 1: {c1} other {other:.0f}", f"  core 2: {c2}",
+            f"  {len(wins)} windows, {nb} blocks, {sum(w['xruns'] for w in wins)} xruns (per mille of a block, avg/worst)"]
 
 
 def one_tel(mido, inp, out, wait=3.0):
@@ -199,7 +226,7 @@ def telemetry(args):
     print(f"FM-1 on {name}: telemetry {args.hz} a second for {args.seconds:.0f} s (one line a second)")
     send(mido, out, TELEMETRY, args.hz)
     start = renew = shown = time.monotonic()
-    t, heard = None, False
+    t, heard, wins, last = None, False, [], None
     try:
         while time.monotonic() - start < args.seconds:
             now = time.monotonic()
@@ -210,6 +237,9 @@ def telemetry(args):
                 if cmd == TELEMETRY:
                     t = parse_tel(body) or t
                     heard = True
+                    if t and t["prof"] and t["prof"]["win"] != last:   # (a window once: 10 a second repeat it)
+                        last = t["prof"]["win"]
+                        wins.append(t["prof"])
             if now - shown >= 1.0:
                 shown = now
                 if t is None:
@@ -220,10 +250,16 @@ def telemetry(args):
                     st = ("PLAY" if t["flags"] & FLAG_PLAYING else "stop") + (" BENCH %d%%" % t["bench"]
                                                                             if t["flags"] & FLAG_BENCH else "")
                     st += " LOWLAT" if t["flags"] & FLAG_LOWLAT else " POWER"   # (CPU MODE; before 0.2.5: POWER)
-                    print(f"{time.strftime('%H:%M:%S')} {st:4} cpu {t['cpu'][0]:3}/{t['cpu'][1]:3} est "
-                          f"{t['est'][0]:3}/{t['est'][1]:3} x{t['ratio'][0]:.2f}/{t['ratio'][1]:.2f} cores {t['cores']} "
-                          f"xruns {t['xruns']} sheds {t['sheds']} | v {' '.join(str(v) for v in t['voices'])} | {eng} "
-                          f"| pk {pk} out {-t['out'] if t['out'] < 127 else '--'}")
+                    head = (f"{time.strftime('%H:%M:%S')} {st:4} cpu {t['cpu'][0]:3}/{t['cpu'][1]:3} est "
+                            f"{t['est'][0]:3}/{t['est'][1]:3} x{t['ratio'][0]:.2f}/{t['ratio'][1]:.2f} cores "
+                            f"{t['cores']} xruns {t['xruns']} sheds {t['sheds']}")
+                    if args.prof:     # (the stage profile in place of the per-track line: 0.2.6 or later)
+                        print(head)
+                        print("\n".join(prof_lines(wins)) if wins else "  (no stage profile: r10.groove 0.2.6 or later?)")
+                        wins = []
+                    else:
+                        print(f"{head} | v {' '.join(str(v) for v in t['voices'])} | {eng} "
+                              f"| pk {pk} out {-t['out'] if t['out'] < 127 else '--'}")
             time.sleep(0.02)
     finally:
         send(mido, out, TELEMETRY, 0)
@@ -242,6 +278,8 @@ def main():
     t.add_argument("seconds", nargs="?", type=float, default=30.0)
     t.add_argument("--port")
     t.add_argument("--hz", type=int, default=4)
+    t.add_argument("--prof", action="store_true",
+                   help="each second the render's stage profile (avg/worst per mille of a block), not the tracks")
     b.set_defaults(fn=bench)
     t.set_defaults(fn=telemetry)
     a = ap.parse_args()

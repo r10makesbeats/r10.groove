@@ -26,10 +26,14 @@ enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11 };
 #define RG_TEXT_MAX 60u               /* a text line's characters at most */
 #define RG_FRAME_MAX (6u + RG_TEXT_MAX + 1u)
 
-/* the telemetry body, version 2 (docs/REMOTE.md § Telemetry; version 1 had 8 tracks: 43 bytes): */
-#define RG_TEL_VERSION 2u
+/* the telemetry body, version 3 (0.2.6, docs/REMOTE.md § Telemetry): version 2's 55 bytes (12 tracks; version 1 had
+ * 8: 43), then the stage profile of the last quarter-second window (core/core.h CP_*): its number, blocks, underruns,
+ * the stage count, each stage's average and worst block in per mille of a block (14 bits each) */
+#define RG_TEL_VERSION 3u
 #define RG_TEL_TRACKS 12u             /* (GROOVE_TRACKS: app.c checks) */
-#define RG_TEL_BYTES (8u + 3u * RG_TEL_TRACKS + 11u)
+#define RG_TEL_STAGES 19u             /* (CP_N: app.c checks) */
+#define RG_TEL_V2_BYTES (8u + 3u * RG_TEL_TRACKS + 11u)
+#define RG_TEL_BYTES (RG_TEL_V2_BYTES + 6u + 4u * RG_TEL_STAGES)
 #define RG_TEL_FRAME (5u + RG_TEL_BYTES + 1u)   /* F0 7D 52 47 01 body F7 */
 enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u, RG_F_LOWLAT = 8u };   /* the flags byte (LOWLAT: CPU
                                                                                   * MODE LOW LAT; clear: POWER) */
@@ -44,6 +48,8 @@ typedef struct {
     float ratio[2];                   /* the governor's correction per core (core/govern.h) */
     uint32_t flags;                   /* RG_F_* */
     uint32_t bench_done, bench_total; /* the bench's items (0 / 0: none) */
+    uint32_t pwin, pblocks, pxruns;   /* the profile's window: its number, blocks, underruns in it */
+    uint16_t pavg[RG_TEL_STAGES], pmax[RG_TEL_STAGES];   /* per stage, per mille of a block: average, worst block */
 } rg_tel_t;
 
 /* the telemetry lease (main loop) */

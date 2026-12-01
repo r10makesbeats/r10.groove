@@ -38,7 +38,7 @@ static const char *const PIN_NAME[FXP_COUNT] = {
 
 static const char *const MI_NAME[MI_COUNT] = {"LOOP", "FADD", "FMUL", "FMAC", "FDIV", "F2I", "I2F", "LD16",
                                              "ST16", "STLD", "POOL", "BSS", "FLASH16", "DENORM", "BRANCH", "CALL",
-                                             "EXP2", "SINT", "OSCSIN", "CONV24"};
+                                             "EXP2", "SINT", "OSCSIN", "CONV24", "TICK"};
 /* the engines whose voice the stage items split (engine, variant): the dear ones and a cheap one (the floor) */
 static const uint8_t STAGE_ITEMS[][2] = {{ENG_VA, 0},     {ENG_VA, 1},      {ENG_FM2, 1},     {ENG_STRINGS, 0},
                                          {ENG_BRASS, 0},  {ENG_CHOIR, 1},   {ENG_WAVETABLE, 1}, {ENG_ORGAN, 1},
@@ -46,6 +46,7 @@ static const uint8_t STAGE_ITEMS[][2] = {{ENG_VA, 0},     {ENG_VA, 1},      {ENG
                                          {ENG_MALLETS, 0}, {ENG_ENSEMBLE, 0}};
 #define STAGE_N (sizeof STAGE_ITEMS / sizeof STAGE_ITEMS[0])
 static const char *const ST_ENG[6] = {"zero", "eng", "svf", "add", "ctl", "tick"};
+static const char *const BW_NAME[BW_COUNT] = {"4va", "master SAMPLER", "REVERB"};
 static const char *const ST_MIX[BENCH_STAGES] = {"clear", "begin", "seq", "voices", "tracks", "sends", "master",
                                                 "tail"};
 
@@ -104,6 +105,9 @@ static uint32_t walk(uint32_t idx, bench_item_t *it, int *found)
     for (e = 0; e < 2u; e++)
         for (s = 0; s < BENCH_STAGES; s++)
             EMIT(BK_MIXST, e, 0, s, e ? BENCH_MIX_VOICES : 0u);
+    for (e = 0; e < BW_COUNT; e++)    /* the contention: each work on the first core, then on the second */
+        for (v = 0; v < 2u; v++)
+            EMIT(BK_CONT, e, v, 0, e == BW_VOICES ? 4u : 0u);
 #undef EMIT
     return k;
 }
@@ -142,7 +146,8 @@ int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t
     b->hk = c->hk;
     b->total = (uint16_t)bench_items();
     b->fresh = 1;
-    b->c2ok = (uint8_t)((flags & BENCH_CORE2) && c->hk.cpu2_on && c->hk.cpu2_run && c->hk.cpu2_wait && c->hk.cpu2_on());
+    b->c2on = (uint8_t)(c->hk.cpu2_on && c->hk.cpu2_run && c->hk.cpu2_wait && c->hk.ticks && c->hk.cpu2_on());
+    b->c2ok = (uint8_t)((flags & BENCH_CORE2) && b->c2on);
     b->seed = 0x1234567u;
     b->sheds = c->vp.sheds;
     b->steals = c->vp.steals;
@@ -227,6 +232,27 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
         rg_cat(t, &k, max, r->id ? "mixst 8va " : "mixst empty ");
         rg_cat(t, &k, max, ST_MIX[r->rate < BENCH_STAGES ? r->rate : 0u]);
         break;
+    case BK_CONT:                     /* "cont 4va c1 pm 120.3 busy 168.2 x1.40": alone, beside the other core's hog */
+        rg_cat(t, &k, max, "cont ");
+        rg_cat(t, &k, max, BW_NAME[r->id < BW_COUNT ? r->id : 0u]);
+        rg_cat(t, &k, max, r->var ? " c2" : " c1");
+        if (r->flags & BR_NONE) {
+            rg_cat(t, &k, max, " none");
+            return k;
+        }
+        rg_cat(t, &k, max, " pm ");
+        rg_cat_dec1(t, &k, max, r->pm);
+        rg_cat(t, &k, max, " busy ");
+        rg_cat_dec1(t, &k, max, r->pm2);
+        {   /* the slowdown, two decimals (the row's point) */
+            int32_t f = r->pm > 0.0f ? (int32_t)(r->pm2 / r->pm * 100.0f + 0.5f) : 0;
+            rg_cat(t, &k, max, " x");
+            rg_cat_int(t, &k, max, f / 100);
+            rg_cat(t, &k, max, ".");
+            rg_cat_int(t, &k, max, f % 100 / 10);
+            rg_cat_int(t, &k, max, f % 10);
+        }
+        return k;
     default:
         rg_cat(t, &k, max, r->id ? "mix 8va" : "mix empty");
         break;
@@ -482,7 +508,8 @@ static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
 #define MI_N 256u
 static volatile float grv_mi_sink;    /* (the result kept: the loop is not optimised away) */
 static __attribute__((noinline)) float mi_call1(float x) { return x * 1.0001f; }
-static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int16_t *h, const int16_t *fl, float *pool)
+static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int16_t *h, const int16_t *fl, float *pool,
+                                            uint32_t (*tf)(void))
 {
     uint32_t i;
     float s = 0.0f, k = 0.999f, g = 0.5f;
@@ -565,6 +592,13 @@ static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int
         for (i = 0; i < MI_N; i++)
             y[i] = osc_sin(x[i]);
         break;
+    case MI_TICK: {                   /* the clock through the hook (the stage profile's reads) */
+        uint32_t a = 0;
+        for (i = 0; i < MI_N && tf; i++)
+            a += tf();
+        s = (float)(a & 1023u);
+        break;
+    }
     default: {                        /* MI_CONV24: app.c's 24-bit output, a frame a pass (both channels) */
         float gn = 8388607.0f * 0.7f, gg = gn * 0.9f;
         for (i = 0; i < MI_N; i++) {
@@ -609,6 +643,144 @@ static float prof_ovh(bench_t *b)
     return median(v, 9u);
 }
 
+/* ------------------------------------------------------------ the cores' contention --- */
+/* the hog (bench.h BK_CONT): a TAPE insert at its dearest on track 12's buffers (its own slot: no state the work
+ * touches) and a stream over 8 KB of the punch-in capture's memory (idle in the bench), pass after pass until us
+ * microseconds pass on the clock, and never more than hog_cap passes (the second core's job stays bounded even if
+ * its clock read went wrong) */
+#define HOG_SLOT (GROOVE_TRACKS - 1u)
+#define HOG_FLOATS 2048u
+static float *hog_mem(core_t *c)
+{
+    return (float *)(void *)((uint8_t *)c->fxmem + MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES);
+}
+static void hog_pass(core_t *c)
+{
+    float *p = hog_mem(c);
+    uint32_t i;
+    fxi_process(&c->mix.ins[HOG_SLOT][1], c->bufs->trk[HOG_SLOT], c->bufs->rt[HOG_SLOT], GROOVE_BLOCK);
+    for (i = 0; i < HOG_FLOATS; i++)
+        p[i] = p[i] * 0.999f + 1e-3f;
+}
+static void hog_run(bench_t *b, core_t *c, uint32_t us, uint32_t cap)
+{
+    uint32_t t0 = tk(b), k;
+    for (k = 0; k < cap; k++) {
+        hog_pass(c);
+        if (tk(b) - t0 >= us * 24u)  /* (plat_ticks24: 24 a microsecond) */
+            break;
+    }
+}
+/* the work (bench.h BW_*), on the bench's buffers: 4 VA voices into tracks 1-4, the master chain on the bus A pair,
+ * the REVERB on the bus B pair (their inputs refreshed before each timing) */
+static void cont_work(bench_t *b, core_t *c)
+{
+    switch (b->it.id) {
+    case BW_VOICES:
+        vpool_render(&c->vp, &b->bus, 0, GROOVE_BLOCK);
+        break;
+    case BW_MASTER:
+        fxm_process(&c->mix.mst, c->bufs->sa[0], c->bufs->sa[1], GROOVE_BLOCK);
+        break;
+    default:
+        fxr_process(&c->mix.rev, c->bufs->sb[0], c->bufs->sb[1], GROOVE_BLOCK);
+        break;
+    }
+}
+static volatile uint32_t grv_cont_dt; /* the second core's timing of the work (its job writes, the wait hands over) */
+static void cont_hog_job(uint32_t arg) { hog_run(grv_bj, grv_bjc, arg, grv_bj->hog_cap); }
+static void cont_work_job(uint32_t arg)
+{
+    uint32_t t0 = tk(grv_bj);
+    (void)arg;
+    cont_work(grv_bj, grv_bjc);
+    grv_cont_dt = tk(grv_bj) - t0;
+}
+
+static void cont_setup(bench_t *b, core_t *c)
+{
+    mix_t *m = &c->mix;
+    uint32_t i, t, t0, t1;
+    const fxset_t *s = INS_MAX[FX_TAPE];
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        bench_track(c, t, ENG_VA, 0);
+    if (b->it.id == BW_VOICES)
+        for (t = 0; t < 4u; t++)
+            vpool_note_on(&c->vp, t, t, 60, 100, 0);
+    if (b->it.id == BW_MASTER) {
+        fxm_reset(&m->mst);
+        for (i = 0; i < MST_N; i++)
+            fxm_set(&m->mst, i, (float)FXM_PARAMS[i].def);
+        fxi_type(&m->mst.ins[0], FX_SAMPLER);
+        fxi_type(&m->mst.ins[1], FX_NONE);
+    }
+    if (b->it.id == BW_REVERB) {
+        fxr_reset(&m->rev);
+        for (i = 0; i < REV_N; i++)
+            fxr_set(&m->rev, i, (float)FXR_PARAMS[i].def);
+    }
+    fxi_type(&m->ins[HOG_SLOT][1], FX_TAPE);
+    for (i = 0; i < 7u && s[i].i >= 0; i++)
+        fxi_set(&m->ins[HOG_SLOT][1], (uint32_t)s[i].i, (float)s[i].v);
+    noise(b, c->bufs->trk[HOG_SLOT], GROOVE_BLOCK);
+    noise(b, c->bufs->rt[HOG_SLOT], GROOVE_BLOCK);
+    noise(b, hog_mem(c), HOG_FLOATS);
+    hog_pass(c);                      /* (warm) */
+    t0 = tk(b);
+    hog_pass(c);
+    hog_pass(c);
+    t1 = tk(b);
+    b->hog_it = (t1 - t0) / 2u + 1u;
+    b->hog_cap = BENCH_HOG_US2 * 24u * 5u / 4u / b->hog_it + 1u;   /* (the second core's time at the first's pace,
+                                                                     * +25 %: bounded if its clock read failed) */
+}
+
+/* a contention block: even blocks the work alone, odd ones beside the other core's hog; 1 when it has its samples */
+static int cont_step(bench_t *b, core_t *c, uint32_t n)
+{
+    int busy = b->blk & 1u, ok = 1;
+    uint32_t dt = 0, t0;
+    if (!b->c2on)
+        return 1;
+    noise(b, c->bufs->sa[0], n), noise(b, c->bufs->sa[1], n);
+    noise(b, c->bufs->sb[0], n), noise(b, c->bufs->sb[1], n);
+    noise(b, c->bufs->trk[HOG_SLOT], n);
+    bus_ready(b, c, n);
+    grv_bj = b, grv_bjc = c;
+    if (!b->it.var) {                 /* the work here, the hog (when busy) the job */
+        if (busy && !b->hk.cpu2_run(cont_hog_job, BENCH_HOG_US2))
+            ok = 0;
+        t0 = tk(b);
+        cont_work(b, c);
+        dt = tk(b) - t0;
+        if (busy && ok && b->hk.cpu2_wait() != 0)
+            ok = 0;
+    } else {                          /* the work the job, the hog (when busy) here */
+        grv_cont_dt = 0;
+        if (!b->hk.cpu2_run(cont_work_job, 0))
+            ok = 0;
+        else {
+            if (busy)
+                hog_run(b, c, BENCH_HOG_US1, BENCH_HOG_US1 * 48u / b->hog_it + 1u);
+            ok = b->hk.cpu2_wait() == 0;
+            dt = grv_cont_dt;
+        }
+    }
+    if (!ok) {                        /* refused or dropped: no more of these */
+        b->c2on = 0;
+        b->k1 = b->k2 = 0;
+        return 1;
+    }
+    b->blk++;
+    if (b->blk > BENCH_WARM) {
+        if (busy && b->k2 < BENCH_CONT_SAMPLES)
+            b->s2[b->k2++] = (float)dt;
+        else if (!busy && b->k1 < BENCH_CONT_SAMPLES)
+            b->s1[b->k1++] = (float)dt;
+    }
+    return b->k1 >= BENCH_CONT_SAMPLES && b->k2 >= BENCH_CONT_SAMPLES;
+}
+
 static void setup(bench_t *b, core_t *c)
 {
     project_t *P = c->prj;
@@ -619,6 +791,10 @@ static void setup(bench_t *b, core_t *c)
     b->max1 = 0;
     fresh_pool(b, c);
     b->povh = it->kind == BK_STAGE || it->kind == BK_MIXST ? prof_ovh(b) : 0.0f;
+    if (it->kind == BK_CONT) {
+        cont_setup(b, c);
+        return;
+    }
     switch (it->kind == BK_STAGE ? (uint32_t)BK_ENG : it->kind == BK_MIXST ? (uint32_t)BK_MIX : it->kind) {
     case BK_MICRO:
         micro_ready(b, c);
@@ -752,6 +928,8 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     uint32_t t0 = 0, t1 = 0, nv = 0;
     int timed = b->blk >= BENCH_WARM, on2 = 0;
     float spp = seq_spp(&c->seq);
+    if (it->kind == BK_CONT)
+        return cont_step(b, c, n);
     switch (it->kind) {
     case BK_POOL:
     case BK_ENG:
@@ -786,7 +964,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         break;
     case BK_MICRO:
         t0 = tk(b);
-        micro(it->id, B->trk[0], B->trk[1], (int16_t *)(void *)B->trk[2], WT_DATA, (float *)c->fxmem);
+        micro(it->id, B->trk[0], B->trk[1], (int16_t *)(void *)B->trk[2], WT_DATA, (float *)c->fxmem, b->hk.ticks);
         t1 = tk(b);
         break;
     case BK_C2JOB:
@@ -910,7 +1088,7 @@ static void finish_item(bench_t *b, core_t *c)
     const bench_item_t *it = &b->it;
     o->kind = it->kind, o->id = it->id, o->var = it->var, o->rate = it->rate, o->voices = it->voices;
     o->flags = (uint8_t)((it->kind == BK_INS && it->voices ? BR_STEREO : 0u) | (it->var ? BR_MAX : 0u));
-    if (it->kind == BK_ENG)
+    if (it->kind == BK_ENG || it->kind == BK_CONT)
         o->flags &= (uint8_t)~BR_MAX;
     o->n = b->k1;
     o->pm = median(b->s1, b->k1) * (1.0f / BENCH_TICKS_PM);

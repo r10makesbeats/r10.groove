@@ -1,9 +1,15 @@
-# Flashing r10.groove 0.2.5 (macOS)
+# Flashing r10.groove 0.2.6 (macOS)
 
-The package is `dist/r10.groove-0.2.5.fwsc` (772,455 bytes; SHA-256
-`f70481b42dd2aa5fba0ba94f23fd8914ad1a482abdc2f7fe1b639a5d1b51ad83`). Build it again with
-`./build.sh --release 0.2.5` and copy `app/build/r10.groove-0.2.5.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000205` after the install.
+The package is `dist/r10.groove-0.2.6.fwsc` (772,455 bytes; SHA-256
+`279045679b1c8453ec4b4c1368e89b276591685fc027927a35f35059e01b4d26`). Build it again with
+`./build.sh --release 0.2.6` and copy `app/build/r10.groove-0.2.6.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000206` after the install.
+
+0.2.6 is 0.2.5 measuring itself: CPU MODE is back to **LOW LAT** by default (0.2.5's POWER gave no gain on the FM-1;
+an FM-1 left on POWER comes back on LOW LAT once, and POWER chosen again on GLO CLICK K4 stays), the telemetry carries
+the render's stage profile while playing (each stage of each core, average and worst block per quarter second, the
+underruns: `tools/device_telemetry.sh --prof`), and the bench adds the cores' contention rows (`cont`: work timed alone
+and beside a hog on the other core) and a clock read (`micro TICK`). Projects, kits and settings carry over.
 
 0.2.5 is 0.2.4 with **CPU MODE** (GLO's CLICK bank, K4): POWER, the default, runs the sends and the whole master chain
 a block late on the second core (everything heard 5.8 ms later; the click and MIDI out 5.8 ms ahead of it), which

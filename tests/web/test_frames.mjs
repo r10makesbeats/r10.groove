@@ -93,6 +93,10 @@ const t2 = F.parseTelemetry(F.classify(F.rgFrame(F.RG_TELEMETRY, ...tb2)).body);
 eq("telemetry v2", [t2.voices.length, t2.voices[11], t2.engines[10], t2.out, t2.sends, t2.sheds, t2.bench],
    [12, 4, 15, 6, [7, 8], 36, 42]);
 eq("telemetry v2 short", F.parseTelemetry(tb2.slice(0, 54)), null);
+// version 3 (0.2.6): version 2's bytes, then the stage profile (not the page's): read as version 2
+const t3 = F.parseTelemetry(F.classify(F.rgFrame(F.RG_TELEMETRY, 3, ...tb2.slice(1), 5, 43, 0, 2, 0, 19,
+                                                  ...Array(76).fill(1))).body);
+eq("telemetry v3", [t3.voices.length, t3.voices[11], t3.sheds, t3.bench], [12, 4, 36, 42]);
 // 5. the bench's rows (app/src/core/bench.c bench_row)
 eq("bench row eng", F.parseBenchRow("eng VA m0 r44 v1 pm 33.1 c2 40.2"), { name: "eng VA m0 r44 v1", pm: 33.1, c2: 40.2 });
 eq("bench row fx", F.parseBenchRow("fx SAT typ mono pm 0.3"), { name: "fx SAT typ mono", pm: 0.3, c2: null });

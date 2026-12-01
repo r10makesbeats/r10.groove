@@ -693,8 +693,18 @@ static void dispatch(core_t *c, const seq_ev_t *e)
 
 static void render_voices(core_t *c, uint32_t from, uint32_t to)
 {
-    if (to > from && c->bufs)
+    if (to > from && c->bufs) {
+        uint32_t t = CORE_T(c);
         vpool_render(&c->vp, &c->mix.bus, from, to - from);
+        c->prof.blk[CP_VOICES] += CORE_T(c) - t;   /* (the stage profile: the dispatch is the loop's rest) */
+    }
+}
+
+static void render_grp0(core_t *c, uint32_t from, uint32_t n)   /* group 0's voices, from frame from, n frames */
+{
+    uint32_t t = CORE_T(c);
+    vpool_render_grp(&c->vp, 0, &c->mix.bus, from, n);
+    c->prof.blk[CP_VOICES] += CORE_T(c) - t;
 }
 
 /* -------------------------------------------------------------- the split --- */
@@ -740,13 +750,45 @@ static void grp_voices(core_t *c, uint32_t g)
 static core_t *grv_job_core;          /* the machine the second core's job renders (one at a time) */
 
 static void core_job(uint32_t arg)    /* the second core's job: group 1's voices, then its tracks' post hooks and
-                                       * inserts, then (POWER) the last block's tail (timed from the first core: the
-                                       * second reads no clock) */
+                                       * inserts, then (POWER) the last block's tail. Its stages on the clock (one
+                                       * register read: hk.ticks, plat_ticks24), into the profile's job words */
 {
+    core_t *c = grv_job_core;
+    uint32_t *j = c->prof.job, t0 = CORE_T(c), t1, t2, t3;
     (void)arg;
-    grp_voices(grv_job_core, 1);
-    mix_tracks(grv_job_core, 1, grv_job_core->blk_n);
-    mix_tail_job(grv_job_core);
+    j[CP_J_HAND - CP_CORE1] = t0 - c->prof.t_run;
+    grp_voices(c, 1);
+    t1 = CORE_T(c);
+    mix_tracks(c, 1, c->blk_n);
+    t2 = CORE_T(c);
+    mix_tail_job(c);
+    t3 = CORE_T(c);
+    j[CP_J_VOICES - CP_CORE1] = t1 - t0;
+    j[CP_J_TRACKS - CP_CORE1] = t2 - t1;
+    j[CP_J_TAIL - CP_CORE1] = t3 - t2;
+    j[CP_J_TOTAL - CP_CORE1] = t3 - t0;
+}
+
+/* the block's stages into the window (the worst block's each); a take hands the window over to the main loop */
+static void prof_block(core_t *c)
+{
+    core_prof_t *p = &c->prof;
+    uint32_t k;
+    for (k = 0; k < CP_N; k++) {
+        uint32_t v = k < CP_CORE1 ? p->blk[k] : p->job[k - CP_CORE1];
+        p->win.sum[k] += v;
+        if (v > p->win.max[k])
+            p->win.max[k] = v;
+    }
+    p->win.n++;
+    if (p->take) {
+        p->out = p->win;
+        for (k = 0; k < CP_N; k++)
+            p->win.sum[k] = p->win.max[k] = 0;
+        p->win.n = 0;
+        p->seq++;
+        p->take = 0;
+    }
 }
 
 /* every internal note-on's DUCK and RING keys (mix_note), before the voices and the job: the slots they write are
@@ -930,9 +972,13 @@ static void core_merge(core_t *c)     /* after both groups: one bus again, for t
  * faders, sends, the master chain */
 void core_render(core_t *c, float *l, float *r, uint32_t n)
 {
-    uint32_t got, i, pos = 0, t_run = 0, t_wait = 0;
+    uint32_t got, i, pos = 0, t_run = 0, t_wait = 0, *pb = c->prof.blk, tb = CORE_T(c), ts, tv;
     int on2 = 0;
     uint32_t t0 = PROF_T();
+    for (i = 0; i < CP_CORE1; i++)    /* (the stage profile: this block's, core.h) */
+        pb[i] = 0;
+    for (i = 0; i < CP_N - CP_CORE1; i++)
+        c->prof.job[i] = 0;
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
     c->pmode = c->cpu_mode;           /* (a change takes effect at a block's start: mix_end fades it over the block) */
@@ -942,14 +988,20 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     t0 = PROF_T();
     mix_begin(c, n);
     PROF_ADD(PF_BEGIN, t0);
+    ts = CORE_T(c);
+    pb[CP_BEGIN] = ts - tb;
     t0 = PROF_T();
     got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE);
     PROF_ADD(PF_SEQ, t0);
     t0 = PROF_T();
+    tv = CORE_T(c);
+    pb[CP_SEQ] = tv - ts;
     c->blk_n = n;
     c->blk_ev = got;
     mix_keys(c);
     c->split = (uint8_t)core_split(c);
+    ts = CORE_T(c);
+    pb[CP_SPLIT] = ts - tv;
     if (!c->split) {
         vpool_unsplit(&c->vp);
         for (i = 0; i < got; i++) {   /* the voices render up to each event's frame, then it applies */
@@ -965,11 +1017,18 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         render_voices(c, pos, n);
         c->job_ticks = c->wait_ticks = 0;
         PROF_ADD(PF_VOICES, t0);
+        tv = CORE_T(c);
+        pb[CP_DISPATCH] = tv - ts - pb[CP_VOICES];
         mix_tracks(c, 0, n);          /* every track (one core: all in group 0) */
+        pb[CP_TRACKS] = CORE_T(c) - tv;
     } else {
         grv_job_core = c;
         t_run = c->hk.ticks ? c->hk.ticks() : 0u;
+        c->prof.t_run = t_run;
         on2 = c->hk.cpu2_run(core_job, 0);
+        tv = CORE_T(c);
+        pb[CP_SPLIT] += tv - ts;      /* (the hand-over call) */
+        ts = tv;
         for (i = 0; i < got; i++) {   /* here: group 0's voices at their events, and every other event */
             const seq_ev_t *e = &c->ev[i];
             uint32_t at = (uint32_t)e->at;
@@ -985,17 +1044,21 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
             if (at > n)
                 at = n;
             if (at > pos) {
-                vpool_render_grp(&c->vp, 0, &c->mix.bus, pos, at - pos);
+                render_grp0(c, pos, at - pos);
                 pos = at;
             }
             dispatch(c, e);
         }
         if (n > pos)
-            vpool_render_grp(&c->vp, 0, &c->mix.bus, pos, n - pos);
+            render_grp0(c, pos, n - pos);
+        tv = CORE_T(c);
+        pb[CP_DISPATCH] = tv - ts - pb[CP_VOICES];
         mix_tracks(c, 0, n);          /* group 0's tracks here while the job runs group 1's */
         t_wait = c->hk.ticks ? c->hk.ticks() : 0u;
+        pb[CP_TRACKS] = t_wait - tv;
         if (on2 && c->hk.cpu2_wait() == 0) {
             uint32_t t1 = c->hk.ticks ? c->hk.ticks() : 0u;
+            pb[CP_WAIT] = t1 - t_wait;
             c->job_ticks = t1 - t_run;   /* the job's time at most (exact when this core waited for it) */
             c->wait_ticks = t1 - t_wait;
             c->jobs2++;
@@ -1008,9 +1071,16 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
                 c->bias = (int16_t)(b > CORE_BIAS_MAX ? CORE_BIAS_MAX : b < -CORE_BIAS_MAX ? -CORE_BIAS_MAX : b);
             }
         } else {                      /* it would not take the job, or dropped it (cpu2_fallback): here */
+            uint32_t t1 = CORE_T(c), t2;
+            pb[CP_WAIT] = t1 - t_wait;
+            for (i = 0; i < CP_N - CP_CORE1; i++)   /* (a dropped job's words: not the second core's) */
+                c->prof.job[i] = 0;
             c->job_ticks = c->wait_ticks = 0;
             grp_voices(c, 1);
+            t2 = CORE_T(c);
+            pb[CP_VOICES] += t2 - t1;
             mix_tracks(c, 1, n);
+            pb[CP_TRACKS] += CORE_T(c) - t2;
             c->redo2++;
         }
         core_merge(c);
@@ -1037,6 +1107,8 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
             }
         }
     }
+    pb[CP_TOTAL] = CORE_T(c) - tb;
+    prof_block(c);
 }
 
 void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing)

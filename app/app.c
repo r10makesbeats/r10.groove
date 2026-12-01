@@ -212,7 +212,32 @@ static void grv_store_refresh(void)
 #define GRV_START_FAILED (bootguard.failed != 0u)
 #endif
 
-static uint8_t grv_cores = 1;               /* the cores the render runs on (1: the second off, barred or given up) */
+static uint8_t grv_cores = 1;
+/* the render's stage profile (core.h core_prof_t): the last window taken (a quarter second), the underruns in it */
+static struct { core_prof_win_t w; uint32_t xr0, xr, win; uint8_t seq; } grv_prof;
+static void grv_prof_take(void)       /* main loop, each quarter second: the window the render handed over, the next asked */
+{
+    if (core.prof.take)
+        return;                       /* (the render has not run a block since the last ask: a hold, a load) */
+    if (core.prof.seq != grv_prof.seq) {
+        uint32_t x = plat_xruns();
+        grv_prof.w = core.prof.out;
+        grv_prof.seq = core.prof.seq;
+        grv_prof.xr = x - grv_prof.xr0;
+        grv_prof.xr0 = x;
+        grv_prof.win++;
+    }
+    core.prof.take = 1;
+}
+static uint32_t grv_prof_pm(uint32_t k, int worst)   /* a stage of the last window, per mille of a block */
+{
+    const core_prof_win_t *w = &grv_prof.w;
+    float v = worst ? (float)w->max[k] : w->n ? (float)w->sum[k] / (float)w->n : 0.0f;
+    return (uint32_t)(v * (1.0f / BENCH_TICKS_PM) + 0.5f);
+}
+typedef char grv_tel_stages[RG_TEL_STAGES == CP_N ? 1 : -1];
+/* CPU MODE as the settings hold it (store/settings.h: only a deliberate POWER, 2, is POWER; 0.2.6 defaults LOW LAT) */
+static uint8_t grv_cpu_mode(void) { return set.cpu == SETTINGS_CPU_POWER ? CORE_CPU_POWER : CORE_CPU_LOWLAT; }               /* the cores the render runs on (1: the second off, barred or given up) */
 
 static uint32_t grv_ticks(void) { return plat_ticks24(); }
 
@@ -256,7 +281,7 @@ void app_init(void)
     grv_cores = plat_cpu2_set(1) == 0 ? 2u : 1u;
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
-    core.cpu_mode = (uint8_t)(set.cpu == CORE_CPU_LOWLAT ? CORE_CPU_LOWLAT : CORE_CPU_POWER);   /* (the device's) */
+    core.cpu_mode = grv_cpu_mode();   /* (the device's) */
     core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
     r = GRV_START_FAILED ? -4 : grv_load(set.slot);
     if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): the starter project */
@@ -1062,10 +1087,12 @@ void app_frame(void)
         ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
         ui.hot = core.mix.over ? !ui.hot : 0;   /* over a core with nothing left to shed: it flashes */
         ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);   /* (steady: the edit-time warning, core.h) */
+        grv_prof_take();
     }
-    if (core.cpu_mode != set.cpu && !core.seq.tp.playing && !grv_bench.active) {   /* CPU MODE turned (GLO CLICK
-                                                                                     * K4): saved once stopped */
-        set.cpu = core.cpu_mode;
+    if (core.cpu_mode != grv_cpu_mode() && !core.seq.tp.playing && !grv_bench.active) {   /* CPU MODE turned (GLO
+                                                                                            * CLICK K4): saved once
+                                                                                            * stopped */
+        set.cpu = core.cpu_mode == CORE_CPU_POWER ? SETTINGS_CPU_POWER : SETTINGS_CPU_LOWLAT;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
     if (grv_bench.active) {              /* the bench's progress, on the screen while it runs */
@@ -1243,6 +1270,13 @@ static void grv_tel_send(uint32_t sess)
 #if FM1B_MIRROR
     t.flags |= RG_F_MIRROR;
 #endif
+    t.pwin = grv_prof.win;
+    t.pblocks = grv_prof.w.n;
+    t.pxruns = grv_prof.xr;
+    for (i = 0; i < RG_TEL_STAGES; i++) {
+        t.pavg[i] = (uint16_t)grv_prof_pm(i, 0);
+        t.pmax[i] = (uint16_t)grv_prof_pm(i, 1);
+    }
     t.bench_done = grv_bench.active ? grv_bench.item : 0u;
     t.bench_total = grv_bench.active ? grv_bench.total : 0u;
     n = rg_tel_frame(f, &t);
@@ -1551,10 +1585,16 @@ int app_expect(const char *what, int *got)
         *got = xf_dump_busy(&grv_dump);
     else if (!strcmp(what, "restoring"))     /* a restore begun and not yet committed */
         *got = grv_rx.on;
+    else if (!strcmp(what, "prof_n"))        /* the stage profile's last window (core.h CP_*): its blocks .. */
+        *got = (int)grv_prof.w.n;
+    else if (!strcmp(what, "prof_total"))    /* .. the first core's whole block, per mille, average .. */
+        *got = (int)grv_prof_pm(CP_TOTAL, 0);
+    else if (!strcmp(what, "prof_job"))      /* .. the second core's job, worst block */
+        *got = (int)grv_prof_pm(CP_J_TOTAL, 1);
     else if (!strcmp(what, "cpumode"))       /* CPU MODE (core.h CORE_CPU_*: 0 POWER, 1 LOW LAT), the render's */
         *got = core.cpu_mode;
     else if (!strcmp(what, "cpusaved"))      /* .. as the settings hold it (saved once stopped) */
-        *got = set.cpu;
+        *got = (int)grv_cpu_mode();
     else if (!strcmp(what, "layout"))        /* the settings' flash layout (store/flash_map.h FMAP_LAYOUT) */
         *got = set.layout;
     else if (!strcmp(what, "wiped"))         /* the sectors this start's layout check erased */

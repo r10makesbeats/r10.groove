@@ -12,10 +12,10 @@
  *                                              and print its peak (dBFS) and the governor's CPU estimate: each core's
  *                                              share as the FM-1 splits it (per mille of a core, average and worst
  *                                              block), the voices it shed and the blocks it found over a core, and
- *                                              the most voices sounding at once (of GROOVE_VOICES). CPU MODE POWER
- *                                              (the FM-1's default) unless --lowlat; --ratio R1,R2 sets the governor's
- *                                              correction per core (1,1; the device's telemetry shows its own), which
- *                                              the split balances by.
+ *                                              the most voices sounding at once (of GROOVE_VOICES). CPU MODE LOW LAT
+ *                                              (the FM-1's default since 0.2.6) unless --power; --ratio R1,R2 sets
+ *                                              the governor's correction per core (1,1; the device's telemetry shows
+ *                                              its own), which the split balances by.
  * The estimate is the voice / FX cost tables' (voice/cost_tables.h, calibrated on the device's bench) at the
  * governor's ratio 1 (the device corrects it by what it measures: docs/DESIGN.md § CPU budget). */
 #define _POSIX_C_SOURCE 200809L
@@ -262,12 +262,14 @@ int main(int argc, char **argv)
     if (argc >= 3 && !strcmp(argv[1], "--check")) {
         uint32_t loops = 2;
         int i;
-        core.cpu_mode = CORE_CPU_POWER;   /* (the FM-1's default) */
+        core.cpu_mode = CORE_CPU_LOWLAT;  /* (the FM-1's default since 0.2.6) */
         for (i = 3; i < argc; i++) {
             if (!strcmp(argv[i], "--loops") && i + 1 < argc)
                 loops = (uint32_t)atoi(argv[++i]);
             else if (!strcmp(argv[i], "--lowlat"))
                 core.cpu_mode = CORE_CPU_LOWLAT;
+            else if (!strcmp(argv[i], "--power"))
+                core.cpu_mode = CORE_CPU_POWER;
             else if (!strcmp(argv[i], "--ratio") && i + 1 < argc && sscanf(argv[++i], "%f,%f", &g_ratio[0], &g_ratio[1]) == 2)
                 ;
             else
@@ -278,7 +280,7 @@ int main(int argc, char **argv)
         return check(argv[2], loops ? loops : 1u);
     }
     if (argc != 2 || argv[1][0] == '-') {
-        fputs("usage: r10.groove_mkload OUTDIR\n       r10.groove_mkload --check FILE.r10g [--loops N] [--lowlat] "
+        fputs("usage: r10.groove_mkload OUTDIR\n       r10.groove_mkload --check FILE.r10g [--loops N] [--power] "
               "[--ratio R1,R2]\n", stderr);
         return 2;
     }

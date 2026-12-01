@@ -4,10 +4,11 @@ An open-source hip-hop groovebox firmware for the M-VAVE FM-1 pocket synth: 12 t
 modelled bass, keys, strings, brass, flutes and choir, synths, organ, mallets, textures and MIDI out, with p-locks,
 swing, micro-timing, ratchets, chords, arps and punch-in FX. GPL-3.0.
 
-**Status: 0.2.5.** The whole sequencer (12 tracks, 64 patterns A1-D16, p-locks, swing, conditions, ratchets, chords
+**Status: 0.2.6.** The whole sequencer (12 tracks, 64 patterns A1-D16, p-locks, swing, conditions, ratchets, chords
 and arps, live record, MIDI out and clock), 16 engines (kits of 11 or 22 sounds), 16 insert types, sends and the
 master chain, 32 punch-in FX with a step-FX lane, projects and kit presets, stems and MIDI export, the second core
-(CPU MODE POWER runs the sends and master on it, 5.8 ms later; LOW LAT for no added delay), and the CANDY-32 pages. First steps: [docs/FIRST-PLAY.md](docs/FIRST-PLAY.md).
+(CPU MODE LOW LAT by default; POWER runs the sends and master on it, 5.8 ms later), a stage profile of the render in
+the telemetry, and the CANDY-32 pages. First steps: [docs/FIRST-PLAY.md](docs/FIRST-PLAY.md).
 
 | | | |
 | --- | --- | --- |

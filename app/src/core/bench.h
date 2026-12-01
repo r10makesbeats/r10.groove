@@ -31,6 +31,11 @@
  *   mix       the whole core_render with nothing sounding (seq, pool, mix, master chain), and with one VA voice on
  *             each of the first 8 tracks (BENCH_MIX_VOICES; the others empty; one core: the split held off; the
  *             master and the send buses from rest)
+ *   cont      the cores' contention (0.2.6): a piece of work (4 VA voices; the master chain with a SAMPLER slot; the
+ *             REVERB send) timed on one core alone, and while the other core runs a hog (a TAPE insert at its dearest
+ *             on a spare track's buffer plus a stream over 8 KB of the pool, on the clock for BENCH_HOG_US), blocks
+ *             in turn; on the first core (the hog the job) and on the second (the work the job, timed inside it).
+ *             Whenever the second core runs (not only with BENCH_CORE2: the paths are the render's own)
  * Noise is the input wherever an FX needs one (made before the clock starts).
  *
  * Results: per mille of one core (a 5.8 ms block = 1000), as records the main loop takes (bench_pop) and turns into
@@ -50,11 +55,17 @@
 #define BENCH_RING 16u
 #define BENCH_TICKS_PM 139.265f       /* plat_ticks24 ticks in a thousandth of a 256-frame block (5.803 ms) */
 #define BENCH_C2_LIMIT 62000u         /* a core-1 block over this (2.6 ms): never handed to the second core */
+#define BENCH_HOG_US1 7000u           /* the contention hog on the first core (the work the job: under 8 ms) */
+#define BENCH_HOG_US2 4000u           /* .. on the second (a job: well under its 8 ms limit, also by count) */
+#define BENCH_CONT_SAMPLES 32u        /* each way (alone, beside the hog) */
+enum { BW_VOICES, BW_MASTER, BW_REVERB, BW_COUNT };   /* the contention's work (BK_CONT's id; var: 0 core 1, 1 core 2) */
 
-enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX, BK_MICRO, BK_STAGE, BK_MIXST };
+enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX, BK_MICRO, BK_STAGE, BK_MIXST,
+       BK_CONT };
 /* the chip's primitives (BK_MICRO, id): 256 of one operation in a loop, timed alone (docs/REMOTE.md § The bench) */
 enum { MI_LOOP, MI_FADD, MI_FMUL, MI_FMAC, MI_FDIV, MI_F2I, MI_I2F, MI_LD16, MI_ST16, MI_STLD, MI_POOL, MI_BSS,
-       MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_COUNT };
+       MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_TICK, MI_COUNT };
+/* (MI_TICK, 0.2.6: a read of the clock through the hook, what the stage profile pays ~30 times a block) */
 #define BENCH_STAGES 8u               /* BK_MIXST's (BK_STAGE's: 6); an item a stage, its index in rate */
 enum { BR_C2 = 1u, BR_STEREO = 2u, BR_MAX = 4u, BR_NONE = 8u };   /* pm2 holds the second core's; BR_NONE: no timing */
 #define BENCH_CORE2 1u               /* bench_start flags: time the engines on the second core too (opt-in) */
@@ -87,6 +98,8 @@ typedef struct {
     uint16_t blk, k1, k2, fresh;      /* this item's blocks, its samples on each core; fresh: set up next */
     uint8_t oneshot;                  /* the item's notes are struck again every BENCH_RESTRIKE blocks */
     uint8_t c2ok;                     /* the second core takes jobs (cleared when it drops one) */
+    uint8_t c2on;                     /* .. for the contention rows (whatever BENCH_CORE2 says) */
+    uint32_t hog_it, hog_cap;         /* the hog: one pass's ticks on the first core, its passes at most */
     uint32_t max1;                    /* the item's dearest core-1 block (ticks) */
     float base, base2;                /* the pool's empty block, the job's hand-over (ticks) */
     float s1[BENCH_SAMPLES], s2[BENCH_C2_SAMPLES];

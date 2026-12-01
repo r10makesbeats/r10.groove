@@ -796,11 +796,12 @@ static void tail_ready(mix_tail_t *s)   /* the tail's buses ready to add into (z
 
 /* a block's tail (core/mix.h) on s's buffers, in place: the send punch-ins on the MASTER, the send buses into the sum,
  * the master's punch-ins, slots, EQ, glue COMP, LIMITER and meter. Its core owns the send and master FX meanwhile (and
- * the punch-ins when the MASTER is their target). Its cost, per mille (kept: the split's next weight) */
-static uint32_t tail_run(core_t *c, mix_tail_t *s)
+ * the punch-ins when the MASTER is their target). Its cost, per mille (kept: the split's next weight). st: the stage
+ * profile's sends, punch-ins and master words to add its ticks to (core.h CP_SENDS..; NULL: timed whole outside) */
+static uint32_t tail_run(core_t *c, mix_tail_t *s, uint32_t *st)
 {
     mix_t *m = &c->mix;
-    uint32_t n = s->n, k, j, fm = 0, t0 = PROF_T();
+    uint32_t n = s->n, k, j, fm = 0, t0 = PROF_T(), c0 = st ? CORE_T(c) : 0u, c1;
     float *l = s->l, *r = s->r;
     if (!s->tgt)                      /* the MASTER's send punch-ins: their work from where its last tail left them */
         fxp_sends(&m->pin, n, s->spp, &s->ps);
@@ -848,12 +849,20 @@ static uint32_t tail_run(core_t *c, mix_tail_t *s)
     }
     PROF_ADD(PF_SENDS, t0);
     t0 = PROF_T();
+    c1 = st ? CORE_T(c) : 0u;
+    if (st)
+        st[0] += c1 - c0;
+    c0 = c1;
     /* the master: the punch-ins (target MASTER), then its slots, EQ, glue COMP, LIMITER */
     if (!m->no_master) {              /* (the export's stems: the sum before the master chain; never on the FM-1) */
         if (!s->tgt && s->pin_live) {
             pin_run(m, s->pev, &s->npev, l, r, n, s->spp,
                     s->play && s->spp > 0.0f && s->gpos >= 0.0f ? s->gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
+            c1 = st ? CORE_T(c) : 0u;
+            if (st)
+                st[1] += c1 - c0;
+            c0 = c1;
         }
         for (k = 0; k < 2u; k++) {
             fxi_t *f = &m->mst.ins[k];
@@ -866,6 +875,8 @@ static uint32_t tail_run(core_t *c, mix_tail_t *s)
         if (m->mst.ran)               /* (skipped at rest: the sum was silent, and so is its output) */
             m->out_peak = fm_maxf(m->out_peak, fm_maxf(peak1(l, n), peak1(r, n)));
         PROF_ADD(PF_MASTER, t0);
+        if (st)
+            st[2] += CORE_T(c) - c0;
     }
     s->npev = 0;
     m->tail_pm = (uint16_t)(fm > 65535u ? 65535u : fm);
@@ -878,7 +889,7 @@ void mix_tail_job(core_t *c)
     uint32_t fm;
     if (!m->buf || m->tl.state != MIX_ST_PEND)
         return;
-    fm = tail_run(c, &m->tl);
+    fm = tail_run(c, &m->tl, 0);
     m->tail_c2 = (uint16_t)(fm > 65535u ? 65535u : fm);
     m->tl.state = MIX_ST_READY;
 }
@@ -897,21 +908,24 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                                        * the job): here, first (before this block's faders move the punch-ins). The
                                        * split's estimate keeps it the second core's, as it does its group's voices
                                        * redone here (a refusal or a drop is a block's, then one core for good) */
-        uint32_t x = tail_run(c, s);
+        uint32_t tt = CORE_T(c), x = tail_run(c, s, 0);
+        c->prof.blk[CP_TAIL1] += CORE_T(c) - tt;
         if (c->split)
             t2 += x;
         else
             t1 += x;
         s->state = MIX_ST_READY;
     }
+    t0 = CORE_T(c);
     fm = mix_sum(c, l, r, n);
+    c->prof.blk[CP_FADERS] += CORE_T(c) - t0;
     if (pipe && s->state == MIX_ST_READY) {   /* POWER: this block's tail is the next job's; out: the last one's */
         tail_take(c, l, r, n, 1);
         s->state = MIX_ST_PEND;
     } else {
         uint32_t was = s->state;
         tail_take(c, l, r, n, 0);     /* this block's tail now, here */
-        t1 += tail_run(c, s);
+        t1 += tail_run(c, s, &c->prof.blk[CP_SENDS]);
         s->state = MIX_ST_EMPTY;
         if (pipe) {                   /* into POWER (LOW LAT a block ago, or a fresh start): this block's output
                                        * plays twice, fading out now and in next block (no step, a block's dip) */
@@ -932,9 +946,11 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             }
         }
     }
-    t0 = PROF_T();
+    i = CORE_T(c);
     if (!m->no_master)
         click_run(m, l, r, n);        /* the metronome: on the output, after the master chain and its meter */
+    c->prof.blk[CP_CLICK] += CORE_T(c) - i;
+    t0 = PROF_T();
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;
      * with none left to shed, the meter flashes (docs/DESIGN.md § CPU budget) */
     m->fx1_pm = (uint16_t)(fm > 65535u ? 65535u : fm);   /* (the first core's own before the tail: the split's) */

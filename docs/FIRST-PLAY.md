@@ -126,11 +126,11 @@ Chords, the arp and recording follow the note you hear.
   ALWAYS, and its LEVEL. The first beat of each bar is higher. It goes straight to the output: not into the FX, the
   pattern or MIDI out. With CLICK OFF the count-in is silent (the screen still counts).
 - **CPU MODE** (GLO's CLICK bank, K4; the FM-1's own setting, kept for every project and across power-offs, saved
-  when you stop): **POWER** (the default) hands the sends and the whole master chain to the second core and plays
-  everything 5.8 ms (one block) later: more room for voices and FX before the CPU meter flashes. **LOW LAT** plays
-  with no added delay (as 0.2.4 did) for tight live playing, with less room. Turning it while playing fades over one
-  block. In POWER the click, MIDI out and MIDI clock run 5.8 ms ahead of the sound you hear; exports never have the
-  delay.
+  when you stop): **LOW LAT** (the default since 0.2.6) plays with no added delay. **POWER** hands the sends and the
+  whole master chain to the second core and plays everything 5.8 ms (one block) later; on the FM-1 it did not give
+  more room (0.2.5's test), so it stays an experiment. Turning it while playing fades over one block. In POWER the
+  click, MIDI out and MIDI clock run 5.8 ms ahead of the sound you hear; exports never have the delay. An FM-1 that
+  ran 0.2.5 on POWER comes back on LOW LAT once; choose POWER again and it stays.
 - **QUANT** (GLO's REC bank) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
   1/8 or 1/4. **STRENGTH** (0-100 %, 100 at first) moves a note that share of the way to the nearest grid point.
 - **HOME + black 10 (QUANTIZE)** applies the grid and strength to the notes already on the track (every sound of a

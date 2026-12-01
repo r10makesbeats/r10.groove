@@ -9,13 +9,13 @@ void settings_defaults(settings_t *s)
     s->slot = 0;
     s->level = 80;
     s->layout = 0;
-    s->cpu = 0;                      /* POWER */
+    s->cpu = SETTINGS_CPU_LOWLAT;
 }
 
 int settings_valid(const settings_t *s, int len)
 {
     return len == (int)sizeof *s && s->magic == SETTINGS_MAGIC && s->slot < SETTINGS_OLD_SLOTS && s->level <= 100u
-           && s->cpu <= 1u;
+           && s->cpu <= SETTINGS_CPU_POWER;
 }
 
 int settings_layout(settings_t *s, jstore_t *prj, int *erased)

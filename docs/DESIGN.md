@@ -58,6 +58,9 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.6 (the stage profile, § CPU budget)**, measured by `./build.sh --release 0.2.6`: image 654,804 B; SRAM **453,900 B
+of 475,136 used, 21,236 B free** (13,044 above the 8 KB spare): .data + .bss 94,660 B (+196: `core_prof_t`).
+
 **0.2.5 (CPU MODE, § Render)**, measured by `./build.sh --release 0.2.5`: image 650,788 B; SRAM **453,224 B of 475,136
 used, 21,912 B free** (13,720 above the 8 KB spare): .data + .bss 94,464 B (+8,192: `mix_bufs_t.st`, POWER's stash of
 a block's sum, send buses and master DUCK keys; the rest the tail's block in `mix_t`).
@@ -860,6 +863,26 @@ balancer weighs each core at its ratio, so `r10.groove_mkload --check` (CPU MODE
 the averages staying balanced (ratio 1: LOFI's worst block 99.9 -> 84.7 % on core 1, 8 -> 0 voices shed; SOUL 34 -> 9
 shed; at 1.75 / 1.2: DENSE BEAT 3,193 -> 1,475 blocks over, LOFI 1,515 -> 1,374, SOUL 3,574 -> 2,986). The device's
 reading is the test: core 1's ratio should come down towards core 2's.
+
+**The device's answer (0.2.5, `build/telemetry_0.2.5_songs.txt`): no gain.** POWER moved the tail to core 2, and core 2
+rose 30-40 points (its correction 1.2 -> 2.1-2.5) while core 1 fell only about 5: LOFI B still underran on about half
+the blocks (core 1 105-127 %), TRAP unchanged (70-95 / 50-85 %), and nothing better to the ear. So the per-item bench
+(one core, nothing beside it) does not explain the two cores in play. Three readings fit: the cores slow each other
+when both run (the shared code cache, the flash, the SRAM bus: in 0.2.4 the tail ran alone); the costs are 1.5-2x
+the estimate in ways one item at a time cannot show; or serial work nobody modelled (the sequencer, the events, the
+dispatch, `mix_begin`, the faders, the job's hand-over). 0.2.6 measures instead of guessing, and goes back to LOW LAT
+as the default (POWER stays on GLO CLICK K4):
+
+- **The stage profile in play** (`core.h` `core_prof_t`; docs/REMOTE.md § Telemetry, version 3): every block, the
+  first core's begin, seq, split, dispatch, voices, tracks, wait, faders, sends, punch-ins, master, click, a stashed
+  tail run inline, and the whole block; the second core's hand-over latency, voices, tracks, tail and its whole job;
+  on the clock (`plat_ticks24`, read by both cores), summed and their worst block per quarter-second window, with the
+  window's underruns. `tools/device_telemetry.sh --prof` prints it each second. Its cost: 30-60 clock reads a block
+  (2 a voice chunk, about 20 fixed), each a call through the hook to a register read (the bench's `micro TICK`
+  prices it): about 0.1 % of a block, on all the time.
+- **The contention rows** (docs/REMOTE.md § The bench, `cont`): 4 VA voices, the master chain with a SAMPLER, the
+  REVERB, each on core 1 and on core 2, alone and beside a hog on the other core (a TAPE insert at its dearest and a
+  stream through the pool): the factor says whether two busy cores cost more than the sum of one each.
 
 ## Per-track voice chain
 
@@ -1840,7 +1863,8 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
 35-45 points over core 2 in every pattern (LOFI pattern B 110-127 % with underruns on half the blocks, core 2 65-90 %):
 step 4 ran on the first core after the wait, with the second idle, and the tail (the sends, a DELAY about 30 per
 mille, a REVERB 47, the master's punch-ins, its two slots (a SAMPLER 67 stereo), EQ, COMP, LIMITER) was 25-40 % of a
-core. POWER (the default) runs the tail one block late on the second core:
+core. POWER runs the tail one block late on the second core (the default in 0.2.5 only: on the device it gained
+nothing, § CPU budget, so 0.2.6 defaults to LOW LAT and keeps POWER selectable):
 
 - The tail is a `mix_tail_t`: one block's sum, its send buses, its timing (frames per step, the grid's place, playing,
   SWING: for the punch-ins, the master slots' clocks, the DELAY's sync), the step FX's engages when the MASTER is
@@ -1871,7 +1895,8 @@ core. POWER (the default) runs the tail one block late on the second core:
 - A turn of CPU MODE takes effect at the next block (`core_render` reads it once: `pmode`). Into POWER: that block's
   tail runs at once, its output fading out, and plays again next block fading in (a block's dip, no step). Into LOW
   LAT: the stashed tail runs, and its output crossfades into this block's over the block. The setting is the
-  device's (`settings_t.cpu`, the record's old reserved byte: a record from before reads POWER), saved once stopped.
+  device's (`settings_t.cpu`, the record's old reserved byte), saved once stopped: 0.2.6 reads its 0 (a record from
+  before 0.2.5, or 0.2.5's POWER) as LOW LAT and writes a deliberate POWER as 2, so a choice of POWER sticks.
 - What moves 5.8 ms later in POWER: everything heard. What does not: MIDI out (notes, CCs, the clock), the click,
   the screen and the LEDs, which now lead the audio by a block; a punch-in or a knob on the master or the sends acts
   on the block being heard (it reaches the tail that plays next). The export (`tools/render.c`) and the unit
