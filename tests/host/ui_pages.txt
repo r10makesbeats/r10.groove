@@ -93,12 +93,12 @@ shot punch.png
 key w0 up
 release FX
 wait 100
-# SEL + PRESETS: browse (the header shows the preset, a message says it)
+# SEL + PRESETS on a melodic track: NO PRESETS, KITS ONLY (the sound presets went on 2026-12-01)
 press SEL
 spin PRESET 1
 release SEL
 wait 100
-expect preset 0
+expect preset -1
 shot browse.png
 # SAVE while playing: STOP FIRST (a warning)
 tap SAVE
@@ -116,7 +116,9 @@ shot project.png
 tap ENV
 wait 50
 expect mode 0
-# SEL + SAVE: the preset name editor, the letter under the cursor changed
+# SEL + SAVE on track 1 (KIT): the kit name editor, the letter under the cursor changed; back to track 3
+spin ALGO -2
+expect track 0
 press SEL
 tap SAVE
 release SEL
@@ -127,6 +129,8 @@ expect mode 2
 shot name.png
 tap ENV
 expect mode 0
+spin ALGO 2
+expect track 2
 expect cv_cuts 0
 # GLO's live record banks (last, so the shots above keep their times): REC (the grid on 16 steps, the strength, the
 # count-in), CLICK (a bar's beats, the level)
@@ -145,7 +149,7 @@ shot glo_lofi.png
 spin K1 3
 spin K2 2
 spin K3 1
-wait 100
+wait 120
 expect pick 0
 shot glo_lofi_grit.png
 # the ENGINE choice (GLO's TRACK bank, track 7): the grouped picklist, then each new engine's SEL page (after the

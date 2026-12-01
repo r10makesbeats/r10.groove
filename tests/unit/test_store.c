@@ -12,12 +12,14 @@
 #include "store/projfile.h"
 #include "store/flash_map.h"
 #include "store/settings.h"
+#include "store/preset.h"
+#include "engines/engine.h"
 #include "core/xfer.h"
 #include "core/remote.h"
 #include "voice/chain.h"
 
 #define FL_BASE FMAP_PRJ_BASE
-#define FL_END FMAP_PRE_END
+#define FL_END FMAP_KIT_END
 static uint8_t FL[FL_END - FL_BASE];
 static uint32_t fl_erases, fl_writes;
 static int fl_fail_at = -1;           /* the write (counting from 0) that fails, as at a power cut; -1 none */
@@ -626,8 +628,75 @@ static void test_xfer(void)
     }
 }
 
+/* 2026-12-01: the sound presets went; the KIT's user bank moves from 0.2.2's preset store (its slot 0, in any of the
+ * 16 regions) into the kit store at the top of XDATA1, once, its newest copy: a power cut on the way leaves it to move
+ * at the next start, the old area is never written, a kit store that has its copy is never overwritten from it */
+static void test_kit_migrate(void)
+{
+    static preset_bank_t bank, tmp;
+    static uint8_t snap[FMAP_PRE_END - FMAP_PRE_BASE];
+    const preset_bank_t *got;
+    jstore_t old, kit;
+    uint8_t a[4] = {1, 2, 3, 4};
+    uint32_t k, i;
+    CHECK(FMAP_KIT_BASE == 0xFA000u && FMAP_KIT_END == 0xFC000u && FMAP_KIT_BASE >= FMAP_PRE_END);
+    CHECK(FMAP_KIT_SLOTS == 1u && FMAP_FREE_LO == 0xE5000u && FMAP_FREE_HI - FMAP_FREE_LO == 21u * 0x1000u);
+    memset(&FL[FMAP_PRE_BASE - FL_BASE], 0xFF, FMAP_KIT_END - FMAP_PRE_BASE);
+    /* 0.2.2: the kit bank (region 0), sound banks (1..4), the kit bank again, newer (region 5) */
+    jstore_init(&old, &FLASH, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION, FMAP_PRE_ROOM - JSTORE_HEAD,
+                FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+    jstore_scan(&old);
+    preset_bank_init(&bank, ENG_KIT);
+    memcpy(bank.u.kit[2].name, "OLD KIT", 7);
+    bank.u.kit[2].p[0][1] = 77;
+    CHECK(jstore_save(&old, 0, &bank, sizeof bank) == 0);
+    for (k = 1; k < 5u; k++)
+        CHECK(jstore_save(&old, k, a, sizeof a) == 0);
+    bank.u.kit[2].name[0] = 'N';
+    CHECK(jstore_save(&old, 0, &bank, sizeof bank) == 0);
+    memcpy(snap, &FL[FMAP_PRE_BASE - FL_BASE], sizeof snap);
+    /* this firmware's first start: a cut in the move's first write, then the move */
+    jstore_init(&kit, &FLASH, FMAP_KIT_MAGIC, FMAP_KIT_BASE, FMAP_KIT_REGION, FMAP_PRE_ROOM - JSTORE_HEAD,
+                FMAP_KIT_REGIONS, FMAP_KIT_SLOTS);
+    jstore_scan(&kit);
+    jstore_scan(&old);
+    fl_fail_at = 0;
+    CHECK(preset_migrate(&kit, &old, &tmp) == -2);
+    fl_fail_at = -1;
+    jstore_scan(&kit);
+    CHECK(jstore_size(&kit, 0) < 0 && !memcmp(snap, &FL[FMAP_PRE_BASE - FL_BASE], sizeof snap));
+    CHECK(preset_migrate(&kit, &old, &tmp) == 1);
+    jstore_scan(&kit);
+    got = (const preset_bank_t *)(const void *)jstore_data(&kit, 0);
+    CHECK(got && jstore_size(&kit, 0) == (int)sizeof bank && preset_bank_valid(got, ENG_KIT));
+    CHECK(got && !memcmp(got, &bank, sizeof bank) && !strcmp(preset_user_name(got, ENG_KIT, 2), "NLD KIT"));
+    CHECK(!memcmp(snap, &FL[FMAP_PRE_BASE - FL_BASE], sizeof snap));   /* (the old area untouched) */
+    /* once: the next start finds its copy; a kit saved since stays */
+    bank.u.kit[2].p[0][1] = 12;
+    CHECK(jstore_save(&kit, 0, &bank, sizeof bank) == 0);
+    CHECK(preset_migrate(&kit, &old, &tmp) == 0);
+    got = (const preset_bank_t *)(const void *)jstore_data(&kit, 0);
+    CHECK(got && got->u.kit[2].p[0][1] == 12);
+    /* the kit sectors keep bytes 0xF00.. erased (the update loader's record mark) */
+    for (k = 0, i = 0; k < FMAP_KIT_REGIONS; k++) {
+        uint32_t j;
+        for (j = 0xF00u; j < 0x1000u; j++)
+            i |= FL[FMAP_KIT_BASE - FL_BASE + k * 0x1000u + j] ^ 0xFFu;
+    }
+    CHECK(i == 0u);
+    /* nothing to move: no 0.2.2 kit bank (a unit that never saved one), or a bank that does not check */
+    memset(&FL[FMAP_PRE_BASE - FL_BASE], 0xFF, FMAP_KIT_END - FMAP_PRE_BASE);
+    jstore_scan(&kit);
+    jstore_scan(&old);
+    CHECK(preset_migrate(&kit, &old, &tmp) == 0 && jstore_size(&kit, 0) < 0);
+    bank.engine = ENG_VA;
+    CHECK(jstore_save(&old, 0, &bank, sizeof bank) == 0);
+    CHECK(preset_migrate(&kit, &old, &tmp) == 0 && jstore_size(&kit, 0) < 0);
+}
+
 void test_store(void)
 {
+    test_kit_migrate();
     test_xfer();
     test_jstore_tx();
     test_layout();

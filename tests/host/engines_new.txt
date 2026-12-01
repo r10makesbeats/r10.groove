@@ -1,7 +1,7 @@
 # The slice-2 and slice-3 engines (SUB, ORGAN, MALLETS, ENSEMBLE; WAVETABLE, FLUTE, CHOIR, TEXTURE) on track 4: each chosen on GLO > TRACK > ENGINE, a 4-step
-# pattern with p-locks on two steps and LFO 1 on an engine parameter, played while its factory presets are browsed
-# (each turn loads one, the notes keep coming): it sounds, nothing runs away, the estimate stays in budget, and the
-# voices end after the stop. Each engine change remaps the locks by name (docs/DESIGN.md § Per-track voice chain): the
+# pattern with p-locks on two steps and LFO 1 on an engine parameter, played at its registered defaults (the sound
+# presets went on 2026-12-01): it sounds, nothing runs away, the estimate stays in budget, and the voices end after
+# the stop. Each engine change remaps the locks by name (docs/DESIGN.md § Per-track voice chain): the
 # last engine's OCT lock moves to the new engine's OCT (step 5 keeps 2 on ORGAN, MALLETS, ENSEMBLE, WAVETABLE; FLUTE
 # and CHOIR lock OCT again: 1), BREATH moves FLUTE -> CHOIR (step 9: 2), every other old lock goes
 wait 600
@@ -59,17 +59,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot sub.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -106,17 +97,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot organ.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -153,17 +135,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot mallets.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -200,17 +173,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot ensemble.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -247,17 +211,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot wavetable.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -294,17 +249,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot flute.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -341,17 +287,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot choir.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600
@@ -388,17 +325,8 @@ wait 40
 peakreset
 tap PLAY
 wait 1200
-press SEL
-spin PRESET 1
-wait 400
-spin PRESET 1
-wait 400
-spin PRESET 3
-wait 400
-spin PRESET 2
-wait 400
+wait 1600
 shot texture.png
-release SEL
 wait 600
 expect playing 1
 expect cpu_total <600

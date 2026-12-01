@@ -553,6 +553,9 @@ static void state_clear(fxi_t *f)
         ST(f)->vs.rng = 0x7F4A7C15u;
     if (f->type == FX_PHASER || f->type == FX_GATE || f->type == FX_RING)
         ST(f)->gt.clk.sw = 50u, ST(f)->gt.clk.note = 48u;   /* (the common first member) */
+    f->sleep = 0;                     /* (a new type or a reset: awake, its silences counted again) */
+    f->ran = 1;
+    f->qin = f->quiet = 0;
 }
 
 static void recompute(fxi_t *f, int first);
@@ -1213,12 +1216,12 @@ FXI_INL void crush_core(crush_t *a, float *l, float *r, uint32_t n, const int st
  * (both at control rate, every 32 frames, the head moving straight between); the dry of MIX comes off the same
  * line at the centre (no comb); SAT mixed in; AGE band-limits; HISS. Mono: the line's left half. */
 #define TAPE_LEN 128u
-FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st)
+FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st, float ng)
 {
     float aw = 50.0f * a->wow, af = 5.0f * a->flut, fw = (0.45f + 0.9f * a->wow) * 32.0f / SR;
     float ff = 6.5f * 32.0f / SR, g = 1.0f + 9.0f * a->sat, gc = fm_rsqrtf(g), sat = a->sat, mix = a->mix;
     float clp = fxu_lpc(20000.0f * fm_exp2f(-3.0f * a->age), SR), chp = fxu_lpc(5.0f + 115.0f * a->age * a->age, SR);
-    float hiss = a->hiss * 0.022f, d0 = a->d, dd = a->dd, hh = a->hh;
+    float hiss = a->hiss * 0.022f * ng, d0 = a->d, dd = a->dd, hh = a->hh;   /* (ng: the idle fade, fx.h) */
     float p0 = a->lp1[0], p1 = a->lp1[1], q0 = a->lp2[0], q1 = a->lp2[1], h0 = a->hp[0], h1 = a->hp[1];
     float su0 = a->su[0], su1 = a->su[1], sv0 = a->sv[0], sv1 = a->sv[1];
     uint32_t i, rng = a->rng;
@@ -1313,10 +1316,12 @@ static uint32_t vin_gap(uint32_t *rng, float p)
     g = -fm_logf(u) / p;
     return g > 1e9f ? 1000000000u : 1u + (uint32_t)(int32_t)g;
 }
-FXI_INL void vinyl_core(vinyl_t *a, float *l, float *r, uint32_t n, const int st)
+FXI_INL void vinyl_core(vinyl_t *a, float *l, float *r, uint32_t n, const int st, float ng)
 {
     float clp = fxu_lpc(20000.0f * fm_exp2f(-2.85f * a->wear), SR), chp = fxu_lpc(10.0f + 170.0f * a->wear, SR);
-    float crb = fxu_lpc(28.0f, SR / 32.0f), rum = a->rum * 0.55f, hiss = a->hiss * 0.02f, nar = 1.0f - 0.5f * a->wear;
+    float crb = fxu_lpc(28.0f, SR / 32.0f), rum = a->rum * 0.55f * ng, hiss = a->hiss * 0.02f * ng;   /* (ng: the
+                                                                                                    * idle fade) */
+    float nar = 1.0f - 0.5f * a->wear;
     float rb = a->rb, rbd = a->rbd, pst = a->pst, plp = a->plp, pc = a->pc;
     float hp[2], q1[2], q2[2], cs[2], cp[2];  /* (locals: the output's stores could alias the state) */
     uint32_t i, c, rng = a->rng, cg[2], ca[2], pg = a->pg;
@@ -1358,9 +1363,9 @@ FXI_INL void vinyl_core(vinyl_t *a, float *l, float *r, uint32_t n, const int st
                 cp[c] = cs[c];
                 if (--ca[c] == 0u)
                     cs[c] = cp[c] = 0.0f;
-                x += cr;
+                x += cr * ng;
             }
-            x += (c ? 0.8f : 1.0f) * pop;
+            x += (c ? 0.8f : 1.0f) * pop * ng;
             if (hiss > 0.0f)
                 x += hiss * (float)(int32_t)fxu_rng(&rng) * (1.0f / 2147483648.0f);
             hp[c] += chp * (x - hp[c]) + FXU_DN;
@@ -1745,9 +1750,9 @@ FXI_INL float bq1(const fxk_bq_t *q, float *z, float x)
     z[1] = q->b2 * x - q->a2 * y;
     return y;
 }
-static __attribute__((noinline)) void vs_core(vsamp_t *a, float *l, float *r, uint32_t n, int st, int drv)
+static __attribute__((noinline)) void vs_core(vsamp_t *a, float *l, float *r, uint32_t n, int st, int drv, float ng)
 {
-    float ph = a->ph, inc, L = a->L, iL = a->iL, gd = a->gd, gc = a->gc, dr = a->drc, nz = a->noise;
+    float ph = a->ph, inc, L = a->L, iL = a->iL, gd = a->gd, gc = a->gc, dr = a->drc, nz = a->noise * ng;
     float ddr = (a->drive - dr) / (float)n;
     float mix = a->mixc, dm = (a->mix - a->mixc) / (float)n, h0 = a->hold[0], h1 = a->hold[1];
     uint32_t i, rng = a->rng;
@@ -1904,12 +1909,113 @@ static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uin
     a->c = c * nr, a->s = s * nr, a->ph = ph, a->mixc = a->mix;
 }
 
+/* ---- idle (fx.h FXI_IDLE_FRAMES) ------------------------------------------------------------------------------ */
+/* 1: every frame of l (and r) is exactly 0 */
+static uint32_t slot_silent(const float *l, const float *r, uint32_t n, const int st)
+{
+    uint32_t i, any = 0;
+    for (i = 0; i < n; i++)
+        any |= (l[i] != 0.0f) | (st ? r[i] != 0.0f : 0);
+    return !any;
+}
+static float slot_peak(const float *l, const float *r, uint32_t n, const int st)
+{
+    float p = 0.0f;
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        p = fm_maxf(p, st ? fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i])) : fm_fabsf(l[i]));
+    return p;
+}
+/* the hidden state that silence does not show (no output of its own) settled enough to sleep on: what a wake then
+ * meets differs from a slot that never slept by an inaudible hair (COMP: under 0.01 dB of reduction left;
+ * TRANSIENT: its followers under -60 dB) */
+static int slot_settled(const fxi_t *f)
+{
+    const fxi_state_t *s = ST(f);
+    switch (f->type) {
+    case FX_COMP:
+        return s->comp.k.gs < 0.01f && s->comp.k.gs2 < 0.01f;
+    case FX_DUCK:
+        return s->duck.stage == 0u && s->duck.e < 1e-4f && s->duck.fol < 1e-4f;
+    case FX_TRANSIENT:
+        return s->tr.e1 < 1e-3f && s->tr.e2 < 1e-3f && s->tr.e3 < 1e-3f;   /* (-60 dB: the slow release's
+                                                                                * last steps only move the first 8
+                                                                                * frames of the next onset) */
+    default:
+        return 1;
+    }
+}
+/* falling asleep: that state where a long silence would have taken it (so a wake after any silence meets the same) */
+static void slot_settle(fxi_t *f)
+{
+    fxi_state_t *s = ST(f);
+    if (f->type == FX_COMP)
+        fxk_comp_reset(&s->comp.k);
+    else if (f->type == FX_DUCK)
+        s->duck.e = s->duck.fol = 0.0f;
+    else if (f->type == FX_TRANSIENT)
+        s->tr.e1 = s->tr.e2 = s->tr.e3 = 0.0f, s->tr.g = 1.0f;
+}
+/* the noise floors' gain after qin frames of silent input: held, then a straight fade to 0 */
+static float slot_noise_gain(uint32_t qin)
+{
+    if (qin <= FXI_NZ_HOLD)
+        return 1.0f;
+    if (qin >= FXI_NZ_HOLD + FXI_NZ_FADE)
+        return 0.0f;
+    return 1.0f - (float)(qin - FXI_NZ_HOLD) * (1.0f / (float)FXI_NZ_FADE);
+}
+
+/* a call's start (out of line: the per-type switch keeps its shape): 1 when there is nothing to run (NONE with nothing
+ * to fade, or asleep with silence in: the signal stays as it is, free); else the slot is awake, *in0 says the input
+ * is silent, *ng the noise floors' gain */
+static __attribute__((noinline)) int slot_enter(fxi_t *f, const float *l, const float *r, uint32_t n, int st,
+                                                uint32_t *in0, float *ng)
+{
+    if (f->type == FX_NONE && !f->rsv && f->dcl[0] == 0.0f && f->dcl[1] == 0.0f) {
+        f->ran = 0;
+        f->nhit = 0;
+        f->key = 0;
+        f->last[0] = l[n - 1u];
+        f->last[1] = st ? r[n - 1u] : l[n - 1u];
+        return 1;
+    }
+    *in0 = slot_silent(l, r, n, st);
+    if (*in0 && f->sleep && !(f->type == FX_DUCK && (f->nhit || f->key))) {
+        f->ran = 0;
+        f->nhit = 0;
+        f->key = 0;
+        f->last[0] = f->last[1] = 0.0f;
+        return 1;
+    }
+    f->sleep = 0;                     /* (awake: input, or a DUCK's key) */
+    f->ran = 1;
+    f->qin = *in0 ? (f->qin < 0x7FFFFFFFu - n ? f->qin + n : f->qin) : 0u;
+    *ng = slot_noise_gain(f->qin);
+    return 0;
+}
+/* a call's end: silent in, (nearly) silent out, settled, for FXI_IDLE_FRAMES: asleep from the next call */
+static __attribute__((noinline)) void slot_leave(fxi_t *f, const float *l, const float *r, uint32_t n, int st,
+                                                 uint32_t in0)
+{
+    if (in0 && f->dcl[0] == 0.0f && f->dcl[1] == 0.0f && slot_peak(l, r, n, st) < FXI_SILENT && slot_settled(f)) {
+        f->quiet = f->quiet < 0x7FFFFFFFu - n ? f->quiet + n : f->quiet;
+        if (f->quiet >= FXI_IDLE_FRAMES) {
+            slot_settle(f);
+            f->sleep = 1;
+        }
+    } else {
+        f->quiet = 0;
+    }
+}
+
 /* one process for 1 or 2 channels */
 FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
 {
     fxi_state_t *s = ST(f);
-    uint32_t i;
-    if (!n)
+    uint32_t i, in0 = 0;
+    float ng = 1.0f;
+    if (!n || slot_enter(f, l, r, n, st, &in0, &ng))
         return;
     if (f->dirty) {
         recompute(f, 0);
@@ -1949,10 +2055,10 @@ FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
         break;
     case FX_TAPE:
         if (f->mem)
-            tape_core(&s->tape, f->mem, l, r, n, st);
+            tape_core(&s->tape, f->mem, l, r, n, st, ng);
         break;
     case FX_VINYL:
-        vinyl_core(&s->vin, l, r, n, st);
+        vinyl_core(&s->vin, l, r, n, st, ng);
         break;
     case FX_DUCK:
         duck_core(&s->duck, f->hit, f->nhit, f->key, l, r, n, st);
@@ -1971,7 +2077,7 @@ FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
         fz_run(&s->fz, l, r, n, st);
         break;
     case FX_SAMPLER:
-        vs_core(&s->vs, l, r, n, st, s->vs.drive > 0.0f || s->vs.drc > 0.0f);
+        vs_core(&s->vs, l, r, n, st, s->vs.drive > 0.0f || s->vs.drc > 0.0f, ng);
         break;
     case FX_TRANSIENT:
         if ((s->tr.mix > 0.0f || s->tr.mixc > 0.0f) &&
@@ -2014,6 +2120,7 @@ FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
     }
     f->last[0] = l[n - 1u];
     f->last[1] = st ? r[n - 1u] : l[n - 1u];
+    slot_leave(f, l, r, n, st, in0);
 }
 
 void fxi_process(fxi_t *f, float *l, float *r, uint32_t n) { slot_run(f, l, r, n, 1); }
@@ -2035,6 +2142,8 @@ uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0]
 uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
 {
     const fxi_state_t *s = ST(f);
+    if (!f->ran)                      /* (asleep, or NONE: the last call did nothing) */
+        return 0u;
     if (f->type == FX_PHASER && !(s->ph.mix == 0.0f && s->ph.mixc == 0.0f))   /* the table's: 12 stages; the
                                                                                  * rest a third (0.2.0's bench: 6
                                                                                  * stages 0.62 x 12's) */

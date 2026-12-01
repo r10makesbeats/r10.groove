@@ -43,6 +43,32 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**Now (2026-12-01, the room for part B: 12 tracks, 64 patterns, a 22-sound kit)**, measured by `./build.sh`: image
+**641,980 B** of 737,212 (was 689,412: -47.4 KB; 95,232 B left in the app slot); one packed SRAM budget (fm1.toml
+`ram_layout = "packed"`, fm1-base `device/app_packed.ld`): **411,668 B of 475,136 used, 63,468 B free** with 8 KB kept
+spare above it (55,276 B to spend; was 40,368 free, 32,176 above the spare, on the fixed map's numbers): RAM code
+22,492 B, .data + .bss 72,832 B (was 76,448), pool 316,340 B (was 335,836). What moved:
+- `ram_layout = "packed"`: the fixed map's slack (.bss's 21.8 KB under its 96 KB, the RAM code's 10 KB under its 32
+  KB) is the one budget's now. The second core: its misreads are a unit's (fm1-base docs/SECOND-CORE.md, felucca-bsp
+  `chip/fm1_cpu1.h`: a shared-RAM word now and then read wrong under load, on some FM-1s), not an address's, and the
+  job's check word with `cpu2_fallback` covers them on either map; the packed map keeps `.ram_text` (the second
+  core's RAM loop, `.c1_text`) where it was, at the SRAM's start, and NOINIT, the stacks and the reserved top where
+  they were. fm1-base's packed map ran on an FM-1 (boots, plays, loads, saves; not with this app): a device check of
+  this build on two cores is still to do (the telemetry's cores and `plat_cpu2_bad`).
+- `PLAT_SPARE` (NOINIT's room past the reset-kept records, outside the SRAM budget, zeroed at boot as .bss): the
+  clipboard (`clip_buf`, 8 KB, from the pool) and the kit save's bank copy (`grv_pbank`, 3,612 B, from .bss; the bench
+  keeps the project's head in it): 11,804 B of the room, 2,020 B left. The screen mirror's wire buffer (`mr_wire`) is
+  fm1-base's (`device/mirror.c`): not the app's to move.
+- `APP_CANVAS_PX 240 x 120` (app.h): the biggest region the UI blits is the main box, 240 x 120 (head 24, steps 48,
+  knobs 48 rows; fm1-base's own screens draw in strips, its splash 240 x 64): 57,600 B, 11,520 B less pool. The host
+  scenarios expect `cv_cuts` 0 (no canvas cut short) and the goldens are the same.
+- `font_trim = true` (fm1.toml): each glyph stored as its lit box, the same pixels (the goldens are the same): the
+  terminus set about 61.8 KB -> 21.1 KB of flash. The sound presets' tables and code went too (§ Storage: about 6
+  KB with the rest of the change); the idle inserts (§ FX) cost 16 B a slot (`fxi_t`).
+- Not done: the main loop's stack is fm1-base's default 24,320 B (`main_stack`, packed only; `stack_check` would
+  bound what it can give back), and felucca-bsp's USB audio output ring (`uo_ring`, 8 KB .bss, `chip/usb.c`) goes only
+  with `usb_audio_out = false`.
+
 Measured by the slice-4 device build (`./build.sh`, `app/build/sizes.json`): image 237,140 B of the 581,564 B app
 slot (slice 2: 160,712); .data + .bss 45,060 B of 96 KB; pool 210,308 B of 344,064 (336 KB): 133,756 B free for
 slice 6's delay, reverb and punch-in buffers (their need: about 110-130 KB). The FX (slice 5A, rows below) take
@@ -58,7 +84,7 @@ each (the step-FX lane).
 
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
-| Canvas | 69 KB (240 x 144 x 2) | pool (fm1-base) | |
+| Canvas | 56.25 KB (240 x 120 x 2) | pool (fm1-base) | 69 KB (240 x 144) until 2026-12-01 (app.h `APP_CANVAS_PX`) |
 | Project (`project_t`): tracks, kit sounds, settings, the bank | 27.2 KB | pool | the bank is 24 KB of it |
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 18,980 B = 37.1 KB | pool | see below |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
@@ -814,7 +840,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
 
 Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE): the 16 engine ids are all taken (`ENGINE_IDS`: the
-ENGINE group is keyed per engine, the preset store has a bank for every id but MIDI's).
+ENGINE group is keyed per engine; until 2026-12-01 the preset store had a bank for every id but MIDI's).
 
 
 The slice-2 engines (2026-11-29), in detail:
@@ -1018,7 +1044,28 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   PHASER with STEREO up; GATE in PAN mode:
   copy the buffer to a right one there and run that slot and the ones after it stereo; the pan then balances).
   `fx_cost_est(type)` / `fxi_cost_pm(slot, stereo)` and `fxd_ / fxr_ / fxm_ / fxp_cost_pm` give the CPU meter each
-  one's cost (per mille of a core, the bench's figures below; 0 at a neutral setting).
+  one's cost (per mille of a core, the bench's figures below; 0 at a neutral setting, and 0 asleep).
+- Idle inserts (2026-12-01, `fx.h` FXI_IDLE_FRAMES; r10's call: "TAPE/VINYL hiss fades out after ~1.5 s of silence:
+  OK"). Until then a slot only rested when the master's two were empty, and a voiceless track ran its inserts on
+  silence forever: r10's project (master TAPE + CLIP, CLIP on the kit, CLIP + DUCK on the bass) burned 160-200 per
+  mille of a core stopped. Now every slot (track and master) counts the frames its input has been exactly silent and,
+  of those, the ones its own output stayed under -100 dBFS (`FXI_SILENT`, the send buses' line) with its hidden state
+  settled (COMP's gain reduction under 0.01 dB, DUCK's envelope idle, TRANSIENT's followers under -60 dB). After 0.5 s
+  of that it sleeps: it settles that state where a long silence would have taken it (COMP's reduction 0, DUCK's
+  envelope 0, TRANSIENT's followers 0, gain 1), and a call with silent input then leaves the silence as it is
+  (`fxi_t.ran` 0: no cost). The first frame of input wakes it in that call; a DUCK also wakes for its key (a note of
+  its source, or its source track's audio). Its lines are a few ms (CHORUS 512 B, TAPE 2.9 ms), so the output check
+  is what keeps a tail: a CHORUS's feedback, a PHASER's allpasses, SAT's DC filters ring out first (the unit test runs
+  every type against a twin that never sleeps: bit for bit the same until it sleeps, the twin under -100 dBFS while
+  it does). On waking, the types without a free-running phase (SAT, CLIP, COMP, EQ3, DJ FILTER, DUCK, FUZZ,
+  TRANSIENT) match the twin's first block exactly; the others' LFO phase (CHORUS, PHASER, GATE stopped, RING's
+  carrier, TAPE's wow), CRUSH's sample clock and the noises' draws stood still while asleep, so they differ from the
+  twin as a later start would, without a step. TAPE's HISS, VINYL's noises (crackle, pops, rumble, hiss) and SAMPLER's
+  NOISE hold for 0.75 s of silent input, then fade out straight over 0.75 s (gone at 1.5 s), come back at once with
+  the input, and the slot sleeps 0.5 s later (about 2 s). The mix skips a voiceless track whose slots all sleep (and
+  no DUCK key moves) as one with none; the master chain rests (`fxm_t.ran` 0) once both slots sleep or are NONE and
+  its own EQ, COMP and LIMITER are at rest (as before). Stopped, r10's project costs 0 FX after about 2 s (the unit
+  test `t_idle_inserts`); while playing, a silent or muted track's inserts cost nothing after 0.5 s of silence.
 - Insert slots (`fxi_t`, any type; `fxi_type` switches with a 1.5 ms declick of the step): the slot's ids are TYPE
   then 7 values (64-71, 72-79); `fx_register_params` registers each type's table in both groups, and
   `fxi_control(slot, getf, ctx, PID_INS1)` reads them live.
@@ -1282,8 +1329,8 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   is the old single-stage law. Kit sounds' SEND A / B are per voice (pre-insert).
 - MASTER is applied after the LIMITER: the chain sees the same mix whatever the pot, and the output never passes the
   ceiling (default -1 dBFS).
-- Free when idle: a track with no voice and no insert is skipped; a send bus with no input whose return has been under
-  -100 dBFS for 1.5 s is skipped.
+- Free when idle: a track with no voice and no insert awake is skipped (an insert sleeps after 0.5 s of silence in and
+  out: § FX, idle inserts); a send bus with no input whose return has been under -100 dBFS for 1.5 s is skipped.
 - Mute and solo stay the sequencer's (a muted track fires no notes: its ringing notes and FX tails ring out; § Mutes).
 - DUCK keys (`fxi_duck_source`): SOURCE 1..8 a track, 9..30 a kit sound (9: kit 1's first sound, the kick: the
   default). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer
@@ -1337,7 +1384,7 @@ panel.
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
   whole lane). A tap of SAVE (no turn) saves the project, stopped only; HOME + SAVE the project picker, SEL + PRESETS
-  browses presets, SEL + SAVE saves one (§ Storage).
+  browses kits and SEL + SAVE saves one on a KIT track (other tracks: NO PRESETS, § Storage).
 - Hold FX = punch-in FX on the keys (§ Punch-in and step FX); a tap (FX released with no key or turn) is the FX
   page, or its next bank. In the layer, SEQ = the step-FX lane editor for the punch-in touched last (white keys its
   steps: tap on / off, hold + tap a span, hold + K1-K4 that entry's values; OCT- / OCT+ its pages; SEQ again: back). GLO's banks after GLOBAL: the master's INSERT 1 (2 banks), INSERT 2 (2), EQ (LOW MID MFREQ
@@ -1396,7 +1443,7 @@ panel.
 - The regions (`app/src/ui/screen.c`), each pushed only when what it shows changed (a byte compare of its part of
   `screen_view_t`, filled by `view()` in app.c); a full-screen push is about 77 ms over SPI, a 48-row strip ~15 ms:
   - HEAD (rows 0-23): the track number on glow, the engine (a lowered track: its short name and a 22K / 11K tag in
-    glow), the track's last preset; P and the pattern (> the
+    glow), a KIT track's last kit preset; P and the pattern (> the
     queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
     CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left).
   - MAIN (24-143): a menu box with the page's title, its bank's name and a dot per bank, and the page's visual
@@ -1407,7 +1454,7 @@ panel.
     plays only sometimes (probability or condition), its ratchet count in black, a p-lock bar under it, the playhead
     in glow, held steps white, the selected step (EDIT, ARP) marked under; the page's dots; a kit sound's name.
   - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers.
-- The pages: SOUND the engine's name, the preset, the 5 banks' map (the engine's 4, then TUNE; the one on the knobs bright) and a 3-octave
+- The pages: SOUND the engine's name, a KIT's last kit preset, the 5 banks' map (the engine's 4, then TUNE; the one on the knobs bright) and a 3-octave
   keyboard lit by the track's notes sounding; on a KIT the KIT view: the 11 sounds as pads laid out like the black
   keys (selected in glow, flashing white while sounding, outlined in voice 2 with trigs on the page) and their
   names. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
@@ -1439,7 +1486,8 @@ panel.
 
 ## Storage
 
-Slice 6A: projects, sound presets per engine, kit presets, and factory sounds and kits (`app/src/store/`).
+Slice 6A: projects, sound presets per engine, kit presets, and factory sounds and kits (`app/src/store/`). The sound
+presets (factory and user) went on 2026-12-01 (r10's call): projects and kits stay.
 
 - Save only while stopped: a flash erase silences the audio for 8-17 ms. SAVE (and LOAD, NEW, CLEAR, a preset save)
   while playing says STOP FIRST. Never write flash below 0x4000; keep the update entry and safe mode intact.
@@ -1467,8 +1515,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 | 0xB9000..0xDBFFF | 5 x 28 KB | projects: 5 regions of 7 sectors = **4 project slots** + 1 spare (PLAT_DATA_LO = app_end) |
 | 0xDC000..0xDFFFF | 16 KB | store objects OBJ_PANEL, OBJ_BLE (A/B pairs) |
 | 0xE0000..0xE4FFF | 20 KB | the update's staging (fm1-base; its crash history at 0xE2000): untouched |
-| 0xE5000..0xF4FFF | 16 x 4 KB | preset banks (PLAT_XDATA1): 15 banks (every engine id 0..15 but MIDI's) + 1 spare |
-| 0xF5000..0xFBFFF | 28 KB | PLAT_XDATA1: free |
+| 0xE5000..0xF4FFF | 16 x 4 KB | 0.2.2's preset banks (PLAT_XDATA1): read once at the first start for the KIT's bank (`preset_migrate`), never written again: **free** after it |
+| 0xF5000..0xF9FFF | 20 KB | PLAT_XDATA1: free |
+| 0xFA000..0xFBFFF | 2 x 4 KB | the kit store (PLAT_XDATA1, 2026-12-01): the KIT's user bank + 1 spare region |
 | 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
 
 - Why 4 projects (0.1.6, r10's call): the app slot was full (544 KB of 581 with about 90 KB of features queued), and
@@ -1486,11 +1535,27 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   settings save; until then each start reads the 140 KB again). The settings (OBJ_SETTINGS) and the presets
   (XDATA1) did not move and survive; a 0.1.5 settings record naming slot 5..8 comes back to slot 1. `fm1.toml` has no
   `app_clear_end`: the app's own start does the erase on every install path (m-bootloader's MIDI mode too).
-- The preset banks are in XDATA1, where the update loader reads bytes 0xF00..0xF07 of a sector as its record, so a
-  bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32). The preset store grew in place on 2026-11-29
+- Free flash since 2026-12-01 (the sound presets went): XDATA1's 0xE5000..0xF9FFF, 21 sectors (84 KB) in one run
+  (`FMAP_FREE_LO` .. `FMAP_FREE_HI`), once a start of this firmware moved the kit bank out. The kit store took the
+  top two sectors (0xFA000, 0xFB000), never used before, so the move writes nothing over what it reads: a start finds
+  no kit bank in the kit store, scans 0.2.2's preset store (its geometry: `FMAP_PRE_*`), copies the KIT's bank (slot
+  0, its newest copy, wherever the round robin left it) and saves it there; a power cut leaves the old one to move
+  next time; a kit store with its copy is never touched by it again. Whatever uses the free run first must keep that
+  one read ahead of its own first erase (a 0.2.2 unit's kits are still there until a start of this firmware).
+  - For more pattern storage (part B): a project region could live there only with its data split around each
+    sector's 0xF00..0xFFF (the loader's record bytes), 3,840 B of room a sector: 80,640 B in the 21 sectors. A slot
+    store there needs whole regions plus a spare, so with `project_t` at 27,364 B (7 sectors of 3,840 = 26,880 B is
+    already too small: 8 sectors) it is 2 regions (16 sectors) = **1 more project slot**, 5 sectors left, or, better,
+    a store of its own for what a bigger pattern bank outgrows: the bank (24 KB in `project_t`, the last field) could
+    grow into a second bank region kept beside the project (a project's patterns beyond the first bank's room packed
+    there: 5 regions of 4 sectors, 15,360 B each, = 4 slots + a spare in 20 sectors, one per project slot). Either
+    needs `jstore` to read and write around the 0xF00 hole (a region's data mapped into the sector's first 3,840
+    bytes, today's `room` only stops at it) and a PROJECT_VERSION bump; not done here.
+- The kit store is in XDATA1, where the update loader reads bytes 0xF00..0xF07 of a sector as its record, so a
+  bank sector keeps 0xF00..0xFFF erased (a bank's room is 0xF00 - 32). Before 2026-12-01: the preset store grew in place on 2026-11-29
   from 8 regions (7 banks) to 16 (15: `JSTORE_MAXREG`), the same base, magic and head: the scan finds the old regions'
   copies where they are (test_store.c saves with the old geometry and reads with the new). Engines 0..6 keep banks
-  0..6, engines 8..15 take 7..14 (`preset_bank_of`: MIDI has none). The 28 KB still free in XDATA1 could hold a
+  0..6, engines 8..15 take 7..14 (MIDI had none). The 28 KB then free in XDATA1 could hold a
   project region only with the data split around each sector's 0xF00 bytes; not worth it before 1.0.
 - The app slot cannot grow again without moving the projects (the compile-time check fails first).
 - A save erases and writes only what the project uses: the struct up to the bank's used bytes (typically 4-10 KB,
@@ -1538,24 +1603,21 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - Projects have slot numbers, no names (01-04). The settings record (version 2: the tempo moved into the project)
   keeps the slot that loads at boot; an empty slot boots the factory project.
 
-### Presets (`store/preset.c`, `store/factory.c`)
+### Presets (`store/preset.c`, `store/factory.c`): kits only
 
-- A sound preset: the engine and ids 0..63 (the engine's own, FILTER, FILTER ENV, AMP ENV, LFO 1-3): the sound, not
-  the mix or the inserts. A kit preset: all 11 kit sounds (ids 112..127 each). 8-character names (A-Z 0-9 space -).
-- A user bank per engine, saved whole into its slot of the preset store: 24 sounds (140 B each), or 10 kits for the
-  KIT (360 B each); 3,612 B a bank. Browsing lists the factory presets, then the bank's filled slots. Banks are read
+- 2026-12-01 (r10's call): the sound presets went, factory (8 per engine) and user (a bank per engine), with their
+  gestures on melodic tracks. A new track or engine starts from the engine's registered defaults (each a playable
+  start: the first factory sounds were small turns of them, a release, a vibrato, so the defaults stayed as they
+  were); a sound lives in the project. SEL + PRESETS and SEL + SAVE on a melodic (or MIDI) track say NO PRESETS /
+  KITS ONLY and change nothing. Flash: the factory sounds' tables and the sound preset code, about 12 KB; the 15
+  sound banks' sectors (§ Flash budget). 0.2.2's saved sound presets are not carried over (a sound in a saved project
+  stays).
+- A kit preset: all 11 kit sounds (ids 112..127 each). 8-character names (A-Z 0-9 space -).
+- One user bank for the KIT, saved whole into the kit store: 10 kits (360 B each); 3,612 B (the same bytes as 0.2.2's
+  bank, which loads as it is). Browsing lists the factory kits, then the bank's filled slots. Banks are read
   in place from the flash; every value applied is clamped to its parameter's range.
-- Factory content (read only, const tables): 8 sounds per engine (BASS: DEEP RND, SLAP, PICKED, PALM MUT, DUB SUB,
-  SLIDE, WOODY, POPPED; VA: SAW LEAD, SQR LEAD, WARM PAD, SUB BASS, SQUELCH, SYNC LD, PLUCK, WOBBLE; FM2: BELL, GLASS,
-  FM BASS, MARIMBA, GROWL, FM HORN, MUSICBOX, FM ORGAN; STRINGS: STR PAD, PIZZ, CELLO, SOLO VLN, STAB STR, DBL BASS,
-  HARP, DARK STR; BRASS: MUTE TPT, HORN SEC, SOFT HRN, BONE, TUBA, SAX, CUP TPT, STABS; KEYS: DARK EP, REED EP,
-  BRIGHTEP, TREM EP, CLAV FNK, TOY BELL, MELLOW, REED TRM; SUB: DEEP SUB, GLIDE, KNOCK, BOOM, ROUND SQ, WARM, POLY
-  SUB, BRIGHT; ORGAN: GOSPEL, JAZZ PRC, SOUL BAR, FULL, MELLOW, SMOKY, CHIME, ORG BASS; MALLETS: MARIMBA, LO VIBES,
-  KALIMBA, SUN PAN, MUSICBOX, XYLO, WOODY, TREMBELL; ENSEMBLE: STR MACH, VIOLINS, CELLOS, LUSH, DUSTY, SWELL, BRIGHT,
-  STAB; FLUTE: CONCERT, BREATHY, LO FLUTE, PAN PIPE, RECORDER, WHISTLE, OCTAVE, SOFT AIR; CHOIR: AAH, OOH, MEN, WOMEN,
-  HUM, SOLO, AIRY, BRIGHT; WAVETABLE: SAW LEAD, PWM PAD, VOX PAD, FORMANT, WARM BS, DIGI KEY, SYNC LD, GLASS; TEXTURE:
-  VINYL, TAPE, RAIN, ROOM, RADIO, FIRE, DUSTY, STORM) and 4 kits (BOOM, DUSTY, CRISP, LATIN), each listed as the
-  values that differ from the registered defaults. Generic names only.
+- Factory content (read only, const tables in `store/factory.c`): 8 kits (BOOM, DUSTY, CRISP, LATIN, CIRCUIT, FM BITS,
+  MODAL, MIXTAPE), each listed as the values that differ from the registered defaults. Generic names only.
 
 ### The gestures (docs § Controls)
 
@@ -1563,13 +1625,13 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
   HOME cancels).
   LOAD drops unsaved changes without asking (SAVE's light warns).
-- Hold SEL + turn PRESETS: browse the track's presets, each detent loads one (a KIT track: whole kits). The press of
-  SEL still selects the SOUND page; its bank step is undone by the browse.
-- Hold SEL + tap SAVE: name and save the track's sound (or kit) as a user preset: K1 the letter's place, K2 the
+- Hold SEL + turn PRESETS on a KIT track: browse the kits, each detent loads one. The press of SEL still selects the
+  SOUND page; its bank step is undone by the browse. Another track: NO PRESETS / KITS ONLY, nothing changes.
+- Hold SEL + tap SAVE on a KIT track: name and save the kit as a user preset (another track: NO PRESETS): K1 the letter's place, K2 the
   letter, K3 or PRESETS the user slot (the main box shows the name's letters and the slots, filled when used); SAVE
   stores it (overwriting that slot).
 - The screen: the main box shows the picker or the name editor, the knob strip the values the knobs turn, the header
-  the track's last preset name after its engine.
+  a KIT track's last kit name after its engine.
 
 ## Render
 
@@ -1622,7 +1684,7 @@ factory one ("SAFE START"), so a project that crashes the FM-1 cannot lock it ou
 settings record that fails its check is replaced by defaults; a project that fails its checks loads the factory one.
 `crash_history = true` keeps crash records across power-offs (`tools/fm1_remote.py crashes`); `app_log` adds the
 cores, load, underruns, jobs and sheds to `tools/fm1_remote.py log`. Boot adds the slot stores' scan to fm1-base's
-start: at most about 270 KB of CRC (5 project regions, 16 preset banks, only what each holds), on the order of 10-20
+start: at most about 270 KB of CRC (5 project regions, the kit store's 2, only what each holds), on the order of 10-20
 ms. The host scenario `stress.txt` runs every track, chords, ratchets, every insert and punch-ins on two cores and
 then one: finite, the limiter under its ceiling, the governor shedding on one core.
 

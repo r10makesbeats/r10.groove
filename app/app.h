@@ -16,6 +16,9 @@
 #define APP_SYSEX                        /* app_sysex: r10.groove's own frames F0 7D 52 47 (core/remote.h, docs/REMOTE.md) */
 #define APP_LOOP                         /* app_loop: their answers, the telemetry and the bench's rows (main loop) */
 #define APP_REDRAW                       /* app_redraw: the screen mirror (fm1.toml mirror) lost a part: draw it all */
+#define APP_CANVAS_PX (240u * 120u)     /* the biggest region the UI draws is the main box, 240 x 120 (src/ui/screen.c
+                                          * grv_region: head 24, main 120, steps 48, knobs 48 rows); fm1-base's own
+                                          * screens draw in strips (gfx.c draw_text_box). 11,520 B less pool than 240 x 144 */
 #define APP_DIM_LEVELS                   /* plat_dim_ns: the dim layer's pulse set by the app (app_ui_init: the
                                           * middle level then keeps fm1-base's 1 frame in 8; docs/DESIGN.md § Controls) */
 

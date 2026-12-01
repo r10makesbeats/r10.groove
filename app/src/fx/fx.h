@@ -127,8 +127,23 @@ void fx_register_params(void);        /* every insert table into PG_INS1 and PG_
 #define FXI_MEM_BYTES 512u
 #define FXI_STATE_WORDS 72u
 
+/* Idle (docs/DESIGN.md § FX, 2026-12-01): a slot whose input has been exactly silent for FXI_IDLE_FRAMES while its
+ * own output stayed under FXI_SILENT and its hidden state settled (COMP's gain reduction, DUCK's envelope,
+ * TRANSIENT's followers) sleeps: a call then leaves the silence as it is and costs nothing (fxi_cost_pm 0); the first
+ * frame of input wakes it, in that call. A DUCK also wakes for its key (a note of its source, or its source's audio).
+ * TAPE's HISS, VINYL's noises and SAMPLER's NOISE hold for FXI_NZ_HOLD frames of silent input, then fade out over
+ * FXI_NZ_FADE (gone at 1.5 s: their floor no longer runs forever) and come back with the input */
+#define FXI_IDLE_FRAMES 22050u        /* 0.5 s: an insert's own lines are a few ms (CHORUS 512 B, TAPE 2.9 ms) */
+#define FXI_NZ_HOLD 33075u            /* 0.75 s */
+#define FXI_NZ_FADE 33075u            /* .. then 0.75 s to silence */
+#define FXI_SILENT 1e-5f              /* -100 dBFS (the send buses' idle line too) */
+
 typedef struct {
     uint8_t type, dirty, nhit, rsv;
+    uint8_t sleep;                    /* asleep (above): the calls skip it while the input stays silent */
+    uint8_t ran;                      /* the last call processed (0: it slept, or NONE with nothing to fade) */
+    uint8_t rsv2[2];
+    uint32_t qin, quiet;              /* frames of silent input; of silent input, silent output and a settled state */
     float p[FXI_NPARAMS];             /* the raw values, as set */
     float dcl[2], last[2];            /* a type change: the output's step, faded out over ~1.5 ms (no click) */
     int16_t *mem;                     /* FXI_MEM_BYTES or NULL */
@@ -166,6 +181,9 @@ uint32_t fxi_cost_pm(const fxi_t *f, int stereo);
 void fxi_duck_hit(fxi_t *f, uint32_t at);          /* DUCK TRIG: a key note at frame at of the next call */
 void fxi_duck_key(fxi_t *f, const float *key);     /* DUCK FOLLOW: n frames of the key (mono) for the next call */
 uint32_t fxi_duck_source(const fxi_t *f);          /* DUCK_SOURCE's value (0: OFF) */
+/* asleep (above): the next call with silent input leaves it as it is, unless a DUCK's key moves (fxi_duck_hit, or
+ * fxi_duck_key: the mix asks first, and skips a voiceless track whose slots all sleep) */
+static inline int fxi_asleep(const fxi_t *f) { return f->sleep != 0u; }
 
 /* ---- DELAY send ----------------------------------------------------------------------------------------------- */
 enum { DLY_TIME, DLY_MS, DLY_FDBK, DLY_HP, DLY_LP, DLY_MODE, DLY_MOD, DLY_LOFI, DLY_N };

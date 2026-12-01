@@ -184,6 +184,23 @@ void mix_begin(core_t *c, uint32_t n)
 
 static uint32_t duck_mode(const fxi_t *f) { return (uint32_t)(int32_t)(f->p[DUCK_MODE] + 0.5f); }
 
+/* a slot that must run this block: a type, awake (fx.h FXI_IDLE_FRAMES), or a DUCK whose key moves (a note of its
+ * source this block, or its source track's audio: used, the same test as its key below) */
+static int slot_live(const fxi_t *f, uint32_t used)
+{
+    uint32_t src;
+    if (f->type == FX_NONE)
+        return 0;
+    if (!fxi_asleep(f))
+        return 1;
+    if (f->type != FX_DUCK)
+        return 0;
+    if (f->nhit)
+        return 1;
+    src = fxi_duck_source(f);
+    return duck_mode(f) == DUCK_FOLLOW && src >= 1u && src <= GROOVE_TRACKS && (used >> (src - 1u) & 1u);
+}
+
 static void duck_hit(fxi_t *f, uint32_t track, uint32_t lane, uint32_t at)
 {
     uint32_t src = fxi_duck_source(f);
@@ -468,6 +485,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         uint32_t bit = 1u << t;
         fxi_t *f0 = &m->ins[t][0], *f1 = &m->ins[t][1];
         int ins = f0->type != FX_NONE || f1->type != FX_NONE, here = pin_live && tgt == t + 1u;
+        int live = slot_live(f0, bus->used) || slot_live(f1, bus->used);   /* (asleep with no key: as if empty) */
         float *x = B->trk[t], *y, pre = 0.0f, post, vol, pan, px, gl, gr, sa, sb, dgl, dgr, dsa, dsb, *g = m->g[t];
         uint32_t eng = P->trk[t].engine;
         const engine_post_t *pe = m->post_mem[t] ? engine_post(eng) : 0;
@@ -481,8 +499,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             pon = (bus->used & bit) || m->post_live[t];
         }
         if (!(bus->used & bit)) {
-            if (!ins && !here && !pon)
-                continue;             /* nothing sounds and nothing makes sound: free */
+            if (!live && !here && !pon)
+                continue;             /* nothing sounds and nothing makes sound (no slot, or each asleep): free */
             zero(x, n);
             if (bus->y[t])
                 zero(bus->y[t], n);

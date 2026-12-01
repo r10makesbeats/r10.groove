@@ -36,13 +36,16 @@ typedef char grv_prj_in_data[FMAP_PRJ_BASE >= PLAT_DATA_LO && FMAP_PRJ_END <= FM
 typedef char grv_pre_in_xdata1[FMAP_PRE_BASE >= PLAT_XDATA1_LO && FMAP_PRE_END <= PLAT_XDATA1_HI ? 1 : -1];
 typedef char grv_store_above[FMAP_STORE_LO == 0xDC000u ? 1 : -1];   /* (app.h APP_STORE_MAP's lowest object) */
 typedef char grv_nav_slots[NAV_PRJ_SLOTS == FMAP_PRJ_SLOTS ? 1 : -1];
-typedef char grv_pre_banks[PRESET_BANKS == FMAP_PRE_SLOTS ? 1 : -1];   /* a bank for every engine but MIDI */
+typedef char grv_kit_in_xdata1[FMAP_KIT_BASE >= FMAP_PRE_END && FMAP_KIT_END <= PLAT_XDATA1_HI ? 1 : -1];
+typedef char grv_kit_bank[FMAP_KIT_SLOTS == 1u ? 1 : -1];   /* the KIT's user bank (store/preset.h preset_bank_of) */
 
 static settings_t set;
 static uint8_t grv_set_saved;                /* the settings record in the flash matches set */
 static const jflash_t grv_flash = {plat_data, plat_data_erase, plat_data_write};
-static jstore_t grv_prj_js, grv_pre_js;      /* the project slots, the preset banks */
-static preset_bank_t grv_pbank;              /* a preset save's copy of its bank (3.6 KB) */
+static jstore_t grv_prj_js, grv_kit_js;      /* the project slots, the kit bank (store/flash_map.h) */
+/* a kit preset save's copy of its bank (3.6 KB; the bench keeps the project's head in it): PLAT_SPARE, NOINIT's room
+ * past the reset-kept records, outside the SRAM budget (zeroed at boot as .bss; docs/DESIGN.md § RAM and flash) */
+static preset_bank_t grv_pbank PLAT_SPARE;
 static xf_dump_t grv_dump;                   /* a project going out to the computer (core/xfer.h) */
 static xf_rx_t grv_rx;                       /* .. or coming in from it, into a slot */
 static int grv_wiped;                        /* (tests) the sectors the layout's first start erased */
@@ -52,7 +55,8 @@ static volatile uint8_t grv_hold;            /* the render outputs silence: the 
 /* the big buffers live in the pool (docs/DESIGN.md § RAM and flash) */
 static project_t prj PLAT_POOL;
 static pattern_t pats[2] PLAT_POOL;
-static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL, clip_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL;
+static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u] PLAT_POOL;
+static uint32_t clip_buf[GROOVE_UNDO_BYTES / 4u] PLAT_SPARE;   /* the clipboard (main loop only): NOINIT's spare room */
 static core_t core PLAT_POOL;
 static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u] PLAT_POOL;   /* the BASS strings */
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u] PLAT_POOL;   /* the STRINGS slots */
@@ -184,8 +188,8 @@ static int grv_load(uint32_t slot)
 static const preset_bank_t *grv_bank(uint32_t engine)   /* a user preset bank, in place in the flash */
 {
     int k = preset_bank_of(engine);
-    const preset_bank_t *b = k >= 0 ? (const preset_bank_t *)(const void *)jstore_data(&grv_pre_js, (uint32_t)k) : 0;
-    return b && jstore_size(&grv_pre_js, (uint32_t)k) == (int)sizeof *b && preset_bank_valid(b, engine) ? b : 0;
+    const preset_bank_t *b = k >= 0 ? (const preset_bank_t *)(const void *)jstore_data(&grv_kit_js, (uint32_t)k) : 0;
+    return b && jstore_size(&grv_kit_js, (uint32_t)k) == (int)sizeof *b && preset_bank_valid(b, engine) ? b : 0;
 }
 
 static void grv_store_refresh(void)
@@ -225,10 +229,17 @@ void app_init(void)
     choir_attach(choir_mem, sizeof choir_mem);
     jstore_init(&grv_prj_js, &grv_flash, FMAP_PRJ_MAGIC, FMAP_PRJ_BASE, FMAP_PRJ_REGION,
                 FMAP_PRJ_REGION - JSTORE_HEAD, FMAP_PRJ_REGIONS, FMAP_PRJ_SLOTS);
-    jstore_init(&grv_pre_js, &grv_flash, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION,
-                FMAP_PRE_ROOM - JSTORE_HEAD, FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+    jstore_init(&grv_kit_js, &grv_flash, FMAP_KIT_MAGIC, FMAP_KIT_BASE, FMAP_KIT_REGION,
+                FMAP_PRE_ROOM - JSTORE_HEAD, FMAP_KIT_REGIONS, FMAP_KIT_SLOTS);
     jstore_scan(&grv_prj_js);
-    jstore_scan(&grv_pre_js);
+    jstore_scan(&grv_kit_js);
+    if (jstore_size(&grv_kit_js, 0u) < 0) {   /* no kit bank here yet: 0.2.2's (its preset store's KIT bank), once */
+        jstore_t old;
+        jstore_init(&old, &grv_flash, FMAP_PRE_MAGIC, FMAP_PRE_BASE, FMAP_PRE_REGION, FMAP_PRE_ROOM - JSTORE_HEAD,
+                    FMAP_PRE_REGIONS, FMAP_PRE_SLOTS);
+        jstore_scan(&old);
+        preset_migrate(&grv_kit_js, &old, &grv_pbank);
+    }
     /* the first start of this flash layout (0.1.6 moved the projects: docs/DESIGN.md § Storage): the project area
      * erased once, before the audio, when it holds nothing of this layout; the settings keep their place (the
      * presets too: they did not move), the slot taken into the 4 */
@@ -474,11 +485,8 @@ static void grv_preset_save(uint32_t slot)
         grv_pbank = *cur;
     else
         preset_bank_init(&grv_pbank, eng);
-    if (eng == ENG_KIT)
-        preset_capture_kit(&prj, prj.trk[nav.track].kit, nav.name, &grv_pbank.u.kit[slot]);
-    else
-        preset_capture_sound(&prj, nav.track, nav.name, &grv_pbank.u.snd[slot]);
-    if (jstore_save(&grv_pre_js, (uint32_t)preset_bank_of(eng), &grv_pbank, sizeof grv_pbank)) {
+    preset_capture_kit(&prj, prj.trk[nav.track].kit, nav.name, &grv_pbank.u.kit[slot]);
+    if (jstore_save(&grv_kit_js, (uint32_t)preset_bank_of(eng), &grv_pbank, sizeof grv_pbank)) {
         app_say("SAVE", "FAILED");
         return;
     }
@@ -1357,8 +1365,8 @@ int app_expect(const char *what, int *got)
         *got = set.slot;
     else if (!strcmp(what, "prj_used"))        /* a bit per project slot that holds a save */
         *got = (int)jstore_used(&grv_prj_js);
-    else if (!strcmp(what, "pre_used"))        /* a bit per engine with a user preset bank */
-        *got = (int)jstore_used(&grv_pre_js);   /* (a bit per bank: preset_bank_of, engine ids up to MIDI's) */
+    else if (!strcmp(what, "pre_used"))        /* 1: the kit store holds a user kit bank */
+        *got = (int)jstore_used(&grv_kit_js);
     else if (!strcmp(what, "count"))           /* a count-in's beats left (0: none) */
         *got = (int32_t)core_count_beat(&core);
     else if (!strcmp(what, "clickhits"))       /* metronome clicks begun since boot */

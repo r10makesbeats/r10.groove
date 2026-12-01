@@ -575,8 +575,37 @@ static void t_new_inserts_playing(void)
            (unsigned)F_core.mix.fx_pm);
 }
 
+
+/* idle inserts in the machine (2026-12-01): r10's own project (the master's TAPE and CLIP, CLIP on the kit, CLIP and
+ * DUCK on the bass keyed by the kit) costs nothing stopped once 2 s of silence passed (every slot asleep, the master at
+ * rest); a bass note then sounds at once, and the FX cost comes back */
+static void t_idle_inserts(void)
+{
+    float pk;
+    fx_reset();
+    F_prj.fx.mins[0][0] = FX_TAPE;
+    F_prj.fx.mins[1][0] = FX_CLIP;
+    project_set_insert(&F_prj, TRK_KIT, 0, FX_CLIP);
+    project_set_insert(&F_prj, TRK_BASS, 0, FX_CLIP);
+    project_set_insert(&F_prj, TRK_BASS, 1, FX_DUCK);
+    setp(TRK_BASS, PID_INS2 + 1u + DUCK_SOURCE, 1);
+    render(ms(500));
+    CHECK(F_core.mix.fx_pm > 0u);     /* (awake: the master's TAPE hisses) */
+    render(ms(2200));
+    CHECK(F_core.mix.fx_pm == 0u && !F_core.mix.mst.ran && fxi_asleep(&F_core.mix.mst.ins[0])
+          && fxi_asleep(&F_core.mix.ins[TRK_BASS][0]) && fxi_asleep(&F_core.mix.ins[TRK_BASS][1]));
+    printf("  mix: idle: stopped 2.7 s, FX %u per mille, total %u\n", (unsigned)F_core.mix.fx_pm,
+           (unsigned)F_core.mix.total_pm);
+    core_live(&F_core, TRK_BASS, 0, 40u, 100);
+    pk = render(ms(60));
+    CHECK(pk > 0.02f && F_core.mix.fx_pm > 0u && !fxi_asleep(&F_core.mix.ins[TRK_BASS][0]));
+    core_live(&F_core, TRK_BASS, 0, 40u, 0);
+    render(ms(100));
+}
+
 void test_mix(void)
 {
+    t_idle_inserts();
     t_export_stems();
     t_insert_own_track();
     t_sends();

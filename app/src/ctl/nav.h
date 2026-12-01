@@ -24,8 +24,8 @@
  *                tapped again it is cancelled
  *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
- *   SEL + PRESETS  browse the track's presets (factory, then user), each turn loads one (a KIT: whole kits)
- *   SEL + SAVE   save the track's sound (a KIT: the kit) as a user preset (NM_NAME): K1 the letter's place, K2 the
+ *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; others: NO PRESETS
+ *   SEL + SAVE   a KIT track: save the kit as a user preset (NM_NAME; others: NO PRESETS): K1 the letter's place, K2 the
  *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode
  *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
  *                the step-FX lane), OCT+ / OCT- their page (1: STUTTER .. ROLL, 2: SCRATCH .. DOUBLE TIME), K1-K4

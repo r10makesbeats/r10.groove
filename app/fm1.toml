@@ -24,6 +24,13 @@ ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed
 cpu2 = true
 cpu2_fallback = true
 crash_history = true
+# one SRAM budget (fm1-base device/app_packed.ld, 2026-12-01): the RAM code, .data/.bss and the pool packed from the SRAM's
+# bottom, 8 KB kept spare above the pool; the fixed regions' slack (.bss's ~22 KB, the RAM code's ~10 KB) becomes the
+# pool's room. The second core's misreads are a unit's, not an address's (fm1-base docs/SECOND-CORE.md): the job's
+# check word and cpu2_fallback cover them in either map (docs/DESIGN.md § RAM and flash)
+ram_layout = "packed"
+# each glyph stored as its lit box (fm1-base tools/gen_font.py FM1_FONT_TRIM): the same pixels, the fonts smaller
+font_trim = true
 # the screen mirrored over USB (fm1-base device/mirror.c; web/remote/ draws it, docs/REMOTE.md § The screen mirror):
 # about 9.6 KB of the pool (the row hashes, its frame buffers), its 4 KB ring in .bss; APP_REDRAW redraws what it drops
 mirror = true           # crash records kept across power-offs (tools/fm1_remote.py crashes), stacks' room

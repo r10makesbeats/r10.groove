@@ -6,7 +6,7 @@ Track 8 sends MIDI on channel 8. Nothing saves by itself: SAVE is lit while ther
 
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
-**The screen:** the header shows the track (number, engine, its last preset), the pattern (P01; a queued one after
+**The screen:** the header shows the track (number, engine, a KIT's last kit preset), the pattern (P01; a queued one after
 `>`), the tempo, play and record lamps, and the CPU load. The big box in the middle is the page you are on; under it
 the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
 
@@ -75,7 +75,7 @@ the sound is doing right now:
 
 | | |
 | --- | --- |
-| ![SEL](img/page-sel.png) | **SEL:** the engine, its preset, its four banks (the one on the knobs bright) and the notes sounding |
+| ![SEL](img/page-sel.png) | **SEL:** the engine (a KIT: its last kit preset), its four banks (the one on the knobs bright) and the notes sounding |
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
@@ -232,10 +232,12 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
   0.1.5 once, at its first start; presets and settings stay.
 
 ![The project picker](img/overlay-picker.png)
-- **SEL + PRESETS** (hold SEL, turn PRESETS): browse the track's presets (8 factory sounds per engine, 8 factory
-  kits on the KIT, then your own); each detent loads one.
-- **SEL + SAVE**: name and save the track's sound (or kit) as a preset: K1 the letter's place, K2 the letter, K3 or
-  PRESETS the slot; SAVE stores it.
+- **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (8 factory kits, then your own); each
+  detent loads one. Presets are kits only: on any other track it says NO PRESETS (KITS ONLY). A new track or engine
+  starts from the engine's own sound; shape it on SEL, ENV and LFO, and the project keeps it.
+- **SEL + SAVE** on a KIT track: name and save the kit as a preset: K1 the letter's place, K2 the letter, K3 or
+  PRESETS the slot (10 of them); SAVE stores it. Kits saved under 0.2.2 or older come along at the first start; sound presets saved
+  there do not (a sound in a saved project stays: the project keeps every track's values).
 
 ## Export and backup
 
@@ -273,8 +275,8 @@ slot) too; the stems come from the command line.
 ## More engines
 
 GLO's TRACK bank, K3 ENGINE: turn it for a grouped list (DRUMS: KIT; BASS: BASS, SUB; KEYS: KEYS, ORGAN, MALLETS;
-SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS, ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). The track takes the engine's defaults; SEL + PRESETS
-then browses its 8 factory sounds.
+SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS, ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). The track takes the engine's defaults, a starting point to
+shape on SEL, ENV and LFO.
 
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
@@ -283,7 +285,7 @@ then browses its 8 factory sounds.
 - **MALLETS:** marimba, vibes, kalimba, steel pan, glock and xylophone for lo-fi melodies; HARD is the mallet, RESON
   the tube under the bar, TREM the vibes' motor.
 - **ENSEMBLE:** a 70s string machine for slow pads: VIOLIN / VIOLA / CELLO set the tone, DEPTH and RATE its lush
-  ensemble (the presets bring the slow swell).
+  ensemble (ENV's AMP ATTACK and RELEASE bring the slow swell).
 - **FLUTE:** flute, low flute, pan pipe, recorder and whistle; hold a note into the next and it slurs there (MODE
   LEGATO), BREATH is the air, OVERBL lifts it to the octave, CHIFF the attack's spit, VIB the breath vibrato.
 - **CHOIR:** sung pads: VOWEL from OO through AH to EE and a closed MM hum, GENDER from a men's section to a women's,

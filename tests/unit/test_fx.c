@@ -1099,8 +1099,136 @@ static void t_new_cost(void)
         CHECK(fx_cost_est(NEW_T[i]) > 0u);
 }
 
+
+/* idle (fx.h FXI_IDLE_FRAMES, 2026-12-01): every type sleeps once its input went silent and its own output decayed,
+ * with nothing cut (until then it runs bit for bit as a slot that never sleeps; while it sleeps, that one stays under
+ * -100 dBFS: the tails rang out), costs nothing asleep, and wakes on the next note in that call: the deterministic
+ * types' first block matches the never-slept slot's within a hair; the others' (an LFO's phase, a noise's draws stood
+ * still while asleep) steps no more than it does. TAPE's HISS, VINYL's noises and SAMPLER's NOISE fade out first */
+static fxi_t grv_ia, grv_ib;
+static float grv_bl[N], grv_br[N];
+static void idle_tone(uint32_t i0)    /* 110 Hz from phase 0 at i0 = 0, into both pairs */
+{
+    uint32_t i;
+    for (i = 0; i < N; i++) {
+        float v = 0.5f * fm_sin_turns((float)((i0 + i) % 401u) * (1.0f / 401.0f));
+        grv_tl[i] = grv_tr[i] = grv_bl[i] = grv_br[i] = v;
+    }
+}
+static void idle_zero(void)
+{
+    uint32_t i;
+    for (i = 0; i < N; i++)
+        grv_tl[i] = grv_tr[i] = grv_bl[i] = grv_br[i] = 0.0f;
+}
+static float idle_step(const float *x)   /* the largest step between frames, from 0 before the block */
+{
+    float w = fm_fabsf(x[0]);
+    uint32_t i;
+    for (i = 1; i < N; i++)
+        w = fm_maxf(w, fm_fabsf(x[i] - x[i - 1u]));
+    return w;
+}
+static void idle_run(fxi_t *f, float *l, float *r, uint32_t hit)
+{
+    if (hit)
+        fxi_duck_hit(f, 0u);
+    fxi_process(f, l, r, N);
+}
+
+static void t_idle(void)
+{
+    uint32_t type, b, i, fails = 0, slept_at, noise;
+    for (type = 1; type < FX_INSERT_COUNT; type++) {
+        int exact = type == FX_SAT || type == FX_CLIP || type == FX_COMP || type == FX_EQ3 || type == FX_DJFILTER
+                    || type == FX_DUCK || type == FX_FUZZ || type == FX_TRANSIENT;
+        float diff = 0.0f, tail = 0.0f, sa, sb;
+        int same = 1;
+        fxi_init(&grv_ia, grv_tmem[0], FXI_MEM_BYTES);
+        fxi_init(&grv_ib, grv_tmem[1], FXI_MEM_BYTES);
+        fxi_type(&grv_ia, type);
+        fxi_type(&grv_ib, type);
+        if (type == FX_CHORUS)        /* (a long feedback tail) */
+            fxi_set(&grv_ia, CHO_FDBK, 100.0f), fxi_set(&grv_ib, CHO_FDBK, 100.0f);
+        if (type == FX_COMP)          /* (deep gain reduction to recover from) */
+            fxi_set(&grv_ia, COMP_THRESH, -40.0f), fxi_set(&grv_ib, COMP_THRESH, -40.0f);
+        slept_at = 0;
+        noise = 0;
+        /* 0.5 s of tone (DUCK keyed every 32 blocks), 5 s of silence */
+        for (b = 0; b < 86u + 861u; b++) {
+            uint32_t hit = b < 86u && (b & 31u) == 0u;
+            if (b < 86u)
+                idle_tone(b * N);
+            else
+                idle_zero();
+            grv_ib.quiet = 0;         /* (B never sleeps) */
+            idle_run(&grv_ia, grv_tl, grv_tr, hit);
+            idle_run(&grv_ib, grv_bl, grv_br, hit);
+            if (!slept_at) {
+                for (i = 0; i < N; i++)
+                    same &= grv_tl[i] == grv_bl[i] && grv_tr[i] == grv_br[i];
+                if (b >= 86u && fm_maxf(fm_fabsf(grv_bl[0]), fm_fabsf(grv_bl[N / 2u])) > FXI_SILENT)
+                    noise = b;        /* (the last block B still sounded in) */
+                if (fxi_asleep(&grv_ia))
+                    slept_at = b;
+            } else {
+                for (i = 0; i < N; i++)
+                    tail = fm_maxf(tail, fm_maxf(fm_fabsf(grv_bl[i]), fm_fabsf(grv_br[i])));
+                if (grv_tl[0] != 0.0f || grv_ia.ran || fxi_cost_pm(&grv_ia, 1) != 0u)
+                    same = 0;
+            }
+        }
+        /* the note again: A wakes in this call */
+        idle_tone(0);
+        grv_ib.quiet = 0;
+        idle_run(&grv_ia, grv_tl, grv_tr, 0);
+        idle_run(&grv_ib, grv_bl, grv_br, 0);
+        for (i = 0; i < N; i++)
+            diff = fm_maxf(diff, fm_maxf(fm_fabsf(grv_tl[i] - grv_bl[i]), fm_fabsf(grv_tr[i] - grv_br[i])));
+        sa = fm_maxf(idle_step(grv_tl), idle_step(grv_tr));
+        sb = fm_maxf(idle_step(grv_bl), idle_step(grv_br));
+        printf("     idle: %-9s asleep %4.2f s into the silence (sounding to %4.2f s), the tail under it %.1e, "
+               "the wake's first block off by %.1e (step %.3f / %.3f)\n", FXI_PARAMS[type][0].labels[type],
+               (double)((float)((slept_at ? slept_at : 947u) - 86u) * N / GROOVE_SR),
+               (double)((float)(noise > 86u ? noise - 86u : 0u) * N / GROOVE_SR), (double)tail, (double)diff,
+               (double)sa, (double)sb);
+        if (!slept_at || !same || tail >= FXI_SILENT || fxi_asleep(&grv_ia) || !grv_ia.ran
+            || (exact ? diff > 1e-4f : sa > 1.5f * sb + 0.01f))
+            fails++;
+        /* (the noise floors fade out by 1.5 s: asleep by about 2 s; the rest 0.5 s after their tail, or once a
+         * COMP's reduction or a TRANSIENT's followers settled: within 3.5 s) */
+        if (slept_at > 86u + (type == FX_TAPE || type == FX_VINYL || type == FX_SAMPLER ? 360u : 603u))
+            fails++;
+    }
+    CHECK(fails == 0u);
+    /* a DUCK asleep wakes for its key before the input: a hit on silence, then the tone ducked as never-slept */
+    fxi_init(&grv_ia, grv_tmem[0], FXI_MEM_BYTES);
+    fxi_init(&grv_ib, grv_tmem[1], FXI_MEM_BYTES);
+    fxi_type(&grv_ia, FX_DUCK);
+    fxi_type(&grv_ib, FX_DUCK);
+    for (b = 0; b < 200u; b++) {
+        idle_zero();
+        grv_ib.quiet = 0;
+        idle_run(&grv_ia, grv_tl, grv_tr, b == 199u);
+        idle_run(&grv_ib, grv_bl, grv_br, b == 199u);
+        if (b == 198u)
+            CHECK(fxi_asleep(&grv_ia));
+    }
+    CHECK(!fxi_asleep(&grv_ia));
+    for (b = 0; b < 4u; b++) {
+        float d = 0.0f, pk = 0.0f;
+        idle_tone(b * N);
+        idle_run(&grv_ia, grv_tl, grv_tr, 0);
+        idle_run(&grv_ib, grv_bl, grv_br, 0);
+        for (i = 0; i < N; i++)
+            d = fm_maxf(d, fm_fabsf(grv_tl[i] - grv_bl[i])), pk = fm_maxf(pk, fm_fabsf(grv_bl[i]));
+        CHECK(d < 1e-6f && pk < 0.45f);   /* (ducked) */
+    }
+}
+
 void test_fx(void)
 {
+    t_idle();
     t_inserts();
     t_mono();
     t_eq_dj_comp_crush();

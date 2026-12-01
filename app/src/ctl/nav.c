@@ -418,7 +418,7 @@ static void put_name(char *d, const char *s)   /* up to 8 characters, 0-terminat
     d[i] = 0;
 }
 
-/* SEL + PRESETS: the next (or previous) preset of the track's engine goes onto the track */
+/* SEL + PRESETS: the next (or previous) kit goes onto a KIT track (other engines have no presets: a message) */
 static void browse(nav_t *n, int32_t det)
 {
     core_t *c = n->c;
@@ -431,13 +431,13 @@ static void browse(nav_t *n, int32_t det)
         n->bank[PAGE_SOUND] = n->sel_bank0;   /* the press of SEL stepped the bank: a browse puts it back */
     n->sel_browsed = 1;
     cnt = preset_count(eng, ub);
-    if (!cnt) {
-        say(n, "NO PRESETS", ENG_NAMES[eng < ENG_COUNT ? eng : 0]);
+    if (!cnt) {                       /* (a melodic track: the sound presets went on 2026-12-01, kits stay) */
+        say(n, "NO PRESETS", "KITS ONLY");
         return;
     }
     i = n->preset_idx[n->track] == 0xFF ? (det > 0 ? -1 : (int32_t)cnt) : n->preset_idx[n->track];
     i = nclamp(i + det, 0, (int32_t)cnt - 1);
-    if (eng == ENG_KIT) {
+    {
         kit_preset_t k;
         if (preset_get_kit(ub, (uint32_t)i, &k))
             return;
@@ -445,14 +445,6 @@ static void browse(nav_t *n, int32_t det)
         preset_apply_kit(P, P->trk[n->track].kit, &k);
         core_unlock(c, f);
         put_name(name, k.name);
-    } else {
-        snd_preset_t sp;
-        if (preset_get_sound(eng, ub, (uint32_t)i, &sp))
-            return;
-        f = core_lock(c);
-        preset_apply_sound(P, n->track, &sp);
-        core_unlock(c, f);
-        put_name(name, sp.name);
     }
     n->preset_idx[n->track] = (uint8_t)i;
     put_name(n->preset_name[n->track], name);
@@ -460,13 +452,13 @@ static void browse(nav_t *n, int32_t det)
     say(n, (uint32_t)i < preset_factory_count(eng) ? "PRESET" : "USER", name);
 }
 
-static void name_start(nav_t *n)      /* SEL + SAVE: name a user preset of the track's sound (or kit) */
+static void name_start(nav_t *n)      /* SEL + SAVE: name a user kit (a KIT track; others: a message) */
 {
     uint32_t eng = track_engine(n), i, slots = preset_user_slots(eng);
     const preset_bank_t *ub = user_bank(n, eng);
     const char *from = n->preset_name[n->track][0] ? n->preset_name[n->track] : ENG_NAMES[eng < ENG_COUNT ? eng : 0];
     if (!slots) {
-        say(n, "NO PRESETS", ENG_NAMES[eng < ENG_COUNT ? eng : 0]);
+        say(n, "NO PRESETS", "KITS ONLY");
         return;
     }
     for (i = 0; i < PRESET_NAME; i++)

@@ -173,15 +173,17 @@ void fxm_process(fxm_t *m, float *l, float *r, uint32_t n)
         m->rest = 0;
     }
     /* at rest (docs/DESIGN.md § CPU budget): a silent block through a chain at rest (at_rest) gives silence, so it
-     * is skipped (the empty machine's biggest fixed cost) */
-    quiet = m->ins[0].type == FX_NONE && m->ins[1].type == FX_NONE && GRV_FAR(fxm_silent)(l, r, n);
+     * is skipped (the empty machine's biggest fixed cost). The two slots first: each sleeps on its own silence (fx.h
+     * FXI_IDLE_FRAMES), and one that did nothing (asleep, or NONE) leaves the silence exact */
+    quiet = GRV_FAR(fxm_silent)(l, r, n);
+    fxi_process(&m->ins[0], l, r, n);
+    fxi_process(&m->ins[1], l, r, n);
+    quiet = quiet && !m->ins[0].ran && !m->ins[1].ran;
     m->ran = 1;
     if (quiet && m->rest) {
         m->ran = 0;
         return;
     }
-    fxi_process(&m->ins[0], l, r, n);
-    fxi_process(&m->ins[1], l, r, n);
     fxk_eq_run(&s->eq, l, r, n);
     if (s->comp.mix > 0.0f)
         fxk_comp_run(&s->comp, l, r, n);
@@ -194,7 +196,7 @@ void fxm_process(fxm_t *m, float *l, float *r, uint32_t n)
 uint32_t fxm_cost_pm(const fxm_t *m)    /* (the bench: fx.h) */
 {
     const mst_t *s = MS(m);
-    if (!m->ran)                      /* (skipped at rest) */
+    if (!m->ran)                      /* (skipped at rest: its slots asleep or NONE, 0 too) */
         return 0u;
     return CT_FXM_BASE_PM + (uint32_t)(s->eq.on[0] + s->eq.on[1] + s->eq.on[2]) * CT_FXM_BAND_PM + fxi_cost_pm(&m->ins[0], 1) +
            fxi_cost_pm(&m->ins[1], 1);

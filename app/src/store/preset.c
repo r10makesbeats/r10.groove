@@ -5,6 +5,7 @@
 
 /* a bank fits its sector (store/flash_map.h: 0xF00 bytes less the slot store's 32-byte head) */
 typedef char grv_bank_fits[sizeof(preset_bank_t) <= 0xF00u - 32u ? 1 : -1];
+typedef char grv_bank_kept[sizeof(preset_bank_t) == PBANK_BYTES ? 1 : -1];   /* (0.2.2's kit banks load as they are) */
 
 static void name_copy(char *d, const char *s)
 {
@@ -15,14 +16,7 @@ static void name_copy(char *d, const char *s)
         d[i] = 0;
 }
 
-int preset_bank_of(uint32_t engine)
-{
-    if (engine >= ENG_COUNT || engine == ENG_MIDI)
-        return -1;
-    return (int)(engine < ENG_MIDI ? engine : engine - 1u);   /* (the banks were laid out before MIDI's id) */
-}
-
-typedef char grv_banks_fit[ENGINE_IDS - 1u == PRESET_BANKS ? 1 : -1];
+int preset_bank_of(uint32_t engine) { return engine == ENG_KIT ? 0 : -1; }
 
 void preset_bank_init(preset_bank_t *b, uint32_t engine)
 {
@@ -42,29 +36,18 @@ int preset_bank_valid(const preset_bank_t *b, uint32_t engine)
         && b->engine == engine && preset_bank_of(engine) >= 0;
 }
 
-uint32_t preset_user_slots(uint32_t engine)
-{
-    return engine == ENG_KIT ? KIT_USER : preset_bank_of(engine) >= 0 ? PRESET_USER : 0u;
-}
+uint32_t preset_user_slots(uint32_t engine) { return engine == ENG_KIT ? KIT_USER : 0u; }
 
 const char *preset_user_name(const preset_bank_t *b, uint32_t engine, uint32_t slot)
 {
     const char *n;
     if (!preset_bank_valid(b, engine) || slot >= preset_user_slots(engine))
         return 0;
-    n = engine == ENG_KIT ? b->u.kit[slot].name : b->u.snd[slot].name;
+    n = b->u.kit[slot].name;
     return n[0] ? n : 0;
 }
 
-uint32_t preset_factory_count(uint32_t engine)
-{
-    uint32_t i, n = 0;
-    if (engine == ENG_KIT)
-        return KIT_FACTORY;
-    for (i = 0; i < FACTORY_SOUNDS_N; i++)
-        n += FACTORY_SOUNDS[i].engine == engine;
-    return n;
-}
+uint32_t preset_factory_count(uint32_t engine) { return engine == ENG_KIT ? KIT_FACTORY : 0u; }
 
 static uint32_t user_used(uint32_t engine, const preset_bank_t *u, uint32_t below)
 {
@@ -76,7 +59,7 @@ static uint32_t user_used(uint32_t engine, const preset_bank_t *u, uint32_t belo
 
 uint32_t preset_count(uint32_t engine, const preset_bank_t *u)
 {
-    return preset_bank_of(engine) >= 0 ? preset_factory_count(engine) + user_used(engine, u, PRESET_USER) : 0u;
+    return preset_bank_of(engine) >= 0 ? preset_factory_count(engine) + user_used(engine, u, KIT_USER) : 0u;
 }
 
 uint32_t preset_index_of_user(uint32_t engine, const preset_bank_t *u, uint32_t slot)
@@ -92,28 +75,6 @@ static int user_slot(uint32_t engine, const preset_bank_t *u, uint32_t k)
         if (preset_user_name(u, engine, i) && k-- == 0u)
             return (int)i;
     return -1;
-}
-
-static const param_def_t *def_of(uint32_t engine, uint32_t id)
-{
-    param_sel_t sel = {0, 0, {0, 0}};
-    sel.engine = (uint8_t)engine;
-    return params_def(&sel, id);
-}
-
-void preset_factory_sound(const factory_sound_t *f, snd_preset_t *out)
-{
-    uint32_t id, i;
-    name_copy(out->name, f->name);
-    out->engine = f->engine;
-    out->rsv[0] = out->rsv[1] = out->rsv[2] = 0;
-    for (id = 0; id < PRESET_PIDS; id++) {
-        const param_def_t *d = def_of(f->engine, id);
-        out->p[id] = (int16_t)(d ? d->def : 0);
-    }
-    for (i = 0; i < PRESET_PV && f->pv[i].id1; i++)
-        if (f->pv[i].id1 <= PRESET_PIDS)
-            out->p[f->pv[i].id1 - 1u] = f->pv[i].v;
 }
 
 static void drum_defaults(int16_t *p, uint32_t model)
@@ -141,25 +102,6 @@ void preset_factory_kit(const factory_kit_t *f, kit_preset_t *out)
     }
 }
 
-int preset_get_sound(uint32_t engine, const preset_bank_t *u, uint32_t idx, snd_preset_t *out)
-{
-    uint32_t i, k = 0;
-    int us;
-    if (engine == ENG_KIT || preset_bank_of(engine) < 0)
-        return -1;
-    for (i = 0; i < FACTORY_SOUNDS_N; i++)
-        if (FACTORY_SOUNDS[i].engine == engine && k++ == idx) {
-            preset_factory_sound(&FACTORY_SOUNDS[i], out);
-            return 0;
-        }
-    us = user_slot(engine, u, idx - k);
-    if (idx < k || us < 0)
-        return -1;
-    *out = u->u.snd[us];
-    out->engine = (uint8_t)engine;
-    return 0;
-}
-
 int preset_get_kit(const preset_bank_t *u, uint32_t idx, kit_preset_t *out)
 {
     int us;
@@ -171,19 +113,6 @@ int preset_get_kit(const preset_bank_t *u, uint32_t idx, kit_preset_t *out)
     if (us < 0)
         return -1;
     *out = u->u.kit[us];
-    return 0;
-}
-
-int preset_apply_sound(project_t *p, uint32_t track, const snd_preset_t *s)
-{
-    track_t *t = &p->trk[track & 7u];
-    uint32_t id;
-    if (t->engine != s->engine || t->engine == ENG_KIT)
-        return -1;
-    for (id = 0; id < PRESET_PIDS; id++) {
-        const param_def_t *d = def_of(t->engine, id);
-        t->p[id] = (int16_t)(d ? params_clamp(d, s->p[id]) : 0);
-    }
     return 0;
 }
 
@@ -205,17 +134,6 @@ void preset_apply_kit(project_t *p, uint32_t slot, const kit_preset_t *k)
     }
 }
 
-void preset_capture_sound(const project_t *p, uint32_t track, const char *name, snd_preset_t *out)
-{
-    const track_t *t = &p->trk[track & 7u];
-    uint32_t id;
-    name_copy(out->name, name);
-    out->engine = t->engine;
-    out->rsv[0] = out->rsv[1] = out->rsv[2] = 0;
-    for (id = 0; id < PRESET_PIDS; id++)
-        out->p[id] = t->p[id];
-}
-
 void preset_capture_kit(const project_t *p, uint32_t slot, const char *name, kit_preset_t *out)
 {
     uint32_t s, i;
@@ -223,4 +141,15 @@ void preset_capture_kit(const project_t *p, uint32_t slot, const char *name, kit
     for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
         for (i = 0; i < PID_KIT_N; i++)
             out->p[s][i] = slot < GROOVE_KIT_SLOTS ? p->ks[slot][s].p[i] : 0;
+}
+
+int preset_migrate(jstore_t *kit, const jstore_t *old, preset_bank_t *tmp)
+{
+    const preset_bank_t *b = (const preset_bank_t *)(const void *)jstore_data(old, 0u);   /* (ENG_KIT's bank: 0) */
+    if (jstore_size(kit, 0u) >= 0)
+        return 0;                     /* (moved before, or a kit saved since) */
+    if (!b || jstore_size(old, 0u) != (int)sizeof *b || !jstore_check(old, 0u) || !preset_bank_valid(b, ENG_KIT))
+        return 0;
+    *tmp = *b;
+    return jstore_save(kit, 0u, tmp, sizeof *tmp) ? -2 : 1;
 }
