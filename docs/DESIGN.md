@@ -194,7 +194,10 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
 ## Tracks
 
 - 12 tracks (8 before 2026-12-01, part B: § RAM and flash). Each track plays an internal engine (OUT = INT) or sends MIDI out (USB + BLE) on its own channel
-  (OUT = MIDI, CHAN 1-16); the MIDI engine is MIDI out by definition. A MIDI track sends its notes and velocities,
+  (OUT = MIDI, CHAN 1-16); the MIDI engine is MIDI out by definition: picking it sets OUT = MIDI, and picking an
+  internal engine on a track whose engine was MIDI sets OUT = INT (0.2.4: OUT stayed MIDI, so the default MIDI tracks
+  8 and 12 stayed silent after a pick; `project_set_engine`; an internal engine's OUT = MIDI stays as set, and a load
+  changes nothing). A MIDI track sends its notes and velocities,
   and for a p-locked parameter with a CC in its definition (VOL 7, PAN 10, SEND A 91, SEND B 93, TONE 74, ...) the CC
   just before the note. A KIT on MIDI sends each sound's General MIDI percussion note (its model's).
 - A MIDI track's tuning (2026-11-30): PITCH's base or lock, rounded, transposes its notes (each note-off goes to the

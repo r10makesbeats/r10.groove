@@ -258,7 +258,7 @@ static void clamp_fx(project_t *p)
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
 {
     track_t *t = &p->trk[GROOVE_TRK(track)];
-    uint32_t slot, used;
+    uint32_t slot, used, was = t->engine;
     if (engine >= ENG_COUNT)
         return -1;
     if (engine == ENG_KIT && t->kit >= GROOVE_KIT_SLOTS) {
@@ -276,6 +276,9 @@ int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
     t->engine = (uint8_t)engine;
     if (engine == ENG_MIDI)
         t->route = ROUTE_MIDI;
+    else if (was == ENG_MIDI)         /* from MIDI to a sound: it plays it (0.2.4: OUT stayed MIDI, the track silent);
+                                       * an internal engine's OUT MIDI stays as set, a load changes nothing */
+        t->route = ROUTE_INT;
     project_reset_engine(p, track);
     return 0;
 }

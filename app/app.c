@@ -1504,6 +1504,8 @@ int app_expect(const char *what, int *got)
         *got = (int)(core.mix.out_peak * 100.0f + 0.5f);
     else if (!strcmp(what, "browse"))        /* a browse-then-confirm list open: nav's NB_* (1 ENGINE, 2 TYPE) */
         *got = nav.br;
+    else if (!strcmp(what, "out"))           /* the selected track's OUT: 0 INT, 1 MIDI */
+        *got = prj.trk[nav.track].route;
     else if (!strcmp(what, "brhot"))         /* the browse's choice under the cursor is CPU HIGH */
         *got = nav.br_hot;
     else if (!strcmp(what, "cpuhigh"))       /* the project's fixed FX over CORE_FIXED_HIGH_PM on a core (the header) */
