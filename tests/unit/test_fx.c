@@ -1102,7 +1102,7 @@ static void t_new_cost(void)
 
 /* idle (fx.h FXI_IDLE_FRAMES, 2026-12-01): every type sleeps once its input went silent and its own output decayed,
  * with nothing cut (until then it runs bit for bit as a slot that never sleeps; while it sleeps, that one stays under
- * -100 dBFS: the tails rang out), costs nothing asleep, and wakes on the next note in that call: the deterministic
+ * -90 dBFS: the tails rang out), costs nothing asleep, and wakes on the next note in that call: the deterministic
  * types' first block matches the never-slept slot's within a hair; the others' (an LFO's phase, a noise's draws stood
  * still while asleep) steps no more than it does. TAPE's HISS, VINYL's noises and SAMPLER's NOISE fade out first */
 static fxi_t grv_ia, grv_ib;
@@ -1195,12 +1195,23 @@ static void t_idle(void)
         if (!slept_at || !same || tail >= FXI_SILENT || fxi_asleep(&grv_ia) || !grv_ia.ran
             || (exact ? diff > 1e-4f : sa > 1.5f * sb + 0.01f))
             fails++;
-        /* (the noise floors fade out by 1.5 s: asleep by about 2 s; the rest 0.5 s after their tail, or once a
-         * COMP's reduction or a TRANSIENT's followers settled: within 3.5 s) */
-        if (slept_at > 86u + (type == FX_TAPE || type == FX_VINYL || type == FX_SAMPLER ? 360u : 603u))
+        /* (the noise floors fade out by 1.5 s: asleep by about 1.75 s; the rest 0.25 s after their tail went under
+         * -90 dBFS, or once a COMP's reduction or a TRANSIENT's followers settled: within 3 s) */
+        if (slept_at > 86u + (type == FX_TAPE || type == FX_VINYL || type == FX_SAMPLER ? 320u : 517u))
+            fails++;
+        if (type != FX_TAPE && type != FX_VINYL && type != FX_SAMPLER && type != FX_COMP && type != FX_TRANSIENT
+            && slept_at > 86u + 86u)  /* (0.5 s: the -90 dB line and the 0.25 s wait) */
             fails++;
     }
     CHECK(fails == 0u);
+    /* a fresh slot (a load, a reset, a new type) starts asleep: silence costs nothing from the first block */
+    for (type = 1; type < FX_INSERT_COUNT; type++) {
+        fxi_init(&grv_ia, grv_tmem[0], FXI_MEM_BYTES);
+        fxi_type(&grv_ia, type);
+        idle_zero();
+        idle_run(&grv_ia, grv_tl, grv_tr, 0);
+        CHECK(fxi_asleep(&grv_ia) && !grv_ia.ran && fxi_cost_pm(&grv_ia, 1) == 0u && grv_tl[0] == 0.0f);
+    }
     /* a DUCK asleep wakes for its key before the input: a hit on silence, then the tone ducked as never-slept */
     fxi_init(&grv_ia, grv_tmem[0], FXI_MEM_BYTES);
     fxi_init(&grv_ib, grv_tmem[1], FXI_MEM_BYTES);

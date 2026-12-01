@@ -131,20 +131,23 @@ void fx_register_params(void);        /* every insert table into PG_INS1 and PG_
 #define FXI_MEM_BYTES 512u
 #define FXI_STATE_WORDS 72u
 
-/* Idle (docs/DESIGN.md § FX, 2026-12-01): a slot whose input has been exactly silent for FXI_IDLE_FRAMES while its
- * own output stayed under FXI_SILENT and its hidden state settled (COMP's gain reduction, DUCK's envelope,
- * TRANSIENT's followers) sleeps: a call then leaves the silence as it is and costs nothing (fxi_cost_pm 0); the first
- * frame of input wakes it, in that call. A DUCK also wakes for its key (a note of its source, or its source's audio).
- * TAPE's HISS, VINYL's noises and SAMPLER's NOISE hold for FXI_NZ_HOLD frames of silent input, then fade out over
- * FXI_NZ_FADE (gone at 1.5 s: their floor no longer runs forever) and come back with the input */
-#define FXI_IDLE_FRAMES 22050u        /* 0.5 s: an insert's own lines are a few ms (CHORUS 512 B, TAPE 2.9 ms) */
+/* Idle (docs/DESIGN.md § FX, 2026-12-01; 0.2.4's rule): a slot whose input has been silent (under FXI_SILENT,
+ * -90 dBFS) for FXI_IDLE_FRAMES while its own output stayed under FXI_SILENT and its hidden state settled (COMP's
+ * gain reduction, DUCK's envelope, TRANSIENT's followers) sleeps: a call then leaves its (near) silence as it is and
+ * costs nothing (fxi_cost_pm 0); the first frame of input over the line wakes it, in that call. A DUCK also wakes for
+ * its key (a note of its source, or its source's audio). A slot starts asleep (fxi_init, fxi_type, fxi_reset: a
+ * fresh state is silent), unless a type change has an output step to fade out. TAPE's HISS, VINYL's noises and
+ * SAMPLER's NOISE hold for FXI_NZ_HOLD frames of silent input, then fade out over FXI_NZ_FADE (gone at 1.5 s: their
+ * floor no longer runs forever) and come back with the input */
+#define FXI_IDLE_FRAMES 11025u        /* 0.25 s: an insert's own lines are a few ms (CHORUS 512 B, TAPE 2.9 ms) */
 #define FXI_NZ_HOLD 33075u            /* 0.75 s */
 #define FXI_NZ_FADE 33075u            /* .. then 0.75 s to silence */
-#define FXI_SILENT 1e-5f              /* -100 dBFS (the send buses' idle line too) */
+#define FXI_SILENT 3.1623e-5f         /* -90 dBFS (the send buses' and the master's idle line too) */
 
 typedef struct {
     uint8_t type, dirty, nhit, rsv;
-    uint8_t sleep;                    /* asleep (above): the calls skip it while the input stays silent */
+    uint8_t sleep;                    /* asleep (above): the calls skip it while the input stays silent (2: fresh, no
+                                       * silence met yet; 1: slept on silence, its wake snaps to its values) */
     uint8_t ran;                      /* the last call processed (0: it slept, or NONE with nothing to fade) */
     uint8_t rsv2[2];
     uint32_t qin, quiet;              /* frames of silent input; of silent input, silent output and a settled state */

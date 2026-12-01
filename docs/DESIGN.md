@@ -1108,24 +1108,34 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 - Idle inserts (2026-12-01, `fx.h` FXI_IDLE_FRAMES; r10's call: "TAPE/VINYL hiss fades out after ~1.5 s of silence:
   OK"). Until then a slot only rested when the master's two were empty, and a voiceless track ran its inserts on
   silence forever: r10's project (master TAPE + CLIP, CLIP on the kit, CLIP + DUCK on the bass) burned 160-200 per
-  mille of a core stopped. Now every slot (track and master) counts the frames its input has been exactly silent and,
-  of those, the ones its own output stayed under -100 dBFS (`FXI_SILENT`, the send buses' line) with its hidden state
-  settled (COMP's gain reduction under 0.01 dB, DUCK's envelope idle, TRANSIENT's followers under -60 dB). After 0.5 s
-  of that it sleeps: it settles that state where a long silence would have taken it (COMP's reduction 0, DUCK's
-  envelope 0, TRANSIENT's followers 0, gain 1), and a call with silent input then leaves the silence as it is
-  (`fxi_t.ran` 0: no cost). The first frame of input wakes it in that call; a DUCK also wakes for its key (a note of
-  its source, or its source track's audio). Its lines are a few ms (CHORUS 512 B, TAPE 2.9 ms), so the output check
-  is what keeps a tail: a CHORUS's feedback, a PHASER's allpasses, SAT's DC filters ring out first (the unit test runs
-  every type against a twin that never sleeps: bit for bit the same until it sleeps, the twin under -100 dBFS while
-  it does). On waking, the types without a free-running phase (SAT, CLIP, COMP, EQ3, DJ FILTER, DUCK, FUZZ,
-  TRANSIENT) match the twin's first block exactly; the others' LFO phase (CHORUS, PHASER, GATE stopped, RING's
+  mille of a core stopped. Now every slot (track and master) counts the frames its input has been silent (every frame
+  under -90 dBFS, `FXI_SILENT`, the send buses' and the master's line too) and, of those, the ones its own output
+  stayed under it with its hidden state settled (COMP's gain reduction under 0.01 dB, DUCK's envelope idle,
+  TRANSIENT's followers under -60 dB). After 0.25 s of that it sleeps: it settles that state where a long silence
+  would have taken it (COMP's reduction 0, DUCK's envelope 0, TRANSIENT's followers 0, gain 1), and a call with silent
+  input then leaves its input as it is (`fxi_t.ran` 0: no cost). The first frame over the line wakes it in that call;
+  a DUCK also wakes for its key (a note of its source, or its source track's audio). A wake from silence starts at the
+  values set while it slept (`recompute(f, 2)`: no ramp from the old ones, PHASER and SAMPLER without the fresh slot's
+  fade-in, VINYL's draws kept: the filters are at rest after the silence). 0.2.4 (the load-test probe): a slot starts
+  asleep (`fxi_init`, `fxi_type`, `fxi_reset`: a fresh state is silent; awake only when a type change has an output
+  step to fade, `fxi_t.sleep` 2 until it meets silence, so a type switched in under the audio runs as before), so a
+  LOAD costs nothing stopped from its first block (before: every slot, the master and the sends awake 0.5-2.5 s after
+  a load, the CPU MAX project's estimate 115 % stopped; the buses ~4.5 s); the line went from exactly 0 in and -100
+  dBFS out to -90 dBFS both, the wait from 0.5 s to 0.25 s. Its lines are a few ms (CHORUS 512 B, TAPE 2.9 ms), so the
+  output check is what keeps a tail: a CHORUS's feedback, a PHASER's allpasses, SAT's DC filters ring out first (the
+  unit test runs every type against a twin that never sleeps: bit for bit the same until it sleeps, the twin under
+  -90 dBFS while it does). On waking, the types without a free-running phase (SAT, CLIP, COMP, EQ3, DJ FILTER, DUCK,
+  FUZZ, TRANSIENT) match the twin's first block exactly; the others' LFO phase (CHORUS, PHASER, GATE stopped, RING's
   carrier, TAPE's wow), CRUSH's sample clock and the noises' draws stood still while asleep, so they differ from the
   twin as a later start would, without a step. TAPE's HISS, VINYL's noises (crackle, pops, rumble, hiss) and SAMPLER's
   NOISE hold for 0.75 s of silent input, then fade out straight over 0.75 s (gone at 1.5 s), come back at once with
-  the input, and the slot sleeps 0.5 s later (about 2 s). The mix skips a voiceless track whose slots all sleep (and
-  no DUCK key moves) as one with none; the master chain rests (`fxm_t.ran` 0) once both slots sleep or are NONE and
-  its own EQ, COMP and LIMITER are at rest (as before). Stopped, r10's project costs 0 FX after about 2 s (the unit
-  test `t_idle_inserts`); while playing, a silent or muted track's inserts cost nothing after 0.5 s of silence.
+  the input, and the slot sleeps 0.25 s later (about 1.75 s); a fresh one is silent until its first input. The mix
+  skips a voiceless track whose slots all sleep (and no DUCK key moves) as one with none; the master chain rests
+  (`fxm_t.ran` 0) once both slots sleep or are NONE and its own EQ, COMP and LIMITER are at rest (its delay and EQ
+  states under -90 dBFS, the COMP's reduction under 0.01 dB: then settled to 0). Stopped after a LOAD, the FX cost 0
+  from the first block (the master's chain runs once); after playing, about 0.5 s after the last tail went under
+  -90 dBFS (the noise floors about 1.75 s; the unit test `t_idle_inserts`); while playing, a silent or muted track's
+  inserts cost nothing after 0.25 s of silence.
 - Insert slots (`fxi_t`, any type; `fxi_type` switches with a 1.5 ms declick of the step): the slot's ids are TYPE
   then 7 values (64-71, 72-79); `fx_register_params` registers each type's table in both groups, and
   `fxi_control(slot, getf, ctx, PID_INS1)` reads them live.
@@ -1389,8 +1399,9 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   is the old single-stage law. Kit sounds' SEND A / B are per voice (pre-insert).
 - MASTER is applied after the LIMITER: the chain sees the same mix whatever the pot, and the output never passes the
   ceiling (default -1 dBFS).
-- Free when idle: a track with no voice and no insert awake is skipped (an insert sleeps after 0.5 s of silence in and
-  out: § FX, idle inserts); a send bus with no input whose return has been under -100 dBFS for 1.5 s is skipped.
+- Free when idle: a track with no voice and no insert awake is skipped (an insert sleeps after 0.25 s under -90 dBFS in
+  and out, and starts asleep: § FX, idle inserts); a send bus whose input and return have been under -90 dBFS for
+  0.5 s is skipped (0.2.4; until then -100 dBFS for 1.5 s).
 - Mute and solo stay the sequencer's (a muted track fires no notes: its ringing notes and FX tails ring out; § Mutes).
 - DUCK keys (`fxi_duck_source`): SOURCE 1..12 a track, 13..34 a kit sound (13: kit 1's first sound, the kick: the
   default; before PROJECT_VERSION 10 they were 1..8, 9..30, moved up as an older project loads). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer

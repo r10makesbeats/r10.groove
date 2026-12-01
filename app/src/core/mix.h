@@ -15,8 +15,8 @@
  *
  * The track values (inserts, VOL PAN SEND A SEND B) are read live once a block: the base or a lock (a kit track:
  * any of its sounds' lanes with that lock active), plus the LFOs; the gains ramp across the block. A track with no
- * voice sounding and no insert awake costs nothing (an insert sleeps after 0.5 s of silence in and out: fx.h
- * FXI_IDLE_FRAMES); a send bus with no input whose return has been silent for 1.5 s is skipped. DUCK keys from fxi_duck_source: a track's or a kit sound's note-ons (TRIG; a kit sound in FOLLOW too),
+ * voice sounding and no insert awake costs nothing (an insert sleeps after 0.25 s under -90 dBFS in and out: fx.h
+ * FXI_IDLE_FRAMES); a send bus whose input and return have been under -90 dBFS for 0.5 s is skipped. DUCK keys from fxi_duck_source: a track's or a kit sound's note-ons (TRIG; a kit sound in FOLLOW too),
  * or a track's audio (FOLLOW). The step-FX lane engages its punch-ins on their steps' grid frames.
  *
  * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 19 KB: .bss on
@@ -33,7 +33,7 @@
  * ensemble line, ORGAN's scanner; 12 x 576 B) */
 #define MIX_POST_OFFSET (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
 #define MIX_MEM_BYTES (MIX_POST_OFFSET + GROOVE_TRACKS * ENGINE_POST_BYTES)
-#define MIX_SEND_IDLE 256u            /* blocks (1.5 s) of a silent return with no input: the bus is skipped */
+#define MIX_SEND_IDLE 86u             /* blocks (0.5 s) of input and return under -90 dBFS: the bus is skipped */
 #define MIX_BASE_PM CT_MIX_BASE_PM    /* the empty machine (seq, pool, mix), per mille (voice/cost_tables.h) */
 #define MIX_CORE_PM 850u              /* a core's estimate over it: the governor sheds that core's released voices (the
                                        * estimate reads low for the dearest settings: docs/DESIGN.md § CPU budget) */

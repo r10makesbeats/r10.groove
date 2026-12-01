@@ -553,8 +553,14 @@ static void state_clear(fxi_t *f)
         ST(f)->vs.rng = 0x7F4A7C15u;
     if (f->type == FX_PHASER || f->type == FX_GATE || f->type == FX_RING)
         ST(f)->gt.clk.sw = 50u, ST(f)->gt.clk.note = 48u;   /* (the common first member) */
-    f->sleep = 0;                     /* (a new type or a reset: awake, its silences counted again) */
-    f->ran = 1;
+    /* a new type or a reset: a fresh state is silent, so it starts asleep (fx.h; a load costs nothing until sound
+     * comes), unless a type change has an output step to fade out (the old type's last frame over the line, or a
+     * declick still running): then awake, its silences counted again */
+    f->sleep = (uint8_t)(f->dcl[0] != 0.0f || f->dcl[1] != 0.0f
+                         || (f->rsv && (fm_fabsf(f->last[0]) >= FXI_SILENT || fm_fabsf(f->last[1]) >= FXI_SILENT))
+                         ? 0u : 2u);   /* (2: fresh, no silence met yet: a wake by sound in its first call is a type
+                                        * switched in under the audio, as when it started awake) */
+    f->ran = f->sleep ? 0u : 1u;
     f->qin = f->quiet = 0;
 }
 
@@ -634,7 +640,8 @@ void fxi_duck_hit(fxi_t *f, uint32_t at)
 void fxi_duck_key(fxi_t *f, const float *key) { f->key = key; }
 uint32_t fxi_duck_source(const fxi_t *f) { return f->type == FX_DUCK ? PI_(f, DUCK_SOURCE) : 0u; }
 
-/* the targets from the values (first: start there, no ramp) */
+/* the targets from the values (first: start there, no ramp; 1 a fresh state, 2 a wake from sleep: fx.h, the lines
+ * and filters at rest after the silence, so PHASER and SAMPLER do not fade their wet in and TAPE's read stays) */
 static void recompute(fxi_t *f, int first)
 {
     fxi_state_t *s = ST(f);
@@ -707,7 +714,7 @@ static void recompute(fxi_t *f, int first)
         a->hiss = P(f, TAPE_HISS);
         a->age = P(f, TAPE_AGE);
         a->mix = P(f, TAPE_MIX);
-        if (first)
+        if (first == 1)
             a->d = 64.0f;
         break;
     }
@@ -715,9 +722,11 @@ static void recompute(fxi_t *f, int first)
         vinyl_t *a = &s->vin;
         a->pc = P(f, VIN_CRACKLE) * 0.03f;            /* hits a sample: up to ~1,300 a second */
         a->pp = P(f, VIN_POPS) * (5.0f / SR);         /* up to 5 pops a second */
-        a->cg[0] = vin_gap(&a->rng, a->pc);           /* (the next events from the new rates) */
-        a->cg[1] = vin_gap(&a->rng, a->pc);
-        a->pg = vin_gap(&a->rng, a->pp);
+        if (first != 2) {             /* (the next events from the new rates; a wake keeps its draws) */
+            a->cg[0] = vin_gap(&a->rng, a->pc);
+            a->cg[1] = vin_gap(&a->rng, a->pc);
+            a->pg = vin_gap(&a->rng, a->pp);
+        }
         a->wear = P(f, VIN_WEAR);
         a->rum = P(f, VIN_RUMBLE);
         a->hiss = P(f, VIN_HISS);
@@ -750,7 +759,7 @@ static void recompute(fxi_t *f, int first)
         a->mix = P(f, PH_MIX);
         a->ns = NS[PI_(f, PH_STAGES) & 3u];
         if (first)                    /* (a fresh slot fades its wet in: the allpasses start from rest) */
-            a->mixc = 0.0f, a->lcs = a->lc, a->dps = a->depth, a->fbc = a->fb;
+            a->mixc = first == 2 ? a->mix : 0.0f, a->lcs = a->lc, a->dps = a->depth, a->fbc = a->fb;
         if (a->off > 0.0f && a->mix > 0.0f)
             a->wide = 1u, a->hold = 172u;   /* (widened: a second after STEREO goes back to 0) */
         break;
@@ -806,7 +815,8 @@ static void recompute(fxi_t *f, int first)
         a->noise = P(f, VS_NOISE) * 0.006f;
         a->mix = P(f, VS_MIX);
         if (first)
-            a->mixc = 0.0f, a->drc = d;   /* (a fresh slot fades its wet in: the filters start from rest) */
+            a->mixc = first == 2 ? a->mix : 0.0f, a->drc = d;   /* (a fresh slot fades its wet in: the filters
+                                                                   * start from rest) */
         break;
     }
     case FX_TRANSIENT: {
@@ -1910,12 +1920,12 @@ static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uin
 }
 
 /* ---- idle (fx.h FXI_IDLE_FRAMES) ------------------------------------------------------------------------------ */
-/* 1: every frame of l (and r) is exactly 0 */
+/* 1: every frame of l (and r) is under FXI_SILENT (-90 dBFS: silence, for the idle rule) */
 static uint32_t slot_silent(const float *l, const float *r, uint32_t n, const int st)
 {
     uint32_t i, any = 0;
     for (i = 0; i < n; i++)
-        any |= (l[i] != 0.0f) | (st ? r[i] != 0.0f : 0);
+        any |= (fm_fabsf(l[i]) >= FXI_SILENT) | (st ? fm_fabsf(r[i]) >= FXI_SILENT : 0);
     return !any;
 }
 static float slot_peak(const float *l, const float *r, uint32_t n, const int st)
@@ -1985,8 +1995,15 @@ static __attribute__((noinline)) int slot_enter(fxi_t *f, const float *l, const 
         f->ran = 0;
         f->nhit = 0;
         f->key = 0;
+        f->rsv = 0;                   /* (a type change asleep: no step to fade, the old type's end was silent) */
+        f->sleep = 1;                 /* (it met silence: its wake starts at its values, its filters at rest) */
         f->last[0] = f->last[1] = 0.0f;
         return 1;
+    }
+    if (f->sleep == 1u) {             /* waking from silence: the values reached while asleep, at once (a long
+                                       * silence would have ramped there; nothing sounded to step) */
+        recompute(f, 2);
+        f->dirty = 0;
     }
     f->sleep = 0;                     /* (awake: input, or a DUCK's key) */
     f->ran = 1;

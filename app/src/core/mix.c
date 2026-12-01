@@ -7,7 +7,7 @@
 typedef char grv_mix_counts[DUCK_SOURCES == 1u + GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS ? 1 : -1];
 typedef char grv_mix_sfx_ids[FXP_COUNT == 32u ? 1 : -1];   /* (a bit each in lane_on, key_on) */
 
-#define SILENT 1e-5f
+#define SILENT FXI_SILENT          /* -90 dBFS (fx.h): a send bus's input and return under it are silence */
 
 /* ------------------------------------------------------------- values --- */
 typedef struct { const core_t *c; uint32_t t; } mctx_t;
@@ -644,7 +644,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             fm += fxd_cost_pm(&m->dly);
         }
         out = fm_maxf(peak1(bl, n), peak1(br, n));
-        if (in > 0.0f || out > SILENT)
+        if (in >= SILENT || out >= SILENT)
             m->idle[s] = 0;
         else if (m->idle[s] < MIX_SEND_IDLE)
             m->idle[s]++;

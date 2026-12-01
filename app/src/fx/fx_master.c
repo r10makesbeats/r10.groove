@@ -134,32 +134,40 @@ GRV_RAM static void limiter(fxm_t *m, mst_t *s, float *l, float *r, uint32_t n)
     m->dqh = dqh, m->dqn = dqn, m->lt = lt, m->li = li;
 }
 
-/* 1: every frame of l and r is 0 */
+/* 1: every frame of l and r is under FXI_SILENT (-90 dBFS: silence, for the idle rule; fx.h) */
 GRV_RAM static uint32_t fxm_silent(const float *l, const float *r, uint32_t n)
 {
+    const float q = FXI_SILENT;
     uint32_t i, any = 0;
     for (i = 0; i < n; i++)
-        any |= (l[i] != 0.0f) | (r[i] != 0.0f);
+        any |= (l[i] >= q) | (l[i] <= -q) | (r[i] >= q) | (r[i] <= -q);
     return !any;
 }
 
-/* at rest after a silent block: the LIMITER's delay silent, its window and gain all 1 (where its queue and window
- * stand cannot be heard then), the COMP's gain settled at its makeup with under 0.0001 dB of reduction left, the EQ's
- * states under 1e-12 (FXU_DN's floor). What a skipped silent block would still have moved (the COMP's detectors
- * decaying, the EQ's last 1e-12) changes the next sound by less than -150 dB */
-static __attribute__((noinline)) int at_rest(const fxm_t *m)
+/* at rest after a silent block: the LIMITER's delay under -90 dBFS, its window and gain all 1 (where its queue and
+ * window stand cannot be heard then), the COMP's reduction under 0.01 dB (the insert COMP's line), the EQ's states
+ * under -90 dBFS. Then settled (the delay and the EQ's states to 0, the COMP's reduction to none: where a long silence
+ * takes them), so the next sound meets a clean chain; what a skipped silent block would still have moved is under the
+ * line */
+static __attribute__((noinline)) int at_rest(fxm_t *m)
 {
-    const mst_t *s = MS(m);
+    mst_t *s = MS(m);
     uint32_t i, b, c;
-    if (MS(m)->rl != 1.0f || s->comp.gs >= 1e-4f || s->comp.gs2 >= 1e-4f || s->comp.g != s->comp.makeup)
+    if (MS(m)->rl != 1.0f || s->comp.gs >= 0.01f || s->comp.gs2 >= 0.01f)
         return 0;
     for (b = 0; b < 3u; b++)
         for (c = 0; c < 2u; c++)
-            if (fm_fabsf(s->eq.z[b][c][0]) > 1e-12f || fm_fabsf(s->eq.z[b][c][1]) > 1e-12f)
+            if (fm_fabsf(s->eq.z[b][c][0]) >= FXI_SILENT || fm_fabsf(s->eq.z[b][c][1]) >= FXI_SILENT)
                 return 0;
     for (i = 0; i < FXM_LOOK; i++)
-        if (m->lbuf[0][i] != 0.0f || m->lbuf[1][i] != 0.0f || m->lbox[i] != 1.0f)
+        if (fm_fabsf(m->lbuf[0][i]) >= FXI_SILENT || fm_fabsf(m->lbuf[1][i]) >= FXI_SILENT || m->lbox[i] != 1.0f)
             return 0;
+    for (b = 0; b < 3u; b++)
+        for (c = 0; c < 2u; c++)
+            s->eq.z[b][c][0] = s->eq.z[b][c][1] = 0.0f;
+    for (i = 0; i < FXM_LOOK; i++)
+        m->lbuf[0][i] = m->lbuf[1][i] = 0.0f;
+    fxk_comp_reset(&s->comp);
     return 1;
 }
 
@@ -174,7 +182,7 @@ void fxm_process(fxm_t *m, float *l, float *r, uint32_t n)
     }
     /* at rest (docs/DESIGN.md § CPU budget): a silent block through a chain at rest (at_rest) gives silence, so it
      * is skipped (the empty machine's biggest fixed cost). The two slots first: each sleeps on its own silence (fx.h
-     * FXI_IDLE_FRAMES), and one that did nothing (asleep, or NONE) leaves the silence exact */
+     * FXI_IDLE_FRAMES), and one that did nothing (asleep, or NONE) leaves the silence (under -90 dBFS) as it is */
     quiet = GRV_FAR(fxm_silent)(l, r, n);
     fxi_process(&m->ins[0], l, r, n);
     fxi_process(&m->ins[1], l, r, n);
