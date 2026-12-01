@@ -684,6 +684,16 @@ static void grv_view_main(screen_view_t *v)
         m->u.punch.latched = nav.fx_latched;
         m->u.punch.sel = nav.pin_sel >= pg && nav.pin_sel < pg + FXP_PAGE ? (uint8_t)(nav.pin_sel - pg) : 0xFFu;
         m->u.punch.cur = nav.pin_sel;
+        m->u.punch.edit = nav.sfx_edit;
+        if (nav.sfx_edit) {           /* the lane editor: the page's steps of the lane */
+            uint32_t ml = nav_sfx_len(&nav), s0 = nav.sfx_page * GROOVE_PAGE_STEPS;
+            core_sfx_cover(&core, nav.pin_sel, s0, &m->u.punch.mine, &m->u.punch.other);
+            m->u.punch.held = nav.sfx_held;
+            m->u.punch.s0 = (uint8_t)s0;
+            m->u.punch.len = (uint8_t)ml;
+            m->u.punch.ph = (int8_t)(core.seq.tp.playing && core.seq.now_pstep % ml >= s0
+                                     && core.seq.now_pstep % ml < s0 + 16u ? (int32_t)(core.seq.now_pstep % ml - s0) : -1);
+        }
         l->hits = (uint16_t)((fxp_sounding(&core.mix.pin) | core.mix.key_on) >> pg);
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
@@ -831,6 +841,7 @@ static void grv_view_main(screen_view_t *v)
         m->u.glo.sel = (uint8_t)t, m->u.glo.mute = (uint8_t)core.seq.shown[SM_MUTE];
         m->u.glo.solo = (uint8_t)core.seq.shown[SM_SOLO];
         m->u.glo.mtm = prj.perf.mute_tm, m->u.glo.kvel = prj.perf.key_vel, m->u.glo.klvl = prj.perf.key_lvl;
+        m->u.glo.keys = prj.perf.keys;
         for (i = 0; i < GROOVE_TRACKS; i++) {
             s0 = project_sel(&prj, i, 0);
             pd = params_def(&s0, PID_PAN);
@@ -973,7 +984,26 @@ static void view(screen_view_t *v)
         v->steps.ratch[i] = (uint8_t)step_ratchet(st);
     }
     v->steps.held = nav.held;
-    if (project_is_kit(&prj, nav.track)) {
+    if (nav.sfx_edit && nav_pin_layer(&nav)) {   /* the lane editor: the step grid is the step-FX lane's */
+        static const char *const PN[FXP_COUNT] = FXP_NAMES;
+        uint32_t ml = nav_sfx_len(&nav), s0 = nav.sfx_page * GROOVE_PAGE_STEPS;
+        uint16_t mine, other;
+        core_sfx_cover(&core, nav.pin_sel, s0, &mine, &other);
+        v->steps.page0 = (int16_t)s0;
+        v->steps.len = (int16_t)ml;
+        v->steps.page = nav.sfx_page;
+        v->steps.npages = (int16_t)((ml + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
+        ph = core.seq.tp.playing ? core.seq.now_pstep % ml : 0xFFFFu;
+        v->steps.step = (int16_t)(ph >= s0 && ph < s0 + 16u ? (int32_t)(ph - s0) : -1);
+        v->steps.sel = -1;
+        v->steps.trigs = (uint16_t)(mine | other);
+        v->steps.maybe = other;       /* (another punch-in: checkered) */
+        v->steps.locks = v->steps.accent = 0;
+        for (i = 0; i < GROOVE_PAGE_STEPS; i++)
+            v->steps.ratch[i] = 1;
+        v->steps.held = nav.sfx_held;
+        copy8(v->steps.lane, PN[nav.pin_sel % FXP_COUNT]);
+    } else if (project_is_kit(&prj, nav.track)) {
         int32_t m = prj.ks[prj.trk[nav.track].kit][nav.sound[nav.track]].p[KP_MODEL - PID_DRUM];
         copy8(v->steps.lane, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
     }
@@ -1407,6 +1437,20 @@ int app_expect(const char *what, int *got)
         *got = nav.pin_page;
     else if (!strcmp(what, "pinsel"))        /* the punch-in the knobs edit */
         *got = nav.pin_sel;
+    else if (!strcmp(what, "sfxedit"))       /* the step-FX lane editor is open (FX layer + SEQ) */
+        *got = nav.sfx_edit;
+    else if (!strncmp(what, "sfxlen", 6) && what[6])   /* step N's step-FX entry: its length, quarter steps */
+        *got = p->sfx[((uint32_t)atoi(what + 6) - 1u) & 63u].len;
+    else if (!strncmp(what, "sfxk1", 5) && what[5])   /* .. its first value (K1), as stored (raw - min) */
+        *got = p->sfx[((uint32_t)atoi(what + 5) - 1u) & 63u].v[0];
+    else if (!strcmp(what, "keys"))          /* KEYS: 0 PIANO, 1 SCALE (GLO PERFORM K4) */
+        *got = prj.perf.keys;
+    else if (!strcmp(what, "lnote"))         /* the note the last melodic key played (its live chord's lowest) */
+        *got = nav.live_chord[0] == GROOVE_NOTE_NONE ? -1 : nav.live_chord[0];
+    else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '9') {   /* noteN: step N's first note */
+        const uint8_t *nt = pattern_notes((pattern_t *)p, lane, (uint32_t)atoi(what + 4) - 1u);
+        *got = nt ? nt[0] : -1;
+    }
     else if (!strncmp(what, "sfxid", 5) && what[5])   /* step N's step-FX entry: its punch-in + 1 (0 none) */
         *got = p->sfx[((uint32_t)atoi(what + 5) - 1u) & 63u].id;
     else if (!strncmp(what, "sfxk2", 5) && what[5])   /* .. its second value (K2), as stored (raw - min) */

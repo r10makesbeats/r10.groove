@@ -239,8 +239,9 @@ uint32_t fxm_cost_pm(const fxm_t *m);   /* its fixed chain and its two slots (st
 typedef enum {                        /* stored in step-FX lanes and projects: append only. Page 1 (white 1-16): */
     FXP_STUTTER,                      /* RATE (1/4 .. 1/32, triplets), DECAY, PITCH (st a repeat), MIX */
     FXP_TAPESTOP,                     /* TIME (1/8 .. 1 bar), CURVE, DARK, MIX */
-    FXP_SWEEPLP,                      /* TIME, DEPTH (how low), RESO, MODE (ONCE LOOP BOUNCE) */
-    FXP_SWEEPHP,                      /* TIME, DEPTH (how high), RESO, MODE */
+    FXP_SWEEPLP,                      /* LP FILTER: CUTOFF, RESO, DRIVE, MIX (PATTERN_VERSION 3: a sweep, TIME DEPTH
+                                       * RESO MODE) */
+    FXP_SWEEPHP,                      /* HP FILTER: CUTOFF, RESO, DRIVE, MIX */
     FXP_CRUSH,                        /* BITS, RATE, JITTER, MIX */
     FXP_BRAKE,                        /* TIME (1/16 .. 1/2), DARK, WOW, MIX */
     FXP_CHOP,                         /* RATE, DUTY, EDGE, DEPTH */
@@ -251,7 +252,7 @@ typedef enum {                        /* stored in step-FX lanes and projects: a
     FXP_PUMP,                         /* RATE, SHAPE, OFFSET, DEPTH */
     FXP_OCTDOWN,                      /* LEVEL, TONE, OCT (-1 -2), DRY */
     FXP_WOBBLE,                       /* RATE, DEPTH, SHAPE (SINE TRI RANDOM), MIX */
-    FXP_HALFTIME,                     /* SIZE, SPEED (1/2 1/3 1/4), TONE, MIX */
+    FXP_HALFTIME,                     /* SPEED (1/2 1/3 1/4), TONE, MIX (an 8th from each beat line) */
     FXP_ROLL,                         /* PATTRN (BUILD STEADY TRIPLT SWING RANDOM), START, RISE, FADE */
     /* page 2 (FX + OCT+: white 1-16 again) */
     FXP_SCRATCH,                      /* RATE, DEPTH, STYLE (BABY CHIRP TRANS), MIX: back and forth over the last audio */
@@ -265,15 +266,15 @@ typedef enum {                        /* stored in step-FX lanes and projects: a
     FXP_KILLMID,                      /* LOW, HIGH, DEPTH: the mid kill */
     FXP_KILLHI,                       /* FREQ, DEPTH, RESO: the high kill */
     FXP_JET,                          /* RATE, DEPTH, FDBK, MIX: a flanger sweep */
-    FXP_VOWEL,                        /* RATE, RANGE, RESO, MIX: a formant sweep */
+    FXP_VOWEL,                        /* VOWEL (A E I O U, by hand), RESO, SHIFT (the throat), MIX: formants */
     FXP_RING,                         /* FREQ, SWEEP, SHAPE, MIX: ring mod */
     FXP_GRAIN,                        /* SIZE, SPREAD, PITCH (jitter), MIX: a granular smear */
     FXP_OCTUP,                        /* LEVEL, TONE, OCT (+1 +2), DRY */
-    FXP_DOUBLE,                       /* SIZE, TONE, MIX: DOUBLE TIME, each chunk at double speed, in time */
+    FXP_DOUBLE,                       /* TONE, MIX: DOUBLE TIME, each 8th at double speed, in time */
     FXP_COUNT
 } fxp_id_t;
 #define FXP_PAGE 16u                  /* punch-ins a page of white keys */
-#define FXP_NAMES {"STUTTR", "TAPSTP", "SWP LP", "SWP HP", "CRUSH", "BRAKE", "CHOP", "PDROP", "FREEZE", "REVRSE", \
+#define FXP_NAMES {"STUTTR", "TAPSTP", "LP FLT", "HP FLT", "CRUSH", "BRAKE", "CHOP", "PDROP", "FREEZE", "REVRSE", \
                    "RADIO", "PUMP", "OCT DN", "WOBBLE", "HALF T", "ROLL", "SCRTCH", "BKSPIN", "SPINUP", "THROW",   \
                    "WASH", "ECHOUT", "RISER", "KILL L", "KILL M", "KILL H", "JET", "VOWEL", "RING", "GRAIN",       \
                    "OCT UP", "DOUBLE"}
@@ -286,6 +287,12 @@ extern const uint8_t FXP_NP[FXP_COUNT];
 void fxp_defaults(uint32_t id, uint8_t *v);   /* a punch-in's default bytes (FXP_NPAR) */
 /* a recorded entry of PATTERN_VERSION 2 (two depths, 0..255 each, the 16 of page 1) as this version's bytes */
 void fxp_from_v2(uint32_t id, uint32_t a, uint32_t b, uint8_t *v);
+/* a recorded entry of PATTERN_VERSION 3 (fxp_from_v2's too) as this version's, in place: the sweeps became LP / HP
+ * FILTER (CUTOFF from the old DEPTH, RESO kept, DRIVE 0, MIX 100), HALF TIME and DOUBLE TIME lost SIZE (the rest
+ * shifted down), VOWEL its defaults */
+void fxp_from_v3(uint32_t id, uint8_t *v);
+#define FXP_V4_IDS ((1u << FXP_SWEEPLP) | (1u << FXP_SWEEPHP) | (1u << FXP_HALFTIME) | (1u << FXP_VOWEL)       \
+                    | (1u << FXP_DOUBLE))   /* the punch-ins whose knobs changed at PATTERN_VERSION 4 */
 #define FXP_CAP_FRAMES 8192u
 #define FXP_MEM_BYTES (FXP_CAP_FRAMES * 3u)
 #define FXP_STATE_WORDS 258u
@@ -315,6 +322,9 @@ void fxp_values(fxp_t *p, uint32_t id, const uint8_t *v);   /* all its values (b
 void fxp_set(fxp_t *p, uint32_t id, uint32_t k, float raw); /* one value (raw), live: it ramps */
 void fxp_release(fxp_t *p, uint32_t id);
 void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float spstep);
+/* render: the grid's place (steps, the global grid) at the next fxp_process call's first frame, < 0 stopped (no
+ * grid). HALF TIME and DOUBLE TIME start their chunks on a beat line from it (not called: at once) */
+void fxp_clock(fxp_t *p, float pos);
 void fxp_sends(fxp_t *p, uint32_t n, float spstep, fxp_send_t *o);   /* render, a block (the mix's start) */
 void fxp_reset(fxp_t *p);
 uint32_t fxp_sounding(const fxp_t *p);   /* a bit per FX still sounding (fading out and tails included) */

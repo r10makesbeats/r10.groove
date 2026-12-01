@@ -1,9 +1,15 @@
-# Flashing r10.groove 0.2.1 (macOS)
+# Flashing r10.groove 0.2.2 (macOS)
 
-The package is `dist/r10.groove-0.2.1.fwsc` (772,455 bytes; SHA-256
-`c50fc84ccb2b5969481f2e6354a304f48f73d40c76220d41763db329c0af746b`). Build it again with
-`./build.sh --release 0.2.1` and copy `app/build/r10.groove-0.2.1.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000201` after the install.
+The package is `dist/r10.groove-0.2.2.fwsc` (772,455 bytes; SHA-256
+`276c254d101ebffde402b7f4a50bca5f5e09c4424e854896138c0e8e9b244bd8`). Build it again with
+`./build.sh --release 0.2.2` and copy `app/build/r10.groove-0.2.2.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000202` after the install.
+
+0.2.2 is 0.2.1 with: SWEEP LP / HP as LP / HP FILTER (CUTOFF RESO DRIVE MIX, a DJ's filter), HALF TIME and DOUBLE
+TIME on 8ths from the beat (no SIZE), VOWEL by hand (VOWEL RESO SHIFT MIX); step-entering punch-ins (FX layer +
+SEQ: the step-FX lane editor); KEYS SCALE (GLO PERFORM K4: the white keys play the scale in order). Projects move to
+version 9 and patterns to version 4 (those five punch-ins' values start at their defaults; recorded entries are
+carried over). Everything below about 0.2.1 still holds.
 
 0.2.1 is 0.2.0 with the CPU meter and governor calibrated on 0.2.0's device bench (every engine, every drum model,
 all 32 punch-ins, every insert: no placeholder costs left). New since 0.1.7:
@@ -67,7 +73,7 @@ tools/flash_web.sh
 ```
 
 1. It builds the installer page for the newest `dist/r10.groove-*.fwsc` into `build/site/` (or give it a package:
-   `tools/flash_web.sh dist/r10.groove-0.2.1.fwsc`).
+   `tools/flash_web.sh dist/r10.groove-0.2.2.fwsc`).
 2. It serves the page on this computer only (`http://127.0.0.1:8765/install/`, or the next free port) and opens
    it in Chrome.
 3. Plug the FM-1 in by USB and press Install. Allow MIDI when the browser asks.
@@ -81,7 +87,7 @@ page goes on <https://r10makesbeats.github.io/r10.groove/install/>.
 
 ```sh
 cd "r10.groove"
-~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.2.1.fwsc
+~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-0.2.2.fwsc
 ```
 
 It finds the FM-1 by itself (`--port NAME` picks one), asks before it writes (`--yes` skips the question), installs,

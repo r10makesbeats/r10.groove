@@ -66,7 +66,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT BEND RNG), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT BEND RNG), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
@@ -104,7 +104,10 @@ steps, but its key still sounds it, so you can still edit and record it.
 queued pattern starts). It counts for every mute and solo, tracks and kit sounds. A waiting change blinks its key
 until it lands; tap it again to cancel. Hold SEQ with HOME for the opposite on that tap (NOW waits for the pattern;
 NEXT BAR and PATTERN go at once). Stopped, every change is at once. K2 KEY VEL FIXED plays the FM-1's keys at K3
-LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own velocity).
+LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own velocity). K4 **KEYS**: PIANO, or
+SCALE: on a melodic track the 16 white keys play the scale set on GLO's GLOBAL bank (SCALE, ROOT) in order, from the
+root in octave 3 (no scale: the major scale on the root); OCT- / OCT+ move them an octave, the black keys rest.
+Chords, the arp and recording follow the note you hear.
 
 ## Record live
 
@@ -168,8 +171,8 @@ VINYL (LO-FI), six more:
 
 ## Punch-in FX (hold FX)
 
-While FX is held the 16 white keys are momentary effects, on while held. Page 1: 1 STUTTER, 2 TAPE STOP, 3 SWEEP LP,
-4 SWEEP HP, 5 BITCRUSH, 6 VINYL BRAKE, 7 GATE CHOP, 8 PITCH DROP, 9 ECHO FREEZE, 10 REVERSE, 11 LOFI RADIO,
+While FX is held the 16 white keys are momentary effects, on while held. Page 1: 1 STUTTER, 2 TAPE STOP, 3 LP FILTER,
+4 HP FILTER, 5 BITCRUSH, 6 VINYL BRAKE, 7 GATE CHOP, 8 PITCH DROP, 9 ECHO FREEZE, 10 REVERSE, 11 LOFI RADIO,
 12 SIDECHAIN PUMP, 13 OCTAVE DOWN, 14 WOBBLE, 15 HALF TIME, 16 ROLL. **OCT+** flips the keys to page 2 (**OCT-**
 back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISER, 8 KILL LOW, 9 KILL MID, 10 KILL HIGH,
 11 JET, 12 VOWEL, 13 RING, 14 GRAIN, 15 OCTAVE UP, 16 DOUBLE TIME. The lit OCT button points to the other page.
@@ -183,6 +186,14 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 - FX + ALGORITHM picks where they play (MASTER or a track). With REC on while playing, they are written into the
   pattern's step-FX lane with the values they had (turning the knobs later does not change what was recorded);
   FX + black 7 clears the lane.
+- **Step-entering punch-ins**: in the layer, touch a punch-in's key, then press **SEQ**: the white keys are now steps
+  1-16 of that punch-in's step-FX lane (the screen says STEP FX and its name; OCT- / OCT+ page through 17-64). Tap a
+  step to put it there for a step (with its current knob values), tap it again to take it out; hold a step and tap a
+  later one for one long entry over both; hold steps and turn K1-K4 to give those entries their own values. Lit half
+  bright: this punch-in; dim: another one. **SEQ** again goes back to the punch-in keys. Works stopped or playing,
+  and HOME + UNDO takes the last edit back.
+- LP / HP FILTER are a DJ's filter: pressed, they glide in from open to CUTOFF; turn CUTOFF while holding to sweep.
+  DRIVE adds grit before the filter. HALF TIME and DOUBLE TIME work on 8ths from the next beat (playing).
 - SCRATCH and BACKSPIN work on what just played: they reach back about a third of a second, so open the layer (or
   latch it) a moment before. DUB THROW and WASH send the target into the delay / reverb with the feedback (or decay)
   up while held; the tail rings out after. ECHO OUT throws the moment into the echoes and cuts the dry: only the
@@ -192,8 +203,8 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | STUTTER | RATE | DECAY | PITCH | MIX | SCRATCH | RATE | DEPTH | STYLE | MIX |
 | TAPE STOP | TIME | CURVE | DARK | MIX | BACKSPIN | TIME | SPEED | CURVE | MIX |
-| SWEEP LP | TIME | DEPTH | RESO | MODE | SPIN-UP | TIME | MODE | DARK | MIX |
-| SWEEP HP | TIME | DEPTH | RESO | MODE | DUB THROW | SEND | FDBK | TONE | TIME |
+| LP FILTER | CUTOFF | RESO | DRIVE | MIX | SPIN-UP | TIME | MODE | DARK | MIX |
+| HP FILTER | CUTOFF | RESO | DRIVE | MIX | DUB THROW | SEND | FDBK | TONE | TIME |
 | BITCRUSH | BITS | RATE | JITTER | MIX | WASH | SEND | DECAY | DAMP | DRY |
 | VINYL BRAKE | TIME | DARK | WOW | MIX | ECHO OUT | TAIL | THROW | SPACE | CUT |
 | GATE CHOP | RATE | DUTY | EDGE | DEPTH | RISER | TIME | NOISE | PITCH | FILTER |
@@ -201,11 +212,11 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 | ECHO FREEZE | SIZE | LEVEL | DARKEN | DRY | KILL MID | LOW | HIGH | DEPTH | |
 | REVERSE | SIZE | SWELL | TONE | MIX | KILL HIGH | FREQ | DEPTH | RESO | |
 | LOFI RADIO | BAND | DRIVE | NOISE | MIX | JET | RATE | DEPTH | FDBK | MIX |
-| SIDECHAIN PUMP | RATE | SHAPE | OFFSET | DEPTH | VOWEL | RATE | RANGE | RESO | MIX |
+| SIDECHAIN PUMP | RATE | SHAPE | OFFSET | DEPTH | VOWEL | VOWEL | RESO | SHIFT | MIX |
 | OCTAVE DOWN | LEVEL | TONE | OCT | DRY | RING | FREQ | SWEEP | SHAPE | MIX |
 | WOBBLE | RATE | DEPTH | SHAPE | MIX | GRAIN | SIZE | SPREAD | PITCH | MIX |
-| HALF TIME | SIZE | SPEED | TONE | MIX | OCTAVE UP | LEVEL | TONE | OCT | DRY |
-| ROLL | PATTRN | START | RISE | FADE | DOUBLE TIME | SIZE | TONE | MIX | |
+| HALF TIME | SPEED | TONE | MIX | | OCTAVE UP | LEVEL | TONE | OCT | DRY |
+| ROLL | PATTRN | START | RISE | FADE | DOUBLE TIME | TONE | MIX | | |
 
 ![The punch-in layer, latched: page 1](img/overlay-punch.png)
 ![Page 2 (OCT+)](img/overlay-punch2.png)

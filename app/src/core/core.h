@@ -119,6 +119,17 @@ void core_pin_value(core_t *c, uint32_t id, uint32_t k, int32_t raw);
 int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k);
 void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 8: the master's */
 void core_sfx_clear(core_t *c);       /* the playing pattern's step-FX lane emptied (the lane's punch-ins let go) */
+/* the step-FX lane editor (docs/DESIGN.md § Punch-in and step FX; nav: FX layer + SEQ). Steps are the pattern's
+ * (0..63, on its master length). core_sfx_find: the step whose entry of punch-in id plays at step (it starts there,
+ * or the nearest one of id before it lasts over it), -1 none. core_sfx_put: an entry (id, len quarter steps, values;
+ * NULL: the project's) at step, the one there replaced, the entries of id it now lasts over taken out (the render
+ * held off). core_sfx_del: the entry at step out. core_sfx_value: its value k (raw), the bytes raw - min.
+ * core_sfx_cover: masks of 16 steps from step0 that an entry of id plays over (mine) and another one (other) */
+int core_sfx_find(const core_t *c, uint32_t id, uint32_t step);
+void core_sfx_put(core_t *c, uint32_t step, uint32_t id, uint32_t len, const uint8_t *v);
+void core_sfx_del(core_t *c, uint32_t step);
+void core_sfx_value(core_t *c, uint32_t step, uint32_t k, int32_t raw);
+void core_sfx_cover(const core_t *c, uint32_t id, uint32_t step0, uint16_t *mine, uint16_t *other);
 uint32_t core_lock(core_t *c);        /* the render held off around a multi-field edit (a preset applied) */
 void core_unlock(core_t *c, uint32_t f);
 

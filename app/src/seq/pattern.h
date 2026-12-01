@@ -16,7 +16,8 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 3u            /* 3: a step-FX entry's 4 values; 2: the step-FX lane */
+#define PATTERN_VERSION 4u            /* 4: LP / HP FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (3 migrates:
+                                       * fx/fx.h fxp_from_v3); 3: a step-FX entry's 4 values; 2: the step-FX lane */
 
 /* step flags */
 #define SF_TRIG 0x01u

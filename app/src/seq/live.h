@@ -24,3 +24,7 @@ uint32_t live_arp_cycle(uint32_t mode, uint32_t n);   /* notes before the order 
  * them, the places between stretched to match */
 float live_swing(float pos, uint32_t sw);
 float live_floor(float x);            /* (no libm) */
+/* KEYS SCALE (project_perf_t.keys, docs/DESIGN.md § Controls): the note white key w (0..15) plays on a melodic track
+ * in play mode: the project's scale (OFF, chromatic: the major scale) in order from its root in octave 3 (the lowest
+ * root at or above C3, MIDI 48), white 1 the root, each next key the next degree; oct the keys' octave shift */
+int32_t live_scale_key(const project_t *p, uint32_t w, int32_t oct);

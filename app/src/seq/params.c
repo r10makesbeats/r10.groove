@@ -199,6 +199,10 @@ void params_format(const param_def_t *d, int32_t v, char *out)
     case PF_ONOFF:
         cat(out, v ? "ON" : "OFF");
         break;
+    case PF_VOWEL:
+        out[0] = "AEIOU"[d->max > d->min ? ((v - d->min) * 4 + (d->max - d->min) / 2) / (d->max - d->min) : 0];
+        out[1] = 0;
+        break;
     case PF_NOTE:
         params_note_text(v, out);
         break;

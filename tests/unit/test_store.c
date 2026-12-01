@@ -304,8 +304,8 @@ static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 8: bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 8u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27492u);
+    /* the layout of PROJECT_VERSION 9: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 9u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 27492u);
     CHECK(offsetof(project_t, bend) == 19u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 17u);
@@ -393,6 +393,28 @@ static void test_projfile(void)
     memcpy(blob2, &F_prj, len);
     CHECK(projfile_read(&P2, blob2, len) == 0 && P2.pin[FXP_STUTTER][0] == 2u);
     F_prj.pin[FXP_STUTTER][0] = 2u;
+    {
+        /* version 8: the same size; the punch-ins whose knobs changed (the sweeps, HALF TIME, VOWEL, DOUBLE TIME)
+         * back to their defaults, the others kept; KEYS (its spare byte, 0) PIANO; this version's KEYS SCALE kept */
+        uint8_t dv[FXP_NPAR];
+        uint32_t t, k;
+        F_prj.perf.keys = KK_SCALE;
+        memcpy(blob2, &F_prj, len);
+        CHECK(projfile_read(&P2, blob2, len) == 0 && P2.perf.keys == KK_SCALE);
+        F_prj.perf.keys = KK_PIANO;
+        F_prj.pin[FXP_SWEEPLP][0] = 3u, F_prj.pin[FXP_HALFTIME][0] = 2u, F_prj.pin[FXP_VOWEL][1] = 5u;
+        F_prj.pin[FXP_DOUBLE][1] = 7u, F_prj.pin[FXP_SWEEPHP][3] = 1u;
+        memcpy(blob2, &F_prj, len);
+        blob2[offsetof(project_t, version)] = 8u;
+        CHECK(projfile_read(&P2, blob2, len) == 0 && P2.version == PROJECT_VERSION && P2.perf.keys == KK_PIANO);
+        for (t = 0; t < FXP_COUNT; t++) {
+            fxp_defaults(t, dv);
+            for (k = 0; k < FXP_NPAR; k++)
+                CHECK(P2.pin[t][k] == ((FXP_V4_IDS >> t & 1u) ? dv[k] : F_prj.pin[t][k]));
+        }
+        CHECK(P2.pin[FXP_ROLL][2] == 7u && P2.pin[FXP_GRAIN][1] == 99u && P2.bend == 12u);
+        project_pin_defaults(&F_prj);
+    }
     F_prj.bend = PROJECT_BEND_DEFAULT;
     {
         /* version 7 and 6: no punch-in values, 128 bytes (6: BEND RANGE's byte spare: 2); 5: no project_live_t

@@ -59,6 +59,7 @@ static void two_digits(char *o, uint32_t v)
 }
 
 static int is_kit(const nav_t *n) { return project_is_kit(n->c->prj, n->track); }
+static void sfx_close(nav_t *n);
 uint32_t nav_lane(const nav_t *n) { return core_lane(n->c, n->track, n->sound[n->track]); }
 int nav_home(const nav_t *n) { return (n->btn >> B_HOME & 1u) != 0u; }
 
@@ -100,6 +101,7 @@ void nav_loaded(nav_t *n)
     n->held = 0;
     n->held_used = 0;
     n->mode = NM_NONE;
+    sfx_close(n);
     n->dirty = 0;
     for (i = 0; i < GROOVE_TRACKS; i++) {
         n->preset_idx[i] = 0xFF;
@@ -141,7 +143,7 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
         {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), NONE_, NONE_},
         /* PERFORM: when a mute or solo lands, the FM-1's keys' velocity */
-        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), NONE_},
+        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), SLOT(NV_GLOBAL, GV_KEYS)},
         /* the master: its two slots, then EQ, glue COMP, LIMITER */
         {G_(FXG_MINS1, 0), G_(FXG_MINS1, 1), G_(FXG_MINS1, 2), G_(FXG_MINS1, 3)},
         {G_(FXG_MINS1, 4), G_(FXG_MINS1, 5), G_(FXG_MINS1, 6), G_(FXG_MINS1, 7)},
@@ -656,7 +658,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
-                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG"};
+                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
@@ -670,15 +672,22 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     }
     if (nav_pin_layer(n)) {           /* the punch-in held or touched last: its values */
         uint32_t id = n->pin_sel < FXP_COUNT ? n->pin_sel : 0u;
+        int at = -1;
+        if (n->sfx_edit && n->sfx_held) {   /* the lane editor: a held step's entry (glowing, like a p-lock) */
+            for (k = 0; k < 16u && !(n->sfx_held >> k & 1u); k++)
+                ;
+            at = core_sfx_find(n->c, id, n->sfx_page * GROOVE_PAGE_STEPS + k);
+        }
         for (k = 0; k < 4u; k++) {
             const param_def_t *d = &FXP_PARAMS[id][k];
-            int32_t x = core_pin_raw(n->c, id, k);
+            int32_t x = at >= 0 ? d->min + (int32_t)core_pat(n->c)->sfx[at].v[k] : core_pin_raw(n->c, id, k);
             if (k >= FXP_NP[id]) {
                 cell(&out[k], "", "", 0);
                 continue;
             }
             params_format(d, x, v);
             cell(&out[k], d->name, v, 1);
+            out[k].locked = at >= 0;
             out[k].unit = unit_of(d, x);
         }
         return;
@@ -788,6 +797,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_MUTETM: copy_txt(v, MUTETM_NAMES[P->perf.mute_tm < MT_COUNT ? P->perf.mute_tm : 0], 10); break;
             case GV_KEYVEL: copy_txt(v, P->perf.key_vel == KV_FIXED ? "FIXED" : "ON", 8); break;
             case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
+            case GV_KEYS: copy_txt(v, P->perf.keys == KK_SCALE ? "SCALE" : "PIANO", 8); break;
             case GV_BEND:             /* a MIDI track's pitch bend range, semitones (its receiver's) */
                 params_int_text(P->bend, v);
                 copy_txt(v + (P->bend >= 10u ? 2 : 1), " ST", 4);
@@ -1024,6 +1034,7 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_MUTETM: P->perf.mute_tm = (uint8_t)clampi(P->perf.mute_tm + det, 0, MT_COUNT - 1); break;
     case GV_KEYVEL: P->perf.key_vel = det > 0 ? KV_FIXED : KV_ON; break;
     case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
+    case GV_KEYS: P->perf.keys = det > 0 ? KK_SCALE : KK_PIANO; break;
     case GV_BEND: P->bend = (uint8_t)clampi(P->bend + det, PROJECT_BEND_MIN, PROJECT_BEND_MAX); break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
@@ -1073,6 +1084,108 @@ static void pick_pattern(nav_t *n, int32_t det)
 void nav_time(nav_t *n, uint32_t ms) { n->ms = ms; }
 int nav_pin_layer(const nav_t *n) { return n->fx_held || n->fx_latched; }
 
+/* ---- the step-FX lane editor (docs/DESIGN.md § Punch-in and step FX): FX layer + SEQ ---- */
+uint32_t nav_sfx_len(const nav_t *n)
+{
+    uint32_t ml = pattern_master_len(core_pat(n->c));
+    return ml ? ml : GROOVE_PAGE_STEPS;
+}
+static uint32_t sfx_pages(const nav_t *n) { return (nav_sfx_len(n) + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS; }
+static uint32_t sfx_id(const nav_t *n) { return n->pin_sel < FXP_COUNT ? n->pin_sel : 0u; }
+
+static void sfx_close(nav_t *n)
+{
+    uint32_t i;
+    for (i = 0; i < 16u; i++)         /* (a step still held: its release does nothing) */
+        if (n->sfx_held >> i & 1u)
+            n->keys &= ~(1u << WHITE[i]);
+    n->sfx_edit = 0;
+    n->sfx_held = 0;
+    n->sfx_used = 0;
+}
+
+/* a tap: the punch-in placed for a step with the project's values (another one there replaced), or, where it
+ * plays already (its own step or a span over it), taken out */
+static void sfx_tap(nav_t *n, uint32_t step)
+{
+    uint32_t id = sfx_id(n);
+    int at = core_sfx_find(n->c, id, step);
+    mark(n);
+    n->dirty = 1;
+    if (at >= 0)
+        core_sfx_del(n->c, (uint32_t)at);
+    else
+        core_sfx_put(n->c, step, id, SFX_LEN_UNIT, 0);
+}
+
+/* a held step and another: one entry over both and the steps between (its values kept if it starts on one) */
+static void sfx_span(nav_t *n, uint32_t a, uint32_t b)
+{
+    uint32_t id = sfx_id(n), s0 = a < b ? a : b, s1 = a < b ? b : a;
+    const sfx_t *e = &core_pat(n->c)->sfx[s0];
+    uint8_t v[FXP_NPAR];
+    uint32_t k;
+    for (k = 0; k < FXP_NPAR; k++)
+        v[k] = e->id == id + 1u ? e->v[k] : n->c->prj->pin[id][k];
+    mark(n);
+    n->dirty = 1;
+    core_sfx_put(n->c, s0, id, (s1 - s0 + 1u) * SFX_LEN_UNIT, v);
+}
+
+/* held steps + K1-K4: the value of each one's entry (a step without one gets one first) */
+static void sfx_turn(nav_t *n, uint32_t k, int32_t det)
+{
+    uint32_t id = sfx_id(n), i;
+    uint64_t done = 0;                /* (a span held on two of its steps: turned once) */
+    const param_def_t *d = &FXP_PARAMS[id][k];
+    int32_t v = 0;
+    if (k >= FXP_NP[id])
+        return;
+    mark(n);
+    n->dirty = 1;
+    n->sfx_used = 1;
+    for (i = 0; i < 16u; i++) {
+        uint32_t step = n->sfx_page * GROOVE_PAGE_STEPS + i;
+        int at;
+        if (!(n->sfx_held >> i & 1u))
+            continue;
+        at = core_sfx_find(n->c, id, step);
+        if (at < 0) {
+            core_sfx_put(n->c, step, id, SFX_LEN_UNIT, 0);
+            at = (int)step;
+        }
+        if (done >> at & 1u)
+            continue;
+        done |= (uint64_t)1u << at;
+        v = params_step(d, d->min + (int32_t)core_pat(n->c)->sfx[at].v[k], det);
+        core_sfx_value(n->c, (uint32_t)at, k, v);
+    }
+    pick_show(n, d, v, 0);
+}
+
+static void sfx_key(nav_t *n, int w, int down)
+{
+    uint32_t step = n->sfx_page * GROOVE_PAGE_STEPS + (uint32_t)w, bit = 1u << w;
+    if (down) {
+        if (step >= nav_sfx_len(n))
+            return;
+        if (n->sfx_held) {            /* a step held already: a span from it to this one */
+            sfx_span(n, n->sfx_first, step);
+            n->sfx_used = 1;
+        } else {
+            n->sfx_first = (uint8_t)step;
+            n->sfx_used = 0;
+        }
+        n->sfx_held |= (uint16_t)bit;
+        return;
+    }
+    n->sfx_held &= (uint16_t)~bit;
+    if (!n->sfx_used)
+        sfx_tap(n, step);
+    if (!n->sfx_held)
+        n->sfx_used = 0;
+}
+
 /* K1-K4 in the punch-in layer: the values of the punch-in held or touched last (the project's, live) */
 static void turn_pin(nav_t *n, uint32_t k, int32_t det)
 {
@@ -1081,6 +1194,11 @@ static void turn_pin(nav_t *n, uint32_t k, int32_t det)
     int32_t v;
     if (k >= FXP_NP[id])
         return;
+    if (n->sfx_edit && n->sfx_held) { /* the lane editor's held steps: their entries' values */
+        n->fx_used = 1;
+        sfx_turn(n, k, det);
+        return;
+    }
     d = &FXP_PARAMS[id][k];
     v = params_step(d, core_pin_raw(n->c, id, k), det);
     core_pin_value(n->c, id, k, v);
@@ -1209,6 +1327,17 @@ void nav_buttons(nav_t *n, uint32_t held)
                 n->seq_flip = 0;
                 if (nav_home(n))      /* HOME + SEQ: the mute timing's opposite for the taps (no step mode flip) */
                     break;
+                if (nav_pin_layer(n)) {   /* the punch-in layer: the lane editor for the one touched last, or back */
+                    static const char *const PN[FXP_COUNT] = FXP_NAMES;
+                    uint32_t was = n->sfx_edit;
+                    sfx_close(n);
+                    n->sfx_edit = (uint8_t)!was;
+                    n->fx_used = 1;
+                    if (n->sfx_page >= sfx_pages(n))
+                        n->sfx_page = 0;
+                    say(n, was ? "PUNCH-IN" : "STEP FX", was ? "KEYS" : PN[sfx_id(n)]);
+                    break;
+                }
                 n->stepmode ^= 1u;
                 n->seq_flip = 1;
                 n->held = 0;
@@ -1217,6 +1346,13 @@ void nav_buttons(nav_t *n, uint32_t held)
             case B_OCTDN:
             case B_OCTUP: {
                 int32_t d = b == B_OCTUP ? 1 : -1;
+                if (nav_pin_layer(n) && n->sfx_edit) {   /* the lane editor: its pages */
+                    n->sfx_page = (uint8_t)clampi(n->sfx_page + d, 0, (int32_t)sfx_pages(n) - 1);
+                    n->sfx_held = 0;
+                    n->sfx_used = 0;
+                    n->fx_used = 1;
+                    break;
+                }
                 if (nav_pin_layer(n)) {   /* the punch-ins' page: OCT+ the second 16, OCT- back */
                     n->pin_page = b == B_OCTUP ? 1u : 0u;
                     n->fx_used = 1;
@@ -1267,6 +1403,8 @@ void nav_buttons(nav_t *n, uint32_t held)
                 else
                     n->page = PAGE_FX;
             }
+            if (!nav_pin_layer(n))
+                sfx_close(n);         /* (the layer closed: the keys are punch-ins again next time) */
         }
     }
 }
@@ -1506,7 +1644,9 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         n->undo_armed = 1;
         if (nav_pin_layer(n)) {       /* the punch-in layer */
             n->fx_used = 1;
-            if (w >= 0) {
+            if (w >= 0 && n->sfx_edit) {   /* the lane editor: a step */
+                sfx_key(n, w, 1);
+            } else if (w >= 0) {
                 uint32_t id = (uint32_t)w + (n->pin_page ? FXP_PAGE : 0u);
                 if (n->rec && c->seq.tp.playing) {
                     mark(n);
@@ -1560,6 +1700,12 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
             n->sound[n->track] = (uint8_t)s;
             c->sel_sound = (uint8_t)s;
             play_note(n, key, (uint32_t)s, (uint32_t)s, n->key_vel[key]);
+        } else if (c->prj->perf.keys == KK_SCALE) {   /* KEYS SCALE: the white keys play the scale in order */
+            if (w < 0) {              /* (the black keys are silent: their release does nothing either) */
+                n->keys &= ~(1u << key);
+                return;
+            }
+            play_live(n, key, (uint32_t)live_scale_key(c->prj, (uint32_t)w, n->oct), n->key_vel[key]);
         } else {
             const project_t *P = c->prj;
             int32_t note = 53 + (int32_t)key + 12 * n->oct;   /* F3 = MIDI 53 */
@@ -1572,6 +1718,10 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     if (!(n->keys >> key & 1u))
         return;
     n->keys &= ~(1u << key);
+    if (w >= 0 && (n->sfx_held >> w & 1u)) {   /* a lane editor's step let go */
+        sfx_key(n, w, 0);
+        return;
+    }
     if (w >= 0 && (n->pin_keys >> w & 1u)) {   /* a punch-in let go (FX itself may be up by now) */
         n->pin_keys &= (uint16_t)~(1u << w);
         core_punch(c, n->key_pin[w], 0, n->rec);
@@ -1627,6 +1777,8 @@ void nav_frame(nav_t *n)
         say(n, "PUNCH-IN", "LATCHED");
     }
     c->mix.pin.arm = (uint32_t)nav_pin_layer(n);   /* the capture's pre-roll while the layer is open */
+    if (n->sfx_edit && !nav_pin_layer(n))
+        sfx_close(n);                 /* (the layer closed: the keys are punch-ins again next time) */
     core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
     core_poll(c);
     if (c->seq.arec_r != c->seq.arec_w) {   /* the live arp's notes heard while recording: into the steps */
@@ -1714,6 +1866,32 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
             o->keys |= 1u << BLACK[HK_FILL];
+        return;
+    }
+    if (nav_pin_layer(n) && n->sfx_edit) {   /* the lane editor: like step entry's (docs § Punch-in and step FX) */
+        uint32_t ml = nav_sfx_len(n), s0 = n->sfx_page * GROOVE_PAGE_STEPS, pages = sfx_pages(n);
+        uint32_t ph = c->seq.tp.playing ? c->seq.now_pstep % ml : 0xFFu;
+        uint16_t mine, other;
+        core_sfx_cover(c, sfx_id(n), s0, &mine, &other);
+        o->btn &= ~(1u << B_OCTDN | 1u << B_OCTUP);
+        o->btn |= 1u << B_SEQ;        /* (SEQ lit: the editor is open; again: back) */
+        if (n->sfx_page > 0u)
+            o->btn |= 1u << B_OCTDN;
+        if (n->sfx_page + 1u < pages)
+            o->btn |= 1u << B_OCTUP;
+        o->dim_btn = ((1u << NB) - 1u) & ~o->btn & ~(o->btn & LED_PLAY_GREEN ? 1u << B_PLAY : 0u) & ~o->mid_btn;
+        for (i = 0; i < 16u; i++) {
+            uint32_t s = s0 + i;
+            if (s >= ml)
+                continue;             /* past the length: dark */
+            if (s == ph || (n->sfx_held >> i & 1u))
+                o->keys |= 1u << WHITE[i];
+            else if (mine >> i & 1u)
+                o->mid_keys |= 1u << WHITE[i];
+            else if (other >> i & 1u)
+                o->dim_keys |= 1u << WHITE[i];
+        }
+        o->dim_keys |= 1u << BLACK[HK_CLEAR];
         return;
     }
     if (nav_pin_layer(n)) {           /* the punch-in layer: the page's ones sounding bright, the others dim */

@@ -30,14 +30,17 @@
  *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
  *                the step-FX lane), OCT+ / OCT- their page (1: STUTTER .. ROLL, 2: SCRATCH .. DOUBLE TIME), K1-K4
  *                the values of the one held or touched last (saved with the project), ALGORITHM the target
- *                (MASTER, track 1-8), black 7 clears the step-FX lane. Held over 2 s (NAV_LATCH_MS): the layer
+ *                (MASTER, track 1-8), black 7 clears the step-FX lane. SEQ: the lane editor for the punch-in
+ *                touched last (white keys: its steps; a tap places / removes it, a held step + a later one a span,
+ *                held steps + K1-K4 their values; OCT- / OCT+ the pages; SEQ again or the layer closing: back). Held over 2 s (NAV_LATCH_MS): the layer
  *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
  *                held), a tap of FX closes it. A tap of FX (not latched): the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
  *   ARP page     CHORD (NOTE 1-4), ARP (ARP RATE): the held or selected step's; LIVE CHORD (CHORD VOICING INVERT
  *                ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's, for play mode's keys
  *   GLO page     MIX, TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
- *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL), then the master:
+ *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL, KEYS PIANO / SCALE:
+ *                SCALE plays the project's scale in order on a melodic track's white keys), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
  *                LIMITER. A list of more than 3 choices (an insert's TYPE and the track's ENGINE, grouped) shows as a
  *                picklist while turned */
@@ -54,7 +57,7 @@ enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN };
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
-       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND };
+       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
 /* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
  * chords, fast arps) are played and stored, not edited here */
@@ -137,6 +140,12 @@ typedef struct {
     uint8_t fx_was_latched;           /* FX went down while latched: a short press closes the latch */
     uint8_t pin_page, pin_sel;        /* the white keys' page of punch-ins (0, 1); the one the knobs edit */
     uint8_t key_pin[16];              /* the punch-in each white key engaged (a page flip keeps its release) */
+    /* the step-FX lane editor (FX layer + SEQ): the white keys are the lane's steps for pin_sel */
+    uint8_t sfx_edit;                 /* open */
+    uint8_t sfx_page;                 /* its page of 16 (OCT- / OCT+, within the pattern's master length) */
+    uint16_t sfx_held;                /* the page's steps held (bit per white key) */
+    uint8_t sfx_used;                 /* a span or a turn used the held steps (their release is no tap) */
+    uint8_t sfx_first;                /* the step held first (a span's start) */
     uint32_t ms, fx_down_ms;          /* nav_time's clock; when FX went down */
     uint8_t pick_left;                /* frames the picklist stays up */
     uint8_t pick_grouped;             /* NAV_PICK_*: an insert's TYPE or the ENGINE (grouped), else plain */
@@ -145,6 +154,7 @@ typedef struct {
 } nav_t;
 
 #define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer */
+uint32_t nav_sfx_len(const nav_t *n); /* the lane editor's steps: the playing pattern's master length */
 
 void nav_init(nav_t *n, core_t *c);
 void nav_time(nav_t *n, uint32_t ms); /* the clock (ms), before nav_buttons: the latch's timing */

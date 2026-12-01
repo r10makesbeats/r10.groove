@@ -380,13 +380,14 @@ static int sends_busy(const fxp_send_t *s)
 }
 
 /* the punch-ins on x, y, split at this block's step-FX engages and releases */
-static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp)
+static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp, float gpos)
 {
     uint32_t pos = 0, k;
     for (k = 0; k < m->npev; k++) {
         const mix_pev_t *e = &m->pev[k];
         uint32_t at = e->at < n ? e->at : n;
         if (at > pos) {
+            fxp_clock(&m->pin, gpos < 0.0f ? -1.0f : gpos + (float)pos / spp);
             fxp_process(&m->pin, x + pos, y + pos, at - pos, spp);
             pos = at;
         }
@@ -396,8 +397,10 @@ static void pin_run(mix_t *m, float *x, float *y, uint32_t n, float spp)
             fxp_release(&m->pin, e->id);
     }
     m->npev = 0;
-    if (pos < n)
+    if (pos < n) {
+        fxp_clock(&m->pin, gpos < 0.0f ? -1.0f : gpos + (float)pos / spp);
         fxp_process(&m->pin, x + pos, y + pos, n - pos, spp);
+    }
 }
 
 /* the lane's releases due in this block (a stop releases them all), in time order with its engages */
@@ -528,7 +531,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                 for (i = 0; i < n; i++)
                     y[i] = x[i];
             }
-            pin_run(m, x, y, n, spp);
+            pin_run(m, x, y, n, spp, play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
             if (sends_busy(&m->ps)) {   /* DUB THROW, WASH, ECHO OUT: into the buses, the dry kept or cut */
                 sends_ready(m, n);
@@ -615,7 +618,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->npev = 0;
     } else {
         if (!tgt && pin_live) {
-            pin_run(m, l, r, n, spp);
+            pin_run(m, l, r, n, spp, play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
         }
         for (s = 0; s < 2u; s++) {

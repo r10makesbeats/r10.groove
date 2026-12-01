@@ -494,6 +494,95 @@ static void keys(void)
     fx_reset();
 }
 
+/* KEYS SCALE (GLO PERFORM K4): the white keys play the scale in order from its root in octave 3; OCT moves them;
+ * the black keys are silent on a melodic track; the live chord, live record work on the mapped note; a KIT is as
+ * before; PIANO as before */
+static void scale_keys(void)
+{
+    static nav_t NV;
+    static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+    nav_t *N = &NV;
+    pattern_t *p;
+    uint32_t ms = 0;
+    uint8_t w0;
+    fx_reset();
+    p = fx_pat();
+    F_prj.scale = SCALE_MINOR, F_prj.root = 9;   /* A minor: white 1 A3 (57), 2 B3, 3 C4 .. 8 A4, 16 B5 */
+    CHECK(live_scale_key(&F_prj, 0, 0) == 57 && live_scale_key(&F_prj, 1, 0) == 59 && live_scale_key(&F_prj, 2, 0) == 60);
+    CHECK(live_scale_key(&F_prj, 7, 0) == 69 && live_scale_key(&F_prj, 15, 0) == 83);
+    CHECK(live_scale_key(&F_prj, 0, 1) == 69 && live_scale_key(&F_prj, 0, -1) == 45 && live_scale_key(&F_prj, 2, -3) == 24);
+    F_prj.scale = SCALE_MINPENTA, F_prj.root = 0;   /* 5 notes: C3 Eb F G Bb C4 .. 3 octaves + 1 */
+    CHECK(live_scale_key(&F_prj, 0, 0) == 48 && live_scale_key(&F_prj, 1, 0) == 51 && live_scale_key(&F_prj, 4, 0) == 58
+          && live_scale_key(&F_prj, 5, 0) == 60 && live_scale_key(&F_prj, 15, 0) == 84);
+    F_prj.scale = SCALE_OFF, F_prj.root = 2;   /* no scale: the major scale on D */
+    CHECK(live_scale_key(&F_prj, 0, 0) == 50 && live_scale_key(&F_prj, 2, 0) == 54 && live_scale_key(&F_prj, 6, 0) == 61
+          && live_scale_key(&F_prj, 7, 0) == 62);
+    F_prj.scale = SCALE_BLUES, F_prj.root = 11;   /* B blues: the lowest B at or above C3 is B3 (59) */
+    CHECK(live_scale_key(&F_prj, 0, 0) == 59 && live_scale_key(&F_prj, 1, 0) == 62);
+    /* through the panel: GLO's PERFORM bank, K4 */
+    F_prj.scale = SCALE_MINOR, F_prj.root = 9;
+    nav_init(N, &F_core);
+    nav_turn(N, EN_ALGO, 2);          /* track 3 (KEYS), play mode */
+    nav_buttons(N, 1u << B_SEQ);
+    nav_buttons(N, 0);
+    nav_buttons(N, 1u << B_GLO);
+    nav_buttons(N, 0);
+    N->bank[PAGE_GLO] = NAV_GLO_PERF;
+    CHECK(nav_slot(N, 3).kind == NV_GLOBAL && nav_slot(N, 3).id == GV_KEYS);
+    nav_turn(N, EN_K4, 1);
+    CHECK(F_prj.perf.keys == KK_SCALE);
+    {
+        nav_cell_t c[4];
+        nav_cells(N, c);
+        CHECK(c[3].label[0] == 'K' && c[3].value[0] == 'S');
+    }
+    w0 = F_core.seq.live_w;
+    nav_key(N, WK[2], 1, 90, ms += 10);   /* white 3: C4 */
+    CHECK((uint8_t)(F_core.seq.live_w - w0) == 1u && N->live_chord[0] == 60 && F_prj.trk[2].note == 60u);
+    nav_key(N, WK[2], 0, 0, ms += 10);
+    CHECK((uint8_t)(F_core.seq.live_w - w0) == 2u);
+    nav_key(N, 1, 1, 90, ms += 10);   /* a black key: silent, and its release too */
+    nav_key(N, 1, 0, 0, ms += 10);
+    CHECK((uint8_t)(F_core.seq.live_w - w0) == 2u);
+    nav_buttons(N, 1u << B_OCTUP);    /* OCT+: an octave up */
+    nav_buttons(N, 0);
+    nav_key(N, WK[0], 1, 90, ms += 10);
+    CHECK(N->live_chord[0] == 69);
+    nav_key(N, WK[0], 0, 0, ms += 10);
+    nav_buttons(N, 1u << B_OCTDN);
+    nav_buttons(N, 0);
+    /* IN KEY's TRIAD on a mapped key: white 3 (C4) in A minor is C major */
+    F_prj.live[2].chord = CHD_TRIAD;
+    nav_key(N, WK[2], 1, 90, ms += 10);
+    CHECK(N->live_chord[0] == 60 && N->live_chord[1] == 64 && N->live_chord[2] == 67);
+    nav_key(N, WK[2], 0, 0, ms += 10);
+    F_prj.live[2].chord = CHD_OFF;
+    /* live record writes the note heard (white 5: E4) */
+    nav_buttons(N, 1u << B_PLAY);
+    nav_buttons(N, 0);
+    nav_buttons(N, 1u << B_REC);
+    nav_buttons(N, 0);
+    fx_run((uint32_t)(5.0f * fx_spp()), 256);
+    nav_key(N, WK[4], 1, 90, ms += 10);
+    fx_run((uint32_t)(1.0f * fx_spp()), 256);
+    nav_key(N, WK[4], 0, 0, ms += 10);
+    CHECK((p->mel[2][5].flags & SF_TRIG) && p->note[2][5][0] == 64);
+    /* PIANO: as before (white 3 is A3's key: F3 + 4 semitones = A3) */
+    F_prj.perf.keys = KK_PIANO;
+    nav_key(N, WK[2], 1, 90, ms += 10);
+    CHECK(N->live_chord[0] == 57);
+    nav_key(N, WK[2], 0, 0, ms += 10);
+    /* a KIT track: its black keys still play its sounds */
+    F_prj.perf.keys = KK_SCALE;
+    nav_turn(N, EN_ALGO, -2);
+    CHECK(project_is_kit(&F_prj, N->track));
+    w0 = F_core.seq.live_w;
+    nav_key(N, 1, 1, 90, ms += 10);
+    CHECK((uint8_t)(F_core.seq.live_w - w0) == 1u);
+    nav_key(N, 1, 0, 0, ms += 10);
+    fx_reset();
+}
+
 void test_live(void)
 {
     chords();
@@ -502,4 +591,5 @@ void test_live(void)
     arp_latch();
     record();
     keys();
+    scale_keys();
 }

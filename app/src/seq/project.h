@@ -17,9 +17,11 @@
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
  * refused cleanly (the factory project loads instead), except versions 2 to 7, which store/projfile.c migrates
- * (7 lacks the punch-ins' values: their defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
+ * (8 has the old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3 project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes
  * the struct up to the bank's used bytes). */
-#define PROJECT_VERSION 8u            /* 8: the punch-ins' values (project_t.pin); 7: BEND RANGE (project_t.bend, the old spare byte: the same size); 6: the
+#define PROJECT_VERSION 9u            /* 9: LP / HP FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (fx/fx.h
+                                       * FXP_V4_IDS), KEYS (project_perf_t.keys, the old spare byte: the same size);
+                                       * 8: the punch-ins' values (project_t.pin); 7: BEND RANGE (project_t.bend, the old spare byte: the same size); 6: the
                                        * tracks' live chords and arps (project_live_t); 5: the kit sounds'
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
@@ -90,13 +92,14 @@ typedef struct {
  * seq's), when a mute or solo lands (MUTE TIMING), and the FM-1's own keys' velocity (KEY VEL, its LEVEL) */
 enum { MT_NOW, MT_BAR, MT_PAT, MT_COUNT };    /* at once; at the next bar; at the pattern's start (its end) */
 enum { KV_ON, KV_FIXED, KV_COUNT };           /* the keys play their touch velocity, or LEVEL */
+enum { KK_PIANO, KK_SCALE, KK_COUNT };        /* KEYS: a melodic track's keys as a keyboard, or its scale in order */
 #define KEY_LVL_DEFAULT 127u
 typedef struct {
     uint16_t kmute[GROOVE_KIT_SLOTS], ksolo[GROOVE_KIT_SLOTS];
     uint8_t mute_tm;                  /* MT_* */
     uint8_t key_vel;                  /* KV_* */
     uint8_t key_lvl;                  /* 1..127: what a key plays at KV_FIXED */
-    uint8_t rsv;
+    uint8_t keys;                     /* KK_*: the white keys on a melodic track in play mode (version 8: spare, 0) */
 } project_perf_t;
 
 /* live chords and the live arp (docs/DESIGN.md § Live chords and arp), per track: what a key played in play mode
@@ -173,7 +176,7 @@ void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t m
 void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t type);
 void project_fx_defaults(project_t *p);   /* the sends', the master's and the punch-in target's defaults */
 void project_rec_defaults(project_t *p);  /* live record's: 1/16 at 100 %, a bar of count-in, click when recording */
-void project_perf_defaults(project_t *p); /* nothing muted, MUTE TIMING NOW, KEY VEL ON at LEVEL 127 */
+void project_perf_defaults(project_t *p); /* nothing muted, MUTE TIMING NOW, KEY VEL ON at LEVEL 127, KEYS PIANO */
 void project_live_defaults(project_t *p); /* every track: CHORD OFF, ARP OFF (UP 1/16, 1 octave, GATE 50 %) */
 void project_pin_defaults(project_t *p);  /* every punch-in's values at its defaults */
 /* change a track's engine: a KIT takes a free kit slot (-1: none left, nothing changed) */

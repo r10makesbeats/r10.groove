@@ -1,0 +1,95 @@
+# The step-FX lane editor (docs/DESIGN.md § Punch-in and step FX): FX held, a punch-in touched (white 3: LP FILTER),
+# SEQ: the white keys are the lane's steps for it. A tap places it for a step, a tap again takes it out; a held step
+# and a later one make one entry over them; a held step + K1 sets that entry's own CUTOFF; HOME + UNDO takes the last
+# edit back; SEQ again: the punch-in keys. Playing, the lane engages it on its step (and the editor works playing
+# too); latched, the editor closes with the layer. 120 BPM: a step is 125 ms; the starter's pattern is 16 steps
+wait 600
+expect sfx 0
+press FX
+tapkey w2
+expect pinsel 2
+tap SEQ
+expect sfxedit 1
+expect stepmode 1
+tapkey w0
+expect sfxid1 3
+expect sfxlen1 4
+expect sfxk11 45
+tapkey w0
+expect sfxid1 0
+# a span: w5 held, w8 tapped: steps 5-8 in one entry (16 quarter steps)
+key w4 down
+tapkey w7
+key w4 up
+expect sfxid5 3
+expect sfxlen5 16
+expect sfxid8 0
+# a held step + K1: its own CUTOFF (the project's stays)
+key w8 down
+wait 60
+spin K1 -10
+wait 30
+key w8 up
+wait 30
+expect sfxid9 3
+expect sfxlen9 4
+expect sfxk19 35
+# HOME + UNDO: the step 9 entry goes again
+release FX
+press HOME
+tapkey b4
+release HOME
+expect sfxid9 0
+expect sfxid5 3
+press FX
+expect sfxedit 0
+tap SEQ
+expect sfxedit 1
+key w8 down
+wait 60
+spin K1 -10
+wait 30
+key w8 up
+wait 30
+expect sfxk19 35
+tap SEQ
+expect sfxedit 0
+release FX
+expect dirty 1
+expect sfx 2
+# playback: step 5's span engages it (LP FILTER: bit 2) from 500 ms to 1 s, step 9 at 1 s for a step
+tap PLAY
+wait 600
+expect pin 4
+expect lane_hits 1
+wait 700
+expect pin 0
+expect lane_hits 2
+# playing: the editor still edits (step 13 placed, heard on the next pass)
+press FX
+tapkey w2
+tap SEQ
+tapkey w12
+expect sfxid13 3
+tap SEQ
+release FX
+wait 2200
+expect lane_hits >3
+tap PLAY
+wait 100
+# latched: SEQ opens the editor, a tap of FX closes both
+press FX
+wait 2200
+release FX
+expect latched 1
+tap SEQ
+expect sfxedit 1
+key w4 down
+wait 1500
+shot lane_editor.png
+key w4 up
+leds
+tap FX
+expect latched 0
+expect sfxedit 0
+expect stepmode 1

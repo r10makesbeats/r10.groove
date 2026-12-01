@@ -343,6 +343,83 @@ void core_sfx_clear(core_t *c)
     U(c, f);
 }
 
+static uint32_t sfx_span(const sfx_t *e) { return (e->len + SFX_LEN_UNIT - 1u) / SFX_LEN_UNIT; }   /* steps */
+
+int core_sfx_find(const core_t *c, uint32_t id, uint32_t step)
+{
+    const pattern_t *p = core_pat((core_t *)c);
+    uint32_t s;
+    if (id >= FXP_COUNT || step >= GROOVE_MAX_STEPS)
+        return -1;
+    for (s = step + 1u; s-- > 0u;)    /* (the nearest of id at or before it: a later engage cuts an earlier one) */
+        if (p->sfx[s].id == id + 1u)
+            return s + sfx_span(&p->sfx[s]) > step ? (int)s : -1;
+    return -1;
+}
+
+void core_sfx_put(core_t *c, uint32_t step, uint32_t id, uint32_t len, const uint8_t *v)
+{
+    pattern_t *p = core_pat(c);
+    uint32_t f, k, s, end;
+    sfx_t *e;
+    if (id >= FXP_COUNT || step >= GROOVE_MAX_STEPS)
+        return;
+    len = len < 1u ? 1u : len > 255u ? 255u : len;
+    end = step + (len + SFX_LEN_UNIT - 1u) / SFX_LEN_UNIT;
+    f = L(c);
+    e = &p->sfx[step];
+    for (k = 0; k < FXP_NPAR; k++)
+        e->v[k] = v ? v[k] : c->prj->pin[id][k];
+    e->len = (uint8_t)len;
+    e->id = (uint8_t)(id + 1u);
+    for (s = step + 1u; s < end && s < GROOVE_MAX_STEPS; s++)   /* (inside its span: the same one, once) */
+        if (p->sfx[s].id == id + 1u)
+            p->sfx[s].id = 0;
+    U(c, f);
+}
+
+void core_sfx_del(core_t *c, uint32_t step)
+{
+    if (step < GROOVE_MAX_STEPS)
+        core_pat(c)->sfx[step].id = 0;   /* (one byte: the render reads id first) */
+}
+
+void core_sfx_value(core_t *c, uint32_t step, uint32_t k, int32_t raw)
+{
+    sfx_t *e;
+    const param_def_t *d;
+    if (step >= GROOVE_MAX_STEPS || k >= FXP_NPAR)
+        return;
+    e = &core_pat(c)->sfx[step];
+    if (!e->id || e->id > FXP_COUNT || k >= FXP_NP[e->id - 1u])
+        return;
+    d = &FXP_PARAMS[e->id - 1u][k];
+    e->v[k] = (uint8_t)(params_clamp(d, raw) - d->min);   /* (one byte: the next engage plays it) */
+}
+
+void core_sfx_cover(const core_t *c, uint32_t id, uint32_t step0, uint16_t *mine, uint16_t *other)
+{
+    const pattern_t *p = core_pat((core_t *)c);
+    uint32_t ml = pattern_master_len(p), s, t, end;
+    *mine = *other = 0;
+    for (s = 0; s < ml; s++) {
+        const sfx_t *e = &p->sfx[s];
+        if (!e->id || e->id > FXP_COUNT)
+            continue;
+        end = s + sfx_span(e);
+        for (t = s + 1u; t < end && t < ml; t++)   /* (cut where the next of its own engages) */
+            if (p->sfx[t].id == e->id)
+                end = t;
+        for (t = s; t < end && t < ml; t++)
+            if (t >= step0 && t < step0 + 16u) {
+                if (e->id == id + 1u)
+                    *mine |= (uint16_t)(1u << (t - step0));
+                else
+                    *other |= (uint16_t)(1u << (t - step0));
+            }
+    }
+}
+
 void core_punch(core_t *c, uint32_t id, int on, int rec)
 {
     uint32_t bit = 1u << id, k;

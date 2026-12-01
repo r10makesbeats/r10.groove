@@ -247,6 +247,14 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - In-key mode for melodic tracks: a scale (MAJOR MINOR DORIAN PHRYGIAN MIXOLYDIAN HARMONIC MINOR, minor and major
   pentatonic, BLUES) and a root per project. The keys snap to the scale (a key between two scale notes plays the
   lower); the NOTE knobs move along the scale. MIDI in is not snapped.
+- **KEYS** (GLO's PERFORM bank, K4, `project_perf_t.keys`, project-wide, 2026-12-01): PIANO (the keys as above) or
+  SCALE: on a melodic track in play mode the 16 white keys play the project's scale in order (`live.c`
+  `live_scale_key`): white 1 the root in octave 3 (the lowest root at or above C3, MIDI 48), each next key the next
+  degree (a 7-note scale: 2 octaves + 2 notes; a pentatonic: 3 octaves + 1); with SCALE OFF (chromatic) the major
+  scale on the root. OCT- / OCT+ shift octaves as before; the black keys are silent (and dark). The live chord (IN
+  KEY and SHAPES), the live arp, KEY VEL and live record take the mapped note (a recording is the note heard). A
+  KIT's keys, MIDI in and step entry are as before. Unit-tested (`test_live.c` `scale_keys`), host:
+  `tests/host/keys_scale.txt`.
 - MIDI clock (GLOBAL CLOCK): INT runs on its own and, with CLK OUT on, sends clock (24 ppqn), start and stop to USB
   and BLE; EXT follows clock in from USB, BLE or the TRS jack (start, stop, continue; a step every 6 clocks, the
   tempo measured from them; PLAY waits for the clock). MIDI notes in (any channel) play the selected track.
@@ -318,7 +326,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - **Saved** like the track mutes, in the project: `project_t.mute` / `solo` and `project_perf_t.kmute` / `ksolo` (by kit
   slot: they stay with the slot, as its sounds and lanes do), what was asked (`want`). Not undone (UNDO is the
   pattern's), as before.
-- **KEY VEL** (PERFORM K2, ON / FIXED) and **LEVEL** (K3, 1-127, default 127): FIXED plays the FM-1's own keys at
+- **KEY VEL** (PERFORM K2, ON / FIXED) and **LEVEL** (K3, 1-127, default 127; K4 is KEYS, § Sequencer): FIXED plays the FM-1's own keys at
   LEVEL: live play, live record, a kit's audition (`nav_key`). MIDI in keeps its velocity; step entry's taps stay at
   127.
 
@@ -1130,8 +1138,8 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | --- | --- | --- | --- | --- | --- |
 | 1 | STUTTER (beat repeat) | RATE 1/4 1/4T 1/8 1/8T 1/16 1/16T 1/32 | DECAY (the repeats fade) | PITCH -12..+12 st a repeat (to +12 / -24) | MIX |
 | 2 | TAPE STOP | TIME 1/8 .. 1 BAR | CURVE | DARK (darker as it slows) | MIX |
-| 3 | SWEEP LP | TIME 1/16 .. 1 BAR | DEPTH (how low) | RESO | MODE ONCE LOOP BOUNCE |
-| 4 | SWEEP HP | TIME | DEPTH (how high) | RESO | MODE |
+| 3 | LP FILTER (a DJ's filter: engaged, it glides from open to CUTOFF in ~30 ms; turned, it glides there) | CUTOFF 80 Hz-14 kHz (817 Hz) | RESO | DRIVE (a soft clip mixed in before the filter; 0 clean; at the engage it comes in with the glide) | MIX |
+| 4 | HP FILTER (the same, from 20 Hz up) | CUTOFF 40 Hz-8 kHz (597 Hz) | RESO | DRIVE | MIX |
 | 5 | BITCRUSH | BITS 1-16 | RATE 44.1 kHz .. 1.4 kHz | JITTER (the hold's clock) | MIX |
 | 6 | VINYL BRAKE | TIME 1/16 .. 1/2 | DARK | WOW (the platter wobbles) | MIX |
 | 7 | GATE CHOP | RATE 1/8 .. 1/32, triplets | DUTY 10-90 % | EDGE 10 .. 0.5 ms | DEPTH |
@@ -1142,7 +1150,7 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | 12 | SIDECHAIN PUMP | RATE 1/2 .. 1/16 | SHAPE (the dip's curve, ^1 .. ^8) | OFFSET (in the beat) | DEPTH |
 | 13 | OCTAVE DOWN | LEVEL | TONE | OCT -1 -2 | DRY |
 | 14 | WOBBLE | RATE 1/2 .. 1/32 | DEPTH | SHAPE SINE TRI RANDOM | MIX |
-| 15 | HALF TIME | SIZE | SPEED 1/2 1/3 1/4 | TONE | MIX |
+| 15 | HALF TIME (an 8th from each beat line, slowed: in time at 1/2) | SPEED 1/2 1/3 1/4 | TONE | MIX | |
 | 16 | ROLL | PATTRN BUILD (1/8 -> 1/16 -> 1/32) STEADY TRIPLT SWING RANDOM (each start split 1, 2 or 4) | START 1/4 1/8 1/16 | RISE 0-12 st over a bar | FADE -100 (in) .. +100 (out) over a bar |
 
 | # | Page 2 | K1 | K2 | K3 | K4 |
@@ -1158,15 +1166,29 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | 9 | KILL MID (low-pass under LOW + high-pass over HIGH) | LOW 100 Hz-2 kHz | HIGH 800 Hz-12 kHz | DEPTH | |
 | 10 | KILL HIGH | FREQ 1-12 kHz | DEPTH | RESO | |
 | 11 | JET (flanger: a triangle sweep 0.05-7 ms, feedback bounded) | RATE 2 BAR .. 1/8 | DEPTH | FDBK -100..+100 (85 % at most) | MIX |
-| 12 | VOWEL (two formants along A E I O U, a triangle in time) | RATE 2 BAR .. 1/16 | RANGE | RESO | MIX |
+| 12 | VOWEL (two formants, by hand: no sweep of its own) | VOWEL A E I O U (a morph, shows the nearest letter; glided) | RESO | SHIFT -100..+100 (the throat's size: the formants +-0.6 oct) | MIX |
 | 13 | RING (ring mod, a rotating phasor) | FREQ 30 Hz-3 kHz | SWEEP +-3 oct over a bar | SHAPE SINE SQUARE | MIX |
 | 14 | GRAIN (two triangle-windowed heads, each grain from a new place, half rate) | SIZE 10-200 ms | SPREAD | PITCH jitter 0-12 st | MIX |
 | 15 | OCTAVE UP | LEVEL | TONE | OCT +1 +2 | DRY |
-| 16 | DOUBLE TIME (the chunk before, at twice the speed, twice: in time, an octave up) | SIZE 1/16 .. 1/2 | TONE | MIX | |
+| 16 | DOUBLE TIME (the 8th before, at twice the speed, twice: in time, an octave up; from a beat line) | TONE | MIX | | |
 
 - Old step-FX entries (PATTERN_VERSION 2: two depths a, b) migrate on unpack (`fxp_from_v2`): the same sound where a
   knob kept its meaning (STUTTER 1/4 1/8 1/16 1/32 -> the same rates, TAPE STOP's time to the nearest choice, ...),
   the new values at their defaults (ROLL's old build speed is gone: BUILD).
+- **Time knobs dropped (2026-12-01, PATTERN_VERSION 4, PROJECT_VERSION 9; the ids kept).** SWEEP LP / HP became LP /
+  HP FILTER (no TIME, no MODE: a held filter a hand moves), HALF TIME and DOUBLE TIME lost SIZE, VOWEL lost RATE (no
+  triangle of its own: K1 is the vowel, K3 SHIFT, a throat size; RANGE had no job left without a sweep). Version 3
+  entries migrate on unpack (`fxp_from_v3`; version 2's straight to these): LP / HP's CUTOFF from the old DEPTH
+  (LP 2 kHz x 2^(-4.32 DEPTH), HP 300 Hz x 2^(3.7 DEPTH): the old sweep's end), RESO kept, DRIVE 0, MIX 100; HALF
+  TIME's SPEED TONE MIX and DOUBLE TIME's TONE MIX shifted down; VOWEL its defaults. A version 8 project loads with
+  these five punch-ins' values at their defaults (`FXP_V4_IDS`), the others kept.
+- **HALF TIME and DOUBLE TIME's chunk** is an 8th (2 steps), on the beat grid: playing, the first chunk starts on the
+  next beat line (a press up to a 64th late counts as on it; the dry plays until then; `fxp_clock`, the mix's grid
+  place); stopped, at once. Decision (2026-12-01): the brief asked for one beat, but a beat does not keep the
+  capture's quality at 90 BPM: HALF TIME would record a beat at 1/4 rate (1/2 speed; 1/11 at 1/4) and DOUBLE TIME at
+  1/6 (the low-pass 4.4 kHz -> 2.2 kHz after the slowdown, an octave darker than the old default), so the longest
+  aligned chunk that keeps the old default's (SIZE 1/8) rate is used: HALF TIME half rate at 1/2 (1/4 at 1/3, 1/6 at
+  1/4, as before), DOUBLE TIME a third (its read now lags 1.5 chunks, not 2: the old default recorded at a quarter).
 - One shared capture buffer (24,576 B: 8,192 frames of 12-bit stereo) serves the 18 that play recorded sound; one of
   them runs at a time (engaging another fades the first out, then starts). The capture starts at the engage (a
   stutter's first repeat is the live sound) at the full rate when what the FX needs fits (186 ms), else at 1/2,
@@ -1194,9 +1216,21 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   ALGORITHM picks the target (MASTER, TRACK 1-8; saved in the project, `project_fx_t.pin_target`), the lit white keys
   are the page's punch-ins sounding, and black 7 clears the playing pattern's step-FX lane. A key engage applies at
   the next block (5.8 ms), not quantised.
+- **The lane editor** (2026-12-01): in the layer, touch a punch-in's key (it engages while held, as always), then SEQ:
+  the white keys are steps 1-16 of the step-FX lane for that punch-in (`nav_t.sfx_edit`; OCT- / OCT+ page through
+  17-64 within the pattern's master length; "STEP FX" and the punch-in's name on the overlay, the lane's steps there
+  and in the step grid). A tap places it for one step (len 4 quarter steps) with the project's values for it; a tap
+  where it plays (its step, or a span over it) takes that entry out; a step holding another punch-in gets replaced.
+  A held step + a tap of another: one entry over both and the steps between (len = steps x 4, 255 at most; its own
+  entries inside the span go). Held steps + K1-K4: each one's entry's own values (the knob strip shows the first held
+  step's, glowing like a p-lock; a step without one gets one first). LEDs as step entry's: its steps at the middle
+  level, another punch-in's dim, the playhead (the master length's step) and held steps bright, past the length
+  dark; SEQ lit. SEQ again, or the layer closing (FX up unlatched, a tap of FX latched), is the punch-in keys again
+  (SEQ in the layer never flips step entry). Stopped or playing; each edit is one undo level (HOME + UNDO); entries
+  that move several fields go through `core_sfx_put` (the render held off). Host: `tests/host/punch_lane.txt`.
 - Storage: each punch-in's values are project-wide (not per track or per target: one sound per effect, the same
   wherever it plays), `project_t.pin[32][4]` (raw - min, PROJECT_VERSION 8, 128 B; versions 2-7 migrate with the
-  defaults). The step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 3): one entry a step, 64 steps, on the pattern's master
+  defaults; version 8 as above). The step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 4; 2 and 3 migrate): one entry a step, 64 steps, on the pattern's master
   length (the longest track): `sfx_t` {id = the punch-in + 1 (0 none), len in quarter steps 1..255, v[4] the values
   as recorded}. With REC on and playing, a punch-in's press writes it at the nearest step (past half way: the next)
   with the project's values, its release the length held and the values it ended on (a knob turned while held is
@@ -1217,6 +1251,10 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 - The six new inserts (2026-11-30, § FX): image 685,124 B (+21,324 B; 52,088 B left in the app slot); .data + .bss
   and the pool unchanged (8,228 B free): their state lives in the slot's `st`, the transport too (a first try with
   it in `fxi_t` cost 228 B of pool and broke the headroom line).
+- The time knobs dropped, the lane editor, KEYS (2026-12-01, 0.2.2): image 689,396 B (+4,272 B; 47,816 B left in the
+  app slot); .data + .bss 76,448 B and the pool 335,836 B unchanged (8,228 B free): the new punch-in state (the
+  filters' and VOWEL's glides, the grid place, the chunk's wait) fit `pin_t` by dropping two unused fields, the
+  editor's state is `nav_t`'s (.bss), KEYS the old spare byte of `project_perf_t`.
 
 ## Mixer
 
@@ -1271,8 +1309,10 @@ panel.
 - White keys = steps 1-16 of the page (SEQ lit: step entry); OCT- / OCT+ page through steps 1-64 within the
   track's length. A tap toggles a trig (at velocity 127: softer hits and ghost notes come from VEL or a p-lock);
   a held step takes knob turns (below). Live record keeps the played velocity.
-- SEQ toggles the keys between step entry and playing notes. In play mode OCT- / OCT+ shift the octave (+-3), a
-  melodic track's 27 keys are notes from F3, and a KIT's black keys (and white keys 1-11) play its sounds.
+- SEQ toggles the keys between step entry and playing notes (in the punch-in layer it opens the step-FX lane editor
+  instead, § Punch-in and step FX). In play mode OCT- / OCT+ shift the octave (+-3), a melodic track's 27 keys are
+  notes from F3 (KEYS SCALE: the 16 white keys the scale in order, the black ones silent, § Sequencer), and a KIT's
+  black keys (and white keys 1-11) play its sounds.
 - On KIT tracks the black keys select the sound and play it at the key's velocity (in step entry an audition,
   playing or stopped, never recorded, even with REC on while playing).
 - ALGORITHM = track, PRESETS = pattern (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
@@ -1283,7 +1323,8 @@ panel.
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT BEND RNG: a MIDI track's pitch bend range, 1-24 semitones), GLOBAL (BPM
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL), PERFORM (MUTE AT: NOW NEXT BAR
-  PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; 3 and 2 choices: no picklist), then the master's 7;
+  PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; KEYS: PIANO SCALE, § Sequencer; 3 and 2 choices: no picklist), then the
+  master's 7;
   EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = the track's LIVE CHORD (melodic tracks;
   CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT;
   VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE: a picklist UP DOWN UPDN RAND
@@ -1298,7 +1339,8 @@ panel.
   whole lane). A tap of SAVE (no turn) saves the project, stopped only; HOME + SAVE the project picker, SEL + PRESETS
   browses presets, SEL + SAVE saves one (§ Storage).
 - Hold FX = punch-in FX on the keys (§ Punch-in and step FX); a tap (FX released with no key or turn) is the FX
-  page, or its next bank. GLO's banks after GLOBAL: the master's INSERT 1 (2 banks), INSERT 2 (2), EQ (LOW MID MFREQ
+  page, or its next bank. In the layer, SEQ = the step-FX lane editor for the punch-in touched last (white keys its
+  steps: tap on / off, hold + tap a span, hold + K1-K4 that entry's values; OCT- / OCT+ its pages; SEQ again: back). GLO's banks after GLOBAL: the master's INSERT 1 (2 banks), INSERT 2 (2), EQ (LOW MID MFREQ
   HIGH), COMP (THRESH RATIO ATTACK RELEAS), MAKEUP GLUE CEIL LIM RL (11 banks).
 - An insert's TYPE turns through a grouped list (NONE; DRIVE: SAT CLIP CRUSH; DYNAMICS: COMP DUCK; TONE: EQ3 DJ
   FILTER; MOTION: CHORUS; LO-FI: TAPE VINYL), shown as a picklist in the main box for 1.5 s; any other list of more
@@ -1462,7 +1504,7 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   bank's used bytes; the bank is the last field. Everything is saved: the 16 patterns (the playing one packed back
   first, `core_commit`), each track's engine, output and all 112 base values (sound, chain, LFOs, inserts, mixer), the
   kit sounds, tempo, swing, scale and root, clock settings, live record's (quantise grid and strength, count-in,
-  click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL, each track's live chord and arp.
+  click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL, KEYS, each track's live chord and arp.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
   before it copies anything (another version, versions 2 to 5 apart: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
@@ -1470,6 +1512,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 9 (2026-12-01): `project_perf_t.keys` (KEYS) where version 8 had a spare byte (0: PIANO), the same
+  size; LP / HP FILTER, HALF TIME, VOWEL and DOUBLE TIME's values (`project_t.pin`) of a version 8 project at their
+  defaults (their knobs changed: § Punch-in and step FX). Version 8 is read in place (no gap).
 - PROJECT_VERSION 7 (2026-11-30): `project_t.bend` (BEND RANGE, 1-24 semitones) where version 6 had a spare byte:
   the same size and layout. A version 6 project loads with BEND RANGE 2 (and every older one, migrated as below);
   the tracks' PITCH and FINE (ids 90, 91) were spare ids, 0 in every saved project: in tune.

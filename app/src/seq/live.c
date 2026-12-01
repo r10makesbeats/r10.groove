@@ -146,3 +146,10 @@ float live_swing(float pos, uint32_t sw)
     float d = (float)((int32_t)sw - 50) * (1.0f / 50.0f), k = 2.0f * live_floor(pos * 0.5f), r = pos - k;
     return r <= 1.0f ? k + r * (1.0f + d) : k + 1.0f + d + (r - 1.0f) * (1.0f - d);
 }
+
+int32_t live_scale_key(const project_t *p, uint32_t w, int32_t oct)
+{
+    uint32_t sc = p->scale == SCALE_OFF || p->scale >= SCALE_COUNT ? SCALE_MAJOR : p->scale, root = p->root % 12u;
+    int32_t n = scale_move(sc, root, 48 + (int32_t)root + 12 * oct, (int32_t)w);
+    return n < 0 ? 0 : n > 127 ? 127 : n;
+}

@@ -4,6 +4,7 @@
 #include "projfile.h"
 #include "jstore.h"
 #include "flash_map.h"
+#include "../fx/fx.h"
 
 /* A field added to project_t, track_t or ksound_t without a version bump fails here: bump PROJECT_VERSION and
  * PROJECT_BYTES (seq/project.h) and the offsets pinned in tests/unit/test_store.c */
@@ -38,7 +39,7 @@ static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 /* where an older version's blob first lacks a field (this version's: sizeof, no gap); 0 another version */
 static uint32_t at_of(uint32_t v)
 {
-    return v == PROJECT_VERSION ? (uint32_t)offsetof(project_t, bank_len) : v == 7u || v == 6u ? V7_AT
+    return v == PROJECT_VERSION || v == 8u ? (uint32_t)offsetof(project_t, bank_len) : v == 7u || v == 6u ? V7_AT
            : v == 5u ? V5_AT : v == 4u ? V4_AT
            : v == 3u ? V3_AT : v == 2u ? V2_AT : 0u;
 }
@@ -105,6 +106,11 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
         project_live_defaults(p);
     if (gap)                          /* version 2 to 7: every punch-in's values at their defaults */
         project_pin_defaults(p);
+    if (ver == 8u)                    /* version 8: the punch-ins whose knobs changed at their defaults (its
+                                       * patterns' step-FX entries migrate as they unpack); KEYS was spare: PIANO */
+        for (i = 0; i < FXP_COUNT; i++)
+            if (FXP_V4_IDS >> i & 1u)
+                fxp_defaults(i, p->pin[i]);
     if (ver < 7u)                     /* version 2 to 6: BEND RANGE 2 (its byte was spare: 0); every track's PITCH
                                        * and FINE were spare ids (0: in tune) */
         p->bend = PROJECT_BEND_DEFAULT;

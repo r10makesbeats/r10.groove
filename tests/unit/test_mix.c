@@ -372,7 +372,41 @@ static void t_step_lane(void)
               && q.sfx[10].v[2] == 12u && q.sfx[10].v[3] == 100u);
         pk[n - 7 + 1] = FXP_SCRATCH + 1u;
         CHECK(pattern_unpack(&q, pk, (uint32_t)n - 2u) == -1);
+        /* .. a version 2 sweep: its DEPTH as the HP FILTER's CUTOFF (b 0.5: 1.09 kHz, raw 62), the rest defaults */
+        pk[n - 7 + 1] = FXP_SWEEPHP + 1u;
+        CHECK(pattern_unpack(&q, pk, (uint32_t)n - 2u) == 0);
+        CHECK(q.sfx[10].id == FXP_SWEEPHP + 1u && q.sfx[10].v[0] >= 61u && q.sfx[10].v[0] <= 63u
+              && q.sfx[10].v[1] == 20u && q.sfx[10].v[2] == 0u && q.sfx[10].v[3] == 100u);
         p->sfx[10].id = 0;
+        /* PATTERN_VERSION 3 (the same 7 bytes): the old sweeps, HALF TIME, DOUBLE TIME and VOWEL migrate (LP: TIME
+         * DEPTH 60 RESO 33 MODE -> CUTOFF 332 Hz (raw 27-28) RESO 33 DRIVE 0 MIX 100; HALF TIME: SIZE SPEED TONE MIX
+         * -> SPEED TONE MIX; DOUBLE TIME: SIZE TONE MIX -> TONE MIX; VOWEL: its defaults); the rest stay */
+        {
+            static const uint8_t V3[5][4] = {{2, 60, 33, 1}, {1, 2, 40, 70}, {3, 30, 80, 0}, {2, 10, 90, 50},
+                                             {4, 30, 9, 77}};
+            static const uint8_t ID[5] = {FXP_SWEEPLP, FXP_HALFTIME, FXP_DOUBLE, FXP_VOWEL, FXP_STUTTER};
+            uint8_t dv[FXP_NPAR];
+            uint32_t j, k;
+            for (j = 0; j < 5u; j++) {
+                p->sfx[j * 3u].id = (uint8_t)(ID[j] + 1u), p->sfx[j * 3u].len = (uint8_t)(4u + j);
+                for (k = 0; k < 4u; k++)
+                    p->sfx[j * 3u].v[k] = V3[j][k];
+            }
+            n = pattern_pack(p, pk, sizeof pk);
+            CHECK(n > 0 && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 4u);
+            pk[2] = 3u;
+            CHECK(pattern_unpack(&q, pk, (uint32_t)n) == 0);
+            CHECK(q.sfx[0].v[0] >= 27u && q.sfx[0].v[0] <= 28u && q.sfx[0].v[1] == 33u && q.sfx[0].v[2] == 0u
+                  && q.sfx[0].v[3] == 100u && q.sfx[0].len == 4u);
+            CHECK(q.sfx[3].v[0] == 2u && q.sfx[3].v[1] == 40u && q.sfx[3].v[2] == 70u && q.sfx[3].v[3] == 0u);
+            CHECK(q.sfx[6].v[0] == 30u && q.sfx[6].v[1] == 80u && q.sfx[6].v[2] == 0u && q.sfx[6].v[3] == 0u);
+            fxp_defaults(FXP_VOWEL, dv);
+            CHECK(!memcmp(q.sfx[9].v, dv, 4u) && q.sfx[9].id == FXP_VOWEL + 1u);
+            CHECK(!memcmp(q.sfx[12].v, V3[4], 4u) && q.sfx[12].len == 8u);
+            pk[2] = 4u;                   /* (this version's bytes stay as they are) */
+            CHECK(pattern_unpack(&q, pk, (uint32_t)n) == 0 && !memcmp(q.sfx[3].v, V3[1], 3u));
+            pattern_sfx_clear(p);
+        }
     }
     project_pin_defaults(&F_prj);
 }

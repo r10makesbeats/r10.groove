@@ -278,7 +278,7 @@ void project_perf_defaults(project_t *p)
     p->perf.mute_tm = MT_NOW;
     p->perf.key_vel = KV_ON;
     p->perf.key_lvl = KEY_LVL_DEFAULT;
-    p->perf.rsv = 0;
+    p->perf.keys = KK_PIANO;
 }
 
 typedef char grv_prj_pins[PRJ_PINS == FXP_COUNT && PRJ_PIN_VALS == FXP_NPAR ? 1 : -1];
@@ -315,7 +315,7 @@ int project_valid(const project_t *p)
         || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
         || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
         || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
-        || p->perf.key_lvl > 127u || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX)
+        || p->perf.key_lvl > 127u || p->perf.keys >= KK_COUNT || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX)
         return 0;
     for (t = 0; t < GROOVE_KIT_SLOTS; t++)
         if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)

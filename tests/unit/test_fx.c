@@ -609,6 +609,60 @@ static void t_punch(void)
             }
         CHECK(en > 1.0 && e < 0.01 * en);
     }
+    /* HALF TIME and DOUBLE TIME on the grid: engaged one step past a beat line (fxp_clock), they pass the dry until
+     * the next line (3 steps), then play; stopped (no grid) HALF TIME plays at once. LP FILTER glides from open:
+     * its first 16 frames pass a 2 kHz tone almost whole, 60 ms on it is far down (CUTOFF at its default) */
+    {
+        uint32_t id2, j, wait = 3u * 5500u, diff_early, diff_late;
+        for (j = 0; j < 3u; j++) {
+            id2 = j == 1u ? FXP_DOUBLE : FXP_HALFTIME;
+            fxp_reset(&grv_tp);
+            fxp_defaults(id2, v);
+            fxp_clock(&grv_tp, j == 2u ? -1.0f : 5.0f);
+            fxp_engage(&grv_tp, id2, v);
+            diff_early = diff_late = 0u;
+            for (b = 0; b < (wait + 5u * 5500u) / N; b++) {
+                float dl[N];
+                tsig(grv_tl, grv_tr, N, 0.5f);
+                for (i = 0; i < N; i++)
+                    dl[i] = grv_tl[i];
+                fxp_process(&grv_tp, grv_tl, grv_tr, N, 5500.0f);
+                for (i = 0; i < N; i++) {
+                    uint32_t t = b * N + i;
+                    int d = fm_fabsf(grv_tl[i] - dl[i]) > 1e-3f;
+                    if (t > 600u && t + 64u < wait)
+                        diff_early += (uint32_t)d;
+                    else if (t > wait + (id2 == FXP_DOUBLE ? 2u * 5500u : 0u) + 600u)
+                        diff_late += (uint32_t)d;
+                }
+            }
+            CHECK(j == 2u ? diff_early > 1000u : diff_early == 0u);
+            CHECK(diff_late > 1000u);
+        }
+        {
+            float ph2 = 0.0f, e0 = 0.0f, e1 = 0.0f;
+            fxp_reset(&grv_tp);
+            fxp_defaults(FXP_SWEEPLP, v);
+            v[3] = 100u;
+            fxp_engage(&grv_tp, FXP_SWEEPLP, v);
+            for (b = 0; b < 40u; b++) {
+                for (i = 0; i < N; i++) {
+                    grv_tl[i] = grv_tr[i] = 0.5f * fm_sin_turns(ph2);
+                    ph2 += 2000.0f / GROOVE_SR;
+                    if (ph2 >= 1.0f)
+                        ph2 -= 1.0f;
+                }
+                fxp_process(&grv_tp, grv_tl, grv_tr, N, 5500.0f);
+                for (i = 0; i < N; i++) {
+                    if (b == 1u)
+                        e0 = fm_maxf(e0, fm_fabsf(grv_tl[i]));
+                    if (b >= 30u)
+                        e1 = fm_maxf(e1, fm_fabsf(grv_tl[i]));
+                }
+            }
+            CHECK(e0 > 0.3f && e1 < 0.1f);
+        }
+    }
 }
 
 /* SAT's aliasing (2026-11-29: the curve anti-aliased, its DC taken off without steps): a bin-exact sine through it,

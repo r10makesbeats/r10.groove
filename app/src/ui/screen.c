@@ -59,13 +59,15 @@ typedef struct {                      /* the main box (what does not move by its
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
                  uint8_t quant, qstr, cin, click, clvl, rsv3[3];   /* (REC, CLICK: project_rec_t's) */
                  uint8_t rate[8], grit;   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
-                 uint8_t mtm, kvel, klvl; } glo;   /* PERFORM: MUTE AT, KEY VEL, LEVEL (project_perf_t's) */
+                 uint8_t mtm, kvel, klvl, keys; } glo;   /* PERFORM: MUTE AT, KEY VEL, LEVEL, KEYS (project_perf_t's) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
         struct { uint8_t mute, solo, fill, tm, wmute, wsolo, rsv[2]; } home;   /* w*: waiting; tm: MUTE AT */
         struct { char names[11][8]; uint16_t mute, solo, wmute, wsolo; uint8_t track, tm, rsv[2]; } sounds;
-        struct { char target[10]; uint8_t rec, writing, page, latched, sel, cur; } punch;   /* sel: on this page */
+        struct { char target[10]; uint8_t rec, writing, page, latched, sel, cur, edit, s0, len; int8_t ph;
+                 uint16_t mine, other, held; } punch;   /* sel: on this page; edit: the lane editor (s0 its page's
+                                                           * first step, ph the playhead there, -1 none) */
         struct { uint8_t slot, action, cur, rsv; uint32_t used; } prj;
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
         struct { uint8_t left, beats, rsv[2]; } count;   /* the count-in: beats left (1: the last), of beats */
@@ -808,7 +810,8 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         grv_int(t3, lv, 1);
         grv_kv(12, 72, "KEY VEL", fixed ? "FIXED" : "ON", GC(TEXT));
         if (fixed)
-            grv_kv(120, 72, "LEVEL", t3, GC(TEXT));
+            grv_kv(100, 72, "LEVEL", t3, GC(TEXT));
+        grv_kv(164, 72, "KEYS", m->u.glo.keys ? "SCALE" : "PIANO", GC(TEXT));
         grv_outline(12, 86, 216, 44, GC(CAP));        /* a key's touch (left to right) -> the velocity played */
         for (i = 0; i <= 208; i += 2) {
             int32_t yy = 126 - ((fixed ? lv : 1 + i * 126 / 208) * 36 / 127 & ~1);
@@ -1109,10 +1112,55 @@ static void grv_page_count(const scr_main_t *m)
     }
 }
 
+/* the step-FX lane editor (FX layer + SEQ): the punch-in's steps on this page (its own filled, another one's
+ * checkered, held ones white, the playhead outlined), the knobs' hint */
+static const char *const GRV_FXP_LONG[FXP_COUNT] = {
+    "STUTTER", "TAPE STOP", "LP FILTER", "HP FILTER", "BITCRUSH", "VINYL BRAKE", "GATE CHOP", "PITCH DROP",
+    "ECHO FREEZE", "REVERSE", "LOFI RADIO", "PUMP", "OCTAVE DOWN", "WOBBLE", "HALF TIME", "ROLL", "SCRATCH",
+    "BACKSPIN", "SPIN-UP", "DUB THROW", "WASH", "ECHO OUT", "RISER", "KILL LOW", "KILL MID", "KILL HIGH", "JET",
+    "VOWEL", "RING", "GRAIN", "OCTAVE UP", "DOUBLE TIME"};
+static void grv_page_lane(const scr_main_t *m)
+{
+    char t[4];
+    int32_t i, x;
+    x = grv_text(10, 32, &FONT_XS, "STEP FX", GC(MUTED));
+    grv_text(x + 6, 32, &FONT_XS, GRV_FXP_LONG[m->u.punch.cur % FXP_COUNT], GC(GLOW));
+    if (m->u.punch.latched) {
+        grv_rect(146, 31, 48, 14, GC(GLOW));
+        grv_text_c(146, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
+    }
+    for (i = 0; i < 16; i++) {
+        int32_t kx = 8 + i * 14, s = (int32_t)m->u.punch.s0 + i;
+        int mine = m->u.punch.mine >> i & 1u, held = m->u.punch.held >> i & 1u;
+        if (s >= (int32_t)m->u.punch.len)
+            continue;                 /* past the pattern's length */
+        grv_int(t, s + 1, 1);
+        if (held || mine) {
+            grv_rect(kx, 48, 12, 26, held ? GC(TEXT) : GC(V2));
+            grv_text_c(kx, 12, 56, &FONT_XS, t, GC(BLACK));
+        } else {
+            grv_outline(kx, 48, 12, 26, GC(CAP));
+            if (m->u.punch.other >> i & 1u)   /* another punch-in plays here */
+                grv_checker(kx + 2, 50, 8, 22, GC(DIM));
+            grv_text_c(kx, 12, 56, &FONT_XS, t, GC(TEXT));
+        }
+        if (i == m->u.punch.ph)
+            grv_outline(kx, 48, 12, 26, GC(GLOW));
+    }
+    grv_kv(10, 82, "TAP", "ON / OFF", GC(TEXT));
+    grv_kv(10, 96, "HOLD + TAP", "A SPAN", GC(TEXT));
+    grv_kv(10, 110, "HOLD + K1-K4", "ITS VALUES", GC(TEXT));
+    grv_kv(10, 124, "SEQ", "BACK TO THE KEYS", GC(MUTED));
+}
+
 static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
 {
     char t[4];
     int32_t i, x, pg = m->u.punch.page ? (int32_t)FXP_PAGE : 0;
+    if (m->u.punch.edit) {
+        grv_page_lane(m);
+        return;
+    }
     x = grv_text(10, 32, &FONT_XS, "PUNCH-IN", GC(MUTED));
     x = grv_text(x + 6, 32, &FONT_XS, m->u.punch.page ? "2" : "1", GC(TEXT));
     x = grv_text(x + 6, 32, &FONT_XS, "TO", GC(MUTED));

@@ -17,7 +17,7 @@
  * buffer keeps a pre-roll of the target at half rate (372 ms). A loop's choice (a RATE, a SIZE) turned while it
  * plays starts it over (a fade out, a new capture: the first repeat is the live sound again).
  *
- * Eleven stack on top (in this order): FILTER SWEEP LP, FILTER SWEEP HP, KILL LOW, KILL MID, KILL HIGH, VOWEL, LOFI
+ * Eleven stack on top (in this order): LP FILTER, HP FILTER, KILL LOW, KILL MID, KILL HIGH, VOWEL, LOFI
  * RADIO, RING, BITCRUSH, GATE CHOP, SIDECHAIN PUMP. Chop and pump count from their engage (the layer above can
  * engage on a step).
  *
@@ -45,6 +45,20 @@
 /* loops whose choices (RATE, SIZE, PATTRN, START, SPEED) start them over when turned while they play */
 #define RESTART_FX (B(FXP_STUTTER) | B(FXP_FREEZE) | B(FXP_REVERSE) | B(FXP_HALFTIME) | B(FXP_ROLL) |              \
                     B(FXP_DOUBLE))
+/* LP / HP FILTER: CUTOFF's ranges (every place audible on a full mix), the glide from open at the engage and after a
+ * turn (a one-pole on the octave, every 16 frames: 95 % in about 30 ms) */
+#define LP_LO 80.0f
+#define LP_HI 14000.0f
+#define HP_LO 40.0f
+#define HP_HI 8000.0f
+#define LP_OPEN 14.13f                /* log2 18 kHz */
+#define HP_OPEN 4.32f                 /* log2 20 Hz */
+#define GLIDE16 0.036f
+#define ENG_GLIDE 2647u               /* (60 ms: the engage's glide is there) */
+/* HALF TIME's and DOUBLE TIME's chunk, steps: an 8th, from a beat line. A whole beat records too dark at 90 BPM (a
+ * quarter rate for HALF TIME, a sixth for DOUBLE TIME: docs/DESIGN.md § Punch-in and step FX); an 8th keeps the
+ * old default's rate (half; DOUBLE TIME a third) */
+#define CHUNK_STEPS 2.0f
 #define HIST_D 2u                     /* the pre-roll's rate: GROOVE_SR / 2 (372 ms in the buffer) */
 #define TAIL_K (1.0f / (0.5f * GROOVE_SR))   /* the send punch-ins' values let go (95 % in 1.5 s) */
 typedef char grv_fxp_ids[FXP_COUNT <= 32u ? 1 : -1];   /* (a bit each in the masks) */
@@ -56,7 +70,6 @@ static const char *const L_BAR4[4] = {"1/8", "1/4", "1/2", "1 BAR"};
 static const float S_BAR4[4] = {2.0f, 4.0f, 8.0f, 16.0f};
 static const char *const L_SWP[5] = {"1/16", "1/8", "1/4", "1/2", "1 BAR"};
 static const float S_SWP[5] = {1.0f, 2.0f, 4.0f, 8.0f, 16.0f};
-static const char *const L_SMODE[3] = {"ONCE", "LOOP", "BOUNCE"};
 static const char *const L_SIZE4[4] = {"1/16", "1/8", "1/4", "1/2"};
 static const float S_SIZE4[4] = {1.0f, 2.0f, 4.0f, 8.0f};
 static const char *const L_CHOP[5] = {"1/8", "1/8T", "1/16", "1/16T", "1/32"};
@@ -86,8 +99,6 @@ static const char *const L_RISE[4] = {"1/2", "1 BAR", "2 BAR", "4 BAR"};
 static const float S_RISE[4] = {8.0f, 16.0f, 32.0f, 64.0f};
 static const char *const L_JET[5] = {"2 BAR", "1 BAR", "1/2", "1/4", "1/8"};
 static const float S_JET[5] = {32.0f, 16.0f, 8.0f, 4.0f, 2.0f};
-static const char *const L_VOW[6] = {"2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16"};
-static const float S_VOW[6] = {32.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f};
 static const char *const L_RSH[2] = {"SINE", "SQUARE"};
 
 #define PCT(n, d) {n, 0, 100, d, PF_PCT, PC_LIN, 0, PF_NOLOCK, 0, 0.0f, 1.0f}
@@ -98,12 +109,13 @@ static const char *const L_RSH[2] = {"SINE", "SQUARE"};
 #define HZ(n, d, lo, hi) {n, 0, 100, d, PF_HZ, PC_EXP, 0, PF_NOLOCK, 0, lo, hi}
 #define MS(n, d, lo, hi) {n, 0, 100, d, PF_MS, PC_EXP, 0, PF_NOLOCK, 0, lo, hi}
 #define NOP {"", 0, 0, 0, PF_INT, PC_LIN, 0, PF_NOLOCK, 0, 0.0f, 0.0f}
+#define VOW(n, d) {n, 0, 100, d, PF_VOWEL, PC_LIN, 0, PF_NOLOCK, 0, 0.0f, 4.0f}
 
 const param_def_t FXP_PARAMS[FXP_COUNT][FXP_NPAR] = {
     {CH("RATE", L_STUT, 2), PCT("DECAY", 0), SEMI("PITCH", -12, 12, 0), PCT("MIX", 100)},
     {CH("TIME", L_BAR4, 1), PCT("CURVE", 0), PCT("DARK", 25), PCT("MIX", 100)},
-    {CH("TIME", L_SWP, 2), PCT("DEPTH", 60), PCT("RESO", 20), CH("MODE", L_SMODE, 0)},
-    {CH("TIME", L_SWP, 2), PCT("DEPTH", 50), PCT("RESO", 20), CH("MODE", L_SMODE, 0)},
+    {HZ("CUTOFF", 45, LP_LO, LP_HI), PCT("RESO", 20), PCT("DRIVE", 0), PCT("MIX", 100)},   /* (817 Hz) */
+    {HZ("CUTOFF", 51, HP_LO, HP_HI), PCT("RESO", 20), PCT("DRIVE", 0), PCT("MIX", 100)},   /* (597 Hz) */
     {INT("BITS", 1, 16, 10), HZ("RATE", 60, 44100.0f, 1378.0f), PCT("JITTER", 0), PCT("MIX", 100)},
     {CH("TIME", L_SIZE4, 1), PCT("DARK", 50), PCT("WOW", 0), PCT("MIX", 100)},
     {CH("RATE", L_CHOP, 2), PCT("DUTY", 50), PCT("EDGE", 70), PCT("DEPTH", 100)},
@@ -114,7 +126,7 @@ const param_def_t FXP_PARAMS[FXP_COUNT][FXP_NPAR] = {
     {CH("RATE", L_PUMP, 1), PCT("SHAPE", 43), PCT("OFFSET", 0), PCT("DEPTH", 70)},
     {PCT("LEVEL", 70), PCT("TONE", 50), CH("OCT", L_ODN, 0), PCT("DRY", 100)},
     {CH("RATE", L_WOB, 1), PCT("DEPTH", 50), CH("SHAPE", L_WSH, 0), PCT("MIX", 100)},
-    {CH("SIZE", L_SIZE4, 1), CH("SPEED", L_HSPD, 0), PCT("TONE", 100), PCT("MIX", 100)},
+    {CH("SPEED", L_HSPD, 0), PCT("TONE", 100), PCT("MIX", 100), NOP},
     {CH("PATTRN", L_RPAT, 0), CH("START", L_RST, 1), SEMI("RISE", 0, 12, 0), BIP("FADE", 0)},
     {CH("RATE", L_SCR, 1), PCT("DEPTH", 60), CH("STYLE", L_SCST, 0), PCT("MIX", 100)},
     {CH("TIME", L_BAR4, 1), PCT("SPEED", 60), PCT("CURVE", 50), PCT("MIX", 100)},
@@ -127,17 +139,17 @@ const param_def_t FXP_PARAMS[FXP_COUNT][FXP_NPAR] = {
     {HZ("LOW", 40, 100.0f, 2000.0f), HZ("HIGH", 50, 800.0f, 12000.0f), PCT("DEPTH", 100), NOP},
     {HZ("FREQ", 30, 1000.0f, 12000.0f), PCT("DEPTH", 100), PCT("RESO", 0), NOP},
     {CH("RATE", L_JET, 1), PCT("DEPTH", 80), BIP("FDBK", 60), PCT("MIX", 50)},
-    {CH("RATE", L_VOW, 2), PCT("RANGE", 70), PCT("RESO", 60), PCT("MIX", 100)},
+    {VOW("VOWEL", 0), PCT("RESO", 60), BIP("SHIFT", 0), PCT("MIX", 100)},
     {HZ("FREQ", 50, 30.0f, 3000.0f), BIP("SWEEP", 0), CH("SHAPE", L_RSH, 0), PCT("MIX", 60)},
     {MS("SIZE", 50, 10.0f, 200.0f), PCT("SPREAD", 50), SEMI("PITCH", 0, 12, 0), PCT("MIX", 100)},
     {PCT("LEVEL", 70), PCT("TONE", 60), CH("OCT", L_OUP, 0), PCT("DRY", 100)},
-    {CH("SIZE", L_SIZE4, 1), PCT("TONE", 100), PCT("MIX", 100), NOP},
+    {PCT("TONE", 100), PCT("MIX", 100), NOP, NOP},
 };
-const uint8_t FXP_NP[FXP_COUNT] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-                                   4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 4, 4, 4, 4, 4, 3};
+const uint8_t FXP_NP[FXP_COUNT] = {4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 4,
+                                   4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 4, 4, 4, 4, 4, 2};
 /* the value that is the fade gain's goal while held (a MIX or DEPTH, 0..100), 0xFF: none (1) */
-static const uint8_t WET[FXP_COUNT] = {3, 3, 0xFF, 0xFF, 3, 3, 3, 3, 0xFF, 3, 3, 3, 0xFF, 3, 3, 0xFF,
-                                       3, 3, 3, 0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 1, 3, 3, 3, 3, 0xFF, 2};
+static const uint8_t WET[FXP_COUNT] = {3, 3, 3, 3, 3, 3, 3, 3, 0xFF, 3, 3, 3, 0xFF, 3, 2, 0xFF,
+                                       3, 3, 3, 0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 1, 3, 3, 3, 3, 0xFF, 1};
 
 void fxp_defaults(uint32_t id, uint8_t *v)
 {
@@ -157,6 +169,40 @@ static uint8_t nearest(const float *steps, uint32_t n, float want)
             best = i;
     return (uint8_t)best;
 }
+/* the old sweeps' DEPTH (0..1: how low, how high it went) as the filters' CUTOFF (raw 0..100) */
+static uint8_t cut_of(uint32_t id, float depth)
+{
+    float hz = id == FXP_SWEEPLP ? 2000.0f * fm_exp2f(-4.32f * depth) : 300.0f * fm_exp2f(3.7f * depth);
+    float lo = id == FXP_SWEEPLP ? LP_LO : HP_LO, hi = id == FXP_SWEEPLP ? LP_HI : HP_HI;
+    return pct(fm_log2f(hz / lo) / fm_log2f(hi / lo));
+}
+void fxp_from_v3(uint32_t id, uint8_t *v)
+{
+    uint8_t o[FXP_NPAR];
+    uint32_t k;
+    for (k = 0; k < FXP_NPAR; k++)
+        o[k] = v[k];
+    switch (id) {
+    case FXP_SWEEPLP:                 /* TIME DEPTH RESO MODE -> CUTOFF (from DEPTH) RESO, DRIVE 0, MIX 100 */
+    case FXP_SWEEPHP:
+        fxp_defaults(id, v);
+        v[0] = cut_of(id, (float)(o[1] > 100u ? 100u : o[1]) * 0.01f);
+        v[1] = o[2] > 100u ? v[1] : o[2];
+        break;
+    case FXP_HALFTIME:                /* SIZE SPEED TONE MIX -> SPEED TONE MIX */
+        v[0] = o[1], v[1] = o[2], v[2] = o[3], v[3] = 0u;
+        break;
+    case FXP_DOUBLE:                  /* SIZE TONE MIX -> TONE MIX */
+        v[0] = o[1], v[1] = o[2], v[2] = v[3] = 0u;
+        break;
+    case FXP_VOWEL:                   /* RATE RANGE RESO MIX: a sweep then, a hand on the vowel now */
+        fxp_defaults(id, v);
+        break;
+    default:
+        break;
+    }
+}
+
 void fxp_from_v2(uint32_t id, uint32_t a8, uint32_t b8, uint8_t *v)
 {
     static const uint8_t PICK4[4] = {0, 2, 4, 6};   /* STUTTER 1/4 1/8 1/16 1/32 */
@@ -167,14 +213,14 @@ void fxp_from_v2(uint32_t id, uint32_t a8, uint32_t b8, uint8_t *v)
     case FXP_STUTTER: v[0] = PICK4[i4]; v[1] = pct(b); break;
     case FXP_TAPESTOP: v[0] = nearest(S_BAR4, 4u, 2.0f * fm_exp2f(3.0f * a)); v[1] = pct(b); break;
     case FXP_SWEEPLP:
-    case FXP_SWEEPHP: v[0] = nearest(S_SWP, 5u, fm_exp2f(4.0f * a)); v[1] = pct(b); break;
+    case FXP_SWEEPHP: v[0] = cut_of(id, b); break;
     case FXP_CRUSH: v[0] = (uint8_t)(int32_t)(16.0f - 13.0f * a + 0.5f) - 1u; v[1] = pct(b); break;
     case FXP_BRAKE: v[0] = nearest(S_SIZE4, 4u, fm_exp2f(3.0f * a)); v[1] = pct(b); break;
     case FXP_CHOP: v[0] = (uint8_t)(2u * i3); v[1] = pct((0.15f + 0.5f * b) * 1.25f); break;
     case FXP_PITCHDROP: v[0] = nearest(S_SWP, 5u, 1.0f + 15.0f * a); v[1] = (uint8_t)(int32_t)(23.0f * b + 0.5f); break;
     case FXP_FREEZE: v[0] = a < 0.34f ? 1u : a < 0.67f ? 2u : 3u; v[1] = pct(b); break;
-    case FXP_REVERSE:
-    case FXP_HALFTIME: v[0] = (uint8_t)(2u - i3); v[3] = pct(b); break;
+    case FXP_REVERSE: v[0] = (uint8_t)(2u - i3); v[3] = pct(b); break;
+    case FXP_HALFTIME: v[2] = pct(b); break;   /* (its SIZE is gone: an 8th) */
     case FXP_RADIO: v[0] = pct(a); v[1] = pct(b); break;
     case FXP_PUMP: v[0] = a < 0.5f ? 1u : 2u; v[3] = pct(b); break;
     case FXP_OCTDOWN: v[0] = pct(a); v[1] = pct(b); break;
@@ -217,9 +263,12 @@ typedef struct {
     svf_coef_t nq;                    /* RISER's noise band; its high-pass on the sum */
     svf_t nf, hf[2];
     svf_coef_t hq;
-    float ch, chph, cr[2], rad[4], pump;   /* crush's phase; held samples; radio's filters; pump's gain */
+    float chph, cr[2], rad[4], pump;  /* crush's phase; held samples; radio's filters; pump's gain */
     float gate, rc, rs, rkc, rks;     /* chop's gate; RING's carrier (a rotating phasor) and its step */
-    float tw[3], sg0[3], thr0[2], dry0, bus0;   /* the send punch-ins: their values' weights, last block's gains */
+    float tw[3], thr0[2], dry0, bus0;   /* the send punch-ins: their values' weights, last block's gains */
+    float fc[2], vpos;                /* LP / HP FILTER's cutoffs now (octaves: log2 Hz); VOWEL's place now (0..4) */
+    float gpos;                       /* the grid's place at the next process call's start, steps (< 0: no grid) */
+    float w0;                         /* HALF TIME, DOUBLE TIME: frames from the engage to their first beat line */
 } pin_t;
 typedef char grv_pin_fits[sizeof(pin_t) <= FXP_STATE_WORDS * 4u ? 1 : -1];
 #define PS(p) ((pin_t *)(void *)(p)->st)
@@ -236,6 +285,7 @@ void fxp_reset(fxp_t *p)
     s->rc = 1.0f;
     s->thr0[0] = s->thr0[1] = 0.0f;
     s->dry0 = s->bus0 = 1.0f;
+    s->gpos = -1.0f;
     p->req_on = p->req_off = 0u;
     p->arm_lane = 0u;
 }
@@ -291,6 +341,7 @@ void fxp_release(fxp_t *p, uint32_t id)
     p->req_off |= 1u << id;
 }
 uint32_t fxp_sounding(const fxp_t *p) { return PS(p)->snd | PS(p)->held; }
+void fxp_clock(fxp_t *p, float pos) { PS(p)->gpos = pos; }
 
 /* a value as a choice index (its table's), a 0..1 amount (a PCT), or raw */
 static uint32_t ci(const fxp_t *p, uint32_t id, uint32_t k)
@@ -402,7 +453,19 @@ static void hist_start(fxp_t *p)
     s->acl = s->acr = 0.0f;
 }
 
-static void start_buffer(fxp_t *p, uint32_t id, float sp)
+/* frames from `at` frames into this process call to the next beat line (4 steps; 0 on one, or with no grid: stopped).
+ * A press up to a 64th past the line counts as on it */
+static float beat_wait(const pin_t *s, float at, float sp)
+{
+    float b, f;
+    if (s->gpos < 0.0f)
+        return 0.0f;
+    b = (s->gpos + at / sp) * 0.25f;
+    f = b - fm_floorf(b);
+    return f < 0.0625f ? 0.0f : (1.0f - f) * 4.0f * sp;
+}
+
+static void start_buffer(fxp_t *p, uint32_t id, float sp, float at)
 {
     pin_t *s = PS(p);
     float span = 0.0f, len = 0.0f, two = 1.0f;
@@ -415,6 +478,7 @@ static void start_buffer(fxp_t *p, uint32_t id, float sp)
     s->gk = 1.0f;
     s->fz = 0.0f;
     s->ph = 0.0f;
+    s->w0 = 0.0f;
     s->kk = 0u;
     s->rr = s->rq = 1.0f;
     s->rst = 0u;
@@ -466,12 +530,14 @@ static void start_buffer(fxp_t *p, uint32_t id, float sp)
         span = 2.0f * len + 2.0f * XF + 4.0f;
         break;
     case FXP_HALFTIME:
-        len = S_SIZE4[ci(p, id, 0)] * sp;
-        span = (float)(1u + ci(p, id, 1)) * len + 2.0f * XF + 4.0f;   /* (the read lags up to (m - 1) chunks) */
+        len = CHUNK_STEPS * sp;
+        span = (float)(1u + ci(p, id, 0)) * len + 2.0f * XF + 4.0f;   /* (the read lags up to (m - 1) chunks) */
+        s->w0 = beat_wait(s, at, sp);
         break;
     case FXP_DOUBLE:
-        len = S_SIZE4[ci(p, id, 0)] * sp;
-        span = 2.0f * len + 2.0f * XF + 4.0f;
+        len = CHUNK_STEPS * sp;
+        span = 1.5f * len + 2.0f * XF + 4.0f;   /* (the second pass's start reads its chunk 1.5 chunks back) */
+        s->w0 = beat_wait(s, at, sp);
         break;
     case FXP_TAPESTOP:
         len = S_BAR4[ci(p, id, 0)] * sp;
@@ -713,18 +779,23 @@ GRV_INLINE void buffer_fx_id(fxp_t *p, uint32_t id, float sp, float xl, float xr
         break;
     }
     case FXP_HALFTIME: {
-        float m = (float)(2u + s->sv[1]), M = m * L, im = 1.0f / m, u, hl, hr;
-        uint32_t k = (uint32_t)(int32_t)(t * s->iL * im);
-        u = t - M * (float)k;
-        cap_or(p, M * (float)k + im * u, xl, xr, &hl, &hr);
+        float m = (float)(2u + s->sv[0]), M = m * L, im = 1.0f / m, u, hl, hr, w0 = s->w0, tb = t - w0;
+        uint32_t k;
+        if (tb < 0.0f) {              /* dry up to the beat line (the low-passes held on it: no step after) */
+            s->lp2[0] = s->lp[0] = xl, s->lp2[1] = s->lp[1] = xr;
+            break;
+        }
+        k = (uint32_t)(int32_t)(tb * s->iL * im);
+        u = tb - M * (float)k;
+        cap_or(p, w0 + M * (float)k + im * u, xl, xr, &hl, &hr);
         if (k > 0u && u < F) {
-            cap_or(p, M * (float)(k - 1u) + im * (M + u), xl, xr, &ol, &orr);
+            cap_or(p, w0 + M * (float)(k - 1u) + im * (M + u), xl, xr, &ol, &orr);
             w = u / F;
             hl = ol + w * (hl - ol);
             hr = orr + w * (hr - orr);
         }
         if ((s->t & 255u) == 0u)
-            s->kc = fxu_lpc(400.0f * fm_exp2f(5.5f * U(id, 2)), SR);
+            s->kc = fxu_lpc(400.0f * fm_exp2f(5.5f * U(id, 1)), SR);
         lp1(&s->lp2[0], s->kc, hl);
         lp1(&s->lp2[1], s->kc, hr);
         *yl = s->lp2[0], *yr = s->lp2[1];
@@ -732,14 +803,20 @@ GRV_INLINE void buffer_fx_id(fxp_t *p, uint32_t id, float sp, float xl, float xr
     }
     case FXP_DOUBLE: {               /* the chunk before, at twice the speed, twice: in time, an octave up */
         float u = s->ph, q, base;
+        if (t < s->w0) {              /* dry up to the beat line (the low-passes held on it: no step after) */
+            s->lp2[0] = s->lp[0] = xl, s->lp2[1] = s->lp[1] = xr;
+            break;
+        }
         if (u >= L) {
             u -= L;
             s->kk++;
         }
         s->ph = u + 1.0f;
-        if (s->kk == 0u)
+        if (s->kk == 0u) {            /* (the first chunk: dry, while it is recorded) */
+            s->lp2[0] = s->lp[0] = xl, s->lp2[1] = s->lp[1] = xr;
             break;
-        base = L * (float)(s->kk - 1u);
+        }
+        base = s->w0 + L * (float)(s->kk - 1u);
         q = 2.0f * u;
         cap_or(p, base + (q < L ? q : q - L), xl, xr, &ml, &mr);
         if (q >= L && q < L + 2.0f * F) {   /* the wrap half way: from the chunk's end on */
@@ -753,7 +830,7 @@ GRV_INLINE void buffer_fx_id(fxp_t *p, uint32_t id, float sp, float xl, float xr
             mr = xr + w * (mr - xr);
         }
         if ((s->t & 255u) == 0u)
-            s->kc = fxu_lpc(400.0f * fm_exp2f(5.5f * U(id, 1)), SR);
+            s->kc = fxu_lpc(400.0f * fm_exp2f(5.5f * U(id, 0)), SR);
         lp1(&s->lp2[0], s->kc, ml);
         lp1(&s->lp2[1], s->kc, mr);
         *yl = s->lp2[0], *yr = s->lp2[1];
@@ -1054,13 +1131,13 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
             s->snd |= b;
             if (BUFFER_FX & b) {
                 if (s->bfx < 0)
-                    start_buffer(p, k, sp);
+                    start_buffer(p, k, sp, 0.0f);
                 else if (s->bfx != (int32_t)k) {
                     s->held &= ~(1u << (uint32_t)s->bfx);   /* the running one fades out first */
                     s->tail &= ~(1u << (uint32_t)s->bfx);
                     s->bpend = (int32_t)k;
                 } else {
-                    start_buffer(p, k, sp);
+                    start_buffer(p, k, sp, 0.0f);
                 }
             }
         }
@@ -1156,7 +1233,7 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
                     continue;
                 s->g[k] = 0.0f;
                 if ((int32_t)k == s->bfx && s->rst && (s->held & b)) {   /* a restart: faded out, it starts over */
-                    start_buffer(p, k, sp);
+                    start_buffer(p, k, sp, (float)i);
                     continue;
                 }
                 s->snd &= ~b;
@@ -1168,7 +1245,7 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
                         uint32_t nk = (uint32_t)s->bpend;
                         s->bpend = -1;
                         if (s->held & (1u << nk))
-                            start_buffer(p, nk, sp);
+                            start_buffer(p, nk, sp, (float)i);
                         else
                             s->snd &= ~(1u << nk), act &= ~(1u << nk);
                     }
@@ -1196,19 +1273,31 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
                     float mk;
                     if (!(act & (1u << id)))
                         continue;
-                    if ((s->tt[id] & 15u) == 0u) {   /* the cutoff every 16 frames: ONCE, LOOP (a saw), BOUNCE */
-                        float T = S_SWP[ci(p, id, 0)] * sp, x = (float)s->tt[id] / T, hz;
-                        uint32_t md = ci(p, id, 3);
-                        x = md == 0u ? fm_minf(1.0f, x) : md == 1u ? x - fm_floorf(x) : tri(0.5f * x);
-                        if (j == 0u)
-                            hz = 18000.0f * fm_powf((2000.0f * fm_exp2f(-4.32f * U(id, 1))) / 18000.0f, x);
-                        else
-                            hz = 20.0f * fm_powf((300.0f * fm_exp2f(3.7f * U(id, 1))) / 20.0f, x);
-                        svf_coef(&s->sq[j], hz, 1.41f - 1.25f * U(id, 2));
+                    if ((s->tt[id] & 15u) == 0u) {   /* the cutoff every 16 frames: a glide to CUTOFF (a DJ's
+                                                      * filter: from open at the engage, smooth when turned) */
+                        float goal = fm_log2f(params_physf(&FXP_PARAMS[id][0], RAW(id, 0)));
+                        if (s->tt[id] == 0u)
+                            s->fc[j] = j ? HP_OPEN : LP_OPEN;
+                        s->fc[j] += GLIDE16 * (goal - s->fc[j]);
+                        svf_coef(&s->sq[j], fm_exp2f(s->fc[j]), 1.41f - 1.25f * U(id, 1));
                     }
-                    mk = 1.0f - 0.55f * U(id, 2);   /* (the resonance's peak, made up) */
-                    yl = mk * svf_tick(&s->sw[j][0], &s->sq[j], xl + FXU_DN, j ? SVF_HP : SVF_LP);
-                    yr = mk * svf_tick(&s->sw[j][1], &s->sq[j], xr + FXU_DN, j ? SVF_HP : SVF_LP);
+                    mk = 1.0f - 0.55f * U(id, 1);   /* (the resonance's peak, made up) */
+                    yl = xl, yr = xr;
+                    if (p->v[id][2] > 0) {      /* DRIVE: a soft clip mixed in before the filter (0: clean); at
+                                                 * the engage it comes in with the glide (from open, a driven sound
+                                                 * swept by a resonant filter jumps) */
+                        float dr = U(id, 2), gd, open = j ? HP_OPEN : LP_OPEN, gl;
+                        if (s->tt[id] < ENG_GLIDE) {
+                            gl = fm_log2f(params_physf(&FXP_PARAMS[id][0], RAW(id, 0))) - open;
+                            dr *= fm_fabsf(gl) < 0.5f ? 1.0f : fm_clampf((s->fc[j] - open) / gl, 0.0f, 1.0f);
+                            dr *= dr;
+                        }
+                        gd = 1.0f + 7.0f * dr;
+                        yl += dr * (fxu_soft(xl * gd) - xl);
+                        yr += dr * (fxu_soft(xr * gd) - xr);
+                    }
+                    yl = mk * svf_tick(&s->sw[j][0], &s->sq[j], yl + FXU_DN, j ? SVF_HP : SVF_LP);
+                    yr = mk * svf_tick(&s->sw[j][1], &s->sq[j], yr + FXU_DN, j ? SVF_HP : SVF_LP);
                     mixin(&xl, &xr, s->g[id], yl, yr);
                     s->tt[id]++;
                 }
@@ -1232,16 +1321,21 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
             }
             if (sm & B(FXP_VOWEL)) {
                 float kk;
-                if ((s->tt[FXP_VOWEL] & 15u) == 0u) {   /* the place along A E I O U, a triangle in time */
-                    float per = S_VOW[ci(p, FXP_VOWEL, 0)] * sp, u, f1, f2, q;
+                if ((s->tt[FXP_VOWEL] & 15u) == 0u) {   /* the place along A E I O U (VOWEL, glided like the
+                                                         * filters' cutoff), the throat's size (SHIFT +-0.6 oct) */
+                    float goal = U(FXP_VOWEL, 0) * 4.0f, u, f1, f2, q, sh;
                     uint32_t vi;
-                    u = U(FXP_VOWEL, 1) * 4.0f * tri((float)s->tt[FXP_VOWEL] / per);
+                    if (s->tt[FXP_VOWEL] == 0u)
+                        s->vpos = goal;
+                    s->vpos += GLIDE16 * (goal - s->vpos);
+                    u = fm_clampf(s->vpos, 0.0f, 4.0f);
                     vi = (uint32_t)(int32_t)u;
                     vi = vi > 3u ? 3u : vi;
                     u -= (float)vi;
-                    f1 = VF1[vi] + u * (VF1[vi + 1u] - VF1[vi]);
-                    f2 = VF2[vi] + u * (VF2[vi + 1u] - VF2[vi]);
-                    q = 1.0f / (2.0f + 10.0f * U(FXP_VOWEL, 2));
+                    sh = fm_exp2f(0.006f * RAW(FXP_VOWEL, 2));
+                    f1 = sh * (VF1[vi] + u * (VF1[vi + 1u] - VF1[vi]));
+                    f2 = sh * (VF2[vi] + u * (VF2[vi + 1u] - VF2[vi]));
+                    q = 1.0f / (2.0f + 10.0f * U(FXP_VOWEL, 1));
                     svf_coef(&s->vq[0], f1, q);
                     svf_coef(&s->vq[1], f2, q);
                 }

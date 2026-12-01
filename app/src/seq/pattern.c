@@ -484,7 +484,8 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 /* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), 8 x ptrack_t, the lane mask (u32);
  * then per lane in the mask: 8 bytes of step mask, then each step in it (8 bytes, + 4 notes on a melodic lane);
  * then the locks, 4 bytes each (little-endian); then the step-FX entries, 7 bytes each (step, id, len, 4 values;
- * version 2: 5, step, id, len and two depths, which fxp_from_v2 turns into this version's values) */
+ * version 2: 5, step, id, len and two depths, which fxp_from_v2 turns into this version's values; version 3: 7, the
+ * values of the old sweeps, HALF TIME, VOWEL and DOUBLE TIME, which fxp_from_v3 turns into this version's) */
 #define HDR 44u
 #define SFX_BYTES 7u
 #define SFX_BYTES_V2 5u
@@ -594,7 +595,7 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
 {
     uint32_t pos = HDR, l, s, k, lanes, nlock, nsfx, i, prev = 0, ver, eb;
     pattern_clear(p);
-    if (len < HDR || in[0] != 'G' || in[1] != 'P' || (in[2] != PATTERN_VERSION && in[2] != 2u)
+    if (len < HDR || in[0] != 'G' || in[1] != 'P' || (in[2] != PATTERN_VERSION && in[2] != 2u && in[2] != 3u)
         || get16(in + 4) != len)
         return -1;
     ver = in[2];
@@ -661,9 +662,14 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
         if (ver == 2u) {              /* (two depths then: the same sound in this version's values) */
             fxp_from_v2(in[pos + 1] - 1u, in[pos + 3], in[pos + 4], e->v);
         } else {
+            for (k = 0; k < 4u; k++)
+                e->v[k] = in[pos + 3 + k];
+            if (ver == 3u)            /* (the knobs that changed at version 4: this version's values) */
+                fxp_from_v3(in[pos + 1] - 1u, e->v);
             for (k = 0; k < 4u; k++) {
                 const param_def_t *d = &FXP_PARAMS[in[pos + 1] - 1u][k];
-                e->v[k] = (int32_t)in[pos + 3 + k] > d->max - d->min ? (uint8_t)(d->def - d->min) : in[pos + 3 + k];
+                if ((int32_t)e->v[k] > d->max - d->min)
+                    e->v[k] = (uint8_t)(d->def - d->min);
             }
         }
         e->id = in[pos + 1];
