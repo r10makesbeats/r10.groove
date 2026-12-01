@@ -290,6 +290,35 @@ static void lock_range(void)
                                                                            == PARAM_VMAX);
 }
 
+/* a SIZE 22 kit in slot 2 (its section B is slot 1's lanes, the kit lanes on round): a track-level value locked on its
+ * sound lanes reaches the fader from the first of its sounds in their order (section A's first, lane 23, before
+ * section B's, lane 12), as project_track_lane orders them (core/mix.c kit_locked walks the lanes without it) */
+static float kit22_peak(int32_t vol_a, int32_t vol_b)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t a, b, i;
+    fx_reset();
+    F_prj.trk[0].kit = 1;             /* (the default KIT, moved to slot 2) */
+    CHECK(core_set_kit_size(&F_core, 0, 22) == 0 && project_lanes(&F_prj, 0) == 22u);
+    a = project_track_lane(&F_prj, 0, 0);
+    b = project_track_lane(&F_prj, 0, 11);
+    CHECK(a == GROOVE_TRACKS + 11u && b == GROOVE_TRACKS);
+    fx_trig(a, 0, 100);
+    fx_trig(b, 0, 100);
+    CHECK(core_lock_set(&F_core, a, 0, PID_VOL, vol_a) == 0 && core_lock_set(&F_core, b, 0, PID_VOL, vol_b) == 0);
+    fx_play();
+    mix_meter_reset(&F_core.mix);
+    for (i = 0; i < 8u; i++)
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+    return F_core.mix.trk_peak[0];
+}
+
+static void kit22_locks(void)
+{
+    CHECK(kit22_peak(0, 127) == 0.0f);   /* section A's lock first: VOL 0 */
+    CHECK(kit22_peak(127, 0) > 0.01f);
+}
+
 void test_tracks12(void)
 {
     lock_range();
@@ -297,4 +326,5 @@ void test_tracks12(void)
     mutes12();
     patterns64();
     kit22();
+    kit22_locks();
 }

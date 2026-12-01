@@ -95,7 +95,7 @@ static uint32_t walk(uint32_t idx, bench_item_t *it, int *found)
         for (v = 0; v < 2u; v++)
             EMIT(BK_PIN, e, v, 0, 0);
     EMIT(BK_MIX, 0, 0, 0, 0);
-    EMIT(BK_MIX, 1, 0, 0, 8);
+    EMIT(BK_MIX, 1, 0, 0, BENCH_MIX_VOICES);
     for (e = 0; e < MI_COUNT; e++)
         EMIT(BK_MICRO, e, 0, 0, 0);
     for (e = 0; e < STAGE_N; e++)
@@ -103,7 +103,7 @@ static uint32_t walk(uint32_t idx, bench_item_t *it, int *found)
             EMIT(BK_STAGE, STAGE_ITEMS[e][0], STAGE_ITEMS[e][1], s, vmax(STAGE_ITEMS[e][0], STAGE_ITEMS[e][1]));
     for (e = 0; e < 2u; e++)
         for (s = 0; s < BENCH_STAGES; s++)
-            EMIT(BK_MIXST, e, 0, s, e ? 8u : 0u);
+            EMIT(BK_MIXST, e, 0, s, e ? BENCH_MIX_VOICES : 0u);
 #undef EMIT
     return k;
 }
@@ -706,9 +706,13 @@ static void setup(bench_t *b, core_t *c)
         P->fx.pin_target = PRJ_PIN_MASTER;
         fxp_reset(&m->pin);
         fxm_reset(&m->mst);           /* (from scratch: not still releasing the master items' noise, 1-2 s) */
+        fxd_reset(&m->dly);           /* the send buses at rest too: the send and punch-in items fed their lines */
+        fxr_reset(&m->rev);           /* noise straight, with no mix to count their idle blocks */
+        m->idle[0] = m->idle[1] = MIX_SEND_IDLE;
         c->hk.cpu2_on = 0;
-        if (it->id)
-            for (t = 0; t < GROOVE_TRACKS; t++)
+        if (it->id)                   /* "8va": a voice on each of the first 8 tracks (the row's meaning since 0.1.4;
+                                       * a voice a track over 12 tracks read 1.5 x in 0.2.3), the other 4 empty */
+            for (t = 0; t < BENCH_MIX_VOICES; t++)
                 vpool_note_on(&c->vp, t, t, 60, 100, 0);
         break;
     default:

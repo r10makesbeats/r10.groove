@@ -29,7 +29,8 @@
  *   send      DELAY and REVERB, typical and dearest; master: the fixed chain, typical and EQ / COMP on
  *   pin       each punch-in while it sounds (master target, stereo)
  *   mix       the whole core_render with nothing sounding (seq, pool, mix, master chain), and with one VA voice on
- *             each of the 8 tracks (one core: the split held off)
+ *             each of the first 8 tracks (BENCH_MIX_VOICES; the others empty; one core: the split held off; the
+ *             master and the send buses from rest)
  * Noise is the input wherever an FX needs one (made before the clock starts).
  *
  * Results: per mille of one core (a 5.8 ms block = 1000), as records the main loop takes (bench_pop) and turns into
@@ -41,6 +42,7 @@
 #include <stdint.h>
 #include "core.h"
 
+#define BENCH_MIX_VOICES 8u           /* "mix 8va": a VA voice on each of tracks 1-8 (whatever GROOVE_TRACKS is) */
 #define BENCH_SAMPLES 64u             /* timed blocks an item (the median) */
 #define BENCH_C2_SAMPLES 32u          /* .. on the second core, at 44 kHz */
 #define BENCH_WARM 4u                 /* blocks before the timing starts */

@@ -73,7 +73,32 @@ REPORT = [
     ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end"], 1, 0),
     ("mix", "the mix's RAM loops (fader, sends, a return, a meter), a track", ["fader_ram", "sends_ram", "sum2_ram",
                                                                                 "peak1_ram"], 0, 1),
+    # the per-block walks whose passes scale with the track count (0.2.3: 8 -> 12 tracks, and the device bench's mix
+    # item played a voice a track, 1.5 x): the count x the passes of a block (the loops over the tracks, x the calls
+    # a block), so a change of GROOVE_TRACKS or of the walk's code shows; the callees named are followed (the
+    # out-of-line gates and the kit's locks, wherever the compiler puts them), the FX, the RAM loops, the voices'
+    # control and the value read itself (vpool_value: the control tick's code, out of line in both) are rows apart.
+    # 1d199dc (8 tracks) for comparison: 3,144 x 8 = 25,152 and 3,295 x 8 x 8 = 210,880
+    ("mix", "the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)",
+     ["mix_end"], 0, ("slot_live", "kit_locked", "tval", "project_is_kit", "project_base", "project_lanes",
+                      "project_track_lane", "seq_value", "engine_post"), ("GROOVE_TRACKS",)),
+    ("mix", "the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)",
+     ["ensure_tick"], 0, ("tick_all", "lfo_tick", "vpool_value", "seq_value"), ("GROOVE_TRACKS", "TICKS")),
 ]
+
+
+def defines():
+    """the walks' pass counts from app/src/groove.h: GROOVE_TRACKS, and TICKS (the control ticks a block, both
+    groups': 2 x GROOVE_BLOCK / GROOVE_CTL)"""
+    import os
+    d = {}
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src", "groove.h")
+    for line in open(path):
+        m = re.match(r"#define (GROOVE_[A-Z_]+) (\d+)u?\b", line)
+        if m:
+            d[m.group(1)] = int(m.group(2))
+    d["TICKS"] = 2 * d["GROOVE_BLOCK"] // d["GROOVE_CTL"]
+    return d
 
 
 def functions(path):
@@ -116,7 +141,8 @@ def loops(insns):
 
 
 def cost(fns, name, depth=0, seen=(), calls=1):
-    """(weighted loop instructions, instructions) of a function; calls in a loop add the callee's"""
+    """(weighted loop instructions, instructions) of a function; calls in a loop add the callee's (calls: 0 none, 1
+    every one, a tuple of names only those)"""
     insns = fns.get(name)
     if not insns:
         return 0, 0
@@ -129,8 +155,9 @@ def cost(fns, name, depth=0, seen=(), calls=1):
         k = NEST ** (d - 1)
         w += k * (1 + (DIV_W if DIV.search(t) else 0))
         m = CALL.match(t)
-        if calls and m and depth < 2 and m.group(1) not in seen and m.group(1) != name:
-            cw, cn = cost(fns, m.group(1), depth + 1, seen + (name,))
+        if calls and m and depth < 2 and m.group(1) not in seen and m.group(1) != name and (
+                not isinstance(calls, tuple) or m.group(1) in calls):
+            cw, cn = cost(fns, m.group(1), depth + 1, seen + (name,), calls)
             w += k * (cn + cw)        # the callee's straight-line path once, its loops each pass
     return w, len(insns)
 
@@ -151,11 +178,17 @@ def main(argv):
           f"(Felucca: 8 voices 17 % of a core): {cpi:.3f} cycles a counted instruction")
     print(f"{'what':66s} {'count':>7s} {'cycles/block':>13s} {'% core':>7s}")
     got = {}
-    for grp, label, names, outer, calls in REPORT:
+    defs = defines()
+    for grp, label, names, outer, calls, *per in REPORT:
         missing = [n for n in names if n not in fns]
         c = sum(cost(fns, n, calls=calls)[0] for n in names) // NEST ** outer
+        if per:                       # (a per-block walk: the count x its passes a block, the cycles from that)
+            for k in per[0]:
+                c *= defs[k]
+            cyc = c * cpi
+        else:
+            cyc = c * cpi * FRAMES
         got[label] = c
-        cyc = c * cpi * FRAMES
         note = f"  (not found: {', '.join(missing)}: inlined or renamed)" if missing else ""
         print(f"{grp + ': ' + label:66s} {c:7d} {cyc:13.0f} {100 * cyc / CORE_CYCLES:6.1f}%{note}")
     print("a voice = its engine + the chain. Every pass of a loop counts all of its instructions (both arms of an\n"

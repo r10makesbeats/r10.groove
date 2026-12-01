@@ -186,7 +186,7 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     send DELAY max pm 30.0                                  (DELAY / REVERB, typ / max)
     master typ pm 22.0                                      (the master's EQ, glue COMP, LIMITER; max: EQ and COMP on)
     pin STUTTER pm 50.0                                     (a punch-in while it sounds; "pin NAME max": every value at its top)
-    mix empty pm 31.0                                       (core_render with nothing sounding; mix 8va: a VA voice on each track, one core)
+    mix empty pm 31.0                                       (core_render with nothing sounding; mix 8va: a VA voice on each of tracks 1-8, one core)
     micro FDIV pm 2.1 cyc 17.1                              (a primitive 256 times: cyc, its CPU cycles a pass)
     stage VA m0 v4 eng pm 25.0                              (a stage of a voice: zero eng svf add ctl tick)
     mixst 8va master pm 30.0                                (a stage of the mix: clear begin seq voices tracks sends master tail)

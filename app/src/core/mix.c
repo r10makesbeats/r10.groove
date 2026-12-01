@@ -7,22 +7,30 @@
 typedef char grv_mix_counts[DUCK_SOURCES == 1u + GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS ? 1 : -1];
 typedef char grv_mix_sfx_ids[FXP_COUNT == 32u ? 1 : -1];   /* (a bit each in lane_on, key_on) */
 
-#define SEND_IDLE 256u                /* blocks (1.5 s) of a silent return with no input: the bus is skipped */
 #define SILENT 1e-5f
 
 /* ------------------------------------------------------------- values --- */
 typedef struct { const core_t *c; uint32_t t; } mctx_t;
 
-/* a kit track's sound lane with pid locked now to other than its base (GROOVE_LANES: none): its sounds' lanes, both
- * sections of a SIZE 22 kit (out of line: the faders' code stays as small as with one kit size) */
+/* a kit track's sound lane with pid locked now to other than its base (GROOVE_LANES: none): its sounds' lanes in
+ * their order, both sections of a SIZE 22 kit (project_track_lane's: section A's 11 from project_lane0, then on round
+ * the kit lanes). Out of line (the faders' code stays as small as with one kit size); a lane with no lock active costs
+ * a byte's test, no call and no divide (it runs 4-5 times a kit track a block, for each of its 11 or 22 lanes; 0.2.3
+ * called project_track_lane, two divides, for each) */
 static __attribute__((noinline)) uint32_t kit_locked(const core_t *c, uint32_t t, uint32_t pid)
 {
-    uint32_t n = project_lanes(c->prj, t), i;
-    int32_t base = project_base(c->prj, t, 0, pid);
+    const track_t *T = &c->prj->trk[GROOVE_TRK(t)];
+    uint32_t n = T->kit22 ? GROOVE_KIT_MAX : GROOVE_KIT_SOUNDS, l, i;
+    int32_t base;
+    if (T->kit >= GROOVE_KIT_SLOTS)   /* (tval asks only for a kit track) */
+        return GROOVE_LANES;
+    base = project_base(c->prj, t, 0, pid);
+    l = GROOVE_TRACKS + (uint32_t)T->kit * GROOVE_KIT_SOUNDS;
     for (i = 0; i < n; i++) {
-        uint32_t l = project_track_lane(c->prj, t, i);
         if (c->seq.nact[l] && seq_value(&c->seq, t, l, pid) != base)
             return l;
+        if (++l == GROOVE_LANES)      /* (section B of a SIZE 22 kit in slot 2: slot 1's lanes) */
+            l = GROOVE_TRACKS;
     }
     return GROOVE_LANES;
 }
@@ -81,7 +89,7 @@ void mix_init(core_t *c)
     for (t = 0; t < GROOVE_TRACKS; t++)
         for (i = 0; i < 4u; i++)
             m->g[t][i] = 0.0f;
-    m->idle[0] = m->idle[1] = SEND_IDLE;
+    m->idle[0] = m->idle[1] = MIX_SEND_IDLE;
     m->lane_on = 0;
     m->npev = 0;
     m->key_on = 0;
@@ -498,7 +506,6 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         uint32_t bit = 1u << t;
         fxi_t *f0 = &m->ins[t][0], *f1 = &m->ins[t][1];
         int ins = f0->type != FX_NONE || f1->type != FX_NONE, here = pin_live && tgt == t + 1u;
-        int live = slot_live(f0, bus->used) || slot_live(f1, bus->used);   /* (asleep with no key: as if empty) */
         float *x = B->trk[t], *y, pre = 0.0f, post, vol, pan, px, gl, gr, sa, sb, dgl, dgr, dsa, dsb, *g = m->g[t];
         uint32_t eng = P->trk[t].engine;
         const engine_post_t *pe = m->post_mem[t] ? engine_post(eng) : 0;
@@ -512,8 +519,9 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             pon = (bus->used & bit) || m->post_live[t];
         }
         if (!(bus->used & bit)) {
-            if (!live && !here && !pon)
-                continue;             /* nothing sounds and nothing makes sound (no slot, or each asleep): free */
+            if (!here && !pon && !(ins && (slot_live(f0, bus->used) || slot_live(f1, bus->used))))
+                continue;             /* nothing sounds and nothing makes sound (no slot, or each asleep with no
+                                       * key: as if empty): free (a silent track's slots asked only when it has one) */
             zero(x, n);
             if (bus->y[t])
                 zero(bus->y[t], n);
@@ -623,7 +631,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     /* the send buses: 100 % wet, the returns into the master sum */
     for (s = 0; s < 2u; s++) {
         float *bl = s ? B->sb[0] : B->sa[0], *br = s ? B->sb[1] : B->sa[1], in, out;
-        if (!bus->sends && m->idle[s] >= SEND_IDLE)
+        if (!bus->sends && m->idle[s] >= MIX_SEND_IDLE)
             continue;
         sends_ready(m, n);
         in = fm_maxf(peak1(bl, n), peak1(br, n));
@@ -638,7 +646,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         out = fm_maxf(peak1(bl, n), peak1(br, n));
         if (in > 0.0f || out > SILENT)
             m->idle[s] = 0;
-        else if (m->idle[s] < SEND_IDLE)
+        else if (m->idle[s] < MIX_SEND_IDLE)
             m->idle[s]++;
         GRV_FAR(sum2_ram)(l, r, bl, br, n);
     }

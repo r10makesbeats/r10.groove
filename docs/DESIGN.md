@@ -789,6 +789,21 @@ biquads a frame cost the chip what the host's out-of-order core hides; the place
 0.44-0.51 x. PHASER's table row is its 12 stages; `fxi_cost_pm` takes (stages + 6) / 18 of it (the 6-stage row is
 0.62 x the 12-stage one). The 8 VA + mix row moved 427 -> 339 since 0.1.8 (0.1.9's round 3).
 
+**The 0.2.3 bench and 12 tracks (0.2.4).** 0.2.3 read "mix 8va" 339 -> 615 and its voices stage 251 -> 380, the
+tracks' 45 -> 68 (x 1.5), while every engine row held: the bench's mix item played a VA voice on each of
+`GROOVE_TRACKS` tracks, 12 since part B, so it timed 12 voices and 12 faders under the 8-voice name (calibrate.py's
+check takes 8). It plays `BENCH_MIX_VOICES` (8) on tracks 1-8 again, the other four set up and silent (the 12-track
+machine's fixed walk in it), and `test_bench` checks the count. The mix items also start the send buses from rest
+(lines cleared, idle): `mix_end` counts a bus's idle blocks only when it runs, so the lines the send and punch-in items
+fill with noise, and a bus awake from the session before the bench, carried over into whichever mix rows came next
+(0.2.3's "mixst empty sends" 108: about a DELAY and a REVERB with their buses). Real 12-track costs trimmed with it:
+a kit track's fader values (VOL, PAN, both sends, RING's PITCH) asked `kit_locked` for each of its 11 or 22 lanes
+through `project_track_lane` (a call and two divides a lane, 4-5 times a block); the lanes are walked in place now (a
+byte's test a lane without an active lock); a silent track's insert slots are asked (`slot_live`, out of line) only
+when it has one. `tools/target_budget.py` has two per-block rows that scale with the track count (the count x the
+tracks, x the ticks): the tracks stage's walk 36,864 (0.2.3: 37,884; 1d199dc 3,144 a track, 25,152 at 8 tracks) and
+the voices stage's tick 299,616 (3,121 a track and tick; 1d199dc 3,295); a change of `GROOVE_TRACKS` moves both.
+
 The FX (slice 5A, after the cost pass), by the same calibration (a 256-frame block of a drum and bass loop at the
 defaults, 2026-11-29, M3 Ultra). `fx_cost_est` and the `*_cost_pm` helpers hold these figures for the CPU meter:
 

@@ -29,7 +29,7 @@ void test_bench(void)
     static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
     bench_res_t res;
     char row[64];
-    uint32_t calls = 0, rows = 0, loud = 0, bad = 0, c2rows = 0, i, total = bench_items();
+    uint32_t calls = 0, rows = 0, loud = 0, bad = 0, c2rows = 0, i, total = bench_items(), mixv = 0;
     int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0, seen_st = 0, seen_mi = 0, seen_ms = 0;
     fx_reset();
     core_demo(&F_core);
@@ -55,6 +55,8 @@ void test_bench(void)
             l[i] = r[i] = 1.0f;
         bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
         calls++;
+        if (B.active && !B.fresh && B.it.kind == BK_MIX && B.it.id && vpool_voices(&F_core.vp) > mixv)
+            mixv = vpool_voices(&F_core.vp);   /* ("mix 8va": 8 voices, whatever the track count) */
         for (i = 0; i < GROOVE_BLOCK; i++)
             if (l[i] != 0.0f || r[i] != 0.0f) {
                 loud++;
@@ -87,6 +89,7 @@ void test_bench(void)
     CHECK(rows == total && bad == 0u && loud == 0u);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms);
     CHECK(c2rows > 40u);              /* the 44 kHz engine rows */
+    CHECK(mixv == BENCH_MIX_VOICES && BENCH_MIX_VOICES == 8u && GROOVE_TRACKS > BENCH_MIX_VOICES);
     CHECK(!memcmp(before, &F_prj, sizeof before));        /* the project as it was */
     CHECK(F_core.hk.cpu2_on == on2 && F_core.vp.sheds == 36u && vpool_voices(&F_core.vp) == 0u);
     CHECK(!F_core.seq.tp.playing);
