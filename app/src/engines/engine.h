@@ -143,7 +143,8 @@ engine_control_fn engine_control(uint32_t engine);   /* the engine's control hoo
 
 /* The post hook (optional, per track, after the voices: docs/DESIGN.md § Engines): an engine whose sound needs one
  * process over the track's sum rather than one per voice (ENSEMBLE's three-phase ensemble, ORGAN's scanner vibrato)
- * gives one. The mix (core/mix.c mix_end, the first core, once a block, before the track's inserts) runs it on the
+ * gives one. The mix (core/mix.c mix_tracks, on the core of the track's group, once a block, before the track's
+ * inserts: so its code, like an engine's, touches only its own memory) runs it on the
  * track's mono voice sum at the full rate (ENGINE_SR[0]: the pool has brought lowered voices back up): x holds n
  * frames (n <= GROOVE_BLOCK) in, and comes back as the left channel; y (n frames, written whole) the right. mem is
  * the track's ENGINE_POST_BYTES (word aligned, the pool: MIX_MEM_BYTES has one per track), state and line in one;

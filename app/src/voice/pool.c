@@ -1290,7 +1290,8 @@ static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u
 
 static uint32_t eng_class(uint32_t e) { return e < ENG_COUNT ? ENG_CLASS[e] : 0u; }
 
-void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS])
+void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS],
+                 const uint8_t *link)
 {
     uint32_t i, t, u, again = 1;
     for (t = 0; t < GROOVE_TRACKS; t++) {
@@ -1312,6 +1313,18 @@ void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROO
                     unit[t] = unit[u] = lo;
                     again = 1;
                 }
+    }
+    for (t = 0; link && t < GROOVE_TRACKS; t++) {   /* the caller's pairs (a FOLLOW DUCK and its source): their
+                                                      * units one, under the lower number */
+        uint8_t a = unit[t], b, lo, hi;
+        if (link[t] >= GROOVE_TRACKS)
+            continue;
+        b = unit[link[t]];
+        lo = a < b ? a : b;
+        hi = a < b ? b : a;
+        for (u = 0; u < GROOVE_TRACKS; u++)
+            if (unit[u] == hi)
+                unit[u] = lo;
     }
 }
 

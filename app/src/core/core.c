@@ -629,8 +629,8 @@ static uint32_t midi_out_note(core_t *c, const seq_ev_t *e, int on)
 
 static void voice_on(core_t *c, const seq_ev_t *e)
 {
-    vpool_note_on(&c->vp, GROOVE_TRK(e->track), e->lane, e->note, e->vel, e->pid);
-    mix_note(c, GROOVE_TRK(e->track), e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
+    vpool_note_on(&c->vp, GROOVE_TRK(e->track), e->lane, e->note, e->vel, e->pid);   /* (its DUCK and RING keys:
+                                                                                        * mix_keys, before) */
     c->int_notes++;
 }
 
@@ -736,11 +736,24 @@ static void grp_voices(core_t *c, uint32_t g)
 
 static core_t *grv_job_core;          /* the machine the second core's job renders (one at a time) */
 
-static void core_job(uint32_t arg)    /* the second core's job: group 1's voices (timed from the first core: the
-                                       * second reads no clock) */
+static void core_job(uint32_t arg)    /* the second core's job: group 1's voices, then its tracks' post hooks and
+                                       * inserts (timed from the first core: the second reads no clock) */
 {
     (void)arg;
     grp_voices(grv_job_core, 1);
+    mix_tracks(grv_job_core, 1, grv_job_core->blk_n);
+}
+
+/* every internal note-on's DUCK and RING keys (mix_note), before the voices and the job: the slots they write are
+ * the groups' (mix_tracks) once the job runs */
+static void mix_keys(core_t *c)
+{
+    uint32_t i;
+    for (i = 0; i < c->blk_ev; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        if (e->type == EV_NOTE_ON && voice_event(c, e))
+            mix_note(c, GROOVE_TRK(e->track), e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
+    }
 }
 
 /* this block's split: units of tracks that share an engine's state (vpool_units), weighed by their voices' estimate
@@ -750,23 +763,37 @@ static int core_split(core_t *c)
 {
     vpool_t *vp = &c->vp;
     const project_t *P = c->prj;
-    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS];
-    uint32_t done = 0;
+    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], link[GROOVE_TRACKS];
+    uint32_t done = 0, hit;
     uint32_t cost[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
     if (!c->bufs || !c->hk.cpu2_on || !c->hk.cpu2_run || !c->hk.cpu2_wait || !c->hk.cpu2_on())
         return 0;
-    vpool_units(vp, unit, cls);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        link[t] = (uint8_t)mix_duck_link(c, t);   /* (a FOLLOW DUCK reads its source's buffer: one core) */
+    vpool_units(vp, unit, cls, link);
     for (t = 0; t < GROOVE_TRACKS; t++)
         cost[t] = 0;
-    for (t = 0; t < GROOVE_TRACKS; t++)
-        cost[unit[t]] += vp->trk_pm[t];
+    hit = 0;
     for (i = 0; i < c->blk_ev; i++) {
         const seq_ev_t *e = &c->ev[i];
         uint32_t eng = P->trk[GROOVE_TRK(e->track)].engine;
-        if (e->type == EV_NOTE_ON && voice_event(c, e))
+        if (e->type == EV_NOTE_ON && voice_event(c, e)) {
             cost[unit[GROOVE_TRK(e->track)]] += vpool_voice_pm(&c->seq, GROOVE_TRK(e->track), e->lane, eng);
+            hit |= 1u << GROOVE_TRK(e->track);
+        }
     }
-    load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx_pm + MIX_BASE_PM);   /* (each core's at its measured ratio) */
+    for (t = 0; t < GROOVE_TRACKS; t++) {   /* each track's voices, post hook and inserts (the last block's; a
+                                             * track that ran none and has a note now: its slots' types' figures) */
+        uint32_t fx = c->mix.trk_fx[t];
+        if (!fx && (hit >> t & 1u)) {
+            const engine_post_t *pe = engine_post(P->trk[t].engine);
+            fx = fx_cost_est(c->mix.ins[t][0].type) + fx_cost_est(c->mix.ins[t][1].type) + (pe ? pe->pm : 0u);
+        }
+        cost[unit[t]] += vp->trk_pm[t] + fx;
+    }
+    /* the first core starts with what it runs alone after the wait (the sends, the punch-ins, the master: the last
+     * block's), each core's at its measured ratio */
+    load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx1_pm + MIX_BASE_PM);
     load[1] = 0;
     if (c->bias > 0)                  /* the timing's correction of the estimate (core_render) */
         load[0] += (uint32_t)c->bias;
@@ -842,6 +869,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     t0 = PROF_T();
     c->blk_n = n;
     c->blk_ev = got;
+    mix_keys(c);
     c->split = (uint8_t)core_split(c);
     if (!c->split) {
         vpool_unsplit(&c->vp);
@@ -857,6 +885,8 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         }
         render_voices(c, pos, n);
         c->job_ticks = c->wait_ticks = 0;
+        PROF_ADD(PF_VOICES, t0);
+        mix_tracks(c, 0, n);          /* every track (one core: all in group 0) */
     } else {
         grv_job_core = c;
         t_run = c->hk.ticks ? c->hk.ticks() : 0u;
@@ -868,11 +898,9 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
                 dispatch(c, e);
                 continue;
             }
-            if (c->vp.grp[GROOVE_TRK(e->track)]) {   /* group 1's note: its voice is the job's, its DUCK keys are here */
-                if (e->type == EV_NOTE_ON) {
-                    mix_note(c, GROOVE_TRK(e->track), e->lane, (uint32_t)(e->at > 0 ? e->at : 0), e->note);
+            if (c->vp.grp[GROOVE_TRK(e->track)]) {   /* group 1's note: its voice is the job's (its keys: mix_keys) */
+                if (e->type == EV_NOTE_ON)
                     c->int_notes++;
-                }
                 continue;
             }
             if (at > n)
@@ -885,6 +913,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         }
         if (n > pos)
             vpool_render_grp(&c->vp, 0, &c->mix.bus, pos, n - pos);
+        mix_tracks(c, 0, n);          /* group 0's tracks here while the job runs group 1's */
         t_wait = c->hk.ticks ? c->hk.ticks() : 0u;
         if (on2 && c->hk.cpu2_wait() == 0) {
             uint32_t t1 = c->hk.ticks ? c->hk.ticks() : 0u;
@@ -902,11 +931,12 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         } else {                      /* it would not take the job, or dropped it (cpu2_fallback): here */
             c->job_ticks = c->wait_ticks = 0;
             grp_voices(c, 1);
+            mix_tracks(c, 1, n);
             c->redo2++;
         }
         core_merge(c);
+        PROF_ADD(PF_VOICES, t0);      /* (the bench profiles one core: the split's stages are not apart) */
     }
-    PROF_ADD(PF_VOICES, t0);
     if (++c->mbend_blk >= CORE_BEND_BLOCKS) {   /* a MIDI track's bend follows its LFOs (and FINE's knob) */
         c->mbend_blk = 0;
         for (i = 0; i < GROOVE_TRACKS; i++)

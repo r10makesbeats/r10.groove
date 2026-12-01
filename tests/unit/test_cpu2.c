@@ -62,6 +62,16 @@ static take_t take(int m, int crowd)
     core_set_insert(&F_core, 0, 0, FX_COMP);
     core_set_insert(&F_core, 1, 0, FX_SAT);
     core_set_insert(&F_core, 2, 0, FX_CHORUS);
+    /* 0.2.4: the inserts run in the groups' jobs: a FOLLOW DUCK keyed by another track (one unit with it), a TRIG
+     * DUCK and a RING KEY (their keys set before the job), PHASER and TAPE on more tracks (stereo, a noise) */
+    core_set_insert(&F_core, 4, 1, FX_DUCK);
+    project_set_base(&F_prj, 4, 0, PID_INS2 + 1u + DUCK_SOURCE, 2);   /* (track 2) */
+    project_set_base(&F_prj, 4, 0, PID_INS2 + 1u + DUCK_MODE, DUCK_FOLLOW);
+    core_set_insert(&F_core, 5, 1, FX_DUCK);  /* (TRIG from the kick: the default) */
+    core_set_insert(&F_core, 6, 0, FX_RING);
+    project_set_base(&F_prj, 6, 0, PID_INS1 + 1u + RM_KEY, 3);
+    core_set_insert(&F_core, 3, 1, FX_PHASER);
+    core_set_insert(&F_core, 1, 1, FX_TAPE);
     F_core.hk.cpu2_on = on2;
     F_core.hk.cpu2_run = run2;
     F_core.hk.cpu2_wait = wait2;
@@ -120,13 +130,45 @@ static void same_bits(int crowd)
 
 static void units(void)
 {
-    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS];
+    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], link[GROOVE_TRACKS];
+    uint32_t t;
     fx_reset();
     core_set_engine(&F_core, 5, ENG_KIT);   /* a second kit: shares the kit's noise seed with track 1 */
     core_set_engine(&F_core, 6, ENG_KEYS);  /* a second KEYS: its tremolo phase with track 3 */
-    vpool_units(&F_core.vp, unit, cls);
+    vpool_units(&F_core.vp, unit, cls, 0);
     CHECK(unit[5] == unit[0] && unit[6] == unit[2] && unit[1] == 1u && unit[3] == 3u && unit[4] == 4u);
     CHECK((cls[0] & VPOOL_CLASS_KIT) && !(cls[3] & VPOOL_CLASS_KIT));
+    /* a FOLLOW DUCK on track 9 keyed by track 5 (the second kit): one unit with the kits */
+    core_set_insert(&F_core, 8, 0, FX_DUCK);
+    project_set_base(&F_prj, 8, 0, PID_INS1 + 1u + DUCK_SOURCE, 6);
+    project_set_base(&F_prj, 8, 0, PID_INS1 + 1u + DUCK_MODE, DUCK_FOLLOW);
+    {
+        static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+        core_render(&F_core, l, r, GROOVE_BLOCK);   /* (the slots read their values) */
+    }
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        link[t] = (uint8_t)mix_duck_link(&F_core, t);
+    vpool_units(&F_core.vp, unit, cls, link);
+    CHECK(link[8] == 5u && link[3] == 0xFFu && unit[8] == unit[0] && unit[5] == unit[0] && unit[3] == 3u);
+}
+
+/* stopped, the inserts' tails split too (their cost weighs the units: 0.2.4); the same bits as on one core's group
+ * order, and both cores carry some */
+static void stopped_tails(void)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t b, splits = 0, i;
+    take(M_NOW, 0);
+    core_play(&F_core);           /* (a toggle: stop) */
+    for (b = 0; b < 40u; b++) {
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        splits += F_core.split;
+        for (i = 0; i < GROOVE_BLOCK; i++)
+            CHECK(l[i] == l[i] && r[i] == r[i]);
+    }
+    CHECK(splits > 10u && F_core.mix.core_pm[1] > 0u);
+    printf("  cpu2: stopped, the tails split %u of 40 blocks, core 2 %u per mille\n", (unsigned)splits,
+           (unsigned)F_core.mix.core_pm[1]);
 }
 
 /* the governor on two cores: each core's estimate is its own; a core over MIX_CORE_PM sheds its own voices */
@@ -165,6 +207,7 @@ void test_cpu2(void)
     same_bits(0);
     same_bits(1);
     units();
+    stopped_tails();
     governor();
     balance();
 }

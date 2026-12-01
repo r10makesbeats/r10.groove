@@ -1,35 +1,35 @@
 # r10.groove's target cost budget (tools/target_budget.sh): each hot function's weighted loop count
 # in app/build/r10.groove.dis; a build whose count grows over +10 % fails. BUDGET_UPDATE=1 rewrites.
-3837	voice chain (filter, amp, pan), a voice
+3907	voice chain (filter, amp, pan), a voice
 106	voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice
-1156	voice control tick (envelopes, targets), a voice
+682	voice control tick (envelopes, targets), a voice
 686	KIT CLASSIC (its six loops summed), a voice
 3580	KIT ANALOG (its eight loops summed), a voice
 13128	KIT FM DRUM (its four loops summed), a voice
 462	KIT MODAL (its three loops summed), a voice
-331	BASS, a voice
+323	BASS, a voice
 6044	VA, a voice
 138	FM2, a voice
 5543	STRINGS, a voice
 521	BRASS, a voice
 779	KEYS, a voice
-668	SUB, a voice
+634	SUB, a voice
 1604	ORGAN, a voice
-603	MALLETS, a voice
+636	MALLETS, a voice
 66	ENSEMBLE, a voice
 143	FLUTE, a voice
 531	CHOIR, a voice (four singers)
 3616	WAVETABLE, a voice (every warp's loop summed, one oscillator)
 267	TEXTURE, a voice
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
-46448	insert, stereo (every type's loops summed: the bound of all)
-44374	insert, mono (every type's loops summed)
+48746	insert, stereo (every type's loops summed: the bound of all)
+62969	insert, mono (every type's loops summed)
 722	EQ3 kernel + COMP kernel (stereo)
 429	DELAY bus
 834	REVERB bus
-163	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
-78976	punch-ins (every one's loops summed)
-602	the mix's faders, sends, meters, a track (the FX apart)
+173	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
+63778	punch-ins (every one's loops summed)
+604	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track
-36864	the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)
+38892	the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)
 299616	the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)

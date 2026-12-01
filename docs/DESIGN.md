@@ -58,6 +58,10 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.4 (the inserts on both cores, § Render)**, measured by `./build.sh`: image 647,072 B; SRAM **444,676 B of
+475,136 used, 30,460 B free** (22,268 above the 8 KB spare): .data + .bss 86,272 B (+9,248: `mix_bufs_t.rt`, a right
+buffer a track, for the kit's 2 and the shared one).
+
 **Before part B (2026-12-01, the room for it: 12 tracks, 64 patterns, a 22-sound kit)**, measured by `./build.sh`: image
 **641,980 B** of 737,212 (was 689,412: -47.4 KB; 95,232 B left in the app slot); one packed SRAM budget (fm1.toml
 `ram_layout = "packed"`, fm1-base `device/app_packed.ld`): **411,668 B of 475,136 used, 63,468 B free** with 8 KB kept
@@ -116,7 +120,7 @@ each (the step-FX lane).
 | FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 18: 16 track slots + 2 master; CHORUS and TAPE use them) | 9,216 B | pool | slice 5A |
 | FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,924 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 9,012 B | pool | slice 5A (32-bit sizes) |
 | FX total | 98,628 B (96.3 KB) | pool | budget ~110 KB |
-| Mix block buffers (`mix_bufs_t`: 8 track buffers, 2 kit right ones, a widened track's right, the 2 stereo send buses; 256 floats each) | 15,360 B | .bss | slice 5B (`core/mix.h`) |
+| Mix block buffers (`mix_bufs_t`: 12 track buffers, 12 right ones (a kit track's pair, a widened track's right: 0.2.4, was 2 kit + 1 shared), the 2 stereo send buses; 256 floats each) | 28,672 B | .bss | slice 5B (`core/mix.h`) |
 
 The project is bigger than slice 1's
 48 KB guess because all 16 (64 since 2026-12-01) patterns can't live unpacked in RAM: one unpacked pattern was 18,980 B
@@ -1405,11 +1409,12 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
 - Mute and solo stay the sequencer's (a muted track fires no notes: its ringing notes and FX tails ring out; § Mutes).
 - DUCK keys (`fxi_duck_source`): SOURCE 1..12 a track, 13..34 a kit sound (13: kit 1's first sound, the kick: the
   default; before PROJECT_VERSION 10 they were 1..8, 9..30, moved up as an older project loads). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer
-  (`fxi_duck_key`; a track processed earlier in the block keys after its own inserts); a kit sound has no buffer of
-  its own, so FOLLOW from a kit sound keys from its hits.
-- CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the sends that ran, the
-  master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`; each core's share in `mix.core_pm[]` (the first
-  core's: its voices, the FX and the machine), the dearer one driving the governor. The
+  (`fxi_duck_key`; a lower track keys after its own inserts, before its fader since 0.2.4; the two stay on one core);
+  a kit sound has no buffer of its own, so FOLLOW from a kit sound keys from its hits.
+- CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the post hooks, the sends that
+  ran, the master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`; each core's share in
+  `mix.core_pm[]` (each core: its group's voices, post hooks and inserts; the first also the sends, punch-ins, master
+  and the machine), the dearer one driving the governor. The
   governor: a core's share over `MIX_CORE_PM` (850; one core: the whole), that core's oldest released voice fades
   out over 5 ms (`vpool_shed_grp`), one a block; when none is left the header's CPU flashes in the warning colour. `app_overload` (fm1-base's
   APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
@@ -1741,8 +1746,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 
 1. Block start: apply the main loop's requests (tempo, play / stop, p-lock edits from the UI).
 2. The sequencer advances and posts note events with frame offsets.
-3. Voices render per track into that track's float buffer, chunked at the event offsets.
-4. Track inserts, then sends, then the master chain (inserts, EQ, glue COMP, LIMITER last; § Mixer has the routing
+3. Voices render per track into that track's float buffer, chunked at the event offsets; then each track's post hook
+   and inserts, in place (`mix_tracks`, on the core that rendered the track's voices).
+4. The punch-ins on their target, the faders, then sends, then the master chain (inserts, EQ, glue COMP, LIMITER last; § Mixer has the routing
    and `core/mix.c` the code), then MASTER gain and the
    24-bit conversion.
 
@@ -1753,9 +1759,11 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   (`vpool_units`): every KIT track together (the noise seed advances per hit), every BASS (the string lines),
   STRINGS (the slots), BRASS (the slots), KEYS (the tremolo's phase); a track whose old engine's voices still sound
   joins that engine's unit. VA and FM2 share nothing. The sine table is read-only after boot.
+- A FOLLOW DUCK and the track it keys from are one unit too (`mix_duck_link`, `vpool_units`' link: 0.2.4).
 - The units are dealt greedily, dearest first, to the lighter core: weights are the voices' estimate at the last
-  tick plus this block's new notes; the first core starts with the mix it runs after the wait (the last block's FX
-  estimate), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
+  tick plus this block's new notes, plus each track's post hook and inserts at the last block (`mix_t.trk_fx`; a track
+  that ran none and has a note now: its slots' types' figures); the first core starts with what it runs alone after
+  the wait (the sends, the punch-ins, the master: `mix_t.fx1_pm`, the last block's), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
   job: less to the second next time; it did not: a little more). The estimate is rough; the timing is not. With 12
   tracks (2026-12-01) the same greedy deal runs over 12 (the units' masks 16 bits); tracks 9-12's engines (ORGAN,
   MALLETS, TEXTURE, MIDI) add no class: MALLETS joins the MALLETS unit as before, the others share nothing. Unit-tested
@@ -1766,8 +1774,15 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   take the other's voice); everything else (caps, choke, legato, the per-sound limit) is unchanged.
 - One job (`core_job`): group 1's voices for the whole block, its events applied at their frames, into its tracks'
   buffers through its own `vpool_bus_t` (flags of its own; only the group with the kits gets the send buses, which
-  kit voices write). The first core meanwhile renders group 0's voices and handles every other event (MIDI out,
-  the step FX, DUCK's note keys, the counters), then `plat_cpu2_wait`, merges the flags, and runs step 4 alone.
+  kit voices write), then its tracks' post hooks and inserts (`mix_tracks(c, 1)`). The first core first gives every
+  internal note its DUCK and RING keys (`mix_keys`, before `plat_cpu2_run`: nothing writes a slot while the job runs),
+  then renders group 0's voices and handles every other event (MIDI out, the step FX, the counters), runs group 0's
+  tracks (`mix_tracks(c, 0)`), then `plat_cpu2_wait`, merges the flags, and runs step 4 alone (`mix_end`).
+- Until 0.2.4 every insert and post hook ran in step 4 on the first core: the load-test probe (DESIGN § CPU budget's
+  load tests) read the CPU MAX project's first core at 95 % with no voice at all, its FX all there. Each track's right
+  side now has a buffer of its own (`mix_bufs_t.rt`, +9 KB of .bss: a widened track holds it from its inserts to its
+  fader), and the split runs stopped too when the tails cost (both cores share them). A FOLLOW DUCK reads its source
+  after the source's inserts and before its fader (before 0.2.4: after the fader).
 - What both cores read (the events, the project, the seq's live values, the parameter tables) nothing writes during
   the job; what each writes (its voices, its tracks' lanes, LFOs and buffers, its group's tick and stats) the other
   never touches. No `plat_cpu2_sync` is needed inside the job: `plat_cpu2_run` and `_wait` are the barriers.
@@ -1776,7 +1791,11 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   itself after group 0 (a job dropped before it ran is never run twice; a late or faulted one may glitch that one
   block), and from then on every track is in one group, the old pool exactly, the governor on one core's budget.
 - The host simulator runs the job at once, in order; the unit tests (`test_cpu2.c`) run it at once, after the first
-  core's share, refused and dropped: the same bits each time.
+  core's share, refused and dropped: the same bits each time (with inserts on most tracks, a FOLLOW and a TRIG DUCK,
+  a RING KEY; `stopped_tails`: the tails split stopped). The job's static stack (fm1-base `tools/stack_depth.py --fn
+  core_job`, 0.2.4, with the app's units' IR from a host clang for the indirect calls): `mix_tracks`' deepest path 884
+  B (`fxi_process` > `fxk_eq_run`); the voices' path, where five engine functions' indirect calls stay unresolved
+  (taken to every address-taken function), bounds the job at 1,712 B of the 2,816 B stack.
 - The governor (§ Mixer) splits too: each core's estimate (`mix.core_pm[]`), a core over `MIX_CORE_PM` sheds its
   own group's oldest released voice; APP_OVERLOAD sheds on the core the estimate finds dearer.
 - RAM code (0.1.7, § CPU budget): the 0.1.6 bench showed the chip 2-2.6x the host's prediction everywhere, so the

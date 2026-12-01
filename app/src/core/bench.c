@@ -440,7 +440,7 @@ static void bus_ready(bench_t *b, core_t *c, uint32_t n)
     uint32_t t;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         b->bus.x[t] = c->bufs->trk[t];
-        b->bus.y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? c->bufs->kr[P->trk[t].kit] : 0;
+        b->bus.y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? c->bufs->rt[t] : 0;
     }
     b->bus.sa[0] = c->bufs->sa[0], b->bus.sa[1] = c->bufs->sa[1];
     b->bus.sb[0] = c->bufs->sb[0], b->bus.sb[1] = c->bufs->sb[1];
@@ -805,7 +805,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
             return 1;
         noise(b, B->trk[0], n);
         t0 = tk(b);
-        (void)pe->run(m->post_mem[0], B->trk[0], B->wr, n, bget, c->prj);
+        (void)pe->run(m->post_mem[0], B->trk[0], B->rt[0], n, bget, c->prj);
         t1 = tk(b);
         break;
     }
@@ -813,7 +813,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         fxi_t *f = &m->ins[0][0];
         noise(b, B->trk[0], n);
         if (it->voices)
-            noise(b, B->wr, n);
+            noise(b, B->rt[0], n);
         if (it->id == FX_DUCK) {
             if (it->var) {
                 noise(b, B->trk[1], n);
@@ -824,7 +824,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         }
         t0 = tk(b);
         if (it->voices)
-            fxi_process(f, B->trk[0], B->wr, n);
+            fxi_process(f, B->trk[0], B->rt[0], n);
         else
             fxi_process_mono(f, B->trk[0], n);
         t1 = tk(b);

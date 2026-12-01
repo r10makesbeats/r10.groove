@@ -90,6 +90,11 @@ void mix_init(core_t *c)
         for (i = 0; i < 4u; i++)
             m->g[t][i] = 0.0f;
     m->idle[0] = m->idle[1] = MIX_SEND_IDLE;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        m->trk_fx[t] = 0;
+    m->live[0] = m->live[1] = m->wide[0] = m->wide[1] = 0;
+    m->fm_g[0] = m->fm_g[1] = 0;
+    m->fx1_pm = 0;
     m->lane_on = 0;
     m->npev = 0;
     m->key_on = 0;
@@ -162,10 +167,12 @@ void mix_begin(core_t *c, uint32_t n)
         return;
     b->n = n;
     b->used = b->stereo = b->sends = 0;
+    m->live[0] = m->live[1] = m->wide[0] = m->wide[1] = 0;
+    m->fm_g[0] = m->fm_g[1] = 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         mctx_t x;
         b->x[t] = m->buf->trk[t];
-        b->y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? m->buf->kr[P->trk[t].kit] : 0;
+        b->y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? m->buf->rt[t] : 0;
         x.c = c;
         x.t = t;
         fxi_control(&m->ins[t][0], tget, &x, PID_INS1);
@@ -230,6 +237,18 @@ static void duck_hit(fxi_t *f, uint32_t track, uint32_t lane, uint32_t at)
     if (src == track + 1u ? duck_mode(f) == DUCK_TRIG
                           : lane >= GROOVE_TRACKS && src == 1u + GROOVE_TRACKS + (lane - GROOVE_TRACKS))
         fxi_duck_hit(f, at);          /* (a kit sound has no audio of its own: FOLLOW keys from its hits too) */
+}
+
+uint32_t mix_duck_link(const core_t *c, uint32_t t)
+{
+    uint32_t s;
+    for (s = 0; s < 2u; s++) {
+        const fxi_t *f = &c->mix.ins[t][s];
+        uint32_t src = fxi_duck_source(f);
+        if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW && src >= 1u && src <= GROOVE_TRACKS && src != t + 1u)
+            return src - 1u;
+    }
+    return 0xFFu;
 }
 
 void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t note)
@@ -482,34 +501,35 @@ static void sends_ready(mix_t *m, uint32_t n)
     m->bus.sends = 1;
 }
 
-void mix_end(core_t *c, float *l, float *r, uint32_t n)
+/* the grid's place at this block's first frame (the seq ran: its next step is next frames past the block's end) */
+static float grid_pos(const core_t *c, uint32_t n)
+{
+    float spp = seq_spp(&c->seq);
+    return c->seq.tp.playing && spp > 0.0f ? (float)c->seq.gnext - (c->seq.next + (float)n) / spp : 0.0f;
+}
+
+void mix_tracks(core_t *c, uint32_t g, uint32_t n)
 {
     mix_t *m = &c->mix;
     mix_bufs_t *B = m->buf;
-    vpool_bus_t *bus = &m->bus;
+    vpool_bus_t *bus = g ? &m->bus2 : &m->bus;
     const project_t *P = c->prj;
-    float spp = seq_spp(&c->seq), fn = (float)n, inv = 1.0f / fn;
-    uint32_t t, s, i, fm = 0, tgt, pin_live, total, t0 = PROF_T(), play = c->seq.tp.playing != 0;
-    /* the grid's place at this block's first frame (the seq ran: its next step is next frames past the block's end) */
-    float gpos = play && spp > 0.0f ? (float)c->seq.gnext - (c->seq.next + fn) / spp : 0.0f;
+    float spp = seq_spp(&c->seq), gpos = grid_pos(c, n);
+    uint32_t t, s, i, fm = 0, live = 0, wide = 0, t0 = PROF_T(), play = c->seq.tp.playing != 0;
     if (!B)
         return;
-    pev_prepare(c, n);
-    tgt = P->fx.pin_target <= GROOVE_TRACKS ? P->fx.pin_target : 0u;
-    if (tgt != m->pin_tgt) {          /* a new target: the punch-ins start over there */
-        fxp_reset(&m->pin);
-        m->pin_tgt = (uint8_t)tgt;
-    }
-    pin_live = fxp_sounding(&m->pin) || m->pin.req_on || m->pin.req_off || m->npev || m->pin.arm
-               || m->pin.arm_lane;
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        uint32_t bit = 1u << t;
+        uint32_t bit = 1u << t, fm0 = fm;
         fxi_t *f0 = &m->ins[t][0], *f1 = &m->ins[t][1];
-        int ins = f0->type != FX_NONE || f1->type != FX_NONE, here = pin_live && tgt == t + 1u;
-        float *x = B->trk[t], *y, pre = 0.0f, post, vol, pan, px, gl, gr, sa, sb, dgl, dgr, dsa, dsb, *g = m->g[t];
+        int ins = f0->type != FX_NONE || f1->type != FX_NONE;
+        float *x = B->trk[t], *y, pre = 0.0f, post;
         uint32_t eng = P->trk[t].engine;
-        const engine_post_t *pe = m->post_mem[t] ? engine_post(eng) : 0;
+        const engine_post_t *pe;
         int pon = 0;
+        if (c->vp.grp[t] != g)        /* (the other group's: its core's) */
+            continue;
+        m->trk_fx[t] = 0;
+        pe = m->post_mem[t] ? engine_post(eng) : 0;
         if (pe) {                     /* the engine's post hook: from scratch when the track's engine came to it */
             if (m->post_eng[t] != eng) {
                 pe->reset(m->post_mem[t]);
@@ -519,7 +539,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             pon = (bus->used & bit) || m->post_live[t];
         }
         if (!(bus->used & bit)) {
-            if (!here && !pon && !(ins && (slot_live(f0, bus->used) || slot_live(f1, bus->used))))
+            if (!pon && !(ins && (slot_live(f0, bus->used) || slot_live(f1, bus->used))))
                 continue;             /* nothing sounds and nothing makes sound (no slot, or each asleep with no
                                        * key: as if empty): free (a silent track's slots asked only when it has one) */
             zero(x, n);
@@ -533,7 +553,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             px0.c = c;
             px0.t = t;
             if (!y)
-                y = bus->y[t] ? bus->y[t] : B->wr;
+                y = B->rt[t];
             m->post_live[t] = (uint8_t)(pe->run(m->post_mem[t], x, y, n, tget, &px0) != 0);
             fm += pe->pm;
         }
@@ -548,13 +568,13 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                 fxi_clock(f, gpos, spp, play, pt->swing ? pt->swing : P->swing,
                           f->type == FX_RING ? (int32_t)fm_floorf(tval(c, t, PID_PITCH) + 0.5f) : 0);
             }
-            if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {
+            if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {   /* (its source: this group's, mix_duck_link) */
                 uint32_t src = fxi_duck_source(f);
                 if (src >= 1u && src <= GROOVE_TRACKS && (bus->used >> (src - 1u) & 1u))
                     fxi_duck_key(f, B->trk[src - 1u]);
             }
             if (!y && fxi_widens(f)) {   /* from here on the track is stereo */
-                y = bus->y[t] ? bus->y[t] : B->wr;
+                y = B->rt[t];
                 for (i = 0; i < n; i++)
                     y[i] = x[i];
             }
@@ -564,9 +584,55 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                 fxi_process_mono(f, x, n);
             fm += fxi_cost_pm(f, y != 0);
         }
+        if (ins && pre > 1e-4f) {     /* (a meter for the tests: what the inserts did to the level) */
+            post = fm_maxf(peak1(x, n), y ? peak1(y, n) : 0.0f);
+            m->ins_gmin[t] = fm_minf(m->ins_gmin[t], post / pre);
+        }
+        m->trk_fx[t] = (uint16_t)(fm - fm0 > 65535u ? 65535u : fm - fm0);
+        live |= bit;
+        if (y)
+            wide |= bit;
+    }
+    m->live[g & 1u] = (uint16_t)live;
+    m->wide[g & 1u] = (uint16_t)wide;
+    m->fm_g[g & 1u] = fm;
+    PROF_ADD(PF_TRACKS, t0);
+}
+
+void mix_end(core_t *c, float *l, float *r, uint32_t n)
+{
+    mix_t *m = &c->mix;
+    mix_bufs_t *B = m->buf;
+    vpool_bus_t *bus = &m->bus;
+    const project_t *P = c->prj;
+    float spp = seq_spp(&c->seq), fn = (float)n, inv = 1.0f / fn, gpos = grid_pos(c, n);
+    uint32_t t, s, i, fm = 0, tgt, pin_live, total, t0 = PROF_T(), play = c->seq.tp.playing != 0, live, wide;
+    if (!B)
+        return;
+    pev_prepare(c, n);
+    tgt = P->fx.pin_target <= GROOVE_TRACKS ? P->fx.pin_target : 0u;
+    if (tgt != m->pin_tgt) {          /* a new target: the punch-ins start over there */
+        fxp_reset(&m->pin);
+        m->pin_tgt = (uint8_t)tgt;
+    }
+    pin_live = fxp_sounding(&m->pin) || m->pin.req_on || m->pin.req_off || m->npev || m->pin.arm
+               || m->pin.arm_lane;
+    live = (uint32_t)(m->live[0] | m->live[1]);
+    wide = (uint32_t)(m->wide[0] | m->wide[1]);
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        uint32_t bit = 1u << t;
+        int here = pin_live && tgt == t + 1u;
+        float *x = B->trk[t], *y, *rt = B->rt[t], vol, pan, px, gl, gr, sa, sb, dgl, dgr, dsa, dsb, *g = m->g[t];
+        if (!(live & bit)) {
+            if (!here)
+                continue;             /* (mix_tracks skipped it: free) */
+            zero(x, n);               /* (the punch-ins' target, silent: they still sound on it) */
+            bus->used = (uint16_t)(bus->used | bit);
+        }
+        y = (wide & bit) ? rt : 0;
         if (here) {                   /* the punch-ins on this track, after its inserts */
             if (!y) {
-                y = bus->y[t] ? bus->y[t] : B->wr;
+                y = rt;
                 for (i = 0; i < n; i++)
                     y[i] = x[i];
             }
@@ -578,10 +644,6 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
                 throw_into(B->sb[0], B->sb[1], x, y, n, m->ps.thr0[1], m->ps.thr[1]);
                 gain_ramp(x, y, n, m->ps.dry0, m->ps.dry);
             }
-        }
-        if (ins && pre > 1e-4f) {     /* (a meter for the tests: what the inserts did to the level) */
-            post = fm_maxf(peak1(x, n), y ? peak1(y, n) : 0.0f);
-            m->ins_gmin[t] = fm_minf(m->ins_gmin[t], post / pre);
         }
         /* the fader: volume, pan (constant power; a stereo track's balance), the sends after it */
         vol = tval(c, t, PID_VOL) * (1.0f / 100.0f);
@@ -602,14 +664,14 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             float keep = qt ? 0.0f : 1.0f;   /* (its chain ran, its DUCK keys, its state: only its sum stays out) */
             if (!y && !qt && !(sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f))
                 pk = GRV_FAR(fader_mono_ram)(x, l, r, n, a, dgl, b, dgr, pk);
-            else
-                pk = GRV_FAR(fader_ram)(x, yy, B->wr, l, r, n, a, dgl, b, dgr, keep, pk);
+            else              /* (the right side's faded signal into the track's own right buffer: the sends') */
+                pk = GRV_FAR(fader_ram)(x, yy, rt, l, r, n, a, dgl, b, dgr, keep, pk);
             m->trk_peak[t] = pk;
             if (!qt && (sa > 0.0f || g[2] > 0.0f || sb > 0.0f || g[3] > 0.0f)) {
                 float ka = g[2], kb = g[3], *al, *ar, *bl, *br;
                 sends_ready(m, n);
                 al = B->sa[0], ar = B->sa[1], bl = B->sb[0], br = B->sb[1];
-                GRV_FAR(sends_ram)(x, B->wr, al, ar, bl, br, n, ka, dsa, kb, dsb);
+                GRV_FAR(sends_ram)(x, rt, al, ar, bl, br, n, ka, dsa, kb, dsb);
             }
         }
         g[0] = gl;
@@ -680,6 +742,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     }
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;
      * with none left to shed, the meter flashes (docs/DESIGN.md § CPU budget) */
+    m->fx1_pm = (uint16_t)(fm > 65535u ? 65535u : fm);   /* (the first core's own: the split's next weights) */
+    fm += m->fm_g[0] + m->fm_g[1];   /* + each group's tracks (post hooks, inserts: mix_tracks) */
     total = vpool_cpu_pm(&c->vp) + fm + MIX_BASE_PM;
     m->fx_pm = (uint16_t)(fm > 65535u ? 65535u : fm);
     m->total_pm = (uint16_t)(total > 65535u ? 65535u : total);
@@ -687,8 +751,9 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->overload = 0;
         m->over_hold = 86u;           /* 0.5 s */
     }
-    if (c->split) {                   /* two cores: each one's share (the first runs the mix), each its own governor */
-        uint32_t p0 = c->vp.g[0].pm + fm + MIX_BASE_PM, p1 = c->vp.g[1].pm;
+    if (c->split) {                   /* two cores: each one's share (each its group's voices and tracks; the first the
+                                       * sum, sends, punch-ins and master), each its own governor */
+        uint32_t p0 = c->vp.g[0].pm + m->fx1_pm + m->fm_g[0] + MIX_BASE_PM, p1 = c->vp.g[1].pm + m->fm_g[1];
         uint32_t q0 = gov_scale(&c->gov, 0, p0), q1 = gov_scale(&c->gov, 1, p1);   /* (at each core's measured
                                                                                      * ratio: core/govern.h) */
         int hot0 = q0 > MIX_CORE_PM, hot1 = q1 > MIX_CORE_PM, over = 0;

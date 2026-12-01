@@ -209,10 +209,11 @@ int vpool_split(vpool_t *p, const uint8_t grp[GROOVE_TRACKS], const uint32_t nee
 void vpool_unsplit(vpool_t *p);
 void vpool_render_grp(vpool_t *p, uint32_t g, vpool_bus_t *b, uint32_t from, uint32_t n);
 void vpool_join(vpool_t *p);
-/* the units the split may not cut: a bit per engine class with state shared across its voices (the KIT's noise
- * seed, the BASS lines, the STRINGS and BRASS slots, the KEYS and MALLETS tremolos): unit[t] the lowest track of the tracks that
- * share one with track t (its engine's or a voice's still sounding there) */
-void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS]);
+/* the units the split may not cut: a bit per engine class with state shared across its voices (the KEYS and MALLETS
+ * tremolos, the KIT's noise seed, the BASS lines, the STRINGS and BRASS slots): unit[t] the lowest track of the tracks
+ * that share one with track t (its engine's or a voice's still sounding there); link (NULL: none): link[t] a track
+ * whose unit joins track t's (0xFF none: the mix's FOLLOW DUCK and its source, core/mix.h mix_duck_link) */
+void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROOVE_TRACKS], const uint8_t *link);
 #define VPOOL_CLASS_KIT 1u            /* cls: the unit holds kit voices (their own sends write the send buses) */
 /* the CPU governor: the oldest released voice fades out fast (VPOOL_CHOKE_MS); 0 when none was left to shed.
  * _grp: only among the voices of group g this block (the core that is over) */

@@ -19,7 +19,12 @@
  * FXI_IDLE_FRAMES); a send bus whose input and return have been under -90 dBFS for 0.5 s is skipped. DUCK keys from fxi_duck_source: a track's or a kit sound's note-ons (TRIG; a kit sound in FOLLOW too),
  * or a track's audio (FOLLOW). The step-FX lane engages its punch-ins on their steps' grid frames.
  *
- * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 19 KB: .bss on
+ * The two cores (0.2.4, docs/DESIGN.md § Render): the post hooks, the inserts and their meters run per group of tracks
+ * (mix_tracks) on the core that rendered the group's voices; the faders, sends, punch-ins and the master after both,
+ * on the first (mix_end). A FOLLOW DUCK keys from its source's buffer after the source's inserts if the source is a
+ * lower track (before its fader: since 0.2.4), else before them; the split keeps the two on one core.
+ *
+ * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 28 KB: .bss on
  * the device) are the app's, handed in by core_attach. The CPU estimate and its governor are here too. */
 #pragma once
 #include <stdint.h>
@@ -41,8 +46,10 @@
 
 typedef struct {
     float trk[GROOVE_TRACKS][GROOVE_BLOCK];      /* each track's mono (left) buffer */
-    float kr[GROOVE_KIT_SLOTS][GROOVE_BLOCK];    /* a kit track's right one */
-    float wr[GROOVE_BLOCK];                      /* a melodic track's right, once it widens (the tracks take turns) */
+    /* each track's right one: a kit track's pair, a melodic track's once it widens (a post hook, a slot), and the
+     * fader's right output for the sends. One a track (0.2.4: the inserts run in the groups' jobs, the faders after
+     * both on the first core, so a widened track holds its right side until then; before, one shared buffer) */
+    float rt[GROOVE_TRACKS][GROOVE_BLOCK];
     float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];   /* the send buses */
 } mix_bufs_t;
 
@@ -58,6 +65,11 @@ typedef struct {
     vpool_bus_t bus;                  /* the voices' buffers (group 0's, and the whole when not split) */
     vpool_bus_t bus2;                 /* group 1's view of the same buffers (its own flags; core_render merges them) */
     float g[GROOVE_TRACKS][4];        /* the gains reached at the last block's end: L R, send A, send B */
+    /* mix_tracks (each group's, on its core) -> mix_end: the tracks it ran, the ones it left stereo, its FX's cost */
+    uint16_t live[VPOOL_GROUPS], wide[VPOOL_GROUPS];
+    uint32_t fm_g[VPOOL_GROUPS];
+    uint16_t trk_fx[GROOVE_TRACKS];   /* each track's post hook + inserts, per mille, its last block (the split) */
+    uint16_t fx1_pm;                  /* the first core's own FX at the last block: sends, punch-ins, master */
     uint16_t idle[2];                 /* blocks each send bus has been silent */
     uint8_t pin_tgt;                  /* the punch-ins' target this block (0 the master, 1..12 a track) */
     /* the export's (tools/render.c; 0 on the FM-1, mix_init): a bit per track that runs its whole chain but reaches
@@ -99,9 +111,17 @@ typedef struct {
 struct core;
 void mix_init(struct core *c);        /* the FX from scratch on the attached memory (boot, a load) */
 void mix_begin(struct core *c, uint32_t n);   /* block start: the slots' live values, the buses cleared */
-/* a note-on: DUCK keys; a melodic lane's note (the track's) is RING KEY's */
+/* a note-on: DUCK keys; a melodic lane's note (the track's) is RING KEY's. Every note of the block, before the voices
+ * and the job (core_render): nothing writes a slot while the job runs */
 void mix_note(struct core *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t note);
 void mix_step(struct core *c, uint32_t ring, uint32_t at);   /* a grid step (EV_STEP): the step-FX lane */
-void mix_end(struct core *c, float *l, float *r, uint32_t n);   /* the tracks, sends and master into l, r */
+/* group g's tracks (vpool_t.grp; one core: every track is group 0): each one's post hook, inserts and meter, in place
+ * on its buffers, on the core that rendered its voices (the second core's job for group 1). It touches only its
+ * group's tracks' buffers, slots and post blocks; every note's DUCK / RING keys came first (mix_note, before the job) */
+void mix_tracks(struct core *c, uint32_t g, uint32_t n);
+/* after both groups (the first core): the punch-ins on their target, the faders into l, r, the sends, the master */
+void mix_end(struct core *c, float *l, float *r, uint32_t n);
+/* the track whose audio a FOLLOW DUCK on track t keys from (0xFF none): the split keeps the two on one core */
+uint32_t mix_duck_link(const struct core *c, uint32_t t);
 void mix_click(struct core *c, uint32_t at, uint32_t accent);   /* EV_CLICK: a beat's click from frame at */
 void mix_meter_reset(mix_t *m);

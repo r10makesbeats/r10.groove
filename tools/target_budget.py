@@ -70,7 +70,7 @@ REPORT = [
     ("fx", "master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)", ["limiter", "fxm_silent"],
      0, 1),
     ("fx", "punch-ins (every one's loops summed)", ["fxp_process"], 0, 1),
-    ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end"], 1, 0),
+    ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end", "mix_tracks"], 1, 0),
     ("mix", "the mix's RAM loops (fader, sends, a return, a meter), a track", ["fader_ram", "sends_ram", "sum2_ram",
                                                                                 "peak1_ram"], 0, 1),
     # the per-block walks whose passes scale with the track count (0.2.3: 8 -> 12 tracks, and the device bench's mix
@@ -80,7 +80,7 @@ REPORT = [
     # control and the value read itself (vpool_value: the control tick's code, out of line in both) are rows apart.
     # 1d199dc (8 tracks) for comparison: 3,144 x 8 = 25,152 and 3,295 x 8 x 8 = 210,880
     ("mix", "the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)",
-     ["mix_end"], 0, ("slot_live", "kit_locked", "tval", "project_is_kit", "project_base", "project_lanes",
+     ["mix_end", "mix_tracks"], 0, ("slot_live", "kit_locked", "tval", "project_is_kit", "project_base", "project_lanes",
                       "project_track_lane", "seq_value", "engine_post"), ("GROOVE_TRACKS",)),
     ("mix", "the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)",
      ["ensure_tick"], 0, ("tick_all", "lfo_tick", "vpool_value", "seq_value"), ("GROOVE_TRACKS", "TICKS")),
