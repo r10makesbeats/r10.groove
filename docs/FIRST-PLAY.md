@@ -280,9 +280,10 @@ firmware's own code, so it sounds like the FM-1 (one difference: the FM-1's MAST
 The remote page (`tools/remote_web.sh`) has **BACKUP** (downloads the `.r10g`) and **RESTORE** (pick a file and a
 slot) too; the stems come from the command line.
 
-**Load-test projects** (0.2.3): `tools/make_loadtests.sh [OUTDIR] [--render]` builds four backups on the Mac, with the
+**Load-test projects** (0.2.3): `tools/make_loadtests.sh [OUTDIR] [--render]` builds seven backups on the Mac, with the
 firmware's own code (`tools/loadtests.c`), into `~/Music/r10.groove exports/load-tests/` by default; restore one into
-a slot to stress the FM-1 (projects keep no names on the FM-1: the file name says which):
+a slot to stress the FM-1, or to hear whether everyday use runs clean (projects keep no names on the FM-1: the file
+name says which):
 
 - `cpu-max.r10g`: all 12 tracks on internal engines (a 22-sound kit, BASS, SUB, KEYS, ORGAN, MALLETS, VA, FM2,
   WAVETABLE with unison, STRINGS, CHOIR, BRASS), 4-note chords held over each other, two inserts a track, both sends
@@ -296,9 +297,27 @@ a slot to stress the FM-1 (projects keep no names on the FM-1: the file name say
 - `seq-torture.r10g`: polymeter (5 to 64 steps), ratchets of 8 with ramps, x8 step arps, micro-timing at both ends,
   every condition, 4-note chords, live arps set, a 1/32 kit at 170 BPM, MIDI notes on channel 12.
 
+Three everyday songs, the kind of thing you would make on the box (listening tests too: in key, peaks around -6 to
+-3 dBFS). Each uses all 12 tracks on internal engines (a second KIT for extra percussion on track 8), with parts that
+come and go, chords of 3-4 notes and 4-5 inserts:
+
+- `lofi.r10g`: boom-bap / lo-fi in D minor, 86 BPM, swing 60: Dm9, Gm9, Bbmaj7, Am7. Kit with ghost snares, finger
+  bass, tine keys at 22 kHz GRIT through TAPE, a strings pad, vibes, vinyl and rain beds; B adds a flute counter
+  line, choir oohs, a sub under the bass and bells. COMP on the kit, SAT on the bass, SAMPLER on the master. 2 x 32.
+- `trap.r10g`: trap in F harmonic minor, 140 BPM half time: a SUB 808 that slides (LEGATO, GLIDE, PITCH locks), hat
+  rolls of 2-4, bells over a choir pad ducked by the kick, keys arp; B brings a flute line, trombone stabs, a
+  wavetable pad and glock. SAT on the 808, CLIP on the kit, CHORUS on the lead, the master's COMP harder; a ROLL
+  punch-in in A, a TAPE STOP at B's end. 2 x 32.
+- `soul.r10g`: soul / jazz sample-style in Eb major, 92 BPM: verse (64 steps: keys, organ, upright bass, flute),
+  hook (64: strings, choir oohs, trumpet stabs, vibes, the sub doubling the bass, a cabasa), break (32: organ stabs,
+  vibes, congas and bongos). CHORUS on the keys, TAPE on the strings, EQ3 on the brass, COMP on the kit, TAPE on the
+  master, the master's COMP as glue.
+
 The script also checks each one as the FM-1 loads it (a save right after writes the same bytes) and prints each
-pattern's peak and the governor's CPU estimate per core (`app/build/host/r10.groove_mkload --check FILE` does it for
-any backup); `--render` writes each pattern's `master.wav` (2 loops) under `renders/`.
+pattern's peak, the governor's CPU estimate per core and the most voices sounding at once
+(`app/build/host/r10.groove_mkload --check FILE` does it for any backup); `--render` writes each pattern's
+`master.wav` (2 loops) under `renders/`. On the FM-1, a track that was a MIDI track (8 and 12 in a new project) keeps
+ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the generator does).
 
 ## More engines
 

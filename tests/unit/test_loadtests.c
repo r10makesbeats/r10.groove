@@ -3,11 +3,13 @@
 /* The load-test projects (tools/loadtests.c, tools/make_loadtests.sh): each builds through the model calls, and its
  * bytes load back through projfile as the same project (a save right after writes them again), every pattern
  * unpacks and packs back to its bytes; what each one promises is there (64 full patterns near the bank's end, the
- * DENSE BEAT's punch-ins and locks, the SEQ TORTURE's lengths, conditions and MIDI notes on channel 12). */
+ * DENSE BEAT's punch-ins and locks, the SEQ TORTURE's lengths, conditions and MIDI notes on channel 12, the everyday
+ * songs' 12 internal tracks all played, their keys, tempos and insert counts). */
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
 #include "store/projfile.h"
+#include "voice/chain.h"
 #include "loadtests.h"
 
 static project_t back;
@@ -42,6 +44,42 @@ static uint32_t patterns_ok(const project_t *p, uint32_t *locks, uint32_t *sfx, 
     return n;
 }
 
+/* the everyday songs' promises: all 12 tracks internal and played somewhere, 4-6 inserts (the master's slots too) */
+static uint32_t song_inserts(const project_t *p)
+{
+    uint32_t t, n = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        n += (p->trk[t].p[PID_INS1] != 0) + (p->trk[t].p[PID_INS2] != 0);
+    return n + (p->fx.mins[0][0] != 0) + (p->fx.mins[1][0] != 0);
+}
+
+static uint32_t song_tracks_played(const project_t *p)
+{
+    uint32_t i, t, s, k, used = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t len;
+        const uint8_t *b = project_bank_get(p, i, &len);
+        if (!len || pattern_unpack(&pt, b, len))
+            continue;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (s = 0; s < project_lanes(p, t); s++)
+                for (k = 0; k < GROOVE_MAX_STEPS; k++)
+                    if (pattern_step_c(&pt, project_track_lane(p, t, s), k)->flags & SF_TRIG)
+                        used |= 1u << t;
+    }
+    return used;
+}
+
+static void song_checks(const project_t *p, uint32_t locks)
+{
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        CHECK(p->trk[t].engine != ENG_MIDI && p->trk[t].route == ROUTE_INT);
+    CHECK(song_tracks_played(p) == (1u << GROOVE_TRACKS) - 1u);
+    CHECK(song_inserts(p) >= 3u && song_inserts(p) <= 6u);
+    CHECK(locks >= 80u && locks <= 400u);
+}
+
 void test_loadtests(void)
 {
     uint32_t w;
@@ -71,6 +109,21 @@ void test_loadtests(void)
         case LT_64_PATTERNS:
             CHECK(np == GROOVE_PATTERNS);
             CHECK(project_bank_used(&back) > GROOVE_BANK_BYTES - 64u);
+            break;
+        case LT_LOFI:
+            CHECK(np == 2 && back.bpm == 86 && back.swing == 60 && back.scale == SCALE_MINOR && back.root == 2);
+            CHECK(back.trk[2].p[PID_TRACK] == TRATE_22 && back.trk[2].p[PID_TRACK + 1] == TGRIT_GRIT);   /* the keys */
+            song_checks(&back, locks);
+            break;
+        case LT_TRAP:
+            CHECK(np == 2 && back.bpm == 140 && back.scale == SCALE_HARMMINOR && back.root == 5);
+            CHECK(back.trk[1].engine == ENG_SUB && sfx == 2u);
+            song_checks(&back, locks);
+            break;
+        case LT_SOUL:
+            CHECK(np == 3 && back.bpm == 92 && back.scale == SCALE_MAJOR && back.root == 3);
+            CHECK(pattern_unpack(&pt, back.bank, back.bank_len[0]) == 0 && pattern_master_len(&pt) == 64u);
+            song_checks(&back, locks);
             break;
         default: {
             static const uint8_t LEN[GROOVE_TRACKS] = {5, 7, 9, 11, 13, 15, 16, 17, 23, 31, 48, 64};

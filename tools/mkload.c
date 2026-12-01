@@ -4,13 +4,15 @@
  * backups, built by the firmware's own model calls on the computer, and a check of any .r10g as the FM-1 would play
  * it. Host only: built by ./build.sh --host into app/build/host/r10.groove_mkload; tools/make_loadtests.sh drives it.
  *
- *   r10.groove_mkload OUTDIR                   cpu-max.r10g, dense-beat.r10g, 64-patterns.r10g, seq-torture.r10g
+ *   r10.groove_mkload OUTDIR                   cpu-max.r10g, dense-beat.r10g, 64-patterns.r10g, seq-torture.r10g,
+ *                                              lofi.r10g, trap.r10g, soul.r10g
  *   r10.groove_mkload --check FILE [--loops N] load it (projfile_read + core_reload, as a LOAD does), check the round
  *                                              trip (the bytes a save would write again, each pattern unpacked and
  *                                              packed back the same), then play each pattern with a trig N loops (2)
  *                                              and print its peak (dBFS) and the governor's CPU estimate: each core's
  *                                              share as the FM-1 splits it (per mille of a core, average and worst
- *                                              block), the voices it shed and the blocks it found over a core.
+ *                                              block), the voices it shed and the blocks it found over a core, and
+ *                                              the most voices sounding at once (of GROOVE_VOICES).
  * The estimate is the voice / FX cost tables' (voice/cost_tables.h, calibrated on the device's bench) at the
  * governor's ratio 1 (the device corrects it by what it measures: docs/DESIGN.md § CPU budget). */
 #define _POSIX_C_SOURCE 200809L
@@ -137,7 +139,7 @@ static int check(const char *file, uint32_t loops)
     uint8_t *blob = read_file(file, &blen);
     uint32_t i, np = 0, bad = 0, all;
     double worst_peak = 0.0, worst_avg[2] = {0, 0};
-    uint32_t worst_max[2] = {0, 0}, sheds = 0, over = 0, worst_pat = 0;
+    uint32_t worst_max[2] = {0, 0}, sheds = 0, over = 0, worst_pat = 0, worst_v = 0;
     int r = projfile_read(&prj, blob, (uint32_t)blen);
     if (r)
         die(r == -3 ? "out of range (the FM-1 would load the factory project): " : "not this build's project: ", file);
@@ -168,7 +170,7 @@ static int check(const char *file, uint32_t loops)
     locks_total(&prj, &all);
     /* play each pattern from a fresh machine (a LOAD with it playing) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml;
+        uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml, mv = 0;
         const uint8_t *b = project_bank_get(&prj, i, &len);
         double sum[2] = {0, 0}, peak = 0.0, spp;
         float l[GROOVE_BLOCK], rr[GROOVE_BLOCK];
@@ -198,18 +200,22 @@ static int check(const char *file, uint32_t loops)
                     mx[c] = core.mix.core_pm[c];
             }
             nover += core.mix.over;
+            if (vpool_voices(&core.vp) > mv)
+                mv = vpool_voices(&core.vp);
         }
         np++;
         project_pattern_name(i, nm);
         if (all <= 4u)
             printf("  %-3s %2u steps, %3u locks: peak %6.1f dBFS, core 1 %5.1f %% avg %5.1f %% max, core 2 %5.1f %% avg %5.1f %% "
-                   "max, %u shed, %u blocks over\n",
+                   "max, %u shed, %u blocks over, %u voices at most\n",
                    nm, ml, scratch.nlock, db(peak), sum[0] / blocks / 10.0, mx[0] / 10.0, sum[1] / blocks / 10.0, mx[1] / 10.0,
-                   core.vp.sheds - shed0, nover);
+                   core.vp.sheds - shed0, nover, mv);
         sheds += core.vp.sheds - shed0;
         over += nover;
         if (peak > worst_peak)
             worst_peak = peak;
+        if (mv > worst_v)
+            worst_v = mv;
         for (k = 0; k < 2u; k++) {
             if (sum[k] / blocks > worst_avg[k]) {
                 worst_avg[k] = sum[k] / blocks;
@@ -224,9 +230,9 @@ static int check(const char *file, uint32_t loops)
         char nm[4];
         project_pattern_name(worst_pat, nm);
         printf("  all %u pattern%s: peak %.1f dBFS%s, worst avg core 1 %.1f %% (%s) core 2 %.1f %%, worst block "
-               "%.1f / %.1f %%, %u voices shed, %u blocks over\n",
+               "%.1f / %.1f %%, %u voices shed, %u blocks over, %u / %u voices at most\n",
                np, np == 1 ? "" : "s", db(worst_peak), worst_peak > 1.0 ? " (CLIPS)" : "", worst_avg[0] / 10.0, nm,
-               worst_avg[1] / 10.0, worst_max[0] / 10.0, worst_max[1] / 10.0, sheds, over);
+               worst_avg[1] / 10.0, worst_max[0] / 10.0, worst_max[1] / 10.0, sheds, over, worst_v, GROOVE_VOICES);
     }
     free(blob);
     return bad ? 1 : 0;

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The four load-test projects (tools/loadtests.h). Every edit goes through the calls the FM-1's own controls make,
+/* The seven load-test projects (tools/loadtests.h). Every edit goes through the calls the FM-1's own controls make,
  * so a project here is one a person could have built on the device and saved:
  *   CPU MAX      all 12 tracks on internal engines, 4-note chords held over each other, two inserts a track, both
  *                sends up, the master's slots and chain busy, 44 kHz everywhere: where the governor sheds
@@ -9,15 +9,20 @@
  *                about 300 locks in A1, step-FX punch-ins, 4 patterns of 32 / 64 steps
  *   64 PATTERNS  every pattern filled (lengths, densities and locks varied), the bank packed to its last lock
  *   SEQ TORTURE  polymeter (5 .. 64), ratchets of 8 with ramps, x8 step arps, micro-timing at both ends, every
- *                condition, 4-note chords, live arps set, a 1/32 kit, 170 BPM, MIDI notes on channel 12 */
+ *                condition, 4-note chords, live arps set, a 1/32 kit, 170 BPM, MIDI notes on channel 12
+ * and three everyday songs (does normal use run clean?), all 12 tracks internal, parts coming and going, 4-6 inserts:
+ *   LOFI         D minor, 86 BPM, swing 60: dusty keys (22 kHz GRIT), strings, vibes, vinyl and rain, 2 x 32 steps
+ *   TRAP         F harmonic minor, 140 BPM half time: a sliding 808, hat rolls, bells, a ducked choir, flute, 2 x 32
+ *   SOUL         Eb major, 92 BPM: verse / hook / break (64, 64, 32): upright, keys, organ, strings, brass, choir */
 #include "loadtests.h"
 #include <stdio.h>
 #include <string.h>
 #include "fx/fx.h"
 #include "voice/chain.h"
+#include "engines/texture.h"
 
-const char *const LT_NAMES[LT_COUNT] = {"CPU MAX", "DENSE BEAT", "64 PATTERNS", "SEQ TORTURE"};
-const char *const LT_FILES[LT_COUNT] = {"cpu-max", "dense-beat", "64-patterns", "seq-torture"};
+const char *const LT_NAMES[LT_COUNT] = {"CPU MAX", "DENSE BEAT", "64 PATTERNS", "SEQ TORTURE", "LOFI", "TRAP", "SOUL"};
+const char *const LT_FILES[LT_COUNT] = {"cpu-max", "dense-beat", "64-patterns", "seq-torture", "lofi", "trap", "soul"};
 
 static core_t *C;
 static int E;                         /* model calls refused */
@@ -82,12 +87,16 @@ static void lock(uint32_t t, uint32_t sound, uint32_t step, uint32_t group, cons
     }
 }
 
+/* a track's engine; an internal one also turns ROUTE to INT, as a person must on tracks 8 and 12 (a new project's
+ * MIDI tracks: project_set_engine leaves their ROUTE at MIDI, and an engine routed to MIDI plays nothing) */
 static void engine(uint32_t t, uint32_t eng)
 {
     if (core_set_engine(C, t, eng)) {
         fprintf(stderr, "loadtests: track %u refused engine %u\n", t + 1u, eng);
         E++;
     }
+    if (eng != ENG_MIDI)
+        C->prj->trk[t].route = ROUTE_INT;
 }
 
 static void insert(uint32_t t, uint32_t slot, uint32_t type) { core_set_insert(C, t, slot, type); }
@@ -803,6 +812,720 @@ static void build_seq_torture(void)
     sfx(60, FXP_REVERSE, 8);
 }
 
+/* ================================================================================== the three songs === */
+/* LOFI, TRAP and SOUL: what a producer makes on the box day to day, all 12 tracks on internal engines, parts that
+ * come and go, chords of 3-4 notes, 4-6 inserts, 44 kHz (the LOFI keys at 22 kHz GRIT). Each one is a listening test
+ * too: in the project's key, a mix with headroom. */
+
+/* the song's fader: VOL scaled by the song's trim (%), so the whole mix sits under the master's limiter */
+#define LOFI_TRIM 66u
+#define TRAP_TRIM 66u
+#define SOUL_TRIM 62u
+static uint32_t song_trim = 100;
+static void smix(uint32_t t, int32_t vol, int32_t pan, int32_t sa, int32_t sb)
+{
+    mix(t, vol * (int32_t)song_trim / 100, pan, sa, sb);
+}
+
+/* a melodic part: (step, note, length in steps) triples, 0-length ends */
+typedef struct { uint8_t step, note, len; } nt_t;
+
+static void line(uint32_t t, const nt_t *n, uint32_t vel, uint32_t off)
+{
+    uint32_t k;
+    for (k = 0; n[k].len; k++)
+        note1(t, off + n[k].step, vel + (k * 7u) % 14u, n[k].len * STEP_LEN_UNIT, n[k].note);
+}
+
+static step_t *chord(uint32_t t, uint32_t step, uint32_t vel, uint32_t steps, const uint8_t *notes4)
+{
+    return mtrig(t, step, vel, steps * STEP_LEN_UNIT, notes4);
+}
+
+static void kit_size_11(uint32_t t, const uint8_t *models)
+{
+    uint32_t s;
+    for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
+        kmodel(t, s, models[s]);
+}
+
+/* ============================================================================================= LOFI === */
+/* D minor, 86 BPM, swing 60: Dm9 | Gm9 | Bbmaj7 | Am7, two chords a bar over 32 steps. A the groove, B the variation
+ * (the flute's counter line, choir oohs, the sub under the bass, bells, a busier kit) */
+enum { LK_KICK, LK_SNARE, LK_CHAT, LK_OHAT, LK_RIM, LK_SHAKER, LK_SNAP, LK_TAMB, LK_THUMP, LK_CLAP, LK_WOOD };
+enum { LP_CONGA, LP_BONGO, LP_CABASA, LP_TRI };
+#define LF_KIT 0u
+#define LF_BASS 1u
+#define LF_KEYS 2u
+#define LF_SUB 3u
+#define LF_BELL 4u
+#define LF_PAD 5u
+#define LF_FLUTE 6u
+#define LF_PERC 7u
+#define LF_CHOIR 8u
+#define LF_VIBES 9u
+#define LF_VINYL 10u
+#define LF_RAIN 11u
+
+static const uint8_t LF_CH[4][4] = {{53, 57, 60, 64}, {53, 57, 58, 62}, {50, 53, 57, 58}, {55, 57, 60, 64}};
+static const uint8_t LF_PADS[4][4] = {{62, 65, 69, 0}, {62, 67, 70, 0}, {62, 65, 70, 0}, {60, 64, 69, 0}};
+static const uint8_t LF_OOH[4][4] = {{57, 62, 65, 0}, {58, 62, 67, 0}, {58, 62, 65, 0}, {57, 60, 64, 0}};
+static const uint8_t LF_ROOT[4] = {38, 43, 46, 45};
+static const uint8_t LF_PICK[4] = {41, 45, 43, 40};   /* a step into the next chord's root, in key */
+
+static void lofi_pattern(uint32_t v)
+{
+    static const nt_t VIBES_A[] = {{2, 69, 2},  {4, 72, 2},  {6, 74, 4},  {12, 72, 2}, {14, 69, 4},
+                                   {20, 67, 2}, {22, 65, 2}, {24, 64, 4}, {28, 67, 2}, {30, 62, 2}, {0, 0, 0}};
+    static const nt_t VIBES_B[] = {{2, 69, 2}, {6, 74, 6}, {14, 72, 2}, {22, 70, 2}, {24, 69, 6}, {0, 0, 0}};
+    static const nt_t FLUTE_B[] = {{0, 74, 7}, {8, 77, 6}, {16, 74, 7}, {24, 76, 8}, {0, 0, 0}};
+    uint32_t b, k, c;
+    for (b = 0; b < 2u; b++) {
+        uint32_t o = b * 16u;
+        /* the kit: a boom-bap two bars, ghost snares quiet by VEL and LEVEL */
+        static const uint8_t K1[] = {0, 10}, K2[] = {0, 3, 10};
+        const uint8_t *kk = b ? K2 : K1;
+        uint32_t nk = b ? sizeof K2 : sizeof K1;
+        for (k = 0; k < nk; k++) {
+            ktrig(LF_KIT, LK_KICK, o + kk[k], k ? 92u : 112u);
+            if (k)
+                lock(LF_KIT, LK_KICK, o + kk[k], PG_DRUM, "DECAY", 58);
+        }
+        ktrig(LF_KIT, LK_THUMP, o, 90);   /* a soft low layer under the downbeat */
+        ktrig(LF_KIT, LK_SNARE, o + 4u, 108);
+        ktrig(LF_KIT, LK_SNARE, o + 12u, 112);
+        {
+            static const uint8_t GH[2][2] = {{7, 15}, {9, 14}};
+            for (k = 0; k < 2u; k++) {
+                ktrig(LF_KIT, LK_SNARE, o + GH[b][k], 30u + k * 6u);
+                lock(LF_KIT, LK_SNARE, o + GH[b][k], PG_KIT, "LEVEL", 46 + (int32_t)k * 6);
+            }
+        }
+        for (k = 0; k < 16u; k += 2u) {   /* 8th hats, a lazy open one at the end of bar 2 */
+            if (b && k == 14u && v) {
+                ktrig(LF_KIT, LK_OHAT, o + k, 76);
+                continue;
+            }
+            ktrig(LF_KIT, LK_CHAT, o + k, k % 4u ? 58u : 84u);
+            if (k % 4u)
+                lock(LF_KIT, LK_CHAT, o + k, PG_DRUM, "DECAY", 40 + (int32_t)(k * 3u));
+        }
+        if (v) {
+            ktrig(LF_KIT, LK_RIM, o + 6u, 64);
+            for (k = 1; k < 16u; k += 2u)   /* the shaker on the off 16ths */
+                ktrig(LF_KIT, LK_SHAKER, o + k, 34u + (k % 4u == 3u ? 12u : 0u));
+            if (b) {
+                ktrig(LF_KIT, LK_TAMB, o + 12u, 52);
+                ktrig(LF_KIT, LK_SNAP, o + 12u, 70);
+                ktrig(LF_KIT, LK_WOOD, o + 11u, 48);
+            }
+        } else if (b) {
+            ktrig(LF_KIT, LK_RIM, o + 14u, 56);
+        }
+        /* the perc kit: congas and a cabasa, sparse (more in B) */
+        ktrig(LF_PERC, LP_CABASA, o + 8u, 56);
+        if (v) {
+            ktrig(LF_PERC, LP_CONGA, o + 3u, 58);
+            ktrig(LF_PERC, LP_BONGO, o + 7u, 50);
+            lock(LF_PERC, LP_BONGO, o + 7u, PG_KIT, "PAN", 25);
+            if (b)
+                ktrig(LF_PERC, LP_TRI, o + 15u, 44);
+        }
+        /* the vinyl bed and the rain, a bar each */
+        note1(LF_VINYL, o, 80, 16u * STEP_LEN_UNIT, 60);
+        note1(LF_RAIN, o, 70, 16u * STEP_LEN_UNIT, 60);
+    }
+    for (c = 0; c < 4u; c++) {
+        uint32_t o = c * 8u;
+        /* bass: the root, then a step into the next chord */
+        note1(LF_BASS, o, 104, 6u * STEP_LEN_UNIT, LF_ROOT[c]);
+        note1(LF_BASS, o + 7u, 84, 1u * STEP_LEN_UNIT + 4u, LF_PICK[c]);
+        /* keys: the chord, then a softer re-strike on the swung "and" */
+        chord(LF_KEYS, o, 80u + (c & 1u) * 6u, 5, LF_CH[c]);
+        lock(LF_KEYS, 0, o, PG_FILTER, "CUTOFF", 92 + (int32_t)c * 4);
+        chord(LF_KEYS, o + 6u, 58, 2, LF_CH[c]);
+        lock(LF_KEYS, 0, o + 6u, PG_FILTER, "CUTOFF", 78);
+        /* the strings pad, held through */
+        chord(LF_PAD, o, v ? 62u : 54u, 8, LF_PADS[c]);
+        if (v) {
+            chord(LF_CHOIR, o, 52, 8, LF_OOH[c]);
+            note1(LF_SUB, o, 100, 6u * STEP_LEN_UNIT, LF_ROOT[c]);
+        }
+    }
+    line(LF_VIBES, v ? VIBES_B : VIBES_A, 72, 0);
+    for (k = 0; VIBES_A[k].len; k++)
+        if (!v)
+            lock(LF_VIBES, 0, VIBES_A[k].step, PG_MIX, "PAN", k & 1u ? 18 : -18);
+    if (v) {
+        line(LF_FLUTE, FLUTE_B, 70, 0);
+        note1(LF_BELL, 14, 60, 2u * STEP_LEN_UNIT, 81);
+        note1(LF_BELL, 30, 66, 2u * STEP_LEN_UNIT, 86);
+        lock(LF_BELL, 0, 30, PG_MIX, "SEND A", 70);
+    } else {
+        note1(LF_BELL, 30, 60, 2u * STEP_LEN_UNIT, 81);
+    }
+}
+
+static void build_lofi(void)
+{
+    static const uint8_t KIT[GROOVE_KIT_SOUNDS] = {DRUM_KICK, DRUM_SNARE, DRUM_CHAT, DRUM_OHAT, DRUM_RIM, DRUM_SHAKER,
+                                                    DRUM_SNAP, DRUM_TAMB, DRUM_THUMP, DRUM_CLAP, DRUM_WOODBLOCK};
+    static const uint8_t PERC[GROOVE_KIT_SOUNDS] = {DRUM_CONGA, DRUM_BONGO, DRUM_CABASA, DRUM_TRIANGLE, DRUM_CLAVE,
+                                                     DRUM_GUIRO, DRUM_COWBELL, DRUM_TIMBALE, DRUM_LTOM, DRUM_MTOM,
+                                                     DRUM_HTOM};
+    project_t *P = C->prj;
+    uint32_t i;
+    P->bpm = 86;
+    song_trim = LOFI_TRIM;
+    P->swing = 60;
+    P->scale = SCALE_MINOR, P->root = 2;
+    P->lofi.rate = LR_44;
+    engine(LF_SUB, ENG_SUB);
+    engine(LF_FLUTE, ENG_FLUTE);
+    engine(LF_PERC, ENG_KIT);
+    engine(LF_CHOIR, ENG_CHOIR);
+    engine(LF_RAIN, ENG_TEXTURE);
+    kit_size_11(LF_KIT, KIT);
+    kit_size_11(LF_PERC, PERC);
+    kset(LF_KIT, LK_KICK, PG_DRUM, "DECAY", 76);
+    kset(LF_KIT, LK_SNARE, PG_DRUM, "TUNE", 56);   /* a lower, fatter snare */
+    kset(LF_KIT, LK_SNARE, PG_KIT, "SEND B", 26);
+    kset(LF_KIT, LK_CHAT, PG_KIT, "LEVEL", 74);
+    kset(LF_KIT, LK_CHAT, PG_KIT, "PAN", 12);
+    kset(LF_KIT, LK_OHAT, PG_KIT, "LEVEL", 66);
+    kset(LF_KIT, LK_SHAKER, PG_KIT, "LEVEL", 60);
+    kset(LF_KIT, LK_SHAKER, PG_KIT, "PAN", -18);
+    kset(LF_KIT, LK_RIM, PG_KIT, "SEND A", 40);
+    kset(LF_KIT, LK_THUMP, PG_KIT, "LEVEL", 70);
+    kset(LF_KIT, LK_TAMB, PG_KIT, "LEVEL", 62);
+    kset(LF_KIT, LK_SNAP, PG_KIT, "LEVEL", 64);
+    kset(LF_PERC, LP_CONGA, PG_KIT, "PAN", -22);
+    kset(LF_PERC, LP_CABASA, PG_KIT, "PAN", 20);
+    kset(LF_PERC, LP_TRI, PG_KIT, "SEND B", 50);
+    set(LF_BASS, PG_ENGINE, "BRIGHT", 30);   /* a round finger bass */
+    set(LF_BASS, PG_ENGINE, "MUTE", 30);
+    set(LF_SUB, PG_ENGINE, "MODE", 0);
+    set(LF_SUB, PG_ENGINE, "CLICK", 0);
+    set(LF_KEYS, PG_ENGINE, "MODEL", 0);     /* tine keys, slow tremolo */
+    set(LF_KEYS, PG_ENGINE, "TREM", 30);
+    set(LF_KEYS, PG_ENGINE, "T RATE", 70);
+    set(LF_KEYS, PG_TRACK, "RATE", TRATE_22);   /* the dust: 22 kHz with GRIT */
+    set(LF_KEYS, PG_TRACK, "GRIT", TGRIT_GRIT);
+    set(LF_PAD, PG_AENV, "ATK", 70);
+    set(LF_PAD, PG_AENV, "REL", 80);
+    set(LF_PAD, PG_FILTER, "CUTOFF", 84);
+    set(LF_CHOIR, PG_ENGINE, "VOWEL", 90);   /* "oo" */
+    set(LF_CHOIR, PG_ENGINE, "SIZE", 2);
+    set(LF_CHOIR, PG_AENV, "ATK", 60);
+    set(LF_CHOIR, PG_AENV, "REL", 70);
+    set(LF_FLUTE, PG_ENGINE, "BREATH", 40);
+    set(LF_VIBES, PG_ENGINE, "MODEL", 1);    /* VIBES */
+    set(LF_VIBES, PG_ENGINE, "TREM", 35);
+    set(LF_BELL, PG_ENGINE, "C RAT", 1);
+    set(LF_BELL, PG_ENGINE, "M RAT", 5);
+    set(LF_VINYL, PG_ENGINE, "MODEL", TX_VINYL);
+    set(LF_RAIN, PG_ENGINE, "MODEL", TX_RAIN);
+    set(LF_RAIN, PG_ENGINE, "DENSTY", 30);
+    /* the mix: the kit and the bass up front, the pads and beds well under */
+    smix(LF_KIT, 104, 0, 0, 0);
+    smix(LF_BASS, 84, 0, 0, 0);
+    smix(LF_KEYS, 70, -12, 0, 30);
+    smix(LF_SUB, 34, 0, 0, 0);
+    smix(LF_BELL, 42, 22, 50, 40);
+    smix(LF_PAD, 44, 8, 0, 40);
+    smix(LF_FLUTE, 42, 18, 34, 44);
+    smix(LF_PERC, 66, 0, 0, 20);
+    smix(LF_CHOIR, 30, -10, 0, 50);
+    smix(LF_VIBES, 58, 10, 30, 34);
+    smix(LF_VINYL, 36, 0, 0, 0);
+    smix(LF_RAIN, 26, 0, 0, 0);
+    /* inserts: COMP on the kit, TAPE on the keys, a light SAT on the bass, the SAMPLER on the master */
+    insert(LF_KIT, 0, FX_COMP);
+    set(LF_KIT, PG_INS1, "THRESH", -20);
+    set(LF_KIT, PG_INS1, "RATIO", 3);
+    insert(LF_KEYS, 0, FX_TAPE);
+    set(LF_KEYS, PG_INS1, "WOW", 40);
+    insert(LF_BASS, 0, FX_SAT);
+    set(LF_BASS, PG_INS1, "MIX", 35);
+    project_set_insert(P, GROOVE_TRACKS, 0, FX_SAMPLER);
+    mset(0, "MIX", 55);
+    P->fx.rev[REV_TYPE] = REV_ROOM, P->fx.rev[REV_DECAY] = 50;
+    P->fx.dly[DLY_TIME] = DLY_1_4D, P->fx.dly[DLY_FDBK] = 35;
+    for (i = 0; i < 2u; i++) {
+        pick(i);
+        all_lens(32);
+        lofi_pattern(i);
+        dense_humanize(i ? 72u : 56u);
+    }
+    pick(0);
+}
+
+/* ============================================================================================= TRAP === */
+/* F harmonic minor, 140 BPM, half time (the clap on 3): A Fm | Db, B Bbm | C. The 808 slides (LEGATO, GLIDE, PITCH
+ * locks), hats with rolls, bells over a ducked choir pad; B brings the flute, brass stabs and a second pad */
+enum { TK_KICK, TK_CLAP, TK_SNARE, TK_CHAT, TK_OHAT, TK_RIM, TK_SNAP, TK_SHAKER, TK_WASH, TK_COWBELL, TK_TOM };
+enum { TP_WOOD, TP_SHAKER, TP_CONGA, TP_CLAVE };
+#define TR_KIT 0u
+#define TR_808 1u
+#define TR_KEYS 2u
+#define TR_LEAD 3u
+#define TR_BELL 4u
+#define TR_PAD 5u
+#define TR_BRASS 6u
+#define TR_PERC 7u
+#define TR_PAD2 8u
+#define TR_GLOCK 9u
+#define TR_TAPE 10u
+#define TR_FLUTE 11u
+
+static void trap_pattern(uint32_t v)
+{
+    static const uint8_t PAD[2][2][4] = {{{60, 65, 68, 0}, {61, 65, 68, 0}}, {{61, 65, 70, 0}, {60, 64, 67, 0}}};
+    static const uint8_t KEYS[2][2][4] = {{{53, 56, 60, 0}, {53, 56, 61, 0}}, {{53, 58, 61, 0}, {52, 55, 60, 0}}};
+    static const nt_t BELL_A[] = {{0, 84, 2},  {3, 80, 2},  {6, 77, 2},  {8, 79, 2}, {10, 80, 4}, {16, 85, 2},
+                                  {19, 84, 2}, {22, 80, 2}, {24, 77, 6}, {0, 0, 0}};
+    static const nt_t BELL_B[] = {{0, 82, 3}, {16, 84, 3}, {24, 79, 6}, {0, 0, 0}};
+    static const nt_t FLUTE_B[] = {{0, 77, 3},  {4, 80, 3},  {8, 82, 4},  {12, 80, 2},
+                                   {14, 77, 2}, {16, 76, 4}, {20, 79, 4}, {24, 84, 6}, {0, 0, 0}};
+    static const nt_t GLOCK_B[] = {{6, 89, 2}, {22, 88, 2}, {30, 91, 2}, {0, 0, 0}};
+    static const nt_t LEAD_A[] = {{26, 72, 2}, {28, 73, 2}, {30, 72, 2}, {0, 0, 0}};
+    uint32_t b, k;
+    for (b = 0; b < 2u; b++) {
+        uint32_t o = b * 16u;
+        /* kicks (the 808 follows them), the clap and a snare layer on 3 */
+        static const uint8_t KA[2][4] = {{0, 11, 14, 0xFF}, {0, 6, 11, 0xFF}};
+        for (k = 0; KA[b][k] != 0xFF; k++)
+            ktrig(TR_KIT, TK_KICK, o + KA[b][k], k ? 100u : 118u);
+        ktrig(TR_KIT, TK_CLAP, o + 8u, 112);
+        ktrig(TR_KIT, TK_SNARE, o + 8u, 96);
+        lock(TR_KIT, TK_SNARE, o + 8u, PG_KIT, "LEVEL", 70);
+        if (v && b)                   /* a snare pickup into the next loop */
+            for (k = 13; k < 16u; k++) {
+                step_t *st = ktrig(TR_KIT, TK_SNARE, o + k, 50u + (k - 13u) * 16u);
+                lock(TR_KIT, TK_SNARE, o + k, PG_KIT, "LEVEL", 56 + (int32_t)(k - 13u) * 10);
+                if (k == 15u)
+                    step_set_ratchet(st, 2);
+            }
+        /* hats on the 8ths, rolls of 2, 3 and 4 with ramps, 16ths in B's second bar */
+        for (k = 0; k < 16u; k++) {
+            step_t *st;
+            if ((k & 1u) && !(v && b))
+                continue;
+            if (k == 10u && b) {      /* the open hat (the next closed one chokes it) */
+                ktrig(TR_KIT, TK_OHAT, o + k, 80);
+                continue;
+            }
+            st = ktrig(TR_KIT, TK_CHAT, o + k, k % 4u == 0u ? 92u : k & 1u ? 56u : 72u);
+            if (k == 6u) {
+                step_set_ratchet(st, 2);
+            } else if (k == 14u) {
+                step_set_ratchet(st, b ? 4u : 3u);
+                st->ramp = 50;
+            } else if (k == 3u && v) {
+                step_set_ratchet(st, 3);
+                st->ramp = -40;
+            }
+            if (k % 4u == 2u)
+                lock(TR_KIT, TK_CHAT, o + k, PG_KIT, "PAN", b ? 15 : -15);
+        }
+        if (v) {
+            ktrig(TR_KIT, TK_RIM, o + 5u, 70);
+            ktrig(TR_KIT, TK_SNAP, o + 12u, 66);
+        }
+        if (b == 0u)
+            ktrig(TR_KIT, TK_WASH, o, 80)->cond = COND_FIRST;   /* the crash on the first pass */
+        /* the perc kit: a woodblock and a shaker layer, a conga answer in B */
+        ktrig(TR_PERC, TP_WOOD, o + 7u, 54);
+        if (v) {
+            for (k = 2; k < 16u; k += 4u)
+                ktrig(TR_PERC, TP_SHAKER, o + k, 46);
+            ktrig(TR_PERC, TP_CONGA, o + 13u, 60);
+        }
+        /* the tape-hiss bed */
+        note1(TR_TAPE, o, 70, 16u * STEP_LEN_UNIT, 60);
+        /* the pad: a bar a chord, ducked by the kick; the keys arp it softly in A, the brass stabs it in B */
+        chord(TR_PAD, o, 64, 16, PAD[v][b]);
+        if (!v) {
+            step_t *st;
+            chord(TR_KEYS, o, 58, 4, KEYS[v][b]);
+            st = pattern_step(core_pat(C), TR_KEYS, o);
+            st->arp = ARP_MAKE(ARP_UP, 1u);
+            lock(TR_KEYS, 0, o, PG_FILTER, "CUTOFF", 70 + (int32_t)b * 10);
+        } else {
+            chord(TR_PAD2, o, 60, 16, KEYS[v][b]);
+            chord(TR_BRASS, o + 8u, 100, 1, PAD[v][b])->flags |= SF_ACCENT;
+            lock(TR_BRASS, 0, o + 8u, PG_ENGINE, "BRIGHT", 55);
+        }
+    }
+    /* the 808: F1 .. Db2 (A), Bb1 .. C2 rising to E2 (B); overlapping notes slide, PITCH locks jump an octave */
+    if (!v) {
+        note1(TR_808, 0, 118, 10u * STEP_LEN_UNIT, 29);
+        note1(TR_808, 11, 104, 3u * STEP_LEN_UNIT + 2u, 29);
+        note1(TR_808, 14, 100, 2u * STEP_LEN_UNIT + 2u, 29);
+        lock(TR_808, 0, 14, PG_TRACK, "PITCH", 12);
+        note1(TR_808, 16, 116, 6u * STEP_LEN_UNIT + 2u, 37);
+        note1(TR_808, 22, 100, 5u * STEP_LEN_UNIT, 37);
+        lock(TR_808, 0, 22, PG_TRACK, "PITCH", -12);
+        note1(TR_808, 27, 104, 5u * STEP_LEN_UNIT, 36);
+    } else {
+        note1(TR_808, 0, 118, 10u * STEP_LEN_UNIT, 34);
+        note1(TR_808, 11, 104, 5u * STEP_LEN_UNIT + 2u, 34);
+        lock(TR_808, 0, 11, PG_TRACK, "PITCH", 12);
+        note1(TR_808, 16, 116, 6u * STEP_LEN_UNIT, 36);
+        note1(TR_808, 22, 100, 5u * STEP_LEN_UNIT + 2u, 36);
+        note1(TR_808, 27, 104, 5u * STEP_LEN_UNIT, 40);
+        lock(TR_808, 0, 27, PG_ENGINE, "DRIVE", 45);
+    }
+    if (!v) {
+        line(TR_BELL, BELL_A, 76, 0);
+        line(TR_LEAD, LEAD_A, 80, 0);
+        for (k = 0; BELL_A[k].len; k++)
+            lock(TR_BELL, 0, BELL_A[k].step, PG_ENGINE, "INDEX", 20 + (int32_t)(k % 3u) * 12);
+    } else {
+        line(TR_BELL, BELL_B, 72, 0);
+        line(TR_FLUTE, FLUTE_B, 84, 0);
+        line(TR_GLOCK, GLOCK_B, 60, 0);
+        for (k = 0; FLUTE_B[k].len; k++)
+            if (k % 3u == 2u)
+                lock(TR_FLUTE, 0, FLUTE_B[k].step, PG_MIX, "SEND A", 60);
+    }
+}
+
+static void build_trap(void)
+{
+    static const uint8_t KIT[GROOVE_KIT_SOUNDS] = {DRUM_KICK, DRUM_CLAP, DRUM_SNARE, DRUM_CHAT, DRUM_OHAT, DRUM_RIM,
+                                                    DRUM_SNAP, DRUM_SHAKER, DRUM_WASH, DRUM_COWBELL, DRUM_LTOM};
+    static const uint8_t PERC[GROOVE_KIT_SOUNDS] = {DRUM_WOODBLOCK, DRUM_SHAKER, DRUM_CONGA, DRUM_CLAVE, DRUM_BONGO,
+                                                     DRUM_TAMB, DRUM_GUIRO, DRUM_CABASA, DRUM_TRIANGLE, DRUM_TIMBALE,
+                                                     DRUM_MTOM};
+    project_t *P = C->prj;
+    uint32_t i;
+    P->bpm = 140;
+    song_trim = TRAP_TRIM;
+    P->swing = 50;
+    P->scale = SCALE_HARMMINOR, P->root = 5;
+    P->lofi.rate = LR_44;
+    engine(TR_808, ENG_SUB);
+    engine(TR_PAD, ENG_CHOIR);
+    engine(TR_PERC, ENG_KIT);
+    engine(TR_PAD2, ENG_WAVETABLE);
+    engine(TR_GLOCK, ENG_MALLETS);
+    engine(TR_FLUTE, ENG_FLUTE);
+    kit_size_11(TR_KIT, KIT);
+    kit_size_11(TR_PERC, PERC);
+    kset(TR_KIT, TK_KICK, PG_DRUM, "DECAY", 60);   /* a short punchy kick: the 808 is the tail */
+    kset(TR_KIT, TK_KICK, PG_DRUM, "PUNCH", 30);
+    kset(TR_KIT, TK_CLAP, PG_KIT, "SEND B", 30);
+    kset(TR_KIT, TK_CHAT, PG_KIT, "LEVEL", 70);
+    kset(TR_KIT, TK_CHAT, PG_DRUM, "DECAY", 50);
+    kset(TR_KIT, TK_OHAT, PG_KIT, "LEVEL", 64);
+    kset(TR_KIT, TK_RIM, PG_KIT, "PAN", -20);
+    kset(TR_KIT, TK_SNAP, PG_KIT, "PAN", 20);
+    kset(TR_KIT, TK_WASH, PG_KIT, "LEVEL", 60);
+    kset(TR_PERC, TP_WOOD, PG_KIT, "SEND A", 40);
+    kset(TR_PERC, TP_WOOD, PG_KIT, "PAN", 25);
+    kset(TR_PERC, TP_SHAKER, PG_KIT, "LEVEL", 56);
+    kset(TR_PERC, TP_SHAKER, PG_KIT, "PAN", -25);
+    set(TR_808, PG_ENGINE, "MODE", 0);         /* LEGATO: overlapping notes glide */
+    set(TR_808, PG_ENGINE, "GLIDE", 40);
+    set(TR_808, PG_ENGINE, "HARM", 30);
+    set(TR_808, PG_ENGINE, "DRIVE", 20);
+    set(TR_808, PG_ENGINE, "CLICK", 15);
+    set(TR_808, PG_AENV, "REL", 50);
+    set(TR_KEYS, PG_ENGINE, "MODEL", 0);
+    set(TR_LEAD, PG_ENGINE, "WAVE 1", 0);
+    set(TR_LEAD, PG_ENGINE, "DETUNE", 14);
+    set(TR_LEAD, PG_FILTER, "CUTOFF", 80);
+    set(TR_LEAD, PG_FILTER, "ENV", 25);
+    set(TR_LEAD, PG_AENV, "REL", 50);
+    set(TR_BELL, PG_ENGINE, "C RAT", 1);
+    set(TR_BELL, PG_ENGINE, "M RAT", 5);
+    set(TR_BELL, PG_ENGINE, "E DEC", 80);
+    set(TR_PAD, PG_ENGINE, "VOWEL", 10);       /* "ah" */
+    set(TR_PAD, PG_ENGINE, "SIZE", 2);
+    set(TR_PAD, PG_AENV, "ATK", 50);
+    set(TR_PAD, PG_AENV, "REL", 70);
+    set(TR_PAD2, PG_ENGINE, "TABLE", 1);
+    set(TR_PAD2, PG_ENGINE, "POS", 40);
+    set(TR_PAD2, PG_FILTER, "CUTOFF", 70);
+    set(TR_PAD2, PG_AENV, "ATK", 70);
+    set(TR_PAD2, PG_AENV, "REL", 70);
+    set(TR_BRASS, PG_ENGINE, "INSTR", 2);      /* trombones */
+    set(TR_GLOCK, PG_ENGINE, "MODEL", 4);      /* GLOCK */
+    set(TR_TAPE, PG_ENGINE, "MODEL", TX_TAPE);
+    set(TR_FLUTE, PG_ENGINE, "VIB", 30);
+    smix(TR_KIT, 96, 0, 0, 0);
+    smix(TR_808, 82, 0, 0, 0);
+    smix(TR_KEYS, 72, -14, 20, 30);
+    smix(TR_LEAD, 60, 12, 50, 30);
+    smix(TR_BELL, 58, 10, 34, 34);
+    smix(TR_PAD, 46, 0, 0, 40);
+    smix(TR_BRASS, 54, -10, 0, 30);
+    smix(TR_PERC, 64, 0, 0, 10);
+    smix(TR_PAD2, 34, 0, 0, 30);
+    smix(TR_GLOCK, 40, 20, 50, 40);
+    smix(TR_TAPE, 28, 0, 0, 0);
+    smix(TR_FLUTE, 60, -8, 30, 36);
+    /* inserts: SAT on the 808, CLIP on the kit, DUCK on the pad (keyed by the kick), CHORUS on the lead; the
+     * master's own COMP squeezes a little harder */
+    insert(TR_808, 0, FX_SAT);
+    set(TR_808, PG_INS1, "DRIVE", 40);
+    set(TR_808, PG_INS1, "MIX", 60);
+    insert(TR_KIT, 0, FX_CLIP);
+    set(TR_KIT, PG_INS1, "MIX", 60);
+    insert(TR_PAD, 0, FX_DUCK);
+    set(TR_PAD, PG_INS1, "DEPTH", 50);
+    insert(TR_LEAD, 0, FX_CHORUS);
+    P->fx.mst[MST_THRESH] = -14, P->fx.mst[MST_RATIO] = 3;
+    P->fx.rev[REV_TYPE] = REV_HALL, P->fx.rev[REV_DECAY] = 55;
+    P->fx.dly[DLY_TIME] = DLY_1_8D, P->fx.dly[DLY_FDBK] = 40;
+    for (i = 0; i < 2u; i++) {
+        pick(i);
+        all_lens(32);
+        trap_pattern(i);
+        dense_humanize(i ? 80u : 64u);
+    }
+    /* the step-FX lane: a ROLL into A's turnaround, a TAPE STOP at B's end */
+    pick(0);
+    sfx(28, FXP_ROLL, 16);
+    pick(1);
+    sfx(28, FXP_TAPESTOP, 16);
+    pick(0);
+}
+
+/* ============================================================================================= SOUL === */
+/* Eb major, 92 BPM, swing 56, sample-style: verse Ebmaj9 | Cm9 | Fm7 | Bb9 (64 steps), hook Abmaj7 | Bb7 | Gm7 |
+ * Cm7 (64, strings, choir, brass stabs, the sub under the bass), break Fm7 | Bb7 (32: organ, vibes, hand drums) */
+enum { SK_KICK, SK_SNARE, SK_CHAT, SK_OHAT, SK_RIM, SK_SHAKER, SK_TAMB, SK_CLAP, SK_SNAP, SK_LTOM, SK_HTOM };
+enum { SP_CONGA, SP_BONGO, SP_COWBELL, SP_CABASA };
+#define SO_KIT 0u
+#define SO_BASS 1u
+#define SO_KEYS 2u
+#define SO_FLUTE 3u
+#define SO_CHOIR 4u
+#define SO_STR 5u
+#define SO_BRASS 6u
+#define SO_PERC 7u
+#define SO_ORGAN 8u
+#define SO_VIBES 9u
+#define SO_VINYL 10u
+#define SO_SUB 11u
+
+/* per section, per bar: the keys' 4-note voicing, the bass's notes (root, the fifth or octave, root, a step into
+ * the next bar), the 3-note pads (choir; strings an octave up; brass) */
+static const uint8_t SO_V[3][4][4] = {
+    {{55, 58, 62, 65}, {51, 55, 58, 62}, {53, 56, 60, 63}, {50, 53, 56, 60}},
+    {{51, 55, 56, 60}, {50, 53, 56, 60}, {53, 55, 58, 62}, {51, 55, 58, 62}},
+    {{53, 56, 60, 63}, {50, 53, 56, 60}, {0, 0, 0, 0}, {0, 0, 0, 0}}};
+static const uint8_t SO_B[3][4][4] = {
+    {{39, 46, 39, 38}, {36, 43, 36, 39}, {41, 48, 41, 36}, {34, 41, 34, 38}},
+    {{44, 51, 44, 48}, {46, 41, 46, 44}, {43, 50, 43, 38}, {36, 43, 36, 43}},
+    {{41, 48, 41, 36}, {34, 41, 34, 39}, {0, 0, 0, 0}, {0, 0, 0, 0}}};
+static const uint8_t SO_OOH[4][4] = {{60, 63, 67, 0}, {62, 65, 68, 0}, {62, 65, 70, 0}, {63, 67, 70, 0}};
+
+static void soul_pattern(uint32_t v, uint32_t len)
+{
+    static const nt_t FLUTE_V[] = {{2, 79, 2},  {4, 82, 4},  {10, 79, 2}, {12, 77, 2}, {14, 75, 2}, {16, 74, 4},
+                                   {20, 75, 4}, {26, 79, 6}, {34, 80, 2}, {36, 77, 4}, {42, 75, 2}, {44, 72, 4},
+                                   {48, 74, 6}, {56, 77, 2}, {58, 80, 2}, {60, 79, 4}, {0, 0, 0}};
+    static const nt_t VIBES_BR[] = {{0, 72, 2},  {2, 75, 2},  {4, 80, 4},  {10, 79, 2}, {12, 77, 4},
+                                    {16, 74, 2}, {18, 77, 2}, {20, 80, 4}, {26, 82, 2}, {28, 79, 4}, {0, 0, 0}};
+    static const nt_t VIBES_H[] = {{12, 84, 2}, {28, 82, 2}, {44, 79, 2}, {60, 79, 3}, {0, 0, 0}};
+    uint32_t bars = len / 16u, b, k;
+    for (b = 0; b < bars; b++) {
+        uint32_t o = b * 16u, last = b + 1u == bars;
+        const uint8_t *bs = SO_B[v][b];
+        /* the kit: a laid-back boom-bap, the hook fuller, the break just kick, rim and hand drums */
+        ktrig(SO_KIT, SK_KICK, o, 112);
+        ktrig(SO_KIT, SK_KICK, o + (b & 1u ? 7u : 10u), 94);
+        if (v != 2u) {
+            ktrig(SO_KIT, SK_SNARE, o + 4u, 106);
+            ktrig(SO_KIT, SK_SNARE, o + 12u, 110);
+            ktrig(SO_KIT, SK_SNARE, o + 15u, 30);   /* a ghost into the next bar */
+            lock(SO_KIT, SK_SNARE, o + 15u, PG_KIT, "LEVEL", 50);
+            if (v == 1u)
+                ktrig(SO_KIT, SK_CLAP, o + 12u, 80);
+            for (k = 0; k < 16u; k += 2u) {
+                if (k == 14u && last) {
+                    ktrig(SO_KIT, SK_OHAT, o + k, 74);
+                    continue;
+                }
+                ktrig(SO_KIT, SK_CHAT, o + k, k % 4u ? 56u : 80u);
+            }
+            if (v == 1u) {
+                ktrig(SO_KIT, SK_TAMB, o + 4u, 56);
+                ktrig(SO_KIT, SK_TAMB, o + 12u, 60);
+            } else {
+                for (k = 2; k < 16u; k += 4u)
+                    ktrig(SO_KIT, SK_SHAKER, o + k, 44);
+            }
+            if (last && v == 0u) {    /* the verse's fill: toms */
+                ktrig(SO_KIT, SK_HTOM, o + 13u, 80);
+                ktrig(SO_KIT, SK_LTOM, o + 14u, 86);
+            }
+        } else {
+            ktrig(SO_KIT, SK_RIM, o + 4u, 76);
+            ktrig(SO_KIT, SK_RIM, o + 12u, 80);
+            ktrig(SO_KIT, SK_SNAP, o + 12u, 60);
+            for (k = 0; k < 16u; k += 4u)
+                ktrig(SO_KIT, SK_CHAT, o + k + 2u, 60);
+            /* the hand drums carry the break */
+            static const uint8_t CG[] = {0, 3, 6, 8, 11, 14};
+            for (k = 0; k < sizeof CG; k++) {
+                ktrig(SO_PERC, k & 1u ? SP_BONGO : SP_CONGA, o + CG[k], 60u + (k % 3u) * 12u);
+                lock(SO_PERC, k & 1u ? SP_BONGO : SP_CONGA, o + CG[k], PG_KIT, "PAN", k & 1u ? 22 : -22);
+            }
+            ktrig(SO_PERC, SP_COWBELL, o + 10u, 48);
+        }
+        if (v == 1u) {                /* the hook: a cabasa layer */
+            for (k = 1; k < 16u; k += 4u)
+                ktrig(SO_PERC, SP_CABASA, o + k + 2u, 40);
+        }
+        /* the vinyl bed */
+        note1(SO_VINYL, o, 80, 16u * STEP_LEN_UNIT, 60);
+        /* the upright: root, fifth or octave, root, a step into the next bar */
+        note1(SO_BASS, o, 104, 6u * STEP_LEN_UNIT, bs[0]);
+        note1(SO_BASS, o + 7u, 86, 2u * STEP_LEN_UNIT, bs[1]);
+        note1(SO_BASS, o + 10u, 96, 3u * STEP_LEN_UNIT, bs[2]);
+        note1(SO_BASS, o + 14u, 84, 2u * STEP_LEN_UNIT, bs[3]);
+        /* the chords: keys in the verse and the hook, the organ under the verse and alone in the break */
+        if (v != 2u) {
+            chord(SO_KEYS, o, 82, 6, SO_V[v][b]);
+            lock(SO_KEYS, 0, o, PG_FILTER, "CUTOFF", 96 + (int32_t)b * 4);
+            chord(SO_KEYS, o + 10u, 64, 4, SO_V[v][b]);
+            lock(SO_KEYS, 0, o + 10u, PG_FILTER, "CUTOFF", 84);
+        }
+        if (v == 0u) {
+            chord(SO_ORGAN, o, 56, 16, SO_V[v][b]);
+        } else if (v == 2u) {
+            static const uint8_t OS[] = {2, 6, 10};
+            for (k = 0; k < sizeof OS; k++)
+                chord(SO_ORGAN, o + OS[k], 74, 2, SO_V[v][b]);
+        }
+        if (v == 1u) {                /* the hook's choir, strings an octave up, brass stabs, the sub */
+            uint8_t up[4];
+            for (k = 0; k < 3u; k++)
+                up[k] = (uint8_t)(SO_OOH[b][k] + 12u);
+            up[3] = 0;
+            chord(SO_CHOIR, o, 58, 16, SO_OOH[b]);
+            chord(SO_STR, o, 60, 16, up);
+            lock(SO_STR, 0, o, PG_FILTER, "CUTOFF", 80 + (int32_t)b * 8);
+            chord(SO_BRASS, o + 6u, 96, 1, SO_OOH[b])->flags |= SF_ACCENT;
+            chord(SO_BRASS, o + 14u, 90, 2, SO_OOH[(b + 1u) % 4u]);
+            lock(SO_BRASS, 0, o + 14u, PG_ENGINE, "BRIGHT", 45);
+            note1(SO_SUB, o, 100, 8u * STEP_LEN_UNIT, bs[0]);
+        } else if (v == 0u && last) { /* the verse's last bar: a string swell into the hook */
+            static const uint8_t SW[4] = {74, 77, 80, 0};
+            chord(SO_STR, o, 64, 16, SW);
+        }
+    }
+    if (v == 0u) {
+        line(SO_FLUTE, FLUTE_V, 74, 0);
+        for (k = 0; FLUTE_V[k].len; k++)
+            if (k % 4u == 1u)
+                lock(SO_FLUTE, 0, FLUTE_V[k].step, PG_MIX, "SEND A", 55);
+    } else if (v == 1u) {
+        line(SO_VIBES, VIBES_H, 64, 0);
+    } else {
+        line(SO_VIBES, VIBES_BR, 76, 0);
+        for (k = 0; VIBES_BR[k].len; k++)
+            lock(SO_VIBES, 0, VIBES_BR[k].step, PG_MIX, "PAN", k & 1u ? 20 : -20);
+    }
+}
+
+static void build_soul(void)
+{
+    static const uint8_t KIT[GROOVE_KIT_SOUNDS] = {DRUM_KICK, DRUM_SNARE, DRUM_CHAT, DRUM_OHAT, DRUM_RIM, DRUM_SHAKER,
+                                                    DRUM_TAMB, DRUM_CLAP, DRUM_SNAP, DRUM_LTOM, DRUM_HTOM};
+    static const uint8_t PERC[GROOVE_KIT_SOUNDS] = {DRUM_CONGA, DRUM_BONGO, DRUM_COWBELL, DRUM_CABASA, DRUM_CLAVE,
+                                                     DRUM_GUIRO, DRUM_WOODBLOCK, DRUM_TIMBALE, DRUM_TRIANGLE,
+                                                     DRUM_MTOM, DRUM_TAMB};
+    static const uint8_t LEN[3] = {64, 64, 32};
+    project_t *P = C->prj;
+    uint32_t i;
+    P->bpm = 92;
+    song_trim = SOUL_TRIM;
+    P->swing = 56;
+    P->scale = SCALE_MAJOR, P->root = 3;
+    P->lofi.rate = LR_44;
+    engine(SO_FLUTE, ENG_FLUTE);
+    engine(SO_CHOIR, ENG_CHOIR);
+    engine(SO_PERC, ENG_KIT);
+    engine(SO_SUB, ENG_SUB);
+    kit_size_11(SO_KIT, KIT);
+    kit_size_11(SO_PERC, PERC);
+    kset(SO_KIT, SK_KICK, PG_DRUM, "DECAY", 70);
+    kset(SO_KIT, SK_SNARE, PG_KIT, "SEND B", 30);
+    kset(SO_KIT, SK_CHAT, PG_KIT, "LEVEL", 70);
+    kset(SO_KIT, SK_CHAT, PG_KIT, "PAN", 14);
+    kset(SO_KIT, SK_OHAT, PG_KIT, "LEVEL", 64);
+    kset(SO_KIT, SK_SHAKER, PG_KIT, "LEVEL", 56);
+    kset(SO_KIT, SK_SHAKER, PG_KIT, "PAN", -16);
+    kset(SO_KIT, SK_TAMB, PG_KIT, "LEVEL", 58);
+    kset(SO_KIT, SK_TAMB, PG_KIT, "PAN", 18);
+    kset(SO_KIT, SK_RIM, PG_KIT, "SEND A", 30);
+    kset(SO_PERC, SP_COWBELL, PG_KIT, "LEVEL", 54);
+    kset(SO_PERC, SP_CABASA, PG_KIT, "PAN", 24);
+    set(SO_BASS, PG_ENGINE, "STYLE", 0);      /* the upright-ish finger bass: dark, a long pluck */
+    set(SO_BASS, PG_ENGINE, "BRIGHT", 25);
+    set(SO_BASS, PG_ENGINE, "PLUCK", 50);
+    set(SO_BASS, PG_ENGINE, "PICKUP", 15);
+    set(SO_SUB, PG_ENGINE, "MODE", 0);
+    set(SO_SUB, PG_ENGINE, "CLICK", 0);
+    set(SO_KEYS, PG_ENGINE, "MODEL", 0);
+    set(SO_KEYS, PG_ENGINE, "TREM", 20);
+    set(SO_FLUTE, PG_ENGINE, "VIB", 35);
+    set(SO_FLUTE, PG_ENGINE, "BREATH", 35);
+    set(SO_CHOIR, PG_ENGINE, "VOWEL", 85);    /* "oo" */
+    set(SO_CHOIR, PG_AENV, "ATK", 60);
+    set(SO_CHOIR, PG_AENV, "REL", 70);
+    set(SO_STR, PG_ENGINE, "MODE", 0);        /* bowed */
+    set(SO_STR, PG_AENV, "ATK", 80);          /* swells */
+    set(SO_STR, PG_AENV, "REL", 80);
+    set(SO_BRASS, PG_ENGINE, "INSTR", 0);     /* trumpets */
+    set(SO_BRASS, PG_ENGINE, "ENSEM", 70);
+    set(SO_ORGAN, PG_ENGINE, "VIB", 4);       /* C1 */
+    set(SO_VIBES, PG_ENGINE, "MODEL", 1);
+    set(SO_VIBES, PG_ENGINE, "TREM", 40);
+    set(SO_VINYL, PG_ENGINE, "MODEL", TX_VINYL);
+    smix(SO_KIT, 104, 0, 0, 6);
+    smix(SO_BASS, 88, 0, 0, 0);
+    smix(SO_KEYS, 68, -14, 0, 28);
+    smix(SO_FLUTE, 58, 16, 28, 40);
+    smix(SO_CHOIR, 36, -8, 0, 50);
+    smix(SO_STR, 44, 12, 0, 44);
+    smix(SO_BRASS, 48, -18, 0, 30);
+    smix(SO_PERC, 64, 0, 0, 16);
+    smix(SO_ORGAN, 42, 6, 0, 24);
+    smix(SO_VIBES, 56, 14, 26, 34);
+    smix(SO_VINYL, 34, 0, 0, 0);
+    smix(SO_SUB, 34, 0, 0, 0);
+    /* inserts: CHORUS on the keys, TAPE on the strings, EQ3 on the brass, COMP on the kit, a light TAPE on the
+     * master; the master's own COMP as the glue */
+    insert(SO_KEYS, 0, FX_CHORUS);
+    set(SO_KEYS, PG_INS1, "MIX", 40);
+    insert(SO_STR, 0, FX_TAPE);
+    insert(SO_BRASS, 0, FX_EQ3);
+    set(SO_BRASS, PG_INS1, "LOW", -6);
+    set(SO_BRASS, PG_INS1, "MID", 3);
+    set(SO_BRASS, PG_INS1, "HIGH", -3);
+    insert(SO_KIT, 0, FX_COMP);
+    set(SO_KIT, PG_INS1, "THRESH", -20);
+    set(SO_KIT, PG_INS1, "RATIO", 3);
+    project_set_insert(P, GROOVE_TRACKS, 0, FX_TAPE);
+    mset(0, "MIX", 30);
+    P->fx.mst[MST_THRESH] = -12, P->fx.mst[MST_RATIO] = 2;
+    P->fx.rev[REV_TYPE] = REV_PLATE, P->fx.rev[REV_DECAY] = 50;
+    P->fx.dly[DLY_TIME] = DLY_1_4D, P->fx.dly[DLY_FDBK] = 30;
+    for (i = 0; i < 3u; i++) {
+        pick(i);
+        all_lens(LEN[i]);
+        soul_pattern(i, LEN[i]);
+        dense_humanize(i == 2u ? 70u : 110u);
+    }
+    pick(0);
+}
+
 /* ========================================================================================== the API === */
 int lt_build(core_t *c, uint32_t which)
 {
@@ -823,8 +1546,17 @@ int lt_build(core_t *c, uint32_t which)
     case LT_64_PATTERNS:
         build_64_patterns();
         break;
-    default:
+    case LT_SEQ_TORTURE:
         build_seq_torture();
+        break;
+    case LT_LOFI:
+        build_lofi();
+        break;
+    case LT_TRAP:
+        build_trap();
+        break;
+    default:
+        build_soul();
         break;
     }
     pick(0);
