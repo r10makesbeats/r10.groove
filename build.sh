@@ -4,6 +4,7 @@
 #   ./build.sh                 the firmware: app/build/r10.groove.fwsc (JieLi toolchain, in Docker on macOS)
 #   ./build.sh --host          the host simulator: app/build/host/r10.groove_host, and the export's renderer
 #                              app/build/host/r10.groove_render (tools/render.c: the firmware's modules on the computer)
+#                              and the load-test projects' app/build/host/r10.groove_mkload (tools/mkload.c)
 #   ./build.sh --web           the browser emulator: app/build/emu/
 #   ./build.sh --release X.Y   a release package
 set -eu
@@ -18,6 +19,9 @@ if [ "${1:-}" = "--host" ]; then
     srcs=$(find app/src -name '*.c' ! -path 'app/src/ui/*' | sort)
     ${CC:-cc} -std=c99 -O2 -ffp-contract=off -Wall -Wextra -Iapp/src -Ifm1-base/include \
         -o app/build/host/r10.groove_render tools/render.c $srcs -lm
+    # the load-test projects' generator and checker (tools/make_loadtests.sh, docs/FIRST-PLAY.md § Export and backup)
+    ${CC:-cc} -std=c99 -O2 -ffp-contract=off -Wall -Wextra -Iapp/src -Ifm1-base/include -Itools \
+        -o app/build/host/r10.groove_mkload tools/mkload.c tools/loadtests.c $srcs -lm
     exit
 fi
 exec "$PY" fm1-base/tools/build.py app "$@"

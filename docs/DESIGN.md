@@ -1821,6 +1821,14 @@ stems and MIDI with the firmware's own code.
   41 / 45 / 48; every sound of a SIZE 22 kit, a WAV each too), the other tracks on channel N for track N, tracks 10-12
   one up (11-13: channel 10 is the drums'). A pattern's folder is P01 .. P64 (the README names each as on the FM-1:
   A1 .. D16); `--patterns` takes 1-64.
+- **Load-test projects** (2026-12-01, 0.2.3): `tools/loadtests.c` builds four projects (CPU MAX, DENSE BEAT,
+  64 PATTERNS, SEQ TORTURE: docs/FIRST-PLAY.md § Export and backup) through the core's own calls (project_defaults,
+  core_set_engine, core_set_insert, core_step_toggle, core_lock_set, core_sfx_put, core_pick_pattern / core_commit),
+  so their `.r10g` bytes are what a save writes; `tools/mkload.c` (`app/build/host/r10.groove_mkload`) writes them
+  and `--check`s any backup: projfile_read, the round trip, then each pattern played from a fresh load with the
+  second core's split as on the device (its job run on the first: the estimate per core is the device's split) at the
+  governor's ratio 1, the peak, the voices shed and the blocks over a core. `tests/unit/test_loadtests.c` loads each
+  back.
 
 ## Branding
 

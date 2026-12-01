@@ -280,6 +280,26 @@ firmware's own code, so it sounds like the FM-1 (one difference: the FM-1's MAST
 The remote page (`tools/remote_web.sh`) has **BACKUP** (downloads the `.r10g`) and **RESTORE** (pick a file and a
 slot) too; the stems come from the command line.
 
+**Load-test projects** (0.2.3): `tools/make_loadtests.sh [OUTDIR] [--render]` builds four backups on the Mac, with the
+firmware's own code (`tools/loadtests.c`), into `~/Music/r10.groove exports/load-tests/` by default; restore one into
+a slot to stress the FM-1 (projects keep no names on the FM-1: the file name says which):
+
+- `cpu-max.r10g`: all 12 tracks on internal engines (a 22-sound kit, BASS, SUB, KEYS, ORGAN, MALLETS, VA, FM2,
+  WAVETABLE with unison, STRINGS, CHOIR, BRASS), 4-note chords held over each other, two inserts a track, both sends
+  up, the master's slots, EQ, COMP and LIMITER busy, 44 kHz, 95 BPM: far over a core on purpose, to watch the
+  governor shed voices and the XR count.
+- `dense-beat.r10g`: a busy boom-bap / trap beat in C minor (90 BPM, swing 58): hat ratchets, ghost snares,
+  conditions, a sub-bass line with PITCH locks, min9 keys with arp steps, a pad, a filtered lead, bells, eight step-FX
+  punch-ins, 4 patterns of 32 and 64 steps with 180-300 locks each. A listening test too.
+- `64-patterns.r10g`: all 64 patterns filled (lengths 8-64, sparse to busy, locks), the bank 2 bytes short of full:
+  switch patterns while playing; any edit that grows a pattern says MEMORY FULL.
+- `seq-torture.r10g`: polymeter (5 to 64 steps), ratchets of 8 with ramps, x8 step arps, micro-timing at both ends,
+  every condition, 4-note chords, live arps set, a 1/32 kit at 170 BPM, MIDI notes on channel 12.
+
+The script also checks each one as the FM-1 loads it (a save right after writes the same bytes) and prints each
+pattern's peak and the governor's CPU estimate per core (`app/build/host/r10.groove_mkload --check FILE` does it for
+any backup); `--render` writes each pattern's `master.wav` (2 loops) under `renders/`.
+
 ## More engines
 
 **Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's TRACK bank, K3 ENGINE). A grouped

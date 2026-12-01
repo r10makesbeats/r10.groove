@@ -25,9 +25,11 @@ if [ "$what" = all ] || [ "$what" = unit ]; then
     # the modules the unit tests cover: every pure-C file in app/src but the UI (which needs the platform's gfx).
     # -Wdouble-promotion -Wfloat-conversion: the device has no double FPU (and links no soft-double), so the modules
     # stay float-only (test_theme.c alone turns them off for its own host-only double maths)
+    # (and tools/loadtests.c, the load-test projects' builder: host only, but held to the same flags)
     srcs=$(find app/src -name '*.c' ! -path 'app/src/ui/*' | sort)
     if $CC -std=c99 -O2 -ffp-contract=off -Wall -Wextra -Werror -Wdouble-promotion -Wfloat-conversion \
-            -Iapp/src -Ifm1-base/include -o "$OUT/unit" $srcs tests/unit/*.c -lm > "$OUT/unit_build.log" 2>&1; then
+            -Iapp/src -Ifm1-base/include -Itools -o "$OUT/unit" $srcs tools/loadtests.c tests/unit/*.c -lm \
+            > "$OUT/unit_build.log" 2>&1; then
         "$OUT/unit" || FAIL=1
     else
         echo "  FAIL the unit tests did not build:"; sed 's/^/       /' "$OUT/unit_build.log"; FAIL=1

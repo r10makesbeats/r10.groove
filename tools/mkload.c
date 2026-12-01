@@ -1,0 +1,249 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* r10.groove_mkload: the load-test projects (tools/loadtests.h; docs/FIRST-PLAY.md § Export and backup) as .r10g
+ * backups, built by the firmware's own model calls on the computer, and a check of any .r10g as the FM-1 would play
+ * it. Host only: built by ./build.sh --host into app/build/host/r10.groove_mkload; tools/make_loadtests.sh drives it.
+ *
+ *   r10.groove_mkload OUTDIR                   cpu-max.r10g, dense-beat.r10g, 64-patterns.r10g, seq-torture.r10g
+ *   r10.groove_mkload --check FILE [--loops N] load it (projfile_read + core_reload, as a LOAD does), check the round
+ *                                              trip (the bytes a save would write again, each pattern unpacked and
+ *                                              packed back the same), then play each pattern with a trig N loops (2)
+ *                                              and print its peak (dBFS) and the governor's CPU estimate: each core's
+ *                                              share as the FM-1 splits it (per mille of a core, average and worst
+ *                                              block), the voices it shed and the blocks it found over a core.
+ * The estimate is the voice / FX cost tables' (voice/cost_tables.h, calibrated on the device's bench) at the
+ * governor's ratio 1 (the device corrects it by what it measures: docs/DESIGN.md § CPU budget). */
+#define _POSIX_C_SOURCE 200809L
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include "groove.h"
+#include "core/core.h"
+#include "engines/bass.h"
+#include "engines/strings.h"
+#include "engines/brass.h"
+#include "engines/choir.h"
+#include "store/projfile.h"
+#include "loadtests.h"
+
+static project_t prj;
+static pattern_t pats[2], scratch;
+static uint32_t undo_buf[GROOVE_UNDO_BYTES / 4u], clip_buf[GROOVE_UNDO_BYTES / 4u];
+static core_t core;
+static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
+static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];
+static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
+static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
+static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
+static mix_bufs_t mixbuf;
+
+/* the second core as the FM-1 has it: on, but every job done here after the first core's share (a computer has the
+ * time), so the split and each core's estimate are the device's */
+static int cpu2_on(void) { return 1; }
+static int cpu2_run(void (*fn)(uint32_t), uint32_t arg)
+{
+    (void)fn, (void)arg;
+    return 0;
+}
+static int cpu2_wait(void) { return 0; }
+
+static void die(const char *a, const char *b)
+{
+    fprintf(stderr, "r10.groove_mkload: %s%s\n", a, b ? b : "");
+    exit(2);
+}
+
+static void machine_init(void)
+{
+    static const core_hooks_t HK = {0, 0, 0, cpu2_on, cpu2_run, cpu2_wait, 0};
+    core_register_params();
+    bass_attach(bass_mem, sizeof bass_mem);
+    strings_attach(strings_mem, sizeof strings_mem);
+    brass_attach(brass_mem, sizeof brass_mem);
+    choir_attach(choir_mem, sizeof choir_mem);
+    project_defaults(&prj);
+    core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
+    core_attach(&core, fx_mem, sizeof fx_mem, &mixbuf);
+}
+
+static uint32_t locks_total(const project_t *p, uint32_t *npat)
+{
+    uint32_t i, n = 0;
+    *npat = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t len;
+        const uint8_t *b = project_bank_get(p, i, &len);
+        if (len && !pattern_unpack(&scratch, b, len)) {
+            n += scratch.nlock;
+            (*npat)++;
+        }
+    }
+    return n;
+}
+
+static int write_all(const char *dir)
+{
+    uint32_t w;
+    char path[4096];
+    mkdir(dir, 0755);
+    for (w = 0; w < LT_COUNT; w++) {
+        FILE *f;
+        uint32_t n, np, nl;
+        if (lt_build(&core, w))
+            die("a project did not build: ", LT_NAMES[w]);
+        n = projfile_len(&prj);
+        if (projfile_check((const uint8_t *)&prj, n))
+            die("a project does not check: ", LT_NAMES[w]);
+        snprintf(path, sizeof path, "%s/%s.r10g", dir, LT_FILES[w]);
+        f = fopen(path, "wb");
+        if (!f || fwrite(&prj, 1, n, f) != n)
+            die("cannot write ", path);
+        fclose(f);
+        nl = locks_total(&prj, &np);
+        printf("%-12s %s  %u B, %u pattern%s, bank %u / %u B (%.1f %%), %u locks, %u BPM\n", LT_NAMES[w], path, n, np,
+               np == 1 ? "" : "s", project_bank_used(&prj), GROOVE_BANK_BYTES,
+               100.0 * project_bank_used(&prj) / GROOVE_BANK_BYTES, nl, prj.bpm);
+    }
+    return 0;
+}
+
+static uint8_t *read_file(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    uint8_t *b;
+    long len;
+    if (!f)
+        die("cannot read ", path);
+    fseek(f, 0, SEEK_END);
+    len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    b = malloc((size_t)len + 1u);
+    if (!b || fread(b, 1, (size_t)len, f) != (size_t)len)
+        die("cannot read ", path);
+    fclose(f);
+    *n = (size_t)len;
+    return b;
+}
+
+static double db(double v) { return v > 0.0 ? 20.0 * log10(v) : -200.0; }
+
+static int check(const char *file, uint32_t loops)
+{
+    static uint8_t pk[GROOVE_UNDO_BYTES];
+    size_t blen;
+    uint8_t *blob = read_file(file, &blen);
+    uint32_t i, np = 0, bad = 0, all;
+    double worst_peak = 0.0, worst_avg[2] = {0, 0};
+    uint32_t worst_max[2] = {0, 0}, sheds = 0, over = 0, worst_pat = 0;
+    int r = projfile_read(&prj, blob, (uint32_t)blen);
+    if (r)
+        die(r == -3 ? "out of range (the FM-1 would load the factory project): " : "not this build's project: ", file);
+    /* the round trip: a save right after the load writes the same bytes */
+    if (projfile_len(&prj) != blen || memcmp(&prj, blob, blen)) {
+        printf("FAIL %s: a save after the load would write other bytes (clamped values?)\n", file);
+        bad++;
+    }
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t len;
+        const uint8_t *b = project_bank_get(&prj, i, &len);
+        int n;
+        if (!len)
+            continue;
+        if (pattern_unpack(&scratch, b, len)) {
+            printf("FAIL pattern %u does not unpack\n", i + 1u);
+            bad++;
+            continue;
+        }
+        n = pattern_pack(&scratch, pk, sizeof pk);
+        if (n != (int)len || memcmp(pk, b, len)) {
+            printf("FAIL pattern %u packs back to other bytes\n", i + 1u);
+            bad++;
+        }
+    }
+    printf("%s: %zu B, bank %u / %u B (%.1f %%), %u BPM, round trip %s\n", file, blen, project_bank_used(&prj),
+           GROOVE_BANK_BYTES, 100.0 * project_bank_used(&prj) / GROOVE_BANK_BYTES, prj.bpm, bad ? "FAILED" : "ok");
+    locks_total(&prj, &all);
+    /* play each pattern from a fresh machine (a LOAD with it playing) */
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml;
+        const uint8_t *b = project_bank_get(&prj, i, &len);
+        double sum[2] = {0, 0}, peak = 0.0, spp;
+        float l[GROOVE_BLOCK], rr[GROOVE_BLOCK];
+        char nm[4];
+        if (!len || pattern_unpack(&scratch, b, len))
+            continue;
+        ml = pattern_master_len(&scratch);
+        prj.pattern = (uint8_t)i;
+        core_reload(&core);
+        gov_init(&core.gov);
+        core_play(&core);
+        spp = (double)GROOVE_SR * 15.0 / prj.bpm;
+        blocks = (uint32_t)((double)ml * loops * spp / GROOVE_BLOCK) + 1u;
+        shed0 = core.vp.sheds;
+        for (k = 0; k < blocks; k++) {
+            uint32_t j, c;
+            core_render(&core, l, rr, GROOVE_BLOCK);
+            core_poll(&core);
+            for (j = 0; j < GROOVE_BLOCK; j++) {
+                double a = fabs((double)l[j]), bb = fabs((double)rr[j]);
+                peak = a > peak ? a : peak;
+                peak = bb > peak ? bb : peak;
+            }
+            for (c = 0; c < 2u; c++) {
+                sum[c] += core.mix.core_pm[c];
+                if (core.mix.core_pm[c] > mx[c])
+                    mx[c] = core.mix.core_pm[c];
+            }
+            nover += core.mix.over;
+        }
+        np++;
+        project_pattern_name(i, nm);
+        if (all <= 4u)
+            printf("  %-3s %2u steps, %3u locks: peak %6.1f dBFS, core 1 %5.1f %% avg %5.1f %% max, core 2 %5.1f %% avg %5.1f %% "
+                   "max, %u shed, %u blocks over\n",
+                   nm, ml, scratch.nlock, db(peak), sum[0] / blocks / 10.0, mx[0] / 10.0, sum[1] / blocks / 10.0, mx[1] / 10.0,
+                   core.vp.sheds - shed0, nover);
+        sheds += core.vp.sheds - shed0;
+        over += nover;
+        if (peak > worst_peak)
+            worst_peak = peak;
+        for (k = 0; k < 2u; k++) {
+            if (sum[k] / blocks > worst_avg[k]) {
+                worst_avg[k] = sum[k] / blocks;
+                if (!k)
+                    worst_pat = i;
+            }
+            if (mx[k] > worst_max[k])
+                worst_max[k] = mx[k];
+        }
+    }
+    {
+        char nm[4];
+        project_pattern_name(worst_pat, nm);
+        printf("  all %u pattern%s: peak %.1f dBFS%s, worst avg core 1 %.1f %% (%s) core 2 %.1f %%, worst block "
+               "%.1f / %.1f %%, %u voices shed, %u blocks over\n",
+               np, np == 1 ? "" : "s", db(worst_peak), worst_peak > 1.0 ? " (CLIPS)" : "", worst_avg[0] / 10.0, nm,
+               worst_avg[1] / 10.0, worst_max[0] / 10.0, worst_max[1] / 10.0, sheds, over);
+    }
+    free(blob);
+    return bad ? 1 : 0;
+}
+
+int main(int argc, char **argv)
+{
+    machine_init();
+    if (argc >= 3 && !strcmp(argv[1], "--check")) {
+        uint32_t loops = 2;
+        if (argc >= 5 && !strcmp(argv[3], "--loops"))
+            loops = (uint32_t)atoi(argv[4]);
+        return check(argv[2], loops ? loops : 1u);
+    }
+    if (argc != 2 || argv[1][0] == '-') {
+        fputs("usage: r10.groove_mkload OUTDIR\n       r10.groove_mkload --check FILE.r10g [--loops N]\n", stderr);
+        return 2;
+    }
+    return write_all(argv[1]);
+}
