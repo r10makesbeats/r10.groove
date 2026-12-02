@@ -1,9 +1,18 @@
-# Flashing r10.groove 0.2.16 (macOS)
+# Flashing r10.groove 0.2.17 (macOS)
 
-The package is `dist/r10.groove-0.2.16.fwsc` (772,455 bytes; SHA-256
-`4d7733531cc06b335e5d6155ea92c27cc247e3fdd4090a8dd01b40f24e7c05bf`). Build it again with
-`./build.sh --release 0.2.16` and copy `app/build/r10.groove-0.2.16.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000216` after the install.
+The package is `dist/r10.groove-0.2.17.fwsc` (772,455 bytes; SHA-256
+`3438e948ecbbaf02501b45a298b831dfef7aa54eff59819f7b5ef4de16cf2918`). Build it again with
+`./build.sh --release 0.2.17` and copy `app/build/r10.groove-0.2.17.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000217` after the install.
+
+0.2.17 puts a picture of the instrument on the SEL page (docs/FIRST-PLAY.md; docs/DESIGN.md § UI, The sound
+pictures) for BASS, STRINGS in each of its seven modes, CHOIR, ORGAN, WAVETABLE and the KIT; the other engines keep
+their banks and keyboard for now. The picture moves with what is really sounding: a string blurs as wide as its
+note's level, the bow travels while a note is held, mouths open as far as the choir is singing, a drum's head
+lights with each hit and a dot runs down its decay curve. The knobs change it: where the string is plucked, where
+the pickup sits, how far each drawbar is out. The KIT page's pads are one row now and the list of names is gone
+(the selected sound's name is in the title). No control moved and nothing sounds different. Projects, kits and
+settings carry over.
 
 0.2.16 is the screen's new finish and its motion (docs/FIRST-PLAY.md § The colours; docs/DESIGN.md § UI). No
 control moved and nothing sounds different. Every page has a colour (the line under the header, the chip behind

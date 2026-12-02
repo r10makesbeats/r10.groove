@@ -696,8 +696,19 @@ static int32_t grv_pval(uint32_t id)
 }
 
 static uint32_t grv_fx_at;                      /* when FX went down (0: up) */
-static int8_t grv_lfo_scope[54];                /* the LFO page's random shapes: the last output per 4 px */
-static uint8_t grv_scope_of = 0xFF;             /* track * 4 + LFO it holds */
+/* what the page on the screen remembers from frame to frame (one page at a time: they share the bytes) */
+static union {
+    int8_t scope[54];                 /* LFO: a random shape's last output per 4 px */
+    struct {                          /* SOUND, KIT: the picture's (grv_view_pic) */
+        uint32_t stamp;               /* the newest voice seen (its age stamp) .. */
+        uint16_t at, bow;             /* .. when (ms, 16 bits); the bow's place along itself, 0..65535 */
+        uint8_t alt, up, hand, peak;  /* turned over a note; the bow's direction; the note whose level rose last;
+                                       * the selected kit sound's peak since its hit (lv's units) */
+        uint8_t lv[GROOVE_VOICES];    /* each voice's level now: 0 off, 1..255 over 64 dB, up at once, down 60 dB a
+                                       * second (the voice's last sample out, read a frame: its envelope) */
+    } pic;
+} grv_page;
+static uint16_t grv_page_of = 0xFFFF; /* whose they are: track * 4 + LFO; 0x8000 | track << 8 | lane + 1: a picture's */
 
 /* the voices the screen follows: the track's notes sounding, its kit sounds sounding (sec: the section's 11, a SIZE
  * 22 kit's B from 1), the newest voice */
@@ -753,7 +764,7 @@ static void grv_view_met(screen_view_t *v, uint32_t dt)
     grv_anim.acc = (uint8_t)(grv_anim.acc % 7u);
     for (i = 0; i < GROOVE_TRACKS; i++) {
         float lv = core.mix.trk_lvl[i];
-        int32_t q = lv > 0.003f ? 176 + (int32_t)(22.08f * fm_log2f(lv)) : 0, pk = grv_anim.pkq[i];
+        int32_t q = lv > 0.003f ? 176 + (int32_t)(22.08f * grv_log2f(lv)) : 0, pk = grv_anim.pkq[i];
         q = q < 0 ? 0 : q > 176 ? 176 : q;
         if (q >= pk) {
             pk = q;
@@ -772,9 +783,95 @@ static void grv_view_met(screen_view_t *v, uint32_t dt)
     }
 }
 
+static void grv_page_own(uint32_t who)   /* the page's memory: cleared when another page takes it */
+{
+    uint32_t i;
+    if (grv_page_of == who)
+        return;
+    for (i = 0; i < sizeof grv_page; i++)
+        ((uint8_t *)&grv_page)[i] = 0;
+    grv_page_of = (uint16_t)who;
+    grv_page.pic.bow = 19660;         /* (a picture's bow starts 0.3 along) */
+}
+
+/* What a SOUND page's picture moves with (ui/pics.c scr_pic_t), from the render's voices of track t (lane >= 0: a
+ * kit's selected sound only). A voice's level is read off its own output: the last sample it put out (vc_voice_t.ol,
+ * orr: the render's, read as they are), held up at once and let fall 60 dB a second, so a few frames' samples give
+ * its envelope whatever the engine's own decay does. dt: ms since the last frame */
+#define PIC_REF 2.0f                  /* full level: a voice peaking at 0.25 of full scale (2^-2) or more */
+static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt)
+{
+    scr_pic_t *pc = &v->live.u.pic;
+    uint32_t i, k, last = 0xFFFFFFFFu, eng = prj.trk[t].engine, now = plat_ms();
+    int32_t fall = (int32_t)(dt > 200u ? 200u : dt) / 4;
+    grv_page_own(0x8000u | t << 8 | (uint32_t)(lane + 1));
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        const vc_voice_t *vc = &core.vp.v[i];
+        int32_t was = grv_page.pic.lv[i], u = 0;
+        if (vc->on && vc->track == t && !vc->choke && (lane < 0 || (int32_t)vc->lane == lane)) {
+            float x = fm_maxf(fm_fabsf(vc->ol), fm_fabsf(vc->orr));
+            u = x > 1e-5f ? 255 + (int32_t)(24.08f * (grv_log2f(x) + PIC_REF)) : 1;
+            u = u > 255 ? 255 : u < 1 ? 1 : u;
+            if (u > was + 12)         /* its level rose 3 dB in a frame: a string just plucked (the hand goes there) */
+                grv_page.pic.hand = vc->note;
+            if (u < was - fall)
+                u = was - fall;
+        }
+        grv_page.pic.lv[i] = (uint8_t)u;
+    }
+    for (k = 0; k < PIC_VOICES; k++) {  /* the newest six, newest first */
+        uint32_t best = GROOVE_VOICES;
+        int32_t q;
+        for (i = 0; i < GROOVE_VOICES; i++)
+            if (grv_page.pic.lv[i] && core.vp.v[i].age < last && (best == GROOVE_VOICES
+                                                                  || core.vp.v[i].age > core.vp.v[best].age))
+                best = i;
+        if (best == GROOVE_VOICES)
+            break;
+        last = core.vp.v[best].age;
+        q = ((int32_t)grv_page.pic.lv[best] - 111) / 9;
+        pc->note[k] = core.vp.v[best].note;
+        pc->lvl[k] = (uint8_t)((q < 0 ? 0 : q > 15 ? 15 : q) | (core.vp.v[best].gate ? PIC_HELD : 0u));
+        if (!k) {
+            if (last != grv_page.pic.stamp) {   /* a new note: fingers take turns, the bow turns, a hit's clock starts */
+                grv_page.pic.stamp = last;
+                grv_page.pic.at = (uint16_t)now;
+                grv_page.pic.alt ^= 1u;
+                grv_page.pic.up ^= 1u;
+                grv_page.pic.peak = 0;
+            }
+            if (grv_page.pic.lv[best] > grv_page.pic.peak)
+                grv_page.pic.peak = grv_page.pic.lv[best];
+            if (lane >= 0) {          /* a drum: its level against this hit's own peak (2.4 dB a step) */
+                q = 15 - ((int32_t)grv_page.pic.peak - (int32_t)grv_page.pic.lv[best]) / 10;
+                pc->lvl[0] = (uint8_t)(q < 0 ? 0 : q);
+            }
+        }
+    }
+    pc->n = (uint8_t)k;
+    pc->alt = grv_page.pic.alt;
+    k = (uint16_t)(now - grv_page.pic.at);
+    pc->hit = pc->n && k < 100u;
+    if (lane >= 0) {                  /* the hit's age on the curves' axis (1.5 s) */
+        pc->x = (uint8_t)(!pc->n ? 0u : k > 1500u ? 75u : k / 20u);
+    } else if (eng == ENG_STRINGS) {
+        if (pc->n && (pc->lvl[0] & PIC_HELD)) {  /* the bow travels while the newest note is held, faster the louder */
+            int32_t b = (int32_t)grv_page.pic.bow + (grv_page.pic.up ? 1 : -1) * (int32_t)((pc->lvl[0] & 15u) * dt * 2u);
+            if (b > 55705 || b < 9830)
+                grv_page.pic.up ^= 1u;
+            grv_page.pic.bow = (uint16_t)(b > 55705 ? 55705 : b < 9830 ? 9830 : b);
+        }
+        pc->x = (uint8_t)(grv_page.pic.bow >> 11 << 3);
+        pc->y = grv_page.pic.hand;
+    } else if (eng == ENG_WAVETABLE && pc->n) {   /* POS and WARP as the voice has them (locks and LFOs in) */
+        pc->x = (uint8_t)((int32_t)(vpool_value(&core.vp, t, t, PID_ENGINE + WT_POS) * 0.35f + 0.5f) * 255 / 35);
+        pc->y = (uint8_t)((int32_t)(vpool_value(&core.vp, t, t, PID_ENGINE + WT_WARP) * 0.16f + 0.5f) * 255 / 16);
+    }
+}
+
 static uint8_t grv_q8(float x) { return (uint8_t)(x <= 0.0f ? 0 : x >= 1.0f ? 255 : (int32_t)(x * 255.0f)); }
 
-static void grv_view_main(screen_view_t *v)
+static void grv_view_main(screen_view_t *v, uint32_t dt)
 {
     static const uint8_t KIND[PAGE_COUNT] = {GRV_MK_SOUND, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT,
                                              GRV_MK_ARP};
@@ -908,32 +1005,65 @@ static void grv_view_main(screen_view_t *v)
         if (kit) {
             const pattern_t *p = core_pat(&core);
             uint32_t sec = nav_section(&nav), l0 = project_track_lane(&prj, t, sec * GROOVE_KIT_SOUNDS);
+            param_sel_t ksel = project_sel(&prj, t, nav.sound[t]);
+            uint32_t sl = l0 + nav.sound[t] % GROOVE_KIT_SOUNDS;
+            int32_t md = project_lane_ks(&prj, sl)->p[KP_MODEL - PID_DRUM], pt = 0, hz = 0;
             m->kind = GRV_MK_KIT;
             m->u.kit.sel = (uint8_t)(nav.sound[t] % GROOVE_KIT_SOUNDS);
             m->u.kit.sec = (uint8_t)(project_lanes(&prj, t) > GROOVE_KIT_SOUNDS ? 'A' + sec : 0u);
-            for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {   /* (the section's: a section's lanes are in a row) */
-                int32_t md = project_lane_ks(&prj, l0 + i)->p[KP_MODEL - PID_DRUM];
-                copy8(m->u.kit.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+            copy8(m->u.kit.name, DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+            for (i = 0; i < GROOVE_KIT_SOUNDS; i++)   /* (the section's: a section's lanes are in a row) */
                 for (k = 0; k < GROOVE_PAGE_STEPS; k++)
                     if (pattern_step_c(p, l0 + i, nav.steppage * GROOVE_PAGE_STEPS + k)->flags & SF_TRIG) {
                         m->u.kit.trigs |= (uint16_t)(1u << i);
                         break;
                     }
+            m->u.kit.tune = 128;
+            for (i = 0; i < 8u; i++) {  /* the picture's curves: what the model's knobs of these names say */
+                const param_def_t *d = params_def(&ksel, PID_DRUM + i);
+                int32_t val = d ? grv_pval(PID_DRUM + i) : 0;
+                if (!d)
+                    continue;
+                if (grv_same(d->name, "TUNE")) {
+                    m->u.kit.tune = grv_q8(params_unit(d, val));
+                    hz = d->fmt == PF_HZ ? (int32_t)params_phys(d, val) : 0;
+                } else if (grv_same(d->name, "DECAY")) {
+                    m->u.kit.dec = (uint16_t)fm_minf(params_phys(d, val), 60000.0f);
+                } else if (grv_same(d->name, "PITCH") && d->fmt == PF_ST) {
+                    m->u.kit.pst = (int8_t)val;
+                } else if (grv_same(d->name, "PTIME")) {
+                    pt = (int32_t)params_phys(d, val);
+                }
             }
+            if (pt > 0 && hz > 0)       /* (a sweep: a pitch in Hz that a PTIME brings PITCH down to) */
+                m->u.kit.pt = (uint16_t)pt, m->u.kit.hz = (uint16_t)hz;
+            else
+                m->u.kit.pst = 0;
             for (i = 0; i < 4u; i++)
                 l->notes[i] = 0;
+            grv_view_pic(v, t, (int32_t)sl, dt);
         } else {
             param_sel_t sel = project_sel(&prj, t, 0);
             copy10(m->u.snd.eng, ENG[prj.trk[t].engine % ENG_COUNT]);
             for (i = 0; i < PRESET_NAME && nav.preset_name[t][i]; i++)
                 m->u.snd.preset[i] = nav.preset_name[t][i];
+            m->u.snd.engine = prj.trk[t].engine;
+            if (grv_pic(m)) {           /* its picture: the 16 values, the voices (no keyboard: no notes) */
+                for (i = 0; i < 16u; i++)
+                    m->u.snd.x.p[i] = (int16_t)(params_def(&sel, PID_ENGINE + i) ? grv_pval(PID_ENGINE + i) : 0);
+                for (i = 0; i < 4u; i++)
+                    l->notes[i] = 0;
+                l->hits = 0;
+                grv_view_pic(v, t, -1, dt);
+                break;
+            }
             for (i = 0; i < 16u; i++) {
                 const param_def_t *d = params_def(&sel, PID_ENGINE + i);
                 if (d)
-                    copy8(m->u.snd.names[i >> 2][i & 3u], d->name);
+                    copy8(m->u.snd.x.names[i >> 2][i & 3u], d->name);
             }
-            copy8(m->u.snd.names[NAV_SND_TUNE][0], CH_TRACK[CH_PITCH].name);   /* TUNE: every engine's */
-            copy8(m->u.snd.names[NAV_SND_TUNE][1], CH_TRACK[CH_FINE].name);
+            copy8(m->u.snd.x.names[NAV_SND_TUNE][0], CH_TRACK[CH_PITCH].name);   /* TUNE: every engine's */
+            copy8(m->u.snd.x.names[NAV_SND_TUNE][1], CH_TRACK[CH_FINE].name);
             m->u.snd.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
             l->hits = 0;
         }
@@ -976,14 +1106,10 @@ static void grv_view_main(screen_view_t *v)
         l->ph = grv_q8(lf->ph);
         l->out = (int8_t)(fm_clampf(lf->out, -1.0f, 1.0f) * 127.0f);
         if (m->u.lfo.random) {                  /* the real output, bucket by bucket over the cycle */
-            if (grv_scope_of != t * 4u + n) {
-                for (i = 0; i < 54u; i++)
-                    grv_lfo_scope[i] = 0;
-                grv_scope_of = (uint8_t)(t * 4u + n);
-            }
-            grv_lfo_scope[l->ph * 54u / 256u] = l->out;
+            grv_page_own(t * 4u + n);
+            grv_page.scope[l->ph * 54u / 256u] = l->out;
             for (i = 0; i < 54u; i++)
-                l->scope[i] = grv_lfo_scope[i];
+                l->u.scope[i] = grv_page.scope[i];
         }
         break;
     }
@@ -1124,7 +1250,7 @@ static void view(screen_view_t *v, uint32_t dt)
         }
         v->toast.warn = (uint8_t)grv_warning(ui.msg[0], ui.msg[1]);
     }
-    grv_view_main(v);
+    grv_view_main(v, dt);
     v->head.pc = v->knobs.pc = grv_pc(&v->main);
     grv_view_met(v, dt);
     /* steps */
@@ -1564,6 +1690,13 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         grv_draw(plat_ms(), 0, 1);
         return 0;
     }
+    if (!strcmp(cmd, "piano")) {      /* piano 1: a pictured melodic track's SOUND page draws the mockups' piano from
+                                       * its voices (ui/pics.c: host only until the engine exists) */
+        grv_piano = atoi(a);
+        grv_piano_win = -1;
+        ui.redraw_all = 1;
+        return 1;
+    }
     if (!strcmp(cmd, "redraw")) {     /* the next draw pushes every region whole (as APP_REDRAW): a shot before it
                                        * and one after must be the same picture, or a partial push missed pixels
                                        * (tests/host/ui_motion.txt's pairs, tools/golden.py) */
@@ -1818,6 +1951,20 @@ int app_expect(const char *what, int *got)
                 *got += (int)grv_px[i];
     }
 #endif
+    else if (!strcmp(what, "picn"))          /* a SOUND page's picture (ui/pics.c): the voices it shows .. */
+        *got = grv_scr.shown.live.u.pic.n;
+    else if (!strcmp(what, "piclvl"))        /* .. the newest one's level, 0..15 (a drum's: against its hit's peak) .. */
+        *got = grv_scr.shown.live.u.pic.lvl[0] & 15;
+    else if (!strcmp(what, "picnote"))       /* .. and its note */
+        *got = grv_scr.shown.live.u.pic.note[0];
+    else if (!strcmp(what, "picx"))          /* .. the picture's own byte (the bow's place, POS, a hit's age) */
+        *got = grv_scr.shown.live.u.pic.x;
+    else if (!strcmp(what, "picraw")) {      /* .. the loudest voice's level as read (1..255, 4 a dB) */
+        uint32_t i;
+        *got = 0;
+        for (i = 0; i < GROOVE_VOICES; i++)
+            *got = *got > grv_page.pic.lv[i] ? *got : grv_page.pic.lv[i];
+    }
     else if (!strcmp(what, "motion"))        /* the motion's level now (0 all, 1 half its paces, 2 none) */
         *got = grv_anim.lvl;
     else if (!strcmp(what, "wipe"))          /* a page change's strips still to come (0: the box is whole) */

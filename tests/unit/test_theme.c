@@ -97,6 +97,36 @@ void test_theme(void)
         {TH_TEXT, TH_ENV_FILL, 3.0, "its handles on the fill"},
         {TH_GLOW, TH_ENV_FILL, 3.0, "the live dot on the fill"},
         {TH_GLOW, TH_MENU_TOP, 3.0, "live dots (the envelopes' stage, the LFO's phase), the playhead's block"},
+        /* 0.2.17: the sound pictures (ui/pics.c). A body is a rim that reads on the box around a darker face that
+         * its strings, hands and fittings read on; the face alone (1.7:1, the electric's 2.0:1) never stands on
+         * the box. Not meaning: a robe's white collar, an eye's white on skin, a sound hole, a nose */
+        {TH_WOOD, TH_MENU_TOP, 3.0, "a wooden body's rim, a harp's frame, a brown drawbar cap"},
+        {TH_VOICE4, TH_MENU_TOP, 3.0, "the electric's rim"},
+        {TH_WOOD_LT, TH_MENU_TOP, 3.0, "a head, a bow's stick and tip"},
+        {TH_MUTED, TH_WOOD_DK, 3.0, "a string at rest on a wooden face"},
+        {TH_GLOW, TH_WOOD_DK, 3.0, "a sounding string's edge on a wooden face"},
+        {TH_MUTED, TH_TEAL_DK, 3.0, "a string at rest on the electric's face"},
+        {TH_GLOW, TH_TEAL_DK, 3.0, "a sounding string's edge on the electric's face"},
+        {TH_MUTED, 0x000000u, 3.0, "a string on the fingerboard, the board's edges"},
+        {TH_CAP, 0x000000u, 3.0, "frets on the fingerboard, a black drawbar cap's outline"},
+        {TH_WOOD_LT, TH_WOOD_DK, 3.0, "a bridge, a koto's ends on its face"},
+        {TH_SKIN1, TH_WOOD_DK, 3.0, "a hand, a stopping finger, a koto's bridges on a wooden face"},
+        {TH_SKIN1, TH_TEAL_DK, 3.0, "a hand on the electric's face"},
+        {TH_SKIN2, TH_WOOD_DK, 3.0, "the palm's edge on the strings (MUTE)"},
+        {TH_SKIN1, TH_MENU_TOP, 3.0, "a hand, a face on the box .."},
+        {TH_SKIN2, TH_MENU_TOP, 3.0, ".. the second skin .."},
+        {TH_SKIN3, TH_MENU_TOP, 3.0, ".. the third"},
+        {0x000000u, TH_SKIN1, 3.0, "a mouth, brows on a face .."},
+        {0x000000u, TH_SKIN2, 3.0, ".. on the second skin .."},
+        {0x000000u, TH_SKIN3, 3.0, ".. on the third"},
+        {TH_WHITE, 0x000000u, 3.0, "teeth in an open mouth"},
+        {TH_WHITE, TH_WOOD_DK, 3.0, "a pick"},
+        {TH_TEXT, TH_WOOD_DK, 3.0, "a bow's hair, a bridge, a handle over a body"},
+        {TH_TEXT, TH_HEAD, 3.0, "a drum's lugs and its lit head on the head at rest (inside the hoop: its edge)"},
+        {TH_MUTED, TH_MENU_TOP, 3.0, "a drawbar's shaft (its lighter stripes; the shade ones lie between)"},
+        {TH_LAMP_ON, TH_MENU_TOP, 3.0, "a harp's C strings"},
+        {TH_VOICE2, TH_MENU_TOP, 3.0, "a harp's F strings"},
+        {TH_VOICE3, TH_MENU_TOP, 3.0, "a singer's robe, a drum's pitch curve"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {
@@ -109,4 +139,9 @@ void test_theme(void)
     CHECK(lum(th_scale(TH_MENU_TOP, TH_DITHER_DARK)) <= lum(TH_MENU_TOP));
     CHECK(th_565(0xFFFFFFu) == 0xFFFFu && th_565(0) == 0);
     CHECK(TH_ENV_FILL == th_mix(TH_VOICE2, TH_MENU, 184u));   /* (the token is that mix, written out) */
+    CHECK(TH_WOOD == th_mix(TH_TAN, TH_MENU, 77u) && TH_WOOD_DK == th_mix(TH_TAN, TH_MENU, 159u));
+    CHECK(TH_WOOD_LT == th_mix(TH_TAN, TH_WHITE, 51u) && TH_TEAL_DK == th_mix(TH_VOICE4, TH_MENU, 141u));
+    CHECK(TH_SKIN1 == th_mix(TH_TAN, TH_WHITE, 115u) && TH_SKIN2 == th_mix(TH_TAN, TH_WHITE, 31u));
+    CHECK(TH_SKIN3 == th_mix(TH_TAN, 0u, 77u) && TH_HEAD == th_mix(TH_SHADE, TH_CAP, 128u));
+    CHECK(TH_565(TH_GLOW) == th_565(TH_GLOW) && TH_565(0xFFFFFFu) == 0xFFFFu);   /* (the constant form: screen.c GRV_C) */
 }

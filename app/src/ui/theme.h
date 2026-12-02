@@ -34,6 +34,20 @@
 #define TH_SKY 0x94B5DEu             /* .. ARP (each: a rule, a title chip with black text, dots, the knobs' bars) */
 #define TH_ENV_FILL 0x294650u        /* under the edited envelope: voice 2 -> menu by 184/256. Too dark to stand alone
                                       * (1.8:1 on the menu): the curve is always its edge */
+/* The sound pictures' inks (0.2.17; the brand kit's tan, white and shade, and mixes of them). An instrument's body
+ * is a rim in a colour that reads on the box (3:1) around a darker face that its strings read on (3:1): the face
+ * alone would not stand on the box. */
+#define TH_WHITE 0xF7F7F7u           /* eyes, teeth, a pick */
+#define TH_SHADE 0x3A4A5Au           /* a drawbar's shaft stripes (between lighter ones: never alone) */
+#define TH_WOOD 0x81663Cu            /* a wooden body's rim, a harp's frame: tan -> menu by 77/256 */
+#define TH_WOOD_DK 0x4A3D26u         /* .. its face: tan -> menu by 159/256 */
+#define TH_WOOD_LT 0xC2A172u         /* a head, a bow's stick, bridges: tan -> white by 51/256 */
+#define TH_TEAL_DK 0x265150u         /* the electric's face (its rim: voice 4): voice 4 -> menu by 141/256 */
+#define TH_SKIN1 0xD2BC9Cu           /* hands and faces: tan -> white by 115/256 .. */
+#define TH_SKIN2 0xBC9865u           /* .. by 31/256 (a hand's shaded edge too) .. */
+#define TH_SKIN3 0x7E6139u           /* .. tan -> black by 77/256 */
+#define TH_HEAD 0x515D69u            /* a drum's head at rest, inside its hoop: shade -> cap by 128/256 */
+#define TH_565(c) ((uint16_t)(((((c) >> 19) & 0x1Fu) << 11) | ((((c) >> 10) & 0x3Fu) << 5) | (((c) >> 3) & 0x1Fu)))
 #define TH_DITHER_DARK 232u          /* the 2 x 2 checker: every other pixel x 232/256 (black at 0.09) */
 #define TH_SHADOW 166u               /* the 4 px hard drop: x 166/256 (black at 0.35) */
 

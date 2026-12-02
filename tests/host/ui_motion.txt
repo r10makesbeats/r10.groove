@@ -426,6 +426,253 @@ tap ARP
 spin SELECT -1
 spin K4 -2
 wait 100
+# The SOUND pictures (0.2.17, ui/pics.c): only the tiles whose pixels changed are pushed (screen.c grv_pic_push).
+# STRINGS, track 6, in play mode: BOWED with two notes held (the bow travelling), let go (the ring falling); then
+# plucked chords on NYLON, HARP and KOTO as they ring out
+spin ALGO 3
+wait 100
+expect track 5
+expect engine 4
+tap SEL
+spin SELECT -9
+tap SEQ
+wait 1400
+key 7 down
+key 11 down
+wait 211
+shot bow0.png
+redraw
+shot bow0_full.png
+wait 211
+shot bow1.png
+redraw
+shot bow1_full.png
+wait 211
+shot bow2.png
+redraw
+shot bow2_full.png
+wait 97
+shot bow3.png
+redraw
+shot bow3_full.png
+wait 71
+shot bow4.png
+redraw
+shot bow4_full.png
+wait 211
+shot bow5.png
+redraw
+shot bow5_full.png
+key 7 up
+key 11 up
+wait 71
+shot bowoff0.png
+redraw
+shot bowoff0_full.png
+wait 53
+shot bowoff1.png
+redraw
+shot bowoff1_full.png
+wait 211
+shot bowoff2.png
+redraw
+shot bowoff2_full.png
+spin K1 2
+wait 1800
+expect pick 0
+key 7 down
+key 11 down
+key 14 down
+wait 113
+shot nylon0.png
+redraw
+shot nylon0_full.png
+wait 71
+shot nylon1.png
+redraw
+shot nylon1_full.png
+wait 53
+shot nylon2.png
+redraw
+shot nylon2_full.png
+key 7 up
+key 11 up
+key 14 up
+wait 37
+shot nylonoff0.png
+redraw
+shot nylonoff0_full.png
+wait 167
+shot nylonoff1.png
+redraw
+shot nylonoff1_full.png
+spin K1 3
+wait 1800
+expect pick 0
+key 2 down
+key 9 down
+key 16 down
+wait 211
+shot harp0.png
+redraw
+shot harp0_full.png
+wait 71
+shot harp1.png
+redraw
+shot harp1_full.png
+wait 37
+shot harp2.png
+redraw
+shot harp2_full.png
+key 2 up
+key 9 up
+key 16 up
+wait 53
+shot harpoff0.png
+redraw
+shot harpoff0_full.png
+wait 37
+shot harpoff1.png
+redraw
+shot harpoff1_full.png
+spin K1 1
+wait 1800
+expect pick 0
+key 4 down
+key 12 down
+wait 37
+shot koto0.png
+redraw
+shot koto0_full.png
+wait 97
+shot koto1.png
+redraw
+shot koto1_full.png
+wait 97
+shot koto2.png
+redraw
+shot koto2_full.png
+key 4 up
+key 12 up
+wait 37
+shot kotooff0.png
+redraw
+shot kotooff0_full.png
+wait 211
+shot kotooff1.png
+redraw
+shot kotooff1_full.png
+spin K1 -6
+wait 1800
+# the track as a WAVETABLE (GLO's TRACK bank: K3 browses the engines, GLO confirms), a CHOIR, an ORGAN: keys down,
+# then let go
+tap GLO
+spin SELECT 1
+spin K3 -1
+tap GLO
+wait 1620
+expect engine 14
+tap SEL
+wait 100
+key 7 down
+key 11 down
+key 14 down
+wait 139
+shot wave0.png
+redraw
+shot wave0_full.png
+wait 211
+shot wave1.png
+redraw
+shot wave1_full.png
+wait 97
+shot wave2.png
+redraw
+shot wave2_full.png
+key 7 up
+key 11 up
+key 14 up
+wait 97
+shot waveoff0.png
+redraw
+shot waveoff0_full.png
+wait 113
+shot waveoff1.png
+redraw
+shot waveoff1_full.png
+tap GLO
+spin K3 5
+tap GLO
+wait 1620
+expect engine 13
+tap SEL
+wait 100
+key 7 down
+key 11 down
+key 14 down
+wait 211
+shot choir0.png
+redraw
+shot choir0_full.png
+wait 37
+shot choir1.png
+redraw
+shot choir1_full.png
+wait 53
+shot choir2.png
+redraw
+shot choir2_full.png
+key 7 up
+key 11 up
+key 14 up
+wait 211
+shot choiroff0.png
+redraw
+shot choiroff0_full.png
+wait 113
+shot choiroff1.png
+redraw
+shot choiroff1_full.png
+tap GLO
+spin K3 -9
+tap GLO
+wait 1620
+expect engine 9
+tap SEL
+wait 100
+key 7 down
+key 11 down
+key 14 down
+wait 167
+shot organ0.png
+redraw
+shot organ0_full.png
+wait 53
+shot organ1.png
+redraw
+shot organ1_full.png
+wait 113
+shot organ2.png
+redraw
+shot organ2_full.png
+key 7 up
+key 11 up
+key 14 up
+wait 139
+shot organoff0.png
+redraw
+shot organoff0_full.png
+wait 97
+shot organoff1.png
+redraw
+shot organoff1_full.png
+tap GLO
+spin K3 5
+tap GLO
+wait 1620
+expect engine 4
+tap SEQ
+wait 100
 # stopped: no playhead, the meters fall to nothing (20 dB a second) and rest
 tap PLAY
 wait 200

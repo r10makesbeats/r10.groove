@@ -1,0 +1,713 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The SOUND page's pictures (0.2.17, docs/DESIGN.md § UI; the owner's mockups in docs/mockups/screens/lcd-sounds.js):
+ * the instrument the track plays, drawn from its knobs' values and from the notes sounding now. Part of screen.c
+ * (it includes this file after its primitives). A picture fills the main box's rows 44..129 (224 x 86 px: grv_rect
+ * keeps to them while grv_scr.clip is set) from rectangles, 2 px rows of ellipses and convex polygons, and the blur
+ * a sounding string fills: no bitmaps. What it shows:
+ *
+ *   the knobs' values   scr_main_t.u.snd.x.p: the engine's parameters as the knob strip has them (app.c grv_pval)
+ *   the sound           scr_pic_t (scr_live_t.u.pic): the track's newest voices, each with its note, whether its
+ *                       key is down and its level now (0..15 over 36 dB, read from the voice's own output by app.c
+ *                       grv_view_pic), and a few bytes a picture reads its own way (the bow's place ..)
+ *
+ * Nothing here moves by itself: a picture is a function of those two, so the screen redraws it only when one of them
+ * changed (screen.c grv_pic_push: the whole picture into the canvas, then only its 4-row bands whose pixels differ
+ * from the ones last sent go to the panel).
+ *
+ * A new engine's picture: a function here, its line in PIC_FN, a shot in tests/host/ui_pages.txt and a pair in
+ * tests/host/ui_motion.txt. Shared: pic_band (a string), pic_ell, pic_poly, pic_shapes / pic_body (shape lists; a
+ * body is a rim around a darker face so both it and its strings read), pic_fret, pic_pluck (a hand), pic_singer. */
+
+#include "engines/bass.h"
+#include "engines/strings.h"
+#include "engines/choir.h"
+#include "engines/wavetable.h"
+
+#define PIC_VOICES 6u
+#define PIC_HELD 0x80u                /* scr_pic_t.lvl: the voice's key is down */
+#define PIC_LVL(l, k) ((int32_t)((l)->lvl[k] & 15u))
+
+#define PS(v) (((v) + 1) & ~1)        /* onto the 2 px grid (the nearest even; an odd one up) */
+
+static void pic_ell(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint16_t c)
+{
+    int32_t y;
+    ry = grv_max(2, ry & ~1);
+    for (y = -ry; y < ry; y += 2) {
+        float yy = (float)(y + 1) / (float)ry;
+        int32_t hw = PS((int32_t)((float)rx * grv_sqrtf(1.0f - yy * yy)));
+        grv_rect(cx - hw, cy + y, hw * 2, 2, c);
+    }
+}
+
+/* a filled convex polygon in 2 px rows; p: its n corners, x then y */
+static void pic_poly(const int16_t *p, uint32_t n, uint16_t c)
+{
+    int32_t y0 = 999, y1 = -999, y;
+    uint32_t i, j;
+    for (i = 0; i < n; i++)
+        y0 = grv_min(y0, p[i * 2u + 1u]), y1 = grv_max(y1, p[i * 2u + 1u]);
+    for (y = PS(y0); y < y1; y += 2) {
+        int32_t xa = 999, xb = -999;
+        for (i = 0, j = n - 1u; i < n; j = i++) {
+            int32_t ax = p[j * 2u], ay = p[j * 2u + 1u], bx = p[i * 2u], by = p[i * 2u + 1u];
+            if ((ay <= y + 1) != (by <= y + 1)) {
+                int32_t x = ax + (y + 1 - ay) * (bx - ax) / (by - ay);
+                xa = grv_min(xa, x), xb = grv_max(xb, x);
+            }
+        }
+        grv_rect(PS(xa), y, PS(xb) - PS(xa), 2, c);
+    }
+}
+
+static void pic_quad(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t cx, int32_t cy, int32_t dx, int32_t dy,
+                     uint16_t c)
+{
+    int16_t p[8];
+    p[0] = (int16_t)ax, p[1] = (int16_t)ay, p[2] = (int16_t)bx, p[3] = (int16_t)by;
+    p[4] = (int16_t)cx, p[5] = (int16_t)cy, p[6] = (int16_t)dx, p[7] = (int16_t)dy;
+    pic_poly(p, 4, c);
+}
+
+/* A shape list: 5 bytes a shape (its kind and colour, then x y w h; an ellipse: its centre and radii), 0xFF ends
+ * it. Colours 29 and 30 are the caller's two (a singer's hair and skin). pic_shapes draws it at an offset, each
+ * shape shrunk by inset px a side, in its own colours (one == 0) or all in one */
+enum { PK_RECT = 0x00, PK_ELL = 0x20, PK_VA = 29, PK_VB = 30, PK_END = 0xFF };
+#define PR(c, x, y, w, h) GRV_CO_##c, x, y, w, h
+#define PE(c, x, y, rx, ry) GRV_CO_##c | PK_ELL, x, y, rx, ry
+typedef char grv_pic_colours[GRV_CO_N <= PK_VA ? 1 : -1];
+
+static void pic_shapes(const uint8_t *s, int32_t ox, int32_t oy, int32_t inset, uint16_t one, uint16_t va,
+                       uint16_t vb)
+{
+    for (; s[0] != PK_END; s += 5) {
+        uint32_t ci = s[0] & 31u;
+        uint16_t c = one ? one : ci == PK_VA ? va : ci == PK_VB ? vb : GRV_C[ci];
+        if (s[0] & PK_ELL)
+            pic_ell(ox + s[1], oy + s[2], s[3] - inset, s[4] - inset, c);
+        else
+            grv_rect(ox + s[1] + inset, oy + s[2] + inset, s[3] - 2 * inset, s[4] - 2 * inset, c);
+    }
+}
+
+/* an instrument's body from a shape list: its rim, then the darker face 2 px inside (theme.h: the rim reads on
+ * the box, the strings read on the face) */
+static void pic_body(const uint8_t *s, uint16_t rim, uint16_t face)
+{
+    pic_shapes(s, 0, 0, 0, rim, 0, 0);
+    pic_shapes(s, 0, 0, 2, face, 0, 0);
+}
+
+/* where a string of length len from the nut is stopped for semis semitones (1 - 2^(-semis / 12), x 256) */
+static int32_t pic_fret(int32_t nut, int32_t len, int32_t semis)
+{
+    static const uint8_t F[25] = {0,   14,  28,  41,  53,  64,  75,  85,  95,  104, 112, 120, 128,
+                                  135, 142, 148, 154, 160, 165, 171, 175, 180, 184, 188, 192};
+    return PS(nut + (len * F[semis < 0 ? 0 : semis > 24 ? 24 : semis] >> 8));
+}
+
+static int32_t pic_tri(int32_t u, int32_t p)   /* a triangle over 0..256 with its top at p (x 256) */
+{
+    p = p < 5 ? 5 : p > 251 ? 251 : p;
+    return u < p ? (u << 8) / p : ((256 - u) << 8) / (256 - p);
+}
+
+/* The blur a sounding string fills from a0 to a1 along it; base its row at rest (vert: its column). pf: where it
+ * was plucked, a share of its length from a0 (x 256): the parallelogram a plucked string sweeps (up at the pluck
+ * point, down at its mirror); pf < 0: bowed (two parabolas). amp: px at its widest (0: at rest, a line). soft
+ * (x 256) rounds the shape toward the fundamental (a darker string). cE the edge, cF the checker inside */
+static void pic_band(int32_t a0, int32_t a1, int32_t base, int32_t pf, int32_t amp, int vert, uint16_t cE,
+                     uint16_t cF, int32_t soft)
+{
+    int32_t a, r, n = a1 - a0;
+    a0 = PS(a0);
+    for (a = a0; a < a1 && n >= 4; a += 2) {
+        int32_t u = ((a - a0 + 1) << 8) / n, up, dn, hi, lo;
+        u = u > 256 ? 256 : u;
+        if (pf < 0) {
+            up = dn = u * (256 - u) >> 6;
+        } else {
+            up = pic_tri(u, pf), dn = pic_tri(u, 256 - pf);
+            if (soft) {
+                int32_t s = (int32_t)(256.0f * grv_sinf(3.14159265f / 256.0f * (float)u));
+                up += (s - up) * soft >> 8, dn += (s - dn) * soft >> 8;
+            }
+        }
+        hi = PS(up * amp >> 8), lo = PS(dn * amp >> 8);
+        for (r = -hi; r <= lo; r += 2)
+            if (r == -hi || r == lo || (((a + r) >> 1) & 1)) {
+                uint16_t c = r == -hi || r == lo ? cE : cF;
+                if (vert)
+                    grv_rect(base + r, a, 2, 2, c);
+                else
+                    grv_rect(a, base + r, 2, 2, c);
+            }
+    }
+}
+
+/* the hand that plucked a string, under it (vert: beside it) at hs along it */
+static void pic_pluck(int32_t hs, int32_t base, int vert)
+{
+    static const int8_t H[3][4] = {{-2, 2, 4, 4}, {-6, 6, 12, 12}, {-6, 16, 12, 2}};
+    uint32_t k;
+    for (k = 0; k < 3u; k++) {
+        int32_t a = hs + H[k][0], b = base + H[k][1];
+        uint16_t c = k == 2u ? GC(SKIN2) : GC(SKIN1);
+        if (vert)
+            grv_rect(b, k == 2u ? hs + 4 : a, k == 2u ? 12 : H[k][3], k == 2u ? 2 : H[k][2], c);
+        else
+            grv_rect(a, b, H[k][2], H[k][3], c);
+    }
+}
+
+/* a fingerboard from the nut, w long and 24 or 28 high around row cy: black, edged so it reads on the box and on
+ * a body, with its nut; frets (len: the string's length for them, 0: none: a bowed neck) */
+static void pic_board(int32_t nut, int32_t cy, int32_t w, int32_t hh, int32_t len)
+{
+    int32_t f;
+    grv_rect(nut, cy - hh, w, hh * 2, GC(BLACK));
+    grv_rect(nut, cy - hh, w, 2, GC(MUTED));
+    grv_rect(nut, cy + hh - 2, w, 2, GC(MUTED));
+    for (f = 1; f <= 12 && len; f++)
+        grv_rect(pic_fret(nut, len, f), cy - hh + 2, 2, hh * 2 - 4, GC(CAP));
+    grv_rect(nut - 2, cy - hh, 2, hh * 2, GC(TEXT));
+}
+
+/* -------------------------------------------------------------------- BASS --- */
+/* The bass from the front: head left, body right, four strings in fourths (the low one on top). The string of the
+ * newest note is silent behind the finger that stops it and a blur in front of it, as wide as its level now.
+ * PLUCK and PICKUP have handles over the strings; MUTE is the palm's edge at the bridge; STYLE the hand's shape */
+static const uint8_t PIC_SOLID[] = {PE(WOOD, 180, 88, 44, 36), PR(WOOD, 134, 62, 46, 52), PE(WOOD, 134, 62, 14, 8),
+                                    PE(WOOD, 138, 114, 14, 8), PK_END};   /* (the electric's body too) */
+
+static void pic_bass(const scr_main_t *m, const scr_pic_t *l)
+{
+    enum { NUT = 34, BR = 194, LEN = BR - NUT, CY = 88 };
+    const int16_t *p = m->u.snd.x.p;
+    int32_t plx = PS(BR - ((13 + 115 * p[BASS_PLUCK] / 100) * LEN >> 8));
+    int32_t pux = PS(BR - ((72 - 56 * p[BASS_PICKUP] / 100) * LEN >> 8));
+    int32_t mute = PS(p[BASS_MUTE] * 8 / 100), si = 0, semis = 0, stop = NUT, a = 0, i, sy, py, tip;
+    int on = l->n != 0u, hit = on && l->hit;
+    if (on) {
+        int32_t e = (int32_t)l->note[0] + 12 * p[BASS_OCT] - 28;
+        si = e < 0 ? 0 : e > 19 ? 3 : e / 5;
+        semis = e - 5 * si;
+        stop = pic_fret(NUT, LEN, semis);
+        a = PIC_LVL(l, 0);
+    }
+    sy = CY - 10 + si * 6;
+    pic_body(PIC_SOLID, GC(WOOD), GC(WOODDK));
+    pic_board(NUT, CY, 110, 14, LEN);
+    pic_quad(8, 80, NUT - 2, CY - 14, NUT - 2, CY + 14, 14, 100, GC(WOODLT));   /* the head */
+    grv_rect(pux - 4, CY - 16, 8, 32, GC(BLACK));     /* the pickup, across the strings */
+    grv_outline(pux - 4, CY - 16, 8, 32, GC(CAP));
+    grv_rect(BR, CY - 16, 4, 32, GC(TEXT));           /* bridge */
+    for (i = 0; i < 4; i++) {
+        int32_t y = CY - 10 + i * 6;
+        if (on && i == si) {
+            grv_rect(NUT, y, stop - NUT, 2, GC(MUTED));
+            pic_band(stop, BR, y, ((plx - stop) << 8) / (BR - stop), (a + 2) / 4, 0, a ? GC(GLOW) : GC(MUTED), GC(CAP),
+                     0);
+        } else {
+            grv_rect(NUT, y, LEN, 2, GC(MUTED));
+        }
+    }
+    if (on && semis > 0 && (l->lvl[0] & PIC_HELD))
+        grv_rect(stop - 6, sy - 4, 6, 10, GC(SKIN1)); /* the stopping finger */
+    if (mute)
+        grv_rect(BR - 6 - mute, CY - 14, 2 + mute, 28, GC(SKIN2));   /* the palm's edge on the strings */
+    grv_rect(pux - 2, CY - 22, 4, 4, GC(TEXT));       /* PICKUP's handle */
+    grv_rect(plx - 2, CY - 22, 4, 4, GC(TEXT));       /* PLUCK's, over the plucking finger */
+    py = sy + 14;                                     /* the hand under the strings */
+    if (p[BASS_STYLE] == 2) {                         /* SLAP: side on, the thumb */
+        tip = hit ? sy - 2 : sy + 6;
+        grv_rect(plx + 4, py, 24, 14, GC(SKIN1));
+        grv_rect(plx + 4, py + 14, 24, 2, GC(SKIN2));
+        pic_quad(plx + 14, py + 2, plx + 8, py + 8, plx - 4, tip + 4, plx + 2, tip, GC(SKIN1));
+        return;
+    }
+    grv_rect(plx - 10, py, 20, 14, GC(SKIN1));        /* the palm (PICK: the fist) */
+    grv_rect(plx - 10, py + 14, 20, 2, GC(SKIN2));
+    if (p[BASS_STYLE] == 1) {                         /* PICK */
+        grv_rect(plx - 4, py - 4, 8, 4, GC(SKIN1));
+        pic_quad(plx - 4, py - 4, plx + 4, py - 4, plx, hit ? sy - 2 : sy + 2, plx, hit ? sy - 2 : sy + 2, GC(WHITE));
+        return;
+    }
+    for (i = 0; i < 2; i++) {                         /* FINGER: two, taking turns */
+        tip = hit && (int32_t)l->alt == i ? sy - 2 : sy + 4;
+        grv_rect(plx - 6 + i * 8, tip, 4, py - tip, GC(SKIN1));
+    }
+}
+
+/* ----------------------------------------------------------------- STRINGS --- */
+/* BOWED and PIZZ: the instrument from the front, SIZE its size (violin .. double bass, and their open strings).
+ * Each sounding note: its string stopped by a finger and a blur as wide as its level. BOWED: the bow crosses at POS,
+ * as wide on the string as BRIGHT presses it; it travels while a note is held and turns on every new note
+ * (scr_pic_t.x: its place, app.c). PIZZ: the hand at POS on the string plucked last */
+static void pic_viol_body(int32_t lx, int32_t ux, int32_t lb, int32_t hb, int32_t d, uint16_t c)
+{
+    int32_t wh = PS(hb * 148 >> 8);
+    pic_ell(lx, 88, (lb * 77 >> 8) - d, hb - d, c);
+    pic_ell(ux, 88, (lb * 67 >> 8) - d, PS(hb * 210 >> 8) - d, c);
+    grv_rect(ux, 88 - wh + d, lx - ux, wh * 2 - 2 * d, c);
+}
+
+static __attribute__((noinline)) void pic_viol(const scr_main_t *m, const scr_pic_t *l)
+{
+    static const uint8_t OPEN[4] = {55, 48, 36, 28};  /* the lowest string: violin, viola, cello, double bass */
+    enum { CY = 88, BL = 150 };
+    const int16_t *p = m->u.snd.x.p;
+    int32_t sz = p[STR_SIZE], lb = PS(64 + 56 * sz / 100), hb = PS(22 + 16 * sz / 100), ls = PS(104 + 52 * sz / 100);
+    int32_t nut = PS(120 - (ls + 14 + PS(lb * 92 >> 8)) / 2) + 14, br = nut + ls, body_r = br + PS(lb * 92 >> 8);
+    int32_t ux = body_r - lb + PS(lb * 67 >> 8), lx = body_r - PS(lb * 77 >> 8);
+    int32_t open = OPEN[sz * 4 / 101], step = sz < 75 ? 7 : 5, i, k, bsi = 1;
+    int32_t amp[4] = {0, 0, 0, 0}, stop[4], held = 0, pf = 256 - (15 + 102 * p[STR_POS] / 100);
+    int bowed = p[STR_MODE] == STR_BOWED;
+    pic_viol_body(lx, ux, lb, hb, 0, GC(WOOD));
+    pic_viol_body(lx, ux, lb, hb, 2, GC(WOODDK));
+    grv_rect(br - 8, CY - hb + 6, 2, 8, GC(BLACK));   /* the f-holes */
+    grv_rect(br - 8, CY + hb - 14, 2, 8, GC(BLACK));
+    pic_board(nut, CY, PS(ls * 179 >> 8), 12, 0);
+    grv_rect(nut - 14, CY - 8, 12, 16, GC(WOOD));     /* pegbox, scroll, pegs */
+    grv_rect(nut - 18, CY - 4, 4, 8, GC(WOOD));
+    for (i = 0; i < 4; i++)
+        grv_rect(nut - 12 + (i & 1) * 4, i < 2 ? CY - 12 : CY + 8, 2, 4, GC(CAP));
+    pic_quad(br + 8, CY - 8, body_r - 4, CY - 4, body_r - 4, CY + 4, br + 8, CY + 8, GC(BLACK));   /* tailpiece */
+    grv_rect(br, CY - 14, 2, 28, GC(WOODLT));         /* bridge */
+    for (i = 0; i < 4; i++)
+        stop[i] = nut;
+    for (k = (int32_t)l->n - 1; k >= 0; k--) {        /* (the newest last: it wins a string) */
+        int32_t e = (int32_t)l->note[k] + 12 * p[STR_OCT] - open, si = e < 0 ? 0 : e / step > 3 ? 3 : e / step;
+        amp[si] = PIC_LVL(l, k);
+        stop[si] = pic_fret(nut, ls, e - step * si);
+        held = (held & ~(1 << si)) | ((l->lvl[k] & PIC_HELD) ? 1 << si : 0);
+        bsi = si;
+    }
+    for (i = 0; i < 4; i++) {
+        int32_t y = CY - 10 + i * 6;
+        grv_rect(nut, y, stop[i] - nut, 2, GC(MUTED));
+        pic_band(stop[i], br, y, bowed ? -1 : pf, (amp[i] + 2) / 4, 0, amp[i] ? GC(GLOW) : GC(MUTED), GC(CAP), 0);
+        grv_rect(br + 2, y, 6, 2, GC(CAP));
+        if ((held >> i & 1) && stop[i] > nut + 1)
+            grv_rect(stop[i] - 6, y - 4, 6, 10, GC(SKIN1));
+    }
+    if (!bowed) {
+        if (l->n)
+            pic_pluck(PS(br - ((256 - pf) * (br - stop[bsi]) >> 8)), CY - 10 + bsi * 6, 0);
+        return;
+    }
+    {
+        int32_t cyb = CY - 10 + bsi * 6, bx = PS(br - ((10 + 56 * p[STR_POS] / 100) * ls >> 8));
+        int32_t hw = 2 + 2 * ((p[STR_BRIGHT] + 25) / 50), s = l->x;
+        int32_t tx = bx + (BL * s >> 8) / 10, ty = cyb - (BL * s >> 8);
+        int32_t fx = bx - (BL * (255 - s) >> 8) / 10, fy = cyb + (BL * (255 - s) >> 8);
+        pic_quad(tx + hw + 2, ty, tx + hw + 4, ty, fx + hw + 4, fy, fx + hw + 2, fy, GC(WOODLT));   /* the stick */
+        pic_quad(tx, ty, tx + hw, ty, fx + hw, fy, fx, fy, GC(TEXT));                               /* the hair */
+        grv_rect(PS(fx) - 2, fy - 12, hw + 8, 12, GC(BLACK));                                       /* the frog */
+        grv_rect(PS(fx), fy - 8, 2, 2, GC(TEXT));
+        grv_rect(PS(tx), ty, hw + 4, 4, GC(WOODLT));                                                /* the tip */
+    }
+}
+
+/* The plucked instruments: NYLON and STEEL (six strings over a sound hole), ELECTRIC (a solid body, two pickups),
+ * HARP (14 strings, the C strings red and the F strings blue as on the instrument), KOTO (13 strings, each over its
+ * movable bridge). A sounding note's string is a blur as wide as its level, shaped by POS (where it was plucked)
+ * and BRIGHT; the hand is on the string that began to sound last (scr_pic_t.y: its note), so a STRUM crosses */
+static const uint8_t PIC_NYLON[] = {PE(WOOD, 182, 88, 40, 40), PE(WOOD, 128, 88, 30, 30), PR(WOOD, 128, 62, 54, 52),
+                                    PK_END};
+static const uint8_t PIC_STEEL[] = {PE(WOOD, 180, 88, 44, 42), PE(WOOD, 126, 88, 32, 34), PR(WOOD, 126, 58, 54, 60),
+                                    PK_END};
+static const uint8_t PIC_NYLON_ON[] = {PE(CAP, 146, 88, 14, 14),   PE(BLACK, 146, 88, 10, 10),   /* the sound hole */
+                                       PR(WOODLT, 10, 74, 22, 28), PR(BLACK, 14, 80, 14, 4),     /* the slotted head */
+                                       PR(BLACK, 14, 92, 14, 4),   PR(BLACK, 194, 70, 6, 36),    /* bridge, saddle */
+                                       PR(WOODLT, 194, 74, 2, 28), PK_END};
+static const uint8_t PIC_STEEL_ON[] = {PE(CAP, 146, 88, 14, 14), PE(BLACK, 146, 88, 10, 10), PE(BLACK, 158, 108, 10, 6),
+                                       PR(BLACK, 194, 72, 6, 32), PR(WOODLT, 194, 76, 2, 24), PK_END};   /* a pickguard */
+static const uint8_t PIC_ELEC_ON[] = {PR(BLACK, 150, 74, 6, 28), PR(BLACK, 170, 74, 6, 28), PR(TEXT, 194, 74, 4, 28),
+                                      PK_END};   /* two pickups, the bridge */
+static const uint8_t PIC_HARP[] = {PR(WOOD, 24, 46, 6, 82), PR(WOOD, 18, 124, 30, 6), PK_END};   /* column, foot */
+static const int16_t PIC_HARP_NECK[] = {24, 46, 212, 46, 212, 54, 24, 52};
+static const int16_t PIC_HARP_BOARD[] = {34, 130, 46, 130, 216, 58, 208, 54};
+static const int16_t PIC_HEAD[] = {8, 82, 32, 74, 32, 102, 14, 104};   /* a solid head (STEEL, ELECTRIC) */
+static const int16_t PIC_KOTO[] = {10, 58, 230, 54, 230, 118, 10, 114, 12, 60, 228, 56, 228, 116, 12, 112};
+
+static __attribute__((noinline)) void pic_plucked(const scr_main_t *m, const scr_pic_t *l)
+{
+    static const uint8_t GTR[6] = {40, 45, 50, 55, 59, 64}, WI[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6};
+    const int16_t *p = m->u.snd.x.p;
+    int32_t mode = p[STR_MODE], n = mode == STR_HARP ? 14 : mode == STR_KOTO ? 13 : 6, amp[14], i, k, last = -1;
+    int32_t pfb = 15 + 102 * p[STR_POS] / 100, soft = 256 - p[STR_BRIGHT] * 256 / 100, wide = mode == STR_HARP ? 4 : 2;
+    if (mode == STR_HARP) {
+        pic_shapes(PIC_HARP, 0, 0, 0, 0, 0, 0);
+        pic_poly(PIC_HARP_NECK, 4, GC(WOOD));
+        pic_poly(PIC_HARP_BOARD, 4, GC(WOOD));
+    } else if (mode == STR_KOTO) {
+        pic_poly(PIC_KOTO, 4, GC(WOOD));
+        pic_poly(PIC_KOTO + 8, 4, GC(WOODDK));
+        grv_rect(10, 58, 6, 56, GC(WOODLT));
+        grv_rect(224, 54, 6, 64, GC(WOODLT));
+    } else {
+        if (mode == STR_ELEC)
+            pic_body(PIC_SOLID, GC(V4), GC(TEALDK));
+        else
+            pic_body(mode == STR_STEEL ? PIC_STEEL : PIC_NYLON, GC(WOOD), GC(WOODDK));
+        pic_shapes(mode == STR_ELEC ? PIC_ELEC_ON : mode == STR_STEEL ? PIC_STEEL_ON : PIC_NYLON_ON, 0, 0, 0, 0, 0, 0);
+        pic_board(34, 88, 104, 12, 160);
+        if (mode != STR_NYLON)
+            pic_poly(PIC_HEAD, 4, GC(WOODLT));
+    }
+    for (i = 0; i < n; i++)
+        amp[i] = 0;
+    for (k = (int32_t)l->n - 1; k >= 0; k--) {        /* each note's string: by its pitch, the next one down if taken */
+        int32_t e = (int32_t)l->note[k] + 12 * p[STR_OCT], si = 0;
+        if (mode == STR_HARP)
+            si = (e / 12 - 4) * 7 + WI[e % 12];
+        else if (mode == STR_KOTO)
+            si = (e - 50) / 2;
+        else
+            for (i = 1; i < 6; i++)
+                si += e >= GTR[i];
+        si = si < 0 ? 0 : si >= n ? n - 1 : si;
+        while (si > 0 && amp[si])
+            si--;
+        amp[si] = PIC_LVL(l, k) | 0x100;              /* (0x100: taken, though it may be silent yet) */
+        if (l->note[k] == l->y)
+            last = si;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t a0 = 34, a1 = 194, base = 78 + i * 4, a = amp[i] & 15, hs;
+        uint16_t c = GC(MUTED);
+        if (mode == STR_HARP) {
+            base = 42 + i * 12, a0 = 54, a1 = PS(126 - (i * 12 * 105 >> 8));
+            c = i % 7 == 0 ? GC(LAMPON) : i % 7 == 3 ? GC(V2) : c;
+        } else if (mode == STR_KOTO) {
+            a0 = 70 + i * 9, a1 = 222, base = 60 + i * 4;
+            grv_rect(16, base, a0 - 16, 2, GC(MUTED));   /* the string behind its bridge */
+        }
+        pic_band(a0, a1, base, 256 - pfb, (a * wide + 7) / 15, mode == STR_HARP, a ? GC(GLOW) : c, GC(CAP), soft);
+        if (mode == STR_KOTO)
+            grv_rect(a0 - 2, base - 2, 4, 6, GC(SKIN1));   /* its movable bridge */
+        if (i == last) {
+            hs = PS(a1 - (pfb * (a1 - a0) >> 8));
+            pic_pluck(hs, base, mode == STR_HARP);
+        }
+    }
+}
+
+static void pic_strings(const scr_main_t *m, const scr_pic_t *l)
+{
+    if (m->u.snd.x.p[STR_MODE] <= STR_PLUCKED)
+        pic_viol(m, l);
+    else
+        pic_plucked(m, l);
+}
+
+/* ------------------------------------------------------------------- CHOIR --- */
+/* SIZE singers; GENDER how many of them are women; VOWEL the mouth's shape (OO OH AH EH EE MM), as open as the
+ * section's level now. Every singer's eyes are on one row. A singer is a shape list around x 24 (hair: colour A,
+ * skin: colour B) */
+static const uint8_t PIC_SINGER[] = {PR(TEXT, 18, 98, 12, 2), PR(TEXT, 20, 100, 8, 2), PR(TEXT, 22, 102, 4, 2),   /* collar */
+                                     PK_VB, 20, 92, 8, 6,                                  /* neck */
+                                     PK_VA | PK_ELL, 24, 68, 16, 12,                       /* hair */
+                                     PK_VB | PK_ELL, 24, 78, 12, 16,                       /* the face */
+                                     PK_END};
+static const uint8_t PIC_FACE[] = {PR(BLACK, 14, 70, 6, 2), PR(BLACK, 28, 70, 6, 2),       /* brows */
+                                   PR(WHITE, 14, 74, 6, 2), PR(BLACK, 16, 74, 2, 2),       /* eyes */
+                                   PR(WHITE, 28, 74, 6, 2), PR(BLACK, 30, 74, 2, 2),
+                                   PR(SHADE, 22, 80, 4, 2), PK_END};                       /* nose */
+static const int16_t PIC_ROBE[] = {2, 130, 6, 104, 18, 98, 30, 98, 42, 104, 46, 130};
+
+static void pic_singer(int32_t cx, int fem, uint16_t hair, uint16_t skin, int32_t mw, int32_t mh, int teeth)
+{
+    int16_t robe[12];
+    int32_t i, top;
+    for (i = 0; i < 12; i++)
+        robe[i] = (int16_t)(PIC_ROBE[i] + ((i & 1) ? 0 : cx - 24));
+    pic_poly(robe, 6, GC(V3));
+    if (fem)
+        grv_rect(cx - 16, 66, 32, 30, hair);          /* long hair behind */
+    pic_shapes(PIC_SINGER, cx - 24, 0, 0, 0, hair, skin);
+    if (fem)
+        grv_rect(cx - 10, 62, 20, 4, hair);           /* a fringe */
+    pic_shapes(PIC_FACE, cx - 24, 0, 0, 0, 0, 0);
+    if (mh < 4) {                                     /* closed (silent, or MM hummed) */
+        grv_rect(cx - 4, 86, 8, 2, GC(BLACK));
+        return;
+    }
+    top = 84 + PS((8 - mh) / 2);
+    grv_rect(cx - mw / 2, top, mw, mh, GC(BLACK));
+    if (teeth && mw >= 8)
+        grv_rect(cx - mw / 2 + 2, top, mw - 4, 2, GC(WHITE));
+}
+
+static void pic_choir(const scr_main_t *m, const scr_pic_t *l)
+{
+    static const uint8_t VW[6] = {4, 8, 12, 12, 16, 8}, VH[6] = {4, 8, 8, 6, 4, 2};   /* the mouth: OO OH AH EH EE MM */
+    static const uint8_t HAIR[4] = {GRV_CO_WOOD, GRV_CO_CAP, GRV_CO_TAN, GRV_CO_MUTED};
+    static const uint8_t SKIN[4] = {GRV_CO_SKIN1, GRV_CO_SKIN3, GRV_CO_SKIN2, GRV_CO_SKIN1}, FEM[4] = {1, 3, 0, 2};
+    const int16_t *p = m->u.snd.x.p;
+    int32_t n = p[CHR_SIZE] < 1 ? 1 : p[CHR_SIZE] > 4 ? 4 : p[CHR_SIZE], lev = 0, i, j, k;
+    int32_t pv = p[CHR_VOWEL] * 5, vi = pv >= 500 ? 4 : pv / 100, fr = pv - vi * 100, mw, mh, fem;
+    for (k = 0; k < (int32_t)l->n; k++)
+        lev = grv_max(lev, PIC_LVL(l, k));
+    mw = ((VW[vi] * (100 - fr) + VW[vi + 1] * fr + 200) / 400) * 4;
+    mh = PS((VH[vi] * (100 - fr) + VH[vi + 1] * fr) * grv_min(lev, 11) / 1100);
+    if (pv > 460 && lev > 2)
+        mh = 2;                                       /* MM: the lips stay shut */
+    fem = (p[CHR_GENDER] * n + 50) / 100;
+    for (i = 0; i < n; i++) {
+        int f = 0, cnt = 0;
+        for (j = 0; j < 4 && cnt < fem; j++)
+            if (FEM[j] < n)
+                cnt++, f |= FEM[j] == i;
+        pic_singer(120 - n * 26 + i * 52 + 26, f, GRV_C[HAIR[i]], GRV_C[SKIN[i]], mw, mh, pv > 320 && pv <= 460);
+    }
+}
+
+/* --------------------------------------------------------------- WAVETABLE --- */
+/* The table's 8 frames on a steady stack (the ones near POS solid, the others dotted), and the frame sounding now
+ * over them (scr_pic_t.x: POS as the voice has it, LFOs and locks in; .y: WARP likewise), read from the engine's
+ * own tables and bent by its own W MODE. POS's handle is where the knob is */
+static int32_t pic_wt_at(const int16_t *a, int32_t fr, int32_t ph)   /* frames a, a + 1 at fr / 256, phase ph / 4096 */
+{
+    int32_t i = (ph >> 6) & 63;
+    return (a[i] * (256 - fr) + a[i + 67] * fr) >> 8;
+}
+
+static void pic_wave(const int16_t *a, int32_t fr, int32_t x0, int32_t y0, int32_t mode, int32_t w, uint16_t c,
+                     int dotted)
+{
+    int32_t i, py = 0;
+    for (i = 0; i <= 130; i += 2) {
+        int32_t ph = i * 4095 / 130, s, y;
+        if (mode == WT_BEND) {                        /* the first half of the cycle squeezed (wavetable.c bend) */
+            int32_t kb = 2048 - 1434 * w / 256;
+            ph = ph < kb ? ph * 2048 / kb : 2048 + (ph - kb) * 2048 / (4096 - kb);
+        } else if (mode == WT_SYNC) {                 /* up to four cycles in one */
+            ph = ph * (256 + 3 * w) >> 8;
+        }
+        s = pic_wt_at(a, fr, ph);
+        if (mode == WT_MIRROR)                        /* forward then back, blended in */
+            s += (pic_wt_at(a, fr, ph < 2048 ? ph * 2 : 8190 - ph * 2) - s) * w >> 8;
+        y = y0 - PS(s * 8 / 32768 + 64) + 64;
+        if (!dotted)
+            grv_vrun(x0 + i, i ? py : y, y, c);
+        else if (!(i & 2))
+            grv_rect(x0 + i, y & ~1, 2, 2, c);
+        py = y;
+    }
+}
+
+static void pic_wavetable(const scr_main_t *m, const scr_pic_t *l)
+{
+    const int16_t *p = m->u.snd.x.p;
+    uint32_t tb = (uint32_t)p[WT_TABLE] % WT_TABLES;
+    const int16_t *base = WT_DATA + WT_OFF[tb][2] + 1;   /* its 16-harmonic level: 64 samples a frame, 3 guards */
+    int32_t pos = l->n ? l->x : p[WT_POS] * 255 / 100, w = l->n ? l->y : p[WT_WARP] * 256 / 100;
+    int32_t f7 = pos * 7, fi = f7 >= 6 * 255 ? 6 : f7 / 255, j;
+    for (j = 7; j >= 0; j--) {
+        int32_t d = j * 255 - f7;
+        d = d < 0 ? -d : d;
+        pic_wave(base + (j < 7 ? j : 6) * 67, j < 7 ? 0 : 256, 16 + j * 10, 114 - j * 8, p[WT_WMODE], w,
+                 d < 383 ? GC(MUTED) : GC(CAP), d >= 383);
+    }
+    pic_wave(base + fi * 67, (f7 - fi * 255) * 256 / 255, 16 + PS(f7 * 10 / 255), 114 - PS(f7 * 8 / 255), p[WT_WMODE], w,
+             l->n ? GC(GLOW) : GC(TEXT), 0);
+    grv_rect(10 + PS(p[WT_POS] * 70 / 100), 112 - PS(p[WT_POS] * 56 / 100), 4, 4, GC(TEXT));
+}
+
+/* ------------------------------------------------------------------- ORGAN --- */
+/* The nine drawbars, each pulled out as far as its value (a stripe a step), their caps in the instrument's three
+ * colours and their footages under them (bright: the bank on the knobs); under them the wave this registration
+ * makes, as tall as the level sounding (flat and grey while no key is down) */
+static void pic_organ(const scr_main_t *m, const scr_pic_t *l)
+{
+    static const char FEET[9][4] = {"16", "5.3", "8", "4", "2.6", "2", "1.6", "1.3", "1"};
+    static const uint8_t RATIO[9] = {1, 3, 2, 4, 6, 8, 10, 12, 16};   /* the drawbars' harmonics, x 2 */
+    static const uint8_t CAPC[9] = {0, 0, 1, 1, 2, 1, 2, 2, 1};       /* cap colours: brown, white, black */
+    const int16_t *p = m->u.snd.x.p;
+    int32_t i, y, x, tot = 0, lev = 0, py = 118, k;
+    grv_rect(10, 46, 220, 4, GC(CAP));                /* the rail the bars come out of */
+    for (i = 0; i < 9; i++) {
+        int32_t cx = 24 + i * 24, d = p[i] < 0 ? 0 : p[i] > 8 ? 8 : p[i];
+        tot += d;
+        for (y = 0; y < d; y++) {
+            grv_rect(cx - 4, 50 + y * 4, 8, 2, GC(MUTED));
+            grv_rect(cx - 4, 52 + y * 4, 8, 2, GC(SHADE));
+        }
+        y = 50 + d * 4;
+        grv_rect(cx - 8, y, 16, 10, CAPC[i] == 0 ? GC(WOOD) : CAPC[i] == 1 ? GC(TEXT) : GC(BLACK));
+        if (CAPC[i] == 2)
+            grv_outline(cx - 8, y, 16, 10, GC(CAP));
+        else
+            grv_rect(cx - 8, y + 8, 16, 2, CAPC[i] ? GC(MUTED) : GC(WOODDK));
+        grv_text_c(cx - 12, 24, 94, &FONT_XS, FEET[i], (uint32_t)(i >> 2) == m->bank ? GC(TEXT) : GC(DIM));
+    }
+    for (k = 0; k < (int32_t)l->n; k++)
+        lev = grv_max(lev, PIC_LVL(l, k));
+    for (x = 12; x <= 226; x += 2) {
+        float s = 0.0f, ph = (float)(x - 12) * (6.2831853f / 214.0f);
+        for (i = 0; i < 9; i++)
+            if (p[i] > 0)
+                s += (float)p[i] * grv_sinf((float)RATIO[i] * ph);
+        s = s * 1.8f / (float)(tot > 8 ? tot : 8);
+        s = s > 1.0f ? 1.0f : s < -1.0f ? -1.0f : s;
+        y = 118 - PS((int32_t)(s * (float)(lev * 8) * (1.0f / 15.0f) + 64.5f) - 64);
+        grv_vrun(x, x > 12 ? py : y, y, lev ? GC(GLOW) : GC(CAP));
+        py = y;
+    }
+}
+
+/* --------------------------------------------------------------------- KIT --- */
+/* The kit as a row of small pads (the one on the knobs in the page's colour, white while it sounds, outlined in
+ * voice 2 with trigs on the page), and the selected sound: a drum whose size is TUNE and whose head lights with
+ * each hit as far as the level left, beside the curves its knobs make on a steady time axis (0 .. 1.5 s): the level
+ * (DECAY: its T60) and, for a model with a sweep, the pitch (PITCH above TUNE, falling with PTIME: 20 Hz .. 8 kHz).
+ * The hit sounding is a dot on each, at its age, the level's at the level it really has (against its own peak) */
+static int32_t pic_kit_tx(int32_t ms)                 /* the time axis: 0 .. 1.5 s, the square root of it */
+{
+    return 100 + PS((int32_t)(124.0f * grv_sqrtf((float)(ms > 1500 ? 1500 : ms) * (1.0f / 1500.0f))));
+}
+
+static int32_t pic_kit_fy(const scr_main_t *m, float ms)   /* the pitch at ms into the hit, as a row */
+{
+    float f = (float)m->u.kit.hz * (1.0f + (grv_exp2f((float)m->u.kit.pst * (1.0f / 12.0f)) - 1.0f)
+                                               * grv_exp2f(-1.4427f * ms / (float)(m->u.kit.pt ? m->u.kit.pt : 1u)));
+    float u = grv_log2f(f * (1.0f / 20.0f)) * (1.0f / 8.644f);
+    return 124 - PS((int32_t)((u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u) * 62.0f));
+}
+
+static int32_t pic_kit_ly(const scr_main_t *m, float ms)   /* the level at ms, as a row */
+{
+    return 124 - PS((int32_t)(grv_exp2f(-9.966f * ms / (float)(m->u.kit.dec ? m->u.kit.dec : 1u)) * 60.0f));
+}
+
+static __attribute__((noinline)) void pic_kit(const scr_main_t *m, const scr_live_t *live)
+{
+    const scr_pic_t *l = &live->u.pic;
+    int32_t i, x, py = 0, r = PS(32 - 12 * (int32_t)m->u.kit.tune / 255), cx = 50, cy = 94, a = r * 181 >> 8;
+    int32_t q = l->n ? PIC_LVL(l, 0) : 0, age = (int32_t)l->x * 20;
+    int sweep = m->u.kit.pt && m->u.kit.hz;
+    for (i = 0; i < 11; i++) {
+        int sel = i == m->u.kit.sel, hit = live->hits >> i & 1u;
+        x = GRV_PAD_X[i];
+        if (hit || sel)
+            grv_rect(x, 46, 16, 8, hit ? GC(TEXT) : GP);
+        if (!hit || sel)
+            grv_outline(x, 46, 16, 8, sel ? GP : m->u.kit.trigs >> i & 1u ? GC(V2) : GC(CAP));
+    }
+    pic_quad(cx - a, cy + a, cx - a + 2, cy + a, cx - a - 4, cy + r + 4, cx - a - 6, cy + r + 4, GC(CAP));   /* legs */
+    pic_quad(cx + a - 2, cy + a, cx + a, cy + a, cx + a + 6, cy + r + 4, cx + a + 4, cy + r + 4, GC(CAP));
+    pic_ell(cx, cy, r, r, GC(CAP));                   /* the hoop, the head */
+    pic_ell(cx, cy, r - 4, r - 4, GC(HEAD));
+    if (q)                                            /* lit as far as the level left (four sizes) */
+        pic_ell(cx, cy, (r - 6) * ((q + 3) / 4) / 4, (r - 6) * ((q + 3) / 4) / 4, GC(TEXT));
+    for (i = 0; i < 8; i++) {                         /* the lugs */
+        int32_t u = (r - 2) * ((i & 1) ? 237 : 98) >> 8, w = (r - 2) * ((i & 1) ? 98 : 237) >> 8;
+        grv_rect(PS(cx + ((i & 2) ? -u : u)) - 2, PS(cy + ((i & 4) ? -w : w)) - 2, 4, 4, GC(TEXT));
+    }
+    grv_rect(98, 62, 2, 66, GC(CAP));                 /* the axes: time along, 0.1 s, 0.5 s and 1 s marked */
+    grv_rect(98, 126, 130, 2, GC(CAP));
+    for (i = 0; i < 3; i++)
+        grv_rect(pic_kit_tx(i == 0 ? 100 : i * 500), 128, 2, 2, GC(CAP));
+    for (i = 0; i < (sweep ? 2 : 1); i++)             /* the level's curve, then the pitch's over it */
+        for (x = 100; x <= 226 && m->u.kit.dec; x += 2) {
+            float ms = 1500.0f * (float)((x - 100) * (x - 100)) * (1.0f / 15376.0f);
+            int32_t y = i ? pic_kit_fy(m, ms) : pic_kit_ly(m, ms);
+            grv_vrun(x, x > 100 ? py : y, y, i ? GC(V3) : GP);
+            py = y;
+        }
+    if (sweep) {                                      /* PITCH's handle (where the sweep starts), PTIME's */
+        grv_rect(100, pic_kit_fy(m, 0.0f) - 2, 4, 4, GC(TEXT));
+        grv_rect(pic_kit_tx(m->u.kit.pt) - 2, pic_kit_fy(m, (float)m->u.kit.pt) - 2, 4, 4, GC(TEXT));
+    }
+    if (m->u.kit.dec)                                 /* DECAY's: where the level is gone */
+        grv_rect(pic_kit_tx(m->u.kit.dec) - 2, 124, 4, 4, GC(TEXT));
+    if (q && age < 1500) {                            /* the hit sounding, on both curves */
+        x = pic_kit_tx(age) - 2;
+        if (sweep)
+            grv_rect(x, pic_kit_fy(m, (float)age) - 2, 6, 6, GC(GLOW));
+        grv_rect(x, 122 - PS((int32_t)(grv_exp2f((float)(q - 15) * 0.4f) * 60.0f)), 6, 6, GC(GLOW));
+    }
+}
+
+/* ------------------------------------------------------------------- PIANO --- */
+/* The mockups' piano, for the engine that does not exist yet: host only, so none of it is in the firmware (the host's
+ * "piano 1" draws it on a pictured melodic track's SOUND page from that track's voices: tests/host/ui_pages.txt
+ * shoots it, so it keeps compiling and keeps its look). The keyboard from the player's side, 14 white keys that
+ * follow the keys that are down (two keys a draw at most); a key is bright up, half way while its note rings on
+ * after the key, dark down, with the strike on it while it is new; above each key its string (a blur as wide as the
+ * note's level) and its damper, off the string while the key is down. When the engine comes: its FELT, DECAY and
+ * PEDAL (the mock's dithered strike, the dampers all lifted) want its parameters; move it out of this #ifdef, give
+ * it its PIC_FN line and its window a byte of app.c's grv_page */
+#ifdef PLAT_HOST
+static int grv_piano, grv_piano_win = -1;
+
+static int32_t pic_piano_voice(const scr_pic_t *l, int32_t note)   /* the voice sounding the note (-1: none) */
+{
+    int32_t k;
+    for (k = 0; k < (int32_t)l->n; k++)
+        if (l->note[k] == note)
+            return k;
+    return -1;
+}
+
+static int32_t pic_piano_key(const scr_pic_t *l, int32_t note, int32_t cx)   /* its string and damper; its depth */
+{
+    int32_t k = pic_piano_voice(l, note), lev = k < 0 ? 0 : PIC_LVL(l, k), held = k >= 0 && (l->lvl[k] & PIC_HELD);
+    pic_band(46, 60, cx, 128, (lev * 3 + 7) / 15, 1, lev ? GC(GLOW) : GC(CAP), GC(CAP), 0);
+    grv_rect(cx - 2, held ? 48 : 54, 6, 4, held ? GC(MUTED) : GC(TEXT));
+    return held ? 2 : k >= 0 ? 1 : 0;
+}
+
+static void pic_piano(const scr_main_t *m, const scr_pic_t *l)
+{
+    static const uint8_t WIDX[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6}, BLK[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
+    static const uint8_t WNOTE[7] = {0, 2, 4, 5, 7, 9, 11};
+    int32_t lo = 999, hi = -1, k, w, target, cur, x, n, d, h = l->n ? PS(4 + PIC_LVL(l, 0) * 12 / 15) : 0;
+    (void)m;
+    for (k = 0; k < (int32_t)l->n; k++)
+        if (l->lvl[k] & PIC_HELD) {
+            n = l->note[k];
+            lo = grv_min(lo, n / 12 * 7 + WIDX[n % 12]);
+            hi = grv_max(hi, n / 12 * 7 + WIDX[n % 12] + BLK[n % 12]);
+        }
+    if (grv_piano_win < 0)
+        grv_piano_win = hi >= 0 ? lo - 1 : 27;
+    target = hi < 0 ? grv_piano_win : lo < grv_piano_win ? lo - 1 : hi > grv_piano_win + 13 ? hi - 12 : grv_piano_win;
+    cur = grv_piano_win += grv_max(-2, grv_min(2, target - grv_piano_win));
+    grv_rect(8, 60, 224, 4, GC(WOOD));                /* the fallboard's edge, the key slip, the gaps between keys */
+    grv_rect(8, 126, 224, 4, GC(WOOD));
+    grv_rect(8, 64, 224, 62, GC(BLACK));
+    for (w = cur - 1; w < cur + 14; w++) {            /* white keys: bright up, darker and lipless down */
+        x = 8 + (w - cur) * 16;
+        n = w / 7 * 12 + WNOTE[w % 7];
+        d = pic_piano_key(l, n, x + 6);
+        grv_rect(x, 64, 14, 58 + d * 2, d == 0 ? GC(TEXT) : d == 1 ? GC(MUTED) : GC(CAP));
+        if (d < 2)
+            grv_rect(x, 122 + d * 2, 14, 4 - d * 2, d ? GC(CAP) : GC(MUTED));
+        else if (l->hit && l->note[0] == n)           /* the strike, on the key once it is down: taller the harder */
+            grv_rect(x + 2, 120 - h, 10, h, GC(GLOW));
+    }
+    for (w = cur - 1; w < cur + 14; w++) {            /* black keys over them: down, they lose their shine */
+        if (w % 7 == 2 || w % 7 == 6)
+            continue;
+        x = 8 + (w - cur) * 16 + 10;
+        n = w / 7 * 12 + WNOTE[w % 7] + 1;
+        d = pic_piano_key(l, n, x + 4);
+        grv_rect(x, 64, 10, d == 2 ? 40 : 38, GC(BLACK));
+        if (d < 2) {
+            grv_rect(x + 2, 66, 2, 30, d ? GC(BEVHI) : GC(CAP));
+            grv_rect(x, d ? 100 : 98, 10, d ? 2 : 4, GC(BEVHI));
+        } else if (l->hit && l->note[0] == n) {
+            grv_rect(x + 2, 100 - h, 6, h, GC(GLOW));
+        }
+    }
+}
+#endif
+
+/* each engine's picture (0: none yet: its page shows its banks' map and the keyboard) */
+typedef void (*pic_fn)(const scr_main_t *m, const scr_pic_t *l);
+static const pic_fn PIC_FN[ENG_COUNT] = {[ENG_BASS] = pic_bass, [ENG_STRINGS] = pic_strings, [ENG_CHOIR] = pic_choir,
+                                         [ENG_ORGAN] = pic_organ, [ENG_WAVETABLE] = pic_wavetable};

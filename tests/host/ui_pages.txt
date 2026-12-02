@@ -181,6 +181,21 @@ wait 1620
 tap SEL
 wait 100
 shot sel_organ.png
+# its picture with keys down (play mode; the PLAY KEYS message gone first; the keys let go a moment before SEQ)
+tap SEQ
+wait 1400
+key 7 down
+key 11 down
+key 14 down
+wait 300
+expect picn >2
+shot pic_organ.png
+key 7 up
+key 11 up
+key 14 up
+wait 200
+tap SEQ
+wait 1400
 tap GLO
 spin K3 1
 tap GLO
@@ -202,6 +217,21 @@ wait 1620
 tap SEL
 wait 100
 shot sel_wavetable.png
+# its picture with keys down (play mode; the PLAY KEYS message gone first; the keys let go a moment before SEQ)
+tap SEQ
+wait 1400
+key 7 down
+key 11 down
+key 14 down
+wait 300
+expect picn >2
+shot pic_wavetable.png
+key 7 up
+key 11 up
+key 14 up
+wait 200
+tap SEQ
+wait 1400
 tap GLO
 spin K3 4
 tap GLO
@@ -216,6 +246,21 @@ wait 1620
 tap SEL
 wait 100
 shot sel_choir.png
+# its picture with keys down (play mode; the PLAY KEYS message gone first; the keys let go a moment before SEQ)
+tap SEQ
+wait 1400
+key 7 down
+key 11 down
+key 14 down
+wait 300
+expect picn >2
+shot pic_choir.png
+key 7 up
+key 11 up
+key 14 up
+wait 200
+tap SEQ
+wait 1400
 tap GLO
 spin K3 1
 tap GLO
@@ -406,4 +451,98 @@ spin K1 -16
 tap FX
 wait 1620
 expect base64 0
+expect cv_cuts 0
+# The SOUND pictures (0.2.17, ui/pics.c), after the rest (their times kept). STRINGS, track 6, in play mode: BOWED
+# with a third held (the stopped strings' blurs, the bow), then each plucked instrument with a chord ringing
+spin ALGO 2
+wait 40
+expect track 5
+expect engine 4
+tap SEL
+spin SELECT -9
+tap SEQ
+wait 1400
+key 7 down
+key 11 down
+wait 500
+expect picn 2
+shot pic_bowed.png
+key 7 up
+key 11 up
+spin K1 1
+wait 1800
+expect pick 0
+key 7 down
+wait 120
+shot pic_pizz.png
+key 7 up
+spin K1 1
+wait 1800
+expect pick 0
+key 7 down
+key 11 down
+key 14 down
+wait 120
+shot pic_nylon.png
+key 7 up
+key 11 up
+key 14 up
+spin K1 1
+wait 1800
+expect pick 0
+key 4 down
+key 11 down
+key 16 down
+wait 120
+shot pic_steel.png
+key 4 up
+key 11 up
+key 16 up
+spin K1 1
+wait 1800
+expect pick 0
+key 7 down
+key 12 down
+wait 120
+shot pic_elec.png
+key 7 up
+key 12 up
+spin K1 1
+wait 1800
+expect pick 0
+key 2 down
+key 9 down
+key 16 down
+wait 120
+shot pic_harp.png
+key 2 up
+key 9 up
+key 16 up
+spin K1 1
+wait 1800
+expect pick 0
+key 4 down
+key 12 down
+wait 120
+shot pic_koto.png
+key 4 up
+key 12 up
+spin K1 -6
+wait 1800
+# the piano's picture (host only until the engine exists: "piano 1" draws it from this track's voices): a chord down
+piano 1
+key 4 down
+key 8 down
+key 11 down
+key 15 down
+wait 60
+shot pic_piano.png
+key 4 up
+key 8 up
+key 11 up
+key 15 up
+wait 200
+piano 0
+tap SEQ
+wait 100
 expect cv_cuts 0

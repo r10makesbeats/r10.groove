@@ -58,6 +58,15 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.17 (the sound pictures: BASS, STRINGS in its seven modes, CHOIR, ORGAN, WAVETABLE, the KIT)**, measured by
+`./build.sh --release 0.2.17`: image 698,732 B (+8,800; 38,480 B left in the app slot): BASS 0.9 KB, STRINGS 2.3 KB
+(bowed and PIZZ 1.2, the five plucked instruments 1.1), CHOIR 0.7, ORGAN 0.6, WAVETABLE 0.65, the KIT 1.4, the
+shared drawing (string blur, ellipse, polygon, shape lists, fingerboard, hand) 1.25, and what carries them (the
+voices' levels, the tiles' hashes and push, the kit's curve values) 2.1; the graphs' maths out of line gave 1.7 KB
+back. SRAM **464,132 B of 475,136 used, 11,004 B free** (2,812 above the 8 KB spare): 16 B less than 0.2.16: the
+colours are a const table now (-38 B), the picture's memory shares the LFO scope's 54 bytes (one page at a time),
+its live values the scope's bytes of the view, and the 72 tile hashes (144 B) are in `PLAT_SPARE`, outside the budget.
+
 **0.2.16 (the screen's colour system, the new step strip, the mixer's meters, motion)**, measured by `./build.sh
 --release 0.2.16`: image 689,932 B (+4,592: the pages' new drawing, the partial pushes; 47,280 B left in the app
 slot); SRAM **464,148 B of 475,136 used, 10,988 B free** (2,796 above the 8 KB spare): .data + .bss +160 B: the
@@ -1955,16 +1964,19 @@ panel.
     holds 0.6 s, then falls about twice as fast (white; hot above -1.5 dB). A MIDI track has none. 30 pushes a
     second, each column only the rows its bar's end or its tick crossed: under 1,000 pixels a second for a beat on
     three tracks (~1 ms), ~10,000 (13 ms) if all eight moved every frame.
-  - The live parts of a page (25 pushes a second at most): the keys whose sounding turned (SOUND, ARP: 10 px wide
-    each), the kit's pads whose sound began or ended (16 x 26 px), an envelope's stage dot and the LFO's dot (the
+  - The live parts of a page (25 pushes a second at most): the keys whose sounding turned (ARP, and SOUND for an
+    engine without a picture: 10 px wide each; a picture, the KIT's with its pads too, is pushed by its tiles: §
+    The sound pictures), an envelope's stage dot and the LFO's dot (the
     6 x 6 px it left and took), a random LFO's columns as they are written (4 x 70 px), LATCH's lamp, the arp's cycle
     when it moves on. Until 0.2.15 each page pushed its whole live rectangle every time: 374,000 pixels a second on
     the envelopes with a bass line playing (half a second of SPI a second), 348,000 on the LFO, 67,000 on the KIT;
-    now 2,500, 1,500 and 5,000. HOME's and SOUNDS' 4-row strip and the punch-ins' keys are still their rectangle.
-    `tests/host/ui_motion.txt` proves the partial pushes: 71 shots while playing, each against a whole redraw at
-    the same instant (`redraw`), pixel for pixel (`tools/golden.py`).
-  - Whole screens, playing the starter beat at 120 bpm (host, pixels a second; x 1.34 us = SPI): KIT 10,000 (13 ms),
-    SOUND 5,700 (8 ms), the envelopes 7,500 (10 ms), LFO 6,500 (9 ms), the mixer 5,800 (8 ms). Each push also
+    0.2.16: 2,500, 1,500 and 5,000. HOME's and SOUNDS' 4-row strip and the punch-ins' keys are still their rectangle.
+    `tests/host/ui_motion.txt` proves the partial pushes: 110 shots while playing (0.2.17: every picture with keys
+    down and let go), each against a whole redraw at the same instant (`redraw`), pixel for pixel
+    (`tools/golden.py`).
+  - Whole screens, playing the starter beat at 120 bpm (host, pixels a second; x 1.34 us = SPI): the envelopes 7,500
+    (10 ms), LFO 6,500 (9 ms), the mixer 5,800 (8 ms); with their pictures (0.2.17) KIT 34,000 (46 ms; 10,000 in
+    0.2.16) and a BASS's SOUND page 32,000 (43 ms; 5,700). Each push also
     redraws its page clipped to the region (CPU, not measured on the device: some 70 pushes a second).
   - A page change (another page, an overlay opened or closed): the main box as three strips of 40 rows top to
     bottom, 40 ms apart (26 ms of SPI each instead of one 77 ms push: the keys and knobs are read in between); the
@@ -1978,10 +1990,56 @@ panel.
   - The host's `shot` is of a settled screen (app.c `app_host_cmd`: a wipe's strips all pushed, what moves drawn
     where it is now), so shots never catch half a page; `motion N` pretends a load, `expect px_*` counts the pixels
     pushed by kind (`tests/host/ui_motion.txt`).
-- The pages: SOUND the engine's name, a KIT's last kit preset, the 5 banks' map (the engine's 4, then TUNE; the one on the knobs bright) and a 3-octave
-  keyboard lit by the track's notes sounding; on a KIT the KIT view: the 11 sounds as pads laid out like the black
-  keys (small bevelled keys at rest, the selected one in glow, flashing white while sounding, a voice-2 mark under
-  the number of one with trigs on the page) and their names, the numbers right-aligned. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
+- The sound pictures (0.2.17; `app/src/ui/pics.c`, the mockups' `lcd-sounds.js`): the SOUND page of an engine that
+  has one shows the instrument in the main box's rows 44-129 (224 x 86 px) in place of the banks' map and the
+  keyboard; the title row keeps SOUND, the engine's name and the bank dots. Rectangles, 2 px rows of ellipses and
+  convex polygons, small const shape lists: no bitmaps.
+  - What a picture is drawn from, and nothing else. (1) The knobs' values: the engine's 16 parameters as the knob
+    strip has them (`scr_main_t.u.snd.x.p`: the base, or a held step's lock). (2) The sound: the track's six newest
+    voices, each with its note, whether its key is down and its level now, 0-15 over 36 dB (`scr_pic_t`, filled by
+    app.c `grv_view_pic`). The level is read off the voice's own output, the last sample it put out
+    (`vc_voice_t.ol` / `orr`, the render's, read as they are once a frame), held up at once and let fall 60 dB a
+    second: a few frames' samples give the envelope whatever the engine's own decay does, at no cost to the
+    render. A new voice (its age stamp) starts a hit's clock, turns fingers over and turns the bow; a level that
+    rises 3 dB in a frame says which string was just plucked. Never a canned loop: a silent track's picture is still.
+  - BASS: the instrument from the front, four strings in fourths, the low one on top. The newest note's string is
+    silent behind the finger that stops it and a blur in front of it as wide as its level, shaped by PLUCK; PLUCK
+    and PICKUP have handles over the strings, MUTE is the palm's edge at the bridge, STYLE the hand (two fingers
+    taking turns, a pick, the thumb). STRINGS: BOWED and PIZZ the instrument itself, SIZE its size and its open
+    strings (violin, viola, cello, double bass), every sounding note its string, its finger and its blur; the bow
+    crosses at POS, as wide as BRIGHT presses it, travels while the newest note is held (faster the louder) and
+    turns on every new note; PIZZ has the plucking hand instead. NYLON and STEEL (six strings over a sound hole),
+    ELECTRIC (a solid body, two pickups), HARP (14 strings, C red and F blue as on the instrument), KOTO (13, each
+    over its bridge): a sounding note's string by its pitch, the hand on the string that began to sound last, so
+    a STRUM is seen crossing. CHOIR: SIZE singers, GENDER how many are women, VOWEL the mouths' shape, as open as
+    the level sounding (every singer's eyes on one row). ORGAN: the nine drawbars pulled as far as their values
+    with their footages (bright: the bank on the knobs), and the wave the registration makes, as tall as the
+    level. WAVETABLE: the table's 8 frames on a steady stack, read from the engine's own tables and bent by its
+    own W MODE, the frame sounding over them where POS and WARP are for the voice now (locks and LFOs in:
+    `vpool_value`), POS's handle where the knob is. KIT: the kit as one row of pads (the one on the knobs in the
+    page's colour, white while it sounds, outlined in voice 2 with trigs on the page), the selected sound's name in
+    the title, and its picture: a drum whose size is TUNE and whose head lights with each hit as far as the level
+    left, beside the curves its knobs make on a steady 1.5 s axis: the level (DECAY as a T60) and, for a model with
+    a sweep (a TUNE in Hz with PITCH and PTIME: the kick's own formula), the pitch; the hit sounding is a dot on
+    each, the level's where the level really is against the hit's own peak. A model without those knob names has
+    the drum and the curves it has. The PIANO picture of the mockups is in pics.c for the host only (`piano 1`,
+    shot `pic_piano.png`): none of it is in the firmware until the engine exists.
+  - Contrast: an instrument's body is a rim that reads on the box (wood, or voice 4 for the electric) around a
+    darker face that its strings, hands and fittings read on; fingerboards are black with edge lines. The mockups'
+    one-ink bodies, shade fingerboards and shade hair would not pass 3:1 (`test_theme.c`).
+  - Pushing (`screen.c` `grv_pic_push`). A picture is a pure function of those two inputs, so it is redrawn only
+    when one of them changed: at once for a knob, 12 times a second at most for the sound (6, then 3, by the
+    motion's level). All of it goes into the canvas; its 72 tiles (28 x 10 px) are hashed, and only the tiles whose
+    hash differs from the one last sent go to the panel, neighbours in a row as one transfer (more than 34: the
+    whole picture). A page change's strips and the toast keep the hashes true (`grv_pic_tiles`). Not shown, a
+    picture costs nothing. Measured on the host with the starter beat at 120 bpm: KIT 29,000 pixels a second
+    (39 ms of SPI), BASS 27,000 (36 ms), 18,000 (24 ms) at motion level 1; each picture frame also redraws and
+    hashes the 19,264-pixel picture (CPU, not measured on the device).
+  - A new engine's picture: a function in pics.c drawing from `u.snd.x.p` and `scr_pic_t` with the shared helpers
+    (`pic_band` a string, `pic_ell`, `pic_poly`, `pic_shapes` / `pic_body`, `pic_fret`, `pic_board`, `pic_pluck`,
+    `pic_singer`), its line in `PIC_FN`, a shot in `ui_pages.txt` and a pair in `ui_motion.txt`.
+- The pages: SOUND, for an engine without a picture yet: the engine's name, the 5 banks' map (the engine's 4, then
+  TUNE; the one on the knobs bright) and a 3-octave keyboard lit by the track's notes sounding. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
   the filter and amp envelopes on a steady axis (A, D, R 2-54 px by their raw values, S 28 px), the one on the knobs
   in the page's colour with its handles and a dark fill under it, a glow dot where the track's newest voice is in
   each. LFO: the destination's name,

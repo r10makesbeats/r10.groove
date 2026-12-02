@@ -36,8 +36,10 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
   OCT- / OCT+ page through steps 1-64 of the track's length.
 - **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit, and play it at the
   key's velocity so you hear what you picked (never recorded; the default kit: kick, snare, clap, closed hat, open
-  hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
-  out like the black keys: the selected one in green, each flashing white while it sounds.
+  hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as a row of
+  small pads laid out like the black keys (the selected one in green, each flashing white while it sounds), and
+  under them the selected sound: a drum that lights with every hit, and the curves its knobs make (how the level
+  dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is right now.
 - **A 22-sound kit:** SEL's third bank (MODEL LEVEL PAN SIZE): turn SIZE to 22 and the KIT takes both kit slots
   (no second KIT then). Sounds 12-22 are section B: in play mode OCT- / OCT+ switch the black keys between sounds
   1-11 (A) and 12-22 (B); in step entry press OCT- and OCT+ together. The KIT page says KIT A or KIT B.
@@ -88,7 +90,7 @@ the sound is doing right now:
 
 | | |
 | --- | --- |
-| ![SEL](img/page-sel.png) | **SEL:** the engine (a KIT: its last kit preset), its four banks (the one on the knobs bright) and the notes sounding |
+| ![SEL](img/page-sel.png) | **SEL:** a picture of the instrument that moves with the sound (0.2.17: BASS, STRINGS in every MODE, CHOIR, ORGAN, WAVETABLE and the KIT; the other engines still show their four banks and the notes sounding). The knobs change the picture: where the string is plucked, how wide the bow lies, how far each drawbar is out |
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
