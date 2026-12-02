@@ -14,6 +14,15 @@
  * cannot run away. MOD wobbles the read (a slow sine plus drift); LOFI crushes the loop (bits, sample
  * hold, a darker top), so each repeat is grittier than the last.
  *
+ * The lag (0.2.12, docs/DESIGN.md § FX "The sends run a block behind"): in LOW LAT the mix hands each bus's block to
+ * the send FX one block late (they run beside the next block's voices on the second core), so both are told the lag
+ * and take it back out. DELAY: the taps that are heard read lag frames less far back than the tap the loop feeds
+ * back from, so an echo and every repeat sound when they did (the loop's own length is the delay's time, untouched;
+ * the wobble the heard taps follow is the loop's lag frames on, kept ahead by a ring of its steps). A time under
+ * the lag plus 3 half-rate samples cannot be taken back whole: that tap sounds as soon as it can. REVERB: its
+ * pre-delay is shortened by the lag's whole reverb samples (85 of the 85.3: a frame late), as far as it has any;
+ * with PRE under 5.8 ms the reverb starts that much later.
+ *
  * REVERB: an 8-line feedback delay network at a third of the rate (14.7 kHz: the three frames' mean in, a
  * straight line back out; its tail stops near 7 kHz, which DAMP darkens further anyway). The approach follows
  * Felucca's HALL (firmware/src/fx.c, GPL-3.0, by Leo Kuroshita / Hugelton Instruments: a reduced rate, mutually
@@ -52,6 +61,7 @@ const param_def_t FXD_PARAMS[DLY_N] = {
     {"LOFI", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
 };
 
+#define DLY_AHEAD 128u                /* half-rate ticks in a block: how far ahead the heard taps' wobble runs */
 typedef struct {
     float dcur, dtgt, fb, hpc, lpc, mod, lofi;
     float x1, x2;                     /* the last two bus frames (the 1-2-1 decimator) */
@@ -60,8 +70,13 @@ typedef struct {
     float lph, drift, dgt, hold;      /* the wobble's phase and drift; LOFI's held sample */
     float mcur, mstep, pend;          /* the wobble now, its step; the even sample waiting for its pair */
     uint32_t mode, hcnt, rng, first, hcnt2;
+    /* the lag (above): the wobble DLY_AHEAD ticks on (what the heard taps follow) and its step, its last 8 steps
+     * (the loop's wobble takes them 8 segments later), the lag taken out now (half-rate samples, gliding) */
+    float ma, mastep, ms[DLY_AHEAD / 16u], lcur;
+    uint32_t mi;
 } dly_t;
 typedef char grv_dly_fits[sizeof(dly_t) <= FXD_STATE_WORDS * 4u ? 1 : -1];
+typedef char grv_dly_lag[DLY_AHEAD == GROOVE_BLOCK / 2u && DLY_AHEAD % 16u == 0u ? 1 : -1];
 #define DS(d) ((dly_t *)(void *)(d)->st)
 #define DLY_LAT 1.5f                  /* frames the decimator and the interpolation add: taken off the time */
 
@@ -137,11 +152,25 @@ static inline float dread(const uint8_t *buf, uint32_t len, uint32_t w, float ba
     return a + fr * (b - a);
 }
 
-void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep)
+/* the wobble's next 16-tick segment: its phase and drift on, the step that takes cur to the new target */
+static float dly_wobble(dly_t *s, float lrate, float lamp, float cur)
+{
+    float mt;
+    s->lph += 16.0f * lrate;
+    if (s->lph >= 1.0f) {
+        s->lph -= 1.0f;
+        s->dgt = fxu_noise(&s->rng);
+    }
+    s->drift += 0.008f * (s->dgt - s->drift);
+    mt = lamp * (0.75f * fm_sin_turns(s->lph) + 0.25f * s->drift);
+    return (mt - cur) * (1.0f / 16.0f);
+}
+
+void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep, uint32_t lag)
 {
     dly_t *s = DS(d);
     uint32_t i;
-    float ksm = fxu_tc(60.0f, SRH), lrate, lamp, bits = 0.0f, ql = 0.0f, hsteps;
+    float ksm = fxu_tc(60.0f, SRH), lrate, lamp, bits = 0.0f, ql = 0.0f, hsteps, ltgt = 0.5f * (float)lag;
     if (!d->buf || d->len < 64u) {
         for (i = 0; i < n; i++)
             l[i] = r[i] = 0.0f;
@@ -157,12 +186,21 @@ void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep)
         d->dirty = 0;
     }
     s->dtgt = 0.5f * (fxd_time(d, spstep) - DLY_LAT);   /* in half-rate samples */
-    if (s->first) {
-        s->dcur = s->dtgt;
-        s->first = 0u;
-    }
     lrate = (0.3f + 2.7f * s->mod) / SRH;
     lamp = s->mod * s->mod * 0.002f * SRH;              /* up to +-2 ms */
+    if (s->first) {
+        uint32_t k, j;
+        s->dcur = s->dtgt;
+        s->lcur = ltgt;
+        for (k = 0; k < DLY_AHEAD / 16u; k++) {   /* the wobble's first segments, DLY_AHEAD ticks' worth: the loop's
+                                                 * takes them from here on as it always ran them */
+            s->ms[k] = dly_wobble(s, lrate, lamp, s->ma);
+            for (j = 0; j < 16u; j++)
+                s->ma += s->ms[k];
+        }
+        s->mi = 0u;
+        s->first = 0u;
+    }
     if (s->lofi > 0.0f) {
         bits = 12.0f - 8.0f * s->lofi;
         ql = fm_exp2f(bits - 2.0f);
@@ -171,6 +209,7 @@ void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep)
     {
         /* the hot state in locals (the output stores could alias it) */
         float dcur = s->dcur, dtgt = s->dtgt, mcur = s->mcur, mstep = s->mstep, hp = s->hp[0], lp = s->lp[0];
+        float ma = s->ma, mastep = s->mastep, lcur = s->lcur;
         float lp2 = s->lp2[0], pl = s->pl, pr = s->pr, cl = s->cl, cr = s->cr, x1 = s->x1, x2 = s->x2;
         float fb = s->fb, hpc = s->hpc, lpc = s->lpc, lofi = s->lofi;
         float maxd = (float)(s->mode == DLY_PING ? d->len / 2u : d->len) - 4.0f, hold = s->hold, pend = s->pend;
@@ -179,26 +218,42 @@ void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep)
         for (i = 0; i < n; i++) {
             float x = 0.5f * (l[i] + r[i]);
             if (ph) {                 /* a half-rate tick */
-                float in = 0.25f * (x2 + x) + 0.5f * x1, dl, t0, t1, wv;
+                float in = 0.25f * (x2 + x) + 0.5f * x1, dl, t0, t1, wv, fbk;
                 dcur += ksm * (dtgt - dcur);
-                if ((hc2++ & 15u) == 0u) {   /* the wobble every 16 ticks, stepped between */
-                    float mt;
-                    s->lph += 16.0f * lrate;
-                    if (s->lph >= 1.0f) {
-                        s->lph -= 1.0f;
-                        s->dgt = fxu_noise(&s->rng);
-                    }
-                    s->drift += 0.008f * (s->dgt - s->drift);
-                    mt = lamp * (0.75f * fm_sin_turns(s->lph) + 0.25f * s->drift);
-                    mstep = (mt - mcur) * (1.0f / 16.0f);
+                if ((hc2++ & 15u) == 0u) {   /* the wobble every 16 ticks, stepped between: the next segment made
+                                              * for DLY_AHEAD ticks on, the loop's the one made that long ago */
+                    mstep = s->ms[s->mi & (DLY_AHEAD / 16u - 1u)];
+                    mastep = dly_wobble(s, lrate, lamp, ma);
+                    s->ms[s->mi & (DLY_AHEAD / 16u - 1u)] = mastep;
+                    s->mi++;
                 }
                 mcur += mstep;
+                ma += mastep;
                 dl = fm_clampf(dcur + mcur, 3.0f, maxd);
-                t0 = dread(buf, len, w, dl);
-                t1 = mode == DLY_MONO ? t0 : dread(buf, len, w, mode == DLY_PING ? 2.0f * dl : 0.75f * dl);
+                if (lcur > 0.0f || ltgt > 0.0f) {   /* a lag to take out (above): the heard taps that much nearer,
+                                                     * on the wobble as it will be then; the loop's tap where it was */
+                    float dh = fm_clampf(dcur + ma, 3.0f, maxd), d2, lf;
+                    uint32_t li, l0, l1;
+                    lcur += ksm * (ltgt - lcur);
+                    li = (uint32_t)(int32_t)lcur;   /* (whole samples, and what a glide leaves between) */
+                    lf = lcur - (float)li;
+                    d2 = mode == DLY_PING ? 2.0f * dh : 0.75f * dh;
+                    /* (a tap nearer than the lag and 3 samples: as near as it can be) */
+                    l0 = dh - lf - (float)li >= 3.0f ? li : dh - lf > 3.0f ? (uint32_t)(int32_t)(dh - lf - 3.0f) : 0u;
+                    l1 = d2 - lf - (float)li >= 3.0f ? li : d2 - lf > 3.0f ? (uint32_t)(int32_t)(d2 - lf - 3.0f) : 0u;
+                    /* (read as from the write place that many samples on: the very arithmetic of the tap an
+                     * unlagged line reads then, so the two agree to the bit) */
+                    t0 = dread(buf, len, w + l0 >= len ? w + l0 - len : w + l0, dh - lf);
+                    t1 = mode == DLY_MONO ? t0 : dread(buf, len, w + l1 >= len ? w + l1 - len : w + l1, d2 - lf);
+                    fbk = dread(buf, len, w, mode == DLY_PING ? 2.0f * dl : dl);
+                } else {
+                    t0 = dread(buf, len, w, dl);
+                    t1 = mode == DLY_MONO ? t0 : dread(buf, len, w, mode == DLY_PING ? 2.0f * dl : 0.75f * dl);
+                    fbk = mode == DLY_PING ? t1 : t0;
+                }
                 /* into the line: the send plus the feedback, through the filters once a pass (so every repeat,
                  * the first one too, is filtered once more than the one before: one chain, not one a tap) */
-                wv = in + fb * fxu_soft(mode == DLY_PING ? t1 : t0);   /* |soft| <= 1: the loop stays under 0.95 */
+                wv = in + fb * fxu_soft(fbk);   /* |soft| <= 1: the loop stays under 0.95 */
                 hp += hpc * (wv - hp) + FXU_DN;
                 wv -= hp;
                 lp += lpc * (wv - lp) + FXU_DN;
@@ -232,6 +287,7 @@ void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep)
             ph ^= 1u;
         }
         s->dcur = dcur, s->mcur = mcur, s->mstep = mstep, s->hp[0] = fm_flush(hp), s->lp[0] = fm_flush(lp);
+        s->ma = ma, s->mastep = mastep, s->lcur = lcur;
         s->lp2[0] = fm_flush(lp2), s->pl = pl, s->pr = pr, s->cl = cl, s->cr = cr, s->x1 = x1, s->x2 = x2;
         d->ph = ph;
         d->w = w;
@@ -353,11 +409,12 @@ static inline float rv_readi(const int16_t *b, uint32_t len, uint32_t w, uint32_
     return fxu_from16(b[i >= len ? i - len : i]);
 }
 
-void fxr_process(fxr_t *v, float *l, float *r, uint32_t n)
+void fxr_process(fxr_t *v, float *l, float *r, uint32_t n, uint32_t lag)
 {
     rev_t *s = RS(v);
-    uint32_t i, k;
-    float rt, *mz = s->mz, lpc = s->lpc, apg = s->apg, mamp = s->mamp;
+    uint32_t i, k, pback;
+    float mo;
+    float rt, *mz = s->mz, lpc, apg, mamp;
     if (!v->ok) {
         for (i = 0; i < n; i++)
             l[i] = r[i] = 0.0f;
@@ -367,7 +424,16 @@ void fxr_process(fxr_t *v, float *l, float *r, uint32_t n)
         rv_targets(v);
         v->dirty = 0;
     }
+    lpc = s->lpc, apg = s->apg, mamp = s->mamp;   /* (after the targets: until 0.2.11 a changed value's call still ran
+                                                   * on the old ones, the first call after a reset on none: unheard
+                                                   * behind 10 ms of pre-delay, not behind the 4 the lag leaves) */
     rt = rpar(v, REV_DECAY) * 0.001f * SRT;
+    /* the pre-delay's read, in reverb samples: PRE, less the lag's whole samples as far as it goes (above) */
+    pback = (uint32_t)(int32_t)s->pre + 1u;
+    mo = (float)pback;
+    pback = pback > lag / 3u + 1u ? pback - lag / 3u : 1u;
+    mo = (mo - (float)pback) * (0.6f / SRT);   /* (the lines' slow wobble that many samples on too: where the sound
+                                                 * that now comes sooner would have met it) */
     uint32_t W[FXR_LINES], AW[RV_NAP], DI[FXR_LINES], PW = s->pw;   /* (locals: the 16-bit lines' stores would
                                                                   * alias them) */
     float LP[FXR_LINES], G[FXR_LINES];
@@ -398,8 +464,8 @@ void fxr_process(fxr_t *v, float *l, float *r, uint32_t n)
                 s->mph += 16.0f * 0.6f / SRT;
                 if (s->mph >= 1.0f)
                     s->mph -= 1.0f;
-                mz[0] = mamp * fm_sin_turns(s->mph) + mamp + 1.0f;
-                mz[1] = mamp * fm_sin_turns(s->mph + 0.37f) + mamp + 1.0f;
+                mz[0] = mamp * fm_sin_turns(s->mph + mo) + mamp + 1.0f;
+                mz[1] = mamp * fm_sin_turns(s->mph + mo + 0.37f) + mamp + 1.0f;
                 for (k = 0; k < FXR_LINES; k++) {   /* SIZE glides: at most 1/32 sample a sample */
                     s->d[k] += fm_clampf(s->dt[k] - s->d[k], -0.5f, 0.5f);
                     DI[k] = (uint32_t)(int32_t)s->d[k] + 1u;
@@ -408,7 +474,7 @@ void fxr_process(fxr_t *v, float *l, float *r, uint32_t n)
             HPS += s->hpc * (in - HPS) + FXU_DN;
             u = in - HPS;
             pre[PW] = fxu_to16(u);
-            u = rv_readi(pre, RV_PRE, PW, (uint32_t)(int32_t)s->pre + 1u);
+            u = rv_readi(pre, RV_PRE, PW, pback);
             PW = PW + 1u == RV_PRE ? 0u : PW + 1u;
             for (a = 0; a < RV_NAP; a++) {   /* the diffusers */
                 float dl = fxu_from16(AB[a][AW[a]]), wv = u + apg * dl;

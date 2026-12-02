@@ -214,7 +214,9 @@ typedef struct {
 } fxd_t;
 void fxd_init(fxd_t *d, void *mem, uint32_t bytes);
 void fxd_set(fxd_t *d, uint32_t i, float v);
-void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep);   /* the bus in, the wet out */
+/* the bus in, the wet out. lag (0.2.12): the frames late the bus's block reaches it (GROOVE_BLOCK in LOW LAT: the
+ * sends run a block behind; 0: none), taken back out of what is heard (fx_send.c) */
+void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep, uint32_t lag);
 void fxd_reset(fxd_t *d);
 float fxd_time(const fxd_t *d, float spstep);   /* the delay the settings give, in frames (after halving) */
 uint32_t fxd_cost_pm(const fxd_t *d);
@@ -234,7 +236,8 @@ typedef struct {
 } fxr_t;
 void fxr_init(fxr_t *v, void *mem, uint32_t bytes);
 void fxr_set(fxr_t *v, uint32_t i, float val);
-void fxr_process(fxr_t *v, float *l, float *r, uint32_t n);   /* the bus in, the wet out */
+void fxr_process(fxr_t *v, float *l, float *r, uint32_t n, uint32_t lag);   /* the bus in, the wet out; lag: as the
+                                                                             * DELAY's, out of its pre-delay */
 void fxr_reset(fxr_t *v);
 uint32_t fxr_cost_pm(const fxr_t *v);
 

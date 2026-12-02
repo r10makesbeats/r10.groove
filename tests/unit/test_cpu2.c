@@ -272,7 +272,8 @@ static void legs(void)
     printf("  cpu2: the legs over %u split blocks: the first core's group %u, the job %u, then the serial part %u "
            "(per mille)\n", (unsigned)splits, (unsigned)(pre / splits), (unsigned)(job / splits),
            (unsigned)(ser / splits));
-    CHECK(ser / splits > 120u);       /* a real tail */
+    /* (0.2.12: the faders are in the legs and the send FX in the job's: what is left serial is the master) */
+    CHECK(ser / splits > 30u && ser / splits < 150u && F_core.mix.snd.pm > 60u);
     /* balanced within a fifth (whole tracks are dealt); 0.2.8 gave the job the first core's leg plus the tail */
     CHECK(pre * 5u < job * 6u && job * 5u < pre * 6u);
     core_set_engine(&F_core, 3, ENG_KEYS);   /* the VA lead's voices sound on: their engine's class stays its track's */
@@ -295,6 +296,7 @@ static float pl[4][PIPE_BLOCKS * GROOVE_BLOCK], pr[4][PIPE_BLOCKS * GROOVE_BLOCK
 /* the starter with sends (the tracks' and a kit sound's own), the master's slots (a FOLLOW DUCK keyed by the snare
  * track, a RING on the notes), its punch-ins from the step-FX lane (an LP FILTER, a SCRATCH's pre-roll, a STUTTER, a DUB
  * THROW into the delay) and a TAPE and COMP on tracks; sw: CPU MODE per block (0 LOW LAT, 1 POWER, 2 switching) */
+static int pipe_sends = 1;            /* the takes' projects send (0: no send, no DUB THROW: nothing for the buses) */
 static take_t pipe_take(int m, int sw, float *L, float *R)
 {
     static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
@@ -304,9 +306,16 @@ static take_t pipe_take(int m, int sw, float *L, float *R)
     core_demo(&F_core);
     for (i = 3; i < 6u; i++)
         core_toggle_mute(&F_core, i);
-    project_set_base(&F_prj, 1, 0, PID_SEND_A, 70);
-    project_set_base(&F_prj, 3, 0, PID_SEND_B, 90);
-    project_set_base(&F_prj, 0, 1, KP_SEND_B, 80);   /* (the kit's voices write the bus while they render) */
+    if (pipe_sends) {
+        project_set_base(&F_prj, 1, 0, PID_SEND_A, 70);
+        project_set_base(&F_prj, 3, 0, PID_SEND_B, 90);
+        project_set_base(&F_prj, 0, 1, KP_SEND_B, 80);   /* (the kit's voices write the bus while they render) */
+    } else {                          /* (the starter's own sends too) */
+        for (i = 0; i < GROOVE_TRACKS; i++) {
+            project_set_base(&F_prj, i, 0, PID_SEND_A, 0);
+            project_set_base(&F_prj, i, 0, PID_SEND_B, 0);
+        }
+    }
     core_set_insert(&F_core, 1, 1, FX_TAPE);
     core_set_insert(&F_core, 2, 0, FX_COMP);
     core_set_insert(&F_core, GROOVE_TRACKS, 0, FX_DUCK);
@@ -317,7 +326,8 @@ static take_t pipe_take(int m, int sw, float *L, float *R)
     F_prj.fx.mins[1][1 + RM_KEY] = 3;
     F_prj.fx.pin_target = 0;          /* (the MASTER: the tail's) */
     core_sfx_put(&F_core, 2, FXP_SWEEPLP, 2u * SFX_LEN_UNIT, 0);
-    core_sfx_put(&F_core, 6, FXP_THROW, 2u * SFX_LEN_UNIT, 0);
+    if (pipe_sends)
+        core_sfx_put(&F_core, 6, FXP_THROW, 2u * SFX_LEN_UNIT, 0);
     core_sfx_put(&F_core, 10, FXP_SCRATCH, SFX_LEN_UNIT, 0);
     core_sfx_put(&F_core, 13, FXP_STUTTER, 2u * SFX_LEN_UNIT, 0);
     F_core.hk.cpu2_on = on2;
@@ -365,39 +375,124 @@ static float pipe_off(const float *a, const float *b, float *start)
 static void pipe_delay(void)
 {
     take_t low, pow, now, later, refuse, drop, low2;
-    float d1, d2, s1, s2, e = 0.0f;
+    float d1, d2, s1, s2, e = 0.0f, ea = 0.0f, eb = 0.0f, ed = 0.0f;
     uint32_t i;
+    /* nothing sent (0.2.12: LOW LAT's sends run a block behind, POWER's in their block, so only without them are
+     * the two the same bits): one core, POWER is LOW LAT a block later to the bit, the faders in the leg (LOW LAT)
+     * or after it (POWER), the punch-ins and the master's FOLLOW and RING alike */
+    pipe_sends = 0;
     low = pipe_take(M_NONE, 0, pl[0], pr[0]);
     pow = pipe_take(M_NONE, 1, pl[1], pr[1]);
-    CHECK(low.peak > 0.1f && pow.peak == low.peak);
+    CHECK(low.peak > 0.1f && pow.peak == low.peak && F_core.mix.send_in[0] == 0.0f && F_core.mix.send_in[1] == 0.0f);
     d1 = fm_maxf(pipe_off(pl[0], pl[1], &s1), pipe_off(pr[0], pr[1], &s2));   /* one core: the very bits, later */
     CHECK(d1 == 0.0f && s1 < 1e-6f && s2 < 1e-6f);
     for (i = 0; i < PIPE_BLOCKS * GROOVE_BLOCK; i++)
         e += pl[0][i] * pl[0][i];
     CHECK(e > 1.0f);
+    pipe_sends = 1;
+    /* with the sends (a track's DELAY and REVERB sends, a kit sound's own, a DUB THROW): the same music; the REVERB
+     * starts a frame apart (its pre-delay takes back 255 of the block's 256 frames) and the master works on that */
+    low = pipe_take(M_NONE, 0, pl[0], pr[0]);
+    pow = pipe_take(M_NONE, 1, pl[1], pr[1]);
+    for (i = 2u * GROOVE_BLOCK; i < PIPE_BLOCKS * GROOVE_BLOCK; i++) {
+        float d = pl[1][i] - pl[0][i - GROOVE_BLOCK];
+        ea += pl[0][i - GROOVE_BLOCK] * pl[0][i - GROOVE_BLOCK];
+        ed += d * d;
+    }
+    CHECK(low.peak > 0.1f && ed < 0.002f * ea);
+    printf("  cpu2: POWER against LOW LAT a block later, with sends, one core: the difference %.1f dB under the music\n",
+           (double)(10.0f * fm_log2f(ed / ea + 1e-20f) * 0.30103f));
     /* split: the job's tail at once, after the first core's share, refused, dropped: the same bits (the cores share
-     * nothing while the job runs), and LOW LAT's split a block later (the groups may differ: the sums' order) */
+     * nothing while the job runs) */
     now = pipe_take(M_NOW, 1, pl[1], pr[1]);
     later = pipe_take(M_LATER, 1, pl[2], pr[2]);
     refuse = pipe_take(M_REFUSE, 1, pl[2], pr[2]);
     drop = pipe_take(M_DROP, 1, pl[2], pr[2]);
     CHECK(now.splits > 200u && now.hash == later.hash && now.hash == refuse.hash && now.hash == drop.hash);
-    /* (the split's groups weigh the tail where it runs, so POWER's may differ from LOW LAT's: the voices' places in
-     * the pool, a voice's start; with LOW LAT's groups forced the bits were the same, 0.2.5) */
+    /* LOW LAT split (0.2.12: each group's faders and send set in its leg, the send FX on the last block's buses in
+     * the job): the same bits whichever way the job runs; against one core the same music (the groups' sums in
+     * another order, the voices' places) */
     low2 = pipe_take(M_NOW, 0, pl[2], pr[2]);
-    d2 = fm_maxf(pipe_off(pl[2], pl[1], &s1), pipe_off(pr[2], pr[1], &s2));
-    {
-        float ea = 0.0f, eb = 0.0f;
-        for (i = 0; i < (PIPE_BLOCKS - 1u) * GROOVE_BLOCK; i++) {
-            ea += pl[2][i] * pl[2][i];
-            eb += pl[1][i + GROOVE_BLOCK] * pl[1][i + GROOVE_BLOCK];
-        }
-        CHECK(low2.splits > 200u && s1 < 1e-3f && d2 < 0.1f);
-        CHECK_NEAR(eb / ea, 1.0f, 0.01f);
-        printf("  cpu2: CPU MODE POWER = LOW LAT 256 frames later: one core off by %.1e; split (%u / %u blocks) off by "
-               "%.1e, energy x%.4f\n", (double)d1, (unsigned)now.splits, (unsigned)PIPE_BLOCKS, (double)d2,
-               (double)(eb / ea));
+    later = pipe_take(M_LATER, 0, pl[1], pr[1]);
+    refuse = pipe_take(M_REFUSE, 0, pl[1], pr[1]);
+    drop = pipe_take(M_DROP, 0, pl[1], pr[1]);
+    CHECK(low2.splits > 200u && low2.hash == later.hash && low2.hash == refuse.hash && low2.hash == drop.hash);
+    d2 = 0.0f;
+    ea = 0.0f;
+    for (i = 0; i < PIPE_BLOCKS * GROOVE_BLOCK; i++) {
+        d2 = fm_maxf(d2, fm_fabsf(pl[2][i] - pl[0][i]));
+        ea += pl[0][i] * pl[0][i];
+        eb += pl[2][i] * pl[2][i];
     }
+    CHECK(d2 < 0.1f);
+    CHECK_NEAR(eb / ea, 1.0f, 0.01f);
+    printf("  cpu2: CPU MODE POWER = LOW LAT 256 frames later (no sends): one core off by %.1e; LOW LAT split (%u / %u "
+           "blocks) against one core off by %.1e, energy x%.4f\n", (double)d1, (unsigned)low2.splits,
+           (unsigned)PIPE_BLOCKS, (double)d2, (double)(eb / ea));
+}
+
+/* the sends a block behind (0.2.12), heard alone: every track's fader at 0, the kit's sounds sending by themselves
+ * (a kit sound's own sends are before its track's fader). POWER runs the sends in their block and plays everything a
+ * block late, so on one core it is the old LOW LAT 256 frames later: the reference. which: 0 the DELAY (defaults:
+ * PING, MOD 10, FDBK 45), 1 the REVERB with PRE 0, 2 the REVERB as it comes (PRE 10 ms) */
+static void wet_take(int which, int sw, float *L)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t b, i, t;
+    fx_reset();
+    core_demo(&F_core);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        project_set_base(&F_prj, t, 0, PID_VOL, 0);
+    for (i = 0; i < 4u; i++)
+        project_set_base(&F_prj, 0, i, which ? KP_SEND_B : KP_SEND_A, 127);
+    if (which == 1)
+        F_prj.fx.rev[REV_PRE] = 0;
+    F_core.cpu_mode = (uint8_t)(sw ? CORE_CPU_POWER : CORE_CPU_LOWLAT);
+    fx_play();
+    for (b = 0; b < PIPE_BLOCKS; b++) {
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK; i++)
+            L[b * GROOVE_BLOCK + i] = l[i];
+    }
+}
+
+static void send_lag(void)
+{
+    const uint32_t N = PIPE_BLOCKS * GROOVE_BLOCK, B0 = 3u * GROOVE_BLOCK;
+    float e, d, pk;
+    uint32_t i;
+    /* the DELAY: LOW LAT's echoes on the very frames they had (POWER's are those, 256 later): to the bit */
+    wet_take(0, 0, pl[0]);
+    wet_take(0, 1, pl[1]);
+    for (i = B0, d = pk = 0.0f; i + GROOVE_BLOCK < N; i++) {
+        d = fm_maxf(d, fm_fabsf(pl[0][i] - pl[1][i + GROOVE_BLOCK]));
+        pk = fm_maxf(pk, fm_fabsf(pl[0][i]));
+    }
+    CHECK(pk > 0.02f && d == 0.0f);
+    printf("  cpu2: the sends a block behind: the DELAY alone, peak %.3f, against its old frames off by %.1e\n",
+           (double)pk, (double)d);
+    /* the REVERB with no pre-delay to shorten: exactly one block late (POWER's whole output is a block late: equal) */
+    wet_take(1, 0, pl[0]);
+    wet_take(1, 1, pl[1]);
+    for (i = B0, d = pk = 0.0f; i < N; i++) {
+        d = fm_maxf(d, fm_fabsf(pl[0][i] - pl[1][i]));
+        pk = fm_maxf(pk, fm_fabsf(pl[0][i]));
+    }
+    CHECK(pk > 0.02f && d == 0.0f);
+    for (i = B0, d = 0.0f; i + GROOVE_BLOCK < N; i++)   /* (and not where it was: the lag is real) */
+        d = fm_maxf(d, fm_fabsf(pl[0][i] - pl[1][i + GROOVE_BLOCK]));
+    CHECK(d > 0.001f);
+    /* .. and with its 10 ms of pre-delay, 255 frames of the lag taken back: a frame late */
+    wet_take(2, 0, pl[0]);
+    wet_take(2, 1, pl[1]);
+    for (i = B0, d = e = 0.0f; i + GROOVE_BLOCK < N; i++) {
+        float x = pl[0][i] - pl[1][i + GROOVE_BLOCK - 1u];
+        d += x * x;
+        e += pl[0][i] * pl[0][i];
+    }
+    CHECK(e > 0.01f && d < 0.001f * e);
+    printf("  cpu2: .. the REVERB alone: PRE 0 a block late to the bit; PRE 10 ms a frame late, the rest %.1f dB under "
+           "it\n", (double)(10.0f * fm_log2f(d / e + 1e-20f) * 0.30103f));
 }
 
 /* CPU MODE turned every 40 blocks while playing (both ways): no sample's step at a switch beyond the music's own
@@ -473,6 +568,7 @@ void test_cpu2(void)
     balance();
     legs();
     pipe_delay();
+    send_lag();
     pipe_switch();
     prof_stages();
 }

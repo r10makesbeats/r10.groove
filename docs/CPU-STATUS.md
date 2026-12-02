@@ -1,6 +1,6 @@
 # CPU status: why busy songs overload (2026-12-01)
 
-Where the CPU investigation stands after 0.2.4 → 0.2.10. Read this before changing anything in the render, the voice
+Where the CPU investigation stands after 0.2.4 → 0.2.12. Read this before changing anything in the render, the voice
 pool or the governor. The numbers are per mille of one core (1000 = a whole 5.8 ms block of 256 frames).
 
 ## The answer so far
@@ -203,6 +203,64 @@ runs the whole group's tick inside `vpool_note_on` (`ensure_tick`), which the pr
 - **A split span costs**: the mixed 8-voice block 478 as one span, 581 as two, 742 as four.
 - TRAP A on 0.2.9: 623-647 average, 1-2 late of 1723, max 1035.
 
+## 0.2.12: round C, the serial mix off the path (not yet on the device)
+
+LOFI B as written was `38 + 640 (each leg) + 336 (faders 82, sends 135, master 119)` = 1018: the song is about 1670
+of work, and what one core does alone counts on both cores' paths. Round C makes most of the 336 parallel (LOW LAT;
+docs/DESIGN.md § Render "The serial part made parallel", § Mixer "The sends run a block behind"):
+
+- **The DELAY and REVERB run a block behind, in the second core's job**, on the send buses of the block before,
+  and take the lag back out: the DELAY's echoes are on the frames they were (to the bit), the REVERB's pre-delay is
+  a block shorter (PRE 10 ms: a frame late; PRE under 5.8 ms: up to 5.8 ms late). The same on one core and in the
+  export. POWER keeps its own path.
+- **Each group's faders run in its leg**; after the join the first core adds the second group's partial sum, the
+  returns, and runs the master. +2,048 B of RAM (a third set of send buses; the other two are POWER's stash, idle in
+  LOW LAT).
+- **Why the sends read 135 against the bench's 77** (and the master with a SAMPLER slot 119-123 against 100): the
+  bench's rows are the FX alone, run block after block with their code and lines in the caches. Live, the stage also
+  made eight peak passes for the buses' meters and sleep (about 12 on the chip by their instruction count) and two
+  sums of the returns (about 5), which leaves about 40 for code and data fetched cold after the voices (the two FX
+  are 9.4 KB of flash code; the cache rows read a mixed block x1.18-1.7). Fixed: the meters take one pass a bus and
+  look at the return only while the input is silent (about -7); the master's meter one pass; its slots' values
+  straight from the project. Measured from now on: `cache sends` and `cache master SAMPLER` (each right after eight
+  engines' voices against the same with none before). The DELAY's lag costs it one more tap read (a few per mille).
+- **The estimates follow**: the job's leg has the send FX and its faders, the first core's its faders, the serial
+  part is the master (and the merge, a few per mille the serial ratio carries).
+- **Render-ahead trial** (`audio_ahead = true` in `app/fm1.toml`, one line): a block may run up to two halves long
+  without a dropout; one block (5.8 ms) more output latency, 2 KiB of RAM. The live rows' `late` then counts blocks
+  over one block (absorbed), `xr` the real dropouts.
+- RAM: 13,244 B free (0.2.10: 17,540): 2,048 the render-ahead, 2,248 the mix.
+
+Expected on LOFI B (livex): the legs about 750 each (640 + half the faders' 82 and the sends' ~135), the serial part
+about 135-140 (master 119 and the merge), so a block about 925 against 1018. Renders: with no send and with only the
+DELAY sent to, the same bits as 0.2.10; where the REVERB sounds, its return is a frame later (PRE 10 ms).
+
+    tools/device_bench.sh --load 3 --pattern 2 --only live,livex,cache --out build/device_bench_0.2.12_lofi_b.txt
+    tools/device_bench.sh --load 3 --pattern 1 --only live,livex --out build/device_bench_0.2.12_lofi_a.txt
+    tools/device_bench.sh --load 4 --pattern 2 --only live,livex --out build/device_bench_0.2.12_trap_b.txt
+
+Read: `c2 tail` (the send FX, was `sends` 135), `faders` and `sends` on the first core (what is left after the
+join), `wait` near 0, `late` against `xr`, and `cache sends` / `cache master SAMPLER`.
+
+## 0.2.12 on the device (2026-12-01): no dropouts on the four test patterns
+
+`build/device_bench_0.2.12_*.txt` (`--load N --pattern P --only live,livex`, LOW LAT, render-ahead on, 10 s each).
+`late` = blocks over 1000 (absorbed by render-ahead), `xr` = real dropouts:
+
+| Pattern | as written (livex) avg / p99 / max | late | xr | governed (live) avg | late | xr |
+|---|---|---|---|---|---|---|
+| LOFI B | 953 / 1148 / 1501 | 292 | 0 | 911 | 59 | 0 |
+| LOFI A | 766 / 949 / 1215 | 12 | 0 | 735 | 12 | 0 |
+| TRAP B | 725 / 954 / 1092 | 8 | 0 | 678 | 11 | 0 |
+| TRAP A | 602 / 780 / 917 | 0 | 0 | 595 | 0 | 0 |
+
+LOFI B as written, a block's mean: core 1 begin/seq/split ~45, voices 622, tracks 59, faders 50 (in its leg), wait
+18, then serial sends 21 (the returns' sum) + master 123; the job: voices 489, tracks 100, send FX 136 = 725. The
+legs are even; what is left is the work itself (~1645 over two cores) and the master's 123 (its SAMPLER slot ~100).
+LOFI B has little margin: at 953 the lateness of a chord block takes long to work off, and the main loop gets what
+is left. Next: the governor keeps the path's average under a line by stealing at note-on (round D), then cheaper
+note-ons, hot code in RAM (5 KB left above the spare), cheaper STRINGS / CHOIR.
+
 ## How to measure on the device
 
 The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
@@ -232,4 +290,5 @@ default when it exists):
 | 0.2.7 | `d0ddefa` | Per-track voice time (telemetry v4), cache/song/mix bench rows. |
 | 0.2.8 | `869f785` | Voices render engine by engine (voice-major); "mix 8va" bench row fixed |
 | 0.2.9 | `4b4471f` | Round A: live bench rows, `--only` / `--load`; the split balances the parallel legs; the governor judges the path; tables from 0.2.8's bench; cheaper faders, begin and split. **On the device now** |
-| 0.2.10 | (this commit) | Measurement only: `--pattern`, the worst block's and the late blocks' anatomy in the live rows, `noteon` and `span` rows |
+| 0.2.10 | `e9227b3` | Measurement only: `--pattern`, the worst block's and the late blocks' anatomy in the live rows, `noteon` and `span` rows |
+| 0.2.12 | (this commit) | Round C: the DELAY and REVERB a block behind in the second core's job (compensated), the faders in the legs, the send stage's meters trimmed, `cache sends` / `cache master SAMPLER` rows; render-ahead trial (`audio_ahead`) |

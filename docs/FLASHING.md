@@ -1,9 +1,16 @@
-# Flashing r10.groove 0.2.10 (macOS)
+# Flashing r10.groove 0.2.12 (macOS)
 
-The package is `dist/r10.groove-0.2.10.fwsc` (772,455 bytes; SHA-256
-`63f08749590d65f11b8dba7330b817533557425e0d4dae8d983abf2d4b591b49`). Build it again with
-`./build.sh --release 0.2.10` and copy `app/build/r10.groove-0.2.10.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000210` after the install.
+The package is `dist/r10.groove-0.2.12.fwsc` (772,455 bytes; SHA-256
+`98d1e1f4f19a8417779fe900f4763450780f2a78ea852a40c6212e35fcdb8bc1`). Build it again with
+`./build.sh --release 0.2.12` and copy `app/build/r10.groove-0.2.12.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000212` after the install.
+
+0.2.12 is round C of the CPU program (docs/CPU-STATUS.md): in LOW LAT the DELAY and REVERB are worked out one block
+behind on the second core and corrected for it (echoes land where they did; the reverb's PRE delay is shortened to
+match, so with PRE under 6 ms the reverb starts up to 5.8 ms later), and each core fades its own tracks, so the first
+core's work after the two meet is the master alone. It also tries fm1-base's render-ahead (`audio_ahead` in
+`app/fm1.toml`): a busy chord change no longer drops out, at the price of one block (5.8 ms) more output latency
+(MIDI out and the clock lead the sound by that much). Projects, kits and settings carry over. (There is no 0.2.11.)
 
 0.2.10 is 0.2.9 with more to measure and nothing else changed (docs/CPU-STATUS.md): the bench can pick a pattern
 first (`tools/device_bench.sh --pattern 2`: the song and live rows play it, and it stays picked), its live rows add

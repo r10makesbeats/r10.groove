@@ -342,7 +342,7 @@ static void t_delay(void)
     for (b = 0; b < 120u; b++) {
         for (i = 0; i < N; i++)
             grv_tl[i] = grv_tr[i] = (b == 2u && i == 10u) ? 1.0f : 0.0f;
-        fxd_process(&grv_td, grv_tl, grv_tr, N, sp);
+        fxd_process(&grv_td, grv_tl, grv_tr, N, sp, 0);
         for (i = 0; i < N; i++, t++) {
             if (fm_fabsf(grv_tl[i]) > pk)
                 pk = fm_fabsf(grv_tl[i]), at = t;
@@ -373,13 +373,13 @@ static void t_delay(void)
         fxd_set(&grv_td, DLY_LOFI, mode == 1u ? 100.0f : 0.0f);
         for (b = 0; b < SECS(3.0f) / N; b++) {
             tsig(grv_tl, grv_tr, N, 1.0f);
-            fxd_process(&grv_td, grv_tl, grv_tr, N, sp);
+            fxd_process(&grv_td, grv_tl, grv_tr, N, sp, 0);
             tacc(&s, grv_tl, grv_tr, N);
         }
         for (b = 0; b < SECS(30.0f) / N; b++) {
             for (i = 0; i < N; i++)
                 grv_tl[i] = grv_tr[i] = 0.0f;
-            fxd_process(&grv_td, grv_tl, grv_tr, N, sp);
+            fxd_process(&grv_td, grv_tl, grv_tr, N, sp, 0);
             tacc(&s, grv_tl, grv_tr, N);
             if (b > SECS(29.0f) / N)
                 for (i = 0; i < N; i++)
@@ -390,6 +390,83 @@ static void t_delay(void)
         CHECK(tail < 2e-3f);
         if (s.peak >= 2.5f || tail >= 2e-3f)
             printf("     delay mode %u: peak %.2f tail %.5f\n", (unsigned)mode, (double)s.peak, (double)tail);
+    }
+}
+
+/* the lag the mix hands the send FX (0.2.12: a bus's block reaches them a block late; fx.h): taken back out. The
+ * same input through each FX with no lag and with a block's: the DELAY's lagged output is the other's a block on, to
+ * the bit, every mode, wobble and feedback on (so in the mix, where it runs a block late, the echoes are where they
+ * were); the REVERB's is the other's 255 frames on with its 10 ms of pre-delay (85 of its samples shorter), and the
+ * same with none to shorten */
+#define LAGB 150u
+static float grv_lag[2][LAGB * 256u];
+static void lag_in(uint32_t b)        /* a burst of noise a third of a second, then silence */
+{
+    uint32_t i;
+    for (i = 0; i < N; i++)
+        grv_tl[i] = grv_tr[i] = b % 60u < 3u ? 0.25f * tnoise() : 0.0f;
+}
+static void t_send_lag(void)
+{
+    float sp = 44117.647f * 60.0f / 120.0f / 4.0f, d, pk;
+    uint32_t mode, run, b, i, pre;
+    for (mode = 0; mode < 3u; mode++) {
+        for (run = 0; run < 2u; run++) {
+            fxd_init(&grv_td, grv_tdly, FXD_MEM_BYTES);
+            fxd_set(&grv_td, DLY_TIME, DLY_1_8);
+            fxd_set(&grv_td, DLY_FDBK, 60);
+            fxd_set(&grv_td, DLY_MOD, 40);
+            fxd_set(&grv_td, DLY_MODE, (float)mode);
+            grv_trng = 12345u;
+            for (b = 0; b < LAGB; b++) {
+                lag_in(b);
+                fxd_process(&grv_td, grv_tl, grv_tr, N, sp, run ? N : 0u);
+                for (i = 0; i < N; i++)
+                    grv_lag[run][b * N + i] = grv_tl[i] + 0.5f * grv_tr[i];
+            }
+        }
+        for (i = 0, d = pk = 0.0f; i + N < LAGB * N; i++) {
+            d = fm_maxf(d, fm_fabsf(grv_lag[1][i] - grv_lag[0][i + N]));
+            pk = fm_maxf(pk, fm_fabsf(grv_lag[1][i]));
+        }
+        CHECK(pk > 0.05f && d == 0.0f);
+        if (d != 0.0f)
+            printf("     delay mode %u: the lagged output off by %.2e (peak %.2f)\n", (unsigned)mode, (double)d, (double)pk);
+    }
+    /* a time too short to take a block out of: the tap as near as it can be (3 half-rate samples), finite */
+    fxd_init(&grv_td, grv_tdly, FXD_MEM_BYTES);
+    fxd_set(&grv_td, DLY_TIME, DLY_FREE);
+    fxd_set(&grv_td, DLY_MS, 0);
+    for (b = 0, pk = 0.0f; b < 20u; b++) {
+        lag_in(b);
+        fxd_process(&grv_td, grv_tl, grv_tr, N, sp, N);
+        for (i = 0; i < N; i++)
+            pk = fm_maxf(pk, fm_fabsf(grv_tl[i]));
+    }
+    CHECK(pk > 0.01f && pk < 2.0f);
+    for (pre = 0; pre < 2u; pre++) {
+        uint32_t back = pre ? 255u : 0u;
+        float e = 0.0f, x = 0.0f;
+        for (run = 0; run < 2u; run++) {
+            fxr_init(&grv_tr_, grv_trev, FXR_MEM_BYTES);
+            fxr_set(&grv_tr_, REV_PRE, pre ? 10.0f : 0.0f);
+            grv_trng = 777u;
+            for (b = 0; b < LAGB; b++) {
+                lag_in(b);
+                fxr_process(&grv_tr_, grv_tl, grv_tr, N, run ? N : 0u);
+                for (i = 0; i < N; i++)
+                    grv_lag[run][b * N + i] = grv_tl[i] + 0.5f * grv_tr[i];
+            }
+        }
+        for (i = 0, d = 0.0f; i + back < LAGB * N; i++) {
+            float q = grv_lag[1][i] - grv_lag[0][i + back];
+            d = fm_maxf(d, fm_fabsf(q));
+            x += q * q;
+            e += grv_lag[1][i] * grv_lag[1][i];
+        }
+        printf("  fx: the REVERB a block lagged, PRE %s: against the unlagged %u frames on, off by %.1e (%.1f dB under "
+               "it)\n", pre ? "10 ms" : "0", (unsigned)back, (double)d, (double)(10.0f * fm_log2f(x / e + 1e-30f) * 0.30103f));
+        CHECK(e > 1.0f && (pre ? x < 0.0001f * e : d == 0.0f));   /* (PRE 10 ms: the lines' wobble steps 5 samples off) */
     }
 }
 
@@ -408,13 +485,13 @@ static void t_reverb(void)
         }
         for (b = 0; b < 200u; b++) {
             tsig(grv_tl, grv_tr, N, 1.5f);
-            fxr_process(&grv_tr_, grv_tl, grv_tr, N);
+            fxr_process(&grv_tr_, grv_tl, grv_tr, N, 0);
             tacc(&s, grv_tl, grv_tr, N);
         }
         for (b = 0; b < SECS(40.0f) / N; b++) {   /* 12 s RT60: 40 s gets well under -100 dB */
             for (i = 0; i < N; i++)
                 grv_tl[i] = grv_tr[i] = 0.0f;
-            fxr_process(&grv_tr_, grv_tl, grv_tr, N);
+            fxr_process(&grv_tr_, grv_tl, grv_tr, N, 0);
             tacc(&s, grv_tl, grv_tr, N);
             if (b > SECS(39.0f) / N)
                 for (i = 0; i < N; i++)
@@ -1254,6 +1331,7 @@ void test_fx(void)
     t_sampler_band();
     t_new_cost();
     t_delay();
+    t_send_lag();
     t_reverb();
     t_master();
     t_punch();

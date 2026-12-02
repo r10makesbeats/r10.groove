@@ -169,6 +169,12 @@ LIMITER, meter), **click**, **tail1** (a stashed POWER tail no job ran) and **to
 less the others: the merge, the bends, the estimate); then the second core's job: **hand** (from the first core's
 `plat_cpu2_run` call to the job's first instruction), **voices**, **tracks**, **tail** (POWER's stashed tail) and
 **total**. A block with no job has the job's stages 0 (so their averages are over every block).
+Since 0.2.12 (LOW LAT: the faders in the legs, the sends a block behind in the job; docs/DESIGN.md § Render) the
+same stages hold: **faders** is the first core's group's faders in its leg plus what is left after the join (the
+second group's partial sum added, the punch-ins' target track); the job's **tracks** has its group's faders too; the
+job's **tail** is the DELAY and REVERB on the last block's send buses (POWER: its stashed tail, as before); the
+first core's **sends** is what is left of them after the join: the two groups' send sets joined, the master's send
+punch-ins, the returns added (and the FX themselves when no job ran them: one core, a refused or dropped job).
 `tools/device_telemetry.sh --prof` prints them each second (the windows heard: averages weighted by blocks, the worst
 block of any, the underruns) in place of the per-track line, then (version 4) a line a track: its engine, voices on
 average (the most), its voices' time avg/worst. A voice's time is its engine, chain and gains into the track (a
@@ -240,6 +246,8 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     mixn 8va pm 350.0                                       (.. its total with the render's own clock reads off)
     mixcp 8va voices pm 250.3                               (.. one of the render's own stages, CP_*, its clock, no bench profile)
     cache mixed8 pm 300.1 sum 220.0 x1.36                   (the code cache: a block of 8 voices against the sum of their eng rows)
+    cache sends pm 120.3 sum 80.1 x1.50                     (0.2.12: the mix's DELAY + REVERB right after 8 engines' voices; sum: with none before)
+    cache master SAMPLER pm 118.0 sum 100.2 x1.18           (.. the master chain with a SAMPLER slot, likewise)
     bench done
 
 The finer items (0.1.8, docs/DESIGN.md § CPU budget): `micro` times one primitive in a loop of 256 (LOOP an int
@@ -261,8 +269,10 @@ measuring stick for "does this song play". The bench runs `core_render` every au
 callback does: the split, the second core's job, the mix, the governor (the main loop feeds its correction from the
 measured load meanwhile, as in play), in the device's CPU MODE (the rows say `LOWLAT` or `POWER`), then the 24-bit
 conversion (its words silence: MASTER at 0), from the pattern's start for 1,723 blocks (10 s) after 4 untimed ones;
-then stopped again (a project that does not start, an empty one or one waiting for a clock: one row, `live LOWLAT
-none`). `live` lets the governor shed as it does in play; `livex` sheds nothing (`mix_t.noshed`): the raw
+then stopped again. With the render-ahead trial (0.2.12, `audio_ahead`: docs/DESIGN.md § Render) a block over 1000
+no longer drops out by itself: `late` then counts the blocks over one block's time (absorbed while the render
+catches up within two halves), and `xr` is the count of real dropouts. (A project that does not start, an empty one
+or one waiting for a clock: one row, `live LOWLAT none`.) `live` lets the governor shed as it does in play; `livex` sheds nothing (`mix_t.noshed`): the raw
 cost of the project as written. Each gives 22 rows: the spread of a block's whole first-core time, the render and the
 conversion (what decides an underrun: `pm` the mean, `p50` / `p90` / `p99` from a histogram of 25 per mille bins, a
 straight line within a bin, `max` the worst block); `late` the blocks over 1000 of the blocks timed, and `xr` the
@@ -347,7 +357,12 @@ it sums): 8 voices on 8 tracks of one engine (VA m1; KEYS m0), of 8 engines (KEY
 MALLETS, each m0, 44 kHz), and those 8 with an insert each (TAPE SAT COMP CHORUS EQ3 DJFILT CRUSH PHASER, typical,
 mono): a block of `vpool_render` (and the inserts) less the empty pool, against the sum of the same run's `eng ...
 r44 v1` rows (and `fx ... typ mono` rows), and the factor. One engine near x1 and eight engines far over it is the
-code cache: the I-cache both cores share is filled by one engine's code but not by eight.
+code cache: the I-cache both cores share is filled by one engine's code but not by eight. `cache sends` and `cache
+master SAMPLER` (0.2.12) ask the same of the mix after the voices: live, the send stage read 135 per mille against the
+`send DELAY typ` + `send REVERB typ` rows' 77, the master with a SAMPLER slot 119-123 against `cont master SAMPLER`'s
+100. Each runs its work on a block of noise (the send FX exactly as the mix runs them: `mix_sends_job`, their values
+and meters with them; the master chain with a SAMPLER slot), on alternate blocks right after a block of the eight
+engines' voices (`pm`) and with no voices rendered before it (`sum`); `x` is what the voices before it cost it.
 
 Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the style (finger, pick, slap); VA 0 default,
 1 worst (pulse + sync + sub + noise, the filter), 2 the default with the filter, its envelope and an LFO; FM2 0

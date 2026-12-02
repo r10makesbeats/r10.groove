@@ -47,7 +47,7 @@ static const uint8_t STAGE_ITEMS[][2] = {{ENG_VA, 0},     {ENG_VA, 1},      {ENG
 #define STAGE_N (sizeof STAGE_ITEMS / sizeof STAGE_ITEMS[0])
 static const char *const ST_ENG[6] = {"zero", "eng", "svf", "add", "ctl", "tick"};
 static const char *const BW_NAME[BW_COUNT] = {"4va", "master SAMPLER", "REVERB"};
-static const char *const BC_NAME[BC_COUNT] = {"VA8 m1", "KEYS8", "mixed8", "mixed8 fx"};
+static const char *const BC_NAME[BC_COUNT] = {"VA8 m1", "KEYS8", "mixed8", "mixed8 fx", "sends", "master SAMPLER"};
 static const char *const CP_NAME[CP_CORE1] = {"begin", "seq", "split", "disp", "voices", "tracks", "wait", "faders",
                                               "sends", "pins", "master", "click", "tail1", "total"};
 static const char *const CJ_NAME[CP_N - CP_CORE1] = {"hand", "voices", "tracks", "tail", "total"};   /* (the job's) */
@@ -958,7 +958,7 @@ static void cont_work(bench_t *b, core_t *c)
         fxm_process(&c->mix.mst, c->bufs->sa[0], c->bufs->sa[1], GROOVE_BLOCK);
         break;
     default:
-        fxr_process(&c->mix.rev, c->bufs->sb[0], c->bufs->sb[1], GROOVE_BLOCK);
+        fxr_process(&c->mix.rev, c->bufs->sb[0], c->bufs->sb[1], GROOVE_BLOCK, GROOVE_BLOCK);
         break;
     }
 }
@@ -1316,7 +1316,7 @@ static void cache_setup(bench_t *b, core_t *c)
     for (t = 0; t < GROOVE_TRACKS; t++)
         bench_track(c, t, ENG_VA, 0);
     for (t = 0; t < 8u; t++) {
-        uint32_t e = b->it.id == BC_VA8 ? ENG_VA : b->it.id == BC_KEYS8 ? ENG_KEYS : BC_ENG[t];
+        uint32_t e = b->it.id == BC_VA8 ? (uint32_t)ENG_VA : b->it.id == BC_KEYS8 ? (uint32_t)ENG_KEYS : BC_ENG[t];
         bench_track(c, t, e, 0);
         grv_vt = t;
         if (variant(c, e, b->it.id == BC_VA8 ? 1u : 0u))
@@ -1331,6 +1331,59 @@ static void cache_setup(bench_t *b, core_t *c)
         }
         vpool_note_on(&c->vp, t, t, 48u + 5u * t, 100, 0);
     }
+    if (b->it.id == BC_SENDS) {       /* the send FX from rest, at the project's defaults (their runner reads it) */
+        project_fx_defaults(c->prj);
+        fxd_reset(&c->mix.dly);
+        fxr_reset(&c->mix.rev);
+        mix_sends_rest(&c->mix);
+    }
+    if (b->it.id == BC_MASTER) {      /* the master as the contention rows have it: defaults, a SAMPLER slot */
+        uint32_t i;
+        fxm_reset(&c->mix.mst);
+        for (i = 0; i < MST_N; i++)
+            fxm_set(&c->mix.mst, i, (float)FXM_PARAMS[i].def);
+        fxi_type(&c->mix.mst.ins[0], FX_SAMPLER);
+        fxi_type(&c->mix.mst.ins[1], FX_NONE);
+    }
+}
+
+/* the serial mix after the voices (bench.h BC_SENDS, BC_MASTER): odd blocks the 8 engines' voices first (untimed),
+ * even ones none, then the work on noise, on the clock */
+static int cache_serial(bench_t *b, core_t *c, uint32_t n)
+{
+    mix_t *m = &c->mix;
+    int cold = b->blk & 1u;
+    uint32_t t0, dt, i;
+    bus_ready(b, c, n);
+    if (cold)
+        vpool_render(&c->vp, &b->bus, 0, n);
+    if (b->it.id == BC_SENDS) {       /* a stashed block of noise, as LOW LAT's legs leave one (mix.h mix_snd_t) */
+        mix_snd_t *q = &m->snd;
+        for (i = 0; i < 4u; i++)
+            noise(b, q->set[q->is][i], n);
+        q->pend = q->sends = 1;
+        q->ran = q->wet = 0;
+        q->n = (uint16_t)n;
+        q->spp = seq_spp(&c->seq);
+        c->blk_n = n;
+        t0 = tk(b);
+        mix_sends_job(c, 0);
+        dt = tk(b) - t0;
+        q->pend = 0;
+    } else {
+        noise(b, c->bufs->sa[0], n);
+        noise(b, c->bufs->sa[1], n);
+        t0 = tk(b);
+        fxm_process(&m->mst, c->bufs->sa[0], c->bufs->sa[1], n);
+        dt = tk(b) - t0;
+    }
+    if (b->blk++ >= BENCH_WARM) {
+        if (cold && b->k1 < BENCH_NO_SAMPLES)
+            b->s1[b->k1++] = (float)dt;
+        else if (!cold && b->k2 < BENCH_NO_SAMPLES)
+            b->s2[b->k2++] = (float)dt;
+    }
+    return b->k1 >= BENCH_NO_SAMPLES && b->k2 >= BENCH_NO_SAMPLES;
 }
 
 static int cache_step(bench_t *b, core_t *c, uint32_t n)
@@ -1342,6 +1395,8 @@ static int cache_step(bench_t *b, core_t *c, uint32_t n)
                 vpool_note_off(&c->vp, t, t, 48u + 5u * t);
                 vpool_note_on(&c->vp, t, t, 48u + 5u * t, 100, 0);
             }
+    if (b->it.id == BC_SENDS || b->it.id == BC_MASTER)
+        return cache_serial(b, c, n);
     bus_ready(b, c, n);
     t0 = tk(b);
     vpool_render(&c->vp, &b->bus, 0, n);
@@ -1597,7 +1652,7 @@ static void setup(bench_t *b, core_t *c)
         fxm_reset(&m->mst);           /* (from scratch: not still releasing the master items' noise, 1-2 s) */
         fxd_reset(&m->dly);           /* the send buses at rest too: the send and punch-in items fed their lines */
         fxr_reset(&m->rev);           /* noise straight, with no mix to count their idle blocks */
-        m->idle[0] = m->idle[1] = MIX_SEND_IDLE;
+        mix_sends_rest(m);            /* (0.2.12: and no block of a song's sends left stashed for the FX) */
         /* the faders from rest too (0.2.8): a silent track's fader is skipped (mix_sum), so its gains stay where the
          * last music left them. A song's send levels there ramped to 0 over the first voiced block of "mix 8va", which
          * woke the DELAY and REVERB for the whole item (0.2.5-0.2.7: about 500 against its own blocks' 366 in mixq,
@@ -1743,9 +1798,9 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         noise(b, B->sa[1], n);
         t0 = tk(b);
         if (it->id)
-            fxr_process(&m->rev, B->sa[0], B->sa[1], n);
+            fxr_process(&m->rev, B->sa[0], B->sa[1], n, GROOVE_BLOCK);
         else
-            fxd_process(&m->dly, B->sa[0], B->sa[1], n, spp);
+            fxd_process(&m->dly, B->sa[0], B->sa[1], n, spp, GROOVE_BLOCK);
         t1 = tk(b);
         break;
     case BK_MASTER:
@@ -1763,11 +1818,11 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
                 for (j = 0; j < n; j++)
                     B->sa[0][j] = l[j] * m->ps.thr[0], B->sa[1][j] = r[j] * m->ps.thr[0];
                 if (it->id != FXP_WASH)
-                    fxd_process(&m->dly, B->sa[0], B->sa[1], n, spp);
+                    fxd_process(&m->dly, B->sa[0], B->sa[1], n, spp, GROOVE_BLOCK);
                 for (j = 0; j < n; j++)
                     B->sb[0][j] = l[j] * m->ps.thr[1], B->sb[1][j] = r[j] * m->ps.thr[1];
                 if (it->id != FXP_THROW)
-                    fxr_process(&m->rev, B->sb[0], B->sb[1], n);
+                    fxr_process(&m->rev, B->sb[0], B->sb[1], n, GROOVE_BLOCK);
             }
         }
         t1 = tk(b);
@@ -1866,8 +1921,8 @@ static void finish_item(bench_t *b, core_t *c)
         o->pm2 = b->s1[b->k1 * 9u / 10u] * (1.0f / BENCH_TICKS_PM);
         o->pm3 = b->s1[b->k1 - 1u] * (1.0f / BENCH_TICKS_PM);
     }
-    if (it->kind == BK_CACHE)
-        o->pm4 = cache_sum(b);
+    if (it->kind == BK_CACHE)         /* (the serial rows: the same work with no voices before it, their second set) */
+        o->pm4 = it->id == BC_SENDS || it->id == BC_MASTER ? o->pm2 : cache_sum(b);
     if (it->kind == BK_ENG && it->rate == 0u && it->voices == 1u && it->var < 2u && it->id < ENG_COUNT)
         b->eng1[it->id][it->var] = o->pm;
     if (it->kind == BK_INS && !it->var && !it->voices && it->id < FX_INSERT_COUNT)

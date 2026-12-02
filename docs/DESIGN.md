@@ -32,7 +32,7 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 | Resource | Budget | Notes |
 | --- | --- | --- |
 | CPU | 2 cores, JieLi AC791N at 360 MHz (396 opt-in, off) | one render job per block goes to core 2 (§ Render) |
-| Render budget | 256 frames at 44,117.6 Hz = 5.80 ms a block | over 90 % calls `app_overload`; underruns counted (`plat_xruns`: XR on the meter) |
+| Render budget | 256 frames at 44,117.6 Hz = 5.80 ms a block | over 90 % calls `app_overload`; underruns counted (`plat_xruns`: XR on the meter). 0.2.12, a trial: fm1-base's render-ahead (`audio_ahead = true` in `app/fm1.toml`; § Render "Render-ahead"): a block may run up to two halves long without a dropout, for one block more output latency |
 | SRAM | ~511 KB total, no PSRAM | fm1-base's fixed layout: 32 KB RAM code, 96 KB .data/.bss, 336 KB pool |
 | Bluetooth (own stack, MIDI only) | about +41-46 KB flash, +10 KB RAM, +1 KB pool | measured by fm1-base on the template |
 | Flash | 1 MB part (UC25HQ80, JEDEC 0xB36014, or 0x856014) | app slot 737,212 B since 0.1.6 (`app_end = 0xB9000`; 581,564 before; fm1-base allows up to 0xE0000) |
@@ -57,6 +57,11 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 `tests/target_budget.txt` holds (the mix's per-track loop 508 against 602: `slot_live` out of line, its inlined early
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
+
+**0.2.12 (the sends a block behind, the faders in the legs, the render-ahead trial: § Render)**, measured by
+`./build.sh --release 0.2.12`: SRAM **461,892 B of 475,136 used, 13,244 B free** (5,052 above the 8 KB spare):
+fm1-base's render-ahead 2,048 B (`audio_ahead`: a block kept aside), the mix 2,248 B (the third set of send buses' two
+buffers, `mix_bufs_t.sh`, 2,048 B of .bss; `mix_snd_t`; `peak2_ram`, 48 B of RAM code).
 
 **0.2.10 (the bench's late-block and note-on rows, docs/REMOTE.md § The bench)**, measured by `./build.sh --release
 0.2.10`: image 671,524 B; SRAM **457,596 B of 475,136 used, 17,540 B free** (9,348 above the 8 KB spare): .data +
@@ -971,6 +976,12 @@ So from 0.2.9 the split, the governor and the edit-time warning share that model
   track with no lock and no LFO in play reads its insert, fader and send values straight from the project
   (`trk_plain`, `fxi_values`: until 0.2.8 every slot's eight values came through the lock-and-LFO getter every
   block, most of what the block's begin cost live over the bench's); the split keeps its units.
+- **0.2.12** moves most of the serial part into the legs (§ Render "The serial part made parallel"): `pre` gains the
+  first group's faders, `job` the second's and the send FX (the split starts the job's leg with them), `ser` is
+  what is left after the join: the master, the punch-ins and the target track's fader (and the send FX when no job
+  ran them, a refused or dropped job's block). `core_fixed_pm` follows: each track's fader with the track, the sends
+  on the job's leg, the master as the serial part. No new table constant (`CT_MIX_FADER_PM`, `CT_FXD_*`, `CT_FXR_*`
+  are 0.2.8's; the DELAY's lag costs it one more tap read a half-rate sample: a full bench of 0.2.12 will say).
 - **Measured the way it plays:** the bench's `live` / `livex` rows (docs/REMOTE.md § The bench) run the project in
   RAM through this whole path on both cores, governed and as written, and give each block's first-core time (mean,
   p50 / p90 / p99, worst, blocks over a whole block) beside every stage; `tools/device_bench.sh --only live,livex`
@@ -1544,6 +1555,22 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
            ─> (app.c) MASTER volume ─> 24 bits
 ```
 
+**The sends run a block behind (0.2.12, LOW LAT; decided with the product owner 2026-12-01).** The DELAY and REVERB
+work on the send buses of the block before: the buses a block's voices and faders fill are run through the two FX
+during the next block (on the second core, beside its voices: § Render), and their returns join that next block's
+master sum. So a send's return is one block (256 frames, 5.8 ms) later than its dry sound, and both FX take that back
+out: the dry sound keeps its latency, **the DELAY's echoes land on the frames they always did** (its heard taps read
+a block less far back; the loop that feeds back keeps its length, so every repeat is in time), and **the REVERB's
+pre-delay is a block shorter** (255 of the 256 frames: it works in thirds of the rate; with PRE at its default 10 ms
+the reverb is one frame late, with PRE under 5.8 ms it starts up to 5.8 ms later). Limits: a DELAY time under 5.8 ms
+plus 3 half-rate samples (FREE MS at its very bottom; WIDE's right tap under 7.9 ms) cannot be taken back whole, so
+that tap sounds as soon as it can. The same lag and the same compensation on one core, in the host simulator and in
+the export, so they sound like the FM-1. POWER (the whole tail a block late) runs the sends in their own block, with
+no lag to take out. `fx/fx_send.c` has the DSP, `core/mix.h` the buffers, `tests/unit/test_fx.c` and `test_cpu2.c`
+(`send_lag`) the proofs: the DELAY's lagged output is the unlagged one's a block on to the bit; in the mix, heard
+alone, its echoes are on their old frames to the bit; the REVERB with PRE 0 is exactly a block late, with PRE 10 ms a
+frame late (the rest 65 dB under it: its lines' slow wobble updates every 16 samples, 5 off).
+
 - The track's values (inserts, VOL PAN SEND A SEND B) are read once a block: the base or the track lane's lock plus
   the LFOs (`vpool_value`), so p-locks and LFOs reach them; a KIT track takes the lock from the first of its
   sounds' lanes with that parameter locked now. The gains ramp across the block. VOL 100 is unity (127: +2 dB); pan
@@ -1554,7 +1581,14 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   ceiling (default -1 dBFS).
 - Free when idle: a track with no voice and no insert awake is skipped (an insert sleeps after 0.25 s under -90 dBFS in
   and out, and starts asleep: § FX, idle inserts); a send bus whose input and return have been under -90 dBFS for
-  0.5 s is skipped (0.2.4; until then -100 dBFS for 1.5 s).
+  0.5 s is skipped (0.2.4; until then -100 dBFS for 1.5 s). 0.2.12: the bus's input peak is one pass over the pair,
+  and the return's is looked at only while the input is silent (four passes a bus a block before: about 12 per mille
+  for the two buses on the chip).
+- The faders in the legs (0.2.12, LOW LAT; § Render): each group of tracks is faded on the core that rendered it,
+  right after its inserts, into the sum (the first core's) or a partial sum (the second's, added after the join) and
+  into its own set of send buses. The sum is the same to the bit on one core (the tracks in their order); with two
+  cores the two partial sums add in another order (float noise). The punch-ins' target track is faded after the
+  join (the punch-ins are one machine fed by the block's events); POWER fades after the join as before.
 - Mute and solo stay the sequencer's (a muted track fires no notes: its ringing notes and FX tails ring out; § Mutes).
 - DUCK keys (`fxi_duck_source`): SOURCE 1..12 a track, 13..34 a kit sound (13: kit 1's first sound, the kick: the
   default; before PROJECT_VERSION 10 they were 1..8, 9..30, moved up as an older project loads). TRIG: each note-on of the source (`fxi_duck_hit` at its frame); FOLLOW: a track's buffer
@@ -1562,8 +1596,9 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
   a kit sound has no buffer of its own, so FOLLOW from a kit sound keys from its hits.
 - CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the post hooks, the sends that
   ran, the master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`; each core's share in
-  `mix.core_pm[]` (each core: its group's voices, post hooks and inserts; the first also the sends, punch-ins, master
-  and the machine), the dearer one driving the governor. Since 0.2.9 a sounding track's fader counts too
+  `mix.core_pm[]` (each core: its group's voices, post hooks and inserts, and since 0.2.12 in LOW LAT its faders; the
+  second also the send FX it runs; the first the punch-ins, the master and the machine), the dearer one driving the
+  governor. Since 0.2.9 a sounding track's fader counts too
   (`MIX_FADER_PM`, from the bench's "mix 8va" faders stage). The
   governor: a block's path over `MIX_CORE_PM` (850; two cores, 0.2.9: the longer of the two parallel legs plus the
   first core's serial part, § CPU budget "0.2.9: the path"; one core: the whole), the long leg's oldest released
@@ -1901,6 +1936,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 2. The sequencer advances and posts note events with frame offsets.
 3. Voices render per track into that track's float buffer, chunked at the event offsets; then each track's post hook
    and inserts, in place (`mix_tracks`, on the core that rendered the track's voices).
+   Since 0.2.12 (LOW LAT) each group's faders follow there too (`mix_fade`), and the second core's job also runs
+   the DELAY and REVERB on the send buses of the block before (`mix_sends_job`; § Mixer "The sends run a block
+   behind").
 4. The punch-ins on their target, the faders, then sends, then the master chain (inserts, EQ, glue COMP, LIMITER last; § Mixer has the routing
    and `core/mix.c` the code), then MASTER gain and the
    24-bit conversion. Everything after the faders' sum is the **tail** (below: CPU MODE runs it a block late on the
@@ -1999,6 +2037,22 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   core_job`, 0.2.4, with the app's units' IR from a host clang for the indirect calls): `mix_tracks`' deepest path 884
   B (`fxi_process` > `fxk_eq_run`); the voices' path, where five engine functions' indirect calls stay unresolved
   (taken to every address-taken function), bounds the job at 1,712 B of the 2,816 B stack.
+- **The serial part made parallel (0.2.12, LOW LAT; `core/mix.h`).** 0.2.10 on the FM-1 (LOFI B as written): the
+  legs about 640 each, then the first core alone for 336 per mille (faders 82, sends 135, master 119), and work done
+  by one core alone counts on both cores' paths. So: (1) each group's faders run in its leg (`mix_fade`, after
+  `mix_tracks`): the first core's into the output buffers and its set of send buses, the second's into a partial sum
+  (`mix_bufs_t.st.l`, `r`) and a set of its own; (2) the send FX run in the job, on the stash: the block before's
+  merged send buses (`mix_snd_t`: three sets of four buffers change roles each block, the stash's, the first
+  group's, the second's; nothing is copied: 2 KB of new .bss, the rest POWER's stash, idle in LOW LAT); (3) after the
+  join the first core adds the second's partial sum, joins the two send sets (one add, or none when only one group
+  sent), takes the master's send punch-ins on the dry sum, adds the stash's returns and runs the master. The split
+  starts the job's leg with the send FX's last cost; each track's weight includes its fader. Who touches what: during
+  the legs each core writes only its group's tracks, gains, meters, its own sum and send set (a kit sound's own sends
+  go to its group's set); the stash set is the job's alone; the punch-ins, the master and the merge are the first
+  core's after the join. A job refused or dropped, no second core, the export: the first core fades both groups and
+  runs the send FX itself, after the join: the same lag, the same sound. Out of POWER the first LOW LAT block runs
+  on one core (POWER's last tail still holds the stash buffers); into POWER a block LOW LAT left stashed is still
+  run and heard (moved out of POWER's set first if it is there).
 - The governor (§ Mixer) splits too. Until 0.2.8: each core's estimate (`mix.core_pm[]`) against `MIX_CORE_PM` on
   its own. 0.2.9: the block's path, per leg (§ CPU budget, "0.2.9: the path"): the first core's parallel part plus its
   serial part, and the machine's fixed work plus the job plus that same serial part; a leg whose path is over sheds
@@ -2057,6 +2111,15 @@ nothing, § CPU budget, so 0.2.6 defaults to LOW LAT and keeps POWER selectable)
   hottest loops (the chain's filter and gains, the interpolators, VA, KIT, FM2, WAVETABLE, the LIMITER, the mix's
   loops, the 24-bit conversion) run from RAM: 16 KB of the app's, 12.7 KB of the 32 KB left. Until 0.1.6 there was
   none (fm1-x0x had measured its split from the flash, 83 -> 53 %); the 0.1.7 bench says whether it pays.
+
+**Render-ahead (0.2.12, a trial: `audio_ahead = true`, `app/fm1.toml`, 2026-12-01).** fm1-base copies out the block
+rendered last time first, then renders the next, so a render may run up to two halves long before a half is dropped:
+a chord's first block spikes to about 1700 per mille (docs/CPU-STATUS.md), and on a test build LOFI A, TRAP A and
+TRAP B played with no dropouts. It costs 2 KiB of RAM and one block of output latency: **key to sound is now 11.6 to
+17.4 ms** (5.8 to 11.6 before: the key's scan and the block it lands in, the block's render, and now the block held
+back; POWER adds its own 5.8). MIDI out, the click's timing reference, the screen and the LEDs lead the audio by one
+block more than before (POWER: two). Holding MIDI out back by a block and a CLOCK OFFSET setting are a later round's.
+To end the trial delete the one line in `app/fm1.toml`.
 
 **Robustness.** Saves (projects, presets, the boot slot) only while stopped (`grv_stopped`); fm1-base's update
 entry and safe mode untouched (nothing below 0x4000; its safe mode after two failed starts, REC held at power-on for

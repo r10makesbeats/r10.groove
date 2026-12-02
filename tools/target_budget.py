@@ -42,7 +42,8 @@ REPORT = [
     ("chain", "voice chain (filter, amp, pan), a voice", ["render_run"], 1, 0),   # (0.2.8: a run of voices)
     ("chain", "voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice", ["svf_run", "add_stereo",
                                                                                           "up_add"], 0, 1),
-    ("chain", "voice control tick (envelopes, targets), a voice", ["control"], 0, 0),
+    ("chain", "voice control tick (envelopes, targets), a voice", ["control", "lane_values"], 0, 0),   # (0.2.10: the
+    # lane's values out of line, a note-on's profile calls them too)
     ("engine", "KIT CLASSIC (its six loops summed), a voice", ["kit_render_classic"], 0, 1),
     ("engine", "KIT ANALOG (its eight loops summed), a voice", ["kan_run"], 0, 1),
     ("engine", "KIT FM DRUM (its four loops summed), a voice", ["kfm_run"], 0, 1),
@@ -73,6 +74,9 @@ REPORT = [
     ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end", "mix_tracks"], 1, 0),
     ("mix", "the mix's RAM loops (fader, sends, a return, a meter), a track", ["fader_ram", "sends_ram", "sum2_ram",
                                                                                 "peak1_ram"], 0, 1),
+    # (0.2.12: LOW LAT's faders in the legs and the send FX's runner: their own code, the RAM loops and the FX apart)
+    ("mix", "the legs' faders and the sends' runner (mix_fade, fade_track, mix_sends_job; the loops apart)",
+     ["mix_fade", "fade_track", "mix_sends_job"], 0, 0),
     # (0.2.9: a track whose gains hold over the block: a frame runs one of these loops in place of the two above)
     ("mix", "the mix's RAM loops at rest (mono both ways, stereo, with one send bus and two: summed), a track",
      ["fade_mono_k_ram", "fade_st_k_ram", "fade_send_k_ram"], 0, 1),

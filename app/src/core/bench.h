@@ -46,7 +46,10 @@
  *             8 engines (KEYS STRINGS CHOIR TEXTURE FLUTE BASS SUB MALLETS, each its m0), and those 8 with an insert
  *             each (TAPE SAT COMP CHORUS EQ3 DJFILT CRUSH PHASER, typical, mono); a block of vpool_render (and the
  *             inserts) less the empty pool, against the sum of the same run's single-voice eng rows (r44 v1; the
- *             inserts' typ mono rows)
+ *             inserts' typ mono rows). 0.2.12, "cache sends" and "cache master SAMPLER": the mix's send FX (DELAY and
+ *             REVERB with their meters, as the mix runs them) and the master chain with a SAMPLER slot, on noise,
+ *             right after a block of the 8 engines' voices (pm) against the same with no voices rendered before
+ *             (their "sum"): what the caches cost the serial mix after the voices
  *   live      (0.2.9, right after the song: the project still as it was) the project in RAM through the render's
  *             real path, as the audio callback runs it: core_render every audio block with the second core's job,
  *             the split, the mix and the governor (the main loop feeds its correction meanwhile: bench_t.live), in
@@ -100,7 +103,10 @@
 #define BENCH_CONT_SAMPLES 32u        /* each way (alone, beside the hog) */
 enum { BW_VOICES, BW_MASTER, BW_REVERB, BW_COUNT };   /* the contention's work (BK_CONT's id; var: 0 core 1, 1 core 2) */
 #define BENCH_SONG_BLOCKS 344u        /* the song rows' timed blocks (2 s of the song) */
-enum { BC_VA8, BC_KEYS8, BC_MIXED8, BC_MIXED8FX, BC_COUNT };   /* the cache rows (BK_CACHE's id) */
+/* the cache rows (BK_CACHE's id). 0.2.12: BC_SENDS, BC_MASTER: the mix's send FX (as mix_sends_job runs them: their
+ * values, the meters' peaks, the DELAY and the REVERB on a block of noise) and the master chain with a SAMPLER slot,
+ * each right after a block of the eight engines' voices (as in a song) against the same with no voices before it */
+enum { BC_VA8, BC_KEYS8, BC_MIXED8, BC_MIXED8FX, BC_SENDS, BC_MASTER, BC_COUNT };
 
 #define BENCH_LIVE_BLOCKS 1723u       /* the live rows' timed blocks (10 s of the song) */
 #define BENCH_LIVE_BINS 96u           /* their histogram: bins of BENCH_LIVE_BIN_PM, the last one everything above */

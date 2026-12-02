@@ -665,9 +665,55 @@ static void t_slot_values(void)
     }
 }
 
+/* the sends a block behind (0.2.12, LOW LAT; core/mix.h mix_snd_t): what a block's faders send reaches the FX in the
+ * next block (their input meter says when), nothing stale is run after a load, the buses fall asleep 0.5 s after
+ * their input and return go quiet (their cost gone, the stash left alone) and wake with the next send */
+static void t_sends_behind(void)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t b, k;
+    fx_reset();
+    CHECK(!F_core.mix.snd.pend && F_core.mix.idle[0] == MIX_SEND_IDLE && F_core.mix.idle[1] == MIX_SEND_IDLE);
+    setp(TRK_VA, PID_SEND_A, 100);
+    setp(TRK_VA, PID_SEND_B, 100);
+    core_live(&F_core, TRK_VA, 0, 57, 100);
+    core_render(&F_core, l, r, GROOVE_BLOCK);   /* the note's first block: sent, not yet run */
+    CHECK(F_core.mix.snd.pend && F_core.mix.snd.sends == 1u && !F_core.mix.snd.wet);
+    CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.send_in[1] == 0.0f && F_core.mix.snd.pm == 0u);
+    CHECK(F_core.mix.idle[0] == MIX_SEND_IDLE);
+    core_render(&F_core, l, r, GROOVE_BLOCK);   /* the next: the FX had that block */
+    CHECK(F_core.mix.send_in[0] > 1e-3f && F_core.mix.send_in[1] > 1e-3f && F_core.mix.idle[0] == 0u
+          && F_core.mix.idle[1] == 0u && F_core.mix.snd.pm >= CT_FXD_COST_PM + CT_FXR_COST_PM);
+    /* the three sets take turns: this block's is not the one the FX just ran on, nor the second group's */
+    CHECK(F_core.mix.snd.is != F_core.mix.snd.iw[0] && F_core.mix.snd.is != F_core.mix.snd.iw[1]
+          && F_core.mix.snd.iw[0] != F_core.mix.snd.iw[1]);
+    core_live(&F_core, TRK_VA, 0, 57, 0);
+    setp(TRK_VA, PID_SEND_A, 0);      /* (the DELAY's repeats aside: the REVERB's tail decides the sleep here) */
+    for (b = 0, k = 0; b < 4000u && (F_core.mix.idle[0] < MIX_SEND_IDLE || F_core.mix.idle[1] < MIX_SEND_IDLE); b++) {
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        k += F_core.mix.snd.wet != 0u;
+    }
+    CHECK(b > MIX_SEND_IDLE && b < 4000u && k > MIX_SEND_IDLE);   /* the tails rang out, then 0.5 s of silence */
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(!F_core.mix.snd.wet && F_core.mix.snd.pm == 0u && F_core.mix.fx_pm < CT_FXD_COST_PM);   /* asleep: free */
+    mix_meter_reset(&F_core.mix);
+    setp(TRK_VA, PID_SEND_A, 100);
+    core_live(&F_core, TRK_VA, 0, 60, 100);
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(F_core.mix.idle[0] == 0u && F_core.mix.idle[1] == 0u && F_core.mix.snd.wet == 3u
+          && F_core.mix.send_in[0] > 1e-3f);                /* awake again, a block after the send */
+    fx_reset();                       /* a load: nothing of the old project's is left to run */
+    CHECK(!F_core.mix.snd.pend && !F_core.mix.snd.wet);
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.send_in[1] == 0.0f && F_core.mix.idle[0] == MIX_SEND_IDLE);
+}
+
 void test_mix(void)
 {
     t_faders_rest();
+    t_sends_behind();
     t_slot_values();
     t_idle_inserts();
     t_export_stems();

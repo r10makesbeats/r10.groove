@@ -2,7 +2,7 @@
 # in app/build/r10.groove.dis; a build whose count grows over +10 % fails. BUDGET_UPDATE=1 rewrites.
 4020	voice chain (filter, amp, pan), a voice
 106	voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice
-682	voice control tick (envelopes, targets), a voice
+422	voice control tick (envelopes, targets), a voice
 686	KIT CLASSIC (its six loops summed), a voice
 3580	KIT ANALOG (its eight loops summed), a voice
 13128	KIT FM DRUM (its four loops summed), a voice
@@ -25,12 +25,13 @@
 48746	insert, stereo (every type's loops summed: the bound of all)
 62969	insert, mono (every type's loops summed)
 722	EQ3 kernel + COMP kernel (stereo)
-429	DELAY bus
-834	REVERB bus
+845	DELAY bus
+859	REVERB bus
 173	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
 63778	punch-ins (every one's loops summed)
-617	the mix's faders, sends, meters, a track (the FX apart)
+492	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track
+290	the legs' faders and the sends' runner (mix_fade, fade_track, mix_sends_job; the loops apart)
 116	the mix's RAM loops at rest (mono both ways, stereo, with one send bus and two: summed), a track
-40176	the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)
+28992	the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)
 285600	the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)

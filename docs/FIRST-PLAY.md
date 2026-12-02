@@ -129,7 +129,11 @@ Chords, the arp and recording follow the note you hear.
   when you stop): **LOW LAT** (the default since 0.2.6) plays with no added delay. **POWER** hands the sends and the
   whole master chain to the second core and plays everything 5.8 ms (one block) later; on the FM-1 it did not give
   more room (0.2.5's test), so it stays an experiment. Turning it while playing fades over one block. In POWER the
-  click, MIDI out and MIDI clock run 5.8 ms ahead of the sound you hear; exports never have the delay. An FM-1 that
+  click, MIDI out and MIDI clock run 5.8 ms ahead of the sound you hear; exports never have the delay. Since 0.2.12,
+  in LOW LAT, the DELAY and REVERB are worked out one block behind the dry sound and corrected for it: echoes land
+  where they always did, and the reverb's PRE delay is shortened to match (with PRE under 6 ms the reverb starts up
+  to 5.8 ms later). 0.2.12 also tries a safety block on the output (so a busy chord change does not click): every
+  sound is 5.8 ms later than before, and MIDI out and the clock lead it by that much. An FM-1 that
   ran 0.2.5 on POWER comes back on LOW LAT once; choose POWER again and it stays.
 - **QUANT** (GLO's REC bank) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
   1/8 or 1/4. **STRENGTH** (0-100 %, 100 at first) moves a note that share of the way to the nearest grid point.

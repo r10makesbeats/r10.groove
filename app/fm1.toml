@@ -24,6 +24,12 @@ ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed
 cpu2 = true
 cpu2_fallback = true
 crash_history = true
+# TRIAL (2026-12-01, r10.groove 0.2.12): fm1-base's render-ahead. The block rendered last time is copied out first,
+# then the next rendered, so a render may run up to two halves long without a dropout: a chord's first block spikes to
+# about 1700 per mille of a block (docs/CPU-STATUS.md), and on a test build this took LOFI A, TRAP A and TRAP B to 0
+# dropouts. Costs 2 KiB of RAM and one block (5.8 ms) more output latency (MIDI out, the click, the screen and the LEDs
+# lead the audio by that much more: docs/DESIGN.md § Render). To undo the trial: delete this one line.
+audio_ahead = true
 # one SRAM budget (fm1-base device/app_packed.ld, 2026-12-01): the RAM code, .data/.bss and the pool packed from the SRAM's
 # bottom, 8 KB kept spare above the pool; the fixed regions' slack (.bss's ~22 KB, the RAM code's ~10 KB) becomes the
 # pool's room. The second core's misreads are a unit's, not an address's (fm1-base docs/SECOND-CORE.md): the job's

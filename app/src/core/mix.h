@@ -31,6 +31,20 @@
  * stash's tail (mix_tail_job) beside its group's voices. The tail's core owns the send and master FX (and the
  * punch-ins while their target is the MASTER); the first core writes the stash only after the job is back.
  *
+ * The sends a block behind, the faders in the legs (0.2.12, LOW LAT; docs/DESIGN.md § Render, § FX): what the first
+ * core ran alone after the join was a third of a block on LOFI (faders 82, sends 135, master 119 per mille), and
+ * serial work counts on both cores' paths. So in LOW LAT: each group's faders run in its own leg, right after its
+ * tracks (mix_fade): the first core's into l, r and its set of send buses, the second's into a partial sum
+ * (mix_bufs_t.st.l, r) and a set of its own, which the first core adds after the join. And the DELAY and REVERB run
+ * a block behind, in the second core's job (mix_sends_job): on the block's merged send buses of the block before
+ * (mix_snd_t: three sets of four buffers change roles a block: the stash the FX run on in place, the first group's,
+ * the second's; no copy), their returns added to this block's sum before the master. The FX take the lag back out
+ * (fx_send.c: the DELAY's echoes sound where they did, the REVERB's pre-delay is that much shorter). One core (no
+ * second core, a job refused or dropped, the export, the host's tests): the same lag, the FX run by the first core.
+ * POWER keeps its own path: the faders after the join, the whole tail (the sends in its block, no lag) a block late
+ * in the job. The punch-ins' target track is faded after the join in either mode (the punch-ins are one machine,
+ * fed by the block's events).
+ *
  * Memory: the FX lines (MIX_MEM_BYTES, the pool on the device) and the block buffers (mix_bufs_t, 36 KB: .bss on
  * the device) are the app's, handed in by core_attach. The CPU estimate and its governor are here too. */
 #pragma once
@@ -60,9 +74,12 @@ typedef struct {
      * fader's right output for the sends. One a track (0.2.4: the inserts run in the groups' jobs, the faders after
      * both on the first core, so a widened track holds its right side until then; before, one shared buffer) */
     float rt[GROOVE_TRACKS][GROOVE_BLOCK];
-    float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];   /* the send buses */
+    float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];   /* the send buses (LOW LAT: one of the three sets, mix_snd_t) */
+    float sh[2][GROOVE_BLOCK];        /* LOW LAT: the third set's bus B (its bus A: st.key; POWER: unused) */
     struct {                          /* CPU MODE POWER's stash: a block's tail inputs, copied (the second core runs
-                                       * its tail while the first renders the next block into the live buffers) */
+                                       * its tail while the first renders the next block into the live buffers).
+                                       * LOW LAT (0.2.12): l, r the second group's partial sum, sa, sb and key sets
+                                       * of send buses */
         float l[GROOVE_BLOCK], r[GROOVE_BLOCK];   /* the sum; the master's output once the tail ran */
         float sa[2][GROOVE_BLOCK], sb[2][GROOVE_BLOCK];
         float key[2][GROOVE_BLOCK];   /* a master FOLLOW DUCK's key track (faded) */
@@ -91,6 +108,22 @@ typedef struct {
     mix_mkey_t mk;
 } mix_tail_t;
 
+/* LOW LAT's send buses (0.2.12, above): three sets of four buffers (bus A left, right, bus B left, right), their
+ * roles this block, and the block the stash holds for the send FX */
+typedef struct {
+    float *set[3][4];
+    uint8_t is, iw[VPOOL_GROUPS];     /* the stash's set (the FX run on it in place: their returns), each group's */
+    uint8_t pend;                     /* the stash holds a block to run (0: none yet, or POWER) */
+    uint8_t sends;                    /* .. with something sent into it (0: nothing written: silence in; 2: zeroed) */
+    volatile uint8_t ran;             /* this block's run is done (the job's, or the first core's when no job did) */
+    volatile uint8_t wet;             /* .. and left a return to add: bit 0 the DELAY's, bit 1 the REVERB's */
+    uint8_t job;                      /* .. on the second core (its estimate there) */
+    uint16_t n;                       /* the stashed block's frames */
+    volatile uint16_t pm;             /* the FX's cost the last run (per mille): the split's weight for the job */
+    float spp;                        /* the stashed block's tempo (the DELAY's sync) */
+    fxp_send_t ps;                    /* .. and its send punch-ins' work (the FX's values under them) */
+} mix_snd_t;
+
 typedef struct {
     fxi_t ins[GROOVE_TRACKS][2];
     fxd_t dly;
@@ -104,12 +137,17 @@ typedef struct {
     /* mix_tracks (each group's, on its core) -> mix_end: the tracks it ran, the ones it left stereo, its FX's cost */
     uint16_t live[VPOOL_GROUPS], wide[VPOOL_GROUPS];
     uint32_t fm_g[VPOOL_GROUPS];
+    uint32_t fad_g[VPOOL_GROUPS];     /* each group's faders in its leg (LOW LAT: mix_fade), per mille */
+    mix_snd_t snd;                    /* LOW LAT's send buses and the block the send FX run a block behind */
+    uint8_t dry1;                     /* LOW LAT: the second group faded a track into its partial sum this block */
     uint16_t trk_fx[GROOVE_TRACKS];   /* each track's post hook + inserts, per mille, its last block (the split) */
-    uint16_t fx1_pm;                  /* the first core's own work at the last block's faders: each sounding track's
-                                       * fader (MIX_FADER_PM), the punch-ins on a track */
+    uint16_t fx1_pm;                  /* the first core's own work at the last block's serial faders (POWER: every
+                                       * sounding track's, MIX_FADER_PM each; LOW LAT: the punch-ins' target track's)
+                                       * and the punch-ins on a track */
     /* the last block's estimate as the governor's model has it (mix_end, raw: before the ratios): the first core's
-     * parallel part (its group's voices and tracks, the machine) and its serial part after the join (the faders, the
-     * tail it ran); the second core's job is core_pm[1] */
+     * parallel part (its group's voices, tracks and, LOW LAT, faders; the machine) and its serial part after the join
+     * (POWER: the faders; LOW LAT: the merge and the master, the sends when no job ran them); the second core's job
+     * is core_pm[1] (LOW LAT: the send FX in it) */
     uint16_t pre_pm, ser_pm;
     uint16_t idle[2];                 /* blocks each send bus has been silent */
     uint8_t pin_tgt;                  /* the punch-ins' target this block (0 the master, 1..12 a track) */
@@ -169,6 +207,17 @@ void mix_step(struct core *c, uint32_t ring, uint32_t at);   /* a grid step (EV_
  * on its buffers, on the core that rendered its voices (the second core's job for group 1). It touches only its
  * group's tracks' buffers, slots and post blocks; every note's DUCK / RING keys came first (mix_note, before the job) */
 void mix_tracks(struct core *c, uint32_t g, uint32_t n);
+/* LOW LAT (0.2.12; POWER: nothing): group g's faders, after its tracks, on its core: each of its sounding tracks
+ * but the punch-ins' target into the sum (g 0: l, r, the block's output so far; g 1: its partial sum, l and r not
+ * read) and into its set of send buses */
+void mix_fade(struct core *c, uint32_t g, float *l, float *r, uint32_t n);
+/* LOW LAT's send FX on the stashed block (the block before's send buses), in place: the second core's job (job 1),
+ * beside its group's voices; or the first core (job 0) when no job ran them (mix_end calls it then). Once a block */
+void mix_sends_job(struct core *c, int job);
+/* the split's buses (core_split, after vpool_split): the second group's view (bus2) from the first's, the send
+ * buses' pointers only for the group with the kits (kit sounds' own sends write them): LOW LAT each group's own set */
+void mix_split_buses(struct core *c, uint32_t kitg);
+void mix_sends_rest(mix_t *m);        /* the send buses at rest: nothing stashed, both asleep (a load; the bench) */
 /* after both groups (the first core): the punch-ins on a track, the faders, then the tail (above): LOW LAT this
  * block's into l, r; POWER (c->pmode) this block's stashed and the last one's output into l, r (the tail the job left
  * undone run here first), a switch of mode faded over a block. Then the click and the estimate */

@@ -236,10 +236,11 @@ static int check(const char *file, uint32_t loops)
         project_pattern_name(i, nm);
         if (all <= 4u)
             printf("  %-3s %2u steps, %3u locks: peak %6.1f dBFS, core 1 %5.1f %% avg %5.1f %% max, core 2 %5.1f %% avg %5.1f %% "
-                   "max (tail %4.1f %% on core %u), %u shed, %u blocks over, %u voices at most\n"
+                   "max (tail %4.1f %%: %s), %u shed, %u blocks over, %u voices at most\n"
                    "      path %5.1f %% avg %5.1f %% max: legs %4.1f | %4.1f %%, then serial %4.1f %%\n",
                    nm, ml, scratch.nlock, db(peak), sum[0] / blocks / 10.0, mx[0] / 10.0, sum[1] / blocks / 10.0, mx[1] / 10.0,
-                   tail / blocks / 10.0, core.cpu_mode == CORE_CPU_POWER ? 2u : 1u, core.vp.sheds - shed0, nover, mv,
+                   tail / blocks / 10.0, core.cpu_mode == CORE_CPU_POWER ? "on core 2" : "sends on core 2, master on 1",
+                   core.vp.sheds - shed0, nover, mv,
                    psum / blocks / 10.0, pmx / 10.0, leg[0] / blocks / 10.0, leg[1] / blocks / 10.0,
                    leg[2] / blocks / 10.0);
         sheds += core.vp.sheds - shed0;
