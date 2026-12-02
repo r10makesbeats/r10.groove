@@ -7,9 +7,13 @@
 # tracks (per stage, per mille of a block, the average and the worst block, each core; xruns per window; 0.2.7 or
 # later: each track's voice time and voices too). Read-only:
 # it asks for telemetry and turns it off at the end.
-# Needs mido and python-rtmidi (PY=/path/to/python with them; default python3).
+# Needs mido and python-rtmidi (PY=/path/to/python with them; default ~/fm1-venv/bin/python when it exists, else
+# python3).
 #   tools/device_telemetry.sh [SECONDS] [--port NAME] [--hz N] [--prof]
 set -u
 cd "$(dirname "$0")/.."
-PY="${PY:-python3}"
+if [ -z "${PY:-}" ]; then
+    PY=python3
+    [ -x "$HOME/fm1-venv/bin/python" ] && PY="$HOME/fm1-venv/bin/python"
+fi
 exec "$PY" tools/device_remote.py telemetry "$@"

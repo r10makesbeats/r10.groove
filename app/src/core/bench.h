@@ -47,7 +47,21 @@
  *             each (TAPE SAT COMP CHORUS EQ3 DJFILT CRUSH PHASER, typical, mono); a block of vpool_render (and the
  *             inserts) less the empty pool, against the sum of the same run's single-voice eng rows (r44 v1; the
  *             inserts' typ mono rows)
+ *   live      (0.2.9, right after the song: the project still as it was) the project in RAM through the render's
+ *             real path, as the audio callback runs it: core_render every audio block with the second core's job,
+ *             the split, the mix and the governor (the main loop feeds its correction meanwhile: bench_t.live), in
+ *             the device's CPU MODE, then the platform's output stage (bench_plat_t.out: the 24-bit conversion),
+ *             silent, no MIDI out, from the pattern's start for BENCH_LIVE_BLOCKS blocks (10 s). Each block's whole
+ *             first-core time (what decides an underrun): mean, p50 p90 p99 from a histogram of BENCH_LIVE_BIN_PM
+ *             bins, the worst, the blocks over a whole block ("late"), the platform's underruns meanwhile, the
+ *             governor's three ratios after it, the voices shed and stolen; and every stage of the render's own
+ *             profile on both cores (core.h CP_*), mean and worst block. Two items: "live" (the governor shedding
+ *             as in play) and "livex" (mix_t.noshed: the project as written)
  * Noise is the input wherever an FX needs one (made before the clock starts).
+ *
+ * A run may be asked for some kinds only (bench_start's only: a bit a BK_* kind, BENCH_ONLY_LIVEX for livex; 0:
+ * everything): the rows a wanted kind stands on run too (the empty pool for the eng and cache rows; the cache rows'
+ * own single-voice eng rows and typ mono fx rows).
  *
  * Results: per mille of one core (a 5.8 ms block = 1000), as records the main loop takes (bench_pop) and turns into
  * the text rows (bench_row) app.c sends as SysEx. At the end the project's head (everything but the bank) comes back
@@ -73,8 +87,16 @@ enum { BW_VOICES, BW_MASTER, BW_REVERB, BW_COUNT };   /* the contention's work (
 #define BENCH_SONG_BLOCKS 344u        /* the song rows' timed blocks (2 s of the song) */
 enum { BC_VA8, BC_KEYS8, BC_MIXED8, BC_MIXED8FX, BC_COUNT };   /* the cache rows (BK_CACHE's id) */
 
+#define BENCH_LIVE_BLOCKS 1723u       /* the live rows' timed blocks (10 s of the song) */
+#define BENCH_LIVE_BINS 96u           /* their histogram: bins of BENCH_LIVE_BIN_PM, the last one everything above */
+#define BENCH_LIVE_BIN_PM 25u
+#define BENCH_LIVE_HEAD 3u            /* a live item's rows before its stages: the spread, late, the governor */
+
 enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX, BK_MICRO, BK_STAGE, BK_MIXST,
-       BK_CONT, BK_SONG, BK_MIXQ, BK_MIXP, BK_MIXCP, BK_CACHE };
+       BK_CONT, BK_SONG, BK_MIXQ, BK_MIXP, BK_MIXCP, BK_CACHE, BK_LIVE, BK_KINDS };
+/* bench_start's only (docs/REMOTE.md § The bench: the request's mask, 7 bits a byte): bit k the rows of BK_k (BK_MIXP:
+ * mixp and mixn; BK_LIVE: live), then livex */
+#define BENCH_ONLY_LIVEX (1u << BK_KINDS)
 /* the chip's primitives (BK_MICRO, id): 256 of one operation in a loop, timed alone (docs/REMOTE.md § The bench) */
 enum { MI_LOOP, MI_FADD, MI_FMUL, MI_FMAC, MI_FDIV, MI_F2I, MI_I2F, MI_LD16, MI_ST16, MI_STLD, MI_POOL, MI_BSS,
        MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_TICK, MI_COUNT };
@@ -90,14 +112,28 @@ typedef struct {
     float pm, pm2;                                /* per mille of a core (a voice for eng), core 1 / core 2 */
     float pm3, pm4;                               /* (0.2.7) mixq: max; song: worst block, voices; cache: the sum */
 } bench_res_t;
+/* BK_LIVE's rows (id 0 live, 1 livex; var the CPU MODE, CORE_CPU_*; rate the row): 0 the spread (pm the mean, pm2
+ * pm3 pm4 p50 p90 p99, n the worst block); 1 late (n the blocks over a whole block, pm the blocks timed, pm2 the
+ * platform's underruns meanwhile, -1 unknown); 2 the governor (pm pm2 pm3 its ratios x 100, pm4 voices shed, n
+ * stolen); BENCH_LIVE_HEAD + k: stage k of core.h CP_* (pm the mean, pm2 the worst block) */
+
+/* the platform's part of a live item (app.c; NULL in the unit tests): its output stage on a rendered block (the
+ * 24-bit conversion, silent), run inside the timed span as the audio callback runs it; its underrun counter */
+typedef struct {
+    void (*out)(const float *l, const float *r, uint32_t n);
+    uint32_t (*xruns)(void);
+} bench_plat_t;
 
 typedef struct {
     uint8_t kind, id, var, rate, voices;
 } bench_item_t;
 
 typedef struct {
+    bench_plat_t plat;                /* the app's, set once: bench_start keeps it */
     /* main loop -> render */
     volatile uint8_t active;          /* the render runs the bench instead of the machine */
+    volatile uint8_t live;            /* render -> main loop: a live item plays (the governor's correction is fed as
+                                       * in play: app.c) */
     /* render -> main loop */
     volatile uint8_t done;            /* finished and put back (the main loop clears it after the last row) */
     volatile uint16_t item;           /* items done */
@@ -116,7 +152,16 @@ typedef struct {
     uint32_t hog_it, hog_cap;         /* the hog: one pass's ticks on the first core, its passes at most */
     float eng1[ENG_COUNT][2];         /* this run's eng rows at r44 v1, variants 0 and 1 (the cache rows' sums) */
     float ins1[FX_INSERT_COUNT];      /* .. and the inserts' typ mono rows */
-    uint32_t ssum, smax, stsum[GROOVE_TRACKS], stmax[GROOVE_TRACKS], svsum[GROOVE_TRACKS];   /* the song's (ticks) */
+    uint32_t only;                    /* the kinds asked for (0: all) */
+    union {                           /* an item's running sums, ticks (one item at a time) */
+        struct { uint32_t sum, max, tsum[GROOVE_TRACKS], tmax[GROOVE_TRACKS], vsum[GROOVE_TRACKS]; } song;
+        struct { uint32_t sum[CP_N], max[CP_N]; } live;   /* each stage's */
+    } acc;
+    /* a live item: its blocks' histogram, their sum and worst (ticks), the late ones, the rows sent; the platform's
+     * underruns and the pool's counters at its start, then over it */
+    uint16_t hist[BENCH_LIVE_BINS];
+    uint32_t lsum, lmax, llate, lrow, lxr, lshed, lsteal;
+    uint8_t lmode, lend;              /* its CPU MODE; lend: played out, its rows going */
     uint8_t oneshot8;                 /* the cache rows: the tracks whose notes are one-shots (struck again) */
     uint32_t max1;                    /* the item's dearest core-1 block (ticks) */
     float base, base2;                /* the pool's empty block, the job's hand-over (ticks) */
@@ -131,9 +176,10 @@ typedef struct {
 /* main loop: start (stopped only): the project's head copied into snap (snap_bytes >= BENCH_SNAP_BYTES). BENCH_OK,
  * or PLAYING / BUSY (one runs) / NOROOM */
 #define BENCH_SNAP_BYTES ((uint32_t)offsetof(project_t, bank_len))
-int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags);
-uint32_t bench_items(void);           /* the items a run times */
-int bench_item(uint32_t idx, bench_item_t *it);   /* the idx-th item (0: past the end) */
+/* only: the kinds to run (above; 0: everything) */
+int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags, uint32_t only);
+uint32_t bench_items(uint32_t only);  /* the items a run times */
+int bench_item(uint32_t only, uint32_t idx, bench_item_t *it);   /* the idx-th item (0: past the end) */
 /* render: one block of the bench (l, r: n frames, zeroed: the output stays silent) */
 void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n);
 /* main loop: the next result (0: none yet); a row of text for it ("eng VA m0 r44 v1 pm 33.1 c2 40.2") */

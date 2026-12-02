@@ -1,6 +1,6 @@
 # CPU status: why busy songs overload (2026-12-01)
 
-Where the CPU investigation stands after 0.2.4 → 0.2.8. Read this before changing anything in the render, the voice
+Where the CPU investigation stands after 0.2.4 → 0.2.9. Read this before changing anything in the render, the voice
 pool or the governor. The numbers are per mille of one core (1000 = a whole 5.8 ms block of 256 frames).
 
 ## The answer so far
@@ -109,15 +109,70 @@ the serial tail: faders ~100, sends ~135, master ~120. So the critical path is c
   governor's estimates, which are 0.2.7's (x1.50 now): recalibrate (step 3) before judging it.
 - **The remaining x1.2 cache cost** of mixed engines: step 2 (hot code in RAM).
 
+## 0.2.9: round A of the CPU program (on the device 2026-12-01)
+
+**Measured** (`build/device_bench_0.2.9_live.txt`, LOFI pattern A, LOW LAT, 10 s through both cores): block average
+790 governed / 824 as written (p50 787, p90 844, p99 981, max 1324-1362), 14-15 late of 1723 blocks (0.2.8 live on
+pattern B: ~1050, nearly every block late). Wait 155 -> 9, faders 100 -> 59, split 17 -> 12; legs 437 | 408. What is
+left are the chord-change blocks: dispatch max 359, core 2 voices max 866 against 396: the note-ons themselves.
+Pattern B (CHOIR, FLUTE, SUB added) is not measured yet: the live rows play the pattern that is current after LOAD.
+
+The aim of the program: 12 tracks play with no underruns. Round A is the measuring stick and the cores' balance; the
+voices themselves are rounds B-D. Nothing heard changes (the load-test songs render bit for bit as 0.2.8's).
+
+- **A bench row that plays the song the way it plays**: `live` / `livex` (docs/REMOTE.md § The bench). The project in
+  RAM through the real `core_render` path every audio block, both cores, the governor fed, the device's CPU MODE,
+  silent, 10 s each: a block's whole first-core time (mean, p50 / p90 / p99, worst, blocks over 1000, the platform's
+  underruns), every stage on both cores, the governor's ratios, sheds and steals; `live` governed, `livex` as written.
+  `tools/device_bench.sh --only live,livex` takes about 25 s (`--only KINDS` runs any kinds of rows; `--load N` loads
+  a saved slot first).
+- **The split balances what runs side by side** (docs/DESIGN.md § Render): the first core's group against the second
+  core's job, from the hand-over on. 0.2.8 counted the first core's serial tail (faders, sends, master: ~355) as its
+  head start, so the job came out ~640 against the first core's ~480 of voices and tracks, and the first core waited
+  155 a block: the block's path was `45 + 640 + 355`. Balanced, the legs are about 560 each: about 80-100 off every
+  block. The trim from the cores' timing now compares the legs' measured difference with the one the split dealt
+  for (an eighth of the way a block), in place of "-wait/2, +2".
+- **The governor judges the path**: the longer leg plus the serial part against 850, each of the three parts at its
+  own measured ratio (`GOV_C1`, `GOV_C2`, `GOV_SER`). 0.2.8 held each core's own total to 850, so the job at 640 read
+  fine with 355 of tail behind it. Expect more sheds of released voices on LOFI B than 0.2.8 until rounds B-D bring
+  the path under the line: that is the governor seeing the overrun it could not see.
+- **Tables from 0.2.8's bench** (`tools/calibrate.py build/device_bench_0.2.8.txt`): the single-engine figures moved
+  1-3 % (they were right), the empty machine 28 -> 36, and a sounding track's fader is new (6). So the x1.50 the
+  first core's ratio read was never stale tables: it was the serial work the estimate left out (the faders, the
+  conversion, the platform) and the mixed-engine cache cost (x1.18-1.23, left to the measured ratios).
+- **Cheaper serial work on the first core**, the same bits: the faders at rest take no ramp and no faded copy and feed
+  their sends in the same pass (instructions a frame on the chip: a mono track 21 -> 13, a stereo one 27 -> 19, a
+  track with a send 50 -> 31, with both 50 -> 39: expect LOFI B's ~100 to read about 65); a track with no lock or LFO
+  in play reads its insert and fader values straight from the project (the block's begin: 16 live against the
+  bench's 6.5 was the 24 slots' values through the lock-and-LFO getter); the split keeps its units between blocks
+  (8 with nothing playing, 17 playing). Host, LOFI B: faders -37 %, split -32 %, begin -9 %.
+- **RAM**: 17,868 B free (0.2.8: 18,668): RAM code +496 B (the faders' loops), .bss +208 B, the pool +96 B. Round
+  D's ~6 KB of hot voice code still fits above the 8 KB spare (9,676 B).
+- **POWER may pay now.** On the estimate (probe, LOFI B): LOW LAT's path is legs 56 | 52 % then 25 % serial, POWER's
+  legs 67 | 63 % then 6 %: about 8 % of a block shorter, because the tail runs beside the first core's leg. 0.2.5
+  saw no gain with the old balance; measure both modes with the live rows before judging it again.
+
+Measure next (stopped, LOFI in slot 3; about 25 s each):
+
+    tools/device_bench.sh --load 3 --only live,livex --out build/device_bench_0.2.9_live_lowlat.txt
+    (GLO, CLICK bank, K4: POWER)
+    tools/device_bench.sh --only live,livex --out build/device_bench_0.2.9_live_power.txt
+    tools/device_bench.sh --only live,livex,song,cache,mix,mixcp --out build/device_bench_0.2.9_part.txt
+
+Read: `live ... pm`'s p50 and p90 against 1000 and `late N of 1723`; `wait` near 0 and `voices` + `tracks` near
+`c2 total` (the legs balanced); `faders`, `begin`, `split` against 0.2.8's 100 / 16 / 17; `gov A B C`. Then the full
+bench once for the next calibration (`tools/device_bench.sh --out build/device_bench_0.2.9.txt`).
+
 ## How to measure on the device
 
-The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python`:
+The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
+default when it exists):
 
 - `tools/device_telemetry.sh 75 --prof`: per-stage time on both cores, and per track the voice time and count,
   every second while playing. **Start it only after r10 says "go"**: two captures this session missed the playing.
-- `tools/device_bench.sh --out build/device_bench_<ver>.txt`: stopped, silent, ~3 min. Its `song` rows use the
-  project in RAM, so load the song to test first. The `cache`, `cont`, `mixq/mixp/mixn/mixcp` rows are new in
-  0.2.6/0.2.7.
+- `tools/device_bench.sh --out build/device_bench_<ver>.txt`: stopped, silent, ~6.5 min. Its `song` and `live` rows
+  use the project in RAM, so load the song to test first (0.2.9: `--load N` does it). The `cache`, `cont`,
+  `mixq/mixp/mixn/mixcp` rows are new in 0.2.6/0.2.7, `live` / `livex` and `--only KINDS` in 0.2.9.
 - Back up before every flash: `tools/export_project.sh --current --backup-only --out DIR` and `--slot N`.
 - Flash: `~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-<ver>.fwsc --yes`. The auto-mode
   classifier wants r10's explicit OK for each flash.
@@ -136,3 +191,4 @@ The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv
 | 0.2.6 | `2db3fec` | Stage profiler (telemetry v3), contention bench, LOW LAT default |
 | 0.2.7 | `d0ddefa` | Per-track voice time (telemetry v4), cache/song/mix bench rows. |
 | 0.2.8 | `869f785` | Voices render engine by engine (voice-major); "mix 8va" bench row fixed. **On the device now** |
+| 0.2.9 | (this commit) | Round A: live bench rows, `--only` / `--load`; the split balances the parallel legs; the governor judges the path; tables from 0.2.8's bench; cheaper faders, begin and split |

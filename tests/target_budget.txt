@@ -29,7 +29,8 @@
 834	REVERB bus
 173	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
 63778	punch-ins (every one's loops summed)
-622	the mix's faders, sends, meters, a track (the FX apart)
+617	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track
-39780	the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)
+116	the mix's RAM loops at rest (mono both ways, stereo, with one send bus and two: summed), a track
+40176	the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)
 285600	the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)

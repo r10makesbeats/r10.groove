@@ -822,21 +822,66 @@ static void mix_keys(core_t *c)
     }
 }
 
+/* a FOLLOW DUCK's source track for each track (0xFF none: mix_duck_link); only a DUCK slot is asked (two bytes'
+ * test a track otherwise: the split runs every block) */
+static void split_links(const core_t *c, uint8_t link[GROOVE_TRACKS])
+{
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        link[t] = c->mix.ins[t][0].type == FX_DUCK || c->mix.ins[t][1].type == FX_DUCK ? (uint8_t)mix_duck_link(c, t)
+                                                                                         : 0xFFu;
+}
+
+/* the units (vpool_units) kept from block to block (0.2.9: the split cost 8 per mille of a block with nothing
+ * playing, most of it this walk): they hold while every track keeps its engine and its FOLLOW link and no voice of
+ * an engine its track has left still sounds (stale: such a voice's class joins its track's until it ends, so the
+ * walk runs every block meanwhile). The same units as a fresh walk gives */
+static void split_units(core_t *c, const uint8_t link[GROOVE_TRACKS])
+{
+    core_units_t *u = &c->units;
+    const project_t *P = c->prj;
+    const vpool_t *vp = &c->vp;
+    uint32_t t, i, same = u->ok && !u->stale;
+    for (t = 0; same && t < GROOVE_TRACKS; t++)
+        same = u->eng[t] == P->trk[t].engine && u->link[t] == link[t];
+    if (same)
+        return;
+    vpool_units(vp, u->unit, u->cls, link);
+    u->stale = 0;
+    for (i = 0; i < GROOVE_VOICES; i++) {   /* a voice whose engine is not its track's now */
+        const vc_voice_t *v = &vp->v[i];
+        uint32_t e = P->trk[GROOVE_TRK(v->track)].engine;
+        if ((v->on || v->tl != 0.0f || v->tr != 0.0f) && (v->engine != e || (v->kit && e != ENG_KIT)))
+            u->stale = 1;
+    }
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        u->eng[t] = P->trk[t].engine;
+        u->link[t] = link[t];
+    }
+    u->ok = 1;
+}
+
 /* this block's split: units of tracks that share an engine's state (vpool_units), weighed by their voices' estimate
- * and this block's new notes, dealt greedily to the lighter core; the first core starts with the mix it runs after
- * the wait (the FX's estimate of the last block). 0: one core this block */
+ * and this block's new notes, dealt greedily, dearest first, to the lighter leg of what runs side by side (0.2.9):
+ * from the job's hand-over on, the first core's group (its voices and tracks) against the second core's job (its
+ * group's; POWER: the stashed tail too). Neither leg has a head start in the estimate: the machine's fixed work (the
+ * block's begin, the sequencer, this split) comes before both, and what the first core runs alone after the join
+ * (the faders; LOW LAT: the sends and the master) follows whichever ends last. Until 0.2.8 the first core started
+ * with that serial work and the cores' whole blocks were balanced: with the tail a third of a block, it then idled
+ * 155 per mille of every block waiting for a job a quarter longer than its own part (docs/CPU-STATUS.md). The legs'
+ * estimated difference is kept (split_d) for the timing's trim (core_render). 0: one core this block */
 static int core_split(core_t *c)
 {
     vpool_t *vp = &c->vp;
     const project_t *P = c->prj;
-    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], link[GROOVE_TRACKS];
+    const uint8_t *unit = c->units.unit, *cls = c->units.cls;
+    uint8_t grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], link[GROOVE_TRACKS];
     uint32_t done = 0, hit, g1 = 0;
     uint32_t cost[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
     if (!c->bufs || !c->hk.cpu2_on || !c->hk.cpu2_run || !c->hk.cpu2_wait || !c->hk.cpu2_on())
         return 0;
-    for (t = 0; t < GROOVE_TRACKS; t++)
-        link[t] = (uint8_t)mix_duck_link(c, t);   /* (a FOLLOW DUCK reads its source's buffer: one core) */
-    vpool_units(vp, unit, cls, link);
+    split_links(c, link);             /* (a FOLLOW DUCK reads its source's buffer: one core) */
+    split_units(c, link);
     for (t = 0; t < GROOVE_TRACKS; t++)
         cost[t] = 0;
     hit = 0;
@@ -857,21 +902,15 @@ static int core_split(core_t *c)
         }
         cost[unit[t]] += vp->trk_pm[t] + fx;
     }
-    /* the first core starts with what it runs alone after the wait (the faders, the punch-ins on a track; LOW LAT the
-     * tail too: the sends, the master), the second (POWER) with the stashed tail its job runs; the last block's
-     * figures, each core's at its measured ratio */
-    if (c->pmode == CORE_CPU_POWER && c->mix.tl.state == MIX_ST_PEND) {
-        load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx1_pm + MIX_BASE_PM);
-        load[1] = gov_scale(&c->gov, 1, c->mix.tail_pm);
-    } else {
-        load[0] = gov_scale(&c->gov, 0, (uint32_t)c->mix.fx1_pm + c->mix.tail_pm + MIX_BASE_PM);
-        load[1] = 0;
-    }
-    if (c->bias > 0)                  /* the timing's correction of the estimate (core_render) */
+    /* each leg's start: nothing, but the second's stashed tail (POWER: its job runs it), at its measured ratio */
+    load[0] = 0;
+    load[1] = c->pmode == CORE_CPU_POWER && c->mix.tl.state == MIX_ST_PEND ? gov_scale(&c->gov, GOV_C2, c->mix.tail_pm)
+                                                                           : 0u;
+    if (c->bias > 0)                  /* the timing's trim of the estimate (core_render) */
         load[0] += (uint32_t)c->bias;
     else
         load[1] += (uint32_t)-c->bias;
-    for (;;) {                        /* the dearest unit left to the lighter core */
+    for (;;) {                        /* the dearest unit left to the lighter leg */
         uint32_t best = GROOVE_TRACKS, g;
         for (t = 0; t < GROOVE_TRACKS; t++)
             if (unit[t] == t && !(done >> t & 1u) && (best == GROOVE_TRACKS || cost[t] > cost[best]))
@@ -880,7 +919,7 @@ static int core_split(core_t *c)
             break;
         g = load[1] < load[0];
         ug[best] = (uint8_t)g;
-        load[g] += gov_scale(&c->gov, g, cost[best]);
+        load[g] += gov_scale(&c->gov, g ? GOV_C2 : GOV_C1, cost[best]);
         done |= 1u << best;
     }
     if (load[1] <= (c->bias < 0 ? (uint32_t)-c->bias : 0u))   /* nothing to hand over */
@@ -900,6 +939,8 @@ static int core_split(core_t *c)
         need[0] = GROOVE_VOICES;
     if (vpool_split(vp, grp, need))
         return 0;
+    c->split_d = (int32_t)load[0] - (int32_t)load[1];   /* (the first core's leg less the job, as estimated) */
+    c->split_sum = load[0] + load[1];
     /* group 1's flags of its own; the kit sounds' own sends write the buses: only the group with the kits has them */
     c->mix.bus2 = c->mix.bus;
     if (kitg)
@@ -935,10 +976,13 @@ static uint32_t fixed_track(const core_t *c, uint32_t t, int32_t slot, int32_t v
 void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uint32_t pm[2])
 {
     const project_t *P = c->prj;
-    uint32_t cost[GROOVE_TRACKS], load[2], done = 0, sends = 0, i, s, tail;
+    uint32_t cost[GROOVE_TRACKS], load[2], done = 0, sends = 0, i, s, tail, ser, power, fad = 0;
     int two = c->hk.cpu2_on && c->hk.cpu2_on();
-    for (i = 0; i < GROOVE_TRACKS; i++)
+    for (i = 0; i < GROOVE_TRACKS; i++) {
         cost[i] = fixed_track(c, i, i == t ? slot : 0x7F, value, &sends);
+        if ((i == t && slot < 0 && (uint32_t)value < ENG_COUNT ? (uint32_t)value : P->trk[i].engine) != ENG_MIDI)
+            fad += CT_MIX_FADER_PM;   /* (its fader) */
+    }
     tail = CT_FXM_BASE_PM + CT_FXM_BAND_PM * (uint32_t)((P->fx.mst[MST_LOW] != 0) + (P->fx.mst[MST_MID] != 0)
                                                         + (P->fx.mst[MST_HIGH] != 0));
     for (s = 0; s < 2u; s++) {        /* the master's slots, stereo */
@@ -948,10 +992,16 @@ void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uin
     }
     if (sends)
         tail += CT_FXD_COST_PM + CT_FXR_COST_PM;
-    load[0] = MIX_BASE_PM;            /* the tail (the sends, the master) on its core: POWER the second (core/mix.h) */
-    load[1] = 0;
-    load[two && c->cpu_mode == CORE_CPU_POWER] += tail;
-    for (;;) {                        /* the dearest track left to the lighter core (one core: all on the first) */
+    /* the render's model (core_split, mix_end): the machine's fixed work first, then the tracks dealt between the
+     * first core's leg and the second core's job (POWER: the tail in it), then the first core's serial part after
+     * the join (the faders; LOW LAT: the tail): a path through each leg */
+    power = two && c->cpu_mode == CORE_CPU_POWER;
+    load[0] = 0;
+    load[1] = power ? tail : 0u;
+    ser = fad + (power ? 0u : tail);
+    if (!two)                         /* (one core: all of it the first's, at its one ratio) */
+        load[0] += ser;
+    for (;;) {                        /* the dearest track left to the lighter leg (one core: all on the first) */
         uint32_t best = GROOVE_TRACKS, g;
         for (i = 0; i < GROOVE_TRACKS; i++)
             if (!(done >> i & 1u) && cost[i] && (best == GROOVE_TRACKS || cost[i] > cost[best]))
@@ -962,8 +1012,13 @@ void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uin
         load[g] += cost[best];
         done |= 1u << best;
     }
-    pm[0] = gov_scale(&c->gov, 0, load[0]);
-    pm[1] = two ? gov_scale(&c->gov, 1, load[1]) : 0u;
+    pm[0] = gov_scale(&c->gov, GOV_C1, load[0] + MIX_BASE_PM);
+    pm[1] = 0;
+    if (two) {
+        ser = gov_scale(&c->gov, GOV_SER, ser);
+        pm[0] += ser;
+        pm[1] = gov_scale(&c->gov, GOV_C1, MIX_BASE_PM) + gov_scale(&c->gov, GOV_C2, load[1]) + ser;
+    }
 }
 
 int core_cpu_high(const core_t *c, uint32_t t, int32_t slot, int32_t value)
@@ -991,7 +1046,7 @@ static void core_merge(core_t *c)     /* after both groups: one bus again, for t
  * faders, sends, the master chain */
 void core_render(core_t *c, float *l, float *r, uint32_t n)
 {
-    uint32_t got, i, pos = 0, t_run = 0, t_wait = 0, *pb = c->prof.blk, tb = CORE_T(c), ts, tv;
+    uint32_t got, i, pos = 0, t_run = 0, t_wait = 0, *pb = c->prof.blk, tb = CORE_T(c), ts, tv, pre = 0;
     int on2 = 0;
     uint32_t t0 = PROF_T();
     for (i = 0; i < CP_CORE1; i++)    /* (the stage profile: this block's, core.h) */
@@ -1026,6 +1081,8 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     pb[CP_SPLIT] = ts - tv;
     if (!c->split) {
         vpool_unsplit(&c->vp);
+        c->bias = (int16_t)(c->bias - c->bias / 16);   /* (no legs to compare: the trim fades, not kept from a time
+                                                         * the load was another) */
         for (i = 0; i < got; i++) {   /* the voices render up to each event's frame, then it applies */
             uint32_t at = (uint32_t)c->ev[i].at;
             if (at > n)
@@ -1084,12 +1141,24 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
             c->job_ticks = t1 - t_run;   /* the job's time at most (exact when this core waited for it) */
             c->wait_ticks = t1 - t_wait;
             c->jobs2++;
-            if (c->hk.ticks) {        /* balance by what the cores took: the estimate is rough (docs § CPU) */
-                int32_t b = c->bias;
-                if (c->wait_ticks > CORE_TICKS_PM)   /* this core waited: the second had more */
-                    b -= (int32_t)(c->wait_ticks / CORE_TICKS_PM / 2u) + 1;
-                else                  /* it was done first: give it a little more */
-                    b += 2;
+            pre = t_wait - tb;        /* this core's parallel part: the block's start to its wait (core_govern) */
+            if (c->hk.ticks) {
+                /* the timing's trim of the split (0.2.9): the legs' real difference (this core's time from the
+                 * hand-over to its wait, less the job's from the hand-over to its end: the job stamps its own
+                 * stages on the same clock) against the difference the split dealt for (split_d, the trim in it).
+                 * The trim moves an eighth of the way to what would have made the two agree, so it learns what the
+                 * estimate misses between the cores (this core's events, a cache-heavy mix of engines on one side)
+                 * and not the uneven deal itself (whole tracks: the legs rarely come out equal, and chasing that
+                 * would toss a track from core to core). Until 0.2.8: -wait/2 a block when this core waited, +2
+                 * when not, which a single chord change's wait swung by 100 or more */
+                const uint32_t *j = c->prof.job;
+                uint32_t mine = t_wait - t_run, its = j[CP_J_HAND - CP_CORE1] + j[CP_J_TOTAL - CP_CORE1];
+                int32_t m = ((int32_t)mine - (int32_t)its) / (int32_t)CORE_TICKS_PM;
+                int32_t b = c->bias + (m - c->split_d) / 8;
+                /* (a clock that does not tell the estimate's time trims nothing: the host simulator's, a computer a
+                 * hundred times the chip; there the trim fades. The chip's legs take 0.7 .. 3 x their estimate) */
+                if ((mine + its) / CORE_TICKS_PM * 4u < c->split_sum)
+                    b = c->bias - c->bias / 16;
                 c->bias = (int16_t)(b > CORE_BIAS_MAX ? CORE_BIAS_MAX : b < -CORE_BIAS_MAX ? -CORE_BIAS_MAX : b);
             }
         } else {                      /* it would not take the job, or dropped it (cpu2_fallback): here */
@@ -1127,6 +1196,11 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
                 a->job += c->job_ticks;
                 a->jest += c->mix.core_pm[1];
             }
+            if (c->hk.ticks) {        /* this core's parallel part by the clock, against its estimate */
+                a->pren++;
+                a->pre += pre;
+                a->pest += c->mix.pre_pm;
+            }
         }
     }
     pb[CP_TOTAL] = CORE_T(c) - tb;
@@ -1136,22 +1210,41 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
 void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing)
 {
     core_acc_t now, *s = &c->acc_seen;
-    uint32_t f = L(c), n, jn;
+    uint32_t f = L(c), n, jn, pn;
     now.n = c->acc.n, now.est[0] = c->acc.est[0], now.est[1] = c->acc.est[1], now.wait = c->acc.wait;
     now.jobn = c->acc.jobn, now.job = c->acc.job, now.jest = c->acc.jest;
+    now.pren = c->acc.pren, now.pre = c->acc.pre, now.pest = c->acc.pest;
     U(c, f);
     n = now.n - s->n;
     jn = now.jobn - s->jobn;
+    pn = now.pren - s->pren;
     if (n && playing) {
         float fn = (float)n, wait = (float)(now.wait - s->wait) / fn * (1.0f / (float)CORE_TICKS_PM);
         float m0 = (float)cpu_pct * 10.0f - wait;   /* the first core's own work: its time less its wait */
-        gov_feed(&c->gov, 0, m0, (float)(now.est[0] - s->est[0]) / fn, dt);
+        float e0 = (float)(now.est[0] - s->est[0]) / fn;
+        if (m0 < 0.0f)                /* (a whole per cent is the platform's grain: a render far under it, the host
+                                       * simulator's, reads 0 and waits a hair: nothing, not a reading to skip, so
+                                       * the ratios move the same way every run there) */
+            m0 = 0.0f;
+        if (pn == n) {                /* every block split and on the clock: its parallel part (the block's start to
+                                       * its wait) and its serial part (the rest of its work: the faders, the tail,
+                                       * the platform's own) each against its estimate */
+            float pre = (float)(now.pre - s->pre) / fn * (1.0f / (float)CORE_TICKS_PM);
+            float pe = (float)(now.pest - s->pest) / fn;
+            gov_feed(&c->gov, GOV_C1, pre, pe, dt);
+            gov_feed(&c->gov, GOV_SER, m0 > pre ? m0 - pre : 0.0f, e0 - pe, dt);
+        } else if (!pn) {             /* one core, or no clock: its whole block against its whole estimate, and the
+                                       * serial part scaled like the rest (as before 0.2.9) */
+            gov_feed(&c->gov, GOV_C1, m0, e0, dt);
+            c->gov.ratio[GOV_SER] = c->gov.ratio[GOV_C1];
+        }                             /* (a window of both kinds: no reading) */
         if (jn)
-            gov_feed(&c->gov, 1, (float)(now.job - s->job) / (float)jn * (1.0f / (float)CORE_TICKS_PM),
+            gov_feed(&c->gov, GOV_C2, (float)(now.job - s->job) / (float)jn * (1.0f / (float)CORE_TICKS_PM),
                      (float)(now.jest - s->jest) / (float)jn, dt);
     }
     s->n = now.n, s->est[0] = now.est[0], s->est[1] = now.est[1], s->wait = now.wait;
     s->jobn = now.jobn, s->job = now.job, s->jest = now.jest;
+    s->pren = now.pren, s->pre = now.pre, s->pest = now.pest;
 }
 
 static uint32_t kit_sound_of(const core_t *c, uint32_t t, uint32_t note)

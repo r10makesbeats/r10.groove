@@ -7,9 +7,12 @@
  * and the telemetry need (no libc string calls in firmware paths).
  *
  *   in   01 hz        telemetry at hz frames a second (1..30), 00 off: a lease, off RG_LEASE_MS after the last
- *        03 [f]       the bench (core/bench.h): only while stopped, else the one line "bench: stop first"; f bit 0:
- *                     the engines timed on the second core too (opt-in)
+ *        03 [f [m0 m1 m2]]  the bench (core/bench.h): only while stopped, else the one line "bench: stop first"; f
+ *                     bit 0: the engines timed on the second core too (opt-in); m (0.2.9): the kinds to run, 7 bits a
+ *                     byte, lowest first (bench.h BENCH_ONLY_*; absent or 0: all)
  *        04 src, 05 ..  DUMP and RESTORE of a project (core/xfer.h, 0.1.6)
+ *        06 slot      LOAD (0.2.9): the saved slot (0..3) into the machine, as the panel's LOAD does; only while
+ *                     stopped; answered with one line ("load: done slot N", "load: stop first", ..)
  *   out  01 body      a telemetry frame (RG_TEL_BYTES, below)
  *        04 ..        a dump's head, pieces and end (core/xfer.h)
  *        10 ascii     a text line (the bench's rows, its refusals, the dump's and restore's answers)
@@ -20,7 +23,7 @@
 #define RG_ID0 0x7Du                  /* (non-commercial) */
 #define RG_ID1 0x52u                  /* "R" */
 #define RG_ID2 0x47u                  /* "G" */
-enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11 };
+enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_LOAD = 0x06, RG_TEXT = 0x10, RG_END = 0x11 };
 #define RG_LEASE_MS 5000u             /* telemetry stops this long after the last request (a page that went away) */
 #define RG_HZ_MAX 30u
 #define RG_TEXT_MAX 60u               /* a text line's characters at most */
@@ -67,6 +70,8 @@ typedef struct {
 
 /* a frame's bytes between F0 and F7: the command (RG_*) or -1 (not ours, or too short); *arg its first byte (0) */
 int rg_parse(const uint8_t *p, uint32_t n, uint32_t *arg);
+/* a bench request's mask of kinds (its bytes after the flags: 7 bits each, lowest first, three at most); 0: none sent */
+uint32_t rg_bench_only(const uint8_t *p, uint32_t n);
 void rg_lease(rg_lease_t *l, uint32_t hz, uint32_t now, uint32_t session);
 int rg_due(rg_lease_t *l, uint32_t now, uint32_t session);   /* 1: send a frame now (the next one scheduled) */
 

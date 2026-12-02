@@ -312,7 +312,8 @@ def predict(t, w):
         if w[0] == "post":
             return t[w[1] + "_POST_PM"]
         if w[0] == "mix":             # (a bench before 0.1.8 ran the master in "mix empty": OLD_MIX)
-            return t["MIX_BASE_PM"] + ((t["FXM_BASE_PM"] + 8 * (t["VA_LEAN_PM"] + t["VPOOL_SET_PM"][0]))
+            return t["MIX_BASE_PM"] + ((t["FXM_BASE_PM"] + 8 * (t["VA_LEAN_PM"] + t["VPOOL_SET_PM"][0]
+                                                                + t.get("MIX_FADER_PM", 0)))
                                        if w[1] == "8va" else (t["FXM_BASE_PM"] if OLD_MIX else 0))
         if w[0] == "pool":
             return None
@@ -340,6 +341,9 @@ def main(argv):
     if OLD_MIX:
         empty -= c.get("master typ")
     t["MIX_BASE_PM"] = c.up(max(empty, c.get("pool r44")))
+    # a sounding track's fader (0.2.9, core/mix.h MIX_FADER_PM: the first core's serial part): "mix 8va"'s faders
+    # stage (the render's own clock: the mixcp rows, 0.2.7 or later) over its 8 tracks; an older bench: 0
+    t["MIX_FADER_PM"] = c.up(rows.get(f"mixcp 8va faders", 0.0) / 8.0)
     if c.missing:
         print(f"calibrate: {len(c.missing)} rows missing (0 used): {', '.join(sorted(set(c.missing))[:8])}")
     stamp = ""
@@ -364,6 +368,17 @@ def main(argv):
         if p is None:
             continue
         print(f"{k:34} {v:8.1f} {p:8.1f} {v / p if p else 0:6.2f}")
+    # the code cache (the cache rows, 0.2.7 or later): what a block of several engines costs over the sum of its
+    # single-engine rows. Not in the tables: it depends on how many engines' code share the cache at once (one engine
+    # reads under 1), and the governor's measured ratios (core/govern.h: one for each leg since 0.2.9) carry it
+    with open(a.bench, encoding="utf-8") as f:
+        for ln in f:
+            w = ln.split()
+            if len(w) > 4 and w[0] == "cache" and "sum" in w and w[-1].startswith("x"):
+                print(f"{' '.join(w[:w.index('pm')]):34} {w[w.index('pm') + 1]:>8} sum {w[w.index('sum') + 1]:>7} "
+                      f"{w[-1]} (the mixed-engine factor: left to the measured ratios)")
+            if w and w[0] == "row":
+                break
     return 0
 
 

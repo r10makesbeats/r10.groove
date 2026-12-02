@@ -39,11 +39,19 @@ typedef struct {
 } core_hooks_t;
 
 /* the render's sums for the governor's correction (core_govern): blocks, each core's raw estimate (per mille), the
- * first core's wait for the second (ticks); and over the blocks the first core waited (the job's time then exact:
- * core_render), the job's ticks and the second core's estimate */
+ * first core's wait for the second (ticks); over the blocks the first core waited (the job's time then exact:
+ * core_render), the job's ticks and the second core's estimate; and over the blocks split and on the clock (0.2.9),
+ * the first core's parallel part (the block's start to its wait, ticks) and that part's estimate (mix_t.pre_pm) */
 typedef struct {
-    volatile uint32_t n, est[2], wait, jobn, job, jest;
+    volatile uint32_t n, est[2], wait, jobn, job, jest, pren, pre, pest;
 } core_acc_t;
+
+/* the split's units of tracks (voice/pool.h vpool_units) as the last walk left them, with what they hold for: each
+ * track's engine and FOLLOW link; stale: a voice of an engine its track has left still sounds (core.c split_units) */
+typedef struct {
+    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], eng[GROOVE_TRACKS], link[GROOVE_TRACKS];
+    uint8_t ok, stale, rsv[2];
+} core_units_t;
 
 enum { CLIP_NONE, CLIP_STEP, CLIP_PAGE, CLIP_PATTERN };
 
@@ -123,8 +131,13 @@ typedef struct core {
     volatile uint8_t cpu_mode;        /* main loop -> render: CORE_CPU_* (core_init: LOW LAT, the export's and tests') */
     uint8_t pmode;                    /* render: the mode this block runs in (cpu_mode read once at its start) */
     uint8_t rsv_p[2];
-    int16_t bias;                     /* the split's correction from the cores' timing, per mille of a core: + moves
-                                       * work to the second (it finished first), - back (the first core waited) */
+    int16_t bias;                     /* the split's trim from the legs' timing, per mille of a block: what the
+                                       * first core's leg takes over its estimate, against the job's (+ moves work
+                                       * to the second core, - back) */
+    int32_t split_d;                  /* render: the legs' estimated difference this block (first core's less the
+                                       * job's, the trim in it), per mille */
+    uint32_t split_sum;               /* .. and their sum */
+    core_units_t units;               /* render: the split's units, kept while nothing changes them */
     volatile uint32_t jobs2;          /* blocks group 1 rendered on the second core */
     volatile uint32_t redo2;          /* .. it would not take, or dropped: rendered here instead */
     volatile uint32_t job_ticks;      /* the last job's time on the second core at most (hk.ticks units; 0: none) */
@@ -204,11 +217,13 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
  * locks by name (core.c remap_id; docs/DESIGN.md § Per-track voice chain); UNDO's snapshot goes when locks moved */
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);
 /* The edit-time CPU warning (docs/DESIGN.md § CPU budget): the fixed cost of the project's FX (every sounding track's
- * post hook and inserts at their types' figures, the send buses if any track sends, the master chain and its slots,
- * the machine) dealt to the cores as the split would (the dearest track to the lighter core, the first starting with
- * the sends and the master), each at its governor's measured ratio, into pm[2] (per mille; one core: pm[1] 0). With a
- * change in view: track t's insert slot (0, 1; t GROOVE_TRACKS: the master's) at type value, or (slot -1) track t's
- * engine at value; t CORE_NONE: as it is. core_cpu_high: either core over CORE_FIXED_HIGH_PM */
+ * post hook, inserts and fader at their types' figures, the send buses if any track sends, the master chain and its
+ * slots, the machine) on the render's model (0.2.9): the tracks dealt as the split would between the first core's
+ * parallel part (the machine) and the second core's job (POWER: the sends and the master in it), then the first
+ * core's serial part after the join (the faders; LOW LAT: the sends and the master) on both, each part at its
+ * measured ratio: pm[0] the path through the first core's part, pm[1] through the job (per mille; one core: all in
+ * pm[0], pm[1] 0). With a change in view: track t's insert slot (0, 1; t GROOVE_TRACKS: the master's) at type value,
+ * or (slot -1) track t's engine at value; t CORE_NONE: as it is. core_cpu_high: either path over CORE_FIXED_HIGH_PM */
 #define CORE_FIXED_HIGH_PM 700u
 void core_fixed_pm(const core_t *c, uint32_t t, int32_t slot, int32_t value, uint32_t pm[2]);
 int core_cpu_high(const core_t *c, uint32_t t, int32_t slot, int32_t value);

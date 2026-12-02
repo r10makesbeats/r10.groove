@@ -16,6 +16,7 @@ static void (*job_fn)(uint32_t);
 static uint32_t job_arg;
 static uint32_t clk;
 static uint32_t late;                 /* the fake clock's jump in a wait: the second core "took" that much longer */
+static uint32_t slow;                 /* .. after a job run at once: the first core's own leg that much longer */
 static int timed;                     /* the hooks get the clock (the timing's balance on: core_render's bias) */
 
 static int on2(void) { return mode != M_NONE; }
@@ -25,6 +26,7 @@ static int run2(void (*fn)(uint32_t), uint32_t arg)
         return 0;
     if (mode == M_NOW) {
         fn(arg);
+        clk += slow;
         return 1;
     }
     job_fn = fn;
@@ -188,18 +190,101 @@ static void governor(void)
     timed = 0;
 }
 
-/* the timing's balance: a second core that keeps the first waiting gets less; one done first gets more; bounded */
+/* the timing's trim of the split (0.2.9): the legs' measured difference against the one the split dealt for. A
+ * first core whose leg runs long past the job's end sends work to the second; a job that ends long after the first
+ * core's leg sends it back; bounded; and with the legs timed as estimated it stays near nothing */
 static void balance(void)
 {
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t b;
     timed = 1;
     late = 0;
+    slow = 40000u;                    /* (about 29 % of a block, on the first core after the hand-over) */
     take(M_NOW, 0);
     CHECK(F_core.bias > 100 && F_core.bias <= 250);
-    late = 40000u;                    /* (about 29 % of a block) */
+    slow = 0;
+    late = 40000u;                    /* (the job that much later) */
     take(M_LATER, 0);
     CHECK(F_core.bias < -100 && F_core.bias >= -250);
-    timed = 0;
     late = 0;
+    F_core.hk.cpu2_on = 0;            /* one core from here: no legs to compare, the trim fades */
+    for (b = 0; b < 200u; b++)
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(F_core.bias > -16 && F_core.bias <= 0);
+    timed = 0;
+}
+
+/* the split's legs (0.2.9): what runs side by side is balanced, the first core's group against the job; the tail
+ * (here two send buses and a master slot: a sixth of a block) is no head start for the first core, so the job does
+ * not come out longer by it. The kept units are a fresh walk's, through an engine change with its old voices still
+ * sounding (stale) and after they end */
+static int units_fresh(void)
+{
+    uint8_t unit[GROOVE_TRACKS], cls[GROOVE_TRACKS], link[GROOVE_TRACKS];
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        link[t] = (uint8_t)mix_duck_link(&F_core, t);
+    vpool_units(&F_core.vp, unit, cls, link);
+    return !memcmp(unit, F_core.units.unit, sizeof unit) && !memcmp(cls, F_core.units.cls, sizeof cls);
+}
+
+static void legs(void)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t b, i, t, splits = 0, pre = 0, job = 0, ser = 0;
+    fx_reset();
+    core_demo(&F_core);
+    for (i = 3; i < 7u; i++)
+        core_toggle_mute(&F_core, i);
+    for (t = 0; t < 4u; t++) {
+        project_set_base(&F_prj, t, 0, PID_SEND_A, 60);
+        project_set_base(&F_prj, t, 0, PID_SEND_B, 60);
+    }
+    core_set_insert(&F_core, GROOVE_TRACKS, 0, FX_TAPE);
+    core_set_insert(&F_core, 4, 1, FX_DUCK);   /* (a FOLLOW link: tracks 5 and 2 one unit) */
+    project_set_base(&F_prj, 4, 0, PID_INS2 + 1u + DUCK_SOURCE, 2);
+    project_set_base(&F_prj, 4, 0, PID_INS2 + 1u + DUCK_MODE, DUCK_FOLLOW);
+    F_core.hk.cpu2_on = on2;
+    F_core.hk.cpu2_run = run2;
+    F_core.hk.cpu2_wait = wait2;
+    F_core.hk.ticks = 0;              /* (no clock: no trim, the estimate's own balance) */
+    F_core.mix.noshed = 1;
+    mode = M_NOW;
+    fx_play();
+    for (b = 0; b < 300u; b++) {
+        if (b == 20u)
+            for (i = 0; i < 3u; i++) {
+                core_live(&F_core, 3, 0, 60u + 3u * i, 100);
+                core_live(&F_core, 4, 0, 62u + 3u * i, 100);
+                core_live(&F_core, 5, 0, 48u + 4u * i, 100);
+                core_live(&F_core, 6, 0, 55u + 4u * i, 100);
+            }
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        if (b < 40u || !F_core.split)
+            continue;
+        splits++;
+        pre += F_core.mix.pre_pm - MIX_BASE_PM;
+        job += F_core.mix.core_pm[1];
+        ser += F_core.mix.ser_pm;
+    }
+    CHECK(splits > 250u && F_core.units.ok && !F_core.units.stale && units_fresh());
+    CHECK(F_core.units.unit[4] == F_core.units.unit[1]);
+    printf("  cpu2: the legs over %u split blocks: the first core's group %u, the job %u, then the serial part %u "
+           "(per mille)\n", (unsigned)splits, (unsigned)(pre / splits), (unsigned)(job / splits),
+           (unsigned)(ser / splits));
+    CHECK(ser / splits > 120u);       /* a real tail */
+    /* balanced within a fifth (whole tracks are dealt); 0.2.8 gave the job the first core's leg plus the tail */
+    CHECK(pre * 5u < job * 6u && job * 5u < pre * 6u);
+    core_set_engine(&F_core, 3, ENG_KEYS);   /* the VA lead's voices sound on: their engine's class stays its track's */
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(F_core.units.stale && units_fresh());
+    vpool_init(&F_core.vp, &F_core.seq);
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(!F_core.units.stale && units_fresh() && F_core.units.eng[3] == ENG_KEYS);
+    core_set_insert(&F_core, 4, 1, FX_NONE);   /* the link gone: the units follow */
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    core_render(&F_core, l, r, GROOVE_BLOCK);
+    CHECK(units_fresh() && F_core.units.link[4] == 0xFFu);
 }
 
 /* ---- CPU MODE (core/mix.h, the tail): POWER's output is LOW LAT's a block (256 frames) later, on one core and
@@ -239,6 +324,8 @@ static take_t pipe_take(int m, int sw, float *L, float *R)
     F_core.hk.cpu2_run = run2;
     F_core.hk.cpu2_wait = wait2;
     F_core.hk.ticks = 0;
+    F_core.mix.noshed = 1;            /* (the tail's timing, not the governor: with 0.2.9's tables this project sits
+                                       * at its line, and POWER counts the tail a block later than LOW LAT) */
     mode = m;
     job_fn = 0;
     fx_play();
@@ -384,6 +471,7 @@ void test_cpu2(void)
     stopped_tails();
     governor();
     balance();
+    legs();
     pipe_delay();
     pipe_switch();
     prof_stages();

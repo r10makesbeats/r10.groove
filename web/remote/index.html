@@ -209,6 +209,7 @@ th { font: 11px var(--pixel); color: var(--muted); font-weight: 400; }
       <button id="telBtn" aria-pressed="false">TELEMETRY</button>
       <button id="benchBtn" title="Time every engine, FX and the mix on the FM-1 (stopped only)">BENCH</button>
       <label class="muted" title="Also time the engines on the second core (its job's stack: opt-in)"><input type="checkbox" id="benchC2"> CORE 2</label>
+      <label class="muted" title="Run some kinds of rows only (firmware 0.2.9): a comma list of their first words, e.g. live,livex,song,cache,mix. Empty: the whole bench">ONLY <input type="text" id="benchOnly" size="18" placeholder="all rows" spellcheck="false"></label>
       <button id="benchCopy" title="The bench's rows as text, to paste">COPY</button>
       <span class="muted" id="laterSay" role="status"></span>
     </div>

@@ -5,8 +5,14 @@ Run through tools/device_bench.sh and tools/device_telemetry.sh. Needs mido + py
 fm1-base's tools/fm1ports.py (read-only use). Sends only r10.groove's frames F0 7D 52 47 (telemetry on / off, the
 bench) and fm1-base's screen-reader HELLO (to find the port): never a button, a key or an update.
 
-  device_remote.py bench [--port NAME] [--out build/device_bench.txt] [--core2]
+  device_remote.py bench [--port NAME] [--out build/device_bench.txt] [--core2] [--only KINDS] [--load N]
   device_remote.py telemetry [SECONDS] [--port NAME] [--hz N] [--prof]
+
+--only KINDS (firmware 0.2.9): a comma list of the rows' first words (pool c2 eng post fx send master pin mix micro
+stage mixst cont song mixq mixp mixn mixcp cache live livex): the bench runs those items only (and what they stand on:
+the empty pool for eng and cache, the cache rows' own single eng and fx rows), e.g. --only live,livex,song,cache,mix
+in under a minute. --load N (0.2.9): first load saved slot N (1..4) into the stopped FM-1, as its LOAD does (the
+project in RAM is replaced; N becomes the slot SAVE writes and the FM-1 starts with).
 """
 import argparse
 import os
@@ -19,7 +25,31 @@ sys.path.insert(0, os.path.join(ROOT, "fm1-base", "tools"))
 import fm1ports  # noqa: E402  (fm1-base's, read only)
 
 RG = [0x7D, 0x52, 0x47]
-TELEMETRY, BENCH, TEXT, END = 0x01, 0x03, 0x10, 0x11
+TELEMETRY, BENCH, LOAD, TEXT, END = 0x01, 0x03, 0x06, 0x10, 0x11
+# the bench request's mask (0.2.9, app/src/core/bench.h BK_*, BENCH_ONLY_LIVEX): a bit a kind of row, by its first word
+BENCH_KINDS = {"pool": 0, "c2": 1, "eng": 2, "post": 3, "fx": 4, "send": 5, "master": 6, "pin": 7, "mix": 8, "micro": 9,
+               "stage": 10, "mixst": 11, "cont": 12, "song": 13, "mixq": 14, "mixp": 15, "mixn": 15, "mixcp": 16,
+               "cache": 17, "live": 18, "livex": 19}
+
+
+def bench_mask(kinds):
+    """--only's comma list -> the request's mask (0: everything)"""
+    m = 0
+    for k in (kinds or "").replace(" ", "").split(","):
+        if not k:
+            continue
+        if k not in BENCH_KINDS:
+            raise LookupError(f"--only: no kind '{k}' (one of: {' '.join(BENCH_KINDS)})")
+        m |= 1 << BENCH_KINDS[k]
+    return m
+
+
+def bench_request(core2=False, mask=0):
+    """the bench request's body after the command: nothing; the flags; or the flags and the mask, 7 bits a byte"""
+    if mask:
+        return [1 if core2 else 0, mask & 0x7F, (mask >> 7) & 0x7F, (mask >> 14) & 0x7F]
+    return [1] if core2 else []
+
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
            "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"]
 FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR, FLAG_LOWLAT = 1, 2, 4, 8   # LOWLAT: CPU MODE LOW LAT (0.2.5; clear: POWER)
@@ -207,12 +237,27 @@ def bench(args):
     if t["flags"] & FLAG_BENCH:
         print("a bench is already running on the FM-1: wait for it to end.")
         return 2
-    print("stopped: starting the bench (the FM-1 is silent and ignores its panel until it ends, about 6 minutes)")
+    mask = bench_mask(args.only)
     frames(inp)
-    if args.core2:
-        send(mido, out, BENCH, 1)     # (opt-in: the engines timed on the second core too)
-    else:
-        send(mido, out, BENCH)
+    if args.load is not None:         # (0.2.9: a saved slot into the stopped FM-1 first, as its LOAD does)
+        send(mido, out, LOAD, args.load - 1)
+        said, end = None, time.monotonic() + 5.0
+        while said is None and time.monotonic() < end:
+            for cmd, body in frames(inp):
+                if cmd == TEXT:
+                    said = bytes(b for b in body if b < 128).decode("ascii")
+            time.sleep(0.02)
+        if said is None:
+            print("--load: no answer (r10.groove 0.2.9 adds it): nothing loaded, no bench run")
+            return 3
+        print(said)
+        if not said.startswith("load: done"):
+            return 2
+        time.sleep(0.5)               # (the load's own work, its screen)
+        frames(inp)
+    print("stopped: starting the bench (the FM-1 is silent and ignores its panel until it ends, "
+          + ("its --only part)" if mask else "about 6 minutes)"))
+    send(mido, out, BENCH, *bench_request(args.core2, mask))   # (core2 opt-in: the engines on the second core too)
     rows, last, done = [], time.monotonic(), False
     while not done:
         got = frames(inp)
@@ -222,8 +267,11 @@ def bench(args):
                 rows.append(text)
                 if text.startswith("bench: "):
                     print(text)
-                elif len(rows) % 25 == 0 or text.startswith("bench "):
+                elif len(rows) % 25 == 0 or text.startswith("bench ") or text.startswith("live"):
                     print(f"  {len(rows)}: {text}")
+                if text.startswith("bench start") and mask and not text.endswith(" only"):
+                    print("  (this firmware does not know --only: it runs the whole bench, about 6 minutes; "
+                          "r10.groove 0.2.9 adds it)")
             elif cmd == END:
                 done = True
         if got:
@@ -300,6 +348,8 @@ def main():
     b.add_argument("--out", default=os.path.join(ROOT, "build", "device_bench.txt"))
     b.add_argument("--idle", type=float, default=30.0, help="seconds with nothing heard before giving up")
     b.add_argument("--core2", action="store_true", help="time the engines on the second core too (opt-in)")
+    b.add_argument("--only", metavar="KINDS", help="a comma list of row kinds to run (0.2.9): " + " ".join(BENCH_KINDS))
+    b.add_argument("--load", metavar="N", type=int, help="load saved slot N (1..4) into the FM-1 first (0.2.9)")
     t = sub.add_parser("telemetry")
     t.add_argument("seconds", nargs="?", type=float, default=30.0)
     t.add_argument("--port")
@@ -311,6 +361,9 @@ def main():
     a = ap.parse_args()
     if a.what == "bench" and a.out and not os.path.isabs(a.out):
         a.out = os.path.join(ROOT, a.out)
+    if a.what == "bench" and a.load is not None and not 1 <= a.load <= 4:
+        print("--load is 1..4")
+        return 2
     try:
         return a.fn(a)
     except LookupError as e:

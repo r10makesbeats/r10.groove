@@ -58,6 +58,11 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.9 (round A of the CPU program, § CPU budget "0.2.9: the path")**, measured by `./build.sh --release 0.2.9`:
+image 665,892 B; SRAM **457,268 B of 475,136 used, 17,868 B free** (9,676 above the 8 KB spare): RAM code +496 B
+(the faders' loops at rest: `fade_mono_k_ram`, `fade_st_k_ram`, `fade_send_k_ram`), .data + .bss +208 B (the bench's
+live rows: their histogram), the pool +96 B (`core_t`: the split's kept units, the governor's third ratio and sums).
+
 **0.2.8 (the voices engine by engine, § Render)**, measured by `./build.sh --release 0.2.8`: image 660,084 B; SRAM
 **456,468 B of 475,136 used, 18,668 B free** (10,476 above the 8 KB spare): the pool +1,560 B (each group's LFO
 outputs a chunk, `vc_grp_t` `son` / `samt`).
@@ -653,6 +658,7 @@ Over `CORE_FIXED_HIGH_PM` (700, ~70 %) on either core, the picklist's hint reads
 (else SEL/KEY = OK) and the confirm's message too; the choice is still allowed. The header's CPU readout shows in the
 warning colour (steady) while the project as it is sits over that line (a flash stays the governor's: over a core
 with nothing left to shed). The load tests (probe, two cores, ratio 1): CPU MAX 59 / 58 %, DENSE BEAT 25 / 26 %.
+0.2.9 weighs the same fixed costs on the block's path instead of each core's own total ("0.2.9: the path", below).
 
 **From the target's code** (`tools/target_budget.sh`, after `./build.sh`): each hot function's loops in
 `app/build/r10.groove.dis`, counted Felucca's way (an instruction in d loops weighs 4^(d - 1), a divide 9, a call
@@ -685,6 +691,12 @@ Two answers, both in 0.1.4:
   even before the tables are recalibrated; `core_pm` and the log's `est` stay the raw estimate, the ratio shows in the
   telemetry (docs/REMOTE.md § Telemetry; the page's CORRECTION). Bounded both ways: a wrong reading can neither make
   the governor reckless (0.7) nor silence a pattern that plays (3.0, at which a 28 % estimate reads 84 %).
+  Since 0.2.9 there are three ratios (`GOV_C1`, `GOV_C2`, `GOV_SER`), one for each part of the block's path (below,
+  "0.2.9: the path"): with two cores and the render's clock, the first core's ratio is its parallel part alone (the
+  block's start to its wait, timed by the render, against that part's estimate) and the third its serial part (the
+  rest of `plat_cpu_pct` less the wait: the faders, the tail, the conversion, the platform's own; against the
+  faders' and the tail's estimate). One core, or no clock: the first core's whole block as before, the third ratio
+  following the first. The telemetry still carries the first two; the bench's live rows print all three.
 - **The on-device bench** (`core/bench.h`, `tools/device_bench.sh`, docs/REMOTE.md § The bench): every engine and
   model at 44 / 22 / 11 kHz, 1 and 4 voices, the post hooks, every insert typical and dearest on both paths, the sends,
   the master, the punch-ins and the whole mix, timed on the chip with `plat_ticks24` inside the render (one timed
@@ -922,6 +934,43 @@ FLUTE, MALLETS, TEXTURE) are about 92 KB of flash code, all of it read each bloc
 cache for both cores (docs/SECOND-CORE.md) and not its size; the data cache is 8 ways of 4 KB (plat.h, the flash's
 data goes through it too). RAM for more hot code: 0.2.7's 12 KB above the 8 KB spare (§ RAM and flash), enough for
 about one or two of those engines' render paths, not for the set.
+
+**0.2.9: the path (what must fit a block).** 0.2.8 on the device, LOFI B in LOW LAT (docs/CPU-STATUS.md): the first
+core's own work before its wait 527 per mille (begin, seq, split and dispatch 47; its voices and tracks 480), the
+second core's job 640, then the first core alone: faders 100, sends 135, master 120. A block is over when
+`fixed + max(first core's leg, job) + serial` is, here 640 + 355 + the fixed part; neither core's own total says so.
+So from 0.2.9 the split, the governor and the edit-time warning share that model:
+
+- **The split** balances the two legs (§ Render), with a trim from their measured difference.
+- **The governor's test** (`mix_end`): `pre = GOV_C1(the first core's group's voices and tracks + MIX_BASE_PM)`,
+  `job = GOV_C1(MIX_BASE_PM) + GOV_C2(the second core's group; POWER: its tail)`, `ser = GOV_SER(the faders, the
+  punch-ins on a track, the tail the first core ran)`; a leg is hot when its path (`pre + ser`, `job + ser`) is over
+  `MIX_CORE_PM` (850). `mix_t.pre_pm`, `ser_pm` are the raw parts, `path_pm` the longer path at the ratios
+  (`r10.groove_mkload --check` prints them a pattern). One core: the whole estimate against 850, as before.
+- **The three ratios** (`core/govern.h`): each part against its own measurement, above. 0.2.8's one first-core ratio
+  read x1.50 on LOFI B while the tables were right for single engines (recalibrated on 0.2.8's bench they moved 1-3
+  %): the excess was the serial part's (the faders had no estimate at all, the conversion and the platform's own
+  work none) and the mixed-engine cache cost, and scaling the first core's voices by it in the split is part of why
+  they came out light.
+- **The edit-time warning** (`core_fixed_pm`): the same paths from the project's fixed FX: the tracks dealt between
+  the legs (POWER: the sends and the master start the job's), each track's fader, sends and master as the serial
+  part (LOW LAT); `pm[0]` the path through the first core's leg, `pm[1]` through the job; either over 700: CPU HIGH.
+- **The tables** (`voice/cost_tables.h`) are 0.2.8's bench, with `CT_MIX_FADER_PM` (a sounding track's fader: the
+  "mix 8va" faders stage over its 8 tracks). The mixed-engine factor (the `cache mixed8` rows: x1.18-1.23 their sums)
+  stays out of the tables: it depends on how many engines' code share the cache at once (one engine: x0.97), and the
+  legs' measured ratios carry it; `tools/calibrate.py` prints it.
+- **Cheaper serial work** (the same sum to the bit; host, LOFI B: the faders 4.27 -> 2.67 us a block, the split 0.42
+  -> 0.28, begin 0.38 -> 0.34): a track whose fader and send gains hold over the block (nearly all, nearly always)
+  takes no ramp, stores no faded copy and feeds its sends in the same pass (`fade_mono_k_ram`, `fade_st_k_ram`,
+  `fade_send_k_ram`, 496 B of RAM code; a bus at 0 is left out; a mono track with no sends takes one peak of its
+  input; instructions a frame on the chip: mono 21 -> 13, stereo 27 -> 19, with a send 50 -> 31, with both 50 -> 39); a
+  track with no lock and no LFO in play reads its insert, fader and send values straight from the project
+  (`trk_plain`, `fxi_values`: until 0.2.8 every slot's eight values came through the lock-and-LFO getter every
+  block, most of what the block's begin cost live over the bench's); the split keeps its units.
+- **Measured the way it plays:** the bench's `live` / `livex` rows (docs/REMOTE.md § The bench) run the project in
+  RAM through this whole path on both cores, governed and as written, and give each block's first-core time (mean,
+  p50 / p90 / p99, worst, blocks over a whole block) beside every stage; `tools/device_bench.sh --only live,livex`
+  takes about 25 s.
 
 ## Per-track voice chain
 
@@ -1510,9 +1559,12 @@ master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 �
 - CPU: each block the mix sums `fxi_cost_pm` of every slot that ran (mono or stereo), the post hooks, the sends that
   ran, the master, the punch-ins, plus `vpool_cpu_pm` and 9 for the machine: `mix.total_pm`; each core's share in
   `mix.core_pm[]` (each core: its group's voices, post hooks and inserts; the first also the sends, punch-ins, master
-  and the machine), the dearer one driving the governor. The
-  governor: a core's share over `MIX_CORE_PM` (850; one core: the whole), that core's oldest released voice fades
-  out over 5 ms (`vpool_shed_grp`), one a block; when none is left the header's CPU flashes in the warning colour. `app_overload` (fm1-base's
+  and the machine), the dearer one driving the governor. Since 0.2.9 a sounding track's fader counts too
+  (`MIX_FADER_PM`, from the bench's "mix 8va" faders stage). The
+  governor: a block's path over `MIX_CORE_PM` (850; two cores, 0.2.9: the longer of the two parallel legs plus the
+  first core's serial part, § CPU budget "0.2.9: the path"; one core: the whole), the long leg's oldest released
+  voice fades out over 5 ms (`vpool_shed_grp`), one a block and leg; when none is left the header's CPU flashes in
+  the warning colour. `app_overload` (fm1-base's
   APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
   allocation, fixed loops over 12 tracks, 26 slots and 2 buses.
 
@@ -1887,12 +1939,31 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   STRINGS (the slots), BRASS (the slots), KEYS (the tremolo's phase); a track whose old engine's voices still sound
   joins that engine's unit. VA and FM2 share nothing. The sine table is read-only after boot.
 - A FOLLOW DUCK and the track it keys from are one unit too (`mix_duck_link`, `vpool_units`' link: 0.2.4).
-- The units are dealt greedily, dearest first, to the lighter core: weights are the voices' estimate at the last
+- The units are dealt greedily, dearest first, to the lighter leg: weights are the voices' estimate at the last
   tick plus this block's new notes, plus each track's post hook and inserts at the last block (`mix_t.trk_fx`; a track
-  that ran none and has a note now: its slots' types' figures); the first core starts with what it runs alone after
-  the wait (the faders' punch-ins on a track, `mix_t.fx1_pm`, and in LOW LAT the tail, `tail_pm`: the last block's;
-  POWER starts the second core with the tail), plus a correction from the cores' timing (`core_t.bias`, +-250 per mille: the first core waited for the
-  job: less to the second next time; it did not: a little more). The estimate is rough; the timing is not. With 12
+  that ran none and has a note now: its slots' types' figures), each at its leg's measured ratio. **What is balanced
+  (0.2.9) is what runs side by side:** from the job's hand-over on, the first core's group against the second
+  core's job. Neither leg starts with anything but the stashed tail on the second in POWER (`tail_pm`: its job runs
+  it): the machine's fixed work (the block's begin, the sequencer, the split itself) comes before both legs, and what
+  the first core runs alone after the join (the faders; in LOW LAT the sends and the master) follows whichever ends
+  last, so it is no head start. Until 0.2.8 the first core started with that serial work (`fx1_pm + tail_pm +
+  MIX_BASE_PM`) and the cores' whole blocks were balanced; with the tail a third of a block, LOFI B's first core then
+  sat 155 per mille of every block waiting for a job a quarter longer than its own part (docs/CPU-STATUS.md): the
+  block's path is the longer leg plus the tail, and it was about 100 per mille longer than it had to be.
+- The trim from the legs' timing (`core_t.bias`, +-250 per mille; 0.2.9): each split block the render takes the
+  legs' real difference (the first core's time from the hand-over to its wait, less the job's from the hand-over to
+  its end: the job stamps its stages on the same clock) and the difference the split dealt for (`split_d`, the trim
+  in it), and moves the trim an eighth of the way to what would have made them agree. So it learns what the estimate
+  misses between the cores (the first core's own events, a cache-heavy mix of engines on one side), not the
+  unevenness of the deal itself (whole tracks: the legs rarely come out equal, and chasing that would toss a track
+  from core to core). A block on one core fades it by a sixteenth; so does a block whose legs' measured sum is under
+  a quarter of their estimate (a clock that does not tell the estimate's time: the host simulator, a computer a
+  hundred times the chip: there the trim stays out and the split is the estimate's own). Until 0.2.8 it fell by half the wait when the
+  first core waited and rose by 2 when not, which a single chord change's wait swung by 100 or more and which could
+  not make up a model 250 off. The estimate is rough; the timing is not.
+- The units are kept from block to block (`core_units_t`, 0.2.9: the walk was most of the split's 8 per mille with
+  nothing playing): they hold while every track keeps its engine and its FOLLOW link and no voice of an engine its
+  track has left still sounds; a FOLLOW link is asked only of a DUCK slot. With 12
   tracks (2026-12-01) the same greedy deal runs over 12 (the units' masks 16 bits); tracks 9-12's engines (ORGAN,
   MALLETS, TEXTURE, MIDI) add no class: MALLETS joins the MALLETS unit as before, the others share nothing. Unit-tested
   (`test_tracks12.c`: tracks 9-11 sounding, some on the second core).
@@ -1924,8 +1995,11 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   core_job`, 0.2.4, with the app's units' IR from a host clang for the indirect calls): `mix_tracks`' deepest path 884
   B (`fxi_process` > `fxk_eq_run`); the voices' path, where five engine functions' indirect calls stay unresolved
   (taken to every address-taken function), bounds the job at 1,712 B of the 2,816 B stack.
-- The governor (§ Mixer) splits too: each core's estimate (`mix.core_pm[]`), a core over `MIX_CORE_PM` sheds its
-  own group's oldest released voice; APP_OVERLOAD sheds on the core the estimate finds dearer.
+- The governor (§ Mixer) splits too. Until 0.2.8: each core's estimate (`mix.core_pm[]`) against `MIX_CORE_PM` on
+  its own. 0.2.9: the block's path, per leg (§ CPU budget, "0.2.9: the path"): the first core's parallel part plus its
+  serial part, and the machine's fixed work plus the job plus that same serial part; a leg whose path is over sheds
+  its own group's oldest released voice (when the serial part alone is the trouble, both do; a long leg with none
+  to shed takes one from the other: the next split deals what is left again); APP_OVERLOAD sheds on the longer leg.
 
 **CPU MODE (0.2.5: POWER / LOW LAT; `core_t.cpu_mode`, `core/mix.h` the tail).** 0.2.4's device telemetry read core 1
 35-45 points over core 2 in every pattern (LOFI pattern B 110-127 % with underruns on half the blocks, core 2 65-90 %):

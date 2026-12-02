@@ -577,7 +577,7 @@ function bench() {
   benchText = [];
   benchOn = true;
   $("benchTable").tBodies[0].replaceChildren();
-  send(F.benchRequest($("benchC2").checked));
+  send(F.benchRequest($("benchC2").checked, $("benchOnly").value));   // (ONLY: some kinds of rows, 0.2.9)
   laterSay("bench asked (the FM-1 must be stopped)...");
   clearTimeout(bench.t);
   bench.t = setTimeout(() => { if (!benchText.length) { benchOn = false; laterSay("no bench in this firmware: r10.groove 0.1.4 adds it"); } }, 3000);

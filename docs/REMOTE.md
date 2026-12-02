@@ -51,11 +51,13 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   **STATS** the debug stats. The readout reads the app's lines as `tools/device_smoke.sh` does: CPU (`groove cpu`,
   core 1 measured), C2 JOB (`groove c2`, the second core's job as % of a block), EST (`est a/b`, the estimate per core),
   XRUNS (with the growth since the last ask), CORES (`gave_up` when 1: docs/FLASHING.md § 3), VOICES, REDO, SHEDS.
+  0.2.9's log adds `groove gov A B C trim T` (the governor's three ratios x 100: the first core's parallel part, the
+  job, its serial part; and the split's trim, per mille: docs/DESIGN.md § Render), printed with the rest.
   **POLL** asks every 2 s and draws the last 3 minutes (the dotted line is 75 %, the smoke test's limit).
 - **TELEMETRY / BENCH / MIRROR pane** (0.1.4). **TELEMETRY** asks for 10 frames a second (renewed every 2 s): the
   readout above, and per track the engine, voices and peak; STATE, the governor's CORRECTION per core (measured /
   estimate, docs/DESIGN.md § CPU budget), SHEDS, the bench's progress. **BENCH** (stopped only: the page holds it back
-  while the telemetry says playing, and the FM-1 refuses anyway) fills the table row by row; **COPY** puts the rows on
+  while the telemetry says playing, and the FM-1 refuses anyway) fills the table row by row (**ONLY**, 0.2.9: some kinds of rows, e.g. `live,livex`: § The bench); **COPY** puts the rows on
   the clipboard as text. **MIRROR** shows the FM-1's own screen. **BACKUP** (0.1.6) downloads the project (CURRENT,
   the one playing, or a saved slot) as a `.r10g`; **RESTORE** writes a picked `.r10g` into the slot chosen beside it
   (stopped only). The stems and MIDI come from `tools/export_project.sh --file BACKUP.r10g`.
@@ -112,10 +114,11 @@ terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device
 | --- | --- | --- |
 | `01` | host -> FM-1 | telemetry on at `hz` (1..30, more is 30), `00` off: `F0 7D 52 47 01 hz F7`; a lease, off 5 s after the last one, and at a new USB connection |
 | `01` | FM-1 -> host | a telemetry frame (below), `hz` times a second while on (one skipped when the ring has no room) |
-| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
+| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); 0.2.9: `03 f m0 m1 m2 F7` for some kinds of rows only (f the flags byte, then a mask of kinds, 7 bits a byte, lowest first: § The bench; no mask, or 0: everything); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
 | `04` | host -> FM-1 | DUMP (0.1.6): `F0 7D 52 47 04 src F7`, src 0..3 a saved slot, 7F the project in RAM; answered with the dump's frames (below) or one line ("dump: empty slot N", "dump: busy" ...) |
 | `04` | FM-1 -> host | the dump: `04 00 src len5 crc5`, then `04 01 off5 packed` pieces, then `04 02 crc5` (§ Backup and restore) |
 | `05` | host -> FM-1 | RESTORE (0.1.6): `05 00 slot len5 crc5` begin, `05 01 off5 packed` pieces, `05 02` commit, `05 03` abandon; each answered with one line "restore: ..." and its end |
+| `06` | host -> FM-1 | LOAD (0.2.9): `F0 7D 52 47 06 slot F7`, slot 0..3: that saved slot into the machine, exactly as the panel's LOAD (the project in RAM is replaced, unsaved changes and all; the slot becomes the one SAVE writes and the FM-1 starts with); stopped only. Answered with one line and its end: "load: done slot N", "load: stop first", "load: busy" (a bench, a dump or a restore under way), "load: no slot N", "load: empty slot N", "load: other version in slot N" (nothing changed), "load: bad project in slot N" (the factory project plays, as the panel's) |
 | `10` | FM-1 -> host | a text line: `F0 7D 52 47 10 <ASCII> F7` (the bench's rows, its refusals), 60 characters at most |
 | `11` | FM-1 -> host | the end of an answer: `F0 7D 52 47 11 n F7` (n lines sent, 7 bits of the count) |
 
@@ -196,7 +199,7 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 665 items, about 6 minutes (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows). At the end the project's head (everything but the
+flattered by back-to-back runs). About 795 items, about 6.5 minutes (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows; 0.2.9: the live rows, 25 s), or a part of them (0.2.9: `--only`, below). At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
@@ -217,6 +220,11 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     cont 4va c1 pm 120.3 busy 168.2 x1.40                   (the cores' contention: alone, beside the other core's hog, the factor)
     song pm 812.0 max 990.1                                 (0.2.7: the project in RAM played 2 s on one core: mean, worst block)
     song T3 KEYS pm 120.4 max 180.2 v2.0                    (.. track 3's voices: mean, worst block, voices sounding on average)
+    live LOWLAT pm 1050.3 p50 1010 p90 1300 p99 1580 max 1620   (0.2.9: the project as it plays, 10 s: a block's whole first-core time)
+    live LOWLAT late 850 of 1723 xr 800                     (.. blocks over a whole block, of the blocks timed; the platform's underruns meanwhile)
+    live LOWLAT gov 126 105 197 shed 12 steal 3             (.. the governor's three ratios x 100 after it; voices it shed, voices stolen)
+    live LOWLAT c2 voices pm 570.2 max 1100.3               (.. a stage of the render's own profile: mean, worst block; 19 rows)
+    livex LOWLAT pm 1100.0 p50 1050 p90 1350 p99 1600 max 1650   (.. the same with nothing shed: the project as written; the same 22 rows)
     mixq 8va pm 350.1 p90 380.2 max 512.0                   ("mix 8va"'s blocks: p50, p90, the worst)
     mixp 8va pm 352.0                                       (.. its total with the bench's stage profile on, as mixst runs)
     mixn 8va pm 350.0                                       (.. its total with the render's own clock reads off)
@@ -237,6 +245,38 @@ walk too); for VA m0 and m1, FM2 m1, STRINGS m0, BRASS m0, CHOIR m1, WAVETABLE m
 KEYS m1, MALLETS m0, ENSEMBLE m0. `mixst` gives one stage of "mix empty" / "mix 8va" a block: clear, begin, seq,
 voices, tracks, sends, master, tail. A profiled interval's own ticks (two readings back to back) are taken off each.
 The mix items start the master from scratch (0.1.8).
+
+The live rows (0.2.9, `live` and `livex`, right after `song` while the project is still the one in RAM): the
+measuring stick for "does this song play". The bench runs `core_render` every audio block exactly as the audio
+callback does: the split, the second core's job, the mix, the governor (the main loop feeds its correction from the
+measured load meanwhile, as in play), in the device's CPU MODE (the rows say `LOWLAT` or `POWER`), then the 24-bit
+conversion (its words silence: MASTER at 0), from the pattern's start for 1,723 blocks (10 s) after 4 untimed ones;
+then stopped again (a project that does not start, an empty one or one waiting for a clock: one row, `live LOWLAT
+none`). `live` lets the governor shed as it does in play; `livex` sheds nothing (`mix_t.noshed`): the raw
+cost of the project as written. Each gives 22 rows: the spread of a block's whole first-core time, the render and the
+conversion (what decides an underrun: `pm` the mean, `p50` / `p90` / `p99` from a histogram of 25 per mille bins, a
+straight line within a bin, `max` the worst block); `late` the blocks over 1000 of the blocks timed, and `xr` the
+platform's own underrun count over the item; `gov` the governor's three ratios x 100 after it (the first core's
+parallel part, the job, the first core's serial part: docs/DESIGN.md § CPU budget), `shed` the voices it shed in the
+item, `steal` the voices stolen; then every stage of the render's profile (§ Telemetry's stages: `begin` .. `total`,
+then the job's as `c2 hand` .. `c2 total`), mean and worst block. What they cannot reproduce: MIDI out is off (no
+note, CC or clock leaves, and none comes in), so what a MIDI track's sending costs is not in them; the main loop
+draws the BENCH screen and builds no telemetry, so the cache it leaves between blocks is not a playing screen's; the
+first blocks start from an empty voice pool (as a start from stopped does). The bench's own measuring adds two clock
+reads inside the timed span (under 0.1 per mille) and about 2 per mille a block outside it (the sums, the histogram,
+a buffer's clear), so `late` and `xr` read at most a hair high. The governor's ratios move during the rows as they do in play
+(4 s to settle) and stay as the rows left them.
+
+Some kinds only (0.2.9: `tools/device_bench.sh --only KINDS`, the page's ONLY box): the request carries a mask after
+its flags byte, `03 f m0 m1 m2`, 7 bits a byte, lowest first, a bit a kind of row by its first word: 0 `pool`, 1 `c2`
+(the job row), 2 `eng`, 3 `post`, 4 `fx`, 5 `send`, 6 `master`, 7 `pin`, 8 `mix`, 9 `micro`, 10 `stage`, 11 `mixst`,
+12 `cont`, 13 `song`, 14 `mixq`, 15 `mixp` (and `mixn`), 16 `mixcp`, 17 `cache`, 18 `live`, 19 `livex`
+(`core/bench.h` `BK_*`, `BENCH_ONLY_LIVEX`). The bench then runs those items, in the usual order, and what they stand
+on: the empty pool for `eng` and `cache` (their rows take it off), the job's hand-over for `eng`, and for `cache` the
+17 single rows it sums (`eng ... r44 v1` of its 9 engines, `fx ... typ mono` of its 8 inserts). The answer's head ends
+in ` only` (and counts the items it will run), so the computer knows the mask was read: a firmware before 0.2.9
+ignores it and runs everything, and `device_bench.sh` says so. `--only live,livex` takes about 25 s,
+`--only live,livex,song,cache,mix` under a minute.
 
 The contention items (0.2.6, `cont`): does a core slow down while the other runs? 4 VA voices (`4va`), the master
 chain with a SAMPLER slot (`master SAMPLER`) and the REVERB send (`REVERB`), each timed on core 1 (`c1`: the hog is
@@ -284,11 +324,14 @@ nears fm1-base's 8 ms limit (a late job would give the second core up until powe
 there (the FX and the mix run on core 1 in play).
 
 `tools/device_bench.sh` asks one telemetry frame first and refuses unless the FM-1 says it is stopped (it never
-stops it: ask the person at the FM-1), runs the bench, saves `build/device_bench.txt` (the rows, then the table) and
+stops it: ask the person at the FM-1); with `--load N` (0.2.9; N 1..4) it then sends LOAD for saved slot N (`06`,
+above) and goes on only after "load: done slot N" (the project in RAM is replaced: the song rows and the live rows
+time slot N's); then it runs the bench (`--only KINDS`: those rows), saves `build/device_bench.txt` (the rows, then the table) and
 prints each row beside the governor's figure (`voice/pool.c` `VPOOL_COST_PM`, `KEYS_PM`, `STR_PM`, `VPOOL_RATE_PCT`,
 `VPOOL_FILTER_PM`; `fx_insert.c`, `fx_send.c`, `fx_master.c`, `fx_punch.c` cost tables; the post hooks' `pm`) and the
 ratio, with the median ratio per kind (`--core2`: the c2 column too). `tools/device_telemetry.sh [SECONDS]` prints a line a second
-(`--prof`: the stage profile, above).
+(`--prof`: the stage profile, above). Both scripts take `PY=/path/to/python` (one with mido and python-rtmidi) and
+default to `~/fm1-venv/bin/python` when it exists (0.2.9), else `python3`.
 
 ### Backup and restore (`04`, `05`, firmware 0.1.6)
 
@@ -332,6 +375,8 @@ frame, run BENCH (its rows in the table, COPY), and hold BENCH back while the te
 download the stand-in's project whole and RESTORE send begin, pieces and commit, each after its answer, and be held
 back while playing. `test_frames.mjs` also checks the restore's frames byte for byte against
 `tools/export_project.py`. Neither needs a
-device. The firmware side: `tests/unit/test_remote.c`, `test_bench.c`, `test_store.c` (the packing, a dump read back,
-restores cut off and whole on a RAM flash) and the host scenarios `tests/host/remote.txt`, `backup.txt`;
+device. The firmware side: `tests/unit/test_remote.c`, `test_bench.c` (0.2.9: the live rows' fields, a masked run),
+`test_store.c` (the packing, a dump read back, restores cut off and whole on a RAM flash) and the host scenarios
+`tests/host/remote.txt` (0.2.9: a bench of the mix rows only, of the live rows only, then whole), `backup.txt`,
+`save_load.txt` (0.2.9: the LOAD frame);
 `tests/export/test_export.sh` dumps the host's project, renders it and restores it into the host.

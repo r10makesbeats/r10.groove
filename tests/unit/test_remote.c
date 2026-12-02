@@ -19,6 +19,14 @@ static void frames(void)
     CHECK(rg_parse(ON, sizeof ON, &arg) == RG_TELEMETRY && arg == 10u);
     CHECK(rg_parse(OFF, sizeof OFF, &arg) == RG_TELEMETRY && arg == 0u);
     CHECK(rg_parse(BENCH, sizeof BENCH, &arg) == RG_BENCH && arg == 0u);
+    {   /* 0.2.9: the bench's kinds (a mask after the flags, 7 bits a byte, lowest first), a slot's load */
+        static const uint8_t ONLY[] = {0x7D, 0x52, 0x47, 0x03, 0x01, 0x00, 0x40, 0x30};   /* song, live, livex */
+        static const uint8_t SHORT[] = {0x7D, 0x52, 0x47, 0x03, 0x00, 0x02}, LOADF[] = {0x7D, 0x52, 0x47, 0x06, 0x02};
+        CHECK(rg_parse(ONLY, sizeof ONLY, &arg) == RG_BENCH && arg == 1u);
+        CHECK(rg_bench_only(ONLY, sizeof ONLY) == (1u << 13 | 1u << 18 | 1u << 19));
+        CHECK(rg_bench_only(SHORT, sizeof SHORT) == 2u && rg_bench_only(BENCH, sizeof BENCH) == 0u);
+        CHECK(rg_parse(LOADF, sizeof LOADF, &arg) == RG_LOAD && arg == 2u);
+    }
     CHECK(rg_parse(OTHER, sizeof OTHER, &arg) == -1);     /* fm1-base's log: not ours */
     CHECK(rg_parse(BAD, sizeof BAD, &arg) == -1);         /* not 7-bit */
     n = rg_text_frame(f, "bench: stop first");
@@ -155,12 +163,37 @@ static void core_corr(void)
     }
     CHECK_NEAR(F_core.gov.ratio[0], 2.0f, 0.03f);         /* (580 - 20) / 280 */
     CHECK_NEAR(F_core.gov.ratio[1], 2.5f, 0.03f);
+    CHECK(F_core.gov.ratio[GOV_SER] == F_core.gov.ratio[GOV_C1]);   /* (no clock: the serial part as the rest) */
     F_core.acc.n += 43u;
     F_core.acc.est[0] += 43u * 280u;
     core_govern(&F_core, 10, 0.25f, 0);                   /* stopped: held */
     CHECK_NEAR(F_core.gov.ratio[0], 2.0f, 0.03f);
     core_reload(&F_core);                                 /* a load keeps the chip's correction */
     CHECK_NEAR(F_core.gov.ratio[1], 2.5f, 0.03f);
+    /* 0.2.9: every block split and on the render's clock: the first core's parallel part (the block's start to its
+     * wait: 30 % against 20 % estimated) and its serial part (the rest of its 58 % less the 2 % wait: 26 % against
+     * the 8 % left of its 28 % estimate) each get their own ratio */
+    gov_init(&F_core.gov);
+    for (i = 0; i < 400u; i++) {
+        F_core.acc.n += 43u;
+        F_core.acc.est[0] += 43u * 280u;
+        F_core.acc.wait += 43u * 139u * 20u;
+        F_core.acc.pren += 43u;
+        F_core.acc.pre += 43u * 139u * 300u;
+        F_core.acc.pest += 43u * 200u;
+        core_govern(&F_core, 58, 0.25f, 1);
+    }
+    CHECK_NEAR(F_core.gov.ratio[GOV_C1], 1.5f, 0.03f);
+    CHECK_NEAR(F_core.gov.ratio[GOV_SER], 3.0f, 0.03f);   /* (260 / 80 = 3.25: held to GOV_HI) */
+    CHECK(F_core.gov.ratio[GOV_C2] == 1.0f);
+    F_core.acc.n += 43u;                                  /* a window of both kinds of block: no reading */
+    F_core.acc.est[0] += 43u * 280u;
+    F_core.acc.pren += 20u;
+    F_core.acc.pre += 20u * 139u * 900u;
+    F_core.acc.pest += 20u * 200u;
+    core_govern(&F_core, 90, 0.25f, 1);
+    CHECK_NEAR(F_core.gov.ratio[GOV_C1], 1.5f, 0.03f);
+    gov_init(&F_core.gov);
 }
 
 /* the corrected estimate sheds where the raw one would not: chords on three tracks of one core, under 850 raw */

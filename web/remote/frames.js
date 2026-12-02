@@ -350,7 +350,23 @@ export const RG_TELEMETRY = 0x01, RG_STRIP = 0x02, RG_BENCH = 0x03, RG_TEXT = 0x
 export const RG_F_PLAYING = 1, RG_F_BENCH = 2, RG_F_MIRROR = 4;
 export const rgFrame = (cmd, ...body) => sx(...RG, cmd, ...body.map((b) => b & 0x7F));
 export const telemetryOn = (hz) => rgFrame(RG_TELEMETRY, Math.max(0, Math.min(30, hz | 0)));   // 0 = off
-export const benchRequest = (core2 = false) => (core2 ? rgFrame(RG_BENCH, 1) : rgFrame(RG_BENCH));   // core2: opt-in
+// the bench request (docs/REMOTE.md § The bench): core2 opt-in; only (0.2.9): the kinds of rows to run, a comma list
+// or an array of their first words -> a mask, 7 bits a byte, lowest first (none: every row, the old frame's bytes)
+export const BENCH_KINDS = { pool: 0, c2: 1, eng: 2, post: 3, fx: 4, send: 5, master: 6, pin: 7, mix: 8, micro: 9,
+                             stage: 10, mixst: 11, cont: 12, song: 13, mixq: 14, mixp: 15, mixn: 15, mixcp: 16,
+                             cache: 17, live: 18, livex: 19 };
+export function benchMask(only) {
+  let m = 0;
+  for (const k of Array.isArray(only) ? only : String(only ?? "").split(/[\s,]+/)) if (k in BENCH_KINDS) m |= 1 << BENCH_KINDS[k];
+  return m;
+}
+export function benchRequest(core2 = false, only = null) {
+  const m = benchMask(only);
+  if (m) return rgFrame(RG_BENCH, core2 ? 1 : 0, m & 0x7F, (m >> 7) & 0x7F, (m >> 14) & 0x7F);
+  return core2 ? rgFrame(RG_BENCH, 1) : rgFrame(RG_BENCH);
+}
+export const RG_LOAD = 0x06;                                        // 0.2.9: a saved slot (0..3) into the stopped FM-1
+export const loadRequest = (slot) => rgFrame(RG_LOAD, slot & 3);
 const u14 = (b, o) => (b[o] | (b[o + 1] << 7));
 // a telemetry body (docs/REMOTE.md § Telemetry): version 4 or 3 (0.2.7, 0.2.6: version 2's bytes, then the render's stage profile,
 // which tools/device_remote.py --prof reads; not shown here), 2 (12 tracks, 55 bytes) or 1 (8 tracks, 43): cpu % core 1,
@@ -369,7 +385,9 @@ export function parseTelemetry(b) {
            mirror: !!(b[o + 9] & RG_F_MIRROR) };
 }
 // a bench row (core/bench.h bench_row): "eng VA m0 r44 v1 pm 33.1 c2 40.2", "fx SAT typ mono pm 0.3", "c2 job off"
-// -> { name, pm, c2 } (pm, c2 null when absent); the answer's own lines ("bench start ..", "bench: ..", "bench done"): null
+// -> { name, pm, c2 } (pm, c2 null when absent); the answer's own lines ("bench start ..", "bench: ..", "bench done"): null.
+// The live rows (0.2.9) read the same way: "live LOWLAT c2 voices pm 570.2 max 1100.3" is the row "live LOWLAT c2
+// voices" at 570.2; "live LOWLAT late 850 of 1723 xr 800" has no pm (its name is the whole line)
 export function parseBenchRow(text) {
   const w = String(text).trim().split(/\s+/);
   if (!w[0] || w[0].startsWith("bench")) return null;

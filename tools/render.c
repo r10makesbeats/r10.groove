@@ -338,7 +338,9 @@ static void render_pass(const pass_t *ps, const pat_t *pt, const opts_t *o, floa
     prj.rec.click_lvl = 0;            /* (no metronome in an export) */
     if (o->has_seed)
         prj.seed = o->seed;
-    core.gov.ratio[0] = core.gov.ratio[1] = 0.0f;   /* (no governor: the computer has the time; every pass alike) */
+    core.gov.ratio[GOV_C1] = core.gov.ratio[GOV_C2] = core.gov.ratio[GOV_SER] = 0.0f;   /* (no governor: the computer
+                                                                                         * has the time; every pass
+                                                                                         * alike) */
     for (t = 0; t < GROOVE_TRACKS; t++)
         all_kits |= kit_lanes(t);
     core.mix.no_master = (uint8_t)(ps->kind == PASS_PREMASTER || (ps->kind >= PASS_TRACK && !o->master_on));

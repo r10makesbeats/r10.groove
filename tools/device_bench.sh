@@ -6,10 +6,16 @@
 # itself: ask the person at the FM-1 to stop it), then runs the bench (about 6 minutes with the 46 drum models, the
 # FM-1 silent and its panel ignored meanwhile), saves the rows to build/device_bench.txt and prints them beside the
 # governor's figures (voice/pool.c, the FX cost tables) with the ratio. Sends only r10.groove's own frames (and the HELLO that finds the port).
-# Needs mido and python-rtmidi (PY=/path/to/python with them; default python3).
+# Needs mido and python-rtmidi (PY=/path/to/python with them; default ~/fm1-venv/bin/python when it exists, else
+# python3).
 # --core2 also times the engines on the second core (opt-in: the job runs on its 2,816 B stack).
-#   tools/device_bench.sh [--port NAME] [--out FILE] [--core2]
+# --only KINDS (0.2.9) runs some kinds of rows only, a comma list of their first words (live,livex,song,cache,mix: under
+# a minute); --load N (0.2.9) first loads saved slot N (1..4) into the stopped FM-1 (the project in RAM is replaced).
+#   tools/device_bench.sh [--port NAME] [--out FILE] [--core2] [--only KINDS] [--load N]
 set -u
 cd "$(dirname "$0")/.."
-PY="${PY:-python3}"
+if [ -z "${PY:-}" ]; then
+    PY=python3
+    [ -x "$HOME/fm1-venv/bin/python" ] && PY="$HOME/fm1-venv/bin/python"
+fi
 exec "$PY" tools/device_remote.py bench "$@"

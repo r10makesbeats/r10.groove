@@ -613,8 +613,62 @@ static void t_idle_inserts(void)
            (unsigned)F_core.mix.total_pm);
 }
 
+/* the faders at rest (0.2.9): a track whose gains hold over the block takes the loops with no ramp and no faded
+ * copy: the sum is the track times its gains to the bit (what the ramping loops give with a step of 0), the meter
+ * its peak, the track's buffer left as its inserts made it; centred and panned mono, a CHORUS's stereo */
+static void t_faders_rest(void)
+{
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t k, b, i;
+    for (k = 0; k < 3u; k++) {
+        const float *x = F_core.bufs->trk[TRK_VA], *y = k == 2u ? F_core.bufs->rt[TRK_VA] : x, *g;
+        float pk = 0.0f;
+        int same = 1;
+        fx_reset();
+        F_core.mix.no_master = 1;     /* (l, r: the sum itself) */
+        if (k == 1u)
+            setp(TRK_VA, PID_PAN, 20);
+        if (k == 2u)
+            project_set_insert(&F_prj, TRK_VA, 0, FX_CHORUS);
+        core_live(&F_core, TRK_VA, 0, 57, 100);
+        for (b = 0; b < 20u; b++)     /* (the first block ramps the gains up from rest) */
+            core_render(&F_core, l, r, GROOVE_BLOCK);
+        mix_meter_reset(&F_core.mix);
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        g = F_core.mix.g[TRK_VA];
+        for (i = 0; i < GROOVE_BLOCK; i++) {
+            same &= l[i] == x[i] * g[0] && r[i] == y[i] * g[1];
+            pk = fm_maxf(pk, fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i])));
+        }
+        CHECK(same && pk > 0.01f && F_core.mix.trk_peak[TRK_VA] == pk);
+        CHECK((k == 1u) == (g[0] != g[1]));
+    }
+}
+
+/* a track with no lock and no LFO in play hands its slots their values straight from the project (0.2.9,
+ * fxi_values): what the getter gives, for every type */
+static float vget(const void *ctx, uint32_t pid) { return (float)((const int16_t *)ctx)[pid]; }
+static void t_slot_values(void)
+{
+    static fxi_t a, b;
+    int16_t v[1u + FXI_NPARAMS];
+    uint32_t ty, i;
+    fxi_init(&a, 0, 0);
+    fxi_init(&b, 0, 0);
+    for (ty = 0; ty <= FX_INSERT_COUNT; ty++) {   /* (and one past the last: NONE) */
+        v[0] = (int16_t)(ty % (FX_INSERT_COUNT + 1u));
+        for (i = 0; i < FXI_NPARAMS; i++)
+            v[1u + i] = (int16_t)(3 + 7 * (int32_t)i - (int32_t)ty);
+        fxi_control(&a, vget, v, 0);
+        fxi_values(&b, v);
+        CHECK(a.type == b.type && a.dirty == b.dirty && !memcmp(a.p, b.p, sizeof a.p));
+    }
+}
+
 void test_mix(void)
 {
+    t_faders_rest();
+    t_slot_values();
     t_idle_inserts();
     t_export_stems();
     t_insert_own_track();

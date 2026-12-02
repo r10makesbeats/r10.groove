@@ -615,6 +615,15 @@ void fxi_control(fxi_t *f, float (*getf)(const void *ctx, uint32_t pid), const v
         fxi_set(f, i, getf(ctx, first + 1u + i));
 }
 
+void fxi_values(fxi_t *f, const int16_t *v)
+{
+    uint32_t i, t = (uint32_t)(int32_t)((float)v[0] + 0.5f);   /* (fxi_control's reading of the TYPE) */
+    if (t != f->type)
+        fxi_type(f, t);
+    for (i = 0; i + 1u < FXI_COUNT[f->type]; i++)
+        fxi_set(f, i, (float)v[1u + i]);
+}
+
 void fxi_clock(fxi_t *f, float pos, float spp, uint32_t playing, uint32_t swing, int32_t transpose)
 {
     fxclk_t *k = &ST(f)->gt.clk;

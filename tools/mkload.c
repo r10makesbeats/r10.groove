@@ -13,9 +13,12 @@
  *                                              share as the FM-1 splits it (per mille of a core, average and worst
  *                                              block), the voices it shed and the blocks it found over a core, and
  *                                              the most voices sounding at once (of GROOVE_VOICES). CPU MODE LOW LAT
- *                                              (the FM-1's default since 0.2.6) unless --power; --ratio R1,R2 sets
- *                                              the governor's correction per core (1,1; the device's telemetry shows
- *                                              its own), which the split balances by.
+ *                                              (the FM-1's default since 0.2.6) unless --power; --ratio R1,R2[,R3]
+ *                                              sets the governor's corrections (1,1,1: each core's parallel leg,
+ *                                              then the first core's serial part; the device's telemetry and its
+ *                                              bench's live rows show its own), which the split balances by. The
+ *                                              second line a pattern: the block's path (0.2.9: the longer of the
+ *                                              two legs, then the serial part), which the governor holds to 85 %.
  * The estimate is the voice / FX cost tables' (voice/cost_tables.h, calibrated on the device's bench) at the
  * governor's ratio 1 (the device corrects it by what it measures: docs/DESIGN.md § CPU budget). */
 #define _POSIX_C_SOURCE 200809L
@@ -44,7 +47,7 @@ static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
 static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
 static mix_bufs_t mixbuf;
-static float g_ratio[2] = {1.0f, 1.0f};   /* --ratio: the governor's per-core correction */
+static float g_ratio[GOV_N] = {1.0f, 1.0f, 1.0f};   /* --ratio: the governor's corrections (core/govern.h) */
 
 /* the second core as the FM-1 has it: on, every job run at the wait, after the first core's share (a computer has
  * the time), so the split and each core's estimate are the device's */
@@ -185,9 +188,9 @@ static int check(const char *file, uint32_t loops)
     locks_total(&prj, &all);
     /* play each pattern from a fresh machine (a LOAD with it playing) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml, mv = 0;
+        uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml, mv = 0, pmx = 0;
         const uint8_t *b = project_bank_get(&prj, i, &len);
-        double sum[2] = {0, 0}, peak = 0.0, spp, tail = 0.0;
+        double sum[2] = {0, 0}, peak = 0.0, spp, tail = 0.0, psum = 0.0, leg[3] = {0, 0, 0};
         float l[GROOVE_BLOCK], rr[GROOVE_BLOCK];
         char nm[4];
         if (!len || pattern_unpack(&scratch, b, len))
@@ -196,8 +199,10 @@ static int check(const char *file, uint32_t loops)
         prj.pattern = (uint8_t)i;
         core_reload(&core);
         gov_init(&core.gov);
-        core.gov.ratio[0] = g_ratio[0];   /* (--ratio: the device's measured correction, which the split weighs by) */
-        core.gov.ratio[1] = g_ratio[1];
+        core.gov.ratio[GOV_C1] = g_ratio[0];   /* (--ratio: the device's measured correction, which the split weighs
+                                                 * by) */
+        core.gov.ratio[GOV_C2] = g_ratio[1];
+        core.gov.ratio[GOV_SER] = g_ratio[2];
         core_play(&core);
         spp = (double)GROOVE_SR * 15.0 / prj.bpm;
         blocks = (uint32_t)((double)ml * loops * spp / GROOVE_BLOCK) + 1u;
@@ -218,6 +223,12 @@ static int check(const char *file, uint32_t loops)
             }
             nover += core.mix.over;
             tail += core.mix.tail_pm;
+            psum += core.mix.path_pm; /* (the block's path: the longer leg, then the first core's serial part) */
+            if (core.mix.path_pm > pmx)
+                pmx = core.mix.path_pm;
+            leg[0] += core.mix.pre_pm;
+            leg[1] += core.mix.core_pm[1];
+            leg[2] += core.mix.ser_pm;
             if (vpool_voices(&core.vp) > mv)
                 mv = vpool_voices(&core.vp);
         }
@@ -225,9 +236,12 @@ static int check(const char *file, uint32_t loops)
         project_pattern_name(i, nm);
         if (all <= 4u)
             printf("  %-3s %2u steps, %3u locks: peak %6.1f dBFS, core 1 %5.1f %% avg %5.1f %% max, core 2 %5.1f %% avg %5.1f %% "
-                   "max (tail %4.1f %% on core %u), %u shed, %u blocks over, %u voices at most\n",
+                   "max (tail %4.1f %% on core %u), %u shed, %u blocks over, %u voices at most\n"
+                   "      path %5.1f %% avg %5.1f %% max: legs %4.1f | %4.1f %%, then serial %4.1f %%\n",
                    nm, ml, scratch.nlock, db(peak), sum[0] / blocks / 10.0, mx[0] / 10.0, sum[1] / blocks / 10.0, mx[1] / 10.0,
-                   tail / blocks / 10.0, core.cpu_mode == CORE_CPU_POWER ? 2u : 1u, core.vp.sheds - shed0, nover, mv);
+                   tail / blocks / 10.0, core.cpu_mode == CORE_CPU_POWER ? 2u : 1u, core.vp.sheds - shed0, nover, mv,
+                   psum / blocks / 10.0, pmx / 10.0, leg[0] / blocks / 10.0, leg[1] / blocks / 10.0,
+                   leg[2] / blocks / 10.0);
         sheds += core.vp.sheds - shed0;
         over += nover;
         if (peak > worst_peak)
@@ -270,18 +284,19 @@ int main(int argc, char **argv)
                 core.cpu_mode = CORE_CPU_LOWLAT;
             else if (!strcmp(argv[i], "--power"))
                 core.cpu_mode = CORE_CPU_POWER;
-            else if (!strcmp(argv[i], "--ratio") && i + 1 < argc && sscanf(argv[++i], "%f,%f", &g_ratio[0], &g_ratio[1]) == 2)
+            else if (!strcmp(argv[i], "--ratio") && i + 1 < argc
+                     && sscanf(argv[++i], "%f,%f,%f", &g_ratio[0], &g_ratio[1], &g_ratio[2]) >= 2)
                 ;
             else
                 die("unknown option ", argv[i]);
         }
-        printf("CPU MODE %s, governor x%.2f / x%.2f\n", core.cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER",
-               (double)g_ratio[0], (double)g_ratio[1]);
+        printf("CPU MODE %s, governor x%.2f / x%.2f, serial x%.2f\n", core.cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER",
+               (double)g_ratio[0], (double)g_ratio[1], (double)g_ratio[2]);
         return check(argv[2], loops ? loops : 1u);
     }
     if (argc != 2 || argv[1][0] == '-') {
         fputs("usage: r10.groove_mkload OUTDIR\n       r10.groove_mkload --check FILE.r10g [--loops N] [--power] "
-              "[--ratio R1,R2]\n", stderr);
+              "[--ratio R1,R2[,R3]]\n", stderr);
         return 2;
     }
     return write_all(argv[1]);

@@ -73,6 +73,9 @@ REPORT = [
     ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end", "mix_tracks"], 1, 0),
     ("mix", "the mix's RAM loops (fader, sends, a return, a meter), a track", ["fader_ram", "sends_ram", "sum2_ram",
                                                                                 "peak1_ram"], 0, 1),
+    # (0.2.9: a track whose gains hold over the block: a frame runs one of these loops in place of the two above)
+    ("mix", "the mix's RAM loops at rest (mono both ways, stereo, with one send bus and two: summed), a track",
+     ["fade_mono_k_ram", "fade_st_k_ram", "fade_send_k_ram"], 0, 1),
     # the per-block walks whose passes scale with the track count (0.2.3: 8 -> 12 tracks, and the device bench's mix
     # item played a voice a track, 1.5 x): the count x the passes of a block (the loops over the tracks, x the calls
     # a block), so a change of GROOVE_TRACKS or of the walk's code shows; the callees named are followed (the
@@ -80,8 +83,8 @@ REPORT = [
     # control and the value read itself (vpool_value: the control tick's code, out of line in both) are rows apart.
     # 1d199dc (8 tracks) for comparison: 3,144 x 8 = 25,152 and 3,295 x 8 x 8 = 210,880
     ("mix", "the tracks stage's walk, a block (every track's slot gates, kit locks, fader values; x tracks)",
-     ["mix_end", "mix_tracks"], 0, ("slot_live", "kit_locked", "tval", "project_is_kit", "project_base", "project_lanes",
-                      "project_track_lane", "seq_value", "engine_post"), ("GROOVE_TRACKS",)),
+     ["mix_end", "mix_tracks"], 0, ("slot_live", "kit_locked", "trk_plain", "tval", "project_is_kit", "project_base",
+                      "project_lanes", "project_track_lane", "seq_value", "engine_post"), ("GROOVE_TRACKS",)),
     ("mix", "the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)",
      ["lfo_tick", "voice_tick"], 0, ("vpool_value", "seq_value"), ("GROOVE_TRACKS", "TICKS")),   # (0.2.8: the
      # span's LFO pass and each voice's tick, render_span; the control itself is its own row)

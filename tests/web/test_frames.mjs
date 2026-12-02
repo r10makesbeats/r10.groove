@@ -108,6 +108,17 @@ eq("bench row off", F.parseBenchRow("c2 job off"), { name: "c2 job off", pm: nul
 eq("bench own lines", [F.parseBenchRow("bench start items 373"), F.parseBenchRow("bench: stop first")], [null, null]);
 eq("bench frame", F.benchRequest(), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0xF7]);
 eq("bench frame core 2", F.benchRequest(true), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x01, 0xF7]);
+// 0.2.9: some kinds only (a mask after the flags: song 13, live 18, livex 19), a slot's load, the live rows
+eq("bench frame only", F.benchRequest(false, "live,livex,song"), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x00, 0x00, 0x40, 0x30, 0xF7]);
+eq("bench frame only core 2", F.benchRequest(true, ["pool", "mixn"]), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x01, 0x01, 0x00, 0x02, 0xF7]);
+eq("bench frame only nothing known", F.benchRequest(false, "nope"), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0xF7]);
+eq("load frame", F.loadRequest(2), [0xF0, 0x7D, 0x52, 0x47, 0x06, 0x02, 0xF7]);
+eq("bench row live stage", F.parseBenchRow("live LOWLAT c2 voices pm 570.2 max 1100.3"),
+   { name: "live LOWLAT c2 voices", pm: 570.2, c2: null });
+eq("bench row live spread", F.parseBenchRow("livex POWER pm 1050.3 p50 1010 p90 1300 p99 1580 max 1620"),
+   { name: "livex POWER", pm: 1050.3, c2: null });
+eq("bench row live late", F.parseBenchRow("live LOWLAT late 850 of 1723 xr 800"),
+   { name: "live LOWLAT late 850 of 1723 xr 800", pm: null, c2: null });
 eq("telemetry on", F.telemetryOn(10), [0xF0, 0x7D, 0x52, 0x47, 0x01, 10, 0xF7]);
 // 6. backup and restore (firmware 0.1.6): the restore's frames byte for byte with tools/export_project.py, a dump
 // gathered back from its frames, the CRC's check value

@@ -55,6 +55,29 @@ static float tget(const void *ctx, uint32_t pid)
 
 static float mget(const void *ctx, uint32_t i) { return (float)((const int16_t *)ctx)[i & 7u]; }
 
+/* track t's track-level values are the project's own right now: no LFO on, no lock active on its lane (a kit track:
+ * on any of its sounds' lanes), so tval is the base value itself. The usual track: its values then come straight from
+ * the project (0.2.9: until then every insert slot's eight values came through tval every block, most of what the
+ * block's begin cost live over the bench's). Out of line, as kit_locked is: the faders' code stays small */
+static __attribute__((noinline)) int trk_plain(const core_t *c, uint32_t t)
+{
+    const track_t *T = &c->prj->trk[t];
+    const vc_mod_t *m = c->vp.mod[t];
+    if ((m[0].on | m[1].on | m[2].on) || c->seq.nact[t])
+        return 0;
+    if (T->kit < GROOVE_KIT_SLOTS) {  /* (kit_locked's lanes) */
+        uint32_t n = T->kit22 ? GROOVE_KIT_MAX : GROOVE_KIT_SOUNDS, l = GROOVE_TRACKS + (uint32_t)T->kit * GROOVE_KIT_SOUNDS;
+        uint32_t i;
+        for (i = 0; i < n; i++) {
+            if (c->seq.nact[l])
+                return 0;
+            if (++l == GROOVE_LANES)
+                l = GROOVE_TRACKS;
+        }
+    }
+    return 1;
+}
+
 /* --------------------------------------------------------------- init --- */
 void mix_init(core_t *c)
 {
@@ -94,7 +117,7 @@ void mix_init(core_t *c)
         m->trk_fx[t] = 0;
     m->live[0] = m->live[1] = m->wide[0] = m->wide[1] = 0;
     m->fm_g[0] = m->fm_g[1] = 0;
-    m->fx1_pm = 0;
+    m->fx1_pm = m->pre_pm = m->ser_pm = 0;
     m->tail_pm = m->tail_c2 = 0;
     m->lane_on = 0;
     m->npev = 0;
@@ -114,7 +137,7 @@ void mix_init(core_t *c)
         for (i = 0; i < GROOVE_BLOCK; i++)
             m->buf->st.l[i] = m->buf->st.r[i] = 0.0f;
     m->overload = m->over = m->over_hold = 0;
-    m->fx_pm = m->total_pm = 0;
+    m->fx_pm = m->total_pm = m->path_pm = 0;
     m->quiet = m->no_master = m->noshed = 0;
     mix_meter_reset(m);
 }
@@ -181,13 +204,21 @@ void mix_begin(core_t *c, uint32_t n)
     m->live[0] = m->live[1] = m->wide[0] = m->wide[1] = 0;
     m->fm_g[0] = m->fm_g[1] = 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        mctx_t x;
+        const int16_t *tp = P->trk[t].p;
         b->x[t] = m->buf->trk[t];
         b->y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? m->buf->rt[t] : 0;
-        x.c = c;
-        x.t = t;
-        fxi_control(&m->ins[t][0], tget, &x, PID_INS1);
-        fxi_control(&m->ins[t][1], tget, &x, PID_INS2);
+        if (trk_plain(c, t)) {        /* the project's own values: an empty slot that stays empty is two tests */
+            if (tp[PID_INS1] != FX_NONE || m->ins[t][0].type != FX_NONE)
+                fxi_values(&m->ins[t][0], &tp[PID_INS1]);
+            if (tp[PID_INS2] != FX_NONE || m->ins[t][1].type != FX_NONE)
+                fxi_values(&m->ins[t][1], &tp[PID_INS2]);
+        } else {                      /* a lock or an LFO somewhere on the track: each value as it is now */
+            mctx_t x;
+            x.c = c;
+            x.t = t;
+            fxi_control(&m->ins[t][0], tget, &x, PID_INS1);
+            fxi_control(&m->ins[t][1], tget, &x, PID_INS2);
+        }
     }
     b->sa[0] = m->buf->sa[0];
     b->sa[1] = m->buf->sa[1];
@@ -413,6 +444,88 @@ GRV_RAM static void sends_ram(const float *x, const float *wr, float *al, float 
     }
 }
 
+/* The faders at rest (0.2.9: 12 tracks' faders cost about 100 per mille of a block, the chip some 9-14 cycles a float
+ * operation): a track whose gains hold over the block needs no ramp, no faded copy and (mono, no sends) one peak of
+ * its input. The sums' bits are fader_ram's, fader_mono_ram's and sends_ram's (the same products, added in the same
+ * order); the peak too, taken as the input's peak times the larger gain (both multiply by a gain >= 0, which keeps
+ * the order).
+ * fade_mono_k_ram: a mono track into l, r by a, b; returns its input's peak */
+GRV_RAM static float fade_mono_k_ram(const float *x, float *l, float *r, uint32_t n, float a, float b)
+{
+    float p = 0.0f;
+    uint32_t i;
+    if (a == b) {                     /* (centred: one product for both sides) */
+        for (i = 0; i < n; i++) {
+            float v = x[i], o = v * a, m = v < 0.0f ? -v : v;
+            l[i] += o;
+            r[i] += o;
+            p = p > m ? p : m;
+        }
+        return p;
+    }
+    for (i = 0; i < n; i++) {
+        float v = x[i], m = v < 0.0f ? -v : v;
+        l[i] += v * a;
+        r[i] += v * b;
+        p = p > m ? p : m;
+    }
+    return p;
+}
+
+/* .. a stereo track (x, y) into l, r by a, b; returns its output's peak (from pk) */
+GRV_RAM static float fade_st_k_ram(const float *x, const float *y, float *l, float *r, uint32_t n, float a, float b,
+                                   float pk)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float ol = x[i] * a, orr = y[i] * b, al, ar, m;
+        l[i] += ol;
+        r[i] += orr;
+        al = ol < 0.0f ? -ol : ol;
+        ar = orr < 0.0f ? -orr : orr;
+        m = al > ar ? al : ar;
+        pk = pk > m ? pk : m;
+    }
+    return pk;
+}
+
+/* .. a track with sends (x, y: x again on a mono track) into l, r by a, b and its faded signal on into one send bus
+ * (pl, pr by kp) or two (ql, qr by kq too; NULL: one): the fader and the sends in one pass, the faded signal never
+ * stored. The same products in the same order as fader_ram then sends_ram: (x * a) * k. Returns the peak (from pk) */
+GRV_RAM static float fade_send_k_ram(const float *x, const float *y, float *l, float *r, uint32_t n, float a, float b,
+                                     float pk, float *pl, float *pr, float kp, float *ql, float *qr, float kq)
+{
+    uint32_t i;
+    if (!ql) {
+        for (i = 0; i < n; i++) {
+            float ol = x[i] * a, orr = y[i] * b, al, ar, m;
+            l[i] += ol;
+            r[i] += orr;
+            pl[i] += ol * kp;
+            pr[i] += orr * kp;
+            al = ol < 0.0f ? -ol : ol;
+            ar = orr < 0.0f ? -orr : orr;
+            m = al > ar ? al : ar;
+            pk = pk > m ? pk : m;
+        }
+        return pk;
+    }
+    for (i = 0; i < n; i++) {
+        float ol = x[i] * a, orr = y[i] * b, al, ar, m;
+        l[i] += ol;
+        r[i] += orr;
+        pl[i] += ol * kp;
+        pr[i] += orr * kp;
+        ql[i] += ol * kq;
+        qr[i] += orr * kq;
+        al = ol < 0.0f ? -ol : ol;
+        ar = orr < 0.0f ? -orr : orr;
+        m = al > ar ? al : ar;
+        pk = pk > m ? pk : m;
+    }
+    return pk;
+}
+
 /* a send's return into the master sum */
 GRV_RAM static void sum2_ram(float *l, float *r, const float *bl, const float *br, uint32_t n)
 {
@@ -627,7 +740,7 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
 
 /* the faders (the first core, after both groups): the arm and the step FX handed on, the punch-ins on a track, each
  * track's fader into l, r (the sum) and its sends into the buses; the tail's target and whether the punch-ins sound
- * into m->tl. Its own FX's cost (the punch-ins on a track), per mille */
+ * into m->tl. Its own cost (each sounding track's fader, the punch-ins on a track), per mille */
 static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n)
 {
     mix_t *m = &c->mix;
@@ -635,7 +748,15 @@ static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n)
     vpool_bus_t *bus = &m->bus;
     const project_t *P = c->prj;
     float spp = seq_spp(&c->seq), fn = (float)n, inv = 1.0f / fn, gpos = grid_pos(c, n);
-    uint32_t t, i, fm = 0, tgt, pin_live, t0 = PROF_T(), play = c->seq.tp.playing != 0, live, wide;
+    uint32_t t, i, fm = 0, tgt, pin_live, t0 = PROF_T(), play = c->seq.tp.playing != 0, live, wide, keyed = 0;
+    for (i = 0; i < 2u; i++) {        /* the tracks a master FOLLOW DUCK keys from: the tail reads them faded */
+        const fxi_t *f = &m->mst.ins[i];
+        if (f->type == FX_DUCK) {
+            uint32_t src = fxi_duck_source(f);
+            if (src >= 1u && src <= GROOVE_TRACKS)
+                keyed |= 1u << (src - 1u);
+        }
+    }
     if (m->arm_req) {                 /* the lane's pre-roll wish (mix_step): the punch-ins' now (no tail runs) */
         m->pin.arm_lane = m->arm_req;
         m->arm_req = 0;
@@ -681,13 +802,43 @@ static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n)
             }
         }
         /* the fader: volume, pan (constant power; a stereo track's balance), the sends after it */
-        vol = tval(c, t, PID_VOL) * (1.0f / 100.0f);
-        pan = tval(c, t, PID_PAN) * (1.0f / 50.0f);
+        if (trk_plain(c, t)) {        /* (the project's own values: tval's, without its walk) */
+            const int16_t *tp = P->trk[t].p;
+            vol = (float)tp[PID_VOL] * (1.0f / 100.0f);
+            pan = (float)tp[PID_PAN] * (1.0f / 50.0f);
+            sa = (float)tp[PID_SEND_A] * (1.0f / 127.0f);
+            sb = (float)tp[PID_SEND_B] * (1.0f / 127.0f);
+        } else {
+            vol = tval(c, t, PID_VOL) * (1.0f / 100.0f);
+            pan = tval(c, t, PID_PAN) * (1.0f / 50.0f);
+            sa = tval(c, t, PID_SEND_A) * (1.0f / 127.0f);
+            sb = tval(c, t, PID_SEND_B) * (1.0f / 127.0f);
+        }
         px = fm_clampf((pan + 1.0f) * 0.5f, 0.0f, 1.0f);
         gl = fm_sqrtf(1.0f - px) * vol;
         gr = fm_sqrtf(px) * vol;
-        sa = tval(c, t, PID_SEND_A) * (1.0f / 127.0f);
-        sb = tval(c, t, PID_SEND_B) * (1.0f / 127.0f);
+        fm += MIX_FADER_PM;           /* (the fader's own cost: the first core's serial part, mix_end) */
+        if (gl == g[0] && gr == g[1] && sa == g[2] && sb == g[3] && gl >= 0.0f && gr >= 0.0f
+            && !((m->quiet | keyed) >> t & 1u)) {
+            /* at rest (nearly every track, nearly every block): no ramp, nothing stored back (fade_mono_k_ram's note).
+             * Not an export's muted stem, nor a master FOLLOW DUCK's key track (the tail reads it faded): those take
+             * the ramping path below, which is the same sum */
+            if (sa > 0.0f || sb > 0.0f) {   /* (a bus at 0 gets nothing: left out) */
+                const float *yy = y ? y : x;
+                float *al = sa > 0.0f ? B->sa[0] : B->sb[0], *ar = sa > 0.0f ? B->sa[1] : B->sb[1];
+                int two = sa > 0.0f && sb > 0.0f;
+                sends_ready(m, n);
+                m->trk_peak[t] = GRV_FAR(fade_send_k_ram)(x, yy, l, r, n, gl, gr, m->trk_peak[t], al, ar,
+                                                          sa > 0.0f ? sa : sb, two ? B->sb[0] : 0, two ? B->sb[1] : 0,
+                                                          sb);
+            } else if (y) {
+                m->trk_peak[t] = GRV_FAR(fade_st_k_ram)(x, y, l, r, n, gl, gr, m->trk_peak[t]);
+            } else {
+                float pk = GRV_FAR(fade_mono_k_ram)(x, l, r, n, gl, gr) * (gl > gr ? gl : gr);
+                m->trk_peak[t] = pk > m->trk_peak[t] ? pk : m->trk_peak[t];
+            }
+            continue;
+        }
         dgl = (gl - g[0]) * inv;
         dgr = (gr - g[1]) * inv;
         dsa = (sa - g[2]) * inv;
@@ -953,7 +1104,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     t0 = PROF_T();
     /* the CPU estimate and its governor: over one core, the oldest released voices fade out fast, one a block;
      * with none left to shed, the meter flashes (docs/DESIGN.md § CPU budget) */
-    m->fx1_pm = (uint16_t)(fm > 65535u ? 65535u : fm);   /* (the first core's own before the tail: the split's) */
+    m->fx1_pm = (uint16_t)(fm > 65535u ? 65535u : fm);   /* (the first core's own before the tail: the faders') */
     fm += t1 + t2 + m->fm_g[0] + m->fm_g[1];   /* + the tails run (either core) + each group's tracks (mix_tracks) */
     total = vpool_cpu_pm(&c->vp) + fm + MIX_BASE_PM;
     m->fx_pm = (uint16_t)(fm > 65535u ? 65535u : fm);
@@ -963,13 +1114,20 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->over_hold = 86u;           /* 0.5 s */
     }
     if (c->split) {                   /* two cores: each one's share (each its group's voices and tracks; the first the
-                                       * faders, and the tail where it ran: LOW LAT here, POWER the job's), each its
-                                       * own governor */
-        uint32_t p0 = c->vp.g[0].pm + m->fx1_pm + t1 + m->fm_g[0] + MIX_BASE_PM, p1 = c->vp.g[1].pm + m->fm_g[1] + t2;
-        uint32_t q0 = gov_scale(&c->gov, 0, p0), q1 = gov_scale(&c->gov, 1, p1);   /* (at each core's measured
-                                                                                     * ratio: core/govern.h) */
-        int hot0 = q0 > MIX_CORE_PM, hot1 = q1 > MIX_CORE_PM, over = 0;
-        if (m->over_hold) {           /* measured over: shed on the core the estimate finds dearer */
+                                       * faders, and the tail where it ran: LOW LAT here, POWER the job's) */
+        uint32_t pre = c->vp.g[0].pm + m->fm_g[0] + MIX_BASE_PM, ser = m->fx1_pm + t1;
+        uint32_t p0 = pre + ser, p1 = c->vp.g[1].pm + m->fm_g[1] + t2;
+        /* the governor's test (0.2.9): what must fit a block is the longer of the two legs that run side by side
+         * (this core's part up to its wait; the machine's fixed work before the hand-over, then the job) plus what
+         * this core runs alone after the join; each at its measured ratio (core/govern.h). A leg whose path is over
+         * the budget sheds its group's oldest released voice; when the serial part alone is the trouble, both do.
+         * Until 0.2.8 each core's whole estimate was held to the budget on its own: the job's leg never counted the
+         * tail that follows it, so core 2 at 640 with 355 of tail behind it read fine */
+        uint32_t q0 = gov_scale(&c->gov, GOV_C1, pre);
+        uint32_t q1 = gov_scale(&c->gov, GOV_C1, MIX_BASE_PM) + gov_scale(&c->gov, GOV_C2, p1);
+        uint32_t qs = gov_scale(&c->gov, GOV_SER, ser);
+        int hot0 = q0 + qs > MIX_CORE_PM, hot1 = q1 + qs > MIX_CORE_PM, s0 = 0, s1 = 0;
+        if (m->over_hold) {           /* measured over: shed on the longer leg */
             if (q1 > q0)
                 hot1 = 1;
             else
@@ -978,20 +1136,35 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         if (m->noshed)                /* (the bench's song rows: the project as written, nothing shed) */
             hot0 = hot1 = 0;
         if (hot0)
-            over |= !vpool_shed_grp(&c->vp, 0);
+            s0 = vpool_shed_grp(&c->vp, 0);
         if (hot1)
-            over |= !vpool_shed_grp(&c->vp, 1);
-        m->over = (uint8_t)over;
+            s1 = vpool_shed_grp(&c->vp, 1);
+        if (hot0 != hot1 && !s0 && !s1) {   /* the long leg had none to shed: the other's (the next block's split
+                                             * deals what is left between the legs again) */
+            if (hot0)
+                s0 = vpool_shed_grp(&c->vp, 1);
+            else
+                s1 = vpool_shed_grp(&c->vp, 0);
+        }
+        m->over = (uint8_t)((hot0 && !s0) || (hot1 && !s1));
+        m->pre_pm = (uint16_t)(pre > 65535u ? 65535u : pre);
+        m->ser_pm = (uint16_t)(ser > 65535u ? 65535u : ser);
         m->core_pm[0] = (uint16_t)(p0 > 65535u ? 65535u : p0);
         m->core_pm[1] = (uint16_t)(p1 > 65535u ? 65535u : p1);
+        q0 = (q0 > q1 ? q0 : q1) + qs;
+        m->path_pm = (uint16_t)(q0 > 65535u ? 65535u : q0);
         m->cores = 2;
     } else {
-        if ((gov_scale(&c->gov, 0, total) > MIX_CORE_PM || m->over_hold) && !m->noshed)
+        uint32_t q = gov_scale(&c->gov, GOV_C1, total);
+        if ((q > MIX_CORE_PM || m->over_hold) && !m->noshed)
             m->over = (uint8_t)!vpool_shed(&c->vp);
         else
             m->over = 0;
+        m->pre_pm = m->total_pm;
+        m->ser_pm = 0;
         m->core_pm[0] = m->total_pm;
         m->core_pm[1] = 0;
+        m->path_pm = (uint16_t)(q > 65535u ? 65535u : q);
         m->cores = 1;
     }
     if (m->over_hold)

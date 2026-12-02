@@ -111,6 +111,16 @@ static void grv_render_block(int32_t *lr, uint32_t n, float gain)
     gain_now = PLAT_FAR(grv_to24)(lr, bufl, bufr, n, gain, gain_now);
 }
 
+/* the bench's live rows (core/bench.h bench_plat_t): the output stage on the block it rendered, inside its timed
+ * span as grv_render_block has it; MASTER at 0, so the words are silence */
+static int32_t *grv_bench_lr;                 /* where the bench's block goes (NULL: written) */
+static void grv_bench_out(const float *l, const float *r, uint32_t n)
+{
+    if (grv_bench_lr)
+        (void)PLAT_FAR(grv_to24)(grv_bench_lr, l, r, n, 0.0f, 0.0f);
+    grv_bench_lr = 0;
+}
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t pkt;
@@ -122,8 +132,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             ;
         while (n) {
             uint32_t m = n > APP_BLOCK ? APP_BLOCK : n;
+            grv_bench_lr = lr;
             bench_render(&grv_bench, &core, bufl, bufr, m);
-            for (i = 0; i < 2u * m; i++)
+            for (i = 0; grv_bench_lr && i < 2u * m; i++)   /* (a live row's block: already silence, above) */
                 lr[i] = 0;
             lr += 2u * m;
             n -= m;
@@ -289,6 +300,8 @@ void app_init(void)
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core.cpu_mode = grv_cpu_mode();   /* (the device's) */
     core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
+    grv_bench.plat.out = grv_bench_out;   /* (the bench's live rows: the output stage and the underruns, as in play) */
+    grv_bench.plat.xruns = plat_xruns;
     r = GRV_START_FAILED ? -4 : grv_load(set.slot);
     if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): the starter project */
         grv_factory();
@@ -340,6 +353,12 @@ void app_log(void (*line)(const char *t))
     line(t);
     k = 0;
     log_put(t, &k, "groove sheds ", (int32_t)(core.vp.sheds & 0x7FFFFFFFu));
+    line(t);
+    k = 0;                                   /* the governor's three ratios x 100 and the split's trim (0.2.9) */
+    log_put(t, &k, "groove gov ", (int32_t)(core.gov.ratio[GOV_C1] * 100.0f + 0.5f));
+    log_put(t, &k, " ", (int32_t)(core.gov.ratio[GOV_C2] * 100.0f + 0.5f));
+    log_put(t, &k, " ", (int32_t)(core.gov.ratio[GOV_SER] * 100.0f + 0.5f));
+    log_put(t, &k, " trim ", core.bias);
     line(t);
 }
 
@@ -1084,8 +1103,9 @@ void app_frame(void)
     speak();
     if (now - ui.cpu_at >= 250u) {
         /* the governor's correction (core/govern.h): the measured load against the estimate, while playing */
-        core_govern(&core, plat_cpu_pct(), (float)(now - ui.cpu_at) * 0.001f,
-                    core.seq.tp.playing && !grv_bench.active && ui.cpu_at);
+        core_govern(&core, plat_cpu_pct(), (float)(now - ui.cpu_at) * 0.001f,   /* (a bench's live rows play as
+                                                                                 * the machine does: fed too) */
+                    core.seq.tp.playing && (!grv_bench.active || grv_bench.live) && ui.cpu_at);
         ui.cpu_at = now;
         ui.cpu = (int32_t)plat_cpu_pct();
         ui.cpu2 = core.mix.cores == 2u ? (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)) : -1;
@@ -1216,9 +1236,34 @@ int app_sysex(const uint8_t *p, uint32_t n)
                 app_say("RESTORED", w);
             }
         }
+    } else if (cmd == RG_LOAD) {      /* a saved slot into the machine (0.2.9: the bench's --load), as the panel's
+                                       * LOAD: stopped only, the slot becomes the one SAVE writes and boot loads */
+        t[0] = 0;
+        if (core.seq.tp.playing || core.seq.tp.req_play) {
+            rg_cat(t, &k, sizeof t, "load: stop first");
+        } else if (grv_bench.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+            rg_cat(t, &k, sizeof t, "load: busy");
+        } else if (arg >= FMAP_PRJ_SLOTS) {
+            rg_cat(t, &k, sizeof t, "load: no slot ");
+            rg_cat_int(t, &k, sizeof t, (int32_t)arg + 1);
+        } else if ((r = grv_load(arg)) == -1 || r == -2) {
+            rg_cat(t, &k, sizeof t, r == -1 ? "load: empty slot " : "load: other version in slot ");
+            rg_cat_int(t, &k, sizeof t, (int32_t)arg + 1);
+        } else {
+            char w[16];
+            nav_loaded(&nav);
+            grv_settings_slot(arg);
+            slot_word(w, "PROJECT", arg);
+            app_say(r ? "BAD PROJECT" : "LOADED", r ? "FACTORY LOADED" : w);
+            rg_cat(t, &k, sizeof t, r ? "load: bad project in slot " : "load: done slot ");
+            rg_cat_int(t, &k, sizeof t, (int32_t)arg + 1);
+            grv_store_refresh();
+        }
+        grv_answer(t);
     } else if (cmd == RG_BENCH) {
-        /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in) */
-        r = bench_start(&grv_bench, &core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2);
+        /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in); then the
+         * kinds to run (0.2.9: rg_bench_only; none: all) */
+        r = bench_start(&grv_bench, &core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2, rg_bench_only(p, n));
         if (r == BENCH_PLAYING) {
             grv_answer("bench: stop first");
         } else if (r == BENCH_BUSY) {
@@ -1235,6 +1280,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
 #ifdef APP_VERSION
             rg_cat(t, &k, sizeof t, " fw " APP_VERSION);
 #endif
+            if (grv_bench.only)       /* (a part of the bench: the computer knows its mask was read) */
+                rg_cat(t, &k, sizeof t, " only");
             grv_lines = 0;
             grv_out(t);
             app_say("BENCH (SILENT)", "STARTED");
@@ -1616,8 +1663,15 @@ int app_expect(const char *what, int *got)
         *got = set.layout;
     else if (!strcmp(what, "wiped"))         /* the sectors this start's layout check erased */
         *got = grv_wiped;
-    else if (!strcmp(what, "gov1") || !strcmp(what, "gov2"))   /* the governor's correction, x 100 */
-        *got = (int)(core.gov.ratio[what[3] == '2'] * 100.0f + 0.5f);
+    else if (!strcmp(what, "gov1") || !strcmp(what, "gov2") || !strcmp(what, "gov3"))   /* the governor's
+                                                                                         * correction, x 100: the
+                                                                                         * first core's leg, the
+                                                                                         * job, the serial part */
+        *got = (int)(core.gov.ratio[what[3] - '1'] * 100.0f + 0.5f);
+    else if (!strcmp(what, "bench_live"))    /* a bench's live rows play (the governor is fed) */
+        *got = grv_bench.live;
+    else if (!strcmp(what, "path_pm"))       /* the last block's path at the governor's ratios, per mille */
+        *got = core.mix.path_pm;
     else
         return 0;
     return 1;

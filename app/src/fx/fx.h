@@ -164,6 +164,9 @@ void fxi_type(fxi_t *f, uint32_t type);   /* a new type: its defaults, a fresh s
 void fxi_set(fxi_t *f, uint32_t i, float v);
 /* the live values from a getter (the engines' getf): first = PID_INS1 or PID_INS2 (its TYPE, then 7 values) */
 void fxi_control(fxi_t *f, float (*getf)(const void *ctx, uint32_t pid), const void *ctx, uint32_t first);
+/* the same from the values themselves (v: the TYPE, then its 7 values, as a track holds them from PID_INS1 or
+ * PID_INS2): for a track with no lock and no LFO in play, where the getter would return just these (core/mix.c) */
+void fxi_values(fxi_t *f, const int16_t *v);
 void fxi_process(fxi_t *f, float *l, float *r, uint32_t n);
 /* the mono path (the default on a track: inserts run before the pan, on the track's mono buffer); about half the
  * stereo path's cost. A type that widens (fxi_widens: CHORUS) choruses its left side only here: for its width,

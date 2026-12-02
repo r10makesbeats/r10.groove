@@ -16,6 +16,14 @@ int rg_parse(const uint8_t *p, uint32_t n, uint32_t *arg)
     return (int)p[3];
 }
 
+uint32_t rg_bench_only(const uint8_t *p, uint32_t n)
+{
+    uint32_t i, m = 0;
+    for (i = 0; i < 3u && 5u + i < n; i++)
+        m |= (uint32_t)(p[5u + i] & 0x7Fu) << (7u * i);
+    return m;
+}
+
 void rg_lease(rg_lease_t *l, uint32_t hz, uint32_t now, uint32_t session)
 {
     if (hz > RG_HZ_MAX)

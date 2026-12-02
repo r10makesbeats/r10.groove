@@ -47,8 +47,11 @@
 #define MIX_MEM_BYTES (MIX_POST_OFFSET + GROOVE_TRACKS * ENGINE_POST_BYTES)
 #define MIX_SEND_IDLE 86u             /* blocks (0.5 s) of input and return under -90 dBFS: the bus is skipped */
 #define MIX_BASE_PM CT_MIX_BASE_PM    /* the empty machine (seq, pool, mix), per mille (voice/cost_tables.h) */
-#define MIX_CORE_PM 850u              /* a core's estimate over it: the governor sheds that core's released voices (the
-                                       * estimate reads low for the dearest settings: docs/DESIGN.md § CPU budget) */
+#define MIX_FADER_PM CT_MIX_FADER_PM  /* a sounding track's fader, a block (the first core's serial part) */
+#define MIX_CORE_PM 850u              /* the budget of a block's path (0.2.9: the longer of the cores' two parallel
+                                       * legs plus the first core's serial part after the join; one core: its whole
+                                       * estimate): over it the governor sheds released voices (the estimate reads low
+                                       * for the dearest settings: docs/DESIGN.md § CPU budget) */
 #define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */
 
 typedef struct {
@@ -102,7 +105,12 @@ typedef struct {
     uint16_t live[VPOOL_GROUPS], wide[VPOOL_GROUPS];
     uint32_t fm_g[VPOOL_GROUPS];
     uint16_t trk_fx[GROOVE_TRACKS];   /* each track's post hook + inserts, per mille, its last block (the split) */
-    uint16_t fx1_pm;                  /* the first core's own FX at the last block before the tail: punch-ins on a track */
+    uint16_t fx1_pm;                  /* the first core's own work at the last block's faders: each sounding track's
+                                       * fader (MIX_FADER_PM), the punch-ins on a track */
+    /* the last block's estimate as the governor's model has it (mix_end, raw: before the ratios): the first core's
+     * parallel part (its group's voices and tracks, the machine) and its serial part after the join (the faders, the
+     * tail it ran); the second core's job is core_pm[1] */
+    uint16_t pre_pm, ser_pm;
     uint16_t idle[2];                 /* blocks each send bus has been silent */
     uint8_t pin_tgt;                  /* the punch-ins' target this block (0 the master, 1..12 a track) */
     /* the export's (tools/render.c; 0 on the FM-1, mix_init): a bit per track that runs its whole chain but reaches
@@ -131,6 +139,8 @@ typedef struct {
     /* render -> UI, tests */
     volatile uint16_t fx_pm, total_pm;   /* the FX's estimated cost, and the whole render's (per mille of a core) */
     volatile uint16_t core_pm[2];     /* each core's share of the estimate (the second's 0 on one core) */
+    volatile uint16_t path_pm;        /* the block's critical path at the measured ratios: the longer leg plus the
+                                       * serial part (one core: the whole), what the governor holds to MIX_CORE_PM */
     volatile uint8_t cores;           /* the cores the last block ran on: 1 or 2 */
     volatile uint8_t over;            /* the estimate (or the platform) is over a core and nothing was left to shed */
     volatile uint8_t over_hold;       /* blocks the meter keeps flashing after an overload */

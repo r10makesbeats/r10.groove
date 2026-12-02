@@ -1,9 +1,18 @@
-# Flashing r10.groove 0.2.8 (macOS)
+# Flashing r10.groove 0.2.9 (macOS)
 
-The package is `dist/r10.groove-0.2.8.fwsc` (772,455 bytes; SHA-256
-`db37222eca7027fa204c37daf285e5f03f2cc3cc62b19c6197ac3188e0710b2e`). Build it again with
-`./build.sh --release 0.2.8` and copy `app/build/r10.groove-0.2.8.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000208` after the install.
+The package is `dist/r10.groove-0.2.9.fwsc` (772,455 bytes; SHA-256
+`0408cfa6723b34173f06e283b331d363aa49c2106a499c648102950eecf9e7a9`). Build it again with
+`./build.sh --release 0.2.9` and copy `app/build/r10.groove-0.2.9.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000209` after the install.
+
+0.2.9 is round A of the CPU program (docs/CPU-STATUS.md): the two cores now share what they run side by side evenly
+(the first core no longer waits for the second with its own serial mix still to do), the governor judges the whole
+path of a block (the longer core, then the faders, sends and master) with tables from 0.2.8's bench, and the faders,
+the block's start and the split cost less. The sound is the same to the bit. To measure it, the bench has `live` and
+`livex` rows: the project in RAM played 10 s through the real two-core path, silent, with each block's time (mean,
+p50 / p90 / p99, worst, blocks over) and every stage: `tools/device_bench.sh --only live,livex` (about 25 s, the
+FM-1 stopped; `--load N` first loads saved slot N, replacing the project in RAM). Projects, kits and settings carry
+over.
 
 0.2.8 renders the voices engine by engine: each engine's voices run through the whole block (or up to the next note)
 before the next engine's, so its code comes into the chip's code cache once a block instead of four times (busy songs
@@ -172,9 +181,13 @@ From 0.1.4, the device's own numbers (REMOTE.md § The app's frames):
 
 ```sh
 PY=~/fm1-venv/bin/python tools/device_telemetry.sh 60    # a line a second for 60 s: CPU, estimate, correction, per track
-PY=~/fm1-venv/bin/python tools/device_bench.sh           # stopped only: ~3 min, silent; build/device_bench.txt
+PY=~/fm1-venv/bin/python tools/device_bench.sh           # stopped only: ~6.5 min, silent; build/device_bench.txt
                                                          # (--core2: the engines on the second core too, opt-in)
+tools/device_bench.sh --only live,livex                  # 0.2.9: the project in RAM as it plays, 10 s governed and
+                                                         # 10 s as written (about 25 s); --load N: slot N first
 ```
+
+(From 0.2.9 both scripts use `~/fm1-venv/bin/python` by themselves when it exists; `PY=...` picks another.)
 
 The bench refuses unless the FM-1 is stopped (it never stops it: press PLAY to stop first) and the FM-1 ignores its
 panel until it ends (BENCH (SILENT) on the screen). Its table puts each measured row beside the governor's figure.
