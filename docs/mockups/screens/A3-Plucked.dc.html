@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>STRINGS plucked sound picture</title>
+<script src="./support.js"></script>
+<script src="./lcd.js"></script>
+<script src="./lcd-sounds.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 720px; height: 720px; background: #000000; overflow: hidden">
+<canvas data-lcd="plucked" ref="{{ cvRef }}" width="240" height="240" role="img" aria-label="The device screen, SOUND page for plucked STRINGS: the instrument's outline changes with the mode, its strings ring as notes play and a hand crosses them in a strum" style="display: block; width: 720px; height: 720px; image-rendering: pixelated"></canvas>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"mode":{"editor":"enum","default":"NYLON","options":["NYLON","STEEL","HARP","KOTO"],"section":"Mode"},"pos":{"editor":"range","default":30,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"bright":{"editor":"range","default":35,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"decay":{"editor":"range","default":63,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"strum":{"editor":"range","default":40,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"$preview":{"width":720,"height":720}}'>
+class Component extends DCLogic {
+  componentDidMount() { this.dead = false; this.boot(0); }
+  componentWillUnmount() { this.dead = true; if (this.lcd) { this.lcd.stop(); this.lcd = null; } }
+  vals() {
+    const d = { mode: 'NYLON', pos: 30, bright: 35, decay: 63, strum: 40 }, p = this.props || {}, v = {};
+    Object.keys(d).forEach((k) => { v[k] = typeof d[k] === 'number' ? Number(p[k] ?? d[k]) : (p[k] ?? d[k]); });
+    return v;
+  }
+  boot(n) {
+    if (this.dead || this.lcd) return;
+    const G = typeof window !== 'undefined' ? window : globalThis, L = G.R10LCD;
+    const cv = this.cv || (G.document ? G.document.querySelector('canvas[data-lcd="plucked"]') : null);
+    if (L && cv && L.has('plucked')) { this.cv = cv; this.lcd = L.mount(cv, 'plucked', this.vals()); return; }
+    if (n < 400) setTimeout(() => this.boot(n + 1), 50);
+  }
+  renderVals() {
+    if (!this.setCv) {
+      this.setCv = (el) => {
+        if (!el || el === this.cv) return;
+        this.cv = el;
+        if (this.lcd) { this.lcd.stop(); this.lcd = null; this.boot(0); }
+      };
+    }
+    if (this.lcd) this.lcd.set(this.vals());
+    return { cvRef: this.setCv };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,9 +1,18 @@
-# Flashing r10.groove 0.2.15 (macOS)
+# Flashing r10.groove 0.2.16 (macOS)
 
-The package is `dist/r10.groove-0.2.15.fwsc` (772,455 bytes; SHA-256
-`6c4074668f16985c0465e0583ea5d7d8ada36da9658eec713367b66a94d3c619`). Build it again with
-`./build.sh --release 0.2.15` and copy `app/build/r10.groove-0.2.15.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000215` after the install.
+The package is `dist/r10.groove-0.2.16.fwsc` (772,455 bytes; SHA-256
+`4d7733531cc06b335e5d6155ea92c27cc247e3fdd4090a8dd01b40f24e7c05bf`). Build it again with
+`./build.sh --release 0.2.16` and copy `app/build/r10.groove-0.2.16.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000216` after the install.
+
+0.2.16 is the screen's new finish and its motion (docs/FIRST-PLAY.md § The colours; docs/DESIGN.md § UI). No
+control moved and nothing sounds different. Every page has a colour (the line under the header, the chip behind
+its name, its bank dot, the knobs' bars) and every track one (its number's chip). The step strip shows velocity as
+the height of a step, the playhead glides in a lane of its own above the steps and the step it is on turns white.
+The mixer has a level meter with a peak tick beside every fader where the "sounding" lamps were. A page change
+draws the big box in three quick strips. What moves is drawn as the few pixels that changed, so the screen takes
+far less of the processor than before, and it slows its motion down by itself when a heavy song leaves little
+time. Projects, kits and settings carry over.
 
 0.2.15 is about STRINGS (docs/FIRST-PLAY.md § More engines). MODE has five new plucked instruments (NYLON, STEEL,
 ELECTRIC, HARP, KOTO; the old plucked mode is PIZZ now and sounds as it did), STRUM spreads a chord's notes like a

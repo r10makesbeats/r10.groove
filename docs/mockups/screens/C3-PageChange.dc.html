@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Page change demo</title>
+<script src="./support.js"></script>
+<script src="./lcd.js"></script>
+<script src="./lcd-screens.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 720px; height: 720px; background: #000000; overflow: hidden">
+<canvas data-lcd="m-wipe" ref="{{ cvRef }}" width="240" height="240" role="img" aria-label="Today's screens changing page: the main box wipes down to the next page in a few strips while the knob cells change at once" style="display: block; width: 720px; height: 720px; image-rendering: pixelated"></canvas>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"frames":{"editor":"int","default":3,"min":1,"max":4,"step":1},"every":{"editor":"range","default":2.5,"min":1.5,"max":6,"step":0.5,"unit":"s"},"$preview":{"width":720,"height":720}}'>
+class Component extends DCLogic {
+  componentDidMount() { this.dead = false; this.boot(0); }
+  componentWillUnmount() { this.dead = true; if (this.lcd) { this.lcd.stop(); this.lcd = null; } }
+  vals() {
+    const d = { frames: 3, every: 2.5 }, p = this.props || {}, v = {};
+    Object.keys(d).forEach((k) => { v[k] = Number(p[k] ?? d[k]); });
+    return v;
+  }
+  boot(n) {
+    if (this.dead || this.lcd) return;
+    const G = typeof window !== 'undefined' ? window : globalThis, L = G.R10LCD;
+    const cv = this.cv || (G.document ? G.document.querySelector('canvas[data-lcd="m-wipe"]') : null);
+    if (L && cv && L.has('m-wipe')) { this.cv = cv; this.lcd = L.mount(cv, 'm-wipe', this.vals()); return; }
+    if (n < 400) setTimeout(() => this.boot(n + 1), 50);
+  }
+  renderVals() {
+    if (!this.setCv) {
+      this.setCv = (el) => {
+        if (!el || el === this.cv) return;
+        this.cv = el;
+        if (this.lcd) { this.lcd.stop(); this.lcd = null; this.boot(0); }
+      };
+    }
+    if (this.lcd) this.lcd.set(this.vals());
+    return { cvRef: this.setCv };
+  }
+}
+</script>
+</body>
+</html>

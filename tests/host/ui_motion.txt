@@ -1,0 +1,441 @@
+# The screen's motion (0.2.16, docs/DESIGN.md § UI): what moves by itself is pushed as the few pixels that changed,
+# at a pace, and backs off when the audio leaves the main loop little time ("motion N": the load it sees, %).
+# px_*: pixels pushed since "expect pxreset 0", by kind (app.c app_expect).
+demo
+wait 600
+expect cv_cuts 0
+expect runx -1
+tap PLAY
+wait 500
+expect playing 1
+expect motion 0
+# the playhead: its block glides in its lane (30 pushes a second of the columns it left and took), and a step
+# change pushes its two steps, never the strip (a 16th at 120 bpm: 8 a second, 2 x 12 x 18 px: 3,456 a second)
+expect pxreset 0
+wait 1000
+expect runx >7
+expect px_steps 0
+expect px_cell >3000
+expect px_cell <4000
+expect px_run >1000
+expect px_run <2400
+expect px_knobs 0
+# a page change: the main box in three strips of 40 rows, 40 ms apart (the first at once) ..
+expect pxreset 0
+press ENV
+wait 18
+expect page 1
+expect wipe 2
+expect px_main 9600
+wait 50
+expect wipe 1
+release ENV
+wait 70
+expect wipe 0
+expect px_main 28800
+# .. and a shot waits for none of it: the box whole, the playhead where it is
+press LFO
+wait 18
+release LFO
+expect wipe 2
+shot settled.png
+expect wipe 0
+# a bank is not a page: one push
+expect pxreset 0
+tap LFO
+expect wipe 0
+expect px_main 28800
+# the mixer's meters: each column's changed rows alone, the sounding tracks' bars up
+tap GLO
+wait 400
+expect page 4
+expect pxreset 0
+wait 1000
+expect meter1 >10
+expect meter2 >10
+expect meter4 0
+expect px_main 0
+expect px_live 0
+expect px_met >200
+expect px_met <4000
+shot mixer.png
+# little time (the first core's audio at 85 %): the paces halve
+motion 85
+wait 300
+expect motion 1
+expect pxreset 0
+wait 1000
+expect px_run >500
+expect px_run <1400
+# none (95 %): the playhead moves by steps, a page change is one push
+motion 95
+wait 300
+expect motion 2
+expect pxreset 0
+wait 1000
+expect px_run <1100
+expect px_cell >3000
+expect px_cell <4000
+expect pxreset 0
+tap ENV
+expect wipe 0
+expect px_main 28800
+motion 0
+wait 300
+expect motion 0
+# Partial pushes against a whole redraw (tools/golden.py pairs: NAME.png before "redraw", NAME_full.png after, at the
+# same instant: they must be the same picture). Every page with something that moves, playing.
+expect playing 1
+# the kit's pads
+tap SEL
+wait 100
+expect page 0
+wait 139
+shot kit0.png
+redraw
+shot kit0_full.png
+wait 71
+shot kit1.png
+redraw
+shot kit1_full.png
+wait 167
+shot kit2.png
+redraw
+shot kit2_full.png
+wait 37
+shot kit3.png
+redraw
+shot kit3_full.png
+wait 53
+shot kit4.png
+redraw
+shot kit4_full.png
+wait 53
+shot kit5.png
+redraw
+shot kit5_full.png
+wait 139
+shot kit6.png
+redraw
+shot kit6_full.png
+wait 37
+shot kit7.png
+redraw
+shot kit7_full.png
+# the bass: the keys sounding
+spin ALGO 1
+wait 200
+expect track 1
+wait 97
+shot sound0.png
+redraw
+shot sound0_full.png
+wait 37
+shot sound1.png
+redraw
+shot sound1_full.png
+wait 53
+shot sound2.png
+redraw
+shot sound2_full.png
+wait 167
+shot sound3.png
+redraw
+shot sound3_full.png
+wait 167
+shot sound4.png
+redraw
+shot sound4_full.png
+wait 53
+shot sound5.png
+redraw
+shot sound5_full.png
+wait 97
+shot sound6.png
+redraw
+shot sound6_full.png
+wait 53
+shot sound7.png
+redraw
+shot sound7_full.png
+# the envelopes' stage dots (AMP ENV)
+tap ENV
+spin SELECT 4
+wait 100
+expect page 1
+wait 167
+shot env0.png
+redraw
+shot env0_full.png
+wait 37
+shot env1.png
+redraw
+shot env1_full.png
+wait 53
+shot env2.png
+redraw
+shot env2_full.png
+wait 97
+shot env3.png
+redraw
+shot env3_full.png
+wait 37
+shot env4.png
+redraw
+shot env4_full.png
+wait 167
+shot env5.png
+redraw
+shot env5_full.png
+wait 37
+shot env6.png
+redraw
+shot env6_full.png
+wait 97
+shot env7.png
+redraw
+shot env7_full.png
+wait 37
+shot env8.png
+redraw
+shot env8_full.png
+wait 71
+shot env9.png
+redraw
+shot env9_full.png
+# the LFO's dot at depth 60, then a random shape (S&H): the scope's columns as they are written
+tap LFO
+spin SELECT -1
+spin K3 60
+wait 100
+expect page 2
+wait 113
+shot lfo0.png
+redraw
+shot lfo0_full.png
+wait 167
+shot lfo1.png
+redraw
+shot lfo1_full.png
+wait 71
+shot lfo2.png
+redraw
+shot lfo2_full.png
+wait 53
+shot lfo3.png
+redraw
+shot lfo3_full.png
+wait 113
+shot lfo4.png
+redraw
+shot lfo4_full.png
+wait 71
+shot lfo5.png
+redraw
+shot lfo5_full.png
+wait 53
+shot lfo6.png
+redraw
+shot lfo6_full.png
+wait 97
+shot lfo7.png
+redraw
+shot lfo7_full.png
+spin K1 4
+wait 1800
+expect pick 0
+wait 139
+shot lfornd0.png
+redraw
+shot lfornd0_full.png
+wait 53
+shot lfornd1.png
+redraw
+shot lfornd1_full.png
+wait 53
+shot lfornd2.png
+redraw
+shot lfornd2_full.png
+wait 37
+shot lfornd3.png
+redraw
+shot lfornd3_full.png
+wait 97
+shot lfornd4.png
+redraw
+shot lfornd4_full.png
+wait 211
+shot lfornd5.png
+redraw
+shot lfornd5_full.png
+wait 167
+shot lfornd6.png
+redraw
+shot lfornd6_full.png
+wait 139
+shot lfornd7.png
+redraw
+shot lfornd7_full.png
+wait 211
+shot lfornd8.png
+redraw
+shot lfornd8_full.png
+wait 211
+shot lfornd9.png
+redraw
+shot lfornd9_full.png
+# the mixer's meters
+tap GLO
+wait 100
+expect page 4
+wait 139
+shot mix0.png
+redraw
+shot mix0_full.png
+wait 113
+shot mix1.png
+redraw
+shot mix1_full.png
+wait 97
+shot mix2.png
+redraw
+shot mix2_full.png
+wait 71
+shot mix3.png
+redraw
+shot mix3_full.png
+wait 97
+shot mix4.png
+redraw
+shot mix4_full.png
+wait 53
+shot mix5.png
+redraw
+shot mix5_full.png
+wait 113
+shot mix6.png
+redraw
+shot mix6_full.png
+wait 211
+shot mix7.png
+redraw
+shot mix7_full.png
+wait 139
+shot mix8.png
+redraw
+shot mix8_full.png
+wait 211
+shot mix9.png
+redraw
+shot mix9_full.png
+# the keys track: LIVE ARP on LATCH over 2 octaves, a key played and let go: its keys, its cycle, the lamp
+spin ALGO 1
+wait 100
+expect track 2
+tap ARP
+wait 100
+expect page 6
+spin K4 2
+spin SELECT 1
+spin K3 1
+tap SEQ
+key 7 down
+key 11 down
+key 14 down
+wait 300
+wait 113
+shot arpkey0.png
+redraw
+shot arpkey0_full.png
+wait 53
+shot arpkey1.png
+redraw
+shot arpkey1_full.png
+wait 53
+shot arpkey2.png
+redraw
+shot arpkey2_full.png
+wait 167
+shot arpkey3.png
+redraw
+shot arpkey3_full.png
+key 7 up
+key 11 up
+key 14 up
+wait 200
+expect arpn 3
+wait 71
+shot arp0.png
+redraw
+shot arp0_full.png
+wait 139
+shot arp1.png
+redraw
+shot arp1_full.png
+wait 71
+shot arp2.png
+redraw
+shot arp2_full.png
+wait 211
+shot arp3.png
+redraw
+shot arp3_full.png
+wait 167
+shot arp4.png
+redraw
+shot arp4_full.png
+wait 37
+shot arp5.png
+redraw
+shot arp5_full.png
+wait 53
+shot arp6.png
+redraw
+shot arp6_full.png
+wait 139
+shot arp7.png
+redraw
+shot arp7_full.png
+wait 139
+shot arp8.png
+redraw
+shot arp8_full.png
+wait 139
+shot arp9.png
+redraw
+shot arp9_full.png
+# a page change caught in its wipe, then whole
+press GLO
+wait 18
+expect wipe 2
+shot wipe0.png
+expect wipe 0
+redraw
+shot wipe0_full.png
+release GLO
+wait 211
+shot glo0.png
+redraw
+shot glo0_full.png
+wait 211
+shot glo1.png
+redraw
+shot glo1_full.png
+tap SEQ
+tap ARP
+spin SELECT -1
+spin K4 -2
+wait 100
+# stopped: no playhead, the meters fall to nothing (20 dB a second) and rest
+tap PLAY
+wait 200
+expect playing 0
+expect runx -1
+tap GLO
+wait 3500
+expect meter1 0
+expect meter2 0
+expect pxreset 0
+wait 500
+expect px_all 0
+expect cv_cuts 0

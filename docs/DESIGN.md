@@ -58,6 +58,12 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.16 (the screen's colour system, the new step strip, the mixer's meters, motion)**, measured by `./build.sh
+--release 0.2.16`: image 689,932 B (+4,592: the pages' new drawing, the partial pushes; 47,280 B left in the app
+slot); SRAM **464,148 B of 475,136 used, 10,988 B free** (2,796 above the 8 KB spare): .data + .bss +160 B: the
+meters' levels in the mix (48 B, `mix_t.trk_lvl`), the view's and the shown view's meters, playhead and page
+colours (48 B), the screen's paces and four more colours (28 B), the peak ticks and the motion's state (32 B).
+
 **0.2.15 (STRINGS: the bowed frames in RAM passes, five plucked instruments, STRUM)**, measured by `./build.sh
 --release 0.2.15`: image 685,340 B (+3,356: the instruments' rows and bodies, STRUM, the passes; 51,872 B left in the
 app slot); SRAM **463,988 B of 475,136 used, 11,148 B free** (2,956 above the 8 KB spare): RAM code +1,004 B (the
@@ -1881,6 +1887,28 @@ panel.
   - Text sits on menu boxes and the dark strips only, never on the raw body bands.
   - Status lamps switch colour, never opacity: lit #FF5070, off #9A9A9A, on black.
   - Data marks that tell sounds apart (tracks, kit sounds) use the shell's four voice colours in order.
+  - The colour system (0.2.16, the owner's mockups in `docs/mockups/screens/`). Each page has a colour: it is the
+    rule under the header, the chip behind the page's name (black text), the dot of the bank on the knobs, the lit
+    blocks of the knobs' LED bars, and on the page itself whatever the knobs are on (a selected pad, the edited
+    curve, the lit node, the chosen cell).
+
+    | Page | Colour | Token |
+    |---|---|---|
+    | SOUND, KIT | glow | `TH_GLOW` |
+    | ENV | sky blue | `TH_VOICE2` |
+    | LFO | violet | `TH_VOICE3` |
+    | FX, the punch-ins and their lane editor | teal | `TH_VOICE4` |
+    | GLO (every bank) | lemon | `TH_LEMON` |
+    | EDIT | tan | `TH_TAN` |
+    | ARP | slate blue | `TH_SKY` |
+    | HOME, SOUNDS, the project picker, the name editor | text white | `TH_TEXT` |
+    | the count-in | the record lamp's red | `TH_LAMP_ON` |
+
+    A picklist keeps the colour of the page it opened on. A track has a colour too, the four voice colours in turn
+    (tracks 1, 5, 9 glow; 2, 6, 10 voice 2; 3, 7, 11 voice 3; 4, 8, 12 voice 4): its chip in the header, its chip and
+    its fader on the mixer. Glow keeps one more meaning on every page: what moves with the sound (the playhead, the
+    envelopes' stage dots, the LFO's dot, a meter's bar, the arp's note sounding). White is the thing happening this
+    instant (the step firing, a pad sounding) or held under a finger. Hot stays for warnings and limits only.
   - The brand's faint scanlines are left out on the device: the panel is small and they would cost text contrast.
 - WCAG AA: 4.5:1 for text, 3:1 for large text, outlines and dimmed text, measured on the RGB565 colours against the
   lightest background band (`tests/unit/test_theme.c` holds every pair; a new pair on screen adds a line there).
@@ -1889,38 +1917,89 @@ panel.
   show live values (what is heard, not a canned pattern). Graph axes stay steady: no auto-zoom, no rescale while a
   knob turns. No decoration: no clock, no level meters on the FX pages.
 - The regions (`app/src/ui/screen.c`), each pushed only when what it shows changed (a byte compare of its part of
-  `screen_view_t`, filled by `view()` in app.c); a full-screen push is about 77 ms over SPI, a 48-row strip ~15 ms:
-  - HEAD (rows 0-23): the track number on glow (1-12: the glow box widens for two digits), the engine (a lowered track: its short name and a 22K / 11K tag in
+  `screen_view_t`, filled by `view()` in app.c); a full-screen push is about 77 ms over SPI, a 48-row strip ~15 ms
+  (1.34 us a pixel):
+  - HEAD (rows 0-23): the track number on its track colour (1-12: the chip widens for two digits), the engine (a lowered track: its short name and a 22K / 11K tag in
     glow), a KIT track's last kit preset; the pattern as A1 .. D16 (> the
     queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
-    CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left, and
-    for a quarter second after it stole voices or muted: 0.2.13).
-  - MAIN (24-143): a menu box with the page's title, its bank's name and a dot per bank, and the page's visual
-    editor or an overlay. LIVE: a rectangle of it that moves with the sound, pushed alone at most every 40 ms.
+    CPU % of the busier core, in the label colour at rest (warning colour after an underrun, flashing when the
+    governor has nothing left, and for a quarter second after it stole voices or muted: 0.2.13); the rule under the
+    strip in the page's colour.
+  - MAIN (24-143): a menu box with the page's name on its chip, its bank's name and a dot per bank, and the page's visual
+    editor or an overlay. LIVE: what of it moves with the sound, pushed alone at most every 40 ms (§ Motion below:
+    the pixels that changed, not a rectangle of the page, since 0.2.16).
     TOAST: a message for 1.3 s over the box's top (warnings such as STOP FIRST, SAFE START, MEMORY FULL or a
     FAILED in the warning colour with a hot outline).
-  - STEPS (144-191): the 16 steps of the lane on the keys: a trig filled (accent brighter), a 2 x 2 checker when it
-    plays only sometimes (probability or condition), its ratchet count in black, a p-lock bar under it, the playhead
-    in glow, held steps white, the selected step (EDIT, ARP) marked under; the page's dots; a kit sound's name.
-  - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers.
+  - STEPS (144-191): the 16 steps of the lane on the keys, 14 px apart, each a black well 12 x 18 px (0.2.16). A trig
+    is a bar in voice 2 standing on the well's floor, its height the step's velocity (4 px at 1, 18 px at 127, in
+    2 px); the bar of the step sounding is white. An accent splits the bar's top 2 px off (a white cap over a black
+    line). A 2 x 2 checker: it plays only sometimes (probability or condition). Ratchets: black lines cut the bar
+    into that many parts (as many as 2 px parts fit: 4 at the default velocity; the count is EDIT's RATCH). An empty
+    step is its floor line (brighter on the beats, steps 1, 5, 9, 13) and is outlined in glow while the playhead is
+    on it. A held step is framed in white. P-locks: a violet dot under the step. The selected step (EDIT, ARP): a
+    white bar under it, around the dot. The playhead has its own lane above the steps (rows 158-161): a 12 px glow
+    block at its step, gliding to the next as the step plays. Steps past the track's length are left out. The title
+    row: STEP nn, a SIZE 22 kit's section, a kit sound's name, the page's boxes.
+  - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers, lit in
+    the page's colour; the strip's rule in it too. A number with a unit ("235ms", "45%", "18.0k"): the number in
+    the big font, the unit small beside it in the label colour.
+- Motion (0.2.16; `screen.c` `screen_draw`, `app.c` `grv_motion`). What moves by itself is pushed as the few pixels
+  that changed, never as its strip, at a pace of its own; a push that is not due is dropped, not queued (the next
+  one draws the newest view).
+  - The playhead's block: 30 pushes a second of the lane's columns it left and took (about 16 x 4 px). A step change
+    pushes the two steps it left and reached (2 x 12 x 18 px), not the strip. At 120 bpm that is ~1,500 + ~3,500
+    pixels a second (2 + 5 ms of SPI) where the whole strip a step cost 92,000 (123 ms) until 0.2.15.
+  - The mixer's meters (GLO's MIX, TRACK and MIDI banks, in place of the "sounding" lamps): beside each fader a
+    6 x 44 px column, -48 .. 0 dB, the level now as a glow bar (up at once, down 20 dB a second: the render keeps
+    it, `mix_t.trk_lvl`, a block's peak after the fader, so no peak is lost between two frames) and a peak tick that
+    holds 0.6 s, then falls about twice as fast (white; hot above -1.5 dB). A MIDI track has none. 30 pushes a
+    second, each column only the rows its bar's end or its tick crossed: under 1,000 pixels a second for a beat on
+    three tracks (~1 ms), ~10,000 (13 ms) if all eight moved every frame.
+  - The live parts of a page (25 pushes a second at most): the keys whose sounding turned (SOUND, ARP: 10 px wide
+    each), the kit's pads whose sound began or ended (16 x 26 px), an envelope's stage dot and the LFO's dot (the
+    6 x 6 px it left and took), a random LFO's columns as they are written (4 x 70 px), LATCH's lamp, the arp's cycle
+    when it moves on. Until 0.2.15 each page pushed its whole live rectangle every time: 374,000 pixels a second on
+    the envelopes with a bass line playing (half a second of SPI a second), 348,000 on the LFO, 67,000 on the KIT;
+    now 2,500, 1,500 and 5,000. HOME's and SOUNDS' 4-row strip and the punch-ins' keys are still their rectangle.
+    `tests/host/ui_motion.txt` proves the partial pushes: 71 shots while playing, each against a whole redraw at
+    the same instant (`redraw`), pixel for pixel (`tools/golden.py`).
+  - Whole screens, playing the starter beat at 120 bpm (host, pixels a second; x 1.34 us = SPI): KIT 10,000 (13 ms),
+    SOUND 5,700 (8 ms), the envelopes 7,500 (10 ms), LFO 6,500 (9 ms), the mixer 5,800 (8 ms). Each push also
+    redraws its page clipped to the region (CPU, not measured on the device: some 70 pushes a second).
+  - A page change (another page, an overlay opened or closed): the main box as three strips of 40 rows top to
+    bottom, 40 ms apart (26 ms of SPI each instead of one 77 ms push: the keys and knobs are read in between); the
+    header and the knob cells change at once. A bank change or a value is one push as before. What changes during a
+    wipe waits for its end (80 ms at most); another page change starts it over.
+  - The level (`grv_motion`): 0 while the first core's measured audio load is under 80 % and frames come on time;
+    1 (every pace halved: the playhead and the meters 15 a second, the live parts 12) from 80 % or frames 24 ms
+    apart; 2 (none: the playhead moves by steps, the meters 7 and the live parts 6 a second, a page change is one
+    push) from 92 % or 48 ms. A song that leaves the main loop 15 % of a core (the everyday LOFI) runs at level 1:
+    on the mixer 5,200 pixels a second, 7 ms of SPI in the 150 ms a second it has.
+  - The host's `shot` is of a settled screen (app.c `app_host_cmd`: a wipe's strips all pushed, what moves drawn
+    where it is now), so shots never catch half a page; `motion N` pretends a load, `expect px_*` counts the pixels
+    pushed by kind (`tests/host/ui_motion.txt`).
 - The pages: SOUND the engine's name, a KIT's last kit preset, the 5 banks' map (the engine's 4, then TUNE; the one on the knobs bright) and a 3-octave
   keyboard lit by the track's notes sounding; on a KIT the KIT view: the 11 sounds as pads laid out like the black
-  keys (selected in glow, flashing white while sounding, outlined in voice 2 with trigs on the page) and their
-  names. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
+  keys (small bevelled keys at rest, the selected one in glow, flashing white while sounding, a voice-2 mark under
+  the number of one with trigs on the page) and their names, the numbers right-aligned. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
   the filter and amp envelopes on a steady axis (A, D, R 2-54 px by their raw values, S 28 px), the one on the knobs
-  in glow with its handles, a voice-2 dot where the track's newest voice is in each. LFO: the destination's name,
-  the shape at full depth (dimmed) and at DEPTH (glow), the live dot at the LFO's real phase and output; S&H and
+  in the page's colour with its handles and a dark fill under it, a glow dot where the track's newest voice is in
+  each. LFO: the destination's name,
+  the shape at full depth (dimmed) and at DEPTH (the page's colour), the live glow dot at the LFO's real phase and output; S&H and
   SMOOTH draw the real output over the last cycle. FX: the track's chain (INSERT 1 > 2 > OUT, the sends' levels),
-  DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: on LO-FI each track's rate as three cells (44 22 11, the one it plays filled: voice 2, glow on the selected
+  DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: on LO-FI each track's rate as three cells (44 22 11, the one it plays filled: voice 2, the page's colour on the selected
   track, voice 3 for GRIT; a MIDI track dim) and CLN / GRT under; the mixer
-  (VOL, PAN, mute / solo, a lamp while sounding; LO-FI and the mixer show 8 strips of the 12: tracks 1-8 while the
+  (each strip: the track's number on a chip of its colour (red while soloed, hollow while muted or out by a solo),
+  its engine, VOL as a fader in a black well filled in the track's colour (the selected track's framed in white),
+  its meter beside it (§ Motion), PAN as a handle on a rail whose gap is the centre; LO-FI and the mixer show 8 strips of the 12: tracks 1-8 while the
   selected track is one of them, else 5-12, so the 3-letter engine names stay legible at the 28 px strip), the scale on an octave (root glow), the master chain with the EQ's
   curve and the COMP's transfer with the ceiling in hot. EDIT: the step on a steady 48 px-a-step axis (micro
   offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
   order over one step; on the LIVE banks the live chord played last (or the arp's notes) on the keyboard with their
   names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
   plays: a bar a note by pitch, its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
-  RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are the LIVE rectangle (rows 48-129).
+  RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are its live parts (rows 48-129,
+  pushed whole only when the notes held change).
 - The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right; CPU HIGH in the warning colour
   when the choice under the cursor would put a core's fixed cost over ~70 %: § CPU budget); HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
   SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS

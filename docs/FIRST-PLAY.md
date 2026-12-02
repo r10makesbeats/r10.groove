@@ -12,6 +12,12 @@ one you saved last. Nothing saves by itself: SAVE is lit while there are changes
 `>`), the tempo, play and record lamps, and the CPU load. The big box in the middle is the page you are on; under it
 the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
 
+**The colours (0.2.16):** every page has one, on the line under the header, behind the page's name, on its bank dot
+and in the knobs' little bars: SEL green, ENV sky blue, LFO violet, FX teal, GLO lemon, EDIT tan, ARP slate blue
+(HOME and the pickers white). A track has one too (its number in the header and on the mixer): green, blue,
+violet, teal, then round again. Green also marks whatever moves with the sound (the playhead, the dots on the
+curves, the meters), white what happens this instant (the step firing, a pad sounding).
+
 **The knobs:** ALGORITHM picks the track (1-12), PRESETS the pattern (64: A1-A16, B1-B16, C1-C16, D1-D16; while playing, the new one waits for the end
 of the one playing), SELECT the page's bank of four values, K1-K4 change the four values shown at the bottom. MASTER is the volume.
 
@@ -50,9 +56,11 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
     WIRES, SEEDS shaker, EDGE rim, the BRONZE cymbal (GRAB chokes it by hand).
   Every family's closed hat chokes every open hat in the same kit (one hi-hat).
 
-- **The step grid:** a filled step has a trig (white: an accent), a checker means it plays only sometimes (a
-  probability or a condition), a number is its ratchet count, a violet bar under it means p-locks, the green
-  outline is the playhead and the mark under a step is the one EDIT acts on.
+- **The step grid:** a step with a trig is a blue bar, as tall as its velocity (a white cap split off its top: an
+  accent); a checker means it plays only sometimes (a probability or a condition), black lines across it are
+  ratchets, a violet dot under it means p-locks, and the white bar under a step is the one EDIT acts on. An empty
+  step is a short line (brighter on the beats). The playhead is the green block gliding above the steps: the step
+  it is on turns white as it fires (an empty one gets a green outline).
 - **The lights:** in step entry the trigs are lit (with p-locks or not: the screen's step grid marks the locks), the
   playhead and held steps bright.
   PLAY is green while playing, red while recording.
@@ -84,7 +92,7 @@ the sound is doing right now:
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
-| ![GLO](img/page-glo.png) | **GLO:** the mixer, 8 strips of the 12 (1-8, or 5-12 when a track past 8 is selected; a red lamp while a track sounds), the scale, the master chain |
+| ![GLO](img/page-glo.png) | **GLO:** the mixer, 8 strips of the 12 (1-8, or 5-12 when a track past 8 is selected): each track's number in its colour (red: soloed, hollow: muted), its fader, and beside it a level meter with a peak tick that holds a moment; the scale, the master chain |
 | ![EDIT](img/page-edit.png) | **EDIT:** the step on a time line: its hits (ratchets, their ramp), length and nudge |
 | ![ARP](img/page-arp.png) | **ARP:** the live chord on the keyboard with its names, and the arp's notes in the order they play |
 

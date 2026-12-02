@@ -719,6 +719,59 @@ static const vc_voice_t *grv_voices(uint32_t t, uint32_t sec, uint32_t notes[4],
     return best;
 }
 
+/* The screen's motion (0.2.16; docs/DESIGN.md § UI). Its level: 0 all of it, 1 at half its paces, 2 none (the
+ * playhead moves by steps, the meters 7 a second, a page change is one push), by what the first core's audio leaves
+ * the main loop (cpu: its measured share, %) and by how late the frames come (lag: ms between two, smoothed; 16 with
+ * time to spare). What a level skips is dropped, never queued. */
+static struct {
+    uint32_t at;                      /* the last frame (ms) */
+    uint8_t lag, lvl, acc;            /* acc: ms not yet counted into the peak ticks' 7 ms steps */
+    uint8_t cpu;                      /* (host: the load a scenario pretends, "motion N"; the device measures) */
+    uint8_t pkq[GROOVE_TRACKS];       /* the mixer's meters: each track's peak tick, quarter px (0..176) .. */
+    uint8_t hold[GROOVE_TRACKS];      /* .. and how long it still holds (7 ms steps) before it falls */
+} grv_anim;
+
+static uint32_t grv_motion(uint32_t cpu, uint32_t lag)
+{
+    return cpu >= 92u || lag >= 48u ? 2u : cpu >= 80u || lag >= 24u ? 1u : 0u;
+}
+
+/* the mixer's meters (GLO's MIX, TRACK and MIDI banks): the render's level of each track (mix_t.trk_lvl: up at once,
+ * down 20 dB a second) on -48 .. 0 dB over 44 px, and a peak tick of the screen's own that holds 0.6 s, then falls
+ * about twice as fast. dt: ms since the last frame */
+static void grv_view_met(screen_view_t *v, uint32_t dt)
+{
+    const scr_main_t *m = &v->main;
+    uint32_t i, f0 = m->u.glo.sel >= 8u ? GROOVE_TRACKS - 8u : 0u, ticks;
+    if (m->kind != GRV_MK_GLO || !NAV_GLO_MIXER(m->bank)) {   /* not on the screen: the ticks start over */
+        for (i = 0; i < GROOVE_TRACKS; i++)
+            grv_anim.pkq[i] = grv_anim.hold[i] = 0;
+        return;
+    }
+    grv_anim.acc = (uint8_t)(grv_anim.acc + (dt > 100u ? 100u : dt));
+    ticks = grv_anim.acc / 7u;
+    grv_anim.acc = (uint8_t)(grv_anim.acc % 7u);
+    for (i = 0; i < GROOVE_TRACKS; i++) {
+        float lv = core.mix.trk_lvl[i];
+        int32_t q = lv > 0.003f ? 176 + (int32_t)(22.08f * fm_log2f(lv)) : 0, pk = grv_anim.pkq[i];
+        q = q < 0 ? 0 : q > 176 ? 176 : q;
+        if (q >= pk) {
+            pk = q;
+            grv_anim.hold[i] = 86;
+        } else if (grv_anim.hold[i] > ticks) {
+            grv_anim.hold[i] = (uint8_t)(grv_anim.hold[i] - ticks);
+        } else {
+            grv_anim.hold[i] = 0;
+            pk = pk - (int32_t)ticks > q ? pk - (int32_t)ticks : q;
+        }
+        grv_anim.pkq[i] = (uint8_t)pk;
+        if (i >= f0 && i < f0 + 8u && m->u.glo.rate[i] < 3u) {
+            v->met.bar[i - f0] = (uint8_t)((q + 4) >> 3);
+            v->met.pk[i - f0] = (uint8_t)(((pk + 4) >> 3) | (pk > 170 ? 128 : 0));   /* (hot above -1.5 dB) */
+        }
+    }
+}
+
 static uint8_t grv_q8(float x) { return (uint8_t)(x <= 0.0f ? 0 : x >= 1.0f ? 255 : (int32_t)(x * 255.0f)); }
 
 static void grv_view_main(screen_view_t *v)
@@ -980,8 +1033,7 @@ static void grv_view_main(screen_view_t *v)
             m->u.glo.rate[i] = (uint8_t)(midi ? 0xFFu : r);
             m->u.glo.grit = (uint16_t)(m->u.glo.grit | (!midi && g ? 1u << i : 0u));
         }
-        if (!NAV_GLO_MIXER(m->bank))
-            l->hits = 0;
+        l->hits = 0;                  /* (the mixer's lamps became meters, 0.2.16: grv_view_met) */
         break;
     }
     case PAGE_EDIT: {
@@ -1027,11 +1079,11 @@ static void grv_view_main(screen_view_t *v)
     }
 }
 
-static void view(screen_view_t *v)
+static void view(screen_view_t *v, uint32_t dt)
 {
     static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
     const pattern_t *p = core_pat(&core);
-    uint32_t lane = nav_lane(&nav), i, ph, len;
+    uint32_t lane = nav_lane(&nav), i, ph, len, nf, ps;
     nav_cell_t cells[4];
     {   /* zeroed whole, so unused bytes compare equal frame to frame */
         uint8_t *z = (uint8_t *)v;
@@ -1073,13 +1125,20 @@ static void view(screen_view_t *v)
         v->toast.warn = (uint8_t)grv_warning(ui.msg[0], ui.msg[1]);
     }
     grv_view_main(v);
+    v->head.pc = v->knobs.pc = grv_pc(&v->main);
+    grv_view_met(v, dt);
     /* steps */
+    do {                              /* the step sounding and the frames into it, as one reading (the render may
+                                       * move on between the two: a new step began if the frames went back) */
+        nf = core.seq.now_frames;
+        ps = core.seq.now_pstep;
+    } while (core.seq.now_frames < nf);
     len = p->trk[nav.track].len;
     v->steps.page0 = (int16_t)(nav.steppage * GROOVE_PAGE_STEPS);
     v->steps.len = (int16_t)len;
     v->steps.page = nav.steppage;
     v->steps.npages = (int16_t)((len + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
-    ph = core.seq.tp.playing ? seq_track_step(&core.seq, nav.track) : 0xFFFFu;
+    ph = core.seq.tp.playing ? ps % (len ? len : 16u) : 0xFFFFu;   /* (seq_track_step, on that reading) */
     v->steps.step = (int16_t)(ph / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(ph % GROOVE_PAGE_STEPS) : -1);
     v->steps.sel = (int16_t)(nav.sel_step / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(nav.sel_step % GROOVE_PAGE_STEPS)
                                                                               : -1);
@@ -1093,7 +1152,7 @@ static void view(screen_view_t *v)
             v->steps.accent |= (uint16_t)(1u << i);
         if (st->prob < 100u || st->cond != COND_NONE)
             v->steps.maybe |= (uint16_t)(1u << i);
-        v->steps.ratch[i] = (uint8_t)step_ratchet(st);
+        v->steps.ratch[i] = (uint8_t)(step_ratchet(st) | ((st->vel * 14u + 127u) / 254u) << 4);   /* (its height) */
     }
     v->steps.held = nav.held;
     if (nav.sfx_edit && nav_pin_layer(&nav)) {   /* the lane editor: the step grid is the step-FX lane's */
@@ -1105,14 +1164,14 @@ static void view(screen_view_t *v)
         v->steps.len = (int16_t)ml;
         v->steps.page = nav.sfx_page;
         v->steps.npages = (int16_t)((ml + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
-        ph = core.seq.tp.playing ? core.seq.now_pstep % ml : 0xFFFFu;
+        ph = core.seq.tp.playing ? ps % ml : 0xFFFFu;
         v->steps.step = (int16_t)(ph >= s0 && ph < s0 + 16u ? (int32_t)(ph - s0) : -1);
         v->steps.sel = -1;
         v->steps.trigs = (uint16_t)(mine | other);
         v->steps.maybe = other;       /* (another punch-in: checkered) */
         v->steps.locks = v->steps.accent = 0;
         for (i = 0; i < GROOVE_PAGE_STEPS; i++)
-            v->steps.ratch[i] = 1;
+            v->steps.ratch[i] = 1u | 6u << 4;   /* (a punch-in's step: one height) */
         v->steps.held = nav.sfx_held;
         copy8(v->steps.lane, PN[nav.pin_sel % FXP_COUNT]);
     } else if (project_is_kit(&prj, nav.track)) {
@@ -1120,6 +1179,13 @@ static void view(screen_view_t *v)
         copy8(v->steps.lane, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
         if (project_lanes(&prj, nav.track) > GROOVE_KIT_SOUNDS)
             v->steps.sec = (uint8_t)('A' + nav_section(&nav));
+    }
+    /* the playhead's block: at its step, and as far into it as the step has played (motion level 2: by steps) */
+    v->run = -1;
+    if (v->steps.step >= 0) {
+        float spp = seq_spp(&core.seq), fr = grv_anim.lvl < 2u && spp > 1.0f ? (float)nf / spp : 0.0f;
+        fr = fr > 0.99f ? 0.99f : fr;
+        v->run = (int16_t)(8 + ((int32_t)(((float)v->steps.step + fr) * 14.0f + 1.0f) & ~1));
     }
     /* knobs */
     nav_cells(&nav, cells);
@@ -1132,10 +1198,28 @@ static void view(screen_view_t *v)
     }
 }
 
-void app_frame(void)
+/* the view of now, and what changed of it on the screen (settle: nothing waits for its pace) */
+static void grv_draw(uint32_t now, uint32_t dt, int settle)
 {
     static screen_view_t v;
-    uint32_t now = plat_ms();
+    view(&v, dt);
+    grv_scr.lvl = grv_anim.lvl;
+    grv_scr.settle = (uint8_t)settle;
+    screen_draw(&v, ui.redraw_all, now);
+    grv_scr.settle = 0;
+    ui.redraw_all = 0;
+}
+
+void app_frame(void)
+{
+    uint32_t now = plat_ms(), dt = now - grv_anim.at;
+    grv_anim.at = now;
+    if (dt < 250u && grv_scr.pushed < 1024u)   /* how late this frame is (not one late by the last one's own push) */
+        grv_anim.lag = (uint8_t)((int32_t)grv_anim.lag + ((int32_t)dt - (int32_t)grv_anim.lag) / 4);
+#ifndef PLAT_HOST
+    grv_anim.cpu = (uint8_t)(ui.cpu > 255 ? 255 : ui.cpu < 0 ? 0 : ui.cpu);
+#endif
+    grv_anim.lvl = (uint8_t)grv_motion(grv_anim.cpu, grv_anim.lag);
     input();
     speak();
     if (now - ui.cpu_at >= 250u) {
@@ -1178,9 +1262,7 @@ void app_frame(void)
     }
     if (ui.msg_until && now >= ui.msg_until)
         ui.msg_until = 0;
-    view(&v);
-    screen_draw(&v, ui.redraw_all, now);
-    ui.redraw_all = 0;
+    grv_draw(now, dt < 250u ? dt : 0u, 0);
 }
 
 void app_redraw(void) { ui.redraw_all = 1; }   /* (APP_REDRAW: the screen mirror lost a part) */
@@ -1477,6 +1559,22 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         plat_cpu2_set(atoi(a) > 1);
         return 1;
     }
+    if (!strcmp(cmd, "shot")) {       /* a shot is of a settled screen: a page change's strips all there, what moves
+                                       * drawn where it is now (then the host saves it: not handled here) */
+        grv_draw(plat_ms(), 0, 1);
+        return 0;
+    }
+    if (!strcmp(cmd, "redraw")) {     /* the next draw pushes every region whole (as APP_REDRAW): a shot before it
+                                       * and one after must be the same picture, or a partial push missed pixels
+                                       * (tests/host/ui_motion.txt's pairs, tools/golden.py) */
+        ui.redraw_all = 1;
+        return 1;
+    }
+    if (!strcmp(cmd, "motion")) {     /* motion N: the first core's audio load the screen's motion sees, % (the host's
+                                       * own is nothing: 0, all the motion) */
+        grv_anim.cpu = (uint8_t)atoi(a);
+        return 1;
+    }
     if (!strcmp(cmd, "demo")) {       /* the starter beat (core_demo) as the working project: what every start gave
                                        * until 0.2.14 (projects start empty now); a scenario's own content */
         grv_hold = 1;
@@ -1702,6 +1800,32 @@ int app_expect(const char *what, int *got)
         *got = core.mix.core_pm[what[4] == '2'];
     else if (!strcmp(what, "cv_cuts"))       /* canvases asked taller than the canvas (gfx.c): must stay 0 */
         *got = (int)cv_cuts;
+#ifdef PLAT_HOST
+    else if (!strcmp(what, "pxreset")) {     /* (always 0) the screen's pushed-pixel counts start over */
+        uint32_t i;
+        for (i = 0; i < GRV_PX_N; i++)
+            grv_px[i] = 0;
+        *got = 0;
+    } else if (!strncmp(what, "px_", 3)) {   /* pixels pushed since, by kind: px_head, px_main (the box, its strips,
+                                              * the toast), px_live, px_met (meters), px_steps (the strip whole),
+                                              * px_cell (the playhead's two steps), px_run (its lane), px_knobs,
+                                              * px_all */
+        static const char *const K[GRV_PX_N] = {"head", "main", "live", "met", "steps", "cell", "run", "knobs"};
+        uint32_t i;
+        *got = 0;
+        for (i = 0; i < GRV_PX_N; i++)
+            if (!strcmp(what + 3, K[i]) || !strcmp(what + 3, "all"))
+                *got += (int)grv_px[i];
+    }
+#endif
+    else if (!strcmp(what, "motion"))        /* the motion's level now (0 all, 1 half its paces, 2 none) */
+        *got = grv_anim.lvl;
+    else if (!strcmp(what, "wipe"))          /* a page change's strips still to come (0: the box is whole) */
+        *got = grv_scr.wipe ? 3 - grv_scr.wipe : 0;
+    else if (!strcmp(what, "runx"))          /* the playhead's block: its left edge on the screen, px (-1: none) */
+        *got = grv_scr.shown.run;
+    else if (!strncmp(what, "meter", 5) && what[5] >= '1' && what[5] <= '8')   /* meterN: mixer strip N's bar, px */
+        *got = grv_scr.shown.met.bar[what[5] - '1'] * 2;
     else if (!strcmp(what, "tel_sent"))      /* the remote (core/remote.h): telemetry frames sent */
         *got = (int)grv_tel.sent;
     else if (!strcmp(what, "tel_hz"))        /* .. its lease's rate now (0: off) */

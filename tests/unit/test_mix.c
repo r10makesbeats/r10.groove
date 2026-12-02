@@ -642,6 +642,22 @@ static void t_faders_rest(void)
         }
         CHECK(same && pk > 0.01f && F_core.mix.trk_peak[TRK_VA] == pk);
         CHECK((k == 1u) == (g[0] != g[1]));
+        /* the meters' level (0.2.16): never under the block's peak, 0 on a track that makes no sound; the note
+         * let go, it falls MIX_METER_FALL a block (20 dB a second) to nothing, and rests there */
+        CHECK(F_core.mix.trk_lvl[TRK_VA] >= pk && F_core.mix.trk_lvl[TRK_BASS] == 0.0f);
+        if (!k) {
+            float was;
+            core_live(&F_core, TRK_VA, 0, 57, 0);
+            for (b = 0; b < 400u; b++)    /* (2.3 s: the release, then the fall) */
+                core_render(&F_core, l, r, GROOVE_BLOCK);
+            was = F_core.mix.trk_lvl[TRK_VA];
+            CHECK(was > 0.0f && was < pk * 0.1f);
+            core_render(&F_core, l, r, GROOVE_BLOCK);
+            CHECK(F_core.mix.trk_lvl[TRK_VA] <= was * MIX_METER_FALL + 1e-7f && F_core.mix.trk_lvl[TRK_VA] < was);
+            for (b = 0; b < 1200u; b++)
+                core_render(&F_core, l, r, GROOVE_BLOCK);
+            CHECK(F_core.mix.trk_lvl[TRK_VA] == 0.0f);
+        }
     }
 }
 

@@ -29,6 +29,11 @@
 #define TH_VOICE2 0x7BD6FFu
 #define TH_VOICE3 0xB58CFFu
 #define TH_VOICE4 0x4AA5A5u
+#define TH_LEMON 0xFFDE42u           /* the page colours beside the voice colours (0.2.16; docs/DESIGN.md § UI): GLO .. */
+#define TH_TAN 0xB58C52u             /* .. EDIT .. */
+#define TH_SKY 0x94B5DEu             /* .. ARP (each: a rule, a title chip with black text, dots, the knobs' bars) */
+#define TH_ENV_FILL 0x294650u        /* under the edited envelope: voice 2 -> menu by 184/256. Too dark to stand alone
+                                      * (1.8:1 on the menu): the curve is always its edge */
 #define TH_DITHER_DARK 232u          /* the 2 x 2 checker: every other pixel x 232/256 (black at 0.09) */
 #define TH_SHADOW 166u               /* the 4 px hard drop: x 166/256 (black at 0.35) */
 

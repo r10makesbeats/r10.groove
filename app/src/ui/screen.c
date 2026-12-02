@@ -9,11 +9,19 @@
  *   HEAD   y   0..23   dark strip: track + engine + preset, pattern (and the queued one), tempo, play / rec, CPU
  *   MAIN   y  24..143  body bands + a menu box: the page's visual editor, or an overlay (picklist, HOME, punch-in,
  *                      the project picker, the preset name editor)
- *     LIVE             a rectangle of MAIN that moves with the sound (the LFO's dot, the envelopes' stage dots, the
- *                      kit's hits, the voices sounding): pushed alone, at most every GRV_LIVE_MS
+ *     LIVE             what of MAIN moves with the sound (the LFO's dot, the envelopes' stage dots, the kit's hits,
+ *                      the voices sounding): pushed alone, at most every GRV_LIVE_MS (grv_live_push)
  *     TOAST            a message box over the top of MAIN for a moment (a warning in the hot colour)
- *   STEPS  y 144..191  the step grid of the lane on the keys: trigs, locks, conditions, ratchets, the playhead
+ *   STEPS  y 144..191  the step grid of the lane on the keys: trigs (their height the velocity), locks, conditions,
+ *                      ratchets; the playhead in its own lane above them
  *   KNOBS  y 192..239  dark strip: what K1..K4 edit, left to right, with their values and a 12-block LED bar
+ *
+ * Motion (0.2.16, docs/DESIGN.md § UI): what moves by itself is pushed as the few pixels that changed, never as its
+ * strip: the playhead's block (the lane's columns it left and took), a mixer meter (the rows its bar or tick
+ * crossed), the two steps the playhead left and reached, a page's live dot, keys or pads (grv_live_push); a page
+ * change pushes the main box as three 40-row strips, one every GRV_WIPE_MS. Each has a pace and drops what it missed
+ * (the next push draws the newest view): nothing queues. grv_scr.lvl (app.c, by the time the audio leaves the main
+ * loop) halves the paces, then stops the motion.
  *
  * Every drawing call below takes screen coordinates; a region draw sets the canvas to that rectangle (cv_oy for the
  * rows, grv_scr.vx for the columns) and runs the same drawing, clipped. CANDY-32 at 240 x 240: hard colour bands,
@@ -23,7 +31,10 @@
 #include "voice/chain.h"
 #include "seq/live.h"
 
-#define GRV_LIVE_MS 40u               /* the live rectangle's fastest push (25 a second) */
+#define GRV_LIVE_MS 40u               /* the live parts' fastest push (25 a second; halved a motion level) */
+#define GRV_WIPE_MS 40u               /* a page change: the main box's three strips, one every 40 ms */
+#define GRV_ANIM_MS 33u               /* the playhead's lane, the meters: 30 a second (level 1: 15; level 2: the
+                                       * playhead by steps, the meters 7 a second) */
 
 enum { GRV_MK_SOUND, GRV_MK_KIT, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT, GRV_MK_ARP,
        GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME, GRV_MK_COUNT, GRV_MK_SOUNDS };
@@ -32,18 +43,21 @@ typedef struct {                      /* the header strip */
     int16_t track, pattern, queued, bpm, cpu;
     uint8_t playing, rec, warn, lofi; /* lofi: the track plays lowered, 1 22 kHz, 2 11 kHz (a tag after the engine) */
     char engine[8], preset[10];
+    uint8_t pc, rsv;                  /* the page's colour (GRV_CO_*, grv_pc): the rule under the strip */
 } scr_head_t;
 
 typedef struct {                      /* the knob strip */
     char label[4][10], value[4][10];
     uint8_t used[4], locked[4];
     int16_t unit[4];                  /* the value's place in its range, 0..256 (-1: no bar) */
+    uint8_t pc, rsv;                  /* the page's colour: the strip's rule, the bars' lit blocks */
 } scr_knobs_t;
 
 typedef struct {                      /* the step grid */
     int16_t step, sel, page0, len, page, npages;
     uint16_t trigs, locks, held, accent, maybe;   /* maybe: a probability under 100 % or a condition */
-    uint8_t ratch[16];
+    uint8_t ratch[16];                /* low 4 bits: the ratchets; high 4: the trig's height by its velocity, 0..7
+                                       * (4 + 2 x px) */
     char lane[8];                     /* a kit sound's name */
     uint8_t sec, rsv[3];              /* a SIZE 22 kit: 'A' / 'B', the sound's section (0: none) */
 } scr_steps_t;
@@ -95,6 +109,10 @@ typedef struct {                      /* the live part of the main box */
 
 typedef struct { char msg[2][24]; uint8_t warn, rsv[3]; } scr_toast_t;
 
+/* the mixer's meters, the 8 strips shown: the bar's height and the peak tick's, in 2 px (0..22; the tick 0: none,
+ * bit 7: near full scale, the hot colour) */
+typedef struct { uint8_t bar[8], pk[8]; } scr_met_t;
+
 typedef struct {
     scr_head_t head;
     scr_main_t main;
@@ -102,10 +120,22 @@ typedef struct {
     scr_toast_t toast;
     scr_steps_t steps;
     scr_knobs_t knobs;
+    scr_met_t met;
+    int16_t run, rsv;                 /* the playhead's block in its lane: its left edge, px (-1: none) */
 } screen_view_t;
 
 enum { GRV_CO_BLACK, GRV_CO_BEVHI, GRV_CO_BEVLO, GRV_CO_CAP, GRV_CO_TITLE, GRV_CO_GLOW, GRV_CO_TEXT, GRV_CO_MUTED,
-       GRV_CO_DIM, GRV_CO_LAMPON, GRV_CO_LAMPOFF, GRV_CO_V2, GRV_CO_V3, GRV_CO_V4, GRV_CO_HOT, GRV_CO_N };
+       GRV_CO_DIM, GRV_CO_LAMPON, GRV_CO_LAMPOFF, GRV_CO_V2, GRV_CO_V3, GRV_CO_V4, GRV_CO_HOT, GRV_CO_LEMON,
+       GRV_CO_TAN, GRV_CO_SKY, GRV_CO_FILL, GRV_CO_N };
+
+#ifdef PLAT_HOST                      /* the host counts the pixels each kind of push sends (expect px_*, app.c) */
+enum { GRV_PX_HEAD, GRV_PX_MAIN, GRV_PX_LIVE, GRV_PX_MET, GRV_PX_STEPS, GRV_PX_CELL, GRV_PX_RUN, GRV_PX_KNOBS,
+       GRV_PX_N };
+static uint32_t grv_px[GRV_PX_N], grv_px_cat;
+#define GRV_CAT(n) (grv_px_cat = GRV_PX_##n)
+#else
+#define GRV_CAT(n) ((void)0)
+#endif
 
 static struct {
     uint16_t band[TH_BODY_BANDS][2][2];   /* body band colours: [band][dithered][shadowed] */
@@ -113,17 +143,27 @@ static struct {
     uint16_t c[GRV_CO_N];
     screen_view_t shown;
     uint32_t live_at;                      /* the live rectangle's last push (ms) */
+    uint32_t wipe_at, run_at, met_at;      /* .. a wipe's last strip, the playhead's block, the meters */
+    uint32_t pushed;                       /* pixels this draw sent (app.c: a frame late by its own push is not lag) */
+    uint8_t wipe;                          /* a page change under way: the strip to push next (0: none) */
+    uint8_t lvl;                           /* the motion's level (app.c grv_motion): 0 all, 1 half the paces, 2 none */
+    uint8_t settle;                        /* this draw waits for no pace (the host's shots) */
+    uint8_t pc;                            /* the page's colour while its main box is drawn */
     int32_t vx, rx0, ry0, rx1, ry1;        /* the region being drawn, screen coordinates */
 } grv_scr;
 
 #define GC(n) (grv_scr.c[GRV_CO_##n])
+#define GP (grv_scr.c[grv_scr.pc])    /* the page's colour: its title chip, its bank dot, what its knobs are on */
+/* a track's colour (its chip in the header and on the mixer, its fader): the four voice colours in turn */
+static const uint8_t GRV_TRK[4] = {GRV_CO_GLOW, GRV_CO_V2, GRV_CO_V3, GRV_CO_V4};
+#define GT(t) (grv_scr.c[GRV_TRK[(t) & 3u]])
 
 static void screen_init(void)
 {
     static const uint32_t MENU_BANDS[4] = {TH_MENU_TOP, TH_MENU_MID, TH_MENU, TH_MENU};
     static const uint32_t COL[GRV_CO_N] = {TH_EDGE, TH_BEVEL_HI, TH_BEVEL_LO, TH_CAP, TH_TITLE, TH_GLOW, TH_TEXT,
                                            TH_MUTED, TH_DIM, TH_LAMP_ON, TH_LAMP_OFF, TH_VOICE2, TH_VOICE3,
-                                           TH_VOICE4, TH_HOT};
+                                           TH_VOICE4, TH_HOT, TH_LEMON, TH_TAN, TH_SKY, TH_ENV_FILL};
     uint32_t b, d, s;
     for (b = 0; b < TH_BODY_BANDS; b++) {
         uint32_t c = th_mix(TH_BODY_TOP, TH_BODY_BOT, b * 256u / (TH_BODY_BANDS - 1u));
@@ -155,6 +195,10 @@ static void grv_begin(int32_t x, int32_t y, int32_t w, int32_t h)
 
 static void grv_end(void)
 {
+    grv_scr.pushed += (uint32_t)((grv_scr.rx1 - grv_scr.rx0) * (grv_scr.ry1 - grv_scr.ry0));
+#ifdef PLAT_HOST
+    grv_px[grv_px_cat] += (uint32_t)((grv_scr.rx1 - grv_scr.rx0) * (grv_scr.ry1 - grv_scr.ry0));
+#endif
     cv_oy = 0;
     cv_blit((uint32_t)grv_scr.rx0, (uint32_t)grv_scr.ry0);
 }
@@ -289,10 +333,10 @@ static void grv_head(const scr_head_t *h)
     char t[12];
     int32_t x, k;
     grv_menu_fill(0, 0, 240, 22, 3);
-    grv_rect(0, 22, 240, 2, GC(CAP));
-    grv_int(t, h->track + 1, 1);                     /* the track: black on glow (1-12: two digits wider) */
+    grv_rect(0, 22, 240, 2, grv_scr.c[h->pc]);       /* the rule: the page's colour */
+    grv_int(t, h->track + 1, 1);                     /* the track: black on its colour (1-12: two digits wider) */
     k = h->track >= 9 ? 26 : 16;
-    grv_rect(4, 4, k, 16, GC(GLOW));
+    grv_rect(4, 4, k, 16, GT((uint32_t)h->track));
     grv_text_c(4, k, 4, &FONT_B, t, GC(BLACK));
     x = grv_text(8 + k, 6, &FONT_XS, h->engine, GC(TEXT));
     if (h->lofi)                                     /* the lo-fi rate's tag (the engine then by its short name) */
@@ -321,34 +365,60 @@ static void grv_head(const scr_head_t *h)
     for (k = 0; t[k]; k++)
         ;
     t[k++] = '%', t[k] = 0;
-    grv_text(236 - text_w(&FONT_XS, t), 6, &FONT_XS, t, h->warn ? GC(HOT) : GC(TEXT));
+    grv_text(236 - text_w(&FONT_XS, t), 6, &FONT_XS, t, h->warn ? GC(HOT) : GC(MUTED));   /* (quiet until it warns) */
 }
 
 /* ----------------------------------------------------------------- knobs --- */
 static void grv_knobs(const scr_knobs_t *k)
 {
     uint32_t i;
+    uint16_t pc = grv_scr.c[k->pc];
     grv_menu_fill(0, 192, 240, 48, 3);
-    grv_rect(0, 192, 240, 2, GC(CAP));
+    grv_rect(0, 192, 240, 2, pc);
     for (i = 0; i < 4u; i++) {
-        int32_t x = (int32_t)i * 60, b;
-        int big = text_w(&FONT_B, k->value[i]) <= 52;
+        const char *val = k->value[i];
+        char num[10];
+        int32_t x = (int32_t)i * 60, b, n = 0, u, dg = 0;
+        int big = text_w(&FONT_B, val) <= 52;
         uint16_t vc = !k->used[i] ? GC(DIM) : k->locked[i] ? GC(GLOW) : GC(TEXT);
         if (i)
             grv_rect(x, 196, 2, 40, GC(BEVHI));      /* the cells' rule */
         grv_text(x + 6, 197, &FONT_XS, k->label[i], k->used[i] ? GC(MUTED) : GC(DIM));
-        grv_text(x + 6, big ? 211 : 213, big ? &FONT_B : &FONT_XS, k->value[i], vc);
-        if (k->used[i] && k->unit[i] >= 0) {         /* the knob's LED bar: 12 blocks */
+        /* a number with its unit after it ("235ms", "100%"): the number big, the unit small beside it */
+        for (; val[n] && ((val[n] >= '0' && val[n] <= '9') || val[n] == '.' || (!n && (val[n] == '+' || val[n] == '-')));
+             n++)
+            num[n] = val[n], dg |= val[n] >= '0' && val[n] <= '9';
+        num[n] = 0;
+        for (u = n; (val[u] | 0x20) >= 'a' && (val[u] | 0x20) <= 'z'; u++)
+            ;
+        u += val[u] == '%';
+        if (dg && u > n && !val[u] && text_w(&FONT_B, num) + 2 + text_w(&FONT_XS, val + n) <= 52) {
+            b = grv_text(x + 6, 211, &FONT_B, num, vc);
+            grv_text(b + 2, 213, &FONT_XS, val + n, k->used[i] ? GC(MUTED) : GC(DIM));
+        } else {
+            grv_text(x + 6, big ? 211 : 213, big ? &FONT_B : &FONT_XS, val, vc);
+        }
+        if (k->used[i] && k->unit[i] >= 0) {         /* the knob's LED bar: 12 blocks, lit in the page's colour */
             int32_t lit = (k->unit[i] * 12 + 128) / 256;
             lit = lit < 1 ? 1 : lit;
             for (b = 0; b < 12; b++)
-                grv_rect(x + 6 + b * 4, 230, 2, 4, b < lit ? (k->locked[i] ? GC(GLOW) : GC(TEXT)) : GC(CAP));
+                grv_rect(x + 6 + b * 4, 230, 2, 4, b < lit ? pc : GC(CAP));
         }
     }
 }
 
 /* ----------------------------------------------------------------- steps --- */
-static void grv_steps(const scr_steps_t *s)
+/* the playhead: a glow block in its own lane above the steps (x: its left edge; the lane is columns 6..233) */
+static void grv_runner(int32_t x)
+{
+    int32_t a = grv_max(x, 6), b = grv_min(x + 12, 234);
+    grv_rect(a, 158, b - a, 4, GC(GLOW));
+}
+
+/* run: the playhead's block (-1: none). A step is a black well: a trig is a bar as tall as its velocity (white
+ * while it is the step sounding), an accent its top split off, a ratchet black dividers, an empty step its floor
+ * (the beats brighter; outlined in glow when the playhead is on it), a held step framed, p-locks a dot under it */
+static void grv_steps(const scr_steps_t *s, int32_t run)
 {
     char t[8];
     int32_t i, x;
@@ -372,29 +442,42 @@ static void grv_steps(const scr_steps_t *s)
         else
             grv_outline(px, 151, 6, 6, GC(CAP));
     }
+    if (run >= 0) {
+        grv_runner(run);
+        if (run > 218 && s->npages <= 1)              /* leaving on the right, it comes in on the left (one page) */
+            grv_runner(run - 224);
+    }
     for (i = 0; i < 16; i++) {
-        int32_t sx = 8 + i * 14, y = 162;
-        int on = s->trigs >> i & 1u, ph = i == s->step, held = s->held >> i & 1u;
-        uint16_t fill = held ? GC(TEXT) : ph ? GC(GLOW) : s->accent >> i & 1u ? GC(TEXT) : GC(V2);
-        if (s->page0 + i >= s->len)
+        int32_t sx = 8 + i * 14, h = 4 + (s->ratch[i] >> 4) * 2, n = s->ratch[i] & 15, r;
+        int on = s->trigs >> i & 1u, ph = i == s->step, lock = s->locks >> i & 1u;
+        if (s->page0 + i >= s->len || !grv_hit(sx, 164, 12, 22))
             continue;                                 /* past the track's length: nothing there */
-        if (on || held) {
-            grv_rect(sx, y, 12, 16, fill);
-            if (on && (s->maybe >> i & 1u))          /* a probability or a condition: sometimes */
-                grv_checker(sx, y, 12, 16, GC(BLACK));
-            if (on && s->ratch[i] > 1u) {
-                t[0] = (char)('0' + s->ratch[i]), t[1] = 0;
-                grv_text(sx + 3, y + 2, &FONT_XS, t, GC(BLACK));
+        grv_rect(sx, 164, 12, 18, GC(BLACK));
+        if (on) {
+            grv_rect(sx, 182 - h, 12, h, ph ? GC(TEXT) : GC(V2));
+            if (s->accent >> i & 1u) {               /* an accent: the bar's top 2 px in white, split off */
+                grv_rect(sx, 182 - h, 12, 2, GC(TEXT));
+                grv_rect(sx, 184 - h, 12, 2, GC(BLACK));
             }
+            if (s->maybe >> i & 1u)                   /* a probability or a condition: sometimes */
+                grv_checker(sx, 182 - h, 12, h, GC(BLACK));
+            n = grv_min(n, (h + 2) / 4);             /* ratchets: the bar in that many parts (as far as 2 px parts fit) */
+            for (r = 1; r < n; r++)
+                grv_rect(sx, 182 - 2 * ((h * r + n) / (2 * n)), 12, 2, GC(BLACK));
         } else {
-            grv_outline(sx, y, 12, 16, ph ? GC(GLOW) : GC(CAP));
+            grv_rect(sx, 180, 12, 2, i & 3 ? GC(CAP) : GC(MUTED));
+            if (ph)
+                grv_outline(sx, 164, 12, 18, GC(GLOW));
         }
-        if (ph && on)
-            grv_outline(sx, y, 12, 16, GC(GLOW));
-        if (s->locks >> i & 1u)
-            grv_rect(sx, 180, 12, 2, GC(V3));        /* it has p-locks */
-        if (i == s->sel)
-            grv_rect(sx + 2, 183, 8, 2, GC(TEXT));   /* the selected step (EDIT, ARP) */
+        if (s->held >> i & 1u)
+            grv_outline(sx, 164, 12, 18, GC(TEXT));
+        if (lock)
+            grv_rect(sx + 4, 184, 4, 2, GC(V3));     /* it has p-locks */
+        if (i == s->sel) {                            /* the selected step (EDIT, ARP): a bar, around the lock's dot */
+            grv_rect(sx, 184, lock ? 2 : 12, 2, GC(TEXT));
+            if (lock)
+                grv_rect(sx + 10, 184, 2, 2, GC(TEXT));
+        }
     }
 }
 
@@ -414,32 +497,63 @@ static const char *const GRV_ENG3[ENG_COUNT] = {"KIT", "BAS", "VA", "FM2", "STR"
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
 static const char *const GRV_FXP[FXP_COUNT] = FXP_NAMES;
 
+/* the page's colour (docs/DESIGN.md § UI): each page its own, the overlays the text colour (a picklist keeps the
+ * colour of the page it opened on, the punch-ins FX's, the count-in the record lamp's) */
+static uint8_t grv_pc(const scr_main_t *m)
+{
+    static const uint8_t PC[PAGE_COUNT] = {GRV_CO_GLOW, GRV_CO_V2, GRV_CO_V3, GRV_CO_V4, GRV_CO_LEMON, GRV_CO_TAN,
+                                           GRV_CO_SKY};
+    switch (m->kind) {
+    case GRV_MK_HOME: case GRV_MK_SOUNDS: case GRV_MK_PROJECT: case GRV_MK_NAME: return GRV_CO_TEXT;
+    case GRV_MK_PUNCH: return GRV_CO_V4;
+    case GRV_MK_COUNT: return GRV_CO_LAMPON;
+    default: return PC[m->page % PAGE_COUNT];
+    }
+}
+
+/* the page's name, black on a chip of its colour; returns where the row goes on */
+static int32_t grv_chip(const char *title)
+{
+    int32_t w = text_w(&FONT_XS, title) + 8;
+    grv_rect(8, 32, w, 12, GP);
+    grv_text(12, 32, &FONT_XS, title, GC(BLACK));
+    return 8 + w + 6;
+}
+
 /* the box's title row: what the page is, which bank (and the banks as dots) */
 static void grv_title(const char *title, const char *sub, int32_t bank, int32_t nbanks)
 {
-    int32_t x = grv_text(10, 32, &FONT_XS, title, GC(MUTED)), i;
+    int32_t x = grv_chip(title), i;
     if (sub && sub[0])
-        grv_text(x + 6, 32, &FONT_XS, sub, GC(TEXT));
+        grv_text(x, 32, &FONT_XS, sub, GC(TEXT));
     for (i = 0; i < nbanks && nbanks > 1; i++)
-        grv_rect(230 - (nbanks - i) * 6, 36, 4, 4, i == bank ? GC(GLOW) : GC(CAP));
+        grv_rect(230 - (nbanks - i) * 6, 36, 4, 4, i == bank ? GP : GC(CAP));
 }
 
 /* a fixed 3-octave keyboard from lo (a C): sounding notes bright, the chosen notes (mark) in voice 2, glow for the
  * first of them */
+static const int8_t GRV_WI[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};   /* white index of a pitch class */
+
+/* the left edge of key s (0..35) of the keyboard from lo: a white key 8 px wide, a black one 10, 4 px further in */
+static int32_t grv_key_x(uint32_t lo, uint32_t s)
+{
+    uint32_t pc = (lo + s) % 12u;
+    int black = GRV_WI[pc] < 0;
+    return 16 + ((int32_t)(s / 12u) * 7 + (black ? GRV_WI[pc - 1u] : GRV_WI[pc])) * 10 + black * 4;
+}
+
 static void grv_keys(int32_t y, int32_t h, uint32_t lo, const uint32_t on[4], const int16_t *mark, uint32_t nmark)
 {
-    static const int8_t WI[12] = {0, -1, 1, -1, 2, 3, -1, 4, -1, 5, -1, 6};   /* white index of a pitch class */
     uint32_t pass, s, k;
     int32_t bh = (h * 3 / 5) & ~1;
     for (pass = 0; pass < 2u; pass++)                 /* the white keys, then the black ones over them */
         for (s = 0; s < 36u; s++) {
-            uint32_t note = lo + s, pc = note % 12u;
-            int32_t w = (int32_t)(s / 12u) * 7, x;
+            uint32_t note = lo + s;
+            int32_t x = grv_key_x(lo, s);
             uint16_t c;
-            int black = WI[pc] < 0;
+            int black = GRV_WI[note % 12u] < 0;
             if ((uint32_t)black != pass)
                 continue;
-            w += black ? WI[pc - 1u] : WI[pc];
             c = black ? GC(BLACK) : GC(CAP);
             for (k = 0; k < nmark; k++)
                 if (mark[k] == (int16_t)note)
@@ -447,11 +561,9 @@ static void grv_keys(int32_t y, int32_t h, uint32_t lo, const uint32_t on[4], co
             if (on && (on[note >> 5 & 3u] >> (note & 31u) & 1u))
                 c = GC(TEXT);
             if (black) {
-                x = 16 + w * 10 + 4;
                 grv_rect(x, y, 10, bh + 2, GC(BLACK));
                 grv_rect(x + 2, y, 6, bh, c == GC(BLACK) ? GC(BEVHI) : c);
             } else {
-                x = 16 + w * 10;
                 grv_rect(x, y, 8, h, c);
             }
         }
@@ -462,14 +574,14 @@ static void grv_page_sound(const scr_main_t *m, const scr_live_t *l)
     int32_t x, b, k;
     char t[4];
     grv_title("SOUND", "", m->bank, m->nbanks);
-    x = grv_text(10, 44, &FONT_M, m->u.snd.eng, GC(GLOW));
+    x = grv_text(10, 44, &FONT_M, m->u.snd.eng, GP);
     if (m->u.snd.preset[0])
         grv_text(x + 10, 50, &FONT_B, m->u.snd.preset, GC(TEXT));
     for (b = 0; b < 5; b++) {                         /* the banks' map: the one on the knobs in text (5: TUNE) */
         int32_t y = 66 + b * 10;
         int cur = b == m->bank;
         grv_int(t, b + 1, 1);
-        grv_text(10, y, &FONT_XS, t, cur ? GC(GLOW) : GC(DIM));
+        grv_text(10, y, &FONT_XS, t, cur ? GP : GC(DIM));
         for (k = 0; k < 4; k++)
             if (m->u.snd.names[b][k][0])
                 grv_text(24 + k * 52, y, &FONT_XS, m->u.snd.names[b][k], cur ? GC(TEXT) : GC(DIM));
@@ -487,36 +599,55 @@ static void grv_page_kit(const scr_main_t *m, const scr_live_t *l)
               m->nbanks);
     for (s = 0; s < 11; s++) {
         int32_t x = GRV_PAD_X[s];
-        int sel = s == m->u.kit.sel, hit = l->hits >> s & 1u;
+        int sel = s == m->u.kit.sel, hit = l->hits >> s & 1u, lit = hit || sel;
         grv_int(t, n0 + s + 1, 1);
-        if (hit || sel) {
-            grv_rect(x, 48, 16, 26, hit ? GC(TEXT) : GC(GLOW));
+        if (lit) {                                    /* sounding: white; the one on the knobs: the page's colour */
+            grv_rect(x, 48, 16, 26, hit ? GC(TEXT) : GP);
             if (hit && sel)
-                grv_outline(x, 48, 16, 26, GC(GLOW));
-            grv_text_c(x, 16, 55, &FONT_XS, t, GC(BLACK));
-        } else {
-            grv_outline(x, 48, 16, 26, m->u.kit.trigs >> s & 1u ? GC(V2) : GC(CAP));
-            grv_text_c(x, 16, 55, &FONT_XS, t, GC(TEXT));
+                grv_outline(x, 48, 16, 26, GP);
+        } else {                                      /* at rest: a small key, lit from the top left (an edge all
+                                                       * round: its face alone is too dark on the box) */
+            grv_rect(x, 48, 16, 26, GC(CAP));
+            grv_rect(x, 48, 14, 24, GC(MUTED));
+            grv_rect(x + 2, 50, 12, 22, GC(BEVHI));
         }
+        grv_text_c(x, 16, 52, &FONT_XS, t, lit ? GC(BLACK) : GC(TEXT));
+        if (m->u.kit.trigs >> s & 1u)                 /* it has trigs on this page */
+            grv_rect(x + 4, 66, 8, 2, lit ? GC(BLACK) : GC(V2));
     }
-    for (s = 0; s < 11; s++) {                        /* the sounds' names */
+    for (s = 0; s < 11 && grv_hit(8, 82, 224, 42); s++) {   /* the sounds' names (the numbers right-aligned: they
+                                                              * line up) */
         int32_t x = 10 + (s & 3) * 56, y = 82 + (s >> 2) * 14;
         grv_int(t, n0 + s + 1, 1);
-        x = grv_text(x, y, &FONT_XS, t, GC(MUTED));
-        grv_text(x + 6, y, &FONT_XS, m->u.kit.names[s], s == m->u.kit.sel ? GC(GLOW) : GC(TEXT));
+        grv_text(x + 12 - text_w(&FONT_XS, t), y, &FONT_XS, t, GC(MUTED));
+        grv_text(x + 18, y, &FONT_XS, m->u.kit.names[s], s == m->u.kit.sel ? GP : GC(TEXT));
     }
 }
 
 static float grv_bend(float x, float k) { return x / (x + k * (1.0f - x) + 1e-9f); }
+
+/* an envelope graph's live dot (grv_env_graph's x, y, h): its 6 x 6 px corner into p; 0: no note sounding */
+static int grv_env_dot(int32_t x, int32_t y, int32_t h, const int16_t *e, uint32_t stage, uint32_t t8, uint32_t lvl8,
+                       int32_t *p)
+{
+    int32_t wa = 2 + (e[0] * 26 / 127) * 2, wd = 2 + (e[1] * 26 / 127) * 2, ws = 28, wr = 2 + (e[3] * 26 / 127) * 2;
+    float tt = (float)t8 * (1.0f / 255.0f);
+    int32_t dx = stage == ENV_ATTACK ? (int32_t)(tt * (float)wa)
+               : stage == ENV_DECAY ? wa + (int32_t)(tt * (float)wd)
+               : stage == ENV_SUSTAIN ? wa + wd + ws / 2 : wa + wd + ws + (int32_t)(tt * (float)wr);
+    p[0] = (x + 2 + dx - 3) & ~1;
+    p[1] = (y + h - 4 - (int32_t)lvl8 * (h - 8) / 255 - 3) & ~1;
+    return stage != ENV_IDLE;
+}
 
 /* an envelope on a steady time axis: each of A, D, R gets 2..54 px by its raw value, S a fixed 28 */
 static void grv_env_graph(int32_t x, int32_t y, int32_t w, int32_t h, const int16_t *e, int on, uint32_t stage,
                           uint32_t t8, uint32_t lvl8, const char *label)
 {
     int32_t wa = 2 + (e[0] * 26 / 127) * 2, wd = 2 + (e[1] * 26 / 127) * 2, ws = 28, wr = 2 + (e[3] * 26 / 127) * 2;
-    int32_t x0 = x + 2, top = y + 4, span = h - 8, bot = top + span, i, py = bot;
+    int32_t x0 = x + 2, top = y + 4, span = h - 8, bot = top + span, i, py = bot, dot[2];
     float s = (float)e[2] * 0.01f, ka = fm_exp2f((float)e[4] * 0.05f), kd = fm_exp2f((float)e[5] * 0.05f);
-    uint16_t c = on ? GC(GLOW) : GC(DIM);
+    uint16_t c = on ? GP : GC(DIM);
     grv_rect(x, bot + 2, w, 2, GC(CAP));
     grv_text(x + w - text_w(&FONT_XS, label) - 2, y, &FONT_XS, label, on ? GC(MUTED) : GC(DIM));
     for (i = 0; i <= wa + wd + ws + wr; i += 2) {
@@ -535,6 +666,8 @@ static void grv_env_graph(int32_t x, int32_t y, int32_t w, int32_t h, const int1
             v = s * grv_bend(1.0f - u, kd);
         }
         yy = bot - (int32_t)(v * (float)span + 0.5f);
+        if (on)                                        /* the one on the knobs: filled under its curve */
+            grv_rect(x0 + i, yy & ~1, 2, bot + 2 - (yy & ~1), GC(FILL));
         grv_vrun(x0 + i, i ? py : yy, yy, c);
         py = yy;
     }
@@ -545,14 +678,8 @@ static void grv_env_graph(int32_t x, int32_t y, int32_t w, int32_t h, const int1
         grv_rect(x0 + wa + wd + ws - 1 & ~1, sy - 1, 4, 4, GC(TEXT));
         grv_rect(x0 + wa + wd + ws + wr - 1 & ~1, bot - 1, 4, 4, GC(TEXT));
     }
-    if (stage != ENV_IDLE) {                           /* the last note: where its envelope is now */
-        float tt = (float)t8 * (1.0f / 255.0f);
-        int32_t dx = stage == ENV_ATTACK ? (int32_t)(tt * (float)wa)
-                   : stage == ENV_DECAY ? wa + (int32_t)(tt * (float)wd)
-                   : stage == ENV_SUSTAIN ? wa + wd + ws / 2 : wa + wd + ws + (int32_t)(tt * (float)wr);
-        int32_t dy = bot - (int32_t)lvl8 * span / 255;
-        grv_rect((x0 + dx - 3) & ~1, (dy - 3) & ~1, 6, 6, GC(V2));
-    }
+    if (grv_env_dot(x, y, h, e, stage, t8, lvl8, &dot[0]))   /* the last note: where its envelope is now */
+        grv_rect(dot[0], dot[1], 6, 6, GC(GLOW));          /* (what moves with the sound: glow) */
 }
 
 /* the filter's response on a steady axis: 20 Hz .. 18 kHz (log), -36 .. +24 dB */
@@ -576,7 +703,7 @@ static void grv_filter_graph(const scr_main_t *m)
         int32_t yy;
         db = db > 24.0f ? 24.0f : db < -36.0f ? -36.0f : db;
         yy = gy + (int32_t)((24.0f - db) / 60.0f * (float)(gh - 2));
-        grv_vrun(gx + i, i ? py : yy, yy, GC(GLOW));
+        grv_vrun(gx + i, i ? py : yy, yy, GP);
         py = yy;
     }
     dbc = dbc > 24.0f ? 24.0f : dbc < -36.0f ? -36.0f : dbc;
@@ -604,6 +731,13 @@ static void grv_page_env(const scr_main_t *m, const scr_live_t *l)
     grv_env_graph(10, 88, 220, 42, m->u.env.ae, m->bank >= 4u, l->stage[1], l->t[1], l->lvl[1], "AMP");
 }
 
+/* the LFO graph's live dot: its 6 x 6 px corner (the phase along, the output at DEPTH up) */
+static void grv_lfo_dot(const scr_main_t *m, const scr_live_t *l, int32_t *p)
+{
+    p[0] = (12 + (int32_t)l->ph * 216 / 255 - 3) & ~1;
+    p[1] = (95 - (int32_t)((float)l->out * (1.0f / 127.0f) * (float)m->u.lfo.depth * 0.01f * 32.0f) - 3) & ~1;
+}
+
 static void grv_page_lfo(const scr_main_t *m, const scr_live_t *l)
 {
     const int32_t gx = 12, gy = 60, gw = 216, gh = 70, cy = gy + gh / 2, amp = 32;
@@ -611,25 +745,26 @@ static void grv_page_lfo(const scr_main_t *m, const scr_live_t *l)
     int32_t i, py = cy, pr = cy, x;
     grv_title("LFO", GRV_BANKS[PAGE_LFO][m->bank % 6u], m->bank, m->nbanks);
     x = grv_text(10, 46, &FONT_XS, "TO", GC(MUTED));
-    grv_text(x + 6, 46, &FONT_XS, m->u.lfo.dest, m->u.lfo.dest[0] == '-' ? GC(DIM) : GC(GLOW));
+    grv_text(x + 6, 46, &FONT_XS, m->u.lfo.dest, m->u.lfo.dest[0] == '-' ? GC(DIM) : GP);
     grv_rect(gx, cy - 1 & ~1, gw, 2, GC(BEVHI));
     if (m->u.lfo.random) {                             /* a random shape: what it really put out, a cycle long */
         for (i = 0; i < 54; i++) {
             int32_t yy = cy - (int32_t)((float)l->scope[i] * (1.0f / 127.0f) * dep * (float)amp);
-            grv_rect(gx + i * 4, yy & ~1, 4, 2, GC(GLOW));
+            grv_rect(gx + i * 4, yy & ~1, 4, 2, GP);
         }
     } else {
         for (i = 0; i <= gw; i += 2) {
             float v = lfo_shape(m->u.lfo.shape, (float)i / (float)gw, 0.0f, 0.0f);
             int32_t yr = cy - (int32_t)(v * (float)amp), yy = cy - (int32_t)(v * dep * (float)amp);
             grv_vrun(gx + i, i ? pr : yr, yr, GC(DIM));     /* the shape at full depth, dimmed */
-            grv_vrun(gx + i, i ? py : yy, yy, GC(GLOW));
+            grv_vrun(gx + i, i ? py : yy, yy, GP);
             py = yy, pr = yr;
         }
     }
     {
-        int32_t dx = gx + (int32_t)l->ph * gw / 255, dy = cy - (int32_t)((float)l->out * (1.0f / 127.0f) * dep * (float)amp);
-        grv_rect((dx - 3) & ~1, (dy - 3) & ~1, 6, 6, GC(V2));
+        int32_t d[2];
+        grv_lfo_dot(m, l, d);
+        grv_rect(d[0], d[1], 6, 6, GC(GLOW));
     }
 }
 
@@ -637,10 +772,10 @@ static void grv_page_lfo(const scr_main_t *m, const scr_live_t *l)
 static void grv_node(int32_t x, int32_t y, int32_t w, int32_t h, const char *label, const char *value, int on)
 {
     int32_t tx;
-    grv_outline(x, y, w, h, on ? GC(GLOW) : GC(CAP));
+    grv_outline(x, y, w, h, on ? GP : GC(CAP));
     tx = grv_text(x + 6, y + (h - 12) / 2, &FONT_XS, label, on ? GC(TEXT) : GC(MUTED));
     if (value)
-        grv_text(tx + 6, y + (h - 12) / 2, &FONT_XS, value, on ? GC(GLOW) : GC(TEXT));
+        grv_text(tx + 6, y + (h - 12) / 2, &FONT_XS, value, on ? GP : GC(TEXT));
 }
 
 static void grv_arrow(int32_t x, int32_t y, int32_t w)
@@ -662,7 +797,7 @@ static void grv_page_fx(const scr_main_t *m)
     for (i = 0; i < 2; i++) {                          /* the sends: their level as a bar */
         int32_t x = 8 + i * 112, w = 104;
         int on = b == 4u || b == 5u + (uint32_t)i * 2u || b == 6u + (uint32_t)i * 2u;
-        grv_outline(x, 78, w, 26, on ? GC(GLOW) : GC(CAP));
+        grv_outline(x, 78, w, 26, on ? GP : GC(CAP));
         grv_text(x + 6, 80, &FONT_XS, i ? "B REVERB" : "A DELAY", on ? GC(TEXT) : GC(MUTED));
         grv_rect(x + 6, 94, w - 12, 4, GC(BEVHI));
         grv_rect(x + 6, 94, ((w - 12) * m->u.fx.snd[i] / 127) & ~1, 4, GC(V2));
@@ -696,7 +831,18 @@ static void grv_kv(int32_t x, int32_t y, const char *k, const char *v, uint16_t 
     grv_text(x + 8, y, &FONT_XS, v, vc);
 }
 
-static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
+/* a mixer meter: the level now as a glow bar in a black column, -48 .. 0 dB over 44 px; the peak as a tick that
+ * holds (hot near full scale) */
+static void grv_meter(int32_t x, uint32_t bar, uint32_t pk)
+{
+    int32_t b = (int32_t)bar * 2, p = (int32_t)(pk & 127u) * 2;
+    grv_rect(x, 74, 6, 44, GC(BLACK));
+    grv_rect(x, 118 - b, 6, b, GC(GLOW));
+    if (p)
+        grv_rect(x, 118 - p, 6, 2, pk & 128u ? GC(HOT) : GC(TEXT));
+}
+
+static void grv_page_glo(const scr_main_t *m, const scr_met_t *met)
 {
     uint32_t b = m->bank;
     char t[4];
@@ -705,23 +851,25 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
     grv_title("GLO", GRV_BANKS[PAGE_GLO][b % NAV_GLO_BANKS], (int32_t)b, m->nbanks);
     if (NAV_GLO_MIXER(b)) {                           /* the mixer: 8 strips of the 12, the selected track's 8 */
         for (i = f0; i < f0 + 8; i++) {
-            int32_t sx = 8 + (i - f0) * 28, h = (m->u.glo.vol[i] * 40 / 127) & ~1, px;
+            int32_t sx = 8 + (i - f0) * 28, h = (m->u.glo.vol[i] * 40 / 127) & ~1, px, cw = i >= 9 ? 14 : 12;
             int sel = i == m->u.glo.sel, solo = m->u.glo.solo >> i & 1u;
             int out = (m->u.glo.mute >> i & 1u) || (m->u.glo.solo && !solo);
             grv_int(t, i + 1, 1);
-            if (solo) {
-                grv_rect(sx, 46, i >= 9 ? 12 : 10, 12, GC(LAMPON));
-                grv_text(sx + 2, 46, &FONT_XS, t, GC(BLACK));
-            } else {
-                grv_text(sx + 2, 46, &FONT_XS, t, sel ? GC(GLOW) : out ? GC(DIM) : GC(TEXT));
-            }
-            grv_rect(sx + 12, 46, 10, 10, GC(BLACK));   /* sounding now */
-            grv_rect(sx + 14, 48, 6, 6, l->hits >> i & 1u ? GC(LAMPON) : GC(LAMPOFF));
-            grv_text(sx + 2, 60, &FONT_XS, GRV_ENG3[m->u.glo.eng[i] % ENG_COUNT], out ? GC(DIM) : GC(MUTED));
-            grv_outline(sx + 4, 74, 16, 44, sel ? GC(GLOW) : GC(CAP));
-            grv_rect(sx + 6, 116 - h, 12, h, out ? GC(DIM) : sel ? GC(GLOW) : GC(V2));
+            if (solo || !out)                         /* its chip: the track's colour, a solo the lamp's .. */
+                grv_rect(sx + 2, 46, cw, 12, solo ? GC(LAMPON) : GT((uint32_t)i));
+            else                                      /* .. hollow while it is out (muted, or another's solo) */
+                grv_outline(sx + 2, 46, cw, 12, GC(CAP));
+            grv_text_c(sx + 2, cw, 46, &FONT_XS, t, solo || !out ? GC(BLACK) : GC(DIM));
+            grv_text(sx + 2, 60, &FONT_XS, GRV_ENG3[m->u.glo.eng[i] % ENG_COUNT],
+                     sel ? GC(TEXT) : out ? GC(DIM) : GC(MUTED));
+            grv_rect(sx + 2, 74, 14, 44, GC(BLACK));  /* the fader in a well (the selected track's framed in text) */
+            grv_outline(sx + 2, 74, 14, 44, sel ? GC(TEXT) : GC(CAP));
+            grv_rect(sx + 4, 116 - h, 10, h, out ? GC(DIM) : GT((uint32_t)i));
+            if (m->u.glo.rate[i] < 3u)                /* its level beside it (a MIDI track has none) */
+                grv_meter(sx + 18, met->bar[i - f0], met->pk[i - f0]);
             px = sx + 2 + (m->u.glo.pan[i] * 16 / 256 & ~1);
-            grv_rect(sx + 2, 124, 20, 2, GC(BEVHI));
+            grv_rect(sx + 2, 124, 8, 2, GC(CAP));     /* pan: the rail's gap is the centre */
+            grv_rect(sx + 14, 124, 8, 2, GC(CAP));
             grv_rect(px, 122, 4, 6, GC(TEXT));
         }
     } else if (b == NAV_GLO_LOFI) {                   /* LO-FI: each track's rate as three cells, GRIT in voice 3 */
@@ -731,12 +879,12 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
             uint32_t rt = m->u.glo.rate[i];
             int sel = i == m->u.glo.sel, midi = rt >= 3u, grit = (m->u.glo.grit >> i & 1u) != 0u;
             grv_int(t, i + 1, 1);
-            grv_text(sx + 2, 46, &FONT_XS, t, sel ? GC(GLOW) : midi ? GC(DIM) : GC(TEXT));
+            grv_text(sx + 2, 46, &FONT_XS, t, sel ? GP : midi ? GC(DIM) : GC(TEXT));
             grv_text(sx + 2, 58, &FONT_XS, GRV_ENG3[m->u.glo.eng[i] % ENG_COUNT], midi ? GC(DIM) : GC(MUTED));
             for (r = 0; r < 3; r++) {
                 int32_t y = 72 + r * 16;
                 if (!midi && (uint32_t)r == rt) {
-                    grv_rect(sx + 2, y, 22, 14, grit ? GC(V3) : sel ? GC(GLOW) : GC(V2));
+                    grv_rect(sx + 2, y, 22, 14, grit ? GC(V3) : sel ? GP : GC(V2));
                     grv_text_c(sx + 2, 22, y + 2, &FONT_XS, RN[r], GC(BLACK));
                 } else {
                     grv_outline(sx + 2, y, 22, 14, GC(CAP));
@@ -754,7 +902,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
             uint32_t n = WN[i];
             int in = m->u.glo.scale >> n & 1u, root = n == m->u.glo.root;
             if (in) {
-                grv_rect(x, 48, 28, 80, root ? GC(GLOW) : GC(V2));
+                grv_rect(x, 48, 28, 80, root ? GP : GC(V2));
                 grv_text_c(x, 28, 114, &FONT_XS, NM[i], GC(BLACK));
             } else {
                 grv_outline(x, 48, 28, 80, GC(CAP));
@@ -767,7 +915,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
             int in = m->u.glo.scale >> n & 1u, root = n == m->u.glo.root;
             grv_rect(x - 2, 46, 22, 46, GC(BLACK));
             if (in)
-                grv_rect(x, 48, 18, 42, root ? GC(GLOW) : GC(V2));
+                grv_rect(x, 48, 18, 42, root ? GP : GC(V2));
             else
                 grv_outline(x, 48, 18, 42, GC(CAP));
         }
@@ -778,7 +926,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         for (i = 0; i < 16; i++) {
             int32_t x = 8 + i * 14;
             if (g && i % (int32_t)g == 0)
-                grv_rect(x, 46, 12, 20, GC(GLOW));
+                grv_rect(x, 46, 12, 20, GP);
             else
                 grv_outline(x, 46, 12, 20, GC(CAP));
         }
@@ -794,7 +942,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         for (i = 0; i < 4; i++) {
             int32_t x = 12 + i * 56, h = i ? 20 : 28;
             if (on)
-                grv_rect(x, 74 - h, 40, h, i ? GC(V2) : GC(GLOW));
+                grv_rect(x, 74 - h, 40, h, i ? GC(V2) : GP);
             else
                 grv_outline(x, 74 - h, 40, h, GC(CAP));
         }
@@ -811,7 +959,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         for (i = 0; i < 3; i++) {
             int32_t x = 12 + i * 74;
             if ((uint32_t)i == m->u.glo.mtm % 3u) {
-                grv_rect(x, 46, 68, 18, GC(GLOW));
+                grv_rect(x, 46, 68, 18, GP);
                 grv_text_c(x, 68, 50, &FONT_XS, TN[i], GC(BLACK));
             } else {
                 grv_outline(x, 46, 68, 18, GC(CAP));
@@ -826,7 +974,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
         grv_outline(12, 86, 216, 44, GC(CAP));        /* a key's touch (left to right) -> the velocity played */
         for (i = 0; i <= 208; i += 2) {
             int32_t yy = 126 - ((fixed ? lv : 1 + i * 126 / 208) * 36 / 127 & ~1);
-            grv_vrun(16 + i, i ? py : yy, yy, fixed ? GC(GLOW) : GC(V2));
+            grv_vrun(16 + i, i ? py : yy, yy, fixed ? GP : GC(V2));
             py = yy;
         }
     } else {                                          /* the master chain (its banks from NAV_GLO_MASTER0) */
@@ -849,7 +997,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
                 float hi = o > 8.0f ? 1.0f : o < 6.0f ? 0.0f : (o - 6.0f) * 0.5f, dm = o - mf, md = 1.0f - dm * dm * 0.5f;
                 float db = (float)m->u.glo.eq[0] * lo + (float)m->u.glo.eq[2] * hi + (float)m->u.glo.eq[1] * (md > 0.0f ? md : 0.0f);
                 int32_t yy = 116 - (int32_t)(db * 1.0f);
-                grv_vrun(12 + i, i ? py : yy, yy, GC(GLOW));
+                grv_vrun(12 + i, i ? py : yy, yy, GP);
                 py = yy;
             }
         } else if (b == 9u || b == 10u) {             /* COMP: in -> out, -48 .. 0 dB; the ceiling in hot */
@@ -860,7 +1008,7 @@ static void grv_page_glo(const scr_main_t *m, const scr_live_t *l)
                 float in = -48.0f + (float)i * (48.0f / 216.0f), th = (float)m->u.glo.thresh;
                 float o = in > th ? th + (in - th) / (float)(m->u.glo.ratio > 0 ? m->u.glo.ratio : 1) : in;
                 int32_t yy = 104 + (int32_t)(-o * 26.0f / 48.0f);
-                grv_vrun(12 + i, i ? py : yy, yy, GC(GLOW));
+                grv_vrun(12 + i, i ? py : yy, yy, GP);
                 py = yy;
             }
             cy = (104 + (-(int32_t)m->u.glo.ceil) * 26 / 48) & ~1;
@@ -875,7 +1023,7 @@ static void grv_page_edit(const scr_main_t *m)
     int32_t k, n = m->u.edit.ratch ? m->u.edit.ratch : 1, x0 = 36 + m->u.edit.micro * 2;
     grv_title("EDIT", "STEP", m->bank, m->nbanks);
     grv_int(t, m->u.edit.step + 1, 2);
-    grv_text(10, 44, &FONT_M, t, GC(GLOW));
+    grv_text(10, 44, &FONT_M, t, GP);
     if (!m->u.edit.trig)
         grv_text(44, 52, &FONT_XS, "NO TRIG", GC(DIM));
     grv_rect(12, 128, 216, 2, GC(CAP));               /* a steady axis: a step is 48 px */
@@ -978,7 +1126,7 @@ static void grv_page_pick(const nav_pick_t *p)
         if (p->group[i][0])
             grv_text(12, y, &FONT_XS, p->group[i], GC(MUTED));
         if (i == p->sel) {
-            grv_rect(100, y - 2, 130, 14, GC(GLOW));
+            grv_rect(100, y - 2, 130, 14, GP);
             grv_text(106, y, &FONT_XS, p->item[i], GC(BLACK));
         } else {
             grv_text(106, y, &FONT_XS, p->item[i], GC(TEXT));
@@ -1125,7 +1273,7 @@ static void grv_page_count(const scr_main_t *m)
     for (r = 0; r < 5; r++)
         for (c = 0; c < 3; c++)
             if (bits >> (r * 3 + c) & 1u)
-                grv_rect(102 + c * 12, 44 + r * 12, 12, 12, GC(GLOW));
+                grv_rect(102 + c * 12, 44 + r * 12, 12, 12, GP);
     for (k = 0; k < m->u.count.beats && k < 8u; k++) {   /* the beats: the ones left lit, a bar's first taller */
         int32_t x = 120 - (int32_t)m->u.count.beats * 8 + (int32_t)k * 16;
         int32_t h = (m->u.count.beats - k) % 4u == 0u ? 12 : 8;
@@ -1147,8 +1295,8 @@ static void grv_page_lane(const scr_main_t *m)
 {
     char t[4];
     int32_t i, x;
-    x = grv_text(10, 32, &FONT_XS, "STEP FX", GC(MUTED));
-    grv_text(x + 6, 32, &FONT_XS, GRV_FXP_LONG[m->u.punch.cur % FXP_COUNT], GC(GLOW));
+    x = grv_chip("STEP FX");
+    grv_text(x, 32, &FONT_XS, GRV_FXP_LONG[m->u.punch.cur % FXP_COUNT], GP);
     if (m->u.punch.latched) {
         grv_rect(146, 31, 48, 14, GC(GLOW));
         grv_text_c(146, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
@@ -1185,10 +1333,10 @@ static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
         grv_page_lane(m);
         return;
     }
-    x = grv_text(10, 32, &FONT_XS, "PUNCH-IN", GC(MUTED));
-    x = grv_text(x + 6, 32, &FONT_XS, m->u.punch.page ? "2" : "1", GC(TEXT));
-    x = grv_text(x + 6, 32, &FONT_XS, "TO", GC(MUTED));
-    grv_text(x + 6, 32, &FONT_XS, m->u.punch.target, GC(GLOW));
+    x = grv_chip("PUNCH-IN");         /* (4 px gaps after the chip: the target ends where it did) */
+    x = grv_text(x - 2, 32, &FONT_XS, m->u.punch.page ? "2" : "1", GC(TEXT));
+    x = grv_text(x + 4, 32, &FONT_XS, "TO", GC(MUTED));
+    grv_text(x + 4, 32, &FONT_XS, m->u.punch.target, GP);
     if (m->u.punch.latched) {         /* the layer stays open with FX up (a tap of FX closes it) */
         grv_rect(146, 31, 48, 14, GC(GLOW));
         grv_text_c(146, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
@@ -1278,7 +1426,7 @@ static void grv_page_name(const scr_main_t *m)
     }
 }
 
-/* the live rectangle of each kind (w 0: none) */
+/* the live rectangle of each kind (w 0: none): what grv_live_push pushes when it has no finer way */
 static void grv_live_rect(const scr_main_t *m, int32_t *r)
 {
     r[0] = 8, r[2] = 224, r[1] = r[3] = 0;
@@ -1288,7 +1436,6 @@ static void grv_live_rect(const scr_main_t *m, int32_t *r)
     case GRV_MK_KIT: r[1] = 46, r[3] = 30; break;
     case GRV_MK_ENV: r[1] = 44, r[3] = m->bank >= 2u ? 88 : 0; break;
     case GRV_MK_LFO: r[1] = 58, r[3] = 74; break;
-    case GRV_MK_GLO: r[1] = 46, r[3] = m->bank < 3u ? 10 : 0; break;
     case GRV_MK_HOME: case GRV_MK_SOUNDS: r[1] = 94, r[3] = 4; break;
     case GRV_MK_PUNCH: r[1] = 46, r[3] = 86; break;
     default: r[2] = 0; break;
@@ -1330,6 +1477,7 @@ static void grv_main(const screen_view_t *v)
 {
     const scr_main_t *m = &v->main;
     const scr_live_t *l = &v->live;
+    grv_scr.pc = grv_pc(m);
     grv_body(0, 24, 240, 120, 0);
     grv_box(4, 28, 232, 106);
     switch (m->kind) {
@@ -1338,7 +1486,7 @@ static void grv_main(const screen_view_t *v)
     case GRV_MK_ENV: grv_page_env(m, l); break;
     case GRV_MK_LFO: grv_page_lfo(m, l); break;
     case GRV_MK_FX: grv_page_fx(m); break;
-    case GRV_MK_GLO: grv_page_glo(m, l); break;
+    case GRV_MK_GLO: grv_page_glo(m, &v->met); break;
     case GRV_MK_EDIT: grv_page_edit(m); break;
     case GRV_MK_ARP: grv_page_arp(m, l); break;
     case GRV_MK_PICK: grv_page_pick(&m->u.pick); break;
@@ -1362,46 +1510,240 @@ static void grv_region(const screen_view_t *v, int32_t x, int32_t y, int32_t w, 
     if (grv_hit(0, 24, 240, 120))
         grv_main(v);
     if (grv_hit(0, 144, 240, 48))
-        grv_steps(&v->steps);
+        grv_steps(&v->steps, v->run);
     if (grv_hit(0, 192, 240, 48))
         grv_knobs(&v->knobs);
     grv_end();
 }
 
-/* draw what changed (force: everything); now: ms, for the live rectangle's pace */
+/* a live dot moved from a to b (6 x 6 px corners; 0: none): what it left and took, one push when they are close */
+static void grv_dot_move(const screen_view_t *v, const int32_t *a, const int32_t *b)
+{
+    if (a && b && a[0] - b[0] <= 10 && b[0] - a[0] <= 10 && a[1] - b[1] <= 10 && b[1] - a[1] <= 10) {
+        int32_t x = grv_min(a[0], b[0]), y = grv_min(a[1], b[1]);
+        if (a[0] != b[0] || a[1] != b[1])
+            grv_region(v, x, y, grv_max(a[0], b[0]) + 6 - x, grv_max(a[1], b[1]) + 6 - y);
+        return;
+    }
+    if (a)
+        grv_region(v, a[0], a[1], 6, 6);
+    if (b)
+        grv_region(v, b[0], b[1], 6, 6);
+}
+
+/* the keys of a keyboard (grv_keys) whose sounding turned, each pushed alone */
+static void grv_keys_move(const screen_view_t *v, int32_t y, int32_t h, uint32_t lo, const uint32_t *a,
+                          const uint32_t *b)
+{
+    uint32_t s;
+    for (s = 0; s < 36u; s++) {
+        uint32_t n = lo + s;
+        if ((a[n >> 5 & 3u] ^ b[n >> 5 & 3u]) >> (n & 31u) & 1u)
+            grv_region(v, grv_key_x(lo, s), y, 10, h);
+    }
+}
+
+/* What moved with the sound since the view shown (s; the same page and values: only scr_live_t differs), as the
+ * pixels that changed and no more (0.2.16; until then each page pushed its whole live rectangle, up to 224 x 88 px
+ * 25 times a second: half a second of SPI a second on the envelopes). Pages without a case push their rectangle. */
+static void grv_live_push(const screen_view_t *v, const screen_view_t *s)
+{
+    const scr_main_t *m = &v->main;
+    const scr_live_t *a = &s->live, *b = &v->live;
+    int32_t r[4], p[2], q[2], k;
+    switch (m->kind) {
+    case GRV_MK_SOUND:                /* the keys */
+        grv_keys_move(v, 118, 12, m->u.snd.lo, a->notes, b->notes);
+        return;
+    case GRV_MK_KIT:                  /* the pads whose sound began or ended */
+        for (k = 0; k < 11; k++)
+            if ((a->hits ^ b->hits) >> k & 1u)
+                grv_region(v, GRV_PAD_X[k], 48, 16, 26);
+        return;
+    case GRV_MK_ENV:                  /* the two envelopes' stage dots */
+        for (k = 0; k < 2 && m->bank >= 2u; k++) {
+            const int16_t *e = k ? m->u.env.ae : m->u.env.fe;
+            int o = grv_env_dot(10, 44 + k * 44, 42, e, a->stage[k], a->t[k], a->lvl[k], p);
+            int n = grv_env_dot(10, 44 + k * 44, 42, e, b->stage[k], b->t[k], b->lvl[k], q);
+            grv_dot_move(v, o ? p : 0, n ? q : 0);
+        }
+        return;
+    case GRV_MK_LFO:                  /* a random shape's columns written since, the dot */
+        for (k = 0; k < 54 && m->u.lfo.random; k++)
+            if (a->scope[k] != b->scope[k])
+                grv_region(v, 12 + k * 4, 60, 4, 70);
+        grv_lfo_dot(m, a, p);
+        grv_lfo_dot(m, b, q);
+        grv_dot_move(v, p, q);
+        return;
+    case GRV_MK_ARP:
+        if (m->u.arp.kit)             /* (a kit's page: nothing of it moves) */
+            return;
+        if (a->an == b->an && !grv_differ(a->anote, b->anote, sizeof a->anote + sizeof a->chord)) {
+            /* the same notes held: the keys whose sounding turned, LATCH's lamp, the cycle when it moved on */
+            grv_keys_move(v, 48, 32, m->u.arp.lo, a->notes, b->notes);
+            if (a->alatch != b->alatch)
+                grv_region(v, 216, 84, 14, 14);
+            if (a->acur != b->acur || a->alast != b->alast) {
+                /* the bar that sounded and the one sounding (grv_page_arp_live's places), or the strip when the
+                 * cycle's window of 16 moved on */
+                uint32_t len = b->an * (m->u.arp.loct ? m->u.arp.loct : 1u), rnd = m->u.arp.lmode == ARP_RANDOM;
+                uint32_t cyc = rnd ? len : live_arp_cycle(m->u.arp.lmode, len), n = cyc < 16u ? cyc : 16u;
+                uint32_t c0 = rnd ? a->alast : a->acur, c1 = rnd ? b->alast : b->acur;
+                if (!n || c0 / n != c1 / n) {
+                    grv_region(v, 12, 90, 216, 38);
+                } else {
+                    int32_t w = (216 / (int32_t)n) & ~1;
+                    grv_region(v, 12 + (int32_t)(c0 % n) * w, 90, w, 38);
+                    grv_region(v, 12 + (int32_t)(c1 % n) * w, 90, w, 38);
+                }
+            }
+            return;
+        }
+        break;
+    default:
+        break;
+    }
+    grv_live_rect(m, r);
+    if (r[2] > 0 && r[3] > 0)
+        grv_region(v, r[0], r[1], r[2], r[3]);
+}
+
+/* a meter column's rows lo..hi (2 px each, from its foot), pushed alone */
+static void grv_met_span(const scr_met_t *m, uint32_t i, int32_t lo, int32_t hi)
+{
+    int32_t x = 26 + (int32_t)i * 28;
+    if (hi <= lo)
+        return;
+    grv_begin(x, 118 - hi * 2, 6, (hi - lo) * 2);
+    grv_meter(x, m->bar[i], m->pk[i]);
+    grv_end();
+}
+
+/* a meter moved from a to b: the rows the bar's end crossed, the rows the tick left and took (one push when they are
+ * near each other, else two) */
+static void grv_met_move(const scr_met_t *a, const scr_met_t *b, uint32_t i)
+{
+    int32_t lo = grv_min(a->bar[i], b->bar[i]), hi = grv_max(a->bar[i], b->bar[i]);
+    if (a->pk[i] != b->pk[i]) {
+        int32_t p0 = a->pk[i] & 127, p1 = b->pk[i] & 127, tl, th;
+        p0 = p0 ? p0 : p1, p1 = p1 ? p1 : p0;       /* (no tick: no rows of its own) */
+        tl = grv_max(grv_min(p0, p1) - 1, 0), th = grv_max(p0, p1);
+        if (hi <= lo)
+            lo = tl, hi = th;
+        else if (tl <= hi + 4 && th + 4 >= lo)
+            lo = grv_min(lo, tl), hi = grv_max(hi, th);
+        else
+            grv_met_span(b, i, tl, th);
+    }
+    grv_met_span(b, i, lo, hi);
+}
+
+/* the playhead's lane, columns a..b (inside 6..233), pushed alone */
+static void grv_run_span(const screen_view_t *v, int32_t a, int32_t b)
+{
+    a = grv_max(a, 6), b = grv_min(b, 234);
+    if (b > a)
+        grv_region(v, a, 158, b - a, 4);
+}
+
+/* the playhead's block moved from x0 to x1 (-1: none): the columns it left and took, as one push for a short move */
+static void grv_run_move(const screen_view_t *v, int32_t x0, int32_t x1)
+{
+    int32_t k;
+    if (x0 >= 0 && x1 >= 0 && x0 <= 218 && x1 <= 218 && x1 - x0 <= 16 && x0 - x1 <= 16) {
+        grv_run_span(v, grv_min(x0, x1), grv_max(x0, x1) + 12);
+        return;
+    }
+    for (k = 0; k < 2; k++, x0 = x1)
+        if (x0 >= 0) {
+            grv_run_span(v, x0, x0 + 12);
+            if (x0 > 218)
+                grv_run_span(v, x0 - 224, x0 - 212);
+        }
+}
+
+/* draw what changed (force: everything); now: ms, for the paces */
 static void screen_draw(const screen_view_t *v, int force, uint32_t now)
 {
     screen_view_t *s = &grv_scr.shown;
+    uint32_t pace = grv_scr.settle ? 0u : GRV_ANIM_MS << grv_scr.lvl, i;
     int main = force || grv_differ(&v->main, &s->main, sizeof v->main);
+    int page = v->main.kind != s->main.kind || v->main.page != s->main.page;
     int toast = grv_differ(&v->toast, &s->toast, sizeof v->toast);
     int live = grv_differ(&v->live, &s->live, sizeof v->live);
+    grv_scr.pushed = 0;
     if (force || grv_differ(&v->head, &s->head, sizeof v->head)) {
+        GRV_CAT(HEAD);
         grv_region(v, 0, 0, 240, 24);
         s->head = v->head;
     }
-    if (main) {
-        grv_region(v, 0, 24, 240, 120);
-        s->main = v->main, s->live = v->live, s->toast = v->toast;
-        grv_scr.live_at = now;
+    GRV_CAT(MAIN);
+    if (grv_scr.wipe && (force || grv_scr.settle)) {  /* no waiting for a wipe's other strips: its rows at once */
+        if (!main)
+            grv_region(s, 0, 24 + 40 * grv_scr.wipe, 240, 120 - 40 * grv_scr.wipe);
+        grv_scr.wipe = 0;
+    }
+    if (grv_scr.wipe && !(main && page)) {
+        /* a page change under way: its next strip when it is due, from the view it began with (what changed since
+         * waits for its end, at most 80 ms; another page change starts over, below) */
+        if (now - grv_scr.wipe_at >= GRV_WIPE_MS) {
+            grv_region(s, 0, 24 + 40 * grv_scr.wipe, 240, 40);
+            grv_scr.wipe = (uint8_t)(grv_scr.wipe < 2u ? grv_scr.wipe + 1u : 0u);
+            grv_scr.wipe_at = now;
+        }
+    } else if (main) {
+        /* a page change (another page, an overlay opened or closed): the first of three strips, the others to
+         * follow; anything else, or no time for motion: the whole box in one push */
+        int cut = force || !page || grv_scr.settle || grv_scr.lvl >= 2u;
+        s->main = v->main, s->live = v->live, s->toast = v->toast, s->met = v->met;
+        grv_region(v, 0, 24, 240, cut ? 120 : 40);
+        grv_scr.wipe = (uint8_t)!cut;
+        grv_scr.live_at = grv_scr.wipe_at = grv_scr.met_at = now;
     } else {
         if (toast) {
             grv_region(v, 0, 30, 240, 40);
             s->toast = v->toast;
         }
-        if (live && now - grv_scr.live_at >= GRV_LIVE_MS) {   /* (else it waits: the change is still there) */
-            int32_t r[4];
-            grv_live_rect(&v->main, r);
-            if (r[2] > 0 && r[3] > 0)
-                grv_region(v, r[0], r[1], r[2], r[3]);
+        if (live && (grv_scr.settle || now - grv_scr.live_at >= GRV_LIVE_MS << grv_scr.lvl)) {   /* (else it
+                                                                         * waits: the change is still there) */
+            GRV_CAT(LIVE);
+            grv_live_push(v, s);
             grv_put(&s->live, &v->live, sizeof v->live);
             grv_scr.live_at = now;
         }
+        if (grv_differ(&v->met, &s->met, sizeof v->met) && now - grv_scr.met_at >= pace) {
+            GRV_CAT(MET);
+            for (i = 0; i < 8u; i++)
+                grv_met_move(&s->met, &v->met, i);
+            s->met = v->met;
+            grv_scr.met_at = now;
+        }
     }
     if (force || grv_differ(&v->steps, &s->steps, sizeof v->steps)) {
-        grv_region(v, 0, 144, 240, 48);
-        s->steps = v->steps;
+        int32_t was = s->steps.step;
+        s->steps.step = v->steps.step;
+        if (!force && !grv_differ(&v->steps, &s->steps, sizeof v->steps)) {
+            GRV_CAT(CELL);                            /* only the playhead moved on: the step it left, the one it took */
+            if (was >= 0)
+                grv_region(v, 8 + was * 14, 164, 12, 18);
+            if (v->steps.step >= 0)
+                grv_region(v, 8 + v->steps.step * 14, 164, 12, 18);
+        } else {
+            GRV_CAT(STEPS);
+            grv_region(v, 0, 144, 240, 48);
+            s->steps = v->steps, s->run = v->run;
+            grv_scr.run_at = now;
+        }
+    }
+    if (v->run != s->run && (grv_scr.lvl >= 2u || now - grv_scr.run_at >= pace)) {   /* (level 2: it moves by steps) */
+        GRV_CAT(RUN);
+        grv_run_move(v, s->run, v->run);
+        s->run = v->run;
+        grv_scr.run_at = now;
     }
     if (force || grv_differ(&v->knobs, &s->knobs, sizeof v->knobs)) {
+        GRV_CAT(KNOBS);
         grv_region(v, 0, 192, 240, 48);
         s->knobs = v->knobs;
     }

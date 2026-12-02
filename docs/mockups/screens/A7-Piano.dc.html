@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PIANO sound picture</title>
+<script src="./support.js"></script>
+<script src="./lcd.js"></script>
+<script src="./lcd-sounds.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 720px; height: 720px; background: #000000; overflow: hidden">
+<canvas data-lcd="piano" ref="{{ cvRef }}" width="240" height="240" role="img" aria-label="The device screen, SOUND page for a felt upright PIANO: its keys from the player's side, the keys of the notes sounding pressed down, the view following the hands, and a damper over each string lifting with the key and the pedal" style="display: block; width: 720px; height: 720px; image-rendering: pixelated"></canvas>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"felt":{"editor":"range","default":60,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"tone":{"editor":"range","default":40,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"decay":{"editor":"range","default":55,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"pedal":{"editor":"range","default":0,"min":0,"max":100,"step":1,"unit":"%","section":"Knobs"},"$preview":{"width":720,"height":720}}'>
+class Component extends DCLogic {
+  componentDidMount() { this.dead = false; this.boot(0); }
+  componentWillUnmount() { this.dead = true; if (this.lcd) { this.lcd.stop(); this.lcd = null; } }
+  vals() {
+    const d = { felt: 60, tone: 40, decay: 55, pedal: 0 }, p = this.props || {}, v = {};
+    Object.keys(d).forEach((k) => { v[k] = typeof d[k] === 'number' ? Number(p[k] ?? d[k]) : (p[k] ?? d[k]); });
+    return v;
+  }
+  boot(n) {
+    if (this.dead || this.lcd) return;
+    const G = typeof window !== 'undefined' ? window : globalThis, L = G.R10LCD;
+    const cv = this.cv || (G.document ? G.document.querySelector('canvas[data-lcd="piano"]') : null);
+    if (L && cv && L.has('piano')) { this.cv = cv; this.lcd = L.mount(cv, 'piano', this.vals()); return; }
+    if (n < 400) setTimeout(() => this.boot(n + 1), 50);
+  }
+  renderVals() {
+    if (!this.setCv) {
+      this.setCv = (el) => {
+        if (!el || el === this.cv) return;
+        this.cv = el;
+        if (this.lcd) { this.lcd.stop(); this.lcd = null; this.boot(0); }
+      };
+    }
+    if (this.lcd) this.lcd.set(this.vals());
+    return { cvRef: this.setCv };
+  }
+}
+</script>
+</body>
+</html>

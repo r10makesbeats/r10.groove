@@ -243,6 +243,7 @@ void mix_begin(core_t *c, uint32_t n)
     m->fm_g[0] = m->fm_g[1] = 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const int16_t *tp = P->trk[t].p;
+        m->trk_lvl[t] = m->trk_lvl[t] > 1e-4f ? m->trk_lvl[t] * MIX_METER_FALL : 0.0f;   /* (the meters' release) */
         b->x[t] = m->buf->trk[t];
         b->y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? m->buf->rt[t] : 0;
         if (trk_plain(c, t)) {        /* the project's own values: an empty slot that stays empty is two tests */
@@ -859,8 +860,8 @@ static uint32_t mix_keyed(const mix_t *m)
 /* track t's fader: volume, pan (constant power; a stereo track's balance) into l, r, the sends after it into the
  * set ss (bus: whose flag says the set is written). x its buffer, y its right one (NULL: mono). On whichever core
  * runs it: it touches the track's own buffers, gains and meter, and the sum and set it is given */
-static void fade_track(core_t *c, uint32_t t, float *x, float *y, float *l, float *r, float *const *ss,
-                       vpool_bus_t *bus, uint32_t n, uint32_t keyed)
+static __attribute__((noinline)) void fade_run(core_t *c, uint32_t t, float *x, float *y, float *l, float *r,
+                                               float *const *ss, vpool_bus_t *bus, uint32_t n, uint32_t keyed)
 {
     mix_t *m = &c->mix;
     const project_t *P = c->prj;
@@ -923,6 +924,24 @@ static void fade_track(core_t *c, uint32_t t, float *x, float *y, float *l, floa
     g[1] = gr;
     g[2] = sa;
     g[3] = sb;
+}
+
+/* the fader (fade_run) and the track's level for the mixer's meters (0.2.16, mix_t.trk_lvl): the fader's loops keep
+ * the peak since the reset, so it runs on a peak of 0 and gives the block's own, which goes into the level and back
+ * into the peak (the same maximum as before). Around the fader, not in it, and both out of line: the fader's code
+ * and its callers' stay as the compiler had laid them out (tests/target_budget.txt counts their shape) */
+static __attribute__((noinline)) void fade_track(core_t *c, uint32_t t, float *x, float *y, float *l, float *r,
+                                                 float *const *ss, vpool_bus_t *bus, uint32_t n, uint32_t keyed)
+{
+    mix_t *m = &c->mix;
+    float was = m->trk_peak[t], blk;
+    m->trk_peak[t] = 0.0f;
+    fade_run(c, t, x, y, l, r, ss, bus, n, keyed);
+    blk = m->trk_peak[t];
+    if (blk > m->trk_lvl[t])
+        m->trk_lvl[t] = blk;
+    if (was > blk)
+        m->trk_peak[t] = was;
 }
 
 /* the punch-ins' target track (1..GROOVE_TRACKS; 0: the MASTER) */

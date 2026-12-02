@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mixer, now and proposed</title>
+<script src="./support.js"></script>
+<script src="./lcd.js"></script>
+<script src="./lcd-screens.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1528px; height: 816px; box-sizing: border-box; padding: 24px; background: #081008; display: flex; gap: 40px; font-family: 'Press Start 2P', monospace; color: #e6efe6">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 12px; height: 32px">
+<span style="background: #9a9a9a; color: #000000; font-size: 14px; line-height: 20px; padding: 6px 10px">NOW</span>
+<span style="font-family: VT323, monospace; font-size: 22px; line-height: 24px; color: #a5b5a5">the device today</span>
+</div>
+<img src="/_blob/bd3c65d475d3a0dc84e2f2bd60aedf09" alt="The mixer today: eight strips with a number, a sounding lamp, the engine's short name, a fader and a pan mark" style="display: block; width: 720px; height: 720px; image-rendering: pixelated">
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 12px; height: 32px">
+<span style="background: #c5ff4a; color: #000000; font-size: 14px; line-height: 20px; padding: 6px 10px">PROPOSED</span>
+<span style="font-family: VT323, monospace; font-size: 22px; line-height: 24px; color: #a5b5a5">same layout, new finish, playing</span>
+</div>
+<canvas data-lcd="p-mix" ref="{{ cvRef }}" width="240" height="240" role="img" aria-label="The mixer proposed: a colour chip a track, faders in wells filled in the track's colour, a level meter with a peak tick beside each fader, a pan rail with a gap at the centre" style="display: block; width: 720px; height: 720px; image-rendering: pixelated"></canvas>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1528,"height":816}}'>
+class Component extends DCLogic {
+  componentDidMount() { this.dead = false; this.boot(0); }
+  componentWillUnmount() { this.dead = true; if (this.lcd) { this.lcd.stop(); this.lcd = null; } }
+  boot(n) {
+    if (this.dead || this.lcd) return;
+    const G = typeof window !== 'undefined' ? window : globalThis, L = G.R10LCD;
+    const cv = this.cv || (G.document ? G.document.querySelector('canvas[data-lcd="p-mix"]') : null);
+    if (L && cv && L.has('p-mix')) { this.cv = cv; this.lcd = L.mount(cv, 'p-mix', {}); return; }
+    if (n < 400) setTimeout(() => this.boot(n + 1), 50);
+  }
+  renderVals() {
+    if (!this.setCv) {
+      this.setCv = (el) => {
+        if (!el || el === this.cv) return;
+        this.cv = el;
+        if (this.lcd) { this.lcd.stop(); this.lcd = null; this.boot(0); }
+      };
+    }
+    return { cvRef: this.setCv };
+  }
+}
+</script>
+</body>
+</html>

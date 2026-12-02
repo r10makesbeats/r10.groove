@@ -80,7 +80,8 @@ REPORT = [
                                                                                 "peak1_ram"], 0, 1),
     # (0.2.12: LOW LAT's faders in the legs and the send FX's runner: their own code, the RAM loops and the FX apart)
     ("mix", "the legs' faders and the sends' runner (mix_fade, fade_track, mix_sends_job; the loops apart)",
-     ["mix_fade", "fade_track", "mix_sends_job"], 0, 0),
+     ["mix_fade", "fade_track", "fade_run", "mix_sends_job"], 0, 0),   # (0.2.16: fade_run is the fader, fade_track
+    # its meter around it)
     # (0.2.9: a track whose gains hold over the block: a frame runs one of these loops in place of the two above)
     ("mix", "the mix's RAM loops at rest (mono both ways, stereo, with one send bus and two: summed), a track",
      ["fade_mono_k_ram", "fade_st_k_ram", "fade_send_k_ram"], 0, 1),

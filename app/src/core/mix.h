@@ -79,6 +79,7 @@
 #define MIX_CORE_PM 850u
 #define MIX_CHORD_PM 950u
 #endif
+#define MIX_METER_FALL 0.98673f       /* the meters' release: 20 dB a second, a 256-frame block's share */
 #define MIX_WARN_BLOCKS 43u           /* blocks (0.25 s) the CPU meter flashes after the governor stole or muted */
 #define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */
 
@@ -200,6 +201,9 @@ typedef struct {
     volatile uint8_t warn;            /* blocks left of the meter's flash after a steal (admission, the debt valve)
                                        * or a mute (core.c): MIX_WARN_BLOCKS, counted down a block */
     float trk_peak[GROOVE_TRACKS];    /* each track's peak out (after its fader) since mix_meter_reset */
+    float trk_lvl[GROOVE_TRACKS];     /* .. and now, for the mixer's meters (0.2.16): up at once with a block's peak,
+                                       * down MIX_METER_FALL a block. The render's alone to write; the screen reads it
+                                       * whenever it draws, so no block's peak is missed between two frames */
     float ins_gmin[GROOVE_TRACKS];    /* the lowest block's peak after the inserts / before them (1: untouched) */
     float send_in[2];                 /* each bus's input peak since mix_meter_reset */
     float out_peak;                   /* the master's peak (after the limiter) since mix_meter_reset */
