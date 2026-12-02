@@ -46,6 +46,7 @@ static engine_note_t snote(const sctx_t *c, uint8_t note, uint8_t vel)
     n.ctx = c;
     engine_note_rate(&n, 0);
     n.pitch = 0.0f;
+    n.rel = 0.0f;
     return n;
 }
 

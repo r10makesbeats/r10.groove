@@ -138,6 +138,9 @@ typedef struct {
     uint8_t key_arp[27];              /* .. into the track's live arp, not as notes */
     uint8_t live_chord[4];            /* the live chord played last (the ARP page's keyboard) */
     uint32_t aud_keys;                /* step entry: the black keys sounding a kit audition (let go: its off) */
+    uint32_t live_keys;               /* play mode: the keys sounding a note, a chord or holding the arp's (0.2.18).
+                                       * Their release ends what they began (key_track / key_note / key_chord, as
+                                       * pressed) whatever the keys mean by then: SEQ, HOME or FX in between */
     char msg[2][16];
     uint8_t msg_new;
     /* storage (slice 6) */

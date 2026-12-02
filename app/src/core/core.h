@@ -201,6 +201,8 @@ typedef struct core {
     /* a MIDI track's tuning (render: docs/DESIGN.md § Tracks): each sounding note as played and as sent (its note-off
      * goes to the note it went out as: PITCH may move meanwhile; 0xFF free), the bend last sent (8192: centred) */
     uint8_t mnote[GROOVE_TRACKS][CORE_MNOTES][2];
+    uint8_t mchan[GROOVE_TRACKS];     /* .. and the channel the track's last note went out on (0xFF: none yet): its
+                                       * note-offs go there (CHAN may move meanwhile), and a reload's (0.2.18) */
     uint16_t mbend[GROOVE_TRACKS];
     uint8_t mbend_blk, rsv_m[3];
     /* the render split (core_render): this block's frames and events, whether group 1 went to the second core */

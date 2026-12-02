@@ -372,7 +372,13 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 - **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh
   chord, VIB for the scanner's vibrato and chorus.
 - **MALLETS:** marimba, vibes, kalimba, steel pan, glock and xylophone for lo-fi melodies; HARD is the mallet, RESON
-  the tube under the bar, TREM the vibes' motor.
+  the tube under the bar, TREM the vibes' motor. Two bells too (0.2.18): CHIMES, a tubular bell, and BELL, a small
+  cast bell with its minor third; on them RESON is the low hum under the note and HARD how bright the strike is.
+- **VA** (0.2.18): turn GLIDE up (SEL's last bank) and the synth plays one note at a time, sliding to each new one
+  in that time. G MODE LEGATO slides only when you hold one note into the next; RETRIG slides every note and
+  starts its envelope again. GLIDE at 0 is the chord synth it always was. Lock GLIDE on a step for a slide there.
+- **REL on BRASS, FLUTE, CHOIR and bowed STRINGS** (0.2.18): ENV's amp REL now fades these as it does every other
+  sound (they used to stop a moment after the key however long REL was); the tone darkens as the note goes.
 - **ENSEMBLE:** a 70s string machine for slow pads: VIOLIN / VIOLA / CELLO set the tone, DEPTH and RATE its lush
   ensemble (ENV's AMP ATTACK and RELEASE bring the slow swell).
 - **FLUTE:** flute, low flute, pan pipe, recorder and whistle; hold a note into the next and it slurs there (MODE

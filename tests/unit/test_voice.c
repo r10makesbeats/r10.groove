@@ -530,6 +530,104 @@ static uint32_t track_voices(uint32_t t, int lane)
     return n;
 }
 
+/* the track's one VA voice (NULL: none, or more than one) */
+static const va_t *va_voice(void)
+{
+    const va_t *v = 0;
+    uint32_t i, n = 0;
+    for (i = 0; i < GROOVE_VOICES; i++)
+        if (F_core.vp.v[i].on && F_core.vp.v[i].track == TRK_VA) {
+            v = (const va_t *)(const void *)F_core.vp.v[i].st;
+            n++;
+        }
+    return n == 1u ? v : 0;
+}
+
+/* VA's GLIDE (0.2.18, va.h). At 0: the poly synth it was, and G MODE means nothing (the same samples either way).
+ * Above 0: one voice that slides to a note played over a held one, both oscillators with it and the chain's key
+ * tracking; the time is GLIDE whatever the interval (an octave and a fifth are both half way there, in semitones,
+ * at the same moment, and there by GLIDE) and whatever the voice's rate; the phase runs on (no step at the note).
+ * G MODE: LEGATO starts a note played after a gap on its own pitch; RETRIG slides from the voice still releasing */
+static void va_glide(void)
+{
+    static float keep[8192];
+    const va_t *v;
+    uint32_t k, i, frames = (uint32_t)(0.201f * GROOVE_SR);   /* GLIDE raw 57: 1000 x (57 / 127)^2 = 201 ms */
+    float half[3], a1 = 0.0f;
+    CHECK(VA_PARAMS[VA_GMODE].flags & PF_NOLOCK);   /* the pool reads it: not a per-step choice */
+    for (k = 0; k < 2u; k++) {        /* GLIDE 0: a voice a note, the same samples in either G MODE */
+        fx_reset();
+        setp(TRK_VA, PID_ENGINE + VA_GMODE, (int32_t)k);
+        note(TRK_VA, 48, 100);
+        run(0, 4096);
+        note(TRK_VA, 55, 100);
+        run(4096, 4096);
+        CHECK(track_voices(TRK_VA, -1) == 2u && peak(0, 8192) > 0.01f);
+        for (i = 0; i < 8192u; i++) {
+            if (k)
+                CHECK(BL[i] == keep[i]);
+            keep[i] = BL[i];
+        }
+    }
+    for (k = 0; k < 3u; k++) {        /* an octave up, a fifth down, an octave up at 22 kHz: the same time */
+        float d;
+        fx_reset();
+        if (k == 2u)
+            setp(TRK_VA, PID_RATE, TRATE_44 + 1);   /* (22 kHz) */
+        setp(TRK_VA, PID_ENGINE + VA_GLIDE, 57);
+        setp(TRK_VA, PID_ENGINE + VA_MIX, 0);   /* (OSC 1 alone: a pitch to measure) */
+        setp(TRK_VA, PID_FILTER + CH_KEYTRK, 100);
+        setp(TRK_VA, PID_FILTER + CH_CUTOFF, 60);
+        note(TRK_VA, 48, 100);
+        run(0, 8192);
+        note(TRK_VA, k == 1u ? 41 : 60, 100);   /* over the held note */
+        run(8192, 512);
+        v = va_voice();
+        CHECK(v && track_voices(TRK_VA, -1) == 1u && F_core.vp.steals == 0u);
+        d = k == 1u ? 7.0f : -12.0f;  /* the offset it starts from: the old note against the new */
+        CHECK(v && v->goff / d > 0.6f && v->goff / d < 1.0f);
+        for (i = 8192u - 64u; i < 8192u + 64u; i++)   /* no step where the note changed (a saw's own edge apart) */
+            if (fabsf(BL[i] - BL[i - 1u]) > 0.2f)
+                CHECK(fabsf(BL[i] - BL[i - 1u]) > 0.5f);   /* (only the saw's wrap) */
+        run(8704, frames / 8u - 512u);   /* an eighth of GLIDE in: e^(-6 / 8) = 0.47 of the way left */
+        v = va_voice();
+        half[k] = v ? v->goff / d : 0.0f;
+        CHECK(half[k] > 0.40f && half[k] < 0.54f);
+        if (!k)                       /* the key tracking is on its way with it: not yet the new note's cutoff */
+            for (i = 0; i < GROOVE_VOICES; i++)
+                if (F_core.vp.v[i].on && F_core.vp.v[i].track == TRK_VA)
+                    a1 = F_core.vp.v[i].c.a1;
+        run(0, frames);               /* GLIDE later: there (inside 0.25 %, then exactly) */
+        v = va_voice();
+        CHECK(v && fabsf(v->goff) < 0.03f * fabsf(d));
+        run(0, 8192);
+        v = va_voice();
+        CHECK(v && v->goff == 0.0f && v->t1 == v->b1 && v->t2 == v->b2);
+        CHECK(fabsf(cents(pitch(4096, 8192), 440.0f * powf(2.0f, ((k == 1u ? 41.0f : 60.0f) - 69.0f) / 12.0f))) < 3.0f);
+        if (!k)
+            for (i = 0; i < GROOVE_VOICES; i++)
+                if (F_core.vp.v[i].on && F_core.vp.v[i].track == TRK_VA)
+                    CHECK(a1 != 0.0f && F_core.vp.v[i].c.a1 < a1 * 0.99f);   /* (the cutoff went on up to the note:
+                                                                              * a1 falls as it rises) */
+    }
+    CHECK(fabsf(half[0] - half[1]) < 0.02f && fabsf(half[0] - half[2]) < 0.02f);
+    for (k = 0; k < 2u; k++) {        /* a note after a gap (the first one releasing): LEGATO fresh, RETRIG slides */
+        fx_reset();
+        setp(TRK_VA, PID_ENGINE + VA_GLIDE, 57);
+        setp(TRK_VA, PID_ENGINE + VA_GMODE, (int32_t)k);
+        note(TRK_VA, 48, 100);
+        run(0, 4096);
+        note(TRK_VA, 48, 0);
+        run(0, 1024);                 /* (23 ms into a 147 ms release) */
+        note(TRK_VA, 60, 100);
+        run(0, 256);
+        v = va_voice();
+        CHECK(v && track_voices(TRK_VA, -1) == 1u);
+        CHECK(v && (k == VA_RETRIG ? v->goff < -6.0f : v->goff == 0.0f));
+        CHECK(all_finite(0, 256));
+    }
+}
+
 /* a closed hat chokes the ringing open hat (a fast fade, no click); BASS legato slides on the same voice */
 static void choke_legato(void)
 {
@@ -609,6 +707,7 @@ static void choke_legato(void)
             CHECK(peak(0, 4096) > 0.01f && all_finite(0, 4096));
         }
     }
+    va_glide();
 }
 
 /* the governor's estimate: a voice costs its own model's figure (KEYS by its model, STRINGS by its mode), never

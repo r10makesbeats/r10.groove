@@ -9,6 +9,7 @@ typedef char va_fits[sizeof(va_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
 
 static const char *const WAVES[VA_WAVES] = {"SAW", "PULSE", "TRI", "SINE"};
 static const char *const SUBOCT[2] = {"-1 OCT", "-2 OCT"};
+static const char *const GMODES[VA_GMODES] = {"LEGATO", "RETRIG"};
 
 const param_def_t VA_PARAMS[VA_NPARAMS] = {
     {"WAVE 1", 0, VA_WAVES - 1, VA_SAW, PF_ENUM, PC_LIN, 0, 0, WAVES, 0.0f, 0.0f},
@@ -24,6 +25,8 @@ const param_def_t VA_PARAMS[VA_NPARAMS] = {
     {"SUB OC", 0, 1, 0, PF_ENUM, PC_LIN, 0, 0, SUBOCT, 0.0f, 0.0f},
     {"OCT", -3, 3, 0, PF_BIP, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
     {"FINE", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},   /* +-1 semitone: the vibrato target */
+    {"GLIDE", 0, 127, 0, PF_MS, PC_SQR, 5, 0, 0, 0.0f, 1000.0f},    /* portamento (0: off, polyphonic as ever) */
+    {"G MODE", 0, VA_GMODES - 1, VA_LEGATO, PF_ENUM, PC_LIN, 0, PF_NOLOCK, GMODES, 0.0f, 0.0f},   /* (the pool's) */
 };
 
 void va_register(void) { params_register(PG_ENGINE, ENG_VA, VA_PARAMS, VA_NPARAMS); }
@@ -57,8 +60,8 @@ static void va_targets(va_t *v, const engine_note_t *n)
     v->w2 = (uint8_t)ienum(n, VA_WAVE2, VA_WAVES - 1);
     v->sync = (uint8_t)ienum(n, VA_SYNC, 1);
     v->subo = (uint8_t)ienum(n, VA_SUBOCT, 1);
-    v->t1 = osc_inc(base, n->dt);   /* (the voice's rate: engine.h) */
-    v->t2 = osc_inc(o2, n->dt);
+    v->t1 = v->b1 = osc_inc(base, n->dt);   /* (the voice's rate: engine.h; a glide's offset: va_glide, a call) */
+    v->t2 = v->b2 = osc_inc(o2, n->dt);
     v->tsh = fpar(n, VA_SHAPE);
     v->tg1 = (1.0f - mix) * lvl;
     v->tg2 = mix * lvl;
@@ -66,9 +69,36 @@ static void va_targets(va_t *v, const engine_note_t *n)
     v->tgn = fpar(n, VA_NOISE) * lvl * 0.7f;
 }
 
+/* a glide's step, once a render call of n frames (flash code: fm_exp2f; va_render, RAM code, calls it through a
+ * pointer while a glide runs: fm1.toml ram_code_allow): the offset falls, inside 0.2 cents it is there; the
+ * oscillators' targets for the call's end are the note's own increments at that offset */
+static __attribute__((noinline)) void va_glide(va_t *v, uint32_t n)
+{
+    float m;
+    v->goff *= fm_exp2f(v->glg * (float)n);
+    if (fm_fabsf(v->goff) < 0.002f)
+        v->goff = 0.0f;
+    m = fm_exp2f(v->goff * (1.0f / 12.0f));
+    v->t1 = v->b1 * m;
+    v->t2 = v->b2 * m;
+}
+
 static void va_on(void *vv, const engine_note_t *n)
 {
     va_t *v = (va_t *)vv;
+    if (v->live && (n->legato == ENGINE_LEGATO_SLIDE || n->legato == ENGINE_LEGATO_RETRIG)) {
+        /* GLIDE: the voice that sounds goes on to the new note from the pitch it has now, its phases and its
+         * noise running on; the pitch's offset falls to 0.25 % in GLIDE ms, whatever the interval */
+        float ms = fpar(n, VA_GLIDE), from = (float)v->note + v->goff;
+        v->note = n->note;
+        v->acc = n->accent;
+        va_targets(v, n);
+        v->goff = ms > 0.5f ? from - (float)n->note : 0.0f;
+        v->glg = ms > 0.5f ? -6.0f * FM_LOG2E / (ms * 0.001f * n->sr) : 0.0f;
+        return;
+    }
+    v->live = 1;
+    v->goff = v->glg = 0.0f;
     v->note = n->note;
     v->acc = n->accent;
     v->rng = 0x6C078965u * ((uint32_t)n->note + 1u) + 0x1234567u;
@@ -213,7 +243,10 @@ GRV_RAM static int va_render(void *vv, float *out, uint32_t n)
 {
     va_t *v = (va_t *)vv;
     int lean = !v->sync && v->gs == 0.0f && v->tgs == 0.0f && v->gn == 0.0f && v->tgn == 0.0f;
-    int still = v->t1 == v->i1 && v->t2 == v->i2 && v->tsh == v->sh && v->tg1 == v->g1 && v->tg2 == v->g2;
+    int still;
+    if (v->goff != 0.0f)              /* a glide under way: this call's step (flash; off: nothing here) */
+        GRV_FAR(va_glide)(v, n);
+    still = v->t1 == v->i1 && v->t2 == v->i2 && v->tsh == v->sh && v->tg1 == v->g1 && v->tg2 == v->g2;
     if (lean && still && v->w1 == VA_SAW && v->w2 == VA_SAW)
         va_run(v, out, n, VA_SAW, VA_SAW, 0, 1);   /* (a held note: nothing ramps; the usual call) */
     else if (lean && v->w1 == VA_SAW && v->w2 == VA_SAW)

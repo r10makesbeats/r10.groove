@@ -1,9 +1,18 @@
-# Flashing r10.groove 0.2.17 (macOS)
+# Flashing r10.groove 0.2.18 (macOS)
 
-The package is `dist/r10.groove-0.2.17.fwsc` (772,455 bytes; SHA-256
-`3438e948ecbbaf02501b45a298b831dfef7aa54eff59819f7b5ef4de16cf2918`). Build it again with
-`./build.sh --release 0.2.17` and copy `app/build/r10.groove-0.2.17.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000217` after the install.
+The package is `dist/r10.groove-0.2.18.fwsc` (772,455 bytes; SHA-256
+`b52553d8c5abc29770e41d5bb9f39f2a89b135b86645459bb5da44d7f219b9e2`). Build it again with
+`./build.sh --release 0.2.18` and copy `app/build/r10.groove-0.2.18.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000218` after the install.
+
+0.2.18 is fixes and sounds (docs/FIRST-PLAY.md § More engines). A note played on the keys now always ends when its
+key is let go: before, tapping SEQ with a key down, or letting a key go while HOME or FX was held, left the note
+sounding for good (a MIDI track's note too). The amp envelope's REL now fades BRASS, FLUTE, CHOIR and bowed STRINGS
+like every other sound; they used to stop a moment after the key whatever REL said. VA has GLIDE (SEL's last bank;
+at 0 it is the chord synth it was) with G MODE LEGATO or RETRIG. MALLETS has two bells: CHIMES and BELL. On LIVE ARP
+the cycle's bars no longer run into the LATCH label. Listen: `~/Music/r10.groove exports/listen-sounds-0.2.18/`.
+Projects, kits and settings carry over; a project that used BRASS, FLUTE, CHOIR or bowed STRINGS has slightly
+longer note ends at the default REL.
 
 0.2.17 puts a picture of the instrument on the SEL page (docs/FIRST-PLAY.md; docs/DESIGN.md § UI, The sound
 pictures) for BASS, STRINGS in each of its seven modes, CHOIR, ORGAN, WAVETABLE and the KIT; the other engines keep

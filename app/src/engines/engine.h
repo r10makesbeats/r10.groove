@@ -115,7 +115,16 @@ typedef struct {
     uint32_t rsh;                     /* the voice's rate: GROOVE_SR / 2^rsh (engine_note_rate sets these three) */
     float sr, dt;                     /* that rate in Hz, and its sample period 1 / sr */
     float pitch;                      /* the track's PITCH + FINE in semitones (locks and LFOs in): see below */
+    float rel;                        /* the chain's amp REL, ms (0: not given): ENGINE_REL_MS below */
 } engine_note_t;
+
+/* The amp envelope is the chain's, its release too (0.2.18). An engine with a breath or a bow of its own (BRASS, FLUTE,
+ * CHOIR, bowed STRINGS) lets it go no faster than the chain fades: its own release (a T60, ms) is the instrument's
+ * natural one or three times the amp REL, whichever is longer. Its two-stage breath has then fallen 3 dB half way
+ * through the chain's release and 8 dB at its end: the level heard is the chain's envelope, the tone darkens under
+ * it as a player's does letting a note go, and REL is heard over its whole range. Read at the note-on (and when
+ * the control hook runs): a REL turned under a held note counts from the next one */
+#define ENGINE_REL_MS(n, natural) ((n)->rel * 3.0f > (natural) ? (n)->rel * 3.0f : (natural))
 
 /* The track's tuning (engine_note_t.pitch, 2026-11-30): the pool works out the track's PITCH (-24..+24 semitones,
  * unrounded: an LFO on it is a vibrato) plus FINE / 100 for the voice's lane at its note-on and at every control

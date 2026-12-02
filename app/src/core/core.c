@@ -73,8 +73,10 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
         c->sfx_at[i] = 0xFF;
     for (i = 0; i < GROOVE_TRACKS * CORE_MNOTES * 2u; i++)
         (&c->mnote[0][0][0])[i] = 0xFF;
-    for (i = 0; i < GROOVE_TRACKS; i++)
+    for (i = 0; i < GROOVE_TRACKS; i++) {
         c->mbend[i] = 8192u;          /* (a receiver starts centred) */
+        c->mchan[i] = 0xFF;
+    }
     pattern_clear(b);
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
@@ -119,6 +121,14 @@ void core_reload(core_t *c)
     uint16_t hold = c->mq.hold;       /* (the app's: the output path) */
     int8_t ofs = c->clk_ofs;          /* (the device's setting) */
     core_midi_flush(c);               /* (what MIDI out still held: a note-off must not go with the old core) */
+    {   /* .. and the MIDI tracks' notes still sounding out there (a key held over a LOAD, NEW or CLEAR: its release
+         * finds another project): their note-offs now, to the notes and the channel they went out on */
+        uint32_t t, k;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (k = 0; k < CORE_MNOTES; k++)
+                if (c->mnote[t][k][0] != 0xFFu && c->mchan[t] != 0xFFu && hk.midi)
+                    hk.midi(0x08u | (0x80u | c->mchan[t]) << 8 | (uint32_t)(c->mnote[t][k][1] & 127u) << 16);
+    }
     core_init(c, prj, a, b, undo, clip, &hk);
     c->gov = gov;
     c->cpu_mode = mode;
@@ -705,14 +715,15 @@ static void dispatch(core_t *c, const seq_ev_t *e)
             if (!(e->lane >= GROOVE_TRACKS && project_is_kit(p, t)))
                 midi_bend(c, t, e->lane, 1, at);   /* (the bend before the note it bends) */
             midi3(c, 0x90u | p->trk[t].chan, midi_out_note(c, e, 1), v ? v : 1u, at);
+            c->mchan[t] = p->trk[t].chan;
             c->midi_notes++;
         } else {
             voice_on(c, e);
         }
         break;
     case EV_NOTE_OFF:
-        if (midi_track(c, t))
-            midi3(c, 0x80u | p->trk[t].chan, midi_out_note(c, e, 0), 0, at);
+        if (midi_track(c, t))         /* (to the channel its note-on went out on) */
+            midi3(c, 0x80u | (c->mchan[t] != 0xFFu ? c->mchan[t] : p->trk[t].chan), midi_out_note(c, e, 0), 0, at);
         else
             voice_off(c, e);
         break;

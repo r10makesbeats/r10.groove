@@ -33,36 +33,48 @@ typedef char grv_mal_fits[sizeof(mal_t) <= ENGINE_VOICE_BYTES ? 1 : -1];
 
 /* a model: the bar's modes (ratio of f0, level at the defaults before the mallet, T60 at C4 in s), the resonator
  * (its ratio: 1, or the pan's shell a few cents off; T60 at C4; level at RESON 100 %), the click (its frequency in
- * f0s, its level at the hardest mallet), the mallet's corner (in f0s at HARD 40 % and a firm hit), the level */
+ * f0s, its level at the hardest mallet), the mallet's corner (in f0s at HARD 40 % and a firm hit), the level. cdec
+ * (the bells): the fifth phasor is a partial of the instrument, not the mallet's click: cratio its ratio, clvl its
+ * level under a hard mallet (40 % of it under the softest), cdec its T60 at C4; 0: the click */
 typedef struct {
     float ratio[3], lvl[3], dec[3];
     float rratio, rdec, rlvl;
     float cratio, clvl;
     float hc;
     float level;
+    float cdec;
 } mal_model_t;
 
 static const mal_model_t grv_mal_models[MAL_MODELS] = {
     /* MARIMBA: rosewood, the second mode tuned near two octaves, the third near three and a bit; warm and short,
      * the tube carries the fundamental on */
-    {{1.0f, 3.93f, 9.2f}, {1.0f, 0.30f, 0.10f}, {1.1f, 0.30f, 0.10f}, 1.0f, 2.6f, 0.70f, 12.0f, 0.25f, 1.4f, 0.42f},
+    {{1.0f, 3.93f, 9.2f}, {1.0f, 0.30f, 0.10f}, {1.1f, 0.30f, 0.10f}, 1.0f, 2.6f, 0.70f, 12.0f, 0.25f, 1.4f, 0.42f, 0.0f},
     /* VIBES: aluminium, tuned 1 : 4 : 10; a long ring, a long tube */
-    {{1.0f, 4.0f, 10.0f}, {1.0f, 0.40f, 0.15f}, {5.0f, 1.4f, 0.45f}, 1.0f, 7.0f, 0.45f, 14.0f, 0.30f, 2.2f, 0.40f},
+    {{1.0f, 4.0f, 10.0f}, {1.0f, 0.40f, 0.15f}, {5.0f, 1.4f, 0.45f}, 1.0f, 7.0f, 0.45f, 14.0f, 0.30f, 2.2f, 0.40f, 0.0f},
     /* KALIMBA: a clamped tine (1 : 5.93 : 16.4: far apart, metallic), a short ring, a bright contact, the box */
-    {{1.0f, 5.93f, 16.4f}, {1.0f, 0.35f, 0.12f}, {1.9f, 0.22f, 0.05f}, 1.0f, 0.9f, 0.50f, 9.0f, 0.45f, 2.5f, 0.42f},
+    {{1.0f, 5.93f, 16.4f}, {1.0f, 0.35f, 0.12f}, {1.9f, 0.22f, 0.05f}, 1.0f, 0.9f, 0.50f, 9.0f, 0.45f, 2.5f, 0.42f, 0.0f},
     /* STEELPN: a tuned pan note, near-harmonic (the octave and the twelfth tuned in, a hair stretched); the shell's
      * twin of the fundamental 7 cents up: the slow beat, the shimmer */
-    {{1.0f, 2.003f, 2.996f}, {1.0f, 0.55f, 0.32f}, {2.4f, 1.6f, 0.9f}, 1.0042f, 2.0f, 0.45f, 8.0f, 0.20f, 2.6f, 0.36f},
+    {{1.0f, 2.003f, 2.996f}, {1.0f, 0.55f, 0.32f}, {2.4f, 1.6f, 0.9f}, 1.0042f, 2.0f, 0.45f, 8.0f, 0.20f, 2.6f, 0.36f, 0.0f},
     /* GLOCK: a steel bar, untuned modes (a bell), bright and long */
-    {{1.0f, 2.76f, 5.40f}, {1.0f, 0.55f, 0.35f}, {4.2f, 1.5f, 0.55f}, 1.0f, 1.5f, 0.25f, 7.0f, 0.55f, 4.0f, 0.40f},
+    {{1.0f, 2.76f, 5.40f}, {1.0f, 0.55f, 0.35f}, {4.2f, 1.5f, 0.55f}, 1.0f, 1.5f, 0.25f, 7.0f, 0.55f, 4.0f, 0.40f, 0.0f},
     /* XYLO: a hard wooden bar tuned to the twelfth (1 : 3 : 6), short and hard */
-    {{1.0f, 3.0f, 6.0f}, {1.0f, 0.55f, 0.35f}, {0.55f, 0.16f, 0.07f}, 1.0f, 1.3f, 0.65f, 10.0f, 0.50f, 3.0f, 0.40f},
+    {{1.0f, 3.0f, 6.0f}, {1.0f, 0.55f, 0.35f}, {0.55f, 0.16f, 0.07f}, 1.0f, 1.3f, 0.65f, 10.0f, 0.50f, 3.0f, 0.40f, 0.0f},
+    /* CHIMES: a tubular bell's modes 4, 5, 6 (81 : 121 : 169 of (2n + 1)^2) against the strike note an octave under
+     * mode 4: 2 : 2.988 : 4.173; the "resonator" is mode 3 (49: 1.210), the tube's hum under the note; the fifth
+     * phasor mode 7 (225: 5.556). A long ring, the low ones longest (mallets.h: the sources) */
+    {{2.0f, 2.988f, 4.173f}, {1.0f, 0.80f, 0.55f}, {6.5f, 5.0f, 3.6f}, 1.210f, 8.0f, 0.45f, 5.556f, 0.40f, 2.6f, 0.34f,
+     2.2f},
+    /* BELL: a small cast bell, the minor-third bell: prime 1, tierce 1.2, nominal 2; the "resonator" is the hum (0.5),
+     * the longest ring; the fifth phasor the quint (1.5), the weakest of the five */
+    {{1.0f, 1.2f, 2.0f}, {1.0f, 0.70f, 0.85f}, {3.6f, 3.0f, 2.0f}, 0.5f, 7.0f, 0.60f, 1.5f, 0.30f, 1.3f, 0.34f, 1.6f},
 };
 
 #define MAL_PEAK 0.80f                /* the normalisation's ceiling for a voice */
 #define MAL_CLICK_MS 5.0f             /* the contact click's T60 */
 
-static const char *const grv_mal_names[MAL_MODELS] = {"MARIMBA", "VIBES", "KALIMBA", "STEELPN", "GLOCK", "XYLO"};
+static const char *const grv_mal_names[MAL_MODELS] = {"MARIMBA", "VIBES", "KALIMBA", "STEELPN", "GLOCK", "XYLO",
+                                                      "CHIMES", "BELL"};
 
 const param_def_t MALLETS_PARAMS[MAL_NPARAMS] = {
     {"MODEL", 0, MAL_MODELS - 1, MAL_MARIMBA, PF_ENUM, PC_LIN, 0, 0, grv_mal_names, 0.0f, 0.0f},
@@ -170,6 +182,11 @@ static void mal_on(void *vv, const engine_note_t *n)
     fr[4] = fm_clampf(v->f0 * M->cratio, 1500.0f, 0.35f * n->sr);
     amp[4] = M->clvl * he * he * he;
     dec[4] = MAL_CLICK_MS * 0.001f;
+    if (M->cdec > 0.0f) {             /* a bell: the fifth phasor is one of its partials (a harder strike: more) */
+        fr[4] = v->f0 * M->cratio;
+        amp[4] = M->clvl * (0.4f + 0.6f * he);
+        dec[4] = fm_clampf(M->cdec * dmul * kf, 0.008f, t0);
+    }
     /* the level: the fundamental and the resonator add in phase; the rest start at 0 at unrelated frequencies and
      * decay, so they count at 0.7 (the unit test's loudest voice checks it). The same at every velocity: the chain's
      * velocity sets the loudness */
@@ -239,9 +256,10 @@ void mallets_control(void *vv, const engine_note_t *n)
             mal_mode_t *m = &v->m[i];
             uint32_t k = MAL_SRC(v, i);
             float t60, r, rr;
-            if (k > 3u)
+            if (k > 3u && M->cdec <= 0.0f)
                 continue;
-            t60 = k == 3u ? fm_clampf(M->rdec * dmul * kf, 0.05f, 40.0f) : fm_clampf(M->dec[k] * dmul * kf, 0.008f, t0);
+            t60 = k == 3u ? fm_clampf(M->rdec * dmul * kf, 0.05f, 40.0f)
+                          : fm_clampf((k > 3u ? M->cdec : M->dec[k]) * dmul * kf, 0.008f, t0);
             r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki);
             rr = dsp_t60(t60 * 1000.0f, n->sr);
             if (r > 0.0f) {
@@ -260,9 +278,9 @@ void mallets_control(void *vv, const engine_note_t *n)
             mal_mode_t *m = &v->m[i];
             uint32_t k = MAL_SRC(v, i);
             float f, w, cw, sw, r;
-            if (k > 3u)
+            if (k > 3u && M->cdec <= 0.0f)
                 continue;
-            f = f0 * (k == 3u ? M->rratio : M->ratio[k]);
+            f = f0 * (k == 3u ? M->rratio : k > 3u ? M->cratio : M->ratio[k]);
             if (f > 0.43f * n->sr) {  /* pushed over the top: gone (the render drops it) */
                 m->c = m->s = m->kr = m->ki = 0.0f;
                 continue;

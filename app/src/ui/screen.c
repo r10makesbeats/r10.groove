@@ -1142,7 +1142,8 @@ static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
         for (k = 0; k < shown && first + k < cyc; k++) {
             uint32_t j = rnd ? first + k : live_arp_pick(0, m->u.arp.lmode, first + k, len);
             int32_t nt = l->anote[j % l->an] + 12 * (int32_t)(j / l->an);
-            int32_t h = (8 + (hi > lo ? (nt - lo) * 28 / (hi - lo) : 14)) & ~1;
+            int32_t h = (8 + (hi > lo ? (nt - lo) * 18 / (hi - lo) : 14)) & ~1;   /* (26 px at most: under the
+                                                                                    * names' row and LATCH's lamp) */
             grv_rect(12 + (int32_t)k * w + 2, 126 - h, bw, h, first + k == cur ? GC(GLOW) : GC(V2));
         }
     }
@@ -1704,11 +1705,11 @@ static void grv_live_push(const screen_view_t *v, const screen_view_t *s)
                 uint32_t cyc = rnd ? len : live_arp_cycle(m->u.arp.lmode, len), n = cyc < 16u ? cyc : 16u;
                 uint32_t c0 = rnd ? a->alast : a->acur, c1 = rnd ? b->alast : b->acur;
                 if (!n || c0 / n != c1 / n) {
-                    grv_region(v, 12, 90, 216, 38);
+                    grv_region(v, 12, 100, 216, 28);
                 } else {
                     int32_t w = (216 / (int32_t)n) & ~1;
-                    grv_region(v, 12 + (int32_t)(c0 % n) * w, 90, w, 38);
-                    grv_region(v, 12 + (int32_t)(c1 % n) * w, 90, w, 38);
+                    grv_region(v, 12 + (int32_t)(c0 % n) * w, 100, w, 28);
+                    grv_region(v, 12 + (int32_t)(c1 % n) * w, 100, w, 28);
                 }
             }
             return;

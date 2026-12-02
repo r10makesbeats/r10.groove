@@ -1,0 +1,135 @@
+# A note played on the keys ends when its key is let go, whatever happened while it was down (0.2.18). Until 0.2.17
+# the release only sent the note-off in play mode with HOME up and the punch-in layer closed, so a key held over a
+# SEQ tap (the keys turn into steps), or let go while HOME or FX was held, left its note sounding for good; a live
+# arp's key left the arp running. Now a key remembers that it sounds (nav_t.live_keys) and its release ends that;
+# SEQ ends what is down at once. The cases that were fine stay checked: a track change, OCT, a picklist opening.
+demo
+wait 600
+# track 6 (STRINGS, bowed: it sounds while its key is down), play mode
+spin ALGO 5
+wait 100
+expect track 5
+expect trig5 0
+tap SEQ
+wait 100
+expect voices 0
+# SEQ while a key is down (key 7: the fifth white key): the note ends there; the key's release is nothing (it
+# toggles no step 5 either)
+key 7 down
+wait 300
+expect voices >0
+tap SEQ
+wait 2500
+expect voices 0
+key 7 up
+wait 100
+expect voices 0
+expect trig5 0
+tap SEQ
+wait 100
+# HOME held when the key is let go
+key 7 down
+wait 300
+expect voices >0
+press HOME
+wait 50
+key 7 up
+release HOME
+wait 2500
+expect voices 0
+# FX held (the punch-in layer) when it is let go
+key 7 down
+wait 300
+expect voices >0
+press FX
+wait 50
+key 7 up
+wait 50
+release FX
+wait 2500
+expect voices 0
+expect pin 0
+# another track on ALGORITHM, another octave, a picklist opening while the key is down: its own note ends
+key 7 down
+wait 300
+spin ALGO -1
+wait 50
+expect track 4
+key 7 up
+wait 2500
+expect voices 0
+spin ALGO 1
+wait 50
+key 7 down
+wait 300
+tap OCT+
+wait 50
+key 7 up
+wait 2500
+expect voices 0
+tap OCT-
+key 7 down
+wait 300
+tap SEL
+spin K1 1
+wait 60
+expect pick >0
+key 7 up
+wait 2500
+expect voices 0
+spin K1 -1
+wait 1800
+# a MIDI track (8, channel 8): the note-off goes out when SEQ takes the key away, and once only
+spin ALGO 2
+wait 100
+expect track 7
+expect out 1
+out
+key 14 down
+wait 60
+expect_out USB 97 43 64
+out
+tap SEQ
+wait 100
+expect_out USB 87 43 00
+out
+key 14 up
+wait 100
+expect_no_out USB 87 43 00
+tap SEQ
+wait 100
+# .. and when a project is started over under a held key (NEW): the note is let go out there before the core is rebuilt
+out
+key 14 down
+wait 60
+expect_out USB 97 43 64
+out
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+tap SAVE
+wait 300
+expect_out USB 87 43 00
+key 14 up
+wait 100
+# the live arp (track 3, ARP ON, no LATCH): its key held over SEQ: the arp stops with it
+demo
+wait 100
+spin ALGO -5
+wait 100
+expect track 2
+tap ARP
+spin K4 1
+wait 100
+key 7 down
+wait 400
+expect arpn 1
+tap SEQ
+wait 100
+expect arpn 0
+wait 2500
+expect voices 0
+key 7 up
+wait 100
+expect arpn 0

@@ -50,6 +50,7 @@ static engine_note_t enote(const ectx_t *c, uint8_t note, uint8_t vel, uint32_t 
     n.get = eget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
     n.pitch = 0.0f;
+    n.rel = 0.0f;
     return n;
 }
 

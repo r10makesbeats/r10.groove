@@ -58,6 +58,13 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.18 (a key's note always ends, the amp REL on the breath and bow engines, VA GLIDE, two bells)**, measured by
+`./build.sh --release 0.2.18`: image 700,664 B (+1,932; 36,548 B left in the app slot), by the listing's symbols about
+0.35 KB the keys' release (and a reload's MIDI note-offs), 0.15 KB the engines' release following REL, 0.9 KB VA's
+GLIDE (0.4 of it the glide's step: two exp2), 0.5 KB the two bells. SRAM **464,240 B of 475,136 used, 10,896 B
+free** (2,704 above the 8 KB spare): +108 B: RAM code +76 (VA's render asks whether a glide runs), the keys that
+sound (4 B), each MIDI track's channel (12 B), 16 B of the pool.
+
 **0.2.17 (the sound pictures: BASS, STRINGS in its seven modes, CHOIR, ORGAN, WAVETABLE, the KIT)**, measured by
 `./build.sh --release 0.2.17`: image 698,732 B (+8,800; 38,480 B left in the app slot): BASS 0.9 KB, STRINGS 2.3 KB
 (bowed and PIZZ 1.2, the five plucked instruments 1.1), CHOIR 0.7, ORGAN 0.6, WAVETABLE 0.65, the KIT 1.4, the
@@ -1136,6 +1143,19 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   their time; A CRV +20 a snappy, slightly convex attack. A note-off releases from the level reached (no jump); a
   retrigger attacks from where it is. AMP VEL (0-100 %, default 100): gain = 1 - VEL (1 - velocity / 127).
   Defaults leave an engine as it is: the filter open, AMP S 100 % R 152 ms; FILTER ENV D 235 ms S 0 R 152 ms.
+- The amp envelope is the chain's on every engine, its release too (0.2.18; `engines/engine.h` `ENGINE_REL_MS`,
+  unit suite `amprel`). An engine keeps sounding for as long as the chain's release runs, so REL is heard over its
+  whole range. The engines with a breath or a bow of their own (BRASS, FLUTE, CHOIR, bowed STRINGS) used to let it
+  go at a fixed speed and were silent about a tenth of a second after the key whatever REL said: now their own
+  release (a T60) is the instrument's natural one or three times the amp REL, whichever is longer (the pool hands
+  the engine the amp REL in ms with the note, `engine_note_t.rel`): the level heard is the chain's envelope (the
+  breath has fallen 3 dB half way through it, 8 dB at its end) and the tone darkens under it, as a player's does
+  letting a note go. Read at the note-on: a REL turned under a held note counts from the next one. Nothing else
+  had a release of its own: VA, SUB, WAVETABLE, ENSEMBLE, ORGAN and TEXTURE sound until the chain ends them; FM2's
+  own envelope is its modulation index (the tone, not the level). The struck and plucked engines keep their
+  damper, a knob of their own (BASS RELEAS, KEYS RELEAS, MALLETS DAMP, plucked STRINGS): on them REL shapes the
+  fade up to the damper's time, as a hand on a ringing string would. ATK, DEC and SUS are the chain's alone
+  everywhere (an engine's breath or bow onset is slower than a fast ATK: the instrument's nature).
 - A kit voice's amp envelope is one-shot: the note-off does not release it (drum models end themselves); A, D and S
   still shape the hit, so REL does nothing on a KIT track (flagged for review).
 - LFOs (40-46, 48-54, 56-62): SHAPE (SINE TRI SAW SQUARE S&H SMOOTH), RATE 0.05-40 Hz (exp) while SYNC is FREE,
@@ -1170,7 +1190,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | --- | --- |
 | KIT | 11 drum sounds, one per black key (above) |
 | BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, subtle fret noise |
-| VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice |
+| VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice. GLIDE (0.2.18, id 13; 0 - 1 s, 0 off) and G MODE (id 14: LEGATO, RETRIG; the pool's, not lockable): below |
 | FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
 | STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PIZZ (the plucked mode until 0.2.14, unchanged): a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body; 0.2.15: NYLON, STEEL, ELECTRIC, HARP, KOTO on the same string, each with its own pluck, losses and body; STRUM spreads a chord's notes (below) |
 | BRASS | trumpet, horn, trombone, tuba, a sax-like reed; solo or a section of saws through a breath-ridden low-pass, a lip-attack overshoot, a scoop, a bell formant, mutes (straight, cup, harmon) |
@@ -1178,12 +1198,43 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | MIDI | no sound: the track's notes go out over USB and BLE MIDI on its channel |
 | SUB | (id 8) a tonal sub bass for real bass lines: WAVE sine .. triangle .. rounded square, HARM (2nd and 3rd for small speakers), DROP / D TIME (a pitch drop on the attack), GLIDE, CLICK / C TONE, DRIVE (a mix-in: clean at 0), TONE; MODE LEGATO (one voice, overlapping notes slide), RETRIG (one voice, a new attack gliding from the last pitch), POLY (4 voices) |
 | ORGAN | (id 9) a drawbar tonewheel-style organ: 9 drawbars (16' .. 1', 0-8) as sine partials, single-trigger PERC (2ND / 3RD, FAST / SLOW, P LVL), key CLICK, LEAK, the scanner vibrato / chorus (VIB V1-3, C1-3) in the post hook; up to 8 voices |
-| MALLETS | (id 10) modal struck bars and tines: MARIMBA, VIBES, KALIMBA, STEEL PAN, GLOCK, XYLO, each its own mode ratios and decays; HARD (the mallet), POS, DECAY, DAMP, RESON (the tube / box / shell), TREM / T RATE (the motor) |
+| MALLETS | (id 10) modal struck bars, tines and bells: MARIMBA, VIBES, KALIMBA, STEEL PAN, GLOCK, XYLO, and (0.2.18) CHIMES and BELL, each its own mode ratios and decays (the bells: below); HARD (the mallet), POS, DECAY, DAMP, RESON (the tube / box / shell), TREM / T RATE (the motor) |
 | ENSEMBLE | (id 11) a 70s divide-down string machine: 8' and 4' saws with a VIOLIN / VIOLA / CELLO tone balance and TONE, the chain's slow envelope, and per track (the post hook) BODY and the three-phase ensemble (DEPTH, RATE) |
 | FLUTE | (id 12) the breath-driven flute family, a source-filter model: FLUTE, ALTO (low flute), PAN pipe, RECORDER, WHISTLE; BREATH, TONE, OVERBL (to the octave register, always clean), CHIFF, breath VIB (V RATE, V DLY), MODE LEGATO (slurs over SLUR) / POLY |
 | CHOIR | (id 13) a small section of formant voices: VOWEL (OO OH AH EH EE MM), GENDER (bass .. soprano formants), SIZE 1-4 singers with SPREAD (detune, entry), BREATH, VIB / V RATE, SOFT (the onset), TONE |
 | WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE, SUB |
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
+
+**VA's GLIDE (0.2.18, `engines/va.c`, `voice/pool.c`).** At 0 the engine is the four-voice poly synth it was, bit
+for bit (the renders null against 0.2.17's). Above 0 the track plays one voice (`cap_of`) that slides to each new
+note the house's way (BASS, SUB): the pitch's offset from the note falls to 0.25 % in GLIDE ms whatever the
+interval (an exponential approach: an octave and a semitone take the same time), both oscillators and the sub with
+it, the phases running on; it is stepped once a render call (a control tick at most: `va_glide`, flash code the RAM
+loop calls through a pointer only while a glide runs) and ramped across the call, and the chain's key tracking reads
+the same offset (`va_t.goff`). G MODE is how a new note takes the voice (`legato_voice`): LEGATO slides only from a
+note still held, the envelopes carrying on, and a note after a gap starts on its own pitch; RETRIG slides from
+whatever still sounds, held or releasing, and starts the envelopes again from their level. GLIDE is lockable (a
+slide on one step: the pool reads it at the note), G MODE is not. Unit: `voice` (`va_glide`: the time at two
+intervals and at 22 kHz, no step at the note, the key tracking, the two modes, GLIDE 0 the same samples).
+
+**The bells in MALLETS (0.2.18, `engines/mallets.c`).** Two models on the same five-phasor voice, every phasor a
+partial (no mallet click: HARD brings the fifth up and its low-pass still shapes the strike). Ratios against the
+note played, from T. D. Rossing, *Science of Percussion Instruments* (World Scientific, 2000) and Fletcher and
+Rossing, *The Physics of Musical Instruments* (2nd ed., Springer, 1998, ch. 21):
+
+| Model | Partials (ratio of the strike note; level; T60 at C4) | Why |
+|---|---|---|
+| CHIMES | mode 4: 2.000 (1.0; 6.5 s), mode 5: 2.988 (0.80; 5.0 s), mode 6: 4.173 (0.55; 3.6 s), mode 3: 1.210 (RESON; 8.0 s), mode 7: 5.556 (0.40 x HARD; 2.2 s) | a free tube's modes go as (2n + 1)^2: 9 : 25 : 49 : 81 : 121 : 169 : 225; the strike note is no mode but the pitch the ear makes of modes 4, 5, 6 (nearly 2 : 3 : 4), an octave under mode 4 |
+| BELL | prime 1.0 (1.0; 3.6 s), tierce 1.2 (0.70; 3.0 s), nominal 2.0 (0.85; 2.0 s), hum 0.5 (RESON; 7.0 s), quint 1.5 (0.30 x HARD; 1.6 s) | the five named partials of a cast bell tuned the usual way: the minor third (tierce) over the prime is what makes it a bell and not a bar |
+
+The decays follow what both books say of bars and bells (damping grows with frequency: the lowest partial rings
+longest, the hum of a bell above all) and are set by ear for a small instrument, not copied from a table. A
+glockenspiel was already there: GLOCK is a free steel bar's 1 : 2.76 : 5.40. Five partials are what a voice's 128
+bytes hold (80 of them the phasors): a sixth (a bell's twelfth at 3.0, a chime's mode 2 at 0.617) would need 16
+bytes a voice the limit does not have and a fifth more work a frame, so the five that make each read as itself
+are the ones kept. Modes over 0.43 of the voice's rate are dropped as on every model; each partial is where its
+ratio says inside 5 cents at 44, 22 and 11 kHz (unit `mallets`, which also tells every model's spectrum from every
+other's and finds every knob audible on the new two).
 
 Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE): the 16 engine ids are all taken (`ENGINE_IDS`: the
 ENGINE group is keyed per engine; until 2026-12-01 the preset store had a bank for every id but MIDI's).
@@ -1800,6 +1851,14 @@ panel.
 - White keys = steps 1-16 of the page (SEQ lit: step entry); OCT- / OCT+ page through steps 1-64 within the
   track's length. A tap toggles a trig (at velocity 127: softer hits and ghost notes come from VEL or a p-lock);
   a held step takes knob turns (below). Live record keeps the played velocity.
+- A note played on the keys ends when its key is let go, whatever happened while it was down (0.2.18,
+  `nav_t.live_keys`, scenario `key_release`): the key remembers the track, the note (or the live chord's notes, or
+  the arp's) it was pressed with, so HOME or FX held at the release, another track on ALGORITHM, another octave or
+  an open picklist change nothing; SEQ ends what is down at once (the keys turn into steps under the fingers). A
+  MIDI track's note-off goes out the same way, to the channel its note-on went out on; a project loaded, started
+  new or cleared under a held key lets the MIDI tracks' notes go before the core is rebuilt (`core_reload`).
+  Until 0.2.17 the release only sent the note-off in play mode with HOME up and the punch-in layer closed: a key
+  held over a SEQ tap, or let go with HOME or FX held, sounded for good.
 - SEQ toggles the keys between step entry and playing notes (in the punch-in layer it opens the step-FX lane editor
   instead, § Punch-in and step FX). In play mode OCT- / OCT+ shift the octave (+-3), a melodic track's 27 keys are
   notes from F3 (KEYS SCALE: the 16 white keys the scale in order, the black ones silent, § Sequencer), and a KIT's
@@ -2055,7 +2114,7 @@ panel.
   offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
   order over one step; on the LIVE banks the live chord played last (or the arp's notes) on the keyboard with their
   names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
-  plays: a bar a note by pitch, its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
+  plays: a bar a note by pitch (26 px at most: under the names' row and LATCH's lamp), its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
   RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are its live parts (rows 48-129,
   pushed whole only when the notes held change).
 - The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right; CPU HIGH in the warning colour

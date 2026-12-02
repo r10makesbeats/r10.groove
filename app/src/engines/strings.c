@@ -462,7 +462,8 @@ static void str_start(void *vv, const engine_note_t *n)
         onset *= 1.25f - 0.5f * vel;  /* a firmer bow bites sooner */
         S->kon = 1.0f - dsp_tau(onset * 0.5f, S->sr);   /* two stages, each half the time */
         /* the lift: the string and the body ring down 60 dB in 70 ms .. 1 s (DECAY); each stage a sixth of it */
-        S->koff = 1.0f - dsp_tau((60.0f + 0.08f * decay) * (1.0f / 6.0f), S->sr);
+        S->koff = 1.0f - dsp_tau(ENGINE_REL_MS(n, 60.0f + 0.08f * decay) * (1.0f / 6.0f), S->sr);   /* (and never
+                                                                               * ahead of the amp REL: engine.h) */
         svf_coef(bow_cutoff(S), S->sr, &S->a1, &S->a2, &S->a3);
         S->og = STR_BOW_LEVEL * g;
         return;

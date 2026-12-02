@@ -175,7 +175,7 @@ def tables(c):
         "KIT": max(kit[m] for m in timed), "BASS": max(c.voice("BASS", m) for m in range(3)), "VA": va_worst, "FM2": fm_worst,
         "STRINGS": max(strs), "BRASS": max(c.voice("BRASS", m) for m in range(5)), "KEYS": max(keys), "MIDI": 0.0,
         "SUB": max(c.voice("SUB", 0), c.voice("SUB", 1)), "ORGAN": c.voice("ORGAN", 1),
-        "MALLETS": max(c.voice("MALLETS", m) for m in range(6)), "ENSEMBLE": c.voice("ENSEMBLE", 0),
+        "MALLETS": max(c.voice("MALLETS", m) for m in range(8)), "ENSEMBLE": c.voice("ENSEMBLE", 0),
         "FLUTE": c.voice("FLUTE", 0), "CHOIR": c.voice("CHOIR", 1), "WAVETABLE": c.voice("WAVETABLE", 1),
         "TEXTURE": max(c.voice("TEXTURE", m) for m in range(6)),
     }

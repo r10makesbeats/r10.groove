@@ -341,6 +341,9 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     engine_note_rate(n, v->rsh);
     /* the track's tuning: PITCH + FINE, the lane's lock and the LFOs in (engines/engine.h) */
     n->pitch = value_of(p, v->track, v->lane, PID_PITCH) + 0.01f * value_of(p, v->track, v->lane, PID_FINE);
+    /* the amp REL in ms, the trig's lock in (the lane's chain values are read after the engine's note-on: its own
+     * mapping here): engine.h ENGINE_REL_MS */
+    n->rel = params_physf(&CH_AENV[CH_REL], value_of(p, v->track, v->lane, PID_AENV + CH_REL));
 }
 
 /* engines whose control hook is a function of the voice's engine values only (its note and rate fixed at the
@@ -406,7 +409,10 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, c
     if (L->open && fe >= 0.0f) {
         v->fbyp = 1;
     } else {
-        oct = L->cut_oct + L->keytrk * (v->kit ? 0.0f : (float)v->note - 60.0f) + L->envamt * fe
+        float key = v->kit ? 0.0f : (float)v->note - 60.0f;
+        if (v->engine == ENG_VA)      /* (a VA glide: the key tracking follows the pitch on its way) */
+            key += ((const va_t *)(const void *)v->st)->goff;
+        oct = L->cut_oct + L->keytrk * key + L->envamt * fe
               + L->velamt * ((float)v->vel * (1.0f / 127.0f) - 1.0f);
         svf_coef_sr(&c, fm_exp2f(fm_clampf(oct, 4.0f, 14.3f)), L->k, ENGINE_SR[sh], ENGINE_DT[sh]);
         if (first || v->fbyp) {       /* start at the target; from a bypass, warm up on the input */
@@ -588,12 +594,15 @@ static uint32_t cap_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t eng
         return 1u;
     if (engine == ENG_FLUTE && seq_value(p->seq, t, lane, PID_ENGINE + FL_MODE) != FL_POLY)
         return 1u;
+    if (engine == ENG_VA && seq_value(p->seq, t, lane, PID_ENGINE + VA_GLIDE) > 0)
+        return 1u;                    /* (VA with GLIDE up: one voice, sliding; at 0 its four) */
     return VPOOL_CAP[engine < ENG_COUNT ? engine : 0];
 }
 
 /* legato (engines/engine.h ENGINE_LEGATO_*): how a new note on the lane takes the track's sounding voice. BASS with
- * its GLIDE up, SUB LEGATO and FLUTE LEGATO slide the newest held one (SLIDE); SUB RETRIG takes the newest
- * sounding one, held or releasing (RETRIG: a new attack from the pitch it had). GROOVE_VOICES: none (a fresh voice) */
+ * its GLIDE up, SUB LEGATO, FLUTE LEGATO and VA with its GLIDE up (G MODE LEGATO) slide the newest held one
+ * (SLIDE); SUB RETRIG and VA's G MODE RETRIG take the newest sounding one, held or releasing (RETRIG: a new attack
+ * from the pitch it had). GROOVE_VOICES: none (a fresh voice) */
 static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32_t lane, uint32_t engine,
                              uint32_t *how)
 {
@@ -612,6 +621,11 @@ static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32
         if (seq_value(p->seq, t, lane, PID_ENGINE + FL_MODE) == FL_POLY)
             return GROOVE_VOICES;
         *how = ENGINE_LEGATO_SLIDE;   /* LEGATO: an overlapping note slurs (a fresh one if none is held) */
+    } else if (engine == ENG_VA) {    /* GLIDE up: G MODE's LEGATO (from a held note) or RETRIG (from what sounds) */
+        if (seq_value(p->seq, t, lane, PID_ENGINE + VA_GLIDE) <= 0)
+            return GROOVE_VOICES;
+        held = seq_value(p->seq, t, lane, PID_ENGINE + VA_GMODE) != VA_RETRIG;
+        *how = held ? ENGINE_LEGATO_SLIDE : ENGINE_LEGATO_RETRIG;
     } else {
         return GROOVE_VOICES;
     }

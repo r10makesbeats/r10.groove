@@ -95,8 +95,19 @@ static void load_and_mute(void)
     h = held();
     CHECK(h > 0u);
     was = F_nmidi;
-    core_reload(&F_core);
-    CHECK(F_nmidi == was + h && held() == 0u && F_core.mq.hold == GROOVE_BLOCK && F_core.clk_ofs == 7);
+    {   /* (0.2.18: and the MIDI tracks' notes still sounding out there get their note-offs with it, after the
+         * queue: a note-on that went out is never left hanging by a reload) */
+        uint32_t t, k, on = 0;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (k = 0; k < CORE_MNOTES; k++)
+                on += F_core.mnote[t][k][0] != 0xFFu;
+        core_reload(&F_core);
+        CHECK(F_nmidi == was + h + on && held() == 0u && F_core.mq.hold == GROOVE_BLOCK && F_core.clk_ofs == 7);
+        h += on;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (k = 0; k < CORE_MNOTES; k++)
+                CHECK(F_core.mnote[t][k][0] == 0xFFu);
+    }
     core_midi_flush(&F_core);         /* (nothing left: nothing sent) */
     CHECK(F_nmidi == was + h);
     /* the debt valve's mute: the sequencer and MIDI out keep time, a block later as ever */

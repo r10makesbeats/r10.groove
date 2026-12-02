@@ -56,6 +56,7 @@ static mstat_t mrun(const mctx_t *c, uint8_t note, uint8_t vel, uint32_t hold, u
     n.get = mget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
     n.pitch = 0.0f;
+    n.rel = 0.0f;
     MALLETS_OPS.note_on(st, &n);
     while (f < max) {
         int alive;
@@ -126,8 +127,13 @@ static double freq_near(uint32_t a, uint32_t w, double f)
 static double hz_of(uint32_t note) { return 440.0 * pow(2.0, ((double)note - 69.0) / 12.0); }
 static double db(double x) { return 20.0 * log10(x + 1e-30); }
 
-static const double MRATIO[MAL_MODELS][3] = {{1.0, 3.93, 9.2}, {1.0, 4.0, 10.0}, {1.0, 5.93, 16.4},
-                                             {1.0, 2.003, 2.996}, {1.0, 2.76, 5.40}, {1.0, 3.0, 6.0}};
+/* each model's three bar modes against the note played (the bells, 0.2.18: CHIMES has no mode at the note itself:
+ * its strike note is the ear's, an octave under its first; BELL's first is its prime), then its resonator's mode
+ * and its fifth phasor's when that is a partial (0: the mallet's click) */
+static const double MRATIO[MAL_MODELS][5] = {{1.0, 3.93, 9.2, 1.0, 0.0},      {1.0, 4.0, 10.0, 1.0, 0.0},
+                                             {1.0, 5.93, 16.4, 1.0, 0.0},     {1.0, 2.003, 2.996, 1.0042, 0.0},
+                                             {1.0, 2.76, 5.40, 1.0, 0.0},     {1.0, 3.0, 6.0, 1.0, 0.0},
+                                             {2.0, 2.988, 4.173, 1.210, 5.556}, {1.0, 1.2, 2.0, 0.5, 1.5}};
 
 static void t_defaults(void)
 {
@@ -197,18 +203,45 @@ static void t_tune(void)
             c.p[MAL_DECAY] = 100;
             c.p[MAL_RESON] = 0;        /* (the pan's shell beats against the fundamental) */
             mrun(&c, (uint8_t)note, 100, 100000u, MCAP, 0);
-            f = freq_near(4410u, 2205u, hz_of(note));
+            f = freq_near(4410u, 2205u, hz_of(note) * MRATIO[m][0]) / MRATIO[m][0];   /* (by its first mode: a
+                                                                                        * chime's is the octave) */
             ct = 1200.0 * log2(f / hz_of(note));
             CHECK(fabs(ct) < 5.0);
             worst = fabs(ct) > worst ? fabs(ct) : worst;
         }
     printf("  mallets: every model in tune A3..A5: worst %.2f cents\n", worst);
+    /* the bells at every rate (0.2.18): each partial that fits under the voice's top (0.43 of its rate) where its
+     * ratio of the strike note says, inside 5 cents, at 44, 22 and 11 kHz (the capture is at the voice's rate: a
+     * frequency reads 2^rsh times higher against the full rate's clock) */
+    worst = 0.0;
+    for (m = MAL_CHIMES; m < MAL_MODELS; m++)
+        for (i = 0; i < 3u; i++) {
+            uint32_t rsh, k;
+            note = 57u + 12u * i;
+            for (rsh = 0; rsh < ENGINE_RATES; rsh++) {
+                double up = (double)(1u << rsh), fs = hz_of(note);
+                mdefaults(&c, m);
+                c.p[MAL_HARD] = 70;
+                c.p[MAL_DECAY] = 100;
+                mrun(&c, (uint8_t)note, 110, 100000u >> rsh, MCAP >> rsh, rsh);
+                for (k = 0; k < 5u; k++) {
+                    double fe = fs * MRATIO[m][k], f, ct;
+                    if (fe > 0.40 * (double)ENGINE_SR[rsh])
+                        continue;     /* (over the top: dropped, as every model's modes are) */
+                    f = freq_near(2205u >> rsh, 8820u >> rsh, fe * up) / up;
+                    ct = 1200.0 * log2(f / fe);
+                    CHECK(fabs(ct) < 5.0);
+                    worst = fabs(ct) > worst ? fabs(ct) : worst;
+                }
+            }
+        }
+    printf("  mallets: the bells' partials in tune A3..A5 at 44 / 22 / 11 kHz: worst %.2f cents\n", worst);
 }
 
 /* the mode ratios (a hard mallet at A3, the first 10 ms windows) and the decays: each model its own */
 static void t_models(void)
 {
-    double r2[MAL_MODELS], t60[MAL_MODELS];
+    double r2[MAL_MODELS], t60[MAL_MODELS], rr[MAL_MODELS][3];
     uint32_t m, k, j;
     mctx_t c;
     for (m = 0; m < MAL_MODELS; m++) {
@@ -218,27 +251,50 @@ static void t_models(void)
         c.p[MAL_POS] = 50;
         c.p[MAL_RESON] = 0;
         mrun(&c, 57, 127, 100000u, MCAP, 0);
-        for (k = 1; k < 3u; k++) {
-            double fe = f0 * MRATIO[m][k], f = freq_near(441u, 441u, fe), r = f / f0;
+        for (k = 0; k < 3u; k++) {
+            /* (a bell's prime and tierce are 44 Hz apart at A3: a longer window to tell them apart) */
+            double fe = f0 * MRATIO[m][k], f = freq_near(441u, m >= MAL_CHIMES ? 8820u : 441u, fe), r = f / f0;
             CHECK(fabs(r / MRATIO[m][k] - 1.0) < 0.01);
+            rr[m][k] = r;
             if (k == 1u)
                 r2[m] = r;
         }
-        /* the fundamental's decay: its level at 0.1 s and 0.5 s */
-        a1 = mag(4411u, 2205u, f0);
-        a2 = mag(22058u, 2205u, f0);
+        /* the first mode's decay: its level at 0.1 s and 0.5 s */
+        a1 = mag(4411u, 2205u, f0 * MRATIO[m][0]);
+        a2 = mag(22058u, 2205u, f0 * MRATIO[m][0]);
         t60[m] = 0.4 * 60.0 / (db(a1) - db(a2) + 1e-9);
         printf("  mallets: %-8s mode 2 at x%.3f, mode 3 at x%.3f, fundamental T60 %.2f s (A3)\n",
                MALLETS_PARAMS[MAL_MODEL].labels[m], r2[m], freq_near(441u, 441u, f0 * MRATIO[m][2]) / f0, t60[m]);
     }
-    for (m = 0; m < MAL_MODELS; m++)  /* the second modes all apart */
-        for (j = m + 1u; j < MAL_MODELS; j++)
-            CHECK(fabs(r2[m] / r2[j] - 1.0) > 0.015);
+    for (m = 0; m < MAL_MODELS; m++)  /* every model's spectrum its own: against every other, a mode 1.5 % apart */
+        for (j = m + 1u; j < MAL_MODELS; j++) {
+            double far = 0.0;
+            for (k = 0; k < 3u; k++)
+                far = fabs(rr[m][k] / rr[j][k] - 1.0) > far ? fabs(rr[m][k] / rr[j][k] - 1.0) : far;
+            CHECK(far > 0.015);
+            if (m < MAL_CHIMES && j < MAL_CHIMES)
+                CHECK(fabs(r2[m] / r2[j] - 1.0) > 0.015);   /* (the six bars: their second modes all apart, as ever) */
+        }
+    /* the bells (0.2.18): the partials that make each one are all there at the defaults (the resonator's: a tube's
+     * mode 3 under the note, a bell's hum an octave under; the fifth phasor's: mode 7, the quint), each well above
+     * the floor between partials; the lowest rings longest (a bell's hum against its nominal a second in), and a
+     * chime rings on long after a marimba has stopped */
+    for (m = MAL_CHIMES; m < MAL_MODELS; m++) {
+        double f0 = hz_of(57), floor_;
+        mdefaults(&c, m);
+        mrun(&c, 57, 110, 100000u, MCAP, 0);
+        floor_ = mag(2205u, 8820u, f0 * (m == MAL_CHIMES ? 1.6 : 0.75));
+        for (k = 0; k < 5u; k++)
+            CHECK(mag(2205u, 8820u, f0 * MRATIO[m][k]) > 8.0 * floor_);
+        CHECK(db(mag(44118u, 8820u, f0 * MRATIO[m][3])) - db(mag(2205u, 8820u, f0 * MRATIO[m][3]))
+              > db(mag(44118u, 8820u, f0 * MRATIO[m][2])) - db(mag(2205u, 8820u, f0 * MRATIO[m][2])) + 3.0);
+    }
+    CHECK(t60[MAL_CHIMES] > 3.0 * t60[MAL_MARIMBA] && t60[MAL_BELL] > 2.0 * t60[MAL_MARIMBA]);
     CHECK(t60[MAL_VIBES] > 2.0 * t60[MAL_MARIMBA] && t60[MAL_GLOCK] > 2.0 * t60[MAL_MARIMBA]);
     CHECK(t60[MAL_XYLO] < t60[MAL_MARIMBA] && t60[MAL_KALIMBA] > t60[MAL_XYLO]);
 }
 
-/* the second mode over the fundamental (dB) in the first 25 ms of A3 */
+/* the second mode over the first (dB) in the first 25 ms of A3 */
 static double balance(uint32_t model, uint32_t id, int32_t v, uint8_t vel)
 {
     mctx_t c;
@@ -247,7 +303,9 @@ static double balance(uint32_t model, uint32_t id, int32_t v, uint8_t vel)
     c.p[MAL_RESON] = 0;
     c.p[id] = v;
     mrun(&c, 57, vel, 100000u, MCAP, 0);
-    return db(mag(0, 1102u, f0 * MRATIO[model][1])) - db(mag(0, 1102u, f0));
+    /* (a bell: its third mode against its first: the tierce sits too near the prime for the mallet to part them,
+     * and a chime has no mode at the note) */
+    return db(mag(0, 1102u, f0 * MRATIO[model][model >= MAL_CHIMES ? 2 : 1])) - db(mag(0, 1102u, f0 * MRATIO[model][0]));
 }
 
 static void t_controls(void)
@@ -376,6 +434,7 @@ static void t_audible(void)
         n.get = mget, n.getf = 0, n.ctx = &c;
         engine_note_rate(&n, 0);
         n.pitch = 0.0f;
+        n.rel = 0.0f;
         MALLETS_OPS.note_on(st, &n);
         for (f = 0; f < 200u; f++) {
             if (f == 100u)

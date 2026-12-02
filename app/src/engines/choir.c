@@ -224,7 +224,7 @@ static void cr_on(void *vv, const engine_note_t *n)
     S->tone = S->ttone;
     soft = cp(n, CHR_SOFT);
     S->kon = 1.0f - dsp_tau((20.0f + 330.0f * soft) * (1.0f / 3.0f), S->sr);   /* ~95 % in the onset */
-    S->koff = 1.0f - dsp_tau(150.0f * (1.0f / 6.0f), S->sr);
+    S->koff = 1.0f - dsp_tau(ENGINE_REL_MS(n, 150.0f) * (1.0f / 6.0f), S->sr);   /* (never ahead of the amp REL) */
     S->e = 0.0f;
     S->vt = 0;
     S->quiet = 0;

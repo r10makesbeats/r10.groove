@@ -9,8 +9,9 @@ mmio_skip = ["src/ui/theme.h"]   # colour literals (0xRRGGBB), not register addr
 # the pure-C modules, compiled as separate -O2 units (DSP speed); src/ui/ is part of the unity build (app.c)
 o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c", "src/core/*.c", "src/ctl/*.c"]
 # RAM code (groove.h GRV_RAM, docs/DESIGN.md § CPU budget): the RAM functions whose calls through a pointer into
-# flash the app vouches for, each once a render call (a cold path): WAVETABLE's unison increments (fm_exp2f)
-ram_code_allow = ["wt_render"]
+# flash the app vouches for, each once a render call (a cold path): WAVETABLE's unison increments (fm_exp2f), VA's
+# glide step while a glide runs (0.2.18: fm_exp2f)
+ram_code_allow = ["wt_render", "va_render"]
 words = "words.tsv"
 # a bigger app slot (0.1.6; docs/DESIGN.md § Storage, store/flash_map.h): [0x4000, 0xB9000), app.bin up to 737,212 B
 # (was 581,564 at the default 0x93000). The data area starts here: the 4 project slots at 0xB9000..0xDBFFF meet it,

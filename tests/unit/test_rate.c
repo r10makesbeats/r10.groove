@@ -54,6 +54,7 @@ static uint32_t rrender_p(uint32_t eng, const rctx_t *c, uint32_t note, uint32_t
     n.get = rget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
     n.pitch = p0;
+    n.rel = 0.0f;
     ops->note_on(st, &n);
     for (f = 0; f < total; f += k) {
         if (f >= (uint32_t)(0.1f * n.sr))

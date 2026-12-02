@@ -39,6 +39,8 @@ static int black_of(uint32_t key)
     return -1;
 }
 
+static void live_off(nav_t *n, uint32_t key);
+
 static void say(nav_t *n, const char *a, const char *b)
 {
     uint32_t i;
@@ -110,6 +112,8 @@ void nav_init(nav_t *n, core_t *c)
 void nav_loaded(nav_t *n)
 {
     uint32_t i;
+    n->live_keys = n->aud_keys = 0;   /* (the core started over: nothing of the keys' sounds; a MIDI track's notes
+                                       * were let go by core_reload) */
     n->held = 0;
     n->held_used = 0;
     n->mode = NM_NONE;
@@ -1499,6 +1503,12 @@ void nav_buttons(nav_t *n, uint32_t held)
                     say(n, was ? "PUNCH-IN" : "STEP FX", was ? "KEYS" : PN[sfx_id(n)]);
                     break;
                 }
+                {                     /* the keys become steps (or notes): what they sound ends here, not at a
+                                       * release that will mean something else */
+                    uint32_t k;
+                    for (k = 0; k < 27u; k++)
+                        live_off(n, k);
+                }
                 n->stepmode ^= 1u;
                 n->seq_flip = 1;
                 n->held = 0;
@@ -1767,6 +1777,7 @@ static void play_note(nav_t *n, uint32_t key, uint32_t sound, uint32_t note, uin
     n->key_note[key] = (uint8_t)note;
     n->key_rec[key] = 0xFF;
     n->key_chord[key][0] = GROOVE_NOTE_NONE;   /* (a single note: key_note) */
+    n->live_keys |= 1u << key;
     core_live(c, n->track, sound, note, vel);
     if (!is_kit(n))
         c->prj->trk[n->track].note = (uint8_t)note;
@@ -1799,6 +1810,7 @@ static void play_live(nav_t *n, uint32_t key, uint32_t root, uint32_t vel)
     n->key_note[key] = (uint8_t)root;
     n->key_rec[key] = 0xFF;
     n->key_arp[key] = (uint8_t)arp;
+    n->live_keys |= 1u << key;
     for (i = 0; i < 4u; i++)
         n->key_chord[key][i] = n->live_chord[i] = i < cnt ? ch[i] : (uint8_t)GROOVE_NOTE_NONE;
     P->trk[n->track].note = (uint8_t)root;
@@ -1824,6 +1836,31 @@ static void play_live(nav_t *n, uint32_t key, uint32_t root, uint32_t vel)
         }
         P->trk[n->track].note = (uint8_t)root;   /* (the key's note, not the chord's last) */
     }
+}
+
+/* a play-mode key's note ends (its release, or the keys turning into steps under it): the note, the live chord's
+ * notes or the arp's, on the track and with the notes it was pressed with; a recorded step gets its length */
+static void live_off(nav_t *n, uint32_t key)
+{
+    core_t *c = n->c;
+    uint32_t i;
+    if (!(n->live_keys >> key & 1u))
+        return;
+    n->live_keys &= ~(1u << key);
+    if (n->key_chord[key][0] == GROOVE_NOTE_NONE) {
+        core_live(c, n->key_track[key], n->key_sound[key], n->key_note[key], 0);
+    } else {                          /* a live chord's notes, or the arp's */
+        for (i = 0; i < 4u && n->key_chord[key][i] != GROOVE_NOTE_NONE; i++) {
+            if (n->key_arp[key])
+                core_live_arp(c, n->key_track[key], n->key_chord[key][i], 0);
+            else
+                core_live(c, n->key_track[key], 0, n->key_chord[key][i], 0);
+        }
+        n->key_chord[key][0] = GROOVE_NOTE_NONE;
+    }
+    if (n->key_rec[key] != 0xFF && n->key_lane[key] < GROOVE_TRACKS)
+        core_record_len(c, n->key_lane[key], n->key_rec[key], c->seq.frames - n->key_on[key]);
+    n->key_rec[key] = 0xFF;
 }
 
 void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
@@ -1942,6 +1979,12 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         core_live(c, n->key_track[key], n->key_sound[key], n->key_note[key], 0);
         return;
     }
+    if (n->live_keys >> key & 1u) {   /* a play-mode note let go: it ends, whatever is held or open by now (until
+                                       * 0.2.17 HOME or FX held at the release, or SEQ tapped before it, left the
+                                       * note sounding for good) */
+        live_off(n, key);
+        return;
+    }
     if (nav_pin_layer(n))
         return;
     if (n->stepmode && w >= 0 && (n->held >> w & 1u)) {
@@ -1955,23 +1998,6 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         if (!n->held)
             n->held_used = 0;
         return;
-    }
-    if (!n->stepmode && (w >= 0 || bk >= 0) && !nav_home(n)) {
-        if (n->key_chord[key][0] == GROOVE_NOTE_NONE) {
-            core_live(c, n->key_track[key], n->key_sound[key], n->key_note[key], 0);
-        } else {                      /* a live chord's notes, or the arp's */
-            uint32_t i;
-            for (i = 0; i < 4u && n->key_chord[key][i] != GROOVE_NOTE_NONE; i++) {
-                if (n->key_arp[key])
-                    core_live_arp(c, n->key_track[key], n->key_chord[key][i], 0);
-                else
-                    core_live(c, n->key_track[key], 0, n->key_chord[key][i], 0);
-            }
-            n->key_chord[key][0] = GROOVE_NOTE_NONE;
-        }
-        if (n->key_rec[key] != 0xFF && n->key_lane[key] < GROOVE_TRACKS)
-            core_record_len(c, n->key_lane[key], n->key_rec[key], c->seq.frames - n->key_on[key]);
-        n->key_rec[key] = 0xFF;
     }
 }
 

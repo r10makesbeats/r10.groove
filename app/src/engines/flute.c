@@ -53,7 +53,8 @@ typedef struct {
     float c, s;                       /* the fundamental's unit phasor */
     float note, goff, glg;            /* pitch (semitones), the slur's offset and its log2 rate a frame */
     float br, tbr, tone, ttone, ob, tob, vib, tvib, vr;   /* live values (eased per call), targets; vibrato rate */
-    float e1, e2, k;                  /* the breath: two cascaded one-poles, their per-sample rate now */
+    float e1, e2, k, koff;            /* the breath: two cascaded one-poles, their per-sample rate now, and once
+                                       * the note is let go (the model's release, never ahead of the amp REL) */
     float ch, kch;                    /* the chiff's level, its decay a frame */
     float vph, vdel;                  /* the vibrato's phase, its onset (frames) */
     uint32_t vt, rng;                 /* frames since the note-on; noise */
@@ -135,6 +136,7 @@ static void fl_on(void *vv, const engine_note_t *n)
     v->gate = 1;
     v->pit = n->pitch;
     v->k = 1.0f - dsp_tau(0.5f * M->att * (1.3f - 0.6f * vel), n->sr);
+    v->koff = 1.0f - dsp_tau(ENGINE_REL_MS(n, M->rel) * (1.0f / 6.0f), n->sr);   /* rel: about the T60 */
     targets(v, n);
     if (slide) {                      /* a slur: the breath and the phase run on, the pitch moves over SLUR */
         float slur = ipar(n, FL_SLUR);
@@ -168,7 +170,7 @@ static void fl_off(void *vv)
 {
     flute_t *v = (flute_t *)vv;
     v->gate = 0;
-    v->k = 1.0f - dsp_tau(MODEL[v->model].rel * (1.0f / 6.0f), ENGINE_SR[v->rsh]);   /* rel: about the T60 */
+    v->k = v->koff;
 }
 
 void flute_control(void *vv, const engine_note_t *n)

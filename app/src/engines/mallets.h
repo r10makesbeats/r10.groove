@@ -10,6 +10,22 @@
  *            twin of the fundamental a few cents off, beating slowly
  *   GLOCK    a steel bar, untuned (1 : 2.76 : 5.40), bright and long: the music-box bell
  *   XYLO     a hard wooden bar tuned to the twelfth (1 : 3 : 6), short and hard
+ *   CHIMES   a tubular bell (0.2.18). A free tube's modes go as (2n + 1)^2: 9 : 25 : 49 : 81 : 121 : 169 : 225; its
+ *            strike note is no mode at all but the pitch the ear makes of modes 4, 5 and 6 (81 : 121 : 169, nearly
+ *            2 : 3 : 4), an octave under mode 4. So, against the note played: 2.00, 2.99 and 4.17, with mode 3
+ *            (1.21) under them as the tube's low hum and mode 7 (5.56) above; it rings long
+ *   BELL     a small cast bell (0.2.18), the minor-third bell: its five named partials against the note played
+ *            (the prime, which a founder tunes to the strike note): hum 0.5, prime 1, tierce 1.2 (a minor third
+ *            up), quint 1.5, nominal 2. The hum rings longest, the higher ones die sooner
+ *
+ * The bells' ratios are the textbook ones (T. D. Rossing, Science of Percussion Instruments, World Scientific 2000,
+ * the chapters on chimes and on bells; N. H. Fletcher and T. D. Rossing, The Physics of Musical Instruments, 2nd
+ * ed., Springer 1998, ch. 21). Their decays follow what those say of every bar and bell (damping grows with
+ * frequency: the lowest partial rings longest) and are set by ear for a small instrument, not copied from a table.
+ * Both use all five phasors as partials (the fifth is no mallet click on them: HARD brings it up, and the mallet's
+ * low-pass still shapes the strike). Five is what a voice's 128 bytes hold (5 x 16 of them the phasors); a sixth
+ * (a cast bell's twelfth at 3.0, a chime's mode 2) would take 16 bytes more a voice, which the voice limit does not
+ * have, and a fifth more work a frame: left out, the five named ones being what makes each read as itself.
  *
  * Each voice is up to five damped rotating phasors (z *= r e^jw: exact pitch and decay in one complex multiply, no
  * table): the bar's three modes, the RESONATOR (a mode at the fundamental with its own longer decay: the tube, the
@@ -33,7 +49,8 @@
 
 enum { MAL_MODEL, MAL_HARD, MAL_POS, MAL_DECAY, MAL_DAMP, MAL_RESON, MAL_TREM, MAL_TRATE, MAL_VEL, MAL_OCT,
        MAL_NPARAMS };
-enum { MAL_MARIMBA, MAL_VIBES, MAL_KALIMBA, MAL_STEELPAN, MAL_GLOCK, MAL_XYLO, MAL_MODELS };
+enum { MAL_MARIMBA, MAL_VIBES, MAL_KALIMBA, MAL_STEELPAN, MAL_GLOCK, MAL_XYLO, MAL_CHIMES, MAL_BELL,
+       MAL_MODELS };                  /* (stored: append) */
 
 extern const engine_ops_t MALLETS_OPS;
 extern const param_def_t MALLETS_PARAMS[MAL_NPARAMS];

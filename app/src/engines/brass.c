@@ -206,7 +206,8 @@ static void br_on(void *vv, const engine_note_t *n)
     att = bp(n, BR_ATTACK);
     /* the breath: a crisper attack is quicker, and a harder note too */
     S->kon = 1.0f - dsp_tau(0.5f * I->att * (1.7f - 1.2f * att) * (1.25f - 0.5f * vel), S->sr);
-    S->koff = 1.0f - dsp_tau(I->rel * (1.0f / 6.0f), S->sr);   /* rel: about the release's T60 */
+    S->koff = 1.0f - dsp_tau(ENGINE_REL_MS(n, I->rel) * (1.0f / 6.0f), S->sr);   /* rel: about the release's T60;
+                                                                                    * never ahead of the amp REL */
     S->e1 = S->e2 = 0.0f;
     S->blat = att * (0.4f + 0.6f * vel) * 0.6f;
     S->kblat = fm_expf(-(float)GROOVE_CTL / (0.030f * S->sr));   /* (per GROOVE_CTL of the voice's frames) */

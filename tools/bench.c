@@ -305,6 +305,7 @@ static void run_kit_engine(void)
     uint32_t b, v, c, i;
     n.note = 0, n.vel = 100, n.accent = 0, n.kit = 1, n.lane = 0, n.legato = 0, n.rsv[0] = n.rsv[1] = 0;
     n.get = ke_get, n.ctx = 0, n.getf = 0;
+    n.pitch = n.rel = 0.0f;
     engine_note_rate(&n, 0);
     for (b = 0; b < KE_BLOCKS; b++) {
         if (!(b & 31u))
