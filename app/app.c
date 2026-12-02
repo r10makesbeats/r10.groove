@@ -305,6 +305,7 @@ void app_init(void)
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core.cpu_mode = grv_cpu_mode();   /* (the device's) */
     core.clk_ofs = set.clk_ofs;       /* (the device's: CLK OFS, ms) */
+    core.prg = set.prg;               /* (the device's: PRG CHG) */
     core.mq.hold = GROOVE_AHEAD ? GROOVE_BLOCK : 0u;   /* MIDI out waits the block render-ahead adds to the sound
                                                         * (core/core.h core_mq_t): against the sound as before it */
 #if !defined(PLAT_HOST) && !defined(__EMSCRIPTEN__)
@@ -1163,6 +1164,12 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr, m->u.glo.cin = prj.rec.count_in;
         m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl;
         m->u.glo.cpu = (uint8_t)(core.cpu_mode == CORE_CPU_LOWLAT);
+        m->u.glo.prg = core.prg;
+        m->u.glo.ch_n = prj.chain.n, m->u.glo.ch_on = prj.chain.on;
+        m->u.glo.ch_pos = core.chain_pos, m->u.glo.ch_cur = (uint8_t)nav_chain_cur(&nav);
+        m->u.glo.ch_add = (uint8_t)core_picked(&core);
+        for (i = 0; i < PRJ_CHAIN; i++)
+            m->u.glo.ch_pat[i] = prj.chain.pat[i];
         for (i = 0; i < GROOVE_TRACKS; i++) {   /* LO-FI: the rate and GRIT a note of each track takes now */
             uint32_t g, r = vpool_rate(&core.seq, i, i, &g);
             int midi = prj.trk[i].engine == ENG_MIDI || prj.trk[i].route == ROUTE_MIDI;
@@ -1383,6 +1390,10 @@ void app_frame(void)
     if (core.clk_ofs != set.clk_ofs && !core.seq.tp.playing && !grv_bench.active) {   /* CLK OFS turned (GLO MIDI
                                                                                         * K4): saved once stopped */
         set.clk_ofs = core.clk_ofs;
+        grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
+    }
+    if (core.prg != set.prg && !core.seq.tp.playing && !grv_bench.active) {   /* PRG CHG (GLO REC K4): likewise */
+        set.prg = core.prg;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
     if (grv_bench.active) {              /* the bench's progress, on the screen while it runs */
@@ -2003,6 +2014,19 @@ int app_expect(const char *what, int *got)
         *got = core.clk_ofs;
     else if (!strcmp(what, "clkofs_saved"))
         *got = set.clk_ofs;
+    else if (!strcmp(what, "prg"))           /* PRG CHG (0 OFF 1 IN 2 OUT 3 BOTH): the render's, the settings' */
+        *got = core.prg;
+    else if (!strcmp(what, "prg_saved"))
+        *got = set.prg;
+    else if (!strcmp(what, "chain"))         /* the chain: on, its length, the entry playing (-1: not followed, -2:
+                                              * paused), entry N's pattern */
+        *got = prj.chain.on;
+    else if (!strcmp(what, "chain_n"))
+        *got = prj.chain.n;
+    else if (!strcmp(what, "chain_pos"))
+        *got = core.chain_pos == CORE_NONE ? -1 : core.chain_pos == CORE_CHAIN_PAUSED ? -2 : (int)core.chain_pos;
+    else if (!strncmp(what, "chain_at", 8))
+        *got = prj.chain.pat[(uint32_t)atoi(what + 8) % PRJ_CHAIN];
     else if (!strcmp(what, "midi_hold"))     /* MIDI out's hold, frames (render-ahead: a block), and what waits in it */
         *got = (int)core.mq.hold;
     else if (!strcmp(what, "midi_held"))

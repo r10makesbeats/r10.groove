@@ -58,6 +58,13 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.21 (the pattern chain, program change, an engine's own envelope start)**, measured by `./build.sh --release
+0.2.21`: image 712,476 B (+3,396; 24,736 B left in the app slot): the chain's run (`core_poll`, the queue, the
+picks) about 0.8 KB, its bank on GLO (the knobs, their texts and messages) 0.9, its view 0.7, program change in and
+out and PRG CHG 0.4, the version 10 migration and the chain's checks 0.3, an engine's start 0.25. SRAM **465,500 B
+of 475,136 used, 9,636 B free** (1,444 above the 8 KB spare): +28 B: the project's chain (20 B in the pool) and the
+core's eight bytes; the control map's two fit its padding, the view's fit the main box's union.
+
 **0.2.20 (the PIANO engine, a felt upright)**, measured by `./build.sh --release 0.2.20`: image 709,080 B (+6,928;
 28,132 B left in the app slot): the engine about 5.9 KB (the strike 2.1 KB, its angles 1.0, the damper, the control
 hook and the render 1.1, the two passes 0.24, the mechanism's noise 0.37, the maths kept out of line 0.6, tables and
@@ -355,8 +362,46 @@ A new project takes every registered default (`project_defaults`); a new engine 
   C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts, HOME's K3). The same 24 KB packed bank holds them:
   a pattern never written is 0 bytes (an empty pattern: `pattern_unpack`'s), so 64 empty ones cost nothing and a bank
   that is full says MEMORY FULL as before. Copy / paste of a pattern works across all 64. Live chaining: the next pattern is queued and starts at the end of the current one (the
-  pattern's end: every `longest track length` steps). No song mode. While stopped a pick is at once. Without a queue
+  pattern's end: every `longest track length` steps). While stopped a pick is at once. Without a queue
   the tracks run on freely (polymeter keeps evolving).
+- **The chain (0.2.21): song mode as pattern chaining** (`project_chain_t`: up to 16 entries, each a pattern, and
+  CHAIN on / off; `core.c` `core_poll`). With CHAIN on, PLAY starts at the first entry (picked at once, whatever
+  PRESETS showed) and every entry hands over at its pattern's end, the last to the first again. Every hand-over is
+  the live queue's own: the main loop unpacks the next entry's pattern into the spare slot and the render takes it
+  at the end of the one playing, so the lengths rule (the longest track), the mutes waiting on PATTERN, the
+  count-in and an EXT clock's steps are exactly a queued pattern's. The next entry is queued once the entry's
+  first step is out (queued before step 0 it would take over on it). A pattern twice in a row is not queued (the
+  playing copy holds the edits made while it plays: a second copy from the bank would lose them): the render
+  counts the pattern's ends (`seq_t.ends`) and the chain moves to the next entry on one. The main loop works a
+  step behind the render's look-ahead at most; a pattern shorter than the main loop's frame can repeat once more.
+  - A pattern picked by hand while it runs (PRESETS, a program change in) plays next, and the chain goes on from
+    its place in the list (the first after the entry that played, round the end); taken back before the end, the
+    chain's own next is queued again. A pattern the chain does not hold plays and stays: the chain pauses
+    (`CORE_CHAIN_PAUSED`; CHAIN PAUSED on the screen, PAUSED in the bank) until one it holds is picked. PRESETS
+    counts from the pattern picked by hand or playing (`core_picked`), never from the chain's own queued next.
+  - CHAIN turned on while playing joins at the pattern playing's place (not in the list: paused); turned off, or
+    a stop, lets go and takes the chain's own queued pattern back (the one playing stays). With an EXT clock the
+    clock's start is the render's: PLAY has set the first entry, and a start that comes without PLAY joins at the
+    pattern selected. An edit while it runs re-arms from the list as it is (`core_chain_changed`). An empty
+    chain that is on does nothing.
+  - Editing (GLO's last bank, CHAIN: § Controls): K1 CHAIN, K2 LENGTH (a detent right: the pattern on PRESETS
+    joins the end; left: the last entry goes; a quick turn left empties it), K3 STEP (an entry), K4 PATTERN (that
+    entry's pattern). Each edit is a toast and a line for the screen reader (CHAIN ON / OFF, CHAIN ADD A2, CHAIN
+    REMOVE A4, CHAIN EMPTY, CHAIN FULL).
+  - Not in the export: the renderer makes a folder a pattern (it turns the chain off as it loads). The chain as
+    one song would be a new pass (its own length rule, MIDI file and stems across hand-overs): not done.
+- **Program change (0.2.21)**, PRG CHG on GLO's REC bank (K4): OFF (default), IN, OUT, BOTH; the device's
+  (`settings_t.prg`), not the project's. IN: a program change 0-63 on any channel (the FM-1 has no receive
+  channel: notes in are any channel too) picks pattern A1-D16 as PRESETS does, queued while playing, at once
+  while stopped; above 63 it is ignored. The render takes it (`core_midi_in`), the main loop picks
+  (`core_take_pc`, `nav_frame`). OUT: when the pattern playing changes (a pick while stopped, a hand-over by
+  hand or by the chain; never a pattern that follows itself) its program change goes out on channel 16
+  (`CORE_PRG_CHAN`: no track's own channel, a new track's is 1-12, so a synth a MIDI track plays never has its
+  patch changed by a pattern), through the MIDI hold like every MIDI out: with the pattern's first step (the
+  render sends it on that step's event, from the slot that took over: `pc_pat`), not when the main loop learns of
+  it. A pattern a program change in asked for is not sent back (`pc_quiet`), and one that does not change the
+  pattern sends nothing: no echo loop. OFF is the default so that a DAW's stray program changes cannot switch
+  patterns unasked.
 - Pattern double: duplicates the content to 2x the length (64 at most).
 - Mutes and solos of tracks and of a kit's sounds, landing at once, on the next bar or at the pattern's start
   (§ Mutes).
@@ -1160,6 +1205,17 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   their time; A CRV +20 a snappy, slightly convex attack. A note-off releases from the level reached (no jump); a
   retrigger attacks from where it is. AMP VEL (0-100 %, default 100): gain = 1 - VEL (1 - velocity / 127).
   Defaults leave an engine as it is: the filter open, AMP S 100 % R 152 ms; FILTER ENV D 235 ms S 0 R 152 ms.
+- An engine's own start for the chain (0.2.21; `engines/engine.h` `engine_start`, `seq/project.c`
+  `project_set_engine`): a track that gets an engine (a new project's tracks, the picker, GLO's ENGINE) starts
+  each chain value the engine names at the engine's, every other at the registry's as before. PIANO names the amp
+  REL, 517 ms (raw 80): under the registry's 152 ms a note is gone 60 ms after the key and neither its damper nor
+  its note-off noise is heard. A change of engine moves a named value from the old engine's start to the new
+  one's only while it still sits on the old start: a value the user has turned is kept. Nothing is applied on a
+  load: a saved project plays as saved. Looked at for the other struck and plucked engines: MALLETS' DAMP
+  (default 1 s) and KEYS' RELEAS (157 ms) are also cut by the 152 ms REL, so both would gain from a start of
+  their own; not given one here, because it changes how every new KEYS and MALLETS track sounds and how long
+  their voices live (the starter's chords would hold more voices): the owner's call. BASS's mute (70 ms) fits
+  under it; a KIT's envelope is one-shot.
 - The amp envelope is the chain's on every engine, its release too (0.2.18; `engines/engine.h` `ENGINE_REL_MS`,
   unit suite `amprel`). An engine keeps sounding for as long as the chain's release runs, so REL is heard over its
   whole range. The engines with a breath or a bow of their own (BRASS, FLUTE, CHOIR, bowed STRINGS) used to let it
@@ -1983,10 +2039,14 @@ panel.
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
-  SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
+  SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN; K4 PRG CHG since 0.2.21: OFF IN OUT BOTH, the
+  device's, here because the MIDI bank is full and this knob was free), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
   pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), PERFORM (MUTE AT: NOW NEXT BAR
   PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; KEYS: PIANO SCALE, § Sequencer; 3 and 2 choices: no picklist), then the
-  master's 7;
+  master's 7, then CHAIN (0.2.21, the 16th and last, so no bank before it moved: SELECT turned right to the end;
+  CHAIN LENGTH STEP PATTERN, § Sequencer). Its view: CHAIN ON / OFF / PAUSED, what LENGTH would add (the pattern
+  on PRESETS), the length of 16, and the 16 places in two rows of eight: an entry is its pattern's name in a box,
+  the entry playing filled with glow, STEP's outlined in the page's colour, a free place a dash;
   EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = the track's LIVE CHORD (melodic tracks;
   CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT;
   VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE: a picklist UP DOWN UPDN RAND
@@ -2381,6 +2441,13 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 11 (0.2.21): the pattern chain, `project_chain_t chain` (20 B: n, on, 16 patterns, 2 spare)
+  between `bank_len` and the bank: 28,572 B, 68 B under the region's room. A version 10 file is this version's
+  head up to the chain and its bank 20 bytes lower: `projfile_read` copies it with that gap (the reader's own
+  mechanism for a missing field) and the chain comes in empty and off; versions 2 to 9 go through version 9's
+  layout as before and get the same. 0.2.20 and older refuse a version 11 project (the factory project loads).
+  The device's PRG CHG is `settings_t.prg`, the first of the record's three spare bytes (0: OFF, what an older
+  record holds).
 - PROJECT_VERSION 10 (2026-12-01, part B): 12 tracks (`trk[12]`, `live[12]`), 64 patterns (`bank_len[64]`), the
   tracks' mutes and solos 16 bits (`mute`, `solo`, after `bend`), a KIT's SIZE (`track_t.kit22`, its spare byte):
   28,552 B (27,492 at 9), 88 B under the region's room (28,640: `FMAP_PRJ_REGION` - the head; the flash layout did not

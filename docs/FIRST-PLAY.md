@@ -263,6 +263,35 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 ![The punch-in layer, latched: page 1](img/overlay-punch.png)
 ![Page 2 (OCT+)](img/overlay-punch2.png)
 
+## Chain patterns into a song
+
+1. Press **GLO** and turn **SELECT** right to the end: the CHAIN bank.
+
+   ![The CHAIN bank, empty](img/page-chain-empty.png)
+
+2. Pick a pattern with **PRESETS**, turn **K2 (LENGTH)** one click right: it joins the chain. Do it again for each
+   pattern in order; the same pattern twice plays twice.
+
+   ![A chain of four](img/page-chain.png)
+
+3. Turn **K1 (CHAIN)** to ON and press **PLAY**: it starts at the first one and runs through them, round and round.
+
+   ![The chain playing: the entry playing is lit](img/page-chain-play.png)
+
+- K2 left takes the last one off (a quick turn left empties the chain). K3 (STEP) picks an entry, K4 (PATTERN)
+  changes it. Up to 16 entries; the chain is saved with the project.
+- While it plays, PRESETS still picks a pattern: it plays next and the chain carries on from there. A pattern that
+  is not in the chain plays and stays, and the screen says CHAIN PAUSED; pick one that is in it to carry on.
+- CHAIN OFF: PLAY plays the pattern on PRESETS, as before.
+
+## Program change
+
+On GLO's REC bank, **K4 (PRG CHG)**: IN lets a program change (0-63, any channel) pick pattern A1-D16, OUT sends
+one on channel 16 whenever the pattern changes, BOTH does both. It is the FM-1's own setting (OFF at first), kept
+across projects.
+
+![PRG CHG on the REC bank](img/page-prg.png)
+
 ## Save and presets
 
 - **SAVE** (tap, stopped): saves the project to its slot. While playing it says STOP FIRST (saving silences the
@@ -376,8 +405,8 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
   old instrument: the strings of a note drift apart and beat, and each key sits a little out, always the same way.
   HAMMER mixes in the knock of the action at each strike, PEDAL the soft thud of the damper and the key at each
   note-off: both are silent at 0. VEL is how much playing harder opens the tone. The top octave and a half has no
-  dampers, as on a real one: those notes ring on. **Give it room to ring:** set ENV's amp REL to 400 ms or more (a
-  new track's 152 ms cuts every note short, and RELEAS and PEDAL sit under it). Six notes at once.
+  dampers, as on a real one: those notes ring on. A track you switch to PIANO gets a longer amp REL (ENV, 517 ms,
+  since 0.2.21) so RELEAS and PEDAL are heard; a REL you have set yourself is kept. Six notes at once.
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
 - **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh

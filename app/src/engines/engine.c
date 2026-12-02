@@ -140,6 +140,12 @@ const engine_post_t *engine_post(uint32_t engine)
     }
 }
 
+const engine_start_t *engine_start(uint32_t engine, uint32_t *n)
+{
+    *n = engine == ENG_PIANO ? PIANO_NSTART : 0u;
+    return PIANO_START;
+}
+
 void engine_register_params(void)
 {
     osc_init();                       /* (boot: the sine table the engines read) */

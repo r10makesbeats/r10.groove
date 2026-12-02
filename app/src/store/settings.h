@@ -28,7 +28,9 @@ typedef struct {
     uint8_t layout;                  /* FMAP_LAYOUT once the project area of this layout was set up (0: not yet) */
     uint8_t cpu;                     /* CPU MODE, the device's (not a project's): SETTINGS_CPU_* below */
     int8_t clk_ofs;                  /* CLK OFS, ms, -SETTINGS_CLK_OFS .. + (core/core.h core_t.clk_ofs) */
-    uint8_t rsv[3];                  /* 0 */
+    uint8_t prg;                     /* PRG CHG (0.2.21; core.h CORE_PRG_*): 0 OFF, 1 IN, 2 OUT, 3 BOTH. The byte was
+                                      * a reserved 0: a record from before reads OFF */
+    uint8_t rsv[2];                  /* 0 */
 } settings_t;
 #define SETTINGS_BYTES_V1 8          /* the record before 0.2.14: up to cpu */
 #define SETTINGS_CLK_OFS 50

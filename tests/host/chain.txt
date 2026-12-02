@@ -1,0 +1,142 @@
+# The pattern chain and program change (0.2.21; docs/DESIGN.md § Sequencer). GLO's last bank is CHAIN: K1 CHAIN,
+# K2 LENGTH (right: the pattern on PRESETS joins the end; left: the last entry goes), K3 STEP, K4 PATTERN. With
+# CHAIN on PLAY starts at the first entry and each hands over at its pattern's end; a pattern picked by hand plays
+# next and the chain goes on from its place, one it does not hold pauses it. PRG CHG (GLO REC K4, the device's):
+# a program change in picks a pattern as PRESETS does and is not sent back; out follows the pattern on channel 16.
+# the starter beat (the host's "demo": projects start empty since 0.2.14): A1 has steps, A2 .. A4 are empty, 16 each
+demo
+wait 600
+listen
+tap GLO
+spin SELECT 20
+wait 100
+expect chain 0
+expect chain_n 0
+expect chain_pos -1
+# LENGTH: A1, then A2 twice, then A4
+spin K2 1
+said CHAIN ADD A1
+spin PRESET 1
+spin K2 2
+said CHAIN ADD A2
+spin PRESET 2
+spin K2 1
+expect chain_n 4
+expect chain_at0 0
+expect chain_at1 1
+expect chain_at2 1
+expect chain_at3 3
+# STEP 3's PATTERN to A3; LENGTH left takes A4 off again
+spin K3 2
+spin K4 1
+expect chain_at2 2
+spin K2 -1
+said CHAIN REMOVE A4
+expect chain_n 3
+spin K1 1
+said CHAIN ON
+expect chain 1
+expect dirty 1
+# PLAY: the first entry, whatever PRESETS shows (A4); 2 s a pattern at 120: A1, A2, A3, round to A1
+expect pattern 3
+tap PLAY
+wait 300
+expect playing 1
+expect pattern 0
+expect chain_pos 0
+wait 2000
+expect pattern 1
+expect chain_pos 1
+wait 2000
+expect pattern 2
+expect chain_pos 2
+wait 2000
+expect pattern 0
+expect chain_pos 0
+# a pattern picked by hand (A3) plays next; the chain goes on from its place (the third entry), then round
+spin PRESET 2
+said NEXT PATTERN A3
+wait 2000
+expect pattern 2
+expect chain_pos 2
+wait 2000
+expect pattern 0
+expect chain_pos 0
+# one the chain does not hold (A4): it plays and stays, the chain pauses and says so; A2 picked: on from there
+spin PRESET 3
+wait 2000
+expect pattern 3
+expect chain_pos -2
+said CHAIN PAUSED
+wait 2000
+expect pattern 3
+spin PRESET -2
+wait 2000
+expect pattern 1
+expect chain_pos 1
+tap PLAY
+wait 200
+expect playing 0
+expect chain_pos -1
+# the chain is the project's: SAVE and a reboot keep it
+tap SAVE
+wait 300
+said SAVED
+reboot
+wait 600
+expect chain 1
+expect chain_n 3
+expect chain_at2 2
+# PRG CHG: OFF at first (a program change in does nothing); BOTH, saved with the device's settings
+expect prg 0
+expect pattern 1
+midi C0 03 00
+wait 100
+expect pattern 1
+tap GLO
+spin SELECT 20
+spin SELECT -10
+spin K4 3
+wait 300
+expect prg 3
+expect prg_saved 3
+# in: pattern A4 at once while stopped (any channel), not sent back; above 63: nothing
+out
+midi C5 03 00
+wait 100
+expect pattern 3
+expect_no_out USB CF 03 00
+midi C0 40 00
+wait 100
+expect pattern 3
+# out: a pattern picked by hand, on channel 16
+spin PRESET -1
+wait 100
+expect pattern 2
+expect_out USB CF 02 00
+# playing with the chain: PLAY goes to its first entry (told), then each hand-over on its first step
+out
+tap PLAY
+wait 300
+expect pattern 0
+expect_out USB CF 00 00
+out
+wait 1500
+expect_no_out USB CF 01 00
+wait 700
+expect_out USB CF 01 00
+# in while playing: queued like PRESETS (A1 again: the chain's place of it), quiet out
+out
+midi C0 00 00
+wait 100
+said NEXT PATTERN A1
+wait 1800
+expect pattern 0
+expect chain_pos 0
+expect_no_out USB CF 00 00
+tap PLAY
+wait 200
+reboot
+wait 600
+expect prg 3
+expect cv_cuts 0

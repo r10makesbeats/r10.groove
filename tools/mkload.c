@@ -201,6 +201,7 @@ static int check(const char *file, uint32_t loops)
             continue;
         ml = pattern_master_len(&scratch);
         prj.pattern = (uint8_t)i;
+        prj.chain.on = 0;             /* (each pattern on its own: with CHAIN on PLAY would go to its first entry) */
         core_reload(&core);
         gov_init(&core.gov);
         core.gov.ratio[GOV_C1] = g_ratio[0];   /* (--ratio: the device's measured correction, which the split weighs

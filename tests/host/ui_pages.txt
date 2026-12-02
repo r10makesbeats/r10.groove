@@ -767,4 +767,38 @@ expect picn 0
 shot pic_kit_rest.png
 tap SEQ
 wait 100
+# GLO's CHAIN bank (0.2.21, the last one): empty and off; then A1 A2 A2 A4 and CHAIN on, STEP on the third entry
+# (the page's colour); playing: the entry playing lit, the queued one in the header
+tap GLO
+spin SELECT 20
+wait 1500
+shot chain_empty.png
+spin K2 1
+spin PRESET 1
+spin K2 2
+spin PRESET 2
+spin K2 1
+spin K1 1
+spin K3 2
+wait 1700
+expect chain_n 4
+shot chain.png
+tap PLAY
+wait 2600
+expect chain_pos 1
+shot chain_play.png
+tap PLAY
+wait 300
+expect playing 0
+# .. and PRG CHG on the REC bank's fourth knob (the device's: put back to OFF)
+spin SELECT -10
+spin K4 3
+wait 100
+expect prg 3
+shot glo_rec_prg.png
+spin K4 -3
+wait 300
+expect prg_saved 0
+tap SEQ
+wait 100
 expect cv_cuts 0

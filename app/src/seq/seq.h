@@ -111,6 +111,8 @@ typedef struct {
     volatile uint32_t now_pstep;      /* the pattern step sounding */
     volatile uint32_t now_frames;     /* frames since it began */
     volatile uint8_t now_slot;
+    volatile uint8_t ends;            /* times the pattern playing reached its end (0.2.21: the chain counts a
+                                       * pattern that follows itself by it; wraps) */
     volatile uint32_t drops;          /* events refused for a full queue (should stay 0) */
     volatile uint32_t notes_on;       /* note-ons handed out (tests) */
     volatile float ext_bpm;           /* EXT: the tempo of the clock in, 0 not known */

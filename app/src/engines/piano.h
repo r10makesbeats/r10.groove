@@ -27,7 +27,8 @@
  *
  * Everything is the strike's (read at the note-on); RELEAS and PEDAL are read as the key goes up, and the track's
  * tuning turns the partials under a held note (piano_control). The amp envelope is the chain's: REL fades on top of
- * the damper, so the shorter of the two is heard (as on BASS, KEYS and MALLETS).
+ * the damper, so the shorter of the two is heard (as on BASS, KEYS and MALLETS); a track that gets the engine starts
+ * with REL at 517 ms (PIANO_START, engine.h engine_start), room for the damper and PEDAL's noise.
  *
  * Memory: a voice is a handle and the strike's values; its twelve phasors (piano_slot_t, 200 B) come from memory
  * the app hands in once with piano_attach, as CHOIR's sections do (a class in voice/pool.c ENG_CLASS). Without it
@@ -51,6 +52,8 @@ typedef char grv_piano_slot_pin[sizeof(piano_slot_t) == 200u ? 1 : -1];
 
 extern const engine_ops_t PIANO_OPS;
 extern const param_def_t PIANO_PARAMS[PIANO_NPARAMS];
+#define PIANO_NSTART 1u
+extern const engine_start_t PIANO_START[PIANO_NSTART];   /* the chain's start on a PIANO track: the amp REL 517 ms */
 void piano_register(void);            /* params_register(PG_ENGINE, ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS) */
 void piano_control(void *voice, const engine_note_t *n);   /* engine_control(ENG_PIANO) */
 /* the voices' memory: room for bytes / PIANO_SLOT_BYTES slots (at most 8; 0: PIANO is silent). Main loop, init */

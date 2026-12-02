@@ -38,9 +38,15 @@ void test_settings(void)
          * it: 8 bytes, the rest of the struct whatever it held) is taken whole, CLK OFS 0; as a bare 8 bytes it is
          * not a whole record; 9 to 11 bytes are nothing */
         s.clk_ofs = 33;
-        s.rsv[0] = s.rsv[1] = s.rsv[2] = 0xAA;
+        s.prg = s.rsv[0] = s.rsv[1] = 0xAA;
         CHECK(!settings_valid(&s, SETTINGS_BYTES_V1));
-        CHECK(settings_take(&s, SETTINGS_BYTES_V1) && s.clk_ofs == 0 && !s.rsv[0] && !s.rsv[2] && s.slot == 2u);
+        CHECK(settings_take(&s, SETTINGS_BYTES_V1) && s.clk_ofs == 0 && !s.prg && !s.rsv[1] && s.slot == 2u);
+        /* PRG CHG (0.2.21) in the byte that was reserved: 0 .. 3, an old record's 0 is OFF */
+        s.prg = 3;
+        CHECK(settings_valid(&s, (int)sizeof s));
+        s.prg = 4;
+        CHECK(!settings_valid(&s, (int)sizeof s));
+        s.prg = 0;
         s.clk_ofs = 33;
         CHECK(!settings_take(&s, 9) && !settings_take(&s, 11) && !settings_take(&s, -1));
     }

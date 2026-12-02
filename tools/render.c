@@ -723,6 +723,8 @@ int main(int argc, char **argv)
     r = projfile_read(&prj, blob, (uint32_t)blen);
     if (r)
         die(r == -2 ? "another firmware version's project (not this build's): " : "not a project: ", in);
+    prj.chain.on = 0;                 /* (0.2.21: the export is a pattern a folder; with CHAIN on, PLAY would start
+                                       * every pattern's render at the chain's first entry) */
     core_reload(&core);
     for (t = 0; t < GROOVE_TRACKS; t++)
         stem_name(track_name[t], sizeof track_name[t], t);

@@ -176,4 +176,13 @@ typedef struct {
     uint16_t pm;
 } engine_post_t;
 const engine_post_t *engine_post(uint32_t engine);   /* NULL: the engine has none */
+
+/* An engine's own start for the chain (0.2.21, docs/DESIGN.md § Per-track voice chain): the chain's values a track
+ * starts from when it gets the engine, where the engine names them (a parameter id of the chain and its raw value);
+ * every other id starts at the registry's default as before. PIANO names the amp REL: long enough for its damper
+ * and its note-off noise to be heard under it (the registry's 152 ms cuts a note 60 ms after the key). The project
+ * applies it (seq/project.c project_set_engine): a value the user moved off the engine's start is kept across an
+ * engine change, and a saved project loads as saved */
+typedef struct { uint8_t pid; int16_t raw; } engine_start_t;
+const engine_start_t *engine_start(uint32_t engine, uint32_t *n);   /* n of them (0: none: never NULL then read) */
 void engine_register_params(void);                 /* every engine's parameter tables into the registry */

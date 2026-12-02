@@ -20,6 +20,10 @@
 #include "govern.h"
 
 #define CORE_NONE 0xFFu
+#define CORE_CHAIN_PAUSED 0xFEu       /* core_t.chain_pos: the chain is on but a pattern outside it plays */
+enum { CORE_PRG_IN = 1, CORE_PRG_OUT = 2 };   /* core_t.prg (settings_t.prg): PRG CHG OFF, IN, OUT, BOTH */
+#define CORE_PRG_CHAN 15u             /* program changes go out on channel 16: no track's own (a new track's is 1 ..
+                                       * 12), so no synth a MIDI track plays has its patch changed by a pattern */
 #define CORE_MNOTES 16u               /* a MIDI track's notes held at once that keep their own transposition */
 #define CORE_BEND_BLOCKS 2u           /* a MIDI track's pitch bend follows its LFO every this many blocks (11.6 ms) */
 /* CPU MODE (the device's setting, store/settings.h; docs/DESIGN.md § Render): POWER runs the mix's tail (core/mix.h)
@@ -183,6 +187,11 @@ typedef struct core {
     uint32_t sfx_t0[FXP_COUNT];       /* .. and the seq's frame count at its press */
     /* main loop */
     uint8_t pat_cur, pat_queued;      /* the pattern playing, the one queued (CORE_NONE) */
+    /* the pattern chain (prj->chain, 0.2.21; core_poll runs it): the entry playing (CORE_NONE: not followed:
+     * stopped, or CHAIN off; CORE_CHAIN_PAUSED: a pattern it does not hold was picked), the entry the armed
+     * hand-over is (CORE_NONE: none of the chain's), seq.ends when a pattern that follows itself was armed */
+    uint8_t chain_pos, chain_to, chain_ends;
+    uint8_t pc_quiet;                 /* a pattern + 1 a program change in picked: its start is not sent back */
     uint8_t clip_kind, clip_track;
     uint16_t undo_len, clip_len;
     uint8_t rec_lane, rec_step;       /* live record: the last step written, and when */
@@ -191,6 +200,12 @@ typedef struct core {
     int32_t arec_tick0;               /* .. and that run's first note (1/24 steps in the track's loop) */
     /* the render's view of the main loop's choices */
     volatile uint8_t sel_track;       /* MIDI in plays it */
+    /* program change (0.2.21): PRG CHG, the device's (CORE_PRG_*: main loop -> render); one in, pattern + 1
+     * (render -> main loop: core_take_pc); the render's: the pattern last told out, the slot last seen playing */
+    volatile uint8_t prg, pc_in;
+    uint8_t pc_at, pc_slot;
+    uint8_t pc_pat[2];                /* the pattern queued into each slot (main loop, before the queue request): the
+                                       * render reads the one that took over, on its first step */
     volatile uint8_t sel_sound;
     /* MIDI notes in, for the main loop to record (render writes rin, main reads) */
     volatile uint32_t rin[16];
@@ -295,6 +310,10 @@ void core_midi_in(core_t *c, uint32_t pkt);
 pattern_t *core_pat(core_t *c);       /* the pattern being played and edited */
 void core_poll(core_t *c);            /* every frame: a queued pattern that took over gets the old one committed */
 int core_pick_pattern(core_t *c, uint32_t idx);   /* 0 now, 1 queued, -1 refused (no room) */
+void core_chain_changed(core_t *c);   /* prj->chain was edited: a running chain arms its next entry anew */
+uint32_t core_picked(const core_t *c);   /* the pattern PRESETS stands on: one queued by hand, else the one playing
+                                          * (a running chain's own queued next is not a pick) */
+int core_take_pc(core_t *c);          /* a program change in: the pattern it asks for (-1: none); it stays quiet out */
 int core_commit(core_t *c);           /* the playing pattern into the bank: 0, -1 no room */
 void core_play(core_t *c);            /* toggle; from stopped with REC armed (core_set_rec): the count-in first */
 void core_set_rec(core_t *c, int on); /* REC armed: the count-in and CK_REC's click follow it */

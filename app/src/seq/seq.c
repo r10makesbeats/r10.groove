@@ -196,7 +196,10 @@ static void process_step(seq_t *s, float T, float spp)
     const project_t *P = s->prj;
     const pattern_t *pat;
     uint32_t t, odd = s->gnext & 1u, r, ml;
-    if (s->queue_on && s->queue_gen != s->queue_done && s->pnext % pattern_master_len(s->slot[s->cur]) == 0u) {
+    ml = s->pnext % pattern_master_len(s->slot[s->cur]);   /* (0: the pattern's end, or its very first step) */
+    if (s->pnext && !ml)
+        s->ends = (uint8_t)(s->ends + 1u);
+    if (s->queue_on && s->queue_gen != s->queue_done && !ml) {
         s->cur ^= 1u;                 /* the queued pattern takes over at the end of this one */
         s->queue_done = s->queue_gen;
         s->pnext = 0;

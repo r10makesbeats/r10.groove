@@ -569,7 +569,8 @@ void test_nav(void)
         tapb(B_GLO);
     nav_cells(&N, c);
     CHECK(streq(c[0].label, "QUANT") && streq(c[0].value, "1/16") && streq(c[1].label, "STRENGTH"));
-    CHECK(streq(c[1].value, "100%") && streq(c[2].label, "COUNT-IN") && streq(c[2].value, "1 BAR") && !c[3].used);
+    CHECK(streq(c[1].value, "100%") && streq(c[2].label, "COUNT-IN") && streq(c[2].value, "1 BAR"));
+    CHECK(c[3].used && streq(c[3].label, "PRG CHG") && streq(c[3].value, "OFF"));   /* (0.2.21: the device's) */
     nav_turn(&N, EN_K1, 2);
     nav_turn(&N, EN_K2, -40);
     nav_turn(&N, EN_K3, 1);

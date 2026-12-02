@@ -87,7 +87,10 @@ typedef struct {                      /* the main box (what does not move by its
                                                                          * MODE, the device's, core.h CORE_CPU_*) */
                  uint8_t rate[GROOVE_TRACKS];   /* LO-FI: each track's rate (rsh; 0xFF MIDI), GRIT bits */
                  uint16_t grit;
-                 uint8_t mtm, kvel, klvl, keys; } glo;   /* PERFORM: MUTE AT, KEY VEL, LEVEL, KEYS (project_perf_t's) */
+                 uint8_t mtm, kvel, klvl, keys;   /* PERFORM: MUTE AT, KEY VEL, LEVEL, KEYS (project_perf_t's) */
+                 /* CHAIN (0.2.21): its length, on, the entry playing (core.h: 0xFF not followed, 0xFE paused), the
+                  * STEP cursor, the pattern LENGTH would add, the entries; PRG CHG (REC) */
+                 uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, prg, ch_pat[PRJ_CHAIN]; } glo;
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
@@ -532,7 +535,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "SENDS", "DELAY", "DELAY", "REVERB", "REVERB"},
     {"MIX", "TRACK", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
-     "EQ", "COMP", "LIMITER"},
+     "EQ", "COMP", "LIMITER", "CHAIN"},
     {"STEP", "STEP"},
     {"LIVE CHORD", "LIVE ARP"}};
 static const char *const GRV_KIT_BANKS[5] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS", "TUNE"};
@@ -976,6 +979,10 @@ static void grv_page_glo(const scr_main_t *m, const scr_met_t *met)
         if (g && w)
             grv_rect(12, 88, w, 6, GC(V2));
         grv_kv(12, 104, "COUNT-IN", CN[m->u.glo.cin % 3u], m->u.glo.cin ? GC(TEXT) : GC(DIM));
+        {                             /* PRG CHG: program changes pick patterns (in), follow them (out) */
+            static const char *const PN[4] = {"OFF", "IN", "OUT", "BOTH"};
+            grv_kv(132, 104, "PRG CHG", PN[m->u.glo.prg & 3u], m->u.glo.prg ? GC(TEXT) : GC(DIM));
+        }
     } else if (b == NAV_GLO_CLICK) {                  /* CLICK: a bar's four beats, the first accented; the level */
         static const char *const KN[3] = {"OFF", "REC ONLY", "ALWAYS"};
         int on = m->u.glo.click != 0u;
@@ -992,6 +999,35 @@ static void grv_page_glo(const scr_main_t *m, const scr_met_t *met)
         if (on && w)
             grv_rect(12, 98, w, 6, GC(V2));
         grv_kv(12, 112, "CPU MODE", m->u.glo.cpu ? "LOW LAT" : "POWER", GC(TEXT));   /* (K4: the device's) */
+    } else if (b == NAV_GLO_CHAIN) {                  /* CHAIN: its 16 places in two rows, the entry playing lit,
+                                                       * STEP's in the page's colour; what LENGTH would add */
+        int on = m->u.glo.ch_on != 0u;
+        char nm[4], cnt[6];
+        grv_kv(12, 46, "CHAIN", !on ? "OFF" : m->u.glo.ch_pos == 0xFEu ? "PAUSED" : "ON", on ? GC(TEXT) : GC(DIM));
+        project_pattern_name(m->u.glo.ch_add, nm);
+        grv_kv(108, 46, "ADDS", nm, GC(TEXT));
+        i = 0;                        /* "4/16" */
+        if (m->u.glo.ch_n >= 10u)
+            cnt[i++] = '1';
+        cnt[i++] = (char)('0' + m->u.glo.ch_n % 10u);
+        cnt[i++] = '/', cnt[i++] = '1', cnt[i++] = '6', cnt[i] = 0;
+        grv_kv(168, 46, "LEN", cnt, GC(TEXT));
+        for (i = 0; i < (int32_t)PRJ_CHAIN; i++) {
+            int32_t x = 12 + (i & 7) * 27, y = 64 + (i >> 3) * 24;
+            if (i >= (int32_t)m->u.glo.ch_n) {        /* (a free place) */
+                grv_rect(x + 10, y + 16, 6, 2, GC(CAP));
+                continue;
+            }
+            project_pattern_name(m->u.glo.ch_pat[i], nm);
+            if ((uint32_t)i == m->u.glo.ch_pos)
+                grv_rect(x, y, 26, 20, GC(GLOW));
+            else
+                grv_outline(x, y, 26, 20, (uint32_t)i == m->u.glo.ch_cur ? GP : GC(CAP));
+            grv_text_c(x, 26, y + 4, &FONT_XS, nm,
+                       (uint32_t)i == m->u.glo.ch_pos ? GC(BLACK) : on ? GC(TEXT) : GC(MUTED));
+            if ((uint32_t)i == m->u.glo.ch_pos && (uint32_t)i == m->u.glo.ch_cur)
+                grv_rect(x + 4, y + 16, 18, 2, GC(BLACK));   /* (STEP on the entry playing: a bar under its name) */
+        }
     } else if (b == NAV_GLO_PERF) {                   /* PERFORM: when a mute lands; the keys' velocity in -> out */
         static const char *const TN[3] = {"NOW", "NEXT BAR", "PATTERN"};
         int fixed = m->u.glo.kvel != 0u;

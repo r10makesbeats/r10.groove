@@ -16,13 +16,15 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 9, which store/projfile.c migrates (9:
+ * refused cleanly (the factory project loads instead), except versions 2 to 10, which store/projfile.c migrates (10
+ * lacks the pattern chain: empty and off, the bank moved up by its 20 bytes; 9:
  * 8 tracks and 16 patterns: tracks 9-12 come in empty (ORGAN MALLETS TEXTURE MIDI), patterns 17-64 empty; 8 has the
  * old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 10u           /* 10: 12 tracks (trk, live), 64 patterns (bank_len), the tracks' mutes and
+#define PROJECT_VERSION 11u           /* 11: the pattern chain (project_chain_t, between bank_len and the bank);
+                                       * 10: 12 tracks (trk, live), 64 patterns (bank_len), the tracks' mutes and
                                        * solos 16 bits, a KIT's SIZE (track_t.kit22, a spare byte before); 9: LP / HP
                                        * FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (fx/fx.h FXP_V4_IDS), KEYS
                                        * (project_perf_t.keys, the old spare byte: the same size);
@@ -31,7 +33,7 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 28552u          /* sizeof (project_t) at PROJECT_VERSION (27,492 at 9) */
+#define PROJECT_BYTES 28572u          /* sizeof (project_t) at PROJECT_VERSION (28,552 at 10, 27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u
@@ -132,6 +134,15 @@ typedef struct {
     uint8_t gate;                     /* LIVE_GATE_MIN..100 % */
 } project_live_t;
 
+/* the pattern chain (0.2.21, docs/DESIGN.md § Sequencer): the patterns PLAY runs through in order while CHAIN is
+ * on, looping at the end; the same pattern twice in a row is that pattern played twice */
+#define PRJ_CHAIN 16u
+typedef struct {
+    uint8_t n, on;                    /* entries used, 0..PRJ_CHAIN; CHAIN ON */
+    uint8_t pat[PRJ_CHAIN];           /* each a pattern, 0..GROOVE_PATTERNS - 1 */
+    uint8_t rsv[2];
+} project_chain_t;
+
 typedef struct {
     uint32_t magic;
     uint16_t version, size;
@@ -156,6 +167,7 @@ typedef struct {
     project_live_t live[GROOVE_TRACKS];
     uint8_t pin[PRJ_PINS][PRJ_PIN_VALS];   /* each punch-in's knobs, project-wide (fx/fx.h FXP_PARAMS: raw - min) */
     uint16_t bank_len[GROOVE_PATTERNS];
+    project_chain_t chain;            /* (11; after bank_len: a version 10 file's head is this one's up to here) */
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
 

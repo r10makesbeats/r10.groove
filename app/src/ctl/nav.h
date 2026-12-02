@@ -67,15 +67,20 @@ enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE };   /* TV_KSIZE
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS,
        GV_CPU,                        /* CPU MODE: the device's setting (core.h CORE_CPU_*), not the project's */
-       GV_CLKOFS };                   /* CLK OFS: the device's too (core.h core_t.clk_ofs, ms) */
+       GV_CLKOFS,                     /* CLK OFS: the device's too (core.h core_t.clk_ofs, ms) */
+       GV_PRG,                        /* PRG CHG: the device's too (core.h CORE_PRG_*: OFF IN OUT BOTH) */
+       /* the pattern chain (GLO's CHAIN bank, project_chain_t): CHAIN on / off; LENGTH (right: the pattern on
+        * PRESETS joins the end; left: the last entry goes); STEP (the entry PATTERN edits); PATTERN (its pattern) */
+       GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT };
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
 /* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
  * chords, fast arps) are played and stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
 #define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
-#define NAV_GLO_BANKS 15u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK PERFORM, then the master's 7 */
+#define NAV_GLO_BANKS 16u             /* MIX TRACK LO-FI MIDI GLOBAL REC CLICK PERFORM, the master's 7, CHAIN (0.2.21:
+                                       * the last, so no bank before it moved) */
 enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC, NAV_GLO_CLICK,
-       NAV_GLO_PERF, NAV_GLO_MASTER0 };
+       NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 15 };
 #define NAV_GLO_MIXER(b) ((b) <= NAV_GLO_TRACK || (b) == NAV_GLO_MIDI)   /* the banks the 12-track mixer shows on */
 /* HOME's black keys */
 enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
@@ -184,8 +189,12 @@ typedef struct {
     int16_t br_pos;                   /* the cursor: a place in the grouped list */
     uint32_t br_ms;                   /* its last touch */
     uint8_t turn_enc;                 /* the knob turning now (a browse remembers it) */
+    uint8_t chain_cur;                /* the CHAIN bank's STEP: the entry PATTERN edits */
+    uint8_t chain_was;                /* the chain's place last frame (core_t.chain_pos): a pause is said once */
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
+
+uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's STEP inside the chain as it is (0: an empty one) */
 
 #define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer */
 uint32_t nav_sfx_len(const nav_t *n); /* the lane editor's steps: the playing pattern's master length */

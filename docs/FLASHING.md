@@ -1,9 +1,17 @@
-# Flashing r10.groove 0.2.20 (macOS)
+# Flashing r10.groove 0.2.21 (macOS)
 
-The package is `dist/r10.groove-0.2.20.fwsc` (772,455 bytes; SHA-256
-`9e07ccbccc80720216f9fa6a5732fb3a4e4e105122e3b603f4faebd50faed4c4`). Build it again with
-`./build.sh --release 0.2.20` and copy `app/build/r10.groove-0.2.20.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000220` after the install.
+The package is `dist/r10.groove-0.2.21.fwsc` (772,455 bytes; SHA-256
+`4d259746af9d97be8dc937af9c8e7815f524ed15476abe60a5037da6433232f5`). Build it again with
+`./build.sh --release 0.2.21` and copy `app/build/r10.groove-0.2.21.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000221` after the install.
+
+0.2.21 is song mode as a pattern chain, and program change (docs/FIRST-PLAY.md § Chain patterns into a song, §
+Program change). GLO's last bank is CHAIN (turn SELECT right to the end): PRESETS picks a pattern, K2 LENGTH adds
+it, K1 turns the chain on, PLAY runs it from the first entry, round and round; it is saved with the project. PRG
+CHG is on GLO's REC bank (K4; OFF at first): program changes 0-63 pick patterns, and each pattern change sends one
+on channel 16. A track switched to PIANO now starts with a longer amp REL (517 ms), so its damper and PEDAL are
+heard. Projects, kits and settings carry over (a project saved by 0.2.21 does not load on older firmware); no
+other control moved.
 
 0.2.20 adds an engine: PIANO, a felt upright (docs/FIRST-PLAY.md § More engines; docs/DESIGN.md § Engines). Pick it
 with SEL + PRESETS (it is the first of the KEYS group) or on GLO's TRACK bank. Its knobs: FELT, TONE, DECAY, RELEAS,

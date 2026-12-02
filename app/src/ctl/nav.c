@@ -159,8 +159,8 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
          * FM-1 against its sync partner, ms; BEND RNG moved to the CLICK bank's free knob for it) */
         {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), SLOT(NV_GLOBAL, GV_CLKOFS)},
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
-        /* live record, the click */
-        {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
+        /* live record, the click; PRG CHG (0.2.21, the device's: the MIDI bank is full, this knob was free) */
+        {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), SLOT(NV_GLOBAL, GV_PRG)},
         /* the click; CPU MODE (the device's: POWER plays 5.8 ms late with the tail on the second core) */
         {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), SLOT(NV_GLOBAL, GV_BEND), SLOT(NV_GLOBAL, GV_CPU)},
         /* PERFORM: when a mute or solo lands, the FM-1's keys' velocity */
@@ -172,7 +172,9 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {G_(FXG_MINS2, 4), G_(FXG_MINS2, 5), G_(FXG_MINS2, 6), G_(FXG_MINS2, 7)},
         {G_(FXG_MST, MST_LOW), G_(FXG_MST, MST_MID), G_(FXG_MST, MST_MFREQ), G_(FXG_MST, MST_HIGH)},
         {G_(FXG_MST, MST_THRESH), G_(FXG_MST, MST_RATIO), G_(FXG_MST, MST_ATTACK), G_(FXG_MST, MST_RELEASE)},
-        {G_(FXG_MST, MST_MAKEUP), G_(FXG_MST, MST_CMIX), G_(FXG_MST, MST_CEIL), G_(FXG_MST, MST_LREL)}};
+        {G_(FXG_MST, MST_MAKEUP), G_(FXG_MST, MST_CMIX), G_(FXG_MST, MST_CEIL), G_(FXG_MST, MST_LREL)},
+        /* the pattern chain */
+        {SLOT(NV_GLOBAL, GV_CHAIN), SLOT(NV_GLOBAL, GV_CHLEN), SLOT(NV_GLOBAL, GV_CHSTEP), SLOT(NV_GLOBAL, GV_CHPAT)}};
     /* the FX page after the inserts' 4 banks: the track's sends, then the send buses' settings */
     static const nav_slot_t FXB[5][4] = {
         {SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B), NONE_, NONE_},
@@ -781,7 +783,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
-                                               "CLK OFS"};
+                                               "CLK OFS", "PRG CHG", "CHAIN", "LENGTH", "STEP", "PATTERN"};
+    static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
@@ -923,6 +926,18 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
             case GV_KEYS: copy_txt(v, P->perf.keys == KK_SCALE ? "SCALE" : "PIANO", 8); break;
             case GV_CPU: copy_txt(v, n->c->cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER", 8); break;
+            case GV_PRG: copy_txt(v, PRG_NAMES[n->c->prg & 3u], 8); break;
+            case GV_CHAIN: copy_txt(v, P->chain.on ? "ON" : "OFF", 8); break;
+            case GV_CHLEN: params_int_text(P->chain.n, v); break;
+            case GV_CHSTEP:           /* (an empty chain has no entry: "--") */
+            case GV_CHPAT:
+                if (!P->chain.n)
+                    copy_txt(v, "--", 8);
+                else if (s.id == GV_CHSTEP)
+                    params_int_text(nav_chain_cur(n) + 1, v);
+                else
+                    project_pattern_name(P->chain.pat[nav_chain_cur(n)], v);
+                break;
             case GV_CLKOFS: {         /* "+12ms", "-5ms", "0ms" */
                 int32_t o = n->c->clk_ofs;
                 uint32_t k = 0;
@@ -1146,9 +1161,58 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
     }
 }
 
+uint32_t nav_chain_cur(const nav_t *n)
+{
+    uint32_t len = n->c->prj->chain.n;
+    return len ? (n->chain_cur < len ? n->chain_cur : len - 1u) : 0u;
+}
+
+/* the CHAIN bank's knobs: every edit is said (the toast, the screen reader), and a running chain follows it */
+static void turn_chain(nav_t *n, uint32_t id, int32_t det)
+{
+    project_chain_t *h = &n->c->prj->chain;
+    uint32_t cur = nav_chain_cur(n);
+    char t[4];
+    switch (id) {
+    case GV_CHAIN:
+        h->on = det > 0;
+        say(n, "CHAIN", h->on ? "ON" : "OFF");
+        break;
+    case GV_CHLEN:                    /* right: the pattern on PRESETS joins the end; left: the last entry goes
+                                       * (a detent an entry: a quick turn left empties it) */
+        for (; det > 0; det--) {
+            if (h->n >= PRJ_CHAIN) {
+                say(n, "CHAIN FULL", "");
+                break;
+            }
+            h->pat[h->n] = (uint8_t)core_picked(n->c);
+            project_pattern_name(h->pat[h->n++], t);
+            say(n, "CHAIN ADD", t);
+        }
+        for (; det < 0 && h->n; det++) {
+            project_pattern_name(h->pat[--h->n], t);
+            say(n, h->n ? "CHAIN REMOVE" : "CHAIN EMPTY", h->n ? t : "");
+        }
+        break;
+    case GV_CHSTEP:
+        n->chain_cur = (uint8_t)clampi((int32_t)cur + det, 0, h->n ? (int32_t)h->n - 1 : 0);
+        return;
+    default:
+        if (!h->n)
+            return;
+        h->pat[cur] = (uint8_t)clampi(h->pat[cur] + det, 0, (int32_t)GROOVE_PATTERNS - 1);
+        break;
+    }
+    core_chain_changed(n->c);
+}
+
 static void turn_global(nav_t *n, uint32_t id, int32_t det)
 {
     project_t *P = n->c->prj;
+    if (id >= GV_CHAIN) {
+        turn_chain(n, id, det);
+        return;
+    }
     switch (id) {
     case GV_BPM: core_set_bpm(n->c, P->bpm + det); break;
     case GV_SWING: P->swing = (uint8_t)clampi(P->swing + det, 50, 75); break;
@@ -1174,6 +1238,9 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
         break;
     case GV_CLKOFS:                   /* (likewise: the render's next block, the app's save once stopped) */
         n->c->clk_ofs = (int8_t)clampi(n->c->clk_ofs + det, -CORE_CLK_OFS_MAX, CORE_CLK_OFS_MAX);
+        break;
+    case GV_PRG:                      /* (likewise) */
+        n->c->prg = (uint8_t)clampi(n->c->prg + det, 0, 3);
         break;
     case GV_BEND: P->bend = (uint8_t)clampi(P->bend + det, PROJECT_BEND_MIN, PROJECT_BEND_MAX); break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
@@ -1204,14 +1271,13 @@ static void turn_live(nav_t *n, uint32_t id, int32_t det)   /* the track's live 
     }
 }
 
-static void pick_pattern(nav_t *n, int32_t det)
+/* the pattern `to` picked (PRESETS, a program change in): at once while stopped, at the end of the one playing */
+static void pick_to(nav_t *n, int32_t to)
 {
     core_t *c = n->c;
-    int32_t from = c->pat_queued != CORE_NONE ? c->pat_queued : c->pat_cur;
-    int32_t to = clampi(from + det, 0, (int32_t)GROOVE_PATTERNS - 1);
     char t[4];
     int r;
-    if (to == from)
+    if (to == (int32_t)core_picked(c))
         return;
     r = core_pick_pattern(c, (uint32_t)to);
     project_pattern_name((uint32_t)to, t);
@@ -1220,6 +1286,11 @@ static void pick_pattern(nav_t *n, int32_t det)
     else
         say(n, r ? "NEXT PATTERN" : "PATTERN", t);
     n->held = 0;
+}
+
+static void pick_pattern(nav_t *n, int32_t det)
+{
+    pick_to(n, clampi((int32_t)core_picked(n->c) + det, 0, (int32_t)GROOVE_PATTERNS - 1));
 }
 
 void nav_time(nav_t *n, uint32_t ms) { n->ms = ms; }
@@ -1405,9 +1476,10 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         return;
     s = nav_slot(n, enc - EN_K1);
     if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN)
-        && !(s.kind == NV_GLOBAL && (s.id == GV_CPU || s.id == GV_CLKOFS)))
-        n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE
-                                       * and CLK OFS are the device's, not the project's) */
+        && !(s.kind == NV_GLOBAL && (s.id == GV_CPU || s.id == GV_CLKOFS || s.id == GV_PRG || s.id == GV_CHSTEP)))
+        n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE,
+                                       * CLK OFS and PRG CHG are the device's, not the project's; the chain's STEP is
+                                       * a cursor) */
     switch (s.kind) {
     case NV_PARAM: turn_param(n, s.id, det); break;
     case NV_STEP: turn_step(n, s.id, det); break;
@@ -2019,6 +2091,16 @@ void nav_frame(nav_t *n)
         sfx_close(n);                 /* (the layer closed: the keys are punch-ins again next time) */
     core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
     core_poll(c);
+    if (c->chain_pos != n->chain_was) {   /* the chain left for a pattern it does not hold: said once */
+        if (c->chain_pos == CORE_CHAIN_PAUSED)
+            say(n, "CHAIN PAUSED", "");
+        n->chain_was = c->chain_pos;
+    }
+    {
+        int pc = core_take_pc(c);     /* a program change in (PRG CHG IN / BOTH): as PRESETS would pick it */
+        if (pc >= 0)
+            pick_to(n, pc);
+    }
     if (c->seq.arec_r != c->seq.arec_w) {   /* the live arp's notes heard while recording: into the steps */
         mark(n);
         if (core_record_arps(c))

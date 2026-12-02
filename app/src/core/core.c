@@ -80,6 +80,8 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
     pattern_clear(b);
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
+    c->chain_pos = c->chain_to = CORE_NONE;
+    c->pc_at = c->pat_cur;            /* (a start, a load: the pattern it opens on is not announced) */
     c->rec_lane = CORE_NONE;
     c->cpu_mode = c->pmode = CORE_CPU_LOWLAT;   /* (the app sets the device's setting: POWER unless chosen) */
     if (unpack_into(c, a, c->pat_cur))
@@ -120,6 +122,7 @@ void core_reload(core_t *c)
     uint8_t valve = c->vlv.on;        /* (the app's: armed on the device) */
     uint16_t hold = c->mq.hold;       /* (the app's: the output path) */
     int8_t ofs = c->clk_ofs;          /* (the device's setting) */
+    uint8_t prg = c->prg;             /* (the device's setting) */
     core_midi_flush(c);               /* (what MIDI out still held: a note-off must not go with the old core) */
     {   /* .. and the MIDI tracks' notes still sounding out there (a key held over a LOAD, NEW or CLEAR: its release
          * finds another project): their note-offs now, to the notes and the channel they went out on */
@@ -135,6 +138,7 @@ void core_reload(core_t *c)
     c->vlv.on = valve;
     c->mq.hold = hold;
     c->clk_ofs = ofs;
+    c->prg = prg;
     core_attach(c, fxmem, fxbytes, bufs);
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
@@ -619,6 +623,19 @@ static void midi3(core_t *c, uint32_t st, uint32_t d1, uint32_t d2, uint32_t at)
 
 static void midi_rt(core_t *c, uint32_t b, uint32_t at) { mq_put(c, 0x0Fu | b << 8, at); }
 
+/* the pattern playing is now pat: its program change out (PRG CHG OUT / BOTH; not one a program change in asked
+ * for: no echo), through the hold like every MIDI out */
+static void pc_tell(core_t *c, uint32_t pat, uint32_t at)
+{
+    if (pat == c->pc_at)
+        return;
+    c->pc_at = (uint8_t)pat;
+    if (c->pc_quiet == pat + 1u)
+        c->pc_quiet = 0;
+    else if (c->prg & CORE_PRG_OUT)
+        midi3(c, 0xC0u | CORE_PRG_CHAN, pat, 0, at);
+}
+
 static int midi_track(const core_t *c, uint32_t t)
 {
     const track_t *k = &c->prj->trk[GROOVE_TRK(t)];
@@ -739,6 +756,13 @@ static void dispatch(core_t *c, const seq_ev_t *e)
         break;
     case EV_STEP:
         mix_step(c, (uint32_t)e->value, (uint32_t)(e->at > 0 ? e->at : 0));
+        if (c->seq.sring[e->value & 7].slot != c->pc_slot) {   /* the queued pattern took over on this step: its
+                                                                 * program change with its first sound (the main
+                                                                 * loop knows a step sooner: the steps are worked
+                                                                 * out ahead; pc_pat is this slot's own) */
+            c->pc_slot = c->seq.sring[e->value & 7].slot;
+            pc_tell(c, c->pc_pat[c->pc_slot & 1u], at);
+        }
         break;
     case EV_CLOCK:
         midi_rt(c, 0xF8, at);
@@ -1384,6 +1408,8 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     c->pmode = c->cpu_mode;           /* (a change takes effect at a block's start: mix_end fades it over the block) */
     c->blk_n = n;
     mq_begin(c);
+    if (!c->seq.tp.playing)           /* a pattern picked while stopped (playing, a hand-over is on a step: EV_STEP) */
+        pc_tell(c, c->pat_cur, 0);
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
     PROF_ADD(PF_CLEAR, t0);
@@ -1631,7 +1657,18 @@ void core_midi_in(core_t *c, uint32_t pkt)
             c->rin[c->rin_w % 16u] = d1 | vel << 8;
             c->rin_w = (uint8_t)(c->rin_w + 1u);
         }
+    } else if ((st & 0xF0u) == 0xC0u && (c->prg & CORE_PRG_IN) && d1 < GROOVE_PATTERNS) {
+        c->pc_in = (uint8_t)(d1 + 1u);   /* a pattern asked for (any channel, as the notes): the main loop picks it */
     }
+}
+
+int core_take_pc(core_t *c)
+{
+    int p = (int)c->pc_in - 1;
+    c->pc_in = 0;
+    if (p >= 0 && (uint32_t)p != c->pat_cur)
+        c->pc_quiet = (uint8_t)(p + 1);
+    return p;
 }
 
 /* -------------------------------------------------------------- main loop --- */
@@ -1662,8 +1699,61 @@ static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx)
 
 int core_commit(core_t *c) { return commit_from(c, core_pat(c), c->pat_cur); }
 
+/* while playing: pattern idx into the spare slot, to take over at the end of the one playing (1); the one playing
+ * itself: nothing queued (0) */
+static int queue_pattern(core_t *c, uint32_t idx)
+{
+    pattern_t *spare;
+    uint32_t blen;
+    const uint8_t *blob;
+    seq_req_unqueue(&c->seq);         /* the render will not take the spare over while it is rewritten */
+    c->pat_queued = CORE_NONE;
+    if (idx == c->pat_cur)
+        return 0;
+    spare = c->slot[(c->seq.cur ^ 1u) & 1u];
+    blob = project_bank_get(c->prj, idx, &blen);
+    if (pattern_unpack(spare, blob, blen))
+        pattern_clear(spare);
+    c->pat_queued = (uint8_t)idx;
+    c->pc_pat[(c->seq.cur ^ 1u) & 1u] = (uint8_t)idx;
+    seq_req_queue(&c->seq);
+    return 1;
+}
+
+/* ---- the pattern chain (docs/DESIGN.md § Sequencer): every hand-over is the queue's, at the pattern's end ---- */
+/* the chain's first entry holding pat from entry `from` on, round the list (CORE_CHAIN_PAUSED: it holds none) */
+static uint8_t chain_place(const core_t *c, uint32_t pat, uint32_t from)
+{
+    const project_chain_t *h = &c->prj->chain;
+    uint32_t i;
+    for (i = 0; i < h->n; i++)
+        if (h->pat[(from + i) % h->n] == pat)
+            return (uint8_t)((from + i) % h->n);
+    return CORE_CHAIN_PAUSED;
+}
+
+uint32_t core_picked(const core_t *c)
+{
+    return c->pat_queued != CORE_NONE && c->chain_to == CORE_NONE ? c->pat_queued : c->pat_cur;
+}
+
+void core_chain_changed(core_t *c)
+{
+    if (c->chain_pos == CORE_NONE)
+        return;
+    if (c->chain_to != CORE_NONE) {   /* (the chain's own hand-over, armed for the list as it was: off) */
+        seq_req_unqueue(&c->seq);
+        c->pat_queued = CORE_NONE;
+    }
+    /* running: from the pattern playing's place in the list as it is now; core_poll arms what follows */
+    c->chain_pos = chain_place(c, c->pat_cur, c->chain_pos < c->prj->chain.n ? c->chain_pos : 0u);
+    c->chain_to = CORE_NONE;
+}
+
 void core_poll(core_t *c)
 {
+    const project_chain_t *h = &c->prj->chain;
+    int took = 0;
     if (c->pat_queued != CORE_NONE && !seq_queued(&c->seq)) {
         /* the queued pattern took over: the old slot (now the spare) goes back to the bank */
         const pattern_t *old = c->slot[(c->seq.cur ^ 1u) & 1u];
@@ -1673,14 +1763,45 @@ void core_poll(core_t *c)
         c->pat_queued = CORE_NONE;
         c->seq.queue_on = 0;
         c->undo_len = 0;
+        took = 1;
+    }
+    if (!h->on || !h->n || !(c->seq.tp.playing || c->seq.tp.req_play)) {
+        /* stopped, or CHAIN off: not followed, and its own armed hand-over is off (the pattern playing stays; one
+         * picked by hand stays queued, as without a chain) */
+        if (c->chain_to != CORE_NONE && c->pat_queued != CORE_NONE) {
+            seq_req_unqueue(&c->seq);
+            c->pat_queued = CORE_NONE;
+        }
+        c->chain_pos = c->chain_to = CORE_NONE;
+        return;
+    }
+    if (c->chain_pos == CORE_NONE) {  /* CHAIN went on while playing, or the clock in started it: from the pattern
+                                       * playing's place (PLAY sets the first entry itself: core_play) */
+        c->chain_pos = chain_place(c, c->pat_cur, 0);
+        c->chain_to = CORE_NONE;
+    } else if (took) {                /* the chain's own next, or a pattern picked by hand: on from its place in
+                                       * the list after the entry that played; not in the list: paused */
+        c->chain_pos = c->chain_to < h->n && h->pat[c->chain_to] == c->pat_cur
+                           ? c->chain_to
+                           : chain_place(c, c->pat_cur, c->chain_pos < h->n ? c->chain_pos + 1u : 0u);
+        c->chain_to = CORE_NONE;
+    } else if (c->chain_to < h->n && c->pat_queued == CORE_NONE && c->seq.ends != c->chain_ends) {
+        c->chain_pos = c->chain_to;   /* the pattern followed itself: the next entry is it again */
+        c->chain_to = CORE_NONE;
+    }
+    /* what follows the entry playing, armed once its first step is out (a pattern queued before step 0 would take
+     * over on it) and no pattern picked by hand waits: its pattern queued, or (the same pattern again) the next
+     * end waited for */
+    if (c->chain_pos < h->n && c->chain_to == CORE_NONE && c->pat_queued == CORE_NONE && c->seq.tp.playing
+        && c->seq.pnext) {
+        c->chain_to = (uint8_t)((c->chain_pos + 1u) % h->n);
+        queue_pattern(c, h->pat[c->chain_to]);
+        c->chain_ends = c->seq.ends;
     }
 }
 
 int core_pick_pattern(core_t *c, uint32_t idx)
 {
-    pattern_t *spare;
-    uint32_t blen;
-    const uint8_t *blob;
     if (idx >= GROOVE_PATTERNS)
         return -1;
     core_poll(c);
@@ -1698,17 +1819,9 @@ int core_pick_pattern(core_t *c, uint32_t idx)
         c->undo_len = 0;
         return 0;
     }
-    seq_req_unqueue(&c->seq);         /* the render will not take the spare over while it is rewritten */
-    c->pat_queued = CORE_NONE;
-    if (idx == c->pat_cur)
-        return 0;
-    spare = c->slot[(c->seq.cur ^ 1u) & 1u];
-    blob = project_bank_get(c->prj, idx, &blen);
-    if (pattern_unpack(spare, blob, blen))
-        pattern_clear(spare);
-    c->pat_queued = (uint8_t)idx;
-    seq_req_queue(&c->seq);
-    return 1;
+    c->chain_to = CORE_NONE;          /* (a pick by hand: not the chain's own hand-over; core_poll finds its place,
+                                       * and arms the chain's own next again when the pick is taken back) */
+    return queue_pattern(c, idx);
 }
 
 void core_play(core_t *c)
@@ -1718,6 +1831,9 @@ void core_play(core_t *c)
     int start = !(c->seq.tp.req_play ? c->seq.tp.req_play == 1u : c->seq.tp.playing);
     c->seq.tp.req_pre = (uint8_t)(start && c->seq.rec && P->clock == CLOCK_INT && P->rec.count_in < CI_COUNT
                                   ? P->rec.count_in * 16u : 0u);
+    if (start && P->chain.on && P->chain.n && core_pick_pattern(c, P->chain.pat[0]) == 0)
+        c->chain_pos = 0;             /* CHAIN: PLAY starts at its first entry (stopped: picked at once); core_poll
+                                       * arms the second once the first step is out */
     transport_req_toggle(&c->seq.tp);
 }
 

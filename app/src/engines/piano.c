@@ -13,6 +13,7 @@
  * step and shrunk by its decay (a series too: the exponent is tiny). */
 #include "piano.h"
 #include "dsp_kit.h"
+#include "../voice/chain.h"
 
 #define PN_NM PIANO_MODES
 #define PN_MAX_SLOTS 8u
@@ -72,6 +73,8 @@ const param_def_t PIANO_PARAMS[PIANO_NPARAMS] = {
     {"VEL", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* how much velocity opens the felt */
     {"OCT", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, -2.0f, 2.0f},
 };
+
+const engine_start_t PIANO_START[PIANO_NSTART] = {{PID_AENV + CH_REL, 80}};   /* (raw 80: 517 ms) */
 
 /* the slots (shared by every PIANO voice: the class in voice/pool.c ENG_CLASS keeps its tracks on one core). gen
  * counts note-ons, clock render calls */

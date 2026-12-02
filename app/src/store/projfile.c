@@ -53,14 +53,23 @@ static uint32_t at_of(uint32_t v)
            : v == 3u ? V3_AT : v == 2u ? V2_AT : 0u;
 }
 
+/* version 10 is this one without the chain, which sits between bank_len and the bank: its head is this one's up to
+ * the chain, its bank that many bytes lower */
+#define V10_GAP ((uint32_t)sizeof(project_chain_t))
+typedef char grv_prj_v10[offsetof(project_t, chain) + sizeof(project_chain_t) == offsetof(project_t, bank) ? 1 : -1];
+
 /* the layout of a blob: 0 this version's (gap 0), 1 version 9's or older (*gap: how many bytes short of version 9's
- * it is), -2 another version or size */
+ * it is), 2 version 10's (*gap: the chain's bytes it lacks), -2 another version or size */
 static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
     if (v == PROJECT_VERSION)
         return sz == (sizeof(project_t) & 0xFFFFu) ? 0 : -2;
+    if (v == 10u) {
+        *gap = V10_GAP;
+        return sz == ((sizeof(project_t) - V10_GAP) & 0xFFFFu) ? 2 : -2;
+    }
     at = at_of(v);
     if (!at || sz != ((sizeof(project_v9_t) - V_GAP(at)) & 0xFFFFu))
         return -2;
@@ -78,11 +87,11 @@ int projfile_check(const uint8_t *b, uint32_t len)
     old = layout_of(b, &gap);
     if (old < 0)
         return -2;
-    head = old ? V9_OFF(bank) - gap : PROJFILE_HEAD_BYTES;
-    if (len < head || len > (old ? (uint32_t)sizeof(project_v9_t) - gap : PROJFILE_MAX))
+    head = old == 1 ? V9_OFF(bank) - gap : PROJFILE_HEAD_BYTES - gap;
+    if (len < head || len > (old == 1 ? (uint32_t)sizeof(project_v9_t) : PROJFILE_MAX) - gap)
         return -1;
-    bl = b + (old ? V9_OFF(bank_len) - gap : (uint32_t)offsetof(project_t, bank_len));
-    np = old ? V9_PATTERNS : GROOVE_PATTERNS;
+    bl = b + (old == 1 ? V9_OFF(bank_len) - gap : (uint32_t)offsetof(project_t, bank_len));
+    np = old == 1 ? V9_PATTERNS : GROOVE_PATTERNS;
     for (i = 0; i < np; i++)
         used += rd16(bl + 2u * i);
     return used <= GROOVE_BANK_BYTES && len == head + used ? 0 : -1;
@@ -141,6 +150,8 @@ static void upgrade_v9(project_t *p)
         if (p->fx.mins[k][0] == FX_DUCK && p->fx.mins[k][1 + DUCK_SOURCE] >= DUCK_SRC_KIT_V9)
             p->fx.mins[k][1 + DUCK_SOURCE] = (int16_t)(p->fx.mins[k][1 + DUCK_SOURCE] + (DUCK_SRC_KIT - DUCK_SRC_KIT_V9));
     project_new_tracks(p, V9_TRACKS);
+    for (k = 0; k < V10_GAP; k++)     /* (version 11's chain, where the bank's first bytes were: empty and off) */
+        d[V10_OFF(chain) + k] = 0;
 }
 
 int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
@@ -152,7 +163,7 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
         return r;
     ver = rd16(b + offsetof(project_t, version));
     old = layout_of(b, &gap);
-    at = old ? V9_OFF(bank_len) - gap : (uint32_t)sizeof *p;
+    at = old == 1 ? V9_OFF(bank_len) - gap : old == 2 ? V10_OFF(chain) : (uint32_t)sizeof *p;
     for (i = 0; i < len && i < at; i++)
         d[i] = b[i];
     for (; i < len; i++)              /* (an older version: everything after the missing fields' place moves up) */
@@ -161,6 +172,9 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
         d[i] = 0;
     for (i = 0; gap && i < gap; i++)  /* the missing fields: zero, then their defaults below */
         d[at + i] = 0;
+    if (old == 2)                     /* a version 10 project: all there but the chain (zeroed above: empty, off) */
+        gap = 0;
+    old = old == 1;
     if (old)
         upgrade_v9(p);                /* (this version's layout from here on: the defaults below by field) */
     if (at == V2_AT) {                /* a version 2 project: the grid it had (1: to the step, 0: OFF) at 100 % */

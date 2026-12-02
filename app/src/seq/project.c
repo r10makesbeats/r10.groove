@@ -255,6 +255,32 @@ static void clamp_fx(project_t *p)
         p->fx.pin_target = PRJ_PIN_MASTER;
 }
 
+/* the chain's start for an engine at an id: the engine's own (engines/engine.h engine_start), else the registry's */
+static int32_t chain_start(const project_t *p, uint32_t track, uint32_t engine, uint32_t pid)
+{
+    param_sel_t sel = project_sel(p, track, 0);
+    const param_def_t *d = params_def(&sel, pid);
+    uint32_t i, n;
+    const engine_start_t *s = engine_start(engine, &n);
+    for (i = 0; i < n; i++)
+        if (s[i].pid == pid)
+            return s[i].raw;
+    return d ? d->def : 0;
+}
+
+/* the track went from engine was to engine: every chain id either of them names moves from the old one's start
+ * to the new one's, unless the user has moved it (it is not at the old start: kept) */
+static void chain_starts(project_t *p, uint32_t track, uint32_t was, uint32_t engine)
+{
+    uint32_t e, i, n;
+    for (e = 0; e < 2u; e++) {
+        const engine_start_t *s = engine_start(e ? engine : was, &n);
+        for (i = 0; i < n; i++)
+            if (project_base(p, track, 0, s[i].pid) == chain_start(p, track, was, s[i].pid))
+                project_set_base(p, track, 0, s[i].pid, chain_start(p, track, engine, s[i].pid));
+    }
+}
+
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
 {
     track_t *t = &p->trk[GROOVE_TRK(track)];
@@ -280,6 +306,7 @@ int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
                                        * an internal engine's OUT MIDI stays as set, a load changes nothing */
         t->route = ROUTE_INT;
     project_reset_engine(p, track);
+    chain_starts(p, track, was, engine);
     return 0;
 }
 
@@ -405,8 +432,11 @@ int project_valid(const project_t *p)
         || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
         || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
         || p->perf.key_lvl > 127u || p->perf.keys >= KK_COUNT || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX
-        || (p->mute | p->solo) >> GROOVE_TRACKS)
+        || (p->mute | p->solo) >> GROOVE_TRACKS || p->chain.n > PRJ_CHAIN || p->chain.on > 1u)
         return 0;
+    for (t = 0; t < p->chain.n; t++)
+        if (p->chain.pat[t] >= GROOVE_PATTERNS)
+            return 0;
     for (t = 0; t < GROOVE_KIT_SLOTS; t++)
         if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)
             return 0;

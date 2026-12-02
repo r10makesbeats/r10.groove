@@ -448,8 +448,8 @@ static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 10: bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 10u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 28552u);
+    /* the layout of PROJECT_VERSION 11: bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 11u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 28572u);
     CHECK(offsetof(project_t, bend) == 17u && offsetof(project_t, solo) == 20u && offsetof(track_t, kit22) == 5u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 18u);
@@ -461,7 +461,8 @@ static void test_projfile(void)
     CHECK(offsetof(project_t, live) == 3624u && sizeof(project_live_t) == 8u);
     CHECK(offsetof(project_t, pin) == 3720u && sizeof F_prj.pin == 128u);
     CHECK(offsetof(project_t, quant) == 15u && offsetof(project_t, bank_len) == 3848u);
-    CHECK(offsetof(project_t, bank) == 3976u && PROJFILE_HEAD_BYTES == 3976u);
+    CHECK(offsetof(project_t, chain) == 3976u && sizeof(project_chain_t) == 20u);   /* (11: where 10's bank began) */
+    CHECK(offsetof(project_t, bank) == 3996u && PROJFILE_HEAD_BYTES == 3996u);
     /* .. and version 9's, frozen (projfile.h project_v9_t: what versions 2 to 9 are read as) */
     CHECK(sizeof(project_v9_t) == 27492u && offsetof(project_v9_t, trk) == 24u && offsetof(project_v9_t, ks) == 1880u);
     CHECK(offsetof(project_v9_t, live) == 2692u && offsetof(project_v9_t, bank_len) == 2884u);
