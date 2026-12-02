@@ -1,9 +1,14 @@
-# Flashing r10.groove 0.2.14 (macOS)
+# Flashing r10.groove 0.2.15 (macOS)
 
-The package is `dist/r10.groove-0.2.14.fwsc` (772,455 bytes; SHA-256
-`803757f337a7e7c07d4b786cc2aa767ef864e9eb4636690724d68d6236a65b2d`). Build it again with
-`./build.sh --release 0.2.14` and copy `app/build/r10.groove-0.2.14.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000214` after the install.
+The package is `dist/r10.groove-0.2.15.fwsc` (772,455 bytes; SHA-256
+`6c4074668f16985c0465e0583ea5d7d8ada36da9658eec713367b66a94d3c619`). Build it again with
+`./build.sh --release 0.2.15` and copy `app/build/r10.groove-0.2.15.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000215` after the install.
+
+0.2.15 is about STRINGS (docs/FIRST-PLAY.md § More engines). MODE has five new plucked instruments (NYLON, STEEL,
+ELECTRIC, HARP, KOTO; the old plucked mode is PIZZ now and sounds as it did), STRUM spreads a chord's notes like a
+hand across the strings (DIR: DOWN, UP, ALT), and the bowed voices are worked out in a cheaper way with the same
+sound (expected about 40 % less CPU a voice: to be measured). Projects, kits and settings carry over.
 
 0.2.14 has three changes for playing (docs/FIRST-PLAY.md). Projects are empty: there is no starter beat any more,
 so a first start, NEW, and the fallback from a bad slot all give twelve tracks with their sounds and no steps (the

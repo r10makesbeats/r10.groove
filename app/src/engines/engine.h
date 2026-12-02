@@ -108,7 +108,7 @@ enum { ENGINE_LEGATO_NONE, ENGINE_LEGATO_HELD, ENGINE_LEGATO_SLIDE, ENGINE_LEGAT
 typedef struct {
     uint8_t note, vel, accent;
     uint8_t kit, lane;                /* a kit sound (lane: which, 0..10), else a melodic note */
-    uint8_t legato, rsv[2];           /* ENGINE_LEGATO_* */
+    uint8_t legato, rsv[2];           /* ENGINE_LEGATO_*; rsv[0]: ENGINE_NOTE_TRACK */
     int32_t (*get)(const void *ctx, uint32_t pid);   /* a parameter's value for this note (locks applied) */
     const void *ctx;
     float (*getf)(const void *ctx, uint32_t pid);    /* the same unrounded (LFO moves between raw steps) */
@@ -124,6 +124,10 @@ typedef struct {
  * glide (a new increment or rotation for the next call: phase continuous, stepped once a tick at most, as a glide
  * steps; a delay-line engine's period eases there). A kit voice takes it at its hit, on each model's TUNE
  * (kit_tune: Hz scaled, semitones added). 0: the engine as it always was. */
+
+/* the note's track + 1 (0.2.15; 0: none said, a test's bare note): what an engine needs to tell one track's chord
+ * from another's (STRINGS' STRUM) */
+#define ENGINE_NOTE_TRACK(n) ((n)->rsv[0])
 
 extern const float ENGINE_SR[ENGINE_RATES];   /* GROOVE_SR, its half, its quarter (exact: powers of two) */
 extern const float ENGINE_DT[ENGINE_RATES];   /* 1 / each */

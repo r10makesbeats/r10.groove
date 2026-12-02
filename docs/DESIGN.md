@@ -58,6 +58,11 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.15 (STRINGS: the bowed frames in RAM passes, five plucked instruments, STRUM)**, measured by `./build.sh
+--release 0.2.15`: image 685,340 B (+3,356: the instruments' rows and bodies, STRUM, the passes; 51,872 B left in the
+app slot); SRAM **463,988 B of 475,136 used, 11,148 B free** (2,956 above the 8 KB spare): RAM code +1,004 B (the
+bowed passes), .data + .bss +76 B (STRUM's two chords); the STRINGS slots unchanged.
+
 **0.2.14 (CLEAR clears what plays, MIDI out held back, CLK OFS)**, measured by `./build.sh --release 0.2.14`: image
 681,984 B (the starter beat's code is no longer linked: nothing on the device calls `core_demo`); SRAM **462,904 B
 of 475,136 used, 12,232 B free** (4,040 above the 8 KB spare): +616 B: MIDI out's queue (96 packets and their due
@@ -1152,7 +1157,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, subtle fret noise |
 | VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice |
 | FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
-| STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PLUCKED: a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body |
+| STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PIZZ (the plucked mode until 0.2.14, unchanged): a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body; 0.2.15: NYLON, STEEL, ELECTRIC, HARP, KOTO on the same string, each with its own pluck, losses and body; STRUM spreads a chord's notes (below) |
 | BRASS | trumpet, horn, trombone, tuba, a sax-like reed; solo or a section of saws through a breath-ridden low-pass, a lip-attack overshoot, a scoop, a bell formant, mutes (straight, cup, harmon) |
 | KEYS | four instruments, told apart by the numbers (`tools/keys_timbre.py`, test_keys.c): TINE a tine electric piano (a round near-sine with a strong 2nd harmonic from an asymmetric pickup, a bell ping at a stretched 7th and a strike tick, a bark of upper harmonics on a hard hit that fades as the note does, T60 6.5 s at C4); REED a reed electric piano (odd-rich, square-ish and nasal even when soft, a growl that lifts harmonics 7 and 9 by 10 dB and more on a hard hit, a clank, a quick first decay, T60 2.8 s); TOY struck metal bars (no harmonics: bar modes x2.756 and x5.404 and a twin a few cents sharp, bright, T60 1.1 s, almost no body); CLAV a plucked keys through two pickups. Modal: the fundamental as a unit phasor, the pickup's harmonics from it by the sine recurrence at per-model table weights (soft / full bark, ramped per block, fading as a^p), up to three strike partials as damped phasors; harmonic k is capped at 2 / k of the fundamental (no harsh state). Amplitude tremolo (the contract is mono: LFO 3 on PAN for a pan tremolo) |
 | MIDI | no sound: the track's notes go out over USB and BLE MIDI on its channel |
@@ -1299,6 +1304,59 @@ The slice-2 engines (2026-11-29), in detail:
   `ENGINE_CTL(rsh)` of them); an engine whose render needs the rate keeps `rsh` or `sr` in its state. No engine
   names `GROOVE_SR` (`tools/test.sh` fails one that does). Envelopes on `env_run` take the tick's full-rate frames
   (`GROOVE_CTL`) as before. `tests/unit/test_rate.c` holds every engine in tune at all three rates.
+
+**STRINGS in 0.2.15 (`engines/strings.c`).** Three things.
+
+*The plucked instruments.* MODE (stored, appended): BOWED, PIZZ, NYLON, STEEL, ELECTRIC, HARP, KOTO; seven choices,
+so the knob shows the picklist while it turns. One string model (the loop with its Lagrange read, the triangle
+pluck, the bridge's slope, the three-resonance body) and a row of constants an instrument (`PL`): the pluck's
+rounding and where ONSET takes it (a nail or a pick .. the finger's pad), where POS plucks, how many harmonics the
+loop keeps over BRIGHT (the instruments' loops sit at dozens of harmonics and take a little off the top each
+period, where the pizzicato's thump keeps eight), DECAY's scale and its fall with the register (high strings ring
+shorter), what note-off does (a hand damps a guitar's string in 160-200 ms; a harp's rings on for 0.6 of its
+decay, a koto's for 0.4), the pluck's pull on the pitch (cents sharp at a hard pluck, falling back in 40-70 ms: a
+koto's 40 cents are its voice; its vibrato is the full +-30 where a pizzicato's is a third), the finger or pick
+noise, and a body (`BODY`): a nylon guitar's box (air near 100 Hz, the top an octave up), a steel-string's
+(stiffer, more hill), a harp's long board, a koto's, and for ELECTRIC no box but a pickup: its resonance, and its
+place along the string as a comb in the pluck itself (SIZE: bridge to neck), which costs the ringing string
+nothing. Every knob means what it meant: SIZE the body (ELECTRIC: the pickup's place), ONSET the pluck's
+hardness, BRIGHT the loop, POS the pluck's place, VIB / V RATE / V DLY the vibrato, ENSEM a second string a few
+cents off (a doubled course), NOISE the finger or pick, DECAY the ring. Levels: each instrument's loudest pluck
+anywhere stays under full scale (its level is taken back at BRIGHT's top, ONSET's hard end and up the register:
+those peak far higher than they sound louder). PIZZ is to the bit what PLUCKED was (every new factor is 1 or 0
+for it). No stiffness (a string's inharmonicity would cost an all-pass a frame in the loop): not built. The cost
+is the plucked string's (no new per-frame work); the slots did not grow (a compile-time check holds
+`strings_slot_t` at 4,436 B: the new state lives in fields the bowed mode alone used). Unit tests: every mode in
+tune over its range and at 44 / 22 / 11 kHz, a held string only dies away, no DC, the six plucked spectra apart
+(the closest pair 6.5 dB in a band), the koto's bend, the register's decay.
+
+*STRUM* (two parameters: STRUM 0-80 ms, DIR DOWN / UP / ALT). A chord's notes start one after another, as a hand
+crosses the strings: a third of STRUM a string (80 ms: first string to fourth), DOWN from the lowest note up
+whatever order they arrive in, UP from the highest down, ALT a chord each way; each later string 7 % softer; in
+BOWED a rolled chord. It lives in the engine as a wait before a note starts (`strings_slot_t.wait`): the pool
+gives every voice at the note-on as always, so note-offs, steals, the governor's admission and the two cores'
+split see the same notes at the same frames as without it, and every pass of the export makes the same ones; a
+waiting voice renders silence. (The sequencer's chord expansion would reach step chords only; holding note-ons
+back in the pool would let note-offs overtake their notes and hide notes from the admission.) Which notes are one
+chord: the ones on one track (`ENGINE_NOTE_TRACK`: the pool tells an engine the note's track since 0.2.15) while
+the chord's first note still waits or within 30 ms of the last to join: a step's chord, a chord of the keys and
+one over MIDI in arrive in one frame; a straggler a block or two late still takes its place. Two chords at once
+(STRINGS has four voices). The state is the engine's (its tracks already render on one core: `ENG_CLASS`). STRUM
+0: none of it runs, the samples are the same.
+
+*The bowed frames in passes* (§ CPU budget: the device's dearest voice, 72 per mille in the engine alone). One loop
+did a frame's whole chain with some fifty values live on a chip with sixteen registers: 487 instructions a frame
+in the target's listing, 108 of them loads and stores. Now each part is its own short loop over the call's frames
+(the saws, the comb, the bow's envelope, its low-pass, the hair noise, the body's three resonances), handing the
+next its result through scratch in the slot (the 4 KB the plucked lines use: in BOWED the comb's line takes 2 KB
+of it as floats, the scratch the rest), run from RAM (`GRV_RAM`, 1,004 B): 199 instructions a frame for a section
+(142 solo), 28 loads and stores. The same operations in the same order: the same output but for the comb's line,
+floats now where it held 16-bit floats: -75 to -79 dB under the signal on nine phrases (sizes, solo and section,
+low and high, 44 and 22 kHz; the plucked ones identical). The hair-noise pass is skipped at NOISE 0. Expected on
+the device: a bowed voice's bench row from 80 per mille to about 45-52 (not measured: a bench of 0.2.15 will say,
+and should refresh `CT_STR_PM`, which still charges a bowed voice 89). Not applied, for r10's ear
+(`~/Music/r10.groove exports/listen-strings-0.2.15/`): a section of two players (-13 %), a body of two resonances
+(-6 %), both (-20 %), and the 22 kHz CLEAN rate that exists as the track's RATE (-37 % a voice).
 
 ## Lo-fi rate
 

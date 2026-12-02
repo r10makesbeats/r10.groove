@@ -339,6 +339,21 @@ resets the FM-1, but it is not graceful: debt 2603, 5 mutes, deep 106, max block
 the estimate is far off on a project that extreme. Open: LOFI B lands at 771 against a line of 880 (over-thinned;
 the note-on tables predate 0.2.13's cheaper note-ons: re-read them from a 0.2.13 `noteon` bench).
 
+## 0.2.15: the bowed STRINGS voice (not yet on the device)
+
+STRINGS bowed was the dearest voice in LOFI (three voices about 270 of its 1290 of voice work; bench row 80.3 per
+mille a voice of four, 72.2 of it the engine's own loop: 590 cycles a frame, where a two-saw VA voice takes 143).
+The loop held some fifty live values on a sixteen-register chip: 487 instructions a frame in the target's listing,
+108 of them loads and stores. 0.2.15 runs the same arithmetic as short passes from RAM (docs/DESIGN.md § Engines
+"STRINGS in 0.2.15"): **199 instructions a frame for a section, 142 solo, 28 loads and stores**, 1,004 B of RAM
+code, null against 0.2.14 at -75 dB or better. Expected: the bench row at about 45-52 per mille (a guess from the
+listing: about 40 % less; the instruction mix changes, so measure it). `CT_STR_PM` still says 89 until a bench of
+0.2.15 is calibrated in: the governor over-charges bowed voices until then (safe, but it steals earlier than it
+must). Not applied (they change the sound; renders in `~/Music/r10.groove exports/listen-strings-0.2.15/`): two
+players a section -13 %, a two-resonance body -6 %, both -20 %, RATE 22K CLEAN -37 % a voice. The plucked string
+(81 per mille, PIZZ and the five new instruments) was left as it is: moving its bridge and body into passes
+changed its listing by nothing worth the 0.5 KB of RAM it took.
+
 ## How to measure on the device
 
 The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
@@ -371,4 +386,5 @@ default when it exists):
 | 0.2.10 | `e9227b3` | Measurement only: `--pattern`, the worst block's and the late blocks' anatomy in the live rows, `noteon` and `span` rows |
 | 0.2.12 | `c2f743f` | Round C: the DELAY and REVERB a block behind in the second core's job (compensated), the faders in the legs, the send stage's meters trimmed, `cache sends` / `cache master SAMPLER` rows; render-ahead trial (`audio_ahead`) |
 | 0.2.13 | `fda5477` | Round D: the governor's admission at note-on (steal the oldest, new notes always sound), note-on costs in the split and the estimate, the measured debt valve (steal, then mute: the main loop always gets time), cheaper note-ons, the bench's valve row |
-| 0.2.14 | (this commit) | Not CPU work: projects start empty (no starter beat); the picker's CLEAR clears what plays; MIDI out held a block with render-ahead (lined up with the sound as in 0.2.10), CLK OFS (ms, INT and EXT). 592 B for the MIDI queue |
+| 0.2.14 | `f0089e9` | Not CPU work: projects start empty (no starter beat); the picker's CLEAR clears what plays; MIDI out held a block with render-ahead (lined up with the sound as in 0.2.10), CLK OFS (ms, INT and EXT). 592 B for the MIDI queue |
+| 0.2.15 | (this commit) | STRINGS: the bowed frames as RAM passes (487 -> 199 instructions a frame, the same sound); NYLON, STEEL, ELECTRIC, HARP, KOTO on the plucked string; STRUM |

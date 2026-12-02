@@ -72,7 +72,12 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
     }
     if (engine == ENG_STRINGS) {
         m = seq_value(s, t, lane, PID_ENGINE + STR_MODE);
-        return m >= 0 && m < 2 ? STR_PM[m] : VPOOL_COST_PM[ENG_STRINGS];
+        return m == STR_BOWED ? STR_PM[0] : m > 0 && m < STR_MODES ? STR_PM[1] : VPOOL_COST_PM[ENG_STRINGS];   /* (the
+                                                                                                        * plucked
+                                                                                                        * instruments
+                                                                                                        * (0.2.15):
+                                                                                                        * the plucked
+                                                                                                        * string's) */
     }
     if (engine == ENG_CHOIR) {
         m = seq_value(s, t, lane, PID_ENGINE + CHR_SIZE);
@@ -328,7 +333,8 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     n->accent = v->accent;
     n->kit = v->kit;
     n->lane = (uint8_t)(v->kit ? (v->lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS : 0u);
-    n->legato = ENGINE_LEGATO_NONE, n->rsv[0] = n->rsv[1] = 0;
+    n->legato = ENGINE_LEGATO_NONE, n->rsv[1] = 0;
+    ENGINE_NOTE_TRACK(n) = (uint8_t)(GROOVE_TRK(v->track) + 1u);
     n->get = ctx_get;
     n->getf = ctx_getf;
     n->ctx = x;

@@ -7,6 +7,7 @@
 #include "t.h"
 #include "fixture.h"
 #include "seq/live.h"
+#include "engines/strings.h"
 #include "plat.h"
 
 static int notes_are(const uint8_t *got, uint32_t n, const uint8_t *want, uint32_t wn)
@@ -583,8 +584,65 @@ static void scale_keys(void)
     fx_reset();
 }
 
+/* STRINGS' STRUM through the machine (0.2.15, engines/strings.c): the chord's voices are the pool's at once (the
+ * same voices and steals as with no strum: what the governor, the split and the export see), and their starts
+ * spread: a chord of the keys (live notes), a chord over MIDI in, a step's chord */
+typedef struct { float early, all; uint32_t voices, steals; } strum_take_t;
+static strum_take_t strum_take(uint32_t how, int32_t strum)
+{
+    static const uint8_t CH[4] = {45, 52, 57, 60};
+    static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    strum_take_t t = {0.0f, 0.0f, 0, 0};
+    uint32_t b, i, at = 0;
+    fx_reset();
+    project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_MODE, STR_NYLON);
+    project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_ENSEM, 0);
+    project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_STRUM, strum);
+    F_core.sel_track = 5;
+    if (how == 0u) {                  /* the keys: four live notes in one block */
+        for (i = 0; i < 4u; i++)
+            core_live(&F_core, 5, 0, CH[i], 100);
+    } else if (how == 1u) {           /* MIDI in: four note-ons in one block (any channel plays the selected track) */
+        for (i = 0; i < 4u; i++)
+            core_midi_in(&F_core, 0x09u | 0x90u << 8 | (uint32_t)CH[i] << 16 | 100u << 24);
+    } else {                          /* a step's chord, playing */
+        uint8_t *nt = pattern_notes(fx_pat(), 5, 0);
+        fx_trig(5, 0, 100);
+        for (i = 0; i < 4u; i++)
+            nt[i] = CH[i];
+        fx_play();
+    }
+    for (b = 0; b < 32u; b++) {
+        core_render(&F_core, l, r, GROOVE_BLOCK);
+        if (b == 0u) {
+            t.voices = vpool_voices(&F_core.vp);
+            t.steals = F_core.vp.steals;
+        }
+        for (i = 0; i < GROOVE_BLOCK; i++, at++) {
+            float e = l[i] * l[i] + r[i] * r[i];
+            t.all += e;
+            if (at < 600u)            /* (before the second string of a 60 ms strum: 882 frames) */
+                t.early += e;
+        }
+    }
+    return t;
+}
+
+static void strum(void)
+{
+    uint32_t how;
+    for (how = 0; how < 3u; how++) {
+        strum_take_t a = strum_take(how, 0), b = strum_take(how, 60);
+        CHECK(a.voices == 4u && b.voices == 4u && a.steals == b.steals);   /* the pool: the same either way */
+        CHECK(a.early > 0.0f && b.early > 0.0f && b.early < a.early * 0.5f);   /* one string at first, not four */
+        CHECK(b.all > a.all * 0.6f && b.all < a.all * 1.3f);               /* the whole chord sounds */
+    }
+    fx_reset();
+}
+
 void test_live(void)
 {
+    strum();
     chords();
     arp_modes();
     arp_timing();

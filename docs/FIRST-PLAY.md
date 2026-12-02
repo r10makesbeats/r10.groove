@@ -371,6 +371,14 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
   SIZE 1-4 singers, SOFT for a slow, breathy entry.
 - **WAVETABLE:** morphing wavetables for leads and pads: TABLE picks one of 12, POS morphs through its frames (put an
   LFO on it: the pads do), WARP bends, syncs or mirrors it, UNISON thickens, SUB adds an octave under.
+- **STRINGS** (0.2.15): MODE picks the instrument: **BOWED** (a section or a solo), **PIZZ** (the plucked mode it
+  always had), and five plucked ones: **NYLON** and **STEEL** guitars, a clean **ELECTRIC**, a **HARP** (it rings
+  on after you let go) and a **KOTO** (a hard pluck bends the note; VIB is its wide vibrato). The knobs mean the
+  same on all of them: SIZE the body (ELECTRIC: the pickup, bridge to neck), ONSET the pluck (nail or pick .. the
+  finger's pad), BRIGHT, POS where the string is plucked, ENSEM a second string beside it, NOISE the finger, DECAY
+  the ring. **STRUM** (the fourth bank, 0-80 ms) spreads a chord's notes like a hand across the strings, with
+  **DIR** DOWN (low string first), UP or ALT (down, up, down ..); it works on step chords, live chords and chords
+  played over MIDI; at 0 the notes start together. STRINGS plays four notes at once.
 - **TEXTURE:** a lo-fi bed to hold under a loop: vinyl crackle, tape hiss and hum, rain, room tone, radio static,
   fire; hold a note to keep it running (one bed a track), DENSITY for more crackle, MOTION for drift.
 

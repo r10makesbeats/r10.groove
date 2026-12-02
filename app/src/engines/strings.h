@@ -32,14 +32,23 @@
 #define STR_LINE_FRAMES 1024u         /* a power of two: 43.5 Hz (F1) and up (lower notes fold up an octave) */
 
 enum { STR_MODE, STR_OCT, STR_SIZE, STR_ONSET, STR_BRIGHT, STR_POS, STR_VIB, STR_VRATE, STR_VDELAY, STR_ENSEM,
-       STR_NOISE, STR_DECAY, STR_NPARAMS };
-enum { STR_BOWED, STR_PLUCKED };
+       STR_NOISE, STR_DECAY,
+       STR_STRUM, STR_DIR,            /* 0.2.15: a chord's notes spread in time, and which way (strings.c strum) */
+       STR_NPARAMS };
+enum { STR_DIR_DOWN, STR_DIR_UP, STR_DIR_ALT };   /* low string first; high first; down and up in turn, a chord each */
+/* MODE (stored: appended only). STR_PLUCKED is the orchestral pizzicato ("PIZZ"), as it always was; 0.2.15 adds the
+ * plucked instruments on the same string model (strings.c PL): a nylon-string guitar, a steel-string acoustic, a
+ * clean electric, a harp, a koto */
+enum { STR_BOWED, STR_PLUCKED, STR_NYLON, STR_STEEL, STR_ELEC, STR_HARP, STR_KOTO, STR_MODES };
 
 typedef struct {
     uint32_t gen, stamp;              /* the owner's ticket; when it was last heard */
     uint8_t busy, mode, gate, rsh;    /* rsh: the voice's rate (engine.h), sr in Hz */
     float sr;
-    uint32_t w, t, quiet, rng, vt;    /* write index, samples since the pluck, silent samples, noise, since note-on */
+    uint32_t w;                       /* write index */
+    uint16_t t, wait;                 /* samples since the pluck (it stops at the pluck's end); frames still to
+                                       * wait before the note starts (STRUM: its place in the chord) */
+    uint32_t quiet, rng, vt;          /* silent samples, noise, since note-on */
     float f0, vel;                    /* the note's pitch (Hz), velocity 0..1 */
     float br, tbr, pos, tpos, vib, tvib, vr, tvr, ens, tens, nz, tnz, size, tsize;   /* live values, targets */
     float vdel;                       /* vibrato delay (samples) */
@@ -58,10 +67,19 @@ typedef struct {
                                                * position, finger noise */
     float dc, op;                     /* plucked: the output's DC blocker, its last sample (the bridge's slope) */
     float og;                         /* output gain */
-    int16_t buf[2][STR_LINE_FRAMES];  /* the lines, 16-bit floats (strings.c q16): half the RAM */
+    /* plucked: the two lines, 16-bit floats (strings.c q16): half the RAM. Bowed (0.2.15): the same 4 KB as
+     * floats: the bow-position comb's line (STR_BOW_LINE: a quarter period at most) and, behind it, the scratch its
+     * per-frame passes hand each other (strings.c) */
+    union {
+        int16_t q[2][STR_LINE_FRAMES];
+        float f[STR_LINE_FRAMES];
+    } buf;
 } strings_slot_t;
+#define STR_BOW_LINE 512u             /* the comb's line, floats (a power of two): buf.f[0 .. 511] */
 
 #define STRINGS_SLOT_BYTES ((uint32_t)sizeof(strings_slot_t))
+typedef char grv_strings_slot_size[sizeof(strings_slot_t) == 4436u ? 1 : -1];   /* (x GROOVE_STRINGS_SLOTS in the pool:
+                                                                                  * a field more is RAM) */
 
 extern const engine_ops_t STRINGS_OPS;
 extern const param_def_t STRINGS_PARAMS[STR_NPARAMS];

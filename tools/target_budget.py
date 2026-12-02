@@ -51,7 +51,11 @@ REPORT = [
     ("engine", "BASS, a voice", ["bass_render"], 0, 1),
     ("engine", "VA, a voice", ["va_render"], 0, 1),
     ("engine", "FM2, a voice", ["fm2_render"], 0, 1),
-    ("engine", "STRINGS, a voice", ["str_render"], 0, 1),
+    ("engine", "STRINGS plucked (the pluck's loop and the ringing loops summed), a voice", ["plucked_render"], 0, 1),
+    # (0.2.15: the bowed frames are RAM passes called through GRV_FAR, not followed from bowed_render: their loops)
+    ("engine", "STRINGS bowed's RAM passes, a voice of a section (its three saws as two loops)",
+     ["bow_saw", "bow_saw_mix", "bow_comb", "bow_env", "bow_lp", "bow_noise", "bow_body_a", "bow_body_b",
+      "bow_body_c"], 0, 1),
     ("engine", "BRASS, a voice", ["br_render"], 0, 1),
     ("engine", "KEYS, a voice", ["keys_render"], 0, 1),
     ("engine", "SUB, a voice", ["sub_render"], 0, 1),

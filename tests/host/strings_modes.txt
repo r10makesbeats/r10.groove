@@ -1,0 +1,40 @@
+# STRINGS' MODE and STRUM (0.2.15): the plucked instruments are choices of MODE (BOWED PIZZ NYLON STEEL ELECTRIC HARP
+# KOTO: more than three, so a picklist while it turns); STRUM and DIR are the engine's fourth bank; a key sounds
+# the instrument picked. An empty project: track 6 is STRINGS
+wait 600
+spin ALGO 5
+wait 40
+expect track 5
+expect engine 4
+expect page 0
+expect base0 0
+spin K1 2
+wait 200
+expect base0 2
+expect pick >0
+shot strings_mode_pick.png
+spin K1 9
+wait 100
+expect base0 6
+wait 1700
+expect pick 0
+# the fourth bank: STRUM (ms from the first string to the fourth) and DIR
+spin SELECT 3
+wait 200
+spin K1 60
+spin K2 2
+wait 200
+expect base12 60
+expect base13 2
+shot strings_strum.png
+# a chord over MIDI in plays the koto, strummed: four voices at once (the pool's), and it sounds
+peakreset
+midi 90 39 64
+midi 90 3C 64
+midi 90 40 64
+midi 90 45 64
+wait 60
+expect voices 4
+wait 400
+expect peak_db_min -40
+expect cv_cuts 0
