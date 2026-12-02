@@ -26,6 +26,12 @@ static void frames(void)
         CHECK(rg_bench_only(ONLY, sizeof ONLY) == (1u << 13 | 1u << 18 | 1u << 19));
         CHECK(rg_bench_only(SHORT, sizeof SHORT) == 2u && rg_bench_only(BENCH, sizeof BENCH) == 0u);
         CHECK(rg_parse(LOADF, sizeof LOADF, &arg) == RG_LOAD && arg == 2u);
+        {   /* 0.2.10: the pattern to pick first, after the mask (1..64; none, or out of range: 0) */
+            static const uint8_t PAT[] = {0x7D, 0x52, 0x47, 0x03, 0x00, 0x00, 0x00, 0x50, 0x02};
+            static const uint8_t BADP[] = {0x7D, 0x52, 0x47, 0x03, 0x00, 0x00, 0x00, 0x00, 0x41};
+            CHECK(rg_bench_pattern(PAT, sizeof PAT) == 2u && rg_bench_only(PAT, sizeof PAT) == (1u << 18 | 1u << 20));
+            CHECK(rg_bench_pattern(ONLY, sizeof ONLY) == 0u && rg_bench_pattern(BADP, sizeof BADP) == 0u);
+        }
     }
     CHECK(rg_parse(OTHER, sizeof OTHER, &arg) == -1);     /* fm1-base's log: not ours */
     CHECK(rg_parse(BAD, sizeof BAD, &arg) == -1);         /* not 7-bit */

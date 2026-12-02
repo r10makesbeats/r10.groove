@@ -661,11 +661,13 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     engine_note_t en;
     vc_ctx_t x;
     float tl, tr;
+    uint32_t pt;                      /* (the bench's profile of a note-on's parts: pool.h PF_NO_*) */
     t = GROOVE_TRK(t);
     gi = p->grp[t] & 1u;              /* the track's group: only its voices (the other core has the rest) */
     G = &p->g[gi];
     mask = G->mask;
     ensure_tick(p, gi);
+    pt = PROF_T();
     if (!kit && engine < ENG_COUNT && (pick = legato_voice(p, mask, t, lane, engine, &how)) < GROOVE_VOICES) {
         v = &p->v[pick];              /* legato: the same voice, its state kept: the engine slides */
         v->note = (uint8_t)note;
@@ -712,6 +714,8 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     if (pick == GROOVE_VOICES)        /* (a group with no voice: vpool_split does not leave one with notes so) */
         return;
     leg = kit ? ENGINE_LEGATO_NONE : held_on(p, mask, t);
+    PROF_ADD(PF_NO_SCAN, pt);
+    pt = PROF_T();
     v = &p->v[pick];
     tl = v->tl;
     tr = v->tr;
@@ -742,6 +746,8 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->model = (uint8_t)(m < 0 || m >= DRUM_COUNT ? 0 : m);
     }
     v->fbyp = 1;
+    PROF_ADD(PF_NO_ZERO, pt);
+    pt = PROF_T();
     {   /* its rate and GRIT (a lock: this note's), and its cost there */
         uint32_t g, sh = (uint32_t)fm_clampf(vpool_value(p, t, lane, PID_RATE) + 0.5f, 0.0f, (float)(TRATE_N - 1));
         uint32_t gr = (uint32_t)fm_clampf(vpool_value(p, t, lane, PID_GRIT) + 0.5f, 0.0f, (float)(TGRIT_N - 1));
@@ -755,14 +761,27 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->cpm = (uint8_t)(c > 255u ? 255u : c);
     }
     v->age = ++G->vage;
+    PROF_ADD(PF_NO_COST, pt);
+    pt = PROF_T();
     lfo_retrig(p, t);
     p->lc[lane % GROOVE_LANES].stamp = 0;   /* the trig's locks: read again */
+    PROF_ADD(PF_NO_LFO, pt);
+    pt = PROF_T();
     env_start(&v->aenv);
     env_start(&v->fenv);
     engine_note(v, &en, &x, p);
     en.legato = (uint8_t)leg;
     engine_ops(engine)->note_on(v->st, &en);
+    PROF_ADD(PF_NO_ENG, pt);
+    if (vpool_prof) {                 /* (profiled: the lane's values apart, which the control below then finds
+                                       * read; the same calls otherwise) */
+        pt = PROF_T();
+        (void)lane_values(p, G->tick, t, lane);
+        PROF_ADD(PF_NO_LANE, pt);
+    }
+    pt = PROF_T();
     control(p, G->tick, v, GROOVE_CTL - G->pos, 1);
+    PROF_ADD(PF_NO_CTL, pt);
 }
 
 void vpool_note_off(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note)
@@ -1470,6 +1489,7 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
         uint32_t m = VPOOL_SPAN * GROOVE_CTL - p->g[gi].pos;
         if (m > n)
             m = n;
+        p->g[gi].spans++;
         render_span(p, gi, b, from, m);
         from += m;
         n -= m;

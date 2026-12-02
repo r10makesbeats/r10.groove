@@ -189,6 +189,9 @@ void core_unlock(core_t *c, uint32_t f);
 
 /* render */
 void core_render(core_t *c, float *l, float *r, uint32_t n);
+/* the last block's voice events (the render's, after core_render: the bench's live rows, 0.2.10): note-ons of the
+ * first core's group and the second's, then note-offs likewise (one core: all in the first) */
+void core_block_events(const core_t *c, uint8_t n[4]);
 void core_midi_in(core_t *c, uint32_t pkt);
 
 /* main loop */

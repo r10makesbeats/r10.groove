@@ -1,6 +1,6 @@
 # CPU status: why busy songs overload (2026-12-01)
 
-Where the CPU investigation stands after 0.2.4 → 0.2.9. Read this before changing anything in the render, the voice
+Where the CPU investigation stands after 0.2.4 → 0.2.10. Read this before changing anything in the render, the voice
 pool or the governor. The numbers are per mille of one core (1000 = a whole 5.8 ms block of 256 frames).
 
 ## The answer so far
@@ -163,6 +163,46 @@ Read: `live ... pm`'s p50 and p90 against 1000 and `late N of 1723`; `wait` near
 `c2 total` (the legs balanced); `faders`, `begin`, `split` against 0.2.8's 100 / 16 / 17; `gov A B C`. Then the full
 bench once for the next calibration (`tools/device_bench.sh --out build/device_bench_0.2.9.txt`).
 
+## 0.2.10: the late blocks' anatomy (measurement only)
+
+0.2.9 on the device, LOFI pattern A: avg 790 (live) / 824 (livex), p99 981, max 1324-1362, 14-15 late of 1723; wait
+155 -> 9, faders 59. The late blocks are chord changes (disp max 359, c2 voices max 866 against 396 on average), but
+the stage maxima come from different blocks. 0.2.10 changes nothing in the render and adds what tells them apart
+(docs/REMOTE.md § The bench): `--pattern P` (the song and live rows play that pattern: LOFI's heavy one is its
+second, `--pattern 2`); in the live rows the worst block whole (its stages, events, spans, voices, steals) and the
+late blocks' means, with how many had a note-on; `noteon` rows (a note-on cold, warm, as a chord, by part, for 12
+engines) and a `span` row (one block as 1, 2 and 4 spans).
+
+    tools/device_bench.sh --load 3 --pattern 2 --only live,livex,noteon --out build/device_bench_0.2.10_lofi_b.txt
+    tools/device_bench.sh --load 3 --pattern 1 --only live,livex --out build/device_bench_0.2.10_lofi_a.txt
+    tools/device_bench.sh --load 4 --pattern 2 --only live,livex --out build/device_bench_0.2.10_trap_b.txt
+
+What to read first: `lmean ... noteon N none M` (are the late blocks the note-on blocks), `worst` / `lmean` `disp`
+against `voices` and `c2voices` (the note-ons' own work on the first core against the voices' render), `spans`
+(over 1 means the block was cut by events on different frames) with `span mixed8`'s s2 and s4, and `noteon X pm`
+against `x4` and the parts (`lane`, `eng`, `ctl`). From the code, before any reading: each note-on sets its lane's
+`stamp` to 0, so `lane_values` reads the lane's 19-23 values and maps the filter's and both envelopes' curves again
+for every note of a chord (the lane cache only helps the ticks); and a note-on that lands on a tick's first frame
+runs the whole group's tick inside `vpool_note_on` (`ensure_tick`), which the profile books as `disp`.
+
+## 0.2.10 on the device: LOFI B and the chord block (2026-12-01)
+
+`build/device_bench_0.2.10_lofi_b.txt` (`--load 3 --pattern 2 --only live,livex,noteon`):
+
+- **LOFI B as written (livex): average 1018, 965 late of 1723**; governed 970, 430 late. 378 of the 430 late blocks
+  have no note-on: the steady state itself is over. A late block's mean: begin/seq/split 38, legs ~640 each (voices
+  ~570 + tracks ~55), then serial faders 82 + sends 135 + master 119. The song's whole work is about 1670 over two
+  cores, so even a perfect split with nothing serial leaves ~835.
+- **The worst block (1694-1726)** is a chord change: 9 + 7 note-ons, 8 + 3 note-offs, 7 steals, voices 16 -> 23, two
+  spans a group. Core 1: dispatch 316 (its 9 note-ons) + voices 910 (563 steady); core 2's job 943. The split dealt
+  without the note-ons' own cost, so core 1's leg was 1322 against 943.
+- **A note-on costs 25-65 cold, 8-23 warm** (`noteon` rows): KEYS 65 / 23, BASS 60 / 20, STRINGS 56 / 20, MALLETS
+  47 / 10, SUB 45 / 13, KIT 38 / 8, CHOIR 38 / 12, FLUTE 36 / 9, WAVETABLE 34 / 8, VA 33 / 10, TEXTURE 33 / 8, FM2
+  25 / 11. The engine's own note_on is the biggest part (KEYS 37, BASS 37, STRINGS 35 cold), the lane's values 5-8,
+  the scans 3-4, the cost lookups 3-4. Mostly cold flash code: a chord of four is cold + 3 x warm.
+- **A split span costs**: the mixed 8-voice block 478 as one span, 581 as two, 742 as four.
+- TRAP A on 0.2.9: 623-647 average, 1-2 late of 1723, max 1035.
+
 ## How to measure on the device
 
 The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
@@ -190,5 +230,6 @@ default when it exists):
 | 0.2.5 | `2e11527` | CPU MODE POWER, no gain |
 | 0.2.6 | `2db3fec` | Stage profiler (telemetry v3), contention bench, LOW LAT default |
 | 0.2.7 | `d0ddefa` | Per-track voice time (telemetry v4), cache/song/mix bench rows. |
-| 0.2.8 | `869f785` | Voices render engine by engine (voice-major); "mix 8va" bench row fixed. **On the device now** |
-| 0.2.9 | (this commit) | Round A: live bench rows, `--only` / `--load`; the split balances the parallel legs; the governor judges the path; tables from 0.2.8's bench; cheaper faders, begin and split |
+| 0.2.8 | `869f785` | Voices render engine by engine (voice-major); "mix 8va" bench row fixed |
+| 0.2.9 | `4b4471f` | Round A: live bench rows, `--only` / `--load`; the split balances the parallel legs; the governor judges the path; tables from 0.2.8's bench; cheaper faders, begin and split. **On the device now** |
+| 0.2.10 | (this commit) | Measurement only: `--pattern`, the worst block's and the late blocks' anatomy in the live rows, `noteon` and `span` rows |

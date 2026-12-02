@@ -51,6 +51,20 @@ static const char *const BC_NAME[BC_COUNT] = {"VA8 m1", "KEYS8", "mixed8", "mixe
 static const char *const CP_NAME[CP_CORE1] = {"begin", "seq", "split", "disp", "voices", "tracks", "wait", "faders",
                                               "sends", "pins", "master", "click", "tail1", "total"};
 static const char *const CJ_NAME[CP_N - CP_CORE1] = {"hand", "voices", "tracks", "tail", "total"};   /* (the job's) */
+/* a live item's worst block and late means: the stages a row (bench.h BENCH_LIVE_GROUPS; 0xFF: none), the job's as
+ * one word each (c2voices) so a row reads "key value key value" */
+static const uint8_t LIVE_GROUP[BENCH_LIVE_GROUPS][4] = {{CP_BEGIN, CP_SEQ, CP_SPLIT, CP_DISPATCH},
+                                                         {CP_VOICES, CP_TRACKS, CP_WAIT, 0xFF},
+                                                         {CP_FADERS, CP_SENDS, CP_PINS, 0xFF},
+                                                         {CP_MASTER, CP_CLICK, CP_TAIL1, 0xFF},
+                                                         {CP_TOTAL, CP_J_HAND, CP_J_TAIL, 0xFF},
+                                                         {CP_J_VOICES, CP_J_TRACKS, CP_J_TOTAL, 0xFF}};
+static const char *const CJ_WORD[CP_N - CP_CORE1] = {"c2hand", "c2voices", "c2tracks", "c2tail", "c2total"};
+/* the noteon rows' engines (bench.h BK_NOTEON): what LOFI plays, and the heavy ones */
+static const uint8_t NO_ENG[] = {ENG_KIT,    ENG_BASS,  ENG_KEYS,    ENG_SUB,     ENG_FM2, ENG_STRINGS,
+                                 ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,  ENG_WAVETABLE};
+#define NO_N (sizeof NO_ENG / sizeof NO_ENG[0])
+static const char *const NP_NAME[NP_N] = {"scan", "zero", "cost", "lfo", "eng", "lane", "ctl"};
 /* the cache rows' 8 engines (each its variant 0) and inserts (bench.h BK_CACHE) */
 static const uint8_t BC_ENG[8] = {ENG_KEYS, ENG_STRINGS, ENG_CHOIR, ENG_TEXTURE, ENG_FLUTE, ENG_BASS, ENG_SUB,
                                   ENG_MALLETS};
@@ -70,7 +84,7 @@ static uint32_t vmax(uint32_t e, uint32_t var)
 static int want(uint32_t only, uint32_t kind, uint32_t id, uint32_t var, uint32_t rate, uint32_t n)
 {
     uint32_t t;
-    if (!only || (only & (kind == BK_LIVE && id ? BENCH_ONLY_LIVEX : 1u << kind)))
+    if (!only || (only & (kind == BK_LIVE && id ? BENCH_ONLY_LIVEX : kind == BK_SPAN ? 1u << BK_NOTEON : 1u << kind)))
         return 1;
     if (kind == BK_POOL)
         return (only & (1u << BK_ENG | 1u << BK_CACHE)) != 0u;
@@ -151,8 +165,15 @@ static uint32_t walk(uint32_t only, uint32_t idx, bench_item_t *it, int *found)
     for (e = 0; e < BW_COUNT; e++)    /* the contention: each work on the first core, then on the second */
         for (v = 0; v < 2u; v++)
             EMIT(BK_CONT, e, v, 0, e == BW_VOICES ? 4u : 0u);
-    for (e = 0; e < BC_COUNT; e++)    /* the code cache (last: the eng and fx rows it sums are in) */
+    for (e = 0; e < BC_COUNT; e++)    /* the code cache (after the eng and fx rows it sums) */
         EMIT(BK_CACHE, e, 0, 0, 8);
+    for (e = 0; e < NO_N; e++) {      /* (0.2.10) a note-on: cold and warm, a chord, each part */
+        EMIT(BK_NOTEON, NO_ENG[e], 0, 0, 1);
+        EMIT(BK_NOTEON, NO_ENG[e], 1, 0, vmax(NO_ENG[e], 0));
+        for (s = 0; s < NP_N; s++)
+            EMIT(BK_NOTEON, NO_ENG[e], 2, s, 1);
+    }
+    EMIT(BK_SPAN, BC_MIXED8, 0, 0, 8);
 #undef EMIT
     return k;
 }
@@ -191,7 +212,7 @@ int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t
     b->plat = plat;
     b->snap = snap;
     b->hk = c->hk;
-    b->only = only & ((BENCH_ONLY_LIVEX << 1) - 1u);
+    b->only = only & ((1u << BENCH_ONLY_BITS) - 1u);
     b->total = (uint16_t)bench_items(b->only);
     b->fresh = 1;
     b->c2on = (uint8_t)(c->hk.cpu2_on && c->hk.cpu2_run && c->hk.cpu2_wait && c->hk.ticks && c->hk.cpu2_on());
@@ -309,7 +330,66 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        if (r->rate == 0u) {
+        if (r->rate >= BENCH_LIVE_WORST) {   /* (0.2.10) the worst block, the late blocks' means */
+            uint32_t mean = r->rate >= BENCH_LIVE_MEAN, w = r->rate - (mean ? BENCH_LIVE_MEAN : BENCH_LIVE_WORST), i;
+            const float v[4] = {r->pm, r->pm2, r->pm3, r->pm4};
+            rg_cat(t, &k, max, mean ? " lmean" : " worst");
+            if (w == 0u && !mean) {   /* "live LOWLAT worst blk 812 pm 1362 on 5/3 off 2/1" */
+                rg_cat(t, &k, max, " blk ");
+                rg_cat_int(t, &k, max, r->n);
+                rg_cat(t, &k, max, " pm ");
+                rg_cat_int(t, &k, max, (int32_t)(r->pm + 0.5f));
+                rg_cat(t, &k, max, " on ");
+                rg_cat_int(t, &k, max, r->b[0]);
+                rg_cat(t, &k, max, "/");
+                rg_cat_int(t, &k, max, r->b[1]);
+                rg_cat(t, &k, max, " off ");
+                rg_cat_int(t, &k, max, r->b[2]);
+                rg_cat(t, &k, max, "/");
+                rg_cat_int(t, &k, max, r->b[3]);
+            } else if (w == 1u && !mean) {   /* "live LOWLAT worst spans 3/2 voices 14>19 steal 1 shed 0" */
+                rg_cat(t, &k, max, " spans ");
+                rg_cat_int(t, &k, max, r->b[0]);
+                rg_cat(t, &k, max, "/");
+                rg_cat_int(t, &k, max, r->b[1]);
+                rg_cat(t, &k, max, " voices ");
+                rg_cat_int(t, &k, max, r->b[2]);
+                rg_cat(t, &k, max, ">");
+                rg_cat_int(t, &k, max, r->b[3]);
+                rg_cat(t, &k, max, " steal ");
+                rg_cat_int(t, &k, max, (int32_t)r->pm);
+                rg_cat(t, &k, max, " shed ");
+                rg_cat_int(t, &k, max, (int32_t)r->pm2);
+            } else if (w == 0u) {     /* "live LOWLAT lmean n 15 on 2.1/1.4 off 1.0/0.5" */
+                rg_cat(t, &k, max, " n ");
+                rg_cat_int(t, &k, max, r->n);
+                rg_cat(t, &k, max, " on ");
+                rg_cat_dec1(t, &k, max, r->pm);
+                rg_cat(t, &k, max, "/");
+                rg_cat_dec1(t, &k, max, r->pm2);
+                rg_cat(t, &k, max, " off ");
+                rg_cat_dec1(t, &k, max, r->pm3);
+                rg_cat(t, &k, max, "/");
+                rg_cat_dec1(t, &k, max, r->pm4);
+            } else if (w == 1u) {     /* "live LOWLAT lmean spans 2.3/2.1 noteon 14 none 1" */
+                rg_cat(t, &k, max, " spans ");
+                rg_cat_dec1(t, &k, max, r->pm);
+                rg_cat(t, &k, max, "/");
+                rg_cat_dec1(t, &k, max, r->pm2);
+                rg_cat(t, &k, max, " noteon ");
+                rg_cat_int(t, &k, max, r->n);
+                rg_cat(t, &k, max, " none ");
+                rg_cat_int(t, &k, max, (int32_t)r->pm3);
+            } else {                  /* "live LOWLAT worst begin 12 seq 9 split 14 disp 359": the block's stages */
+                const uint8_t *g = LIVE_GROUP[w - 2u < BENCH_LIVE_GROUPS ? w - 2u : 0u];
+                for (i = 0; i < 4u && g[i] != 0xFFu; i++) {
+                    rg_cat(t, &k, max, " ");
+                    rg_cat(t, &k, max, g[i] < CP_CORE1 ? CP_NAME[g[i]] : CJ_WORD[g[i] - CP_CORE1]);
+                    rg_cat(t, &k, max, " ");
+                    rg_cat_int(t, &k, max, (int32_t)(v[i] + 0.5f));
+                }
+            }
+        } else if (r->rate == 0u) {
             rg_cat(t, &k, max, " pm ");
             rg_cat_dec1(t, &k, max, r->pm);
             rg_cat(t, &k, max, " p50 ");
@@ -350,6 +430,42 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
         }
         return k;
     }
+    case BK_NOTEON:                   /* "noteon KEYS pm 31.2 warm 12.1 cyc 65180"; "noteon KEYS x4 pm 60.3 cyc .."; */
+        rg_cat(t, &k, max, "noteon ");    /* "noteon KEYS part scan pm 1.2 cyc 2507" */
+        rg_cat(t, &k, max, r->id < ENG_COUNT ? ENG_NAME[r->id] : "?");
+        if (r->var == 1u) {
+            rg_cat(t, &k, max, " x");
+            rg_cat_int(t, &k, max, r->voices);
+        } else if (r->var == 2u) {
+            rg_cat(t, &k, max, " part ");
+            rg_cat(t, &k, max, NP_NAME[r->rate < NP_N ? r->rate : 0u]);
+        }
+        if (r->flags & BR_NONE) {
+            rg_cat(t, &k, max, " none");
+            return k;
+        }
+        rg_cat(t, &k, max, " pm ");
+        rg_cat_dec1(t, &k, max, r->pm);
+        if (r->var == 0u) {
+            rg_cat(t, &k, max, " warm ");
+            rg_cat_dec1(t, &k, max, r->pm2);
+        }
+        rg_cat(t, &k, max, " cyc ");  /* (the first figure in CPU cycles: 1 per mille = 2,089) */
+        rg_cat_int(t, &k, max, (int32_t)(r->pm * (360.0f * 5803.6f / 1000.0f) + 0.5f));
+        return k;
+    case BK_SPAN:                     /* "span mixed8 pm 467.0 s2 520.1 s4 640.2": one span, two, four */
+        rg_cat(t, &k, max, "span mixed8");
+        if (r->flags & BR_NONE) {
+            rg_cat(t, &k, max, " none");
+            return k;
+        }
+        rg_cat(t, &k, max, " pm ");
+        rg_cat_dec1(t, &k, max, r->pm);
+        rg_cat(t, &k, max, " s2 ");
+        rg_cat_dec1(t, &k, max, r->pm2);
+        rg_cat(t, &k, max, " s4 ");
+        rg_cat_dec1(t, &k, max, r->pm3);
+        return k;
     case BK_MIXQ:                     /* "mixq 8va pm 350.1 p90 380.2 max 512.0": the blocks' spread */
     case BK_MIXP:                     /* "mixp 8va pm 352.0": its total with the bench's profile on */
     case BK_MIXCP:                    /* "mixcp 8va voices pm 250.3": one of the render's own stages */
@@ -1025,6 +1141,11 @@ static void live_setup(bench_t *b, core_t *c)
         b->hist[k] = 0;
     b->lsum = b->lmax = b->llate = b->lrow = 0;
     b->lend = 0;
+    {
+        uint8_t *z = (uint8_t *)&b->an;
+        for (k = 0; k < (uint32_t)sizeof b->an; k++)
+            z[k] = 0;
+    }
     b->lmode = c->cpu_mode;
     b->lxr = b->plat.xruns ? b->plat.xruns() : 0u;
     b->lshed = c->vp.sheds;
@@ -1059,6 +1180,7 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
     o->flags = b->k1 ? 0u : BR_NONE;
     o->n = 0;
     o->pm = o->pm2 = o->pm3 = o->pm4 = 0.0f;
+    o->b[0] = o->b[1] = o->b[2] = o->b[3] = 0;
     if (row == 0u) {
         float mx = (float)b->lmax * pm;
         o->pm = (float)b->lsum * k * pm;
@@ -1079,6 +1201,33 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
     } else if (row - BENCH_LIVE_HEAD < CP_N) {
         o->pm = (float)b->acc.live.sum[row - BENCH_LIVE_HEAD] * k * pm;
         o->pm2 = (float)b->acc.live.max[row - BENCH_LIVE_HEAD] * pm;
+    } else {                          /* the worst block, then the late blocks' means (bench.h) */
+        uint32_t mean = row >= BENCH_LIVE_MEAN, w = row - (mean ? BENCH_LIVE_MEAN : BENCH_LIVE_WORST), i;
+        float *v[4], q = b->llate ? 1.0f / (float)b->llate : 0.0f;
+        v[0] = &o->pm, v[1] = &o->pm2, v[2] = &o->pm3, v[3] = &o->pm4;
+        if (w == 0u && !mean) {
+            o->n = (uint16_t)b->an.wblk;
+            o->pm = (float)b->lmax * pm;
+            for (i = 0; i < 4u; i++)
+                o->b[i] = b->an.wev[i];
+        } else if (w == 1u && !mean) {
+            o->b[0] = b->an.wsp[0], o->b[1] = b->an.wsp[1], o->b[2] = b->an.wv[0], o->b[3] = b->an.wv[1];
+            o->pm = (float)b->an.wsteal;
+            o->pm2 = (float)b->an.wshed;
+        } else if (w == 0u) {
+            o->n = (uint16_t)(b->llate > 65535u ? 65535u : b->llate);
+            for (i = 0; i < 4u; i++)
+                *v[i] = (float)b->an.lev[i] * q;
+        } else if (w == 1u) {
+            o->pm = (float)b->an.lsp[0] * q;
+            o->pm2 = (float)b->an.lsp[1] * q;
+            o->n = (uint16_t)(b->an.lon > 65535u ? 65535u : b->an.lon);
+            o->pm3 = (float)(b->llate - b->an.lon);
+        } else {
+            const uint8_t *g = LIVE_GROUP[w - 2u < BENCH_LIVE_GROUPS ? w - 2u : 0u];
+            for (i = 0; i < 4u && g[i] != 0xFFu; i++)
+                *v[i] = (float)(mean ? b->an.lst[g[i]] : b->an.wst[g[i]]) * (mean ? q : 1.0f) * pm;
+        }
     }
     b->rw++;
 }
@@ -1086,21 +1235,50 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
 /* a live block: the render and the platform's output stage on the clock, as the audio callback has them; its stages
  * from the render's own profile. Played out: stopped (a block untimed, silent), then its rows as the ring has room;
  * 1 when the last is in */
+static uint32_t sounding(const core_t *c);
 static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
 {
-    uint32_t t0, dt, k;
+    uint32_t t0, dt, k, v0, st0, sh0;
     if (b->lend) {
-        uint32_t rows = b->k1 ? BENCH_LIVE_HEAD + CP_N : 1u;   /* (nothing played: one row says so) */
+        /* (nothing played: one row says so; no block late: the means' first row says so) */
+        uint32_t rows = !b->k1 ? 1u : b->llate ? BENCH_LIVE_ROWS : BENCH_LIVE_MEAN + 1u;
         while (b->lrow < rows && b->rw - b->rr < BENCH_RING)
             live_row(b, c, b->lrow++);
         return b->lrow >= rows;
     }
+    v0 = sounding(c);                 /* (the block's anatomy: before it, untimed) */
+    st0 = c->vp.steals;
+    sh0 = c->vp.sheds;
     t0 = tk(b);
     core_render(c, l, r, n);
     if (b->plat.out)
         b->plat.out(l, r, n);
     dt = tk(b) - t0;
     if (b->blk++ >= BENCH_WARM && c->seq.tp.playing) {
+        uint8_t ev[4];
+        core_block_events(c, ev);
+        if (dt > b->lmax) {           /* the worst block so far: all of it kept */
+            for (k = 0; k < CP_N; k++)
+                b->an.wst[k] = k < CP_CORE1 ? c->prof.blk[k] : c->prof.job[k - CP_CORE1];
+            for (k = 0; k < 4u; k++)
+                b->an.wev[k] = ev[k];
+            b->an.wblk = b->k1;
+            b->an.wsp[0] = (uint8_t)(c->vp.g[0].spans > 255u ? 255u : c->vp.g[0].spans);
+            b->an.wsp[1] = (uint8_t)(c->vp.g[1].spans > 255u ? 255u : c->vp.g[1].spans);
+            b->an.wv[0] = (uint8_t)v0;
+            b->an.wv[1] = (uint8_t)sounding(c);
+            b->an.wsteal = c->vp.steals - st0;
+            b->an.wshed = c->vp.sheds - sh0;
+        }
+        if (dt > LIVE_LATE_TICKS) {   /* a late block: into the late blocks' sums */
+            for (k = 0; k < CP_N; k++)
+                b->an.lst[k] += k < CP_CORE1 ? c->prof.blk[k] : c->prof.job[k - CP_CORE1];
+            for (k = 0; k < 4u; k++)
+                b->an.lev[k] += ev[k];
+            b->an.lsp[0] += c->vp.g[0].spans;
+            b->an.lsp[1] += c->vp.g[1].spans;
+            b->an.lon += ev[0] || ev[1];
+        }
         k = dt / LIVE_BIN_TICKS;
         b->hist[k < BENCH_LIVE_BINS ? k : BENCH_LIVE_BINS - 1u]++;
         b->lsum += dt;
@@ -1191,16 +1369,126 @@ static float cache_sum(const bench_t *b)   /* the same run's single-voice rows t
     return s;
 }
 
+/* ------------------------------------------------------------ a note-on, a span --- */
+static void prof_on(bench_t *b);
+/* the noteon items (bench.h BK_NOTEON): the engine on track 1 at its defaults, the cache rows' eight engines on
+ * tracks 2-9 holding a voice each (the one under test's place: VA), every other track VA and silent */
+static void noteon_setup(bench_t *b, core_t *c)
+{
+    uint32_t t, e = b->it.id;
+    fresh_pool(b, c);
+    b->oneshot8 = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        bench_track(c, t, ENG_VA, 0);
+    for (t = 1; t <= 8u; t++) {
+        uint32_t o = BC_ENG[t - 1u] == e ? (uint32_t)ENG_VA : BC_ENG[t - 1u];
+        bench_track(c, t, o, 0);
+        grv_vt = t;
+        if (variant(c, o, 0))
+            b->oneshot8 = (uint8_t)(b->oneshot8 | 1u << (t - 1u));
+        vpool_note_on(&c->vp, t, t, 48u + 5u * t, 100, 0);
+    }
+    grv_vt = 0;
+    bench_track(c, 0, e, 0);
+    (void)variant(c, e, 0);
+}
+
+/* a noteon block: most of a block of the others' voices first (the caches as a song leaves them; it stops mid-tick:
+ * a note on a tick's first frame would tick the whole group inside the timing), then the note-on on the clock (var
+ * 1: the chord's notes, one after another at this frame; var 2: under the profile, its part kept), let go at once
+ * (untimed); var 0: then another note right away, warm. The notes move a block (a note struck again while it rings
+ * takes its own voice over: another path); once the track's cap is reached each takes the oldest released voice, as
+ * a chord change in a song does */
+static int noteon_step(bench_t *b, core_t *c, uint32_t n)
+{
+    static const uint8_t CH[5] = {0, 4, 7, 11, 2};
+    const bench_item_t *it = &b->it;
+    uint32_t kit = it->id == ENG_KIT, lane0 = kit ? project_lane0(c->prj, 0) : 0u, base = 48u + b->blk * 5u % 12u;
+    uint32_t nv = it->var == 1u ? it->voices : 1u, cut = n > 32u ? n - 32u : n, i, t, t0, t1, t2 = 0, t3 = 0;
+    if (b->blk && b->blk % BENCH_RESTRIKE == 0u)
+        for (t = 1; t <= 8u; t++)
+            if (b->oneshot8 >> (t - 1u) & 1u) {
+                vpool_note_off(&c->vp, t, t, 48u + 5u * t);
+                vpool_note_on(&c->vp, t, t, 48u + 5u * t, 100, 0);
+            }
+    bus_ready(b, c, n);
+    vpool_render(&c->vp, &b->bus, 0, cut);
+    if (it->var == 2u)
+        prof_on(b);
+    t0 = tk(b);
+    for (i = 0; i < nv; i++)
+        vpool_note_on(&c->vp, 0, kit ? lane0 + i : 0u, kit ? i : base + CH[i], 100, 0);
+    t1 = tk(b);
+    vpool_prof = 0;
+    for (i = 0; i < nv; i++)
+        vpool_note_off(&c->vp, 0, kit ? lane0 + i : 0u, kit ? i : base + CH[i]);
+    if (it->var == 0u) {
+        t2 = tk(b);
+        vpool_note_on(&c->vp, 0, kit ? lane0 + 1u : 0u, kit ? 1u : base + CH[4], 100, 0);
+        t3 = tk(b);
+        vpool_note_off(&c->vp, 0, kit ? lane0 + 1u : 0u, kit ? 1u : base + CH[4]);
+    }
+    if (n > cut)
+        vpool_render(&c->vp, &b->bus, cut, n - cut);
+    if (b->blk++ >= BENCH_WARM && b->k1 < BENCH_NO_SAMPLES) {
+        uint32_t k = PF_NO_SCAN + (it->rate < NP_N ? it->rate : 0u);
+        b->s1[b->k1++] = it->var == 2u ? fm_maxf(0.0f, (float)b->prof.t[k] - (float)b->prof.n[k] * b->povh)
+                                       : (float)(t1 - t0);
+        if (it->var == 0u)
+            b->s2[b->k2++] = (float)(t3 - t2);
+    }
+    return b->k1 >= BENCH_NO_SAMPLES;
+}
+
+/* a span block (bench.h BK_SPAN; the cache rows' mixed8 set-up): the block rendered whole, cut once and cut three
+ * times, in turn */
+static int span_step(bench_t *b, core_t *c, uint32_t n)
+{
+    static const uint16_t CUT[3][4] = {{0, 0, 0, 0}, {100, 0, 0, 0}, {40, 100, 190, 0}};
+    uint32_t mode = b->blk % 3u, t0, dt, t, i, pos = 0;
+    if (b->blk && b->blk % BENCH_RESTRIKE == 0u)
+        for (t = 0; t < 8u; t++)
+            if (b->oneshot8 >> t & 1u) {
+                vpool_note_off(&c->vp, t, t, 48u + 5u * t);
+                vpool_note_on(&c->vp, t, t, 48u + 5u * t, 100, 0);
+            }
+    bus_ready(b, c, n);
+    t0 = tk(b);
+    for (i = 0; i < 4u && CUT[mode][i] && CUT[mode][i] < n; i++) {
+        vpool_render(&c->vp, &b->bus, pos, CUT[mode][i] - pos);
+        pos = CUT[mode][i];
+    }
+    vpool_render(&c->vp, &b->bus, pos, n - pos);
+    dt = tk(b) - t0;
+    if (b->blk++ >= BENCH_WARM + 2u) {
+        if (mode == 0u && b->k1 < BENCH_NO_SAMPLES)
+            b->s1[b->k1++] = (float)dt;
+        else if (mode == 1u && b->k3 < BENCH_NO_SAMPLES)
+            b->s1[BENCH_NO_SAMPLES + b->k3++] = (float)dt;
+        else if (mode == 2u && b->k2 < BENCH_NO_SAMPLES)
+            b->s2[b->k2++] = (float)dt;
+    }
+    return b->k1 >= BENCH_NO_SAMPLES && b->k2 >= BENCH_NO_SAMPLES && b->k3 >= BENCH_NO_SAMPLES;
+}
+
 static void setup(bench_t *b, core_t *c)
 {
     project_t *P = c->prj;
     mix_t *m = &c->mix;
     const bench_item_t *it = &b->it;
     uint32_t i, t;
-    b->blk = b->k1 = b->k2 = 0;
+    b->blk = b->k1 = b->k2 = b->k3 = 0;
     b->max1 = 0;
     fresh_pool(b, c);
-    b->povh = it->kind == BK_STAGE || it->kind == BK_MIXST ? prof_ovh(b) : 0.0f;
+    b->povh = it->kind == BK_STAGE || it->kind == BK_MIXST || it->kind == BK_NOTEON ? prof_ovh(b) : 0.0f;
+    if (it->kind == BK_NOTEON) {
+        noteon_setup(b, c);
+        return;
+    }
+    if (it->kind == BK_SPAN) {        /* (its id: the cache rows' mixed8) */
+        cache_setup(b, c);
+        return;
+    }
     if (it->kind == BK_CONT) {
         cont_setup(b, c);
         return;
@@ -1366,6 +1654,10 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         return song_step(b, c, l, r, n);
     if (it->kind == BK_LIVE)
         return live_step(b, c, l, r, n);
+    if (it->kind == BK_NOTEON)
+        return noteon_step(b, c, n);
+    if (it->kind == BK_SPAN)
+        return span_step(b, c, n);
     if (it->kind == BK_CACHE)
         return cache_step(b, c, n);
     switch (it->kind) {
@@ -1541,7 +1833,23 @@ static void finish_item(bench_t *b, core_t *c)
         return;
     }
     o->pm3 = o->pm4 = 0.0f;
+    o->b[0] = o->b[1] = o->b[2] = o->b[3] = 0;
     o->kind = it->kind, o->id = it->id, o->var = it->var, o->rate = it->rate, o->voices = it->voices;
+    if (it->kind == BK_NOTEON || it->kind == BK_SPAN) {   /* (0.2.10: medians of their own sets of samples) */
+        o->flags = b->k1 ? 0u : BR_NONE;
+        o->n = b->k1;
+        o->pm = median(b->s1, b->k1) * (1.0f / BENCH_TICKS_PM);
+        o->pm2 = median(b->s2, b->k2) * (1.0f / BENCH_TICKS_PM);
+        if (it->kind == BK_SPAN) {
+            o->pm3 = o->pm2;
+            o->pm2 = median(b->s1 + BENCH_NO_SAMPLES, b->k3) * (1.0f / BENCH_TICKS_PM);
+        }
+        fresh_pool(b, c);
+        b->rw++;
+        b->item++;
+        b->fresh = 1;
+        return;
+    }
     o->flags = (uint8_t)((it->kind == BK_INS && it->voices ? BR_STEREO : 0u) | (it->var ? BR_MAX : 0u));
     if (it->kind == BK_ENG || it->kind == BK_CONT || it->kind == BK_CACHE || it->kind == BK_MIXP)
         o->flags &= (uint8_t)~BR_MAX;

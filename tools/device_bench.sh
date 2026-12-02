@@ -11,7 +11,9 @@
 # --core2 also times the engines on the second core (opt-in: the job runs on its 2,816 B stack).
 # --only KINDS (0.2.9) runs some kinds of rows only, a comma list of their first words (live,livex,song,cache,mix: under
 # a minute); --load N (0.2.9) first loads saved slot N (1..4) into the stopped FM-1 (the project in RAM is replaced).
-#   tools/device_bench.sh [--port NAME] [--out FILE] [--core2] [--only KINDS] [--load N]
+# --pattern P (0.2.10) first picks pattern P (1..64, or its name A1..D16) for the song and live rows; the kind noteon
+# (0.2.10) times a note-on for 12 engines (cold, warm, a chord, each part) and a block cut into spans.
+#   tools/device_bench.sh [--port NAME] [--out FILE] [--core2] [--only KINDS] [--load N] [--pattern P]
 set -u
 cd "$(dirname "$0")/.."
 if [ -z "${PY:-}" ]; then

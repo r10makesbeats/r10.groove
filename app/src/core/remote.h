@@ -7,9 +7,11 @@
  * and the telemetry need (no libc string calls in firmware paths).
  *
  *   in   01 hz        telemetry at hz frames a second (1..30), 00 off: a lease, off RG_LEASE_MS after the last
- *        03 [f [m0 m1 m2]]  the bench (core/bench.h): only while stopped, else the one line "bench: stop first"; f
- *                     bit 0: the engines timed on the second core too (opt-in); m (0.2.9): the kinds to run, 7 bits a
- *                     byte, lowest first (bench.h BENCH_ONLY_*; absent or 0: all)
+ *        03 [f [m0 m1 m2 [pat]]]  the bench (core/bench.h): only while stopped, else the one line "bench: stop
+ *                     first"; f bit 0: the engines timed on the second core too (opt-in); m (0.2.9): the kinds to
+ *                     run, 7 bits a byte, lowest first (bench.h BENCH_ONLY_*; absent or 0: all); pat (0.2.10): the
+ *                     pattern to pick first, 1..64 (A1 .. D16), as the panel picks one while stopped (0, absent: as
+ *                     it is)
  *        04 src, 05 ..  DUMP and RESTORE of a project (core/xfer.h, 0.1.6)
  *        06 slot      LOAD (0.2.9): the saved slot (0..3) into the machine, as the panel's LOAD does; only while
  *                     stopped; answered with one line ("load: done slot N", "load: stop first", ..)
@@ -72,6 +74,7 @@ typedef struct {
 int rg_parse(const uint8_t *p, uint32_t n, uint32_t *arg);
 /* a bench request's mask of kinds (its bytes after the flags: 7 bits each, lowest first, three at most); 0: none sent */
 uint32_t rg_bench_only(const uint8_t *p, uint32_t n);
+uint32_t rg_bench_pattern(const uint8_t *p, uint32_t n);   /* .. its pattern byte, 1..64 (0: none sent) */
 void rg_lease(rg_lease_t *l, uint32_t hz, uint32_t now, uint32_t session);
 int rg_due(rg_lease_t *l, uint32_t now, uint32_t session);   /* 1: send a frame now (the next one scheduled) */
 

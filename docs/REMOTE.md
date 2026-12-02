@@ -114,7 +114,7 @@ terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device
 | --- | --- | --- |
 | `01` | host -> FM-1 | telemetry on at `hz` (1..30, more is 30), `00` off: `F0 7D 52 47 01 hz F7`; a lease, off 5 s after the last one, and at a new USB connection |
 | `01` | FM-1 -> host | a telemetry frame (below), `hz` times a second while on (one skipped when the ring has no room) |
-| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); 0.2.9: `03 f m0 m1 m2 F7` for some kinds of rows only (f the flags byte, then a mask of kinds, 7 bits a byte, lowest first: § The bench; no mask, or 0: everything); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
+| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); 0.2.9: `03 f m0 m1 m2 F7` for some kinds of rows only (f the flags byte, then a mask of kinds, 7 bits a byte, lowest first: § The bench; no mask, or 0: everything); 0.2.10: `03 f m0 m1 m2 pat F7` picks pattern pat (1..64: A1 .. D16) first, as the panel does while stopped, for the song and live rows (it stays picked; the pattern that played is packed back into the bank first, "bench: no room" if it does not fit); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
 | `04` | host -> FM-1 | DUMP (0.1.6): `F0 7D 52 47 04 src F7`, src 0..3 a saved slot, 7F the project in RAM; answered with the dump's frames (below) or one line ("dump: empty slot N", "dump: busy" ...) |
 | `04` | FM-1 -> host | the dump: `04 00 src len5 crc5`, then `04 01 off5 packed` pieces, then `04 02 crc5` (§ Backup and restore) |
 | `05` | host -> FM-1 | RESTORE (0.1.6): `05 00 slot len5 crc5` begin, `05 01 off5 packed` pieces, `05 02` commit, `05 03` abandon; each answered with one line "restore: ..." and its end |
@@ -199,7 +199,7 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 795 items, about 6.5 minutes (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows; 0.2.9: the live rows, 25 s), or a part of them (0.2.9: `--only`, below). At the end the project's head (everything but the
+flattered by back-to-back runs). About 905 items, about 7 minutes (0.2.10: the note-on rows, 25 s) (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows; 0.2.9: the live rows, 25 s), or a part of them (0.2.9: `--only`, below). At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):
@@ -225,6 +225,16 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     live LOWLAT gov 126 105 197 shed 12 steal 3             (.. the governor's three ratios x 100 after it; voices it shed, voices stolen)
     live LOWLAT c2 voices pm 570.2 max 1100.3               (.. a stage of the render's own profile: mean, worst block; 19 rows)
     livex LOWLAT pm 1100.0 p50 1050 p90 1350 p99 1600 max 1650   (.. the same with nothing shed: the project as written; the same 22 rows)
+    live LOWLAT worst blk 812 pm 1362 on 5/3 off 2/1        (0.2.10: the worst block: its place in the run, its time, note-ons core 1/core 2, note-offs)
+    live LOWLAT worst spans 3/2 voices 14>19 steal 1 shed 0 (.. the spans each core rendered in it, voices sounding before>after, stolen, shed in it)
+    live LOWLAT worst begin 12 seq 9 split 14 disp 359      (.. that one block's stages, 6 rows: .. voices tracks wait / faders sends pins / master click tail1 / total c2hand c2tail / c2voices c2tracks c2total)
+    live LOWLAT lmean n 15 on 2.1/1.4 off 1.0/0.5           (0.2.10: the late blocks' means: how many, note-ons and note-offs a block on each core)
+    live LOWLAT lmean spans 2.3/2.1 noteon 14 none 1        (.. spans a block on each core; late blocks with a note-on, and with none)
+    live LOWLAT lmean begin 12 seq 9 split 14 disp 180      (.. their mean stages, the same 6 rows; with no late block only the "lmean n 0" row)
+    noteon KEYS pm 31.2 warm 12.1 cyc 65180                 (0.2.10: one note-on, cold and warm; cyc: the cold one in CPU cycles)
+    noteon KEYS x4 pm 60.3 cyc 125980                       (.. a chord of 4 at one frame, cold: its total)
+    noteon KEYS part lane pm 9.4 cyc 19640                  (.. a part of the cold note-on: scan zero cost lfo eng lane ctl)
+    span mixed8 pm 467.0 s2 520.1 s4 640.2                  (0.2.10: 8 voices of 8 engines as one span, two, four)
     mixq 8va pm 350.1 p90 380.2 max 512.0                   ("mix 8va"'s blocks: p50, p90, the worst)
     mixp 8va pm 352.0                                       (.. its total with the bench's stage profile on, as mixst runs)
     mixn 8va pm 350.0                                       (.. its total with the render's own clock reads off)
@@ -267,11 +277,46 @@ reads inside the timed span (under 0.1 per mille) and about 2 per mille a block 
 a buffer's clear), so `late` and `xr` read at most a hair high. The governor's ratios move during the rows as they do in play
 (4 s to settle) and stay as the rows left them.
 
+The late blocks' anatomy (0.2.10, in the live rows). The stage rows' `max` are each stage's worst over all blocks,
+which come from different blocks; `worst` is one block, the one with the longest first-core time: its place in the
+run (`blk`, 0-based among the timed blocks: x 5.8 ms from the 4th block), its time, its note-ons on the first core's
+group / the second's and its note-offs likewise (`core_block_events`: the render's events after the split), the
+spans each core rendered in it (`vc_grp_t.spans`: a span is the frames between two of a group's events, and every
+engine's voices run once a span, so 1 is a block with no event mid-block), the voices sounding before and after it,
+the voices stolen and shed in it, then all 19 of its stages in six rows of `key value` pairs (per mille, whole; the
+job's as `c2hand c2voices c2tracks c2tail c2total`). `lmean` is the same as means over the late blocks (over 1000):
+`n` how many, the events and spans a block, `noteon N none M` how many of them had a note-on and how many had none
+(late with no note-on is steady load; late with one is the note-on's work or its extra span), then their mean stages.
+The bench counts the voices before and after each block and reads the block's events outside the timed span.
+
+A pattern first (0.2.10: `tools/device_bench.sh --pattern P`): the request's sixth byte after the mask, 1..64 (A1 =
+1 .. A16 = 16, B1 = 17 .. D16 = 64; the tool also takes the screen's name, `--pattern A2`). The FM-1 picks it as the
+panel does while stopped (the pattern that played goes back into the bank), then runs the bench; the song and live
+rows play it. It stays picked afterwards (nothing is put back), and the answer's head ends in ` pat N`.
+
+The note-on rows (0.2.10, kind `noteon`, after the cache rows; `--only noteon`, about 25 s). What one
+`vpool_note_on` costs, for KIT, BASS, KEYS, SUB, FM2, STRINGS, FLUTE, CHOIR, MALLETS, TEXTURE, VA and WAVETABLE: the
+engine on track 1 at its defaults, with the cache rows' eight engines holding a voice each on tracks 2-9 (the one
+under test's place taken by VA). Each timed block first renders 224 frames of all of them (the caches as a song
+leaves them, and the note then lands mid-tick: a note-on on a tick's first frame ticks its whole group inside
+`vpool_note_on`, which is the tick's cost moved, not the note's), then: `pm` one note-on, cold; `warm` another right
+after it (a different note: a note struck again while its last voice rings takes that voice over, another path);
+`x4` a chord's notes one after another at that frame, cold, their total (the engine's cap when under 4: `x2`, `x1`),
+to hold against `pm` + 3 x `warm`; `part` the cold note-on's parts by the profile's clock (`voice/pool.h` `PF_NO_*`,
+two clock reads a part taken off): `scan` (legato, restrike or choke, the track's count and cap, a victim or a free
+voice, held), `zero` (the voice's clear), `cost` (its RATE and GRIT, the tables' figure for it), `lfo` (the LFOs'
+retrig), `eng` (the envelopes' start and the engine's own `note_on`), `lane` (the lane's chain values read again and
+mapped: `lane_values`), `ctl` (the rest of the first control: the filter's coefficients, the gains, the engine's
+hook). Medians of 32 blocks; `cyc` is the row's first figure in CPU cycles (1 per mille = 2,089). The notes move
+from block to block; once the track's cap is reached each note takes the oldest released voice, as a chord change
+does. `span mixed8` (with `noteon`): the cache rows' 8 voices of 8 engines rendered as one span, as two (cut at frame
+100) and as four (cut at 40, 100 and 190): what events on different frames cost, the empty pool not taken off.
+
 Some kinds only (0.2.9: `tools/device_bench.sh --only KINDS`, the page's ONLY box): the request carries a mask after
 its flags byte, `03 f m0 m1 m2`, 7 bits a byte, lowest first, a bit a kind of row by its first word: 0 `pool`, 1 `c2`
 (the job row), 2 `eng`, 3 `post`, 4 `fx`, 5 `send`, 6 `master`, 7 `pin`, 8 `mix`, 9 `micro`, 10 `stage`, 11 `mixst`,
-12 `cont`, 13 `song`, 14 `mixq`, 15 `mixp` (and `mixn`), 16 `mixcp`, 17 `cache`, 18 `live`, 19 `livex`
-(`core/bench.h` `BK_*`, `BENCH_ONLY_LIVEX`). The bench then runs those items, in the usual order, and what they stand
+12 `cont`, 13 `song`, 14 `mixq`, 15 `mixp` (and `mixn`), 16 `mixcp`, 17 `cache`, 18 `live`, 19 `livex`, 20
+`noteon` (0.2.10: the note-on rows and the span row) (`core/bench.h` `BK_*`, `BENCH_ONLY_LIVEX`). The bench then runs those items, in the usual order, and what they stand
 on: the empty pool for `eng` and `cache` (their rows take it off), the job's hand-over for `eng`, and for `cache` the
 17 single rows it sums (`eng ... r44 v1` of its 9 engines, `fx ... typ mono` of its 8 inserts). The answer's head ends
 in ` only` (and counts the items it will run), so the computer knows the mask was read: a firmware before 0.2.9

@@ -24,6 +24,8 @@ uint32_t rg_bench_only(const uint8_t *p, uint32_t n)
     return m;
 }
 
+uint32_t rg_bench_pattern(const uint8_t *p, uint32_t n) { return n > 8u && p[8] <= 64u ? p[8] : 0u; }
+
 void rg_lease(rg_lease_t *l, uint32_t hz, uint32_t now, uint32_t session)
 {
     if (hz > RG_HZ_MAX)

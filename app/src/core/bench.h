@@ -57,6 +57,21 @@
  *             governor's three ratios after it, the voices shed and stolen; and every stage of the render's own
  *             profile on both cores (core.h CP_*), mean and worst block. Two items: "live" (the governor shedding
  *             as in play) and "livex" (mix_t.noshed: the project as written)
+ *             0.2.10: the anatomy of its late blocks too: the worst block's own stages (one block's, where the
+ *             stage rows' "max" are each stage's worst of any block), its place in the run, its note-ons and
+ *             note-offs on each core, the spans each core rendered in it, the voices sounding before and after,
+ *             the voices stolen and shed in it; and the same as means over the blocks over a whole block, with how
+ *             many of those had a note-on
+ *   noteon    (0.2.10, after the cache rows) what one note-on costs (vpool_note_on), for the engines a song leans on
+ *             (NO_ENG, bench.c), on track 1 at its defaults beside eight other engines' held voices on tracks 2-9
+ *             (the cache rows' eight; the one under test's replaced by VA): cold, the first note-on after a block of
+ *             the others' rendering (as in a song: the note-on's code and data out of the caches), mid-tick (a
+ *             note on a tick's first frame also ticks its whole group at once: that is the tick's cost, not the
+ *             note's); warm, another right after it; a chord of 4 notes (the engine's cap if lower) at one frame,
+ *             cold, its total; and the cold note-on's parts by the profile's clock (voice/pool.h PF_NO_*)
+ *   span      (0.2.10, with noteon) the cache rows' 8 voices of 8 engines rendered as one span, as two (an event at
+ *             frame 100) and as four (events at 40, 100, 190): what events on different frames cost the voice-major
+ *             render (each span runs every engine's voices again); the empty pool not taken off
  * Noise is the input wherever an FX needs one (made before the clock starts).
  *
  * A run may be asked for some kinds only (bench_start's only: a bit a BK_* kind, BENCH_ONLY_LIVEX for livex; 0:
@@ -91,12 +106,22 @@ enum { BC_VA8, BC_KEYS8, BC_MIXED8, BC_MIXED8FX, BC_COUNT };   /* the cache rows
 #define BENCH_LIVE_BINS 96u           /* their histogram: bins of BENCH_LIVE_BIN_PM, the last one everything above */
 #define BENCH_LIVE_BIN_PM 25u
 #define BENCH_LIVE_HEAD 3u            /* a live item's rows before its stages: the spread, late, the governor */
+/* .. and after them (0.2.10): the worst block (its place and events; its spans, voices, steals, sheds; its stages in
+ * BENCH_LIVE_GROUPS rows), then the late blocks' means (their count and events; their spans and how many had a
+ * note-on; their stages): BENCH_LIVE_ROWS in all, the means' rows but the first left out when no block was late */
+#define BENCH_LIVE_GROUPS 6u
+#define BENCH_LIVE_WORST (BENCH_LIVE_HEAD + CP_N)
+#define BENCH_LIVE_MEAN (BENCH_LIVE_WORST + 2u + BENCH_LIVE_GROUPS)
+#define BENCH_LIVE_ROWS (BENCH_LIVE_MEAN + 2u + BENCH_LIVE_GROUPS)
+#define BENCH_NO_SAMPLES 32u          /* the noteon and span rows' timed blocks a figure */
+enum { NP_SCAN, NP_ZERO, NP_COST, NP_LFO, NP_ENG, NP_LANE, NP_CTL, NP_N };   /* a note-on's parts (PF_NO_*) */
 
 enum { BK_POOL, BK_C2JOB, BK_ENG, BK_POST, BK_INS, BK_SEND, BK_MASTER, BK_PIN, BK_MIX, BK_MICRO, BK_STAGE, BK_MIXST,
-       BK_CONT, BK_SONG, BK_MIXQ, BK_MIXP, BK_MIXCP, BK_CACHE, BK_LIVE, BK_KINDS };
+       BK_CONT, BK_SONG, BK_MIXQ, BK_MIXP, BK_MIXCP, BK_CACHE, BK_LIVE, BK_KINDS, BK_NOTEON, BK_SPAN };
 /* bench_start's only (docs/REMOTE.md § The bench: the request's mask, 7 bits a byte): bit k the rows of BK_k (BK_MIXP:
- * mixp and mixn; BK_LIVE: live), then livex */
+ * mixp and mixn; BK_LIVE: live), bit BK_KINDS livex; 0.2.10: bit BK_NOTEON the noteon and span rows */
 #define BENCH_ONLY_LIVEX (1u << BK_KINDS)
+#define BENCH_ONLY_BITS 21u
 /* the chip's primitives (BK_MICRO, id): 256 of one operation in a loop, timed alone (docs/REMOTE.md § The bench) */
 enum { MI_LOOP, MI_FADD, MI_FMUL, MI_FMAC, MI_FDIV, MI_F2I, MI_I2F, MI_LD16, MI_ST16, MI_STLD, MI_POOL, MI_BSS,
        MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_TICK, MI_COUNT };
@@ -111,11 +136,18 @@ typedef struct {
     uint16_t n;                                   /* the samples the median came from */
     float pm, pm2;                                /* per mille of a core (a voice for eng), core 1 / core 2 */
     float pm3, pm4;                               /* (0.2.7) mixq: max; song: worst block, voices; cache: the sum */
+    uint8_t b[4];                                 /* (0.2.10) a live item's small counts (below) */
 } bench_res_t;
 /* BK_LIVE's rows (id 0 live, 1 livex; var the CPU MODE, CORE_CPU_*; rate the row): 0 the spread (pm the mean, pm2
  * pm3 pm4 p50 p90 p99, n the worst block); 1 late (n the blocks over a whole block, pm the blocks timed, pm2 the
  * platform's underruns meanwhile, -1 unknown); 2 the governor (pm pm2 pm3 its ratios x 100, pm4 voices shed, n
- * stolen); BENCH_LIVE_HEAD + k: stage k of core.h CP_* (pm the mean, pm2 the worst block) */
+ * stolen); BENCH_LIVE_HEAD + k: stage k of core.h CP_* (pm the mean, pm2 the worst block); BENCH_LIVE_WORST: the
+ * worst block (n its place in the run, pm its time, b its note-ons on the first core and the second, its note-offs
+ * likewise), + 1 (b: the spans each core rendered, the voices sounding before and after; pm stolen, pm2 shed), + 2 ..:
+ * its stages, up to four a row (pm .. pm4: bench.c LIVE_GROUP); BENCH_LIVE_MEAN: the late blocks' means (n their
+ * count, pm .. pm4 note-ons and note-offs a core), + 1 (pm pm2 spans a core, n the late blocks with a note-on), + 2
+ * ..: their stages. BK_NOTEON's rows (id the engine; var 0: pm cold, pm2 warm; var 1: pm the chord's total, voices
+ * its notes; var 2: rate the part NP_*, pm its time). BK_SPAN: pm one span, pm2 two, pm3 four */
 
 /* the platform's part of a live item (app.c; NULL in the unit tests): its output stage on a rendered block (the
  * 24-bit conversion, silent), run inside the timed span as the audio callback runs it; its underrun counter */
@@ -162,6 +194,12 @@ typedef struct {
     uint16_t hist[BENCH_LIVE_BINS];
     uint32_t lsum, lmax, llate, lrow, lxr, lshed, lsteal;
     uint8_t lmode, lend;              /* its CPU MODE; lend: played out, its rows going */
+    struct {                          /* (0.2.10) its worst block and its late blocks' sums: the stages (ticks), the
+                                       * events (note-ons a core, note-offs a core), spans a core */
+        uint32_t wst[CP_N], lst[CP_N], wblk, wsteal, wshed, lev[4], lsp[2], lon;
+        uint8_t wev[4], wsp[2], wv[2];
+    } an;
+    uint16_t k3;                      /* the span row's third count of samples */
     uint8_t oneshot8;                 /* the cache rows: the tracks whose notes are one-shots (struck again) */
     uint32_t max1;                    /* the item's dearest core-1 block (ticks) */
     float base, base2;                /* the pool's empty block, the job's hand-over (ticks) */

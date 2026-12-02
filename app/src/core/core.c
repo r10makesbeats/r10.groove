@@ -716,6 +716,19 @@ static int voice_event(const core_t *c, const seq_ev_t *e)
     return (e->type == EV_NOTE_ON || e->type == EV_NOTE_OFF) && !midi_track(c, GROOVE_TRK(e->track));
 }
 
+void core_block_events(const core_t *c, uint8_t n[4])
+{
+    uint32_t i;
+    n[0] = n[1] = n[2] = n[3] = 0;
+    for (i = 0; i < c->blk_ev; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        if (voice_event(c, e)) {
+            uint8_t *k = &n[(e->type == EV_NOTE_ON ? 0u : 2u) + (c->split ? c->vp.grp[GROOVE_TRK(e->track)] & 1u : 0u)];
+            *k = (uint8_t)(*k < 255u ? *k + 1u : 255u);
+        }
+    }
+}
+
 /* a group's voices over the block: rendered up to each of its events' frames, the event applied (on either core:
  * it reads the events, the project and the seq, which nothing writes meanwhile, and writes only its own voices,
  * lanes, LFOs and tracks' buffers) */
@@ -1055,6 +1068,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         c->prof.job[i] = 0;
     for (i = 0; i < GROOVE_TRACKS; i++)
         c->vp.trk_tk[i] = 0;
+    c->vp.g[0].spans = c->vp.g[1].spans = 0;   /* (the spans each group renders this block: the bench's live rows) */
     c->vp.ticks = c->hk.ticks;        /* (each track's voice time: voice/pool.h) */
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;

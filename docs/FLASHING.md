@@ -1,9 +1,14 @@
-# Flashing r10.groove 0.2.9 (macOS)
+# Flashing r10.groove 0.2.10 (macOS)
 
-The package is `dist/r10.groove-0.2.9.fwsc` (772,455 bytes; SHA-256
-`0408cfa6723b34173f06e283b331d363aa49c2106a499c648102950eecf9e7a9`). Build it again with
-`./build.sh --release 0.2.9` and copy `app/build/r10.groove-0.2.9.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000209` after the install.
+The package is `dist/r10.groove-0.2.10.fwsc` (772,455 bytes; SHA-256
+`63f08749590d65f11b8dba7330b817533557425e0d4dae8d983abf2d4b591b49`). Build it again with
+`./build.sh --release 0.2.10` and copy `app/build/r10.groove-0.2.10.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000210` after the install.
+
+0.2.10 is 0.2.9 with more to measure and nothing else changed (docs/CPU-STATUS.md): the bench can pick a pattern
+first (`tools/device_bench.sh --pattern 2`: the song and live rows play it, and it stays picked), its live rows add
+the worst block whole and the late blocks' means, and the new kind `noteon` times a note-on for 12 engines (cold,
+warm, a chord, each part) and a block cut into spans. Projects, kits and settings carry over.
 
 0.2.9 is round A of the CPU program (docs/CPU-STATUS.md): the two cores now share what they run side by side evenly
 (the first core no longer waits for the second with its own serial mix still to do), the governor judges the whole

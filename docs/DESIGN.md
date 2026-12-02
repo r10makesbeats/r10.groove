@@ -58,6 +58,10 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.10 (the bench's late-block and note-on rows, docs/REMOTE.md § The bench)**, measured by `./build.sh --release
+0.2.10`: image 671,524 B; SRAM **457,596 B of 475,136 used, 17,540 B free** (9,348 above the 8 KB spare): .data +
+.bss +320 B (the bench: a live item's worst block and late sums, its results' small counts), the pool +8 B.
+
 **0.2.9 (round A of the CPU program, § CPU budget "0.2.9: the path")**, measured by `./build.sh --release 0.2.9`:
 image 665,892 B; SRAM **457,268 B of 475,136 used, 17,868 B free** (9,676 above the 8 KB spare): RAM code +496 B
 (the faders' loops at rest: `fade_mono_k_ram`, `fade_st_k_ram`, `fade_send_k_ram`), .data + .bss +208 B (the bench's

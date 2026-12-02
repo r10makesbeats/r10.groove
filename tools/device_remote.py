@@ -6,13 +6,17 @@ fm1-base's tools/fm1ports.py (read-only use). Sends only r10.groove's frames F0 
 bench) and fm1-base's screen-reader HELLO (to find the port): never a button, a key or an update.
 
   device_remote.py bench [--port NAME] [--out build/device_bench.txt] [--core2] [--only KINDS] [--load N]
+                         [--pattern P]
   device_remote.py telemetry [SECONDS] [--port NAME] [--hz N] [--prof]
 
 --only KINDS (firmware 0.2.9): a comma list of the rows' first words (pool c2 eng post fx send master pin mix micro
 stage mixst cont song mixq mixp mixn mixcp cache live livex): the bench runs those items only (and what they stand on:
 the empty pool for eng and cache, the cache rows' own single eng and fx rows), e.g. --only live,livex,song,cache,mix
 in under a minute. --load N (0.2.9): first load saved slot N (1..4) into the stopped FM-1, as its LOAD does (the
-project in RAM is replaced; N becomes the slot SAVE writes and the FM-1 starts with).
+project in RAM is replaced; N becomes the slot SAVE writes and the FM-1 starts with). --pattern P (0.2.10): the
+pattern the song and live rows play, picked first as the panel picks one while stopped: its number 1..64 or its name
+on the screen (A1 = 1 .. A16 = 16, B1 = 17 .. D16 = 64); it stays picked after the bench. 0.2.10 adds the kind noteon
+(what a note-on costs for 12 engines, cold, warm, a chord, by part; and the span row).
 """
 import argparse
 import os
@@ -29,7 +33,7 @@ TELEMETRY, BENCH, LOAD, TEXT, END = 0x01, 0x03, 0x06, 0x10, 0x11
 # the bench request's mask (0.2.9, app/src/core/bench.h BK_*, BENCH_ONLY_LIVEX): a bit a kind of row, by its first word
 BENCH_KINDS = {"pool": 0, "c2": 1, "eng": 2, "post": 3, "fx": 4, "send": 5, "master": 6, "pin": 7, "mix": 8, "micro": 9,
                "stage": 10, "mixst": 11, "cont": 12, "song": 13, "mixq": 14, "mixp": 15, "mixn": 15, "mixcp": 16,
-               "cache": 17, "live": 18, "livex": 19}
+               "cache": 17, "live": 18, "livex": 19, "noteon": 20, "span": 20}
 
 
 def bench_mask(kinds):
@@ -44,10 +48,23 @@ def bench_mask(kinds):
     return m
 
 
-def bench_request(core2=False, mask=0):
-    """the bench request's body after the command: nothing; the flags; or the flags and the mask, 7 bits a byte"""
-    if mask:
-        return [1 if core2 else 0, mask & 0x7F, (mask >> 7) & 0x7F, (mask >> 14) & 0x7F]
+def pattern_number(p):
+    """--pattern's value -> 1..64 (0: none): a number, or the screen's name (A1 .. D16)"""
+    if p is None or p == "":
+        return 0
+    t = str(p).strip().upper()
+    n = (ord(t[0]) - 65) * 16 + int(t[1:]) if t[0] in "ABCD" and t[1:].isdigit() and 1 <= int(t[1:]) <= 16 else \
+        int(t) if t.isdigit() else 0
+    if not 1 <= n <= 64:
+        raise LookupError(f"--pattern: '{p}' is not 1..64 or A1..D16")
+    return n
+
+
+def bench_request(core2=False, mask=0, pattern=0):
+    """the bench request's body after the command: nothing; the flags; the flags and the mask, 7 bits a byte; or
+    those and the pattern (0.2.10: 1..64)"""
+    if mask or pattern:
+        return [1 if core2 else 0, mask & 0x7F, (mask >> 7) & 0x7F, (mask >> 14) & 0x7F] + ([pattern] if pattern else [])
     return [1] if core2 else []
 
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
@@ -238,6 +255,7 @@ def bench(args):
         print("a bench is already running on the FM-1: wait for it to end.")
         return 2
     mask = bench_mask(args.only)
+    pat = pattern_number(args.pattern)
     frames(inp)
     if args.load is not None:         # (0.2.9: a saved slot into the stopped FM-1 first, as its LOAD does)
         send(mido, out, LOAD, args.load - 1)
@@ -257,7 +275,7 @@ def bench(args):
         frames(inp)
     print("stopped: starting the bench (the FM-1 is silent and ignores its panel until it ends, "
           + ("its --only part)" if mask else "about 6 minutes)"))
-    send(mido, out, BENCH, *bench_request(args.core2, mask))   # (core2 opt-in: the engines on the second core too)
+    send(mido, out, BENCH, *bench_request(args.core2, mask, pat))   # (core2 opt-in: the engines on core 2 too)
     rows, last, done = [], time.monotonic(), False
     while not done:
         got = frames(inp)
@@ -267,11 +285,15 @@ def bench(args):
                 rows.append(text)
                 if text.startswith("bench: "):
                     print(text)
-                elif len(rows) % 25 == 0 or text.startswith("bench ") or text.startswith("live"):
+                elif (len(rows) % 25 == 0 or text.startswith("bench ") or text.startswith("live")
+                      or text.startswith("noteon") or text.startswith("span")):
                     print(f"  {len(rows)}: {text}")
-                if text.startswith("bench start") and mask and not text.endswith(" only"):
+                if text.startswith("bench start") and mask and " only" not in text:
                     print("  (this firmware does not know --only: it runs the whole bench, about 6 minutes; "
                           "r10.groove 0.2.9 adds it)")
+                if text.startswith("bench start") and pat and f" pat {pat}" not in text:
+                    print(f"  (this firmware did not pick pattern {args.pattern}: r10.groove 0.2.10 adds --pattern; "
+                          "the rows are of the pattern it had)")
             elif cmd == END:
                 done = True
         if got:
@@ -350,6 +372,7 @@ def main():
     b.add_argument("--core2", action="store_true", help="time the engines on the second core too (opt-in)")
     b.add_argument("--only", metavar="KINDS", help="a comma list of row kinds to run (0.2.9): " + " ".join(BENCH_KINDS))
     b.add_argument("--load", metavar="N", type=int, help="load saved slot N (1..4) into the FM-1 first (0.2.9)")
+    b.add_argument("--pattern", metavar="P", help="pick pattern P first (0.2.10): 1..64, or its name A1..D16")
     t = sub.add_parser("telemetry")
     t.add_argument("seconds", nargs="?", type=float, default=30.0)
     t.add_argument("--port")

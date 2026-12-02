@@ -354,15 +354,16 @@ export const telemetryOn = (hz) => rgFrame(RG_TELEMETRY, Math.max(0, Math.min(30
 // or an array of their first words -> a mask, 7 bits a byte, lowest first (none: every row, the old frame's bytes)
 export const BENCH_KINDS = { pool: 0, c2: 1, eng: 2, post: 3, fx: 4, send: 5, master: 6, pin: 7, mix: 8, micro: 9,
                              stage: 10, mixst: 11, cont: 12, song: 13, mixq: 14, mixp: 15, mixn: 15, mixcp: 16,
-                             cache: 17, live: 18, livex: 19 };
+                             cache: 17, live: 18, livex: 19, noteon: 20, span: 20 };
 export function benchMask(only) {
   let m = 0;
   for (const k of Array.isArray(only) ? only : String(only ?? "").split(/[\s,]+/)) if (k in BENCH_KINDS) m |= 1 << BENCH_KINDS[k];
   return m;
 }
-export function benchRequest(core2 = false, only = null) {
-  const m = benchMask(only);
-  if (m) return rgFrame(RG_BENCH, core2 ? 1 : 0, m & 0x7F, (m >> 7) & 0x7F, (m >> 14) & 0x7F);
+// pattern (0.2.10): the pattern to pick first for the song and live rows, 1..64 (A1 .. D16; 0: as it is)
+export function benchRequest(core2 = false, only = null, pattern = 0) {
+  const m = benchMask(only), p = pattern >= 1 && pattern <= 64 ? pattern | 0 : 0;
+  if (m || p) return rgFrame(RG_BENCH, core2 ? 1 : 0, m & 0x7F, (m >> 7) & 0x7F, (m >> 14) & 0x7F, ...(p ? [p] : []));
   return core2 ? rgFrame(RG_BENCH, 1) : rgFrame(RG_BENCH);
 }
 export const RG_LOAD = 0x06;                                        // 0.2.9: a saved slot (0..3) into the stopped FM-1

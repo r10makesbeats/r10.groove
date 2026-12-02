@@ -1263,7 +1263,19 @@ int app_sysex(const uint8_t *p, uint32_t n)
     } else if (cmd == RG_BENCH) {
         /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in); then the
          * kinds to run (0.2.9: rg_bench_only; none: all) */
-        r = bench_start(&grv_bench, &core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2, rg_bench_only(p, n));
+        uint32_t pat = rg_bench_pattern(p, n);
+        r = BENCH_OK;
+        if (pat && pat <= GROOVE_PATTERNS && pat - 1u != core.pat_cur && !grv_bench.active && !grv_bench.done) {
+            /* (0.2.10) the pattern its song and live rows play: picked first, as the panel's pick while stopped
+             * (the one playing packed back into the bank; it stays picked after the bench) */
+            if (core.seq.tp.playing || core.seq.tp.req_play)
+                r = BENCH_PLAYING;
+            else if (core_pick_pattern(&core, pat - 1u) < 0)
+                r = BENCH_NOROOM;
+        }
+        if (r == BENCH_OK)
+            r = bench_start(&grv_bench, &core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2,
+                            rg_bench_only(p, n));
         if (r == BENCH_PLAYING) {
             grv_answer("bench: stop first");
         } else if (r == BENCH_BUSY) {
@@ -1282,6 +1294,10 @@ int app_sysex(const uint8_t *p, uint32_t n)
 #endif
             if (grv_bench.only)       /* (a part of the bench: the computer knows its mask was read) */
                 rg_cat(t, &k, sizeof t, " only");
+            if (pat) {                /* (.. and its pattern) */
+                rg_cat(t, &k, sizeof t, " pat ");
+                rg_cat_int(t, &k, sizeof t, (int32_t)core.pat_cur + 1);
+            }
             grv_lines = 0;
             grv_out(t);
             app_say("BENCH (SILENT)", "STARTED");

@@ -112,6 +112,8 @@ typedef struct {
     uint32_t busy;                    /* the voices that may sound or fade (a superset: set at a note-on, worked out
                                        * again each tick): the render walks mask & busy only */
     uint32_t tick, vage, steals, pm;  /* pm: its voices' estimate at its last tick, per mille */
+    uint32_t spans;                   /* spans rendered (render_span calls: the core zeroes it a block; the bench's
+                                       * live rows count a block's, 0.2.10) */
     float tmp[GROOVE_CTL];
     float lo[VPOOL_LO_N][VPOOL_LO];   /* a CLEAN set's sum at its rate: left (mono), right, send A, send B (L R) */
     /* the span's LFOs (0.2.8, the voice-major render: pool.c render_span), by chunk: each track's offsets and which
@@ -180,7 +182,12 @@ uint32_t vpool_voice_pm(const seq_t *s, uint32_t track, uint32_t lane, uint32_t 
  * too); the machine: the output's clear, mix_begin, the sequencer, the voices, the mix's tracks, its sends, the
  * master (its punch-ins, slots, EQ, COMP, LIMITER) and the rest (the meter, the click, the estimate) */
 enum { PF_ZERO, PF_ENG, PF_SVF, PF_ADD, PF_CTL, PF_TICK, PF_CLEAR, PF_BEGIN, PF_SEQ, PF_VOICES, PF_TRACKS, PF_SENDS,
-       PF_MASTER, PF_TAIL, PF_N };
+       PF_MASTER, PF_TAIL,
+       /* a note-on's parts (0.2.10, the bench's noteon rows; vpool_note_on, a fresh voice): the scans (legato,
+        * restrike or choke, the track's count and cap, a victim or a free voice, held), the voice's clear, its rate
+        * and cost (RATE, GRIT, the tables' figure), the LFOs' retrig, the envelopes' start and the engine's note_on,
+        * the lane's chain values read again (lane_values), and the first control (the filter, the gains, the hook) */
+       PF_NO_SCAN, PF_NO_ZERO, PF_NO_COST, PF_NO_LFO, PF_NO_ENG, PF_NO_LANE, PF_NO_CTL, PF_N };
 typedef struct {
     uint32_t (*ticks)(void);
     uint32_t t[PF_N], n[PF_N];

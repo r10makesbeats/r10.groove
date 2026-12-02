@@ -113,6 +113,13 @@ eq("bench frame only", F.benchRequest(false, "live,livex,song"), [0xF0, 0x7D, 0x
 eq("bench frame only core 2", F.benchRequest(true, ["pool", "mixn"]), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x01, 0x01, 0x00, 0x02, 0xF7]);
 eq("bench frame only nothing known", F.benchRequest(false, "nope"), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0xF7]);
 eq("load frame", F.loadRequest(2), [0xF0, 0x7D, 0x52, 0x47, 0x06, 0x02, 0xF7]);
+// 0.2.10: a pattern picked first (after the mask), the noteon kind (bit 20), its rows
+eq("bench frame pattern", F.benchRequest(false, "live,noteon", 2), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x00, 0x00, 0x00, 0x50, 0x02, 0xF7]);
+eq("bench frame pattern alone", F.benchRequest(true, null, 17), [0xF0, 0x7D, 0x52, 0x47, 0x03, 0x01, 0x00, 0x00, 0x00, 0x11, 0xF7]);
+eq("bench row noteon", F.parseBenchRow("noteon KEYS pm 31.2 warm 12.1 cyc 65180"), { name: "noteon KEYS", pm: 31.2, c2: null });
+eq("bench row noteon part", F.parseBenchRow("noteon KEYS part lane pm 9.4 cyc 19640"), { name: "noteon KEYS part lane", pm: 9.4, c2: null });
+eq("bench row live worst", F.parseBenchRow("live LOWLAT worst begin 12 seq 9 split 14 disp 359"),
+   { name: "live LOWLAT worst begin 12 seq 9 split 14 disp 359", pm: null, c2: null });
 eq("bench row live stage", F.parseBenchRow("live LOWLAT c2 voices pm 570.2 max 1100.3"),
    { name: "live LOWLAT c2 voices", pm: 570.2, c2: null });
 eq("bench row live spread", F.parseBenchRow("livex POWER pm 1050.3 p50 1010 p90 1300 p99 1580 max 1620"),

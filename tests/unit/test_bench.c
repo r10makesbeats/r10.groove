@@ -4,15 +4,16 @@
  * playing, runs every item to its end in bounded blocks, keeps the output silent throughout, answers one row an item
  * in the format the tools parse, and puts the project, the hooks and the pool's counters back as they were. The live
  * rows (0.2.9): the project through the real render path on both cores, governed and as written, their fields sane;
- * a run of some kinds only (the request's mask) times just those and what they stand on. */
+ * a run of some kinds only (the request's mask) times just those and what they stand on. 0.2.10: the live rows'
+ * worst block and late blocks' means (on a clock slow enough that every block is late), the noteon and span rows. */
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
 #include "core/bench.h"
 #include "core/remote.h"
 
-static uint32_t clk;
-static uint32_t ticks(void) { return clk += 700u; }   /* (every timed span 700 ticks: 5.0 per mille) */
+static uint32_t clk, step = 700u;
+static uint32_t ticks(void) { return clk += step; }   /* (every timed span 700 ticks: 5.0 per mille) */
 static int on2(void) { return 1; }
 static int run2(void (*fn)(uint32_t), uint32_t arg)
 {
@@ -44,6 +45,7 @@ void test_bench(void)
     int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0, seen_st = 0, seen_mi = 0, seen_ms = 0;
     int seen_cont = 0, seen_song = 0, seen_mixd = 0, seen_cache = 0, mix_sends = 0;
     uint32_t live_rows[2] = {0, 0}, live_head = 0, live_st = 0, live_fed = 0, live_on2 = 0, out_calls = 0;
+    uint32_t live_an = 0, seen_no = 0, seen_part = 0, seen_x = 0, seen_span = 0;
     int was_live;
     fx_reset();
     core_demo(&F_core);
@@ -52,7 +54,7 @@ void test_bench(void)
     F_core.hk.cpu2_run = run2;
     F_core.hk.cpu2_wait = wait2;
     F_core.vp.sheds = 36;
-    CHECK(total > 300u && total < 800u);
+    CHECK(total > 300u && total < 1000u);
     fx_play();
     core_render(&F_core, l, r, GROOVE_BLOCK);
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2, 0) == BENCH_PLAYING);   /* refused while playing */
@@ -105,11 +107,33 @@ void test_bench(void)
                   starts(row, "fx ") || starts(row, "send ") || starts(row, "master ") || starts(row, "pin ") ||
                   starts(row, "mix ") || starts(row, "micro ") || starts(row, "stage ") || starts(row, "mixst ") || starts(row, "cont ") || starts(row, "song") ||
                   starts(row, "mixq ") || starts(row, "mixp ") || starts(row, "mixn ") || starts(row, "mixcp ") || starts(row, "cache ") ||
-                  starts(row, "live ") || starts(row, "livex ")) ||
+                  starts(row, "live ") || starts(row, "livex ") || starts(row, "noteon ") || starts(row, "span ")) ||
                 strlen(row) > RG_TEXT_MAX ||
                 !(strstr(row, " pm ") || strstr(row, " off") || strstr(row, " none")
-                  || (starts(row, "live") && (strstr(row, " late ") || strstr(row, " gov ")))))
+                  || (starts(row, "live") && (strstr(row, " late ") || strstr(row, " gov ") || strstr(row, " worst ")
+                                              || strstr(row, " lmean ")))))
                 bad++;
+            {   /* (0.2.10) "noteon KEYS pm 5.0 warm 5.0 cyc 10446", "noteon KEYS x4 pm ..", "noteon KEYS part scan pm .." */
+                float a = -1.0f, w = -1.0f, s2 = -1.0f, s4 = -1.0f;
+                int cyc = -1, nn = 0;
+                char en[16], pn[8];
+                if (sscanf(row, "noteon %15s pm %f warm %f cyc %d", en, &a, &w, &cyc) == 4) {
+                    CHECK(a == 5.0f && w == 5.0f && cyc > 10000 && cyc < 11000);
+                    seen_no++;
+                } else if (sscanf(row, "noteon %15s x%d pm %f cyc %d", en, &nn, &a, &cyc) == 4) {
+                    CHECK(nn >= 1 && nn <= 4 && a == 5.0f);
+                    seen_x++;
+                } else if (sscanf(row, "noteon %15s part %7s pm %f cyc %d", en, pn, &a, &cyc) == 4) {
+                    CHECK(a >= 0.0f && a <= 5.0f);   /* (an interval's two reads, less one's own time) */
+                    seen_part++;
+                } else if (sscanf(row, "span mixed8 pm %f s2 %f s4 %f", &a, &s2, &s4) == 3) {
+                    CHECK(a > 0.0f && s2 > 0.0f && s4 > 0.0f);
+                    seen_span++;
+                    printf("  bench: %s (the stand-in clock)\n", row);
+                } else {
+                    CHECK(!starts(row, "noteon ") && !starts(row, "span "));
+                }
+            }
             if (strstr(row, " c2 ") && !starts(row, "live"))
                 c2rows++;
             if (starts(row, "live")) {   /* "live LOWLAT pm 512.3 p50 500 p90 600 p99 700 max 750" and the rest */
@@ -129,6 +153,18 @@ void test_bench(void)
                 } else if (sscanf(q, "gov %d %d %d shed %d steal %d", &g1, &g2, &g3, &n1, &n2) == 5) {
                     CHECK(g1 == 100 && g2 == 100 && g3 == 100 && n1 >= 0 && n2 >= 0 && (!x || n1 == 0));
                     live_head++;
+                } else if (starts(q, "worst ") || starts(q, "lmean ")) {   /* (0.2.10: the anatomy rows) */
+                    int a2 = 0, b3 = 0, c4 = 0, d5 = 0, e6 = 0, f7 = 0;
+                    if (sscanf(q, "worst blk %d pm %d on %d/%d off %d/%d", &a2, &b3, &c4, &d5, &e6, &f7) == 6)
+                        CHECK(a2 >= 0 && a2 < (int)BENCH_LIVE_BLOCKS && b3 > 50);
+                    else if (sscanf(q, "worst spans %d/%d voices %d>%d steal %d shed %d", &a2, &b3, &c4, &d5, &e6, &f7) == 6)
+                        CHECK(a2 >= 1 && b3 >= 0 && c4 <= (int)GROOVE_VOICES && d5 <= (int)GROOVE_VOICES);
+                    else if (sscanf(q, "lmean n %d", &a2) == 1)
+                        CHECK(a2 == 0);   /* (this clock: no block over a whole block) */
+                    else
+                        CHECK(starts(q, "worst begin ") || starts(q, "worst voices ") || starts(q, "worst faders ")
+                              || starts(q, "worst master ") || starts(q, "worst total ") || starts(q, "worst c2voices "));
+                    live_an++;
                 } else {
                     float mx = 0.0f;
                     const char *v = strstr(q, " pm ");
@@ -161,8 +197,10 @@ void test_bench(void)
     }
     CHECK(calls < 100000u && !B.active && B.done);
     /* (the song: 13 rows, one item; a live item: 3 rows and one a stage) */
-    CHECK(rows == total + GROOVE_TRACKS + 2u * (BENCH_LIVE_HEAD + CP_N - 1u) && bad == 0u && loud == 0u);
-    CHECK(live_rows[0] == BENCH_LIVE_HEAD + CP_N && live_rows[1] == live_rows[0] && live_head == 6u && live_st == 12u);
+    CHECK(rows == total + GROOVE_TRACKS + 2u * BENCH_LIVE_MEAN && bad == 0u && loud == 0u);
+    CHECK(live_rows[0] == BENCH_LIVE_MEAN + 1u && live_rows[1] == live_rows[0] && live_head == 6u && live_st == 12u);
+    CHECK(live_an == 2u * (2u + BENCH_LIVE_GROUPS + 1u));
+    CHECK(seen_no == 12u && seen_x == 12u && seen_part == 12u * NP_N && seen_span == 1u);
     CHECK(live_fed > 2u * BENCH_LIVE_BLOCKS - 8u && live_on2 > 200u && out_calls >= 2u * BENCH_LIVE_BLOCKS);
     CHECK(seen_song == 1 + GROOVE_TRACKS && seen_mixd == 4 && seen_cache == BC_COUNT);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms && seen_cont == 2);
@@ -174,7 +212,7 @@ void test_bench(void)
     CHECK(!F_core.seq.tp.playing);
     {   /* the second core gone: no c2 figures, the job's row says so */
         bench_item_t it;
-        CHECK(bench_item(0, 0, &it) && it.kind == BK_POOL && bench_item(0, total - 1u, &it) && it.kind == BK_CACHE);
+        CHECK(bench_item(0, 0, &it) && it.kind == BK_POOL && bench_item(0, total - 1u, &it) && it.kind == BK_SPAN);
         CHECK(!bench_item(0, total, &it));
         CHECK(bench_item(0, 2, &it) && it.kind == BK_SONG && bench_item(0, 3, &it) && it.kind == BK_LIVE && !it.id
               && bench_item(0, 4, &it) && it.kind == BK_LIVE && it.id == 1u);   /* (while the project is as it was) */
@@ -198,8 +236,50 @@ void test_bench(void)
                 other += !(starts(row, "live") || starts(row, "mix "));
             }
         }
-        CHECK(!B.active && n == 2u + 2u * (BENCH_LIVE_HEAD + CP_N) && other == 0u && calls < 4200u);
+        CHECK(!B.active && n == 2u + 2u * (BENCH_LIVE_MEAN + 1u) && other == 0u && calls < 4200u);
         CHECK(!memcmp(before, &F_prj, sizeof before) && !F_core.seq.tp.playing && F_core.vp.sheds == 36u);
+    }
+    {   /* (0.2.10) a clock five times as slow: every live block is late, so the late blocks' means come too (their
+         * count, the events and spans a block, each stage); and the noteon kind alone (its span row with it) */
+        uint32_t n = 0, lm = 0, late_n = 0, with_on = 0, without = 0, no = 0;
+        float on1 = -1.0f, on2 = -1.0f, of1 = -1.0f, of2 = -1.0f, sp1 = 0.0f, sp2 = 0.0f;
+        step = 3500u;
+        B.done = 0;
+        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_LIVE) == BENCH_OK && B.total == 1u);
+        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+            bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
+            while (bench_pop(&B, &res)) {
+                int a = 0, b2 = 0;
+                bench_row(&res, row, sizeof row);
+                n++;
+                CHECK(strlen(row) <= RG_TEXT_MAX && starts(row, "live LOWLAT "));
+                lm += starts(row + 12, "lmean ");
+                if (sscanf(row + 12, "lmean n %d on %f/%f off %f/%f", &a, &on1, &on2, &of1, &of2) == 5)
+                    late_n = (uint32_t)a;
+                if (sscanf(row + 12, "lmean spans %f/%f noteon %d none %d", &sp1, &sp2, &a, &b2) == 4)
+                    with_on = (uint32_t)a, without = (uint32_t)b2;
+                if (starts(row + 12, "lmean ") || starts(row + 12, "worst ") || starts(row + 12, "late "))
+                    printf("  bench: %s (a slow stand-in clock)\n", row);
+            }
+        }
+        step = 700u;
+        CHECK(!B.active && n == BENCH_LIVE_ROWS && lm == 2u + BENCH_LIVE_GROUPS);
+        CHECK(late_n > 1500u && late_n <= BENCH_LIVE_BLOCKS && with_on + without == late_n && with_on > 20u
+              && without > with_on);
+        CHECK(on1 + on2 > 0.01f && on1 + on2 < 4.0f && of1 >= 0.0f && of2 >= 0.0f && sp1 >= 1.0f && sp2 >= 1.0f);
+        B.done = 0;
+        CHECK(bench_items(1u << BK_NOTEON) == 12u * (2u + NP_N) + 1u);
+        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_NOTEON) == BENCH_OK);
+        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+            bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
+            while (bench_pop(&B, &res)) {
+                bench_row(&res, row, sizeof row);
+                no += starts(row, "noteon ") || starts(row, "span ");
+                n++;
+            }
+        }
+        CHECK(!B.active && no == 12u * (2u + NP_N) + 1u && calls < 6000u);
+        CHECK(!memcmp(before, &F_prj, sizeof before) && vpool_voices(&F_core.vp) == 0u && !vpool_prof);
     }
     B.done = 0;                       /* the default: core 1 only, though the second core runs */
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 0) == BENCH_OK);
