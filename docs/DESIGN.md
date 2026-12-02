@@ -58,6 +58,12 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.19 (the KIT's picture: an instrument a kind of drum)**, measured by `./build.sh --release 0.2.19`: image
+702,152 B (+1,488; 35,060 B left in the app slot): about 1.1 KB of tables (40 shape lists, 670 B; the 20 kinds'
+descriptors, 400 B; the 46 models' kinds, 46 B) and 0.4 KB of code (`pic_dshapes` 334 B and `pic_drum`, less the one
+drum's drawing they replace). SRAM as 0.2.18, **464,240 B of 475,136 used, 10,896 B free**: no new RAM (a model's
+kind rides a spare byte of the main box's values).
+
 **0.2.18 (a key's note always ends, the amp REL on the breath and bow engines, VA GLIDE, two bells)**, measured by
 `./build.sh --release 0.2.18`: image 700,664 B (+1,932; 36,548 B left in the app slot), by the listing's symbols about
 0.35 KB the keys' release (and a reload's MIDI note-offs), 0.15 KB the engines' release following REL, 0.9 KB VA's
@@ -2077,26 +2083,66 @@ panel.
     own W MODE, the frame sounding over them where POS and WARP are for the voice now (locks and LFOs in:
     `vpool_value`), POS's handle where the knob is. KIT: the kit as one row of pads (the one on the knobs in the
     page's colour, white while it sounds, outlined in voice 2 with trigs on the page), the selected sound's name in
-    the title, and its picture: a drum whose size is TUNE and whose head lights with each hit as far as the level
-    left, beside the curves its knobs make on a steady 1.5 s axis: the level (DECAY as a T60) and, for a model with
-    a sweep (a TUNE in Hz with PITCH and PTIME: the kick's own formula), the pitch; the hit sounding is a dot on
-    each, the level's where the level really is against the hit's own peak. A model without those knob names has
-    the drum and the curves it has. The PIANO picture of the mockups is in pics.c for the host only (`piano 1`,
-    shot `pic_piano.png`): none of it is in the firmware until the engine exists.
+    the title, and its picture: its instrument (below), whose size is TUNE and whose struck part lights with each
+    hit as far as the level left, beside the curves its knobs make on a steady 1.5 s axis: the level (DECAY as a
+    T60) and, for a model with a sweep (a TUNE in Hz with PITCH and PTIME: the kick's own formula), the pitch; the
+    hit sounding is a dot on each, the level's where the level really is against the hit's own peak. A model
+    without those knob names has the instrument and the curves it has. The PIANO picture of the mockups is in
+    pics.c for the host only (`piano 1`, shot `pic_piano.png`): none of it is in the firmware until the engine
+    exists.
+  - The KIT's instruments (0.2.19; `pic_drum`, `PIC_KIND`, `PIC_DRUM`): one picture a KIND of instrument, every
+    model of the kind sharing it and showing its own curves, size and level. A kind is three small shape lists
+    (`pic_dshapes`: 5 bytes a rectangle, an ellipse or a 2 px line, around the picture's middle, drawn at the
+    sound's size): the instrument at rest; the part that is struck, drawn in white over it while the hit sounds,
+    in four sizes by the level left; and the part that moves, by one of three rules: down on the instrument while
+    the hit is new (0.1 s) and back after (a stick, a hand, a finger, the second clave, a beater), displaced as
+    far as the level (the shaker's throw, the cabasa's turn, the guiro's scraper), or fixed (a hat's top cymbal:
+    on the lower one closed, above it open; the light is on it). All from the hit's real age and level: a silent
+    sound's picture is still. The 20 kinds and the models that share them (the kind by what the model is: its
+    General MIDI note says the same, but for SNAP, which has none):
+
+    | Kind | Picture | Models |
+    |---|---|---|
+    | kick | the bass drum front on, on its legs: hoop, head, eight lugs | KICK, THUMP, BOOM, KNOCK (a size smaller), ZAP, SKIN |
+    | snare | a shallow drum, its wires under it, a stick | SNARE, SMACK, SPARK, TAUT |
+    | rim | the snare with a stick lying across its rim (the light at the rim) | RIM, TOCK, EDGE |
+    | clap | two hands, the right one coming in, rays over them | CLAP, HANDS |
+    | snap | a hand, its finger coming down on the palm, rays beside it | SNAP |
+    | closed hat | two cymbals together on a stand | C HAT, TIGHT, CHIP |
+    | open hat | the same stand, the top cymbal lifted | O HAT, LOOSE, GLASS |
+    | cymbal | one larger cymbal on a stand, a stick | WASH, SHEEN, BRONZE |
+    | tom | a deeper drum on legs, a stick, at three sizes | LO TOM, THUD, BEND (full); MD TOM, SHELL (a size smaller); HI TOM (two) |
+    | timbale | two of the tom, the right one struck | TIMBAL |
+    | conga | a tall wooden drum, a hand on its head | CONGA |
+    | bongo | two small ones of the conga, the right one struck | BONGO |
+    | cowbell | its body, the mouth's lip, the handle, a stick | COWBEL, CLANG |
+    | clave | one stick lying, the other striking it | CLAVE, CLACK |
+    | woodblock | a block of lighter wood with its slot, a stick | WOODBL |
+    | tambourine | its frame, its head, four jingles in their slots | TAMB |
+    | shaker | a maraca, thrown as far as its level | SHAKER, RATTLE, SEEDS |
+    | cabasa | a cylinder of beads on a handle, turned as far as its level | CABASA |
+    | guiro | a ridged gourd, the scraper along it as far as its level | GUIRO |
+    | triangle | its three sides ringing white, a beater inside | TRIANG |
   - Contrast: an instrument's body is a rim that reads on the box (wood, or voice 4 for the electric) around a
     darker face that its strings, hands and fittings read on; fingerboards are black with edge lines. The mockups'
-    one-ink bodies, shade fingerboards and shade hair would not pass 3:1 (`test_theme.c`).
+    one-ink bodies, shade fingerboards and shade hair would not pass 3:1 (`test_theme.c`). The kit's: a drum is a
+    hoop around its head, bronze a tan rim around a wood face, wood its rim around its dark face (the woodblock a
+    light rim around wood, so its black slot reads); a hit's white reads on every face; a jingle is tan in a black
+    slot. A stick is drawn under the white it makes (its tip ends in the light: never a pale tip on white); where
+    it crosses a hoop's 2 px line is not a pair.
   - Pushing (`screen.c` `grv_pic_push`). A picture is a pure function of those two inputs, so it is redrawn only
     when one of them changed: at once for a knob, 12 times a second at most for the sound (6, then 3, by the
     motion's level). All of it goes into the canvas; its 72 tiles (28 x 10 px) are hashed, and only the tiles whose
     hash differs from the one last sent go to the panel, neighbours in a row as one transfer (more than 34: the
     whole picture). A page change's strips and the toast keep the hashes true (`grv_pic_tiles`). Not shown, a
     picture costs nothing. Measured on the host with the starter beat at 120 bpm: KIT 29,000 pixels a second
-    (39 ms of SPI), BASS 27,000 (36 ms), 18,000 (24 ms) at motion level 1; each picture frame also redraws and
-    hashes the 19,264-pixel picture (CPU, not measured on the device).
+    (39 ms of SPI; with 0.2.19's instruments 27,000 with the kick on the knobs, 12,000 the snare, 17,000 the closed
+    hat), BASS 27,000 (36 ms), 18,000 (24 ms) at motion level 1; each picture frame also redraws and hashes the
+    19,264-pixel picture (CPU, not measured on the device).
   - A new engine's picture: a function in pics.c drawing from `u.snd.x.p` and `scr_pic_t` with the shared helpers
     (`pic_band` a string, `pic_ell`, `pic_poly`, `pic_shapes` / `pic_body`, `pic_fret`, `pic_board`, `pic_pluck`,
-    `pic_singer`), its line in `PIC_FN`, a shot in `ui_pages.txt` and a pair in `ui_motion.txt`.
+    `pic_singer`), its line in `PIC_FN`, a shot in `ui_pages.txt` and a pair in `ui_motion.txt`. A new drum model:
+    its kind in `PIC_DRUM` (a new kind: its lists, its `PIC_KIND` line, a `pic_kit_*` shot).
 - The pages: SOUND, for an engine without a picture yet: the engine's name, the 5 banks' map (the engine's 4, then
   TUNE; the one on the knobs bright) and a 3-octave keyboard lit by the track's notes sounding. ENV: the filter's response (20 Hz-18 kHz, -36..+24 dB) with the cutoff handle and FILTER ENV's reach, then
   the filter and amp envelopes on a steady axis (A, D, R 2-54 px by their raw values, S 28 px), the one on the knobs

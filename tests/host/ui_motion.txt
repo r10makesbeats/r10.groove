@@ -673,6 +673,48 @@ wait 1620
 expect engine 4
 tap SEQ
 wait 100
+# the kit's other kinds (0.2.19): a stick as the mover (the snare, under the pad's message), then the light on
+# the mover (the closed hat's top cymbal, the message gone)
+spin ALGO -5
+wait 40
+expect track 0
+tap SEL
+tapkey b1
+wait 61
+shot kitsn0.png
+redraw
+shot kitsn0_full.png
+wait 139
+shot kitsn1.png
+redraw
+shot kitsn1_full.png
+wait 97
+shot kitsn2.png
+redraw
+shot kitsn2_full.png
+wait 173
+shot kitsn3.png
+redraw
+shot kitsn3_full.png
+tapkey b3
+wait 1461
+shot kitht0.png
+redraw
+shot kitht0_full.png
+wait 139
+shot kitht1.png
+redraw
+shot kitht1_full.png
+wait 97
+shot kitht2.png
+redraw
+shot kitht2_full.png
+wait 173
+shot kitht3.png
+redraw
+shot kitht3_full.png
+tap SEQ
+wait 100
 # stopped: no playhead, the meters fall to nothing (20 dB a second) and rest
 tap PLAY
 wait 200

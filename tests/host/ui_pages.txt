@@ -541,4 +541,201 @@ key 15 up
 piano 0
 tap SEQ
 wait 100
+# the KIT's picture, one a KIND of instrument (0.2.19): track 1's first sound through the CLASSIC models (the low
+# tom for the three) and a cymbal (WASH), each 40 ms into its hit: the struck part white, the stick / hand /
+# finger / scraper where the hit has it. (The sound was left on SKIN above: 40 back is KICK)
+spin ALGO -5
+wait 40
+expect track 0
+tap SEL
+tapkey b0
+wait 2000
+spin SELECT -4
+spin SELECT 2
+spin K1 -40
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_kick.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_snare.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_clap.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_chat.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_ohat.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_shaker.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_tom.png
+key b0 up
+wait 900
+spin K1 3
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_conga.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_bongo.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_cowbell.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_clave.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_rim.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_tamb.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_timbale.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_guiro.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_cabasa.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_triangle.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_block.png
+key b0 up
+wait 900
+spin K1 1
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_snap.png
+key b0 up
+wait 900
+spin K1 13
+wait 1800
+expect pick 0
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_cymbal.png
+key b0 up
+wait 900
+# .. and still once the sound is gone (nothing canned): no voice, nothing lit
+wait 3000
+expect picn 0
+shot pic_kit_rest.png
+tap SEQ
+wait 100
 expect cv_cuts 0

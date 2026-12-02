@@ -1,9 +1,19 @@
-# Flashing r10.groove 0.2.18 (macOS)
+# Flashing r10.groove 0.2.19 (macOS)
 
-The package is `dist/r10.groove-0.2.18.fwsc` (772,455 bytes; SHA-256
-`b52553d8c5abc29770e41d5bb9f39f2a89b135b86645459bb5da44d7f219b9e2`). Build it again with
-`./build.sh --release 0.2.18` and copy `app/build/r10.groove-0.2.18.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000218` after the install.
+The package is `dist/r10.groove-0.2.19.fwsc` (772,455 bytes; SHA-256
+`3a5826c1dc21ec8e47f1669e4ef41a83c989eca5b4427b5142d84f166794d1d1`). Build it again with
+`./build.sh --release 0.2.19` and copy `app/build/r10.groove-0.2.19.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000219` after the install.
+
+0.2.19 gives every drum its own picture on the KIT page (docs/FIRST-PLAY.md; docs/DESIGN.md § UI, The sound
+pictures): where every sound showed the same drum, each now shows its kind of instrument: a kick, a snare with its
+stick, two hands for a clap, a hand for a snap, a closed or an open hat, a cymbal, toms in three sizes, a conga, a
+pair of bongos, a pair of timbales, a cowbell, claves, a woodblock, a stick across the snare's rim, a tambourine, a
+shaker, a cabasa, a guiro with its scraper, a triangle with its beater. The 46 models share those 20 pictures by
+what they are (BOOM is a kick, GLASS an open hat, BRONZE a cymbal). The part that is struck lights with each real
+hit and fades with its real level; the stick, hand or finger comes down for the hit; the shaker, the cabasa and
+the guiro's scraper move as far as the sound is loud. The curves beside it are as they were. No control moved and
+nothing sounds different. Projects, kits and settings carry over.
 
 0.2.18 is fixes and sounds (docs/FIRST-PLAY.md § More engines). A note played on the keys now always ends when its
 key is let go: before, tapping SEQ with a key down, or letting a key go while HOME or FX was held, left the note

@@ -561,10 +561,195 @@ static void pic_organ(const scr_main_t *m, const scr_pic_t *l)
 
 /* --------------------------------------------------------------------- KIT --- */
 /* The kit as a row of small pads (the one on the knobs in the page's colour, white while it sounds, outlined in
- * voice 2 with trigs on the page), and the selected sound: a drum whose size is TUNE and whose head lights with
- * each hit as far as the level left, beside the curves its knobs make on a steady time axis (0 .. 1.5 s): the level
- * (DECAY: its T60) and, for a model with a sweep, the pitch (PITCH above TUNE, falling with PTIME: 20 Hz .. 8 kHz).
+ * voice 2 with trigs on the page), and the selected sound: its instrument (pic_drum below: sized by TUNE, the part
+ * that is struck lit with each hit as far as the level left), beside the curves its knobs make on a steady time
+ * axis (0 .. 1.5 s): the level (DECAY: its T60) and, for a model with a sweep, the pitch (PITCH above TUNE, falling
+ * with PTIME: 20 Hz .. 8 kHz).
  * The hit sounding is a dot on each, at its age, the level's at the level it really has (against its own peak) */
+/* The selected sound's instrument (0.2.19): one picture a KIND of instrument, every model of the kind sharing it
+ * (PIC_DRUM: each of the 46 models' kind, by what the model is: its General MIDI note says the same, but for SNAP,
+ * which General MIDI has no note for). A kind is three shape lists around the picture's middle (50, 94), drawn at
+ * the sound's size (the model's own, and smaller as TUNE goes up):
+ *   still   the instrument
+ *   lit     the part that is struck, in white while the hit sounds, as far as its level has left it (four sizes)
+ *   move    the part that moves: a stick, a hand, the other cymbal. PM_STRIKE: down on the instrument while the hit
+ *           is new (0.1 s), back by its travel after; PM_LEVEL: displaced by its travel as far as the level (a
+ *           shaker's throw, a scraper's stroke); PM_FIXED: always at its travel (an open hat's top cymbal).
+ *           PM_RIDE: the lit part is on it (a hat's top cymbal, the shaker itself)
+ * A shape is 5 bytes: kind and colour, then x y w h for a rectangle (its top left), centre and radii for an
+ * ellipse, a start and a run (dx dy) for a 2 px line. All from the hit's real age and level: a silent sound's
+ * picture is still. Materials as the instruments' (theme.h): a drum is a hoop around a darker head, bronze a tan
+ * rim around a wood face, wood its rim around its dark face (the woodblock a lighter wood, for its black slot):
+ * the white of a hit reads on each face */
+enum { DK_ELL = 0x20, DK_LINE = 0x40 };
+#define DR(c, x, y, w, h) GRV_CO_##c, x, y, w, h
+#define DE(c, x, y, rx, ry) (int8_t)(GRV_CO_##c | DK_ELL), x, y, rx, ry
+#define DL(c, x, y, dx, dy) (int8_t)(GRV_CO_##c | DK_LINE), x, y, dx, dy
+#define DEND (int8_t)PK_END
+
+/* a list at (ox, oy), sized sz / 16; one: all in that colour (else each shape's own); grow 0..4: every shape that
+ * much of its size about its own middle (a hit's light going down; 0: nothing) */
+static void pic_dshapes(const int8_t *s, int32_t sz, int32_t ox, int32_t oy, uint16_t one, int32_t grow)
+{
+    for (; s && grow && (uint8_t)s[0] != PK_END; s += 5) {
+        uint32_t k = (uint8_t)s[0];
+        uint16_t c = one ? one : GRV_C[k & 31u];
+        int32_t x = ox + (s[1] * sz >> 4), y = oy + (s[2] * sz >> 4), w = s[3] * sz >> 4, h = s[4] * sz >> 4;
+        if (k & DK_LINE) {            /* (2 x 2 blocks along its run, a block a 2 px step of its longer side) */
+            int32_t n = grv_max(w < 0 ? -w : w, h < 0 ? -h : h) / 2, i = n * (4 - grow) >> 3, e = n - i;
+            for (; i <= e; i++)
+                grv_rect(PS(x + w * i / (n ? n : 1)), PS(y + h * i / (n ? n : 1)), 2, 2, c);
+        } else if (k & DK_ELL) {
+            pic_ell(PS(x), PS(y), w * grow >> 2, h * grow >> 2, c);
+        } else {
+            int32_t gw = w * grow >> 2, gh = h * grow >> 2;
+            grv_rect(PS(x + (w - gw) / 2), PS(y + (h - gh) / 2), PS(gw), PS(gh), c);
+        }
+    }
+}
+
+enum { PM_STRIKE, PM_LEVEL, PM_FIXED, PM_RIDE = 4 };
+typedef struct {
+    const int8_t *still, *move, *lit;
+    int8_t bx, by, mx, my;            /* the mover: where its list's origin goes on the instrument, its travel */
+    uint8_t mode, pair;               /* PM_*; pair: two of the instrument, this far either side (bongos, timbales) */
+} pic_drum_t;
+
+/* a stick striking at its list's origin, up to the right; one lying across a rim; a hand flat on a head */
+static const int8_t PD_STICK[] = {DL(SKIN1, 0, 0, 18, -18), DL(SKIN1, 2, 0, 18, -18), DEND};
+static const int8_t PD_RIMSTICK[] = {DL(SKIN1, -26, -2, 52, -6), DL(SKIN1, -26, 0, 52, -6), DEND};
+static const int8_t PD_HAND[] = {DR(SKIN1, -4, -8, 18, 6), DR(SKIN2, -4, -2, 18, 2), DEND};
+/* KICK: the bass drum front on, on its legs: hoop, head, eight lugs */
+static const int8_t PD_KICK[] = {DL(CAP, -22, 22, -6, 12), DL(CAP, 20, 22, 6, 12), DE(CAP, 0, 0, 32, 32),
+                                 DE(HEAD, 0, 0, 28, 28),   DR(TEXT, 26, 9, 4, 4),  DR(TEXT, 9, 26, 4, 4),
+                                 DR(TEXT, -13, 26, 4, 4),  DR(TEXT, -30, 9, 4, 4), DR(TEXT, -30, -13, 4, 4),
+                                 DR(TEXT, -13, -30, 4, 4), DR(TEXT, 9, -30, 4, 4), DR(TEXT, 26, -13, 4, 4), DEND};
+static const int8_t PD_KICK_LIT[] = {DE(TEXT, 0, 0, 26, 26), DEND};
+/* SNARE (and RIM): a shallow drum from a little above: shell, batter head, three lugs, the wires under it */
+static const int8_t PD_SNARE[] = {DR(CAP, -30, -8, 60, 24),  DR(HEAD, -28, -6, 56, 20), DE(CAP, 0, -8, 30, 7),
+                                  DE(HEAD, 0, -8, 28, 5),    DR(MUTED, -26, 18, 52, 2), DR(TEXT, -20, -2, 2, 10),
+                                  DR(TEXT, -2, 0, 2, 10),    DR(TEXT, 16, -2, 2, 10),   DEND};
+static const int8_t PD_SNARE_LIT[] = {DE(TEXT, 0, -8, 24, 3), DEND};
+static const int8_t PD_RIM_LIT[] = {DR(TEXT, 22, -14, 8, 4), DEND};
+/* TOM (and TIMBALE, a pair): a deeper drum on legs */
+static const int8_t PD_TOM[] = {DL(CAP, -18, 20, -4, 12),  DL(CAP, 16, 20, 4, 12),   DR(CAP, -22, -10, 44, 32),
+                                DR(HEAD, -20, -8, 40, 28), DE(CAP, 0, -10, 22, 7),   DE(HEAD, 0, -10, 20, 5),
+                                DR(TEXT, -12, 2, 2, 10),   DR(TEXT, 10, 2, 2, 10),   DEND};
+static const int8_t PD_TOM_LIT[] = {DE(TEXT, 0, -10, 18, 3), DEND};
+/* CONGA (and BONGO, a pair): a tall wooden drum, a hand on its head */
+static const int8_t PD_CONGA[] = {DR(WOOD, -14, -14, 28, 46), DR(WOODDK, -12, -12, 24, 42), DR(WOOD, -14, 4, 28, 2),
+                                  DE(CAP, 0, -14, 14, 5),     DE(HEAD, 0, -14, 12, 3),      DEND};
+static const int8_t PD_CONGA_LIT[] = {DE(TEXT, 0, -14, 10, 2), DEND};
+/* CLAP: two hands, the right one coming in; SNAP: a hand, its finger coming down on the palm */
+static const int8_t PD_CLAP[] = {DR(SKIN1, -24, -12, 18, 30), DR(SKIN2, -24, 16, 18, 2), DR(SKIN1, -10, -20, 4, 10),
+                                 DEND};
+static const int8_t PD_CLAP_R[] = {DR(SKIN1, 0, -12, 18, 30), DR(SKIN2, 0, 16, 18, 2), DR(SKIN1, 0, -20, 4, 10), DEND};
+static const int8_t PD_CLAP_LIT[] = {DR(TEXT, -4, -34, 2, 10), DR(TEXT, -14, -32, 4, 6), DR(TEXT, 6, -32, 4, 6),
+                                     DEND};
+static const int8_t PD_SNAP[] = {DR(SKIN1, -16, -2, 28, 24), DR(SKIN2, -16, 20, 28, 2), DR(SKIN1, -22, -10, 8, 14),
+                                 DEND};
+static const int8_t PD_SNAP_F[] = {DR(SKIN1, 0, -24, 6, 26), DEND};
+static const int8_t PD_SNAP_LIT[] = {DR(TEXT, 12, -26, 4, 8), DR(TEXT, 20, -18, 8, 4), DEND};
+/* the HATS: two cymbals on a stand, the top one the mover (down on the other: closed; up: open); CYMBAL: one */
+static const int8_t PD_HAT[] = {DR(CAP, -1, -6, 2, 30), DL(CAP, 0, 22, -8, 12), DL(CAP, 0, 22, 8, 12),
+                                DE(TAN, 0, -6, 30, 5),  DE(WOOD, 0, -6, 28, 3), DEND};
+static const int8_t PD_HAT_TOP[] = {DE(TAN, 0, 0, 30, 5), DE(WOOD, 0, 0, 28, 3), DR(TAN, -3, -8, 6, 4), DEND};
+static const int8_t PD_HAT_LIT[] = {DE(TEXT, 0, 0, 24, 2), DEND};
+static const int8_t PD_CYMBAL[] = {DR(CAP, -1, -10, 2, 34), DL(CAP, 0, 22, -8, 12), DL(CAP, 0, 22, 8, 12),
+                                   DE(TAN, 0, -14, 38, 8),  DE(WOOD, 0, -14, 36, 6), DR(TAN, -4, -24, 8, 4), DEND};
+static const int8_t PD_CYMBAL_LIT[] = {DE(TEXT, 0, -14, 30, 3), DEND};
+/* COWBELL: its body, the mouth's lip to the right, the handle; WOODBLOCK: a block and its slot; CLAVE: one stick
+ * lying, the other striking it */
+static const int8_t PD_COWBELL[] = {DR(TAN, -18, -10, 34, 22), DR(WOOD, -16, -8, 30, 18), DR(TAN, 16, -12, 4, 26),
+                                    DR(CAP, -26, -2, 8, 4),    DEND};
+static const int8_t PD_COWBELL_LIT[] = {DR(TEXT, -12, -5, 22, 12), DEND};
+static const int8_t PD_BLOCK[] = {DR(WOODLT, -26, -8, 52, 24), DR(WOOD, -24, -6, 48, 20), DR(BLACK, -20, 6, 40, 4),
+                                  DEND};
+static const int8_t PD_BLOCK_LIT[] = {DR(TEXT, -14, -4, 28, 8), DEND};
+static const int8_t PD_CLAVE[] = {DR(WOOD, -30, 4, 60, 10), DR(WOODDK, -28, 6, 56, 6), DEND};
+static const int8_t PD_CLAVE_2[] = {DL(SKIN1, -2, 0, 12, -28), DL(SKIN1, 0, 0, 12, -28), DL(SKIN1, 2, 0, 12, -28),
+                                    DL(SKIN1, 4, 0, 12, -28), DEND};
+static const int8_t PD_CLAVE_LIT[] = {DR(TEXT, -10, 6, 20, 6), DEND};
+/* TAMBOURINE: its frame, its head, four jingles in their slots; TRIANGLE: its three sides, a beater inside it */
+static const int8_t PD_TAMB[] = {DE(WOOD, 0, 0, 30, 30),    DE(HEAD, 0, 0, 22, 22),    DR(BLACK, -5, -30, 10, 8),
+                                 DR(TAN, -3, -28, 6, 4),    DR(BLACK, -5, 22, 10, 8),  DR(TAN, -3, 24, 6, 4),
+                                 DR(BLACK, -30, -5, 8, 10), DR(TAN, -28, -3, 4, 6),    DR(BLACK, 22, -5, 8, 10),
+                                 DR(TAN, 24, -3, 4, 6),     DEND};
+static const int8_t PD_TAMB_LIT[] = {DE(TEXT, 0, 0, 18, 18), DEND};
+static const int8_t PD_TRI[] = {DL(MUTED, 0, -30, -26, 46), DL(MUTED, 2, -30, 24, 42), DR(MUTED, -26, 16, 44, 2),
+                                DEND};
+static const int8_t PD_BEATER[] = {DL(SKIN1, 0, 0, 6, -14), DEND};
+/* SHAKER: a maraca, thrown as far as its level; CABASA: a cylinder of beads on a handle, turned as far; GUIRO: a
+ * ridged gourd and the scraper that runs along it */
+static const int8_t PD_SHAKER[] = {DR(SKIN1, -2, 4, 4, 26), DE(WOOD, 0, -10, 14, 18), DE(WOODDK, 0, -10, 12, 16), DEND};
+static const int8_t PD_SHAKER_LIT[] = {DE(TEXT, 0, -10, 8, 10), DEND};
+static const int8_t PD_CABASA[] = {DR(WOOD, -3, 6, 6, 24),     DR(MUTED, -16, -20, 32, 26), DR(BLACK, -14, -18, 28, 22),
+                                   DR(MUTED, -14, -14, 28, 2), DR(MUTED, -14, -8, 28, 2),   DR(MUTED, -14, -2, 28, 2),
+                                   DEND};
+static const int8_t PD_CABASA_LIT[] = {DR(TEXT, -14, -11, 28, 2), DEND};
+static const int8_t PD_GUIRO[] = {DE(WOOD, 0, 6, 36, 12),  DE(WOODDK, 0, 6, 34, 10), DR(WOODLT, -20, 0, 2, 12),
+                                  DR(WOODLT, -10, -2, 2, 16), DR(WOODLT, 0, -4, 2, 20), DR(WOODLT, 10, -2, 2, 16),
+                                  DR(WOODLT, 20, 0, 2, 12), DEND};
+static const int8_t PD_SCRAPER[] = {DL(SKIN1, 0, 0, 6, -26), DL(SKIN1, 2, 0, 6, -26), DEND};
+
+enum { PD_K_KICK, PD_K_SNARE, PD_K_RIM, PD_K_CLAP, PD_K_SNAP, PD_K_CHAT, PD_K_OHAT, PD_K_CYMBAL, PD_K_TOM,
+       PD_K_TIMBALE, PD_K_CONGA, PD_K_BONGO, PD_K_COWBELL, PD_K_CLAVE, PD_K_BLOCK, PD_K_TAMB, PD_K_SHAKER,
+       PD_K_CABASA, PD_K_GUIRO, PD_K_TRI, PD_KINDS };
+static const pic_drum_t PIC_KIND[PD_KINDS] = {
+    {PD_KICK, 0, PD_KICK_LIT, 0, 0, 0, 0, PM_STRIKE, 0},
+    {PD_SNARE, PD_STICK, PD_SNARE_LIT, 4, -10, -2, -8, PM_STRIKE, 0},
+    {PD_SNARE, PD_RIMSTICK, PD_RIM_LIT, 0, -8, 0, -6, PM_STRIKE, 0},
+    {PD_CLAP, PD_CLAP_R, PD_CLAP_LIT, -6, 0, 10, 0, PM_STRIKE, 0},
+    {PD_SNAP, PD_SNAP_F, PD_SNAP_LIT, 2, 0, 0, -8, PM_STRIKE, 0},
+    {PD_HAT, PD_HAT_TOP, PD_HAT_LIT, 0, -10, 0, 0, PM_FIXED | PM_RIDE, 0},
+    {PD_HAT, PD_HAT_TOP, PD_HAT_LIT, 0, -10, 0, -10, PM_FIXED | PM_RIDE, 0},
+    {PD_CYMBAL, PD_STICK, PD_CYMBAL_LIT, 16, -18, -2, -8, PM_STRIKE, 0},
+    {PD_TOM, PD_STICK, PD_TOM_LIT, 2, -12, -2, -8, PM_STRIKE, 0},
+    {PD_TOM, PD_STICK, PD_TOM_LIT, 2, -12, -2, -8, PM_STRIKE, 20},
+    {PD_CONGA, PD_HAND, PD_CONGA_LIT, 0, -14, 0, -8, PM_STRIKE, 0},
+    {PD_CONGA, PD_HAND, PD_CONGA_LIT, 0, -14, 0, -8, PM_STRIKE, 18},
+    {PD_COWBELL, PD_STICK, PD_COWBELL_LIT, 0, -10, -2, -8, PM_STRIKE, 0},
+    {PD_CLAVE, PD_CLAVE_2, PD_CLAVE_LIT, 0, 4, -2, -6, PM_STRIKE, 0},
+    {PD_BLOCK, PD_STICK, PD_BLOCK_LIT, 0, -8, -2, -8, PM_STRIKE, 0},
+    {PD_TAMB, 0, PD_TAMB_LIT, 0, 0, 0, 0, PM_STRIKE, 0},
+    {0, PD_SHAKER, PD_SHAKER_LIT, -6, 2, 14, -6, PM_LEVEL | PM_RIDE, 0},
+    {0, PD_CABASA, PD_CABASA_LIT, -4, 0, 10, 0, PM_LEVEL | PM_RIDE, 0},
+    {PD_GUIRO, PD_SCRAPER, 0, -22, 0, 38, 0, PM_LEVEL, 0},
+    {PD_TRI, PD_BEATER, PD_TRI, 10, 6, 6, 0, PM_STRIKE, 0},   /* (all of it rings: its own list, in white) */
+};
+
+/* each drum model's kind (low 5 bits) and its size: 16 less 2 x the top 3 bits, sixteenths (a high tom, a bongo) */
+#define PD(k, n) (uint8_t)(PD_K_##k | (n) << 5)
+static const uint8_t PIC_DRUM[DRUM_COUNT] = {
+    /* CLASSIC */ PD(KICK, 0), PD(SNARE, 0), PD(CLAP, 0), PD(CHAT, 0), PD(OHAT, 0), PD(SHAKER, 0), PD(TOM, 0),
+    PD(TOM, 1), PD(TOM, 2), PD(CONGA, 0), PD(BONGO, 3), PD(COWBELL, 0), PD(CLAVE, 0), PD(RIM, 0), PD(TAMB, 0),
+    PD(TIMBALE, 3), PD(GUIRO, 0), PD(CABASA, 0), PD(TRI, 0), PD(BLOCK, 0), PD(SNAP, 0),
+    /* ANALOG: THUMP, BOOM, KNOCK (the second kick), SMACK, HANDS, TOCK, THUD, CLANG, CLACK, RATTLE, TIGHT, LOOSE,
+     * WASH */
+    PD(KICK, 0), PD(KICK, 0), PD(KICK, 1), PD(SNARE, 0), PD(CLAP, 0), PD(RIM, 0), PD(TOM, 0), PD(COWBELL, 0),
+    PD(CLAVE, 0), PD(SHAKER, 0), PD(CHAT, 0), PD(OHAT, 0), PD(CYMBAL, 0),
+    /* FM DRUM: ZAP, BEND, SPARK, CHIP, GLASS, SHEEN */
+    PD(KICK, 0), PD(TOM, 0), PD(SNARE, 0), PD(CHAT, 0), PD(OHAT, 0), PD(CYMBAL, 0),
+    /* MODAL: SKIN, SHELL, TAUT, SEEDS, EDGE, BRONZE */
+    PD(KICK, 0), PD(TOM, 1), PD(SNARE, 0), PD(SHAKER, 0), PD(RIM, 0), PD(CYMBAL, 0)};
+
+/* the selected sound's instrument: q its level now (0..15 against the hit's peak), hit: the hit is new */
+static void pic_drum(const scr_main_t *m, int32_t q, int hit)
+{
+    const pic_drum_t *D = &PIC_KIND[(m->u.kit.kind & 31u) % PD_KINDS];
+    int32_t sz = (16 - 2 * (int32_t)(m->u.kit.kind >> 5)) * (4080 - 6 * (int32_t)m->u.kit.tune) / 4080;
+    int32_t f = (D->mode & 3u) == PM_LEVEL ? q : (D->mode & 3u) == PM_FIXED ? 15 : hit ? 0 : 15;
+    int32_t ox = 50 + D->pair, mx = ox + (D->bx * sz >> 4) + D->mx * f / 15;
+    int32_t my = 94 + (D->by * sz >> 4) + D->my * f / 15;
+    int ride = (D->mode & PM_RIDE) != 0;
+    if (D->pair)
+        pic_dshapes(D->still, sz, 50 - D->pair, 94, 0, 4);
+    pic_dshapes(D->still, sz, ox, 94, 0, 4);
+    pic_dshapes(D->move, sz, mx, my, 0, 4);
+    /* (the light over the mover: a stick's tip ends in the white it makes, never a pale tip on white) */
+    pic_dshapes(D->lit, sz, ride ? mx : ox, ride ? my : 94, GC(TEXT), (q + 3) / 4);
+}
+
 static int32_t pic_kit_tx(int32_t ms)                 /* the time axis: 0 .. 1.5 s, the square root of it */
 {
     return 100 + PS((int32_t)(124.0f * grv_sqrtf((float)(ms > 1500 ? 1500 : ms) * (1.0f / 1500.0f))));
@@ -586,7 +771,7 @@ static int32_t pic_kit_ly(const scr_main_t *m, float ms)   /* the level at ms, a
 static __attribute__((noinline)) void pic_kit(const scr_main_t *m, const scr_live_t *live)
 {
     const scr_pic_t *l = &live->u.pic;
-    int32_t i, x, py = 0, r = PS(32 - 12 * (int32_t)m->u.kit.tune / 255), cx = 50, cy = 94, a = r * 181 >> 8;
+    int32_t i, x, py = 0;
     int32_t q = l->n ? PIC_LVL(l, 0) : 0, age = (int32_t)l->x * 20;
     int sweep = m->u.kit.pt && m->u.kit.hz;
     for (i = 0; i < 11; i++) {
@@ -597,16 +782,7 @@ static __attribute__((noinline)) void pic_kit(const scr_main_t *m, const scr_liv
         if (!hit || sel)
             grv_outline(x, 46, 16, 8, sel ? GP : m->u.kit.trigs >> i & 1u ? GC(V2) : GC(CAP));
     }
-    pic_quad(cx - a, cy + a, cx - a + 2, cy + a, cx - a - 4, cy + r + 4, cx - a - 6, cy + r + 4, GC(CAP));   /* legs */
-    pic_quad(cx + a - 2, cy + a, cx + a, cy + a, cx + a + 6, cy + r + 4, cx + a + 4, cy + r + 4, GC(CAP));
-    pic_ell(cx, cy, r, r, GC(CAP));                   /* the hoop, the head */
-    pic_ell(cx, cy, r - 4, r - 4, GC(HEAD));
-    if (q)                                            /* lit as far as the level left (four sizes) */
-        pic_ell(cx, cy, (r - 6) * ((q + 3) / 4) / 4, (r - 6) * ((q + 3) / 4) / 4, GC(TEXT));
-    for (i = 0; i < 8; i++) {                         /* the lugs */
-        int32_t u = (r - 2) * ((i & 1) ? 237 : 98) >> 8, w = (r - 2) * ((i & 1) ? 98 : 237) >> 8;
-        grv_rect(PS(cx + ((i & 2) ? -u : u)) - 2, PS(cy + ((i & 4) ? -w : w)) - 2, 4, 4, GC(TEXT));
-    }
+    pic_drum(m, q, l->n && l->hit);
     grv_rect(98, 62, 2, 66, GC(CAP));                 /* the axes: time along, 0.1 s, 0.5 s and 1 s marked */
     grv_rect(98, 126, 130, 2, GC(CAP));
     for (i = 0; i < 3; i++)

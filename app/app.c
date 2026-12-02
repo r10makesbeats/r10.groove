@@ -1012,6 +1012,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.kit.sel = (uint8_t)(nav.sound[t] % GROOVE_KIT_SOUNDS);
             m->u.kit.sec = (uint8_t)(project_lanes(&prj, t) > GROOVE_KIT_SOUNDS ? 'A' + sec : 0u);
             copy8(m->u.kit.name, DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
+            m->u.kit.kind = PIC_DRUM[md >= 0 && md < DRUM_COUNT ? md : 0];   /* (its instrument: ui/pics.c) */
             for (i = 0; i < GROOVE_KIT_SOUNDS; i++)   /* (the section's: a section's lanes are in a row) */
                 for (k = 0; k < GROOVE_PAGE_STEPS; k++)
                     if (pattern_step_c(p, l0 + i, nav.steppage * GROOVE_PAGE_STEPS + k)->flags & SF_TRIG) {

@@ -38,8 +38,11 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
   key's velocity so you hear what you picked (never recorded; the default kit: kick, snare, clap, closed hat, open
   hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as a row of
   small pads laid out like the black keys (the selected one in green, each flashing white while it sounds), and
-  under them the selected sound: a drum that lights with every hit, and the curves its knobs make (how the level
-  dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is right now.
+  under them the selected sound: its instrument (0.2.19: a kick, a snare and its stick, hands for a clap, hats
+  closed or open, a cymbal, toms, congas and bongos, a cowbell, claves, a shaker, a guiro, a triangle and more: 20
+  kinds for the 46 models), the part that is struck lighting with every hit, and the curves its knobs make (how
+  the level dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is
+  right now.
 - **A 22-sound kit:** SEL's third bank (MODEL LEVEL PAN SIZE): turn SIZE to 22 and the KIT takes both kit slots
   (no second KIT then). Sounds 12-22 are section B: in play mode OCT- / OCT+ switch the black keys between sounds
   1-11 (A) and 12-22 (B); in step entry press OCT- and OCT+ together. The KIT page says KIT A or KIT B.

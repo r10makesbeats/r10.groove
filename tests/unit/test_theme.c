@@ -127,6 +127,17 @@ void test_theme(void)
         {TH_LAMP_ON, TH_MENU_TOP, 3.0, "a harp's C strings"},
         {TH_VOICE2, TH_MENU_TOP, 3.0, "a harp's F strings"},
         {TH_VOICE3, TH_MENU_TOP, 3.0, "a singer's robe, a drum's pitch curve"},
+        /* 0.2.19: the kit's instruments. Bronze is a tan rim around a wood face, the woodblock a light rim around a
+         * wood one, a drum's head and a tambourine's lie inside a hoop / a frame (their edge). Not a pair: a stick
+         * where it crosses a hoop's or a rim's 2 px line (it reads on the box and on the face either side); under
+         * a hit's white the tip is covered, never drawn pale on white */
+        {TH_TAN, TH_MENU_TOP, 3.0, "bronze's rim (a cymbal, a hat, a cowbell)"},
+        {TH_TEXT, TH_WOOD, 3.0, "a hit's white on bronze's face and on the woodblock's"},
+        {TH_TEXT, TH_CAP, 3.0, "the kick's lugs on its hoop"},
+        {TH_SKIN1, TH_HEAD, 3.0, "a stick's tip, a hand on a drum's head"},
+        {0x000000u, TH_WOOD, 3.0, "the woodblock's slot, the jingles' slots in the tambourine's frame"},
+        {TH_TAN, 0x000000u, 3.0, "a jingle in its slot"},
+        {TH_TEXT, TH_MENU_TOP, 3.0, "a clap's and a snap's rays, the triangle ringing"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

@@ -70,11 +70,12 @@ typedef struct {                      /* the main box (what does not move by its
          * else x.names, its banks' map (names[4]: TUNE). Everything from x on is drawn inside the picture's rows */
         struct { char eng[10], preset[10]; uint8_t lo, engine, rsv[2];
                  union { char names[5][4][8]; int16_t p[16]; } x; } snd;
-        /* KIT (sec: 0, 'A' / 'B' of a SIZE 22 kit): the selected sound's name in the title; from sel on, its
-         * picture's: the pads, and what the sound's knobs say in the curves' units (tune: TUNE's place in its
-         * range, 0..255; dec: DECAY, ms, 0: the model has none; hz, pst, pt: a sweep's end pitch, its start above
-         * it in semitones and its time constant in ms, pt 0: no sweep) */
-        struct { char name[8]; uint8_t sec, rsv; uint8_t sel, tune; int8_t pst; uint8_t rsv2; uint16_t trigs, dec, hz,
+        /* KIT (sec: 0, 'A' / 'B' of a SIZE 22 kit): the selected sound's name in the title, and kind, its model's
+         * instrument and size (ui/pics.c PIC_DRUM); from sel on, its picture's: the pads, and what the sound's knobs
+         * say in the curves' units (tune: TUNE's place in its range, 0..255; dec: DECAY, ms, 0: the model has none;
+         * hz, pst, pt: a sweep's end pitch, its start above it in semitones and its time constant in ms, pt 0: no
+         * sweep) */
+        struct { char name[8]; uint8_t sec, kind; uint8_t sel, tune; int8_t pst; uint8_t rsv2; uint16_t trigs, dec, hz,
                  pt; } kit;
         struct { int16_t fc, reso, type, envamt, fe[6], ae[6]; } env;
         struct { uint8_t idx, shape, random, rsv; int16_t depth, phase; char dest[8]; } lfo;
