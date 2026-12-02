@@ -44,7 +44,60 @@ typedef struct {
  * the first core's parallel part (the block's start to its wait, ticks) and that part's estimate (mix_t.pre_pm) */
 typedef struct {
     volatile uint32_t n, est[2], wait, jobn, job, jest, pren, pre, pest;
+    volatile uint32_t mute;           /* muted blocks (the debt valve): a window with one in it is no reading (the
+                                       * platform's load averaged them in, the estimate has none of them) */
 } core_acc_t;
+
+/* The debt valve (0.2.13; docs/DESIGN.md § CPU budget): the governor's estimate may be wrong, the clock is not. On
+ * the device the audio interrupt renders a block every half of its buffer; a render that ends after the next half
+ * is due is entered again at once, so while renders keep running long the main loop gets no time at all: no
+ * screen, no keys, no USB, and no watchdog feed (fm1-base resets the FM-1 after about 8 s: 0.2.12 with a project
+ * far over the machine). The valve keeps each render's time on the clock (hk.ticks) as a debt, per mille of a block:
+ * debt = max(0, debt + the render's time - CORE_BLOCK_PM): what the renders are behind, 0 exactly when the main
+ * loop runs again; and "run", the blocks in a row with a debt. From them, after each block:
+ *   FAST  debt >= CORE_DEBT_FAST, or run >= CORE_RUN_FAST: an eighth of the debt is to come back a block; what the
+ *         steady block's own margin under the budget does not give of that is stolen (vpool_cut: released first,
+ *         then the oldest held, either group; up to CORE_FAST_VOICES a block). A steady block at the governor's
+ *         line gives 80, so a chord block's planned debt (mix.h MIX_CHORD_PM: 540) repays itself and costs no
+ *         voice; 16 blocks (93 ms) is the longest the main loop goes without time before the valve looks
+ *   DEEP  debt >= CORE_DEBT_DEEP (the block render-ahead absorbs is used up: a dropout now): voices stolen until
+ *         the steady block is down to CORE_DEEP_PM (half a block: the debt gone in two or three blocks)
+ *   MUTE  debt >= CORE_DEBT_MUTE, or run >= CORE_RUN_MUTE (0.37 s without the main loop): stealing did not help
+ *         (nothing left to steal: the load is the FX, or the estimate is far out). This block's output fades to
+ *         silence, every voice ends, and for CORE_MUTE_BLOCKS the render runs the sequencer and MIDI out only (no
+ *         voices, inserts, sends or master: a block of a few per cent), then plays on from there (new notes; the
+ *         first block fades in). The hold doubles each time it comes again within CORE_MUTE_CALM (to
+ *         CORE_MUTE_MAX), so a project the machine cannot play leaves the main loop most of the time whatever it
+ *         holds. A measure, not an estimate: it works the same on one core, in POWER and when nothing is shed
+ *         (mix_t.noshed, the bench's livex: FAST and DEEP off, the mute armed).
+ * Armed (on) by the app on the device and by the tests; off, nothing is measured (the host's clock is the
+ * computer's: a block there takes a hundredth of the device's, and a stall of the process is not the render's) */
+#define CORE_BLOCK_PM 960u            /* a render's budget: the block less the platform's own around it (the output
+                                       * stage and the copy: about 20 per mille, docs/CPU-STATUS.md) and a little
+                                       * for the main loop */
+#define CORE_DEBT_FAST 600u
+#define CORE_DEBT_DEEP 1000u
+#define CORE_DEBT_MUTE 2000u
+#define CORE_DEBT_MAX 4000u           /* (the debt's cap: what is dropped is not owed) */
+#define CORE_RUN_FAST 16u
+#define CORE_RUN_MUTE 64u
+#define CORE_FAST_VOICES 4u
+#define CORE_DEEP_PM 500u
+#define CORE_MUTE_BLOCKS 43u          /* 0.25 s */
+#define CORE_MUTE_MAX 344u            /* 2 s */
+#define CORE_MUTE_CALM 689u           /* 4 s */
+typedef struct {
+    uint8_t on;                       /* armed */
+    uint8_t fadein;                   /* render: the next block fades in (the first after a mute) */
+    uint16_t debt, run;               /* render: above */
+    uint16_t hold;                    /* render: blocks left of a mute */
+    uint16_t next;                    /* render: the last mute's length (the next one's doubles it) */
+    uint16_t calm;                    /* render: blocks since the last mute ended */
+    /* render -> the UI's log, the bench, tests */
+    volatile uint16_t debt_max;       /* the highest debt since it was last zeroed */
+    volatile uint32_t fast, deep;     /* voices stolen at each step */
+    volatile uint32_t mutes;          /* mutes begun */
+} core_valve_t;
 
 /* the split's units of tracks (voice/pool.h vpool_units) as the last walk left them, with what they hold for: each
  * track's engine and FOLLOW link; stale: a voice of an engine its track has left still sounds (core.c split_units) */
@@ -138,6 +191,15 @@ typedef struct core {
                                        * job's, the trim in it), per mille */
     uint32_t split_sum;               /* .. and their sum */
     core_units_t units;               /* render: the split's units, kept while nothing changes them */
+    /* render: this block's note-ons as the admission counted them (core.c core_split, 0.2.13), per mille: their own
+     * cost on each leg, raw (one core: [0]; the governor's sums take it); the block's path at the measured ratios
+     * without them and with them (the valve's share of a late block that is the notes'); and their own cost a block
+     * on the path, averaged over 64 blocks, x 16 (the steady line counts it: a dense passage has it every block) */
+    uint16_t non_pm[2];
+    uint16_t adm_st, adm_ch;
+    uint16_t non_avg;
+    volatile uint32_t admits;         /* voices the admission stole (of vpool_t.cuts) */
+    core_valve_t vlv;                 /* the debt valve (above) */
     volatile uint32_t jobs2;          /* blocks group 1 rendered on the second core */
     volatile uint32_t redo2;          /* .. it would not take, or dropped: rendered here instead */
     volatile uint32_t job_ticks;      /* the last job's time on the second core at most (hk.ticks units; 0: none) */

@@ -87,7 +87,12 @@ typedef struct {                      /* a lane's chain values on this tick (res
     float cut_oct, k, comp, keytrk, envamt, velamt;
     float velsens, gl, gr, sa, sb;
     env_par_t aenv, fenv;
-    uint8_t type, open, rsv[2];
+    uint8_t type, open;
+    uint8_t lk;                       /* a lock was active on the lane when they were read (a note-on on the same
+                                       * tick reads again only then, or when one is now: pool.c vpool_note_on) */
+    uint8_t feng;                     /* .. and the engine that figure is for */
+    uint16_t fpm, rsv;                /* a note's cost at the full rate (full_pm), worked out once a block and lane */
+    uint32_t fblk;                    /* .. the block (vpool_t.blk) it was worked out in */
     uint32_t estamp, egen;            /* the engine's values (eraw) checked on tick estamp; egen: bumped when they move */
     int16_t eraw[VPOOL_ERAW];         /* (PID_ENGINE .. + 15 as the hooks read them, then the track's PITCH and FINE
                                        * (engine_note_t.pitch); locks in, LFOs apart) */
@@ -161,6 +166,10 @@ typedef struct {
     volatile uint16_t cpu_pm;         /* estimated load of the voices, per mille of one core (docs/DESIGN.md) */
     volatile uint32_t steals;         /* (tests) */
     volatile uint32_t sheds;          /* voices the CPU governor faded out (vpool_shed) */
+    volatile uint32_t cuts;           /* voices the governor stole (vpool_cut: its admission, the debt valve) */
+    uint32_t blk;                     /* the block's number (the core counts it, never 0; 0: no core, nothing is
+                                       * kept from call to call): what holds for a block is worked out once in it
+                                       * (a lane's note cost: the split asks it, then each note-on of a chord) */
 } vpool_t;
 
 /* per-track voice caps by engine, and the estimated cost of a voice, its filter bypassed (per mille of one 360 MHz
@@ -174,6 +183,8 @@ extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
 extern const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES];
 extern const uint8_t VPOOL_SET_PM[ENGINE_RATES];   /* a track's lowered set (its interpolators), per rate */
 uint32_t vpool_voice_pm(const seq_t *s, uint32_t track, uint32_t lane, uint32_t engine);
+/* the same figure for this block's note on the lane, kept for the block (vpool_t.blk; the render only) */
+uint32_t vpool_note_pm(vpool_t *p, uint32_t track, uint32_t lane, uint32_t engine);
 
 /* The bench's stage profile (core/bench.c BK_STAGE, BK_MIXST; docs/REMOTE.md § The bench): while vpool_prof is set
  * (only by the bench, one core, stopped) the render adds each stage's ticks (and how many intervals) here; NULL
@@ -241,6 +252,19 @@ void vpool_units(const vpool_t *p, uint8_t unit[GROOVE_TRACKS], uint8_t cls[GROO
  * _grp: only among the voices of group g this block (the core that is over) */
 int vpool_shed(vpool_t *p);
 int vpool_shed_grp(vpool_t *p, uint32_t g);
+/* The governor's steal (0.2.13, core/core.c: the admission before a block, the debt valve after one). vpool_cut:
+ * the voice among mask's that goes first, off at once as a note-on's steal takes one (its last output fades under
+ * TAIL_K, about 5 ms; nothing more of it renders, where a shed voice renders its 5 ms fade): released ones first,
+ * melodic before kit, the oldest of each; then (held: 1) the held ones the same way. Returns its estimate + 1 (per
+ * mille, as its tick counted it); 0: none. vpool_tracks_mask: the sounding voices of the tracks whose bit is set.
+ * vpool_note_adds: 1 when a note-on takes a voice more (0: it takes over one that sounds: a legato slide, its own
+ * note or drum struck again, a track at its cap with the block's more notes before it counted), so the steady load
+ * moves by it. vpool_mute: every voice off, no
+ * tail (the valve's last resort; the block's output is faded by the caller) */
+uint32_t vpool_cut(vpool_t *p, uint32_t mask, int held);
+uint32_t vpool_tracks_mask(const vpool_t *p, uint32_t tracks);
+int vpool_note_adds(const vpool_t *p, uint32_t track, uint32_t lane, uint32_t note, uint32_t engine, uint32_t more);
+void vpool_mute(vpool_t *p);
 /* a parameter's live value on a lane: the base or the lock, plus the track's LFOs (clamped to its range) */
 float vpool_value(const vpool_t *p, uint32_t track, uint32_t lane, uint32_t pid);
 uint32_t vpool_voices(const vpool_t *p);

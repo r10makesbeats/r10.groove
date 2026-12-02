@@ -18,7 +18,7 @@ int main(int argc, char **argv)
         {"flute", test_flute}, {"choir", test_choir}, {"wavetable", test_wavetable}, {"texture", test_texture},
         {"store", test_store},
         {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}, {"rate", test_rate}, {"pitch", test_pitch},
-        {"mutes", test_mutes}, {"live", test_live}, {"remote", test_remote}, {"bench", test_bench}, {"tracks12", test_tracks12},
+        {"mutes", test_mutes}, {"live", test_live}, {"remote", test_remote}, {"bench", test_bench}, {"valve", test_valve}, {"tracks12", test_tracks12},
         {"loadtests", test_loadtests}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {

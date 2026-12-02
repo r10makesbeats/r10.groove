@@ -111,7 +111,7 @@ void test_bench(void)
                 strlen(row) > RG_TEXT_MAX ||
                 !(strstr(row, " pm ") || strstr(row, " off") || strstr(row, " none")
                   || (starts(row, "live") && (strstr(row, " late ") || strstr(row, " gov ") || strstr(row, " worst ")
-                                              || strstr(row, " lmean ")))))
+                                              || strstr(row, " lmean ") || strstr(row, " valve ")))))
                 bad++;
             {   /* (0.2.10) "noteon KEYS pm 5.0 warm 5.0 cyc 10446", "noteon KEYS x4 pm ..", "noteon KEYS part scan pm .." */
                 float a = -1.0f, w = -1.0f, s2 = -1.0f, s4 = -1.0f;
@@ -152,6 +152,10 @@ void test_bench(void)
                     live_head++;
                 } else if (sscanf(q, "gov %d %d %d shed %d steal %d", &g1, &g2, &g3, &n1, &n2) == 5) {
                     CHECK(g1 == 100 && g2 == 100 && g3 == 100 && n1 >= 0 && n2 >= 0 && (!x || n1 == 0));
+                    live_head++;
+                } else if (sscanf(q, "valve debt %d admit %d fast %d deep %d mute %d", &g1, &g2, &g3, &n1, &n2) == 5) {
+                    /* (0.2.13: the debt valve's row; not armed here: nothing measured; as written: none admitted) */
+                    CHECK(g1 == 0 && g2 >= 0 && g3 == 0 && n1 == 0 && n2 == 0 && (!x || g2 == 0));
                     live_head++;
                 } else if (starts(q, "worst ") || starts(q, "lmean ")) {   /* (0.2.10: the anatomy rows) */
                     int a2 = 0, b3 = 0, c4 = 0, d5 = 0, e6 = 0, f7 = 0;
@@ -198,7 +202,7 @@ void test_bench(void)
     CHECK(calls < 100000u && !B.active && B.done);
     /* (the song: 13 rows, one item; a live item: 3 rows and one a stage) */
     CHECK(rows == total + GROOVE_TRACKS + 2u * BENCH_LIVE_MEAN && bad == 0u && loud == 0u);
-    CHECK(live_rows[0] == BENCH_LIVE_MEAN + 1u && live_rows[1] == live_rows[0] && live_head == 6u && live_st == 12u);
+    CHECK(live_rows[0] == BENCH_LIVE_MEAN + 1u && live_rows[1] == live_rows[0] && live_head == 8u && live_st == 12u);
     CHECK(live_an == 2u * (2u + BENCH_LIVE_GROUPS + 1u));
     CHECK(seen_no == 12u && seen_x == 12u && seen_part == 12u * NP_N && seen_span == 1u);
     CHECK(live_fed > 2u * BENCH_LIVE_BLOCKS - 8u && live_on2 > 200u && out_calls >= 2u * BENCH_LIVE_BLOCKS);
@@ -280,6 +284,42 @@ void test_bench(void)
         }
         CHECK(!B.active && no == 12u * (2u + NP_N) + 1u && calls < 6000u);
         CHECK(!memcmp(before, &F_prj, sizeof before) && vpool_voices(&F_core.vp) == 0u && !vpool_prof);
+    }
+    {   /* (0.2.13) the debt valve armed, on the slow clock (every block late, whatever is stolen: this clock counts
+         * reads, not work): the governed row plays to its end through the valve's steals and mutes, and says so; the
+         * row as written ends at the first mute with a line of its own; neither can run on late for long; the valve
+         * is back armed and at rest after */
+        uint32_t n = 0, runmax = 0, run = 0;
+        int debt = -1, adm = -1, fast = -1, deep = -1, mute = -1, ablk = -1, adebt = -1, xrows = 0;
+        step = 3500u;
+        B.done = 0;
+        F_core.vlv.on = 1;
+        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_LIVE | BENCH_ONLY_LIVEX) == BENCH_OK);
+        CHECK(!F_core.vlv.on);
+        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+            uint32_t t0 = clk;
+            bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
+            run = clk - t0 > 139265u ? run + 1u : 0u;   /* (a call over a whole block: the main loop got nothing) */
+            runmax = run > runmax ? run : runmax;
+            while (bench_pop(&B, &res)) {
+                bench_row(&res, row, sizeof row);
+                n++;
+                CHECK(strlen(row) <= RG_TEXT_MAX);
+                (void)sscanf(row, "live LOWLAT valve debt %d admit %d fast %d deep %d mute %d", &debt, &adm, &fast, &deep,
+                             &mute);
+                (void)sscanf(row, "livex LOWLAT abort blk %d debt %d", &ablk, &adebt);
+                xrows += starts(row, "livex ");
+                if (strstr(row, " valve ") || strstr(row, " abort ") || starts(row, "live LOWLAT late"))
+                    printf("  bench: %s (a slow stand-in clock, the valve armed)\n", row);
+            }
+        }
+        step = 700u;
+        CHECK(!B.active && debt >= (int)CORE_DEBT_FAST && mute >= 2 && fast + deep > 0 && adm >= 0);
+        CHECK(ablk >= 0 && ablk < 80 && adebt >= (int)CORE_DEBT_FAST && xrows >= 1 && n > BENCH_LIVE_MEAN);
+        CHECK(runmax <= CORE_RUN_MUTE + 2u);
+        CHECK(F_core.vlv.on == 1 && !F_core.vlv.hold && !F_core.vlv.debt && !F_core.mix.noshed);
+        CHECK(!memcmp(before, &F_prj, sizeof before) && !F_core.seq.tp.playing);
+        F_core.vlv.on = 0;
     }
     B.done = 0;                       /* the default: core 1 only, though the second core runs */
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 0) == BENCH_OK);

@@ -62,10 +62,24 @@
 #define MIX_SEND_IDLE 86u             /* blocks (0.5 s) of input and return under -90 dBFS: the bus is skipped */
 #define MIX_BASE_PM CT_MIX_BASE_PM    /* the empty machine (seq, pool, mix), per mille (voice/cost_tables.h) */
 #define MIX_FADER_PM CT_MIX_FADER_PM  /* a sounding track's fader, a block (the first core's serial part) */
-#define MIX_CORE_PM 850u              /* the budget of a block's path (0.2.9: the longer of the cores' two parallel
-                                       * legs plus the first core's serial part after the join; one core: its whole
-                                       * estimate): over it the governor sheds released voices (the estimate reads low
-                                       * for the dearest settings: docs/DESIGN.md § CPU budget) */
+/* The governor's two lines for a block's path (0.2.9: the longer of the cores' two parallel legs plus the first
+ * core's serial part after the join; one core: its whole estimate), per mille of a block, at the measured ratios
+ * (docs/DESIGN.md § CPU budget). MIX_CORE_PM: the steady path: over it the governor sheds released voices (mix_end)
+ * and its admission steals before a block with new notes renders (core.c). MIX_CHORD_PM: one block with its
+ * note-ons' own cost in it (cost_tables.h CT_NOTEON_*), which only the admission holds.
+ * With render-ahead (GROOVE_AHEAD) a render may end up to a block late and nothing drops, so the steady line is what
+ * pays a late block back: the render's budget is 960 (core.h CORE_BLOCK_PM: the block less the platform's output
+ * stage), a steady block at 880 gives back 80, and a chord block at 1500 owes 540, repaid in 7 blocks (40 ms: a
+ * sixteenth at 140 BPM is 18) and still 60 short of where the debt valve starts to steal (core.h CORE_DEBT_FAST).
+ * Without it a late block is a dropout: the steady line as before 0.2.13, and a chord block may not pass the block */
+#if GROOVE_AHEAD
+#define MIX_CORE_PM 880u
+#define MIX_CHORD_PM 1500u
+#else
+#define MIX_CORE_PM 850u
+#define MIX_CHORD_PM 950u
+#endif
+#define MIX_WARN_BLOCKS 43u           /* blocks (0.25 s) the CPU meter flashes after the governor stole or muted */
 #define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */
 
 typedef struct {
@@ -140,6 +154,7 @@ typedef struct {
     uint32_t fad_g[VPOOL_GROUPS];     /* each group's faders in its leg (LOW LAT: mix_fade), per mille */
     mix_snd_t snd;                    /* LOW LAT's send buses and the block the send FX run a block behind */
     uint8_t dry1;                     /* LOW LAT: the second group faded a track into its partial sum this block */
+    uint32_t ducks;                   /* the tracks' slots that are a DUCK this block: bit 2 t + slot (mix_begin) */
     uint16_t trk_fx[GROOVE_TRACKS];   /* each track's post hook + inserts, per mille, its last block (the split) */
     uint16_t fx1_pm;                  /* the first core's own work at the last block's serial faders (POWER: every
                                        * sounding track's, MIX_FADER_PM each; LOW LAT: the punch-ins' target track's)
@@ -182,6 +197,8 @@ typedef struct {
     volatile uint8_t cores;           /* the cores the last block ran on: 1 or 2 */
     volatile uint8_t over;            /* the estimate (or the platform) is over a core and nothing was left to shed */
     volatile uint8_t over_hold;       /* blocks the meter keeps flashing after an overload */
+    volatile uint8_t warn;            /* blocks left of the meter's flash after a steal (admission, the debt valve)
+                                       * or a mute (core.c): MIX_WARN_BLOCKS, counted down a block */
     float trk_peak[GROOVE_TRACKS];    /* each track's peak out (after its fader) since mix_meter_reset */
     float ins_gmin[GROOVE_TRACKS];    /* the lowest block's peak after the inserts / before them (1: untouched) */
     float send_in[2];                 /* each bus's input peak since mix_meter_reset */
@@ -198,6 +215,10 @@ typedef struct {
 struct core;
 void mix_init(struct core *c);        /* the FX from scratch on the attached memory (boot, a load) */
 void mix_begin(struct core *c, uint32_t n);   /* block start: the slots' live values, the buses cleared */
+/* the debt valve's mute (core.c): nothing of the mix runs for some blocks. What a block hands the next is dropped
+ * (POWER's stashed tail, LOW LAT's stashed sends and their returns, queued punch-in engages and master keys) and
+ * the send buses rest, so the first block after it starts as after a load, the FX's own lines as they were */
+void mix_hold(struct core *c);
 /* a note-on: DUCK keys; a melodic lane's note (the track's) is RING KEY's. Every note of the block, before the voices
  * and the job (core_render): nothing writes a slot while the job runs. The master slots' keys are queued (mix_t.mk)
  * for the block's tail, which may run on the second core a block later (CPU MODE POWER) */

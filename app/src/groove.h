@@ -56,3 +56,16 @@ static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
 #define GROOVE_CHOIR_SLOTS 6u         /* CHOIR voices (engines/choir.h: a section a slot); its cap */
 #define GROOVE_BRASS_SLOTS 6u         /* BRASS voices (engines/brass.h: 256 B a slot); its cap */
 #define GROOVE_CTL 64u                /* frames per control tick: envelopes, LFOs, parameter ramps (1.45 ms) */
+/* fm1-base's render-ahead (app/fm1.toml audio_ahead; docs/DESIGN.md § Render): the block rendered last time goes
+ * out first, so one render may run up to a block late without a dropout. The governor's lines follow it (core/mix.h
+ * MIX_CORE_PM, MIX_CHORD_PM). The device's build says which it is (fm1-base passes FM1B_AUDIO_AHEAD when the line is
+ * there); the host's tools and tests take what app/fm1.toml ships with (tools/test.sh checks the two agree) */
+#ifndef GROOVE_AHEAD
+#if defined(FM1B_AUDIO_AHEAD)
+#define GROOVE_AHEAD FM1B_AUDIO_AHEAD
+#elif defined(FM1B_BUILD) && !defined(PLAT_HOST) && !defined(__EMSCRIPTEN__)
+#define GROOVE_AHEAD 0                /* (a device build without the line) */
+#else
+#define GROOVE_AHEAD 1
+#endif
+#endif

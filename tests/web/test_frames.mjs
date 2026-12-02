@@ -126,6 +126,11 @@ eq("bench row live spread", F.parseBenchRow("livex POWER pm 1050.3 p50 1010 p90 
    { name: "livex POWER", pm: 1050.3, c2: null });
 eq("bench row live late", F.parseBenchRow("live LOWLAT late 850 of 1723 xr 800"),
    { name: "live LOWLAT late 850 of 1723 xr 800", pm: null, c2: null });
+// 0.2.13: the debt valve's row, and a livex the valve muted (no pm: the name is the whole line)
+eq("bench row live valve", F.parseBenchRow("live LOWLAT valve debt 540 admit 12 fast 3 deep 0 mute 0"),
+   { name: "live LOWLAT valve debt 540 admit 12 fast 3 deep 0 mute 0", pm: null, c2: null });
+eq("bench row livex abort", F.parseBenchRow("livex LOWLAT abort blk 37 debt 2045"),
+   { name: "livex LOWLAT abort blk 37 debt 2045", pm: null, c2: null });
 eq("telemetry on", F.telemetryOn(10), [0xF0, 0x7D, 0x52, 0x47, 0x01, 10, 0xF7]);
 // 6. backup and restore (firmware 0.1.6): the restore's frames byte for byte with tools/export_project.py, a dump
 // gathered back from its frames, the CRC's check value

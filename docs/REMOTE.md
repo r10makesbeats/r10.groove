@@ -52,7 +52,10 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   core 1 measured), C2 JOB (`groove c2`, the second core's job as % of a block), EST (`est a/b`, the estimate per core),
   XRUNS (with the growth since the last ask), CORES (`gave_up` when 1: docs/FLASHING.md § 3), VOICES, REDO, SHEDS.
   0.2.9's log adds `groove gov A B C trim T` (the governor's three ratios x 100: the first core's parallel part, the
-  job, its serial part; and the split's trim, per mille: docs/DESIGN.md § Render), printed with the rest.
+  job, its serial part; and the split's trim, per mille: docs/DESIGN.md § Render), printed with the rest. 0.2.13's
+  adds `groove valve debt D mute M` (the debt valve since boot: its highest debt, per mille of a block, and its
+  mutes) and `groove steal admit A fast F deep E` (voices stolen at admission and by the valve's two steps:
+  docs/DESIGN.md § CPU budget "0.2.13").
   **POLL** asks every 2 s and draws the last 3 minutes (the dotted line is 75 %, the smoke test's limit).
 - **TELEMETRY / BENCH / MIRROR pane** (0.1.4). **TELEMETRY** asks for 10 frames a second (renewed every 2 s): the
   readout above, and per track the engine, voices and peak; STATE, the governor's CORRECTION per core (measured /
@@ -229,8 +232,10 @@ Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers he
     live LOWLAT pm 1050.3 p50 1010 p90 1300 p99 1580 max 1620   (0.2.9: the project as it plays, 10 s: a block's whole first-core time)
     live LOWLAT late 850 of 1723 xr 800                     (.. blocks over a whole block, of the blocks timed; the platform's underruns meanwhile)
     live LOWLAT gov 126 105 197 shed 12 steal 3             (.. the governor's three ratios x 100 after it; voices it shed, voices stolen)
+    live LOWLAT valve debt 540 admit 12 fast 3 deep 0 mute 0    (0.2.13: the debt valve: its highest debt, voices stolen at admission, by FAST, by DEEP, its mutes)
     live LOWLAT c2 voices pm 570.2 max 1100.3               (.. a stage of the render's own profile: mean, worst block; 19 rows)
-    livex LOWLAT pm 1100.0 p50 1050 p90 1350 p99 1600 max 1650   (.. the same with nothing shed: the project as written; the same 22 rows)
+    livex LOWLAT pm 1100.0 p50 1050 p90 1350 p99 1600 max 1650   (.. the same with nothing shed: the project as written; the same 23 rows)
+    livex LOWLAT abort blk 37 debt 2045                     (0.2.13: as written it is over the machine: the valve muted at timed block 37 and the item ended there)
     live LOWLAT worst blk 812 pm 1362 on 5/3 off 2/1        (0.2.10: the worst block: its place in the run, its time, note-ons core 1/core 2, note-offs)
     live LOWLAT worst spans 3/2 voices 14>19 steal 1 shed 0 (.. the spans each core rendered in it, voices sounding before>after, stolen, shed in it)
     live LOWLAT worst begin 12 seq 9 split 14 disp 359      (.. that one block's stages, 6 rows: .. voices tracks wait / faders sends pins / master click tail1 / total c2hand c2tail / c2voices c2tracks c2total)
@@ -273,7 +278,15 @@ then stopped again. With the render-ahead trial (0.2.12, `audio_ahead`: docs/DES
 no longer drops out by itself: `late` then counts the blocks over one block's time (absorbed while the render
 catches up within two halves), and `xr` is the count of real dropouts. (A project that does not start, an empty one
 or one waiting for a clock: one row, `live LOWLAT none`.) `live` lets the governor shed as it does in play; `livex` sheds nothing (`mix_t.noshed`): the raw
-cost of the project as written. Each gives 22 rows: the spread of a block's whole first-core time, the render and the
+cost of the project as written. 0.2.13: both play with the debt valve as the device has it (docs/DESIGN.md § CPU
+budget "0.2.13"; `live`: all of it, and the admission; `livex`: its mute alone), and each has a valve row: the
+highest debt (per mille of a block the renders fell behind), the voices stolen at admission and by the valve's FAST
+and DEEP steps, its mutes. A `livex` the valve mutes ends at that block: its valve row reads `livex LOWLAT abort blk
+N debt D` (N: the timed blocks played; before the first timed block: that row alone), the other rows are the blocks
+up to there. That is the bench's answer to a project far over the machine (0.2.12 reset there: every block ran
+late, so the main loop and its watchdog feed got no time). Every other bench item runs with the valve off (their
+loads are the measurement) and the bench rests 8 blocks after 64 late ones in a row, so no item can hold the main
+loop off for long. Each gives 23 rows: the spread of a block's whole first-core time, the render and the
 conversion (what decides an underrun: `pm` the mean, `p50` / `p90` / `p99` from a histogram of 25 per mille bins, a
 straight line within a bin, `max` the worst block); `late` the blocks over 1000 of the blocks timed, and `xr` the
 platform's own underrun count over the item; `gov` the governor's three ratios x 100 after it (the first core's

@@ -299,6 +299,10 @@ void app_init(void)
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core.cpu_mode = grv_cpu_mode();   /* (the device's) */
+#if !defined(PLAT_HOST) && !defined(__EMSCRIPTEN__)
+    core.vlv.on = 1;                  /* the debt valve (core/core.h): on the FM-1's clock only (the computer's is
+                                       * not the render's time: a stall of the process would read as a late block) */
+#endif
     core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
     grv_bench.plat.out = grv_bench_out;   /* (the bench's live rows: the output stage and the underruns, as in play) */
     grv_bench.plat.xruns = plat_xruns;
@@ -359,6 +363,17 @@ void app_log(void (*line)(const char *t))
     log_put(t, &k, " ", (int32_t)(core.gov.ratio[GOV_C2] * 100.0f + 0.5f));
     log_put(t, &k, " ", (int32_t)(core.gov.ratio[GOV_SER] * 100.0f + 0.5f));
     log_put(t, &k, " trim ", core.bias);
+    line(t);
+    k = 0;                                   /* the debt valve and the admission since boot (0.2.13, core/core.h):
+                                              * the highest debt and the mutes; the voices each step stole (to
+                                              * 99999: the line's 48 bytes) */
+    log_put(t, &k, "groove valve debt ", core.vlv.debt_max);
+    log_put(t, &k, " mute ", (int32_t)(core.vlv.mutes > 99999u ? 99999u : core.vlv.mutes));
+    line(t);
+    k = 0;
+    log_put(t, &k, "groove steal admit ", (int32_t)(core.admits > 99999u ? 99999u : core.admits));
+    log_put(t, &k, " fast ", (int32_t)(core.vlv.fast > 99999u ? 99999u : core.vlv.fast));
+    log_put(t, &k, " deep ", (int32_t)(core.vlv.deep > 99999u ? 99999u : core.vlv.deep));
     line(t);
 }
 
@@ -1111,7 +1126,9 @@ void app_frame(void)
         ui.cpu2 = core.mix.cores == 2u ? (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)) : -1;
         ui.xruns = (int32_t)plat_xruns();
         ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
-        ui.hot = core.mix.over ? !ui.hot : 0;   /* over a core with nothing left to shed: it flashes */
+        /* over the line with nothing left to shed, or the governor stole voices or muted (0.2.13: the admission, the
+         * debt valve; mix_t.warn holds a quarter second so this look sees it): it flashes */
+        ui.hot = core.mix.over || core.mix.warn ? !ui.hot : 0;
         ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);   /* (steady: the edit-time warning, core.h) */
         grv_prof_take();
     }
@@ -1688,6 +1705,10 @@ int app_expect(const char *what, int *got)
         *got = grv_bench.live;
     else if (!strcmp(what, "path_pm"))       /* the last block's path at the governor's ratios, per mille */
         *got = core.mix.path_pm;
+    else if (!strcmp(what, "admits"))        /* voices the governor's admission stole (0.2.13) */
+        *got = (int)core.admits;
+    else if (!strcmp(what, "valve"))         /* the debt valve: armed 1, + 2 x its mutes (0 on the host: off) */
+        *got = (int)(core.vlv.on + 2u * core.vlv.mutes);
     else
         return 0;
     return 1;

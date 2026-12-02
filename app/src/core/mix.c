@@ -151,7 +151,7 @@ void mix_init(core_t *c)
     if (m->buf)                       /* (a load: nothing stashed sounds on) */
         for (i = 0; i < GROOVE_BLOCK; i++)
             m->buf->st.l[i] = m->buf->st.r[i] = 0.0f;
-    m->overload = m->over = m->over_hold = 0;
+    m->overload = m->over = m->over_hold = m->warn = 0;
     m->fx_pm = m->total_pm = m->path_pm = 0;
     m->quiet = m->no_master = m->noshed = 0;
     mix_meter_reset(m);
@@ -162,6 +162,22 @@ void mix_sends_rest(mix_t *m)
     m->snd.pend = m->snd.sends = 0;
     m->snd.wet = 0;
     m->idle[0] = m->idle[1] = MIX_SEND_IDLE;
+}
+
+void mix_hold(core_t *c)
+{
+    mix_t *m = &c->mix;
+    m->tl.state = MIX_ST_EMPTY;
+    m->tl.npev = 0;
+    m->tl.mk.note = -1;
+    m->tl.mk.nhit[0] = m->tl.mk.nhit[1] = 0;
+    m->mk.note = -1;
+    m->mk.nhit[0] = m->mk.nhit[1] = 0;
+    m->npev = 0;
+    m->tail_c2 = 0;
+    m->snd.ran = 0;
+    mix_sends_rest(m);
+    m->warn = MIX_WARN_BLOCKS;
 }
 
 void mix_meter_reset(mix_t *m)
@@ -218,7 +234,7 @@ void mix_begin(core_t *c, uint32_t n)
     mix_t *m = &c->mix;
     const project_t *P = c->prj;
     vpool_bus_t *b = &m->bus;
-    uint32_t t;
+    uint32_t t, duck = 0;
     if (!m->buf)
         return;
     b->n = n;
@@ -241,7 +257,9 @@ void mix_begin(core_t *c, uint32_t n)
             fxi_control(&m->ins[t][0], tget, &x, PID_INS1);
             fxi_control(&m->ins[t][1], tget, &x, PID_INS2);
         }
+        duck |= (uint32_t)(m->ins[t][0].type == FX_DUCK) << (2u * t) | (uint32_t)(m->ins[t][1].type == FX_DUCK) << (2u * t + 1u);
     }
+    m->ducks = duck;                  /* (the tracks' DUCK slots this block: mix_note's) */
     {   /* the send buses this block's voices and faders write (mix.h: LOW LAT's sets change roles a block) */
         mix_snd_t *q = &m->snd;
         float **ss;
@@ -383,19 +401,18 @@ uint32_t mix_duck_link(const core_t *c, uint32_t t)
 void mix_note(core_t *c, uint32_t track, uint32_t lane, uint32_t at, uint32_t note)
 {
     mix_t *m = &c->mix;
-    uint32_t t;
+    uint32_t t, k;
     if (lane < GROOVE_TRACKS && track < GROOVE_TRACKS) {   /* RING KEY: the track's notes (a kit lane's is its
                                                              * sound); the master's from any track */
         fxi_note(&m->ins[track][0], note);
         fxi_note(&m->ins[track][1], note);
         m->mk.note = (int16_t)(note & 127u);   /* (the master's: its tail's, on the tail's core) */
     }
-    for (t = 0; t < GROOVE_TRACKS; t++) {
-        if (m->ins[t][0].type == FX_DUCK)
-            duck_hit(&m->ins[t][0], track, lane, at);
-        if (m->ins[t][1].type == FX_DUCK)
-            duck_hit(&m->ins[t][1], track, lane, at);
-    }
+    /* (0.2.13: the DUCK slots from the block's begin, where every slot is visited anyway; each note-on walked the
+     * 24 slots for them before, most projects having one or none) */
+    for (t = m->ducks, k = 0; t; t >>= 1, k++)
+        if (t & 1u)
+            duck_hit(&m->ins[k >> 1][k & 1u], track, lane, at);
     for (t = 0; t < 2u; t++)          /* (fxi_duck_hit's 4 at most) */
         if (m->mst.ins[t].type == FX_DUCK && duck_match(&m->mst.ins[t], track, lane) && m->mk.nhit[t] < 4u)
             m->mk.hit[t][m->mk.nhit[t]++] = (uint16_t)(at > 0xFFFFu ? 0xFFFFu : at);
@@ -1396,7 +1413,8 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
          * tail that follows it, so core 2 at 640 with 355 of tail behind it read fine */
         uint32_t q0 = gov_scale(&c->gov, GOV_C1, pre);
         uint32_t q1 = gov_scale(&c->gov, GOV_C1, MIX_BASE_PM) + gov_scale(&c->gov, GOV_C2, p1);
-        uint32_t qs = gov_scale(&c->gov, GOV_SER, ser);
+        uint32_t qs = gov_scale(&c->gov, GOV_SER, ser) + (c->non_avg >> 4);   /* (0.2.13: and the note-ons' own cost a
+                                                                              * block, averaged: core.h non_avg) */
         int hot0 = q0 + qs > MIX_CORE_PM, hot1 = q1 + qs > MIX_CORE_PM, s0 = 0, s1 = 0;
         if (m->over_hold) {           /* measured over: shed on the longer leg */
             if (q1 > q0)
@@ -1426,7 +1444,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->path_pm = (uint16_t)(q0 > 65535u ? 65535u : q0);
         m->cores = 2;
     } else {
-        uint32_t q = gov_scale(&c->gov, GOV_C1, total);
+        uint32_t q = gov_scale(&c->gov, GOV_C1, total) + (c->non_avg >> 4);
         if ((q > MIX_CORE_PM || m->over_hold) && !m->noshed)
             m->over = (uint8_t)!vpool_shed(&c->vp);
         else
@@ -1440,5 +1458,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     }
     if (m->over_hold)
         m->over_hold--;
+    if (m->warn)
+        m->warn--;
     PROF_ADD(PF_TAIL, t0);
 }

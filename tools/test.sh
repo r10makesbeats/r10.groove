@@ -22,6 +22,11 @@ if [ "$what" = all ] || [ "$what" = unit ]; then
     if grep -n 'GROOVE_SR' app/src/engines/*.c | grep -v '^app/src/engines/engine.c:'; then
         echo "  FAIL GROOVE_SR in an engine (above): use engine_note_t.sr / dt"; FAIL=1
     fi
+    # the governor's lines follow fm1-base's render-ahead (groove.h GROOVE_AHEAD): the device's build is told by
+    # fm1-base; the host's tools and these tests take 1, which must be what app/fm1.toml builds the device with
+    if ! grep -q '^audio_ahead = true' app/fm1.toml; then
+        echo "  FAIL app/fm1.toml has no audio_ahead = true: groove.h's host default (GROOVE_AHEAD 1) is not the device's"; FAIL=1
+    fi
     # the modules the unit tests cover: every pure-C file in app/src but the UI (which needs the platform's gfx).
     # -Wdouble-promotion -Wfloat-conversion: the device has no double FPU (and links no soft-double), so the modules
     # stay float-only (test_theme.c alone turns them off for its own host-only double maths)

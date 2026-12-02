@@ -298,7 +298,7 @@ name says which):
 - `cpu-max.r10g`: all 12 tracks on internal engines (a 22-sound kit, BASS, SUB, KEYS, ORGAN, MALLETS, VA, FM2,
   WAVETABLE with unison, STRINGS, CHOIR, BRASS), 4-note chords held over each other, two inserts a track, both sends
   up, the master's slots, EQ, COMP and LIMITER busy, 44 kHz, 95 BPM: far over a core on purpose, to watch the
-  governor shed voices and the XR count.
+  governor steal and shed voices, the meter flash and the XR count.
 - `dense-beat.r10g`: a busy boom-bap / trap beat in C minor (90 BPM, swing 58): hat ratchets, ghost snares,
   conditions, a sub-bass line with PITCH locks, min9 keys with arp steps, a pad, a filtered lead, bells, eight step-FX
   punch-ins, 4 patterns of 32 and 64 steps with 180-300 locks each. A listening test too.
@@ -380,6 +380,9 @@ track's engine. A change reaches the next notes; hold a step and turn RATE to lo
 ## The header and messages
 
 The % at the right is the measured load of the busier core. It turns orange once the audio has run out of time since
-power-on, and flashes while the machine is over its budget with nothing left to cut. Messages appear for a moment in
+power-on, and flashes while the machine is over its budget with nothing left to cut. Since 0.2.13 it also flashes
+for a moment whenever the machine made room: a new note always sounds, and when it would not fit, the oldest notes
+go first (released ones, then the oldest held, with a short fade). A project far over the machine is muted for a
+quarter second at a time (longer if it keeps happening) while the meter flashes: take an FX or a track out. Messages appear for a moment in
 a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
 the last start failed, so the factory project plays and your saved one is untouched (docs/FLASHING.md).

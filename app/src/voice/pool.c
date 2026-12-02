@@ -114,6 +114,27 @@ uint32_t vpool_voice_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
 {
     return rate_pm(full_pm(s, t, lane, engine), engine, vpool_rate(s, t, lane, 0));
 }
+
+/* full_pm for this block's notes on the lane: once a block and lane (0.2.13: the split asked it for every note-on
+ * and the note-on again, up to ten value reads each: a four-note chord's eight are one). The lane's locks are the
+ * block's (the sequencer ran before the first note), so the figure holds for it */
+static uint32_t lane_full(vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
+{
+    vc_lane_t *L = &p->lc[lane % GROOVE_LANES];
+    uint32_t c;
+    if (p->blk && L->fblk == p->blk && L->feng == engine)
+        return L->fpm;
+    c = full_pm(p->seq, t, lane, engine);
+    L->fpm = (uint16_t)(c > 65535u ? 65535u : c);
+    L->feng = (uint8_t)engine;
+    L->fblk = p->blk;
+    return c;
+}
+
+uint32_t vpool_note_pm(vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
+{
+    return rate_pm(lane_full(p, t, lane, engine), engine, vpool_rate(p->seq, t, lane, 0));
+}
 #define VPOOL_FILTER_PM CT_VPOOL_FILTER_PM
 vpool_prof_t *vpool_prof;             /* (the bench's stage profile: pool.h) */
 #define TAIL_K 0.9955f
@@ -200,6 +221,7 @@ static const vc_lane_t *lane_values(vpool_t *p, uint32_t tick, uint32_t t, uint3
         same &= w[i] == L->raw[i];
     }
     L->stamp = tick;
+    L->lk = (uint8_t)(lane < GROOVE_LANES && p->seq->nact[lane] != 0u);
     if (same)
         return L;
     for (i = 0; i < n; i++)
@@ -355,7 +377,7 @@ static uint32_t eng_gen(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane, ui
 
 /* the voice's control for the next frames (a tick, or what is left of it): envelopes, targets, ramps.
  * first: a new voice (start at the targets, but the amp, which ramps up from 0) */
-static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, int first)
+static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, const engine_note_t *first)
 {
     const vc_lane_t *L = lane_values(p, tick, v->track, v->lane);
     engine_control_fn ctl = engine_control(v->engine);
@@ -412,7 +434,9 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, i
     }
     if (ctl) {
         uint32_t gen = eng_gen(p, tick, v->track, v->lane, v->engine);
-        if (!gen || gen != v->cgen) {   /* (the same values as when it last ran: the same targets) */
+        if (first) {                  /* (a note-on: the note it just built, 0.2.13) */
+            ctl(v->st, first);
+        } else if (!gen || gen != v->cgen) {   /* (the same values as when it last ran: the same targets) */
             engine_note_t n;
             vc_ctx_t x;
             engine_note(v, &n, &x, p);
@@ -639,6 +663,17 @@ static uint32_t restrike_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint
     return best;
 }
 
+/* a note-on's lane values: this tick's were read before the note's trig set its locks, so they are read again; mapped
+ * again only where a value moved (lane_values: the curves cost a log and an exp each), and not at all when no lock
+ * was on the lane then and none is now: the same values (0.2.13: the stamp was zeroed, so every note-on mapped the
+ * lane from scratch, each note of a chord again) */
+GRV_INLINE void lane_again(vpool_t *p, uint32_t tick, uint32_t lane)
+{
+    vc_lane_t *L = &p->lc[lane % GROOVE_LANES];
+    if (L->stamp == tick && (L->lk || (lane < GROOVE_LANES && p->seq->nact[lane])))
+        L->stamp = tick ^ 0x80000000u;   /* (not this tick's, and not 0 but once in 2^31 ticks: a full map then) */
+}
+
 /* RETRIG and ONE SHOT LFOs restart on a note of the track */
 static void lfo_retrig(vpool_t *p, uint32_t t)
 {
@@ -679,7 +714,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
             env_start(&v->aenv);
             env_start(&v->fenv);
             lfo_retrig(p, t);
-            p->lc[lane % GROOVE_LANES].stamp = 0;
+            lane_again(p, G->tick, lane);
         }
         engine_note(v, &en, &x, p);
         en.legato = (uint8_t)how;
@@ -757,14 +792,14 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->grit = (uint8_t)g;
     }
     {
-        uint32_t c = rate_pm(full_pm(p->seq, t, lane, engine), engine, v->rsh);
+        uint32_t c = rate_pm(lane_full(p, t, lane, engine), engine, v->rsh);
         v->cpm = (uint8_t)(c > 255u ? 255u : c);
     }
     v->age = ++G->vage;
     PROF_ADD(PF_NO_COST, pt);
     pt = PROF_T();
     lfo_retrig(p, t);
-    p->lc[lane % GROOVE_LANES].stamp = 0;   /* the trig's locks: read again */
+    lane_again(p, G->tick, lane);     /* the trig's locks: read again */
     PROF_ADD(PF_NO_LFO, pt);
     pt = PROF_T();
     env_start(&v->aenv);
@@ -780,7 +815,8 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         PROF_ADD(PF_NO_LANE, pt);
     }
     pt = PROF_T();
-    control(p, G->tick, v, GROOVE_CTL - G->pos, 1);
+    en.legato = ENGINE_LEGATO_NONE;   /* (the control hook's note: as a tick builds it) */
+    control(p, G->tick, v, GROOVE_CTL - G->pos, &en);
     PROF_ADD(PF_NO_CTL, pt);
 }
 
@@ -1624,6 +1660,74 @@ static int shed_mask(vpool_t *p, uint32_t mask)
 
 int vpool_shed(vpool_t *p) { return shed_mask(p, VPOOL_ALL); }
 int vpool_shed_grp(vpool_t *p, uint32_t g) { return shed_mask(p, p->g[g & 1u].mask); }
+
+uint32_t vpool_cut(vpool_t *p, uint32_t mask, int held)
+{
+    uint32_t i, best = GROOVE_VOICES, br = 4u, c;
+    vc_voice_t *v;
+    for (i = 0; i < GROOVE_VOICES; i++) {   /* rank: released melodic, released kit, held melodic, held kit */
+        const vc_voice_t *w = &p->v[i];
+        uint32_t r;
+        if (!(mask >> i & 1u) || !w->on || (w->gate && !held))
+            continue;
+        r = (w->gate ? 2u : 0u) + (w->kit ? 1u : 0u);
+        if (r < br || (r == br && w->age < p->v[best].age)) {
+            best = i;
+            br = r;
+        }
+    }
+    if (best == GROOVE_VOICES)
+        return 0u;
+    v = &p->v[best];
+    c = v->cpm + (v->fbyp ? 0u : rate_pm(VPOOL_FILTER_PM, v->engine, v->rsh));
+    v->tl += v->ol;                   /* (as a note-on's steal: the last frame out decays under TAIL_K, render_tail) */
+    v->tr += v->orr;
+    v->on = 0;
+    p->cuts++;
+    return c + 1u;
+}
+
+uint32_t vpool_tracks_mask(const vpool_t *p, uint32_t tracks)
+{
+    uint32_t i, m = 0;
+    for (i = 0; i < GROOVE_VOICES; i++)
+        if (p->v[i].on && (tracks >> GROOVE_TRK(p->v[i].track) & 1u))
+            m |= 1u << i;
+    return m;
+}
+
+int vpool_note_adds(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_t engine, uint32_t more)
+{
+    uint32_t i, n = more, how = 0;
+    t = GROOVE_TRK(t);
+    if (lane >= GROOVE_TRACKS) {      /* a drum struck again: its ringing hit is choked */
+        for (i = 0; i < GROOVE_VOICES; i++)
+            if (p->v[i].on && p->v[i].kit && !p->v[i].choke && p->v[i].track == t && p->v[i].lane == lane)
+                return 0;
+        return 1;
+    }
+    if (engine < ENG_COUNT && legato_voice(p, VPOOL_ALL, t, lane, engine, &how) < GROOVE_VOICES)
+        return 0;
+    if (restrike_voice(p, VPOOL_ALL, t, lane, note) < GROOVE_VOICES)
+        return 0;
+    for (i = 0; i < GROOVE_VOICES; i++)
+        n += p->v[i].on && p->v[i].track == t;
+    return n < cap_of(p, t, lane, engine);
+}
+
+void vpool_mute(vpool_t *p)
+{
+    uint32_t i;
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        p->v[i].on = 0;
+        p->v[i].tl = p->v[i].tr = 0.0f;
+    }
+    for (i = 0; i < GROOVE_TRACKS; i++)   /* (nothing sounds: the estimates the next split reads) */
+        p->trk_pm[i] = 0;
+    p->g[0].pm = p->g[1].pm = 0;
+    p->g[0].active = p->g[1].active = 0;
+    totals(p);
+}
 
 uint32_t vpool_voices(const vpool_t *p) { return p->active; }
 uint32_t vpool_cpu_pm(const vpool_t *p) { return p->cpu_pm; }

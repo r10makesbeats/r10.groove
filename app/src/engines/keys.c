@@ -113,6 +113,7 @@ const param_def_t KEYS_PARAMS[KEYS_NPARAMS] = {
  * like the instrument's own tremolo). Written by the render only (every KEYS track renders in one group: the split
  * keeps them on one core); a torn read would be one stale float */
 static float grv_keys_tph;
+static float grv_keys_peak[KEYS_MODELS];   /* each model's loudest harmonic sum (harm_peak; 0: not worked out yet) */
 
 void keys_register(void)
 {
@@ -291,8 +292,13 @@ static void keys_on(void *vv, const engine_note_t *n)
          * them there), kept under the ceiling; the same at every velocity (the chain's velocity sets the loudness).
          * The partials count at 0.7 of their sum: they start from 0 at unrelated frequencies and decay, so their
          * peaks never line up (the unit test's loudest voice anywhere checks it) */
-        harm_w(M, 1.0f, 1.0f, 0.0f, 0.0f, 18000.0f, 1.0f / 4000.0f, w);
-        sum = harm_peak(w, M->nh) + 0.7f * sum * part_w(M, 1.0f, 1.0f);
+        if (grv_keys_peak[model] <= 0.0f) {   /* (the model's own figure: worked out at its first note, 0.2.13;
+                                               * every note-on ran its 96 phases x 8 harmonics before: half of a
+                                               * warm note-on's 23 per mille) */
+            harm_w(M, 1.0f, 1.0f, 0.0f, 0.0f, 18000.0f, 1.0f / 4000.0f, w);
+            grv_keys_peak[model] = harm_peak(w, M->nh);
+        }
+        sum = grv_keys_peak[model] + 0.7f * sum * part_w(M, 1.0f, 1.0f);
         if (v->lvl * sum > KEYS_PEAK)
             v->lvl = KEYS_PEAK / sum;
     }

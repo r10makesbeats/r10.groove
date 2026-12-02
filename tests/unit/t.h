@@ -54,5 +54,6 @@ void test_mutes(void);
 void test_live(void);
 void test_remote(void);
 void test_bench(void);
+void test_valve(void);
 void test_tracks12(void);
 void test_loadtests(void);

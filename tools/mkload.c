@@ -157,7 +157,7 @@ static int check(const char *file, uint32_t loops)
     uint8_t *blob = read_file(file, &blen);
     uint32_t i, np = 0, bad = 0, all;
     double worst_peak = 0.0, worst_avg[2] = {0, 0};
-    uint32_t worst_max[2] = {0, 0}, sheds = 0, over = 0, worst_pat = 0, worst_v = 0;
+    uint32_t worst_max[2] = {0, 0}, sheds = 0, cuts = 0, over = 0, worst_pat = 0, worst_v = 0;
     int r = projfile_read(&prj, blob, (uint32_t)blen);
     if (r)
         die(r == -3 ? "out of range (the FM-1 would load the factory project): " : "not this build's project: ", file);
@@ -190,7 +190,8 @@ static int check(const char *file, uint32_t loops)
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml, mv = 0, pmx = 0;
         const uint8_t *b = project_bank_get(&prj, i, &len);
-        double sum[2] = {0, 0}, peak = 0.0, spp, tail = 0.0, psum = 0.0, leg[3] = {0, 0, 0};
+        double sum[2] = {0, 0}, peak = 0.0, spp, tail = 0.0, psum = 0.0, leg[3] = {0, 0, 0}, stepmax = 0.0, pl = 0.0, pr = 0.0;
+        uint32_t chmax = 0;
         float l[GROOVE_BLOCK], rr[GROOVE_BLOCK];
         char nm[4];
         if (!len || pattern_unpack(&scratch, b, len))
@@ -215,7 +216,13 @@ static int check(const char *file, uint32_t loops)
                 double a = fabs((double)l[j]), bb = fabs((double)rr[j]);
                 peak = a > peak ? a : peak;
                 peak = bb > peak ? bb : peak;
+                /* (the largest step between two samples: a steal that clicked would show here) */
+                stepmax = fabs((double)l[j] - pl) > stepmax ? fabs((double)l[j] - pl) : stepmax;
+                stepmax = fabs((double)rr[j] - pr) > stepmax ? fabs((double)rr[j] - pr) : stepmax;
+                pl = (double)l[j], pr = (double)rr[j];
             }
+            if (core.adm_ch > chmax)  /* (the dearest block as the admission saw it: its note-ons' own cost in) */
+                chmax = core.adm_ch;
             for (c = 0; c < 2u; c++) {
                 sum[c] += core.mix.core_pm[c];
                 if (core.mix.core_pm[c] > mx[c])
@@ -237,13 +244,16 @@ static int check(const char *file, uint32_t loops)
         if (all <= 4u)
             printf("  %-3s %2u steps, %3u locks: peak %6.1f dBFS, core 1 %5.1f %% avg %5.1f %% max, core 2 %5.1f %% avg %5.1f %% "
                    "max (tail %4.1f %%: %s), %u shed, %u blocks over, %u voices at most\n"
-                   "      path %5.1f %% avg %5.1f %% max: legs %4.1f | %4.1f %%, then serial %4.1f %%\n",
+                   "      path %5.1f %% avg %5.1f %% max: legs %4.1f | %4.1f %%, then serial %4.1f %%\n"
+                   "      governor: %u stolen at admission, the dearest block with its note-ons %5.1f %%, largest "
+                   "sample step %.3f\n",
                    nm, ml, scratch.nlock, db(peak), sum[0] / blocks / 10.0, mx[0] / 10.0, sum[1] / blocks / 10.0, mx[1] / 10.0,
                    tail / blocks / 10.0, core.cpu_mode == CORE_CPU_POWER ? "on core 2" : "sends on core 2, master on 1",
                    core.vp.sheds - shed0, nover, mv,
                    psum / blocks / 10.0, pmx / 10.0, leg[0] / blocks / 10.0, leg[1] / blocks / 10.0,
-                   leg[2] / blocks / 10.0);
+                   leg[2] / blocks / 10.0, (unsigned)core.admits, chmax / 10.0, stepmax);
         sheds += core.vp.sheds - shed0;
+        cuts += core.admits;
         over += nover;
         if (peak > worst_peak)
             worst_peak = peak;
@@ -263,9 +273,9 @@ static int check(const char *file, uint32_t loops)
         char nm[4];
         project_pattern_name(worst_pat, nm);
         printf("  all %u pattern%s: peak %.1f dBFS%s, worst avg core 1 %.1f %% (%s) core 2 %.1f %%, worst block "
-               "%.1f / %.1f %%, %u voices shed, %u blocks over, %u / %u voices at most\n",
+               "%.1f / %.1f %%, %u voices shed, %u stolen at admission, %u blocks over, %u / %u voices at most\n",
                np, np == 1 ? "" : "s", db(worst_peak), worst_peak > 1.0 ? " (CLIPS)" : "", worst_avg[0] / 10.0, nm,
-               worst_avg[1] / 10.0, worst_max[0] / 10.0, worst_max[1] / 10.0, sheds, over, worst_v, GROOVE_VOICES);
+               worst_avg[1] / 10.0, worst_max[0] / 10.0, worst_max[1] / 10.0, sheds, cuts, over, worst_v, GROOVE_VOICES);
     }
     free(blob);
     return bad ? 1 : 0;

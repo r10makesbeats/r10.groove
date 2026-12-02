@@ -1,9 +1,17 @@
-# Flashing r10.groove 0.2.12 (macOS)
+# Flashing r10.groove 0.2.13 (macOS)
 
-The package is `dist/r10.groove-0.2.12.fwsc` (772,455 bytes; SHA-256
-`98d1e1f4f19a8417779fe900f4763450780f2a78ea852a40c6212e35fcdb8bc1`). Build it again with
-`./build.sh --release 0.2.12` and copy `app/build/r10.groove-0.2.12.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000212` after the install.
+The package is `dist/r10.groove-0.2.13.fwsc` (772,455 bytes; SHA-256
+`18ebba5dd3e04f2375c31b1f01e4a7625b808eb6ee253a5c9b25fbe2136cac41`). Build it again with
+`./build.sh --release 0.2.13` and copy `app/build/r10.groove-0.2.13.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000213` after the install.
+
+0.2.13 is round D of the CPU program (docs/CPU-STATUS.md): the governor now guarantees the block. Before a block
+with new notes it steals the oldest voices (released notes first, then the oldest held, with a short fade) so the
+new notes fit: they always sound, and the CPU meter flashes. And it measures every block on the clock: when the
+renders fall behind anyway it steals more, and in the last resort mutes for a quarter second (longer if it comes
+again), so the screen, the keys and USB always get their time. 0.2.12 could freeze and restart with a project far
+over the machine (the CPU MAX load test); 0.2.13 cannot. Note-ons are cheaper (KEYS most). Projects, kits and
+settings carry over.
 
 0.2.12 is round C of the CPU program (docs/CPU-STATUS.md): in LOW LAT the DELAY and REVERB are worked out one block
 behind on the second core and corrected for it (echoes land where they did; the reverb's PRE delay is shortened to

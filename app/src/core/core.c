@@ -115,9 +115,11 @@ void core_reload(core_t *c)
     mix_bufs_t *bufs = c->bufs;
     gov_t gov = c->gov;               /* (the chip is the same after a load: its correction stays) */
     uint8_t mode = c->cpu_mode;       /* (the device's setting, not the project's) */
+    uint8_t valve = c->vlv.on;        /* (the app's: armed on the device) */
     core_init(c, prj, a, b, undo, clip, &hk);
     c->gov = gov;
     c->cpu_mode = mode;
+    c->vlv.on = valve;
     core_attach(c, fxmem, fxbytes, bufs);
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
@@ -878,23 +880,126 @@ static void split_units(core_t *c, const uint8_t link[GROOVE_TRACKS])
     u->ok = 1;
 }
 
+/* this block's note-ons, by unit (unit NULL: all in [0]): each one's steady cost when it takes a voice more
+ * (vpool_note_adds: a note that takes over a sounding voice moves nothing) into add[], and its own cost into non[]
+ * (0.2.13, cost_tables.h CT_NOTEON_*: the device's noteon rows read 25-65 per mille for the first note of an engine
+ * in a block, its code out of the cache, and 8-23 for the next ones; a chord block's 9 + 7 notes cost 316 that no
+ * estimate held). Returns the tracks struck */
+static const uint8_t NOTEON_COLD_PM[ENG_COUNT] = CT_NOTEON_COLD_PM;
+static const uint8_t NOTEON_WARM_PM[ENG_COUNT] = CT_NOTEON_WARM_PM;
+static uint32_t notes_cost(core_t *c, const uint8_t *unit, uint32_t *add, uint32_t *non)
+{
+    const project_t *P = c->prj;
+    uint32_t i, hit = 0, seen = 0, room = GROOVE_VOICES + 1u;
+    uint8_t more[GROOVE_TRACKS] = {0};   /* each track's notes of this block that took a voice more so far */
+    for (i = 0; i < c->blk_ev; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        uint32_t t = GROOVE_TRK(e->track), eng = P->trk[t].engine, u = unit ? unit[t] : 0u, k;
+        if (e->type != EV_NOTE_ON || !voice_event(c, e))
+            continue;
+        if (room > GROOVE_VOICES) {   /* (the first note: the pool's free voices; a note past them takes one over) */
+            room = GROOVE_VOICES;
+            for (k = 0; k < GROOVE_VOICES; k++)
+                room -= c->vp.v[k].on;
+        }
+        if (room && vpool_note_adds(&c->vp, t, e->lane, e->note, eng, more[t])) {
+            add[u] += vpool_note_pm(&c->vp, t, e->lane, eng);
+            more[t]++;
+            room--;
+        }
+        if (eng < ENG_COUNT) {
+            non[u] += seen >> eng & 1u ? NOTEON_WARM_PM[eng] : NOTEON_COLD_PM[eng];
+            seen |= 1u << eng;
+        }
+        hit |= 1u << t;
+    }
+    return hit;
+}
+
+GRV_INLINE uint16_t sat16(uint32_t v) { return (uint16_t)(v > 65535u ? 65535u : v); }
+
+/* The admission (0.2.13; docs/DESIGN.md § CPU budget): before a block renders, its path as the estimate has it with
+ * the block's new notes in it, against the governor's two lines (mix.h): the steady path (the new voices in, the
+ * note-ons' own cost at its running average) to MIX_CORE_PM, and this one block with its note-ons' own cost to
+ * MIX_CHORD_PM. Over either, voices are stolen until it fits (vpool_cut: released ones first, then the oldest held;
+ * off at once under a note-on steal's fade), from the leg that is over: the new notes always sound (r10's rule),
+ * and the meter flashes (mix_t.warn). It acts (act) on a block with notes, or when the governor found the path over
+ * with no released voice left to shed (mix_t.over: held notes alone are over the line); a path that drifts over
+ * with released voices sounding is the shed's, one a block (mix_end). Nothing when the bench plays the project as
+ * written (mix_t.noshed), and never in the export (its ratios are 0: every figure here is).
+ * leg: each leg's estimate at its ratio, this block's note-ons' own cost (nn) in it (one core: leg[1] 0); hs: what
+ * runs before and after the legs; trk: each leg's tracks */
+static void admit(core_t *c, uint32_t leg[2], const uint32_t nn[2], const uint32_t trk[2], uint32_t hs, int act)
+{
+    mix_t *m = &c->mix;
+    uint32_t k, avg = c->non_avg >> 4, cut = 0, mask[2] = {0, 0}, st = 0, ch = 0;
+    int have = 0;
+    for (k = 0;; k++) {
+        uint32_t s0 = leg[0] - nn[0], s1 = leg[1] - nn[1], g, e, x;
+        st = hs + (s0 > s1 ? s0 : s1);
+        ch = hs + (leg[0] > leg[1] ? leg[0] : leg[1]);
+        if ((st + avg <= MIX_CORE_PM && ch <= MIX_CHORD_PM) || !act || m->noshed || k >= GROOVE_VOICES)
+            break;
+        if (!have) {
+            mask[0] = vpool_tracks_mask(&c->vp, trk[0]);
+            mask[1] = vpool_tracks_mask(&c->vp, trk[1]);
+            have = 1;
+        }
+        g = st + avg > MIX_CORE_PM ? s1 > s0 : leg[1] > leg[0];
+        e = vpool_cut(&c->vp, mask[g], 1);
+        if (!e)                       /* (the long leg has none left: its fixed work is over the line; the meter
+                                       * flashes: mix_end's over) */
+            break;
+        x = gov_scale(&c->gov, g ? GOV_C2 : GOV_C1, e - 1u);
+        leg[g] -= x < leg[g] - nn[g] ? x : leg[g] - nn[g];
+        cut++;
+    }
+    c->adm_st = sat16(st);
+    c->adm_ch = sat16(ch);
+    {   /* the note-ons' own cost on the path, a block, averaged (x 16; a 64th of the way a block) */
+        int32_t d = (int32_t)((ch - st) * 16u) - (int32_t)c->non_avg;
+        c->non_avg = (uint16_t)((int32_t)c->non_avg + d / 64);
+    }
+    if (cut) {
+        c->admits += cut;
+        m->warn = MIX_WARN_BLOCKS;
+    }
+}
+
+/* one core this block: the whole estimate (the last block's, the new voices in) is the path */
+static void admit_one(core_t *c)
+{
+    uint32_t add = 0, non = 0, leg[2], nn[2], trk[2], hit = notes_cost(c, 0, &add, &non);
+    nn[0] = gov_scale(&c->gov, GOV_C1, non);
+    nn[1] = 0;
+    leg[0] = gov_scale(&c->gov, GOV_C1, c->mix.total_pm + add) + nn[0];
+    leg[1] = 0;
+    trk[0] = (1u << GROOVE_TRACKS) - 1u;
+    trk[1] = 0;
+    c->non_pm[0] = sat16(non);
+    c->non_pm[1] = 0;
+    admit(c, leg, nn, trk, 0, hit || c->mix.over);
+}
+
 /* this block's split: units of tracks that share an engine's state (vpool_units), weighed by their voices' estimate
- * and this block's new notes, dealt greedily, dearest first, to the lighter leg of what runs side by side (0.2.9):
+ * and this block's new notes (their voices, and since 0.2.13 the note-ons' own cost), dealt greedily, dearest first,
+ * to the lighter leg of what runs side by side (0.2.9):
  * from the job's hand-over on, the first core's group (its voices and tracks) against the second core's job (its
  * group's; POWER: the stashed tail too). Neither leg has a head start in the estimate: the machine's fixed work (the
  * block's begin, the sequencer, this split) comes before both, and what the first core runs alone after the join
  * (the faders; LOW LAT: the sends and the master) follows whichever ends last. Until 0.2.8 the first core started
  * with that serial work and the cores' whole blocks were balanced: with the tail a third of a block, it then idled
  * 155 per mille of every block waiting for a job a quarter longer than its own part (docs/CPU-STATUS.md). The legs'
- * estimated difference is kept (split_d) for the timing's trim (core_render). 0: one core this block */
-static int core_split(core_t *c)
+ * estimated difference is kept (split_d) for the timing's trim (core_render). Then the admission on the legs as
+ * dealt (*admitted 1: it ran here). 0: one core this block */
+static int split_two(core_t *c, int *admitted)
 {
     vpool_t *vp = &c->vp;
     const project_t *P = c->prj;
     const uint8_t *unit = c->units.unit, *cls = c->units.cls;
     uint8_t grp[GROOVE_TRACKS], ug[GROOVE_TRACKS], link[GROOVE_TRACKS];
     uint32_t done = 0, hit, g1 = 0;
-    uint32_t cost[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
+    uint32_t cost[GROOVE_TRACKS], non[GROOVE_TRACKS], need[VPOOL_GROUPS] = {0, 0}, load[VPOOL_GROUPS], t, i, kitg = 0;
     if (!c->bufs || !c->hk.cpu2_on || !c->hk.cpu2_run || !c->hk.cpu2_wait || !c->hk.cpu2_on())
         return 0;
     if (c->pmode == CORE_CPU_LOWLAT && c->mix.tl.state != MIX_ST_EMPTY)
@@ -903,16 +1008,8 @@ static int core_split(core_t *c)
     split_links(c, link);             /* (a FOLLOW DUCK reads its source's buffer: one core) */
     split_units(c, link);
     for (t = 0; t < GROOVE_TRACKS; t++)
-        cost[t] = 0;
-    hit = 0;
-    for (i = 0; i < c->blk_ev; i++) {
-        const seq_ev_t *e = &c->ev[i];
-        uint32_t eng = P->trk[GROOVE_TRK(e->track)].engine;
-        if (e->type == EV_NOTE_ON && voice_event(c, e)) {
-            cost[unit[GROOVE_TRK(e->track)]] += vpool_voice_pm(&c->seq, GROOVE_TRK(e->track), e->lane, eng);
-            hit |= 1u << GROOVE_TRK(e->track);
-        }
-    }
+        cost[t] = non[t] = 0;
+    hit = notes_cost(c, unit, cost, non);
     for (t = 0; t < GROOVE_TRACKS; t++) {   /* each track's voices, post hook and inserts (the last block's; a
                                              * track that ran none and has a note now: its slots' types' figures) */
         uint32_t fx = c->mix.trk_fx[t];
@@ -935,17 +1032,41 @@ static int core_split(core_t *c)
     for (;;) {                        /* the dearest unit left to the lighter leg */
         uint32_t best = GROOVE_TRACKS, g;
         for (t = 0; t < GROOVE_TRACKS; t++)
-            if (unit[t] == t && !(done >> t & 1u) && (best == GROOVE_TRACKS || cost[t] > cost[best]))
+            if (unit[t] == t && !(done >> t & 1u) && (best == GROOVE_TRACKS || cost[t] + non[t] > cost[best] + non[best]))
                 best = t;
         if (best == GROOVE_TRACKS)
             break;
         g = load[1] < load[0];
         ug[best] = (uint8_t)g;
-        load[g] += gov_scale(&c->gov, g ? GOV_C2 : GOV_C1, cost[best]);
+        load[g] += gov_scale(&c->gov, g ? GOV_C2 : GOV_C1, cost[best] + non[best]);
         done |= 1u << best;
     }
     if (load[1] <= (c->bias < 0 ? (uint32_t)-c->bias : 0u))   /* nothing to hand over */
         return 0;
+    {   /* the admission (above), on the legs without the trim */
+        uint32_t b[2], leg[2], nn[2] = {0, 0}, raw[2] = {0, 0}, trk[2] = {0, 0};
+        b[0] = c->bias > 0 ? (uint32_t)c->bias : 0u;
+        b[1] = c->bias < 0 ? (uint32_t)-c->bias : 0u;
+        for (t = 0; t < GROOVE_TRACKS; t++) {
+            uint32_t g = ug[unit[t]];
+            trk[g] |= 1u << t;
+            if (unit[t] == t) {
+                nn[g] += gov_scale(&c->gov, g ? GOV_C2 : GOV_C1, non[t]);
+                raw[g] += non[t];
+            }
+        }
+        for (i = 0; i < 2u; i++) {
+            leg[i] = load[i] - b[i];
+            if (nn[i] > leg[i])       /* (each unit's sum was rounded once, its notes' part again) */
+                nn[i] = leg[i];
+            c->non_pm[i] = sat16(raw[i]);
+        }
+        admit(c, leg, nn, trk, gov_scale(&c->gov, GOV_C1, MIX_BASE_PM) + gov_scale(&c->gov, GOV_SER, c->mix.ser_pm),
+              hit || c->mix.over);
+        load[0] = leg[0] + b[0];
+        load[1] = leg[1] + b[1];
+        *admitted = 1;
+    }
     for (t = 0; t < GROOVE_TRACKS; t++) {
         grp[t] = ug[unit[t]];
         if (cls[t] & VPOOL_CLASS_KIT)
@@ -966,6 +1087,18 @@ static int core_split(core_t *c)
     /* group 1's flags of its own; the kit sounds' own sends write the buses: only the group with the kits has them */
     mix_split_buses(c, kitg);
     return 1;
+}
+
+static int core_split(core_t *c)
+{
+    int admitted = 0, two = split_two(c, &admitted);
+    if (!admitted)
+        admit_one(c);
+    if (!two && admitted) {           /* (dealt, then one core after all: its note-ons are the first core's) */
+        c->non_pm[0] = sat16((uint32_t)c->non_pm[0] + c->non_pm[1]);
+        c->non_pm[1] = 0;
+    }
+    return two;
 }
 
 /* the edit-time CPU warning (core.h): a track's fixed FX at its types' figures (a CHORUS widens what follows; a post
@@ -1071,6 +1204,102 @@ static void core_merge(core_t *c)     /* after both groups: one bus again, for t
 /* docs/DESIGN.md § Render: the requests and the sequencer (seq_block), the voices into their tracks' buffers
  * chunked at the events (split across the two cores when the second one runs), then the mix (core/mix.h): inserts,
  * faders, sends, the master chain */
+/* ------------------------------------------------------- the debt valve --- */
+/* core.h core_valve_t. A muted block: the sequencer keeps its time and MIDI goes out (the clock, the MIDI tracks'
+ * notes); no voice starts, nothing of the pool or the mix runs (their state rests: mix_hold), the output is the
+ * silence core_render cleared */
+static void mute_block(core_t *c, uint32_t n)
+{
+    uint32_t got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE), i;
+    c->blk_n = n;
+    for (i = 0; i < got; i++) {
+        const seq_ev_t *e = &c->ev[i];
+        if (!voice_event(c, e) && e->type != EV_STEP && e->type != EV_CLICK)
+            dispatch(c, e);
+    }
+    c->blk_ev = 0;                    /* (no voice event took place) */
+    c->split = 0;
+    c->job_ticks = c->wait_ticks = 0;
+    c->non_pm[0] = c->non_pm[1] = 0;
+    c->mix.warn = MIX_WARN_BLOCKS;    /* (the meter flashes through it) */
+    c->acc.mute++;
+    if (!--c->vlv.hold) {
+        c->vlv.fadein = 1;
+        c->vlv.calm = 0;
+    }
+}
+
+/* after a block: its time on the clock into the debt, then the step the debt asks for (core.h) */
+static void valve(core_t *c, float *l, float *r, uint32_t n, uint32_t ticks)
+{
+    core_valve_t *v = &c->vlv;
+    mix_t *m = &c->mix;
+    uint32_t pm = ticks / CORE_TICKS_PM, debt = v->debt + pm, st = pm, want, lim, raw, got = 0, k, i;
+    int deep;
+    debt = debt > CORE_BLOCK_PM ? debt - CORE_BLOCK_PM : 0u;
+    v->debt = (uint16_t)(debt > CORE_DEBT_MAX ? CORE_DEBT_MAX : debt);
+    v->run = (uint16_t)(!debt ? 0u : v->run < 65535u ? v->run + 1u : v->run);
+    if (v->calm < 65535u)
+        v->calm++;
+    if (v->debt > v->debt_max)
+        v->debt_max = v->debt;
+    if (!debt)
+        return;
+    if (debt >= CORE_DEBT_MUTE || v->run >= CORE_RUN_MUTE) {   /* the last resort: silence, and time for the rest */
+        float kf = 1.0f / (float)(n ? n : 1u);
+        uint32_t len = v->next && v->calm < CORE_MUTE_CALM ? 2u * v->next : CORE_MUTE_BLOCKS;
+        for (i = 0; i < n; i++) {     /* this block's output down to nothing (no step into the silence) */
+            float w = (float)(n - 1u - i) * kf;
+            l[i] *= w;
+            r[i] *= w;
+        }
+        vpool_mute(&c->vp);
+        mix_hold(c);
+        v->hold = v->next = (uint16_t)(len > CORE_MUTE_MAX ? CORE_MUTE_MAX : len);
+        v->debt = v->run = 0;
+        v->mutes++;
+        return;
+    }
+    if (m->noshed)                    /* (the bench's livex: the project as written; the mute alone stays armed) */
+        return;
+    deep = debt >= CORE_DEBT_DEEP;
+    if (!deep && debt < CORE_DEBT_FAST && v->run < CORE_RUN_FAST)
+        return;
+    if (c->adm_ch > c->adm_st)        /* the block's steady share: a chord block's note-ons are not the next one's */
+        st = pm * c->adm_st / c->adm_ch;
+    if (deep) {
+        want = st > CORE_DEEP_PM ? st - CORE_DEEP_PM : 1u;
+        lim = GROOVE_VOICES;
+    } else {                          /* an eighth of the debt a block is to come back: what the steady block's own
+                                       * margin under the budget does not give is stolen (a steady block at the
+                                       * governor's line gives 80: a chord block's planned debt costs no voice) */
+        want = debt / 8u + st;
+        if (want <= CORE_BLOCK_PM)
+            return;
+        want -= CORE_BLOCK_PM;
+        lim = CORE_FAST_VOICES;
+    }
+    /* what a stolen voice gives back: its estimate at this block's own measure (the steady time over the raw
+     * estimate of the path: no ratio of the main loop's, which may not have run), half of it on two cores (the next
+     * split deals what is left between the legs) */
+    raw = m->cores == 2u ? (m->pre_pm > MIX_BASE_PM + m->core_pm[1] ? m->pre_pm : MIX_BASE_PM + m->core_pm[1]) + m->ser_pm
+                         : m->total_pm;
+    raw = raw ? raw : 1u;
+    for (k = 0; k < lim && got < want; k++) {
+        uint32_t e = vpool_cut(&c->vp, ~0u, 1);
+        if (!e)
+            break;
+        got += (e - 1u) * st / raw / (m->cores == 2u ? 2u : 1u) + 1u;
+    }
+    if (k) {
+        if (deep)
+            v->deep += k;
+        else
+            v->fast += k;
+        m->warn = MIX_WARN_BLOCKS;
+    }
+}
+
 void core_render(core_t *c, float *l, float *r, uint32_t n)
 {
     uint32_t got, i, pos = 0, t_run = 0, t_wait = 0, *pb = c->prof.blk, tb = CORE_T(c), ts, tv, pre = 0;
@@ -1084,12 +1313,19 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         c->vp.trk_tk[i] = 0;
     c->vp.g[0].spans = c->vp.g[1].spans = 0;   /* (the spans each group renders this block: the bench's live rows) */
     c->vp.ticks = c->hk.ticks;        /* (each track's voice time: voice/pool.h) */
+    c->vp.blk = c->vp.blk + 1u ? c->vp.blk + 1u : 1u;   /* (what the pool keeps for a block: voice/pool.h) */
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
     c->pmode = c->cpu_mode;           /* (a change takes effect at a block's start: mix_end fades it over the block) */
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
     PROF_ADD(PF_CLEAR, t0);
+    if (c->vlv.hold) {                /* the debt valve's mute (core.h): silence, the sequencer and MIDI only */
+        mute_block(c, n);
+        pb[CP_TOTAL] = CORE_T(c) - tb;
+        prof_block(c);
+        return;
+    }
     t0 = PROF_T();
     mix_begin(c, n);
     PROF_ADD(PF_BEGIN, t0);
@@ -1222,23 +1458,35 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     {   /* the governor's sums (core_govern): the job's time only where this core waited for it (then exact) */
         core_acc_t *a = &c->acc;
         a->n++;
-        a->est[0] += c->mix.core_pm[0];
-        a->est[1] += c->mix.core_pm[1];
+        /* (0.2.13: each leg's estimate with the block's note-ons' own cost, which its time has too) */
+        a->est[0] += (uint32_t)c->mix.core_pm[0] + c->non_pm[0];
+        a->est[1] += (uint32_t)c->mix.core_pm[1] + c->non_pm[1];
         if (c->split && c->job_ticks) {
             a->wait += c->wait_ticks;
             if (c->wait_ticks > CORE_TICKS_PM / 8u) {
                 a->jobn++;
                 a->job += c->job_ticks;
-                a->jest += c->mix.core_pm[1];
+                a->jest += (uint32_t)c->mix.core_pm[1] + c->non_pm[1];
             }
             if (c->hk.ticks) {        /* this core's parallel part by the clock, against its estimate */
                 a->pren++;
                 a->pre += pre;
-                a->pest += c->mix.pre_pm;
+                a->pest += (uint32_t)c->mix.pre_pm + c->non_pm[0];
             }
         }
     }
+    if (c->vlv.fadein) {              /* the first block after a mute: in from nothing */
+        float kf = 1.0f / (float)(n ? n : 1u);
+        for (i = 0; i < n; i++) {
+            float w = (float)(i + 1u) * kf;
+            l[i] *= w;
+            r[i] *= w;
+        }
+        c->vlv.fadein = 0;
+    }
     pb[CP_TOTAL] = CORE_T(c) - tb;
+    if (c->vlv.on && c->hk.ticks)
+        valve(c, l, r, n, pb[CP_TOTAL]);
     prof_block(c);
 }
 
@@ -1249,11 +1497,12 @@ void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing)
     now.n = c->acc.n, now.est[0] = c->acc.est[0], now.est[1] = c->acc.est[1], now.wait = c->acc.wait;
     now.jobn = c->acc.jobn, now.job = c->acc.job, now.jest = c->acc.jest;
     now.pren = c->acc.pren, now.pre = c->acc.pre, now.pest = c->acc.pest;
+    now.mute = c->acc.mute;
     U(c, f);
     n = now.n - s->n;
     jn = now.jobn - s->jobn;
     pn = now.pren - s->pren;
-    if (n && playing) {
+    if (n && playing && now.mute == s->mute) {   /* (a window with muted blocks: no reading, core.h) */
         float fn = (float)n, wait = (float)(now.wait - s->wait) / fn * (1.0f / (float)CORE_TICKS_PM);
         float m0 = (float)cpu_pct * 10.0f - wait;   /* the first core's own work: its time less its wait */
         float e0 = (float)(now.est[0] - s->est[0]) / fn;
@@ -1280,6 +1529,7 @@ void core_govern(core_t *c, uint32_t cpu_pct, float dt, int playing)
     s->n = now.n, s->est[0] = now.est[0], s->est[1] = now.est[1], s->wait = now.wait;
     s->jobn = now.jobn, s->job = now.job, s->jest = now.jest;
     s->pren = now.pren, s->pre = now.pre, s->pest = now.pest;
+    s->mute = now.mute;
 }
 
 static uint32_t kit_sound_of(const core_t *c, uint32_t t, uint32_t note)

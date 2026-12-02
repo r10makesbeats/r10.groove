@@ -58,6 +58,11 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.13 (the admission, the debt valve, cheaper note-ons: § CPU budget "0.2.13")**, measured by `./build.sh
+--release 0.2.13`: image 681,412 B; SRAM **462,288 B of 475,136 used, 12,848 B free** (4,656 above the 8 KB spare):
++396 B: each lane's note cost kept a block and its lock flag (8 B a lane, 272 B of the pool), the valve's state and
+the admission's counts (`core_t`), the bench's counts of them, KEYS' four model peaks (16 B of .bss).
+
 **0.2.12 (the sends a block behind, the faders in the legs, the render-ahead trial: § Render)**, measured by
 `./build.sh --release 0.2.12`: SRAM **461,892 B of 475,136 used, 13,244 B free** (5,052 above the 8 KB spare):
 fm1-base's render-ahead 2,048 B (`audio_ahead`: a block kept aside), the mix 2,248 B (the third set of send buses' two
@@ -954,8 +959,9 @@ So from 0.2.9 the split, the governor and the edit-time warning share that model
 - **The governor's test** (`mix_end`): `pre = GOV_C1(the first core's group's voices and tracks + MIX_BASE_PM)`,
   `job = GOV_C1(MIX_BASE_PM) + GOV_C2(the second core's group; POWER: its tail)`, `ser = GOV_SER(the faders, the
   punch-ins on a track, the tail the first core ran)`; a leg is hot when its path (`pre + ser`, `job + ser`) is over
-  `MIX_CORE_PM` (850). `mix_t.pre_pm`, `ser_pm` are the raw parts, `path_pm` the longer path at the ratios
-  (`r10.groove_mkload --check` prints them a pattern). One core: the whole estimate against 850, as before.
+  `MIX_CORE_PM` (850 until 0.2.12; 0.2.13: 880 with render-ahead, and the note-ons' own cost a block, averaged, counts
+  in the path: "0.2.13" below). `mix_t.pre_pm`, `ser_pm` are the raw parts, `path_pm` the longer path at the ratios
+  (`r10.groove_mkload --check` prints them a pattern). One core: the whole estimate against the same line, as before.
 - **The three ratios** (`core/govern.h`): each part against its own measurement, above. 0.2.8's one first-core ratio
   read x1.50 on LOFI B while the tables were right for single engines (recalibrated on 0.2.8's bench they moved 1-3
   %): the excess was the serial part's (the faders had no estimate at all, the conversion and the platform's own
@@ -986,6 +992,84 @@ So from 0.2.9 the split, the governor and the edit-time warning share that model
   RAM through this whole path on both cores, governed and as written, and give each block's first-core time (mean,
   p50 / p90 / p99, worst, blocks over a whole block) beside every stage; `tools/device_bench.sh --only live,livex`
   takes about 25 s.
+
+**0.2.13: the governor guarantees the block (the admission, the debt valve, the lines).** 0.2.12 on the device with
+CPU MAX in RAM (`--only live,livex`): the bench's head line, then a reset, no crash record. Why (fm1-base
+`device/main_fm1.c` `fm1_alnk0_irq`, the render-ahead path): the interrupt acknowledges its half, copies out the block
+rendered last time (`audio_commit`), renders the next, and returns; the copy is good unless a new half came due
+inside it, so while every render runs past one half the interrupt is pending again at each return and is entered at
+once: nothing drops, nothing is counted, and the main loop never runs. No screen, no keys, no USB, no feed of the
+watchdog (the main loop's alone), which resets the FM-1 after about 8 s. (fm1-base means to drop a half when the
+commit fails, but the half it tests is read at the interrupt's entry, after the lateness, so the test passes
+however late the render was: docs/CPU-STATUS.md.) It came with 0.2.12's render-ahead trial: without it the interrupt
+acknowledges the missed half after the render and the main loop keeps what is left of each half. Not the bench's
+doing: any project whose blocks stay over a block does it in play (the governor shed released voices only, one a
+block, and trusted an estimate the main loop could no longer correct). The parts, in `core/core.c`, `core/mix.c`
+and `voice/pool.c`:
+
+- **The lines** (`core/mix.h`, keyed on fm1-base's render-ahead through `GROOVE_AHEAD`, `groove.h`: the device's
+  build passes `FM1B_AUDIO_AHEAD`, the host's tools take what `app/fm1.toml` ships with and `tools/test.sh` checks
+  that): `MIX_CORE_PM`, the steady path, 880 with render-ahead (850 without); `MIX_CHORD_PM`, one block with its
+  note-ons' own cost, 1500 (950 without: a late block is a dropout there). Why these: the render's budget is 960
+  (`CORE_BLOCK_PM`: the block less the platform's output stage and copy, about 20, and a little for the main loop);
+  a steady block at 880 gives back 80; a chord block at 1500 owes 540, repaid in 7 blocks (40 ms: a sixteenth at
+  140 BPM is 18 blocks) and under where the valve starts to steal (600).
+- **A note-on's own cost** (D2): the device's `noteon` rows (0.2.10, LOFI B) read 25-65 per mille for an engine's
+  first note in a block (its code out of the cache) and 8-23 for the next ones; the worst block's 9 + 7 note-ons
+  cost 316 that no estimate held. `tools/calibrate.py BENCH --noteon build/device_bench_0.2.10_lofi_b.txt` writes
+  them by engine (`CT_NOTEON_COLD_PM`, `CT_NOTEON_WARM_PM`; an engine with no row takes the dearest measured: BRASS,
+  ORGAN, ENSEMBLE today). The split deals each unit its notes' cost (cold: the first of its engine in the block),
+  the governor's sums take it (each leg's estimate against its time), and a new note's steady cost counts only when
+  it takes a voice more (`vpool_note_adds`: a legato slide, its own note or drum struck again, a track at its cap or
+  a full pool take one over). The steady path counts the note-ons' cost a block averaged over 64 blocks
+  (`core_t.non_avg`): a dense passage has it every block.
+- **The admission** (`core.c` `admit`, before a block renders; r10's rule: steal the oldest, released notes first,
+  then the oldest held, with a short fade; new notes always sound; the meter flashes). The path as the estimate has
+  it with the block's new notes: steady (new voices in, the note-ons' average) against `MIX_CORE_PM`, and this
+  block with its note-ons' own cost against `MIX_CHORD_PM`. Over either: `vpool_cut` on the leg that is over
+  (released melodic, released kit, held melodic, held kit; the oldest of each), until it fits or the leg has none
+  left. A cut voice ends as a note-on's steal ends one: off at once, its last output fading under `TAIL_K` (5 ms),
+  nothing more of it rendered (a shed voice renders its 5 ms fade). It acts on a block with notes, or when the shed
+  below found the path over with no released voice left (`mix_t.over`: held notes alone are over the line). A path
+  that drifts over with released voices sounding stays the shed's (`mix_end`: one released voice a block and leg,
+  faded). `mix_t.noshed` (the bench's livex): none. The export: none (its ratios are 0).
+- **The debt valve** (`core.h` `core_valve_t`, after a block; measured, not estimated). Each render's time on the
+  clock (`CP_TOTAL`) into a debt, per mille: `debt = max(0, debt + time - 960)`: what the renders are behind, 0
+  exactly when the main loop runs again; `run`: blocks in a row with a debt. Steps:
+  FAST (debt >= 600, or run >= 16: 93 ms without the main loop): an eighth of the debt is to come back a block; what
+  the steady block's margin under 960 does not give of it is stolen (`vpool_cut`, either group, 4 voices a block at
+  most; a voice's worth is its estimate at this block's own measure, no ratio of the main loop's).
+  DEEP (debt >= 1000: the block render-ahead absorbs is used up): voices stolen until the steady block is at 500.
+  MUTE (debt >= 2000, or run >= 64: 0.37 s): stealing did not help (the load is fixed FX, or the estimate is far
+  out). The block's output fades to nothing, every voice ends, and for 43 blocks (0.25 s) the render runs the
+  sequencer and MIDI out only (`mute_block`: no voices, inserts, sends or master; `mix_hold` drops what one block
+  hands the next and rests the send buses), then plays on (new notes; the first block fades in). The hold doubles
+  each time it comes again within 4 s (to 2 s). That is the answer for a load of fixed FX: there is nothing to
+  steal, and a few FX bypassed would change the mix in a way nobody could read, so everything rests, the meter
+  flashes, and the main loop has nearly all the time to let r10 take an FX out. One core, POWER, nothing shed
+  (`noshed`: FAST and DEEP off, the mute armed): the same measure. Armed by the app on the FM-1 only
+  (`core_t.vlv.on`): the host's clock is the computer's (a stall of the process would read as a late block).
+  A window with muted blocks feeds the governor's ratios nothing (`core_acc_t.mute`).
+- **Cheaper note-ons** (D3, the same output): a note-on zeroed its lane's value cache, so every note mapped the
+  lane's 19-23 chain values from scratch (two envelopes' curves, the filter's log), each note of a chord again: now
+  read again only when a lock is or was on the lane, and mapped only where a value moved (`lane_again`); a note's
+  full-rate cost (`full_pm`, up to ten value reads) once a block and lane, where the split asked it and the note-on
+  again (`lane_full`, `vpool_t.blk`); the note-on hands the note it built to its first control (`engine_note`
+  once); the DUCK slots' walk a note-on from the block's begin (`mix_t.ducks`); KEYS worked out its model's loudest
+  harmonic sum (96 phases x 8 harmonics, a per-model constant) at every note-on: once a model now. Host, a chord's
+  notes, warm, with the split's question: KEYS 1289 -> 316 ns a note, KIT 346 -> 206, VA 293 -> 169, FM2 374 -> 257,
+  BASS 564 -> 449, STRINGS 507 -> 377, BRASS 422 -> 311. What is left of BASS and STRINGS is the string itself (the
+  line's 2,048 / 2 x 1,024 samples cleared, three or four `fm_powf`, the body's filters): not waste. The tables'
+  note-on figures are 0.2.10's (before this): a `noteon` bench of 0.2.13 will lower them.
+- **Seen:** the bench's live rows have a valve row (`live LOWLAT valve debt D admit A fast F deep E mute M`); a
+  livex the valve muted ends there (`livex LOWLAT abort blk N debt D`); every other bench item runs with the valve
+  off and the bench itself rests 8 blocks after 64 late ones in a row. The log: `groove valve debt D mute M`,
+  `groove steal admit A fast F deep E`. `r10.groove_mkload --check` prints the voices stolen at admission, the
+  dearest block as the admission saw it and the largest step between two output samples. Unit suite `valve`.
+  Host load tests at ratio 1, before -> after (shed + stolen at admission; blocks over; largest sample step): CPU
+  MAX 240 + 0 -> 8 + 293, 871 -> 15, 0.082 -> 0.077 (its path 137 % -> 82 % avg); DENSE BEAT 100 -> 19 + 30, 9 -> 0,
+  0.198 the same; LOFI 9 -> 5 + 16, 1 -> 0; SOUL 117 -> 32 + 87, 31 -> 7; SEQ TORTURE 2 -> 3 + 0; TRAP and 64
+  PATTERNS none. The export's renders are bit-identical.
 
 ## Per-track voice chain
 
@@ -1600,11 +1684,13 @@ frame late (the rest 65 dB under it: its lines' slow wobble updates every 16 sam
   second also the send FX it runs; the first the punch-ins, the master and the machine), the dearer one driving the
   governor. Since 0.2.9 a sounding track's fader counts too
   (`MIX_FADER_PM`, from the bench's "mix 8va" faders stage). The
-  governor: a block's path over `MIX_CORE_PM` (850; two cores, 0.2.9: the longer of the two parallel legs plus the
+  governor: a block's path over `MIX_CORE_PM` (880 with render-ahead, 850 without, § CPU budget "0.2.13"; two cores, 0.2.9: the longer of the two parallel legs plus the
   first core's serial part, § CPU budget "0.2.9: the path"; one core: the whole), the long leg's oldest released
   voice fades out over 5 ms (`vpool_shed_grp`), one a block and leg; when none is left the header's CPU flashes in
   the warning colour. `app_overload` (fm1-base's
-  APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. The render's work stays bounded: no
+  APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. 0.2.13 (§ CPU budget): before a block with
+  new notes the admission steals the oldest voices to hold the lines, and after each block the debt valve steals or
+  mutes by the clock; either flashes the CPU for a quarter second (`mix_t.warn`). The render's work stays bounded: no
   allocation, fixed loops over 12 tracks, 26 slots and 2 buses.
 
 ## Controls
@@ -1726,7 +1812,8 @@ panel.
   - HEAD (rows 0-23): the track number on glow (1-12: the glow box widens for two digits), the engine (a lowered track: its short name and a 22K / 11K tag in
     glow), a KIT track's last kit preset; the pattern as A1 .. D16 (> the
     queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
-    CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left).
+    CPU % of the busier core (warning colour after an underrun, flashing when the governor has nothing left, and
+    for a quarter second after it stole voices or muted: 0.2.13).
   - MAIN (24-143): a menu box with the page's title, its bank's name and a dot per bank, and the page's visual
     editor or an overlay. LIVE: a rectangle of it that moves with the sound, pushed alone at most every 40 ms.
     TOAST: a message for 1.3 s over the box's top (warnings such as STOP FIRST, SAFE START, MEMORY FULL or a
@@ -2058,6 +2145,8 @@ second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on t
   serial part, and the machine's fixed work plus the job plus that same serial part; a leg whose path is over sheds
   its own group's oldest released voice (when the serial part alone is the trouble, both do; a long leg with none
   to shed takes one from the other: the next split deals what is left again); APP_OVERLOAD sheds on the longer leg.
+  0.2.13: the split deals the note-ons' own cost too, the admission steals on the leg that is over before the
+  hand-over, and the debt valve acts after the join, on every voice (§ CPU budget "0.2.13").
 
 **CPU MODE (0.2.5: POWER / LOW LAT; `core_t.cpu_mode`, `core/mix.h` the tail).** 0.2.4's device telemetry read core 1
 35-45 points over core 2 in every pattern (LOFI pattern B 110-127 % with underruns on half the blocks, core 2 65-90 %):

@@ -32,6 +32,10 @@ cores 1
 wait 2500
 expect cores 1
 expect sheds >0
+# 0.2.13: on one core the chords alone are over the line: the admission steals the oldest voices for them (held ones
+# too: every track holds its notes); the debt valve is the device's (the host's clock is not the render's time): off
+expect admits >0
+expect valve 0
 press FX
 key w15 down
 wait 700

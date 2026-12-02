@@ -1,6 +1,6 @@
 # CPU status: why busy songs overload (2026-12-01)
 
-Where the CPU investigation stands after 0.2.4 → 0.2.12. Read this before changing anything in the render, the voice
+Where the CPU investigation stands after 0.2.4 → 0.2.13. Read this before changing anything in the render, the voice
 pool or the governor. The numbers are per mille of one core (1000 = a whole 5.8 ms block of 256 frames).
 
 ## The answer so far
@@ -261,6 +261,65 @@ LOFI B has little margin: at 953 the lateness of a chord block takes long to wor
 is left. Next: the governor keeps the path's average under a line by stealing at note-on (round D), then cheaper
 note-ons, hot code in RAM (5 KB left above the spare), cheaper STRINGS / CHOIR.
 
+## 0.2.13: round D, the governor guarantees the block (not yet on the device)
+
+**The CPU MAX reset (0.2.12 on the device).** `--only live,livex` with CPU MAX in RAM printed the bench's head line,
+then the FM-1 reset ("groove cores 1 at start 1 gave_up 0 bad 0", no crash record). The cause is in how the audio
+interrupt and the main loop share core 1 (fm1-base `device/main_fm1.c`, `fm1_alnk0_irq`, the render-ahead path):
+
+    fm1_audio_ack_half();
+    ok = audio_commit(half);        /* the block rendered last time: good unless a new half came due in the copy */
+    render_block(aside);
+    if (!ok && (fm1_audio_pending() & FM1_AUDIO_HALF)) fm1_audio_ack_half();
+    if (!ok) { fm1b_dbg.late++; audio_xruns++; }
+
+Render-ahead keeps a half that came due during the render pending on purpose, so the late block is caught up: the
+interrupt is entered again as soon as it returns. What should bound that is the drop when the commit fails (`!ok`),
+but `half` is read at the interrupt's entry, after the lateness: `audio_commit` then finds the half it was given
+still free and succeeds, however many halves the last render ran over (it fails only when a half ends inside its
+copy). So while the renders stay over a block on average, a half is pending at every return, nothing is dropped,
+nothing is counted (LOFI B as written: 292 late blocks, xr 0), and the main loop gets no time at all. It alone
+feeds the watchdog (`fm1_wdt_feed`): about 8 s later the chip resets, with no fault to record.
+What made it possible is the render-ahead trial that came with 0.2.12 (not round C's mix work, and not the bench's
+live rows, which only play the project): without it the interrupt acknowledges the missed half after the render
+(the `#else` and aside-only paths), so the main loop keeps what is left of each half: dropouts, but alive, which is
+why CPU MAX benched on 0.2.8-0.2.10. In play 0.2.12 does the same with any project that stays over a block (the
+governor shed released voices only, and its ratios come from the main loop that no longer ran); `livex` makes it
+certain (nothing shed). For fm1-base (upstream, not edited here): the commit's test cannot see a render more than
+one block late.
+
+**What 0.2.13 does about it** (docs/DESIGN.md § CPU budget "0.2.13"):
+
+| Part | Rule | Numbers |
+|---|---|---|
+| Admission (before a block, estimated) | new notes always sound; over a line, the oldest voices are stolen first (released, then the oldest held), on the leg that is over, with the note-on steal's 5 ms fade | steady path <= 880, one block with its note-ons' own cost <= 1500 (render-ahead; 850 / 950 without) |
+| Note-on cost | counted in the split, the admission and the governor's sums, by engine, cold (first of its engine in the block) and warm | `CT_NOTEON_*` from `build/device_bench_0.2.10_lofi_b.txt`: cold 28-72, warm 9-26 |
+| Debt valve (after a block, measured) | debt = max(0, debt + render time - 960); run = blocks in a row with a debt | FAST: debt >= 600 or run >= 16: steals what the steady margin does not repay of debt / 8 a block (4 voices at most); DEEP: debt >= 1000: steals down to a 500 steady block; MUTE: debt >= 2000 or run >= 64: silence for 43 blocks, doubling to 344 while it keeps coming |
+| Bench | `live` / `livex` rows play with the valve; a `livex` it mutes aborts with a line; other items: the bench rests 8 blocks after 64 late ones | `live LOWLAT valve debt D admit A fast F deep E mute M`, `livex LOWLAT abort blk N debt D` |
+
+The mute is the answer when the load is fixed FX with nothing to steal: everything rests (no voices, inserts,
+sends or master), the sequencer and MIDI out keep time, the meter flashes.
+
+Cheaper note-ons (host, a chord's notes, warm, ns a note, before -> after): KEYS 1289 -> 316 (its model's peak sum
+was worked out at every note-on: 96 phases x 8 harmonics), KIT 346 -> 206, VA 293 -> 169, FM2 374 -> 257, BASS 564 ->
+449, STRINGS 507 -> 377, BRASS 422 -> 311 (the lane's values mapped again only where a lock moved one; the note's cost
+and its engine note worked out once). BASS and STRINGS keep the string's own set-up (the line cleared, the powers).
+
+Host load tests at the governor's ratio 1 (`r10.groove_mkload --check`), shed + stolen at admission / blocks over:
+
+| Load test | 0.2.12 | 0.2.13 | Largest sample step |
+|---|---|---|---|
+| CPU MAX | 240 + 0 / 871 (path 137 % avg) | 8 + 293 / 15 (path 82 % avg) | 0.082 -> 0.077 |
+| DENSE BEAT | 100 + 0 / 9 | 19 + 30 / 0 | 0.198 -> 0.198 |
+| LOFI | 9 + 0 / 1 | 5 + 16 / 0 | 0.103 -> 0.103 |
+| SOUL | 117 + 0 / 31 | 32 + 87 / 7 | 0.150 -> 0.151 |
+| SEQ TORTURE | 2 + 0 / 0 | 3 + 0 / 0 | 0.396 -> 0.434 (the pool's own steals) |
+| TRAP, 64 PATTERNS | 0 | 0 | the same |
+
+To check on the device: CPU MAX plays and benches without a reset (`live` ends with its valve row, `livex` with
+its abort line); LOFI B's `valve` row (how often FAST acts on a song at the line: the lines may want moving); a
+`noteon` bench of 0.2.13 for the tables.
+
 ## How to measure on the device
 
 The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
@@ -274,7 +333,7 @@ default when it exists):
 - Back up before every flash: `tools/export_project.sh --current --backup-only --out DIR` and `--slot N`.
 - Flash: `~/fm1-venv/bin/python fm1-base/tools/fm1_install.py dist/r10.groove-<ver>.fwsc --yes`. The auto-mode
   classifier wants r10's explicit OK for each flash.
-- Device slots now: 1 = r10's beat, 2 = r10's earlier project, 3 = LOFI, 4 = TRAP. Load tests are in
+- Device slots now: 1 = r10's beat, 2 = r10's earlier project, 3 = LOFI, 4 = CPU MAX (TRAP until 2026-12-01). Load tests are in
   `~/Music/r10.groove exports/load-tests/`. Backups for every version are in `~/Music/r10.groove exports/before-*`.
 - Raw captures (gitignored, `build/`): `telemetry_0.2.4_songs.txt`, `telemetry_0.2.4_lofi.txt`,
   `telemetry_0.2.5_songs.txt`, `telemetry_0.2.6_prof.txt`, `telemetry_0.2.7_prof.txt`, and
@@ -291,4 +350,5 @@ default when it exists):
 | 0.2.8 | `869f785` | Voices render engine by engine (voice-major); "mix 8va" bench row fixed |
 | 0.2.9 | `4b4471f` | Round A: live bench rows, `--only` / `--load`; the split balances the parallel legs; the governor judges the path; tables from 0.2.8's bench; cheaper faders, begin and split. **On the device now** |
 | 0.2.10 | `e9227b3` | Measurement only: `--pattern`, the worst block's and the late blocks' anatomy in the live rows, `noteon` and `span` rows |
-| 0.2.12 | (this commit) | Round C: the DELAY and REVERB a block behind in the second core's job (compensated), the faders in the legs, the send stage's meters trimmed, `cache sends` / `cache master SAMPLER` rows; render-ahead trial (`audio_ahead`) |
+| 0.2.12 | `c2f743f` | Round C: the DELAY and REVERB a block behind in the second core's job (compensated), the faders in the legs, the send stage's meters trimmed, `cache sends` / `cache master SAMPLER` rows; render-ahead trial (`audio_ahead`) |
+| 0.2.13 | (this commit) | Round D: the governor's admission at note-on (steal the oldest, new notes always sound), note-on costs in the split and the estimate, the measured debt valve (steal, then mute: the main loop always gets time), cheaper note-ons, the bench's valve row |

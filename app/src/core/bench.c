@@ -212,6 +212,8 @@ int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t
     b->plat = plat;
     b->snap = snap;
     b->hk = c->hk;
+    b->vlv = c->vlv.on;               /* (the debt valve: off but in the live items, bench.h) */
+    c->vlv.on = 0;
     b->only = only & ((1u << BENCH_ONLY_BITS) - 1u);
     b->total = (uint16_t)bench_items(b->only);
     b->fresh = 1;
@@ -409,6 +411,22 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
                 rg_cat(t, &k, max, " xr ");
                 rg_cat_int(t, &k, max, (int32_t)r->pm2);
             }
+        } else if (r->rate == 3u && (r->flags & BR_ABORT)) {   /* "livex LOWLAT abort blk 37 debt 2000" */
+            rg_cat(t, &k, max, " abort blk ");
+            rg_cat_int(t, &k, max, r->n);
+            rg_cat(t, &k, max, " debt ");
+            rg_cat_int(t, &k, max, (int32_t)r->pm);
+        } else if (r->rate == 3u) {   /* "live LOWLAT valve debt 540 admit 12 fast 3 deep 0 mute 0" */
+            rg_cat(t, &k, max, " valve debt ");
+            rg_cat_int(t, &k, max, (int32_t)r->pm);
+            rg_cat(t, &k, max, " admit ");
+            rg_cat_int(t, &k, max, r->n);
+            rg_cat(t, &k, max, " fast ");
+            rg_cat_int(t, &k, max, (int32_t)r->pm2);
+            rg_cat(t, &k, max, " deep ");
+            rg_cat_int(t, &k, max, (int32_t)r->pm3);
+            rg_cat(t, &k, max, " mute ");
+            rg_cat_int(t, &k, max, (int32_t)r->pm4);
         } else if (r->rate == 2u) {   /* "live LOWLAT gov 126 105 197 shed 12 steal 3" */
             rg_cat(t, &k, max, " gov ");
             rg_cat_int(t, &k, max, (int32_t)r->pm);
@@ -1146,6 +1164,15 @@ static void live_setup(bench_t *b, core_t *c)
         for (k = 0; k < (uint32_t)sizeof b->an; k++)
             z[k] = 0;
     }
+    {   /* the debt valve from rest, armed as the machine has it; the admission's count and average from here */
+        uint8_t *z = (uint8_t *)&c->vlv;
+        for (k = 0; k < (uint32_t)sizeof c->vlv; k++)
+            z[k] = 0;
+        c->vlv.on = b->vlv;
+        c->non_avg = 0;
+        b->ladm = c->admits;
+        b->labort = 0;
+    }
     b->lmode = c->cpu_mode;
     b->lxr = b->plat.xruns ? b->plat.xruns() : 0u;
     b->lshed = c->vp.sheds;
@@ -1177,7 +1204,7 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
     bench_res_t *o = &b->res[b->rw % BENCH_RING];
     float k = b->k1 ? 1.0f / (float)b->k1 : 0.0f, pm = 1.0f / BENCH_TICKS_PM;
     o->kind = BK_LIVE, o->id = b->it.id, o->var = b->lmode, o->rate = (uint8_t)row, o->voices = 0;
-    o->flags = b->k1 ? 0u : BR_NONE;
+    o->flags = b->k1 || (row == 3u && b->labort) ? 0u : BR_NONE;
     o->n = 0;
     o->pm = o->pm2 = o->pm3 = o->pm4 = 0.0f;
     o->b[0] = o->b[1] = o->b[2] = o->b[3] = 0;
@@ -1192,6 +1219,14 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
         o->n = (uint16_t)(b->llate > 65535u ? 65535u : b->llate);
         o->pm = (float)b->k1;
         o->pm2 = b->plat.xruns ? (float)b->lxr : -1.0f;
+    } else if (row == 3u) {           /* the debt valve */
+        o->pm = (float)b->ldebt;
+        o->pm2 = (float)b->lfast;
+        o->pm3 = (float)b->ldeep;
+        o->pm4 = (float)b->lmute;
+        o->n = (uint16_t)(b->labort ? b->lablk : b->ladm > 65535u ? 65535u : b->ladm);
+        if (b->labort)
+            o->flags |= BR_ABORT;
     } else if (row == 2u) {
         o->pm = c->gov.ratio[GOV_C1] * 100.0f + 0.5f;
         o->pm2 = c->gov.ratio[GOV_C2] * 100.0f + 0.5f;
@@ -1242,8 +1277,10 @@ static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     if (b->lend) {
         /* (nothing played: one row says so; no block late: the means' first row says so) */
         uint32_t rows = !b->k1 ? 1u : b->llate ? BENCH_LIVE_ROWS : BENCH_LIVE_MEAN + 1u;
-        while (b->lrow < rows && b->rw - b->rr < BENCH_RING)
-            live_row(b, c, b->lrow++);
+        while (b->lrow < rows && b->rw - b->rr < BENCH_RING) {
+            live_row(b, c, !b->k1 && b->labort ? 3u : b->lrow);   /* (muted before a block was timed: that row) */
+            b->lrow++;
+        }
         return b->lrow >= rows;
     }
     v0 = sounding(c);                 /* (the block's anatomy: before it, untimed) */
@@ -1291,7 +1328,12 @@ static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         }
         b->k1++;
     }
-    if (b->k1 < BENCH_LIVE_BLOCKS && (c->seq.tp.playing || b->blk <= BENCH_WARM))
+    if (c->mix.noshed && c->vlv.mutes) {   /* livex: the project as written is over the machine and the valve
+                                            * muted it: the item ends here, its rows say so (bench.h) */
+        b->labort = 1;
+        b->lablk = b->k1;
+    }
+    if (!b->labort && b->k1 < BENCH_LIVE_BLOCKS && (c->seq.tp.playing || b->blk <= BENCH_WARM))
         return 0;
     /* played out (or nothing to play: an empty project, a clock it waits for): what the platform and the pool
      * counted over it, then stopped again and the machine's hooks back */
@@ -1299,6 +1341,16 @@ static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     b->lxr = b->plat.xruns ? b->plat.xruns() - b->lxr : 0u;
     b->lshed = c->vp.sheds - b->lshed;
     b->lsteal = c->vp.steals - b->lsteal;
+    b->ladm = c->admits - b->ladm;
+    b->ldebt = c->vlv.debt_max;
+    b->lfast = c->vlv.fast;
+    b->ldeep = c->vlv.deep;
+    b->lmute = c->vlv.mutes;
+    {   /* the valve off and at rest for what follows (a mute it began ends here) */
+        uint8_t *z = (uint8_t *)&c->vlv;
+        for (k = 0; k < (uint32_t)sizeof c->vlv; k++)
+            z[k] = 0;
+    }
     c->seq.tp.req_play = 2;
     core_render(c, c->bufs->sa[0], c->bufs->sa[1], GROOVE_BLOCK);
     c->mix.noshed = 0;
@@ -1948,6 +2000,12 @@ static void finish(bench_t *b, core_t *c)   /* everything back as it was (stoppe
     fresh_pool(b, c);
     c->hk = b->hk;
     c->mix.noshed = 0;
+    {   /* the debt valve back as the machine had it, from rest */
+        uint8_t *z = (uint8_t *)&c->vlv;
+        for (i = 0; i < (uint32_t)sizeof c->vlv; i++)
+            z[i] = 0;
+        c->vlv.on = b->vlv;
+    }
     mix_init(c);
     b->live = 0;
     b->active = 0;
@@ -1959,7 +2017,10 @@ void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     uint32_t i;
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
-    if (b->active && c->bufs && b->rw - b->rr < BENCH_RING) {
+    if (b->rest) {                    /* the bench's own breather (bench.h BENCH_RUN): nothing this block */
+        b->rest--;
+    } else if (b->active && c->bufs && b->rw - b->rr < BENCH_RING) {
+        uint32_t t0 = tk(b);
         if (b->fresh) {               /* a block of its own for the set-up (untimed) */
             if (!bench_item(b->only, b->item, &b->it))
                 finish(b, c);
@@ -1969,6 +2030,12 @@ void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
             }
         } else if (step(b, c, l, r, n)) {
             finish_item(b, c);
+        }
+        if (tk(b) - t0 <= LIVE_LATE_TICKS) {
+            b->lrun = 0;
+        } else if (++b->lrun >= BENCH_RUN) {
+            b->lrun = 0;
+            b->rest = BENCH_REST;
         }
     }
     for (i = 0; i < n; i++)

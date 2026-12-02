@@ -111,7 +111,14 @@ enum { BC_VA8, BC_KEYS8, BC_MIXED8, BC_MIXED8FX, BC_SENDS, BC_MASTER, BC_COUNT }
 #define BENCH_LIVE_BLOCKS 1723u       /* the live rows' timed blocks (10 s of the song) */
 #define BENCH_LIVE_BINS 96u           /* their histogram: bins of BENCH_LIVE_BIN_PM, the last one everything above */
 #define BENCH_LIVE_BIN_PM 25u
-#define BENCH_LIVE_HEAD 3u            /* a live item's rows before its stages: the spread, late, the governor */
+#define BENCH_LIVE_HEAD 4u            /* a live item's rows before its stages: the spread, late, the governor, the
+                                       * debt valve (0.2.13) */
+/* A bench's blocks run in the audio callback like any render: while every block runs late the main loop gets no
+ * time (core.h core_valve_t). The live items play with the valve as the device has it (livex: its mute alone, and a
+ * mute ends the item: its valve row is "livex LOWLAT abort blk N debt D"); every other item has it off (their loads
+ * are the measurement), so the bench itself rests BENCH_REST blocks after BENCH_RUN late ones in a row */
+#define BENCH_RUN 64u
+#define BENCH_REST 8u
 /* .. and after them (0.2.10): the worst block (its place and events; its spans, voices, steals, sheds; its stages in
  * BENCH_LIVE_GROUPS rows), then the late blocks' means (their count and events; their spans and how many had a
  * note-on; their stages): BENCH_LIVE_ROWS in all, the means' rows but the first left out when no block was late */
@@ -133,7 +140,9 @@ enum { MI_LOOP, MI_FADD, MI_FMUL, MI_FMAC, MI_FDIV, MI_F2I, MI_I2F, MI_LD16, MI_
        MI_FLASH16, MI_DENORM, MI_BRANCH, MI_CALL, MI_EXP2, MI_SINT, MI_OSCSIN, MI_CONV24, MI_TICK, MI_COUNT };
 /* (MI_TICK, 0.2.6: a read of the clock through the hook, what the stage profile pays ~30 times a block) */
 #define BENCH_STAGES 8u               /* BK_MIXST's (BK_STAGE's: 6); an item a stage, its index in rate */
-enum { BR_C2 = 1u, BR_STEREO = 2u, BR_MAX = 4u, BR_NONE = 8u };   /* pm2 holds the second core's; BR_NONE: no timing */
+enum { BR_C2 = 1u, BR_STEREO = 2u, BR_MAX = 4u, BR_NONE = 8u, BR_ABORT = 16u };   /* pm2 holds the second core's;
+                                                                                     * BR_NONE: no timing; BR_ABORT:
+                                                                                     * a livex the valve muted */
 #define BENCH_CORE2 1u               /* bench_start flags: time the engines on the second core too (opt-in) */
 enum { BENCH_OK = 0, BENCH_PLAYING = -1, BENCH_BUSY = -2, BENCH_NOROOM = -3 };
 
@@ -147,7 +156,9 @@ typedef struct {
 /* BK_LIVE's rows (id 0 live, 1 livex; var the CPU MODE, CORE_CPU_*; rate the row): 0 the spread (pm the mean, pm2
  * pm3 pm4 p50 p90 p99, n the worst block); 1 late (n the blocks over a whole block, pm the blocks timed, pm2 the
  * platform's underruns meanwhile, -1 unknown); 2 the governor (pm pm2 pm3 its ratios x 100, pm4 voices shed, n
- * stolen); BENCH_LIVE_HEAD + k: stage k of core.h CP_* (pm the mean, pm2 the worst block); BENCH_LIVE_WORST: the
+ * stolen); 3 the debt valve (0.2.13, core.h core_valve_t: pm the highest debt, pm2 pm3 the voices its FAST and DEEP
+ * steps stole, pm4 its mutes, n the voices the admission stole; BR_ABORT: a livex it muted, n the block it ended
+ * on); BENCH_LIVE_HEAD + k: stage k of core.h CP_* (pm the mean, pm2 the worst block); BENCH_LIVE_WORST: the
  * worst block (n its place in the run, pm its time, b its note-ons on the first core and the second, its note-offs
  * likewise), + 1 (b: the spans each core rendered, the voices sounding before and after; pm stolen, pm2 shed), + 2 ..:
  * its stages, up to four a row (pm .. pm4: bench.c LIVE_GROUP); BENCH_LIVE_MEAN: the late blocks' means (n their
@@ -215,6 +226,12 @@ typedef struct {
     vpool_bus_t bus;
     uint32_t seed;                    /* the noise */
     uint32_t sheds, steals;           /* the pool's counters, kept across its fresh starts */
+    /* (0.2.13) the debt valve: whether the machine had it armed (the live items play so, the others without); a live
+     * item's counts of it; the bench's own late blocks in a row and its rest (BENCH_RUN, BENCH_REST) */
+    uint8_t vlv, labort;
+    uint16_t ldebt, lablk;
+    uint32_t ladm, lfast, ldeep, lmute;
+    uint16_t lrun, rest;
 } bench_t;
 
 /* main loop: start (stopped only): the project's head copied into snap (snap_bytes >= BENCH_SNAP_BYTES). BENCH_OK,

@@ -18,6 +18,7 @@ static uint32_t clk;
 static uint32_t late;                 /* the fake clock's jump in a wait: the second core "took" that much longer */
 static uint32_t slow;                 /* .. after a job run at once: the first core's own leg that much longer */
 static int timed;                     /* the hooks get the clock (the timing's balance on: core_render's bias) */
+static int asis;                      /* take: the project as written (mix_t.noshed: no shed, no admission) */
 
 static int on2(void) { return mode != M_NONE; }
 static int run2(void (*fn)(uint32_t), uint32_t arg)
@@ -78,6 +79,7 @@ static take_t take(int m, int crowd)
     F_core.hk.cpu2_run = run2;
     F_core.hk.cpu2_wait = wait2;
     F_core.hk.ticks = timed ? ticks : 0;
+    F_core.mix.noshed = (uint8_t)asis;
     mode = m;
     job_fn = 0;
     fx_play();
@@ -113,7 +115,10 @@ static take_t take(int m, int crowd)
 
 static void same_bits(int crowd)
 {
-    take_t one = take(M_NONE, crowd), again = take(M_NONE, crowd), now = take(M_NOW, crowd), later, refuse, drop;
+    /* (as written: one core's budget is half of two's, so the governor's admission (0.2.13) steals on one core what
+     * two cores play; the split's own sameness is what is compared here) */
+    take_t one = ((void)(asis = 1), take(M_NONE, crowd)), again = take(M_NONE, crowd), now = take(M_NOW, crowd), later,
+           refuse, drop;
     uint32_t jobs = F_core.jobs2;
     later = take(M_LATER, crowd);
     refuse = take(M_REFUSE, crowd);
@@ -128,6 +133,7 @@ static void same_bits(int crowd)
         CHECK_NEAR(now.energy / one.energy, 1.0f, 0.01f);
     else                              /* over the pool: each core steals among its own voices */
         CHECK_NEAR(now.energy / one.energy, 1.0f, 0.25f);
+    asis = 0;
 }
 
 static void units(void)
