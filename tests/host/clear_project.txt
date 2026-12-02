@@ -1,0 +1,186 @@
+# The picker's NEW and CLEAR (0.2.14; HOME + SAVE, K2). Projects are empty: a first start, NEW and CLEAR give every
+# default and every pattern empty (no starter beat: r10, "no starter content, projects should be empty"); the two
+# differ in the saved slot: NEW starts an empty project in the slot and leaves its saved copy until a SAVE; CLEAR
+# empties the saved slot at once. CLEAR asks once ("CLEAR 03?" / "SAVE = YES": a knob takes the question back, the
+# second SAVE does it). On another slot than the one in use: that saved slot is emptied, what plays is kept, and
+# the message says so. On the slot in use: the saved slot is emptied AND the working project is empty
+wait 600
+expect prj_slot 0
+# the first start: nothing saved, nothing in the pattern, PLAY sounds nothing
+expect prj_used 0
+expect trig1 0
+expect trig5 0
+expect nlock 0
+expect dirty 0
+tap PLAY
+wait 20
+peakreset
+wait 600
+expect playing 1
+expect peak_db_max -90
+expect voices 0
+tap PLAY
+wait 50
+expect playing 0
+# a beat to work with (the host's "demo": the old starter)
+demo
+wait 50
+expect trig1 1
+# the starter saved in slot 1 (in use) and in slot 3
+tap SAVE
+wait 300
+expect prj_used 1
+press HOME
+tap SAVE
+release HOME
+spin PRESET 2
+tap SAVE
+wait 300
+expect prj_slot 2
+expect prj_used 5
+# back in slot 1 (LOAD)
+press HOME
+tap SAVE
+release HOME
+spin PRESET -2
+spin K2 -1
+tap SAVE
+wait 300
+expect prj_slot 0
+expect dirty 0
+# CLEAR slot 3 from slot 1: asked first, nothing done yet
+press HOME
+tap SAVE
+release HOME
+spin PRESET 2
+spin K2 2
+wait 50
+listen
+tap SAVE
+wait 50
+said CLEAR 03? SAVE = YES
+expect mode 1
+expect prj_used 5
+shot clear_ask.png
+# a knob takes the question back (the slot is still saved); asked again, then yes
+spin K2 -1
+spin K2 1
+wait 50
+listen
+tap SAVE
+wait 50
+said CLEAR 03?
+expect prj_used 5
+listen
+tap SAVE
+wait 300
+said SLOT 03 EMPTY PLAYING IS KEPT
+expect mode 0
+expect prj_used 1
+expect prj_slot 0
+expect dirty 0
+# what plays is untouched: the starter's kick on step 1, and it sounds
+expect trig1 1
+tap PLAY
+wait 20
+peakreset
+wait 1000
+expect playing 1
+expect peak_db_min -24
+# CLEAR refuses while playing, as the others do
+press HOME
+tap SAVE
+release HOME
+spin K2 2
+tap SAVE
+listen
+tap SAVE
+wait 50
+said STOP FIRST
+expect prj_used 1
+tap PLAY
+wait 50
+expect playing 0
+# CLEAR the slot in use: the saved slot empty, the working project blank; still in slot 1, nothing to save
+press HOME
+tap SAVE
+release HOME
+spin K2 2
+wait 50
+listen
+tap SAVE
+wait 50
+said CLEAR 01?
+expect prj_used 1
+expect trig1 1
+listen
+tap SAVE
+wait 300
+said CLEARED 01 SLOT AND PROJECT EMPTY
+expect mode 0
+expect prj_used 0
+expect prj_slot 0
+expect dirty 0
+expect trig1 0
+expect trig5 0
+expect trig9 0
+expect nlock 0
+shot cleared.png
+# PLAY: it runs, and nothing sounds
+tap PLAY
+wait 20
+peakreset
+wait 1000
+expect playing 1
+expect steps_fired >6
+expect peak_db_max -90
+expect voices 0
+tap PLAY
+wait 50
+expect playing 0
+# an edit makes it a project to save again; SAVE fills the slot
+tapkey w2
+wait 100
+expect trig3 1
+expect dirty 1
+tap SAVE
+wait 300
+expect prj_used 1
+expect dirty 0
+expect cv_cuts 0
+# NEW on another slot (03, saved earlier? no: emptied above; so save this one there first): an empty project in that
+# slot, its saved copy untouched until a SAVE; LOAD brings the saved one back
+press HOME
+tap SAVE
+release HOME
+spin PRESET 2
+tap SAVE
+wait 300
+expect prj_slot 2
+expect prj_used 5
+expect trig3 1
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+wait 50
+listen
+tap SAVE
+wait 300
+said NEW PROJECT 03 NOT SAVED YET
+expect mode 0
+expect prj_slot 2
+expect prj_used 5
+expect trig3 0
+expect trig1 0
+expect nlock 0
+expect dirty 1
+press HOME
+tap SAVE
+release HOME
+spin K2 -1
+tap SAVE
+wait 300
+expect trig3 1
+expect dirty 0
+expect cv_cuts 0

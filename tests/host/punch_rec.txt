@@ -1,5 +1,7 @@
 # REC-record a punch-in (FX held, white 2: TAPE STOP) into the step-FX lane while playing; the next pass plays it
 # back from the lane; FX + black 7 clears the lane (PLAY, then REC: a punch-in at once, no count-in)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 tap PLAY
 tap REC

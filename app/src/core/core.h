@@ -106,6 +106,31 @@ typedef struct {
     uint8_t ok, stale, rsv[2];
 } core_units_t;
 
+/* MIDI out held back (0.2.14; docs/DESIGN.md § Render "what moves later"). The render sends a block's MIDI as it
+ * renders it, and the block is heard later: one block with the old output path, two with fm1-base's render-ahead.
+ * So with render-ahead the MIDI of a block waits one block (hold: GROOVE_BLOCK frames, the app's; 0 in the export
+ * and the unit fixtures), and MIDI against the sound is where 0.2.10 had it. CLK OFS (core_t.clk_ofs, ms) adds to
+ * the wait while the clock is INT (+ later; - earlier, as far as the hold goes: nothing is sent before its block
+ * is rendered). Each packet (notes, note-offs, CCs, bends, clock, start, stop: everything hk.midi sends) carries
+ * its due frame (its place in its block + the wait) and leaves at the end of the render whose block holds that
+ * frame, in the order it was queued: with a whole block's wait that is "the block after", and a wait of some ms
+ * moves the mean by that much though a packet still leaves on a block's edge (the platform sends between renders).
+ * Full (a wait of 50 ms under a storm of notes): the oldest goes early, in order; nothing is dropped. No wait and
+ * nothing queued: sent at once, as before. The queue empties as the render runs on (stopped, muted by the debt
+ * valve: mute_block runs it too); a load sends what is left first (core_reload), so no note-off is lost */
+#define CORE_MQ 96u
+typedef struct {
+    uint32_t pkt[CORE_MQ];
+    uint16_t due[CORE_MQ];            /* on now's clock, wrapping (compared within half its range) */
+    uint16_t r, w;                    /* packets sent and queued, wrapping: w - r wait */
+    uint16_t now;                     /* the block's first frame, wrapping */
+    uint16_t delay;                   /* this block's wait, frames (the hold and CLK OFS) */
+    uint16_t hold;                    /* the app's: the output path's extra block, frames (0: none) */
+    uint16_t rsv;
+    volatile uint32_t early;          /* packets that left before their frame (the queue was full) */
+} core_mq_t;
+#define CORE_CLK_OFS_MAX 50           /* CLK OFS's range, +- ms */
+
 enum { CLIP_NONE, CLIP_STEP, CLIP_PAGE, CLIP_PATTERN };
 
 /* The render's stage profile (0.2.6, docs/REMOTE.md § Telemetry, docs/DESIGN.md § CPU budget): every block, on the
@@ -182,6 +207,11 @@ typedef struct core {
     uint32_t blk_n, blk_ev;
     uint8_t split, rsv_s;
     volatile uint8_t cpu_mode;        /* main loop -> render: CORE_CPU_* (core_init: LOW LAT, the export's and tests') */
+    /* CLK OFS (0.2.14), the device's setting, ms, -CORE_CLK_OFS_MAX .. +: INT clock: the FM-1's MIDI out against
+     * its sound (+ later; - earlier down to the hold: core_mq_t); EXT clock: its steps against the clock in (+
+     * later, - earlier down to half a step: seq_t.ext_ofs) */
+    volatile int8_t clk_ofs;
+    core_mq_t mq;                     /* render: MIDI out held back (above) */
     uint8_t pmode;                    /* render: the mode this block runs in (cpu_mode read once at its start) */
     uint8_t rsv_p[2];
     int16_t bias;                     /* the split's trim from the legs' timing, per mille of a block: what the
@@ -224,6 +254,9 @@ void core_store_mutes(core_t *c);     /* the mutes and solos into the project (b
  * a core_reload keeps them. Without them the render outputs silence */
 void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs);
 void core_overload(core_t *c);
+/* what the MIDI hold still has, sent now, in order (stopped, the render held off: before the core is rebuilt; the
+ * bench, before it takes MIDI out away) */
+void core_midi_flush(core_t *c);
 /* main loop, a few times a second: the governor's correction (core/govern.h) from the measured load (cpu_pct: the
  * platform's, core 1's whole time in the render, the wait for core 2 included) against the render's estimate since the
  * last call, dt seconds apart; fed only while playing (stopped: the ratios hold) */

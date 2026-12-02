@@ -2,6 +2,8 @@
 # (browse, then confirm: untouched, it closes with nothing changed; engine_pick.txt) and SEL + SAVE says NO PRESETS
 # (KITS ONLY); on the KIT track SEL + PRESETS browses the factory kits (each turn loads one: the sound changes), SEL +
 # SAVE names the kit and saves it to a user slot, which browses after the factory ones, also after a reboot
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 listen
 spin ALGO 1

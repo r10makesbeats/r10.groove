@@ -1,9 +1,10 @@
 # r10.groove: first play
 
-The FM-1 starts on the starter project: a boom-bap beat on track 1 (KIT), a bass line (2, BASS), minor-ninth chords
-(3, KEYS), and four phrases waiting muted: a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7, BRASS).
-Track 8 sends MIDI on channel 8; tracks 9-12 wait empty for your own parts: an organ (9, ORGAN), mallets (10, MALLETS),
-a lo-fi bed (11, TEXTURE) and MIDI on channel 12 (12). Nothing saves by itself: SAVE is lit while there are changes to keep.
+The FM-1 starts on an empty project (since 0.2.14: no starter beat): twelve tracks, each with a sound and no steps:
+a kit (1, KIT), a bass (2, BASS), keys (3, KEYS), a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7,
+BRASS), MIDI on channel 8 (8), an organ (9, ORGAN), mallets (10, MALLETS), a lo-fi bed (11, TEXTURE) and MIDI on
+channel 12 (12). Tap white keys to put steps in, then PLAY. Once you have saved a project, the FM-1 starts on the
+one you saved last. Nothing saves by itself: SAVE is lit while there are changes to keep.
 
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
@@ -28,7 +29,7 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
   you tap) or takes it off. Set softer hits and ghost notes afterwards with VEL on EDIT or with a p-lock.
   OCT- / OCT+ page through steps 1-64 of the track's length.
 - **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit, and play it at the
-  key's velocity so you hear what you picked (never recorded; the starter's kit: kick, snare, clap, closed hat, open
+  key's velocity so you hear what you picked (never recorded; the default kit: kick, snare, clap, closed hat, open
   hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as pads laid
   out like the black keys: the selected one in green, each flashing white while it sounds.
 - **A 22-sound kit:** SEL's third bank (MODEL LEVEL PAN SIZE): turn SIZE to 22 and the KIT takes both kit slots
@@ -70,7 +71,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT BEND RNG), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
@@ -133,8 +134,19 @@ Chords, the arp and recording follow the note you hear.
   in LOW LAT, the DELAY and REVERB are worked out one block behind the dry sound and corrected for it: echoes land
   where they always did, and the reverb's PRE delay is shortened to match (with PRE under 6 ms the reverb starts up
   to 5.8 ms later). 0.2.12 also tries a safety block on the output (so a busy chord change does not click): every
-  sound is 5.8 ms later than before, and MIDI out and the clock lead it by that much. An FM-1 that
+  sound is 5.8 ms later than before. Since 0.2.14 MIDI out and the clock wait that block too, so gear synced to
+  the FM-1 hears it where it did before 0.2.12. An FM-1 that
   ran 0.2.5 on POWER comes back on LOW LAT once; choose POWER again and it stays.
+- **CLK OFS** (GLO's MIDI bank, K4, beside CLOCK and CLK OUT; the FM-1's own setting like CPU MODE: kept for every
+  project and across power-offs, saved when you stop): a sync trim in milliseconds, -50 to +50, 0 by default.
+  - **The FM-1 leads (CLOCK INT):** it moves the FM-1's MIDI out (notes, clock, start and stop) against the FM-1's
+    own sound: + sends it later, - earlier. At 0, MIDI out is about 3 to 5 ms ahead of the sound (as it was before
+    0.2.12), so try +4 if the other machine sounds early. Earlier stops at -6: MIDI cannot leave before its sound
+    is worked out, so -6 to -50 all do the same.
+  - **The FM-1 follows (CLOCK EXT):** it moves the FM-1's steps against the clock coming in: + later, - earlier.
+    The FM-1's own sound comes out 14.5 ms after the clock on average (11.6 to 17.4): **-15 lines the FM-1 up
+    with the master**. Earlier works from the second step on (the first step after Start cannot sound before its
+    clock) and reaches half a step at most; after a sudden tempo jump give it two or three steps.
 - **QUANT** (GLO's REC bank) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
   1/8 or 1/4. **STRENGTH** (0-100 %, 100 at first) moves a note that share of the way to the nearest grid point.
 - **HOME + black 10 (QUANTIZE)** applies the grid and strength to the notes already on the track (every sound of a
@@ -243,7 +255,12 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 - **SAVE** (tap, stopped): saves the project to its slot. While playing it says STOP FIRST (saving silences the
   audio for a moment).
 - **HOME + SAVE**: the project picker. PRESETS or K1 picks the slot (01-04), K2 the action (LOAD, SAVE, NEW, CLEAR),
-  SAVE does it; a page button or HOME cancels. NEW is the starter project; CLEAR empties a slot. The screen shows the
+  SAVE does it; a page button or HOME cancels. Projects are empty (no starter beat), so **NEW** and **CLEAR**
+  differ only in the saved slot. **NEW** starts an empty project in the slot you picked and leaves that slot's
+  saved copy alone until you SAVE ("NEW PROJECT 03, NOT SAVED YET": LOAD still brings the saved one back).
+  **CLEAR** empties the saved slot now: on the slot you are in (NOW) what plays becomes empty too ("CLEARED 01,
+  SLOT AND PROJECT EMPTY"); on another slot only that saved slot goes and what plays stays ("SLOT 03 EMPTY,
+  PLAYING IS KEPT"). CLEAR asks first: "CLEAR 03? SAVE = YES"; SAVE again does it, anything else takes it back. The screen shows the
   4 slots (used or empty, NOW the one you are in). From 0.1.6 the FM-1 keeps **4 projects** (it had 8): the room
   went to the firmware. Keep more on the computer (Export and backup, below). 0.1.6 erases the projects saved under
   0.1.5 once, at its first start; presets and settings stay.
@@ -361,7 +378,7 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 
 SEL's last bank is **TUNE** on every engine: K1 **PITCH** (-24..+24 semitones) and K2 **FINE** (-100..+100 cents) tune
 the whole track (a KIT: every drum together, on top of each one's own TUNE; a MIDI track: whole semitones transpose
-the notes, the rest goes out as pitch bend over GLO MIDI's **BEND RNG**, set it to your synth's, 2 by default). Both
+the notes, the rest goes out as pitch bend over **BEND RNG** (GLO's CLICK bank, K3, since 0.2.14; set it to your synth's, 2 by default). Both
 lock per step: lock PITCH -12 on a step for a drop. For a **vibrato**, LFO page: DEST **FINE** (the list's TRACK
 group: OFF, PITCH, then FINE), DEPTH about 10 (+-20 cents), RATE about 5 Hz; DEST **PITCH** at DEPTH 1 is a wide one
 (+-half a semitone). Changing a track's engine keeps the LFOs and locks that the new engine can take (by name: TONE
@@ -374,7 +391,7 @@ project's), K2 GRIT how it comes back: CLEAN is just darker, GRIT keeps the alia
 sampler crunch). K3 and K4 set the project's own: GRIT for every track on GLB; RATE is a ceiling for every track
 (each plays at the lower of its own RATE and the project's: the project at 11K pulls every track to 11 kHz, at 44K
 it leaves a 22K track at 22 kHz; GLB follows the project). A lower rate also costs less CPU: about two
-thirds at 22 kHz, half at 11. The starter's keys and pad play at 22 kHz; the header shows 22K or 11K after a lowered
+thirds at 22 kHz, half at 11. The header shows 22K or 11K after a lowered
 track's engine. A change reaches the next notes; hold a step and turn RATE to lower just that note.
 
 ## The header and messages
@@ -385,4 +402,4 @@ for a moment whenever the machine made room: a new note always sounds, and when 
 go first (released ones, then the oldest held, with a short fade). A project far over the machine is muted for a
 quarter second at a time (longer if it keeps happening) while the meter flashes: take an FX or a track out. Messages appear for a moment in
 a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
-the last start failed, so the factory project plays and your saved one is untouched (docs/FLASHING.md).
+the last start failed, so an empty project plays and your saved one is untouched (docs/FLASHING.md).

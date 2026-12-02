@@ -4,6 +4,7 @@
 #include "groove.h"
 #include "store/settings.h"
 #include "store/flash_map.h"
+#include "core/core.h"
 
 void test_settings(void)
 {
@@ -17,7 +18,7 @@ void test_settings(void)
     CHECK(settings_valid(&s, (int)sizeof s));
     s.slot = SETTINGS_OLD_SLOTS;
     CHECK(!settings_valid(&s, (int)sizeof s));
-    CHECK(sizeof s == 8u && s.layout == 0u);
+    CHECK(sizeof s == 12u && SETTINGS_BYTES_V1 == 8 && s.layout == 0u);
     settings_defaults(&s);
     s.level = 101;
     CHECK(!settings_valid(&s, (int)sizeof s));
@@ -33,6 +34,32 @@ void test_settings(void)
         for (i = 0; i < 8u; i++)
             b[i] = old[i];
         CHECK(settings_valid(&s, (int)sizeof s) && s.slot == 2u && s.cpu == SETTINGS_CPU_OLD);
+        /* CLK OFS (0.2.14): the record grew from 8 bytes to 12. One of the old 8 (what plat_store_load gives of
+         * it: 8 bytes, the rest of the struct whatever it held) is taken whole, CLK OFS 0; as a bare 8 bytes it is
+         * not a whole record; 9 to 11 bytes are nothing */
+        s.clk_ofs = 33;
+        s.rsv[0] = s.rsv[1] = s.rsv[2] = 0xAA;
+        CHECK(!settings_valid(&s, SETTINGS_BYTES_V1));
+        CHECK(settings_take(&s, SETTINGS_BYTES_V1) && s.clk_ofs == 0 && !s.rsv[0] && !s.rsv[2] && s.slot == 2u);
+        s.clk_ofs = 33;
+        CHECK(!settings_take(&s, 9) && !settings_take(&s, 11) && !settings_take(&s, -1));
+    }
+    {   /* a new record: the offset round trips, both ends of its range; past them it is no record */
+        settings_t t;
+        uint32_t i;
+        settings_defaults(&s);
+        CHECK(s.clk_ofs == 0);
+        s.clk_ofs = -SETTINGS_CLK_OFS;
+        for (i = 0; i < (uint32_t)sizeof s; i++)
+            ((uint8_t *)&t)[i] = ((const uint8_t *)&s)[i];
+        CHECK(settings_take(&t, (int)sizeof t) && t.clk_ofs == -SETTINGS_CLK_OFS);
+        t.clk_ofs = SETTINGS_CLK_OFS;
+        CHECK(settings_take(&t, (int)sizeof t) && t.clk_ofs == SETTINGS_CLK_OFS);
+        t.clk_ofs = SETTINGS_CLK_OFS + 1;
+        CHECK(!settings_take(&t, (int)sizeof t));
+        t.clk_ofs = -SETTINGS_CLK_OFS - 1;
+        CHECK(!settings_valid(&t, (int)sizeof t));
+        CHECK(SETTINGS_CLK_OFS == CORE_CLK_OFS_MAX);
     }
     settings_defaults(&s);
     CHECK(s.cpu == SETTINGS_CPU_LOWLAT);

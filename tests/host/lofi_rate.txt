@@ -1,5 +1,7 @@
 # The lo-fi rate (docs/DESIGN.md § Lo-fi rate): RATE and GRIT switched while the starter plays (keys and pad at
 # 22 kHz from the start), on a melodic track, the kit, the project's globals and a p-lock: no crash, the audio goes on
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 # the pad (6) and the lead (4) unmuted too: every engine lowered at once later
 press HOME

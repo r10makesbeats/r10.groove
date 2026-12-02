@@ -1,5 +1,7 @@
 # r10.groove's own SysEx (core/remote.h, docs/REMOTE.md): telemetry on a lease, the governor's correction fed while
 # playing, the bench refused while playing, then run whole while stopped (silent), the machine as it was after it
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 # telemetry at 10 a second: a lease, off 5 s after the last request
 sysex F0 7D 52 47 01 0A F7

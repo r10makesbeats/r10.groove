@@ -577,12 +577,25 @@ void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame)
         if (!s->ext_run)
             break;
         if (s->clk_count % CLOCKS_PER_STEP == 0u) {
+            float o = (float)s->ext_ofs, spp = seq_spp(s);
             k = s->clk_count / CLOCKS_PER_STEP;   /* step k's boundary */
             s->ext_limit = k + 2u;    /* it, and the next one's lookahead */
             s->ext_k = k;
-            s->ext_bfr = (float)frame;
+            /* CLK OFS (0.2.14): the boundary taken that far from its clock. The steps after it are placed from the
+             * boundary at the measured tempo as before (seq_block), so earlier needs no more guessing than no
+             * offset does: the reach from the last clock is shorter, not longer. Bounded at half a step early (a
+             * trig's own micro-timing may pull it another half: a whole step before its clock is the last one's
+             * arrival). A step no clock came before (the first after Start, one the lookahead had not reached)
+             * cannot sound before its clock: at its arrival, the next ones in their offset places. And with no
+             * tempo measured yet (the first clocks since power-on) nothing goes early: the step after would be
+             * placed by the project's own tempo, not the master's */
+            if (o < -0.5f * spp)
+                o = -0.5f * spp;
+            if (o < 0.0f && !(s->clk_iv > 0.0f))
+                o = 0.0f;
+            s->ext_bfr = (float)frame + o;
             if (s->gnext <= k)
-                s->next = (float)frame;   /* not processed yet: now */
+                s->next = o > 0.0f ? (float)frame + o : (float)frame;   /* not processed yet: now (or + later) */
         }
         s->clk_count++;
         break;

@@ -1,4 +1,6 @@
 # DUCK on the bass (track 2), keyed from kit 1's kick (its default SOURCE): the bass dips on the kick's hits
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 spin ALGO 1
 wait 30

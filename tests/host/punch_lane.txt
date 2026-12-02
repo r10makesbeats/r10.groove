@@ -3,6 +3,8 @@
 # and a later one make one entry over them; a held step + K1 sets that entry's own CUTOFF; HOME + UNDO takes the last
 # edit back; SEQ again: the punch-in keys. Playing, the lane engages it on its step (and the editor works playing
 # too); latched, the editor closes with the layer. 120 BPM: a step is 125 ms; the starter's pattern is 16 steps
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect sfx 0
 press FX

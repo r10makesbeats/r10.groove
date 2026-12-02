@@ -4,6 +4,8 @@
 # the stop. Each engine change remaps the locks by name (docs/DESIGN.md § Per-track voice chain): the
 # last engine's OCT lock moves to the new engine's OCT (step 5 keeps 2 on ORGAN, MALLETS, ENSEMBLE, WAVETABLE; FLUTE
 # and CHOIR lock OCT again: 1), BREATH moves FLUTE -> CHOIR (step 9: 2), every other old lock goes
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 press HOME
 tapkey w3

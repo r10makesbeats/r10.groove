@@ -2,6 +2,8 @@
 # lead, bells, pad and stabs on every step, x4 ratchets on the hats, all 16 insert slots and both master slots
 # filled, both sends from every track), punch-ins on top. On two cores, then on one (as after the second core is
 # given up): the output stays finite, the limiter holds, the governor sheds on one core, nothing is dropped
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 stress
 tap PLAY

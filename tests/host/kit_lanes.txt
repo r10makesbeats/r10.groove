@@ -1,4 +1,6 @@
 # Kit: pick a sound with its black key, enter its own lane of steps; play mode pads (track 1, KIT)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect track 0
 expect sound 0

@@ -1,6 +1,8 @@
 # The six new inserts (2026-11-30) while playing: TRANSIENT and SAMPLER on the kit (track 1), GATE / TREM and PHASER
 # on the bass (track 2), RING MOD and FUZZ / FOLD on the master; LFO 1 of track 1 on TRANSIENT's ATTACK, of track 2
 # on GATE's DEPTH. Rendered 3 s: finite, under the limiter's ceiling, the FX counted, no underrun
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect track 0
 tap FX

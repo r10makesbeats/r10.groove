@@ -598,7 +598,7 @@ void test_nav(void)
         N.dirty = 0;
         F_core.cpu_mode = CORE_CPU_POWER;
         nav_cells(&N, c);
-        CHECK(!c[2].used && streq(c[3].label, "CPU MODE") && streq(c[3].value, "POWER"));
+        CHECK(streq(c[2].label, "BEND RNG") && streq(c[3].label, "CPU MODE") && streq(c[3].value, "POWER"));
         nav_turn(&N, EN_K4, 1);
         nav_cells(&N, c);
         CHECK(F_core.cpu_mode == CORE_CPU_LOWLAT && streq(c[3].value, "LOW LAT") && !N.dirty);

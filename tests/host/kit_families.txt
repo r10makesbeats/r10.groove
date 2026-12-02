@@ -2,6 +2,8 @@
 # snare MODAL's TAUT, its closed hat FM DRUM's CHIP and its open hat ANALOG's LOOSE (one hi-hat: they choke each
 # other); p-locks on THUMP's TUNE and RAMP and on CHIP's DECAY; the starter's beat plays them, with the estimate's
 # placeholders (voice/cost_tables.h) and no underrun
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect track 0
 tap SEL

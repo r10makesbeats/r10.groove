@@ -3,7 +3,8 @@
 # Copyright (C) 2026 r10makesbeats
 # After flashing (docs/FLASHING.md): drive the connected FM-1 as a player would, over USB-MIDI, with fm1-base's
 # tools/fm1_remote.py, and read it back: the screen in words, the app's log lines (cores, load, underruns, the
-# second core's jobs and sheds), the crash history. The starter alone, then with tracks 4-7 unmuted, then stopped.
+# second core's jobs and sheds), the crash history. The project in the machine (0.2.14: projects start empty, so load
+# or make one worth playing first), then with the mutes of tracks 4-7 flipped, then stopped and the mutes back.
 # Needs mido and python-rtmidi (PY=/path/to/python with them; default python3). The output also goes to
 # build/device_smoke.txt. Nothing is written to the FM-1's flash (no SAVE pressed).
 #   tools/device_smoke.sh [--port NAME]
@@ -17,9 +18,9 @@ run() { echo "> fm1_remote $*"; $R "$@" 2>&1; }
 {
     echo "== r10.groove device smoke, $(date)"
     run listen wait 1500 screen log crashes
-    echo "== the starter playing (6 s)"
+    echo "== the project in the machine playing (6 s)"
     run tap PLAY wait 6000 screen log
-    echo "== tracks 4-7 unmuted too (HOME + white 4..7), 10 s"
+    echo "== the mutes of tracks 4-7 flipped (HOME + white 4..7), 10 s"
     run press HOME tapkey 6 tapkey 7 tapkey 9 tapkey 11 release HOME wait 10000 screen log
     echo "== punch-in STUTTER for 2 s (FX + white 1)"
     run press FX key 0 down wait 2000 key 0 up release FX wait 2000 log

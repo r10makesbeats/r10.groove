@@ -1,4 +1,6 @@
 # VA and FM2 through the voice chain: a pattern on each (tracks 4 and 5), each soloed into its own WAV
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 # they start muted with the starter's phrases on them: unmute (HOME + white 4, 5) and clear (HOME + black 7)
 press HOME

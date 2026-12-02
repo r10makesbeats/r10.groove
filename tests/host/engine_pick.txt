@@ -3,6 +3,8 @@
 # the last detent (0.2.2's lists vanished in under 0.2 s: their frames were counted on every input poll); 4 s untouched
 # or another knob cancels, SEL or a white key confirms. A live list (QUANT) applies each detent and stays up 1.5 s. On
 # the KIT track SEL + PRESETS browses the kits, and back past the first one ENGINE... opens the list at KIT
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 listen
 spin ALGO 8

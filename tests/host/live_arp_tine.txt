@@ -2,6 +2,8 @@
 # LIVE CHORD's CHORD OFF and ARP ON, PLAYING: the key's one note struck again at RATE (1/16: a step, 125 ms at 120
 # BPM) at GATE 50 %, each a new attack: also under long releases (the engine's RELEAS 2 s, AMP REL 20 s), where the
 # note struck again takes over its own ringing voice (one voice, not a pile of tails that sounds like one held note)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 spin ALGO 2
 wait 40

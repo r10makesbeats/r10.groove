@@ -1,4 +1,6 @@
 # P-lock by hold step + knob, cleared by hold step + SAVE + knob (track 3, the SOUND page: PITCH DECAY TONE)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 spin ALGO 2
 wait 50

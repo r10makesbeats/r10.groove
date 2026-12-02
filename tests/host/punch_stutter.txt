@@ -1,5 +1,7 @@
 # Punch-in STUTTER while playing: hold FX, hold white 1 (the header shows the target), let go; the target moves
 # to track 1 with FX + ALGORITHM; a tap of FX (no key) opens the FX page
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 tap PLAY
 wait 400

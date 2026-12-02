@@ -1,6 +1,8 @@
 # Record with a count-in (track 1, KIT, play keys): REC armed, PLAY from stopped: a bar of clicks while the screen
 # counts the beats down, then the pattern from step 1, recording. A low tom (black 6, an empty lane) hit in the
 # count-in's last half step lands on step 1; one played half way through the count-in is heard, not recorded.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 tap SEQ
 wait 30

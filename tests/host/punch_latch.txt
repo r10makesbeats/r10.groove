@@ -1,5 +1,7 @@
 # The punch-in layer latched (FX held over 2 s), page 2 (OCT+), punch-ins recorded with their knobs turned, then
 # played back from the step-FX lane while the layer stays open; a tap of FX closes it (120 BPM: 2 s a pass)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 tap PLAY
 press FX

@@ -151,12 +151,14 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_SWING), SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE)},
         /* LO-FI: the track's RATE and GRIT (parameters: a held step locks that note's), the project's */
         {SLOT(NV_PARAM, PID_RATE), SLOT(NV_PARAM, PID_GRIT), SLOT(NV_GLOBAL, GV_RATE), SLOT(NV_GLOBAL, GV_GRIT)},
-        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), SLOT(NV_GLOBAL, GV_BEND)},
+        /* MIDI: the track's channel, then the clock: who leads, clock out, and CLK OFS (0.2.14, the device's: the
+         * FM-1 against its sync partner, ms; BEND RNG moved to the CLICK bank's free knob for it) */
+        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), SLOT(NV_GLOBAL, GV_CLKOFS)},
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
         /* live record, the click */
         {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), NONE_},
         /* the click; CPU MODE (the device's: POWER plays 5.8 ms late with the tail on the second core) */
-        {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), NONE_, SLOT(NV_GLOBAL, GV_CPU)},
+        {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), SLOT(NV_GLOBAL, GV_BEND), SLOT(NV_GLOBAL, GV_CPU)},
         /* PERFORM: when a mute or solo lands, the FM-1's keys' velocity */
         {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), SLOT(NV_GLOBAL, GV_KEYS)},
         /* the master: its two slots, then EQ, glue COMP, LIMITER */
@@ -592,6 +594,7 @@ static int name_char(char ch)
 static void mode_turn(nav_t *n, uint32_t enc, int32_t det)
 {
     if (n->mode == NM_PROJECT) {
+        n->prj_ask = 0;               /* (a turn takes the CLEAR's question back) */
         if (enc == EN_PRESET || enc == EN_K1)
             n->prj_slot = (uint8_t)nclamp(n->prj_slot + det, 0, NAV_PRJ_SLOTS - 1);
         else if (enc == EN_K2)
@@ -648,8 +651,16 @@ int nav_mode_text(const nav_t *n, char *a, char *b)
         slot_text(t, n->prj_slot);
         for (i = 0; PA_NAMES[n->prj_action % PA_COUNT][i]; i++)
             a[k++] = PA_NAMES[n->prj_action % PA_COUNT][i];
-        a[k++] = ' ', a[k++] = t[0], a[k++] = t[1], a[k] = 0;
-        put_name(b, "TAP SAVE");
+        a[k++] = ' ', a[k++] = t[0], a[k++] = t[1];
+        if (n->prj_ask)               /* "CLEAR 03?": the second SAVE does it */
+            a[k++] = '?';
+        a[k] = 0;
+        {
+            const char *w = n->prj_ask ? "SAVE = YES" : "TAP SAVE";
+            for (i = 0; w[i]; i++)
+                b[i] = w[i];
+            b[i] = 0;
+        }
         return 1;
     }
     if (n->mode == NM_NAME) {
@@ -672,9 +683,19 @@ static void save_tap(nav_t *n)
 {
     static const uint8_t WANT[PA_COUNT] = {NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR};
     if (n->mode == NM_PROJECT) {
+        if (n->prj_action == PA_CLEAR && !n->prj_ask) {   /* CLEAR destroys saved work (0.2.14: the slot in use's
+                                                           * clears what plays too): asked once, on the screen and
+                                                           * to the screen reader; the next SAVE does it */
+            char a[24], b[24];
+            n->prj_ask = 1;
+            (void)nav_mode_text(n, a, b);
+            say(n, a, b);
+            return;
+        }
         n->want = WANT[n->prj_action % PA_COUNT];
         n->want_slot = n->prj_slot;
         n->mode = NM_NONE;
+        n->prj_ask = 0;
     } else if (n->mode == NM_NAME) {
         uint32_t i = PRESET_NAME;
         while (i > 0 && n->name[i - 1u] == ' ')   /* trailing spaces go */
@@ -688,6 +709,7 @@ static void save_tap(nav_t *n)
         n->mode = NM_PROJECT;
         n->prj_slot = n->prj_cur;
         n->prj_action = PA_SAVE;
+        n->prj_ask = 0;
     } else if (n->btn >> B_SEL & 1u) {
         name_start(n);
     } else {
@@ -754,7 +776,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
-                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE"};
+                                               "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
+                                               "CLK OFS"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
     const project_t *P = n->c->prj;
@@ -896,6 +919,17 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
             case GV_KEYS: copy_txt(v, P->perf.keys == KK_SCALE ? "SCALE" : "PIANO", 8); break;
             case GV_CPU: copy_txt(v, n->c->cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER", 8); break;
+            case GV_CLKOFS: {         /* "+12ms", "-5ms", "0ms" */
+                int32_t o = n->c->clk_ofs;
+                uint32_t k = 0;
+                if (o > 0)
+                    v[k++] = '+';
+                params_int_text(o, v + k);
+                while (v[k])
+                    k++;
+                copy_txt(v + k, "ms", 3);
+                break;
+            }
             case GV_BEND:             /* a MIDI track's pitch bend range, semitones (its receiver's) */
                 params_int_text(P->bend, v);
                 copy_txt(v + (P->bend >= 10u ? 2 : 1), " ST", 4);
@@ -1134,6 +1168,9 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_CPU:                      /* (the render takes it at its next block; the app saves it once stopped) */
         n->c->cpu_mode = (uint8_t)(det > 0 ? CORE_CPU_LOWLAT : CORE_CPU_POWER);
         break;
+    case GV_CLKOFS:                   /* (likewise: the render's next block, the app's save once stopped) */
+        n->c->clk_ofs = (int8_t)clampi(n->c->clk_ofs + det, -CORE_CLK_OFS_MAX, CORE_CLK_OFS_MAX);
+        break;
     case GV_BEND: P->bend = (uint8_t)clampi(P->bend + det, PROJECT_BEND_MIN, PROJECT_BEND_MAX); break;
     default: P->rec.click_lvl = (uint8_t)clampi(P->rec.click_lvl + det, 0, 100); break;
     }
@@ -1363,9 +1400,10 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     if (enc < EN_K1 || enc > EN_K4)
         return;
     s = nav_slot(n, enc - EN_K1);
-    if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN) && !(s.kind == NV_GLOBAL && s.id == GV_CPU))
+    if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN)
+        && !(s.kind == NV_GLOBAL && (s.id == GV_CPU || s.id == GV_CLKOFS)))
         n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE
-                                       * is the device's, not the project's) */
+                                       * and CLK OFS are the device's, not the project's) */
     switch (s.kind) {
     case NV_PARAM: turn_param(n, s.id, det); break;
     case NV_STEP: turn_step(n, s.id, det); break;
@@ -1411,6 +1449,8 @@ void nav_buttons(nav_t *n, uint32_t held)
         }
         if (down >> b & 1u) {
             n->undo_armed = 1;
+            if (b != B_SAVE)
+                n->prj_ask = 0;       /* (any other button takes the picker's CLEAR question back) */
             if (n->mode && (PAGE_OF[b] || b == B_HOME))
                 n->mode = NM_NONE;    /* a page or HOME leaves the picker / the naming */
             if (b == B_SEL) {
@@ -1803,6 +1843,7 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         return;
     }
     if (down) {
+        n->prj_ask = 0;               /* (a key takes the picker's CLEAR question back) */
         n->keys |= 1u << key;
         n->key_chord[key][0] = GROOVE_NOTE_NONE;   /* (play_live fills it) */
         n->key_vel[key] = (uint8_t)(vel ? vel : 100u);

@@ -1,5 +1,7 @@
 # r10's case (2026-11-30): an LFO on a KIT track's drum PITCH, the track switched to KEYS. The DEST is remapped by name
 # to the track's PITCH (it used to keep the drum's id and move nothing), and a held KEYS note has its vibrato
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect track 0
 # LFO 1 on the kick's PITCH (the DEST list's end is the KIT's SEND B; nine back: DRUM's third, PITCH), DEPTH 1, 5 Hz

@@ -86,6 +86,8 @@ typedef struct {
     uint32_t ext_limit;               /* EXT: steps below this may be processed */
     uint32_t ext_k;                   /* EXT: the last step boundary the clock gave */
     float ext_bfr;                    /* EXT: frames from the block start to it (<= 0 once past) */
+    int32_t ext_ofs;                  /* EXT: CLK OFS (0.2.14, core.h), frames: every step that far after (+) or
+                                       * before (-) where the clock in puts it; the core sets it a block (INT: 0) */
     uint32_t rng;
     uint32_t frames;                  /* frames since the start of time (block starts) */
     uint32_t clk_count, clk_last;

@@ -370,14 +370,35 @@ static void knobs(void)
     CHECK(F_prj.trk[2].p[PID_LFO1 + CH_DEST] == PID_SEND_B);
     nav_pick(&N, &pk);
     CHECK(pk.sel == NAV_PICK_ROWS - 1u && !strcmp(pk.item[pk.sel], "SEND B"));
-    /* BEND RANGE: GLO's MIDI bank */
+    /* BEND RANGE: GLO's CLICK bank, K3 (0.2.14: CLK OFS took its place on the MIDI bank, beside the clock) */
     N.page = PAGE_GLO;
-    N.bank[PAGE_GLO] = NAV_GLO_MIDI;
-    nav_turn(&N, EN_K4, 10);
+    N.bank[PAGE_GLO] = NAV_GLO_CLICK;
+    nav_turn(&N, EN_K3, 10);
     nav_cells(&N, cells);
-    CHECK(F_prj.bend == 12u && !strcmp(cells[3].label, "BEND RNG") && !strcmp(cells[3].value, "12 ST"));
-    nav_turn(&N, EN_K4, 99);
+    CHECK(F_prj.bend == 12u && !strcmp(cells[2].label, "BEND RNG") && !strcmp(cells[2].value, "12 ST"));
+    nav_turn(&N, EN_K3, 99);
     CHECK(F_prj.bend == PROJECT_BEND_MAX);
+    {   /* CLK OFS: the MIDI bank's K4, the device's (the core's field, not the project: SAVE does not light), ms,
+         * -50 .. +50 */
+        N.bank[PAGE_GLO] = NAV_GLO_MIDI;
+        N.dirty = 0;
+        F_core.clk_ofs = 0;
+        nav_cells(&N, cells);
+        CHECK(!strcmp(cells[1].label, "CLOCK") && !strcmp(cells[2].label, "CLK OUT"));
+        CHECK(!strcmp(cells[3].label, "CLK OFS") && !strcmp(cells[3].value, "0ms"));
+        nav_turn(&N, EN_K4, 12);
+        nav_cells(&N, cells);
+        CHECK(F_core.clk_ofs == 12 && !strcmp(cells[3].value, "+12ms") && !N.dirty);
+        nav_turn(&N, EN_K4, -17);
+        nav_cells(&N, cells);
+        CHECK(F_core.clk_ofs == -5 && !strcmp(cells[3].value, "-5ms"));
+        nav_turn(&N, EN_K4, -99);
+        CHECK(F_core.clk_ofs == -CORE_CLK_OFS_MAX);
+        nav_turn(&N, EN_K4, 200);
+        nav_cells(&N, cells);
+        CHECK(F_core.clk_ofs == CORE_CLK_OFS_MAX && !strcmp(cells[3].value, "+50ms") && !N.dirty);
+        F_core.clk_ofs = 0;
+    }
 }
 
 /* the decays that once were the note-on's only (an LFO or a knob under a held note did nothing): a held note's level

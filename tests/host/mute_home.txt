@@ -1,4 +1,6 @@
 # HOME layer: mute on the white keys 1-12 (HOME + OCT-: the SOLO page), the beat silenced and back; tempo by tap
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 tap PLAY
 wait 500

@@ -2,6 +2,8 @@
 # CHORD MIN7 from the ARP page's LIVE CHORD bank, a key sounding the chord; recording it (PLAY, then REC: a punch-in
 # at once), then the arp's notes one by one (1/16) and a 1/32 run as one step's own arp; LATCH while stopped; the
 # arp on a MIDI track (its notes go out as played). 120 BPM: a step is 125 ms
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect bpm 120
 spin ALGO 2

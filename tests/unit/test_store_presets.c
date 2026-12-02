@@ -222,6 +222,40 @@ static void test_preset_nav(void)
     tapb(B_SAVE);
     CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && N.want_slot == 3u);
     N.want = NW_NONE;
+    {   /* 0.2.14: CLEAR asks once ("CLEAR 03?" / "SAVE = YES", said too); a knob, a key or another button takes
+         * the question back; the second SAVE in a row does it */
+        press(B_HOME);
+        tapb(B_SAVE);
+        release(B_HOME);
+        nav_turn(&N, EN_PRESET, 1);       /* slot 03 */
+        nav_turn(&N, EN_K2, 5);           /* CLEAR (the last action) */
+        N.msg_new = 0;
+        tapb(B_SAVE);
+        CHECK(N.mode == NM_PROJECT && N.prj_ask && N.want == NW_NONE && N.msg_new);
+        CHECK(!strcmp(N.msg[0], "CLEAR 03?") && !strcmp(N.msg[1], "SAVE = YES"));
+        CHECK(nav_mode_text(&N, a, b) && !strcmp(a, "CLEAR 03?") && !strcmp(b, "SAVE = YES"));
+        nav_turn(&N, EN_PRESET, 1);       /* another slot: asked again */
+        CHECK(!N.prj_ask && N.mode == NM_PROJECT && nav_mode_text(&N, a, b) && !strcmp(a, "CLEAR 04") && !strcmp(b, "TAP SAVE"));
+        tapb(B_SAVE);
+        CHECK(N.prj_ask && N.want == NW_NONE);
+        nav_key(&N, W[3], 1, 100, 10);    /* a key: back */
+        nav_key(&N, W[3], 0, 0, 60);
+        CHECK(!N.prj_ask && N.mode == NM_PROJECT);
+        tapb(B_SAVE);
+        CHECK(N.prj_ask);
+        tapb(B_SAVE);                     /* asked again, then yes */
+        CHECK(N.mode == NM_NONE && !N.prj_ask && N.want == NW_PRJ_CLEAR && N.want_slot == 3u);
+        N.want = NW_NONE;
+        press(B_HOME);                    /* asked, then a page button: the picker closes, nothing done */
+        tapb(B_SAVE);
+        release(B_HOME);
+        nav_turn(&N, EN_K2, 5);
+        tapb(B_SAVE);
+        CHECK(N.prj_ask);
+        tapb(B_ENV);
+        CHECK(N.mode == NM_NONE && !N.prj_ask && N.want == NW_NONE);
+        N.dirty = 0;
+    }
     /* a plain SAVE tap: the project save; edits light dirty */
     tapb(B_SAVE);
     CHECK(N.want_save);

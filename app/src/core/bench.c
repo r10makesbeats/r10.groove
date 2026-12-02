@@ -1082,6 +1082,7 @@ static void song_setup(bench_t *b, core_t *c)
     uint32_t t;
     fresh_pool(b, c);
     c->hk.cpu2_on = 0;
+    core_midi_flush(c);               /* (as the live rows: what MIDI out still held leaves first) */
     c->hk.midi = 0;
     c->mix.noshed = 1;
     c->seq.tp.req_play = 1;
@@ -1150,6 +1151,7 @@ static void live_setup(bench_t *b, core_t *c)
 {
     uint32_t k;
     fresh_pool(b, c);
+    core_midi_flush(c);               /* (what MIDI out still held leaves before the bench takes it away) */
     c->hk.midi = 0;
     c->mix.noshed = b->it.id != 0u;
     c->seq.tp.req_play = 1;

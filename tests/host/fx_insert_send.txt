@@ -1,6 +1,8 @@
 # The FX page: CRUSH on the kit track (insert 1's TYPE from the grouped picklist: browse, then FX confirms), a delay
 # send on the keys, then render the starter: the insert and the send cost, the delay bus gets the keys, the limiter
 # holds the master
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect track 0
 tap FX

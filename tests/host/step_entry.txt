@@ -1,4 +1,6 @@
 # Step entry on a melodic track, then playback with audio (track 3, KEYS)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 # clear the starter beat out of the way: mute tracks 1 and 2, the kit and the bass (HOME + white 1, 2; 4-7 start
 # muted)

@@ -1,9 +1,19 @@
-# Flashing r10.groove 0.2.13 (macOS)
+# Flashing r10.groove 0.2.14 (macOS)
 
-The package is `dist/r10.groove-0.2.13.fwsc` (772,455 bytes; SHA-256
-`18ebba5dd3e04f2375c31b1f01e4a7625b808eb6ee253a5c9b25fbe2136cac41`). Build it again with
-`./build.sh --release 0.2.13` and copy `app/build/r10.groove-0.2.13.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000213` after the install.
+The package is `dist/r10.groove-0.2.14.fwsc` (772,455 bytes; SHA-256
+`803757f337a7e7c07d4b786cc2aa767ef864e9eb4636690724d68d6236a65b2d`). Build it again with
+`./build.sh --release 0.2.14` and copy `app/build/r10.groove-0.2.14.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000214` after the install.
+
+0.2.14 has three changes for playing (docs/FIRST-PLAY.md). Projects are empty: there is no starter beat any more,
+so a first start, NEW, and the fallback from a bad slot all give twelve tracks with their sounds and no steps (the
+factory kits stay). The project picker's CLEAR now clears what plays too when it is the slot you are in, says what
+it did on another slot, and asks once before it does either ("CLEAR 03? SAVE = YES"); NEW starts an empty project
+in a slot and leaves its saved copy until you SAVE. And MIDI is lined up with the sound again: MIDI out
+and the clock wait the block that 0.2.12's safety block put on the sound, so synced gear hears the FM-1 where it
+did before; a new CLK OFS (GLO's MIDI bank, K4, in ms) trims the FM-1 against its sync partner either way round
+(-15 lines the FM-1's sound up with a master's clock). BEND RNG moved to GLO's CLICK bank, K3. Projects, kits and
+settings carry over (the settings record grew by 4 bytes; an older one reads CLK OFS 0).
 
 0.2.13 is round D of the CPU program (docs/CPU-STATUS.md): the governor now guarantees the block. Before a block
 with new notes it steals the oldest voices (released notes first, then the oldest held, with a short fade) so the
@@ -177,13 +187,15 @@ install that was cut off finishes the same way.
 
 ## 3. After the install
 
-The FM-1 restarts into r10.groove with the starter project: press PLAY. Then, with the FM-1 still on USB:
+The FM-1 restarts into r10.groove with the project its slot holds (0.2.14: an empty one when nothing is saved: tap
+some steps in first): press PLAY. Then, with the FM-1 still on USB:
 
 ```sh
 PY=~/fm1-venv/bin/python tools/device_smoke.sh
 ```
 
-It plays the starter, unmutes tracks 4-7, holds a punch-in, stops, and saves what the FM-1 says to
+It plays the project in the machine (load one worth hearing first: an empty one proves little), flips the mutes of
+tracks 4-7, holds a punch-in, stops, puts the mutes back, and saves what the FM-1 says to
 `build/device_smoke.txt`. Look for `groove cores 2` (both cores running), `xruns 0` and `redo 0`, and no new crash.
 The header shows `CPU a/b%` (first core measured, second core's job) and `EST` (the estimate); `XR1`.. in red
 means the audio ran out of time (underruns since power-on): tell the next session which pattern did it.
@@ -217,7 +229,7 @@ panel until it ends (BENCH (SILENT) on the screen). Its table puts each measured
 - **It shows "RESTARTED AFTER A CRASH"**, or a crash happened: `~/fm1-venv/bin/python fm1-base/tools/fm1_remote.py
   crashes --elf app/build/r10.groove.elf` prints the crash history (it survives power-offs), and
   `fm1_remote.py log` the last crash with the supplies and r10.groove's own lines. Keep both for the next session.
-- **"SAFE START / SAVED NOT LOADED"**: the previous start crashed or hung, so this start played the factory project
+- **"SAFE START / SAVED NOT LOADED"**: the previous start crashed or hung, so this start played an empty project
   and left your saved one alone. If it happens again after loading that project (HOME + SAVE, LOAD), clear its slot
   (HOME + SAVE, K2 to CLEAR, SAVE).
 - **Safe mode** (after two failed starts in a row the FM-1 shows "r10.groove SAFE MODE"): no sound, USB on. Press

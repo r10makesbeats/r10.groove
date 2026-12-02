@@ -261,7 +261,10 @@ LOFI B has little margin: at 953 the lateness of a chord block takes long to wor
 is left. Next: the governor keeps the path's average under a line by stealing at note-on (round D), then cheaper
 note-ons, hot code in RAM (5 KB left above the spare), cheaper STRINGS / CHOIR.
 
-## 0.2.13: round D, the governor guarantees the block (not yet on the device)
+## 0.2.13: round D, the governor guarantees the block
+
+**On the device (2026-12-02, r10's report):** LOFI plays with no artefacts: 27 s of it, xruns 0, the valve's highest
+debt 401 (under FAST's 600), no mutes, 202 voices stolen at admission, 52 shed.
 
 **The CPU MAX reset (0.2.12 on the device).** `--only live,livex` with CPU MAX in RAM printed the bench's head line,
 then the FM-1 reset ("groove cores 1 at start 1 gave_up 0 bad 0", no crash record). The cause is in how the audio
@@ -320,6 +323,22 @@ To check on the device: CPU MAX plays and benches without a reset (`live` ends w
 its abort line); LOFI B's `valve` row (how often FAST acts on a song at the line: the lines may want moving); a
 `noteon` bench of 0.2.13 for the tables.
 
+## 0.2.13 on the device (2026-12-02): the governor holds the line
+
+`build/device_bench_0.2.13_*.txt` (LOW LAT, render-ahead on, 10 s each), governed / as written:
+
+| Pattern | governed avg | admit + shed | as written avg | xr |
+|---|---|---|---|---|
+| LOFI B | 771 | 140 + 97 | 987 (the valve ends the livex row: `abort blk 60 debt 1666`) | 0 |
+| LOFI A | 742 | 36 + 122 | 779 | 0 |
+| TRAP B | 664 | 18 + 130 | 733 | 0 |
+| TRAP A | 606 | 2 + 11 | 612 | 0 |
+
+r10 played LOFI: no artefacts (27 s: xruns 0, valve debt max 401, no mute, admit 202, sheds 52). CPU MAX no longer
+resets the FM-1, but it is not graceful: debt 2603, 5 mutes, deep 106, max block 3571, p50 23 (muted half the time):
+the estimate is far off on a project that extreme. Open: LOFI B lands at 771 against a line of 880 (over-thinned;
+the note-on tables predate 0.2.13's cheaper note-ons: re-read them from a 0.2.13 `noteon` bench).
+
 ## How to measure on the device
 
 The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
@@ -351,4 +370,5 @@ default when it exists):
 | 0.2.9 | `4b4471f` | Round A: live bench rows, `--only` / `--load`; the split balances the parallel legs; the governor judges the path; tables from 0.2.8's bench; cheaper faders, begin and split. **On the device now** |
 | 0.2.10 | `e9227b3` | Measurement only: `--pattern`, the worst block's and the late blocks' anatomy in the live rows, `noteon` and `span` rows |
 | 0.2.12 | `c2f743f` | Round C: the DELAY and REVERB a block behind in the second core's job (compensated), the faders in the legs, the send stage's meters trimmed, `cache sends` / `cache master SAMPLER` rows; render-ahead trial (`audio_ahead`) |
-| 0.2.13 | (this commit) | Round D: the governor's admission at note-on (steal the oldest, new notes always sound), note-on costs in the split and the estimate, the measured debt valve (steal, then mute: the main loop always gets time), cheaper note-ons, the bench's valve row |
+| 0.2.13 | `fda5477` | Round D: the governor's admission at note-on (steal the oldest, new notes always sound), note-on costs in the split and the estimate, the measured debt valve (steal, then mute: the main loop always gets time), cheaper note-ons, the bench's valve row |
+| 0.2.14 | (this commit) | Not CPU work: projects start empty (no starter beat); the picker's CLEAR clears what plays; MIDI out held a block with render-ahead (lined up with the sound as in 0.2.10), CLK OFS (ms, INT and EXT). 592 B for the MIDI queue |

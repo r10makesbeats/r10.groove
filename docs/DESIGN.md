@@ -58,6 +58,11 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.14 (CLEAR clears what plays, MIDI out held back, CLK OFS)**, measured by `./build.sh --release 0.2.14`: image
+681,984 B (the starter beat's code is no longer linked: nothing on the device calls `core_demo`); SRAM **462,904 B
+of 475,136 used, 12,232 B free** (4,040 above the 8 KB spare): +616 B: MIDI out's queue (96 packets and their due
+frames, 592 B of the pool, `core_mq_t`), the offset's fields, the settings record's 4 more bytes.
+
 **0.2.13 (the admission, the debt valve, cheaper note-ons: § CPU budget "0.2.13")**, measured by `./build.sh
 --release 0.2.13`: image 681,412 B; SRAM **462,288 B of 475,136 used, 12,848 B free** (4,656 above the 8 KB spare):
 +396 B: each lane's note cost kept a block and its lock flag (8 B a lane, 272 B of the pool), the valve's state and
@@ -244,8 +249,11 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
 - The default project: 1 KIT, 2 BASS, 3 KEYS, 4 VA, 5 FM2, 6 STRINGS, 7 BRASS, 8 MIDI (channel 8), 9 ORGAN, 10 MALLETS,
   11 TEXTURE, 12 MIDI (channel 12): tracks 9-12 without steps, VOL 62 like the starter's quieter tracks (headroom for
   all twelve; `project_new_tracks`). A project saved by an older firmware (8 tracks) gets the same tracks 9-12, empty
-  (§ Projects). Pattern 1 (A1) is a
-  lo-fi starter (`core_demo`): a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
+  (§ Projects). Since 0.2.14 that is the whole project a user meets: every pattern empty (r10: "no starter content,
+  projects should be empty"; a first start, NEW, CLEAR on the slot in use, the fallback from a bad slot:
+  `grv_empty`, app.c). The factory kits are presets and stay. Until then pattern 1 (A1) was a
+  lo-fi starter (`core_demo`), which the tests and tools keep (the unit fixtures, the host scenarios' `demo`
+  command, `tools/render.c --starter`); the device never calls it: a boom-bap beat on the kit (the last 8th an open hat, choked by the next closed one),
   a bass line, minor-ninth chords on the keys; a lead (VA), bells (FM2), a pad (STRINGS) and stabs (BRASS) wait
   muted on tracks 4-7 (HOME + white 4-7). The keys and the pad play at 22 kHz (§ Lo-fi rate: RATE 22K, CLEAN by the
   project's GRIT; a touch darker, about two thirds of their voices' CPU). The mix leaves headroom for all seven at once; the FX are light: a little
@@ -351,6 +359,20 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - MIDI clock (GLOBAL CLOCK): INT runs on its own and, with CLK OUT on, sends clock (24 ppqn), start and stop to USB
   and BLE; EXT follows clock in from USB, BLE or the TRS jack (start, stop, continue; a step every 6 clocks, the
   tempo measured from them; PLAY waits for the clock). MIDI notes in (any channel) play the selected track.
+  **CLK OFS** (0.2.14; GLO MIDI K4, the device's setting, `settings_t.clk_ofs`, -50 .. +50 ms, saved once stopped
+  like CPU MODE; `core_t.clk_ofs`) trims the FM-1 against its sync partner. INT (the FM-1 leads): its MIDI out
+  against its own sound, + later, - earlier as far as MIDI out is held back (5.8 ms with render-ahead, nothing
+  without: § Render "MIDI out held back"). EXT (the FM-1 follows): its steps against the clock in
+  (`seq_t.ext_ofs`): the step boundary a clock gives is taken that far after or before the clock, and the steps
+  after it are placed from the boundary at the measured tempo as they always were (`seq_block`), so earlier costs
+  no more guessing than no offset (the reach from the last clock is shorter). Limits of earlier: half a step at
+  most (a trig's micro-timing may pull it another half); the first step after Start sounds on its clock (none came
+  before it); on the very first clocks after power-on (no tempo measured yet) the second step does too; a sudden
+  tempo jump takes two or three steps to settle with or without an offset (an early offset places a step a little
+  sooner, on a little less of the new tempo: unit suite `midihold`: a 25 % jump's first step 19.6 ms out against
+  14.7). As a follower the FM-1's sound is 14.5 ms after the clock on average (11.6 to 17.4: the clock waits up to
+  a block, 5.8 ms, for the render that reads it, and the block is heard two blocks after its render starts):
+  **CLK OFS -15 cancels it**.
 - Timing: the sequencer (`app/src/seq/seq.c`) processes each grid step half a step ahead (micro-timing can pull a
   trig that early) and queues its events (notes, note-offs at their lengths, ratchet hits, arp notes, locks, clock
   ticks) at absolute frames; each render block hands out the ones inside it with their frame offsets, and the voices
@@ -1717,8 +1739,9 @@ panel.
   LEVEL PAN SIZE, then SEND A B), then on every engine TUNE (the track's PITCH FINE, 2 slots "--"); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
-  GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT BEND RNG: a MIDI track's pitch bend range, 1-24 semitones), GLOBAL (BPM
-  SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL), PERFORM (MUTE AT: NOW NEXT BAR
+  GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
+  SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
+  pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), PERFORM (MUTE AT: NOW NEXT BAR
   PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; KEYS: PIANO SCALE, § Sequencer; 3 and 2 choices: no picklist), then the
   master's 7;
   EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = the track's LIVE CHORD (melodic tracks;
@@ -1867,7 +1890,7 @@ presets (factory and user) went on 2026-12-01 (r10's call): projects and kits st
   the project has unsaved changes (`nav.dirty`: set by any edit, a knob turn, a step, a record, a preset, a mute;
   cleared by a save or a load).
 - Records follow the settings pattern: a magic + version, a validate step that rejects anything out of range,
-  defaults (or the factory project) when it fails. Pre-release: no migration, another version is refused cleanly.
+  defaults (or an empty project) when it fails. Pre-release: no migration, another version is refused cleanly.
 
 ### The slot store (journaled)
 
@@ -1876,7 +1899,8 @@ presets (factory and user) went on 2026-12-01 (r10's call): projects and kits st
 CRC-32) and the data. A save goes to a free region (round robin: the wear spreads), erases only the sectors its data
 needs (skipping erased ones), writes the data, reads it back against its CRC, and writes the head last; a power cut
 anywhere leaves the slot's previous copy current. The boot scans every head and checks both CRCs; a slot's current
-copy is its valid region with the highest sequence number. CLEAR erases every copy of a slot, the oldest first.
+copy is its valid region with the highest sequence number. CLEAR erases every copy of a slot, the oldest first
+(0.2.14: and on the slot in use the working project becomes empty, § Controls).
 
 ### Flash budget (`store/flash_map.h`; app.c checks it against `plat.h` at compile time)
 
@@ -1943,8 +1967,8 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL, KEYS, each track's live chord and arp.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
   before it copies anything (another version, versions 2 to 9 apart: OLD PROJECT, nothing changes), then `project_valid` and
-  `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads the factory project
-  (`project_defaults` + the starter beat), never a crash.
+  `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads an empty project
+  (`project_defaults`; "BAD PROJECT" / "STARTED EMPTY"), never a crash.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
@@ -1984,7 +2008,7 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   the bank is not last or the biggest project no longer fits a region; `tests/unit/test_store.c` pins the field
   offsets of the version.
 - Projects have slot numbers, no names (01-04). The settings record (version 2: the tempo moved into the project)
-  keeps the slot that loads at boot; an empty slot boots the factory project.
+  keeps the slot that loads at boot; an empty slot boots an empty project.
 
 ### Presets (`store/preset.c`, `store/factory.c`): kits only
 
@@ -2006,7 +2030,13 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 
 - SAVE tap: save the project to its slot. HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
   NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
-  HOME cancels).
+  HOME cancels). Projects are empty (0.2.14), so NEW and CLEAR differ only in the saved slot: NEW starts an empty
+  project in that slot and leaves its saved copy until a SAVE ("NEW PROJECT 03" / "NOT SAVED YET"); CLEAR empties
+  the saved slot at once, and on the slot in use also what plays ("CLEARED 01" / "SLOT AND PROJECT EMPTY": every
+  default, every pattern empty; the old project's undo and clipboard go with it), on another slot nothing but the
+  saved copy ("SLOT 03 EMPTY" / "PLAYING IS KEPT"). CLEAR asks once: the first SAVE shows and says "CLEAR 03?" / "SAVE = YES" (the
+  title strip keeps the question), the second does it; a knob, a key or any other button takes it back
+  (`nav_t.prj_ask`).
   LOAD drops unsaved changes without asking (SAVE's light warns).
 - Hold SEL + turn PRESETS on a KIT track: browse the kits, each detent loads one; back past the first kit, ENGINE...:
   the ENGINE picker. The press of SEL still selects the SOUND page; its bank step is undone by the browse. Another
@@ -2207,8 +2237,24 @@ a chord's first block spikes to about 1700 per mille (docs/CPU-STATUS.md), and o
 TRAP B played with no dropouts. It costs 2 KiB of RAM and one block of output latency: **key to sound is now 11.6 to
 17.4 ms** (5.8 to 11.6 before: the key's scan and the block it lands in, the block's render, and now the block held
 back; POWER adds its own 5.8). MIDI out, the click's timing reference, the screen and the LEDs lead the audio by one
-block more than before (POWER: two). Holding MIDI out back by a block and a CLOCK OFFSET setting are a later round's.
+block more than before (POWER: two): the screen and the LEDs still do (the step cursor is 11.6 ms ahead of the
+sound, well inside a screen redraw: left alone); MIDI out no longer (below).
 To end the trial delete the one line in `app/fm1.toml`.
+
+**MIDI out held back (0.2.14, `core_mq_t` in `core/core.h`; "what moves later" with render-ahead).** Everything
+the render sends (`hk.midi`: notes, note-offs, CCs, bends, clock, start, stop) goes through a queue with a due
+frame: its place in its block plus a wait, and leaves at the end of the render whose block holds that frame, in
+the order queued. The wait is the hold (`core_t.mq.hold`: one block when `GROOVE_AHEAD`, set by app.c; 0 in the
+export and the unit fixtures: sent at once, as before) plus CLK OFS while the clock is INT. With the hold alone
+every packet leaves exactly one block later than 0.2.12 sent it: MIDI against the sound is where 0.2.10 had it
+(MIDI leaves when a block's render ends and leads its sound by 5.8 ms less the render's time plus its place in the
+block: about 3 to 5 ms on average). A wait of some ms moves the average by that much, though a packet still
+leaves on a block's edge (the platform sends between renders: the same 5.8 ms grain MIDI out always had; a 1 kHz
+tick could cut it and is not built). Earlier than the hold is not possible (nothing is sent before its block is
+rendered): CLK OFS below -5.8 ms acts as -5.8 on INT. 96 packets (592 B): a flood past that leaves early, in
+order, nothing dropped (`mq.early`). Nothing sticks: the queue runs every block (stopped; in the debt valve's mute,
+`mute_block`), a load, NEW or CLEAR sends what waits before the core is rebuilt (`core_reload` ->
+`core_midi_flush`), and the bench does before it takes MIDI out away. MIDI in is not delayed.
 
 **Robustness.** Saves (projects, presets, the boot slot) only while stopped (`grv_stopped`); fm1-base's update
 entry and safe mode untouched (nothing below 0x4000; its safe mode after two failed starts, REC held at power-on for

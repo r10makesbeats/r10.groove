@@ -1,6 +1,8 @@
 # CPU MODE (GLO's CLICK bank, K4; docs/DESIGN.md § Render): the device's setting, LOW LAT by default (0.2.6; POWER
 # runs the mix's tail a block late on the second core), saved in the settings once stopped (not the project: SAVE
 # stays dark), kept across a reboot; a turn while playing takes effect at once and is saved at the stop
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect cpumode 1
 expect cpusaved 1
@@ -13,6 +15,8 @@ expect cpumode 0
 expect cpusaved 0
 expect dirty 0
 reboot
+# (nothing was saved: the start is empty; the starter again for what plays below)
+demo
 wait 600
 expect cpumode 0
 # the stage profile while playing (docs/REMOTE.md § Telemetry): a window's blocks and its total
@@ -32,6 +36,7 @@ tap PLAY
 wait 100
 expect cpusaved 1
 reboot
+demo
 wait 600
 expect cpumode 1
 # LOW LAT plays the starter; turned to POWER while it plays: the sound goes on, saved at the stop

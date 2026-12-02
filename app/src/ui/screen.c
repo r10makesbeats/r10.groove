@@ -74,7 +74,7 @@ typedef struct {                      /* the main box (what does not move by its
         struct { char target[10]; uint8_t rec, writing, page, latched, sel, cur, edit, s0, len; int8_t ph;
                  uint16_t mine, other, held; } punch;   /* sel: on this page; edit: the lane editor (s0 its page's
                                                            * first step, ph the playhead there, -1 none) */
-        struct { uint8_t slot, action, cur, rsv; uint32_t used; } prj;
+        struct { uint8_t slot, action, cur, ask; uint32_t used; } prj;   /* ask: its CLEAR waits for a second SAVE */
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
         struct { uint8_t left, beats, rsv[2]; } count;   /* the count-in: beats left (1: the last), of beats */
     } u;
@@ -1222,7 +1222,13 @@ static void grv_page_project(const scr_main_t *m)
 {
     char t[4];
     int32_t i;
-    grv_title("PROJECT", "TAP SAVE TO RUN", 0, 0);
+    if (m->u.prj.ask) {               /* CLEAR asked once: "CLEAR 03? SAVE = YES" (the title's own colours) */
+        char q[24] = "CLEAR 00? SAVE = YES";
+        q[6] = (char)('0' + (m->u.prj.slot + 1u) / 10u), q[7] = (char)('0' + (m->u.prj.slot + 1u) % 10u);
+        grv_title("PROJECT", q, 0, 0);
+    } else {
+        grv_title("PROJECT", "TAP SAVE TO RUN", 0, 0);
+    }
     for (i = 0; i < (int32_t)NAV_PRJ_SLOTS; i++) {
         int32_t x = 10 + (i & 3) * 56, y = 48 + (i >> 2) * 40;
         int sel = i == m->u.prj.slot, used = m->u.prj.used >> i & 1u;

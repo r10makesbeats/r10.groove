@@ -1,6 +1,8 @@
 # 12 tracks, 64 patterns, the 22-sound kit (docs/DESIGN.md § Tracks, § Kit track, § Controls): track 12 and track 10
 # on the keys, track 10's steps playing (muted, soloed on HOME's SOLO page), pattern D16, a SIZE 22 kit's sections in
 # step entry (OCT- + OCT+), play mode (OCT- / OCT+) and on the SOUNDS page (OCT+ twice), a lock on sound 20
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 spin ALGO 11
 wait 30

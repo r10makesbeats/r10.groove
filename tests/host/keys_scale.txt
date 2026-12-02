@@ -2,6 +2,8 @@
 # play the project's scale in order from its root in octave 3 (A MINOR: white 1 A3, white 3 C4), OCT+ an octave up;
 # the black keys are silent; live record writes the note heard; a KIT's black keys still play its sounds; PIANO as
 # before. 120 BPM: a step is 125 ms
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 spin ALGO 2
 wait 40

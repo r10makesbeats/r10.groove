@@ -1,4 +1,6 @@
 # The CANDY-32 pages and overlays, one shot each (build/tests/host/ui_pages/*.png: look at them after a UI change)
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect cv_cuts 0
 # track 1 (KIT), SEL: the kit view, stopped

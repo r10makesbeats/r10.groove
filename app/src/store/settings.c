@@ -10,12 +10,24 @@ void settings_defaults(settings_t *s)
     s->level = 80;
     s->layout = 0;
     s->cpu = SETTINGS_CPU_LOWLAT;
+    s->clk_ofs = 0;
+    s->rsv[0] = s->rsv[1] = s->rsv[2] = 0;
 }
 
 int settings_valid(const settings_t *s, int len)
 {
     return len == (int)sizeof *s && s->magic == SETTINGS_MAGIC && s->slot < SETTINGS_OLD_SLOTS && s->level <= 100u
-           && s->cpu <= SETTINGS_CPU_POWER;
+           && s->cpu <= SETTINGS_CPU_POWER && s->clk_ofs >= -SETTINGS_CLK_OFS && s->clk_ofs <= SETTINGS_CLK_OFS;
+}
+
+int settings_take(settings_t *s, int len)
+{
+    if (len == SETTINGS_BYTES_V1) {  /* from before 0.2.14: the rest as it would have been */
+        s->clk_ofs = 0;
+        s->rsv[0] = s->rsv[1] = s->rsv[2] = 0;
+        len = (int)sizeof *s;
+    }
+    return settings_valid(s, len);
 }
 
 int settings_layout(settings_t *s, jstore_t *prj, int *erased)

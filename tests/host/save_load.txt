@@ -1,5 +1,7 @@
 # Projects: SAVE keeps the pattern and the sounds across a reboot; HOME + SAVE's picker saves to another slot and
 # loads the first back; a corrupt slot boots the factory project (the starter beat), never a crash
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect prj_slot 0
 expect prj_used 0
@@ -108,14 +110,15 @@ expect_sysex F0 7D 52 47 10 6C 6F 61 64 3A 20 64 6F 6E 65 20 73 6C 6F 74 20 31 F
 expect prj_slot 0
 expect base112 52
 # a byte of slot 1's copy (region 0: 0xB9000, its head 32 bytes; the project's first byte, the magic's 0x31)
-# damaged: the boot finds no good copy there and starts from the factory project (the starter beat: no step 3, the
-# kick's TUNE at its default)
+# damaged: the boot finds no good copy there and starts empty (0.2.14: no starter beat: no step at all, the kick's
+# TUNE at its default)
 data_write 0xB9020 00
 reboot
 wait 600
 expect prj_slot 0
 expect prj_used 4
 expect trig3 0
-expect trig1 1
+expect trig1 0
+expect nlock 0
 expect base112 47
 expect cv_cuts 0

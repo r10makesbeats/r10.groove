@@ -168,16 +168,18 @@ void app_panic(void)
 /* --------------------------------------------------------------- settings --- */
 static void midi_out(uint32_t pkt) { plat_midi_send(pkt, TO_USB | TO_BLE); }
 
-/* the factory project: every default, the starter beat */
-static void grv_factory(void)
+/* an empty project: every registered default, every pattern empty. What a first start, NEW, CLEAR on the slot in
+ * use and the fallback from a bad slot give (0.2.14, r10: "no starter content, projects should be empty"; until
+ * then the starter beat, core_demo, which is now the tests' and tools' only: the unit fixtures, the host
+ * scenarios' "demo" command below, tools/render.c --starter). The factory KITS are presets, not content: they stay */
+static void grv_empty(void)
 {
     project_defaults(&prj);
     core_reload(&core);
-    core_demo(&core);
 }
 
 /* a slot's project into the machine (stopped): 0 loaded; -1 empty slot; -2 another firmware version's (nothing
- * changed); -3 corrupt or out of range (the factory project instead) */
+ * changed); -3 corrupt or out of range (an empty project instead) */
 static int grv_load(uint32_t slot)
 {
     const uint8_t *b = jstore_data(&grv_prj_js, slot);
@@ -192,7 +194,7 @@ static int grv_load(uint32_t slot)
     if (!r)
         r = projfile_read(&prj, b, (uint32_t)len);
     if (r) {
-        grv_factory();
+        grv_empty();
         r = -3;
     } else {
         core_reload(&core);
@@ -215,7 +217,7 @@ static void grv_store_refresh(void)
 }
 
 /* the last start failed (a crash or a hang in its first 30 s: fm1-base's boot guard, the one before safe mode): this
- * start leaves the saved project alone (the factory one plays), so a project that crashes the FM-1 cannot keep it
+ * start leaves the saved project alone (an empty one plays), so a project that crashes the FM-1 cannot keep it
  * from starting; HOME + SAVE still loads or clears it */
 #ifdef PLAT_HOST
 #define GRV_START_FAILED 0
@@ -263,7 +265,7 @@ void app_init(void)
     static const core_hooks_t HK = {plat_lock,        plat_unlock,   midi_out, plat_cpu2_on,
                                     plat_cpu2_run,    plat_cpu2_wait, grv_ticks};
     int got = plat_store_load(OBJ_SETTINGS, &set, sizeof set), r;
-    grv_set_saved = (uint8_t)settings_valid(&set, got);
+    grv_set_saved = (uint8_t)settings_take(&set, got);   /* (a record from before 0.2.14: CLK OFS 0) */
     if (!grv_set_saved)
         settings_defaults(&set);
     grv_hold = 0;
@@ -299,6 +301,9 @@ void app_init(void)
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core.cpu_mode = grv_cpu_mode();   /* (the device's) */
+    core.clk_ofs = set.clk_ofs;       /* (the device's: CLK OFS, ms) */
+    core.mq.hold = GROOVE_AHEAD ? GROOVE_BLOCK : 0u;   /* MIDI out waits the block render-ahead adds to the sound
+                                                        * (core/core.h core_mq_t): against the sound as before it */
 #if !defined(PLAT_HOST) && !defined(__EMSCRIPTEN__)
     core.vlv.on = 1;                  /* the debt valve (core/core.h): on the FM-1's clock only (the computer's is
                                        * not the render's time: a stall of the process would read as a late block) */
@@ -307,13 +312,13 @@ void app_init(void)
     grv_bench.plat.out = grv_bench_out;   /* (the bench's live rows: the output stage and the underruns, as in play) */
     grv_bench.plat.xruns = plat_xruns;
     r = GRV_START_FAILED ? -4 : grv_load(set.slot);
-    if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): the starter project */
-        grv_factory();
+    if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): an empty project */
+        grv_empty();
     nav_init(&nav, &core);
     nav.user = grv_bank;
     grv_store_refresh();
     if (r == -2 || r == -3)
-        app_say(r == -2 ? "OLD PROJECT" : "BAD PROJECT", "FACTORY LOADED");
+        app_say(r == -2 ? "OLD PROJECT" : "BAD PROJECT", "STARTED EMPTY");
     else if (r == -4)
         app_say("SAFE START", "SAVED NOT LOADED");
 }
@@ -516,20 +521,36 @@ static void grv_project(uint32_t want, uint32_t slot)
         return;
     grv_xfer_cancel();
     if (want == NW_PRJ_CLEAR) {
-        if (jstore_clear(&grv_prj_js, slot))
+        /* 0.2.14 (r10: "when I clear a project I am envisioning it clears all the pattern"): CLEAR on the slot in
+         * use empties the saved slot and what plays: every default, every pattern empty, no starter beat (that is
+         * NEW's), the old project's undo and clipboard gone with the core (core_reload). The slot stays the one in
+         * use and reads empty until a SAVE. On another slot: its saved copy only, and the message says so */
+        if (jstore_clear(&grv_prj_js, slot)) {
             app_say("CLEAR", "FAILED");
-        else
-            app_say("CLEARED", t);
-        if (slot == set.slot)
-            nav.dirty = 1;                   /* what plays is no longer saved anywhere */
-    } else if (want == NW_PRJ_NEW) {         /* the starter project, to be saved in that slot */
+        } else if (slot == set.slot) {
+            char w[24];
+            grv_hold = 1;
+            grv_empty();
+            grv_hold = 0;
+            nav_loaded(&nav);                /* (nothing to save: an empty project over an empty slot) */
+            slot_word(w, "CLEARED", slot);   /* "CLEARED 01" / "SLOT AND PROJECT EMPTY" */
+            app_say(w, "SLOT AND PROJECT EMPTY");
+        } else {
+            slot_word(t, "SLOT", slot);
+            text_cat(t, " EMPTY");
+            app_say(t, "PLAYING IS KEPT");
+        }
+    } else if (want == NW_PRJ_NEW) {         /* an empty project in that slot; the slot's saved copy stays until a
+                                              * SAVE (CLEAR is the one that empties the saved slot, at once) */
+        char w[24];
         grv_hold = 1;
-        grv_factory();
+        grv_empty();
         grv_hold = 0;
         nav_loaded(&nav);
         grv_settings_slot(slot);
         nav.dirty = 1;
-        app_say("NEW", t);
+        slot_word(w, "NEW PROJECT", slot);   /* "NEW PROJECT 03" / "NOT SAVED YET" */
+        app_say(w, "NOT SAVED YET");
     } else {
         r = grv_load(slot);
         if (r == -1)
@@ -539,7 +560,7 @@ static void grv_project(uint32_t want, uint32_t slot)
         else {
             nav_loaded(&nav);
             grv_settings_slot(slot);
-            app_say(r ? "BAD PROJECT" : "LOADED", r ? "FACTORY LOADED" : t);
+            app_say(r ? "BAD PROJECT" : "LOADED", r ? "STARTED EMPTY" : t);
         }
     }
     grv_store_refresh();
@@ -726,6 +747,7 @@ static void grv_view_main(screen_view_t *v)
     if (nav.mode == NM_PROJECT) {
         m->kind = GRV_MK_PROJECT;
         m->u.prj.slot = nav.prj_slot, m->u.prj.action = nav.prj_action, m->u.prj.cur = nav.prj_cur;
+        m->u.prj.ask = nav.prj_ask;
         m->u.prj.used = nav.prj_used;
         return;
     }
@@ -1138,6 +1160,11 @@ void app_frame(void)
         set.cpu = core.cpu_mode == CORE_CPU_POWER ? SETTINGS_CPU_POWER : SETTINGS_CPU_LOWLAT;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
+    if (core.clk_ofs != set.clk_ofs && !core.seq.tp.playing && !grv_bench.active) {   /* CLK OFS turned (GLO MIDI
+                                                                                        * K4): saved once stopped */
+        set.clk_ofs = core.clk_ofs;
+        grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
+    }
     if (grv_bench.active) {              /* the bench's progress, on the screen while it runs */
         uint32_t k = 0;
         ui.msg[0][0] = 0;
@@ -1271,7 +1298,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
             nav_loaded(&nav);
             grv_settings_slot(arg);
             slot_word(w, "PROJECT", arg);
-            app_say(r ? "BAD PROJECT" : "LOADED", r ? "FACTORY LOADED" : w);
+            app_say(r ? "BAD PROJECT" : "LOADED", r ? "STARTED EMPTY" : w);
             rg_cat(t, &k, sizeof t, r ? "load: bad project in slot " : "load: done slot ");
             rg_cat_int(t, &k, sizeof t, (int32_t)arg + 1);
             grv_store_refresh();
@@ -1448,6 +1475,16 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     (void)b, (void)c, (void)d;
     if (!strcmp(cmd, "cores")) {
         plat_cpu2_set(atoi(a) > 1);
+        return 1;
+    }
+    if (!strcmp(cmd, "demo")) {       /* the starter beat (core_demo) as the working project: what every start gave
+                                       * until 0.2.14 (projects start empty now); a scenario's own content */
+        grv_hold = 1;
+        project_defaults(&prj);
+        core_reload(&core);
+        core_demo(&core);
+        grv_hold = 0;
+        nav_loaded(&nav);
         return 1;
     }
     if (strcmp(cmd, "stress"))
@@ -1688,6 +1725,14 @@ int app_expect(const char *what, int *got)
                                                   / (float)grv_prof.w.n * (10.0f / BENCH_TICKS_PM)) : 0u);
     else if (!strncmp(what, "prof_v", 6))    /* .. its voices sounding, average x 10 */
         *got = (int)(grv_prof.w.n ? grv_prof.w.vsum[(atoi(what + 6) + 11) % 12] * 10u / grv_prof.w.n : 0u);
+    else if (!strcmp(what, "clkofs"))        /* CLK OFS, ms (the render's) and the settings' saved one */
+        *got = core.clk_ofs;
+    else if (!strcmp(what, "clkofs_saved"))
+        *got = set.clk_ofs;
+    else if (!strcmp(what, "midi_hold"))     /* MIDI out's hold, frames (render-ahead: a block), and what waits in it */
+        *got = (int)core.mq.hold;
+    else if (!strcmp(what, "midi_held"))
+        *got = (int)(uint16_t)(core.mq.w - core.mq.r);
     else if (!strcmp(what, "cpumode"))       /* CPU MODE (core.h CORE_CPU_*: 0 POWER, 1 LOW LAT), the render's */
         *got = core.cpu_mode;
     else if (!strcmp(what, "cpusaved"))      /* .. as the settings hold it (saved once stopped) */

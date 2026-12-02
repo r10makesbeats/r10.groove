@@ -1,4 +1,6 @@
 # Live chaining: PRESETS while playing queues a pattern; it starts at the end of the one playing
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect pattern 0
 tap PLAY

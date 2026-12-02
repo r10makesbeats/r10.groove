@@ -116,10 +116,15 @@ void core_reload(core_t *c)
     gov_t gov = c->gov;               /* (the chip is the same after a load: its correction stays) */
     uint8_t mode = c->cpu_mode;       /* (the device's setting, not the project's) */
     uint8_t valve = c->vlv.on;        /* (the app's: armed on the device) */
+    uint16_t hold = c->mq.hold;       /* (the app's: the output path) */
+    int8_t ofs = c->clk_ofs;          /* (the device's setting) */
+    core_midi_flush(c);               /* (what MIDI out still held: a note-off must not go with the old core) */
     core_init(c, prj, a, b, undo, clip, &hk);
     c->gov = gov;
     c->cpu_mode = mode;
     c->vlv.on = valve;
+    c->mq.hold = hold;
+    c->clk_ofs = ofs;
     core_attach(c, fxmem, fxbytes, bufs);
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
@@ -544,17 +549,65 @@ void core_demo(core_t *c)
 }
 
 /* ---------------------------------------------------------------- render --- */
-static void midi3(core_t *c, uint32_t st, uint32_t d1, uint32_t d2)
+/* MIDI out through the hold (core.h core_mq_t): at: the packet's frame in this block */
+static void mq_put(core_t *c, uint32_t pkt, uint32_t at)
 {
-    if (c->hk.midi)
-        c->hk.midi((st >> 4) | st << 8 | (d1 & 127u) << 16 | (d2 & 127u) << 24);
+    core_mq_t *q = &c->mq;
+    if (!c->hk.midi)
+        return;
+    if (!q->delay && q->r == q->w) {  /* no wait, nothing before it: now (the export, the tests, no render-ahead) */
+        c->hk.midi(pkt);
+        return;
+    }
+    if ((uint16_t)(q->w - q->r) >= CORE_MQ) {   /* full: the oldest leaves early (in order, nothing dropped) */
+        c->hk.midi(q->pkt[q->r % CORE_MQ]);
+        q->r++;
+        q->early++;
+    }
+    q->pkt[q->w % CORE_MQ] = pkt;
+    q->due[q->w % CORE_MQ] = (uint16_t)(q->now + (at < c->blk_n ? at : c->blk_n ? c->blk_n - 1u : 0u) + q->delay);
+    q->w++;
 }
 
-static void midi_rt(core_t *c, uint32_t b)
+/* a block's start: its wait (the hold; INT clock: and CLK OFS, as far earlier as the hold goes); EXT clock: CLK OFS
+ * is the sequencer's (seq_t.ext_ofs: the steps against the clock in) */
+static void mq_begin(core_t *c)
 {
-    if (c->hk.midi)
-        c->hk.midi(0x0Fu | b << 8);
+    int32_t ofs = (int32_t)c->clk_ofs * 44118 / 1000, d = (int32_t)c->mq.hold;   /* (ms to frames at GROOVE_SR) */
+    int ext = c->prj->clock == CLOCK_EXT;
+    d += ext ? 0 : ofs;
+    c->mq.delay = (uint16_t)(d < 0 ? 0 : d);
+    c->seq.ext_ofs = ext ? ofs : 0;
 }
+
+/* a block's end (n frames): what is due inside it leaves, in the order queued */
+static void mq_run(core_t *c, uint32_t n)
+{
+    core_mq_t *q = &c->mq;
+    while (q->r != q->w && (int16_t)(uint16_t)(q->due[q->r % CORE_MQ] - q->now) < (int32_t)n) {
+        if (c->hk.midi)               /* (no MIDI out any more, the bench's: let go) */
+            c->hk.midi(q->pkt[q->r % CORE_MQ]);
+        q->r++;
+    }
+    q->now = (uint16_t)(q->now + n);
+}
+
+void core_midi_flush(core_t *c)
+{
+    core_mq_t *q = &c->mq;
+    while (q->r != q->w) {
+        if (c->hk.midi)
+            c->hk.midi(q->pkt[q->r % CORE_MQ]);
+        q->r++;
+    }
+}
+
+static void midi3(core_t *c, uint32_t st, uint32_t d1, uint32_t d2, uint32_t at)
+{
+    mq_put(c, (st >> 4) | st << 8 | (d1 & 127u) << 16 | (d2 & 127u) << 24, at);
+}
+
+static void midi_rt(core_t *c, uint32_t b, uint32_t at) { mq_put(c, 0x0Fu | b << 8, at); }
 
 static int midi_track(const core_t *c, uint32_t t)
 {
@@ -589,7 +642,7 @@ static uint32_t midi_bend_of(const core_t *c, uint32_t t, uint32_t lane)
 }
 
 /* the bend out when it moved (by 2 of its 16384 steps: a still LFO does not chatter) */
-static void midi_bend(core_t *c, uint32_t t, uint32_t lane, int force)
+static void midi_bend(core_t *c, uint32_t t, uint32_t lane, int force, uint32_t at)
 {
     uint32_t b = midi_bend_of(c, t, lane), o = c->mbend[t];
     if (!force && (b > o ? b - o : o - b) < 2u)
@@ -597,7 +650,7 @@ static void midi_bend(core_t *c, uint32_t t, uint32_t lane, int force)
     if (b == o)
         return;
     c->mbend[t] = (uint16_t)b;
-    midi3(c, 0xE0u | c->prj->trk[t].chan, b & 127u, b >> 7);
+    midi3(c, 0xE0u | c->prj->trk[t].chan, b & 127u, b >> 7, at);
     c->midi_bends++;
 }
 
@@ -644,14 +697,14 @@ static void voice_off(core_t *c, const seq_ev_t *e) { vpool_note_off(&c->vp, GRO
 static void dispatch(core_t *c, const seq_ev_t *e)
 {
     const project_t *p = c->prj;
-    uint32_t t = GROOVE_TRK(e->track);
+    uint32_t t = GROOVE_TRK(e->track), at = (uint32_t)(e->at > 0 ? e->at : 0);
     switch (e->type) {
     case EV_NOTE_ON:
         if (midi_track(c, t)) {
             uint32_t v = e->pid ? (e->vel + 20u > 127u ? 127u : e->vel + 20u) : e->vel;
             if (!(e->lane >= GROOVE_TRACKS && project_is_kit(p, t)))
-                midi_bend(c, t, e->lane, 1);   /* (the bend before the note it bends) */
-            midi3(c, 0x90u | p->trk[t].chan, midi_out_note(c, e, 1), v ? v : 1u);
+                midi_bend(c, t, e->lane, 1, at);   /* (the bend before the note it bends) */
+            midi3(c, 0x90u | p->trk[t].chan, midi_out_note(c, e, 1), v ? v : 1u, at);
             c->midi_notes++;
         } else {
             voice_on(c, e);
@@ -659,7 +712,7 @@ static void dispatch(core_t *c, const seq_ev_t *e)
         break;
     case EV_NOTE_OFF:
         if (midi_track(c, t))
-            midi3(c, 0x80u | p->trk[t].chan, midi_out_note(c, e, 0), 0);
+            midi3(c, 0x80u | p->trk[t].chan, midi_out_note(c, e, 0), 0, at);
         else
             voice_off(c, e);
         break;
@@ -668,7 +721,7 @@ static void dispatch(core_t *c, const seq_ev_t *e)
             param_sel_t sel = project_sel(p, t, project_lane_sound(p, e->lane));
             const param_def_t *d = params_def(&sel, e->pid);
             if (d && d->cc) {
-                midi3(c, 0xB0u | p->trk[t].chan, d->cc, params_cc_value(d, e->value));
+                midi3(c, 0xB0u | p->trk[t].chan, d->cc, params_cc_value(d, e->value), at);
                 c->midi_ccs++;
             }
         }
@@ -677,13 +730,13 @@ static void dispatch(core_t *c, const seq_ev_t *e)
         mix_step(c, (uint32_t)e->value, (uint32_t)(e->at > 0 ? e->at : 0));
         break;
     case EV_CLOCK:
-        midi_rt(c, 0xF8);
+        midi_rt(c, 0xF8, at);
         break;
     case EV_START:
-        midi_rt(c, 0xFA);
+        midi_rt(c, 0xFA, at);
         break;
     case EV_STOP:
-        midi_rt(c, 0xFC);
+        midi_rt(c, 0xFC, at);
         break;
     case EV_CLICK:                    /* the metronome: the mix's output only (no voice, no MIDI, no pattern) */
         mix_click(c, (uint32_t)(e->at > 0 ? e->at : 0), e->pid);
@@ -1223,6 +1276,7 @@ static void mute_block(core_t *c, uint32_t n)
     c->non_pm[0] = c->non_pm[1] = 0;
     c->mix.warn = MIX_WARN_BLOCKS;    /* (the meter flashes through it) */
     c->acc.mute++;
+    mq_run(c, n);                     /* (MIDI out keeps its time through the mute) */
     if (!--c->vlv.hold) {
         c->vlv.fadein = 1;
         c->vlv.calm = 0;
@@ -1317,6 +1371,8 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     if (n > GROOVE_BLOCK)
         n = GROOVE_BLOCK;
     c->pmode = c->cpu_mode;           /* (a change takes effect at a block's start: mix_end fades it over the block) */
+    c->blk_n = n;
+    mq_begin(c);
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
     PROF_ADD(PF_CLEAR, t0);
@@ -1452,7 +1508,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         c->mbend_blk = 0;
         for (i = 0; i < GROOVE_TRACKS; i++)
             if (midi_track(c, i) && !project_is_kit(c->prj, i))
-                midi_bend(c, i, i, 0);
+                midi_bend(c, i, i, 0, 0);
     }
     mix_end(c, l, r, n);
     {   /* the governor's sums (core_govern): the job's time only where this core waited for it (then exact) */
@@ -1484,6 +1540,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
         }
         c->vlv.fadein = 0;
     }
+    mq_run(c, n);                     /* MIDI out: what is due in this block leaves (core.h core_mq_t) */
     pb[CP_TOTAL] = CORE_T(c) - tb;
     if (c->vlv.on && c->hk.ticks)
         valve(c, l, r, n, pb[CP_TOTAL]);

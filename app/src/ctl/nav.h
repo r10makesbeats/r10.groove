@@ -27,6 +27,8 @@
  *                tapped again it is cancelled
  *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
+ *                (CLEAR destroys saved work: the first SAVE asks, "CLEAR 03?" / "SAVE = YES", the second does it;
+ *                a knob, a key or any other button takes the question back)
  *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; back past the first:
  *                ENGINE..., the ENGINE list. Other tracks: the ENGINE list (browse, then confirm: below)
  *   SEL + SAVE   a KIT track: save the kit as a user preset (NM_NAME; others: NO PRESETS): K1 the letter's place, K2 the
@@ -64,7 +66,8 @@ enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT 
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE };   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS,
-       GV_CPU };                      /* CPU MODE: the device's setting (core.h CORE_CPU_*), not the project's */
+       GV_CPU,                        /* CPU MODE: the device's setting (core.h CORE_CPU_*), not the project's */
+       GV_CLKOFS };                   /* CLK OFS: the device's too (core.h core_t.clk_ofs, ms) */
 enum { HV_BPM, HV_SWING, HV_PATTERN, HV_LEN };
 /* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
  * chords, fast arps) are played and stored, not edited here */
@@ -142,6 +145,7 @@ typedef struct {
     uint8_t mode;                     /* NM_* */
     uint8_t want, want_slot;          /* NW_*: for the app (want_slot: the project slot, or the user preset slot) */
     uint8_t prj_slot, prj_action;     /* the picker: the slot shown, PA_* */
+    uint8_t prj_ask;                  /* .. its CLEAR asked once and waits for the second SAVE (0.2.14) */
     uint8_t prj_cur;                  /* the slot the project lives in (the app keeps it) */
     uint32_t prj_used;                /* a bit per slot that holds a project (the app keeps it) */
     uint8_t name_pos, name_slot;      /* NM_NAME: the letter's place, the user slot */

@@ -2,6 +2,8 @@
 # the 0.1.6 layout on a blank flash erases nothing; DUMP of the project in RAM works while playing (no flash access)
 # and its frames go to build/tests/host/backup/dump.syx (tools/export_project.py --syx reads them: tests/export/);
 # an empty or missing slot is refused; RESTORE refuses while playing and before a begin, and a bad slot
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
 wait 600
 expect layout 2
 expect wiped 0
