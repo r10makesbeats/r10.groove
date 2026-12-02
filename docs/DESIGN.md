@@ -58,6 +58,10 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.8 (the voices engine by engine, § Render)**, measured by `./build.sh --release 0.2.8`: image 660,084 B; SRAM
+**456,468 B of 475,136 used, 18,668 B free** (10,476 above the 8 KB spare): the pool +1,560 B (each group's LFO
+outputs a chunk, `vc_grp_t` `son` / `samt`).
+
 **0.2.7 (the per-track profile and the diagnostic bench rows, § CPU budget)**, measured by `./build.sh --release
 0.2.7`: image 658,468 B; SRAM **454,908 B of 475,136 used, 20,228 B free** (12,036 above the 8 KB spare): .data +
 .bss 95,304 B (+644: the window's per-track sums, the bench's song and cache figures).
@@ -1845,6 +1849,35 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
    and `core/mix.c` the code), then MASTER gain and the
    24-bit conversion. Everything after the faders' sum is the **tail** (below: CPU MODE runs it a block late on the
    second core).
+
+**The voices, engine by engine (0.2.8, `voice/pool.c` `render_span`).** A group's voices render in spans: the frames
+between two of its events (a whole block when nothing happens), cut where the control ticks fall (`GROOVE_CTL`, 64
+frames) into at most `VPOOL_SPAN` (5) chunks. Until 0.2.7 the loop was chunk-major: every voice for 64 frames, then
+every voice again, so a song of ten engines pulled each engine's code (LOFI's engines are about 92 KB of flash code)
+through the chip's instruction cache four times a block, and the 0.2.7 bench read 8 voices of 8 engines at 1.70 x the
+sum of their single rows (8 voices of one engine: 0.98 x; docs/CPU-STATUS.md). Now:
+
+- The span first counts its ticks and runs the group's LFOs for each (`span_plan`: they read the project, the seq and
+  their own phases, nothing a voice writes), keeping what a voice's control reads of them per chunk: each LFO's on
+  and offset, a track's three (`vc_grp_t` `son`, `samt`, 780 B a group).
+- Then the voices go **run by run**: a run is one engine's voices (their first voice's order), and the lowered CLEAN
+  sets they play in (a set renders once a chunk with all of its voices: a CLEAN voice joins the run of its set's first
+  voice, so a track's old engine's voices may ride with the new one's); the stolen tails of ended voices are a run;
+  the sets still flushing with no voice the last. Each run goes through the whole span, chunk by chunk: on a tick's
+  first frame its tracks' LFO outputs are put back from that tick's copy, then each of its voices ticks (`voice_tick`:
+  a silent one ends, else `control`, the envelopes, targets and the engine's hook, against the voice as it was after
+  its last chunk), then each renders the chunk. One engine's code comes in once a span, and a chord's voices share it
+  (and the lanes' cache, stamped by the tick's number, serves them once a tick as before).
+- The group's count (busy voices, voices sounding, their estimate and each track's, `trk_pm`) is taken at the span's
+  last tick, as the old per-tick walk left it; the LFOs end as that tick left them, which a note-on reads. A note-on
+  that lands on a tick's first frame still ticks the whole group at once first (`tick_all`), and its own control
+  covers the rest of the tick, as before. The per-track voice time (`trk_tk`) still leaves the ticks out; the bench's
+  stage profile counts the LFO pass and each run's ticks as `PF_TICK`.
+- What changes is only the order the voices add into a track (float noise: the load-test renders before and after
+  match to -138 dB before the master, and under -96 dB after CPU MAX's master chain, whose nonlinear stages magnify the
+  last bit); the notes, steals, envelopes and states are the same. Engines whose voices share state (`ENG_CLASS`) keep
+  their voices' order: one engine is one run. A call longer than `VPOOL_SPAN` ticks (the export, the bench) goes in
+  spans of that.
 
 **The split (slice 7, `core_render`, `voice/pool.h` groups).** fm1.toml `cpu2 = true`, `cpu2_fallback = true`; the
 second core starts in `app_init` (`plat_cpu2_set(1)`) or never. Each block, on the first core, after steps 1-2:

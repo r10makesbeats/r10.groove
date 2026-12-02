@@ -29,6 +29,8 @@
  * base or the lock, plus the LFOs: never written back), runs its envelopes and sets the targets of its filter
  * coefficients, amp and pan gains, which it reaches by a straight ramp over the tick: no zipper from knobs, locks or
  * LFOs. The engine's control hook runs on the same tick. Notes land on their exact frame (render splits there).
+ * The render goes engine by engine (0.2.8, pool.c render_span, docs/DESIGN.md § Render): one engine's voices through
+ * the whole span between two events, each ticking on the same frames, then the next engine's (the code cache).
  *
  * The lo-fi rate (docs/DESIGN.md § Lo-fi rate): a voice takes its track's RATE and GRIT at its note-on (vc_rate:
  * the lane's value, a lock applied; GLOBAL reads the project's) and keeps them for its life. At 22 or 11 kHz the
@@ -102,6 +104,8 @@ typedef struct {
  * Without vpool_split every track is in group 0 and its mask holds every voice (one core: the old pool) */
 #define VPOOL_GROUPS 2u
 #define VPOOL_LO (GROOVE_CTL / 2u)    /* a lowered set's frames in one pass, at most (a tick at 22 kHz) */
+#define VPOOL_SPAN 5u                 /* the chunks (ticks) a render span holds at most: a 256-frame block from
+                                       * anywhere in a tick crosses 5 (pool.c render_span) */
 enum { VPOOL_LO_L, VPOOL_LO_R, VPOOL_LO_SA, VPOOL_LO_SB = VPOOL_LO_SA + 2, VPOOL_LO_N = VPOOL_LO_SB + 2 };
 typedef struct {
     uint32_t mask;                    /* a bit per voice (GROOVE_VOICES <= 32) */
@@ -110,6 +114,11 @@ typedef struct {
     uint32_t tick, vage, steals, pm;  /* pm: its voices' estimate at its last tick, per mille */
     float tmp[GROOVE_CTL];
     float lo[VPOOL_LO_N][VPOOL_LO];   /* a CLEAN set's sum at its rate: left (mono), right, send A, send B (L R) */
+    /* the span's LFOs (0.2.8, the voice-major render: pool.c render_span), by chunk: each track's offsets and which
+     * are on (a bit per LFO), as each tick left them; the voices of one engine tick through the span before the
+     * next engine's do, so each puts its tick's back */
+    float samt[VPOOL_SPAN][GROOVE_TRACKS][VPOOL_LFOS];
+    uint8_t son[VPOOL_SPAN][GROOVE_TRACKS];
     uint8_t pos, ticked, was_playing, active;
 } vc_grp_t;
 

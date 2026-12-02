@@ -37,9 +37,7 @@ The proof is from the 0.2.7 device bench (`build/device_bench_0.2.7.txt`, `cache
   re-check on TRAP and SOUL after the voice fix.
 - **The "mix 8va" jump (348 → 496-501 since 0.2.5).** This is a bench accounting artifact, not a render regression:
   that row's own blocks read median 366, p90 390, max 396 (`mixq`), and 366 with the profiler's clock reads off
-  (`mixn`). The render costs +5 % at most against 0.2.4's 348. Open: why the "mix 8va" figure reads above its own
-  max block. Fix the bench row's accounting; it feeds `tools/calibrate.py`, so recalibrate nothing from it until
-  then.
+  (`mixn`). The render costs +5 % at most against 0.2.4's 348. Found and fixed in 0.2.8 (step 5 below).
 
 ## Where LOFI B's time goes (0.2.7, LOW LAT, live)
 
@@ -62,15 +60,11 @@ one's code is reloaded for only one voice.
 
 ## Next steps (in order)
 
-1. **Render voice-major.** Render each voice through the whole block, or up to the next event, before moving to
-   the next voice. Keep the control tick per voice every 64 frames. Order the voices by engine, so each engine's
-   code loads once per block instead of four times, and same-engine voices share it. This should take most of the
-   1.7x away.
-   - `ensure_tick` is per group today. Envelopes, LFOs and parameter ramps must tick per voice at the same 64-frame
-     points, so the output stays bit-exact (or within float noise) against today's render.
-   - The host tests are the check: renders before vs after should match.
-   - Then re-run the `cache` rows. Target mixed8 ≈ sum.
-2. **Hot code in RAM** if (1) leaves a gap. About 12 KB of RAM is free above the 8 KB spare (0.2.7: 20,228 B free).
+1. **Render voice-major.** Done in 0.2.8 (docs/DESIGN.md § Render, "The voices, engine by engine"): each engine's
+   voices run through the whole span between events, in runs by engine, ticking at the same 64-frame points; the
+   LFO outputs are kept per tick for the runs. Host renders match 0.2.7's to -138 dB before the master (float noise).
+   Measure next (below): target `cache mixed8` ≈ its sum.
+2. **Hot code in RAM** if (1) leaves a gap. About 10 KB of RAM is free above the 8 KB spare (0.2.8: 18,668 B free).
    The candidates are the shared voice chain (SVF, envelopes, the up-samplers: several are already `GRV_FAR` /
    `*_ram`) and the inner loops of STRINGS and CHOIR. fm1-base doesn't state the instruction cache size; both
    cores share one.
@@ -78,10 +72,25 @@ one's code is reloaded for only one voice.
    `voice/cost_tables.h`) once (1) lands. The governor's per-core ratio (`core/govern.h`) covers the rest
    meanwhile.
 4. **Cheaper STRINGS and CHOIR** (about 100 a voice each): the biggest honest costs left.
-5. **Fix the "mix 8va" bench accounting** (above).
+5. **Fix the "mix 8va" bench accounting.** Done in 0.2.8: not the timing but the state. A silent track's fader is
+   skipped (`mix_sum`), so its send levels stayed where the last music left them (the `song` row, or what played
+   before the bench); "mix 8va"'s first voiced block ramped them to 0 and woke the DELAY and REVERB for the whole
+   item. `mixq` came after, with the faders already at 0. The mix items now start the faders from rest
+   (`bench.c` BK_MIX setup; `test_bench.c` checks the sends stay asleep). The host shows it too (2.6 -> 2.2, = mixq).
+   The row is safe for `tools/calibrate.py` again from a 0.2.8 bench.
 6. Queued from before, after the CPU work: double-width PHASER/SAMPLER (an expensive insert takes both slots), FX
    buses where several tracks share an effect, then the sound additions (PIANO, STRINGS pluck modes + STRUM,
    VA GLIDE, MALLETS bells, CHOIR TALK).
+
+## What to measure on 0.2.8
+
+- `tools/device_bench.sh --out build/device_bench_0.2.8.txt` (stopped; load LOFI first for the `song` rows): the
+  `cache` rows are the test. Target: `cache mixed8` near its `sum` (x1.70 in 0.2.7 -> about x1.0), `mixed8 fx` well
+  under 0.2.7's x1.61, VA8 / KEYS8 unchanged (x0.97-0.98). "mix 8va" should now read what `mixq` does (about 366).
+  Then `tools/calibrate.py` from that file, if the `eng` rows moved.
+- LOFI B live: `tools/device_telemetry.sh 75 --prof` (start it only after r10 says "go"). Core 1 was 1150-1290 with
+  about 86 xruns a second; the per-track voice times (STRINGS ~300, CHOIR ~285, BASS ~100, FLUTE ~100) should fall
+  toward their single-voice rows (85, 65-93, 53, 47 a voice). Whatever gap is left is step 2's (hot code in RAM).
 
 ## How to measure on the device
 
@@ -109,3 +118,4 @@ The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv
 | 0.2.5 | `2e11527` | CPU MODE POWER, no gain |
 | 0.2.6 | `2db3fec` | Stage profiler (telemetry v3), contention bench, LOW LAT default |
 | 0.2.7 | `d0ddefa` | Per-track voice time (telemetry v4), cache/song/mix bench rows. **On the device now** |
+| 0.2.8 | (this commit) | Voices render engine by engine (voice-major); "mix 8va" bench row fixed |

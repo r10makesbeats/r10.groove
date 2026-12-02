@@ -31,7 +31,7 @@ void test_bench(void)
     char row[64];
     uint32_t calls = 0, rows = 0, loud = 0, bad = 0, c2rows = 0, i, total = bench_items(), mixv = 0;
     int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0, seen_st = 0, seen_mi = 0, seen_ms = 0;
-    int seen_cont = 0, seen_song = 0, seen_mixd = 0, seen_cache = 0;
+    int seen_cont = 0, seen_song = 0, seen_mixd = 0, seen_cache = 0, mix_sends = 0;
     fx_reset();
     core_demo(&F_core);
     F_core.hk.ticks = ticks;
@@ -48,6 +48,8 @@ void test_bench(void)
     core_render(&F_core, l, r, GROOVE_BLOCK);
     CHECK(bench_start(&B, &F_core, snap, 16, BENCH_CORE2) == BENCH_NOROOM);
     memcpy(before, &F_prj, sizeof before);
+    for (i = 0; i < GROOVE_TRACKS; i++)   /* the faders as a song with sends leaves them (a silent track's stay) */
+        F_core.mix.g[i][2] = F_core.mix.g[i][3] = 0.5f;
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2) == BENCH_OK);
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2) == BENCH_BUSY);
     CHECK(B.total == total);
@@ -58,6 +60,10 @@ void test_bench(void)
         calls++;
         if (B.active && !B.fresh && B.it.kind == BK_MIX && B.it.id && vpool_voices(&F_core.vp) > mixv)
             mixv = vpool_voices(&F_core.vp);   /* ("mix 8va": 8 voices, whatever the track count) */
+        if (B.active && !B.fresh && (B.it.kind == BK_MIX || B.it.kind == BK_MIXQ) && B.it.id
+            && (F_core.mix.idle[0] < MIX_SEND_IDLE || F_core.mix.idle[1] < MIX_SEND_IDLE))
+            mix_sends++;              /* (the mix rows' sends stay asleep: 0.2.5-0.2.7's "mix 8va" ran them, woken
+                                       * by the faders' old send levels, and read 1.37 x its own blocks in mixq) */
         for (i = 0; i < GROOVE_BLOCK; i++)
             if (l[i] != 0.0f || r[i] != 0.0f) {
                 loud++;
@@ -100,6 +106,7 @@ void test_bench(void)
     CHECK(seen_song == 1 + GROOVE_TRACKS && seen_mixd == 4 && seen_cache == BC_COUNT);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms && seen_cont == 2);
     CHECK(c2rows > 40u);              /* the 44 kHz engine rows */
+    CHECK(mix_sends == 0);
     CHECK(mixv == BENCH_MIX_VOICES && BENCH_MIX_VOICES == 8u && GROOVE_TRACKS > BENCH_MIX_VOICES);
     CHECK(!memcmp(before, &F_prj, sizeof before));        /* the project as it was */
     CHECK(F_core.hk.cpu2_on == on2 && F_core.vp.sheds == 36u && vpool_voices(&F_core.vp) == 0u);

@@ -254,7 +254,10 @@ voices sounding on average): what a song costs beside what its single-engine row
 envelopes. `mixq`, `mixp`, `mixn`, `mixcp` repeat "mix 8va" (0.2.6 read it 496 against 0.2.4's 348 while its `mixst`
 stages summed 366): the spread of its blocks, its total with the bench's profile on, its total with the render's own
 clock reads off, and each of the render's own stages without the bench's profile; together they say whether the
-extra time is in a stage, between stages, a few slow blocks, or tied to the profiles. `cache` (last, after the rows
+extra time is in a stage, between stages, a few slow blocks, or tied to the profiles. (They found it, 0.2.8: a silent
+track's fader is skipped, so its send levels stayed where the last music left them; "mix 8va"'s first block ramped
+them to 0 and woke the DELAY and REVERB for the whole item. The mix items now start the faders from rest, and "mix
+8va" reads what `mixq` does.) `cache` (last, after the rows
 it sums): 8 voices on 8 tracks of one engine (VA m1; KEYS m0), of 8 engines (KEYS STRINGS CHOIR TEXTURE FLUTE BASS SUB
 MALLETS, each m0, 44 kHz), and those 8 with an insert each (TAPE SAT COMP CHORUS EQ3 DJFILT CRUSH PHASER, typical,
 mono): a block of `vpool_render` (and the inserts) less the empty pool, against the sum of the same run's `eng ...

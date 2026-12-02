@@ -1,9 +1,14 @@
-# Flashing r10.groove 0.2.7 (macOS)
+# Flashing r10.groove 0.2.8 (macOS)
 
-The package is `dist/r10.groove-0.2.7.fwsc` (772,455 bytes; SHA-256
-`95da735758f035a59cbe96d1614047138e5c64b2cf21739b6cee494976b92569`). Build it again with
-`./build.sh --release 0.2.7` and copy `app/build/r10.groove-0.2.7.fwsc` to `dist/` if it is missing (the build
-writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000207` after the install.
+The package is `dist/r10.groove-0.2.8.fwsc` (772,455 bytes; SHA-256
+`db37222eca7027fa204c37daf285e5f03f2cc3cc62b19c6197ac3188e0710b2e`). Build it again with
+`./build.sh --release 0.2.8` and copy `app/build/r10.groove-0.2.8.fwsc` to `dist/` if it is missing (the build
+writes the same package for the same sources). The FM-1 reports itself as `FM-1_47000208` after the install.
+
+0.2.8 renders the voices engine by engine: each engine's voices run through the whole block (or up to the next note)
+before the next engine's, so its code comes into the chip's code cache once a block instead of four times (busy songs
+read about 1.7x the sum of their tracks in 0.2.7: docs/CPU-STATUS.md). The sound is the same (only the sum's order
+changes). The bench's "mix 8va" row now agrees with its own blocks (`mixq`). Projects, kits and settings carry over.
 
 0.2.7 is 0.2.6 with more to measure: each track's voice time in the telemetry (`tools/device_telemetry.sh --prof`
 prints a line a track), and bench rows that play the project in RAM for 2 s (`song`: its first item, the transport

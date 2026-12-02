@@ -1102,6 +1102,13 @@ static void setup(bench_t *b, core_t *c)
         fxd_reset(&m->dly);           /* the send buses at rest too: the send and punch-in items fed their lines */
         fxr_reset(&m->rev);           /* noise straight, with no mix to count their idle blocks */
         m->idle[0] = m->idle[1] = MIX_SEND_IDLE;
+        /* the faders from rest too (0.2.8): a silent track's fader is skipped (mix_sum), so its gains stay where the
+         * last music left them. A song's send levels there ramped to 0 over the first voiced block of "mix 8va", which
+         * woke the DELAY and REVERB for the whole item (0.2.5-0.2.7: about 500 against its own blocks' 366 in mixq,
+         * which came after with the faders already at 0) */
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (i = 0; i < 4u; i++)
+                m->g[t][i] = 0.0f;
         c->hk.cpu2_on = 0;
         if (it->id)                   /* "8va": a voice on each of the first 8 tracks (the row's meaning since 0.1.4;
                                        * a voice a track over 12 tracks read 1.5 x in 0.2.3), the other 4 empty */

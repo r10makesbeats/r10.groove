@@ -39,7 +39,7 @@ DIV = re.compile(r"= r\d+ / r\d+")
 # counted). The chain's and the mix's outer loop is over the voices / tracks (one's share: / NEST), and their calls
 # are the engines (through a pointer: not followed) and the FX (reported apart)
 REPORT = [
-    ("chain", "voice chain (filter, amp, pan), a voice", ["vpool_render_grp"], 1, 0),
+    ("chain", "voice chain (filter, amp, pan), a voice", ["render_run"], 1, 0),   # (0.2.8: a run of voices)
     ("chain", "voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice", ["svf_run", "add_stereo",
                                                                                           "up_add"], 0, 1),
     ("chain", "voice control tick (envelopes, targets), a voice", ["control"], 0, 0),
@@ -83,7 +83,8 @@ REPORT = [
      ["mix_end", "mix_tracks"], 0, ("slot_live", "kit_locked", "tval", "project_is_kit", "project_base", "project_lanes",
                       "project_track_lane", "seq_value", "engine_post"), ("GROOVE_TRACKS",)),
     ("mix", "the voices stage's tick, a block (the LFOs, the busy voices, the tracks' costs; x tracks x ticks)",
-     ["ensure_tick"], 0, ("tick_all", "lfo_tick", "vpool_value", "seq_value"), ("GROOVE_TRACKS", "TICKS")),
+     ["lfo_tick", "voice_tick"], 0, ("vpool_value", "seq_value"), ("GROOVE_TRACKS", "TICKS")),   # (0.2.8: the
+     # span's LFO pass and each voice's tick, render_span; the control itself is its own row)
 ]
 
 

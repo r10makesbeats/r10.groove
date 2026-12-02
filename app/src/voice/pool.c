@@ -422,48 +422,81 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, i
     }
 }
 
-static void tick_all(vpool_t *p, uint32_t gi)
+/* a tick's count of the group's voices (the busy mask, those sounding, their estimate, the lowered sets counted) */
+typedef struct {
+    uint32_t busy, act, pm, sets;
+} vc_acc_t;
+
+static uint32_t tick_next(vc_grp_t *G)
 {
-    vc_grp_t *G = &p->g[gi];
-    uint32_t i, t, act = 0, pm = 0, mk, sets = 0;
     G->tick++;                        /* (the lanes' cache is stamped with it: 0 never matches; both groups count
                                        * the same ticks, so a lane that changes group keeps a stamp that cannot match) */
     if (!G->tick)
         G->tick = 1u;
-    lfo_tick(p, gi);
+    return G->tick;
+}
+
+/* voice i at a tick: a silent one ends, a sounding one runs its control. a: count it (the group's last tick in a
+ * span; NULL: a tick the span crosses before that, whose count the next one replaces) */
+static void voice_tick(vpool_t *p, uint32_t tick, uint32_t i, vc_acc_t *a)
+{
+    vc_voice_t *v = &p->v[i];
+    uint32_t c, bit = 1u << i;
+    if (a && (v->tl != 0.0f || v->tr != 0.0f))
+        a->busy |= bit;
+    if (!v->on)
+        return;
+    if ((v->aenv.stage == ENV_IDLE || (v->choke && v->chk <= 0.0f)) && v->amp < 1e-6f) {   /* silent */
+        v->on = 0;
+        return;
+    }
+    {
+        uint32_t t1 = PROF_T();
+        control(p, tick, v, GROOVE_CTL, 0);
+        PROF_ADD(PF_CTL, t1);
+    }
+    if (!a)
+        return;
+    a->busy |= bit;
+    a->act++;
+    c = v->cpm + (v->fbyp ? 0u : rate_pm(VPOOL_FILTER_PM, v->engine, v->rsh));
+    if (v->rsh && !v->grit && !(a->sets >> (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u) & 1u)) {
+        a->sets |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);   /* (the set's interpolators: once a track and
+                                                                          * rate) */
+        c += VPOOL_SET_PM[v->rsh < ENGINE_RATES ? v->rsh : 0u];
+    }
+    a->pm += c;
+    p->trk_pm[GROOVE_TRK(v->track)] += c;
+}
+
+static void trk_pm_zero(vpool_t *p, uint32_t gi)
+{
+    uint32_t t;
     for (t = 0; t < GROOVE_TRACKS; t++)
         if (p->grp[t] == gi)
             p->trk_pm[t] = 0;
-    for (i = 0, mk = G->mask & G->busy, G->busy = 0; mk; i++, mk >>= 1) {   /* (the group's voices that may sound) */
-        vc_voice_t *v = &p->v[i];
-        uint32_t c;
-        if (!(mk & 1u))
-            continue;
-        if (v->tl != 0.0f || v->tr != 0.0f)
-            G->busy |= 1u << i;
-        if (!v->on)
-            continue;
-        if ((v->aenv.stage == ENV_IDLE || (v->choke && v->chk <= 0.0f)) && v->amp < 1e-6f) {   /* silent */
-            v->on = 0;
-            continue;
-        }
-        G->busy |= 1u << i;
-        {
-            uint32_t t1 = PROF_T();
-            control(p, G->tick, v, GROOVE_CTL, 0);
-            PROF_ADD(PF_CTL, t1);
-        }
-        act++;
-        c = v->cpm + (v->fbyp ? 0u : rate_pm(VPOOL_FILTER_PM, v->engine, v->rsh));
-        if (v->rsh && !v->grit && !(sets >> (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u) & 1u)) {
-            sets |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);   /* (the set's interpolators: once a track and rate) */
-            c += VPOOL_SET_PM[v->rsh < ENGINE_RATES ? v->rsh : 0u];
-        }
-        pm += c;
-        p->trk_pm[GROOVE_TRK(v->track)] += c;
-    }
-    G->active = (uint8_t)act;
-    G->pm = pm;
+}
+
+static void acc_keep(vc_grp_t *G, const vc_acc_t *a)
+{
+    G->busy = a->busy;
+    G->active = (uint8_t)a->act;
+    G->pm = a->pm;
+}
+
+/* a whole tick at once, every voice of the group: a note-on's at a tick's first frame (the render's own ticks run
+ * per run of voices: render_span) */
+static void tick_all(vpool_t *p, uint32_t gi)
+{
+    vc_grp_t *G = &p->g[gi];
+    vc_acc_t a = {0, 0, 0, 0};
+    uint32_t i, mk, tick = tick_next(G);
+    lfo_tick(p, gi);
+    trk_pm_zero(p, gi);
+    for (i = 0, mk = G->mask & G->busy; mk; i++, mk >>= 1)   /* (the group's voices that may sound) */
+        if (mk & 1u)
+            voice_tick(p, tick, i, &a);
+    acc_keep(G, &a);
 }
 
 static void ensure_tick(vpool_t *p, uint32_t gi)
@@ -1239,17 +1272,107 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
         S->slive = count_down(S->slive, k);
 }
 
-void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, uint32_t n)
+/* ------------------------------------------------------------ the span --- */
+/* A span: the group's frames between two of its events (docs/DESIGN.md § Render), cut where its ticks fall into
+ * chunks of at most GROOVE_CTL frames. Its voices render run by run: a run is one engine's voices (and the lowered sets
+ * they play in), each through the whole span, so an engine's code comes into the chip's instruction cache once a span
+ * rather than once a tick (0.2.8: a song of ten engines read about 1.7 x the sum of its parts). Within a run the
+ * chunks go in order, its voices' controls on each tick's first frame as before, so the lanes' cache still serves a
+ * chord once a tick. The group's LFOs run first, for every tick the span crosses (they read nothing a voice writes);
+ * what a control reads of them (each LFO's on and offset) is kept a tick (vc_grp_t son, samt) and put back on the
+ * run's tracks before its voices tick. Only the sum's order changes (float noise) */
+typedef struct {
+    uint32_t n, last, lfo;            /* chunks; the chunk of the span's last tick (VPOOL_SPAN: none); tracks with an
+                                       * LFO on at one of its ticks */
+    uint16_t at[VPOOL_SPAN];          /* each chunk's first frame (from the span's) */
+    uint8_t m[VPOOL_SPAN], tick[VPOOL_SPAN];   /* its frames; a tick starts it */
+    uint32_t no[VPOOL_SPAN];          /* its tick's number (the lanes' cache stamp) */
+} vc_span_t;
+typedef char grv_vpool_span[VPOOL_SPAN * GROOVE_CTL - (GROOVE_CTL - 1u) >= GROOVE_BLOCK ? 1 : -1];   /* (a block
+                                                                                 * from anywhere in a tick: one span) */
+
+/* the chunks, the ticks counted and the LFOs run for each (their outputs kept); the group's place moved to the end */
+static void span_plan(vpool_t *p, uint32_t gi, uint32_t n, vc_span_t *s)
 {
-    vc_grp_t *G = &p->g[gi & 1u];
-    while (n) {
-        uint32_t m = GROOVE_CTL - G->pos, i, t, low = 0, mk, tk;   /* low: a bit per track and lowered rate with
-                                                                     * CLEAN voices */
-        if (m > n)
-            m = n;
-        ensure_tick(p, gi & 1u);
-        tk = p->ticks ? p->ticks() : 0u;
-        for (i = 0, mk = G->mask & G->busy; mk; i++, mk >>= 1) {
+    vc_grp_t *G = &p->g[gi];
+    uint32_t pos = G->pos, ticked = G->ticked, o = 0, t, k;
+    s->n = s->lfo = 0;
+    s->last = VPOOL_SPAN;
+    while (o < n) {                   /* (n <= VPOOL_SPAN * GROOVE_CTL - pos: VPOOL_SPAN chunks at most) */
+        uint32_t c = s->n++, m = GROOVE_CTL - pos;
+        if (m > n - o)
+            m = n - o;
+        s->at[c] = (uint16_t)o;
+        s->m[c] = (uint8_t)m;
+        s->tick[c] = (uint8_t)(pos == 0 && !ticked);
+        if (s->tick[c]) {
+            uint32_t t0 = PROF_T();
+            tick_next(G);
+            lfo_tick(p, gi);
+            for (t = 0; t < GROOVE_TRACKS; t++) {
+                uint32_t on = 0;
+                if (p->grp[t] != gi)
+                    continue;
+                for (k = 0; k < VPOOL_LFOS; k++) {
+                    on |= (uint32_t)(p->mod[t][k].on != 0u) << k;
+                    G->samt[c][t][k] = p->mod[t][k].amt;
+                }
+                G->son[c][t] = (uint8_t)on;
+                s->lfo |= on ? 1u << t : 0u;
+            }
+            s->last = c;
+            ticked = 1;
+            PROF_ADD(PF_TICK, t0);
+        }
+        s->no[c] = G->tick;
+        pos += m;
+        o += m;
+        if (pos >= GROOVE_CTL) {
+            pos = 0;
+            ticked = 0;
+        }
+    }
+    G->pos = (uint8_t)pos;
+    G->ticked = (uint8_t)ticked;
+}
+
+/* the LFOs as they were on chunk c's tick, on the tracks given (a bit each) */
+static void span_mods(vpool_t *p, const vc_grp_t *G, uint32_t c, uint32_t tracks)
+{
+    uint32_t t, k;
+    for (t = 0; tracks; t++, tracks >>= 1)
+        if (tracks & 1u)
+            for (k = 0; k < VPOOL_LFOS; k++) {
+                p->mod[t][k].on = (uint8_t)(G->son[c][t] >> k & 1u);
+                p->mod[t][k].amt = G->samt[c][t][k];
+            }
+}
+
+/* a run through the span: its voices (a bit each) and its sets (a bit per track and lowered rate: those its CLEAN
+ * voices play in, and with no voice, the ones still flushing). a: the span's last tick's count */
+static void render_run(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, const vc_span_t *s, uint32_t run,
+                       uint32_t sets, vc_acc_t *a)
+{
+    vc_grp_t *G = &p->g[gi];
+    uint32_t c, i, t, mk, tracks = 0, tk = p->ticks ? p->ticks() : 0u;
+    for (i = 0, mk = run; mk; i++, mk >>= 1)
+        if (mk & 1u)
+            tracks |= 1u << GROOVE_TRK(p->v[i].track);
+    tracks &= s->lfo;                 /* (a track whose LFOs stayed off: nothing to put back) */
+    for (c = 0; c < s->n; c++) {
+        uint32_t at = from + s->at[c], m = s->m[c], low = 0;   /* low: the sets with CLEAN voices this chunk */
+        if (s->tick[c] && run) {
+            uint32_t t0 = PROF_T();
+            if (tracks)
+                span_mods(p, G, c, tracks);
+            for (i = 0, mk = run; mk; i++, mk >>= 1)
+                if (mk & 1u)
+                    voice_tick(p, s->no[c], i, c == s->last ? a : 0);
+            PROF_ADD(PF_TICK, t0);
+            if (p->ticks)             /* (the per-track profile leaves the ticks out, as it did) */
+                tk = p->ticks();
+        }
+        for (i = 0, mk = run; mk; i++, mk >>= 1) {
             vc_voice_t *v = &p->v[i];
             if (!(mk & 1u))
                 continue;
@@ -1257,11 +1380,11 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
                 low |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);
                 continue;
             } else if (v->on && v->rsh)
-                render_grit(G->tmp, v, b, from, m, vq_of(p, v));
+                render_grit(G->tmp, v, b, at, m, vq_of(p, v));
             else if (v->on)
-                render_voice(G->tmp, v, b, from, m, vq_of(p, v));
+                render_voice(G->tmp, v, b, at, m, vq_of(p, v));
             else if (v->tl != 0.0f || v->tr != 0.0f)
-                render_tail(v, b, from, m, vq_of(p, v));
+                render_tail(v, b, at, m, vq_of(p, v));
             else
                 continue;
             if (p->ticks) {           /* (the per-track profile: one read a voice rendered) */
@@ -1270,12 +1393,10 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
                 tk = t2;
             }
         }
-        for (t = 0; t < GROOVE_TRACKS; t++) {
-            if (p->grp[t] != (gi & 1u))
-                continue;
+        for (t = 0, mk = sets; mk; t++, mk >>= 2) {
             for (i = 1; i < ENGINE_RATES; i++)
-                if ((low >> (2u * t + i - 1u) & 1u) || p->set[t][i - 1u].live) {
-                    render_set(p, G, b, t, i, from, m);
+                if ((mk >> (i - 1u) & 1u) && ((low >> (2u * t + i - 1u) & 1u) || p->set[t][i - 1u].live)) {
+                    render_set(p, G, b, t, i, at, m);
                     if (p->ticks) {   /* (a lowered rate's voices render in their set) */
                         uint32_t t2 = p->ticks();
                         p->trk_tk[t] += t2 - tk;
@@ -1283,11 +1404,73 @@ void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, ui
                     }
                 }
         }
-        G->pos = (uint8_t)(G->pos + m);
-        if (G->pos >= GROOVE_CTL) {
-            G->pos = 0;
-            G->ticked = 0;
-        }
+    }
+}
+
+static void render_span(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, uint32_t n)
+{
+    vc_grp_t *G = &p->g[gi];
+    vc_span_t s;
+    vc_acc_t a = {0, 0, 0, 0};
+    uint8_t key[GROOVE_VOICES];
+    uint32_t i, j, t, mk = G->mask & G->busy, todo = mk, owned = 0, flush = 0;
+    span_plan(p, gi, n, &s);
+    if (s.last < VPOOL_SPAN)
+        trk_pm_zero(p, gi);
+    /* each voice's run: its engine (0xFF: an ended voice's stolen tail); a CLEAN lowered voice its set's, the run of
+     * the set's first voice (a set renders once a chunk, all its voices in one run: a track's old engine's voices
+     * may share it with the new one's) */
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        const vc_voice_t *v = &p->v[i];
+        if (!(mk >> i & 1u))
+            continue;
+        key[i] = v->on ? v->engine : 0xFFu;
+        if (v->on && v->rsh && !v->grit)
+            for (j = 0; j < i; j++) {
+                const vc_voice_t *w = &p->v[j];
+                if ((mk >> j & 1u) && w->on && w->rsh == v->rsh && !w->grit && w->track == v->track) {
+                    key[i] = key[j];
+                    break;
+                }
+            }
+    }
+    while (todo) {                    /* the runs, in their first voices' order */
+        uint32_t run = 0, sets = 0, k;
+        for (i = 0; !(todo >> i & 1u); i++)
+            ;
+        k = key[i];
+        for (j = i; j < GROOVE_VOICES; j++)
+            if ((todo >> j & 1u) && key[j] == k) {
+                const vc_voice_t *v = &p->v[j];
+                run |= 1u << j;
+                if (v->on && v->rsh && !v->grit)
+                    sets |= 1u << (2u * (GROOVE_TRK(v->track)) + v->rsh - 1u);
+            }
+        todo &= ~run;
+        owned |= sets;
+        render_run(p, gi, b, from, &s, run, sets, &a);
+    }
+    for (t = 0; t < GROOVE_TRACKS; t++)   /* the sets still flushing with no voice: a run of their own */
+        if (p->grp[t] == gi)
+            for (i = 1; i < ENGINE_RATES; i++)
+                if (p->set[t][i - 1u].live && !(owned >> (2u * t + i - 1u) & 1u))
+                    flush |= 1u << (2u * t + i - 1u);
+    if (flush)
+        render_run(p, gi, b, from, &s, 0, flush, 0);
+    if (s.last < VPOOL_SPAN) {
+        acc_keep(G, &a);
+        span_mods(p, G, s.last, s.lfo);   /* the LFOs as the last tick left them (a note-on, the next span) */
+    }
+}
+
+void vpool_render_grp(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, uint32_t n)
+{
+    gi &= 1u;
+    while (n) {                       /* (a longer call than a block: in spans of VPOOL_SPAN ticks) */
+        uint32_t m = VPOOL_SPAN * GROOVE_CTL - p->g[gi].pos;
+        if (m > n)
+            m = n;
+        render_span(p, gi, b, from, m);
         from += m;
         n -= m;
     }
