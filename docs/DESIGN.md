@@ -58,6 +58,15 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.20 (the PIANO engine, a felt upright)**, measured by `./build.sh --release 0.2.20`: image 709,080 B (+6,928;
+28,132 B left in the app slot): the engine about 5.9 KB (the strike 2.1 KB, its angles 1.0, the damper, the control
+hook and the render 1.1, the two passes 0.24, the mechanism's noise 0.37, the maths kept out of line 0.6, tables and
+parameters 0.5), its picture and window 0.9 KB, the wiring the rest. The strike's maths is out of line on purpose
+(`pn_exp2`, `pn_sqrt`, `pn_rsqrt`, `pn_sin`, `pn_decay`: fastmath's are inline, a copy a call: 9.2 KB before). SRAM
+**465,472 B of 475,136 used, 9,664 B free** (1,472 above the 8 KB spare): +1,232 B: the six slots 1,200 B
+(`GROOVE_PIANO_SLOTS` x `piano_slot_t`, 200 B: twelve modes of 16 B and the owner's ticket), and 32 B of .bss (the
+engine's pointer to them and its three counters, rounded up).
+
 **0.2.19 (the KIT's picture: an instrument a kind of drum)**, measured by `./build.sh --release 0.2.19`: image
 702,152 B (+1,488; 35,060 B left in the app slot): about 1.1 KB of tables (40 shape lists, 670 B; the 20 kinds'
 descriptors, 400 B; the 46 models' kinds, 46 B) and 0.4 KB of code (`pic_dshapes` 334 B and `pic_drum`, less the one
@@ -184,6 +193,7 @@ each (the step-FX lane).
 | BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,376 B each) | 16,752 B | pool | slice 3 (+8 B 2026-11-29: the loop filter's ramp) |
 | STRINGS slots (`GROOVE_STRINGS_SLOTS` x `strings_slot_t`, 4,432 B: two 1024-sample lines of 16-bit floats) | 17,728 B | pool | slice 4 |
 | BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
+| PIANO slots (`GROOVE_PIANO_SLOTS` x `piano_slot_t`, 200 B: twelve modes) | 1,200 B | pool | 0.2.20 |
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
 | Nav, the render's two float buffers | 0.4 KB + 2 KB | .bss | |
 | FX: DELAY line (`FXD_MEM_BYTES`: 27,304 12-bit samples at half rate, 1.24 s, mono line, stereo taps) | 40,956 B | pool | slice 5A, `app/src/fx/` |
@@ -635,6 +645,7 @@ device % = host time / ANALOG's host time x 2.125 %. Measured 2026-11-29 on an A
 | CHOIR, 4 held: one singer / a section of four | 5.0 / 6.2 |
 | WAVETABLE, 4 held: default / UNISON 3 / MIRROR 60 / dearest (UNISON 3, MIRROR, SUB) | 3.2 / 6.8 / 5.0 / 13.3 |
 | TEXTURE, one bed held (DENSITY 100): vinyl / tape / rain / room / radio / fire (a lone voice: its track's share) | 3.5-4.6 |
+| PIANO, 4 struck every 186 ms (0.2.20; twelve modes a voice; the host runs its passes of two slower than the device will: § Engines, PIANO) | 6.2 |
 | the post hooks alone, a track: ORGAN's scanner at C3 / ENSEMBLE at DEPTH 100 | 1.7 / 2.9 |
 | the starter (kit, bass, keys chords) | 46 (50 with the master chain, 5B) |
 | the starter + FX: COMP on the kit, SAT on the bass, CHORUS on the keys, both sends, the master chain (5B) | 63 (the meter's estimate 57) |
@@ -675,7 +686,7 @@ load), MODAL 462).
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
 2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
-notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
+notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`), PIANO 6 (`GROOVE_PIANO_SLOTS`, 0.2.20). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). The slice-2 engines (2026-11-29): SUB 4 in POLY, one voice in LEGATO
@@ -1210,6 +1221,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | CHOIR | (id 13) a small section of formant voices: VOWEL (OO OH AH EH EE MM), GENDER (bass .. soprano formants), SIZE 1-4 singers with SPREAD (detune, entry), BREATH, VIB / V RATE, SOFT (the onset), TONE |
 | WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE, SUB |
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
+| PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, RELEAS (the damper), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
 
 **VA's GLIDE (0.2.18, `engines/va.c`, `voice/pool.c`).** At 0 the engine is the four-voice poly synth it was, bit
 for bit (the renders null against 0.2.17's). Above 0 the track plays one voice (`cap_of`) that slides to each new
@@ -1242,8 +1254,100 @@ are the ones kept. Modes over 0.43 of the voice's rate are dropped as on every m
 ratio says inside 5 cents at 44, 22 and 11 kHz (unit `mallets`, which also tells every model's spectrum from every
 other's and finds every knob audible on the new two).
 
-Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE): the 16 engine ids are all taken (`ENGINE_IDS`: the
-ENGINE group is keyed per engine; until 2026-12-01 the preset store had a bank for every id but MIDI's).
+Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE). Id 16 is PIANO (0.2.20): `ENGINE_IDS` went from 16 to
+32 for it (the ENGINE group is keyed per engine, `PARAM_KEYS` 48; the core keeps a bit an engine in a 32-bit word;
+the 16 was the preset store's, which had a bank for every id but MIDI's until 2026-12-01). An engine id and its
+parameter ids are stored: appended, `PROJECT_VERSION` unchanged (a project from before has no track with id 16;
+0.2.19 and older refuse a project that has one: `project.c` checks the id against its own `ENG_COUNT`).
+
+**PIANO (0.2.20, `engines/piano.c`, id 16): a felt upright.** Soft, close, a little dark: the piano of lo-fi and
+boom-bap loops. A struck string is its partials ringing down, so a voice is a bank of damped rotating phasors, the
+MALLETS form (z *= r e^jw: exact pitch and decay in one complex multiply, no table, no delay line: a waveguide
+string wanted RAM the machine does not have, and a harmonic recurrence reads as an electric piano).
+- The modes, twelve at most, by register (`piano_partials`):
+
+  | Keys | Partials | Twins | Thump | Modes |
+  |---|---|---|---|---|
+  | A0-B1 | 10 (below F1 the first partial, which no soundboard gives, is left out for the eleventh) | 0 | 2 | 12 |
+  | C2-B3 | 8 | 2 | 2 | 12 |
+  | C4-B5 | 6 | 3 | 2 | 11 |
+  | C6 up | 4 | 2 | 2 | 8 |
+
+  A partial is at k f0 sqrt((1 + B k^2) / (1 + B)): a stiff string's, the first on the note (`rate`: in tune at 44,
+  22 and 11 kHz). The eighth is never one: the hammer strikes an eighth of the way along, that partial's node, and
+  each partial's share of the strike is sin(k pi / 8) / k. A twin is the note's second string, 0.2 .. 12 cents off
+  (AGE) and ringing three times as long, 24 .. 6 dB under the first: the slow beat and the two-stage decay of a real
+  unison (the first partial falls fast, then the tail takes over about 30 dB down). The thump is two short modes of
+  the case (105 and 235 Hz, T60 110 and 70 ms). A mode over 0.43 of the voice's rate is left out; one under -100 dB
+  is dropped (the last live one takes its place), one 55 dB under the strike's strongest is never made.
+- The instrument's tables, an anchor an octave from A0, a straight line in the log between (`piano_inharm`,
+  `piano_t60`):
+
+  | | A0 | A1 | A2 | A3 | A4 | A5 | A6 | A7 |
+  |---|---|---|---|---|---|---|---|---|
+  | B | 6e-4 | 4e-4 | 2e-4 | 2.5e-4 | 6.5e-4 | 1.9e-3 | 6e-3 | 1.5e-2 |
+  | T60 of the first partial, s | 8 | 7 | 5 | 4 | 2.4 | 1.8 | 1.3 | 0.7 |
+
+  Partial k rings T60 / (1 + 0.12 (k - 1)). The strike's low-pass (18 dB an octave) has its corner at 1.06 kHz at
+  C5 with bare hammers and a firm strike, 0.38 octaves an octave with the key below C5 and 0.18 above, up to 1.5
+  octaves with the velocity (VEL); the soundboard gives 12 dB an octave less under 170 Hz.
+- Where the numbers come from. The research's starting points (B and T60 by register, the two-stage decay as a
+  twin string, a hammer low-pass that follows the key) and two recorded uprights, measured with
+  `tools/piano_timbre.py` (per note: B by a fit over the partials found, each partial's level and T60, the knee of
+  the two-stage decay, the onset, the centroid, the knock under the note). The owner's sample library was not at
+  `~/Music/Samples` on the build machine, so the references are the two upright pianos of the Versilian Community
+  Sample Library (CC0, public domain) found in the owner's documents: one sampled every whole tone in two layers
+  (45 notes each), one every C and G in three. Neither has a practice felt: FELT 0 is tuned to them, FELT's own
+  range (the corner down 1.6 octaves, the onset 2 .. 10 ms, the ring to 0.6 x) is the research's. Model against
+  reference, the medians of a register (level of partial k under the strongest, dB; T60 of the first partial over
+  its first 20 dB, s):
+
+  | | B | partial 2 | 3 | 4 | 6 | T60 | knee, dB | centroid at 50 ms, Hz |
+  |---|---|---|---|---|---|---|---|---|
+  | C2-B3, FELT 0 against the medium layers | 2.4e-4 / 2.6e-4, 1.3e-4 | 0 / 0, -7 | -1 / -7, -12 | -4 / -12, -15 | -17 / -20, -19 | 5.6 / 4.9, 4.7 | 33 / 29 | 348 / 267, 234 |
+  | C4-B5, FELT 0 against the medium layers | 8.5e-4 / 8.4e-4, 7.9e-4 | -4 / -11, 0 | -15 / -18, -14 | -25 / -25, -17 | -44 / -41, -25 | 2.5 / 2.7, 1.6 | 33 / 22, 35 | 704 / 627, 998 |
+  | C6 up, FELT 0 against the medium layers | 8.1e-3 / 8.2e-3 | -22 / -32, -23 | -65 / -61, -45 | | | 1.0 / 1.6, 1.0 | 40 / 48, 29 | |
+  | C4-B5, the defaults (FELT 70) against a soft layer | | -17 / -18 | -30 / -32 | -41 / -41 | | 1.9 / 2.5 | 32 / 29 | 536 / 530 |
+
+  The gaps that remain: under C4 the model's partials 3 and 4 are 6 to 9 dB stronger than the recordings' and in
+  the bottom octave its first four are 3 to 8 dB stronger (the soundboard's corner is kept at 170 Hz for the
+  low-mid's warmth: the recordings ask for about 220); the strike's 10-90 % rise is 4 to 8 ms against 10 to 20 (the
+  recordings' includes the room and the partials' own build-up); the knock under the note is -25 dB at HAMMER's
+  default against -16 to -24; there is no eighth partial; no room, no sympathetic strings.
+- The knobs. FELT (default 70 %): the practice felt: the corner down, the onset rounder, the ring shorter. TONE
+  (50 %): the strike tilted -6 .. +6 dB an octave. DECAY (50 %): every ring x0.4 .. x2.5. RELEAS (151 ms; 60 ms ..
+  1.2 s): the damper at note-off, its T60 in the middle; up to 2.7 x in the bass (longer, heavier strings), an
+  upper partial sooner (1 / sqrt of its number), never slower than the note was dying; above G6 there are no
+  dampers, as on the instrument. AGE (25 %): the twins louder and further off, and each key up to 6 cents out by
+  a hash of its number: the same key always off the same way. HAMMER (50 %): the case's knock and 25 ms of the
+  felt's noise at the strike (a harder strike: more). PEDAL (30 %): 90 ms of low noise at the note-off, the damper
+  and the key coming back; noise only: there is no sustain pedal. VEL (70 %): how much velocity opens the felt
+  (timbre only: the chain sets the level). OCT. HAMMER and PEDAL are mix-ins, silent at 0 (unit `piano`). No
+  width: a voice is mono, the track has a widener.
+- With the chain's envelope. The amp envelope is the chain's (§ Per-track voice chain): RELEAS and PEDAL's noise
+  live under REL, as BASS's, KEYS' and MALLETS' dampers do, so the shorter of the two is heard. At REL's default
+  (152 ms) a note is gone about 60 ms after the key, the damper's time is not heard and PEDAL is a tick: a PIANO
+  track wants REL at 400 ms or more (FIRST-PLAY says so; the listening set is at 517 ms). Everything else is the
+  strike's (read at the note-on); RELEAS and PEDAL are read as the key goes up; the track's PITCH / FINE turn the
+  string modes under a held note (`piano_control`: their rotations again from one sine and cosine, ring and phase
+  kept).
+- Cost. The render turns the modes two at a time: the chip has 16 registers for everything, and a pass of two
+  keeps its eight values in them (17 instructions a frame, none on the stack); a pass of four spilled (57, 22 of
+  them stack accesses). Twelve modes: 102 instructions a frame, straight into the output once the onset is over.
+  MALLETS' loops are 64 to 84 instructions a frame and KEYS reed's 104 to 151, and the device timed those at 22.5
+  and 41.8 per mille a voice with the chain: on that line a twelve-mode PIANO voice is about 34 per mille at 44.1
+  kHz, 22 at 22 kHz. No device bench has timed it: the governor's table takes 34 x 1.5 and the margin, 57 per
+  mille (`tools/calibrate.py` `HOST_ENG`: a placeholder until a bench holds `eng PIANO m0 r44 / r22 / r11 v1 / v4`
+  and `noteon PIANO`). The host bench says 6.2 % because a desktop core runs passes of two slower than wider ones
+  (4.6 % with passes of four): it is not the estimate here. `tools/target_budget.sh` counts the pass, the odd
+  mode's and the noise's loops (133). A note-on calls one sine twice (the first partial's rotation), a square root
+  and a short series a partial, and no exponential per mode; its engine part is 1.8 x KEYS' on the host (220 ns
+  against 121), so a warm note-on is about 30 per mille where KEYS' is 23; the governor's note-on tables give it
+  the dearest measured engine's (72 cold, 26 warm) until the bench's `noteon PIANO` row.
+- Memory. A voice is a handle and the strike's values (96 B of `ENGINE_VOICE_BYTES`); its modes are in one of six
+  slots (`piano_attach`, a class in pool.c `ENG_CLASS`: the byte's last bit). A new note takes a free slot, else
+  one no voice has rendered for 64 calls (the pool ended its voice: nobody tells the engine), else the oldest
+  note's. Cap 6 (`GROOVE_PIANO_SLOTS`).
 
 
 The slice-2 engines (2026-11-29), in detail:
@@ -1482,6 +1586,7 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | CHOIR four singers | 6.2 / 4.2 / 3.1 | 0.67 / 0.50 |
 | WAVETABLE dearest (its reads halve with the rate) | 13.3 / 7.3 / 4.2 | 0.55 / 0.32 |
 | TEXTURE rain (a lone voice: the set dominates) | 4.6 / 3.9 / 3.3 | 0.85 / 0.72 |
+| PIANO (0.2.20; not in the sum below) | 6.2 / 3.4 / 2.3 | 0.55 / 0.37 |
 | all of them, summed | | 0.69 / 0.50 |
 
 ## FX
@@ -1913,7 +2018,7 @@ panel.
   (`NAV_BROWSE_MS`). The black keys still play meanwhile. A refused ENGINE (a third kit slot, § Kit track) says KIT
   SLOTS FULL on the confirm and changes nothing. A new type takes its own defaults (`project_set_insert`).
   - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
-    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: KEYS ORGAN MALLETS;
+    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: PIANO KEYS ORGAN MALLETS;
     SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
   - The ENGINE picker has two doors: GLO's TRACK bank, K3; and SEL + PRESETS on the track itself (a melodic or MIDI
@@ -2087,9 +2192,13 @@ panel.
     hit as far as the level left, beside the curves its knobs make on a steady 1.5 s axis: the level (DECAY as a
     T60) and, for a model with a sweep (a TUNE in Hz with PITCH and PTIME: the kick's own formula), the pitch; the
     hit sounding is a dot on each, the level's where the level really is against the hit's own peak. A model
-    without those knob names has the instrument and the curves it has. The PIANO picture of the mockups is in
-    pics.c for the host only (`piano 1`, shot `pic_piano.png`): none of it is in the firmware until the engine
-    exists.
+    without those knob names has the instrument and the curves it has. PIANO (0.2.20): the upright from the
+    player's side, 14 white keys in a window that follows the keys that are down (`pic_piano_win`, two keys a
+    frame at most; app.c keeps it in the picture's own bytes), each key the string it sounds (OCT in). A key is
+    bright up, half way while its note rings on, dark and lipless down, with the strike on it while it is new: as
+    tall as the hit is loud, solid from bare hammers, striped and then dithered as FELT comes between. Above each
+    key its string (a blur as wide as the note's level) and its damper: on the string at rest, lifted while the
+    key is down, further the more PEDAL; above G6 there are none.
   - The KIT's instruments (0.2.19; `pic_drum`, `PIC_KIND`, `PIC_DRUM`): one picture a KIND of instrument, every
     model of the kind sharing it and showing its own curves, size and level. A kind is three small shape lists
     (`pic_dshapes`: 5 bytes a rectangle, an ellipse or a 2 px line, around the picture's middle, drawn at the

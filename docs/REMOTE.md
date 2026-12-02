@@ -208,7 +208,7 @@ render, one timed bench block (256 frames) an audio block, in place of the machi
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
 after 4 warm-up blocks, so the main loop runs between two timed blocks as it does in play (the flash cache is not
-flattered by back-to-back runs). About 905 items, about 7 minutes (0.2.10: the note-on rows, 25 s) (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows; 0.2.9: the live rows, 25 s), or a part of them (0.2.9: `--only`, below). At the end the project's head (everything but the
+flattered by back-to-back runs). About 930 items (0.2.20: PIANO's six engine rows and its note-on rows), about 7 minutes (0.2.10: the note-on rows, 25 s) (0.2.6: the 6 contention items and the clock read; 0.2.7: the song, the "mix 8va" diagnostics, the cache rows; 0.2.9: the live rows, 25 s), or a part of them (0.2.9: `--only`, below). At the end the project's head (everything but the
 bank: 2,692 B, kept in the preset save's idle bank copy) is put back, the voices and FX start from scratch.
 
 Rows (`bench_row`), per mille of one core (a 5.8 ms block = 1000; the numbers here are examples, not readings):

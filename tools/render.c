@@ -50,6 +50,7 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/choir.h"
+#include "engines/piano.h"
 #include "store/projfile.h"
 
 /* ------------------------------------------------------------------ the machine (as app.c sets it up) --- */
@@ -61,10 +62,11 @@ static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
 static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
+static uint32_t piano_mem[GROOVE_PIANO_SLOTS * PIANO_SLOT_BYTES / 4u];
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
 static mix_bufs_t mixbuf;
 
-static const char *const ENG[ENGINE_IDS] = ENGINE_NAMES;
+static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
 static const char *const DRUM[DRUM_COUNT] = {"kick", "snare", "clap", "closed hat", "open hat", "shaker", "low tom",
                                              "mid tom", "high tom", "conga", "bongo", "cowbell", "clave", "rim",
                                              "tambourine", "timbale", "guiro", "cabasa", "triangle", "woodblock",
@@ -100,6 +102,7 @@ static void machine_init(void)
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
     choir_attach(choir_mem, sizeof choir_mem);
+    piano_attach(piano_mem, sizeof piano_mem);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core_attach(&core, fx_mem, sizeof fx_mem, &mixbuf);
@@ -603,7 +606,7 @@ static void spawn(const pass_t *ps, const pat_t *pt, const opts_t *o, const char
 static void stem_name(char *out, size_t n, uint32_t t)
 {
     uint32_t e = prj.trk[t].engine;
-    snprintf(out, n, "T%u %s", t + 1u, e < ENGINE_IDS ? ENG[e] : "?");
+    snprintf(out, n, "T%u %s", t + 1u, e < ENG_COUNT ? ENG[e] : "?");
 }
 
 static void sound_names(uint32_t t, char names[GROOVE_KIT_MAX][40])   /* (every sound of a SIZE 22 kit) */
@@ -742,7 +745,7 @@ int main(int argc, char **argv)
     fprintf(rd, "Tracks:\n");
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const track_t *k = &prj.trk[t];
-        fprintf(rd, "  T%u %s%s%s\n", t + 1u, k->engine < ENGINE_IDS ? ENG[k->engine] : "?",
+        fprintf(rd, "  T%u %s%s%s\n", t + 1u, k->engine < ENG_COUNT ? ENG[k->engine] : "?",
                 k->route == ROUTE_MIDI || k->engine == ENG_MIDI ? " (MIDI out: notes only, no audio)" : "",
                 (prj.mute >> t & 1u) ? " (muted)" : "");
         if (project_is_kit(&prj, t)) {

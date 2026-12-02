@@ -9,6 +9,7 @@
 #include "../engines/organ.h"
 #include "../engines/flute.h"
 #include "../engines/choir.h"
+#include "../engines/piano.h"
 #include "../engines/wavetable.h"
 #include "../engines/va.h"
 #include "../engines/fm2.h"
@@ -19,7 +20,7 @@
  * BASS has a string each; SUB 4 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
  * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
-                                      4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1};
+                                      4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1, GROOVE_PIANO_SLOTS};
 const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest model (voice/cost_tables.h, measured on
                                                 * the FM-1: tools/calibrate.py): STRINGS plucked, KEYS reed, ORGAN with
                                                 * a drawbar above 2' out, SUB with all on re-struck (a lone voice: its
@@ -349,7 +350,7 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
 /* engines whose control hook is a function of the voice's engine values only (its note and rate fixed at the
  * note-on): with those unchanged since the hook last ran, running it again sets the same targets, so it is skipped.
  * FM2's runs its index envelope a tick (and KIT and MIDI have none) */
-static const uint8_t ENG_PURE_CTL[ENG_COUNT] = {0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1};
+static const uint8_t ENG_PURE_CTL[ENG_COUNT] = {0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
 /* the ids a pure hook's targets follow: the engine's 16, then the track's tuning (engine_note_t.pitch) */
 GRV_INLINE uint32_t eng_pid(uint32_t i) { return i < 16u ? PID_ENGINE + i : i == 16u ? PID_PITCH : PID_FINE; }
@@ -1561,9 +1562,10 @@ void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
 
 /* engines whose voices share state across tracks (a class bit each): such tracks render in one group */
 static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u,
-                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u};   /* (MALLETS: its tremolo
-                                                                                     * motor's phase; CHOIR: its
-                                                                                     * slots) */
+                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u, 128u};   /* (MALLETS: its tremolo
+                                                                                     * motor's phase; CHOIR, PIANO:
+                                                                                     * their slots. The byte is full:
+                                                                                     * the next class widens it) */
 
 static uint32_t eng_class(uint32_t e) { return e < ENG_COUNT ? ENG_CLASS[e] : 0u; }
 

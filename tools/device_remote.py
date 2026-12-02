@@ -16,7 +16,7 @@ in under a minute. --load N (0.2.9): first load saved slot N (1..4) into the sto
 project in RAM is replaced; N becomes the slot SAVE writes and the FM-1 starts with). --pattern P (0.2.10): the
 pattern the song and live rows play, picked first as the panel picks one while stopped: its number 1..64 or its name
 on the screen (A1 = 1 .. A16 = 16, B1 = 17 .. D16 = 64); it stays picked after the bench. 0.2.10 adds the kind noteon
-(what a note-on costs for 12 engines, cold, warm, a chord, by part; and the span row).
+(what a note-on costs for 13 engines, cold, warm, a chord, by part; and the span row).
 """
 import argparse
 import os
@@ -68,7 +68,7 @@ def bench_request(core2=False, mask=0, pattern=0):
     return [1] if core2 else []
 
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"]
+           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO"]
 FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR, FLAG_LOWLAT = 1, 2, 4, 8   # LOWLAT: CPU MODE LOW LAT (0.2.5; clear: POWER)
 
 

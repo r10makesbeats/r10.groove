@@ -35,7 +35,7 @@ tap SEL
 wait 40
 # SUB
 tap GLO
-spin K3 -4
+spin K3 -5
 tap GLO
 wait 1700
 tap SEL
@@ -74,7 +74,7 @@ wait 4500
 expect voices 0
 # ORGAN
 tap GLO
-spin K3 2
+spin K3 3
 tap GLO
 wait 1700
 tap SEL
@@ -337,6 +337,46 @@ tap PLAY
 wait 1200
 wait 1600
 shot texture.png
+wait 600
+expect playing 1
+expect cpu_total <600
+expect peak_db_min -40
+expect peak_db_max -0.5
+tap PLAY
+wait 4500
+expect voices 0
+# PIANO (0.2.20; FELT and DECAY locked: step 9 keeps TEXTURE's TONE, moved to PIANO's: 2)
+tap GLO
+spin K3 -12
+tap GLO
+wait 1700
+expect engine 16
+tap SEL
+wait 60
+key w4 down 100
+wait 40
+spin K1 -40
+wait 40
+key w4 up
+key w8 down 100
+wait 40
+spin K3 -15
+wait 40
+key w8 up
+wait 40
+expect locks5 1
+expect locks9 2
+tap LFO
+spin K3 60
+spin K4 -6
+wait 40
+tap SEL
+wait 40
+peakreset
+tap PLAY
+wait 1200
+wait 1600
+shot piano.png
 wait 600
 expect playing 1
 expect cpu_total <600

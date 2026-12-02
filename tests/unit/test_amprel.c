@@ -62,7 +62,8 @@ void test_amprel(void)
         {ENG_BRASS, -1, 1, "BRASS"},     {ENG_SUB, -1, 1, "SUB"},          {ENG_ORGAN, -1, 1, "ORGAN"},
         {ENG_ENSEMBLE, -1, 1, "ENSEMBLE"}, {ENG_FLUTE, -1, 1, "FLUTE"},    {ENG_CHOIR, -1, 1, "CHOIR"},
         {ENG_WAVETABLE, -1, 1, "WAVETABLE"}, {ENG_BASS, -1, 0, "BASS"},    {ENG_KEYS, -1, 0, "KEYS"},
-        {ENG_MALLETS, -1, 0, "MALLETS"}, {ENG_STRINGS, STR_NYLON, 0, "STRINGS plucked"}};
+        {ENG_MALLETS, -1, 0, "MALLETS"}, {ENG_STRINGS, STR_NYLON, 0, "STRINGS plucked"},
+        {ENG_PIANO, -1, 0, "PIANO"}};
     uint32_t i, v;
     float ref = fall(ENG_SUB, -1, 97, 500, &v);   /* (raw 97: 1.9 s) the chain's own fall at 0.5 s: SUB is a sine
                                                     * with no release of its own, and no filter to darken it */

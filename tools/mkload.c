@@ -34,6 +34,7 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/choir.h"
+#include "engines/piano.h"
 #include "store/projfile.h"
 #include "loadtests.h"
 
@@ -45,6 +46,7 @@ static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
 static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
+static uint32_t piano_mem[GROOVE_PIANO_SLOTS * PIANO_SLOT_BYTES / 4u];
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
 static mix_bufs_t mixbuf;
 static float g_ratio[GOV_N] = {1.0f, 1.0f, 1.0f};   /* --ratio: the governor's corrections (core/govern.h) */
@@ -84,6 +86,7 @@ static void machine_init(void)
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
     choir_attach(choir_mem, sizeof choir_mem);
+    piano_attach(piano_mem, sizeof piano_mem);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core_attach(&core, fx_mem, sizeof fx_mem, &mixbuf);

@@ -20,6 +20,7 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/choir.h"
+#include "engines/piano.h"
 #include "ctl/nav.h"
 #include "store/settings.h"
 #include "store/flash_map.h"
@@ -67,6 +68,7 @@ static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u] PLAT_POOL;   /* 
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u] PLAT_POOL;   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u] PLAT_POOL;
 static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u] PLAT_POOL;
+static uint32_t piano_mem[GROOVE_PIANO_SLOTS * PIANO_SLOT_BYTES / 4u] PLAT_POOL;   /* the PIANO voices' modes */
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u] PLAT_POOL;   /* the FX lines: delay, reverb, punch-in capture, inserts */
 static mix_bufs_t grv_mixbuf;                 /* the mix's block buffers (15 KB): .bss, beside the render's own */
 static nav_t nav;
@@ -276,6 +278,7 @@ void app_init(void)
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
     choir_attach(choir_mem, sizeof choir_mem);
+    piano_attach(piano_mem, sizeof piano_mem);
     jstore_init(&grv_prj_js, &grv_flash, FMAP_PRJ_MAGIC, FMAP_PRJ_BASE, FMAP_PRJ_REGION,
                 FMAP_PRJ_REGION - JSTORE_HEAD, FMAP_PRJ_REGIONS, FMAP_PRJ_SLOTS);
     jstore_init(&grv_kit_js, &grv_flash, FMAP_KIT_MAGIC, FMAP_KIT_BASE, FMAP_KIT_REGION,
@@ -863,6 +866,12 @@ static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt
         }
         pc->x = (uint8_t)(grv_page.pic.bow >> 11 << 3);
         pc->y = grv_page.pic.hand;
+    } else if (eng == ENG_PIANO) {    /* the keyboard's window (its first white key + 1; 0: none yet): after the
+                                       * keys held, two keys a frame at most (the bow's bytes: no bow here) */
+        if (grv_page.pic.bow > 255u)
+            grv_page.pic.bow = 0;
+        grv_page.pic.bow = (uint16_t)(pic_piano_win(&v->main, pc, (int32_t)grv_page.pic.bow - 1) + 1);
+        pc->x = (uint8_t)(grv_page.pic.bow - 1u);
     } else if (eng == ENG_WAVETABLE && pc->n) {   /* POS and WARP as the voice has them (locks and LFOs in) */
         pc->x = (uint8_t)((int32_t)(vpool_value(&core.vp, t, t, PID_ENGINE + WT_POS) * 0.35f + 0.5f) * 255 / 35);
         pc->y = (uint8_t)((int32_t)(vpool_value(&core.vp, t, t, PID_ENGINE + WT_WARP) * 0.16f + 0.5f) * 255 / 16);
@@ -1690,13 +1699,6 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
                                        * drawn where it is now (then the host saves it: not handled here) */
         grv_draw(plat_ms(), 0, 1);
         return 0;
-    }
-    if (!strcmp(cmd, "piano")) {      /* piano 1: a pictured melodic track's SOUND page draws the mockups' piano from
-                                       * its voices (ui/pics.c: host only until the engine exists) */
-        grv_piano = atoi(a);
-        grv_piano_win = -1;
-        ui.redraw_all = 1;
-        return 1;
     }
     if (!strcmp(cmd, "redraw")) {     /* the next draw pushes every region whole (as APP_REDRAW): a shot before it
                                        * and one after must be the same picture, or a partial push missed pixels

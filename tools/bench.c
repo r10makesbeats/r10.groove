@@ -15,6 +15,7 @@
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/choir.h"
+#include "engines/piano.h"
 #include "engines/keys.h"
 #include "engines/sub.h"
 #include "engines/organ.h"
@@ -36,6 +37,7 @@ static float bass_mem[GROOVE_BASS_LINES * BASS_LINE_BYTES / 4u];
 static uint32_t strings_mem[GROOVE_STRINGS_SLOTS * STRINGS_SLOT_BYTES / 4u];   /* the STRINGS slots */
 static uint32_t brass_mem[GROOVE_BRASS_SLOTS * BRASS_SLOT_BYTES / 4u];
 static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u];
+static uint32_t piano_mem[GROOVE_PIANO_SLOTS * PIANO_SLOT_BYTES / 4u];
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
 static mix_bufs_t fx_bufs;
 
@@ -107,6 +109,7 @@ static void run_core(void)
     strings_attach(strings_mem, sizeof strings_mem);
     brass_attach(brass_mem, sizeof brass_mem);
     choir_attach(choir_mem, sizeof choir_mem);
+    piano_attach(piano_mem, sizeof piano_mem);
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, 0);
     core_attach(&core, fx_mem, sizeof fx_mem, &fx_bufs);
@@ -566,6 +569,22 @@ static void s_wt_worst(void)
     set(3, PID_ENGINE + WT_SUB, 50);
     hold(3, 4);
 }
+/* PIANO: four struck every 186 ms (C3 F3 A#3 D#4: twelve modes a voice there, the most); bare hammers and every
+ * mix-in up: the brightest strike (no partial under the threshold) */
+static void s_piano(void)
+{
+    eng3(ENG_PIANO);
+    hold(3, 4);
+}
+static void s_piano_bare(void)
+{
+    eng3(ENG_PIANO);
+    set(3, PID_ENGINE + PNO_FELT, 0);
+    set(3, PID_ENGINE + PNO_HAMMER, 100);
+    set(3, PID_ENGINE + PNO_PEDAL, 100);
+    set(3, PID_ENGINE + PNO_AGE, 100);
+    hold(3, 4);
+}
 static uint32_t tx_model;
 static void s_texture(void)
 {
@@ -709,6 +728,9 @@ int main(void)
         {"MALLETS xylo, 4 struck every 186 ms", s_xylo, a_t3},
         {"ENSEMBLE, 4 held (+ its post / 4)", s_ensemble, 0},
         {"FLUTE POLY, 4 held (vibrato)", s_flute, 0},
+        {"PIANO, 4 struck every 186 ms", s_piano, a_t3},
+        {"PIANO bare (FELT 0, mix-ins up), 4 struck", s_piano_bare, a_t3},
+        {"PIANO, 4 held", s_piano, 0},
         {"CHOIR one singer, 4 held", s_choir1, 0},
         {"CHOIR four singers, 4 held", s_choir4, 0},
         {"WAVETABLE default, 4 held", s_wt, 0},
@@ -824,6 +846,7 @@ int main(void)
             {"CHOIR four singers", s_choir4, 0},
             {"WAVETABLE worst", s_wt_worst, 0},
             {"TEXTURE rain", s_rain, 0},
+            {"PIANO", s_piano, a_t3},
         };
         double sum[3] = {0.0, 0.0, 0.0};
         printf("the post hooks, a track (engines/engine.h engine_post_t): ORGAN scanner C3 %.2f %%, ENSEMBLE depth 100 "

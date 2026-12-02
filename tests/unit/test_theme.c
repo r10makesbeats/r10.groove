@@ -138,6 +138,14 @@ void test_theme(void)
         {0x000000u, TH_WOOD, 3.0, "the woodblock's slot, the jingles' slots in the tambourine's frame"},
         {TH_TAN, 0x000000u, 3.0, "a jingle in its slot"},
         {TH_TEXT, TH_MENU_TOP, 3.0, "a clap's and a snap's rays, the triangle ringing"},
+        /* 0.2.20: the piano's keyboard. A white key is white up, muted while its note rings on after the key and
+         * the cap grey down: each reads on the black between the keys (the lines above: text, muted and cap on
+         * black), and the state is also the key's shape (down, it loses its lip and reaches the slip), its damper
+         * and its string, so the greys never carry it alone (white / muted 2.0, muted / cap 2.1). Not meaning: a
+         * black key's shine */
+        {TH_GLOW, TH_CAP, 3.0, "the strike on a white key that is down"},
+        {TH_GLOW, 0x000000u, 3.0, "the strike on a black key"},
+        {TH_TEXT, 0x000000u, 3.0, "a white key at rest on the gaps"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

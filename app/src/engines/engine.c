@@ -16,6 +16,7 @@
 #include "ensemble.h"
 #include "flute.h"
 #include "choir.h"
+#include "piano.h"
 #include "wavetable.h"
 #include "texture.h"
 
@@ -82,6 +83,8 @@ const engine_ops_t *engine_ops(uint32_t engine)
         return &WAVETABLE_OPS;
     case ENG_TEXTURE:
         return &TEXTURE_OPS;
+    case ENG_PIANO:
+        return &PIANO_OPS;
     default:
         return &TESTVOICE_OPS;
     }
@@ -118,6 +121,8 @@ engine_control_fn engine_control(uint32_t engine)
         return wavetable_control;
     case ENG_TEXTURE:
         return texture_control;
+    case ENG_PIANO:
+        return piano_control;
     default:
         return 0;
     }
@@ -155,4 +160,5 @@ void engine_register_params(void)
     choir_register();
     wavetable_register();
     texture_register();
+    piano_register();
 }

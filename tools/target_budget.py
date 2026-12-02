@@ -66,6 +66,12 @@ REPORT = [
     ("engine", "CHOIR, a voice (four singers)", ["cr_render"], 0, 1),
     ("engine", "WAVETABLE, a voice (every warp's loop summed, one oscillator)", ["wt_render"], 0, 1),
     ("engine", "TEXTURE, a voice", ["tx_render"], 0, 1),
+    # (0.2.20: the modes turn in passes of two, a loop over the frames inside one over the pairs: the count takes the
+    # pairs' loop for the frames' and the pass for NEST of it, so it reads 4 pairs = 8 modes a frame (a twelve-mode
+    # voice's passes are 6 x 17 = 102 instructions a frame), the odd mode's pass and the noise burst's loop, which
+    # only a strike's first 25 ms and a note-off's 90 run. pn_render itself is not followed: its calls are in no loop
+    ("engine", "PIANO, a voice (eight modes in passes of two, the odd one, the noise burst)",
+     ["pn_modes", "pn_noise"], 0, 0),
     ("fx", "engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)", ["organ_post_run", "ens_post_run"], 0, 1),
     ("fx", "insert, stereo (every type's loops summed: the bound of all)", ["fxi_process"], 0, 1),
     ("fx", "insert, mono (every type's loops summed)", ["fxi_process_mono"], 0, 1),

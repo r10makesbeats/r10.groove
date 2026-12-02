@@ -55,6 +55,7 @@ static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
 #define GROOVE_STRINGS_SLOTS 4u       /* STRINGS voices (engines/strings.h: ~4.4 KB a slot, 16-bit lines); its cap */
 #define GROOVE_CHOIR_SLOTS 6u         /* CHOIR voices (engines/choir.h: a section a slot); its cap */
 #define GROOVE_BRASS_SLOTS 6u         /* BRASS voices (engines/brass.h: 256 B a slot); its cap */
+#define GROOVE_PIANO_SLOTS 6u         /* PIANO voices (engines/piano.h: 200 B a slot, its twelve modes); its cap */
 #define GROOVE_CTL 64u                /* frames per control tick: envelopes, LFOs, parameter ramps (1.45 ms) */
 /* fm1-base's render-ahead (app/fm1.toml audio_ahead; docs/DESIGN.md § Render): the block rendered last time goes
  * out first, so one render may run up to a block late without a dropout. The governor's lines follow it (core/mix.h

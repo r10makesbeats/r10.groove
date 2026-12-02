@@ -22,6 +22,7 @@
 #include "engines/bass.h"
 #include "engines/strings.h"
 #include "engines/choir.h"
+#include "engines/piano.h"
 #include "engines/wavetable.h"
 
 #define PIC_VOICES 6u
@@ -809,81 +810,103 @@ static __attribute__((noinline)) void pic_kit(const scr_main_t *m, const scr_liv
 }
 
 /* ------------------------------------------------------------------- PIANO --- */
-/* The mockups' piano, for the engine that does not exist yet: host only, so none of it is in the firmware (the host's
- * "piano 1" draws it on a pictured melodic track's SOUND page from that track's voices: tests/host/ui_pages.txt
- * shoots it, so it keeps compiling and keeps its look). The keyboard from the player's side, 14 white keys that
- * follow the keys that are down (two keys a draw at most); a key is bright up, half way while its note rings on
- * after the key, dark down, with the strike on it while it is new; above each key its string (a blur as wide as the
- * note's level) and its damper, off the string while the key is down. When the engine comes: its FELT, DECAY and
- * PEDAL (the mock's dithered strike, the dampers all lifted) want its parameters; move it out of this #ifdef, give
- * it its PIC_FN line and its window a byte of app.c's grv_page */
-#ifdef PLAT_HOST
-static int grv_piano, grv_piano_win = -1;
+/* The upright from the player's side: 14 white keys that follow the keys that are down (app.c moves the window two
+ * keys a frame at most: scr_pic_t.x, its first white key), each key the string it sounds (OCT in). A key is bright
+ * up, half way while its note rings on after the key, dark down, with the strike on it while it is new: as tall as
+ * the hit is loud, solid from bare hammers, striped and then dithered as FELT comes between. Above each key its
+ * string (a blur as wide as the note's level) and its damper: on the string at rest, lifted while the key is down,
+ * further the more PEDAL (the travel that makes the note-off's noise); the top octave and a half has none, as on
+ * the instrument */
+static const uint8_t PIC_PN_WIDX[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6};
+static const uint8_t PIC_PN_BLK[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
 
-static int32_t pic_piano_voice(const scr_pic_t *l, int32_t note)   /* the voice sounding the note (-1: none) */
+static int32_t pic_piano_note(const scr_main_t *m, int32_t note)   /* the key a note sounds: OCT in, A0 .. C8 */
 {
-    int32_t k;
-    for (k = 0; k < (int32_t)l->n; k++)
-        if (l->note[k] == note)
-            return k;
-    return -1;
+    note += 12 * m->u.snd.x.p[PNO_OCT];
+    while (note > 108)
+        note -= 12;
+    while (note < 21)
+        note += 12;
+    return note;
 }
 
-static int32_t pic_piano_key(const scr_pic_t *l, int32_t note, int32_t cx)   /* its string and damper; its depth */
+/* the window's next place (its first white key; win < 0: none yet): where the keys held are, two keys at most from
+ * where it is */
+static int32_t pic_piano_win(const scr_main_t *m, const scr_pic_t *l, int32_t win)
 {
-    int32_t k = pic_piano_voice(l, note), lev = k < 0 ? 0 : PIC_LVL(l, k), held = k >= 0 && (l->lvl[k] & PIC_HELD);
+    int32_t lo = 999, hi = -1, k, n, target;
+    for (k = 0; k < (int32_t)l->n; k++)
+        if (l->lvl[k] & PIC_HELD) {
+            n = pic_piano_note(m, l->note[k]);
+            lo = grv_min(lo, n / 12 * 7 + PIC_PN_WIDX[n % 12]);
+            hi = grv_max(hi, n / 12 * 7 + PIC_PN_WIDX[n % 12] + PIC_PN_BLK[n % 12]);
+        }
+    if (win < 0)
+        win = hi >= 0 ? lo - 1 : 27;
+    target = hi < 0 ? win : lo < win ? lo - 1 : hi > win + 13 ? hi - 12 : win;
+    return win + grv_max(-2, grv_min(2, target - win));
+}
+
+/* a key's string and damper at cx; its depth (0 up, 1 its note ringing on, 2 down) and, in *hit, the strike's height
+ * while its hit is new */
+static int32_t pic_piano_key(const scr_main_t *m, const scr_pic_t *l, int32_t note, int32_t cx, int32_t *hit)
+{
+    int32_t k, lev, held;
+    for (k = 0; k < (int32_t)l->n; k++)
+        if (pic_piano_note(m, l->note[k]) == note)
+            break;
+    lev = k < (int32_t)l->n ? PIC_LVL(l, k) : 0;
+    held = k < (int32_t)l->n && (l->lvl[k] & PIC_HELD);
+    *hit = held && !k && l->hit ? PS(4 + lev * 12 / 15) : 0;
     pic_band(46, 60, cx, 128, (lev * 3 + 7) / 15, 1, lev ? GC(GLOW) : GC(CAP), GC(CAP), 0);
-    grv_rect(cx - 2, held ? 48 : 54, 6, 4, held ? GC(MUTED) : GC(TEXT));
-    return held ? 2 : k >= 0 ? 1 : 0;
+    if (note <= 91)                   /* (above G6: no dampers) */
+        grv_rect(cx - 2, held ? 52 - PS(m->u.snd.x.p[PNO_PEDAL] * 6 / 100) : 54, 6, 4, held ? GC(MUTED) : GC(TEXT));
+    return held ? 2 : k < (int32_t)l->n ? 1 : 0;
+}
+
+/* the strike on a key that is down: w wide, its top h above y */
+static void pic_piano_strike(const scr_main_t *m, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    int32_t felt = m->u.snd.x.p[PNO_FELT], i, j;
+    for (j = 0; j < h; j += 2)
+        for (i = 0; i < w; i += 2)
+            if (felt < 34 || (felt < 67 ? !(j & 2) : !((i ^ j) & 2)))
+                grv_rect(x + i, y - h + j, 2, 2, GC(GLOW));
 }
 
 static void pic_piano(const scr_main_t *m, const scr_pic_t *l)
 {
-    static const uint8_t WIDX[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6}, BLK[12] = {0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0};
     static const uint8_t WNOTE[7] = {0, 2, 4, 5, 7, 9, 11};
-    int32_t lo = 999, hi = -1, k, w, target, cur, x, n, d, h = l->n ? PS(4 + PIC_LVL(l, 0) * 12 / 15) : 0;
-    (void)m;
-    for (k = 0; k < (int32_t)l->n; k++)
-        if (l->lvl[k] & PIC_HELD) {
-            n = l->note[k];
-            lo = grv_min(lo, n / 12 * 7 + WIDX[n % 12]);
-            hi = grv_max(hi, n / 12 * 7 + WIDX[n % 12] + BLK[n % 12]);
-        }
-    if (grv_piano_win < 0)
-        grv_piano_win = hi >= 0 ? lo - 1 : 27;
-    target = hi < 0 ? grv_piano_win : lo < grv_piano_win ? lo - 1 : hi > grv_piano_win + 13 ? hi - 12 : grv_piano_win;
-    cur = grv_piano_win += grv_max(-2, grv_min(2, target - grv_piano_win));
+    int32_t cur = l->x, w, x, n, d, h;
     grv_rect(8, 60, 224, 4, GC(WOOD));                /* the fallboard's edge, the key slip, the gaps between keys */
     grv_rect(8, 126, 224, 4, GC(WOOD));
     grv_rect(8, 64, 224, 62, GC(BLACK));
     for (w = cur - 1; w < cur + 14; w++) {            /* white keys: bright up, darker and lipless down */
         x = 8 + (w - cur) * 16;
         n = w / 7 * 12 + WNOTE[w % 7];
-        d = pic_piano_key(l, n, x + 6);
+        d = pic_piano_key(m, l, n, x + 6, &h);
         grv_rect(x, 64, 14, 58 + d * 2, d == 0 ? GC(TEXT) : d == 1 ? GC(MUTED) : GC(CAP));
         if (d < 2)
             grv_rect(x, 122 + d * 2, 14, 4 - d * 2, d ? GC(CAP) : GC(MUTED));
-        else if (l->hit && l->note[0] == n)           /* the strike, on the key once it is down: taller the harder */
-            grv_rect(x + 2, 120 - h, 10, h, GC(GLOW));
+        pic_piano_strike(m, x + 2, 120, 10, h);       /* (on the key once it is down: taller the harder) */
     }
     for (w = cur - 1; w < cur + 14; w++) {            /* black keys over them: down, they lose their shine */
         if (w % 7 == 2 || w % 7 == 6)
             continue;
         x = 8 + (w - cur) * 16 + 10;
         n = w / 7 * 12 + WNOTE[w % 7] + 1;
-        d = pic_piano_key(l, n, x + 4);
+        d = pic_piano_key(m, l, n, x + 4, &h);
         grv_rect(x, 64, 10, d == 2 ? 40 : 38, GC(BLACK));
         if (d < 2) {
             grv_rect(x + 2, 66, 2, 30, d ? GC(BEVHI) : GC(CAP));
             grv_rect(x, d ? 100 : 98, 10, d ? 2 : 4, GC(BEVHI));
-        } else if (l->hit && l->note[0] == n) {
-            grv_rect(x + 2, 100 - h, 6, h, GC(GLOW));
         }
+        pic_piano_strike(m, x + 2, 100, 6, h);
     }
 }
-#endif
 
 /* each engine's picture (0: none yet: its page shows its banks' map and the keyboard) */
 typedef void (*pic_fn)(const scr_main_t *m, const scr_pic_t *l);
 static const pic_fn PIC_FN[ENG_COUNT] = {[ENG_BASS] = pic_bass, [ENG_STRINGS] = pic_strings, [ENG_CHOIR] = pic_choir,
-                                         [ENG_ORGAN] = pic_organ, [ENG_WAVETABLE] = pic_wavetable};
+                                         [ENG_ORGAN] = pic_organ, [ENG_WAVETABLE] = pic_wavetable,
+                                         [ENG_PIANO] = pic_piano};

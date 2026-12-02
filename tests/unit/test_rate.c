@@ -23,6 +23,7 @@
 #include "engines/ensemble.h"
 #include "engines/flute.h"
 #include "engines/choir.h"
+#include "engines/piano.h"
 #include "engines/wavetable.h"
 #include "engines/texture.h"
 
@@ -173,6 +174,9 @@ static void test_tune(void)
          "WAVETABLE saw"},
         {ENG_WAVETABLE, WAVETABLE_PARAMS, WT_NPARAMS, 57, {{WT_TABLE, 3}, {WT_POS, 50}, {WT_SUB, 50}, {-1, 0}}, 3.0,
          "WAVETABLE vocal"},
+        {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_HAMMER, 0}, {-1, 0}, {-1, 0}}, 3.0, "PIANO"},
+        {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_FELT, 0}, {-1, 0}, {-1, 0}}, 3.0,
+         "PIANO bare"},
     };
     uint32_t i, r, k;
     rctx_t c;

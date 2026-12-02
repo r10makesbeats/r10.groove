@@ -1,9 +1,17 @@
-# Flashing r10.groove 0.2.19 (macOS)
+# Flashing r10.groove 0.2.20 (macOS)
 
-The package is `dist/r10.groove-0.2.19.fwsc` (772,455 bytes; SHA-256
-`3a5826c1dc21ec8e47f1669e4ef41a83c989eca5b4427b5142d84f166794d1d1`). Build it again with
-`./build.sh --release 0.2.19` and copy `app/build/r10.groove-0.2.19.fwsc` to `dist/` if it is missing. The FM-1
-reports itself as `FM-1_47000219` after the install.
+The package is `dist/r10.groove-0.2.20.fwsc` (772,455 bytes; SHA-256
+`9e07ccbccc80720216f9fa6a5732fb3a4e4e105122e3b603f4faebd50faed4c4`). Build it again with
+`./build.sh --release 0.2.20` and copy `app/build/r10.groove-0.2.20.fwsc` to `dist/` if it is missing. The FM-1
+reports itself as `FM-1_47000220` after the install.
+
+0.2.20 adds an engine: PIANO, a felt upright (docs/FIRST-PLAY.md § More engines; docs/DESIGN.md § Engines). Pick it
+with SEL + PRESETS (it is the first of the KEYS group) or on GLO's TRACK bank. Its knobs: FELT, TONE, DECAY, RELEAS,
+then AGE, HAMMER, PEDAL, VEL. Its SEL page shows the keyboard, the strings sounding and their dampers. Set ENV's amp
+REL to 400 ms or more on a PIANO track: a new track's 152 ms cuts every note short. Listen first:
+`~/Music/r10.groove exports/listen-piano-0.2.20/LISTEN.html`. Its CPU cost is an estimate until a device bench has
+timed it (docs/CPU-STATUS.md). Nothing else changed; projects, kits and settings carry over, and a project that uses
+PIANO does not load on 0.2.19 or older.
 
 0.2.19 gives every drum its own picture on the KIT page (docs/FIRST-PLAY.md; docs/DESIGN.md § UI, The sound
 pictures): where every sound showed the same drum, each now shows its kind of instrument: a kick, a snare with its

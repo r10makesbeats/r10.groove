@@ -537,7 +537,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"LIVE CHORD", "LIVE ARP"}};
 static const char *const GRV_KIT_BANKS[5] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS", "TUNE"};
 static const char *const GRV_ENG3[ENG_COUNT] = {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG",
-                                                "MAL", "ENS", "FLU", "CHO", "WAV", "TEX"};
+                                                "MAL", "ENS", "FLU", "CHO", "WAV", "TEX", "PNO"};
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
 static const char *const GRV_FXP[FXP_COUNT] = FXP_NAMES;
 
@@ -634,12 +634,7 @@ static void grv_page_sound(const scr_main_t *m, const scr_live_t *l)
         grv_title("SOUND", m->u.snd.eng, m->bank, m->nbanks);
         if (grv_hit(8, 44, 224, 86)) {
             grv_scr.clip = 1;
-#ifdef PLAT_HOST
-            if (grv_piano)            /* (the piano's picture, on the host only: pics.c) */
-                pic_piano(m, &l->u.pic);
-            else
-#endif
-                PIC_FN[m->u.snd.engine % ENG_COUNT](m, &l->u.pic);
+            PIC_FN[m->u.snd.engine % ENG_COUNT](m, &l->u.pic);
             grv_scr.clip = 0;
         }
         return;

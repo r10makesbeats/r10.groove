@@ -162,7 +162,7 @@ spin ALGO 4
 wait 40
 expect track 6
 spin SELECT -1
-spin K3 -9
+spin K3 -10
 wait 60
 expect pick 6
 expect browse 1
@@ -175,7 +175,7 @@ tap SEL
 wait 100
 shot sel_sub.png
 tap GLO
-spin K3 2
+spin K3 3
 tap GLO
 wait 1620
 tap SEL
@@ -526,19 +526,48 @@ key 4 up
 key 12 up
 spin K1 -6
 wait 1800
-# the piano's picture (host only until the engine exists: "piano 1" draws it from this track's voices): a chord down
-piano 1
+# the PIANO (0.2.20): this track's engine changed on GLO (7 back in the list from STRINGS), then its picture with a
+# chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
+tap GLO
+spin SELECT -6
+spin K3 -7
+wait 60
+expect browse 1
+shot pick_piano.png
+tap GLO
+wait 1620
+expect engine 16
+tap SEL
+wait 100
 key 4 down
 key 8 down
 key 11 down
 key 15 down
 wait 60
+expect picn >0
 shot pic_piano.png
 key 4 up
 key 8 up
 key 11 up
 key 15 up
-piano 0
+wait 700
+# .. FELT and PEDAL up (the strike dithered, the dampers lifted further), two octaves up (OCT: the window follows the
+# strings sounding; above G6 they have no dampers)
+spin K1 30
+spin SELECT 1
+spin K3 80
+spin SELECT 1
+spin K1 2
+wait 1700
+key 11 down
+wait 900
+key 15 down
+wait 60
+expect picn >1
+shot pic_piano_felt.png
+key 11 up
+key 15 up
+wait 500
 tap SEQ
 wait 100
 # the KIT's picture, one a KIND of instrument (0.2.19): track 1's first sound through the CLASSIC models (the low

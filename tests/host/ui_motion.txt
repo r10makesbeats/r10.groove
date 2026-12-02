@@ -715,6 +715,52 @@ redraw
 shot kitht3_full.png
 tap SEQ
 wait 100
+# the PIANO's picture (0.2.20): track 6's engine changed on GLO's TRACK bank, a chord struck and held (the strike,
+# the strings' blur, the dampers up), then let go (the keys back, the strings ringing down, the window still)
+spin ALGO 5
+wait 40
+expect track 5
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K3 -7
+tap GLO
+wait 1620
+expect engine 16
+tap SEL
+wait 100
+key 7 down
+key 11 down
+key 14 down
+wait 43
+shot pianoon0.png
+redraw
+shot pianoon0_full.png
+wait 97
+shot pianoon1.png
+redraw
+shot pianoon1_full.png
+wait 139
+shot pianoon2.png
+redraw
+shot pianoon2_full.png
+wait 311
+shot pianoon3.png
+redraw
+shot pianoon3_full.png
+key 7 up
+key 11 up
+key 14 up
+wait 61
+shot pianooff0.png
+redraw
+shot pianooff0_full.png
+wait 113
+shot pianooff1.png
+redraw
+shot pianooff1_full.png
+tap SEQ
+wait 100
 # stopped: no playhead, the meters fall to nothing (20 dB a second) and rest
 tap PLAY
 wait 200

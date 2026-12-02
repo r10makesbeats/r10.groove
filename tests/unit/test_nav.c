@@ -68,7 +68,10 @@ static void test_nav_browse(void)
     CHECK(N.br == NB_ENGINE && pk.n && streq(pk.item[pk.sel], "SUB") && streq(pk.title, "ENGINE"));
     CHECK(F_prj.trk[1].engine == ENG_BASS && !N.msg_new);   /* (no NO PRESETS any more) */
     release(B_SEL);
-    nav_turn(&N, EN_PRESET, 2);       /* (its knob moves it on, SEL up: no pattern pick) */
+    nav_turn(&N, EN_PRESET, 1);       /* (its knob moves it on, SEL up: no pattern pick): the KEYS group's first */
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_ENGINE && streq(pk.item[pk.sel], "PIANO"));
+    nav_turn(&N, EN_PRESET, 2);
     CHECK(N.br == NB_ENGINE && F_core.pat_cur == 0u && F_prj.trk[1].engine == ENG_BASS);
     was = N.bank[PAGE_SOUND];
     tapb(B_SEL);                      /* SEL confirms: ORGAN (its press steps no bank) */

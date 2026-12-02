@@ -47,16 +47,18 @@ typedef enum {
     ENG_CHOIR,                       /* 13: a small section of formant voices (vowels, gender, size) */
     ENG_WAVETABLE,                   /* 14: morphing mip-mapped wavetables (position, warp, unison, sub) */
     ENG_TEXTURE,                     /* 15: a played lo-fi bed (vinyl, tape, rain, room, radio, fire) */
+    ENG_PIANO,                       /* 16: a felt upright (a modal bank: partials, twins, the hammer's thump) */
     ENG_COUNT
 } engine_id_t;
 
-/* engine ids stay below 16: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS), and the preset
- * store has a bank for each of them but MIDI (store/flash_map.h FMAP_PRE_BANKS) */
-#define ENGINE_IDS 16u
+/* engine ids stay below 32: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS: 48), and the
+ * core keeps a bit an engine in a word (the note-ons' cold / warm count). It was 16 while the preset store had a bank
+ * for every id but MIDI's (until 2026-12-01: presets are kits only) */
+#define ENGINE_IDS 32u
 typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
 
 #define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
-                      "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE"}
+                      "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO"}
 
 /* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Four families (the MODEL picklist's
  * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM

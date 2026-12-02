@@ -93,7 +93,7 @@ the sound is doing right now:
 
 | | |
 | --- | --- |
-| ![SEL](img/page-sel.png) | **SEL:** a picture of the instrument that moves with the sound (0.2.17: BASS, STRINGS in every MODE, CHOIR, ORGAN, WAVETABLE and the KIT; the other engines still show their four banks and the notes sounding). The knobs change the picture: where the string is plucked, how wide the bow lies, how far each drawbar is out |
+| ![SEL](img/page-sel.png) | **SEL:** a picture of the instrument that moves with the sound (BASS, STRINGS in every MODE, CHOIR, ORGAN, WAVETABLE, the KIT and, 0.2.20, the PIANO; the other engines still show their four banks and the notes sounding). The knobs change the picture: where the string is plucked, how wide the bow lies, how far each drawbar is out |
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
@@ -362,7 +362,7 @@ ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the genera
 ## More engines
 
 **Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's TRACK bank, K3 ENGINE). A grouped
-list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS,
+list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS,
 ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
 let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn
 another knob, press another button or wait 4 s to **cancel**. On a KIT track SEL + PRESETS browses the kits: turn back
@@ -370,6 +370,14 @@ past the first kit to **ENGINE...** for the same list. The track takes the engin
 shape on SEL, ENV and LFO; its LFO destinations and p-locks follow by name where the new engine has them. A third
 KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 
+- **PIANO** (0.2.20): a felt upright, soft and close, for lo-fi and boom-bap chords. FELT is the practice felt
+  between the hammers and the strings (up: darker, a rounder strike, a shorter ring; 0: bare hammers); TONE tilts it
+  from close and dark to open; DECAY is how long the strings ring; RELEAS the damper when you let a key go. AGE is an
+  old instrument: the strings of a note drift apart and beat, and each key sits a little out, always the same way.
+  HAMMER mixes in the knock of the action at each strike, PEDAL the soft thud of the damper and the key at each
+  note-off: both are silent at 0. VEL is how much playing harder opens the tone. The top octave and a half has no
+  dampers, as on a real one: those notes ring on. **Give it room to ring:** set ENV's amp REL to 400 ms or more (a
+  new track's 152 ms cuts every note short, and RELEAS and PEDAL sit under it). Six notes at once.
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
 - **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh
