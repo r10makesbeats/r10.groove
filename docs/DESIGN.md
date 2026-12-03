@@ -57,8 +57,9 @@ they were, no format or flash layout change. What moved:
   How it was measured: frames and direct calls from the image's listing with fm1-base's `tools/stack_depth.py`
   parser, each call through a pointer resolved from the source (the hook tables, the engines' ops); fm1-base's own
   `stack_check = true` cannot run on this app as shipped (it wants an `ir_pass`). The device's word on it: the log
-  line `groove c2 .. main N` (`plat_stack_least_ever(PLAT_STK_MAIN)`: the least room the stack ever had). Not read on
-  a device yet.
+  line `groove c2 .. main N` (`plat_stack_left(PLAT_STK_MAIN)`: the bytes of the stack never touched since the
+  start; `plat_stack_least_ever` is -1 in a build without `debug_stats`, which is what the 0.3.3 package printed).
+  Not read on a device yet.
 - The store's buffer, `APP_STORE_BOUNCE 1` (app.h): fm1-base keeps one 256-byte page, not a whole payload (`st_buf`
   3,840 -> 256 B of .bss, -3,584); a load reads its payload (12..208 B here) twice.
 - Budgets at their real size (each has its compile-time fits-check): an insert's state `FXI_STATE_WORDS` 72 -> 49
@@ -86,7 +87,19 @@ they were, no format or flash layout change. What moved:
   path 2,256 B (was 2,268), the second core's job 1,600 B of 2,560 usable (was 1,612): `render_set` keeps no value
   across its calls and `grp_voices` reads the events off the core (a pointer held there cost 16 B on both).
   `tools/target_budget.sh` holds (the voice chain 3,892 against 4,020, the mix's track 477 against 495).
-- Not measured: the device (two real cores, its CPU, the stack's room: the log line above).
+- On the device (2026-12-03, one FM-1, `tools/device_bench.sh` on 0.3.1, 0.3.2 and 0.3.3 in turn, the rows in
+  `build/device_bench_*.txt`): 0.3.3 starts on two cores, the slots and the boot project as saved, no crash record,
+  no underrun. Per mille of a core, 0.3.1 / 0.3.2 / 0.3.3: the project as it plays, the LOFI load test's pattern A
+  704.6 / 681.4 / 686.3 and B 762.1 / 763.2 / 767.1, an 8-voice song 491.2 / 490.8 / 488.7 (no underrun and no
+  valve mute in any); a block of eight engines' voices 441.0 / 435.8 / 435.2; the render with nothing sounding 38.1
+  / 37.6 / 34.6. The second core's job used 1,472 B of its stack (1,484 before): the static bound's 12 B. Open: the
+  bench's standalone pool rows rose with 0.3.2, not with this pass (the empty pool's block 9.7 -> 12.9 -> 12.9; an
+  engine row with one voice +13.7 % on average with 0.3.2, then -4.5 % with 0.3.3; with four voices +4.8 %, then
+  -1.9 %), though the pool's code is the same to the instruction in the 0.3.1 and 0.3.2 images, 568 B later in the
+  flash; the whole render's rows above did not follow. The cause is not found: do not recalibrate the governor
+  (`tools/calibrate.py`) from these engine rows until it is. The bench's micro rows moved by a cycle a pass with
+  0.3.3 (`micro` is the same code 270 B later: every loop's head changed its alignment). Not measured: the main
+  loop's stack room (the 0.3.3 package's log line printed -1: the call above was corrected after it was built).
 
 Still available (measured 2026-12-03, not done): the canvas at 240 x 64 or 240 x 48 drawn in bands (26,880 / 34,560
 B; the main loop waits 13-26 ms more on a whole-box redraw); the screen mirror's tables at `MR_SEGW 60` and `MRQ

@@ -41,9 +41,10 @@ ram_layout = "packed"
 # calls through a pointer resolved from the source; fm1_main > app_frame > input > nav_key > core_quantize >
 # pattern_quantize), and 6,400 B even if every interrupt level and the fault path ran on this stack too (they have
 # their own). An overflow traps on the stack limit and the write-protected guard band below it (a crash record): it
-# never corrupts the RAM under it. To re-check: the device's log line "groove c2 .. main N" is the least room this
-# stack ever had (plat_stack_least_ever, kept across restarts): N stays in the thousands; and the static bound again
-# after a change that deepens the main loop (docs/DESIGN.md § RAM and flash, 0.3.3: how it was measured)
+# never corrupts the RAM under it. To re-check: the device's log line "groove c2 .. main N" is the room of this stack
+# never touched since the FM-1 started (plat_stack_left: the stack is painted at each start): N stays in the
+# thousands after the main loop has done its deepest work (a quantise, a save, a pattern change); and the static
+# bound again after a change that deepens the main loop (docs/DESIGN.md § RAM and flash, 0.3.3: how it was measured)
 main_stack = 8192
 # each glyph stored as its lit box (fm1-base tools/gen_font.py FM1_FONT_TRIM): the same pixels, the fonts smaller
 font_trim = true

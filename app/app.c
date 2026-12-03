@@ -364,9 +364,10 @@ void app_log(void (*line)(const char *t))
     log_put(t, &k, "groove c2 ", (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)));   /* % of a 5.8 ms block */
     log_put(t, &k, " stk ", (int32_t)plat_cpu2_stack());
     log_put(t, &k, " voices ", (int32_t)vpool_voices(&core.vp));
-    /* the main loop's stack: the least room it ever had, bytes (fm1.toml main_stack = 8192 stands on this staying
-     * in the thousands; -1 not known yet) */
-    log_put(t, &k, " main ", plat_stack_least_ever(PLAT_STK_MAIN));
+    /* the main loop's stack: the bytes of it never touched since this start (fm1.toml main_stack = 8192 stands on
+     * this staying in the thousands; -1 not measured). plat_stack_left, which crash_history builds: the least-ever
+     * figure across restarts (plat_stack_least_ever) is -1 without debug_stats */
+    log_put(t, &k, " main ", plat_stack_left(PLAT_STK_MAIN));
     line(t);
     k = 0;
     log_put(t, &k, "groove sheds ", (int32_t)(core.vp.sheds & 0x7FFFFFFFu));
