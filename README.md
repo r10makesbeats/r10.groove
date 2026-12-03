@@ -7,6 +7,20 @@ A free, open-source hip-hop groovebox firmware for the FM-1 pocket synth.
 12 tracks, 64 patterns, p-locks, swing, ratchets, chords and arps; drum kits, bass, keys, strings, brass, flutes,
 choir, synths, organ, mallets, textures and MIDI out; inserts, sends, a master chain and 32 punch-in FX.
 
+## Learn it: the guide
+
+**[Open the guide](https://r10makesbeats.github.io/r10.groove/#guide/start)**: ten steps from a fresh start to a small
+saved song, each shown on the FM-1 with numbered callouts, then every control, instrument and drum model.
+
+[![Quick start step 1 in the guide: the FM-1 with numbered callouts and the actions under it](docs/img/guide-quick-start.png)](https://r10makesbeats.github.io/r10.groove/#guide/start)
+
+| Start here | Go deeper |
+| --- | --- |
+| [Quick start](https://r10makesbeats.github.io/r10.groove/#guide/start) | [Engines](https://r10makesbeats.github.io/r10.groove/#guide/engines) |
+| [Controls](https://r10makesbeats.github.io/r10.groove/#guide/controls) | [Drum kit: every model and its knobs](https://r10makesbeats.github.io/r10.groove/#guide/kit) |
+| [The screen](https://r10makesbeats.github.io/r10.groove/#guide/screen) | [FX](https://r10makesbeats.github.io/r10.groove/#guide/fx) |
+| [Projects and export](https://r10makesbeats.github.io/r10.groove/#guide/projects) | [Every button combo](https://r10makesbeats.github.io/r10.groove/#guide/combos) |
+
 ## Install
 
 Open **<https://r10makesbeats.github.io/r10.groove/>** in Chrome or Edge on a computer and plug the FM-1 in by USB.
@@ -18,8 +32,8 @@ The page installs the newest release, and has the way back to the stock firmware
 | Firefox (desktop) | Yes, after it asks you to add a site-permission add-on for MIDI |
 | Safari, and every browser on iPhone and iPad | No (no Web MIDI) |
 
-First steps on the FM-1: [docs/FIRST-PLAY.md](docs/FIRST-PLAY.md). Installing, recovery and going back to stock:
-[docs/FLASHING.md](docs/FLASHING.md).
+Then follow the [guide's quick start](https://r10makesbeats.github.io/r10.groove/#guide/start). Installing, recovery and
+going back to stock: [docs/FLASHING.md](docs/FLASHING.md).
 
 ## Beta
 
