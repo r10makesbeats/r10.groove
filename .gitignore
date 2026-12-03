@@ -11,3 +11,11 @@ dist/
 .env.*
 .claude/settings.local.json
 node_modules/
+# private: notes for coding sessions and personal data never go public (tools/check_public.sh)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.planning/
+*.r10g
+*.bak
+device_bench*.txt
