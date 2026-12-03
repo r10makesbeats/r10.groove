@@ -447,7 +447,7 @@ void core_sfx_value(core_t *c, uint32_t step, uint32_t k, int32_t raw)
     if (step >= GROOVE_MAX_STEPS || k >= FXP_NPAR)
         return;
     e = &core_pat(c)->sfx[step];
-    if (!e->id || e->id > FXP_COUNT || k >= FXP_NP[e->id - 1u])
+    if (!e->id || e->id > FXP_COUNT || !fxp_has(e->id - 1u, k))
         return;
     d = &FXP_PARAMS[e->id - 1u][k];
     e->v[k] = (uint8_t)(params_clamp(d, raw) - d->min);   /* (one byte: the next engage plays it) */
@@ -517,7 +517,7 @@ void core_punch(core_t *c, uint32_t id, int on, int rec)
 void core_pin_value(core_t *c, uint32_t id, uint32_t k, int32_t raw)
 {
     const param_def_t *d;
-    if (id >= FXP_COUNT || k >= FXP_NP[id])
+    if (!fxp_has(id, k))
         return;
     d = &FXP_PARAMS[id][k];
     raw = params_clamp(d, raw);

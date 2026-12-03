@@ -321,17 +321,24 @@ typedef enum {                        /* stored in step-FX lanes and projects: a
 extern const param_def_t FXP_PARAMS[FXP_COUNT][FXP_NPAR];
 extern const uint8_t FXP_NP[FXP_COUNT];
 void fxp_defaults(uint32_t id, uint8_t *v);   /* a punch-in's default bytes (FXP_NPAR) */
+/* value k of punch-in id is a knob: inside its count and not an empty slot (0.3.8: where LP / HP FILTER's and LOFI
+ * RADIO's DRIVE was; no punch-in has a DRIVE, GAIN or boost knob: docs/DESIGN.md § Punch-in and step FX). An empty
+ * slot shows "--", a turn does nothing, a stored value there is ignored */
+static inline int fxp_has(uint32_t id, uint32_t k)
+{
+    return id < FXP_COUNT && k < FXP_NP[id] && FXP_PARAMS[id][k].name[0] != 0;
+}
 /* a recorded entry of PATTERN_VERSION 2 (two depths, 0..255 each, the 16 of page 1) as this version's bytes */
 void fxp_from_v2(uint32_t id, uint32_t a, uint32_t b, uint8_t *v);
 /* a recorded entry of PATTERN_VERSION 3 (fxp_from_v2's too) as this version's, in place: the sweeps became LP / HP
- * FILTER (CUTOFF from the old DEPTH, RESO kept, DRIVE 0, MIX 100), HALF TIME and DOUBLE TIME lost SIZE (the rest
+ * FILTER (CUTOFF from the old DEPTH, RESO kept, MIX 100), HALF TIME and DOUBLE TIME lost SIZE (the rest
  * shifted down), VOWEL its defaults */
 void fxp_from_v3(uint32_t id, uint8_t *v);
 #define FXP_V4_IDS ((1u << FXP_SWEEPLP) | (1u << FXP_SWEEPHP) | (1u << FXP_HALFTIME) | (1u << FXP_VOWEL)       \
                     | (1u << FXP_DOUBLE))   /* the punch-ins whose knobs changed at PATTERN_VERSION 4 */
 #define FXP_CAP_FRAMES 8192u
 #define FXP_MEM_BYTES (FXP_CAP_FRAMES * 3u)
-#define FXP_STATE_WORDS 259u            /* (0.3.8: the bar, 258 before) */
+#define FXP_STATE_WORDS 273u            /* (0.3.8: the bar, then the guard's fourteen words; 258 before) */
 typedef struct {
     uint8_t *cap;
     uint32_t capn;

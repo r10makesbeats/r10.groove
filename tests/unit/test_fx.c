@@ -768,6 +768,256 @@ static void t_punch(void)
     }
 }
 
+/* ---- a punch-in never makes the signal louder (0.3.8; docs/DESIGN.md § Punch-in and step FX) ------------------- */
+/* The material: a busy drum and bass bar at 90 BPM, hot (peaks over full scale: 1.2), a little different left and
+ * right (kick with a pitch drop, snare, hats on the 8ths and softer between, a bass line with two harmonics); and
+ * a steady 220 Hz tone at 0.7 with a third harmonic. */
+#define GQ_N 105728u                   /* 2.4 s: 413 blocks */
+#define GQ_ENG 20735u                  /* 0.47 s, the engage: between two hits, the kick's tail still ringing */
+#define GQ_REL 82500u                  /* 1.87 s */
+static float gq_dl[GQ_N], gq_dr[GQ_N], gq_ol[GQ_N], gq_or[GQ_N];
+static void gq_drums(void)
+{
+    static const uint8_t KICK[16] = {100, 0, 0, 0, 0, 0, 90, 0, 100, 0, 60, 0, 0, 0, 0, 40};
+    static const uint8_t SNR[16] = {0, 0, 0, 0, 100, 0, 0, 30, 0, 0, 0, 0, 100, 0, 0, 0};
+    static const uint8_t HAT[16] = {70, 30, 90, 30, 70, 40, 90, 30, 70, 30, 90, 50, 70, 30, 90, 60};
+    static const float BASS[4] = {55.0f, 55.0f, 65.41f, 49.0f};
+    float sp = GROOVE_SR * 60.0f / 90.0f / 4.0f, pk = 0.0f, hn = 0.0f;
+    uint32_t i;
+    grv_trng = 777u;
+    for (i = 0; i < GQ_N; i++) {
+        float ts = (float)i / sp, u, t, x = 0.0f, hl, n = tnoise(), b, f;
+        uint32_t st = (uint32_t)ts % 16u;
+        u = ts - (float)(uint32_t)ts;
+        t = u * sp / GROOVE_SR;                        /* seconds into the step */
+        if (KICK[st])
+            x += 0.011f * (float)KICK[st] * fm_expf(-t / 0.16f)
+                 * fm_sin_turns(45.0f * t + 110.0f * 0.03f * (1.0f - fm_expf(-t / 0.03f)));
+        if (SNR[st])
+            x += 0.01f * (float)SNR[st] * (0.45f * n * fm_expf(-t / 0.05f)
+                                          + 0.3f * fm_sin_turns(190.0f * t) * fm_expf(-t / 0.07f));
+        hl = 0.004f * (float)HAT[st] * (n - hn) * fm_expf(-t / 0.018f);   /* (noise less the last: high-passed) */
+        hn = n;
+        f = BASS[((uint32_t)ts / 4u) % 4u];
+        t = (float)i / GROOVE_SR;
+        b = 0.42f * (fm_sin_turns(f * t - fm_floorf(f * t)) + 0.3f * fm_sin_turns(2.0f * f * t - fm_floorf(2.0f * f * t))
+                     + 0.15f * fm_sin_turns(3.0f * f * t - fm_floorf(3.0f * f * t)));
+        gq_dl[i] = x + b + (st & 2u ? 0.7f : 0.3f) * hl;
+        gq_dr[i] = x + b + (st & 2u ? 0.3f : 0.7f) * hl;
+        pk = fm_maxf(pk, fm_maxf(fm_fabsf(gq_dl[i]), fm_fabsf(gq_dr[i])));
+    }
+    for (i = 0; i < GQ_N; i++)        /* hot: its peak at 1.2 */
+        gq_dl[i] *= 1.2f / pk, gq_dr[i] *= 1.2f / pk;
+}
+static void gq_tone(void)
+{
+    uint32_t i;
+    for (i = 0; i < GQ_N; i++) {
+        float t = (float)i * (220.0f / GROOVE_SR), t3 = 3.0f * t;
+        gq_dl[i] = gq_dr[i] = 0.7f * fm_sin_turns(t - fm_floorf(t)) + 0.1f * fm_sin_turns(t3 - fm_floorf(t3));
+    }
+}
+
+/* one punch-in over the material (engaged at GQ_ENG, let go at GQ_REL, the layer open: SCRATCH and BACKSPIN have
+ * their pre-roll), the output kept */
+static void gq_run(uint32_t id, const uint8_t *v)
+{
+    float sp = GROOVE_SR * 60.0f / 90.0f / 4.0f;
+    uint32_t t, i;
+    fxp_reset(&grv_tp);
+    grv_tp.arm = 1u;
+    for (t = 0; t + N <= GQ_N; t += N) {
+        if (t <= GQ_ENG && GQ_ENG < t + N)
+            fxp_engage(&grv_tp, id, v);
+        if (t <= GQ_REL && GQ_REL < t + N)
+            fxp_release(&grv_tp, id);
+        for (i = 0; i < N; i++)
+            gq_ol[t + i] = gq_dl[t + i], gq_or[t + i] = gq_dr[t + i];
+        fxp_clock(&grv_tp, (float)t / sp);
+        fxp_process(&grv_tp, gq_ol + t, gq_or + t, N, sp);
+        {
+            fxp_send_t so;
+            fxp_sends(&grv_tp, N, sp, &so);
+        }
+    }
+    grv_tp.arm = 0u;
+}
+
+/* The check, with the guard's own measures taken apart from it (docs/DESIGN.md § Punch-in and step FX): the peak
+ * of every 16 frames, the mean square through a 5 ms one-pole (the short one) and through a 1 s one from the
+ * engage's block on (the average). The output's against the dry's reference: the dry's highest peak and short mean
+ * square over the last 70 ms (the two 35 ms windows at their longest), and its average now; for a punch-in that
+ * plays old sound in place of the dry (GQ_HOLD) the highest since the engage (SCRATCH, BACKSPIN: and over the
+ * pre-roll's 0.75 s before it) and no average; for ECHO FREEZE the highest average since the engage. The worst
+ * excess of each, dB (negative: under) */
+#define GQ_B(x) (1u << (x))
+#define GQ_HOLD (GQ_B(FXP_STUTTER) | GQ_B(FXP_TAPESTOP) | GQ_B(FXP_BRAKE) | GQ_B(FXP_FREEZE) | GQ_B(FXP_REVERSE)      \
+                 | GQ_B(FXP_HALFTIME) | GQ_B(FXP_ROLL) | GQ_B(FXP_SCRATCH) | GQ_B(FXP_BACKSPIN) | GQ_B(FXP_SPINUP)   \
+                 | GQ_B(FXP_GRAIN) | GQ_B(FXP_DOUBLE))
+#define GQ_C 16u
+#define GQ_NC (GQ_N / GQ_C)
+#define GQ_REACH 193u                  /* 70 ms of 16-frame chunks */
+typedef struct { float pk, ms, av, lvl; } gq_t;
+static float gq_db(float a, float b) { return 20.0f * log10f((a + 1e-12f) / (b + 1e-12f)); }
+static void gq_check(uint32_t id, gq_t *o)
+{
+    static float dpk[GQ_NC], dms[GQ_NC];
+    int hold = (GQ_HOLD >> id & 1u) != 0u, hist = id == FXP_SCRATCH || id == FXP_BACKSPIN;
+    float kms = 1.0f - expf(-1.0f / (0.005f * GROOVE_SR)), kav = 1.0f - expf(-1.0f / (1.0f * GROOVE_SR));
+    float md = 0.0f, mo = 0.0f, ad = 0.0f, ao = 0.0f, amax = 0.0f, eo = 0.0f, ed = 0.0f;
+    uint32_t c, i, k, e0 = GQ_ENG / 256u * 256u / GQ_C, since = hist ? (e0 > 2068u ? e0 - 2068u : 0u) : e0;
+    o->pk = o->ms = o->av = -200.0f;
+    for (c = 0; c < GQ_NC; c++) {
+        float p = 0.0f, q = 0.0f, rp = 0.0f, rm = 0.0f, d;
+        uint32_t k0 = hold ? since : c > GQ_REACH ? c - GQ_REACH : 0u;
+        for (i = c * GQ_C; i < (c + 1u) * GQ_C; i++) {
+            float el = 0.5f * (gq_dl[i] * gq_dl[i] + gq_dr[i] * gq_dr[i]);
+            float eq = 0.5f * (gq_ol[i] * gq_ol[i] + gq_or[i] * gq_or[i]);
+            p = fm_maxf(p, fm_maxf(fm_fabsf(gq_dl[i]), fm_fabsf(gq_dr[i])));
+            q = fm_maxf(q, fm_maxf(fm_fabsf(gq_ol[i]), fm_fabsf(gq_or[i])));
+            md += kms * (el - md);
+            mo += kms * (eq - mo);
+            if (c >= e0) {
+                ad += kav * (el - ad);
+                ao += kav * (eq - ao);
+            }
+            if (i >= GQ_ENG + SECS(0.05f) && i < GQ_REL)
+                eo += eq, ed += el;
+        }
+        dpk[c] = p, dms[c] = md;
+        if (c < e0)
+            continue;
+        for (k = k0; k <= c; k++)
+            rp = fm_maxf(rp, dpk[k]), rm = fm_maxf(rm, dms[k]);
+        amax = fm_maxf(amax, ad);
+        d = gq_db(q, rp);
+        o->pk = fm_maxf(o->pk, d);
+        d = 0.5f * gq_db(mo, rm);
+        o->ms = fm_maxf(o->ms, d);
+        if (!hold || id == FXP_FREEZE) {
+            d = 0.5f * gq_db(ao, id == FXP_FREEZE ? amax : ad);
+            if (c > e0 + 300u)        /* (0.1 s in: an average of less says little) */
+                o->av = fm_maxf(o->av, d);
+        }
+    }
+    o->lvl = 0.5f * gq_db(eo, ed);    /* the output's level against the dry's while it is held (the fade apart) */
+}
+
+/* What is asserted, and why these tolerances:
+ *   peak: no 16 frames of the output over the reference, to 0.01 dB (a chunk's gain is never over its goal, and a
+ *     call's first chunk is held frame by frame: exact but for the floats);
+ *   short mean square: 0.5 dB (the guard's one-pole takes a chunk's mean, this one each frame: a ripple inside a
+ *     chunk, a slowed tone's above all, reads up to 0.3 dB apart; measured worst 0.31);
+ *   average, and the level over the whole hold: 0.5 dB (the gain follows the two averages as they stood before it
+ *     was applied and comes back up over 150 ms: measured worst 0.24 on JET's feedback at its top).
+ * At the defaults and with every value at either end (all 16 corners: the loudest end of each knob is among them),
+ * on both materials. GQ_FLOOR: the level at the defaults on the drum mix (dB against the dry, measured, 0.5 dB of
+ * margin), the least each may sit at: -200 for the ones meant to cut (no floor: GATE CHOP, SIDECHAIN PUMP, the
+ * KILLs, TAPE STOP, VINYL BRAKE, BACKSPIN, SPIN-UP) and the send ones (the target's dry is the output). The rest
+ * are what a filter, a band or a layer under the dry's peak leaves: the best that is true, not -1 dB everywhere */
+static const float GQ_FLOOR[FXP_COUNT] = {
+    -2.7f, -200.0f, -1.6f, -19.9f, -0.8f, -200.0f, -200.0f, -2.9f, -0.6f, -1.0f, -14.4f, -200.0f, -2.4f, -0.8f, -1.5f,
+    -2.7f, -3.4f, -200.0f, -200.0f, -200.0f, -200.0f, -200.0f, -2.2f, -200.0f, -200.0f, -200.0f, -4.5f, -15.2f, -5.1f,
+    -2.3f, -2.1f, -0.9f};
+static void t_punch_guard(void)
+{
+    static const char *const PN[FXP_COUNT] = FXP_NAMES;
+    uint32_t id, c, k, mat, i, bad_n = 0;
+    uint8_t v[FXP_NPAR];
+    gq_t q;
+    fxp_init(&grv_tp, grv_tcap, FXP_MEM_BYTES);
+    for (mat = 0; mat < 2u; mat++) {
+        if (mat)
+            gq_tone();
+        else
+            gq_drums();
+        for (id = 0; id < FXP_COUNT; id++) {
+            int avg = !(GQ_HOLD >> id & 1u) || id == FXP_FREEZE;
+            for (c = 0; c < 17u; c++) {   /* the defaults, then the 16 corners */
+                fxp_defaults(id, v);
+                for (k = 0; c && k < FXP_NPAR; k++)
+                    v[k] = (c - 1u) >> k & 1u ? (uint8_t)(FXP_PARAMS[id][k].max - FXP_PARAMS[id][k].min) : 0u;
+                gq_run(id, v);
+                gq_check(id, &q);
+                if (q.pk > 0.01f || q.ms > 0.5f || (avg && (q.av > 0.5f || q.lvl > 0.5f))
+                    || (!c && !mat && q.lvl < GQ_FLOOR[id])) {
+                    printf("     guard %s %s (%s %x): level %+.2f dB (floor %.1f), over the dry: peak %+.2f, short "
+                           "%+.2f, average %+.2f dB\n", mat ? "tone" : "drums", PN[id], c ? "corner" : "defaults",
+                           (unsigned)(c ? c - 1u : 0u), (double)q.lvl, (double)GQ_FLOOR[id], (double)q.pk,
+                           (double)q.ms, (double)q.av);
+                    bad_n++;
+                }
+                if (!c)               /* (the report's table: tools/test.sh's log) */
+                    printf("  guard: %s %-6s at its defaults %+6.2f dB of the dry\n", mat ? "tone " : "drums", PN[id],
+                           (double)q.lvl);
+            }
+        }
+    }
+    CHECK(bad_n == 0u);
+    /* The empty slot (LP / HP FILTER's third value, LOFI RADIO's second: DRIVE until 0.3.8): a value an older
+     * project or a recorded step-FX entry holds there plays as the slot's 0, to the bit; fxp_set leaves it at 0 */
+    {
+        static float keep[GQ_N];
+        static const uint8_t ID[3] = {FXP_SWEEPLP, FXP_SWEEPHP, FXP_RADIO}, SLOT[3] = {2, 2, 1};
+        gq_drums();
+        for (k = 0; k < 3u; k++) {
+            uint32_t diff = 0;
+            CHECK(!fxp_has(ID[k], SLOT[k]) && fxp_has(ID[k], 0) && fxp_has(ID[k], 3) && FXP_NP[ID[k]] == 4u);
+            fxp_defaults(ID[k], v);
+            CHECK(v[SLOT[k]] == 0u);
+            gq_run(ID[k], v);
+            for (i = 0; i < GQ_N; i++)
+                keep[i] = gq_ol[i];
+            v[SLOT[k]] = 100u;        /* (LOFI RADIO's old default was 40, a filter's top 100) */
+            gq_run(ID[k], v);
+            for (i = 0; i < GQ_N; i++)
+                diff += keep[i] != gq_ol[i];
+            CHECK(diff == 0u && grv_tp.v[ID[k]][SLOT[k]] == 0);
+            fxp_set(&grv_tp, ID[k], SLOT[k], 77.0f);
+            CHECK(grv_tp.v[ID[k]][SLOT[k]] == 0);
+        }
+        CHECK(fxp_has(FXP_KILLLO, 2) && !fxp_has(FXP_KILLLO, 3) && !fxp_has(FXP_COUNT, 0));
+        for (id = 0; id < FXP_COUNT; id++)   /* no punch-in has a DRIVE, GAIN or boost knob */
+            for (k = 0; k < FXP_NPAR; k++) {
+                const char *nm = FXP_PARAMS[id][k].name;
+                CHECK(!(nm[0] == 'D' && nm[1] == 'R' && nm[2] == 'I') && !(nm[0] == 'G' && nm[1] == 'A' && nm[2] == 'I')
+                      && !(nm[0] == 'B' && nm[1] == 'O' && nm[2] == 'O'));
+            }
+    }
+    /* The gain is continuous: let go with the guard hard at work (OCTAVE UP, JET, ECHO FREEZE, OCTAVE DOWN with
+     * every value at its top, on the tone: 3 to 6 dB to hold down), the punch-in is out after its 8 ms fade and
+     * what is left is the dry times the guard's gain on its way back: never over 1, never moving faster than the
+     * fades (1 / 353 a frame, half as much again allowed), and the dry itself to the bit by the end;
+     * fxp_sounding holds until then. The engage and the release themselves: t_punch's jumps, with these values */
+    {
+        static const uint8_t ID[4] = {FXP_OCTUP, FXP_JET, FXP_FREEZE, FXP_OCTDOWN};
+        float fade = 1.0f / (0.008f * GROOVE_SR);
+        gq_tone();
+        for (k = 0; k < 4u; k++) {
+            float gl = -1.0f, worst = 0.0f, top = 0.0f, low = 1.0f;
+            uint32_t same = 0, il = 0;
+            for (i = 0; i < FXP_NPAR; i++)
+                v[i] = (uint8_t)(FXP_PARAMS[ID[k]][i].max - FXP_PARAMS[ID[k]][i].min);
+            gq_run(ID[k], v);
+            for (i = GQ_REL / 256u * 256u + 353u + 32u; i < GQ_N; i++) {
+                float g;
+                if (fm_fabsf(gq_dl[i]) < 0.2f)
+                    continue;
+                g = gq_ol[i] / gq_dl[i];
+                if (gl >= 0.0f)       /* (frames where the tone is under 0.2 are skipped: by the frames between) */
+                    worst = fm_maxf(worst, fm_fabsf(g - gl) / (float)(i - il));
+                gl = g, il = i;
+                top = fm_maxf(top, g);
+                low = fm_minf(low, g);
+            }
+            for (i = GQ_N - 4096u; i < GQ_N; i++)
+                same += gq_ol[i] == gq_dl[i] && gq_or[i] == gq_dr[i];
+            CHECK(top <= 1.0001f && low < 0.9f && same == 4096u && !fxp_sounding(&grv_tp));
+            CHECK(worst <= 1.5f * fade);
+        }
+    }
+}
+
 /* SAT's aliasing (2026-11-29: the curve anti-aliased, its DC taken off without steps): a bin-exact sine through it,
  * the energy off its harmonics (folded-back partials, the old DC blocker's 1.38 kHz staircase) against the whole.
  * The harmonics are orthogonal over the window, so the projection is exact. dB */
@@ -1363,4 +1613,5 @@ void test_fx(void)
     t_reverb();
     t_master();
     t_punch();
+    t_punch_guard();
 }

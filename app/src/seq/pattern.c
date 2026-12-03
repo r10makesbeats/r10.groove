@@ -1312,7 +1312,8 @@ static int sfx_get(pattern_t *p, const uint8_t *in, uint32_t ver)
             fxp_from_v3(in[1] - 1u, e->v);
         for (k = 0; k < 4u; k++) {
             const param_def_t *d = &FXP_PARAMS[in[1] - 1u][k];
-            if ((int32_t)e->v[k] > d->max - d->min)
+            /* (an empty slot's byte, a DRIVE before 0.3.8, stays as recorded: fxp_values plays it as the slot's 0) */
+            if (d->name[0] && (int32_t)e->v[k] > d->max - d->min)
                 e->v[k] = (uint8_t)(d->def - d->min);
         }
     }

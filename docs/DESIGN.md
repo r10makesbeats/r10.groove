@@ -43,21 +43,83 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
-**0.3.8, its first two parts (a track's SPEED, the pattern's time signature)**, measured by `./build.sh` before the
-release's last part (to be measured again by the release build): image **676,576 B** (+5,388: 60,636 B left in
-the app slot; 0.3.7: 671,188); SRAM **465,172 B of 491,264 used, 26,092 B free** (+84: RAM code 24,084 B as it was,
-.data + .bss 94,784 B (+16), pool 346,292 B (+68): the seq's `done[12]` 48 B, each unpacked pattern's signature 4 B,
-the bar in `fxd_t` and `fxp_t` 4 B each, the send stash's 4 B). PATTERN_VERSION 9, PROJECT_VERSION 16, `project_t`
-43,996 B as it was. What did not move: every WAV the export's renderer writes for 0.3.7's own eight files (the
-starter and the seven load-test projects) is the same bytes with 0.3.7's code and with this one (1,152 files, 21 of
-them `pattern.mid` files that differ only by the loop's downbeat notes, § Export, MIDI); 63 of the 99 screen
-goldens are the same pixels, the other 36 moved only by the strip's bar mark (rows 178-179) or GLO's eighteenth
-bank dot; a pattern whose tracks are all 1x in 4/4 packs to version 8's bytes but for the version byte.
-`tools/test.sh`, `target_budget.sh`, `check_size_pass.sh`, the wasm byte-identity test and the unit suite under
-x86-64 gcc pass. Not on a device at the time of writing: by ear, a 2x and a 1/2x track against the click, a slower
-track's early MICRO across the bar, a SPEED turned while playing, the click and the count-in in 3/4 and 7/8, an
-LFO and the DELAY at 1 BAR in 3/4; the render's cost with every track at 2x (twice the events a 16th: `SEQ_QUEUE`
-is 320, `seq_t.drops` counts a full queue).
+**0.3.8 (a track's SPEED, the pattern's time signature, a punch-in never louder)**, measured by
+`./build.sh --release 0.3.8`: image **678,052 B** (+6,864: 59,160 B left in the app slot; 0.3.7: 671,188; the first
+two parts 5,388 of it, the punch-ins' guard 1,476); SRAM **465,228 B of 491,264 used, 26,036 B free** (+140: RAM code
+24,084 B as it was, .data + .bss 94,784 B (+16), pool 346,348 B (+124): the seq's `done[12]` 48 B, each unpacked
+pattern's signature 4 B, the bar in `fxd_t` and `fxp_t` 4 B each, the send stash's 4 B, and the guard's fourteen
+words in `fxp_t` 56 B: `FXP_STATE_WORDS` 273). PATTERN_VERSION 9, PROJECT_VERSION 16, `project_t` 43,996 B as it
+was. The guard's cost: 427 ns a block on the host (the median), 0.8 % of a device core by the host's ratio, in the
+estimate as `CT_FXP_GUARD_PM` (a placeholder until a device bench: § Punch-in and step FX, CPU).
+
+What did not move, the first two parts against 0.3.7: every WAV the export's renderer writes for 0.3.7's own eight
+files (the starter and the seven load-test projects) is the same bytes (1,152 files, 21 of them `pattern.mid` files
+that differ only by the loop's downbeat notes, § Export, MIDI); 63 of the 99 screen goldens were the same pixels,
+the other 36 moved only by the strip's bar mark (rows 178-179) or GLO's eighteenth bank dot; a pattern whose tracks
+are all 1x in 4/4 packs to version 8's bytes but for the version byte. The guard against the first two parts
+(their renderer and this one on the same files): with no punch-in engaged and no step-FX entry, the same bytes
+(the starter, the time-signature project, cpu-max, lofi and soul: every file). A pattern with step-FX entries is
+the case the guard is for, and its `master.wav` differs where the guard pulled a punch-in down: 8 of the
+64-pattern project's 129 files, dense-beat's P01, P02 and P04, seq-torture's P01, trap's P02 (three more patterns
+have entries that never passed the dry, and are the same bytes). One screen golden moved (`punch_latched.png`: the
+empty slot's "--"). `tools/test.sh`, `target_budget.sh` (the punch-ins' row moved and the guard has one of its
+own: the guard split `fxp_process` in three), `check_size_pass.sh`, the wasm byte-identity test (a fourth render:
+the starter with OCTAVE UP and JET on the step-FX lane) and the unit suite under x86-64 gcc pass.
+
+A punch-in's level against the dry, measured (the unit suite's `t_punch_guard` prints 0.3.8's; 0.3.7's are the
+same measure taken on 0.3.7's code): the level over the 1.4 s a punch-in is held (from 50 ms after the engage), in
+dB of the same span dry, each at its defaults on a hot drum and bass bar at 90 BPM and on a 220 Hz tone, then
+0.3.7's loudest of the 16 corners of its values on either (the level, and the highest peak): in 0.3.8 every corner
+is at or under the dry (the peak to 0.01 dB, the short level and the average inside the test's 0.5 dB: 0.31 and
+0.24 dB at the most).
+
+| Punch-in | Drums, 0.3.7 | Drums, 0.3.8 | Tone, 0.3.7 | Tone, 0.3.8 | 0.3.7's loudest corner | its peak | Against the aim (0 to -1 dB on the drums) |
+|---|---|---|---|---|---|---|---|
+| STUTTER | -2.1 | -2.1 | -0.0 | -0.0 | +0.0 | +0.0 | under -1 |
+| TAPE STOP | -6.2 | -6.3 | -4.0 | -4.3 | +0.6 | +0.0 | meant to cut |
+| LP FILTER | -1.1 | -1.1 | -0.8 | -0.8 | +9.9 | +13.5 | under -1 |
+| HP FILTER | -19.3 | -19.3 | -15.3 | -15.4 | +9.1 | +15.6 | under -1 |
+| BITCRUSH | -0.0 | -0.2 | +0.0 | -0.0 | +3.9 | +5.8 |  |
+| VINYL BRAKE | -11.4 | -12.5 | -9.1 | -9.5 | +0.0 | +0.0 | meant to cut |
+| GATE CHOP | -2.5 | -2.5 | -3.0 | -3.0 | +0.0 | +0.0 | meant to cut |
+| PITCH DROP | -2.1 | -2.3 | -2.9 | -3.1 | +0.0 | +0.0 | under -1 |
+| ECHO FREEZE | +0.9 | -0.1 | +4.3 | -0.0 | +2.5 | +6.0 |  |
+| REVERSE | -0.3 | -0.5 | -0.1 | -0.1 | +0.0 | +0.0 |  |
+| LOFI RADIO | -12.0 | -13.9 | -0.4 | -2.5 | +7.7 | +8.6 | under -1 |
+| SIDECHAIN PUMP | -0.9 | -0.9 | -1.1 | -1.1 | +0.0 | +0.0 | meant to cut |
+| OCTAVE DOWN | +0.8 | -1.9 | +1.0 | -3.1 | +2.0 | +6.0 | under -1 |
+| WOBBLE | -0.1 | -0.2 | -0.0 | -0.0 | +0.3 | +0.0 |  |
+| HALF TIME | -0.4 | -0.9 | -0.0 | -0.3 | +0.0 | +0.0 |  |
+| ROLL | -2.2 | -2.2 | -0.0 | -0.0 | -0.2 | +0.0 | under -1 |
+| SCRATCH | -2.8 | -2.8 | -0.0 | -0.6 | +0.9 | +0.0 | under -1 |
+| BACKSPIN | -5.1 | -5.1 | -5.6 | -5.7 | +0.0 | +0.0 | meant to cut |
+| SPIN-UP | -0.3 | -0.4 | -0.1 | -0.2 | +0.0 | +0.0 | meant to cut |
+| DUB THROW | +0.0 | +0.0 | +0.0 | +0.0 | +0.0 | +0.0 | on the send bus |
+| WASH | +0.0 | +0.0 | +0.0 | +0.0 | +0.0 | +0.0 | on the send bus |
+| ECHO OUT | +0.0 | +0.0 | +0.0 | +0.0 | +0.0 | +0.0 | meant to cut |
+| RISER | -0.1 | -1.7 | -0.6 | -1.5 | +0.7 | +6.5 | under -1 |
+| KILL LOW | -10.5 | -10.5 | -0.1 | -1.9 | +3.0 | +6.7 | meant to cut |
+| KILL MID | -0.0 | -0.5 | -0.2 | -1.2 | +0.1 | +3.5 | meant to cut |
+| KILL HIGH | -0.1 | -0.1 | +0.0 | -0.0 | +0.2 | +4.0 | meant to cut |
+| JET | -2.2 | -4.0 | -2.3 | -4.1 | +10.0 | +10.4 | under -1 |
+| VOWEL | -14.6 | -14.6 | -1.6 | -4.1 | +18.1 | +18.9 | under -1 |
+| RING | -4.6 | -4.6 | -4.7 | -4.7 | +0.0 | +0.0 | under -1 |
+| GRAIN | -1.7 | -1.7 | -1.6 | -1.7 | +0.0 | +0.0 | under -1 |
+| OCTAVE UP | +1.6 | -1.6 | +1.4 | -3.1 | +2.8 | +6.0 | under -1 |
+| DOUBLE TIME | -0.4 | -0.4 | -0.1 | -0.1 | +0.0 | +0.0 |  |
+
+Under -1 dB and not meant to cut, fourteen. Nine by the effect itself, where 0.3.7 had them (to 0.2 dB): STUTTER,
+LP FILTER (-1.05), HP FILTER, PITCH DROP, ROLL, SCRATCH, VOWEL, RING, GRAIN. Five by the guard: OCTAVE DOWN and
+OCTAVE UP (a layer on top of the dry: 2.7 and 3.1 dB down from 0.3.7's +0.8 and +1.6, the peak of the sum being
+the ceiling), JET (1.8 dB down), RISER (1.6 dB: its noise on top of the dry), LOFI RADIO (1.9 dB). HALF TIME
+(-0.9) and ECHO FREEZE (-0.1; +0.9 before, +4.3 on the tone) are inside the aim.
+
+Not on a device at the time of writing: by ear, a 2x and a 1/2x track against the click, a slower track's early
+MICRO across the bar, a SPEED turned while playing, the click and the count-in in 3/4 and 7/8, an LFO and the DELAY
+at 1 BAR in 3/4; the render's cost with every track at 2x (twice the events a 16th: `SEQ_QUEUE` is 320,
+`seq_t.drops` counts a full queue); and the guard: OCTAVE UP, OCTAVE DOWN and JET held on a full beat (no pump on
+the kick, no dip as one is let go), RISER's and LOFI RADIO's level now, LP FILTER swept at full RESO, the guard's
+cost on the meter with a punch-in held.
 
 **0.3.6 (patterns pack smaller)**, measured by `./build.sh --release 0.3.6`: image **671,204 B** (+3,800: 66,008 B
 left in the app slot; 0.3.5: 667,404); SRAM **465,088 B of 491,264 used, 26,176 B free**, to the byte as 0.3.5 (RAM
@@ -2321,9 +2383,60 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 ## Punch-in and step FX
 
 - 32 momentary FX in two pages of 16 on the white keys while the punch-in layer is open (FX held, or latched):
-  character for hip-hop loop design, each unique, depths that go far (the limiter catches them; saturation only as a
-  mix-in). The target is MASTER by default, or a chosen track. With REC on they are written to a per-pattern step-FX
+  character for hip-hop loop design, each unique, depths that go far, and never louder than the sound they play on
+  (below). The target is MASTER by default, or a chosen track. With REC on they are written to a per-pattern step-FX
   lane.
+- **A punch-in never makes the signal louder (0.3.8, the owner's rule: "it can only be the same volume or slightly
+  lower").** Held, latched or from the step-FX lane, on the MASTER or on a track, in both CPU MODEs (the guard is
+  inside `fxp_process`, so every caller has it):
+  - **The ceiling is the dry level: its peak, its short level and its average.** `fxp_process` measures the target
+    before the punch-ins (the dry) and after them, 16 frames at a time: each side's peak, its mean square through a
+    5 ms one-pole (the short one) and through a 1 s one (the average). One gain of at most 1 for both sides (no
+    image shift) holds the output under the dry on all three: the peak and the short mean square under the dry's
+    highest of each in the last 35 to 70 ms (two windows of 35 ms, the older dropped as a new one starts: flat
+    between a bass note's crests, no droop, and as far back as OCTAVE UP's heads read), the average under the
+    dry's own. The gain goes down at once: a chunk's gain is never over the goal measured on that very chunk (the
+    whole call's goals are known before any is applied: the block is in hand, so no lookahead and no latency; a
+    call's first chunk ramps down from the last call's gain and holds each frame to the peak reference
+    meanwhile). It comes back up over about 150 ms, a straight line between the 16-frame points. It runs only
+    while a punch-in sounds, and for the few ms its gain takes to return to 1 on the dry after the last one let
+    go (`guard_tail`; `fxp_sounding` holds until then: no step at the end).
+  - **A punch-in that plays older sound in place of the dry** (`GD_HOLD`: STUTTER, TAPE STOP, VINYL BRAKE, ECHO
+    FREEZE, REVERSE, HALF TIME, ROLL, SCRATCH, BACKSPIN, SPIN-UP, GRAIN, DOUBLE TIME: a repeat falls where the dry
+    is between hits) is held to the dry's highest peak and short level since it was engaged, not to the last 70
+    ms: the windows stop turning while it sounds. SCRATCH and BACKSPIN play what came before the engage, so the
+    reference also follows the target while the layer is open (the pre-roll's 372 ms, two windows of it). The
+    average is not asked of these: a repeat is as loud as the hit it was taken from, never louder, so a bar of
+    repeats of the kick reads over the bar it replaced on a meter; that is the effect, and holding it to the
+    bar's average would make each repeat quieter than its source. ECHO FREEZE plays its old sound on top of the
+    dry (`GD_SUM`): its sum is held to the dry's highest average since the engage as well. With nothing to add
+    (STUTTER, REVERSE, the stops) the guard changes little or nothing: only a slowed sound's longer hits can pass
+    the short level.
+  - **What it holds down.** The ones that add: ECHO FREEZE's, OCTAVE DOWN's and OCTAVE UP's layer on top of the dry
+    (LEVEL stays: it is how much of the layer is heard; the sum is what the guard holds), JET's feedback, VOWEL's
+    and LOFI RADIO's make-up, a filter's resonance, BITCRUSH at one or two bits, RISER's noise and LOFI RADIO's
+    static (both are the punch-in's output: with the dry silent they are silent too, less than before 0.3.8, never
+    more). And anything that only moves the phase: a KILL's two bands, or a layer under the dry, can stand a
+    waveform's peak 1 to 3 dB up at the same level, and the peak is the ceiling: those sit that much under.
+  - **Quieter is fine; the floor is best effort.** The aim is 0 to -1 dB of the dry. A filter or a band that takes
+    sound away sits lower, and stays there: no make-up was added (a lift that follows the level pumps with the
+    kick, and a lift held to the dry's peak is a limiter by another name), no limiter, no default retuned. Meant
+    to cut, so with no floor at all: GATE CHOP, SIDECHAIN PUMP, the three KILLs, TAPE STOP, VINYL BRAKE, BACKSPIN,
+    SPIN-UP, ECHO OUT's cut, and any MIX / DEPTH / DRY turned down. The measured levels: § RAM and flash, 0.3.8.
+    Unit suite `fx` (`t_punch_guard`: all 32 at their defaults and at all 16 corners of their values, on a hot drum
+    and bass bar and on a tone: peak to 0.01 dB, the short level and the average to 0.5 dB, each one's floor at
+    its defaults) and `mix` (through the mix: MASTER and a track, a key and the lane, both CPU MODEs); host
+    `tests/host/punch_loud.txt`.
+  - **The send punch-ins** (DUB THROW, WASH, ECHO OUT) put the target into a bus at unity at most, together too
+    (`fxp_sends` caps the sum), and the DELAY's 95 % feedback cap stays: a tail does not come back louder than what
+    was thrown in. On the target itself they only cut.
+  - **No DRIVE, GAIN or boost knob on a punch-in, from now on.** LP FILTER's and HP FILTER's DRIVE and LOFI RADIO's
+    DRIVE are gone (0.3.8): they were the knobs that made a punch-in louder, and a knob whose job the guard takes
+    back is a dead knob. Their slot is left empty ("--": the other knobs keep their places, a turn does nothing),
+    the drive inside is fixed at the old default (the filters clean, LOFI RADIO 40 %), and a value an older project
+    or a recorded step-FX entry holds in that slot is ignored: it stays in the file as stored (`project_clamp` and
+    the pattern's unpack leave an empty slot's byte alone) and `fxp_values` plays it as the slot's 0. Nothing to
+    convert, no version bump (`fx.h` `fxp_has`: a value is a knob when it is inside the count and has a name). A punch-in's colour comes from what it does to the sound, not from level.
 - Code (`fxp_t`, `fx.h` `fxp_id_t`, stored: append only; page 2 appended 2026-11-30): each has up to 4 values
   (`FXP_PARAMS[id][4]`, `param_def_t` tables with raw ranges of 255 steps at most, `FXP_NP` how many), the most
   useful first, DEPTH or MIX last where it fits; continuous values are FX settings (no p-locks); a choice of more than
@@ -2338,15 +2451,15 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | --- | --- | --- | --- | --- | --- |
 | 1 | STUTTER (beat repeat) | RATE 1/4 1/4T 1/8 1/8T 1/16 1/16T 1/32 | DECAY (the repeats fade) | PITCH -12..+12 st a repeat (to +12 / -24) | MIX |
 | 2 | TAPE STOP | TIME 1/8 .. 1 BAR | CURVE | DARK (darker as it slows) | MIX |
-| 3 | LP FILTER (a DJ's filter: engaged, it glides from open to CUTOFF in ~30 ms; turned, it glides there) | CUTOFF 80 Hz-14 kHz (817 Hz) | RESO | DRIVE (a soft clip mixed in before the filter; 0 clean; at the engage it comes in with the glide) | MIX |
-| 4 | HP FILTER (the same, from 20 Hz up) | CUTOFF 40 Hz-8 kHz (597 Hz) | RESO | DRIVE | MIX |
+| 3 | LP FILTER (a DJ's filter: engaged, it glides from open to CUTOFF in ~30 ms; turned, it glides there) | CUTOFF 80 Hz-14 kHz (817 Hz) | RESO | (empty since 0.3.8: DRIVE before) | MIX |
+| 4 | HP FILTER (the same, from 20 Hz up) | CUTOFF 40 Hz-8 kHz (597 Hz) | RESO | (empty) | MIX |
 | 5 | BITCRUSH | BITS 1-16 | RATE 44.1 kHz .. 1.4 kHz | JITTER (the hold's clock) | MIX |
 | 6 | VINYL BRAKE | TIME 1/16 .. 1/2 | DARK | WOW (the platter wobbles) | MIX |
 | 7 | GATE CHOP | RATE 1/8 .. 1/32, triplets | DUTY 10-90 % | EDGE 10 .. 0.5 ms | DEPTH |
 | 8 | PITCH DROP | TIME (glide) | DROP 1-24 st | CURVE (slow start, then dive) | MIX |
 | 9 | ECHO FREEZE | SIZE 1/16 .. 1/2 (3/16, 3/8) | LEVEL | DARKEN (a pass) | DRY |
 | 10 | REVERSE | SIZE 1/16 .. 1/2 | SWELL | TONE | MIX |
-| 11 | LOFI RADIO | BAND | DRIVE | NOISE (static into the band) | MIX |
+| 11 | LOFI RADIO (its drive fixed at 40 %) | BAND | (empty since 0.3.8: DRIVE before) | NOISE (static into the band) | MIX |
 | 12 | SIDECHAIN PUMP | RATE 1/2 .. 1/16 | SHAPE (the dip's curve, ^1 .. ^8) | OFFSET (in the beat) | DEPTH |
 | 13 | OCTAVE DOWN | LEVEL | TONE | OCT -1 -2 | DRY |
 | 14 | WOBBLE | RATE 1/2 .. 1/32 | DEPTH | SHAPE SINE TRI RANDOM | MIX |
@@ -2440,7 +2553,11 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   the bank after the locks: 7 bytes an entry (step, id, len, 4 values; version 2's 5 bytes still unpack), the count in
   the header's spare u16; undo and the pattern clipboard carry it, a page copy does not.
 - CPU: one punch-in sounds on top of the machine; `CT_FXP_COST_PM` (the device bench's `pin NAME` and `pin NAME max`
-  rows: the defaults, every value at its top) feeds the meter and the governor. Page 2's are host bench x 2.5
+  rows: the defaults, every value at its top) feeds the meter and the governor. The guard (0.3.8) is three short
+  loops a block on top while any of them sounds (the dry's peak and squares, the output's, the gain; a divide and
+  two square roots a 16-frame chunk at most): `CT_FXP_GUARD_PM`, a placeholder until a device bench times it
+  (`tools/calibrate.py HOST_PIN_GUARD`: the host bench's figure x 2.5, like page 2's). Its state is 14 words of
+  `fxp_t` (`FXP_STATE_WORDS` 273; 258 at 0.3.7, 259 with the bar). Page 2's are host bench x 2.5
   placeholders (`tools/calibrate.py HOST_PIN`) until a device bench times them: host 5-9 % of a core for the capture
   and filter ones, 0.8 % for the send ones (which wake the DELAY / REVERB, their own cost). Page 1's ten capture FX
   keep the folded one-FX loop (their switch a constant); page 2's capture FX share one out-of-line loop (a switch a

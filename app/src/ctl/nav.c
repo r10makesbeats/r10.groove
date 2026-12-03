@@ -839,8 +839,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
         for (k = 0; k < 4u; k++) {
             const param_def_t *d = &FXP_PARAMS[id][k];
             int32_t x = at >= 0 ? d->min + (int32_t)core_pat(n->c)->sfx[at].v[k] : core_pin_raw(n->c, id, k);
-            if (k >= FXP_NP[id]) {
-                cell(&out[k], "", "", 0);
+            if (!fxp_has(id, k)) {    /* (past its count, or an empty slot: "--", as a page's free knob) */
+                cell(&out[k], "--", "--", 0);
                 continue;
             }
             params_format(d, x, v);
@@ -1448,7 +1448,7 @@ static void sfx_turn(nav_t *n, uint32_t k, int32_t det)
     uint64_t done = 0;                /* (a span held on two of its steps: turned once) */
     const param_def_t *d = &FXP_PARAMS[id][k];
     int32_t v = 0;
-    if (k >= FXP_NP[id])
+    if (!fxp_has(id, k))
         return;
     mark(n);
     n->dirty = 1;
@@ -1501,7 +1501,7 @@ static void turn_pin(nav_t *n, uint32_t k, int32_t det)
     uint32_t id = n->pin_sel < FXP_COUNT ? n->pin_sel : 0u;
     const param_def_t *d;
     int32_t v;
-    if (k >= FXP_NP[id])
+    if (!fxp_has(id, k))              /* (an empty slot: a turn does nothing) */
         return;
     if (n->sfx_edit && n->sfx_held) { /* the lane editor's held steps: their entries' values */
         n->fx_used = 1;

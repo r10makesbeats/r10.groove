@@ -623,9 +623,11 @@ void project_clamp(project_t *p)
 {
     uint32_t t, s, id;
     clamp_fx(p);
-    for (t = 0; t < PRJ_PINS; t++)    /* a punch-in value past its range: its default */
+    for (t = 0; t < PRJ_PINS; t++)    /* a punch-in value past its range: its default (an empty slot's, a DRIVE
+                                       * before 0.3.8, stays as stored: nothing reads it) */
         for (s = 0; s < PRJ_PIN_VALS; s++)
-            if ((int32_t)p->pin[t][s] > FXP_PARAMS[t][s].max - FXP_PARAMS[t][s].min)
+            if (FXP_PARAMS[t][s].name[0]
+                && (int32_t)p->pin[t][s] > FXP_PARAMS[t][s].max - FXP_PARAMS[t][s].min)
                 p->pin[t][s] = (uint8_t)(FXP_PARAMS[t][s].def - FXP_PARAMS[t][s].min);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         param_sel_t sel = project_sel(p, t, 0);

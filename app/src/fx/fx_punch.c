@@ -24,6 +24,10 @@
  * Three play through the send buses (DUB THROW, WASH, ECHO OUT): fxp_sends gives the mix what the target adds into
  * each bus, what its dry keeps and the DELAY's / REVERB's values while they sound (their tails let go over 1.5 s).
  *
+ * Never louder than the dry (0.3.8, the owner's rule; § Punch-in and step FX): fxp_process measures the target
+ * before the punch-ins and after them and holds the output's peak and short-term mean square under the dry's with
+ * one gain of at most 1 for both sides (the guard, below). No punch-in has a DRIVE, GAIN or boost knob.
+ *
  * Cost style (the device's in-order core): per-sample work is adds, multiplies and table reads; anything with an
  * exp, pow, tan or sine runs every 16 frames (or once a block, or once a repeat) and is stepped straight between. */
 #include "fx.h"
@@ -54,7 +58,7 @@
 #define LP_OPEN 14.13f                /* log2 18 kHz */
 #define HP_OPEN 4.32f                 /* log2 20 Hz */
 #define GLIDE16 0.036f
-#define ENG_GLIDE 2647u               /* (60 ms: the engage's glide is there) */
+#define RADIO_DRIVE 0.40f             /* LOFI RADIO's drive: its old knob's default (0.3.8: no DRIVE knob) */
 /* HALF TIME's and DOUBLE TIME's chunk, steps: an 8th, from a beat line. A whole beat records too dark at 90 BPM (a
  * quarter rate for HALF TIME, a sixth for DOUBLE TIME: docs/DESIGN.md § Punch-in and step FX); an 8th keeps the
  * old default's rate (half; DOUBLE TIME a third) */
@@ -114,15 +118,17 @@ static const char *const L_RSH[2] = {"SINE", "SQUARE"};
 const param_def_t FXP_PARAMS[FXP_COUNT][FXP_NPAR] = {
     {CH("RATE", L_STUT, 2), PCT("DECAY", 0), SEMI("PITCH", -12, 12, 0), PCT("MIX", 100)},
     {CH("TIME", L_BAR4, 1), PCT("CURVE", 0), PCT("DARK", 25), PCT("MIX", 100)},
-    {HZ("CUTOFF", 45, LP_LO, LP_HI), PCT("RESO", 20), PCT("DRIVE", 0), PCT("MIX", 100)},   /* (817 Hz) */
-    {HZ("CUTOFF", 51, HP_LO, HP_HI), PCT("RESO", 20), PCT("DRIVE", 0), PCT("MIX", 100)},   /* (597 Hz) */
+    /* (0.3.8: LP / HP FILTER's third and LOFI RADIO's second were DRIVE: the slot stays, empty, so the others keep
+     * their places and a stored value there is ignored: it clamps to the empty slot's 0) */
+    {HZ("CUTOFF", 45, LP_LO, LP_HI), PCT("RESO", 20), NOP, PCT("MIX", 100)},   /* (817 Hz) */
+    {HZ("CUTOFF", 51, HP_LO, HP_HI), PCT("RESO", 20), NOP, PCT("MIX", 100)},   /* (597 Hz) */
     {INT("BITS", 1, 16, 10), HZ("RATE", 60, 44100.0f, 1378.0f), PCT("JITTER", 0), PCT("MIX", 100)},
     {CH("TIME", L_SIZE4, 1), PCT("DARK", 50), PCT("WOW", 0), PCT("MIX", 100)},
     {CH("RATE", L_CHOP, 2), PCT("DUTY", 50), PCT("EDGE", 70), PCT("DEPTH", 100)},
     {CH("TIME", L_SWP, 2), SEMI("DROP", 1, 24, 12), PCT("CURVE", 0), PCT("MIX", 100)},
     {CH("SIZE", L_FRZ, 2), PCT("LEVEL", 70), PCT("DARKEN", 26), PCT("DRY", 100)},
     {CH("SIZE", L_SIZE4, 1), PCT("SWELL", 0), PCT("TONE", 100), PCT("MIX", 100)},
-    {PCT("BAND", 50), PCT("DRIVE", 40), PCT("NOISE", 20), PCT("MIX", 100)},
+    {PCT("BAND", 50), NOP, PCT("NOISE", 20), PCT("MIX", 100)},
     {CH("RATE", L_PUMP, 1), PCT("SHAPE", 43), PCT("OFFSET", 0), PCT("DEPTH", 70)},
     {PCT("LEVEL", 70), PCT("TONE", 50), CH("OCT", L_ODN, 0), PCT("DRY", 100)},
     {CH("RATE", L_WOB, 1), PCT("DEPTH", 50), CH("SHAPE", L_WSH, 0), PCT("MIX", 100)},
@@ -183,7 +189,7 @@ void fxp_from_v3(uint32_t id, uint8_t *v)
     for (k = 0; k < FXP_NPAR; k++)
         o[k] = v[k];
     switch (id) {
-    case FXP_SWEEPLP:                 /* TIME DEPTH RESO MODE -> CUTOFF (from DEPTH) RESO, DRIVE 0, MIX 100 */
+    case FXP_SWEEPLP:                 /* TIME DEPTH RESO MODE -> CUTOFF (from DEPTH) RESO, the empty slot, MIX 100 */
     case FXP_SWEEPHP:
         fxp_defaults(id, v);
         v[0] = cut_of(id, (float)(o[1] > 100u ? 100u : o[1]) * 0.01f);
@@ -221,7 +227,7 @@ void fxp_from_v2(uint32_t id, uint32_t a8, uint32_t b8, uint8_t *v)
     case FXP_FREEZE: v[0] = a < 0.34f ? 1u : a < 0.67f ? 2u : 3u; v[1] = pct(b); break;
     case FXP_REVERSE: v[0] = (uint8_t)(2u - i3); v[3] = pct(b); break;
     case FXP_HALFTIME: v[2] = pct(b); break;   /* (its SIZE is gone: an 8th) */
-    case FXP_RADIO: v[0] = pct(a); v[1] = pct(b); break;
+    case FXP_RADIO: v[0] = pct(a); break;   /* (b was its DRIVE: fixed since 0.3.8) */
     case FXP_PUMP: v[0] = a < 0.5f ? 1u : 2u; v[3] = pct(b); break;
     case FXP_OCTDOWN: v[0] = pct(a); v[1] = pct(b); break;
     case FXP_WOBBLE: v[0] = (uint8_t)i4; v[1] = pct(b); break;
@@ -270,6 +276,13 @@ typedef struct {
     float gpos;                       /* the grid's place at the next process call's start, steps (< 0: no grid) */
     float w0;                         /* HALF TIME, DOUBLE TIME: frames from the engage to their first beat line */
     float bar;                        /* the playing pattern's bar in 16ths (fxp_bar; 16: 4/4) */
+    /* the guard (0.3.8, below): its gain now and the goal it follows; the dry's short mean square and the
+     * output's (as it leaves); the reference's two windows (the dry's peak and short mean square: this window's, the one
+     * before's), the frames into this one; it runs; the punch-ins fxp_sounding keeps on while the gain comes back
+     * to 1 */
+    float gg, gt, gmd, gmw, gpc, gpp, gmc, gmp;
+    float gad, gaw, gac;              /* .. the dry's and the output's averages (1 s), the average's reference */
+    uint32_t gn, gon, gkeep;
 } pin_t;
 typedef char grv_pin_fits[sizeof(pin_t) <= FXP_STATE_WORDS * 4u ? 1 : -1];
 #define PS(p) ((pin_t *)(void *)(p)->st)
@@ -342,7 +355,7 @@ void fxp_release(fxp_t *p, uint32_t id)
     p->req_on &= ~(1u << id);
     p->req_off |= 1u << id;
 }
-uint32_t fxp_sounding(const fxp_t *p) { return PS(p)->snd | PS(p)->held; }
+uint32_t fxp_sounding(const fxp_t *p) { return PS(p)->snd | PS(p)->held | PS(p)->gkeep; }
 void fxp_clock(fxp_t *p, float pos) { PS(p)->gpos = pos; }
 void fxp_bar(fxp_t *p, uint32_t bar) { PS(p)->bar = (float)(bar >= 1u && bar <= 64u ? bar : 16u); }
 /* a time of the tables in 16ths as it runs: the ones named in bars (16 and up: 1 BAR, 2 BAR, 4 BAR) by the playing
@@ -1088,14 +1101,19 @@ static __attribute__((noinline)) void one_fx_any(fxp_t *p, float *l, float *r, u
     s->g[id] = g;
 }
 
-/* the pre-roll's frames (no FX running on the capture) */
-static void hist_put(fxp_t *p, const float *l, const float *r, uint32_t n)
+/* the pre-roll's frames (no FX running on the capture); their peak and their squares' sum for the guard's
+ * reference (0.3.8: SCRATCH and BACKSPIN play these frames back, and are held to their level) */
+static void hist_put(fxp_t *p, const float *l, const float *r, uint32_t n, float *pk_o, float *sq_o)
 {
     pin_t *s = PS(p);
     uint32_t i, msk = p->capn - 1u;
+    float pk = 0.0f, sq = 0.0f;
     if (!s->hon)
         hist_start(p);
     for (i = 0; i < n; i++) {
+        float a = fm_fabsf(l[i]), b = fm_fabsf(r[i]);
+        pk = fm_maxf(pk, fm_maxf(a, b));
+        sq += a * a + b * b;
         s->acl += l[i];
         s->acr += r[i];
         if (++s->dc >= HIST_D) {
@@ -1106,6 +1124,7 @@ static void hist_put(fxp_t *p, const float *l, const float *r, uint32_t n)
         }
     }
     s->hn = s->cw < p->capn ? s->cw : p->capn;
+    *pk_o = pk, *sq_o = sq;
 }
 
 /* the 4th-order kills' coefficients: two stages, Butterworth's dampings (the second's lowered by RESO) */
@@ -1123,64 +1142,190 @@ GRV_INLINE float kill4(svf_t *f0, svf_t *f1, const svf_coef_t *q, float x, uint3
 static const float VF1[5] = {730.0f, 530.0f, 290.0f, 570.0f, 320.0f};
 static const float VF2[5] = {1090.0f, 1840.0f, 2290.0f, 840.0f, 870.0f};
 
-void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
+/* ---- the guard: a punch-in never makes the signal louder (0.3.8) ------------------------------------------------ */
+/* docs/DESIGN.md § Punch-in and step FX. fxp_process measures its input (the dry) before the punch-ins and its
+ * output after them, GD_CHUNK frames at a time: each side's peak, its mean square through a 5 ms one-pole (the short
+ * one) and through a 1 s one (the average). One gain for both sides, 1 at most, holds the output under the dry on
+ * all three:
+ *   the peak and the short mean square: under the dry's highest of each over two windows of 35 ms (this one and
+ *     the one before: 35 to 70 ms back, flat between a bass note's crests, and as far as OCTAVE UP's heads read);
+ *   the average: under the dry's own.
+ * A punch-in that plays sound older than that in place of the dry (GD_HOLD: a stutter's repeat falls where the dry
+ * is between hits) is held to the dry's highest peak and short mean square since its engage: the windows stop
+ * turning while it sounds, and the average is not asked of it (a repeat is as loud as the hit it was taken from, so
+ * a bar of repeats of the kick reads over the bar it replaced). ECHO FREEZE plays its old sound on top of the dry
+ * (GD_SUM): its sum is held to the dry's highest average since the engage as well.
+ * The gain goes down at once (a chunk's gain is never over its own goal: the whole call's goals are known before
+ * any is applied, so no lookahead and no latency; a call's first chunk ramps down from the last call's gain and
+ * holds each frame to the peak reference meanwhile), back up over about 150 ms, straight between the chunks' ends.
+ * With every punch-in out it returns to 1 at the fades' pace on the dry itself (guard_tail), and fxp_sounding holds
+ * until it is there: no step.
+ * Cost: three short loops a call (abs, max, squares; the same on the output; a multiply), a divide and two square
+ * roots a chunk at most. Nothing runs, and nothing is touched, while no punch-in sounds */
+#define GD_CHUNK 16u
+#define GD_SPAN 256u                  /* the frames a call guards (a block): fxp_process splits a longer one */
+#define GD_WIN 1544u                  /* the reference's window: 35 ms */
+#define GD_WIN_ARM 16384u             /* .. while only the pre-roll runs: its 372 ms (SCRATCH, BACKSPIN play it) */
+#define GD_KMS 0.07f                  /* the short mean squares' one-pole a chunk: 5 ms */
+#define GD_KAV 0.00036f               /* the averages': 1 s */
+#define GD_REL 0.0024f                /* the gain's way back up a chunk: about 150 ms */
+#define GD_HOLD (B(FXP_STUTTER) | B(FXP_TAPESTOP) | B(FXP_BRAKE) | B(FXP_FREEZE) | B(FXP_REVERSE) |                \
+                 B(FXP_HALFTIME) | B(FXP_ROLL) | B(FXP_SCRATCH) | B(FXP_BACKSPIN) | B(FXP_SPINUP) | B(FXP_GRAIN) |  \
+                 B(FXP_DOUBLE))       /* (the other six read 35 ms back at most: held like the stacking ones) */
+#define GD_SUM B(FXP_FREEZE)
+typedef struct { float pk[GD_SPAN / GD_CHUNK], ms[GD_SPAN / GD_CHUNK], av[GD_SPAN / GD_CHUNK]; } gd_ref_t;
+
+/* m frames of the dry (their peak, their squares' sum over both sides) into the reference; hold: its windows stay */
+static void gd_note(pin_t *s, float pk, float sq, uint32_t m, int hold, uint32_t win)
+{
+    float k = GD_KMS * (1.0f / (float)GD_CHUNK) * (float)m, e = sq * (0.5f / (float)m);
+    s->gmd += fm_minf(1.0f, k) * (e - s->gmd);
+    s->gad += GD_KAV * (1.0f / (float)GD_CHUNK) * (float)m * (e - s->gad);
+    s->gn += m;
+    if (!hold && s->gn >= win) {      /* the next window: the one before goes */
+        s->gpp = s->gpc, s->gmp = s->gmc;
+        s->gpc = s->gmc = 0.0f;
+        s->gn = 0u;
+    }
+    if (pk > s->gpc)
+        s->gpc = pk;
+    if (s->gmd > s->gmc)
+        s->gmc = s->gmd;
+    if (!hold || s->gad > s->gac)     /* (the average: the dry's own, or its highest since the engage) */
+        s->gac = s->gad;
+}
+
+GRV_INLINE void gd_stats(const float *l, const float *r, uint32_t m, float *pk_o, float *sq_o)
+{
+    float pk = 0.0f, sq = 0.0f;
+    uint32_t i;
+    for (i = 0; i < m; i++) {
+        float a = fm_fabsf(l[i]), b = fm_fabsf(r[i]);
+        pk = fm_maxf(pk, fm_maxf(a, b));
+        sq += a * a + b * b;
+    }
+    *pk_o = pk, *sq_o = sq;
+}
+
+/* before the punch-ins: the dry's n frames (GD_SPAN at most) into the reference, a chunk at a time, for guard_wet */
+static __attribute__((noinline)) void guard_dry(pin_t *s, const float *l, const float *r, uint32_t n, gd_ref_t *g)
+{
+    int hold = s->bfx >= 0 && (GD_HOLD >> (uint32_t)s->bfx & 1u);
+    uint32_t c, m;
+    if (!s->gon) {                    /* it starts: from 1, the mean squares from rest; the reference from here on,
+                                       * but for SCRATCH and BACKSPIN (what they play came before: the pre-roll's
+                                       * windows, kept while the layer was open) */
+        s->gon = 1u;
+        s->gg = s->gt = 1.0f;
+        s->gmw = s->gaw = s->gad = s->gac = 0.0f;
+        if (!(hold && (HIST_FX >> (uint32_t)s->bfx & 1u))) {
+            s->gmd = s->gpc = s->gpp = s->gmc = s->gmp = 0.0f;
+            s->gn = 0u;
+        }
+    }
+    for (c = 0; n; n -= m, l += m, r += m, c++) {
+        float pk, sq;
+        m = n < GD_CHUNK ? n : GD_CHUNK;
+        gd_stats(l, r, m, &pk, &sq);
+        gd_note(s, pk, sq, m, hold, GD_WIN);
+        g->pk[c] = fm_maxf(s->gpc, s->gpp);
+        g->ms[c] = fm_maxf(s->gmc, s->gmp);
+        g->av[c] = s->gac;
+    }
+}
+
+/* after them: the output's n frames against the reference, and the gain applied. act: the punch-ins that sounded */
+static __attribute__((noinline)) void guard_wet(pin_t *s, float *l, float *r, uint32_t n, const gd_ref_t *g,
+                                                uint32_t act)
+{
+    float tg[GD_SPAN / GD_CHUNK + 1u], gt = s->gt, g0 = s->gg, g1, dg;
+    const float *pl = l, *pr = r;
+    uint32_t c, nc, i, m, left;
+    /* the average is asked of everything but a punch-in that plays old sound in place of the dry */
+    int avg = s->bfx < 0 || !(GD_HOLD >> (uint32_t)s->bfx & 1u) || (GD_SUM >> (uint32_t)s->bfx & 1u);
+    for (nc = 0, left = n; left; left -= m, pl += m, pr += m, nc++) {
+        float pk, sq, t = 1.0f, k, e;
+        m = left < GD_CHUNK ? left : GD_CHUNK;
+        gd_stats(pl, pr, m, &pk, &sq);
+        k = (1.0f / (float)GD_CHUNK) * (float)m;
+        e = sq * (0.5f / (float)m);
+        s->gaw += GD_KAV * k * (e - s->gaw);
+        if (pk > g->pk[nc])           /* (pk > 0 here) */
+            t = g->pk[nc] / pk;
+        /* the short mean square is the output's own, as it leaves (gmw: with the gain on it): the most this chunk
+         * may add to it; with no room left (the reference fell under it), what brings the chunk itself there */
+        if (e > 1e-18f && (1.0f - GD_KMS * k) * s->gmw + GD_KMS * k * e * t * t > g->ms[nc]) {   /* (e 0: nothing
+                                       * of this chunk to hold) */
+            float room = g->ms[nc] - (1.0f - GD_KMS * k) * s->gmw;
+            t = fm_minf(t, fm_sqrtf((room > 0.0f ? room / (GD_KMS * k) : g->ms[nc]) / e));
+        }
+        if (!avg)
+            s->gaw = s->gad;          /* (not asked: it starts level with the dry's when it is) */
+        else if (s->gaw > g->av[nc])
+            t = fm_minf(t, fm_sqrtf(g->av[nc] / s->gaw));
+        gt = t < gt ? t : gt + GD_REL * k * (t - gt);
+        s->gmw += GD_KMS * k * (e * gt * gt - s->gmw);
+        tg[nc] = gt;
+    }
+    tg[nc] = gt;
+    for (c = 0; c < nc; c++, l += m, r += m, g0 = g1) {
+        m = c + 1u < nc || !(n % GD_CHUNK) ? GD_CHUNK : n % GD_CHUNK;
+        g1 = fm_minf(tg[c], tg[c + 1u]);   /* (a chunk's gain: never over its own goal) */
+        if (g0 >= 1.0f && g1 >= 1.0f)
+            continue;                 /* (nothing to hold down: the frames as they are) */
+        dg = (g1 - g0) / (float)m;
+        if (c == 0u && g0 > tg[0]) {  /* the call's first chunk, on its way down from the last call's gain: no
+                                       * frame of it over the peak reference meanwhile (16 frames at most, and only
+                                       * when what the punch-in adds jumps on a call's first frames) */
+            float ref = g->pk[0];
+            for (i = 0; i < m; i++) {
+                float a = fm_maxf(fm_fabsf(l[i]), fm_fabsf(r[i])), gi;
+                g0 += dg;
+                gi = a * g0 > ref ? ref / a : g0;
+                l[i] *= gi;
+                r[i] *= gi;
+            }
+            continue;
+        }
+        for (i = 0; i < m; i++) {
+            g0 += dg;
+            l[i] *= g0;
+            r[i] *= g0;
+        }
+    }
+    s->gt = fm_flush(gt);
+    s->gg = g0;
+    s->gmd = fm_flush(s->gmd);
+    s->gmw = fm_flush(s->gmw);
+    s->gad = fm_flush(s->gad);
+    s->gaw = fm_flush(s->gaw);
+    /* the gain is not back at 1: the punch-ins that sounded stay "sounding" (the mix keeps calling) until it is */
+    s->gkeep = g0 < 1.0f ? act : 0u;
+}
+
+/* no punch-in sounds: the gain back to 1 on the dry (8 ms from 0, the fades' pace); there, the guard rests */
+static void guard_tail(pin_t *s, float *l, float *r, uint32_t n)
+{
+    float g = s->gg;
+    uint32_t i;
+    if (!s->gon)
+        return;
+    for (i = 0; i < n && g < 1.0f; i++) {
+        g = fm_minf(1.0f, g + FADE);
+        l[i] *= g;
+        r[i] *= g;
+    }
+    s->gg = s->gt = g;
+    if (g >= 1.0f)
+        s->gon = s->gkeep = 0u;
+}
+
+/* the punch-ins that sound (act) over n frames, in place: fxp_span's work between the guard's two passes (its own
+ * function: the loops here keep the shape they always had, whatever is called around them) */
+static __attribute__((noinline)) void fxp_run(fxp_t *p, float *l, float *r, uint32_t n, float sp, uint32_t act)
 {
     pin_t *s = PS(p);
-    uint32_t on = p->req_on, off = p->req_off, i, k, act;
-    sp = fm_maxf(sp, 64.0f);
-    p->req_on = 0u;                   /* (the main loop sets bits; a set between the read and here waits a block) */
-    p->req_off = 0u;
-    for (k = 0; k < FXP_COUNT; k++) {
-        uint32_t b = 1u << k;
-        if (on & b) {
-            s->held |= b;
-            s->tail &= ~b;
-            if (!(s->snd & b) || ((BUFFER_FX | SEND_FX) & b))
-                s->tt[k] = 0u;
-            s->snd |= b;
-            if (BUFFER_FX & b) {
-                if (s->bfx < 0)
-                    start_buffer(p, k, sp, 0.0f);
-                else if (s->bfx != (int32_t)k) {
-                    s->held &= ~(1u << (uint32_t)s->bfx);   /* the running one fades out first */
-                    s->tail &= ~(1u << (uint32_t)s->bfx);
-                    s->bpend = (int32_t)k;
-                } else {
-                    start_buffer(p, k, sp, 0.0f);
-                }
-            }
-        }
-        if (off & b) {
-            if (k == FXP_SPINUP && s->bfx == FXP_SPINUP && (s->held & b) && s->sv[1] && !(s->tail & b)) {
-                s->tail |= b;         /* SPIN-UP RELEASE: it spins up now, from where the capture is */
-                s->trel = s->t;
-                s->rp = (float)s->t;
-                s->kv = s->kv2 = 0.0f;
-                continue;
-            }
-            s->held &= ~b;
-            s->tail &= ~b;
-            if (s->bpend == (int32_t)k)
-                s->bpend = -1, s->snd &= ~b;
-        }
-    }
-    if (s->bfx >= 0 && (RESTART_FX >> (uint32_t)s->bfx & 1u) && !s->rst) {   /* a loop's choice turned: start over */
-        uint32_t id = (uint32_t)s->bfx;
-        for (k = 0; k < FXP_NPAR; k++)
-            if (FXP_PARAMS[id][k].fmt == PF_ENUM && ci(p, id, k) != s->sv[k])
-                s->rst = 1u;
-    }
-    if ((s->tail & B(FXP_SPINUP)) && s->t - s->trel >= (uint32_t)(int32_t)s->L)
-        s->held &= ~B(FXP_SPINUP), s->tail &= ~B(FXP_SPINUP);   /* up to speed: back to the live sound */
-    if (s->bfx < 0 && p->cap && (p->arm || p->arm_lane))
-        hist_put(p, l, r, n);         /* (before the stacking FX: the pre-roll holds the target as it plays) */
-    else if (s->bfx < 0)
-        s->hon = 0u;
-    act = s->snd & ~SEND_FX;
-    if (!p->cap)
-        act &= ~BUFFER_FX;
-    if (!act)
-        return;
+    uint32_t i, k;
     if (s->bfx >= 0 && p->cap && act == 1u << (uint32_t)s->bfx && (s->held & act) && s->bpend < 0 && !s->rst) {
         /* one capture FX held, nothing else sounding (a punch-in's usual block): its own loop, its switch folded
          * (one_fx); the same frames as the loop below (which holds CHOP's and PUMP's gains at 1 while they rest) */
@@ -1202,7 +1347,7 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
     } else {
         /* the stacking FX's per-block values */
         float wt[FXP_COUNT];
-        float rc = 600.0f * fm_exp2f(2.0f * U(FXP_RADIO, 0)), rdr = 1.0f + 8.0f * U(FXP_RADIO, 1);
+        float rc = 600.0f * fm_exp2f(2.0f * U(FXP_RADIO, 0)), rdr = 1.0f + 8.0f * RADIO_DRIVE;
         float rch = fxu_lpc(0.5f * rc, SR), rcl = fxu_lpc(2.5f * rc, SR);
         float rmk = 3.0f * fm_powf(rdr, -0.35f), rnz = 0.12f * U(FXP_RADIO, 2);   /* (a band out of a bass-heavy
                                                                                 * mix: made up) */
@@ -1291,22 +1436,9 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
                         svf_coef(&s->sq[j], fm_exp2f(s->fc[j]), 1.41f - 1.25f * U(id, 1));
                     }
                     mk = 1.0f - 0.55f * U(id, 1);   /* (the resonance's peak, made up) */
-                    yl = xl, yr = xr;
-                    if (p->v[id][2] > 0) {      /* DRIVE: a soft clip mixed in before the filter (0: clean); at
-                                                 * the engage it comes in with the glide (from open, a driven sound
-                                                 * swept by a resonant filter jumps) */
-                        float dr = U(id, 2), gd, open = j ? HP_OPEN : LP_OPEN, gl;
-                        if (s->tt[id] < ENG_GLIDE) {
-                            gl = fm_log2f(params_physf(&FXP_PARAMS[id][0], RAW(id, 0))) - open;
-                            dr *= fm_fabsf(gl) < 0.5f ? 1.0f : fm_clampf((s->fc[j] - open) / gl, 0.0f, 1.0f);
-                            dr *= dr;
-                        }
-                        gd = 1.0f + 7.0f * dr;
-                        yl += dr * (fxu_soft(xl * gd) - xl);
-                        yr += dr * (fxu_soft(xr * gd) - xr);
-                    }
-                    yl = mk * svf_tick(&s->sw[j][0], &s->sq[j], yl + FXU_DN, j ? SVF_HP : SVF_LP);
-                    yr = mk * svf_tick(&s->sw[j][1], &s->sq[j], yr + FXU_DN, j ? SVF_HP : SVF_LP);
+                    /* (clean since 0.3.8: DRIVE, a soft clip mixed in before the filter, is gone) */
+                    yl = mk * svf_tick(&s->sw[j][0], &s->sq[j], xl + FXU_DN, j ? SVF_HP : SVF_LP);
+                    yr = mk * svf_tick(&s->sw[j][1], &s->sq[j], xr + FXU_DN, j ? SVF_HP : SVF_LP);
                     mixin(&xl, &xr, s->g[id], yl, yr);
                     s->tt[id]++;
                 }
@@ -1442,6 +1574,95 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
         s->rad[k] = fm_flush(s->rad[k]);
 }
 
+/* n frames, GD_SPAN at most (fxp_process: a block is one call of this): the requests, the pre-roll, then the
+ * punch-ins between the guard's two passes */
+static __attribute__((noinline)) void fxp_span(fxp_t *p, float *l, float *r, uint32_t n, float sp)
+{
+    pin_t *s = PS(p);
+    uint32_t on = p->req_on, off = p->req_off, k, act;
+    gd_ref_t gd;
+    float hpk = 0.0f, hsq = 0.0f;
+    int tracked = 0;
+    sp = fm_maxf(sp, 64.0f);
+    p->req_on = 0u;                   /* (the main loop sets bits; a set between the read and here waits a block) */
+    p->req_off = 0u;
+    for (k = 0; k < FXP_COUNT; k++) {
+        uint32_t b = 1u << k;
+        if (on & b) {
+            s->held |= b;
+            s->tail &= ~b;
+            if (!(s->snd & b) || ((BUFFER_FX | SEND_FX) & b))
+                s->tt[k] = 0u;
+            s->snd |= b;
+            if (BUFFER_FX & b) {
+                if (s->bfx < 0)
+                    start_buffer(p, k, sp, 0.0f);
+                else if (s->bfx != (int32_t)k) {
+                    s->held &= ~(1u << (uint32_t)s->bfx);   /* the running one fades out first */
+                    s->tail &= ~(1u << (uint32_t)s->bfx);
+                    s->bpend = (int32_t)k;
+                } else {
+                    start_buffer(p, k, sp, 0.0f);
+                }
+            }
+        }
+        if (off & b) {
+            if (k == FXP_SPINUP && s->bfx == FXP_SPINUP && (s->held & b) && s->sv[1] && !(s->tail & b)) {
+                s->tail |= b;         /* SPIN-UP RELEASE: it spins up now, from where the capture is */
+                s->trel = s->t;
+                s->rp = (float)s->t;
+                s->kv = s->kv2 = 0.0f;
+                continue;
+            }
+            s->held &= ~b;
+            s->tail &= ~b;
+            if (s->bpend == (int32_t)k)
+                s->bpend = -1, s->snd &= ~b;
+        }
+    }
+    if (s->bfx >= 0 && (RESTART_FX >> (uint32_t)s->bfx & 1u) && !s->rst) {   /* a loop's choice turned: start over */
+        uint32_t id = (uint32_t)s->bfx;
+        for (k = 0; k < FXP_NPAR; k++)
+            if (FXP_PARAMS[id][k].fmt == PF_ENUM && ci(p, id, k) != s->sv[k])
+                s->rst = 1u;
+    }
+    if ((s->tail & B(FXP_SPINUP)) && s->t - s->trel >= (uint32_t)(int32_t)s->L)
+        s->held &= ~B(FXP_SPINUP), s->tail &= ~B(FXP_SPINUP);   /* up to speed: back to the live sound */
+    if (s->bfx < 0 && p->cap && (p->arm || p->arm_lane)) {
+        hist_put(p, l, r, n, &hpk, &hsq);   /* (before the stacking FX: the pre-roll holds the target as it plays) */
+        tracked = n > 0u;
+    } else if (s->bfx < 0) {
+        s->hon = 0u;
+    }
+    act = s->snd & ~SEND_FX;
+    if (!p->cap)
+        act &= ~BUFFER_FX;
+    if (!act) {
+        if (tracked)                  /* (the guard's reference follows the pre-roll: two windows of its length) */
+            gd_note(s, hpk, hsq, n, 0, GD_WIN_ARM);
+        guard_tail(s, l, r, n);
+        return;
+    }
+    guard_dry(s, l, r, n, &gd);
+    fxp_run(p, l, r, n, sp, act);
+    guard_wet(s, l, r, n, &gd, act);
+    if (!s->gkeep && !(s->snd & ~SEND_FX & (p->cap ? ~0u : ~BUFFER_FX)))
+        s->gon = 0u;                  /* (the last one ended inside this call, the gain at 1: the guard rests) */
+}
+
+void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
+{
+    pin_t *s = PS(p);
+    while (n > GD_SPAN) {             /* (the guard's goals are a block's: a longer call, the tests', a block at a
+                                       * time, the grid's place moved on with it) */
+        fxp_span(p, l, r, GD_SPAN, sp);
+        if (s->gpos >= 0.0f)
+            s->gpos += (float)GD_SPAN / fm_maxf(sp, 64.0f);
+        l += GD_SPAN, r += GD_SPAN, n -= GD_SPAN;
+    }
+    fxp_span(p, l, r, n, sp);
+}
+
 /* the send punch-ins, a block: their fades (8 ms in and out), their values' weights (let go over 1.5 s), what the
  * mix does with the target (DUB THROW, WASH: into a bus; ECHO OUT: a throw of THROW long, the dry and the buses'
  * other input cut, the tails held long) */
@@ -1471,8 +1692,9 @@ void fxp_sends(fxp_t *p, uint32_t n, float sp, fxp_send_t *o)
     }
     gt = s->g[FXP_THROW], gw = s->g[FXP_WASH], ge = s->g[FXP_ECHOOUT];
     env = (float)s->tt[FXP_ECHOOUT] < S_ETHR[ci(p, FXP_ECHOOUT, 1)] * sp ? 1.0f : 0.0f;   /* ECHO OUT's throw */
-    o->thr[0] = gt * U(FXP_THROW, 0) * U(FXP_THROW, 0) + ge * env * (1.0f - U(FXP_ECHOOUT, 2));
-    o->thr[1] = gw * U(FXP_WASH, 0) * U(FXP_WASH, 0) + ge * env * U(FXP_ECHOOUT, 2);
+    /* (into a bus at unity at most, two of them together too: 0.3.8, never louder than what is thrown in) */
+    o->thr[0] = fm_minf(1.0f, gt * U(FXP_THROW, 0) * U(FXP_THROW, 0) + ge * env * (1.0f - U(FXP_ECHOOUT, 2)));
+    o->thr[1] = fm_minf(1.0f, gw * U(FXP_WASH, 0) * U(FXP_WASH, 0) + ge * env * U(FXP_ECHOOUT, 2));
     o->dry = (1.0f - gw * (1.0f - U(FXP_WASH, 3))) * (1.0f - ge * U(FXP_ECHOOUT, 3));
     o->bus = 1.0f - ge * U(FXP_ECHOOUT, 3);
     o->wd = fm_maxf(s->tw[0], s->tw[2]);
@@ -1494,6 +1716,8 @@ uint32_t fxp_cost_pm(const fxp_t *p)
     for (k = 0; k < FXP_COUNT; k++)
         if (m & 1u << k)
             c += COST_PM[k];
+    if (m & ~SEND_FX)                 /* the guard runs with them (cost_tables.h: a placeholder, calibrate.py) */
+        c += CT_FXP_GUARD_PM;
     if (!m && (p->arm || p->arm_lane))
         c += 2u;
     return c;

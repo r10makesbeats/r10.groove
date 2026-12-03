@@ -275,7 +275,13 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
   bright: this punch-in; dim: another one. **SEQ** again goes back to the punch-in keys. Works stopped or playing,
   and HOME + UNDO takes the last edit back.
 - LP / HP FILTER are a DJ's filter: pressed, they glide in from open to CUTOFF; turn CUTOFF while holding to sweep.
-  DRIVE adds grit before the filter. HALF TIME and DOUBLE TIME work on 8ths from the next beat (playing).
+  HALF TIME and DOUBLE TIME work on 8ths from the next beat (playing).
+- **A punch-in never makes the sound louder** (0.3.8): while one is held (or plays from the step-FX lane), its
+  output is kept at or under the level of the sound it plays on, on the MASTER or on a track. One that takes sound
+  away (a filter, a band, a KILL, a stop) is quieter, as it should be. ECHO FREEZE's and the OCTAVEs' LEVEL still set
+  how much of the added layer you hear; the sum stays under the dry level. A knob that shows -- is empty: turning it
+  does nothing. LP FILTER, HP FILTER and LOFI RADIO had a DRIVE there before 0.3.8 (LOFI RADIO keeps its old default
+  drive inside); a project or a recorded punch-in from before plays as if it were at that default.
 - SCRATCH and BACKSPIN work on what just played: they reach back about a third of a second, so open the layer (or
   latch it) a moment before. DUB THROW and WASH send the target into the delay / reverb with the feedback (or decay)
   up while held; the tail rings out after. ECHO OUT throws the moment into the echoes and cuts the dry: only the
@@ -285,15 +291,15 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | STUTTER | RATE | DECAY | PITCH | MIX | SCRATCH | RATE | DEPTH | STYLE | MIX |
 | TAPE STOP | TIME | CURVE | DARK | MIX | BACKSPIN | TIME | SPEED | CURVE | MIX |
-| LP FILTER | CUTOFF | RESO | DRIVE | MIX | SPIN-UP | TIME | MODE | DARK | MIX |
-| HP FILTER | CUTOFF | RESO | DRIVE | MIX | DUB THROW | SEND | FDBK | TONE | TIME |
+| LP FILTER | CUTOFF | RESO | -- | MIX | SPIN-UP | TIME | MODE | DARK | MIX |
+| HP FILTER | CUTOFF | RESO | -- | MIX | DUB THROW | SEND | FDBK | TONE | TIME |
 | BITCRUSH | BITS | RATE | JITTER | MIX | WASH | SEND | DECAY | DAMP | DRY |
 | VINYL BRAKE | TIME | DARK | WOW | MIX | ECHO OUT | TAIL | THROW | SPACE | CUT |
 | GATE CHOP | RATE | DUTY | EDGE | DEPTH | RISER | TIME | NOISE | PITCH | FILTER |
 | PITCH DROP | TIME | DROP | CURVE | MIX | KILL LOW | FREQ | DEPTH | RESO | |
 | ECHO FREEZE | SIZE | LEVEL | DARKEN | DRY | KILL MID | LOW | HIGH | DEPTH | |
 | REVERSE | SIZE | SWELL | TONE | MIX | KILL HIGH | FREQ | DEPTH | RESO | |
-| LOFI RADIO | BAND | DRIVE | NOISE | MIX | JET | RATE | DEPTH | FDBK | MIX |
+| LOFI RADIO | BAND | -- | NOISE | MIX | JET | RATE | DEPTH | FDBK | MIX |
 | SIDECHAIN PUMP | RATE | SHAPE | OFFSET | DEPTH | VOWEL | VOWEL | RESO | SHIFT | MIX |
 | OCTAVE DOWN | LEVEL | TONE | OCT | DRY | RING | FREQ | SWEEP | SHAPE | MIX |
 | WOBBLE | RATE | DEPTH | SHAPE | MIX | GRAIN | SIZE | SPREAD | PITCH | MIX |

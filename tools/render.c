@@ -775,7 +775,7 @@ static void usage(void)
     fputs("usage: r10.groove_render PROJECT.r10g OUTDIR [--loops N] [--master on|off] [--rate 44100|48000]\n"
           "                         [--seed N] [--jobs N] [--patterns 1,3] [--premaster] [--no-stems]\n"
           "                         [--source TEXT]\n"
-          "       r10.groove_render --starter FILE | --starter-time FILE\n", stderr);
+          "       r10.groove_render --starter FILE | --starter-time FILE | --starter-punch FILE\n", stderr);
     exit(2);
 }
 
@@ -817,13 +817,22 @@ int main(int argc, char **argv)
             pattern_lengths(&scratch, active, (uint32_t)atoi(v), &q);
             printf("%u %u %u\n", q.steps, q.pre, q.cycle);
             return 0;
-        } else if ((!strcmp(a, "--starter") || !strcmp(a, "--starter-time")) && v) {
+        } else if ((!strcmp(a, "--starter") || !strcmp(a, "--starter-time") || !strcmp(a, "--starter-punch")) && v) {
             FILE *f;
             machine_init();
             core_demo(&core);
-            if (a[9]) {               /* (the tests: the starter in 7/8, its bass at 2x) */
+            if (a[9] == '-' && a[10] == 't') {   /* (the tests: the starter in 7/8, its bass at 2x) */
                 core_set_sig(&core, 7, SIG_8);
                 core_set_speed(&core, 1, SPD_2);
+            } else if (a[9]) {        /* (the tests: punch-ins on its step-FX lane that the guard holds down, 0.3.8:
+                                       * OCTAVE UP from step 3 and JET from step 11, every value at its top) */
+                uint8_t pv[FXP_NPAR];
+                uint32_t k, id;
+                for (id = FXP_JET; id <= FXP_OCTUP; id += FXP_OCTUP - FXP_JET) {
+                    for (k = 0; k < FXP_NPAR; k++)
+                        pv[k] = (uint8_t)(FXP_PARAMS[id][k].max - FXP_PARAMS[id][k].min);
+                    core_sfx_put(&core, id == FXP_OCTUP ? 2u : 10u, id, 5u * SFX_LEN_UNIT, pv);
+                }
             }
             if (core_commit(&core))
                 die("the starter does not pack", 0);

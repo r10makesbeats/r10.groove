@@ -80,7 +80,17 @@ REPORT = [
     ("fx", "REVERB bus", ["fxr_process"], 0, 1),
     ("fx", "master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)", ["limiter", "fxm_silent"],
      0, 1),
-    ("fx", "punch-ins (every one's loops summed)", ["fxp_process"], 0, 1),
+    # (0.3.8: fxp_span is fxp_process's block (the requests, the pre-roll), fxp_run the punch-ins' loops inside it;
+    # fxp_process itself only splits a call longer than a block. The row read 63,778 at 0.3.7 and 94,258 now, by
+    # the code's shape alone: with LP / HP FILTER's DRIVE gone the compiler lays the stacking loop out so that the
+    # one call of buffer_fx a frame sits inside a second backward branch (5,200 instructions counted x 4, not x 1:
+    # + 20,800) and 437 more of the loop's own count x 16. A frame runs fewer instructions than it did)
+    ("fx", "punch-ins (every one's loops summed)", ["fxp_span", "fxp_run"], 0, 1),
+    # (0.3.8: the guard, which fxp_span calls once a block outside its loops. Its passes go a chunk of 16 frames
+    # at a time: the outer loop is the chunks', not the frames' (a chunk's own work, a divide and two square roots
+    # at most, is counted at a quarter here and is a sixteenth: a bound))
+    ("fx", "punch-ins' guard (the dry's pass, the output's and the gain: a chunk of 16 frames at a time)",
+     ["guard_dry", "guard_wet"], 1, 0),
     ("mix", "the mix's faders, sends, meters, a track (the FX apart)", ["mix_end", "mix_tracks"], 1, 0),
     ("mix", "the mix's RAM loops (fader, sends, a return, a meter), a track", ["fader_ram", "sends_ram", "sum2_ram",
                                                                                 "peak1_ram"], 0, 1),

@@ -276,7 +276,7 @@ const LAYERS = [
          REC: "With REC on while playing, the punch-ins you play are recorded into the pattern's step-FX lane (punch-ins placed on steps).",
          SEQ: "Touch a punch-in's key, then press SEQ to place it on steps." },
     k: { ALGORITHM: ["TARGET", "Where the punch-ins play: MASTER or one of tracks 1-12."],
-         KNOB1: ["CUTOFF", "KNOB1-KNOB4 set the values of the punch-in held or touched last. Here they are LP FILTER's."], KNOB2: ["RESO", ""], KNOB3: ["DRIVE", ""], KNOB4: ["MIX", ""] },
+         KNOB1: ["CUTOFF", "KNOB1-KNOB4 set the values of the punch-in held or touched last. Here they are LP FILTER's."], KNOB2: ["RESO", ""], KNOB3: ["--", "Empty on LP FILTER: turning it does nothing."], KNOB4: ["MIX", ""] },
     w: PUNCH1.map((p, i) => [p, i === 0 ? "Hold a key: its effect plays until you let go." : ""]),
     bl: [null, null, null, null, null, null, ["CLR SFX", "Clears the pattern's step-FX lane."], null, null, null, null] },
   { id: "fx2", grp: "HOLD", tab: "Hold FX: page 2", how: "Hold FX, press OCT+", hold: ["FX"], shot: "fw/punch_page2", quiet: true,
@@ -1049,15 +1049,15 @@ const INSERTS = [
 const PINS = [
   ["PAGE 1", [["STUTTER", "Repeats a short slice of the sound in time. RATE sets the slice length; PITCH shifts each repeat.", "RATE DECAY PITCH MIX"],
     ["TAPE STOP", "Slows the sound to a stop like a tape machine losing power. TIME sets how long it takes.", "TIME CURVE DARK MIX"],
-    ["LP FILTER", "A DJ low-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO DRIVE MIX"],
-    ["HP FILTER", "A DJ high-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO DRIVE MIX"],
+    ["LP FILTER", "A DJ low-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO -- MIX"],
+    ["HP FILTER", "A DJ high-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO -- MIX"],
     ["BITCRUSH", "Lowers the bit depth and the sample rate for a crunchy, aliased sound. JITTER makes the rate unsteady.", "BITS RATE JITTER MIX"],
     ["VINYL BRAKE", "Slows the sound to a stop like a turntable's platter. WOW makes the platter wobble as it slows.", "TIME DARK WOW MIX"],
     ["GATE CHOP", "Chops the sound on and off in time. RATE sets the speed, DUTY how long each chop stays open.", "RATE DUTY EDGE DEPTH"],
     ["PITCH DROP", "Dives the pitch down. DROP sets how far, 1 to 24 semitones.", "TIME DROP CURVE MIX"],
     ["ECHO FREEZE", "Catches a slice of the sound and loops it while you hold. DARKEN makes each pass duller.", "SIZE LEVEL DARKEN DRY"],
     ["REVERSE", "Plays the sound backwards, one slice at a time. SWELL makes each slice rise in.", "SIZE SWELL TONE MIX"],
-    ["LOFI RADIO", "Squeezes the sound into a small, distorted radio band. BAND moves the band; NOISE adds static.", "BAND DRIVE NOISE MIX"],
+    ["LOFI RADIO", "Squeezes the sound into a small, distorted radio band. BAND moves the band; NOISE adds static.", "BAND -- NOISE MIX"],
     ["SIDECHAIN PUMP", "Dips the volume in time, like a kick pushing a compressor. OFFSET moves the dip within the beat.", "RATE SHAPE OFFSET DEPTH"],
     ["OCTAVE DOWN", "Adds a copy one or two octaves below. LEVEL sets the copy, DRY the original.", "LEVEL TONE OCT DRY"],
     ["WOBBLE", "Bends the pitch up and down in time, like a warped record. SHAPE picks SINE, TRI or RANDOM.", "RATE DEPTH SHAPE MIX"],
@@ -1567,7 +1567,9 @@ export function mountGuide(el, { section } = {}) {
         <p>A punch-in is an effect that plays only while you hold its key. Hold ${fmt("{FX}")} and the 16 white keys become punch-ins; ${fmt("[OCT+]")} switches to 16 more, ${fmt("[OCT-]")} back. Hold FX for more than 2 seconds and the keys stay as punch-ins after you let go (LATCHED); tap FX to close. The four knobs set the values of the punch-in you hold or touched last. FX with ${fmt("[ALGORITHM]")} picks what they play on: the master or one track.</p>
         <div class="g-pair">${img("fw/punch_latched", "The punch-in layer, latched, page 1: LP FILTER touched, its values on the knobs")}${img("fw/punch_page2", "The punch-in layer, page 2: SCRATCH touched, its values on the knobs")}</div>
         ${PINS.map(([pg, l]) => `<h3 class="g-grp">${esc(pg)}</h3><div class="g-mgrid">${l.map(([n, w, v], i) => card("fx", "pin-" + slug(n), n, "W" + (i + 1), w, v.split(" "))).join("")}</div>`).join("")}
-        ${notes(["With REC on while playing, the punch-ins you play are recorded into the pattern, with their values.", "To place one on steps instead: touch its key, then press [SEQ]. The white keys become the steps of that punch-in; tap a step to put it there. SEQ again goes back."])}
+        ${notes(["With REC on while playing, the punch-ins you play are recorded into the pattern, with their values.", "To place one on steps instead: touch its key, then press [SEQ]. The white keys become the steps of that punch-in; tap a step to put it there. SEQ again goes back.",
+                 "A punch-in never makes the sound louder. While you hold one, the FM-1 keeps its output at or under the level of the sound it plays on. A filter or a band that takes sound away is quieter.",
+                 "A knob that shows -- is empty: turning it does nothing. LP FILTER, HP FILTER and LOFI RADIO had a DRIVE knob there before 0.3.8. No punch-in has a DRIVE or a volume boost."])}
       </div>`)}
     </section>
 

@@ -726,8 +726,107 @@ static void t_sends_behind(void)
     CHECK(F_core.mix.send_in[0] == 0.0f && F_core.mix.send_in[1] == 0.0f && F_core.mix.idle[0] == MIX_SEND_IDLE);
 }
 
+/* A punch-in never makes the signal louder, through the mix (0.3.8; docs/DESIGN.md § Punch-in and step FX; the
+ * guard itself and all 32: unit suite fx). The starter beat with the master chain off (the output is the sum
+ * itself), six that add or play recorded sound, each with the values that add the most: on the MASTER and on a
+ * track (the bass, the other tracks muted: its sum is the output), from its key and from the step-FX lane, in both
+ * CPU MODEs. Against the same render with no punch-in: no 16 frames of the output peak over the dry's highest of
+ * the last 75 ms (STUTTER and ECHO FREEZE, which play old sound: since a block before the engage), and the level
+ * while it is held is not over the dry's (0.5 dB: fx's tolerance for the average; not asked of a stutter) */
+#define GM_N (GROOVE_BLOCK * 300u)    /* 1.74 s */
+#define GM_ON 90u                     /* the key: these blocks */
+#define GM_OFF 240u
+static float gm_d[2][GM_N], gm_o[2][GM_N];
+static void gm_render(int power, uint32_t target, int id, const uint8_t *v, int lane, float out[2][GM_N])
+{
+    uint32_t b, i, t;
+    fx_reset();
+    core_demo(&F_core);
+    /* a track's punch-ins: the sum before the master chain is the output. The MASTER's run with the chain (the
+     * export's mask leaves both out), so the chain is made plain: its COMP out of the mix, every fader at a
+     * quarter (the sum stays far under the LIMITER's ceiling: the same straight gain for both renders) */
+    F_core.mix.no_master = target != 0u;
+    if (!target) {
+        F_prj.fx.mst[MST_CMIX] = 0;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            project_set_base(&F_prj, t, 0, PID_VOL, project_base(&F_prj, t, 0, PID_VOL) / 4);
+    }
+    F_core.cpu_mode = (uint8_t)(power ? CORE_CPU_POWER : CORE_CPU_LOWLAT);
+    F_prj.fx.pin_target = (uint8_t)target;
+    for (t = 0; target && t < GROOVE_TRACKS; t++)
+        if (t + 1u != target && !(F_core.seq.want[SM_MUTE] >> t & 1u))   /* (the starter mutes four itself) */
+            core_toggle_mute(&F_core, t);
+    for (i = 0; id >= 0 && i < FXP_NPAR; i++)
+        core_pin_value(&F_core, (uint32_t)id, i, FXP_PARAMS[id][i].min + (int32_t)v[i]);
+    if (id >= 0 && lane)              /* steps 5 to 12 of the bar (a 16th is 5,515 frames at 120 BPM) */
+        core_sfx_put(&F_core, 4, (uint32_t)id, 8u * SFX_LEN_UNIT, v);
+    fx_play();
+    for (b = 0; b < GM_N / GROOVE_BLOCK; b++) {
+        if (id >= 0 && !lane && (b == GM_ON || b == GM_OFF))
+            core_punch(&F_core, (uint32_t)id, b == GM_ON, 0);
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        for (i = 0; i < GROOVE_BLOCK; i++)
+            out[0][b * GROOVE_BLOCK + i] = L[i], out[1][b * GROOVE_BLOCK + i] = R[i];
+    }
+}
+static void t_punch_guard_mix(void)
+{
+    /* OCTAVE UP, JET, ECHO FREEZE: every value at its top (FREEZE's SIZE 1/16); VOWEL: RESO at its top; BITCRUSH:
+     * one bit; STUTTER */
+    static const uint8_t ID[6] = {FXP_OCTUP, FXP_JET, FXP_FREEZE, FXP_VOWEL, FXP_CRUSH, FXP_STUTTER};
+    uint32_t power, tg, k, lane, i, c, bad_n = 0, worked = 0;
+    for (power = 0; power < 2u; power++)
+        for (tg = 0; tg < 2u; tg++) {
+            uint32_t target = tg ? 1u + TRK_BASS : 0u;
+            gm_render((int)power, target, -1, 0, 0, gm_d);
+            for (k = 0; k < 6u; k++)
+                for (lane = 0; lane < 2u; lane++) {
+                    uint8_t v[FXP_NPAR];
+                    uint32_t on = lane ? 4u * 5514u - GROOVE_BLOCK : GM_ON * GROOVE_BLOCK;
+                    uint32_t off = lane ? 12u * 5516u + 2u * GROOVE_BLOCK : GM_OFF * GROOVE_BLOCK;
+                    uint32_t hold = ID[k] == FXP_STUTTER || ID[k] == FXP_FREEZE;   /* (they play old sound) */
+                    float worst = -200.0f, eo = 0.0f, ed = 0.0f, lvl, diff = 0.0f;
+                    fxp_defaults(ID[k], v);
+                    for (i = 0; i < FXP_NPAR && k < 3u; i++)
+                        v[i] = (uint8_t)(FXP_PARAMS[ID[k]][i].max - FXP_PARAMS[ID[k]][i].min);
+                    if (ID[k] == FXP_VOWEL)
+                        v[1] = 100u;
+                    if (ID[k] == FXP_CRUSH || ID[k] == FXP_FREEZE)
+                        v[0] = 0u;    /* (one bit; a 1/16 loop: it comes round while it is held) */
+                    gm_render((int)power, target, ID[k], v, (int)lane, gm_o);
+                    for (c = on / 16u; c < GM_N / 16u; c++) {
+                        float q = 0.0f, rp = 0.0f, d;
+                        uint32_t c0 = hold ? on / 16u - 16u : c > 207u ? c - 207u : 0u, j;
+                        for (i = c * 16u; i < (c + 1u) * 16u; i++) {
+                            q = fm_maxf(q, fm_maxf(fm_fabsf(gm_o[0][i]), fm_fabsf(gm_o[1][i])));
+                            diff = fm_maxf(diff, fm_fabsf(gm_o[0][i] - gm_d[0][i]));
+                            if (i > on + 4096u && i < off) {
+                                eo += gm_o[0][i] * gm_o[0][i] + gm_o[1][i] * gm_o[1][i];
+                                ed += gm_d[0][i] * gm_d[0][i] + gm_d[1][i] * gm_d[1][i];
+                            }
+                        }
+                        for (j = c0 * 16u; j < (c + 1u) * 16u; j++)
+                            rp = fm_maxf(rp, fm_maxf(fm_fabsf(gm_d[0][j]), fm_fabsf(gm_d[1][j])));
+                        d = (q + 1e-9f) / (rp + 1e-9f);
+                        worst = fm_maxf(worst, d);
+                    }
+                    lvl = fm_sqrtf((eo + 1e-12f) / (ed + 1e-12f));
+                    worked += diff > 1e-3f;
+                    if (worst > 1.0012f || (ID[k] != FXP_STUTTER && lvl > 1.06f) || ed < 1e-4f) {
+                        printf("     guard in the mix: punch %u %s %s %s: peak x %.4f, level x %.4f of the dry (%g)\n",
+                               (unsigned)ID[k], tg ? "on the bass" : "on the MASTER", lane ? "from the lane" : "from its key",
+                               power ? "POWER" : "LOW LAT", (double)worst, (double)lvl, (double)ed);
+                        bad_n++;
+                    }
+                }
+        }
+    CHECK(bad_n == 0u);
+    CHECK(worked == 48u);             /* (every one of them changed the sound: none ran on silence) */
+}
+
 void test_mix(void)
 {
+    t_punch_guard_mix();
     t_faders_rest();
     t_sends_behind();
     t_slot_values();

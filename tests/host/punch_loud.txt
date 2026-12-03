@@ -1,0 +1,109 @@
+# A punch-in never makes the signal louder (0.3.8; docs/DESIGN.md § Punch-in and step FX; the guard itself: unit
+# suites fx and mix). Here, on the FM-1's own controls: LP FILTER's third knob and LOFI RADIO's second (DRIVE until
+# 0.3.8) are empty slots: "--" on the screen, a turn does nothing, the knobs beside them keep their places; and
+# the bass track's level with OCTAVE UP, JET and ECHO FREEZE held on it (every value turned up) stays under what it
+# reaches without (the mix's meter, % of full scale).
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+press FX
+wait 30
+tapkey w2
+expect pinsel 2
+expect pinval3 0
+wait 100
+shot punch_lp.png
+spin K3 20
+expect pinval3 0
+spin K3 -50
+expect pinval3 0
+spin K2 10
+expect pinval2 30
+spin K4 -30
+expect pinval4 70
+spin K4 30
+spin K2 -10
+expect pinval2 20
+expect pinval4 100
+tapkey w10
+expect pinsel 10
+wait 100
+shot punch_radio.png
+spin K2 30
+expect pinval2 0
+spin K1 10
+expect pinval1 60
+spin K1 -10
+expect pinval1 50
+# the bass (track 2) as the target: its level over a bar without a punch-in
+spin ALGO 2
+expect target 2
+release FX
+wait 30
+tap PLAY
+wait 300
+expect meterreset 0
+wait 2000
+expect trkpeak2 >30
+expect trkpeak2 <34
+# OCTAVE UP (page 2, white 15) with LEVEL and TONE all the way up on top of DRY 100: before 0.3.8 the sum was up to
+# twice the track. Held over a bar: not over the track's own 32 %
+press FX
+tap OCT+
+expect pinpage 1
+key w14 down
+wait 30
+expect pinsel 30
+spin K1 30
+spin K2 40
+expect pinval1 100
+expect pinval2 100
+wait 300
+expect pin 1073741824
+expect meterreset 0
+wait 2000
+expect trkpeak2 >10
+expect trkpeak2 <34
+key w14 up
+wait 300
+# JET (white 11): DEPTH and FDBK all the way up (a flanger's feedback rings well over its input)
+key w10 down
+wait 30
+expect pinsel 26
+spin K2 20
+spin K3 40
+expect pinval2 100
+expect pinval3 200
+wait 300
+expect meterreset 0
+wait 2000
+expect trkpeak2 >10
+expect trkpeak2 <34
+key w10 up
+wait 300
+# ECHO FREEZE (page 1, white 9): LEVEL all the way up, a 1/16 loop on top of the dry
+tap OCT-
+key w8 down
+wait 30
+expect pinsel 8
+spin K1 -2
+spin K2 30
+expect pinval1 0
+expect pinval2 100
+wait 300
+expect meterreset 0
+wait 2000
+expect trkpeak2 >10
+expect trkpeak2 <34
+key w8 up
+wait 300
+expect pin 0
+# let go: the track as it was
+expect meterreset 0
+wait 2000
+expect trkpeak2 >30
+expect trkpeak2 <34
+release FX
+expect drops 0
+tap PLAY
+wait 200

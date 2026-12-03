@@ -30,7 +30,8 @@
 845	DELAY bus
 859	REVERB bus
 173	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
-63778	punch-ins (every one's loops summed)
+94258	punch-ins (every one's loops summed)
+147	punch-ins' guard (the dry's pass, the output's and the gain: a chunk of 16 frames at a time)
 495	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track
 295	the legs' faders and the sends' runner (mix_fade, fade_track, mix_sends_job; the loops apart)

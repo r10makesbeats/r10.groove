@@ -1950,6 +1950,9 @@ int app_expect(const char *what, int *got)
         *got = nav.fx_latched;
     else if (!strcmp(what, "pinpage"))       /* the punch-ins' page on the white keys (0, 1) */
         *got = nav.pin_page;
+    else if (!strncmp(what, "pinval", 6) && what[6] >= '1' && what[6] <= '4')   /* pinvalN: value N (K1-K4) of the
+                                              * punch-in the knobs edit, as the project holds it (raw - min) */
+        *got = prj.pin[nav.pin_sel < FXP_COUNT ? nav.pin_sel : 0u][what[6] - '1'];
     else if (!strcmp(what, "pinsel"))        /* the punch-in the knobs edit */
         *got = nav.pin_sel;
     else if (!strcmp(what, "sfxedit"))       /* the step-FX lane editor is open (FX layer + SEQ) */

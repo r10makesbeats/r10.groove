@@ -228,6 +228,34 @@ static void test_nav_punch(void)
     CHECK(!c[3].used && c[0].used && streq(c[0].label, "FREQ"));
     nav_turn(&N, EN_K4, 3);
     CHECK(F_prj.pin[FXP_KILLLO][3] == 0u);
+    /* the empty slot (0.3.8: LP FILTER's K3 and LOFI RADIO's K2 were DRIVE): it shows nothing and a turn does
+     * nothing, to the project's value (an older project's stays as stored) and to the sound's; the knobs beside
+     * it keep their places */
+    tapb(B_OCTDN);
+    F_prj.pin[FXP_SWEEPLP][2] = 80u, F_prj.pin[FXP_RADIO][1] = 40u;   /* (as an older project holds them) */
+    nav_key(&N, W[2], 1, 100, ms += 10);
+    CHECK(N.pin_sel == FXP_SWEEPLP && F_core.mix.pin.v[FXP_SWEEPLP][2] == 0);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "CUTOFF") && streq(c[1].label, "RESO") && !c[2].used && streq(c[2].label, "--") && streq(c[2].value, "--")
+          && streq(c[3].label, "MIX") && c[3].used);
+    nav_turn(&N, EN_K3, 9);
+    nav_turn(&N, EN_K3, -30);
+    CHECK(F_prj.pin[FXP_SWEEPLP][2] == 80u && F_core.mix.pin.v[FXP_SWEEPLP][2] == 0);
+    nav_turn(&N, EN_K4, -25);
+    CHECK(F_prj.pin[FXP_SWEEPLP][3] == 75u && F_core.mix.pin.v[FXP_SWEEPLP][3] == 75);
+    nav_key(&N, W[2], 0, 0, ms += 10);
+    nav_key(&N, W[10], 1, 100, ms += 10);
+    nav_key(&N, W[10], 0, 0, ms += 10);
+    CHECK(N.pin_sel == FXP_RADIO);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "BAND") && !c[1].used && streq(c[2].label, "NOISE") && streq(c[3].label, "MIX"));
+    nav_turn(&N, EN_K2, 40);
+    CHECK(F_prj.pin[FXP_RADIO][1] == 40u && F_core.mix.pin.v[FXP_RADIO][1] == 0);
+    core_pin_value(&F_core, FXP_RADIO, 1, 90);         /* (the core's call too: nothing) */
+    CHECK(F_prj.pin[FXP_RADIO][1] == 40u);
+    F_prj.pin[FXP_SWEEPLP][2] = F_prj.pin[FXP_RADIO][1] = 0u;
+    F_prj.pin[FXP_SWEEPLP][3] = 100u;
+    tapb(B_OCTUP);
     /* a tap of FX leaves the latch (and opens nothing) */
     N.page = PAGE_SOUND;
     hold_fx(150u);
