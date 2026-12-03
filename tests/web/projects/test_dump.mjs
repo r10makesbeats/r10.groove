@@ -42,7 +42,7 @@ proj.set(D.MAGIC, 0);
   const fr = D.dumpFrames(proj, D.CURRENT), d = D.createDump();
   fr[3][20] ^= 0x01;                                   // a flipped bit in a piece
   fr.forEach((f) => d.feed(f));
-  ok(!d.done && /CRC/.test(d.error), "a broken piece fails the CRC");
+  ok(!d.done && /checksum/.test(d.error), "a broken piece fails the CRC (the checksum)");
   const g = D.createDump(), notp = proj.slice();
   notp[0] = 0;
   D.dumpFrames(notp, 0).forEach((f) => g.feed(f));

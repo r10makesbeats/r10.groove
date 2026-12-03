@@ -5,7 +5,7 @@
 // (with a real .r10g the fake FM-1 answers DUMP with it, and the PROJECTS panel is checked with it too)
 // Checks: no page errors or console errors; each pad opens its panel; every guide section's images load; the UPDATE
 // panel lists the releases; no sideways overflow at phone width; Safari-like (no Web MIDI) shows the one line; and an
-// install against tests/fake_midi.js's stand-in FM-1 runs CON BAK WRT RST CHK to OK, the backup downloaded first.
+// install against tests/fake_midi.js's stand-in FM-1 runs FIND BACKUP WRITE RESTART CHECK to OK, the backup downloaded first.
 // Screenshots (desktop and phone) go to SHOTS_DIR. Exits non-zero on a failure.
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -195,9 +195,9 @@ try {
   // ---- no Web MIDI (Safari, iOS)
   const r = await page({ w: 1280, h: 900, init: "window.__fakeNoMidi = true;" });
   await r.go(URL0);
-  check(await r.until("document.querySelector('#view').textContent.includes('OPEN IN CHROME OR EDGE ON A COMPUTER')", 4000), "no Web MIDI: UPDATE shows the one line");
+  check(await r.until("document.querySelector('#view').textContent.includes('This browser has no Web MIDI')", 4000), "no Web MIDI: UPDATE shows the one line");
   await r.ev("document.querySelector('[data-m=projects]').click()"); await sleep(400);
-  check(await r.ev("document.querySelector('#view').textContent.includes('OPEN IN CHROME OR EDGE ON A COMPUTER')"), "no Web MIDI: PROJECTS shows the one line");
+  check(await r.ev("document.querySelector('#view').textContent.includes('This browser has no Web MIDI')"), "no Web MIDI: PROJECTS shows the one line");
   check(r.errors.length === 0, `no Web MIDI: no page errors${r.errors.length ? ": " + r.errors.join(" | ") : ""}`);
   await r.close();
 
@@ -216,6 +216,7 @@ try {
   await f.ev("document.querySelector('#go').click()");
   await sleep(2500);
   await f.shot("desk-update-writing", false);
+  check(await f.ev("[...document.querySelectorAll('.stepleds .lab')].map((e) => e.textContent).join(' ') === 'FIND BACKUP WRITE RESTART CHECK'"), "the install's steps: FIND BACKUP WRITE RESTART CHECK");
   const ok = await f.until("document.querySelector('#updMsg') && /OK ·/.test(document.querySelector('#updMsg').textContent)", 60000);
   const msg = await f.ev("document.querySelector('#updMsg')?.textContent || ''");
   check(ok, `fake install ends OK (${msg.trim()})`);

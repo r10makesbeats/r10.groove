@@ -67,11 +67,11 @@ t("groupBySeries", () => {
 });
 t("rollbackWarning", () => {
   const r = R.parseReleases(sample), by = (v) => r.find((x) => x.version === v);
-  assert.match(R.rollbackWarning(r, "0.2.24", by("0.2.20")), /CAN'T OPEN/);
+  assert.match(R.rollbackWarning(r, "0.2.24", by("0.2.20")), /can't open/);
   assert.equal(R.rollbackWarning(r, "0.2.20", by("0.2.24")), "");          // forward
   assert.equal(R.rollbackWarning(r, "0.2.24", by("0.2.24")), "");          // same
-  assert.match(R.rollbackWarning(r, "0.2.20", by("0.1.10")), /MAY NOT/);   // unknown project version
-  assert.match(R.rollbackWarning(r, "0.2.22", by("0.2.20")), /MAY NOT/);   // current not in the list
+  assert.match(R.rollbackWarning(r, "0.2.20", by("0.1.10")), /may not/);   // unknown project version
+  assert.match(R.rollbackWarning(r, "0.2.22", by("0.2.20")), /may not/);   // current not in the list
   assert.equal(R.rollbackWarning(r, null, by("0.2.20")), "");
 });
 t("notesHtml escapes and formats", () => {

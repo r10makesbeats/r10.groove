@@ -1,0 +1,328 @@
+# The web guide's quick start (web/site/guide/guide.js STEPS), done exactly as written, in order, from a fresh start
+# (an empty project: no "demo"). Each block is one step; each action is followed by checks of its result line.
+# Fix the guide's text if this scenario shows it wrong (not the firmware).
+# The site's quick-start pictures come from here: each "shot site_NAME.png" is web/site/guide/shots/NAME.png (the
+# guide names it "qs/NAME"; tools/make_pages.sh copies it to img/qs/). After a change to the firmware's screens, run
+# tools/test.sh host quickstart, look at build/tests/host/quickstart/site_*.png and copy them over:
+#   for f in build/tests/host/quickstart/site_*.png; do cp "$f" "web/site/guide/shots/${f##*/site_}"; done
+# then shrink them, losslessly (the screen has few colours: a palette PNG, a few KB each):
+#   python3 -c 'import glob; from PIL import Image; [Image.open(f).convert("RGB").quantize(256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE).save(f, optimize=True) for f in glob.glob("web/site/guide/shots/*.png")]'
+wait 600
+listen
+# ---- 1 STEPS: program a kick drum pattern
+# 1.1 the top-left of the screen says 1 KIT (a fresh start is already there)
+expect track 0
+expect engine 0
+# 1.2 SEQ is lit: the white keys set steps
+expect stepmode 1
+leds
+# 1.3 press black key 1: the kick sounds and is selected
+tapkey b0
+wait 100
+expect sound 0
+# 1.4 tap white keys 1, 5, 9 and 13: the kick on those four steps
+tapkey w0
+wait 40
+tapkey w4
+wait 40
+tapkey w8
+wait 40
+tapkey w12
+wait 60
+expect trig1 1
+expect trig5 1
+expect trig9 1
+expect trig13 1
+expect trig2 0
+leds
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_steps.png
+# ---- 2 PLAY: hear the beat, add a snare
+# 2.1 press PLAY: it loops, PLAY green, the marker moving
+tap PLAY
+wait 600
+expect playing 1
+expect step >0
+# 2.2 turn MASTER: the volume
+master 3000
+wait 50
+# 2.3 press black key 2: the snare sounds and is selected; its steps (none yet) on the keys
+tapkey b1
+wait 100
+expect sound 1
+expect trig1 0
+# 2.4 tap white keys 5 and 13: the snare on beats 2 and 4
+tapkey w4
+wait 40
+tapkey w12
+wait 60
+expect trig5 1
+expect trig13 1
+expect trig1 0
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_play.png
+# ---- 3 SOUND: a bass line, its sound shaped
+# 3.1 turn ALGORITHM one click right: 2 BASS, its SEL (sound) page
+spin ALGO 1
+wait 100
+expect track 1
+expect engine 1
+expect page 0
+# 3.2 tap white keys 1, 4, 9 and 11: bass notes there
+tapkey w0
+wait 40
+tapkey w3
+wait 40
+tapkey w8
+wait 40
+tapkey w10
+wait 60
+expect trig1 1
+expect trig4 1
+expect trig9 1
+expect trig11 1
+expect note1 >0
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_sound.png
+# 3.3 turn KNOB1-KNOB4: the values on the bottom row change
+spin K3 4
+wait 60
+expect dirty 1
+# 3.4 turn SELECT one click right: the next four settings
+spin SELECT 1
+wait 100
+# ---- 4 ENGINE: swap the bass's instrument
+# 4.1 hold SEL
+press SEL
+wait 50
+# 4.2 turn PRESETS one click right: the engine list opens, nothing changed yet
+spin PRESET 1
+wait 100
+expect browse 1
+expect engine 1
+shot site_engine.png
+# 4.3 tap any white key: ENGINE SUB; the steps stay
+release SEL
+wait 50
+tapkey w5
+wait 100
+expect browse 0
+expect engine 8
+expect trig1 1
+expect trig6 0
+said ENGINE SUB
+# ---- 5 RECORD: play a keys part in
+# 5.1 turn ALGORITHM one click right: 3 KEYS
+spin ALGO 1
+wait 100
+expect track 2
+expect engine 6
+# 5.2 press SEQ: dark, PLAY KEYS
+tap SEQ
+wait 50
+expect stepmode 0
+said PLAY KEYS
+# 5.3 press REC: recording starts at once (the beat still playing)
+tap REC
+wait 50
+expect rec 1
+expect playing 1
+said REC ON
+leds
+# 5.4 play a few white keys: they land on the steps
+tapkey w0
+wait 250
+tapkey w2
+wait 250
+tapkey w4
+wait 250
+tapkey w2
+wait 600
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_record.png
+# four notes, on the steps nearest where they were played (the 1/16 grid)
+expect trig1 1
+expect trig3 1
+expect trig6 1
+expect trig14 1
+expect trig7 0
+# 5.5 press REC again: recording off, the beat plays on with the notes
+tap REC
+wait 50
+expect rec 0
+expect playing 1
+said REC OFF
+# (the notes are on the track's steps: switching back to step entry shows them; done here only to count them)
+# ---- 6 MUTE: mute a track, set the tempo
+# 6.1 hold HOME
+press HOME
+wait 50
+leds
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_mute.png
+# 6.2 tap white key 1: track 1 (the drums) muted
+tapkey w0
+wait 200
+expect mute 1
+said MUTE
+leds
+# 6.3 tap white key 1 again: back
+tapkey w0
+wait 200
+expect mute 0
+said UNMUTE
+# 6.4 turn KNOB1: the tempo
+spin K1 -10
+wait 60
+expect bpm 110
+release HOME
+wait 50
+# ---- 7 PUNCH IN: effects over the beat
+# 7.1 hold FX for 2 seconds, then let go: LATCHED
+press FX
+wait 2200
+release FX
+wait 50
+expect latched 1
+said LATCHED
+# 7.2 hold white key 3: LP FILTER on while held
+key w2 down
+wait 300
+expect pin 4
+expect pinsel 2
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_punch.png
+# 7.3 still holding it, turn KNOB1: CUTOFF
+spin K1 -6
+wait 100
+expect playing 1
+key w2 up
+wait 100
+expect pin 0
+# 7.4 tap FX: the layer closes
+tap FX
+wait 50
+expect latched 0
+said CLOSED
+# ---- 8 PATTERN: a second pattern, the beat without the keys
+# 8.1 press PLAY to stop: on pattern A1
+tap PLAY
+wait 200
+expect playing 0
+expect pattern 0
+# 8.2 hold HOME, press black key 3: COPY PATTERN
+press HOME
+tapkey b2
+release HOME
+wait 50
+said COPY
+# 8.3 turn PRESETS one click right: A2, empty
+spin PRESET 1
+wait 100
+expect pattern 1
+expect trig1 0
+# 8.4 hold HOME, press black key 4: PASTE, A2 holds the beat
+press HOME
+tapkey b3
+release HOME
+wait 50
+said PASTE
+expect trig6 1
+# 8.5 hold HOME, press black key 7: CLEAR TRACK, the keys (track 3) gone from A2 only
+press HOME
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_pattern.png
+tapkey b6
+release HOME
+wait 50
+said CLEAR
+expect trig6 0
+expect trig14 0
+# ---- 9 SONG: A1 then A2
+# 9.1 press GLO
+tap GLO
+wait 50
+expect page 4
+# 9.2 turn SELECT right until the page says CHAIN
+spin SELECT 20
+wait 100
+expect chain_n 0
+# 9.3 turn PRESETS one click left, then KNOB2 one click right: CHAIN ADD A1
+spin PRESET -1
+wait 50
+expect pattern 0
+# (A1 kept the keys)
+expect trig6 1
+spin K2 1
+wait 50
+said CHAIN ADD A1
+# 9.4 PRESETS one click right, KNOB2 one click right: CHAIN ADD A2
+spin PRESET 1
+wait 50
+spin K2 1
+wait 50
+said CHAIN ADD A2
+expect chain_n 2
+expect chain_at0 0
+expect chain_at1 1
+# 9.5 KNOB1 one click right: CHAIN ON
+spin K1 1
+wait 50
+expect chain 1
+said CHAIN ON
+# 9.6 press PLAY: A1, then A2, then round (16 steps at 110 BPM: 2.18 s a pattern)
+tap PLAY
+wait 300
+expect playing 1
+expect pattern 0
+expect chain_pos 0
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1300
+shot site_song.png
+wait 1000
+expect pattern 1
+expect chain_pos 1
+wait 2000
+expect pattern 0
+# ---- 10 SAVE
+# 10.1 press PLAY to stop
+tap PLAY
+wait 200
+expect playing 0
+expect dirty 1
+leds
+# 10.2 press SAVE: SAVED PROJECT 01, the SAVE light out
+tap SAVE
+wait 300
+said SAVED PROJECT 01
+expect dirty 0
+expect prj_slot 0
+expect prj_used 1
+leds
+# 10.3 hold HOME, press SAVE: the project list, slot 01 NOW
+press HOME
+tap SAVE
+release HOME
+wait 50
+expect mode 1
+# (the messages last 1.3 s: the site's pictures wait them out)
+wait 1400
+shot site_save.png
+# 10.4 press HOME: the list closes, nothing saved again
+tap HOME
+wait 50
+expect mode 0
+expect prj_used 1
+# next time it starts, the project loads
+reboot
+wait 600
+expect prj_slot 0
+expect chain_n 2
+expect drops 0

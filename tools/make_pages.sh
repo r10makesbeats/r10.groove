@@ -70,7 +70,7 @@ FWSC="$(cd "$FWSC" && pwd)"
 
 # the deck
 # (no .nojekyll: Pages deploys this folder from an Actions artifact, no Jekyll runs)
-copy_tree "$SITE" "$OUT" ! -path './projects/*' ! -path './tests/*' ! -name 'package.json'
+copy_tree "$SITE" "$OUT" ! -path './projects/*' ! -path './tests/*' ! -path './guide/shots/*' ! -name 'package.json'
 
 # fm1-base's browser modules, as they are (their MPL-2.0 headers kept)
 for f in fm1ports.js fm1pkg.js fm1ota.js fm1panel.js; do cp "$ROOT/fm1-base/web/$f" "$OUT/lib/$f"; done
@@ -84,6 +84,13 @@ mkdir -p "$OUT/img/fw"
 for n in $(grep -oE '"fw/[a-z0-9_]+"' "$SITE/guide/guide.js" | tr -d '"' | sed 's#^fw/##' | sort -u); do
   [[ -f "$ROOT/tests/golden/$n.png" ]] || { echo "make_pages.sh: the guide names fw/$n, but tests/golden/$n.png is missing" >&2; exit 1; }
   cp "$ROOT/tests/golden/$n.png" "$OUT/img/fw/$n.png"
+done
+# the quick start's own captures: each "qs/NAME" the guide names is web/site/guide/shots/NAME.png (shot by
+# tests/host/quickstart.txt, which does the quick start as written; committed)
+mkdir -p "$OUT/img/qs"
+for n in $(grep -oE '"qs/[a-z0-9_]+"' "$SITE/guide/guide.js" | tr -d '"' | sed 's#^qs/##' | sort -u); do
+  [[ -f "$SITE/guide/shots/$n.png" ]] || { echo "make_pages.sh: the guide names qs/$n, but web/site/guide/shots/$n.png is missing" >&2; exit 1; }
+  cp "$SITE/guide/shots/$n.png" "$OUT/img/qs/$n.png"
 done
 
 # the firmware and its list

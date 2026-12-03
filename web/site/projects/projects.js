@@ -9,6 +9,8 @@
 //   mountProjects(panelEl, { device });     // device: the site's device.js (connect, connected, send, onSysex, onChange)
 import { pullProject, isProject, CURRENT } from "./dump.js";
 import { createZip, fileSink, blobSink } from "./zip.js";
+// an error's text as a sentence: its first letter up, a full stop at the end (messages are never all capitals)
+const sentence = (m) => { m = String(m).trim(); return m ? m[0].toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".") : ""; };
 
 const HERE = import.meta.url;
 const BANKS = "ABCD";
@@ -121,7 +123,7 @@ export function mountProjects(panelEl, { device } = {}) {
     stopPlay();
     st.cache.clear();
     st.busy = "load";
-    say("READING...");
+    say("Reading the project...");
     draw();
     try {
       const opts = { loops: 1, rate: 44100, master: false, source: "", patterns: null };
@@ -132,10 +134,10 @@ export function mountProjects(panelEl, { device } = {}) {
       st.sel = new Set(st.pats.map((p) => p.num));
       st.cue = st.pats.length ? st.pats[0].num : 0;
       st.slots[src] = { name, bpm: info.bpm };
-      say(st.pats.length ? `${st.pats.length} PAT · ${info.bpm} BPM` : "NO PATTERN WITH STEPS", !st.pats.length);
+      say(st.pats.length ? `${st.pats.length} pattern${st.pats.length === 1 ? "" : "s"} at ${info.bpm} BPM, all picked for export.` : "This project has no pattern with steps, so there is nothing to export.", !st.pats.length);
     } catch (e) {
-      st.slots[src] = { err: "bad" };
-      say(e.message.toUpperCase(), true);
+      st.slots[src] = { err: "unreadable" };
+      say(sentence(e.message), true);
     }
     st.busy = "";
     draw();
@@ -148,9 +150,9 @@ export function mountProjects(panelEl, { device } = {}) {
     vu(0);
     draw();
     try {
-      if (!device) throw new Error("no MIDI here");
-      if (!device.connected) { say("CONNECTING..."); await device.connect(); }
-      say(src === "cur" ? "PULLING CURRENT..." : `PULLING SLOT ${src}...`);
+      if (!device) throw new Error("This page has no MIDI connection to the FM-1.");
+      if (!device.connected) { say("Linking to the FM-1..."); await device.connect(); }
+      say(src === "cur" ? "Getting the current project from the FM-1..." : `Getting the project saved in slot ${src} from the FM-1...`);
       const bytes = await pullProject(device, slot, { onProgress: (got, len) => vu(got / len) });
       st.busy = "";
       await load(bytes, src, src === "cur" ? "current" : `project ${pad2(src)}`,
@@ -159,7 +161,7 @@ export function mountProjects(panelEl, { device } = {}) {
       st.busy = "";
       const m = String(e.message || e);
       if (/^empty slot/.test(m)) st.slots[src] = { err: "empty" };
-      say(m.toUpperCase(), true);
+      say(sentence(m), true);
       vu(0);
       draw();
     }
@@ -173,7 +175,7 @@ export function mountProjects(panelEl, { device } = {}) {
       const f = inp.files && inp.files[0];
       if (!f) return;
       const bytes = new Uint8Array(await f.arrayBuffer());
-      if (!isProject(bytes)) { say("NOT AN R10.GROOVE FILE", true); return; }
+      if (!isProject(bytes)) { say("That file is not an r10.groove project (.r10g).", true); return; }
       await load(bytes, "file", f.name.replace(/\.r10g$/i, ""), `the file ${f.name}`);
     };
     inp.click();
@@ -198,7 +200,7 @@ export function mountProjects(panelEl, { device } = {}) {
     if (!buf) {
       st.busy = "preview";
       draw();
-      say(`RENDER ${pn(n)}...`);
+      say(`Rendering ${pn(n)} for the preview...`);
       vu(0);
       try {
         // one loop (made up to where the tracks line up), pre-roll and all: it loops seamlessly as the export's files do
@@ -212,7 +214,7 @@ export function mountProjects(panelEl, { device } = {}) {
         vu(1);
       } catch (e) {
         st.busy = "";
-        say(e.message.toUpperCase(), true);
+        say(sentence(e.message), true);
         draw();
         return;
       }
@@ -225,7 +227,7 @@ export function mountProjects(panelEl, { device } = {}) {
     src.connect(actx.destination);
     src.start();
     st.play = { src, buf, t0: actx.currentTime, n };
-    say(`${pn(n)} · ${bankName(n)} · ${(buf.duration).toFixed(1)} S`);
+    say(`Playing ${pn(n)} (${bankName(n)} on the FM-1), ${(buf.duration).toFixed(1)} seconds a loop. Press STOP to end.`);
     const b = $("#r10p-prev");
     if (b) { b.textContent = "Stop"; b.classList.add("on"); }
     scope();
@@ -268,7 +270,7 @@ export function mountProjects(panelEl, { device } = {}) {
     stopPlay();
     const folder = `${st.name} ${today()}`, zipName = one ? `${folder} ${pn(nums[0])}.zip` : `${folder}.zip`;
     let sink, writable = null;
-    if (window.showSaveFilePicker) {   // (Chrome / Edge: straight to disk, no size limit)
+    if (window.showSaveFilePicker) {   // (browsers with the save picker: straight to disk, no size limit)
       try {
         const h = await window.showSaveFilePicker({ suggestedName: zipName, types: [{ description: "ZIP", accept: { "application/zip": [".zip"] } }] });
         writable = await h.createWritable();
@@ -291,7 +293,7 @@ export function mountProjects(panelEl, { device } = {}) {
     const key = `exp|${JSON.stringify(opts)}`;
     const zip = createZip(sink);
     try {
-      say("SETTING UP...");
+      say("Setting up the renderer...");
       const info = await pool.setup(0, key, st.bytes, opts);
       zip.add(`${folder}/${st.name}.r10g`, st.bytes);
       zip.add(`${folder}/README.txt`, info.readme);
@@ -321,7 +323,7 @@ export function mountProjects(panelEl, { device } = {}) {
       };
       const job = async (k, j) => {
         await pool.setup(k, key, st.bytes, opts);
-        say(`${pn(j.num)} · ${j.label}`);
+        say(`Rendering ${pn(j.num)}, ${j.label}...`);
         if (j.op === "master") {
           const m = await pool.call(k, { op: "master", i: j.i });
           masters--;
@@ -345,14 +347,14 @@ export function mountProjects(panelEl, { device } = {}) {
       await Promise.all(Array.from({ length: pool.n }, (_, k) => run(k)));
       if (failed && !cancelled()) throw failed;
       if (stopped) throw new Error("stopped");
-      say("WRITING ZIP...");
+      say("Writing the ZIP file...");
       await zip.finish();
       if (writable) await writable.close(); else download(sink.blob(), zipName);
       vu(1);
-      say(`DONE · ${info.pats.length} PAT · ${files} FILES${clipped ? ` · ${clipped} CLIPPED` : ""}`, !!clipped);
+      say(`Done. The ZIP holds ${files} files for ${info.pats.length} pattern${info.pats.length === 1 ? "" : "s"}.${clipped ? ` ${clipped} samples went past full scale and clip.` : ""}`, !!clipped);
     } catch (e) {
       try { if (sink.abort) await sink.abort(); } catch { /* (gone) */ }
-      say(cancelled() ? "STOPPED" : String(e.message || e).toUpperCase(), true);
+      say(cancelled() ? "Export stopped. The ZIP was not finished." : sentence(e.message || e), true);
       pool.stop();                     // (a failed pass may leave a worker mid-job)
       vu(0);
     }
@@ -365,7 +367,7 @@ export function mountProjects(panelEl, { device } = {}) {
   function slotPad(id, lab) {
     const s = st.slots[id], on = st.src === id, live = device && device.connected;
     const dis = st.busy || (id !== "file" && !device);
-    const sn = id === "file" ? (on && st.name ? st.name : "open") : s ? (s.err ? s.err : s.name) : live ? "pull" : "--";
+    const sn = id === "file" ? (on && st.name ? st.name : "open") : s ? (s.err ? s.err : s.name) : live ? "load" : "not linked";
     const sb = s && s.bpm ? `${s.bpm} BPM` : id === "file" ? ".r10g" : "";
     return `<button type="button" class="pad slot ${on ? "on" : ""}" data-src="${id}" ${dis ? "disabled" : ""}>
       <span>${lab}</span><span class="sn">${esc(sn)}</span><span class="sb">${esc(sb)}</span></button>`;
@@ -377,9 +379,9 @@ export function mountProjects(panelEl, { device } = {}) {
     const banks = loaded ? [0, 1, 2, 3].filter((b) => st.pats.some((p) => (p.num - 1) >> 4 === b)) : [];
     root.innerHTML = `
     <div class="plate stack">
-      <div class="slots">${slotPad("cur", "Cur")}${[1, 2, 3, 4].map((k) => slotPad(k, String(k))).join("")}${slotPad("file", "File")}</div>
+      <div class="slots">${slotPad("cur", "Current")}${[1, 2, 3, 4].map((k) => slotPad(k, `Slot ${k}`)).join("")}${slotPad("file", "File")}</div>
       <div class="row">
-        <div class="lcd r10p-lcd"><span class="r10p-msg ${st.hot ? "hot" : ""}">${esc(st.msg || (device && device.connected ? "PICK A SOURCE" : "CONNECT OR OPEN A FILE"))}</span></div>
+        <div class="lcd r10p-lcd"><span class="r10p-msg ${st.hot ? "hot" : ""}">${esc(st.msg || (device && device.connected ? "Pick the current project, one of the four saved slots, or a .r10g file." : "Link the FM-1 to get a project from it, or open a .r10g file."))}</span></div>
         <button type="button" class="pad" id="r10p-save" ${st.bytes && !busy ? "" : "disabled"}>Save .r10g</button>
       </div>
       <div class="vu r10p-vu">${"<i></i>".repeat(VU)}</div>
@@ -390,18 +392,18 @@ export function mountProjects(panelEl, { device } = {}) {
         <button type="button" class="pad sm" id="r10p-none" ${busy ? "disabled" : ""}>None</button></span></div>
       ${banks.map((b) => `<div class="bank"><span class="bk">${BANKS[b]}</span><div class="steps16">${Array.from({ length: 16 }, (_, i) => {
         const n = b * 16 + i + 1, p = has.get(n), on = p && st.sel.has(n);
-        return `<div class="stp"><span class="led ${on ? "on" : p ? "cool" : ""}"></span><button type="button" class="pad ${on ? "on" : ""} ${st.cue === n ? "cue" : ""}" data-pat="${n}" ${p && !busy ? "" : "disabled"} title="${p ? `${pn(n)} · ${p.steps / 16} bars` : "empty"}">${i + 1}</button></div>`;
+        return `<div class="stp"><span class="led ${on ? "on" : p ? "cool" : ""}"></span><button type="button" class="pad ${on ? "on" : ""} ${st.cue === n ? "cue" : ""}" data-pat="${n}" ${p && !busy ? "" : "disabled"} title="${p ? `${pn(n)} (${bankName(n)} on the FM-1), ${p.steps / 16} bars` : "This pattern has no steps."}">${i + 1}</button></div>`;
       }).join("")}</div></div>`).join("")}
       <div class="ctrls">
         <div class="ctl"><span class="lab">Loops</span><div class="lcdstep"><button type="button" class="pad" id="r10p-ldn" aria-label="Fewer loops" ${busy ? "disabled" : ""}>-</button><div class="lcd">${pad2(st.loops)}</div><button type="button" class="pad" id="r10p-lup" aria-label="More loops" ${busy ? "disabled" : ""}>+</button></div></div>
-        <div class="ctl"><span class="lab">Rate</span><div class="tog" id="r10p-rate">${[[44100, "44.1"], [48000, "48"]].map(([v, l]) => `<button type="button" class="pad ${st.rate === v ? "on" : ""}" data-v="${v}" ${busy ? "disabled" : ""}>${l}</button>`).join("")}</div></div>
-        <div class="ctl"><span class="lab">Master fx</span><div class="tog" id="r10p-mst" title="Stems through the master chain">${[[false, "Off"], [true, "On"]].map(([v, l]) => `<button type="button" class="pad ${st.master === v ? "on" : ""}" data-v="${v ? 1 : 0}" ${busy ? "disabled" : ""}>${l}</button>`).join("")}</div></div>
+        <div class="ctl"><span class="lab">Sample rate</span><div class="tog" id="r10p-rate">${[[44100, "44.1 kHz"], [48000, "48 kHz"]].map(([v, l]) => `<button type="button" class="pad ${st.rate === v ? "on" : ""}" data-v="${v}" ${busy ? "disabled" : ""}>${l}</button>`).join("")}</div></div>
+        <div class="ctl"><span class="lab">Master FX on stems</span><div class="tog" id="r10p-mst" title="Off: the stems skip the master effects, so together they add up to the mix before them. On: each stem goes through the master effects on its own. master.wav always has them.">${[[false, "Off"], [true, "On"]].map(([v, l]) => `<button type="button" class="pad ${st.master === v ? "on" : ""}" data-v="${v ? 1 : 0}" ${busy ? "disabled" : ""}>${l}</button>`).join("")}</div></div>
       </div>
       <div class="lcd scope"><canvas id="r10p-scope"></canvas></div>
       <div class="row">
         <button type="button" class="pad ${st.play ? "on" : ""}" id="r10p-prev" ${st.cue && (!busy || st.play) ? "" : "disabled"}>${st.play ? "Stop" : "Preview"}</button>
-        <button type="button" class="pad" id="r10p-one" ${st.cue && !busy ? "" : "disabled"}>Get ${st.cue ? pn(st.cue) : "P--"}</button>
-        <div class="lcd summary"><span>${sel.length}<span class="dim"> PAT</span></span><span>${Math.floor(secs / 60)}:${pad2(Math.round(secs % 60))}<span class="dim"> EACH</span></span></div>
+        <button type="button" class="pad" id="r10p-one" ${st.cue && !busy ? "" : "disabled"}>Export ${st.cue ? pn(st.cue) : "P--"}</button>
+        <div class="lcd summary"><span>${sel.length}<span class="dim"> PATTERNS</span></span><span>${Math.floor(secs / 60)}:${pad2(Math.round(secs % 60))}<span class="dim"> TOTAL</span></span></div>
         ${st.busy === "export" ? `<button type="button" class="pad warn big" id="r10p-stop">Stop</button>`
           : `<button type="button" class="pad on big" id="r10p-exp" ${sel.length && !busy ? "" : "disabled"}>Export</button>`}
       </div>

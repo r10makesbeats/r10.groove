@@ -32,7 +32,7 @@ showMotion();
 // ---------------------------------------------------------------- hints: hover or focus shows a pad's line, a tap too
 const tip = $("#tip");
 let tipT = 0;
-function hint(t) { clearTimeout(tipT); tip.textContent = t ? t.toUpperCase() : " "; }
+function hint(t) { clearTimeout(tipT); tip.textContent = t || " "; }
 function unhint() { clearTimeout(tipT); tipT = setTimeout(() => hint(""), 1800); }
 for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => { const t = e.target.closest?.("[data-tip]"); if (t) hint(t.dataset.tip); });
 for (const ev of ["pointerout", "focusout"]) document.addEventListener(ev, (e) => { if (e.target.closest?.("[data-tip]")) unhint(); });
@@ -46,13 +46,13 @@ document.addEventListener("pointerdown", (e) => {
 // ---------------------------------------------------------------- the device LCD
 function showDevice(state) {
   const led = $("#devLed"), txt = $("#devTxt");
-  let cls = "", t = "NO FM-1 · PLUG IN USB, PRESS LINK";
-  if (support === "none") { cls = "hot"; t = "OPEN IN CHROME OR EDGE ON A COMPUTER"; }
-  else if (device.connected) { cls = "on"; t = `FM-1 · ${device.name || "CONNECTED"}`; }
-  else if (state === "busy") t = "LOOKING FOR THE FM-1...";
-  else if (state === "denied") { cls = "hot"; t = "MIDI NOT ALLOWED · SITE SETTINGS"; }
-  else if (state === "notfound") t = "NO FM-1 ANSWERED · CABLE, POWER";
-  else if (state === "nomidi") { cls = "hot"; t = "OPEN IN CHROME OR EDGE ON A COMPUTER"; }
+  let cls = "", t = "No FM-1 linked. Plug it in by USB and press LINK.";
+  if (support === "none") { cls = "hot"; t = "This browser has no Web MIDI, so it can't reach the FM-1. Open this page on a computer, in a browser that supports Web MIDI."; }
+  else if (device.connected) { cls = "on"; t = `The FM-1 is linked${device.name ? ` and runs ${device.name}` : ""}.`; }
+  else if (state === "busy") t = "Looking for the FM-1...";
+  else if (state === "denied") { cls = "hot"; t = "The browser did not allow MIDI for this page. Allow MIDI for this site in the site settings, then press LINK."; }
+  else if (state === "notfound") t = "No FM-1 answered. Switch it on, plug it in with a USB data cable (no hub), then press LINK.";
+  else if (state === "nomidi") { cls = "hot"; t = "This browser has no Web MIDI, so it can't reach the FM-1. Open this page on a computer, in a browser that supports Web MIDI."; }
   led.className = "led" + (cls ? " " + cls : "");
   txt.textContent = t;
   $("#linkLed").classList.toggle("on", device.connected);
@@ -84,23 +84,23 @@ async function open(m, sub = "", focus = false) {
   panel = null; guide = null; mode = m;
   view.className = "view mode-" + m;
   document.body.dataset.mode = m;                          // (the guide widens the deck: site.css)
-  view.setAttribute("aria-label", m.toUpperCase());
+  view.setAttribute("aria-label", m);
   view.innerHTML = "";
   view.classList.remove("inserting"); void view.offsetWidth; view.classList.add("inserting");
   if (m === "update") panel = mountUpdate(view);
   else if (m === "projects") {
-    if (support === "none") { view.innerHTML = line("OPEN IN CHROME OR EDGE ON A COMPUTER"); }
+    if (support === "none") { view.innerHTML = line("This browser has no Web MIDI, so it can't reach the FM-1. Open this page on a computer, in a browser that supports Web MIDI."); }
     else {
       const host = document.createElement("div");
       view.append(host);
-      if (support === "firefox") host.insertAdjacentHTML("beforebegin", `<div class="plate note"><div class="lcd one">FIREFOX ASKS TO ADD A SITE-PERMISSION ADD-ON: ALLOW IT</div></div>`);
+      if (support === "firefox") host.insertAdjacentHTML("beforebegin", `<div class="plate note"><div class="lcd one">This browser asks you to add a site-permission add-on before it allows MIDI. Allow it when it asks.</div></div>`);
       try {
         const mod = await import("./projects/projects.js");
         if (mode !== "projects") return;
         panel = mod.mountProjects(host, { device }) || null;
       } catch (e) {
         console.warn("projects panel:", e);
-        if (mode === "projects") host.innerHTML = `<div class="plate"><div class="lcd one"><span class="dim">PROJECTS · COMING SOON</span></div></div>`;
+        if (mode === "projects") host.innerHTML = `<div class="plate"><div class="lcd one"><span class="dim">The PROJECTS panel didn't load. Reload the page to try again.</span></div></div>`;
       }
     }
   } else {
@@ -114,7 +114,7 @@ async function open(m, sub = "", focus = false) {
       host.addEventListener("guide:section", (e) => setHash(`guide/${e.detail.section}`));
     } catch (e) {
       console.error(e);
-      host.innerHTML = line("GUIDE DIDN'T LOAD · RELOAD");
+      host.innerHTML = line("The guide didn't load. Reload the page to try again.");
     }
   }
   if (focus) view.focus({ preventScroll: true });

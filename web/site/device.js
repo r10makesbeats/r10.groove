@@ -34,9 +34,9 @@ function attach(p) {
 
 async function midi() {
   if (access) return access;
-  if (typeof navigator === "undefined" || !navigator.requestMIDIAccess) throw fail("nomidi", "No Web MIDI in this browser");
+  if (typeof navigator === "undefined" || !navigator.requestMIDIAccess) throw fail("nomidi", "This browser has no Web MIDI, so it can't reach the FM-1.");
   try { access = await navigator.requestMIDIAccess({ sysex: true }); }
-  catch (_) { throw fail("denied", "MIDI with SysEx was not allowed"); }
+  catch (_) { throw fail("denied", "The browser did not allow MIDI for this page. Allow it in the site settings."); }
   access.addEventListener("statechange", () => {
     if (port && (port.input.state === "disconnected" || port.output.state === "disconnected")) detach();
     else emit();
@@ -65,7 +65,7 @@ export const device = {
       detach();
       const found = (await askAll(a)).filter((f) => !IS_BLUETOOTH(f.name));
       const best = found.find((f) => /^r10\.groove\b/i.test(f.firmware)) || found[0];
-      if (!best) throw fail("notfound", "No FM-1 answered");
+      if (!best) throw fail("notfound", "No FM-1 answered. Check that it is switched on and plugged in by USB.");
       attach(best);
       return { name: best.firmware, version: versionOf(best.firmware) };
     })().finally(() => { busy = null; });
@@ -84,7 +84,7 @@ export const device = {
   forget() { detach(); },
 
   send(bytes) {
-    if (!this.connected) throw fail("notconnected", "The FM-1 is not connected");
+    if (!this.connected) throw fail("notconnected", "The FM-1 is not linked. Press LINK.");
     port.output.send(bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
   },
   onSysex(cb) { sysexCbs.add(cb); return () => sysexCbs.delete(cb); },

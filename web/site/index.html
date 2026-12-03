@@ -9,7 +9,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>r10.groove</title>
-<meta name="description" content="r10.groove: a free, open-source hip-hop groovebox firmware for the FM-1. Update it, export stems and read the guide in the browser.">
+<meta name="description" content="r10.groove is a free, open-source hip-hop groovebox firmware for the FM-1. Install or update it, turn projects into audio files and learn to play it, all in the browser.">
 <meta name="theme-color" content="#080808">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
@@ -22,32 +22,32 @@
 <div class="app">
   <header class="head">
     <h1 class="logo"><span class="chrome big-chrome">r10.groove</span></h1>
-    <p class="tag lcd">FM-1 GROOVEBOX <span class="dim">· FREE · OPEN SOURCE</span></p>
+    <p class="tag lcd">A free, open-source hip-hop groovebox firmware for the FM-1. <span class="dim">Install it, export your projects as audio and learn to play it.</span></p>
   </header>
 
   <main class="deck" id="deck">
     <div class="plate deckhead">
       <div class="lcd devlcd" id="devLcd">
-        <span class="l1" role="status" aria-live="polite"><span class="led" id="devLed"></span><span id="devTxt">NO FM-1</span></span>
+        <span class="l1" role="status" aria-live="polite"><span class="led" id="devLed"></span><span id="devTxt">No FM-1 linked.</span></span>
         <span class="l2 dim" id="tip" aria-live="off">&nbsp;</span>
       </div>
-      <div class="ledpad"><span class="led" id="linkLed"></span><button type="button" class="pad" id="link" data-tip="Find the FM-1 on USB.">Link</button></div>
+      <div class="ledpad"><span class="led" id="linkLed"></span><button type="button" class="pad" id="link" data-tip="Find the FM-1 on USB and link to it.">Link</button></div>
     </div>
     <nav class="plate modes" aria-label="Deck">
-      <div class="ledpad"><span class="led" data-led="update"></span><button type="button" class="pad" data-m="update" aria-controls="view" data-tip="New firmware, or an older one.">Update</button></div>
-      <div class="ledpad"><span class="led" data-led="projects"></span><button type="button" class="pad" data-m="projects" aria-controls="view" data-tip="Turn a project into stems.">Projects</button></div>
-      <div class="ledpad"><span class="led" data-led="guide"></span><button type="button" class="pad" data-m="guide" aria-controls="view" data-tip="How to play it.">Guide</button></div>
+      <div class="ledpad"><span class="led" data-led="update"></span><button type="button" class="pad" data-m="update" aria-controls="view" data-tip="Install the newest firmware, or an older one.">Update</button></div>
+      <div class="ledpad"><span class="led" data-led="projects"></span><button type="button" class="pad" data-m="projects" aria-controls="view" data-tip="Turn a project into WAV files, one per track.">Projects</button></div>
+      <div class="ledpad"><span class="led" data-led="guide"></span><button type="button" class="pad" data-m="guide" aria-controls="view" data-tip="Learn to play r10.groove.">Guide</button></div>
     </nav>
     <section id="view" class="view" tabindex="-1" aria-live="off"></section>
   </main>
 
   <footer class="foot">
-    <div class="ledpad"><span class="led on"></span><a class="pad" href="https://github.com/r10makesbeats/r10.groove" target="_blank" rel="noopener" data-tip="The source code (opens a new tab).">Source</a></div>
+    <div class="ledpad"><span class="led on"></span><a class="pad" href="https://github.com/r10makesbeats/r10.groove" target="_blank" rel="noopener" data-tip="Read the source code (opens in a new tab).">Source</a></div>
     <p class="plate fine">r10makesbeats · GPL-3.0 · built on fm1-base + felucca-bsp</p>
-    <div class="ledpad"><span class="led" id="motLed"></span><button type="button" class="pad" id="mot" aria-pressed="true" data-tip="Background animation on or off.">Motion</button></div>
+    <div class="ledpad"><span class="led" id="motLed"></span><button type="button" class="pad" id="mot" aria-pressed="true" data-tip="Turn the background animation on or off.">Motion</button></div>
   </footer>
 </div>
-<noscript><p class="plate fine" style="max-width:40em;margin:0 auto">This page needs JavaScript.</p></noscript>
+<noscript><p class="plate fine" style="max-width:40em;margin:0 auto">This page needs JavaScript. Turn it on in your browser to use it.</p></noscript>
 <script type="module" src="main.js"></script>
 </body>
 </html>

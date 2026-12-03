@@ -40,7 +40,7 @@ export function describeFirmware({ hello = "", id = "" } = {}) {
   if (v) return { kind: "groove", version: v, label: `r10.groove ${v}` };
   if (/^FM-1_47/.test(id)) return { kind: "dev", version: null, label: "r10.groove DEV" };
   if (/^ota-/i.test(id)) return { kind: "loader", version: null, label: "UPDATE MODE" };
-  if (/^FM-1_0\d\d$/.test(id)) return { kind: "stock", version: null, label: "STOCK FW" };
+  if (/^FM-1_0\d\d$/.test(id)) return { kind: "stock", version: null, label: "STOCK FIRMWARE" };
   if (hello) return { kind: "other", version: null, label: hello.split(/\s+/)[0].slice(0, 16) };
   return { kind: "other", version: null, label: id ? id.slice(0, 16) : "FM-1" };
 }
@@ -81,9 +81,9 @@ export function rollbackWarning(rels, from, to) {
   if (!from || !to || cmpVersion(to.version, from) >= 0) return "";
   const cur = rels.find((r) => r.version === from);
   if (cur && cur.project != null && to.project != null) {
-    return to.project < cur.project ? `${to.version} CAN'T OPEN PROJECTS SAVED BY ${from}. BACKUP FIRST.` : "";
+    return to.project < cur.project ? `r10.groove ${to.version} can't open projects saved by ${from}. Keep a backup of your projects before you roll back.` : "";
   }
-  return `OLDER FIRMWARE MAY NOT OPEN NEWER PROJECTS. BACKUP FIRST.`;
+  return `Older firmware may not open projects saved by newer firmware. Keep a backup of your projects before you roll back.`;
 }
 
 // release notes markdown -> safe HTML: paragraphs, "- " / "* " lists, **bold**, `code`, [text](https://...)
@@ -112,13 +112,13 @@ export function notesHtml(md) {
   return out.join("");
 }
 
-// the browser: "ok", "firefox" (works after a site-permission add-on), "none" (no Web MIDI: Safari, any iOS browser)
+// the browser: "ok", "firefox" (works after a site-permission add-on), "none" (no Web MIDI at all)
 export function midiSupport(nav, ua = (nav && nav.userAgent) || "") {
   if (!nav || typeof nav.requestMIDIAccess !== "function") return "none";
   return /Firefox\//.test(ua) ? "firefox" : "ok";
 }
 
-// the install's progress: shares of the bar per step (CON, BAK, WRT, RST, CHK)
-export const STEPS = ["CON", "BAK", "WRT", "RST", "CHK"];
+// the install's progress: shares of the bar per step (FIND, BACKUP, WRITE, RESTART, CHECK)
+export const STEPS = ["FIND", "BACKUP", "WRITE", "RESTART", "CHECK"];
 export const SPAN = [[0, 4], [4, 18], [18, 90], [90, 97], [97, 100]];
 export const pctOf = (step, f) => { const [a, b] = SPAN[step]; return a + (b - a) * Math.max(0, Math.min(1, f)); };

@@ -62,7 +62,7 @@
 
 /* ---- START: one step a row */
 .guide .g-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
-.guide .g-title { font-size: 18px; margin-right: auto; }
+.guide .g-title { font-size: 18px; margin-right: auto; text-transform: none; }   /* (the name is r10.groove, never capitals) */
 .guide .g-title span { color: var(--text); }
 .guide .g-fw { font-size: 26px; white-space: nowrap; }
 .guide .g-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; }
@@ -75,6 +75,9 @@
 .guide .g-acts { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
 .guide .g-acts li { display: flex; gap: 18px; align-items: center; min-width: 0; }
 .guide .g-acts li > span:last-child { min-width: 0; }
+.guide .g-step .g-acts li { align-items: flex-start; }
+.guide .g-do, .guide .g-res { display: block; }
+.guide .g-res { color: var(--muted); font-size: 23px; line-height: 1.25; margin-top: 6px; }
 
 /* ---- CONTROLS */
 .guide .g-layhead { display: grid; gap: 10px; }

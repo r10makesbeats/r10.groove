@@ -80,11 +80,11 @@ export function createDump() {
       st.len = get35(b, 2); st.crc = get35(b, 7); st.bytes = new Uint8Array(st.len); st.got = 0;
     } else if (sub === DATA && st.bytes && b.length >= 6) {
       const off = get35(b, 1), d = unpack7(b.subarray(6));
-      if (!d || off + d.length > st.len) { st.error = "a bad piece"; return true; }
+      if (!d || off + d.length > st.len) { st.error = "part of the project arrived damaged; try again"; return true; }
       st.bytes.set(d, off);
       st.got = Math.max(st.got, off + d.length);
     } else if (sub === FIN && st.bytes && b.length >= 6) {
-      if (get35(b, 1) !== st.crc || crc32(st.bytes) !== st.crc) st.error = "the CRC does not hold";
+      if (get35(b, 1) !== st.crc || crc32(st.bytes) !== st.crc) st.error = "the project arrived damaged (its checksum does not match); try again";
       else if (!isProject(st.bytes)) st.error = "not an r10.groove project";
       else st.done = true;
     } else return false;
@@ -122,7 +122,7 @@ export async function pullProject(device, src, { onProgress = () => {}, tries = 
     });
     if (r && r.done) return r.bytes;
     if (r && r.error.startsWith("dump:")) throw new Error(r.error.replace(/^dump: /, ""));
-    last = r ? r.error : "no answer";
+    last = r ? r.error : "the FM-1 did not answer; check the USB cable and try again";
   }
   throw new Error(last);
 }
