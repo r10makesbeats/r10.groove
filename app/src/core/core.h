@@ -335,6 +335,8 @@ int core_commit(core_t *c);           /* the playing pattern into the bank (and 
 void core_play(core_t *c);            /* toggle; from stopped with REC armed (core_set_rec): the count-in first */
 void core_set_rec(core_t *c, int on); /* REC armed: the count-in and CK_REC's click follow it */
 uint32_t core_count_beat(const core_t *c);   /* a count-in runs: the beats left (1 the last), else 0 */
+/* the count-in's beats in all (COUNT-IN bars of the selected pattern's signature); *bar (NULL: not wanted): a bar's */
+uint32_t core_count_beats(const core_t *c, uint32_t *bar);
 void core_set_bpm(core_t *c, int32_t bpm);
 void core_toggle_mute(core_t *c, uint32_t track);   /* at once (no MUTE TIMING: the app's and the tests') */
 void core_toggle_solo(core_t *c, uint32_t track);
@@ -397,6 +399,10 @@ void core_clear_track(core_t *c, uint32_t track);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane; lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
 void core_set_reset(core_t *c, uint32_t track, uint32_t reset);   /* RESET: 0 OFF, 1..64 */
+void core_set_speed(core_t *c, uint32_t track, uint32_t speed);   /* SPEED: SPD_* (seq/pattern.h) */
+/* the pattern's time signature (BEATS 1..16, UNIT SIG_*): the tracks' LENs and RESETs of whole bars keep their bar
+ * count (pattern_set_sig). The caller marks the undo first */
+void core_set_sig(core_t *c, uint32_t beats, uint32_t unit);
 /* the project's grid + strength on the track's trigs (every lane of a KIT), with their data and p-locks; steps: only
  * those (nsteps 0: all). The trigs moved, -1 the grid is OFF (nothing done) */
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps);

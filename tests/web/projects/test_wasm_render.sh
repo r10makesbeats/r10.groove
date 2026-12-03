@@ -29,6 +29,8 @@ check() {    # FILE ARGS...: render both ways, compare
 }
 check "$OUT/starter.r10g"
 check "$OUT/starter.r10g" --master on --rate 48000 --loops 1
+"$R" --starter-time "$OUT/time.r10g"      # (0.3.8: the starter in 7/8, its bass at 2x)
+check "$OUT/time.r10g" --loops 2
 for f in "$@"; do check "$f"; done
 NODE_NO_WARNINGS=1 node tests/web/projects/test_dump.mjs || fail=1
 exit $fail

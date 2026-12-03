@@ -22,6 +22,15 @@ app/build/host/r10.groove_host tests/host/backup.txt build/tests/host/backup > "
 PY=python3 tools/export_project.sh --syx build/tests/host/backup/dump.syx --out "$OUT" --premaster --jobs 8 \
     > "$OUT/export.log" 2>&1 || { echo "  FAIL export: export_project.sh (see $OUT/export.log)"; exit 1; }
 "$PY" tests/export/check_export.py "$OUT" || fail=1
+# 0.3.8: the starter in 7/8 with its bass at 2x: the loop rule's bars, the MIDI file's time signature and the notes'
+# times with the speed applied
+mkdir -p "$OUT/time"
+if app/build/host/r10.groove_render --starter-time "$OUT/time/time.r10g" > "$OUT/time/render.log" 2>&1 \
+        && app/build/host/r10.groove_render "$OUT/time/time.r10g" "$OUT/time/out" --jobs 8 >> "$OUT/time/render.log" 2>&1; then
+    "$PY" tests/export/check_export.py --time-check "$OUT/time/out" "$OUT" || fail=1
+else
+    echo "  FAIL export 7/8 (see $OUT/time/render.log)"; fail=1
+fi
 # the restore, through the host simulator: frames made by export_project.py's own code
 "$PY" tests/export/check_export.py --restore-script "$OUT/current.r10g" "$OUT/restore.txt" || fail=1
 mkdir -p "$OUT/restore"

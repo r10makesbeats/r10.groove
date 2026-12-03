@@ -241,6 +241,7 @@ typedef struct {
     uint32_t idx, active;             /* active: a bit per track with a trig */
     uint32_t loop, cycle, steps, pre; /* steps: the longest active track; cycle: where all line up (0: over 16 bars);
                                        * steps: the capture; pre: the pre-roll */
+    uint32_t bar, beats, unit;        /* the pattern's bar in steps and its time signature (unit: 4, 8, 16) */
 } pat_t;
 
 static uint32_t gcd(uint32_t a, uint32_t b)
@@ -253,23 +254,32 @@ static uint32_t gcd(uint32_t a, uint32_t b)
 }
 
 /* the loop-length rule (docs/DESIGN.md § Export): every active track's length, or its RESET when on (0.3.2: where it
- * repeats), and the step-FX lane's, the pattern's master length, when it has entries */
+ * repeats), and the step-FX lane's, the pattern's master length, when it has entries. Since 0.3.8 in ticks of 1/24
+ * 16th: a track's loop is its length in time (its SPEED: LEN x 24 / speed), the cycle the first point where every
+ * loop and the 16th grid line up (the render is whole 16ths), the longest track made up to a whole 16th, and a bar
+ * the pattern's own (its time signature). Every track 1x in 4/4: the steps it always gave */
 static void pattern_lengths(const pattern_t *p, uint32_t active, uint32_t loops, pat_t *o)
 {
-    uint32_t t, lcm = 1, lmax = 1, total;
+    uint32_t t, lcm = PTICKS, lmax = 1, total;
     for (t = 0; t < GROOVE_TRACKS; t++)
         if (active >> t & 1u) {
-            uint32_t n = p->trk[t].reset ? p->trk[t].reset : p->trk[t].len ? p->trk[t].len : 16u;
-            lmax = n > lmax ? n : lmax;
-            lcm = lcm > 4096u ? lcm : lcm / gcd(lcm, n) * n;
+            uint32_t n = p->trk[t].reset ? p->trk[t].reset * PTICKS
+                                         : (p->trk[t].len ? p->trk[t].len : 16u) * ptrack_ticks(&p->trk[t]);
+            uint32_t st = (n + PTICKS - 1u) / PTICKS;
+            lmax = st > lmax ? st : lmax;
+            lcm = lcm > 4096u * PTICKS ? lcm : lcm / gcd(lcm, n) * n;
         }
     if (pattern_sfx_count(p)) {
-        uint32_t n = pattern_master_len(p);
-        lmax = n > lmax ? n : lmax;
-        lcm = lcm > 4096u ? lcm : lcm / gcd(lcm, n) * n;
+        uint32_t st = pattern_master_len(p), n = st * PTICKS;   /* (the lane goes round with the pattern) */
+        lmax = st > lmax ? st : lmax;
+        lcm = lcm > 4096u * PTICKS ? lcm : lcm / gcd(lcm, n) * n;
     }
+    lcm /= PTICKS;                    /* (whole 16ths: the grid is in the cycle) */
+    o->bar = pattern_bar(p);
+    o->beats = pattern_beats(p);
+    o->unit = 16u / pattern_beat(p);
     o->loop = lmax;
-    o->cycle = lcm <= 16u * 16u ? lcm : 0u;
+    o->cycle = lcm <= 16u * o->bar ? lcm : 0u;
     total = lmax * loops;
     if (o->cycle)
         total = (total + o->cycle - 1u) / o->cycle * o->cycle;
@@ -437,8 +447,14 @@ static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t acti
     bstr(&trk[0], 3, "r10.groove");
     bput(&trk[0], 0), bput(&trk[0], 0xFF), bput(&trk[0], 0x51), bput(&trk[0], 3);
     bput(&trk[0], usq >> 16 & 255u), bput(&trk[0], usq >> 8 & 255u), bput(&trk[0], usq & 255u);
-    bput(&trk[0], 0), bput(&trk[0], 0xFF), bput(&trk[0], 0x58), bput(&trk[0], 4);
-    bput(&trk[0], 4), bput(&trk[0], 2), bput(&trk[0], 24), bput(&trk[0], 8);
+    {   /* the pattern's time signature: BEATS, the UNIT as a power of two, MIDI clocks a click (a beat of the
+         * UNIT), 8 32nds a quarter. 4/4: 4, 2, 24, 8 */
+        const pattern_t *pp = core_pat(&core);
+        uint32_t beat = pattern_beat(pp);
+        bput(&trk[0], 0), bput(&trk[0], 0xFF), bput(&trk[0], 0x58), bput(&trk[0], 4);
+        bput(&trk[0], pattern_beats(pp)), bput(&trk[0], beat == 4u ? 2u : beat == 2u ? 3u : 4u);
+        bput(&trk[0], 6u * beat), bput(&trk[0], 8);
+    }
     for (t = 0; t < GROOVE_TRACKS; t++) {
         mev_t *m = 0;
         size_t nm = 0, cm = 0, k;
@@ -450,7 +466,12 @@ static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t acti
             const evrec_t *a = &evs[i];
             size_t j, off;
             uint32_t note, vel, ton, toff;
-            if (a->e.type != EV_NOTE_ON || GROOVE_TRK(a->e.track) != t || a->frame < cap0 || a->frame >= cap0 + capn)
+            /* (the capture's edges are whole frames, the loop's are not always: 14 steps at 120 BPM end 0.88 of a
+             * frame on, and the note on that step is the frame before the rounded edge. A note a frame before the
+             * capture is its first tick's, one on its last frame the next pass's: since 0.3.8, when a bar of 7/8
+             * made it common; a loop of whole bars of 4/4 has no note there) */
+            if (a->e.type != EV_NOTE_ON || GROOVE_TRK(a->e.track) != t || a->frame + 1u < cap0
+                || a->frame + 1u >= cap0 + capn)
                 continue;
             off = cap0 + capn;        /* its note-off: the first off of the same lane and note after it */
             for (j = i + 1u; j < nevs; j++)
@@ -471,8 +492,8 @@ static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t acti
             }
             vel = a->e.pid ? a->e.vel + 20u : a->e.vel;
             vel = vel > 127u ? 127u : vel < 1u ? 1u : vel;
-            ton = (uint32_t)lrint((double)(a->frame - cap0) * tpf);
-            toff = (uint32_t)lrint((double)(off - cap0) * tpf);
+            ton = (uint32_t)lrint((double)(a->frame > cap0 ? a->frame - cap0 : 0u) * tpf);
+            toff = (uint32_t)lrint((double)(off > cap0 ? off - cap0 : 0u) * tpf);
             if (toff <= ton)
                 toff = ton + 1u;
             if (nm + 2u > cm) {
@@ -696,11 +717,13 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
     fprintf(rd, "\nPatterns (each file: the loop played %u times, made up to where every track lines up again; one "
                 "loop of pre-roll before it, so the tails are in and it loops seamlessly):\n", o->loops);
     for (i = 0; i < np; i++) {
-        double bars = pt[i].steps / 16.0;
+        double bars = (double)pt[i].steps / (double)pt[i].bar;
         char pn[4];
         project_pattern_name(pt[i].idx, pn);
         fprintf(rd, "  P%02u (%s)  %g bars (%u steps), longest track %u steps", pt[i].idx + 1u, pn, bars, pt[i].steps,
                 pt[i].loop);
+        if (pt[i].bar != 16u || pt[i].unit != 4u)   /* (not 4/4: say so) */
+            fprintf(rd, ", %u/%u", pt[i].beats, pt[i].unit);
         if (pt[i].cycle && pt[i].cycle != pt[i].loop)
             fprintf(rd, ", tracks line up every %u steps", pt[i].cycle);
         else if (!pt[i].cycle)
@@ -752,7 +775,7 @@ static void usage(void)
     fputs("usage: r10.groove_render PROJECT.r10g OUTDIR [--loops N] [--master on|off] [--rate 44100|48000]\n"
           "                         [--seed N] [--jobs N] [--patterns 1,3] [--premaster] [--no-stems]\n"
           "                         [--source TEXT]\n"
-          "       r10.groove_render --starter FILE\n", stderr);
+          "       r10.groove_render --starter FILE | --starter-time FILE\n", stderr);
     exit(2);
 }
 
@@ -771,24 +794,37 @@ int main(int argc, char **argv)
     FILE *rd;
     for (i = 1; i < (uint32_t)argc; i++) {
         const char *a = argv[i], *v = i + 1u < (uint32_t)argc ? argv[i + 1u] : 0;
-        if (!strcmp(a, "--rule") && v) {   /* (the tests: --rule LOOPS LEN[/RESET]... -> "steps pre cycle" of the
-                                            * length rule) */
+        if (!strcmp(a, "--rule") && v) {   /* (the tests: --rule LOOPS [sig=B/U] LEN[/RESET][@SPEED]... -> "steps
+                                            * pre cycle" of the length rule; SPEED as the knob names it: 2x, 1/2x) */
             pat_t q;
-            uint32_t k, active = 0;
+            uint32_t k, active = 0, t = 0, sp;
             pattern_clear(&scratch);
-            for (k = i + 2u; k < (uint32_t)argc && k - i - 2u < GROOVE_TRACKS; k++) {
-                const char *sl = strchr(argv[k], '/');
-                scratch.trk[k - i - 2u].len = (uint8_t)atoi(argv[k]);
-                scratch.trk[k - i - 2u].reset = (uint8_t)(sl ? atoi(sl + 1) : 0);
-                active |= 1u << (k - i - 2u);
+            for (k = i + 2u; k < (uint32_t)argc && t < GROOVE_TRACKS; k++) {
+                const char *sl = strchr(argv[k], '/'), *at = strchr(argv[k], '@');
+                if (!strncmp(argv[k], "sig=", 4)) {
+                    uint32_t u = sl ? (uint32_t)atoi(sl + 1) : 4u;
+                    pattern_set_sig(&scratch, (uint32_t)atoi(argv[k] + 4), u == 16u ? SIG_16 : u == 8u ? SIG_8 : SIG_4);
+                    continue;
+                }
+                if (at)
+                    for (sp = 0; sp < SPD_COUNT; sp++)
+                        if (!strcmp(at + 1, SPD_NAMES[sp]))
+                            scratch.trk[t].speed = SPD_ORDER[sp];
+                scratch.trk[t].len = (uint8_t)atoi(argv[k]);
+                scratch.trk[t].reset = (uint8_t)(sl && (!at || sl < at) ? atoi(sl + 1) : 0);
+                active |= 1u << t++;
             }
             pattern_lengths(&scratch, active, (uint32_t)atoi(v), &q);
             printf("%u %u %u\n", q.steps, q.pre, q.cycle);
             return 0;
-        } else if (!strcmp(a, "--starter") && v) {
+        } else if ((!strcmp(a, "--starter") || !strcmp(a, "--starter-time")) && v) {
             FILE *f;
             machine_init();
             core_demo(&core);
+            if (a[9]) {               /* (the tests: the starter in 7/8, its bass at 2x) */
+                core_set_sig(&core, 7, SIG_8);
+                core_set_speed(&core, 1, SPD_2);
+            }
             if (core_commit(&core))
                 die("the starter does not pack", 0);
             core_store_mutes(&core);
@@ -880,7 +916,7 @@ int main(int argc, char **argv)
             die("the master pass left no notes list: ", path);
         fclose(rd);
         remove(path);
-        printf("P%02u: %g bars, tracks", pt[i].idx + 1u, pt[i].steps / 16.0);
+        printf("P%02u: %g bars, tracks", pt[i].idx + 1u, (double)pt[i].steps / (double)pt[i].bar);
         for (t = 0; t < GROOVE_TRACKS; t++)
             if (tracks >> t & 1u)
                 printf(" %u", t + 1u);

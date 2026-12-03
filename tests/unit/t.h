@@ -26,6 +26,7 @@ void test_pack(void);
 void test_bankfull(void);
 void test_project(void);
 void test_seq(void);
+void test_speed(void);
 void test_core(void);
 void test_nav(void);
 void test_voice(void);

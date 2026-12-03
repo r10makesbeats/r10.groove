@@ -271,6 +271,7 @@ static void lfo_tick(vpool_t *p, uint32_t gi)
     const project_t *P = p->seq->prj;
     vc_grp_t *G = &p->g[gi];
     float spp = seq_spp(p->seq);
+    float bar16 = (float)seq_bar(p->seq) * (1.0f / 16.0f);   /* (SYNC's 8 .. 1 BAR: the playing pattern's bar) */
     int started = p->seq->tp.playing && !G->was_playing;
     uint32_t t, k;
     G->was_playing = p->seq->tp.playing;
@@ -297,8 +298,12 @@ static void lfo_tick(vpool_t *p, uint32_t gi)
             shape = (uint32_t)fm_clampf(vpool_value(p, t, t, b + CH_SHAPE) + 0.5f, 0.0f, (float)(LFO_SHAPES - 1));
             sync = (uint32_t)fm_clampf(vpool_value(p, t, t, b + CH_SYNC) + 0.5f, 0.0f, (float)(LFO_SYNCS - 1));
             mode = (uint32_t)fm_clampf(vpool_value(p, t, t, b + CH_MODE) + 0.5f, 0.0f, (float)(LFO_MODES - 1));
-            if (sync)
-                inc = (float)GROOVE_CTL / (LFO_SYNC_STEPS[sync] * fm_maxf(spp, 1.0f));
+            if (sync) {               /* (16 steps and up are the rates named in bars; 4/4: a factor of exactly 1) */
+                float steps = LFO_SYNC_STEPS[sync];
+                if (steps >= 16.0f)
+                    steps *= bar16;
+                inc = (float)GROOVE_CTL / (steps * fm_maxf(spp, 1.0f));
+            }
             else
                 inc = pv(p, t, t, b + CH_RATE, &CH_LFO[k][CH_RATE]) * ((float)GROOVE_CTL / GROOVE_SR);
             if (started && sync && mode == LFO_FREE)   /* a synced free LFO sits on the bar */

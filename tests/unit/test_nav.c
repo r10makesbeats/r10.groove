@@ -515,7 +515,64 @@ void test_nav(void)
     for (i = 1; i < GROOVE_TRACKS; i++)
         p->trk[i].len = 16;
 
-    /* the engine (the ENGINE bank after TRACK, K1): a third KIT is refused */
+    /* TIME (0.3.8), the bank after TRACK: K1 SPEED along the knob's order (7 choices: a picklist), K2 BEATS, K3
+     * UNIT, K4 free; SCOPE ALL: every track's speed; a new signature keeps the whole bars, UNDO brings them back */
+    nav_turn(&N, EN_SELECT, 1);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_TIME && nav_slot(&N, 0).kind == NV_TRACK && nav_slot(&N, 0).id == TV_SPEED
+          && nav_slot(&N, 1).id == GV_BEATS && nav_slot(&N, 2).id == GV_UNIT && nav_slot(&N, 3).kind == NV_NONE);
+    nav_turn(&N, EN_K1, 2);                            /* 1x -> 3/2x -> 2x */
+    CHECK(p->trk[0].speed == SPD_2 && p->trk[1].speed == SPD_1);
+    {
+        nav_cell_t cl[4];
+        nav_pick_t pk;
+        nav_cells(&N, cl);
+        nav_pick(&N, &pk);
+        CHECK(streq(cl[0].label, "SPEED") && streq(cl[0].value, "2x") && streq(cl[1].label, "BEATS")
+              && streq(cl[1].value, "4") && streq(cl[2].label, "UNIT") && streq(cl[2].value, "4") && !cl[3].used);
+        CHECK(pk.n >= 3u && !strcmp(pk.item[pk.sel], "2x"));
+    }
+    nav_turn(&N, EN_K1, 5);                            /* (its end) */
+    CHECK(p->trk[0].speed == SPD_2);
+    nav_turn(&N, EN_K1, -9);
+    CHECK(p->trk[0].speed == SPD_1_8);
+    nav_turn(&N, EN_K1, 3);
+    CHECK(p->trk[0].speed == SPD_3_4);
+    nav_turn(&N, EN_K1, 1);
+    CHECK(p->trk[0].speed == SPD_1);
+    F_prj.scope = SCOPE_ALL;
+    nav_turn(&N, EN_K1, -2);
+    {
+        nav_cell_t cl[4];
+        nav_cells(&N, cl);
+        CHECK(streq(cl[0].label, "ALL SPD") && streq(cl[0].value, "1/2x"));
+    }
+    CHECK(p->trk[0].speed == SPD_1_2 && p->trk[11].speed == SPD_1_2 && pattern_master_len(p) == 64u);
+    nav_turn(&N, EN_K1, 2);
+    F_prj.scope = SCOPE_TRACK;
+    CHECK(p->trk[7].speed == SPD_1 && p->trk[0].len == 32u && p->trk[1].len == 16u);
+    p->trk[3].len = 10, p->trk[2].reset = 16;
+    N.undo_armed = 1;
+    nav_turn(&N, EN_K2, -1);                           /* 4/4 -> 3/4: 2 bars stay 2 bars, 1 stays 1; 10 was no bar */
+    CHECK(p->beats == 3u && pattern_bar(p) == 12u && p->trk[0].len == 24u && p->trk[1].len == 12u
+          && p->trk[3].len == 10u && p->trk[2].reset == 12u);
+    CHECK(core_undo(&F_core) == 0 && pattern_bar(p) == 16u && p->trk[0].len == 32u && p->trk[1].len == 16u
+          && p->trk[2].reset == 16u);
+    nav_turn(&N, EN_K3, 1);                            /* 4/8: a bar of 8 */
+    CHECK(p->unit == SIG_8 && p->trk[0].len == 16u && p->trk[1].len == 8u);
+    nav_turn(&N, EN_K2, 3);                            /* 7/8: 14 */
+    CHECK(pattern_bar(p) == 14u && p->trk[0].len == 28u && p->trk[1].len == 14u);
+    nav_turn(&N, EN_K3, -1);                           /* 7/4: 28 */
+    CHECK(pattern_bar(p) == 28u && p->trk[0].len == 56u && p->trk[1].len == 28u);
+    nav_turn(&N, EN_K2, 9);                            /* 16/4: 64, the most: 2 bars do not fit, 1 does */
+    CHECK(pattern_bar(p) == 64u && p->trk[0].len == 64u && p->trk[1].len == 64u);
+    nav_turn(&N, EN_K2, -12);                          /* back to 4/4: a bar each */
+    nav_turn(&N, EN_K3, 5);                            /* (UNIT's end: 16) */
+    CHECK(p->unit == SIG_16 && pattern_bar(p) == 4u && p->trk[0].len == 4u);
+    nav_turn(&N, EN_K3, -2);
+    CHECK(pattern_sig_plain(p) && p->trk[0].len == 16u && p->trk[1].len == 16u && p->trk[3].len == 10u);
+    p->trk[0].len = 32, p->trk[3].len = 16, p->trk[2].reset = 0;
+
+    /* the engine (the ENGINE bank after TIME, K1): a third KIT is refused */
     nav_turn(&N, EN_SELECT, 1);
     CHECK(N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
     nav_turn(&N, EN_ALGO, 4);

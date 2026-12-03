@@ -205,30 +205,109 @@ static void mutes_land(seq_t *s, int bar, int pat)
 
 /* a kit lane muted, or out by another's solo: the lane's slot's words (a SIZE 22 kit's section B is the other slot's);
  * so: the kit's solos, both words of a SIZE 22 (any solo in the kit: only those) */
-static int lane_out(const seq_t *s, uint32_t lane, uint32_t so)
+static int lane_out(const uint16_t *on, uint32_t lane, uint32_t so)
 {
     uint32_t k = lane - GROOVE_TRACKS, w = k / GROOVE_KIT_SOUNDS, b = k % GROOVE_KIT_SOUNDS;
-    return (s->on[SM_KMUTE + w] >> b & 1u) || (so && !(s->on[SM_KSOLO + w] >> b & 1u));
+    return (on[SM_KMUTE + w] >> b & 1u) || (so && !(on[SM_KSOLO + w] >> b & 1u));
+}
+
+/* track t's step st (pass loop) at frame t0, its steps tsp frames long: every lane of it the mutes and solos (on)
+ * let play */
+static void track_fire(seq_t *s, const pattern_t *pat, const uint16_t *on, uint32_t t, uint32_t st, uint32_t loop,
+                       float t0, float tsp)
+{
+    const project_t *P = s->prj;
+    uint32_t l, nl, kit = P->trk[t].kit, so;
+    if ((on[SM_MUTE] >> t & 1u) || (on[SM_SOLO] && !(on[SM_SOLO] >> t & 1u)))
+        return;
+    if (kit >= GROOVE_KIT_SLOTS) {
+        fire(s, pat, t, t, 0, st, loop, t0, tsp);
+        return;
+    }
+    nl = project_lanes(P, t);
+    so = on[SM_KSOLO + kit] | (P->trk[t].kit22 ? on[SM_KSOLO + (kit ^ 1u)] : 0u);
+    for (l = 0; l < nl; l++) {
+        uint32_t lane = project_track_lane(P, t, l);
+        if (!lane_out(on, lane, so))
+            fire(s, pat, t, lane, l, st, loop, t0, tsp);
+    }
+}
+
+/* A track at another SPEED (docs/DESIGN.md § Sequencer), on pattern 16th pnext at frame T: its steps that start
+ * from where the last call left off (seq_t.done) to the end of this 16th, and as far past it as a step's
+ * micro-timing can pull it early beyond the look-ahead (ptrack_early: a slower track only). A faster track's one or
+ * two steps sit inside the 16th at their tick; a slower track's step is queued up to 3.5 16ths before its own, with
+ * the mutes as they will stand there (the changes waiting for a bar or the pattern's start that lies between
+ * landed). end: the tick of the pattern's coming end. A step at or past it is the next pattern's when one is
+ * queued: held back (it is processed on that pattern's first 16th, or on this one's next pass if the queue goes);
+ * with none queued it runs on, and the end then takes no pattern over (seq_t.edge: one pass later). Swing: the
+ * odd points of the track's speed grid on the global tick (at 1x that is the global off-beat 16th), delayed by the
+ * swing share of its own step */
+enum { EDGE_NONE, EDGE_RAN, EDGE_HELD };
+static __attribute__((noinline)) void speed_fire(seq_t *s, const pattern_t *pat, uint32_t t, float T, float spp,
+                                                 uint32_t end, uint32_t bar, uint32_t ml)
+{
+    const ptrack_t *pt = &pat->trk[t];
+    uint32_t d = ptrack_ticks(pt), p24 = s->pnext * PTICKS, hi = p24 + PTICKS + ptrack_early(pt);
+    uint32_t lo = s->done[t] > p24 ? s->done[t] : p24, goff = (s->gnext - s->pnext) * PTICKS, at, n, loop, st, i;
+    uint32_t sw = pt->swing ? pt->swing : s->prj->swing;
+    float tsp = spp * SPD_MULT[pt->speed < SPD_COUNT ? pt->speed : 0u];
+    uint16_t on2[SM_N];
+    for (at = ptrack_next(pt, lo), n = 0; at < hi && n < 4u; at = ptrack_next(pt, at + 1u), n++) {
+        const uint16_t *on = s->on;
+        uint32_t q = at / PTICKS;     /* (the 16th it starts in) */
+        float t0 = T + (float)(at - p24) * spp * (1.0f / (float)PTICKS);
+        if (at >= end) {
+            if (s->edge == EDGE_NONE)
+                s->edge = s->queue_on && s->queue_gen != s->queue_done ? EDGE_HELD : EDGE_RAN;
+            if (s->edge == EDGE_HELD) {
+                hi = end;
+                break;
+            }
+        }
+        if (q > s->pnext) {           /* early: the mutes of its own 16th */
+            int b = q / bar != s->pnext / bar, e = q / ml != s->pnext / ml;
+            for (i = 0; i < SM_N; i++) {
+                uint32_t x = (uint32_t)(s->want[i] ^ s->on[i]);
+                on2[i] = (uint16_t)(s->on[i] ^ ((b ? x & s->at_bar[i] : 0u) | (e ? x & s->at_pat[i] : 0u)));
+            }
+            on = on2;
+        }
+        if (((at + goff) / d) & 1u)
+            t0 += (float)((int32_t)sw - 50) * tsp * (1.0f / 50.0f);
+        st = ptrack_at(pt, at, &loop, 0);
+        track_fire(s, pat, on, t, st, loop, t0, tsp);
+    }
+    s->done[t] = hi > lo ? hi : lo;
 }
 
 static void process_step(seq_t *s, float T, float spp)
 {
     const project_t *P = s->prj;
     const pattern_t *pat;
-    uint32_t t, odd = s->gnext & 1u, r, ml;
+    uint32_t t, odd = s->gnext & 1u, r, ml, bar, beat, end = 0;
     ml = s->pnext % pattern_master_len(s->slot[s->cur]);   /* (0: the pattern's end, or its very first step) */
     if (s->pnext && !ml)
         s->ends = (uint8_t)(s->ends + 1u);
-    if (s->queue_on && s->queue_gen != s->queue_done && !ml) {
-        s->cur ^= 1u;                 /* the queued pattern takes over at the end of this one */
-        s->queue_done = s->queue_gen;
-        s->pnext = 0;
-        for (t = 0; t < GROOVE_LANES; t++)
-            s->pre[t] = 0;
+    if (!ml) {
+        /* the queued pattern takes over at the end of this one, unless a slower track's steps past the end are
+         * out already (EDGE_RAN: then at the next end) */
+        if (s->queue_on && s->queue_gen != s->queue_done && s->edge != EDGE_RAN) {
+            s->cur ^= 1u;
+            s->queue_done = s->queue_gen;
+            s->pnext = 0;
+            for (t = 0; t < GROOVE_LANES; t++)
+                s->pre[t] = 0;
+            for (t = 0; t < GROOVE_TRACKS; t++)
+                s->done[t] = 0;
+        }
+        s->edge = EDGE_NONE;
     }
     pat = s->slot[s->cur];
     ml = pattern_master_len(pat);
-    mutes_land(s, s->pnext % 16u == 0u, s->pnext % (ml ? ml : 16u) == 0u);   /* (before this step's trigs) */
+    bar = pattern_bar(pat);
+    beat = pattern_beat(pat);
+    mutes_land(s, s->pnext % bar == 0u, s->pnext % ml == 0u);   /* (before this step's trigs) */
     r = s->sring_w++ & 7u;
     s->sring[r].pstep = s->pnext;
     s->sring[r].gstep = s->gnext;
@@ -236,28 +315,29 @@ static void process_step(seq_t *s, float T, float spp)
     for (t = 0; t < SM_N; t++)
         s->sring[r].m[t] = s->on[t];
     push(s, T, EV_STEP, 0, 0, 0, 0, 0, (int32_t)r);
-    if (s->gnext % 4u == 0u && (P->rec.click == CK_ALWAYS || (P->rec.click == CK_REC && s->rec)))
-        push(s, T, EV_CLICK, 0, 0, 0, 0, s->gnext % 16u == 0u, 0);   /* a beat; pid 1: a bar's first */
+    /* the click: a beat of the pattern's signature, counted from its start; pid 1: a bar's first */
+    if (s->pnext % beat == 0u && (P->rec.click == CK_ALWAYS || (P->rec.click == CK_REC && s->rec)))
+        push(s, T, EV_CLICK, 0, 0, 0, 0, s->pnext % bar == 0u, 0);
     if (P->clock == CLOCK_INT && P->clock_out)
         for (t = 0; t < CLOCKS_PER_STEP; t++)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        uint32_t sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing, loop, st;
-        uint32_t l, nl = project_lanes(P, t), kit = P->trk[t].kit, so;
-        float delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
+        const ptrack_t *pt = &pat->trk[t];
+        uint32_t sw, loop, st;
+        float delay;
+        if (pt->speed) {              /* another SPEED: its own steps, by the tick */
+            if (!end)
+                end = (s->pnext / ml + 1u) * ml * PTICKS;
+            speed_fire(s, pat, t, T, spp, end, bar, ml);
+            continue;
+        }
+        s->done[t] = (s->pnext + 1u) * PTICKS;
         if ((s->on[SM_MUTE] >> t & 1u) || (s->on[SM_SOLO] && !(s->on[SM_SOLO] >> t & 1u)))
             continue;
-        st = ptrack_step(&pat->trk[t], s->pnext, &loop);   /* (its LEN and RESET; a KIT's lanes all follow it) */
-        if (kit >= GROOVE_KIT_SLOTS) {
-            fire(s, pat, t, t, 0, st, loop, T + delay, spp);
-            continue;
-        }
-        so = s->on[SM_KSOLO + kit] | (P->trk[t].kit22 ? s->on[SM_KSOLO + (kit ^ 1u)] : 0u);
-        for (l = 0; l < nl; l++) {
-            uint32_t lane = project_track_lane(P, t, l);
-            if (!lane_out(s, lane, so))
-                fire(s, pat, t, lane, l, st, loop, T + delay, spp);
-        }
+        sw = pt->swing ? pt->swing : P->swing;
+        delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
+        st = ptrack_step(pt, s->pnext, &loop);   /* (its LEN and RESET; a KIT's lanes all follow it) */
+        track_fire(s, pat, s->on, t, st, loop, T + delay, spp);
     }
     s->gnext++;
     s->pnext++;
@@ -427,8 +507,11 @@ static void start(seq_t *s)
     s->next = 0.0f;
     s->gnext = s->pnext = 0;
     s->rng = s->prj->seed | 1u;
+    s->edge = 0;
     for (l = 0; l < GROOVE_LANES; l++)
         s->pre[l] = s->had_locks[l] = s->nact[l] = 0;
+    for (l = 0; l < GROOVE_TRACKS; l++)
+        s->done[l] = 0;
 }
 
 static void stop(seq_t *s)
@@ -490,16 +573,18 @@ uint32_t seq_block_view(seq_t *s, uint32_t n, const seq_ev_t **out)
         if (P->clock == CLOCK_EXT) {  /* (the clock in starts it: PLAY waits for it) */
             s->tp.playing = 0;
         } else {
-            if (pre) {                /* the count-in: step 0 pre steps ahead, a click on each of its beats */
-                float bt = 4.0f * seq_spp(s);
+            if (pre) {                /* the count-in: step 0 pre steps ahead, a click on each beat of the pattern
+                                       * about to play, a bar's first accented */
+                uint32_t beat = pattern_beat(s->slot[s->cur]), beats = pattern_beats(s->slot[s->cur]);
+                float bt = (float)beat * seq_spp(s);
                 s->next = (float)pre * seq_spp(s);
                 s->cnt_at = s->frames + (uint32_t)s->next;
                 s->counting = 1;
                 s->now_pstep = 0;
                 s->step_frame = s->frames;
                 if (P->rec.click != CK_OFF)
-                    for (i = 0; i < pre / 4u; i++)
-                        push(s, (float)i * bt, EV_CLICK, 0, 0, 0, 0, i % 4u == 0u, 0);
+                    for (i = 0; i < pre / beat; i++)
+                        push(s, (float)i * bt, EV_CLICK, 0, 0, 0, 0, i % beats == 0u, 0);
             }
             if (P->clock_out)         /* (after a count-in: with step 0) */
                 push(s, s->next, EV_START, 0, 0, 0, 0, 0, 0);
@@ -705,8 +790,17 @@ void seq_req_unqueue(seq_t *s) { s->queue_on = 0; }
 
 int seq_queued(const seq_t *s) { return s->queue_on && s->queue_gen != s->queue_done; }
 
+uint32_t seq_now_tick(const seq_t *s)
+{
+    float spp = seq_spp(s);
+    uint32_t k = spp > 1.0f ? (uint32_t)((float)s->now_frames * (float)PTICKS / spp) : 0u;
+    return s->now_pstep * PTICKS + (k < PTICKS ? k : PTICKS - 1u);
+}
+
 uint32_t seq_track_step(const seq_t *s, uint32_t track)
 {
-    const pattern_t *p = s->slot[s->now_slot & 1u];
-    return ptrack_step(&p->trk[GROOVE_TRK(track)], s->now_pstep, 0);
+    const ptrack_t *t = &s->slot[s->now_slot & 1u]->trk[GROOVE_TRK(track)];
+    return t->speed ? ptrack_at(t, seq_now_tick(s), 0, 0) : ptrack_step(t, s->now_pstep, 0);
 }
+
+uint32_t seq_bar(const seq_t *s) { return pattern_bar(s->slot[s->cur & 1u]); }

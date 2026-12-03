@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The pattern pack, PATTERN_VERSION 8 (seq/pattern.c, docs/DESIGN.md § Storage): exact round trips (a fuzz of
+/* The pattern pack, PATTERN_VERSION 9 (seq/pattern.c, docs/DESIGN.md § Storage): a pattern whose tracks are all 1x
+ * in 4/4 packs to version 8's very bytes but for the version (pack_v8.c, the packer of 0.3.6 / 0.3.7), version 9's
+ * time part (SPEEDs, the time signature) by hand, in a fuzz and refused when broken (test_v9); exact round trips (a fuzz of
  * random steps, chords, locks, lengths and step-FX, and one of patterns as a hand plays them: a velocity and a
  * length most steps share, micro-timing on most, bars that come again, tracks doubled), never bigger than version
  * 7's bytes (pack_v7.c, the packer of 0.3.2 to 0.3.5) nor version 5's (fixture.c fx_pattern_v5, the packer of 0.2.x
@@ -23,6 +25,7 @@
                                         * double too, and locks are packed as before); x1.92 at version 7 */
 static pattern_t A, B;
 static uint8_t pk[GROOVE_BANK_BYTES], pk5[GROOVE_BANK_BYTES], pk2[GROOVE_BANK_BYTES], pk7[GROOVE_BANK_BYTES];
+static uint8_t pk8[GROOVE_BANK_BYTES];
 static uint32_t rs = 12345u;
 static uint32_t parts[5];             /* version 8's parts in the packs made: base length, velocity, length, common
                                        * fields, back-references */
@@ -205,6 +208,12 @@ static int round_trip(const pattern_t *p, int *v5, int *v7)
     n7 = fx_pattern_v7(p, pk7, sizeof pk7);
     CHECK(n > 0 && n == pattern_packed_size(p) && pk[2] == PATTERN_VERSION);
     CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, p, sizeof B));
+    {   /* (1x in 4/4, as every pattern here is: version 8's very bytes but for the version byte, never one more;
+         * version 8's bytes read back as the same pattern) */
+        uint32_t n8 = fx_pattern_v8(p, pk8, sizeof pk8);
+        CHECK(n8 == (uint32_t)n && pk8[2] == 8u && !memcmp(pk, pk8, 2) && !memcmp(pk + 3, pk8 + 3, n8 - 3u));
+        CHECK(pattern_unpack(&B, pk8, n8) == 0 && !memcmp(&B, p, sizeof B));
+    }
     m = pattern_pack(&B, pk2, sizeof pk2);
     CHECK(m == n && !memcmp(pk, pk2, (size_t)n));
     CHECK(pattern_pack(p, pk2, (uint32_t)n) == n && (n < 2 || pattern_pack(p, pk2, (uint32_t)n - 1u) == -1));
@@ -217,7 +226,7 @@ static int round_trip(const pattern_t *p, int *v5, int *v7)
         CHECK(pattern_unpack(&B, pk7, n7) == 0 && !memcmp(&B, p, sizeof B));
     else
         CHECK(pattern_unpack(&B, pk7, n7) == -1);
-    pk[2] = 7u;                       /* (this version's parts in an older version's pack: refused, or, with none
+    pk[2] = 7u;                       /* (version 8's parts in an older version's pack: refused, or, with none
                                        * of them in it, the same pattern) */
     CHECK(pattern_unpack(&B, pk, (uint32_t)n) == ((uint32_t)n < n7 ? -1 : 0));
     pk[2] = PATTERN_VERSION;
@@ -417,6 +426,8 @@ static void test_played(void)
 static void test_v8_bytes(void)
 {
     /* the tracks' base length: every track 32 long in 3 bytes (version 7: the word and 12 bytes) */
+    static const uint8_t BASE9[7] = {'G', 'P', 9, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
+    static const uint8_t BASE19[9] = {'G', 'P', 9, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
     static const uint8_t BASE[7] = {'G', 'P', 8, 0x01, 0x00, 0x80, 32};
     /* .. and one track listed beside it: track 2, 12 steps with swing 60 */
     static const uint8_t BASE1[9] = {'G', 'P', 8, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
@@ -433,9 +444,9 @@ static void test_v8_bytes(void)
     CHECK(pattern_unpack(&B, BASE, 7) == 0);
     for (t = 0; t < GROOVE_TRACKS; t++)
         CHECK(B.trk[t].len == 32u && !B.trk[t].swing);
-    CHECK(pattern_pack(&B, pk, sizeof pk) == 7 && !memcmp(pk, BASE, 7) && fx_pattern_v7(&B, pk7, sizeof pk7) == 18u);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 7 && !memcmp(pk, BASE9, 7) && fx_pattern_v7(&B, pk7, sizeof pk7) == 18u);
     CHECK(pattern_unpack(&B, BASE1, 9) == 0 && B.trk[1].len == 12u && B.trk[1].swing == 60u && B.trk[0].len == 32u);
-    CHECK(pattern_pack(&B, pk, sizeof pk) == 9 && !memcmp(pk, BASE1, 9));
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 9 && !memcmp(pk, BASE19, 9));
     CHECK(pattern_unpack(&B, KIT, 17) == 0);
     CHECK(B.kit[0][0][0].flags == SF_TRIG && B.kit[0][0][0].vel == 127u && B.kit[0][0][0].micro == 5);
     CHECK(B.kit[0][0][2].flags == SF_TRIG && B.kit[0][0][2].vel == 90u && B.kit[0][0][2].micro == -3);
@@ -660,6 +671,86 @@ static void test_v14(void)
     CHECK(projfile_check((const uint8_t *)&Q, l1) == -2);
 }
 
+/* Version 9's time part (0.3.8): the tracks' SPEEDs and the time signature behind a zero track word, by hand, in a
+ * fuzz against version 8's packer (the same pattern without them: its bytes and the part's own, never more), and
+ * what the reader refuses */
+static void test_v9(void)
+{
+    /* 7/8 alone: the zero track word, x = XT_SIG, BEATS - 1 = 6 | UNIT /8 (1) << 4 */
+    static const uint8_t SIG[8] = {'G', 'P', 9, 0x01, 0, 0, 0x02, 0x16};
+    /* track 3 at 2x (id 6) alone: x = XT_SPD, the mask, the id */
+    static const uint8_t SPD[10] = {'G', 'P', 9, 0x01, 0, 0, 0x04, 0x04, 0x00, 6};
+    /* 3/4, tracks 1 and 12 at 1/2x (3) and 3/2x (5), and a track word after them: track 2 is 12 steps long */
+    static const uint8_t ALL[16] = {'G', 'P', 9, 0x01, 0, 0, 0x07, 0x02, 0x01, 0x08, 3, 5, 0x02, 0x00, 12, 0};
+    static const uint8_t BAD[][12] = {
+        {'G', 'P', 8, 0x01, 0, 0, 0x02, 0x16},             /* a zero track word at version 8: refused as ever */
+        {'G', 'P', 9, 0x01, 0, 0, 0x00, 0x16},             /* x of nothing */
+        {'G', 'P', 9, 0x01, 0, 0, 0x0A, 0x16},             /* a bit of x no version has */
+        {'G', 'P', 9, 0x01, 0, 0, 0x02, 0x36},             /* UNIT 3 */
+        {'G', 'P', 9, 0x01, 0, 0, 0x02, 0x56},             /* the signature's top bits */
+        {'G', 'P', 9, 0x01, 0, 0, 0x04, 0x00, 0x00, 6},    /* a speed mask of no track */
+        {'G', 'P', 9, 0x01, 0, 0, 0x04, 0x00, 0x10, 6},    /* .. of a track past 12 */
+        {'G', 'P', 9, 0x01, 0, 0, 0x04, 0x04, 0x00, 0},    /* speed id 0 (1x is never written) */
+        {'G', 'P', 9, 0x01, 0, 0, 0x04, 0x04, 0x00, 7},    /* .. past the last */
+        {'G', 'P', 9, 0x01, 0, 0, 0x03, 0x16, 0x00, 0x00}, /* XT_TRK and a zero track word again */
+    };
+    static const uint8_t BADN[] = {8, 8, 8, 8, 8, 10, 10, 10, 10, 10};
+    static pattern_t C;
+    uint32_t i, t, k, more = 0, tot8 = 0, tot9 = 0;
+    int n;
+    CHECK(pattern_unpack(&B, SIG, 8) == 0 && B.beats == 7u && B.unit == SIG_8 && pattern_bar(&B) == 14u);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 8 && !memcmp(pk, SIG, 8) && pattern_packed_size(&B) == 8);
+    CHECK(pattern_blank(&B));         /* (a signature alone: nothing written) */
+    CHECK(pattern_unpack(&B, SPD, 10) == 0 && B.trk[2].speed == SPD_2 && !B.trk[1].speed && pattern_sig_plain(&B));
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 10 && !memcmp(pk, SPD, 10) && !pattern_blank(&B));
+    CHECK(pattern_unpack(&B, ALL, 15) == 0 && B.beats == 3u && B.unit == SIG_4 && B.trk[0].speed == SPD_1_2
+          && B.trk[11].speed == SPD_3_2 && B.trk[1].len == 12u && B.trk[0].len == 16u);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 15 && !memcmp(pk, ALL, 15));
+    for (k = 0; k < 15u; k++)         /* (every cut of it: refused) */
+        CHECK(pattern_unpack(&B, ALL, k) == (k ? -1 : 0));
+    for (i = 0; i < sizeof BAD / sizeof BAD[0]; i++)
+        CHECK(pattern_unpack(&B, BAD[i], BADN[i]) == -1 && pattern_blank(&B) && pattern_sig_plain(&B));
+    pattern_clear(&A);
+    CHECK(pattern_blank(&A) && pattern_bar(&A) == 16u && pattern_beat(&A) == 4u);
+    A.trk[4].len = 12;
+    CHECK(!pattern_blank(&A));
+    /* the fuzz: random and played patterns with speeds on some tracks and a signature: exact round trips, the same
+     * bytes packed again, and the size is version 8's for the pattern without them plus the part's own bytes (3,
+     * a signature's 1, the speeds' 2 and 1 each) */
+    for (i = 0; i < 500u; i++) {
+        uint32_t ns = 0, sig = 0, n8;
+        if (i & 1u)
+            rnd_pattern(&A, 2u + rnd(40), 0);
+        else
+            played(&A, 1u + rnd(4), rnd(6), (int)rnd(2));
+        C = A;                        /* (1x in 4/4: what version 8 knew) */
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            if (!rnd(3))
+                A.trk[t].speed = (uint8_t)(1u + rnd(SPD_COUNT - 1u)), ns++;
+        if (rnd(3)) {
+            A.beats = (uint8_t)(1u + rnd(SIG_BEATS_MAX));
+            A.unit = (uint8_t)rnd(SIG_UNITS);
+            sig = !pattern_sig_plain(&A);
+        }
+        n = pattern_pack(&A, pk, sizeof pk);
+        n8 = fx_pattern_v8(&C, pk8, sizeof pk8);
+        CHECK(n > 0 && n == pattern_packed_size(&A) && n8 > 0u);
+        CHECK((uint32_t)n == n8 + (ns || sig ? 3u + sig + (ns ? 2u + ns : 0u) : 0u));
+        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, &A, sizeof B));
+        CHECK(pattern_pack(&B, pk2, sizeof pk2) == n && !memcmp(pk, pk2, (size_t)n));
+        CHECK(pattern_unpack(&B, pk8, n8) == 0 && !memcmp(&B, &C, sizeof B));   /* (version 8's: 1x, 4/4) */
+        if (ns || sig) {              /* (an older reader refuses the part: never a 2x track read as 1x) */
+            pk[2] = 8u;
+            CHECK(pattern_unpack(&B, pk, (uint32_t)n) == -1);
+            more++;
+        }
+        tot8 += n8, tot9 += (uint32_t)n;
+    }
+    CHECK(more > 300u);
+    printf("  pack: 500 patterns, %u with a SPEED or a time signature: %u B at version 8 without them, %u B now\n",
+           more, tot8, tot9);
+}
+
 /* cut short, a step past the lanes, broken bytes: refused (and the pattern left empty), never read past the end */
 static void test_refusals(void)
 {
@@ -763,13 +854,14 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 8u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 9u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();
     test_fuzz();
     test_played();
     test_v8_bytes();
+    test_v9();
     test_refusals();
     test_old();
     test_repack();

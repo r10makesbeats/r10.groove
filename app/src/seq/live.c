@@ -103,6 +103,18 @@ uint32_t live_rate_step_arp(uint32_t rate)
     return rate == AR_32 ? 1u : rate == AR_16T ? ARP_RATE_X1_5 : 0xFFu;   /* x2, x1.5 */
 }
 
+uint32_t live_rate_step_arp_at(uint32_t rate, uint32_t ticks)
+{
+    static const uint8_t NT[AR_COUNT] = {96, 48, 32, 24, 16, 12};   /* an arp note in ticks of 1/24 16th */
+    uint32_t nt = NT[rate < AR_COUNT ? rate : AR_16], x;
+    if (ticks * 2u == nt * 3u)
+        return ARP_RATE_X1_5;
+    if (ticks <= nt || ticks % nt)
+        return 0xFFu;
+    x = ticks / nt;                   /* notes a step: 2 3 4 6 8 are a step arp's rates 1..5 */
+    return x == 2u ? 1u : x == 3u ? 2u : x == 4u ? 3u : x == 6u ? 4u : x == 8u ? 5u : 0xFFu;
+}
+
 uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n)
 {
     uint32_t per;

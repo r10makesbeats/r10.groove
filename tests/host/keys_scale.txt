@@ -12,7 +12,7 @@ press HOME
 tapkey b6
 release HOME
 tap GLO
-spin SELECT 5
+spin SELECT 6
 spin K3 2
 spin K4 9
 spin SELECT 3

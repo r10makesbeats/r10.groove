@@ -14,7 +14,7 @@ expect mute 80
 spin ALGO 2
 expect track 2
 tap GLO
-spin SELECT 3
+spin SELECT 4
 wait 40
 expect base88 2
 wav lofi_rate.wav

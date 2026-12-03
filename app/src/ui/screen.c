@@ -57,6 +57,8 @@ typedef struct {                      /* the knob strip */
 typedef struct {                      /* the step grid */
     int16_t step, sel, page0, len, page, npages;
     uint16_t trigs, locks, held, accent, maybe;   /* maybe: a probability under 100 % or a condition */
+    uint16_t beat, bar;               /* the steps a beat starts on, a bar starts on (the pattern's time signature,
+                                       * the track's SPEED: app.c grv_marks) */
     uint8_t ratch[16];                /* low 4 bits: the ratchets; high 4: the trig's height by its velocity, 0..7
                                        * (4 + 2 x px) */
     char lane[8];                     /* a kit sound's name */
@@ -92,7 +94,10 @@ typedef struct {                      /* the main box (what does not move by its
                   * STEP cursor, the pattern LENGTH would add, the entries; PRG CHG (REC) */
                  uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, prg, ch_pat[PRJ_CHAIN];
                  /* TRACK (0.3.2): each track's LEN and RESET (0: OFF) in the pattern on show; SCOPE (project_t's) */
-                 uint8_t len[GROOVE_TRACKS], rst[GROOVE_TRACKS], scope, rsv4; } glo;
+                 uint8_t len[GROOVE_TRACKS], rst[GROOVE_TRACKS], scope, rsv4;
+                 /* TIME (0.3.8): each track's SPEED (its place in the knob's order, SPD_NAMES), the pattern's time
+                  * signature (BEATS, UNIT as 4 / 8 / 16) and its bar in steps */
+                 uint8_t spd[GROOVE_TRACKS], beats, unit, barsteps, rsv5; } glo;
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
@@ -105,7 +110,8 @@ typedef struct {                      /* the main box (what does not move by its
                                                            * first step, ph the playhead there, -1 none) */
         struct { uint8_t slot, action, cur, ask; uint32_t used; } prj;   /* ask: its CLEAR waits for a second SAVE */
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
-        struct { uint8_t left, beats, rsv[2]; } count;   /* the count-in: beats left (1: the last), of beats */
+        struct { uint8_t left, beats, bar, rsv; } count;   /* the count-in: beats left (1: the last), of beats; a
+                                                            * bar's beats (its first is drawn taller) */
     } u;
 } scr_main_t;
 
@@ -501,7 +507,11 @@ static void grv_steps(const scr_steps_t *s)
             for (r = 1; r < n; r++)
                 grv_rect(sx, 182 - 2 * ((h * r + n) / (2 * n)), 12, 2, GC(BLACK));
         } else {
-            grv_rect(sx, 180, 12, 2, i & 3 ? GC(CAP) : GC(MUTED));
+            /* its floor: brighter on a beat, twice as tall where a bar starts (4/4 at 1x: 1 5 9 13, and 1) */
+            if (s->bar >> i & 1u)
+                grv_rect(sx, 178, 12, 4, GC(MUTED));
+            else
+                grv_rect(sx, 180, 12, 2, s->beat >> i & 1u ? GC(MUTED) : GC(CAP));
             if (ph)
                 grv_outline(sx, 164, 12, 18, GC(GLOW));
         }
@@ -523,7 +533,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "SENDS", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"MIX", "TRACK", "ENGINE", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
+    {"MIX", "TRACK", "TIME", "ENGINE", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
      "EQ", "COMP", "LIMITER", "CHAIN"},
     {"STEP", "STEP"},
     {"LIVE CHORD", "LIVE ARP"}};
@@ -930,6 +940,30 @@ static void grv_page_glo(const scr_main_t *m, const scr_met_t *met)
                 grv_text(sx + 2, 122, &FONT_XS, "--", GC(DIM));
             }
         }
+    } else if (b == NAV_GLO_TIME) {                   /* TIME: each track's SPEED under its chip; the bar's beats
+                                                       * (the first in the page's colour), the signature, the bar */
+        char sg[8], bs[10];
+        int all = m->u.glo.scope != 0u;
+        int32_t nb = m->u.glo.beats ? m->u.glo.beats : 4, w = (216 / nb) & ~1, k = 0;
+        for (i = f0; i < f0 + 8; i++) {
+            int32_t sx = 8 + (i - f0) * 28;
+            int sel = i == m->u.glo.sel;
+            grv_int(t, i + 1, 1);
+            grv_rect(sx + 2, 46, i >= 9 ? 14 : 12, 12, GT((uint32_t)i));
+            grv_text_c(sx + 2, i >= 9 ? 14 : 12, 46, &FONT_XS, t, GC(BLACK));
+            grv_text(sx + 2, 60, &FONT_XS, SPD_NAMES[m->u.glo.spd[i] % SPD_COUNT], sel || all ? GC(TEXT) : GC(MUTED));
+        }
+        for (i = 0; i < nb; i++)
+            grv_rect(12 + i * w, i ? 84 : 78, w > 4 ? w - 2 : w, i ? 16 : 22, i ? GC(V2) : GP);
+        grv_int(sg, m->u.glo.beats, 1);
+        while (sg[k])
+            k++;
+        sg[k++] = '/';
+        grv_int(sg + k, m->u.glo.unit, 1);
+        grv_kv(12, 108, "TIME", sg, GC(TEXT));
+        grv_int(bs, m->u.glo.barsteps, 1);
+        grv_kv(108, 108, "BAR", bs, GC(TEXT));
+        grv_text(168, 108, &FONT_XS, "STEPS", GC(MUTED));
     } else if (b == NAV_GLO_LOFI) {                   /* LO-FI: each track's rate as three cells, GRIT in voice 3 */
         static const char *const RN[3] = {"44", "22", "11"};
         for (i = f0; i < f0 + 8; i++) {
@@ -1358,21 +1392,27 @@ static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
 /* the count-in: the beats left as a big digit (a 3 x 5 cell font, 12 px cells), the bar's beats under it */
 static void grv_page_count(const scr_main_t *m)
 {
-    static const uint16_t DIG[9] = {0, 0x749A, 0x73E7, 0x79E7, 0x49ED, 0x79CF, 0x7BCF, 0x4927, 0x7BEF};   /* rows */
-    uint32_t d = m->u.count.left < 9u ? m->u.count.left : 8u, bits = DIG[d], k;
-    int32_t r, c;
+    static const uint16_t DIG[10] = {0x7B6F, 0x749A, 0x73E7, 0x79E7, 0x49ED, 0x79CF, 0x7BCF, 0x4927, 0x7BEF,
+                                     0x79EF};   /* rows */
+    uint32_t left = m->u.count.left < 100u ? m->u.count.left : 99u, nb = m->u.count.beats, k, g;
+    uint32_t bar = m->u.count.bar ? m->u.count.bar : 4u;
+    int32_t r, c, pitch = nb <= 14u ? 16 : (int32_t)(224u / nb) & ~1, bw = pitch > 4 ? pitch - 4 : 2;
     grv_title("COUNT-IN", "REC FROM STEP 1", 0, 0);
-    for (r = 0; r < 5; r++)
-        for (c = 0; c < 3; c++)
-            if (bits >> (r * 3 + c) & 1u)
-                grv_rect(102 + c * 12, 44 + r * 12, 12, 12, GP);
-    for (k = 0; k < m->u.count.beats && k < 8u; k++) {   /* the beats: the ones left lit, a bar's first taller */
-        int32_t x = 120 - (int32_t)m->u.count.beats * 8 + (int32_t)k * 16;
-        int32_t h = (m->u.count.beats - k) % 4u == 0u ? 12 : 8;
-        if (m->u.count.beats - k <= m->u.count.left)
-            grv_rect(x, 132 - h, 12, h, GC(V2));
+    for (g = 0; g < (left >= 10u ? 2u : 1u); g++) {   /* (a bar of more than 9 beats: two digits) */
+        uint32_t bits = left >= 10u ? DIG[g ? left % 10u : left / 10u] : left ? DIG[left] : 0u;
+        int32_t x0 = left >= 10u ? 78 + (int32_t)g * 48 : 102;
+        for (r = 0; r < 5; r++)
+            for (c = 0; c < 3; c++)
+                if (bits >> (r * 3 + c) & 1u)
+                    grv_rect(x0 + c * 12, 44 + r * 12, 12, 12, GP);
+    }
+    for (k = 0; k < nb && k < 32u; k++) {   /* the beats: the ones left lit, a bar's first taller */
+        int32_t x = 120 - (int32_t)nb * pitch / 2 + (int32_t)k * pitch;
+        int32_t h = (nb - k) % bar == 0u ? 12 : 8;
+        if (nb - k <= m->u.count.left)
+            grv_rect(x, 132 - h, bw, h, GC(V2));
         else
-            grv_outline(x, 132 - h, 12, h, GC(CAP));
+            grv_outline(x, 132 - h, bw, h, GC(CAP));
     }
 }
 

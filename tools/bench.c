@@ -683,7 +683,7 @@ static void run_ins(void)
             L[i] = (float)(int32_t)s * (0.3f / 2147483648.0f);
             R[i] = -L[i];
         }
-        fxi_clock(&ins_b, (float)b * (float)GROOVE_BLOCK / 5500.0f, 5500.0f, 1u, 50u, 0);
+        fxi_clock(&ins_b, (float)b * (float)GROOVE_BLOCK / 5500.0f, 5500.0f, 16u, 1u, 50u, 0);
         if (ins_type != FX_NONE) {
             if (ins_st)
                 fxi_process(&ins_b, L, R, GROOVE_BLOCK);

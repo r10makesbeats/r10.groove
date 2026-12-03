@@ -43,6 +43,22 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.3.8, its first two parts (a track's SPEED, the pattern's time signature)**, measured by `./build.sh` before the
+release's last part (to be measured again by the release build): image **676,576 B** (+5,388: 60,636 B left in
+the app slot; 0.3.7: 671,188); SRAM **465,172 B of 491,264 used, 26,092 B free** (+84: RAM code 24,084 B as it was,
+.data + .bss 94,784 B (+16), pool 346,292 B (+68): the seq's `done[12]` 48 B, each unpacked pattern's signature 4 B,
+the bar in `fxd_t` and `fxp_t` 4 B each, the send stash's 4 B). PATTERN_VERSION 9, PROJECT_VERSION 16, `project_t`
+43,996 B as it was. What did not move: every WAV the export's renderer writes for 0.3.7's own eight files (the
+starter and the seven load-test projects) is the same bytes with 0.3.7's code and with this one (1,152 files, 21 of
+them `pattern.mid` files that differ only by the loop's downbeat notes, § Export, MIDI); 63 of the 99 screen
+goldens are the same pixels, the other 36 moved only by the strip's bar mark (rows 178-179) or GLO's eighteenth
+bank dot; a pattern whose tracks are all 1x in 4/4 packs to version 8's bytes but for the version byte.
+`tools/test.sh`, `target_budget.sh`, `check_size_pass.sh`, the wasm byte-identity test and the unit suite under
+x86-64 gcc pass. Not on a device at the time of writing: by ear, a 2x and a 1/2x track against the click, a slower
+track's early MICRO across the bar, a SPEED turned while playing, the click and the count-in in 3/4 and 7/8, an
+LFO and the DELAY at 1 BAR in 3/4; the render's cost with every track at 2x (twice the events a 16th: `SEQ_QUEUE`
+is 320, `seq_t.drops` counts a full queue).
+
 **0.3.6 (patterns pack smaller)**, measured by `./build.sh --release 0.3.6`: image **671,204 B** (+3,800: 66,008 B
 left in the app slot; 0.3.5: 667,404); SRAM **465,088 B of 491,264 used, 26,176 B free**, to the byte as 0.3.5 (RAM
 code 24,084 B, .data + .bss 94,768 B, pool 346,224 B: the core's three new flags sit in a byte that was spare).
@@ -521,8 +537,8 @@ each (the step-FX lane).
 | FX: punch-in capture (`FXP_MEM_BYTES`: 8,192 frames of 12-bit stereo; also REVERSE's and ECHO FREEZE's) | 24,576 B | pool | slice 5A |
 | FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 26: 24 track slots + 2 master; CHORUS and TAPE use them) | 13,312 B | pool | slice 5A (18 slots then) |
 | FX: the engines' post blocks (`ENGINE_POST_BYTES` 568 B x 12 tracks: ENSEMBLE's line, ORGAN's scanner) | 6,816 B | pool | the end of `MIX_MEM_BYTES` (100,528 B with the four rows above) |
-| FX: states (24 `fxi_t` x 272 B, `fxm_t` 1,704 B with its 2 slots and the limiter's 32-frame lookahead, `fxd_t` 224 B, `fxr_t` 292 B, `fxp_t` 1,184 B) | 9,932 B | pool (in `core_t`) | 0.3.3 (32-bit sizes; `fxi_t` was 364 B) |
-| FX total | 110,460 B (107.9 KB) | pool | budget ~110 KB |
+| FX: states (24 `fxi_t` x 272 B, `fxm_t` 1,704 B with its 2 slots and the limiter's 32-frame lookahead, `fxd_t` 228 B, `fxr_t` 292 B, `fxp_t` 1,188 B) | 9,940 B | pool (in `core_t`) | 0.3.3 (32-bit sizes; `fxi_t` was 364 B); 0.3.8: the bar in `fxd_t` and `fxp_t`, 4 B each |
+| FX total | 110,468 B (107.9 KB) | pool | budget ~110 KB |
 | Mix block buffers (`mix_bufs_t`, 38 of 256 floats: 12 track buffers, 12 right ones (a kit track's pair, a widened track's right: 0.2.4, was 2 kit + 1 shared), the 2 stereo send buses, the third set's bus B (0.2.12); CPU MODE POWER's stash (0.2.5: a sum, 2 send buses, 2 master DUCK keys; LOW LAT: the other sets of send buses)) | 38,912 B | .bss | slice 5B (`core/mix.h`) |
 
 The project is bigger than slice 1's
@@ -700,6 +716,64 @@ A new project takes every registered default (`project_defaults`); a new engine 
   knobs' labels say ALL LEN / ALL RST. Saved with the project; a project from before loads with TRACK. Why: DOUBLE
   doubled every track, and HOME's LEN knob never named a track, so a DOUBLE then a LEN turn read as "every track
   changes" (the 0.3.1 report; the lengths themselves were always per track).
+- **SPEED (0.3.8): a track's own step rate** (`ptrack_t.speed`, per pattern per track like LEN, RESET and SWING;
+  GLO's TIME bank K1). Seven values, in the knob's order 1/8x 1/4x 1/2x 3/4x 1x 3/2x 2x; 1x is the default and every
+  older pattern's. A 2x track plays 32nd-note steps, 1/2x 8ths, 3/2x triplet 16ths, 3/4x dotted 16ths. The stored
+  ids are 0 = 1x, then 1/8x 1/4x 1/2x 3/4x 3/2x 2x (`SPD_*`, append only).
+  - **The model.** Pattern time counts in ticks of 1/24 of a 16th from the pattern's start (`seq_t.pnext` x 24). A
+    track's step lasts 24 / speed ticks (`SPD_TICKS`: 2x 12, 3/2x 16, 1x 24, 3/4x 32, 1/2x 48, 1/4x 96, 1/8x 192: all
+    whole), so where a track is stays a pure function of pattern time: `ptrack_at` (pattern.h) gives the step, the
+    pass and the ticks into the step for the render, the playhead, live record and the screen; `ptrack_step` is the
+    same on a 16th's first tick (at 1x the old two divides; another speed one more). RESET still counts 16ths of the
+    pattern from its start: a window of RESET x 24 ticks holds the track's steps from its step 1, the last cut short.
+  - **What scales with the speed**: everything measured in the track's steps. A step's note length, its
+    micro-timing (1/24 of ITS step), its ratchets and its arp are spread over the track's step (`fire` gets the
+    track's frames a step); live record lands a note on the track's own step and quantises on QUANT's grid in the
+    track's own steps; the playhead, the keys' lights and `seq_track_step` follow the track (a 2x playhead moves
+    twice a 16th: the seq publishes the pattern step and the frames into it). Swing: on the track's own off-steps,
+    the odd points of its speed grid counted on the global tick (the grid's parity at the pattern's start is the
+    global 16th's, so at 1x it is the old swing to the frame), delayed by the swing share of ITS step.
+  - **What stays on the 16th grid**: the live arp's RATE, the LFOs' and FX's synced rates, the click, MIDI clock,
+    RESET, the step-FX lane.
+  - **Timing in the render.** A 16th is still processed half a 16th ahead. A faster track fires its one or two
+    steps that start inside the 16th at their tick. A slower track's step can be pulled half of ITS step early by
+    micro-timing, which is more than the look-ahead, so its step is processed as many ticks early as that takes
+    (`SPD_EARLY`: half its step less half a 16th; 1/2x a 16th early, 1/8x 3.5), judged with the mutes as they will
+    stand on its own 16th (a NEXT BAR mute asked later than that misses the slow track's first step of the bar). At
+    the pattern's end a slow track's steps past it wait when a pattern is queued (they are the next pattern's) and
+    run on when none is: a pattern queued after that point takes over one pass later (`seq_t.edge`; 1x-only
+    patterns never see it). The first steps of a pattern taking over (and of PLAY) are processed on its first 16th:
+    there a slow track's step can be at most half a 16th early.
+  - **The pattern's end** (a queued pattern, the chain, MUTE AT PATTERN: `pattern_master_len`): the longest track
+    in time, LEN x 24 / speed ticks, made up to a whole 16th. It can pass 64 (LEN 64 at 1/8x: 512); the step-FX
+    lane is 64 steps and wraps inside it (`pattern_sfx_step`).
+  - **A change while playing**: the track is where it would be at the new speed, no restart; the notes sounding
+    keep their note-offs (already queued), so nothing hangs.
+  - **SCOPE ALL**: a SPEED turn sets every track to the selected track's new speed (the label says ALL SPD).
+- **Time signature (0.3.8), per pattern** (`pattern_t.beats`, `pattern_t.unit`; GLO's TIME bank K2 BEATS 1-16, K3
+  UNIT 4 8 16; 4/4 the default and every older pattern's). A step stays a 16th; a bar is BEATS x 16 / UNIT steps
+  (`pattern_bar`, 64 at most: 16/4), a beat 16 / UNIT steps (`pattern_beat`: /4 every 4 steps, /8 every 2, /16 every
+  step). Bars count from the pattern's start. The bar drives:
+  - the click (one a beat, accented on the bar's first), the count-in (COUNT-IN bars of the pattern about to
+    play, its beats on the screen), MUTE AT NEXT BAR (§ Live record, § Mutes);
+  - the step strip's marks (§ UI): every beat, a stronger mark where a bar starts, placed by the track's speed;
+  - the synced rates named in bars, which follow the playing pattern's bar: an LFO's SYNC 8 / 4 / 2 / 1 BAR,
+    PHASER's 4 / 2 / 1 BAR, GATE / TREM's 1 BAR, the DELAY's 1 BAR, the punch-ins' BAR times (TAPE STOP, BACKSPIN,
+    SPIN-UP, PITCH DROP's sweep, RISER, JET) and the sweeps over a bar (ROLL's RISE and FADE, the RING punch-in's and
+    the RING insert's SWEEP, GATE's RANDOM draw). Note values (1/2, 1/4, 1/8T ...) stay what they are and GATE's
+    pattern stays 16 steps. The bar reaches them where the tempo does, a block or a control tick at a time
+    (`seq_bar`; `fxi_clock`, `fxd_bar`, `fxp_bar`; the tail's stash carries it with its tempo): at 4/4 the factor is
+    exactly 1;
+  - the export's loop rule and its MIDI file (§ Export).
+  - **Step pages stay 16 steps** on the white keys in every signature.
+  - **Changing it** (`core_set_sig`, an undo snapshot first): a track whose LEN is a whole number of bars of the
+    old signature keeps that many bars in the new one (4/4 -> 3/4: 16 -> 12, 32 -> 24; past 64, the most whole bars
+    that fit); a LEN that was not whole bars is left alone; RESET converts the same way. Steps past the new length
+    keep their data. HOME's UNDO brings the old signature and lengths back.
+  - **An empty pattern** (never written: no bytes in the bank) takes the signature of the pattern it was picked
+    from (`sig_inherit`: a pick while stopped, a queued pick, the chain's hand-over). A signature alone does not
+    make a pattern written: an otherwise empty pattern still goes back to the bank as no bytes. CLEAR PATTERN keeps
+    the signature, as it keeps the lengths, speeds and swings.
 - 64 patterns per project (16 before 2026-12-01), in four banks of 16: PRESETS turns 1-64, shown A1-A16, B1-B16,
   C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts). One packed bank holds them (24 KB then, 40,000 B
   since 0.3.5):
@@ -756,8 +830,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   lane 6 (34 lanes: 12 melodic, 2 x 11 kit), step 6, parameter id 7, value 13 (`seq/pattern.h` LOCK_MAKE; PATTERN_VERSION
   5, 2026-12-01: 5 and 14 before, read by `pattern_unpack`).
 - Swing: global (50-75 %) and per track (GLB: the global, or its own 50-75 %), on the off-beat 16ths of the
-  global grid (so an odd-length track keeps the groove's swing). Micro-timing per step: a nudge in 1/24ths of a
-  step, up to half a step either way.
+  global grid (so an odd-length track keeps the groove's swing); a track at another SPEED swings on its own
+  off-steps (above). Micro-timing per step: a nudge in 1/24ths of the track's step, up to half a step either way.
 - Probability (%) per step, and conditions: A:B cycles (B 2-8), FILL / NOT FILL, FIRST / NOT FIRST, PRE / NOT PRE.
   A step with both plays when both pass. PRE / NOT PRE read the last judged result on the same lane (a step with a
   probability or another condition); they are not judged themselves. The dice are a xorshift seeded from the
@@ -826,14 +900,16 @@ A new project takes every registered default (`project_defaults`); a new engine 
 ### Live record
 
 - **Count-in.** PLAY from stopped with REC armed (`core_play` reads `seq.rec`, which nav keeps in step with its REC)
-  asks the transport for `req_pre` = COUNT-IN bars x 16 steps (a bar: 4 beats of 4 steps) with the start. The seq
+  asks the transport for `req_pre` = COUNT-IN bars x the bar's steps of the pattern about to play (`pattern_bar`:
+  16 in 4/4, 12 in 3/4, 14 in 7/8; with CHAIN on, its first entry's) with the start. The seq
   puts step 0 that many steps ahead (`seq.next`), queues the count-in's clicks on its beats and publishes
   `counting` and `cnt_at` (the downbeat's frame) until step 0's EV_STEP is handed out. MIDI clock out's START goes
   with step 0. With an EXT clock there is no count-in (PLAY waits for the clock; `req_pre` stays 0). REC pressed
-  while playing punches in at once. The screen shows the beats left (`core_count_beat`) as a big digit over the page,
-  the bar's beats under it.
-- **Where a note lands.** `rec_tick` (core.c) gives the time played in 1/24-step ticks of the track's loop. During a
-  count-in only its last half step counts: a note there is early for step 0 (a negative tick, at most 11 early);
+  while playing punches in at once. The screen shows the beats left (`core_count_beat`, in the signature's beats)
+  as a big digit over the page, the bar's beats under it (`core_count_beats`: a bar's first taller).
+- **Where a note lands.** `rec_tick` (core.c) gives the time played in 1/24-step ticks of the track's loop, in the
+  track's own steps (its SPEED: `ptrack_at`'s step and the ticks into it, scaled to 24 a step). During a
+  count-in only its last half step (of the track's) counts: a note there is early for step 0 (a negative tick, at most 11 early);
   earlier ones are heard (live) but not recorded. Then `quant_tick` moves it STRENGTH % of the way to the nearest
   point of the grid (QUANT: OFF, 1/16, 1/8, 1/4 = every 1, 2, 4 steps; the loop's end, the next step 0, is a grid
   point too, so odd lengths snap to their downbeat; a tie goes to the earlier point), and `quant_split` makes it a
@@ -845,8 +921,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
   (`pattern_quantize`: the lane's pool entries rewritten, then sorted again). Two on one step: the louder stays (a
   tie: the one already there) and the other goes with its locks. An undo snapshot first; again pulls closer. With
   QUANT OFF it says QUANT OFF and does nothing.
-- **The click** (CLICK OFF / REC ONLY / ALWAYS, LEVEL): EV_CLICK every 4th step from the start (pid 1 on a bar's
-  first beat, from the count-in on), queued by the seq while the setting says so (REC ONLY: `seq.rec`); with CLICK
+- **The click** (CLICK OFF / REC ONLY / ALWAYS, LEVEL): EV_CLICK on every beat of the playing pattern's signature,
+  counted from the pattern's start (`pattern_beat`: every 4th step in /4; pid 1 on a bar's first beat, from the
+  count-in on; until 0.3.8 every 4th step from PLAY, which is the same until a pattern whose length is not whole
+  beats hands over), queued by the seq while the setting says so (REC ONLY: `seq.rec`); with CLICK
   OFF the count-in is silent. `dispatch` hands it to `mix_click` only: never a voice, a MIDI message or a step.
   `click_run` adds a sine blip (a rotating phasor, 2 kHz accented / 1 kHz, a ~55 ms decay, LEVEL squared) to the
   output after the master chain and its meter: no FX, no limiter. Fixed state in `mix_t`, nothing allocated; it runs
@@ -865,8 +943,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   no condition judged; its ringing notes ring out, and since it fires nothing it chokes nothing. The keys still play
   it (play mode, step entry's audition) and MIDI in too, so a muted sound can be edited; live record of a muted sound
   records it (the steps go in, silent until unmuted: the lane's own playback is what the mute stops).
-- **MUTE AT** (GLO's PERFORM bank, K1, `project_perf_t.mute_tm`): NOW, NEXT BAR (pattern step % 16 == 0: bars count
-  from the pattern's step 0, so after a pattern change from its start), PATTERN (pattern step % the master length ==
+- **MUTE AT** (GLO's PERFORM bank, K1, `project_perf_t.mute_tm`): NOW, NEXT BAR (pattern step % the bar's steps ==
+  0, `pattern_bar`: 16 in 4/4; bars count from the pattern's step 0, so after a pattern change from its start), PATTERN (pattern step % the master length ==
   0: the longest track looping, the step a queued pattern takes over on). It covers all of them: tracks' and sounds',
   mutes and solos. Hold SEQ with HOME while tapping: the opposite for that tap (NOW: waits for the pattern's start;
   NEXT BAR, PATTERN: at once). HOME + SEQ changes nothing else (SEQ's step-mode flip waits for SEQ without HOME; a SEQ
@@ -2185,6 +2263,10 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     (unit-tested); the coefficient (one tan) every 32 frames, straight between; CENTER and DEPTH eased (~6 ms), FDBK
     and MIX ramped. It widens while STEREO and MIX are up, and a second after STEREO went to 0 (the sides meet
     first); on the mono path the right side's state follows the left, so a widening starts with no step.
+  - **Bars (0.3.8).** Every rate or time here that is named in bars (PHASER's 4 / 2 / 1 BAR, GATE / TREM's 1
+    BAR, RING's SWEEP "a cycle a bar", GATE's RANDOM "a bar at a time", the DELAY's 1 BAR, the punch-ins' BAR
+    times and their sweeps over a bar) is the playing pattern's bar: BEATS x 16 / UNIT steps (§ Sequencer, Time
+    signature), 16 in 4/4. The note values stay what they are.
   - GATE / TREM: MODE (GATE: RATE is a step of a 16-step PATTRN, 16 patterns, the last RANDOM drawn a bar at a time;
     TREM / PAN: RATE is a cycle), RATE (1 BAR .. 1/32), SHAPE (square: on steps join .. a sine bump each), DEPTH,
     SWING (TRACK at its minimum, else 50-75 %: the inverse of the seq's swing on the grid's place), SMOOTH (0.5-40
@@ -2482,13 +2564,16 @@ panel.
   the last one first; silent while playing); REC + turn while playing records NOTE locks on the step playing); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE since 0.3.2: each track's LEN as a bar on 64
-  steps, its RESET a rule across it; SCOPE ALL frames every strip), ENGINE (ENGINE OUT, 0.3.2: TRACK's two moved), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
+  steps, its RESET a rule across it; SCOPE ALL frames every strip), TIME (0.3.8, right after TRACK: K1 SPEED, the
+  selected track's, 7 choices: a picklist; K2 BEATS 1-16, a number; K3 UNIT 4 8 16, 3 choices: no picklist; K4 free.
+  Its view: the signature, the bar in steps, each track's speed; with SCOPE ALL K1 says ALL SPD and sets every
+  track), ENGINE (ENGINE OUT, 0.3.2: TRACK's two moved), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN; K4 PRG CHG since 0.2.21: OFF IN OUT BOTH, the
   device's, here because the MIDI bank is full and this knob was free), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
   pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), PERFORM (MUTE AT: NOW NEXT BAR
   PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; KEYS: PIANO SCALE, § Sequencer; 3 and 2 choices: no picklist), then the
-  master's 7, then CHAIN (0.2.21, the last (17th since 0.3.2): SELECT turned right to the end;
+  master's 7, then CHAIN (0.2.21, the last (18th since 0.3.8): SELECT turned right to the end;
   CHAIN LENGTH STEP PATTERN, § Sequencer). Its view: CHAIN ON / OFF / PAUSED, what LENGTH would add (the pattern
   on PRESETS), the length of 16, and the 16 places in two rows of eight: an entry is its pattern's name in a box,
   the entry playing filled with glow, STEP's outlined in the page's colour, a free place a dash;
@@ -2621,8 +2706,10 @@ panel.
     2 px); the bar of the step sounding is white. An accent splits the bar's top 2 px off (a white cap over a black
     line). A 2 x 2 checker: it plays only sometimes (probability or condition). Ratchets: black lines cut the bar
     into that many parts (as many as 2 px parts fit: 4 at the default velocity; the count is EDIT's RATCH). An empty
-    step is its floor line (brighter on the beats, steps 1, 5, 9, 13) and is outlined in glow while the playhead is
-    on it. A held step is framed in white. P-locks: a violet dot under the step. The selected step (EDIT, ARP): a
+    step is its floor line: brighter on a beat and twice as tall (4 px) where a bar starts, by the pattern's
+    signature and the track's SPEED (0.3.8; 4/4 at 1x: beats on steps 1, 5, 9, 13 and a bar on 1 of every page;
+    7/8: beats every 2 steps, a bar every 14; a 2x track in 4/4: beats every 8 steps), and it is outlined in glow
+    while the playhead is on it. A held step is framed in white. P-locks: a violet dot under the step. The selected step (EDIT, ARP): a
     white bar under it, around the dot. The playhead is the step itself (the white bar, the glow outline): 0.2.24
     dropped its gliding lane above the steps (rows 158-161 are plain background now), which read off the beat
     (render-ahead latency and the screen's pace). Steps past the track's length are left out. The title
@@ -2937,14 +3024,26 @@ tails, 0xF9000 left free). `jstore_tail` tells the store; a store without tails 
   commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
   this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
-### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 8, 0.3.6; 7 since 0.3.2, 6 since 0.3.1)
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 9, 0.3.8; 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
 
 A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
 its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
-write version 8; `pattern_unpack` reads 2 to 8, and 6 to 8 with one reader: a 6 or a 7 is an 8 that uses none of
-8's parts.
+write version 9; `pattern_unpack` reads 2 to 9, and 6 to 9 with one reader: a 6 or a 7 is an 8 that uses none of
+8's parts, an 8 is a 9 without the time part.
 
-- Header: `'G' 'P' 8` and a byte of the parts present (track settings, RESETs, melodic lanes, long maps, each kit
+- **Version 9's time part (0.3.8): the tracks' SPEEDs and the time signature**, only when a pattern has any: a
+  pattern whose tracks are all 1x in 4/4 packs to version 8's very bytes but for the version byte (unit `pack`:
+  600 played and 1,500 random patterns against the frozen packer of 0.3.6, `tests/unit/pack_v8.c`). The header
+  byte had no bit left, so the part sits behind the marker version 8 kept free: `PH_TRK` set and a track word
+  `tm` of zero. After those two zero bytes comes a byte `x` of what follows (never 0; its bits 3-7 refused): bit 1
+  `XT_SIG` a byte, BEATS - 1 in bits 0-3 and UNIT (0: /4, 1: /8, 2: /16) in bits 4-5 (the top two refused); bit 2
+  `XT_SPD` a 16-bit word, bits 0-11 the tracks whose speed is not 1x (never 0, the top four refused), then a byte
+  each, the speed's id 1-6; bit 0 `XT_TRK` the real track word and its bytes as at version 8 (a zero word refused
+  here too). 7/8 costs 4 bytes, one track at 2x 6, both 7; ALL SPD 2x 17. A version 8 or older reader refuses a
+  zero `tm`, so older firmware never misreads a pattern with a speed as one without (and PROJECT_VERSION 16 keeps
+  it from loading the project at all).
+
+- Header: `'G' 'P' 9` and a byte of the parts present (track settings, RESETs, melodic lanes, long maps, each kit
   slot, locks, step-FX); each part only when present. An empty pattern is those 4 bytes (42 at version 5; the bank
   keeps none for it). Track settings: a 16-bit word `tm`, bits 0-11 the tracks listed, then a byte each (length,
   bit 7: a swing byte follows); a track not listed is 16 long with the project's swing. RESETs (7, the header's
@@ -2994,7 +3093,7 @@ write version 8; `pattern_unpack` reads 2 to 8, and 6 to 8 with one reader: a 6 
   later version adds a field the same way, under a bit one of those checks refuses today, with a new version
   number. One combination is kept free on purpose, at no cost in bytes: a track word of zero (`PH_TRK` set, `tm`
   0), which no packer writes and every reader refuses: "more follows", if a version ever needs a part the header
-  byte has no bit for.
+  byte has no bit for. Version 9 took it (the time part above); its `x` byte keeps bits 3-7 for the same use.
 - Locks: sorted (lane, step, id) as in RAM; a tag byte each (where: the same step with the id's rise in its top
   nibble, the next steps (1-16 later), a step byte, or a new lane; the id implied on a new step when it is the step
   before's first, else a byte; the value 1 byte signed or 2). A knob locked down a lane costs 2 bytes a lock (4 at
@@ -3070,6 +3169,12 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 16 (0.3.8): the bank's patterns in PATTERN_VERSION 9 (the tracks' SPEEDs and the time signature:
+  § The pattern pack); the layout and size of 14 and 15 (43,996 B). A version 15 project loads as it is and its
+  bank is repacked on load (the same bytes but each pattern's version byte: never more), 11 to 14 after their own
+  steps; every older pattern is 1x in 4/4. The next SAVE writes version 16. One way: 0.3.6 and 0.3.7 refuse a
+  version 16 project (a slot reads empty there; the site's rollback warning reads PROJECT_VERSION) rather than
+  play a 2x track at 1x.
 - PROJECT_VERSION 15 (0.3.6): the bank's patterns in PATTERN_VERSION 8 (§ The pattern pack); the layout and size of
   14 (43,996 B). A version 14 project loads as it is (`layout_of` takes 14 as this layout) and the machine repacks
   its bank when it loads (`core_reload`: `project_bank_repack`: each pattern the same, in the same bytes or fewer,
@@ -3443,13 +3548,18 @@ stems and MIDI with the firmware's own code.
   MALLETS tremolos) and the dice start alike in every pass.
 - **Length**: the longest track (with a trig) x N loops (4), made up to the next point where every such track's loop
   lines up again (and the step-FX lane's, when it has entries) when that cycle is 16 bars or less (else the longest x
-  N). A cycle of pre-roll (or the longest track's loop) plays first; the capture starts after it, with the tails of
+  N). Since 0.3.8 a track's loop is its length in time (LEN x 24 / SPEED ticks, or its RESET; the rule counts in
+  ticks, so a 3/2x track of 16 steps is 10 2/3 16ths and lines up with the rest after 32) and a bar is the
+  pattern's (`pattern_bar`: 16 bars of 7/8 are 224 steps); the render's length is whole 16ths. A cycle of pre-roll (or the longest track's loop) plays first; the capture starts after it, with the tails of
   the loop before: the file loops seamlessly in a DAW. Mutes as saved (a muted track has no stem), the project's
   seed (`--seed` another): probability and conditions as that render played them, in the WAVs and the MIDI alike.
 - **Rate**: the FM-1 runs at 44,117.6 Hz (`GROOVE_SR`); the capture is resampled (a Kaiser-windowed sinc, 256 taps,
   flat to about 21 kHz, 100 dB down past the lower Nyquist) to exactly 44,100 or 48,000 Hz, so a file's length is the
   bars' length at the tempo; 24-bit WAV.
-- **MIDI**: SMF type 1, 960 ticks a quarter, the tempo and 4/4 on the first track, a track per track (named `T1 KIT`,
+- **MIDI**: SMF type 1, 960 ticks a quarter, the tempo and the pattern's time signature (a meta event FF 58: 4/4,
+  3/4, 7/8 ...; the notes' times are the render's own, so the tracks' SPEEDs are in them; a loop that is not a
+  whole number of frames, 14 steps at 120 BPM, has its downbeat's note a frame before the capture's rounded edge:
+  since 0.3.8 that note is the file's first tick, not its last) on the first track, a track per track (named `T1 KIT`,
   `T2 BASS` ...: projects keep no preset names), the notes as played (swing, micro-timing, ratchets, arps, conditions,
   probability). Kit sounds on channel 10 by their model (the firmware's MIDI-out table, `DRUM_GM_NOTE`, but the toms
   41 / 45 / 48; every sound of a SIZE 22 kit, a WAV each too), the other tracks on channel N for track N, tracks 10-12

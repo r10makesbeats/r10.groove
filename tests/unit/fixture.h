@@ -42,3 +42,6 @@ uint32_t fx_bank_old(const project_t *p);
 /* a pattern as PATTERN_VERSION 7's bytes (pack_v7.c: the packer of 0.3.2 to 0.3.5 as it was; a pattern with every
  * RESET OFF: version 6's bytes but for the version byte). The bytes written, 0 over max */
 uint32_t fx_pattern_v7(const pattern_t *p, uint8_t *out, uint32_t max);
+/* a pattern as PATTERN_VERSION 8's bytes (pack_v8.c: the packer of 0.3.6 and 0.3.7 as it was; it knows no SPEED and
+ * no time signature: a pattern's as if every track were 1x in 4/4). The bytes written, 0 over max */
+uint32_t fx_pattern_v8(const pattern_t *p, uint8_t *out, uint32_t max);

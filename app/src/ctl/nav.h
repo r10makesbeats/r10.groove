@@ -65,13 +65,16 @@ enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE,   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
-       TV_RESET };                    /* RESET (0.3.2): OFF, 1..64 pattern steps (seq/pattern.h ptrack_t.reset) */
+       TV_RESET,                      /* RESET (0.3.2): OFF, 1..64 pattern steps (seq/pattern.h ptrack_t.reset) */
+       TV_SPEED };                    /* SPEED (0.3.8): 1/8x .. 2x (seq/pattern.h ptrack_t.speed, SPD_ORDER) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS,
        GV_CPU,                        /* CPU MODE: the device's setting (core.h CORE_CPU_*), not the project's */
        GV_CLKOFS,                     /* CLK OFS: the device's too (core.h core_t.clk_ofs, ms) */
        GV_PRG,                        /* PRG CHG: the device's too (core.h CORE_PRG_*: OFF IN OUT BOTH) */
-       GV_SCOPE,                      /* SCOPE (0.3.2, project_t.scope): LEN, RESET, DOUBLE on the track or ALL */
+       GV_SCOPE,                      /* SCOPE (0.3.2, project_t.scope): LEN, RESET, SPEED, DOUBLE on the track or ALL */
+       GV_BEATS, GV_UNIT,             /* the pattern's time signature (0.3.8, pattern_t.beats / unit): BEATS 1..16
+                                       * over UNIT 4 8 16 */
        /* the pattern chain (GLO's CHAIN bank, project_chain_t): CHAIN on / off; LENGTH (right: the pattern on
         * PRESETS joins the end; left: the last entry goes); STEP (the entry PATTERN edits); PATTERN (its pattern) */
        GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT };
@@ -80,11 +83,12 @@ enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by 
  * chords, fast arps) are played and stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
 #define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
-#define NAV_GLO_BANKS 17u             /* MIX TRACK ENGINE LO-FI MIDI GLOBAL REC CLICK PERFORM, the master's 7, CHAIN
-                                       * (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING SCOPE, its ENGINE
-                                       * and OUT the ENGINE bank after it) */
-enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL, NAV_GLO_REC,
-       NAV_GLO_CLICK, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 16 };
+#define NAV_GLO_BANKS 18u             /* MIX TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK PERFORM, the master's 7,
+                                       * CHAIN (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING SCOPE, its
+                                       * ENGINE and OUT the ENGINE bank after it; 0.3.8: TIME after TRACK: SPEED
+                                       * BEATS UNIT) */
+enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_TIME, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL,
+       NAV_GLO_REC, NAV_GLO_CLICK, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 17 };
 /* the banks the 12-track mixer shows on (TRACK: the tracks' LEN and RESET instead) */
 #define NAV_GLO_MIXER(b) ((b) == NAV_GLO_MIX || (b) == NAV_GLO_ENGINE || (b) == NAV_GLO_MIDI)
 /* HOME's black keys */

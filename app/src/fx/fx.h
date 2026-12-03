@@ -179,9 +179,10 @@ int fxi_widens(const fxi_t *f);
 void fxi_reset(fxi_t *f);
 /* the transport for the next process call (GATE, PHASER's and RING's synced rates; kept in their state, so a slot
  * costs no more memory): pos the grid's place at its first frame in 16ths (seq: gnext - next / spp), spp frames a
- * 16th, playing (stopped: they run on at the tempo), swing 50..75 (the track's), transpose the track's PITCH
- * (semitones, on RING KEY's note). Not called: 120 BPM, free-running, no swing. Other types: ignored */
-void fxi_clock(fxi_t *f, float pos, float spp, uint32_t playing, uint32_t swing, int32_t transpose);
+ * 16th, bar the playing pattern's bar in 16ths (0.3.8: the rates named in bars, RING's SWEEP, GATE's RANDOM draw;
+ * 16: 4/4), playing (stopped: they run on at the tempo), swing 50..75 (the track's), transpose the track's PITCH
+ * (semitones, on RING KEY's note). Not called: 120 BPM, 4/4, free-running, no swing. Other types: ignored */
+void fxi_clock(fxi_t *f, float pos, float spp, uint32_t bar, uint32_t playing, uint32_t swing, int32_t transpose);
 void fxi_note(fxi_t *f, uint32_t note);   /* RING KEY: a note-on of the track (C3 until one comes) */
 /* the CPU meter (docs/DESIGN.md § CPU budget): costs in per mille of one device core a 256-frame block, by the bench's
  * calibration at the defaults (like VPOOL_COST_PM). fx_cost_est: an insert type's on the mono path; fxi_cost_pm: a
@@ -206,7 +207,7 @@ enum { DLY_MONO, DLY_PING, DLY_WIDE };   /* MODE: one tap both sides; left at T,
 extern const param_def_t FXD_PARAMS[DLY_N];
 #define FXD_SAMPLES 27304u            /* one line at GROOVE_SR / 2, 12 bits a sample (two in 3 bytes): 1.24 s */
 #define FXD_MEM_BYTES (FXD_SAMPLES / 2u * 3u)
-#define FXD_STATE_WORDS 43u            /* (dly_t to the word: fx_send.c's fits-check) */
+#define FXD_STATE_WORDS 44u            /* (dly_t to the word: fx_send.c's fits-check; 0.3.8: the bar, 43 before) */
 typedef struct {
     uint8_t *buf;
     uint32_t len, w, ph, dirty;
@@ -220,6 +221,8 @@ void fxd_set(fxd_t *d, uint32_t i, float v);
 void fxd_process(fxd_t *d, float *l, float *r, uint32_t n, float spstep, uint32_t lag);
 void fxd_reset(fxd_t *d);
 float fxd_time(const fxd_t *d, float spstep);   /* the delay the settings give, in frames (after halving) */
+/* render, a block (before fxd_process, with its tempo): the playing pattern's bar in 16ths (TIME's 1 BAR; 16: 4/4) */
+void fxd_bar(fxd_t *d, uint32_t bar);
 uint32_t fxd_cost_pm(const fxd_t *d);
 
 /* ---- REVERB send ---------------------------------------------------------------------------------------------- */
@@ -328,7 +331,7 @@ void fxp_from_v3(uint32_t id, uint8_t *v);
                     | (1u << FXP_DOUBLE))   /* the punch-ins whose knobs changed at PATTERN_VERSION 4 */
 #define FXP_CAP_FRAMES 8192u
 #define FXP_MEM_BYTES (FXP_CAP_FRAMES * 3u)
-#define FXP_STATE_WORDS 258u
+#define FXP_STATE_WORDS 259u            /* (0.3.8: the bar, 258 before) */
 typedef struct {
     uint8_t *cap;
     uint32_t capn;
@@ -359,6 +362,9 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float spstep);
 /* render: the grid's place (steps, the global grid) at the next fxp_process call's first frame, < 0 stopped (no
  * grid). HALF TIME and DOUBLE TIME start their chunks on a beat line from it (not called: at once) */
 void fxp_clock(fxp_t *p, float pos);
+/* render (before fxp_process, with its tempo): the playing pattern's bar in 16ths (the BAR times and the sweeps
+ * over a bar; 16: 4/4, what a reset leaves) */
+void fxp_bar(fxp_t *p, uint32_t bar);
 void fxp_sends(fxp_t *p, uint32_t n, float spstep, fxp_send_t *o);   /* render, a block (the mix's start) */
 void fxp_reset(fxp_t *p);
 uint32_t fxp_sounding(const fxp_t *p);   /* a bit per FX still sounding (fading out and tails included) */

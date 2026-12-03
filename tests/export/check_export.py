@@ -46,7 +46,7 @@ def db(x):
 
 
 def smf(path):
-    """a tiny SMF reader: (format, division, tempo, {track name: [(tick, channel, note, velocity, length)]}, end)"""
+    """a tiny SMF reader (smf.sig: the last time signature meta event read): (format, division, tempo, {track name: [(tick, channel, note, velocity, length)]}, end)"""
     with open(path, "rb") as f:
         b = f.read()
     assert b[:4] == b"MThd"
@@ -74,6 +74,8 @@ def smf(path):
                     name = data.decode()
                 elif typ == 0x51:
                     tempo = int.from_bytes(data, "big")
+                elif typ == 0x58:
+                    smf.sig = tuple(data)
                 elif typ == 0x2F:
                     end = max(end, tick)
                 continue
@@ -92,6 +94,9 @@ def smf(path):
             tracks[name] = sorted(notes)
         i = e
     return fmt, div, tempo, tracks, end
+
+
+smf.sig = None
 
 
 def check_export(out):
@@ -123,6 +128,7 @@ def check_export(out):
     # the MIDI file: read back, the kit on channel 10 by model, the notes where the audio hits
     fmt, div, tempo, tracks, end = smf(os.path.join(d, "pattern.mid"))
     check(fmt == 1 and div == 960 and tempo == 500000 and end == 64 * 240, f"SMF 1, 960, 120 BPM, end {end}")
+    check(smf.sig == (4, 2, 24, 8), f"the MIDI file's time signature 4/4: {smf.sig}")
     check(sorted(tracks) == ["T1 KIT", "T2 BASS", "T3 KEYS", "r10.groove"], f"the MIDI tracks: {sorted(tracks)}")
     kitn = tracks.get("T1 KIT", [])
     check(kitn and all(ch == 9 for _, ch, _, _, _ in kitn), "the kit on channel 10")
@@ -145,10 +151,42 @@ def check_export(out):
     # the loop-length rule
     rule = {("4", "16"): "64 16 16", ("4", "16", "12"): "96 48 48", ("4", "16", "15"): "240 240 240",
             ("2", "64", "48"): "192 192 192", ("4", "13", "7", "5"): "52 13 0", ("1", "64", "3"): "192 192 192",
-            ("4", "16", "3/16"): "64 16 16", ("4", "16", "32/12"): "96 48 48"}   # (LEN/RESET: the reset is its loop)
+            ("4", "16", "3/16"): "64 16 16", ("4", "16", "32/12"): "96 48 48",   # (LEN/RESET: the reset is its loop)
+            # 0.3.8: a track's loop is its length in time (LEN@SPEED), a bar the pattern's (sig=B/U)
+            ("4", "16@2x"): "32 8 8", ("4", "16", "16@1/2x"): "128 32 32", ("4", "16@3/2x"): "64 32 32",
+            ("4", "16", "16@2x"): "64 16 16", ("4", "16", "3/16@2x"): "64 16 16", ("4", "16@1/8x"): "512 128 128",
+            ("4", "sig=7/8", "14"): "56 14 14", ("4", "sig=3/4", "16", "32"): "128 32 32",
+            ("1", "16", "13"): "208 208 208", ("1", "sig=3/4", "16", "13"): "16 16 0"}
     for a, w in rule.items():
         got = subprocess.run([RENDER, "--rule", *a], capture_output=True, text=True).stdout.strip()
         check(got == w, f"the length rule {a}: {got} (want {w})")
+
+
+def time_check(out, plain):
+    """the starter in 7/8 with its bass at 2x (r10.groove_render --starter-time), beside the plain starter's export"""
+    readme = open(os.path.join(out, "README.txt")).read()
+    check("P01 (A1)  4 bars (56 steps), longest track 14 steps, 7/8" in readme, "7/8: README.txt's bars and signature")
+    rate, master = wav(os.path.join(out, "P01", "master.wav"))
+    n = round(56 * 15 / 120 * 44100)
+    check(rate == 44100 and len(master) == n, f"7/8: 4 bars of 14 steps: {len(master)} of {n} frames")
+    fmt, div, tempo, tracks, end = smf(os.path.join(out, "P01", "pattern.mid"))
+    check(smf.sig == (7, 3, 12, 8), f"7/8: the MIDI file's time signature: {smf.sig}")
+    check(fmt == 1 and div == 960 and tempo == 500000 and end == 56 * 240, f"7/8: SMF 1, 960, 120 BPM, end {end}")
+    _, _, _, was, _ = smf(os.path.join(plain, "P01", "pattern.mid"))
+    # the bass at 2x: its 14 steps go round every 7 16ths, each note at half its time and half its length
+    one = sorted((t // 2, k, ln // 2) for t, _, k, _, ln in was["T2 BASS"] if t < 14 * 240)
+    got = sorted((t, k, ln) for t, _, k, _, ln in tracks["T2 BASS"] if t < 7 * 240)
+    near = len(one) == len(got) and all(abs(a[0] - b[0]) <= 2 and a[1] == b[1] and abs(a[2] - b[2]) <= 2
+                                        for a, b in zip(one, got))
+    check(one and near, f"7/8: the bass at 2x plays its steps at half their times: {got[:4]} against {one[:4]}")
+    check(len(tracks["T2 BASS"]) == 8 * len(got), f"7/8: the bass goes round 8 times in the file's 56 steps: "
+          f"{len(tracks['T2 BASS'])} notes, {len(got)} a pass")
+    # the kit at 1x: the first 14 steps as they were
+    k0 = sorted((t, k) for t, _, k, _, _ in was["T1 KIT"] if t < 14 * 240)
+    k1 = sorted((t, k) for t, _, k, _, _ in tracks["T1 KIT"] if t < 14 * 240)
+    check(k0 == k1, "7/8: the kit at 1x plays its first 14 steps as in 4/4")
+    if not fails:
+        print(f"  ok   export 7/8 with a 2x track ({len(master)} frames, {len(got)} bass notes a pass)")
 
 
 def restore_script(backup, script):
@@ -221,6 +259,8 @@ if __name__ == "__main__":
         big_script(sys.argv[2], sys.argv[3], sys.argv[4])
     elif sys.argv[1] == "--big-check":
         big_check(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == "--time-check":
+        time_check(sys.argv[2], sys.argv[3])
     else:
         check_export(sys.argv[1])
         print("  ok   export" if not fails else f"  FAIL export: {fails} checks")

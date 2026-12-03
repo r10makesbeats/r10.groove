@@ -562,7 +562,7 @@ wait 1800
 # the track as a WAVETABLE (GLO's ENGINE bank: K1 browses the engines, GLO confirms), a CHOIR, an ORGAN: keys down,
 # then let go
 tap GLO
-spin SELECT 2
+spin SELECT 3
 spin K1 -1
 tap GLO
 wait 1620
@@ -717,7 +717,7 @@ wait 40
 expect track 5
 tap GLO
 spin SELECT -20
-spin SELECT 2
+spin SELECT 3
 spin K1 -7
 tap GLO
 wait 1620

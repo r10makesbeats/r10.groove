@@ -464,9 +464,18 @@ typedef struct {
 
 typedef struct {                      /* the transport (fxi_clock): the first member of PHASER's, GATE's, RING's */
     float pos, spp;
-    uint8_t play, sw, note;
+    uint8_t play, sw, note;           /* play: bit 7 playing, bits 0..6 the bar in 16ths (0: none given, 16; the
+                                       * state has no word to spare: PHASER's is FXI_STATE_WORDS to the byte) */
     int8_t tr;
 } fxclk_t;
+#define CLK_PLAY 0x80u
+static inline float clk_bar(const fxclk_t *k) { return (float)(k->play & 127u ? k->play & 127u : 16u); }
+/* a rate's cycle in 16ths as it runs: the ones named in bars (16 and up in the tables) by the playing pattern's
+ * bar (at 4/4 a factor of exactly 1), the note values as they are */
+static inline float clk_steps(const fxclk_t *k, float steps)
+{
+    return steps >= 16.0f ? steps * (clk_bar(k) * (1.0f / 16.0f)) : steps;
+}
 typedef struct {
     fxclk_t clk;
     float s[2][12];                   /* the allpasses' states, left and right */
@@ -624,14 +633,14 @@ void fxi_values(fxi_t *f, const int16_t *v)
         fxi_set(f, i, (float)v[1u + i]);
 }
 
-void fxi_clock(fxi_t *f, float pos, float spp, uint32_t playing, uint32_t swing, int32_t transpose)
+void fxi_clock(fxi_t *f, float pos, float spp, uint32_t bar, uint32_t playing, uint32_t swing, int32_t transpose)
 {
     fxclk_t *k = &ST(f)->gt.clk;
     if (f->type != FX_PHASER && f->type != FX_GATE && f->type != FX_RING)
         return;
     k->pos = pos;
     k->spp = spp;
-    k->play = (uint8_t)(playing != 0u);
+    k->play = (uint8_t)((playing ? CLK_PLAY : 0u) | (bar >= 1u && bar <= 64u ? bar : 16u));
     k->sw = (uint8_t)(swing < 50u ? 50u : swing > 75u ? 75u : swing);
     k->tr = (int8_t)(transpose < -48 ? -48 : transpose > 48 ? 48 : transpose);
 }
@@ -1475,7 +1484,7 @@ FXI_INL void duck_core(duck_t *a, const uint16_t *hit, uint32_t nhit, const floa
  * slot runs on from where it was at the tempo (fpos: its own place, kept while playing too) */
 static float clk_at(const fxclk_t *k, float *fpos, uint32_t n, float *spp)
 {
-    float sp = k->spp > 1.0f ? k->spp : SR * 0.125f, p = k->play ? k->pos : *fpos;
+    float sp = k->spp > 1.0f ? k->spp : SR * 0.125f, p = k->play & CLK_PLAY ? k->pos : *fpos;
     *fpos = p + (float)n / sp;
     if (*fpos > 1048576.0f)           /* (2^20 16ths: a whole number of every division's cycles) */
         *fpos -= 1048576.0f;
@@ -1506,7 +1515,7 @@ FXI_INL void ph_core(phaser_t *a, float *l, float *r, uint32_t n, const int st)
 {
     float spp, p = clk_at(&a->clk, &a->fpos, n, &spp), y0 = a->y1[0], y1 = a->y1[1], fb = a->fbc, dfb = (a->fb - fb) / (float)n;
     float mix = a->mixc, dm = (a->mix - a->mixc) / (float)n, in;
-    float sl[12], sr[12], al = a->a[0], ar = a->a[1];
+    float sl[12], sr[12], al = a->a[0], ar = a->a[1], cyc = clk_steps(&a->clk, a->cyc);
     uint32_t i, j, k, m, ns = a->ns;
     for (k = 0; k < 12u; k++)
         sl[k] = a->s[0][k], sr[k] = a->s[1][k];
@@ -1517,8 +1526,8 @@ FXI_INL void ph_core(phaser_t *a, float *l, float *r, uint32_t n, const int st)
     for (i = 0; i < n; i += m) {
         float ph, dal, dar = 0.0f;
         m = n - i < PH_CHUNK ? n - i : PH_CHUNK;
-        if (a->cyc > 0.0f) {
-            ph = frac1((p + (float)(i + m) / spp) / a->cyc);
+        if (cyc > 0.0f) {
+            ph = frac1((p + (float)(i + m) / spp) / cyc);
         } else {
             a->ph = frac1(a->ph + a->hz * (float)m / SR);
             ph = a->ph;
@@ -1588,7 +1597,9 @@ static uint32_t gt_bits(gate_t *a, int32_t bar)
 static __attribute__((noinline)) void gt_core(gate_t *a, float *l, float *r, uint32_t n, int st)
 {
     float spp, p = clk_at(&a->clk, &a->fpos, n, &spp), sw = a->sw > 0.0f ? a->sw : (float)(a->clk.sw ? a->clk.sw : 50u);
-    float d = (sw - 50.0f) * (1.0f / 50.0f), i1 = 1.0f / (1.0f + d), i2 = 1.0f / (1.0f - d), is = 1.0f / a->steps;
+    float d = (sw - 50.0f) * (1.0f / 50.0f), i1 = 1.0f / (1.0f + d), i2 = 1.0f / (1.0f - d);
+    float is = 1.0f / clk_steps(&a->clk, a->steps);
+    int32_t rb = (int32_t)clk_bar(&a->clk);   /* RANDOM: a new draw every bar's worth of steps (16 in 4/4) */
     float g0 = a->g[0], g1 = a->g[1], q0 = a->lin[0], q1 = a->lin[1], k = a->k, sh = a->shape, dep = a->depth;
     uint32_t i, j, m, pan = a->mode == GT_PAN;
     if (!a->live)                     /* (fresh: from where the gain is now, below) */
@@ -1601,6 +1612,8 @@ static __attribute__((noinline)) void gt_core(gate_t *a, float *l, float *r, uin
         if (a->mode == GT_GATE) {
             float id = fm_floorf(u), ph = u - id;
             int32_t ii = (int32_t)id, bar = ii >= 0 ? ii / 16 : -((15 - ii) / 16), at = ii - 16 * bar;
+            if (rb != 16)             /* (the PATTRN's 16 steps stay; the draw's number is the song's bar) */
+                bar = ii >= 0 ? ii / rb : -((rb - 1 - ii) / rb);
             e = gt_bits(a, bar) >> (15 - at) & 1u ? 1.0f - sh + sh * fm_sin_turns(0.5f * ph) : 0.0f;
         } else {
             float ph = frac1(u);
@@ -1900,7 +1913,7 @@ static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uin
                       RM_KEY_X[a->key % RM_KEYS]
                 : a->base;
     if (a->sweep > 0.0f)
-        hz *= fm_exp2f(a->sweep * fm_sin_turns((p + 0.5f * (float)n / spp) * (1.0f / 16.0f)));
+        hz *= fm_exp2f(a->sweep * fm_sin_turns((p + 0.5f * (float)n / spp) * (1.0f / clk_bar(&a->clk))));
     hz = fm_clampf(hz * a->fine, 0.1f, 0.45f * SR);
     inc = hz / SR;
     ks = fm_sin_turns(inc);

@@ -946,8 +946,10 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
     vn = grv_voices(t, nav_section(&nav), l->notes, &l->hits);
     if (core_count_beat(&core)) {     /* the count-in over the page (the keys still play, the knobs still turn) */
         m->kind = GRV_MK_COUNT;
+        uint32_t bar;
         m->u.count.left = (uint8_t)core_count_beat(&core);
-        m->u.count.beats = (uint8_t)(prj.rec.count_in * 4u);
+        m->u.count.beats = (uint8_t)core_count_beats(&core, &bar);   /* (the pattern's signature: its beats a bar) */
+        m->u.count.bar = (uint8_t)bar;
         return;
     }
     if (!nav.fx_held)
@@ -973,8 +975,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.punch.held = nav.sfx_held;
             m->u.punch.s0 = (uint8_t)s0;
             m->u.punch.len = (uint8_t)ml;
-            m->u.punch.ph = (int8_t)(core.seq.tp.playing && core.seq.now_pstep % ml >= s0
-                                     && core.seq.now_pstep % ml < s0 + 16u ? (int32_t)(core.seq.now_pstep % ml - s0) : -1);
+            uint32_t at = pattern_sfx_step(pattern_master_len(core_pat(&core)), core.seq.now_pstep);
+            m->u.punch.ph = (int8_t)(core.seq.tp.playing && at >= s0 && at < s0 + 16u ? (int32_t)(at - s0) : -1);
         }
         l->hits = (uint16_t)((fxp_sounding(&core.mix.pin) | core.mix.key_on) >> pg);
         for (i = 0; i < 4u; i++)
@@ -1171,8 +1173,12 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.glo.eng[i] = prj.trk[i].engine;
             m->u.glo.len[i] = core_pat(&core)->trk[i].len;
             m->u.glo.rst[i] = core_pat(&core)->trk[i].reset;
+            m->u.glo.spd[i] = (uint8_t)spd_place(core_pat(&core)->trk[i].speed);
         }
         m->u.glo.scope = prj.scope;
+        m->u.glo.beats = (uint8_t)pattern_beats(core_pat(&core));
+        m->u.glo.unit = (uint8_t)(16u / pattern_beat(core_pat(&core)));
+        m->u.glo.barsteps = (uint8_t)pattern_bar(core_pat(&core));
         m->u.glo.vol[t] = (int16_t)grv_pval(PID_VOL);
         for (i = 0; i < 12u; i++)
             if (prj.scale == SCALE_OFF || scale_snap(prj.scale, prj.root, (int32_t)(60u + i)) == (int32_t)(60u + i))
@@ -1245,6 +1251,20 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
     }
 }
 
+/* the step strip's marks: of its 16 steps (the track's own, `ticks` of 1/24 16th each), those a beat starts on and
+ * those a bar starts on (beat, bar: in ticks; docs/DESIGN.md § UI) */
+static void grv_marks(scr_steps_t *st, uint32_t beat, uint32_t bar, uint32_t ticks)
+{
+    uint32_t i, at = (uint32_t)st->page0 * ticks;
+    st->beat = st->bar = 0;
+    for (i = 0; i < GROOVE_PAGE_STEPS; i++, at += ticks) {
+        if (at % beat == 0u)
+            st->beat |= (uint16_t)(1u << i);
+        if (at % bar == 0u)
+            st->bar |= (uint16_t)(1u << i);
+    }
+}
+
 static void view(screen_view_t *v, uint32_t dt)
 {
     static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
@@ -1300,8 +1320,9 @@ static void view(screen_view_t *v, uint32_t dt)
     v->steps.len = (int16_t)len;
     v->steps.page = nav.steppage;
     v->steps.npages = (int16_t)((len + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
-    ph = core.seq.tp.playing ? ptrack_step(&p->trk[nav.track], ps, 0) : 0xFFFFu;   /* (seq_track_step, on that
-                                                                                     * reading: LEN and RESET) */
+    ph = core.seq.tp.playing ? seq_track_step(&core.seq, nav.track) : 0xFFFFu;   /* (its LEN, RESET and SPEED: a
+                                                                                   * faster track's moves inside a 16th) */
+    grv_marks(&v->steps, pattern_beat(p) * PTICKS, pattern_bar(p) * PTICKS, ptrack_ticks(&p->trk[nav.track]));
     v->steps.step = (int16_t)(ph / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(ph % GROOVE_PAGE_STEPS) : -1);
     v->steps.sel = (int16_t)(nav.sel_step / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(nav.sel_step % GROOVE_PAGE_STEPS)
                                                                               : -1);
@@ -1327,8 +1348,9 @@ static void view(screen_view_t *v, uint32_t dt)
         v->steps.len = (int16_t)ml;
         v->steps.page = nav.sfx_page;
         v->steps.npages = (int16_t)((ml + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
-        ph = core.seq.tp.playing ? ps % ml : 0xFFFFu;
+        ph = core.seq.tp.playing ? pattern_sfx_step(pattern_master_len(p), ps) : 0xFFFFu;
         v->steps.step = (int16_t)(ph >= s0 && ph < s0 + 16u ? (int32_t)(ph - s0) : -1);
+        grv_marks(&v->steps, pattern_beat(p) * PTICKS, pattern_bar(p) * PTICKS, PTICKS);   /* (the lane: 16ths) */
         v->steps.sel = -1;
         v->steps.trigs = (uint16_t)(mine | other);
         v->steps.maybe = other;       /* (another punch-in: checkered) */
@@ -1876,6 +1898,20 @@ int app_expect(const char *what, int *got)
         *got = core.seq.tp.playing ? (int)seq_track_step(&core.seq, (uint32_t)atoi(what + 5) - 1u) : -1;
     else if (!strcmp(what, "scope"))           /* GLO's SCOPE: 0 TRACK, 1 ALL */
         *got = prj.scope;
+    else if (!strncmp(what, "spd", 3) && what[3] >= '1' && what[3] <= '9')   /* spdN: track N's SPEED in eighths of
+                                                * 1x (1/8x 1, 1/4x 2, 1/2x 4, 3/4x 6, 1x 8, 3/2x 12, 2x 16) */
+        *got = (int)(192u / ptrack_ticks(&p->trk[GROOVE_TRK((uint32_t)atoi(what + 3) - 1u)]));
+    else if (!strcmp(what, "beats"))           /* the pattern's time signature: BEATS; unit: 4, 8, 16; bar: its
+                                                * steps; plen: the pattern's end, in 16ths (the longest track in time) */
+        *got = (int)pattern_beats(p);
+    else if (!strcmp(what, "unit"))
+        *got = (int)(16u / pattern_beat(p));
+    else if (!strcmp(what, "bar"))
+        *got = (int)pattern_bar(p);
+    else if (!strcmp(what, "plen"))
+        *got = (int)pattern_master_len(p);
+    else if (!strcmp(what, "pstep"))           /* the pattern's 16th sounding (from its start), -1 stopped */
+        *got = core.seq.tp.playing ? (int)core.seq.now_pstep : -1;
     else if (!strcmp(what, "nlock"))
         *got = p->nlock;
     else if (!strcmp(what, "drops"))

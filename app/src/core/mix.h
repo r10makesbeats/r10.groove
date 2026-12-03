@@ -127,7 +127,8 @@ typedef struct {
     uint16_t n;
     uint8_t play, swing, tgt, pin_live, sends, npev;
     uint8_t state;                    /* POWER: EMPTY, PEND (its tail to run), READY (its output to play) */
-    uint8_t rsv[3];
+    uint8_t bar;                      /* the block's bar in 16ths (seq_bar: the rates named in bars), with spp */
+    uint8_t rsv[2];
     mix_pev_t pev[MIX_PEV];
     mix_mkey_t mk;
 } mix_tail_t;
@@ -145,6 +146,7 @@ typedef struct {
     uint16_t n;                       /* the stashed block's frames */
     volatile uint16_t pm;             /* the FX's cost the last run (per mille): the split's weight for the job */
     float spp;                        /* the stashed block's tempo (the DELAY's sync) */
+    uint8_t bar, rsv[3];              /* .. and its bar in 16ths (the DELAY's 1 BAR) */
     fxp_send_t ps;                    /* .. and its send punch-ins' work (the FX's values under them) */
 } mix_snd_t;
 

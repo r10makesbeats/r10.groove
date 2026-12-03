@@ -358,6 +358,21 @@ static void t_delay(void)
     /* a division longer than the line halves: 1 BAR at 40 BPM is 6 s, it plays a power-of-two fraction of it */
     fxd_set(&grv_td, DLY_TIME, DLY_1_1);
     CHECK(fxd_time(&grv_td, 44117.647f * 60.0f / 40.0f / 4.0f) <= 2.0f * (float)FXD_SAMPLES / 2.0f + 1.0f);
+    {   /* TIME's 1 BAR is the playing pattern's bar (0.3.8, fxd_bar): 16 steps in 4/4 and with no bar given, 12 in
+         * 3/4, 14 in 7/8; a note value (1/4) stays 4 steps. A step of 1500 frames (441 BPM): a bar fits the line */
+        float st = 1500.0f, t44 = fxd_time(&grv_td, st);
+        CHECK(fm_fabsf(t44 - 16.0f * st) < 1.0f);
+        fxd_bar(&grv_td, 16);
+        CHECK(fxd_time(&grv_td, st) == t44);
+        fxd_bar(&grv_td, 12);
+        CHECK(fm_fabsf(fxd_time(&grv_td, st) - 12.0f * st) < 1.0f);
+        fxd_bar(&grv_td, 14);
+        CHECK(fm_fabsf(fxd_time(&grv_td, st) - 14.0f * st) < 1.0f);
+        fxd_set(&grv_td, DLY_TIME, DLY_1_4);
+        CHECK(fm_fabsf(fxd_time(&grv_td, st) - 4.0f * st) < 1.0f);
+        fxd_bar(&grv_td, 16);
+        fxd_set(&grv_td, DLY_TIME, DLY_1_1);
+    }
     /* feedback at its top with every mode and LOFI: loud input never runs away, and it dies out after */
     for (mode = 0; mode < 3u; mode++) {
         tstat_t s = {0.0f, 0};
@@ -1013,7 +1028,7 @@ static void t_gate_grid(void)
     for (b = 0; b < 96u; b++) {
         for (i = 0; i < N; i++)
             grv_tl[i] = grv_tr[i] = 0.5f;
-        fxi_clock(&grv_ti, pos, sp, b < 60u, 50u, 0);
+        fxi_clock(&grv_ti, pos, sp, 16u, b < 60u, 50u, 0);
         fxi_process(&grv_ti, grv_tl, grv_tr, N);
         for (i = 0; i < N; i++)
             g[b * N + i] = grv_tl[i] * 2.0f;

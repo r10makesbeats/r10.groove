@@ -16,15 +16,19 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 14, which store/projfile.c migrates (14
- * is this layout, its bank's patterns an older PATTERN_VERSION; 11 to 13 are this layout with the 24,576-byte bank; 10
+ * refused cleanly (the factory project loads instead), except versions 2 to 15, which store/projfile.c migrates (14
+ * and 15 are this layout, their bank's patterns an older PATTERN_VERSION; 11 to 13 are this layout with the 24,576-byte bank; 10
  * lacks the pattern chain: empty and off, the bank moved up by its 20 bytes; 9:
  * 8 tracks and 16 patterns: tracks 9-12 come in empty (ORGAN MALLETS TEXTURE MIDI), patterns 17-64 empty; 8 has the
  * old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 15u           /* 15 (0.3.6): the bank's patterns in PATTERN_VERSION 8 (the same layout: a 14
+#define PROJECT_VERSION 16u           /* 16 (0.3.8): the bank's patterns in PATTERN_VERSION 9 (the tracks' SPEEDs,
+                                       * the time signature; the same layout: a 14 or a 15 loads as it is and its
+                                       * bank is repacked, the same bytes or fewer; older firmware refuses a 16
+                                       * rather than play a 2x track at 1x);
+                                       * 15 (0.3.6): the bank's patterns in PATTERN_VERSION 8 (the same layout: a 14
                                        * loads as it is and its bank is repacked, project_bank_repack, which can
                                        * only shrink it; older firmware refuses a 15 rather than misread its bank);
                                        * 14 (0.3.5): the bank is 40,000 B (24,576 before: the last field, so a 13 is
@@ -43,7 +47,7 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14; 28,572 at 11, 12 and 13;
+#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14, 15; 28,572 at 11, 12 and 13;
                                        * 28,552 at 10, 27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
@@ -51,7 +55,8 @@
 #define PROJECT_BEND_DEFAULT 2u
 
 enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };
-/* SCOPE (0.3.2, GLO's TRACK bank): what LEN, RESET and DOUBLE act on: the selected track, or every track at once */
+/* SCOPE (0.3.2, GLO's TRACK bank): what LEN, RESET, SPEED (0.3.8) and DOUBLE act on: the selected track, or every
+ * track at once */
 enum { SCOPE_TRACK, SCOPE_ALL, SCOPE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
 enum { CLOCK_INT, CLOCK_EXT };                 /* the tempo: our own, or MIDI clock in */
 /* live record (docs/DESIGN.md § Live record): the quantise grid (project_t.quant; version 2's 1 / 0 read as 1/16 /

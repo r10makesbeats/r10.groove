@@ -16,7 +16,10 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 8u            /* 8 (0.3.6): the bytes of a pattern played by hand or doubled (pattern.c: a
+#define PATTERN_VERSION 9u            /* 9 (0.3.8): the tracks' SPEEDs and the time signature (ptrack_t.speed,
+                                       * pattern_t.beats / unit; packed only when not 1x / 4/4, behind the marker 8
+                                       * kept free: a zero track word. An 8 is a 9 without them);
+                                       * 8 (0.3.6): the bytes of a pattern played by hand or doubled (pattern.c: a
                                        * base velocity, a base length, fields every step carries, the tracks' base
                                        * length, a step as "the fields of the k-th before it"; each only where it
                                        * is smaller, so never more bytes than 7's; a 6 or a 7 is an 8 without them);
@@ -70,22 +73,67 @@ typedef struct {
     uint8_t arp;                      /* ARP_MAKE(mode, rate): plays the chord's notes in turn over the length */
 } step_t;
 
+/* SPEED (0.3.8, docs/DESIGN.md § Sequencer): a track's steps against the pattern's 16ths. The ids are stored
+ * (ptrack_t.speed; 0 is 1x, so every older pattern is 1x): append only. The knob's order is SPD_ORDER's */
+enum { SPD_1, SPD_1_8, SPD_1_4, SPD_1_2, SPD_3_4, SPD_3_2, SPD_2, SPD_COUNT };
+#define PTICKS 24u                    /* pattern time: ticks a 16th (QUANT_TICKS: a track's ticks a step of its own) */
+extern const uint8_t SPD_TICKS[SPD_COUNT];    /* a step's ticks: 24 / speed (24 192 96 48 32 16 12) */
+extern const uint8_t SPD_ORDER[SPD_COUNT];    /* the knob's order, slow to fast: 1/8x 1/4x 1/2x 3/4x 1x 3/2x 2x */
+extern const char *const SPD_NAMES[SPD_COUNT];   /* in the knob's order */
+extern const float SPD_MULT[SPD_COUNT];       /* a step's length in 16ths (1x: exactly 1) */
+uint32_t spd_place(uint32_t speed);           /* an id's place in the knob's order */
+
 typedef struct {
     uint8_t len;                      /* 1..64 */
     uint8_t swing;                    /* 0: the project's, else 50..75 % */
     uint8_t reset;                    /* RESET (0.3.2): 0 OFF (free polymeter), else 1..64: the track starts over at
                                        * its step 1 every this many pattern steps, counted from the pattern's start */
-    uint8_t rsv;
+    uint8_t speed;                    /* SPEED (0.3.8): SPD_* (0: 1x; the spare byte before) */
 } ptrack_t;
 
-/* where a track is on pattern step ps (counted from the pattern's start: seq.c's pnext): its step, and in *loop
- * (NULL: not wanted) its pass, the count the A:B and FIRST conditions read. Free (RESET OFF): step ps % len, pass
- * ps / len. With RESET r: the same inside each r-step window (ps % r), and every start at step 1, whether the
- * length or the reset brought it there, is a new pass: a window holds ceil(r / len) of them, its last cut short
- * when r is not a multiple of len (LEN 3, RESET 16: 1 2 3 1 2 3 1 2 3 1 2 3 1 2 3 1, six passes a window) */
+static inline uint32_t ptrack_ticks(const ptrack_t *t) { return SPD_TICKS[t->speed < SPD_COUNT ? t->speed : 0u]; }
+/* the ticks a track's step must be processed before its own 16th's look-ahead (half a 16th): micro-timing pulls a
+ * trig half of the track's step early, which is more than that on a track slower than 1x (seq.c process_step) */
+static inline uint32_t ptrack_early(const ptrack_t *t)
+{
+    uint32_t d = ptrack_ticks(t);
+    return d > PTICKS ? d / 2u - PTICKS / 2u : 0u;
+}
+
+/* where a track is at pattern tick pt (1/24 of a 16th, counted from the pattern's start: seq.c's pnext x 24): its
+ * step, in *loop (NULL: not wanted) its pass, the count the A:B and FIRST conditions read, and in *in (NULL: not
+ * wanted) the ticks into that step (of ptrack_ticks). A step lasts d = 24 / speed ticks. Free (RESET OFF): the k-th
+ * step since the start (k = pt / d) is step k % len of pass k / len. With RESET r: the same inside each window of
+ * r 16ths (r x 24 ticks), and every start at step 1, whether the length or the reset brought it there, is a new
+ * pass: a window holds ceil(r x 24 / (len x d)) of them, its last cut short (LEN 3, RESET 16 at 1x: 1 2 3 1 2 3 1 2
+ * 3 1 2 3 1 2 3 1, six passes a window) */
+static inline uint32_t ptrack_at(const ptrack_t *t, uint32_t pt, uint32_t *loop, uint32_t *in)
+{
+    uint32_t len = t->len ? t->len : 16u, d = ptrack_ticks(t), r = t->reset * PTICKS, k, w, span;
+    if (!r) {
+        k = pt / d;
+        if (in)
+            *in = pt - k * d;
+        if (loop)
+            *loop = k / len;
+        return k % len;
+    }
+    w = pt % r;
+    k = w / d;
+    if (in)
+        *in = w - k * d;
+    span = len * d;
+    if (loop)
+        *loop = pt / r * ((r + span - 1u) / span) + k / len;
+    return k % len;
+}
+/* .. on pattern step ps (a 16th's first tick): the ONE placement for a caller on the 16th grid. At 1x the two
+ * divides it always was (the render's common case); another speed goes through ptrack_at */
 static inline uint32_t ptrack_step(const ptrack_t *t, uint32_t ps, uint32_t *loop)
 {
     uint32_t len = t->len ? t->len : 16u, r = t->reset, w;
+    if (t->speed)
+        return ptrack_at(t, ps * PTICKS, loop, 0);
     if (!r) {
         if (loop)
             *loop = ps / len;
@@ -96,12 +144,36 @@ static inline uint32_t ptrack_step(const ptrack_t *t, uint32_t ps, uint32_t *loo
         *loop = ps / r * ((r + len - 1u) / len) + w / len;
     return w % len;
 }
-/* the steps a track's playing position runs over before it repeats: RESET r below its length plays only r of
- * them (live record quantises on that loop) */
+/* the first tick at or after pt on which one of the track's steps starts (its speed grid from the pattern's start,
+ * or from the RESET window's) */
+static inline uint32_t ptrack_next(const ptrack_t *t, uint32_t pt)
+{
+    uint32_t d = ptrack_ticks(t), r = t->reset * PTICKS, w, m;
+    if (!r) {
+        m = pt % d;
+        return m ? pt + d - m : pt;
+    }
+    w = pt % r;
+    m = w % d;
+    if (!m)
+        return pt;
+    return w + d - m >= r ? pt + r - w : pt + d - m;   /* (the window ends first: its start is a step's) */
+}
+/* the steps a track's playing position runs over before it repeats: a RESET that ends before its length does plays
+ * only the steps that start inside the window (live record quantises on that loop) */
 static inline uint32_t ptrack_span(const ptrack_t *t)
 {
-    uint32_t len = t->len ? t->len : 16u;
-    return t->reset && t->reset < len ? t->reset : len;
+    uint32_t len = t->len ? t->len : 16u, d = ptrack_ticks(t), n;
+    if (!t->reset)
+        return len;
+    n = (t->reset * PTICKS + d - 1u) / d;
+    return n < len ? n : len;
+}
+/* a track's loop in ticks: its length in time, or its RESET's window */
+static inline uint32_t ptrack_loop_ticks(const ptrack_t *t)
+{
+    uint32_t n = (t->len ? t->len : 16u) * ptrack_ticks(t);
+    return t->reset && t->reset * PTICKS < n ? t->reset * PTICKS : n;
 }
 
 /* the step-FX lane (docs/DESIGN.md § Punch-in and step FX): one punch-in a step at most, on the pattern's master
@@ -116,6 +188,9 @@ typedef struct {
 typedef struct {
     uint16_t version;
     uint16_t nlock;                   /* entries of lock in use */
+    uint8_t beats;                    /* the time signature (0.3.8): BEATS 1..16 (0 reads as 4) */
+    uint8_t unit;                     /* .. over UNIT: SIG_4, SIG_8, SIG_16 (a beat of 4, 2, 1 steps) */
+    uint8_t rsv[2];
     ptrack_t trk[GROOVE_TRACKS];
     step_t mel[GROOVE_TRACKS][GROOVE_MAX_STEPS];
     uint8_t note[GROOVE_TRACKS][GROOVE_MAX_STEPS][GROOVE_CHORD];   /* GROOVE_NOTE_NONE: unused */
@@ -144,12 +219,36 @@ typedef struct {
     uint32_t lock[CLIP_LOCKS];
 } pclip_t;
 
+/* the time signature (docs/DESIGN.md § Sequencer): a step stays a 16th; a beat is 16 / UNIT steps, a bar BEATS of
+ * them (64 steps at most: 16/4) */
+enum { SIG_4, SIG_8, SIG_16, SIG_UNITS };
+#define SIG_BEATS_MAX 16u
+static inline uint32_t pattern_beat(const pattern_t *p) { return 4u >> (p->unit < SIG_UNITS ? p->unit : 0u); }
+static inline uint32_t pattern_beats(const pattern_t *p) { return p->beats && p->beats <= SIG_BEATS_MAX ? p->beats : 4u; }
+static inline uint32_t pattern_bar(const pattern_t *p) { return pattern_beats(p) * pattern_beat(p); }
+static inline int pattern_sig_plain(const pattern_t *p) { return pattern_beats(p) == 4u && pattern_beat(p) == 4u; }
+/* a length (a LEN, a RESET) of whole bars of `was` steps as that many bars of `bar` steps (past 64: the most whole
+ * bars that fit, one at least when a bar fits); any other length as it is */
+uint32_t sig_convert(uint32_t len, uint32_t was, uint32_t bar);
+/* a new signature: every track's LEN and RESET that were whole bars keep their bar count (sig_convert); the steps
+ * past a new length keep their data. Several bytes move: under the lock hook */
+void pattern_set_sig(pattern_t *p, uint32_t beats, uint32_t unit);
+
 void step_default(step_t *s);
 void pattern_clear(pattern_t *p);
 step_t *pattern_step(pattern_t *p, uint32_t lane, uint32_t step);
 const step_t *pattern_step_c(const pattern_t *p, uint32_t lane, uint32_t step);
 uint8_t *pattern_notes(pattern_t *p, uint32_t lane, uint32_t step);   /* NULL: a kit lane */
-uint32_t pattern_master_len(const pattern_t *p);   /* the longest track: where a queued pattern takes over */
+/* the pattern's end, in 16ths: the longest track in time (LEN x 24 / speed ticks), made up to a whole 16th: where a
+ * queued pattern takes over. 1..512 (LEN 64 at 1/8x) */
+uint32_t pattern_master_len(const pattern_t *p);
+/* the step-FX lane's step on pattern step ps: the lane is 64 steps and runs with the pattern (it wraps inside a
+ * pattern longer than that), and its length (the master length, 64 at most) */
+static inline uint32_t pattern_sfx_len(uint32_t ml) { return ml > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : ml ? ml : 16u; }
+static inline uint32_t pattern_sfx_step(uint32_t ml, uint32_t ps)
+{
+    return ps % (ml ? ml : 16u) % GROOVE_MAX_STEPS;
+}
 /* NOTE locks (seq/params.h PID_NOTE, 0.2.22): a melodic step's lowest note (-1: a kit lane, a step with no trig or
  * no note), and a chord of n notes moved so its lowest is low, the others keeping their intervals (each clamped into
  * 0..127) */
@@ -199,11 +298,15 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 
-/* packing (version 8, pattern.c): only what differs from an empty pattern, each step only its fields that differ
+/* packing (version 9, pattern.c): only what differs from an empty pattern, each step only its fields that differ
  * from the pattern's commonest (or one byte when a step before it has the same), the locks a byte or two each, the
- * step-FX entries; never more bytes than version 7's or 5's. Bytes written, -1 when over max (out NULL: -1) */
+ * step-FX entries, the speeds and the signature only when not 1x / 4/4; never more bytes than version 8's, 7's or
+ * 5's. Bytes written, -1 when over max (out NULL: -1) */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
 int pattern_packed_size(const pattern_t *p);
+/* 1: the pattern holds nothing but, perhaps, a time signature (which alone does not make a pattern written: the
+ * bank keeps no bytes for it, core.c commit_from) */
+int pattern_blank(const pattern_t *p);
 /* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok). Reads every
  * version from 2 (an older one's bytes stay as they are until packed again: project_bank_repack) */
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);

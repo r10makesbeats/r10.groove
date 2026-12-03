@@ -51,6 +51,46 @@ float arp_rate_iv(uint32_t r)
     return IV[r < ARP_RATES ? r : 0u];
 }
 
+/* SPEED (pattern.h): by stored id */
+const uint8_t SPD_TICKS[SPD_COUNT] = {24, 192, 96, 48, 32, 16, 12};
+const float SPD_MULT[SPD_COUNT] = {1.0f, 8.0f, 4.0f, 2.0f, 4.0f / 3.0f, 2.0f / 3.0f, 0.5f};
+const uint8_t SPD_ORDER[SPD_COUNT] = {SPD_1_8, SPD_1_4, SPD_1_2, SPD_3_4, SPD_1, SPD_3_2, SPD_2};
+const char *const SPD_NAMES[SPD_COUNT] = {"1/8x", "1/4x", "1/2x", "3/4x", "1x", "3/2x", "2x"};
+
+uint32_t spd_place(uint32_t speed)
+{
+    uint32_t i;
+    for (i = 0; i < SPD_COUNT; i++)
+        if (SPD_ORDER[i] == speed)
+            return i;
+    return 4u;                        /* (1x) */
+}
+
+uint32_t sig_convert(uint32_t len, uint32_t was, uint32_t bar)
+{
+    uint32_t n;
+    if (!len || !was || !bar || len % was)
+        return len;
+    n = len / was;
+    if (n * bar > GROOVE_MAX_STEPS)
+        n = GROOVE_MAX_STEPS / bar;
+    return n ? n * bar : len;
+}
+
+void pattern_set_sig(pattern_t *p, uint32_t beats, uint32_t unit)
+{
+    uint32_t was = pattern_bar(p), bar, t;
+    p->beats = (uint8_t)(beats < 1u ? 1u : beats > SIG_BEATS_MAX ? SIG_BEATS_MAX : beats);
+    p->unit = (uint8_t)(unit < SIG_UNITS ? unit : SIG_4);
+    bar = pattern_bar(p);
+    if (bar == was)
+        return;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        p->trk[t].len = (uint8_t)sig_convert(p->trk[t].len, was, bar);
+        p->trk[t].reset = (uint8_t)sig_convert(p->trk[t].reset, was, bar);
+    }
+}
+
 void step_default(step_t *s)
 {
     s->flags = 0;
@@ -74,10 +114,13 @@ void pattern_clear(pattern_t *p)
     uint32_t l, s;
     p->version = PATTERN_VERSION;
     p->nlock = 0;
+    p->beats = 4;
+    p->unit = SIG_4;
+    p->rsv[0] = p->rsv[1] = 0;
     for (l = 0; l < GROOVE_TRACKS; l++) {
         p->trk[l].len = 16;
         p->trk[l].swing = 0;
-        p->trk[l].reset = p->trk[l].rsv = 0;
+        p->trk[l].reset = p->trk[l].speed = 0;
     }
     for (l = 0; l < GROOVE_LANES; l++)
         for (s = 0; s < GROOVE_MAX_STEPS; s++) {
@@ -155,10 +198,14 @@ uint8_t *pattern_notes(pattern_t *p, uint32_t lane, uint32_t step)
 
 uint32_t pattern_master_len(const pattern_t *p)
 {
-    uint32_t t, m = 1;
-    for (t = 0; t < GROOVE_TRACKS; t++)
-        if (p->trk[t].len > m)
-            m = p->trk[t].len;
+    uint32_t t, m = 1, n;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        n = p->trk[t].len;
+        if (p->trk[t].speed)          /* (its time, in ticks, up to a whole 16th) */
+            n = (n * ptrack_ticks(&p->trk[t]) + PTICKS - 1u) / PTICKS;
+        if (n > m)
+            m = n;
+    }
     return m;
 }
 
@@ -504,14 +551,14 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 
 
 /* ---------------------------------------------------------------- packing --- */
-/* Version 8 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
- * as its common case allows. 'G' 'P' 8, then H (the parts present: PH_*), then, each only when its bit is set:
+/* Version 9 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
+ * as its common case allows. 'G' 'P' 9, then H (the parts present: PH_*), then, each only when its bit is set:
  *   PH_TRK   u16 `tm`: bits 0..11 the tracks listed below; (8) bits 12..15 what the pattern's steps and tracks are
  *            packed against (PT_*), a byte each in this order: PT_BASE the length of every track not listed (else
  *            16), PT_BVEL the velocity of a step with no velocity byte (else 100), PT_BLEN the length of a melodic
  *            step with no length byte (else 6; a kit step's stays 6), PT_COMMON the fields every step that is
  *            written out carries (PM_* bits). Then a byte each listed track: len, | 0x80 when its swing byte
- *            follows. A zero `tm` is refused: kept for a later version's parts
+ *            follows. A zero `tm` (9): the time part first (XT_*, below), refused by 8 and older
  *   PH_RST   u16: the tracks whose RESET is on (7; version 6 is 7 without this part: every RESET OFF); a byte each,
  *            1..64
  *   PH_MEL   u16: the melodic lanes with steps; PH_LONG u16: those of them whose step map is 8 bytes (a step at or past
@@ -541,6 +588,14 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 #define PT_BLEN 0x2000u               /* (8) */
 #define PT_BVEL 0x4000u               /* (8) */
 #define PT_BASE 0x8000u               /* (8) */
+/* (9) the time part, behind a zero track word: a byte of what follows (XT_*), then XT_SIG a byte (BEATS - 1 in
+ * bits 0..3, the UNIT's id in bits 4..5), XT_SPD u16 the tracks with a SPEED (bits 0..11) and a byte each (SPD_*,
+ * 1..6), XT_TRK the track word and its bytes as above. Written only for a pattern with a speed or a signature
+ * that is not 4/4: every other pattern's bytes are version 8's */
+#define XT_TRK 0x01u
+#define XT_SIG 0x02u
+#define XT_SPD 0x04u
+#define XT_ALL 0x07u
 /* a step's presence byte: the flags (bits 0-1: 0 none, 1 TRIG, 2 TRIG + ACCENT, 3 their byte follows), PS_VEL,
  * PS_LEN (their byte follows: not the base velocity, not the base length), PS_MORE (a byte of PM_* follows, then
  * those fields: the ones the common mask does not already put on every step, whose bytes come before it), PS_DENSE
@@ -960,6 +1015,8 @@ typedef struct {
     uint8_t nb[GROOVE_LANES];
     uint16_t kit[GROOVE_KIT_SLOTS], tm, rm, mel, lng;
     uint8_t h, nsfx, raw, base;       /* base: the length of the tracks tm does not list, when not 16 (0: 16) */
+    uint16_t sm;                      /* (9) the tracks with a SPEED */
+    uint8_t x, sig;                   /* (9) the time part's XT_SIG | XT_SPD (0: none), the signature's byte */
     int lk;                           /* the locks' compact bytes */
 } pscan_t;
 
@@ -1027,6 +1084,12 @@ static void scan(const pattern_t *p, pscan_t *c)
     h |= (rm ? PH_RST : 0u) | (mel ? PH_MEL : 0u) | (lng ? PH_LONG : 0u) | (nsfx ? PH_SFX : 0u);
     c->h = (uint8_t)h, c->tm = (uint16_t)tm, c->rm = (uint16_t)rm, c->mel = (uint16_t)mel, c->lng = (uint16_t)lng;
     c->nsfx = (uint8_t)nsfx, c->base = (uint8_t)(base != 16u ? base : 0u);
+    for (t = 0, k = 0; t < GROOVE_TRACKS; t++)
+        if (p->trk[t].speed && p->trk[t].speed < SPD_COUNT)
+            k |= 1u << t;
+    c->sm = (uint16_t)k;
+    c->sig = (uint8_t)((pattern_beats(p) - 1u) | (p->unit < SIG_UNITS ? p->unit : 0u) << 4);
+    c->x = (uint8_t)((k ? XT_SPD : 0u) | (pattern_sig_plain(p) ? 0u : XT_SIG));
 }
 
 /* the pattern's bytes against o (out NULL: only counted, max ignored; ct: the lanes' counts gathered, lane_put);
@@ -1049,7 +1112,21 @@ static int put_all(const pattern_t *p, const pscan_t *c, const popt_t *o, uint8_
     PUT('G');
     PUT('P');
     PUT(PATTERN_VERSION);
-    PUT(c->h | (tm ? PH_TRK : 0u));
+    PUT(c->h | (tm || c->x ? PH_TRK : 0u));
+    if (c->x) {                       /* (9) the time part, behind a zero track word */
+        PUT(0);
+        PUT(0);
+        PUT(c->x | (tm ? XT_TRK : 0u));
+        if (c->x & XT_SIG)
+            PUT(c->sig);
+        if (c->x & XT_SPD) {
+            PUT(c->sm);
+            PUT(c->sm >> 8);
+            for (t = 0; t < GROOVE_TRACKS; t++)
+                if (c->sm >> t & 1u)
+                    PUT(p->trk[t].speed);
+        }
+    }
     if (tm) {
         PUT(tm);
         PUT(tm >> 8);
@@ -1202,6 +1279,13 @@ static int pack8(const pattern_t *p, uint8_t *out, uint32_t max)
 
 int pattern_packed_size(const pattern_t *p) { return pack8(p, 0, 0); }
 
+int pattern_blank(const pattern_t *p)
+{
+    pscan_t c;
+    scan(p, &c);
+    return !c.h && !c.tm && !(c.x & XT_SPD);
+}
+
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack8(p, out, max) : -1; }
 
 uint32_t pattern_pack_empty(uint8_t *out)
@@ -1236,7 +1320,7 @@ static int sfx_get(pattern_t *p, const uint8_t *in, uint32_t ver)
     return 0;
 }
 
-/* versions 6 to 8 (7: 8 without PT_* and PS_REF; 6: 7 without PH_RST, every RESET OFF). Anything a version does not
+/* versions 6 to 9 (8: 9 without the time part; 7: 8 without PT_* and PS_REF; 6: 7 without PH_RST, every RESET OFF). Anything a version does not
  * have is refused, and the pattern with it: a flag, a bit of a word past what it holds, a byte out of its range */
 static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
 {
@@ -1252,7 +1336,47 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
             return -1;
         tm = get16(in + pos);
         pos += 2u;
-        if (!tm || (ver < 8u && tm & ~PT_TRACKS))
+        if (!tm) {                    /* (9) the time part; a track word after it only when XT_TRK says so */
+            uint32_t x, b;
+            if (ver < 9u || pos >= len)
+                return -1;
+            x = in[pos++];
+            if (!x || x & ~XT_ALL)
+                return -1;
+            if (x & XT_SIG) {
+                if (pos >= len)
+                    return -1;
+                b = in[pos++];
+                if ((b >> 6) || (b >> 4) >= SIG_UNITS)
+                    return -1;
+                p->beats = (uint8_t)((b & 15u) + 1u);
+                p->unit = (uint8_t)(b >> 4);
+            }
+            if (x & XT_SPD) {
+                uint32_t sm;
+                if (pos + 2u > len)
+                    return -1;
+                sm = get16(in + pos);
+                pos += 2u;
+                if (!sm || sm >> GROOVE_TRACKS)
+                    return -1;
+                for (t = 0; t < GROOVE_TRACKS; t++)
+                    if (sm >> t & 1u) {
+                        if (pos >= len || in[pos] < 1u || in[pos] >= SPD_COUNT)
+                            return -1;
+                        p->trk[t].speed = in[pos++];
+                    }
+            }
+            if (x & XT_TRK) {
+                if (pos + 2u > len)
+                    return -1;
+                tm = get16(in + pos);
+                pos += 2u;
+                if (!tm)
+                    return -1;
+            }
+        }
+        if (ver < 8u && tm & ~PT_TRACKS)
             return -1;
         if (tm & PT_BASE) {           /* (8) the tracks not listed: this long */
             if (pos >= len || in[pos] < 1u || in[pos] > GROOVE_MAX_STEPS)

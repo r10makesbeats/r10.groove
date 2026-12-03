@@ -11,7 +11,9 @@
  * block then hands out the queued events that fall inside it, in time order, with their frame offsets.
  *
  * Polymeter: each track plays step (pattern step % its length) and counts its loops (pattern step / its length): the
- * A:B and FIRST conditions read that count. A track's RESET (0.3.2, pattern.h ptrack_step) starts it over at its step
+ * A:B and FIRST conditions read that count. A track's SPEED (0.3.8) makes its step 24 / speed ticks of 1/24 16th:
+ * its place is ptrack_at's on the pattern's tick, a faster track's steps queued inside the 16th, a slower one's
+ * as early as their micro-timing may need (seq.c speed_fire). A track's RESET (0.3.2, pattern.h ptrack_step) starts it over at its step
  * 1 every RESET pattern steps from the pattern's start, whatever its length; each start is a new loop. The pattern
  * step counts from the pattern's start (PLAY, a queued pattern taking over), so a RESET counts from there. The
  * pattern ends every pattern_master_len steps (the longest track): a
@@ -20,12 +22,12 @@
  * step), the tempo measured from it; on INT the seq sends clock out (EV_CLOCK, 6 a step) when the project says so.
  * P-locks: a trig's locks apply from its time until the lane's next trig (seq_value gives the live value).
  * Count-in (INT clock): a start with tp.req_pre steps puts step 0 that far ahead, the count-in's clicks queued on its
- * beats; counting is published until step 0 sounds. The click: EV_CLICK on every 4th step from the start (pid 1 on
- * a bar's first beat), while the project's CLICK says so (CK_ALWAYS, or CK_REC with rec set); never a note.
+ * beats; counting is published until step 0 sounds. The click: EV_CLICK on every beat of the pattern's time
+ * signature from the pattern's start (pid 1 on a bar's first beat), while the project's CLICK says so (CK_ALWAYS, or CK_REC with rec set); never a note.
  * Mutes and solos (docs/DESIGN.md § Mutes): six words (SM_*), the tracks' mutes and solos (12 bits) and each kit
  * slot's sounds' (11 bits; a SIZE 22 kit's section B is the other slot's word, its solos both words together).
  * The main loop writes what it wants (want) and, per bit, whether that bit's change waits for the next bar (at_bar:
- * pattern step % 16 == 0) or the pattern's start (at_pat: pattern step % the master length == 0, where a queued
+ * pattern step % the pattern's bar == 0) or the pattern's start (at_pat: pattern step % the master length == 0, where a queued
  * pattern takes over); the render lands a change (on, what process_step judges with) on that step, before its trigs
  * are judged, so it is heard from the boundary's frame. A bit in neither waits for nothing; while stopped every
  * change lands at once. shown is what plays, published as each step sounds (its EV_STEP). A muted or un-soloed lane
@@ -85,10 +87,14 @@ typedef struct {
     /* render-owned */
     uint8_t cur;                      /* the slot playing */
     uint8_t ext_run;                  /* EXT clock: started by the clock in */
-    uint8_t queue_done, rsv;
+    uint8_t queue_done;
+    uint8_t edge;                     /* a slower track's steps past the coming end of the pattern: 1 out already
+                                       * (no pattern takes over at that end), 2 held back for a queued pattern */
     float next;                       /* frames from the block start to the next grid step to process */
     float ext_spp;                    /* EXT: frames a step, from the clock in */
     uint32_t gnext, pnext;            /* the next step to process: global index, pattern step */
+    uint32_t done[GROOVE_TRACKS];     /* each track's steps are processed up to this pattern tick (a SPEED's look-
+                                       * ahead: seq.c speed_fire) */
     uint32_t ext_limit;               /* EXT: steps below this may be processed */
     uint32_t ext_k;                   /* EXT: the last step boundary the clock gave */
     float ext_bfr;                    /* EXT: frames from the block start to it (<= 0 once past) */
@@ -159,4 +165,6 @@ int seq_take_arec(seq_t *s, seq_arec_t *e);   /* an arp note heard while recordi
 void seq_req_queue(seq_t *s);         /* the spare slot takes over at the end of the pattern */
 void seq_req_unqueue(seq_t *s);
 int seq_queued(const seq_t *s);       /* a takeover is pending */
-uint32_t seq_track_step(const seq_t *s, uint32_t track);   /* the track's step sounding */
+uint32_t seq_track_step(const seq_t *s, uint32_t track);   /* the track's step sounding (its LEN, RESET, SPEED) */
+uint32_t seq_now_tick(const seq_t *s);   /* the pattern tick sounding (1/24 of a 16th: now_pstep and the frames in) */
+uint32_t seq_bar(const seq_t *s);     /* render: the playing pattern's bar, in 16ths (pattern_bar) */

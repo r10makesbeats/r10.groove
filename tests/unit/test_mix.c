@@ -396,7 +396,7 @@ static void t_step_lane(void)
                     p->sfx[j * 3u].v[k] = V3[j][k];
             }
             n = (int)fx_pattern_v5(p, pk, sizeof pk);   /* (version 5's bytes as they were: values unchecked) */
-            CHECK(n > 0 && pk[2] == 5u && PATTERN_VERSION == 8u);
+            CHECK(n > 0 && pk[2] == 5u && PATTERN_VERSION == 9u);
             n = (int)fx_pattern_v4(pk, (uint32_t)n, pk4);
             CHECK(n > 0 && pk4[2] == 4u);
             memcpy(pk, pk4, (size_t)n);

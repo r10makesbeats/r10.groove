@@ -84,7 +84,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE), ENGINE (ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE), TIME (SPEED BEATS UNIT), ENGINE (ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
@@ -145,6 +145,29 @@ step 1, counted in the pattern's steps from the start, whatever its length.
 ALL every track at once (the knobs then say ALL LEN and ALL RST; DOUBLE doubles every track of 32 steps or fewer).
 It is saved with the project. GLO's TRACK bank draws each track's LEN as a bar and its RESET as a line across it.
 Conditions count each start at step 1 as a new pass, the reset's too: FIRST plays on the pattern's first pass only.
+
+## Speed and time signature
+
+GLO's **TIME** bank (two clicks of SELECT right of MIX) has each track's **SPEED** (K1) and the pattern's time
+signature, **BEATS** (K2) over **UNIT** (K3).
+
+- **SPEED** (0.3.8): 1/8x, 1/4x, 1/2x, 3/4x, 1x (the default), 3/2x or 2x, picked from a list. At 1x a step is a 16th
+  note; at 2x a 32nd, at 1/2x an 8th, at 3/2x a 16th-note triplet, at 3/4x a dotted 16th. A step's length, its
+  MICRO nudge, its ratchets and its arp go with the track's speed; swing delays every second step of the track. Live
+  record lands a note on the track's own step. With SCOPE ALL the knob says ALL SPD and sets every track.
+- The pattern ends when its longest track has played through: a 16-step track at 1/2x takes as long as 32 steps at
+  1x. RESET still counts 16th notes from the pattern's start. Turn SPEED while it plays: the track goes on from
+  where it would be at the new speed.
+- **BEATS** 1-16 over **UNIT** 4, 8 or 16 (4/4 the default). A step stays a 16th note; a bar is BEATS x 16 / UNIT
+  steps: 12 in 3/4, 14 in 7/8, 64 at most. The click, the count-in, MUTE AT NEXT BAR, the step strip's marks (a
+  brighter line on every beat, a taller one where a bar starts) and the rates named in bars (an LFO's 1 BAR, the
+  delay's 1 BAR, a punch-in's 1 BAR) follow it. A page still shows 16 steps.
+- Changing it: a track whose LEN was a whole number of bars keeps that many bars (4/4 to 3/4: 16 becomes 12, 32
+  becomes 24); any other LEN stays, and so do the steps past the new length. HOME + black 5 (UNDO) brings the old
+  signature and lengths back.
+- The signature is the pattern's, saved with it. An empty pattern takes the signature of the pattern you came from.
+- A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, older
+  firmware cannot open it.
 
 ## Record live
 

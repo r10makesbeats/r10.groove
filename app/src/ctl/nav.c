@@ -167,6 +167,8 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_PARAM, PID_VOL), SLOT(NV_PARAM, PID_PAN), SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B)},
         /* TRACK: its timing, LEN and RESET side by side (0.3.2), SCOPE: what LEN, RESET and DOUBLE act on */
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_RESET), SLOT(NV_TRACK, TV_SWING), SLOT(NV_GLOBAL, GV_SCOPE)},
+        /* TIME (0.3.8): the track's SPEED (every track's with SCOPE ALL), the pattern's time signature */
+        {SLOT(NV_TRACK, TV_SPEED), SLOT(NV_GLOBAL, GV_BEATS), SLOT(NV_GLOBAL, GV_UNIT), NONE_},
         /* ENGINE: the track's engine (browse, then confirm) and where it plays */
         {SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE), NONE_, NONE_},
         /* LO-FI: the track's RATE and GRIT (parameters: a held step locks that note's), the project's */
@@ -348,6 +350,10 @@ static const param_def_t CHORD_DEF = {"CHORD", 0, CHD_COUNT - 1, CHD_OFF, PF_ENU
 static const param_def_t LMODE_DEF = {"MODE", ARP_UP, ARP_ORDER, ARP_UP, PF_ENUM, PC_LIN, 0, PF_NOLOCK, LMODE_NAMES,
                                       0.0f, 0.0f};
 static const param_def_t LRATE_DEF = {"RATE", 0, AR_COUNT - 1, AR_16, PF_ENUM, PC_LIN, 0, PF_NOLOCK, LRATE_NAMES,
+                                      0.0f, 0.0f};
+
+/* SPEED is a track's value in the pattern, not a parameter: this only lends it the picklist (the knob's order) */
+static const param_def_t SPEED_DEF = {"SPEED", 0, SPD_COUNT - 1, 4, PF_ENUM, PC_LIN, 0, PF_NOLOCK, SPD_NAMES,
                                       0.0f, 0.0f};
 
 /* ENGINE is a track value, not a parameter: this only lends it the grouped picklist */
@@ -804,11 +810,12 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
     static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
-    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET"};
+    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET", "SPEED"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
-                                               "CLK OFS", "PRG CHG", "SCOPE", "CHAIN", "LENGTH", "STEP", "PATTERN"};
+                                               "CLK OFS", "PRG CHG", "SCOPE", "BEATS", "UNIT", "CHAIN", "LENGTH", "STEP",
+                                               "PATTERN"};
     static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "LEN", "RESET"};
@@ -925,10 +932,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case TV_ROUTE: copy_txt(v, t->route == ROUTE_MIDI || t->engine == ENG_MIDI ? "MIDI" : "INT", 8); break;
             case TV_KSIZE: params_int_text((int32_t)project_lanes(P, n->track), v); break;
             case TV_RESET: reset_text(n, v); break;
+            case TV_SPEED: copy_txt(v, SPD_NAMES[spd_place(core_pat(n->c)->trk[n->track].speed)], 8); break;
             default: params_int_text(t->chan + 1, v); break;
             }
             cell(c, P->scope == SCOPE_ALL && s.id == TV_LEN ? "ALL LEN"
-                    : P->scope == SCOPE_ALL && s.id == TV_RESET ? "ALL RST" : TRACK_LABEL[s.id], v, 1);
+                    : P->scope == SCOPE_ALL && s.id == TV_RESET ? "ALL RST"
+                    : P->scope == SCOPE_ALL && s.id == TV_SPEED ? "ALL SPD" : TRACK_LABEL[s.id], v, 1);
             break;
         }
         case NV_GLOBAL:
@@ -955,6 +964,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_CPU: copy_txt(v, n->c->cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER", 8); break;
             case GV_PRG: copy_txt(v, PRG_NAMES[n->c->prg & 3u], 8); break;
             case GV_SCOPE: copy_txt(v, P->scope == SCOPE_ALL ? "ALL" : "TRACK", 8); break;
+            case GV_BEATS: params_int_text((int32_t)pattern_beats(core_pat(n->c)), v); break;
+            case GV_UNIT: params_int_text((int32_t)(16u / pattern_beat(core_pat(n->c))), v); break;
             case GV_CHAIN: copy_txt(v, P->chain.on ? "ON" : "OFF", 8); break;
             case GV_CHLEN: params_int_text(P->chain.n, v); break;
             case GV_CHSTEP:           /* (an empty chain has no entry: "--") */
@@ -1193,6 +1204,15 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
             n->steppage = (uint8_t)(pages_of(n) - 1u);
         break;
     }
+    case TV_SPEED: {                  /* along the knob's order (1/8x .. 2x); SCOPE ALL: every track's */
+        uint32_t k, at = (uint32_t)clampi((int32_t)spd_place(p->trk[n->track].speed) + det, 0, SPD_COUNT - 1);
+        mark(n);
+        for (k = 0; k < GROOVE_TRACKS; k++)
+            if (k == n->track || c->prj->scope == SCOPE_ALL)
+                core_set_speed(c, k, SPD_ORDER[at]);
+        pick_show(n, &SPEED_DEF, (int32_t)at, 0);   /* (7 choices: the picklist) */
+        break;
+    }
     case TV_SWING: {                  /* 49 stands for GLB: the project's swing */
         int32_t x = p->trk[n->track].swing ? p->trk[n->track].swing : 49;
         x = clampi(x + det, 49, 75);
@@ -1294,6 +1314,23 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
     case GV_KEYS: P->perf.keys = det > 0 ? KK_SCALE : KK_PIANO; break;
     case GV_SCOPE: P->scope = det > 0 ? SCOPE_ALL : SCOPE_TRACK; break;
+    case GV_BEATS:
+    case GV_UNIT: {                   /* the pattern's time signature: the lengths of whole bars follow it (an
+                                       * undo snapshot first: UNDO brings them back) */
+        const pattern_t *p = core_pat(n->c);
+        uint32_t beats = pattern_beats(p), unit = p->unit < SIG_UNITS ? p->unit : SIG_4;
+        if (id == GV_BEATS)
+            beats = (uint32_t)clampi((int32_t)beats + det, 1, SIG_BEATS_MAX);
+        else
+            unit = (uint32_t)clampi((int32_t)unit + det, 0, SIG_UNITS - 1);
+        if (beats == pattern_beats(p) && unit == p->unit)
+            break;
+        mark(n);
+        core_set_sig(n->c, beats, unit);
+        if (n->steppage >= pages_of(n))
+            n->steppage = (uint8_t)(pages_of(n) - 1u);
+        break;
+    }
     case GV_CPU:                      /* (the render takes it at its next block; the app saves it once stopped) */
         n->c->cpu_mode = (uint8_t)(det > 0 ? CORE_CPU_LOWLAT : CORE_CPU_POWER);
         break;
@@ -1360,8 +1397,7 @@ int nav_pin_layer(const nav_t *n) { return n->fx_held || n->fx_latched; }
 /* ---- the step-FX lane editor (docs/DESIGN.md § Punch-in and step FX): FX layer + SEQ ---- */
 uint32_t nav_sfx_len(const nav_t *n)
 {
-    uint32_t ml = pattern_master_len(core_pat(n->c));
-    return ml ? ml : GROOVE_PAGE_STEPS;
+    return pattern_sfx_len(pattern_master_len(core_pat(n->c)));   /* (the lane: 64 steps at most) */
 }
 static uint32_t sfx_pages(const nav_t *n) { return (nav_sfx_len(n) + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS; }
 static uint32_t sfx_id(const nav_t *n) { return n->pin_sel < FXP_COUNT ? n->pin_sel : 0u; }
@@ -2281,7 +2317,8 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
     }
     if (nav_pin_layer(n) && n->sfx_edit) {   /* the lane editor: like step entry's (docs § Punch-in and step FX) */
         uint32_t ml = nav_sfx_len(n), s0 = n->sfx_page * GROOVE_PAGE_STEPS, pages = sfx_pages(n);
-        uint32_t ph = c->seq.tp.playing ? c->seq.now_pstep % ml : 0xFFu;
+        uint32_t ph = c->seq.tp.playing ? pattern_sfx_step(pattern_master_len(core_pat((core_t *)c)), c->seq.now_pstep)
+                                           : 0xFFu;
         uint16_t mine, other;
         core_sfx_cover(c, sfx_id(n), s0, &mine, &other);
         o->btn &= ~(1u << B_OCTDN | 1u << B_OCTUP);

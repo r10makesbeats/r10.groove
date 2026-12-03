@@ -16,6 +16,9 @@ float live_rate_steps(uint32_t rate);   /* steps between the arp's notes (AR_*):
 /* the step arp's rate (seq/pattern.h) that plays a rate faster than a step (1/16T, 1/32) back; 0xFF: a slower one,
  * recorded note by note */
 uint32_t live_rate_step_arp(uint32_t rate);
+/* .. on a track whose step is `ticks` of 1/24 16th long (its SPEED; 24: the same as above): the step arp's rate
+ * that plays the live arp's rate back there, 0xFF when a step holds one note or fewer, or a count no step arp has */
+uint32_t live_rate_step_arp_at(uint32_t rate, uint32_t ticks);
 /* the arp's place in its list for its i-th note (the step arp's orders: UP and ORDER i % n, DOWN, UPDOWN without
  * repeating the ends, RANDOM from rng), n notes */
 uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n);

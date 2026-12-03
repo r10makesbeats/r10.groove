@@ -74,6 +74,7 @@ typedef struct {
      * (the loop's wobble takes them 8 segments later), the lag taken out now (half-rate samples, gliding) */
     float ma, mastep, ms[DLY_AHEAD / 16u], lcur;
     uint32_t mi;
+    float bar16;                      /* the bar over 16 steps (fxd_bar; 0: none set, 4/4): TIME's 1 BAR */
 } dly_t;
 typedef char grv_dly_fits[sizeof(dly_t) <= FXD_STATE_WORDS * 4u ? 1 : -1];
 typedef char grv_dly_lag[DLY_AHEAD == GROOVE_BLOCK / 2u && DLY_AHEAD % 16u == 0u ? 1 : -1];
@@ -88,13 +89,18 @@ static uint32_t dint(const fxd_t *d, uint32_t i)
                                                                                          : (uint32_t)v;
 }
 
+void fxd_bar(fxd_t *d, uint32_t bar) { DS(d)->bar16 = (float)(bar >= 1u && bar <= 64u ? bar : 16u) * (1.0f / 16.0f); }
+
 float fxd_time(const fxd_t *d, float spstep)
 {
     uint32_t t = dint(d, DLY_TIME), mode = dint(d, DLY_MODE);
     float lim = 2.0f * (float)(d->len > 8u ? d->len - 8u : 0u) / (mode == DLY_PING ? 2.0f : 1.0f), f;
     if (t == DLY_FREE)
         return fm_clampf(dpar(d, DLY_MS) * 0.001f * SR, 8.0f, lim);
-    f = DSTEPS[t] * fm_maxf(spstep, 1.0f);
+    f = DSTEPS[t];
+    if (f >= 16.0f && DS(d)->bar16 > 0.0f)   /* (1 BAR: the playing pattern's; at 4/4 a factor of exactly 1) */
+        f *= DS(d)->bar16;
+    f *= fm_maxf(spstep, 1.0f);
     while (f > lim && f > 8.0f)
         f *= 0.5f;                    /* a division the line cannot hold: the next one down, still in time */
     return fm_maxf(f, 8.0f);

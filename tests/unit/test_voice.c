@@ -261,6 +261,32 @@ static void lfos(void)
             prev = v;
         }
         CHECK(changes >= 3u && changes <= 5u);
+        /* SYNC's rates named in bars follow the playing pattern's bar (0.3.8): 1 BAR is 16 steps a cycle in 4/4,
+         * 12 in 3/4, 14 in 7/8; a note value (1/4) stays 4 steps in any signature */
+        {
+            const lfo_t *lf = &F_core.vp.lfo[TRK_VA][1];
+            float sp = seq_spp(&F_core.seq), p0, d[4];
+            uint32_t k;
+            CHECK(LFO_SYNC_STEPS[4] == 16.0f && seq_bar(&F_core.seq) == 16u);
+            for (k = 0; k < 4u; k++) {
+                setp(TRK_VA, PID_LFO2 + CH_SYNC, k == 3u ? 7 : 4);
+                if (k == 1u || k == 3u)
+                    pattern_set_sig(fx_pat(), 3, SIG_4);
+                if (k == 2u)
+                    pattern_set_sig(fx_pat(), 7, SIG_8);
+                run(0, GROOVE_CTL);
+                p0 = lf->ph;
+                run(0, GROOVE_CTL);
+                d[k] = lf->ph - p0;
+                d[k] = d[k] < 0.0f ? d[k] + 1.0f : d[k];
+            }
+            CHECK(fabsf(d[0] - (float)GROOVE_CTL / (16.0f * sp)) < 1e-6f);
+            CHECK(fabsf(d[1] - (float)GROOVE_CTL / (12.0f * sp)) < 1e-6f);
+            CHECK(fabsf(d[2] - (float)GROOVE_CTL / (14.0f * sp)) < 1e-6f);
+            CHECK(fabsf(d[3] - (float)GROOVE_CTL / (4.0f * sp)) < 1e-6f);
+            pattern_set_sig(fx_pat(), 4, SIG_4);
+            setp(TRK_VA, PID_LFO2 + CH_SYNC, 7);
+        }
         /* retrig: a note restarts it at PHASE */
         setp(TRK_VA, PID_LFO1 + CH_MODE, LFO_RETRIG);
         setp(TRK_VA, PID_LFO1 + CH_PHASE, 25);

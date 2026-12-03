@@ -40,7 +40,7 @@ expect base78 60
 # the master's slots (GLO: M INS 1 / 2): RING MOD, FUZZ / FOLD
 tap GLO
 wait 100
-spin SELECT 8
+spin SELECT 10
 spin K1 13
 tap GLO
 wait 40

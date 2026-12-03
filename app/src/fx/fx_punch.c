@@ -269,6 +269,7 @@ typedef struct {
     float fc[2], vpos;                /* LP / HP FILTER's cutoffs now (octaves: log2 Hz); VOWEL's place now (0..4) */
     float gpos;                       /* the grid's place at the next process call's start, steps (< 0: no grid) */
     float w0;                         /* HALF TIME, DOUBLE TIME: frames from the engage to their first beat line */
+    float bar;                        /* the playing pattern's bar in 16ths (fxp_bar; 16: 4/4) */
 } pin_t;
 typedef char grv_pin_fits[sizeof(pin_t) <= FXP_STATE_WORDS * 4u ? 1 : -1];
 #define PS(p) ((pin_t *)(void *)(p)->st)
@@ -286,6 +287,7 @@ void fxp_reset(fxp_t *p)
     s->thr0[0] = s->thr0[1] = 0.0f;
     s->dry0 = s->bus0 = 1.0f;
     s->gpos = -1.0f;
+    s->bar = 16.0f;
     p->req_on = p->req_off = 0u;
     p->arm_lane = 0u;
 }
@@ -342,6 +344,13 @@ void fxp_release(fxp_t *p, uint32_t id)
 }
 uint32_t fxp_sounding(const fxp_t *p) { return PS(p)->snd | PS(p)->held; }
 void fxp_clock(fxp_t *p, float pos) { PS(p)->gpos = pos; }
+void fxp_bar(fxp_t *p, uint32_t bar) { PS(p)->bar = (float)(bar >= 1u && bar <= 64u ? bar : 16u); }
+/* a time of the tables in 16ths as it runs: the ones named in bars (16 and up: 1 BAR, 2 BAR, 4 BAR) by the playing
+ * pattern's bar (at 4/4 a factor of exactly 1), the note values as they are */
+static inline float bar_steps(const pin_t *s, float steps)
+{
+    return steps >= 16.0f ? steps * (s->bar * (1.0f / 16.0f)) : steps;
+}
 
 /* a value as a choice index (its table's), a 0..1 amount (a PCT), or raw */
 static uint32_t ci(const fxp_t *p, uint32_t id, uint32_t k)
@@ -496,7 +505,7 @@ static void start_buffer(fxp_t *p, uint32_t id, float sp, float at)
         s->norec = 1u;
         s->D = HIST_D;
         s->iD = 1.0f / (float)HIST_D;
-        s->L = (id == FXP_SCRATCH ? S_SCR[ci(p, id, 0)] : S_BAR4[ci(p, id, 0)]) * sp;
+        s->L = (id == FXP_SCRATCH ? S_SCR[ci(p, id, 0)] : bar_steps(s, S_BAR4[ci(p, id, 0)])) * sp;
         s->F = XF;
         s->wlim = 0u;
         s->lpc = fxu_lpc(0.4f * SR / (float)HIST_D, SR);
@@ -540,7 +549,7 @@ static void start_buffer(fxp_t *p, uint32_t id, float sp, float at)
         s->w0 = beat_wait(s, at, sp);
         break;
     case FXP_TAPESTOP:
-        len = S_BAR4[ci(p, id, 0)] * sp;
+        len = bar_steps(s, S_BAR4[ci(p, id, 0)]) * sp;
         span = len * (1.0f - 1.0f / (2.0f + 2.0f * U(id, 1))) + 8.0f;
         break;
     case FXP_BRAKE:
@@ -548,19 +557,19 @@ static void start_buffer(fxp_t *p, uint32_t id, float sp, float at)
         span = len * (2.0f / 3.0f) + 8.0f;
         break;
     case FXP_SPINUP:
-        len = S_BAR4[ci(p, id, 0)] * sp;
+        len = bar_steps(s, S_BAR4[ci(p, id, 0)]) * sp;
         span = 0.5f * len + XF + 64.0f;   /* (up to speed it plays half the spin late: in time) */
         break;
     case FXP_PITCHDROP:
     case FXP_OCTDOWN:
-        len = S_SWP[ci(p, FXP_PITCHDROP, 0)] * sp;   /* PITCH DROP's glide */
+        len = bar_steps(s, S_SWP[ci(p, FXP_PITCHDROP, 0)]) * sp;   /* PITCH DROP's glide */
         span = 1100.0f;
         break;
     case FXP_GRAIN:
         span = 12000.0f;              /* (the heads reach back up to ~300 ms: half rate) */
         break;
     case FXP_RISER:
-        len = S_RISE[ci(p, id, 0)] * sp;
+        len = bar_steps(s, S_RISE[ci(p, id, 0)]) * sp;
         span = 1200.0f;
         break;
     default:                          /* WOBBLE, JET, OCT UP: a short line */
@@ -710,7 +719,7 @@ GRV_INLINE void buffer_fx_id(fxp_t *p, uint32_t id, float sp, float xl, float xr
             break;
         pos = t - s->lstart;
         if (pos >= s->lcur) {         /* the next repeat: its length by the PATTRN */
-            float prev = s->lcur, S = L, tb = t * (1.0f / 16.0f) / sp, st, f = U(id, 3), gt;
+            float prev = s->lcur, S = L, tb = t * (1.0f / s->bar) / sp, st, f = U(id, 3), gt;
             s->lstart += prev;
             pos -= prev;
             s->rl -= 1.0f;
@@ -975,7 +984,7 @@ GRV_INLINE void buffer_fx_id(fxp_t *p, uint32_t id, float sp, float xl, float xr
                 }
                 dn = 2.0f + 1100.0f * U(id, 1) * u;
             } else {                  /* JET: a triangle sweep of a short delay, 0.05 .. 7 ms */
-                per = S_JET[ci(p, id, 0)] * sp;
+                per = bar_steps(s, S_JET[ci(p, id, 0)]) * sp;
                 dn = 2.0f + 300.0f * U(id, 1) * tri((t + 16.0f) / per);
             }
             s->wdd = (dn - s->wd) * (1.0f / 16.0f);
@@ -1361,7 +1370,7 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
             if (sm & B(FXP_RING)) {
                 float car, c2;
                 if ((s->tt[FXP_RING] & 15u) == 0u) {   /* the carrier's step: FREQ, SWEEP over a bar (+-3 oct) */
-                    float x = fm_minf(1.0f, (float)s->tt[FXP_RING] / (16.0f * sp)), hz, nrm;
+                    float x = fm_minf(1.0f, (float)s->tt[FXP_RING] / (s->bar * sp)), hz, nrm;
                     hz = params_physf(&FXP_PARAMS[FXP_RING][0], RAW(FXP_RING, 0))
                          * fm_exp2f(3.0f * U(FXP_RING, 1) * x);
                     hz = fm_clampf(hz, 5.0f, 8000.0f) * (1.0f / SR);

@@ -440,10 +440,10 @@ void mix_step(core_t *c, uint32_t ring, uint32_t at)
     mix_t *m = &c->mix;
     const pattern_t *p = c->slot[c->seq.sring[ring & 7u].slot & 1u];   /* (the seq's step ring: 8) */
     uint32_t ml = pattern_master_len(p), id, k, ps = c->seq.sring[ring & 7u].pstep;
-    const sfx_t *e = &p->sfx[ps % (ml ? ml : 16u)];
+    const sfx_t *e = &p->sfx[pattern_sfx_step(ml, ps)];
     float spp = seq_spp(&c->seq);
     for (k = 1; k <= 4u; k++) {       /* a SCRATCH or BACKSPIN up to 4 steps on: the capture keeps a pre-roll */
-        uint32_t nid = p->sfx[(ps + k) % (ml ? ml : 16u)].id;
+        uint32_t nid = p->sfx[pattern_sfx_step(ml, ps + k)].id;
         if (nid == FXP_SCRATCH + 1u || nid == FXP_BACKSPIN + 1u)
             m->arm_req = (uint32_t)(int32_t)((float)(k + 1u) * spp);   /* (mix_end hands it on: the punch-ins may be
                                                                          * the second core's now, POWER's tail) */
@@ -683,9 +683,10 @@ static int sends_busy(const fxp_send_t *s)
 
 /* the punch-ins on x, y, split at the block's step-FX engages and releases (pev, *npev: taken) */
 static void pin_run(mix_t *m, const mix_pev_t *pev, uint8_t *npev, float *x, float *y, uint32_t n, float spp,
-                    float gpos)
+                    uint32_t bar, float gpos)
 {
     uint32_t pos = 0, k;
+    fxp_bar(&m->pin, bar);            /* (the punch-ins' BAR times: with the tempo, the same block's) */
     for (k = 0; k < *npev; k++) {
         const mix_pev_t *e = &pev[k];
         uint32_t at = e->at < n ? e->at : n;
@@ -763,6 +764,7 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
     const project_t *P = c->prj;
     float spp = seq_spp(&c->seq), gpos = grid_pos(c, n);
     uint32_t t, s, i, fm = 0, live = 0, wide = 0, t0 = PROF_T(), play = c->seq.tp.playing != 0;
+    uint32_t bar = seq_bar(&c->seq);  /* (the playing pattern's: the synced rates named in bars) */
     if (!B)
         return;
     for (t = 0; t < GROOVE_TRACKS; t++) {
@@ -817,7 +819,7 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
                 continue;
             if (f->type == FX_PHASER || f->type == FX_GATE || f->type == FX_RING) {   /* their grid, swing, PITCH */
                 const ptrack_t *pt = &core_pat(c)->trk[t];
-                fxi_clock(f, gpos, spp, play, pt->swing ? pt->swing : P->swing,
+                fxi_clock(f, gpos, spp, bar, play, pt->swing ? pt->swing : P->swing,
                           f->type == FX_RING ? (int32_t)fm_floorf(tval(c, t, PID_PITCH) + 0.5f) : 0);
             }
             if (f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW) {   /* (its source: this group's, mix_duck_link) */
@@ -1046,7 +1048,8 @@ static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n, int all)
                 for (i = 0; i < n; i++)
                     y[i] = x[i];
             }
-            pin_run(m, m->pev, &m->npev, x, y, n, spp, play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
+            pin_run(m, m->pev, &m->npev, x, y, n, spp, seq_bar(&c->seq),
+                    play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
             if (sends_busy(&m->ps)) {   /* DUB THROW, WASH, ECHO OUT: into the buses, the dry kept or cut */
                 set_ready(bus, ss, n);
@@ -1075,6 +1078,7 @@ static void tail_take(core_t *c, float *l, float *r, uint32_t n, int stash)
     uint32_t k, i;
     s->n = (uint16_t)n;
     s->spp = seq_spp(&c->seq);
+    s->bar = (uint8_t)seq_bar(&c->seq);
     s->gpos = grid_pos(c, n);
     s->play = (uint8_t)(c->seq.tp.playing != 0);
     s->swing = c->prj->swing;
@@ -1162,7 +1166,7 @@ static uint32_t tail_master(core_t *c, mix_tail_t *s, uint32_t *st)
     s->mk.note = -1;
     if (!m->no_master) {              /* (the export's stems: the sum before the master chain; never on the FM-1) */
         if (!s->tgt && s->pin_live) {
-            pin_run(m, s->pev, &s->npev, l, r, n, s->spp,
+            pin_run(m, s->pev, &s->npev, l, r, n, s->spp, s->bar,
                     s->play && s->spp > 0.0f && s->gpos >= 0.0f ? s->gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
             c1 = st ? CORE_T(c) : 0u;
@@ -1172,7 +1176,7 @@ static uint32_t tail_master(core_t *c, mix_tail_t *s, uint32_t *st)
         }
         for (k = 0; k < 2u; k++) {
             fxi_t *f = &m->mst.ins[k];
-            fxi_clock(f, s->gpos, s->spp, s->play, s->swing, 0);
+            fxi_clock(f, s->gpos, s->spp, s->bar, s->play, s->swing, 0);
             if (s->key[k] && f->type == FX_DUCK && duck_mode(f) == DUCK_FOLLOW)
                 fxi_duck_key(f, s->key[k]);
         }
@@ -1206,7 +1210,8 @@ static void tail_throws(mix_t *m, mix_tail_t *s)
  * fx.h): its input's peak into the meter (written 0: nothing was sent, no pass), the FX, the bus's sleep (asleep
  * after MIX_SEND_IDLE blocks of input and return under SILENT; the return's peak is looked at only when the input
  * was silent: 0.2.12, four peak passes a bus a block before). Its cost, per mille */
-static uint32_t send_run(mix_t *m, uint32_t k, float *bl, float *br, uint32_t n, float spp, uint32_t lag, int written)
+static uint32_t send_run(mix_t *m, uint32_t k, float *bl, float *br, uint32_t n, float spp, uint32_t bar,
+                         uint32_t lag, int written)
 {
     float in = written ? peak2(bl, br, n) : 0.0f;
     uint32_t fm;
@@ -1215,6 +1220,7 @@ static uint32_t send_run(mix_t *m, uint32_t k, float *bl, float *br, uint32_t n,
         fxr_process(&m->rev, bl, br, n, lag);
         fm = fxr_cost_pm(&m->rev);
     } else {
+        fxd_bar(&m->dly, bar);        /* (with its tempo: the same block's) */
         fxd_process(&m->dly, bl, br, n, spp, lag);
         fm = fxd_cost_pm(&m->dly);
     }
@@ -1245,7 +1251,7 @@ static uint32_t tail_run(core_t *c, mix_tail_t *s, uint32_t *st)
         if (!s->sends && m->idle[k] >= MIX_SEND_IDLE)
             continue;
         tail_ready(s);
-        fm += send_run(m, k, bl, br, n, s->spp, 0, written);
+        fm += send_run(m, k, bl, br, n, s->spp, s->bar, 0, written);
         GRV_FAR(sum2_ram)(l, r, bl, br, n);
     }
     PROF_ADD(PF_SENDS, t0);
@@ -1279,7 +1285,7 @@ void mix_sends_job(core_t *c, int job)
             zero(bl + q->n, n - q->n);
             zero(br + q->n, n - q->n);
         }
-        fm += send_run(m, k, bl, br, n, q->spp, GROOVE_BLOCK, q->sends == 1u);
+        fm += send_run(m, k, bl, br, n, q->spp, q->bar, GROOVE_BLOCK, q->sends == 1u);
         q->wet = (uint8_t)(q->wet | 1u << k);
     }
     q->pm = (uint16_t)(fm > 65535u ? 65535u : fm);
@@ -1381,6 +1387,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
             q->sends = (uint8_t)(s->sends != 0u);
             q->n = (uint16_t)n;
             q->spp = s->spp;
+            q->bar = s->bar;
             q->ps = s->ps;
         }
     } else {

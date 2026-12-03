@@ -1420,6 +1420,7 @@ static int cache_serial(bench_t *b, core_t *c, uint32_t n)
         q->ran = q->wet = 0;
         q->n = (uint16_t)n;
         q->spp = seq_spp(&c->seq);
+        q->bar = (uint8_t)seq_bar(&c->seq);
         c->blk_n = n;
         t0 = tk(b);
         mix_sends_job(c, 0);

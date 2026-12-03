@@ -956,13 +956,63 @@ static void test_projfile_v12(void)
     CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
 }
 
+/* version 15 (0.3.6, 0.3.7): this layout, its bank's patterns in PATTERN_VERSION 8 (pack_v8.c: the packer as it
+ * was). It loads as it is, every track 1x in 4/4, and the bank repacks as this version's: each pattern the same in
+ * the very same bytes but its version byte, so a project never grows by being loaded */
+static void test_projfile_v15(void)
+{
+    static project_t Q, SRC;
+    static pattern_t x, y;
+    static uint8_t v8[GROOVE_UNDO_BYTES];
+    uint32_t i, len, l1, l2, n = 0, t;
+    SRC = F_prj;
+    Q = F_prj;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t l;
+        const uint8_t *b = project_bank_get(&SRC, i, &l);
+        if (l) {
+            CHECK(pattern_unpack(&x, b, l) == 0);
+            l = fx_pattern_v8(&x, v8, sizeof v8);
+            CHECK(l > 0u && v8[2] == 8u && project_bank_put(&Q, i, v8, l) == 0);
+            n++;
+        }
+    }
+    Q.version = 15u;
+    len = projfile_len(&Q);
+    memset(&P2, 0x5A, sizeof P2);
+    CHECK(n > 0u && projfile_check((const uint8_t *)&Q, len) == 0);
+    CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
+    memcpy(&F_prj, &P2, sizeof P2);
+    core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u && project_bank_used(&F_prj) == project_bank_used(&Q));
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        CHECK(l1 == l2);
+        if (!l1)
+            continue;
+        CHECK(a[2] == 8u && b[2] == PATTERN_VERSION && !memcmp(a + 3, b + 3, l1 - 3u));
+        CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b, l2) == 0 && !memcmp(&x, &y, sizeof x));
+        CHECK(pattern_sig_plain(&y));
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            CHECK(y.trk[t].speed == SPD_1);
+    }
+    Q.version = 15u, Q.size = (uint16_t)(sizeof Q - 1u);   /* (a 15 of another size: refused) */
+    CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
+    Q.version = PROJECT_VERSION + 1u, Q.size = (uint16_t)sizeof Q;   /* (a later version: refused, as 0.3.7 refuses
+                                                                     * this one) */
+    CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
+    memcpy(&F_prj, &SRC, sizeof SRC);
+    core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);
+}
+
 static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 15 (14's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare byte): bump
-     * the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 15u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    /* the layout of PROJECT_VERSION 16 (14's and 15's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
+     * byte): bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 16u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, rsv) == 23u);   /* (13: SCOPE, the spare byte) */
@@ -1061,6 +1111,7 @@ static void test_projfile(void)
     F_prj.perf.keys = KK_PIANO;
     test_projfile_v11();
     test_projfile_v12();
+    test_projfile_v15();
     test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);

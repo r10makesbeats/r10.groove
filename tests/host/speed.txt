@@ -1,0 +1,159 @@
+# A track's SPEED (0.3.8; docs/DESIGN.md § Sequencer). GLO's TIME bank (right after TRACK): K1 SPEED, the selected
+# track's steps against the pattern's 16ths: 1/8x 1/4x 1/2x 3/4x 1x 3/2x 2x in the knob's order (7 choices: a
+# picklist; 1x the default), K2 BEATS, K3 UNIT. Here: the knob's ends and the track it sets; playing, each track
+# where its speed puts it (a 2x track's playhead moves twice a 16th); a MIDI track's notes as they go out at 2x,
+# 1/2x and 3/2x; a change while playing (the track is where it would be, nothing hangs); the pattern's end with a
+# slower track; SCOPE ALL (ALL SPD); a pattern change, a save and a reboot keep the speeds.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+tap GLO
+spin SELECT 2
+wait 50
+spin ALGO 1
+expect track 1
+expect spd2 8
+expect plen 16
+spin K1 1
+wait 100
+expect spd2 12
+expect pick 6
+spin K1 5
+wait 100
+expect spd2 16
+shot speed_pick.png
+spin K1 -9
+expect spd2 1
+spin K1 2
+expect spd2 4
+expect spd1 8
+expect spd3 8
+expect dirty 1
+# (16 steps at 1/2x: 32 16ths, the pattern's end)
+expect plen 32
+wait 1700
+expect pick 0
+spin ALGO 1
+spin K1 2
+expect spd3 16
+expect spd2 4
+wait 1700
+shot time_bank.png
+# playing: every track where its speed puts it. 16th 10: track 1 (1x) on its step 11, track 2 (1/2x) on 6, track 3
+# (2x) on 21 = 5 of its 16, then on 6 in the 16th's second half
+tap PLAY
+wait 1221
+expect pstep 10
+expect tstep1 10
+expect tstep2 5
+expect tstep3 4
+wait 63
+expect pstep 10
+expect tstep2 5
+expect tstep3 5
+# a change while playing: track 3 to 3/2x, where it would be had it always been (16th 20: tick 480, its step 30 = 15
+# of 16)
+spin K1 -1
+expect spd3 12
+wait 1187
+expect pstep 20
+expect tstep3 14
+expect tstep1 4
+expect tstep2 10
+expect playing 1
+expect drops 0
+tap PLAY
+wait 200
+expect playing 0
+# a MIDI track (8) with one note on its step 1, LEN 4: its notes out in 2.9 s (the 24th 16th not yet out). 1x: 6; 2x: 12; 1/2x: 3;
+# 3/2x (a pass 2 2/3 16ths): 9
+spin ALGO 5
+expect track 7
+expect engine 7
+press HOME
+spin K3 -12
+release HOME
+expect len8 4
+expect stepmode 1
+tapkey w0
+expect trig1 1
+expect midi_notes 0
+tap PLAY
+wait 2880
+tap PLAY
+wait 100
+expect midi_notes 6
+spin K1 2
+expect spd8 16
+tap PLAY
+wait 2880
+tap PLAY
+wait 100
+expect midi_notes 18
+spin K1 -4
+expect spd8 4
+tap PLAY
+wait 2880
+tap PLAY
+wait 100
+expect midi_notes 21
+spin K1 3
+expect spd8 12
+tap PLAY
+wait 2880
+tap PLAY
+wait 100
+expect midi_notes 30
+expect drops 0
+# SCOPE ALL (GLO's TRACK bank, K4): a SPEED turn sets every track to the selected one's new speed
+spin SELECT -1
+spin K4 1
+expect scope 1
+spin SELECT 1
+spin K1 1
+wait 100
+expect spd8 16
+expect spd1 16
+expect spd2 16
+expect spd3 16
+expect spd12 16
+# (every track 16 steps or fewer at 2x: the pattern ends after 8 16ths)
+expect plen 8
+wait 1700
+shot speed_all.png
+spin K1 -2
+expect spd1 8
+expect spd12 8
+spin SELECT -1
+spin K4 -1
+expect scope 0
+spin SELECT 1
+# SCOPE TRACK again: track 2 at 3/4x, track 3 at 1/4x; a pattern change and back, a save and a reboot keep them
+spin ALGO -6
+expect track 1
+spin K1 -1
+expect spd2 6
+spin ALGO 1
+spin K1 -3
+expect spd3 2
+expect spd1 8
+spin PRESET 1
+wait 200
+expect pattern 1
+expect spd2 8
+expect spd3 8
+spin PRESET -1
+wait 200
+expect pattern 0
+expect spd2 6
+expect spd3 2
+tap SAVE
+wait 500
+reboot
+wait 600
+expect spd1 8
+expect spd2 6
+expect spd3 2
+expect spd8 8
+expect scope 0
+expect len8 4
