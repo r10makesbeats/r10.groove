@@ -7,6 +7,7 @@
  * / 0.3.0), every older version still read as the same pattern, refusals of cut or broken bytes, version 8's bytes
  * by hand, the sizes of a busy pattern and of a played one, what DOUBLE costs, a bank of older patterns repacked in
  * place (project_bank_repack) and a project as 0.3.5 saved it (v14_project.h). */
+#include <stddef.h>
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
@@ -483,6 +484,137 @@ static void test_v8_bytes(void)
     }
 }
 
+/* an empty pattern's bytes as PATTERN_VERSION ver wrote them when it was visited: 4 B at 6 and 7 (the bare header),
+ * 42 at 5, 44 at 4 and before (an 8-track header: what a project of 0.2.x holds for every pattern looked at) */
+static uint32_t empty_as(uint32_t ver, uint8_t *out)
+{
+    static pattern_t e;
+    uint32_t n;
+    pattern_clear(&e);
+    if (ver >= 6u) {
+        n = fx_pattern_v7(&e, out, 64);
+    } else {
+        n = fx_pattern_v5(&e, out, 64);
+        if (ver < 5u)
+            n = fx_pattern_v4(out, n, pk2), memcpy(out, pk2, n);
+    }
+    out[2] = (uint8_t)ver;
+    return n;
+}
+
+/* a version 2 pattern that is nothing but nsfx step-FX entries (5 bytes each then, 7 now): the one kind of older
+ * pattern that takes more bytes in this version (from 21 entries on) */
+static uint32_t sfx_v2(uint32_t nsfx, uint8_t *out)
+{
+    uint32_t n = empty_as(2, out), i;
+    for (i = 0; i < nsfx; i++) {
+        out[n++] = (uint8_t)(2u * i), out[n++] = (uint8_t)(1u + i % 16u), out[n++] = 4;
+        out[n++] = 100, out[n++] = 128;
+    }
+    out[4] = (uint8_t)n, out[5] = (uint8_t)(n >> 8);
+    out[8] = (uint8_t)nsfx, out[9] = 0;
+    return n;
+}
+
+/* The bank of an older project with patterns that were visited and left empty, beside ones with content (0.3.6's
+ * first build left every such empty one as it was, 4 to 44 B in its old version: the repack asked the packer for
+ * 0 bytes, which it refuses. Found on a real project of 0.2.x, 15 of its 16 patterns visited and empty). Through
+ * the repack alone, then as a version 14 file and as a version 10 file through the load: every empty one takes no
+ * bytes, every entry is this version's, each pattern is the one it was and packs back to its bytes (what
+ * r10.groove_mkload --check asks), the tail is zero and a second repack finds nothing. And the pattern that grows:
+ * packed again when the bank has room, left as it is (still read) when it has none */
+static void test_repack_empty(void)
+{
+    static project_t P, Q;
+    static pattern_t pat[3], x;
+    static uint8_t blob[sizeof(project_t)];
+    static const uint8_t EMPTY[8][2] = {{1, 7}, {2, 6}, {3, 5}, {4, 4}, {5, 3}, {6, 2}, {40, 4}, {63, 4}};
+    static const uint8_t LEN[8] = {4, 4, 42, 44, 44, 44, 44, 44};
+    static const uint8_t FULL[3] = {0, 7, 9};
+    uint32_t i, k, n, len, used0, pass, way;
+    busy(&pat[0], 1);                 /* (as version 7 wrote it) */
+    rnd_pattern(&pat[1], 30u, 0);     /* (as version 5) */
+    busy(&pat[2], 0);                 /* (as version 4: 8 tracks) */
+    for (k = 0; k < GROOVE_TRACKS; k++)
+        pat[1].trk[k].reset = 0;
+    for (way = 0; way < 3u; way++) {  /* the repack alone; a version 14 file loaded; a version 10 file loaded */
+        project_defaults(&P);
+        CHECK(project_bank_put(&P, FULL[0], pk7, fx_pattern_v7(&pat[0], pk7, sizeof pk7)) == 0);
+        CHECK(project_bank_put(&P, FULL[1], pk5, fx_pattern_v5(&pat[1], pk5, sizeof pk5)) == 0);
+        n = fx_pattern_v4(pk5, fx_pattern_v5(&pat[2], pk5, sizeof pk5), pk2);
+        CHECK(n > 0u && project_bank_put(&P, FULL[2], pk2, n) == 0);
+        for (i = 0; i < 8u; i++) {
+            n = empty_as(EMPTY[i][1], pk);
+            CHECK(n == LEN[i] && pk[2] == EMPTY[i][1] && pattern_unpack(&x, pk, n) == 0);
+            CHECK(project_bank_put(&P, EMPTY[i][0], pk, n) == 0);
+        }
+        n = sfx_v2(30, pk);           /* 194 B then, 215 now */
+        CHECK(n == 194u && pattern_unpack(&x, pk, n) == 0 && pattern_packed_size(&x) == 215);
+        CHECK(project_bank_put(&P, 20, pk, n) == 0);
+        used0 = project_bank_used(&P);
+        CHECK(fx_bank_old(&P) == 12u);
+        if (way == 0u) {
+            CHECK(project_bank_repack(&P, &B) == 12u);
+        } else {
+            P.version = 14u;
+            len = projfile_len(&P);
+            memcpy(blob, &P, len);
+            if (way == 2u) {          /* (version 10: this layout without the chain, the bank its bytes lower) */
+                n = (uint32_t)sizeof(project_chain_t);
+                memmove(blob + offsetof(project_t, chain), blob + offsetof(project_t, bank), used0);
+                len -= n;
+                blob[offsetof(project_t, version)] = 10;
+                blob[offsetof(project_t, size)] = (uint8_t)((PROJFILE_V13_BYTES - n) & 255u);
+                blob[offsetof(project_t, size) + 1] = (uint8_t)((PROJFILE_V13_BYTES - n) >> 8);
+            }
+            CHECK(projfile_check(blob, len) == 0 && projfile_read(&Q, blob, len) == 0);
+            CHECK(Q.version == PROJECT_VERSION && project_bank_used(&Q) == used0 && fx_bank_old(&Q) == 12u);
+            fx_reset();
+            memcpy(&F_prj, &Q, sizeof Q);
+            core_reload(&F_core);
+            memcpy(&P, &F_prj, sizeof P);
+            CHECK(project_valid(&P));
+        }
+        CHECK(fx_bank_old(&P) == 0u);
+        for (i = 0; i < 8u; i++)
+            CHECK(P.bank_len[EMPTY[i][0]] == 0u);
+        for (i = 0, n = 0; i < GROOVE_PATTERNS; i++) {   /* (every entry: this version's, the bytes it packs to) */
+            const uint8_t *b = project_bank_get(&P, i, &len);
+            if (!len)
+                continue;
+            n++;
+            CHECK(b[2] == PATTERN_VERSION && pattern_unpack(&x, b, len) == 0);
+            CHECK(pattern_pack(&x, pk, sizeof pk) == (int)len && !memcmp(pk, b, len));
+            for (k = 0; k < 3u; k++)
+                if (i == FULL[k])
+                    CHECK(!memcmp(&x, &pat[k], sizeof x));
+            if (i == 20u)
+                CHECK(pattern_sfx_count(&x) == 30u && len == 215u);
+        }
+        CHECK(n == 4u && project_bank_used(&P) < used0);
+        for (k = project_bank_used(&P); k < used0; k++)
+            if (P.bank[k])
+                break;
+        CHECK(k == used0);
+        CHECK(project_bank_repack(&P, &B) == 0u);
+        if (!way)
+            printf("  pack: an older bank with 8 visited empty patterns (4 to 44 B each) repacked: %u -> %u B\n", used0,
+                   project_bank_used(&P));
+    }
+    /* the one that grows, the bank with no room for it: it stays as it is and still reads; with room, it is packed */
+    for (pass = 0; pass < 2u; pass++) {
+        project_defaults(&P);
+        n = sfx_v2(30, pk);
+        CHECK(project_bank_put(&P, 3, pk, n) == 0);
+        memset(pk2, 0, sizeof pk2);   /* (bytes no pattern has: kept) */
+        CHECK(project_bank_put(&P, 9, pk2, GROOVE_BANK_BYTES - n - (pass ? 21u : 20u)) == 0);
+        CHECK(project_bank_repack(&P, &B) == pass);
+        CHECK(P.bank_len[3] == (pass ? 215u : 194u) && fx_bank_old(&P) == 2u - pass);
+        CHECK(pattern_unpack(&x, project_bank_get(&P, 3, &len), len) == 0 && pattern_sfx_count(&x) == 30u);
+        CHECK(P.bank_len[9] == GROOVE_BANK_BYTES - n - (pass ? 21u : 20u) && !P.bank[P.bank_len[3]]);
+    }
+}
+
 /* a project as 0.3.5 saved it (v14_project.h: SOUL, version 14, its patterns in version 7): it loads as this version's,
  * the bank repacked by the load, each pattern the one it was and no entry bigger; older firmware's reader refuses
  * this version's file (the check 0.3.5 makes, which this build makes the same way for a version after its own) */
@@ -499,7 +631,7 @@ static void test_v14(void)
     fx_reset();
     memcpy(&F_prj, &P, sizeof P);
     core_reload(&F_core);
-    CHECK(project_bank_used(&F_prj) < used7 && project_valid(&F_prj));
+    CHECK(project_bank_used(&F_prj) < used7 && project_valid(&F_prj) && fx_bank_old(&F_prj) == 0u);
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         const uint8_t *a = project_bank_get(&P, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
         CHECK(l2 <= l1 && (!l1) == (!l2));
@@ -637,5 +769,6 @@ void test_pack(void)
     test_refusals();
     test_old();
     test_repack();
+    test_repack_empty();
     test_v14();
 }

@@ -632,6 +632,7 @@ static void test_v13(void)
     CHECK(projfile_check(blob, PROJFILE_V13_BYTES + 1u) == -1);
     memcpy(&F_prj, &P2, sizeof P2);   /* .. and it plays */
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     CHECK(project_valid(&F_prj) && core_pick_pattern(&F_core, 1) == 0 && core_commit(&F_core) == 0);
     CHECK(projfile_len(&F_prj) < n && F_prj.bank[2] == PATTERN_VERSION);   /* (the load packed them again) */
     fx_reset();
@@ -758,6 +759,7 @@ static void test_projfile_old(uint32_t len10)
     /* .. and plays: loaded into the machine, the old pattern 4 comes back, a commit packs it as this version's */
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     CHECK(core_pick_pattern(&F_core, 3) == 0 && fx_pat()->trk[3].len == 28u && pattern_lock_find(fx_pat(), 3, 5,
                                                                                                   PID_FILTER) >= 0);
     CHECK(core_pick_pattern(&F_core, 40) == 0 && core_commit(&F_core) == 0 && F_prj.bank_len[3] > 0u);
@@ -877,6 +879,7 @@ static void test_projfile_v11(void)
     CHECK(project_bank_used(&P2) == used5 && P2.bank[2] == 5u);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     CHECK(project_bank_used(&F_prj) == project_bank_used(&SRC) && project_bank_used(&F_prj) < used5);
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         const uint8_t *a = project_bank_get(&SRC, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
@@ -890,6 +893,7 @@ static void test_projfile_v11(void)
     printf("  store: a version 11 project's bank %u B, repacked %u B\n", used5, project_bank_used(&F_prj));
     memcpy(&F_prj, &SRC, sizeof SRC);
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
 }
 
 /* version 12 (0.3.1): this layout with SCOPE's byte spare, its bank's patterns in PATTERN_VERSION 6 (7 without the
@@ -925,6 +929,7 @@ static void test_projfile_v12(void)
     CHECK(P2.scope == SCOPE_TRACK && !P2.rsv);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
         CHECK(l2 <= l1 && (!l1) == (!l2));
@@ -948,6 +953,7 @@ static void test_projfile_v12(void)
     CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
     memcpy(&F_prj, &SRC, sizeof SRC);
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
 }
 
 static void test_projfile(void)
@@ -1001,6 +1007,7 @@ static void test_projfile(void)
     fx_reset();
     CHECK(projfile_read(&F_prj, blob, len) == 0);
     core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     p = fx_pat();
     CHECK(F_prj.bpm == 93 && F_core.seq.want[SM_MUTE] == 0x22 && F_core.seq.want[SM_SOLO] == 0x01);
     CHECK(F_core.seq.want[SM_KMUTE] == 0x405 && F_core.seq.on[SM_KMUTE] == 0x405 && F_core.seq.shown[SM_KSOLO] == 2u);

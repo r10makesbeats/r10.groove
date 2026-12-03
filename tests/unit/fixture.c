@@ -169,6 +169,16 @@ uint32_t fx_pattern_v5(const pattern_t *p, uint8_t *out, uint32_t max)
     return pos;
 }
 
+uint32_t fx_bank_old(const project_t *p)
+{
+    uint32_t i, len, n = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *b = project_bank_get(p, i, &len);
+        n += len && (len < 3u || b[2] != PATTERN_VERSION);
+    }
+    return n;
+}
+
 uint32_t fx_pattern_v4(const uint8_t *in, uint32_t n, uint8_t *out)
 {
     static pattern_t q;

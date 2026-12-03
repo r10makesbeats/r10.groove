@@ -544,10 +544,28 @@ int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at)
     return 0;
 }
 
-/* in order, each entry written at or below where it was (it never grows), so nothing unread is overwritten */
+/* an older entry's pattern (in scratch) as this version's bytes at `at`, sz of them (bank_size's): 0 done. An empty
+ * pattern is no bytes and nothing to write (the packer is not asked for 0 bytes: it writes a header or refuses) */
+static int bank_write(const pattern_t *scratch, uint8_t *at, int sz)
+{
+    return !sz || pattern_pack(scratch, at, (uint32_t)sz) == sz ? 0 : -1;
+}
+
+/* the bytes a pattern takes in the bank: its packed size, none when it is empty */
+static int bank_size(const pattern_t *scratch)
+{
+    int sz = pattern_packed_size(scratch);
+    return sz == (int)PATTERN_PACK_EMPTY ? 0 : sz;
+}
+
+/* in order, each entry written at or below where it was (it never grows), so nothing unread is overwritten; then
+ * the rare entry that would have grown where it lay (a version 2 pattern of step-FX entries: 5 bytes each then),
+ * packed again with the entries after it moved, when the bank has the room. After it every entry is this
+ * version's or no bytes, but one that does not unpack (kept: it reads as an empty pattern, as before) or that
+ * grows in a bank with no room for it (kept: it still reads) */
 uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
 {
-    uint32_t i, k, from = 0, to = 0, n = 0, any = 0;
+    uint32_t i, k, from = 0, to = 0, n = 0, any = 0, grow = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         if (from + p->bank_len[i] > GROOVE_BANK_BYTES)
             return 0;                 /* (not a valid bank: project_valid refuses it) */
@@ -561,21 +579,31 @@ uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
         const uint8_t *src = p->bank + from;
         int sz = -1;
         if (len >= 3u && src[2] != PATTERN_VERSION && !pattern_unpack(scratch, src, len))
-            sz = pattern_packed_size(scratch);
-        if (sz == (int)PATTERN_PACK_EMPTY)
-            sz = 0;                   /* (an empty pattern: no bytes, as one never written) */
-        if (sz >= 0 && (uint32_t)sz <= len && pattern_pack(scratch, p->bank + to, (uint32_t)sz) == sz) {
+            sz = bank_size(scratch);
+        if (sz >= 0 && (uint32_t)sz <= len && !bank_write(scratch, p->bank + to, sz)) {
             p->bank_len[i] = (uint16_t)sz;
             n++;
         } else {
             for (k = 0; k < len; k++)  /* (to <= from: a forward copy) */
                 p->bank[to + k] = src[k];
+            grow |= sz > (int)len;
         }
         from += len;
         to += p->bank_len[i];
     }
     for (k = to; k < from; k++)
         p->bank[k] = 0;
+    for (i = 0; grow && i < GROOVE_PATTERNS; i++) {
+        uint32_t len;
+        const uint8_t *src = project_bank_get(p, i, &len);
+        uint8_t *at;
+        int sz;
+        if (len < 3u || src[2] == PATTERN_VERSION || pattern_unpack(scratch, src, len))
+            continue;
+        sz = bank_size(scratch);
+        if (sz >= 0 && !project_bank_resize(p, i, (uint32_t)sz, &at) && !bank_write(scratch, at, sz))
+            n++;                      /* (the write cannot fail: the size is exact) */
+    }
     pattern_clear(scratch);
     return n;
 }

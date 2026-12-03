@@ -200,6 +200,11 @@ static int check(const char *file, uint32_t loops)
             bad++;
             continue;
         }
+        if (b[2] != PATTERN_VERSION) {   /* (the load's repack leaves none: a pattern with nothing in it is 0 bytes) */
+            printf("FAIL pattern %u is still in pattern version %u after the load (%u B)\n", i + 1u, b[2], len);
+            bad++;
+            continue;
+        }
         n = pattern_pack(&scratch, pk, sizeof pk);
         if (n != (int)len || memcmp(pk, b, len)) {
             printf("FAIL pattern %u packs back to other bytes\n", i + 1u);

@@ -43,7 +43,7 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
-**0.3.6 (patterns pack smaller)**, measured by `./build.sh --release 0.3.6`: image **671,056 B** (+3,652: 66,156 B
+**0.3.6 (patterns pack smaller)**, measured by `./build.sh --release 0.3.6`: image **671,204 B** (+3,800: 66,008 B
 left in the app slot; 0.3.5: 667,404); SRAM **465,088 B of 491,264 used, 26,176 B free**, to the byte as 0.3.5 (RAM
 code 24,084 B, .data + .bss 94,768 B, pool 346,224 B: the core's three new flags sit in a byte that was spare).
 PATTERN_VERSION 8, PROJECT_VERSION 15, `project_t` 43,996 B as it was (§ Storage, The pattern pack; The bank at its
@@ -96,6 +96,12 @@ with this one (1,118 files).
   `project_bank_repack`, `project_sel_engine`. `memcpy` and `memset` are roots by name now (the compiler calls them
   where the IR names neither); they were kept before, by an audio function that spelled one out, and the plan and
   the image are the same with and without the two names (two builds, the images equal but for the build id).
+- A load leaves no pattern in an older version (fixed before 0.3.6 went out; its first build kept every visited
+  empty pattern of an older project as it was, 44 B each in a project of 0.2.x: the repack asked the packer for 0
+  bytes, which it refuses, and copied the old bytes through. Nothing was lost, but `mkload --check` failed such a
+  file). A project of 0.2.x with one played pattern and 15 visited empty ones: 1,612 B of bank as saved, 276 now
+  (0.3.5: 452). Unit `pack` `test_repack_empty`; every older fixture's load now ends on "no entry older"
+  (`fx_bank_old`). § Storage, The pattern pack.
 - Three defects of a full bank fixed on the way (§ Storage, The bank at its end; unit suite `bankfull` reproduces
   each as it was): an engine change that left a pattern of the bank on the old engine's lock ids, a hand-over while
   playing that dropped the edits of the pattern left, and DOUBLE's cost above.
@@ -3000,9 +3006,14 @@ write version 8; `pattern_unpack` reads 2 to 8, and 6 to 8 with one reader: a 6 
   with a RESET) and 600 played ones against the packers of 0.3.5 (`tests/unit/pack_v7.c`) and 0.3.0: exact round
   trips, version 7's and 6's bytes read back as the same pattern, the worst 100 % of version 7. So an older bank
   shrinks or stays when it is repacked, and cannot run out of room: `project_bank_repack` (core_reload, every
-  LOAD) packs each older entry again in place, in order, each written at or below where it was; one that does not
-  unpack, or would grow (a version 2 one with many step-FX entries: 5 bytes each then), stays as it is and still
-  reads; an empty pattern's bare header becomes no bytes.
+  LOAD) packs each older entry again in place, in order, each written at or below where it was; an empty pattern
+  becomes no bytes whatever its version kept for it (4 B at 6 and 7, 42 at 5, 44 before), with no call of the
+  packer (it writes a header or refuses: it is never asked for 0 bytes). After the load every entry is this
+  version's or no bytes, with two exceptions that stay as they are and still read: one that does not unpack (an
+  empty pattern to the player, as before), and the one kind that takes more bytes now (a version 2 pattern of 21
+  or more step-FX entries, 5 bytes each then) in a bank with no room for the difference; with room it is packed
+  again after the others, the entries behind it moved. `r10.groove_mkload --check` fails a file that leaves any
+  other entry in an older version.
 - Measured (host, `tests/unit/test_pack.c`): the busy pattern 2,098 B at version 5, 565 B at 7, 492 B now (483 ->
   420 B with single notes); 1,500 random patterns 3,195,479 -> 3,192,682 B (random steps share nothing); 600 played
   patterns 267,267 -> 186,382 B (70 %); a project 0.3.5 saved (`tests/unit/v14_project.h`, SOUL) 1,915 -> 1,555 B.
@@ -3039,7 +3050,9 @@ with no room shows when a pattern is left, and what says MEMORY FULL then keeps 
   ids under the new engine.
 - A repack on load cannot fail for room (§ The pattern pack: never bigger).
 - An empty pattern takes no bytes: `commit_from` and the repack store nothing for a pattern that packs to the bare
-  header (4 bytes each before, for every empty pattern visited).
+  header (4 bytes each before, for every empty pattern visited; 44 each in a project of 0.2.x). Every way a
+  pattern reaches the bank is `commit_from` (a pick, the hand-over, a remap; CLEAR, a paste and DOUBLE edit the
+  unpacked pattern) or the repack, and neither asks the packer for 0 bytes.
 
 Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank filled to the byte.
 

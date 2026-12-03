@@ -251,6 +251,8 @@ int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at);
 int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t len);
 uint32_t project_bank_used(const project_t *p);
 /* every entry packed by an older PATTERN_VERSION packed again as this one's, in place (scratch: any pattern, left
- * cleared); never bigger (an entry that would grow, or does not unpack, stays as it is), and an empty pattern's
- * bare header becomes 0 bytes. The entries converted */
+ * cleared), an empty pattern as no bytes, whatever the older version kept for it. After it every entry is this
+ * version's or 0 bytes, but one that does not unpack, and one that takes more bytes now (a version 2 pattern of 21
+ * step-FX entries or more) in a bank with no room for the difference: those stay as they are. The entries
+ * converted */
 uint32_t project_bank_repack(project_t *p, pattern_t *scratch);

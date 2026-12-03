@@ -267,6 +267,26 @@ static void t_empty(void)
     CHECK(core_pick_pattern(&F_core, 5) == 0);
     core_clear_pattern(&F_core);
     CHECK(core_pick_pattern(&F_core, 0) == 0 && F_prj.bank_len[5] == 0u);
+    /* the other ways a pattern with nothing in it goes to the bank: an empty pattern pasted over one with hits, an
+     * empty one left at a hand-over while playing (each 0 bytes), an empty one doubled (its lengths are something:
+     * a few bytes, which read back) */
+    CHECK(core_pick_pattern(&F_core, 6) == 0 && core_copy_pattern(&F_core) == 0);
+    CHECK(core_pick_pattern(&F_core, 5) == 0);
+    grow(GROOVE_TRACKS, 4);
+    CHECK(core_pick_pattern(&F_core, 6) == 0 && F_prj.bank_len[5] > PATTERN_PACK_EMPTY);
+    CHECK(core_pick_pattern(&F_core, 5) == 0 && core_paste(&F_core, 0, 0, 0, 0) == 0);
+    CHECK(core_pick_pattern(&F_core, 6) == 0 && F_prj.bank_len[5] == 0u && bank_is(5, &keep));
+    core_play(&F_core);
+    run(4);
+    CHECK(core_pick_pattern(&F_core, 0) == 1);
+    run(400);
+    CHECK(F_core.pat_cur == 0u && F_prj.bank_len[6] == 0u && !core_take_full(&F_core));
+    core_play(&F_core);
+    run(8);
+    CHECK(core_pick_pattern(&F_core, 7) == 0 && core_double(&F_core, GROOVE_TRACKS) == GROOVE_TRACKS);
+    memcpy(&keep, core_pat(&F_core), sizeof keep);
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && F_prj.bank_len[7] > 0u && bank_is(7, &keep));
+    CHECK(fx_bank_old(&F_prj) == 0u);
 }
 
 void test_bankfull(void)
