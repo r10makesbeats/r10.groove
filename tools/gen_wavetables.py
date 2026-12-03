@@ -205,7 +205,9 @@ def main():
                 "edit.\n * %d samples (%d bytes) in flash. */\n" % (len(data), 2 * len(data)))
         f.write('#include "wavetable.h"\n\n')
         f.write("const uint8_t WT_TOP[WT_TABLES] = {%s};\n" % ", ".join(str(t) for t in tops))
-        f.write("const uint32_t WT_OFF[WT_TABLES][WT_LEVELS] = {\n")
+        # 16-bit offsets (0.3.4: 160 B of flash; read once a render call, never a sample): the data must stay in reach
+        assert max(max(r) for r in offs) < 65536, "WT_OFF is uint16_t: the tables' samples passed 65,535"
+        f.write("const uint16_t WT_OFF[WT_TABLES][WT_LEVELS] = {\n")
         for r in offs:
             f.write("    {%s},\n" % ", ".join("%du" % o for o in r))
         f.write("};\n")

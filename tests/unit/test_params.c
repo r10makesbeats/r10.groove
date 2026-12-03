@@ -15,7 +15,7 @@ static int streq(const char *a, const char *b)
 void test_params(void)
 {
     static const param_def_t FILT[] = {
-        {"CUT", 0, 1000, 800, PF_HZ, PC_EXP, 74, 0, 0, 20.0f, 20000.0f},
+        {"CUT", 0, 100, 80, PF_HZ, PC_EXP, 74, 0, 0, 20.0f, 20000.0f},
         {"RES", 0, 100, 0, PF_PCT, PC_LIN, 71, 0, 0, 0.0f, 1.0f},
     };
     static const param_def_t BIG[9] = {{0}};
@@ -41,8 +41,10 @@ void test_params(void)
                 if (!d)
                     continue;
                 n++;
-                if (d->min < SEQ_ACT_VMIN || d->max > SEQ_ACT_VMAX || d->min > d->max
-                    || (byte && (d->min < -128 || d->max > 127))) {
+                /* (as int32_t: a def's range is a byte since 0.3.4, so the type holds these by itself today; the
+                 * checks stay for the day it widens) */
+                if ((int32_t)d->min < SEQ_ACT_VMIN || (int32_t)d->max > SEQ_ACT_VMAX || d->min > d->max
+                    || (byte && ((int32_t)d->min < -128 || (int32_t)d->max > 127))) {
                     printf("     param %u (key %u, %s): range %d..%d does not fit\n", (unsigned)id, (unsigned)key,
                            d->name, (int)d->min, (int)d->max);
                     bad++;
@@ -84,15 +86,15 @@ void test_params(void)
 
     /* values: clamp, step, unit, phys, cc, text */
     d = &FILT[0];
-    CHECK(params_clamp(d, 2000) == 1000 && params_clamp(d, -5) == 0);
-    CHECK(params_step(d, 500, 1) == 504);              /* wide range: about 1/250 a detent */
+    CHECK(params_clamp(d, 2000) == 100 && params_clamp(d, -5) == 0);
+    CHECK(params_step(d, 50, 1) == 51);                /* (a def's range is a byte since 0.3.4: no wide range left) */
     CHECK(params_step(&FILT[1], 50, -3) == 47);
-    CHECK_NEAR(params_unit(d, 500), 0.5f, 1e-6f);
+    CHECK_NEAR(params_unit(d, 50), 0.5f, 1e-6f);
     CHECK_NEAR(params_phys(d, 0), 20.0f, 0.01f);
-    CHECK_NEAR(params_phys(d, 1000), 20000.0f, 2.0f);
-    CHECK_NEAR(params_phys(d, 500), 632.5f, 2.0f);     /* exponential: the geometric middle */
-    CHECK(params_cc_value(d, 1000) == 127u && params_cc_value(d, 0) == 0u);
-    params_format(d, 1000, t);
+    CHECK_NEAR(params_phys(d, 100), 20000.0f, 2.0f);
+    CHECK_NEAR(params_phys(d, 50), 632.5f, 2.0f);     /* exponential: the geometric middle */
+    CHECK(params_cc_value(d, 100) == 127u && params_cc_value(d, 0) == 0u);
+    params_format(d, 100, t);
     CHECK(streq(t, "20.0k"));
     params_format(&FILT[1], 50, t);
     CHECK(streq(t, "50%"));

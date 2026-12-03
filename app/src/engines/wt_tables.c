@@ -5,7 +5,7 @@
 #include "wavetable.h"
 
 const uint8_t WT_TOP[WT_TABLES] = {0, 0, 1, 1, 2, 1, 0, 0, 1, 0, 1, 1};
-const uint32_t WT_OFF[WT_TABLES][WT_LEVELS] = {
+const uint16_t WT_OFF[WT_TABLES][WT_LEVELS] = {
     {0u, 2072u, 3120u, 3656u, 3936u, 4088u, 4176u},
     {4232u, 6304u, 7352u, 7888u, 8168u, 8320u, 8408u},
     {8464u, 8464u, 9512u, 10048u, 10328u, 10480u, 10568u},

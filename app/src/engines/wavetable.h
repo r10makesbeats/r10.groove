@@ -36,7 +36,8 @@ enum { WT_BEND, WT_SYNC, WT_MIRROR, WT_WMODES };
 #define WT_HMAX 64u
 
 extern const uint8_t WT_TOP[WT_TABLES];               /* each table's first stored level */
-extern const uint32_t WT_OFF[WT_TABLES][WT_LEVELS];   /* where a level's frame 0 starts in WT_DATA */
+extern const uint16_t WT_OFF[WT_TABLES][WT_LEVELS];   /* where a level's frame 0 starts in WT_DATA (in samples:
+                                                        * 16 bits reach them all, the generator checks it) */
 extern const int16_t WT_DATA[];
 
 extern const engine_ops_t WAVETABLE_OPS;

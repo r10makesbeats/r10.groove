@@ -63,7 +63,9 @@ enum { PC_LIN, PC_EXP, PC_SQR };                     /* how params_phys maps it:
 
 typedef struct {
     const char *name;                 /* at most 6 characters: the knob strip */
-    int16_t min, max, def;
+    int8_t min, max, def;             /* a byte each (0.3.4): every registered range is inside -128..127, and an
+                                       * entry is 24 B, not 28. A table entry out of range does not build in the
+                                       * tests (-Wconstant-conversion, -Werror) and warns in the device's build */
     uint8_t fmt, curve, cc, flags;    /* cc: the MIDI CC a MIDI track sends for a lock of it (0: none) */
     const char *const *labels;        /* PF_ENUM: max - min + 1 names */
     float lo, hi;                     /* params_phys: the physical range (PF_MS ms, PF_HZ Hz) */

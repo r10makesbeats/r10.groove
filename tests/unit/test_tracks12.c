@@ -280,7 +280,8 @@ static void lock_range(void)
             s.engine = (uint8_t)e, s.drum = (uint8_t)e, s.ins[0] = s.ins[1] = (uint8_t)k;
             for (id = 0; id < PID_COUNT; id++) {
                 const param_def_t *d = params_def(&s, id);
-                if (d && (d->min < PARAM_VMIN || d->max > PARAM_VMAX || d->def < d->min || d->def > d->max))
+                if (d && ((int32_t)d->min < PARAM_VMIN || (int32_t)d->max > PARAM_VMAX || d->def < d->min
+                          || d->def > d->max))
                     ok = 0;
             }
         }

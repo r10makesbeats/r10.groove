@@ -8,6 +8,15 @@ include = ["src"]              # modules include each other as "seq/transport.h"
 mmio_skip = ["src/ui/theme.h"]   # colour literals (0xRRGGBB), not register addresses
 # the pure-C modules, compiled as separate -O2 units (DSP speed); src/ui/ is part of the unity build (app.c)
 o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c", "src/core/*.c", "src/ctl/*.c"]
+# the flash pass (0.3.4; tools/size_pass.py, docs/DESIGN.md § RAM and flash): fm1-base compiles every unit to IR, runs
+# this script over each, then makes the code. It builds the code the audio path cannot reach for size and sends the
+# maths of note-ons and control hooks to one shared copy (voice/gmath.c); the render's loops, the functions they are
+# in and RAM code come out as without it (tools/check_size_pass.sh proves that on two builds; run it, and
+# tools/check_size_pass_host.sh, after a change to the script, to fm1-base or to the compiler). A unit the script
+# cannot read goes through unchanged with a WARNING in the build's output: the image is then bigger, never wrong.
+# To build without it: SIZE_PASS=off ./build.sh (the same image as with this line deleted). fm1-base makes the
+# code from the IR without o2_cflags, so a code-generation flag there (-fdata-sections) does nothing with this on
+ir_pass = "../tools/size_pass.py"
 # RAM code (groove.h GRV_RAM, docs/DESIGN.md § CPU budget): the RAM functions whose calls through a pointer into
 # flash the app vouches for, each once a render call (a cold path): WAVETABLE's unison increments (fm_exp2f), VA's
 # glide step while a glide runs (0.2.18: fm_exp2f)
@@ -46,6 +55,15 @@ ram_layout = "packed"
 # thousands after the main loop has done its deepest work (a quantise, a save, a pattern change); and the static
 # bound again after a change that deepens the main loop (docs/DESIGN.md § RAM and flash, 0.3.3: how it was measured)
 main_stack = 8192
+# the images the boot copies into RAM (the RAM code and .data, 26.6 KB) stored packed (0.3.4; fm1-base
+# tools/boot_pack.py, LZMA): about 13 KB of the app slot back. The code that runs in place is never packed. Costs: the
+# boot unpacks them before anything else runs, once a start (estimated 0.1 s, not measured on a device; the decoder
+# was in the image already, and its 8.3 KB of tables sit in the pool, which is cleared after). An image that does not
+# unpack exactly goes to the chip's update mode instead of starting, so check on a device after any fm1-base bump and
+# before a release: a cold start (two cores, the saved project and slots as they were, no crash record), safe mode
+# (it must still start), and an update from the build before to this one and from this one to itself.
+# To undo: delete this one line (the build then stores them plain, the boot copies them)
+boot_pack = true
 # each glyph stored as its lit box (fm1-base tools/gen_font.py FM1_FONT_TRIM): the same pixels, the fonts smaller
 font_trim = true
 # the screen mirrored over USB (fm1-base device/mirror.c; web/remote/ draws it, docs/REMOTE.md § The screen mirror):

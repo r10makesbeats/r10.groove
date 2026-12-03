@@ -43,6 +43,107 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.3.4 (the flash pass)**, measured by `./build.sh --release 0.3.4`: image **666,408 B** (-58,736: 70,804 B left
+in the app slot; 0.3.3: 725,144, 12,068 left). SRAM to the byte as 0.3.3 (449,632 B of 491,264: RAM code 24,084 B,
+.data + .bss 94,736 B, pool 330,800 B). Nothing a player hears, sees or saves moved: no format or layout change, the
+goldens pass as they were, and the export's renderer built through the pass writes the same bytes for the seven
+load-test projects (860 WAV, MIDI and text files, `tools/check_size_pass_host.sh`). Each step, the same tree with one
+thing more:
+
+| Step | Image, B | Change |
+| --- | ---: | ---: |
+| 0.3.3's tree | 725,144 | |
+| a parameter's `min`, `max`, `def` as bytes (`param_def_t`, seq/params.h: 24 B an entry, not 28) | 721,368 | -3,776 |
+| `WT_OFF` as 16-bit offsets (the generator checks they reach) | 721,208 | -160 |
+| `boot_pack = true` (fm1.toml): the RAM code's and .data's load images stored LZMA-packed, 26,592 -> 13,452 B | 708,068 | -13,140 |
+| the cold pass alone (`SIZE_PASS=cold`) | 689,520 | -18,548 |
+| the maths pass alone (`SIZE_PASS=maths`) | 684,564 | -23,504 |
+| both, as shipped | 666,408 | -41,660 |
+
+- The pass is `tools/size_pass.py`, fm1.toml's `ir_pass`: fm1-base compiles the unity build and each `o2` unit to
+  unoptimised IR, calls the script on each, and makes the code from what it writes. With the script copying every
+  unit through (`SIZE_PASS=off`) the image is the one a build without `ir_pass` makes. It needs the whole program
+  (which functions the audio path reaches): all the units' IR exists before its first call, so the first call reads
+  them all and keeps the plan in `app/build/size_pass.cache.json`, keyed by the hash of every unit's IR, the
+  assembled entry objects and the script itself; its output does not depend on the machine, the time or Python's
+  hash seed (checked), and the package of two builds is the same file.
+- **The cold pass**: every function no audio-path root reaches gets `minsize optsize` (925 functions: 350 in the
+  `o2` units, 575 in the unity build, whose own share is 5,392 B). The roots: `app_render`, `core_job`, the hook
+  table the render calls the platform through (`app_init.HK`), `app_overload`, `app_panic`, every C function an
+  assembly entry calls, read off the build's own objects and the IR's asm blocks (today `fm1_alnk0_irq`,
+  `fm1_timer5_irq`, the two Bluetooth interrupts, `fm1_cpu1_main`, `fm1_fault_c`), and every function whose address
+  the code hands on or stores (a callback may be called from anywhere: the bench's output hook, the engines'
+  control hooks). A new interrupt is a root by itself, and a root that is no longer there stops the pass (nothing
+  is marked, the build says so). Kept at their
+  level though the audio path does not reach them: `pattern_pack` (every edit's undo mark, every pattern change), and
+  what runs while the render is held off: each function that takes the render lock (`core.c`'s `L` / `U`, or
+  `core_lock` / `core_unlock`) and all that is called between the take and the give (the unpack, the paste, the
+  quantise, DOUBLE, the lock edits, the clears, a track's engine or insert change). The largest: `nav_cells` 6,180
+  -> 2,838 B, `nav_turn` 5,102 -> 3,678, `grv_draw` 8,588 -> 7,418, `params_format` 1,852 -> 758.
+- **The maths pass**: fastmath's functions are static inline, so a note-on with ten `fm_exp2f` carries ten
+  polynomials. A call of a big one (`fm_exp2f`, `fm_expf`, `fm_log2f`, `fm_powf`, `fm_sinf`, `fm_tanf`, `fm_sqrtf`
+  and their kin) becomes a call of the one shared copy in `voice/gmath.c` (`gm_exp2f` ..: the inline function and
+  nothing else; ten of the sixteen are linked, 1,712 B): 115 calls, in the engines' note-ons and control hooks
+  (`kit_on` 10,482 -> 5,652 B, `keys_on` 5,848 -> 3,262, `br_on` 4,538 -> 2,882, `bass_on` 4,522 -> 3,322, `str_on`
+  4,934 -> 3,428, `mal_on` 3,382 -> 2,376). A call stays inline when its block is in a loop, when an argument is a
+  constant (inline it folds at compile time: 10 calls; and a helper called with constants only goes to a copy of
+  the helper as it was, `NAME__fold`, so it still folds), and whenever its function is one the pass keeps whole:
+  every audio-path function with a loop and all it calls by name, across the units; RAM code and all it reaches;
+  the lock-held code above. The one kind of function with a loop that it does change is an event function: one
+  that is handed a note (`engine_note_t`: the engines' note-on and control hooks and the helpers they pass the note
+  to), called once a note-on or a control tick by the contract, so its loops are not sample loops.
+- Why whole functions, and why less than the audit's 94 KB: the plan was to move every maths call that sits outside
+  a loop, the block set-up at the top of the render functions too (48,716 B on this tree instead of 23,504). Built
+  that way, the set-up's calls made the compiler lay those functions out and give out their registers anew: the
+  sample loops of `sub_render`, `keys_render`, `organ_render`, `fxp_process`, `fxi_process` and the rest came out
+  as other code, hardly one of them the same (`sub_render`'s, in instructions: 85 -> 92, 118 -> 129, 99 -> 111, 72
+  -> 67), and two budget rows left their +10 % (cross-jumps between a switch's arms counted as loops). With no
+  device bench in this pass that is not "nothing changes", so the rule became the one above and those 25,212 B are
+  in the list below.
+- What `tools/check_size_pass.sh` proves (it builds twice, the pass off and on, and compares the compiler's output
+  function by function in the object files, before the linker gives addresses): RAM code is the same (39 functions;
+  the linked RAM image is 24,084 B in both and differs in 25 bytes, all addresses); every function the pass keeps
+  whole is the same to the byte in the `o2` units (the 70 hot functions `tools/target_budget.py` counts among them);
+  no call of a shared copy ends up with only constants; every changed audio-path function with a loop is an event
+  function (18: the note-ons and control hooks). One allowance, in the unity build: marking its cold functions
+  changes which helpers are shared, so the compiler packs the unity build's static variables in another order, and
+  61 audio-path functions there (the interrupts, the render's glue; the five flash-driver RAM functions and the
+  second core's entry among them) read them at other offsets.
+  Their instructions, registers and order are the same in the listing (numbers are not compared there: an offset
+  cannot be told from another constant), but for `shim_ms`, where two instructions changed places. It does not
+  prove speed: the same loops sit elsewhere in the flash (0.3.3's note on code placement applies in full).
+- `tools/target_budget.sh` holds, every count as on 0.3.3 but one: the punch-ins' row 63,094 -> 63,292, which is the
+  byte ranges' (`start_buffer`, a capture FX's start, reads them and is 22 instructions longer), not the pass's.
+  The static stack bound on this image, as 0.3.3 measured it: the main loop 2,372 B of its 8,192 (2,388 before:
+  `fm1_main` 592, `nav_key` 100), the audio interrupt 2,256, the second core's job 1,600, the fault path 1,028,
+  all as they were.
+- `-fdata-sections` (196 B on the tree before the pass) is not in: fm1-base makes a unit's code from its IR without
+  the `o2_cflags`, so a code-generation flag does nothing once `ir_pass` is on (worth a note upstream).
+- Not on a device yet (none was used for this pass). To check before 0.3.4 goes out: a cold start (the boot now
+  unpacks the RAM images: two cores, the saved project and slots as they were, no crash record), safe mode, an
+  update from 0.3.3 to it and from it to itself; `tools/device_bench.sh` against 0.3.3, the song and live rows first
+  (the render's code is the same, its place in the flash is not), then the `noteon` rows (a note-on makes up to a
+  dozen calls it did not: about 20 cycles each); the main loop's feel on the control map and a pattern change
+  (its code is built for size now). Do not recalibrate the governor from single rows (0.3.3's note).
+- After a change: a build prints one line, `size_pass: N functions built for size, M maths calls moved ..`; a
+  `WARNING: size_pass:` line names a unit the script could not read and passed through unchanged (the image is
+  bigger, never wrong), and `app/build/size_pass.json` has the numbers a unit. Run `tools/check_size_pass.sh` and
+  `tools/check_size_pass_host.sh` after a change to the script, a fm1-base bump (the compiler, `build.py`) and
+  before a release. A new engine needs nothing: its render loop is kept by the rule, its note-on and control hook
+  are changed if they take the note. The build id (`FM1B_BUILD`) hashes the app's sources, not `tools/`: a change to
+  the script alone gives another image under the same id.
+
+Still available (measured on 0.3.1 by the flash audit unless said, not done): the block set-up maths of the render
+functions and the FX's coefficient set-up out of line (25,212 B, measured on this tree; it moves every sample loop
+of those functions: needs the device bench's engine and FX rows); the FX's control-rate maths inside their sample
+loops out of line (17,136 B more; the same bench); note-on and control code built for size (11,236 B; slower
+note-ons); the lock-held pattern operations built for size but for the unpack and the paste (about 3,000 B,
+estimated; a quantise or a DOUBLE holds the render a little longer); the platform's two fonts (10,588 B; the splash
+name smaller); the parameter tables with one-byte indexes (about 13,700 B, estimated before the byte ranges took
+3,776 of it); equal wavetable frames stored once (about 3,200 B; RAM code touched); lower case out of three faces
+(2,850 B); `-fdata-sections` once fm1-base passes it on (196 B); and the dev tools, if public releases ever leave
+them out (the bench 29,932 B, the Bluetooth diagnostics 6,640, the test voice 2,793).
+
 **0.3.3 (the RAM pass)**, measured by `./build.sh --release 0.3.3`: image 725,144 B (-120; 12,068 B left in the app
 slot); SRAM **449,632 B of 491,264 used, 41,632 B free** (33,440 above the 8 KB spare; 0.3.2: 465,452 of 475,136,
 9,684 free: 31,948 B came back): RAM code 24,084 B (-56), .data + .bss 94,736 B (-5,472), pool 330,800 B (-10,300),
