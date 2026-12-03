@@ -256,10 +256,11 @@ static void hat_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, 
     base = fm_minf(base, 0.2f * v->sr);   /* (a 16-bit increment: TUNE's top with the track's PITCH at a low rate) */
     b16 = (uint16_t)(base * 65536.0f / v->sr + 0.5f);
     for (j = 0; j < 6u; j++) {        /* (the registered range in the integer blend it always had: same metal) */
-        uint32_t ra = HAT_RA[j], rb = HAT_RB[j], a = (uint32_t)(sp * 255.0f + 0.5f);
-        s->inc[j] = (uint16_t)(sp >= 0.0f && sp <= 1.0f ? (b16 * ((ra * (255u - a) + rb * a) / 255u)) >> 10
-                                                         : (uint32_t)((float)b16 * ((float)ra + sp * (float)((int32_t)rb
-                                                                      - (int32_t)ra)) * (1.0f / 1024.0f)));
+        int in = sp >= 0.0f && sp <= 1.0f;   /* (the weight is converted in range only: C leaves the rest open) */
+        uint32_t ra = HAT_RA[j], rb = HAT_RB[j], a = in ? (uint32_t)(sp * 255.0f + 0.5f) : 0u;
+        s->inc[j] = (uint16_t)(in ? (b16 * ((ra * (255u - a) + rb * a) / 255u)) >> 10
+                            : (uint32_t)((float)b16 * ((float)ra + sp * (float)((int32_t)rb - (int32_t)ra))
+                                         * (1.0f / 1024.0f)));
     }
     dsp_bp_set(&s->bp, hz, q, v->sr);
     /* the squares carry little energy up in the band: the metal is lifted to sit with the noise; only the noise

@@ -45,7 +45,7 @@ void test_bench(void)
     int seen_va = 0, seen_kit = 0, seen_fx = 0, seen_mix = 0, seen_c2 = 0, seen_st = 0, seen_mi = 0, seen_ms = 0;
     int seen_cont = 0, seen_song = 0, seen_mixd = 0, seen_cache = 0, mix_sends = 0;
     uint32_t live_rows[2] = {0, 0}, live_head = 0, live_st = 0, live_fed = 0, live_on2 = 0, out_calls = 0;
-    uint32_t live_an = 0, seen_no = 0, seen_part = 0, seen_x = 0, seen_span = 0;
+    uint32_t live_an = 0, seen_no = 0, seen_part = 0, seen_x = 0, seen_span = 0, over = 0;
     int was_live;
     fx_reset();
     core_demo(&F_core);
@@ -136,6 +136,9 @@ void test_bench(void)
             }
             if (strstr(row, " c2 ") && !starts(row, "live"))
                 c2rows++;
+            /* (0.3.7) an engine row's median is of its own set of samples: while the second core's set filled, the
+             * first core's went on past its end into that one (res.n: the samples the median came from) */
+            over += res.kind == BK_ENG && res.n > BENCH_SAMPLES;
             if (starts(row, "live")) {   /* "live LOWLAT pm 512.3 p50 500 p90 600 p99 700 max 750" and the rest */
                 int x = starts(row, "livex ");
                 const char *q = row + (x ? 6 : 5);
@@ -209,6 +212,7 @@ void test_bench(void)
     CHECK(seen_song == 1 + GROOVE_TRACKS && seen_mixd == 4 && seen_cache == BC_COUNT);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms && seen_cont == 2);
     CHECK(c2rows > 40u);              /* the 44 kHz engine rows */
+    CHECK(over == 0u);
     CHECK(mix_sends == 0);
     CHECK(mixv == BENCH_MIX_VOICES && BENCH_MIX_VOICES == 8u && GROOVE_TRACKS > BENCH_MIX_VOICES);
     CHECK(!memcmp(before, &F_prj, sizeof before));        /* the project as it was */

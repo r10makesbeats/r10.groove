@@ -1901,9 +1901,9 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         if (it->kind == BK_ENG) {
             if (nv) {
                 v = (v - b->base - (on2 ? b->base2 : 0.0f)) / (float)nv;
-                if (on2)
+                if (on2)              /* (a job is handed over only while s2 has room: above) */
                     b->s2[b->k2++] = v;
-                else
+                else if (b->k1 < BENCH_SAMPLES)   /* (full while the second core's set fills: no more taken) */
                     b->s1[b->k1++] = v;
             }
             if (!on2 && dt > b->max1)

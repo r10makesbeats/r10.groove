@@ -758,7 +758,9 @@ static void t_punch(void)
  * The harmonics are orthogonal over the window, so the projection is exact. dB */
 #define TA_N 8192u
 #define TA_W 22050u                   /* 0.5 s first: the DC blocker settles */
-static float grv_ta[TA_W + TA_N];
+#define TA_BLK 256u                   /* fed in whole blocks: the buffer is a whole number of them (the tail past
+                                       * the window is run, never read) */
+static float grv_ta[(TA_W + TA_N + TA_BLK - 1u) / TA_BLK * TA_BLK];
 static double ta_offharm(uint32_t type, int32_t drive, int32_t mode, int32_t bias, uint32_t k)
 {
     uint32_t i, h;
@@ -776,10 +778,10 @@ static double ta_offharm(uint32_t type, int32_t drive, int32_t mode, int32_t bia
         fxi_set(&grv_ti, TAPE_HISS, 0.0f);
         fxi_set(&grv_ti, TAPE_AGE, 0.0f);
     }
-    for (i = 0; i < TA_W + TA_N; i++)
+    for (i = 0; i < sizeof grv_ta / sizeof grv_ta[0]; i++)
         grv_ta[i] = 0.8f * fm_sin_turns((float)((i * k) % TA_N) / (float)TA_N);
-    for (i = 0; i < TA_W + TA_N; i += 256u)
-        fxi_process_mono(&grv_ti, grv_ta + i, 256u);
+    for (i = 0; i < sizeof grv_ta / sizeof grv_ta[0]; i += TA_BLK)
+        fxi_process_mono(&grv_ti, grv_ta + i, TA_BLK);
     for (i = 0; i < TA_N; i++)
         mean += (double)grv_ta[TA_W + i];
     mean /= (double)TA_N;
@@ -954,10 +956,10 @@ static double fz_offharm(uint32_t mode, int32_t drive, int32_t shape, uint32_t k
     fxi_set(&grv_ti, FZ_DRIVE, (float)drive);
     fxi_set(&grv_ti, FZ_SHAPE, (float)shape);
     fxi_set(&grv_ti, FZ_TONE, 0.0f);
-    for (i = 0; i < TA_W + TA_N; i++)
+    for (i = 0; i < sizeof grv_ta / sizeof grv_ta[0]; i++)
         grv_ta[i] = 0.8f * fm_sin_turns((float)((i * k) % TA_N) / (float)TA_N);
-    for (i = 0; i < TA_W + TA_N; i += 256u)
-        fxi_process_mono(&grv_ti, grv_ta + i, 256u);
+    for (i = 0; i < sizeof grv_ta / sizeof grv_ta[0]; i += TA_BLK)
+        fxi_process_mono(&grv_ti, grv_ta + i, TA_BLK);
     for (i = 0; i < TA_N; i++)
         mean += (double)grv_ta[TA_W + i];
     mean /= (double)TA_N;
