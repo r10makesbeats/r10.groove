@@ -413,14 +413,15 @@ docs/DESIGN.md § Export). A project travels as the bytes a save writes (`.r10g`
 of 7: a byte of the group's top bits (bit i: byte i's), then the 7 bytes' low 7 bits (n bytes take n + ceil(n / 7)).
 Numbers (offsets, lengths, CRC-32s: the usual CRC-32, `jstore_crc32`) go as 5 bytes of 7 bits, lowest first.
 
-- **DUMP** (`04 src`): the FM-1 answers with a head `04 00 src len5 crc5`, pieces `04 01 off5 packed` of 196 bytes
-  (a 236-byte frame, 79 USB-MIDI packets: one at a time as the SysEx ring has room, from `app_loop`; nothing waits
-  for the computer) and an end `04 02 crc5`. src 7F, the project in RAM: the playing pattern is packed back into the
-  bank and the mutes stored first, as SAVE does, and no flash is touched, so it works while playing; the CRC is
-  taken at the start (an edit during the dump fails the computer's check: ask again). src 0..3: that slot's saved
-  copy, read in place from the flash. Refused: "dump: no slot N", "dump: empty slot N", "dump: memory full" (the
-  playing pattern does not pack back), "dump: busy" (a dump, a restore or the bench under way). A save, load or
-  clear from the panel stops a slot's dump (the computer sees no end and asks again).
+- **DUMP** (`04 src`): the FM-1 answers with a head `04 00 src len5 crc5`, pieces `04 01 off5 packed` of 196 bytes (a
+  236-byte frame, 79 USB-MIDI packets: one at a time as the SysEx ring has room, from `app_loop`; nothing waits for
+  the computer) and an end `04 02 crc5`. src 7F, the project in RAM: the playing pattern is packed back into the bank
+  and the mutes stored first, as SAVE does, and no flash is touched, so it works while playing; the CRC is taken at
+  the start (an edit during the dump fails the computer's check: ask again). src 0..3: that slot's saved copy, read
+  from the flash a piece at a time (0.3.5: a project up to 43,996 bytes, 225 pieces; a save past 28,640 bytes lies in
+  two parts of the flash). Refused: "dump: no slot N", "dump: empty slot N", "dump: memory full" (the playing pattern
+  does not pack back), "dump: busy" (a dump, a restore or the bench under way). A save, load or clear from the panel
+  stops a slot's dump (the computer sees no end and asks again).
 - **RESTORE** (`05`): stopped only (every frame while playing: "restore: stop first", and the restore is dropped).
   `05 00 slot len5 crc5` takes a free region of the project store and erases what len needs ("restore: ready len";
   "restore: no slot N", "restore: not a project", "restore: no room", "restore: flash failed"); each `05 01 off5

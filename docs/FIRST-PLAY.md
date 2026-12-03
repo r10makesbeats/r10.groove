@@ -323,6 +323,14 @@ across projects.
   4 slots (used or empty, NOW the one you are in). From 0.1.6 the FM-1 keeps **4 projects** (it had 8): the room
   went to the firmware. Keep more on the computer (Export and backup, below). 0.1.6 erases the projects saved under
   0.1.5 once, at its first start; presets and settings stay.
+- **How much fits** (0.3.5): a project's 64 patterns share 40,000 bytes (24,576 before). A pattern takes room only
+  for what you put in it: an empty one takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2. A
+  busy pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes 565 bytes, and a 4-bar pattern
+  of 108 notes played by hand 573: all 64 patterns of a project can be that busy. A very dense one (64 steps, 300
+  p-locks) takes about 1,800 bytes: 22 of those fit. When the patterns no longer fit, the edit that grows one says
+  MEMORY FULL and SAVE does not save: clear steps, p-locks or a pattern you no longer need. A project saved by 0.3.4
+  or older loads as it was. After you save it with 0.3.5, older firmware cannot open it: it says OLD PROJECT and
+  leaves the save alone.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (8 factory kits, then your own); each

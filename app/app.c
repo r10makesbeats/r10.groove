@@ -39,6 +39,13 @@ typedef char grv_store_above[FMAP_STORE_LO == 0xDC000u ? 1 : -1];   /* (app.h AP
 typedef char grv_nav_slots[NAV_PRJ_SLOTS == FMAP_PRJ_SLOTS ? 1 : -1];
 typedef char grv_kit_in_xdata1[FMAP_KIT_BASE >= FMAP_PRE_END && FMAP_KIT_END <= PLAT_XDATA1_HI ? 1 : -1];
 typedef char grv_kit_bank[FMAP_KIT_SLOTS == 1u ? 1 : -1];   /* the KIT's user bank (store/preset.h preset_bank_of) */
+/* the project regions' tails: in XDATA1 below the kit store, whole sectors, their erased bytes the store's */
+typedef char grv_tail_in_xdata1[FMAP_TAIL_BASE >= PLAT_XDATA1_LO && FMAP_TAIL_END <= FMAP_KIT_BASE
+                                && !(FMAP_TAIL_REGION & (FMAP_SECTOR - 1u)) ? 1 : -1];
+typedef char grv_tail_room[FMAP_PRJ_ROOM == FMAP_PRJ_REGION - JSTORE_HEAD
+                                            + FMAP_TAIL_REGION / FMAP_SECTOR * JSTORE_TAIL_SEC ? 1 : -1];
+/* (projfile_check reads a saved project's bytes before the bank in place: the first extent holds them) */
+typedef char grv_head_fits[PROJFILE_HEAD_BYTES <= FMAP_PRJ_REGION - JSTORE_HEAD ? 1 : -1];
 
 static settings_t set;
 static uint8_t grv_set_saved;                /* the settings record in the flash matches set */
@@ -194,6 +201,12 @@ static int grv_load(uint32_t slot)
     else if ((r = projfile_check(b, (uint32_t)len)) == -2)
         return -2;
     grv_hold = 1;
+    if (!r && (uint32_t)len > grv_prj_js.first) {
+        /* past the region's first extent (0.3.5: only this version's projects are that long): its bytes copied
+         * into the project from both extents, then read where they are */
+        b = (const uint8_t *)&prj;
+        r = jstore_copy(&grv_prj_js, slot, 0, &prj, (uint32_t)len) ? -1 : 0;
+    }
     if (!r)
         r = projfile_read(&prj, b, (uint32_t)len);
     if (r) {
@@ -282,6 +295,7 @@ void app_init(void)
     piano_attach(piano_mem, sizeof piano_mem);
     jstore_init(&grv_prj_js, &grv_flash, FMAP_PRJ_MAGIC, FMAP_PRJ_BASE, FMAP_PRJ_REGION,
                 FMAP_PRJ_REGION - JSTORE_HEAD, FMAP_PRJ_REGIONS, FMAP_PRJ_SLOTS);
+    jstore_tail(&grv_prj_js, FMAP_TAIL_BASE, FMAP_TAIL_REGION);
     jstore_init(&grv_kit_js, &grv_flash, FMAP_KIT_MAGIC, FMAP_KIT_BASE, FMAP_KIT_REGION,
                 FMAP_PRE_ROOM - JSTORE_HEAD, FMAP_KIT_REGIONS, FMAP_KIT_SLOTS);
     jstore_scan(&grv_prj_js);
@@ -1448,7 +1462,7 @@ static void grv_answer(const char *t)  /* a one-line answer, then its end */
 static void grv_answer_later(const char *t) { grv_answer(t); }
 
 /* DUMP (core/xfer.h): the project in RAM as a save would write it (no flash: also while playing), or a slot's saved
- * copy read in place */
+ * copy read from the flash a piece at a time (it may lie in two extents) */
 static void grv_dump_start(uint32_t src)
 {
     char t[RG_TEXT_MAX + 1u];
@@ -1473,8 +1487,10 @@ static void grv_dump_start(uint32_t src)
     } else if (jstore_size(&grv_prj_js, src) < 0 || !jstore_check(&grv_prj_js, src)) {
         rg_cat(t, &k, sizeof t, "dump: empty slot ");
         rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
+    } else if (xf_dump_slot(&grv_dump, &grv_prj_js, src)) {
+        rg_cat(t, &k, sizeof t, "dump: empty slot ");
+        rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
     } else {
-        xf_dump_start(&grv_dump, jstore_data(&grv_prj_js, src), (uint32_t)jstore_size(&grv_prj_js, src), src);
         return;
     }
     grv_answer(t);
@@ -1804,6 +1820,8 @@ int app_expect(const char *what, int *got)
         *got = set.slot;
     else if (!strcmp(what, "prj_used"))        /* a bit per project slot that holds a save */
         *got = (int)jstore_used(&grv_prj_js);
+    else if (!strcmp(what, "bank"))            /* the bank's used bytes (the playing pattern as last committed) */
+        *got = (int)project_bank_used(&prj);
     else if (!strcmp(what, "pre_used"))        /* 1: the kit store holds a user kit bank */
         *got = (int)jstore_used(&grv_kit_js);
     else if (!strcmp(what, "count"))           /* a count-in's beats left (0: none) */

@@ -47,7 +47,8 @@ static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
  * p-lock keeps 6 bits of lane, seq/pattern.h) */
 #define GROOVE_LANES (GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)
 #define GROOVE_LOCKS 384u             /* p-locks per pattern (the sparse pool) */
-#define GROOVE_BANK_BYTES 24576u      /* the packed patterns of the project (seq/project.h) */
+#define GROOVE_BANK_BYTES 40000u      /* the packed patterns of the project (seq/project.h); 24,576 up to 0.3.4
+                                       * (project version 13: store/projfile.h PROJFILE_V13_BANK) */
 #define GROOVE_UNDO_BYTES 8192u       /* one packed pattern for undo, one for the clipboard */
 #define GROOVE_NOTE_NONE 0xFFu        /* an unused chord note */
 #define GROOVE_VOICES 24u             /* the shared voice pool (voice/pool.h) */

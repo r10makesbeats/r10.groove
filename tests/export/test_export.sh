@@ -5,7 +5,8 @@
 # a raw SysEx log) -> tools/export_project.sh --syx -> build/export_test/ (the .r10g, the stems, master.wav,
 # premaster.wav, pattern.mid, README.txt), checked by check_export.py (lengths, levels, the stems' sums, a stem's send,
 # the kit's split, the MIDI read back, the loop-length rule); then RESTORE of that backup into the host simulator,
-# cut off once (the slot stays empty across a reboot) and whole (the slot loads it). Needs python3 with numpy.
+# cut off once (the slot stays empty across a reboot) and whole (the slot loads it); then a project past a slot
+# region's first extent (0.3.5) restored, loaded, saved and dumped. Needs python3 with numpy.
 # Run by tools/test.sh (all); alone: tests/export/test_export.sh (after ./build.sh --host).
 set -u
 cd "$(dirname "$0")/../.."
@@ -28,5 +29,16 @@ if app/build/host/r10.groove_host "$OUT/restore.txt" "$OUT/restore" > "$OUT/rest
     echo "  ok   export restore (cut off: the old copy; whole: loads)"
 else
     echo "  FAIL export restore (see $OUT/restore.log)"; grep FAIL "$OUT/restore.log" | sed 's/^/       /'; fail=1
+fi
+# 0.3.5: a project in a slot region's two extents (the 64 PATTERNS load test: the 40,000-byte bank full), through
+# the app: restored, loaded, saved seven times round the five regions, dumped from the slot
+mkdir -p "$OUT/big"
+[ -x app/build/host/r10.groove_mkload ] || ./build.sh --host > /dev/null 2>&1
+if app/build/host/r10.groove_mkload "$OUT/big" > "$OUT/big/mkload.log" 2>&1 \
+        && "$PY" tests/export/check_export.py --big-script "$OUT/big/64-patterns.r10g" "$OUT/big.txt" "$OUT/big" \
+        && app/build/host/r10.groove_host "$OUT/big.txt" "$OUT/big" > "$OUT/big.log" 2>&1; then
+    "$PY" tests/export/check_export.py --big-check "$OUT/big/64-patterns.r10g" "$OUT/big" || fail=1
+else
+    echo "  FAIL export big project (see $OUT/big.log)"; grep FAIL "$OUT/big.log" | sed 's/^/       /'; fail=1
 fi
 exit $fail

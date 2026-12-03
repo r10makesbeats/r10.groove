@@ -1573,11 +1573,12 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("projects", "fits", `<div class="plate g-stack">
         <h2>How much fits</h2>
-        <p>A project's 64 patterns share 24 KB. A pattern takes room only for what you put in it: an empty pattern takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2.</p>
-        ${notes(["A busy pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes about 0.5 KB, so about 40 of them fit in one project. Before 0.3.1 it took 2 KB.",
-                 "MEMORY FULL: the patterns no longer fit in the 24 KB. The FM-1 stays on the pattern you are editing, and SAVE does not save. Clear steps, p-locks or a pattern you no longer need, then try again.",
+        <p>A project's 64 patterns share 40,000 bytes. A pattern takes room only for what you put in it: an empty pattern takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2.</p>
+        ${notes(["A busy pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes about 570 bytes, and so does a 4-bar pattern of 108 notes played by hand: all 64 patterns of a project can be that busy.",
+                 "A very dense pattern (64 steps, 300 p-locks) takes about 1,800 bytes: 22 of those fit in one project.",
+                 "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 stays on the pattern you are editing, and SAVE does not save. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
-                 "A project saved by 0.3.0 or older loads as it was and takes less room once loaded. After you save it with 0.3.1, firmware older than 0.3.1 cannot open it."])}
+                 "Before 0.3.5 the patterns shared 24,576 bytes. A project saved by 0.3.4 or older loads as it was. After you save it with 0.3.5, firmware older than 0.3.5 cannot open it: it says OLD PROJECT and leaves the save alone."])}
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>

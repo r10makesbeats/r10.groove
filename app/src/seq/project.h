@@ -16,14 +16,17 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 10, which store/projfile.c migrates (10
+ * refused cleanly (the factory project loads instead), except versions 2 to 13, which store/projfile.c migrates (11
+ * to 13 are this layout with the 24,576-byte bank; 10
  * lacks the pattern chain: empty and off, the bank moved up by its 20 bytes; 9:
  * 8 tracks and 16 patterns: tracks 9-12 come in empty (ORGAN MALLETS TEXTURE MIDI), patterns 17-64 empty; 8 has the
  * old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 13u           /* 13 (0.3.2): SCOPE (project_t.scope, the old spare byte: the same size; a 12
+#define PROJECT_VERSION 14u           /* 14 (0.3.5): the bank is 40,000 B (24,576 before: the last field, so a 13 is
+                                       * this layout with a shorter bank and loads as it is; older firmware
+                                       * refuses a 14); 13 (0.3.2): SCOPE (project_t.scope, the old spare byte: the same size; a 12
                                        * loads with SCOPE TRACK) and the bank's patterns in PATTERN_VERSION 7 (a
                                        * track's RESET: older firmware refuses a 13 rather than drop it); 12 (0.3.1): the bank's patterns in PATTERN_VERSION 6 (the same layout: an 11
                                        * loads as it is and its bank is repacked, project_bank_repack; older firmware
@@ -37,8 +40,8 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 28572u          /* sizeof (project_t) at PROJECT_VERSION (the same at 11, 12; 28,552 at 10, 27,492
-                                       * at 9) */
+#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (28,572 at 11, 12 and 13; 28,552 at
+                                       * 10, 27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u

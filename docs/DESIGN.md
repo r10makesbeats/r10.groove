@@ -43,6 +43,47 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.3.5 (the 40 KB bank)**, measured by `./build.sh --release 0.3.5`: image **667,404 B** (+996: 69,808 B left in
+the app slot; 0.3.4: 666,408); SRAM **465,088 B of 491,264 used, 26,176 B free** (17,984 above the 8 KB spare; 0.3.4:
+449,632 used, 41,632 free): RAM code 24,084 B (the same), .data + .bss 94,768 B (+32: the store's and the dump's new
+fields), pool 346,224 B (+15,424: the bank). A project's pattern bank is 40,000 B (`GROOVE_BANK_BYTES`; 24,576
+before), `project_t` 43,996 B (28,572), PROJECT_VERSION 14, PATTERN_VERSION 7 as it was. Nothing else a player sees
+or hears moved: the goldens pass as they were, and the export's renderer writes the same bytes for 0.3.4's own
+load-test files with 0.3.4's code and with this one (161 files of four projects).
+
+- One copy in RAM, as before: the working project (`prj`, pool). A save writes the flash from it, a load reads the
+  flash in place or copies a long record into it and reads it there (`projfile_read` with the project as its own
+  source), a dump sends a slot 196 bytes at a time and a restore writes 448 at a time, both from the stack. No
+  buffer is sized by the project: the bank's 15,424 B are the whole cost. The static stack bound on this image is
+  as it was (the main loop 2,372 B of its 8,192, the audio interrupt 2,256, the second core's job 1,600).
+- The flash for it was free: each of the five project regions gets a tail of 4 sectors in the part of the flash
+  nothing used (0xE5000..0xF8FFF; § Storage, The two extents). The app slot, the store objects, the kit store and
+  the settings are where they were, and `FMAP_LAYOUT` is the same, so nothing is erased or moved at the first start:
+  a project saved by 0.3.4 or older stays where it is and loads as it did.
+- A region takes 44,704 B (28,640 + 4 x 4,016), 708 B more than the biggest project: room for later project
+  settings without another flash change.
+- A save costs what the project needs: one that fits the first 28,640 B erases and writes no tail sector (as
+  before: 1 to 7 erases). The fullest project erases 11 sectors instead of 7 and writes 172 pages instead of 112:
+  about half as long again as 0.3.4's fullest save. An erase is one 8-17 ms window with the sound silenced (saves
+  run stopped), so the four more are 32-68 ms; with the pages, an estimate of 0.1 s more at the very most. Not
+  timed on a device.
+- What 64 patterns need with today's pack (measured with `r10.groove_mkload --check` and the unit suite `pack`):
+  the busiest pattern of the owner's own beats (4 bars, 108 notes played by hand) 573 B; the tests' busy pattern
+  (an 11-sound beat, 5 melodic tracks of 16 steps, 50 locks) 565 B; the everyday load-test songs' patterns 397 to
+  793 B; DENSE BEAT's (32 and 64 steps, 180 to 300 locks) 893 to 1,772 B. 40,000 B is 64 patterns of 625 B: all 64
+  as busy as the first two (36,672 B), 50 of the songs' heaviest, 22 of DENSE BEAT's heaviest (24,576 B held 42,
+  30 and 13). The 64 PATTERNS load test fills the new bank to 39,997 B.
+- Tests (unit `store`): records of every length round the two extents' edges; the power cut at each erase and each
+  page of four saves (188, 123, 281 and 27 cut points: the old copy or the new one, whole, every time, and the next
+  save works); 200 saves of mixed lengths to the four slots with reboots; a region as 0.3.4 wrote it
+  (`tests/unit/v13_region.h`, its own bytes) found, loaded and saved again; `tests/export/test_export.sh` puts the
+  64 PATTERNS project (43,993 B) through the app on the host: restore, reboot, load, seven saves, two dumps, the
+  same bytes.
+- Not on a device yet (none was used). To check before 0.3.5 goes out: an update from 0.3.4 with projects in all
+  four slots (they load as they were); a save and a load of a project past 28,640 B (64 PATTERNS, restored from the
+  computer), its SAVE timed; a power-off during that save; an update from 0.3.5 to itself with such a project saved
+  (the update's loader reads the tails' sectors: the project must still load after it).
+
 **0.3.4 (the flash pass)**, measured by `./build.sh --release 0.3.4`: image **666,408 B** (-58,736: 70,804 B left
 in the app slot; 0.3.3: 725,144, 12,068 left). SRAM to the byte as 0.3.3 (449,632 B of 491,264: RAM code 24,084 B,
 .data + .bss 94,736 B, pool 330,800 B). Nothing a player hears, sees or saves moved: no format or layout change, the
@@ -388,7 +429,7 @@ each (the step-FX lane).
 | Item | RAM | Where | Notes |
 | --- | --- | --- | --- |
 | Canvas | 56.25 KB (240 x 120 x 2) | pool (fm1-base) | 69 KB (240 x 144) until 2026-12-01 (app.h `APP_CANVAS_PX`) |
-| Project (`project_t`): 12 tracks, kit sounds, settings, the bank | 27.9 KB | pool | the bank is 24 KB of it (27.2 KB with 8 tracks) |
+| Project (`project_t`): 12 tracks, kit sounds, settings, the bank | 43,996 B (43.0 KB) | pool | the bank is 40,000 B of it (0.3.5; 27.9 KB with the 24 KB bank up to 0.3.4) |
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 22,452 B = 43.9 KB | pool | see below (19,364 B each with 8 tracks) |
 | Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool (undo), `PLAT_SPARE` (clipboard) | |
 | Core (`core_t`): the seq 6,180 B (its queue of 320 events x 12 B, which a block's events are read from in place; the live locks 34 lanes x 16 x 2 B), the voice pool 21,756 B (24 voices x 280 B, 34 lane caches x 228 B, 36 LFOs), the mix's states 11,552 B (the FX states below, the tail, the meters), the rest 2,404 B | 41,892 B (40.9 KB) | pool | 0.3.3 (52,096 B before it; 23.4 KB at slice 3) |
@@ -414,8 +455,9 @@ The project is bigger than slice 1's
 64 steps x 8 B + 4 chord notes, 22 kit lanes x 64 x 8 B, a 384-entry lock pool x 4 B), so 16 would be 297 KB. So only
 the playing and the queued pattern are unpacked; the others live packed in the project's bank (§ Storage, The pattern
 pack: PATTERN_VERSION 7 since 0.3.2 (6 since 0.3.1), an empty pattern 4 B, a busy one (11 kit lanes, 5 melodic tracks of 16 steps,
-50 locks) 565 B with chords on two tracks, 483 B with single notes; 2,098 B at version 5). The bank holds 24 KB: about
-43 such busy patterns (11 at version 5), and a pattern change that cannot be packed back says MEMORY FULL.
+50 locks) 565 B with chords on two tracks, 483 B with single notes; 2,098 B at version 5). The bank holds 40,000 B
+(0.3.5; 24,576 before: 43 such busy patterns, 11 at version 5): 70 times that busy pattern, so all 64 patterns can
+be that busy, and a pattern change that cannot be packed back says MEMORY FULL.
 
 Slice 6A (storage) measured by `./build.sh`: image 253,656 B (+16.5 KB: the store code and the factory presets);
 .data + .bss 49,156 B (+4 KB: a preset save's bank copy, 3,612 B); the pool unchanged (210,308 B before the FX). The
@@ -582,7 +624,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   doubled every track, and HOME's LEN knob never named a track, so a DOUBLE then a LEN turn read as "every track
   changes" (the 0.3.1 report; the lengths themselves were always per track).
 - 64 patterns per project (16 before 2026-12-01), in four banks of 16: PRESETS turns 1-64, shown A1-A16, B1-B16,
-  C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts). The same 24 KB packed bank holds them:
+  C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts). One packed bank holds them (24 KB then, 40,000 B
+  since 0.3.5):
   a pattern never written is 0 bytes (an empty pattern: `pattern_unpack`'s), so 64 empty ones cost nothing and a bank
   that is full says MEMORY FULL as before. Copy / paste of a pattern works across all 64. Live chaining: the next pattern is queued and starts at the end of the current one (the
   pattern's end: every `longest track length` steps). While stopped a pick is at once. Without a queue
@@ -2688,23 +2731,78 @@ presets (factory and user) went on 2026-12-01 (r10's call): projects and kits st
 ### The slot store (journaled)
 
 `store/jstore.c`: N slots in N + 1 flash regions of whole sectors, on `plat_data` / `plat_data_erase` /
-`plat_data_write`. A region holds a 32-byte head (magic, slot, sequence number, length, the data's CRC-32, the head's
-CRC-32) and the data. A save goes to a free region (round robin: the wear spreads), erases only the sectors its data
-needs (skipping erased ones), writes the data, reads it back against its CRC, and writes the head last; a power cut
-anywhere leaves the slot's previous copy current. The boot scans every head and checks both CRCs; a slot's current
-copy is its valid region with the highest sequence number. CLEAR erases every copy of a slot, the oldest first
-(0.2.14: and on the slot in use the working project becomes empty, § Controls).
+`plat_data_write`. A region holds a 32-byte head (magic, slot, sequence number, length, the data's CRC-32, the tail's
+length and CRC-32, the head's CRC-32) and the data. A save goes to a free region (round robin: the wear spreads),
+erases only the sectors its data needs (skipping erased ones), writes the data, reads it back against its CRC, and
+writes the head last; a power cut anywhere leaves the slot's previous copy current. The boot scans every head and
+checks the CRCs; a slot's current copy is its valid region with the highest sequence number. CLEAR erases every copy
+of a slot, the oldest first (0.2.14: and on the slot in use the working project becomes empty, § Controls).
+
+### The two extents (0.3.5: a project region and its tail)
+
+A project region is 7 sectors: the head and 28,640 B of data. That held every project up to 0.3.4 (28,572 B). The
+40,000-byte bank makes a project up to 43,996 B, and the room for the rest is each region's own **tail**: 4 sectors
+in the part of the flash that was free (`FMAP_TAIL_BASE` 0xE5000; region k's tail at 0xE5000 + k x 0x4000, five
+tails, 0xF9000 left free). `jstore_tail` tells the store; a store without tails (the kit store) works as before.
+
+- **Addressing.** A record's bytes are numbered from 0. Bytes 0..28,639 lie in the region after its head, as
+  always. Byte 28,640 on lies in the tail, 4,016 bytes a sector: a tail sector's bytes 0xF00..0xF4F are never
+  written (below), so its data sits at 0..0xEFF and 0xF50..0xFFF. The store's `run_at` maps a byte number to its
+  place and to how many bytes follow it in one piece; the CRC, a write and a read all walk those pieces. A region's
+  room is 28,640 + 4 x 4,016 = 44,704 B.
+- **Reading.** `jstore_data` still gives a pointer into the flash, good for the first extent (all of a record up to
+  28,640 B). `jstore_copy(slot, off, dst, n)` reads any part of a record from both extents. A load checks the
+  project in place (`projfile_check` reads only the 3,996 bytes before the bank); a record past the first extent is
+  then copied into the working project and read there. A dump of a slot reads it 196 bytes at a time
+  (`xf_dump_slot`).
+- **The head.** Its length and CRC-32 stay the first extent's, where they always were; the tail's length and its
+  own CRC-32 take the 8 bytes that were spare and written 0. So a record that fits the first extent is, to the
+  byte, the record 0.3.4 wrote, and one from 0.3.4 is a valid record here (tail length 0). A tail counts only after
+  a full first extent.
+- **A power cut.** A save takes the one free region (never the copy it replaces: that region's tail is not
+  touched either, each region has its own). It erases the region's first sector first, which removes whatever head
+  was there; then the other sectors it needs and the tail sectors it needs; writes the first extent, then the
+  tail; reads both back against the CRC; writes the head last. Cut anywhere before the head is whole, the region
+  has no valid head and the slot's old copy is current: there is never a mix of two saves. A tail byte gone bad
+  later fails the tail's CRC and the copy is dropped like any other. The tails rotate with their regions: nothing
+  to keep in step. Unit `store` cuts the power at every erase and every 256-byte page of a save, in one call and
+  in a restore's pieces, and saves 200 times round the five regions.
+- **Only what is needed.** A record that fits the first extent erases and writes no tail sector; a longer one only
+  the tail sectors it reaches. A tail that still holds an older save's bytes, or 0.2.2's presets, is erased when a
+  save needs it. `jstore_wipe` (a new layout's first start) leaves the tails alone: without a head they are nothing.
+- **Why 80 bytes a sector stay erased.** The tails are in fm1-base's PLAT_XDATA1, which has a rule (its `plat.h`
+  and `bsp/docs/FLASH.md`; the loader's code is `bsp/loader/ldr_core.c`): at the end of an install the update loader
+  reads the 80 bytes at 0xF00 of every sector there; if bytes 0xF06..0xF07 are "AT" and the CRC-16 at 0xF00 holds
+  over the 78 bytes after it, it takes them for an update record and clears them in place. The rule asks an app to
+  keep bytes 0xF00..0xF07 erased. The tails keep all 80 erased, 72 bytes a sector more than the rule: then the
+  bytes a loader, or the chip's own boot code that looks for the same record, reads at that place are those of an
+  unused sector, whatever check it applies (an erased record's CRC-16 does not hold: 0xB613 against 0xFFFF). The
+  head extents are in the data area, where the loader does not look. The price is 288 B of a region's room (708 B
+  spare instead of 996).
+- **The old kit bank.** 0.2.2 kept its presets where the tails are. A start still reads that store once for the
+  KIT's bank when the kit store is empty (`preset_migrate`, in `app_init`), which is before anything can save, so
+  the read comes before the first erase there. A tail's bytes are not taken for such a bank by chance: that needs
+  the old magic and two CRC-32s.
+- **Going back to 0.3.4** (read from its code, not tried on a device): it reads a slot saved by 0.3.5 as a valid
+  record (of the first extent's bytes when the save is longer) of a project version it does not know. LOAD says OLD
+  PROJECT / NOT LOADED, a start on that slot says OLD PROJECT / STARTED EMPTY, the slot shows as used, and the save
+  stays as it is: 0.3.4 never writes the tails and never takes a region that holds a slot's current copy. It goes only
+  when the player saves or clears that slot there. A backup of such a slot taken with 0.3.4 is cut at 28,640 B and
+  does not restore: take backups with 0.3.5. Firmware before 0.3.4 refuses the project the same way (a version it does
+  not know); 0.2.2 and older also write their presets over the tails: a long save then fails its CRC and the slot
+  reads empty. The site's rollback warning says so before the install (it reads PROJECT_VERSION).
+- **Save time.** § RAM and flash, 0.3.5.
 
 ### Flash budget (`store/flash_map.h`; app.c checks it against `plat.h` at compile time)
 
 | Range | Size | What |
 | --- | --- | --- |
 | 0x4000..0xB8FFF | 737,212 B app slot | fm1.toml `app_end = 0xB9000` (0.1.6; was 0x93000, 581,564 B); the image: 547,368 B (0.1.6) |
-| 0xB9000..0xDBFFF | 5 x 28 KB | projects: 5 regions of 7 sectors = **4 project slots** + 1 spare (PLAT_DATA_LO = app_end) |
+| 0xB9000..0xDBFFF | 5 x 28 KB | projects: 5 regions of 7 sectors = **4 project slots** + 1 spare (PLAT_DATA_LO = app_end); each region's head and first 28,640 B |
 | 0xDC000..0xDFFFF | 16 KB | store objects OBJ_PANEL, OBJ_BLE (A/B pairs) |
 | 0xE0000..0xE4FFF | 20 KB | the update's staging (fm1-base; its crash history at 0xE2000): untouched |
-| 0xE5000..0xF4FFF | 16 x 4 KB | 0.2.2's preset banks (PLAT_XDATA1): read once at the first start for the KIT's bank (`preset_migrate`), never written again: **free** after it |
-| 0xF5000..0xF9FFF | 20 KB | PLAT_XDATA1: free |
+| 0xE5000..0xF8FFF | 5 x 16 KB | 0.3.5: the project regions' tails (PLAT_XDATA1), 4 sectors each, 4,016 B of data a sector (§ The two extents). Before: 0.2.2's preset banks in the first 16 sectors, read once for the KIT's bank (`preset_migrate`), and free |
+| 0xF9000..0xF9FFF | 4 KB | PLAT_XDATA1: free |
 | 0xFA000..0xFBFFF | 2 x 4 KB | the kit store (PLAT_XDATA1, 2026-12-01): the KIT's user bank + 1 spare region |
 | 0xFC000..0xFDFFF | 8 KB | OBJ_SETTINGS (A/B) |
 
@@ -2723,14 +2821,15 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   settings save; until then each start reads the 140 KB again). The settings (OBJ_SETTINGS) and the presets
   (XDATA1) did not move and survive; a 0.1.5 settings record naming slot 5..8 comes back to slot 1. `fm1.toml` has no
   `app_clear_end`: the app's own start does the erase on every install path (m-bootloader's MIDI mode too).
-- Free flash since 2026-12-01 (the sound presets went): XDATA1's 0xE5000..0xF9FFF, 21 sectors (84 KB) in one run
-  (`FMAP_FREE_LO` .. `FMAP_FREE_HI`), once a start of this firmware moved the kit bank out. The kit store took the
+- Free flash from 2026-12-01 (the sound presets went) to 0.3.4: XDATA1's 0xE5000..0xF9FFF, 21 sectors (84 KB) in
+  one run, once a start of this firmware moved the kit bank out. 0.3.5 took 20 of them for the project regions'
+  tails (§ The two extents); 0xF9000 is what is left (`FMAP_FREE_LO` .. `FMAP_FREE_HI`). The kit store took the
   top two sectors (0xFA000, 0xFB000), never used before, so the move writes nothing over what it reads: a start finds
   no kit bank in the kit store, scans 0.2.2's preset store (its geometry: `FMAP_PRE_*`), copies the KIT's bank (slot
   0, its newest copy, wherever the round robin left it) and saves it there; a power cut leaves the old one to move
   next time; a kit store with its copy is never touched by it again. Whatever uses the free run first must keep that
   one read ahead of its own first erase (a 0.2.2 unit's kits are still there until a start of this firmware).
-  - For more pattern storage (part B): a project region could live there only with its data split around each
+  - The plan as it stood before 0.3.5 (done since, as the tails; kept for the reasoning): a project region could live there only with its data split around each
     sector's 0xF00..0xFFF (the loader's record bytes), 3,840 B of room a sector: 80,640 B in the 21 sectors. A slot
     store there needs whole regions plus a spare, so with `project_t` at 27,364 B (7 sectors of 3,840 = 26,880 B is
     already too small: 8 sectors) it is 2 regions (16 sectors) = **1 more project slot**, 5 sectors left, or, better,
@@ -2746,8 +2845,9 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   0..6, engines 8..15 take 7..14 (MIDI had none). The 28 KB then free in XDATA1 could hold a
   project region only with the data split around each sector's 0xF00 bytes; not worth it before 1.0.
 - The app slot cannot grow again without moving the projects (the compile-time check fails first).
-- A save erases and writes only what the project uses: the struct up to the bank's used bytes (typically 4-10 KB,
-  1-3 sectors; at most 7). A restore from the computer (§ Export) is the same save in pieces (`jstore_begin / put /
+- A save erases and writes only what the project uses: the struct up to the bank's used bytes (typically 4-10 KB, 1-3
+  sectors; at most 7 up to 0.3.4, 11 with a full 40,000-byte bank: 7 and the tail's 4). A restore from the computer (§
+  Export) is the same save in pieces (`jstore_begin / put /
   commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
   this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
@@ -2805,6 +2905,13 @@ write version 7; `pattern_unpack` reads 2 to 7.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 14 (0.3.5): the bank is 40,000 B (`GROOVE_BANK_BYTES`), `project_t` 43,996 B; the 3,996 bytes
+  before the bank and the patterns' format (PATTERN_VERSION 7) are 13's. The bank is the last field, so a version 11,
+  12 or 13 project is this layout with a shorter bank: `layout_of` takes it at its own size (28,572:
+  `PROJFILE_V13_BYTES`), `projfile_read` copies its bytes and zeroes the rest, and nothing is converted. It is
+  written as version 14 by the player's next SAVE, not before: a project saved by 0.3.4 stays in its slot as 0.3.4
+  wrote it until then. Old `.r10g` files and a RESTORE of an old backup load the same way. 0.3.4 and older refuse a
+  14 (§ The two extents, Going back). Unit `store`: `test_v13` (a region and a backup as 0.3.4 wrote them).
 - PROJECT_VERSION 13 (0.3.2): SCOPE (`project_t.scope`, TRACK / ALL) in the byte that was spare after the solos, and
   the bank's patterns in PATTERN_VERSION 7 (a track's RESET); the layout and size of 11 and 12 (28,572 B). A version
   11 or 12 project loads as it is with SCOPE TRACK (whatever the spare byte held) and every RESET OFF; its bank is
@@ -2856,8 +2963,9 @@ write version 7; `pattern_unpack` reads 2 to 7.
   defaults): its quant 1 / 0 reads as 1/16 / OFF (the same numbers) at 100 %.
 - Growing `project_t`: change `PROJECT_VERSION` and `PROJECT_BYTES` together in
   `seq/project.h`, the one place. `store/projfile.c` fails the build when `sizeof (project_t) != PROJECT_BYTES` or
-  the bank is not last or the biggest project no longer fits a region; `tests/unit/test_store.c` pins the field
-  offsets of the version.
+  the bank is not last or the biggest project no longer fits a region's two extents with 512 B to spare (708 B
+  today); `tests/unit/test_store.c` pins the field offsets of the version. A new field before the bank moves the
+  bank: the reader then needs that version's gap, as for version 10.
 - Projects have slot numbers, no names (01-04). The settings record (version 2: the tempo moved into the project)
   keeps the slot that loads at boot; an empty slot boots an empty project.
 

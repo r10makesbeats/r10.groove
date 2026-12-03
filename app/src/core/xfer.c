@@ -50,11 +50,37 @@ uint32_t xf_get35(const uint8_t *p)
 void xf_dump_start(xf_dump_t *d, const uint8_t *src, uint32_t len, uint32_t from)
 {
     d->src = src;
+    d->js = 0;
     d->len = len;
     d->off = 0;
     d->crc = jstore_crc32(0, src, len);
     d->from = (uint8_t)(from & 0x7Fu);
     d->stage = 0;
+}
+
+int xf_dump_slot(xf_dump_t *d, const jstore_t *js, uint32_t slot)
+{
+    uint8_t b[XF_CHUNK];
+    const uint8_t *p = jstore_data(js, slot);
+    int len = jstore_size(js, slot);
+    uint32_t o, crc = 0;
+    d->src = 0;
+    if (!p || len < 0)
+        return -1;
+    for (o = 0; o < (uint32_t)len; o += XF_CHUNK) {   /* the CRC of the bytes as the pieces will read them */
+        uint32_t m = (uint32_t)len - o < XF_CHUNK ? (uint32_t)len - o : XF_CHUNK;
+        if (jstore_copy(js, slot, o, b, m))
+            return -1;
+        crc = jstore_crc32(crc, b, m);
+    }
+    d->src = p;
+    d->js = js;
+    d->len = (uint32_t)len;
+    d->off = 0;
+    d->crc = crc;
+    d->from = (uint8_t)(slot & 0x7Fu);
+    d->stage = 0;
+    return 0;
 }
 
 int xf_dump_busy(const xf_dump_t *d) { return d->src && d->stage < 3u; }
@@ -79,10 +105,15 @@ uint32_t xf_dump_next(xf_dump_t *d, uint8_t out[XF_FRAME_MAX])
         d->stage = d->len ? 1u : 2u;
     } else if (d->stage == 1u) {
         uint32_t m = d->len - d->off < XF_CHUNK ? d->len - d->off : XF_CHUNK;
+        uint8_t b[XF_CHUNK];
+        if (d->js && jstore_copy(d->js, d->from, d->off, b, m)) {
+            d->stage = 3u;            /* (the slot's copy went: no end frame, the computer sees a dump cut off) */
+            return 0;
+        }
         k = head(out, XF_DATA);
         xf_put35(out + k, d->off);
         k += 5u;
-        k += xf_pack7(d->src + d->off, m, out + k);
+        k += xf_pack7(d->js ? b : d->src + d->off, m, out + k);
         d->off += m;
         if (d->off >= d->len)
             d->stage = 2u;
@@ -177,12 +208,12 @@ int xf_restore(xf_rx_t *r, jstore_t *js, const uint8_t *p, uint32_t n, int playi
         uint32_t slot = r->tx.slot;
         int chk;
         r->on = 0;
-        if (r->tx.got != r->tx.len || !d || jstore_crc32(0, d, r->tx.len) != r->crc) {
+        if (r->tx.got != r->tx.len || !d || !jstore_tx_check(js, &r->tx, r->crc)) {
             r->tx.on = 0;
             say(ans, r->tx.got != r->tx.len ? "short" : "bad crc", 0, 0);
             return 0;
         }
-        chk = projfile_check(d, r->tx.len);
+        chk = projfile_check(d, r->tx.len);   /* (it reads the bytes before the bank: the first extent's) */
         if (chk) {                    /* (whole and intact, but not a project this firmware loads) */
             r->tx.on = 0;
             say(ans, chk == -2 ? "other version" : "not a project", 0, 0);

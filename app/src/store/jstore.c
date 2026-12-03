@@ -2,8 +2,10 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "jstore.h"
 
-/* the head: magic, slot (16), 0 (16), seq, len, data CRC, 8 bytes 0, head CRC (over the 28 bytes before it) */
-enum { H_MAGIC = 0, H_SLOT = 4, H_SEQ = 8, H_LEN = 12, H_DCRC = 16, H_HCRC = 28 };
+/* the head: magic, slot (16), 0 (16), seq, len, data CRC, tail len, tail CRC, head CRC (over the 28 bytes before it).
+ * len and the data CRC are the first extent's; the tail's two are 0 in a copy without one, and in every head from
+ * before 0.3.5 (they were 8 spare bytes, written 0) */
+enum { H_MAGIC = 0, H_SLOT = 4, H_SEQ = 8, H_LEN = 12, H_DCRC = 16, H_TLEN = 20, H_TCRC = 24, H_HCRC = 28 };
 
 uint32_t jstore_crc32(uint32_t crc, const uint8_t *p, uint32_t n)
 {
@@ -31,6 +33,47 @@ static void wr32(uint8_t *p, uint32_t v)
 }
 
 static uint32_t reg_off(const jstore_t *s, uint32_t r) { return s->base + r * s->region; }
+static uint32_t tail_off(const jstore_t *s, uint32_t r) { return s->tbase + r * s->tregion; }
+
+/* where byte o of region r's data lies in the flash, and (*n) how many bytes run on from there in one piece: the
+ * first extent after its head, then the tail's sectors around each one's hole (o below the room: the callers') */
+static uint32_t run_at(const jstore_t *s, uint32_t r, uint32_t o, uint32_t *n)
+{
+    uint32_t t, u, sec;
+    if (o < s->first) {
+        *n = s->first - o;
+        return reg_off(s, r) + JSTORE_HEAD + o;
+    }
+    t = o - s->first;
+    u = t % JSTORE_TAIL_SEC;
+    sec = tail_off(s, r) + t / JSTORE_TAIL_SEC * 0x1000u;
+    if (u < JSTORE_HOLE_AT) {
+        *n = JSTORE_HOLE_AT - u;
+        return sec + u;
+    }
+    *n = JSTORE_TAIL_SEC - u;
+    return sec + u + JSTORE_HOLE;
+}
+
+/* the CRC-32 of region r's data bytes [o, o + n) as the flash has them, carried on from crc (*ok cleared when the
+ * flash does not read there) */
+static uint32_t reg_crc(const jstore_t *s, uint32_t r, uint32_t o, uint32_t n, uint32_t crc, int *ok)
+{
+    while (n) {
+        uint32_t m, at = run_at(s, r, o, &m);
+        const uint8_t *p = s->fl->read(at);
+        if (!p) {
+            *ok = 0;
+            return crc;
+        }
+        if (m > n)
+            m = n;
+        crc = jstore_crc32(crc, p, m);
+        o += m;
+        n -= m;
+    }
+    return crc;
+}
 
 void jstore_init(jstore_t *s, const jflash_t *fl, uint32_t magic, uint32_t base, uint32_t region, uint32_t room,
                  uint32_t nreg, uint32_t nslot)
@@ -40,7 +83,8 @@ void jstore_init(jstore_t *s, const jflash_t *fl, uint32_t magic, uint32_t base,
     s->magic = magic;
     s->base = base;
     s->region = region;
-    s->room = room + JSTORE_HEAD > region ? region - JSTORE_HEAD : room;
+    s->room = s->first = room + JSTORE_HEAD > region ? region - JSTORE_HEAD : room;
+    s->tbase = s->tregion = 0;
     s->nreg = (uint8_t)(nreg > JSTORE_MAXREG ? JSTORE_MAXREG : nreg);
     s->nslot = (uint8_t)(nslot < s->nreg ? nslot : s->nreg - 1u);   /* one region always stays free */
     s->next = 0;
@@ -52,20 +96,31 @@ void jstore_init(jstore_t *s, const jflash_t *fl, uint32_t magic, uint32_t base,
     }
 }
 
-/* a region's head and data as they stand: 1 valid (slot, seq, len out) */
+void jstore_tail(jstore_t *s, uint32_t tbase, uint32_t tregion)
+{
+    s->tbase = tbase;
+    s->tregion = tregion;
+    s->room = s->first + tregion / 0x1000u * JSTORE_TAIL_SEC;
+}
+
+/* a region's head and data as they stand: 1 valid (slot, seq, len out: both extents' bytes). A tail only after a
+ * full first extent */
 static int reg_valid(const jstore_t *s, uint32_t r, uint32_t *slot, uint32_t *seq, uint32_t *len)
 {
     const uint8_t *h = s->fl->read(reg_off(s, r));
-    uint32_t n;
+    uint32_t n, t;
+    int ok = 1;
     if (!h || rd32(h + H_MAGIC) != s->magic || jstore_crc32(0, h, H_HCRC) != rd32(h + H_HCRC))
         return 0;
     n = rd32(h + H_LEN);
-    if ((rd32(h + H_SLOT) & 0xFFFFu) >= s->nslot || n > s->room
-        || jstore_crc32(0, h + JSTORE_HEAD, n) != rd32(h + H_DCRC))
+    t = rd32(h + H_TLEN);
+    if ((rd32(h + H_SLOT) & 0xFFFFu) >= s->nslot || n > s->first || t > s->room - s->first || (t && n != s->first)
+        || reg_crc(s, r, 0, n, 0, &ok) != rd32(h + H_DCRC) || (t && reg_crc(s, r, n, t, 0, &ok) != rd32(h + H_TCRC))
+        || !ok)
         return 0;
     *slot = rd32(h + H_SLOT) & 0xFFFFu;
     *seq = rd32(h + H_SEQ);
-    *len = n;
+    *len = n + t;
     return 1;
 }
 
@@ -114,6 +169,27 @@ const uint8_t *jstore_data(const jstore_t *s, uint32_t slot)
     return h ? h + JSTORE_HEAD : 0;
 }
 
+int jstore_copy(const jstore_t *s, uint32_t slot, uint32_t off, void *dst, uint32_t n)
+{
+    int r = slot < s->nslot ? cur_of(s, slot) : -1;
+    uint8_t *d = (uint8_t *)dst;
+    if (r < 0 || off > s->len[r] || n > s->len[r] - off)
+        return -1;
+    while (n) {
+        uint32_t i, m, at = run_at(s, (uint32_t)r, off, &m);
+        const uint8_t *p = s->fl->read(at);
+        if (!p)
+            return -1;
+        if (m > n)
+            m = n;
+        for (i = 0; i < m; i++)
+            *d++ = p[i];
+        off += m;
+        n -= m;
+    }
+    return 0;
+}
+
 int jstore_check(const jstore_t *s, uint32_t slot)
 {
     int r = slot < s->nslot ? cur_of(s, slot) : -1;
@@ -144,7 +220,7 @@ static int sector_erased(const jstore_t *s, uint32_t off)
 
 int jstore_begin(jstore_t *s, jstore_tx_t *tx, uint32_t slot, uint32_t len)
 {
-    uint32_t r = 0, k, off, nsec;
+    uint32_t r = 0, k, off, nsec, tsec;
     int found = 0;
     tx->on = 0;
     tx->got = tx->len = 0;
@@ -157,10 +233,14 @@ int jstore_begin(jstore_t *s, jstore_tx_t *tx, uint32_t slot, uint32_t len)
     if (!found)
         return -1;
     off = reg_off(s, r);
-    nsec = (JSTORE_HEAD + len + 0xFFFu) / 0x1000u;
+    nsec = (JSTORE_HEAD + (len < s->first ? len : s->first) + 0xFFFu) / 0x1000u;
+    tsec = len > s->first ? (len - s->first + JSTORE_TAIL_SEC - 1u) / JSTORE_TAIL_SEC : 0u;
     s->slot[r] = JSTORE_NONE;         /* whatever it held is going */
     for (k = 0; k < nsec; k++)        /* the head's sector first: a cut from here on leaves no head */
         if (!sector_erased(s, off + k * 0x1000u) && s->fl->erase(off + k * 0x1000u))
+            return -2;
+    for (k = 0; k < tsec; k++)        /* then the region's own tail, as far as the data reaches (no head there now) */
+        if (!sector_erased(s, tail_off(s, r) + k * 0x1000u) && s->fl->erase(tail_off(s, r) + k * 0x1000u))
             return -2;
     tx->slot = slot;
     tx->len = len;
@@ -172,13 +252,21 @@ int jstore_begin(jstore_t *s, jstore_tx_t *tx, uint32_t slot, uint32_t len)
 
 int jstore_put(jstore_t *s, jstore_tx_t *tx, const void *src, uint32_t n)
 {
+    const uint8_t *p = (const uint8_t *)src;
     if (!tx->on || n > tx->len - tx->got)
         return -1;
-    if (n && s->fl->write(reg_off(s, tx->reg) + JSTORE_HEAD + tx->got, src, n)) {
-        tx->on = 0;
-        return -2;
+    while (n) {                       /* a piece at a time: up to the first extent's end, a tail sector's hole */
+        uint32_t m, at = run_at(s, tx->reg, tx->got, &m);
+        if (m > n)
+            m = n;
+        if (s->fl->write(at, p, m)) {
+            tx->on = 0;
+            return -2;
+        }
+        tx->got += m;
+        p += m;
+        n -= m;
     }
-    tx->got += n;
     return 0;
 }
 
@@ -188,25 +276,37 @@ const uint8_t *jstore_tx_data(const jstore_t *s, const jstore_tx_t *tx)
     return h ? h + JSTORE_HEAD : 0;
 }
 
+int jstore_tx_check(const jstore_t *s, const jstore_tx_t *tx, uint32_t crc)
+{
+    int ok = 1;
+    return tx->on && reg_crc(s, tx->reg, 0, tx->got, 0, &ok) == crc && ok;
+}
+
 int jstore_commit(jstore_t *s, jstore_tx_t *tx, uint32_t crc)
 {
     uint8_t h[JSTORE_HEAD];
     const uint8_t *back;
-    uint32_t off, i, r = tx->reg;
+    uint32_t off, i, r = tx->reg, n1, n2, c1, c2;
+    int ok = 1;
     if (!tx->on || tx->got != tx->len)
         return -1;
     tx->on = 0;
     off = reg_off(s, r);
-    back = s->fl->read(off + JSTORE_HEAD);
-    if (!back || jstore_crc32(0, back, tx->len) != crc)
+    n1 = tx->len < s->first ? tx->len : s->first;
+    n2 = tx->len - n1;
+    c1 = reg_crc(s, r, 0, n1, 0, &ok);                /* both extents read back: the whole against crc .. */
+    if (reg_crc(s, r, n1, n2, c1, &ok) != crc || !ok)
         return -1;
+    c2 = n2 ? reg_crc(s, r, n1, n2, 0, &ok) : 0u;     /* .. and the tail's own, for the head */
     for (i = 0; i < JSTORE_HEAD; i++)
         h[i] = 0;
     wr32(h + H_MAGIC, s->magic);
     wr32(h + H_SLOT, tx->slot);
     wr32(h + H_SEQ, s->top + 1u);
-    wr32(h + H_LEN, tx->len);
-    wr32(h + H_DCRC, crc);
+    wr32(h + H_LEN, n1);
+    wr32(h + H_DCRC, c1);
+    wr32(h + H_TLEN, n2);
+    wr32(h + H_TCRC, c2);
     wr32(h + H_HCRC, jstore_crc32(0, h, H_HCRC));
     if (s->fl->write(off, h, JSTORE_HEAD))
         return -2;

@@ -5,8 +5,8 @@
  * the bank's used bytes), 7-bit packed: each group of up to 7 bytes goes as a byte of their top bits (bit i: byte i's)
  * and the 7 bytes' low 7 bits. Numbers (offsets, lengths, CRC-32s) go as 5 bytes of 7 bits, lowest first.
  *
- *   in   04 src                  DUMP: src 0..3 a saved slot (read in place from the flash), 7F the project as it is
- *                                in RAM (the playing pattern packed back first, as a save does; no flash access: also
+ *   in   04 src                  DUMP: src 0..3 a saved slot (read from the flash a piece at a time), 7F the
+ *                                project as it is in RAM (the playing pattern packed back first, as a save does; no flash access: also
  *                                while playing)
  *        05 00 slot len5 crc5    RESTORE begin: stopped only; a free region of the slot store taken and erased
  *        05 01 off5 packed       .. the next piece (off: the bytes before it; at most XF_RX_MAX a frame), written
@@ -42,11 +42,14 @@ uint32_t xf_get35(const uint8_t *p);
 
 /* a dump under way: its frames in turn (head, pieces, end) as the SysEx ring has room */
 typedef struct {
-    const uint8_t *src;
+    const uint8_t *src;               /* the bytes in RAM, or the first of a slot's in the flash (never 0 while busy) */
+    const jstore_t *js;               /* a slot's copy: its pieces read through the store (it may lie in two extents) */
     uint32_t len, off, crc;
     uint8_t from, stage;              /* stage: 0 the head next, 1 pieces, 2 the end, 3 done */
 } xf_dump_t;
 void xf_dump_start(xf_dump_t *d, const uint8_t *src, uint32_t len, uint32_t from);   /* (the CRC taken now) */
+/* a saved slot's current copy (the caller checked it: jstore_check). 0 started, -1 nothing there */
+int xf_dump_slot(xf_dump_t *d, const jstore_t *js, uint32_t slot);
 int xf_dump_busy(const xf_dump_t *d);
 uint32_t xf_dump_next(xf_dump_t *d, uint8_t out[XF_FRAME_MAX]);   /* the next frame's bytes, 0: done */
 

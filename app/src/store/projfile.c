@@ -11,8 +11,12 @@
 typedef char grv_prj_bump_version[sizeof(project_t) == PROJECT_BYTES ? 1 : -1];
 /* the save writes the struct up to the bank's used bytes: the bank must stay last */
 typedef char grv_prj_bank_last[offsetof(project_t, bank) + GROOVE_BANK_BYTES == sizeof(project_t) ? 1 : -1];
-/* the biggest project fits a slot's region (store/flash_map.h): grow FMAP_PRJ_REGION when it no longer does */
-typedef char grv_prj_fits[sizeof(project_t) + JSTORE_HEAD <= FMAP_PRJ_REGION ? 1 : -1];
+/* the biggest project fits a slot's region, its two extents (store/flash_map.h), with 512 B to grow; every project
+ * of version 13 or older fits the first, where it was saved, and a version 13's bytes are a shorter bank's */
+typedef char grv_prj_fits[sizeof(project_t) + 512u <= FMAP_PRJ_ROOM ? 1 : -1];
+typedef char grv_prj_v13_fits[PROJFILE_V13_BYTES + JSTORE_HEAD <= FMAP_PRJ_REGION ? 1 : -1];
+typedef char grv_prj_v13[PROJFILE_V13_BYTES == sizeof(project_t) - GROOVE_BANK_BYTES + PROJFILE_V13_BANK
+                         && sizeof(project_t) <= 0xFFFFu ? 1 : -1];   /* (project_t.size is 16 bits) */
 
 #define V9_TRACKS 8u
 #define V9_PATTERNS 16u
@@ -58,18 +62,21 @@ static uint32_t at_of(uint32_t v)
 #define V10_GAP ((uint32_t)sizeof(project_chain_t))
 typedef char grv_prj_v10[offsetof(project_t, chain) + sizeof(project_chain_t) == offsetof(project_t, bank) ? 1 : -1];
 
-/* the layout of a blob: 0 this version's (gap 0), 1 version 9's or older (*gap: how many bytes short of version 9's
- * it is), 2 version 10's (*gap: the chain's bytes it lacks), -2 another version or size */
+/* the layout of a blob: 0 this version's (gap 0), 3 this layout with the bank of versions 11 to 13 (gap 0), 1 version
+ * 9's or older (*gap: how many bytes short of version 9's it is), 2 version 10's (*gap: the chain's bytes it lacks),
+ * -2 another version or size */
 static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION || v == 12u || v == 11u)   /* (11, 12: this layout, SCOPE spare; their bank's older
-                                                         * patterns: project_bank_repack) */
-        return sz == (sizeof(project_t) & 0xFFFFu) ? 0 : -2;
+    if (v == PROJECT_VERSION)
+        return sz == (uint32_t)sizeof(project_t) ? 0 : -2;
+    if (v == 13u || v == 12u || v == 11u)   /* (this layout with the old bank; 11, 12: SCOPE spare, their bank's
+                                             * older patterns: project_bank_repack) */
+        return sz == PROJFILE_V13_BYTES ? 3 : -2;
     if (v == 10u) {
         *gap = V10_GAP;
-        return sz == ((sizeof(project_t) - V10_GAP) & 0xFFFFu) ? 2 : -2;
+        return sz == PROJFILE_V13_BYTES - V10_GAP ? 2 : -2;
     }
     at = at_of(v);
     if (!at || sz != ((sizeof(project_v9_t) - V_GAP(at)) & 0xFFFFu))
@@ -80,7 +87,7 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 
 int projfile_check(const uint8_t *b, uint32_t len)
 {
-    uint32_t i, used = 0, head, gap, np;
+    uint32_t i, used = 0, head, gap, np, most;
     const uint8_t *bl;
     int old;
     if (!b || len < 8u || (b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24) != PROJECT_MAGIC)
@@ -89,13 +96,14 @@ int projfile_check(const uint8_t *b, uint32_t len)
     if (old < 0)
         return -2;
     head = old == 1 ? V9_OFF(bank) - gap : PROJFILE_HEAD_BYTES - gap;
-    if (len < head || len > (old == 1 ? (uint32_t)sizeof(project_v9_t) : PROJFILE_MAX) - gap)
+    most = old == 1 ? (uint32_t)sizeof(project_v9_t) : old ? PROJFILE_V13_BYTES : PROJFILE_MAX;
+    if (len < head || len > most - gap)
         return -1;
     bl = b + (old == 1 ? V9_OFF(bank_len) - gap : (uint32_t)offsetof(project_t, bank_len));
     np = old == 1 ? V9_PATTERNS : GROOVE_PATTERNS;
     for (i = 0; i < np; i++)
         used += rd16(bl + 2u * i);
-    return used <= GROOVE_BANK_BYTES && len == head + used ? 0 : -1;
+    return len == head + used ? 0 : -1;   /* (so the bank's bytes are within that version's bank) */
 }
 
 /* the bytes [from, from + n) moved to [to, to + n), to >= from (in place: from the end) */
@@ -120,7 +128,7 @@ static void upgrade_v9(project_t *p)
     uint8_t *d = (uint8_t *)p;
     uint8_t mute = d[V9_OFF(mute)], solo = d[V9_OFF(solo)], bend = d[V9_OFF(bend)];
     uint32_t t, k;
-    V9_MOVE(d, bank, GROOVE_BANK_BYTES);
+    V9_MOVE(d, bank, PROJFILE_V13_BANK);
     V9_MOVE(d, bank_len, 2u * V9_PATTERNS);
     V9_MOVE(d, pin, PRJ_PINS * PRJ_PIN_VALS);
     V9_MOVE(d, live, (uint32_t)sizeof(project_live_t) * V9_TRACKS);
@@ -165,7 +173,7 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
     ver = rd16(b + offsetof(project_t, version));
     old = layout_of(b, &gap);
     at = old == 1 ? V9_OFF(bank_len) - gap : old == 2 ? V10_OFF(chain) : (uint32_t)sizeof *p;
-    for (i = 0; i < len && i < at; i++)
+    for (i = 0; i < len && i < at; i++)   /* (b may be d for this layout: nothing below moves then) */
         d[i] = b[i];
     for (; i < len; i++)              /* (an older version: everything after the missing fields' place moves up) */
         d[i + gap] = b[i];

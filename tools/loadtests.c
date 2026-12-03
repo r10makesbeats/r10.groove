@@ -609,7 +609,9 @@ static void lock_any(uint32_t t, uint32_t sound, uint32_t step)
          w == 3u ? (int32_t)rnd(101) - 50 : w == 1u ? (int32_t)rnd(101) : 20 + (int32_t)rnd(108));
 }
 
-static uint32_t p64_cap;              /* the packed bytes a pattern's own content may take (the bank's 24 KB / 64) */
+static uint32_t p64_cap;              /* the packed bytes a pattern's own content may take: 39 .. 91 % of its share
+                                       * of the bank (150 .. 349 B of the 384 a pattern had up to 0.3.4, as many
+                                       * more with the 40,000-byte bank); p64_grow's locks fill the rest */
 static int p64_fits(uint32_t more) { return (uint32_t)pattern_packed_size(core_pat(C)) + more <= p64_cap; }
 
 static void p64_pattern(uint32_t idx)
@@ -620,7 +622,7 @@ static void p64_pattern(uint32_t idx)
     rng_s = 0x9E3779B9u ^ (idx * 2654435761u);
     len = LENS[rnd(sizeof LENS)];
     dens = 15u + rnd(80);             /* sparse .. busy */
-    p64_cap = 150u + rnd(200);
+    p64_cap = (150u + rnd(200)) * GROOVE_BANK_BYTES / 24576u;
     all_lens(len);
     if (idx % 8u == 7u)               /* every 8th pattern a polymeter one */
         for (t = 0; t < GROOVE_TRACKS; t++)
