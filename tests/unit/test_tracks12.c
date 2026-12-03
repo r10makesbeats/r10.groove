@@ -280,8 +280,9 @@ static void lock_range(void)
             s.engine = (uint8_t)e, s.drum = (uint8_t)e, s.ins[0] = s.ins[1] = (uint8_t)k;
             for (id = 0; id < PID_COUNT; id++) {
                 const param_def_t *d = params_def(&s, id);
-                if (d && ((int32_t)d->min < PARAM_VMIN || (int32_t)d->max > PARAM_VMAX || d->def < d->min
-                          || d->def > d->max))
+                /* (int32_t locals: a def's range is a byte since 0.3.4, as test_params.c says) */
+                int32_t lo = d ? d->min : 0, hi = d ? d->max : 0;
+                if (d && (lo < PARAM_VMIN || hi > PARAM_VMAX || d->def < d->min || d->def > d->max))
                     ok = 0;
             }
         }

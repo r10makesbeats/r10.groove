@@ -37,16 +37,18 @@ void test_params(void)
                 param_sel_t k = {(uint8_t)(key < ENG_COUNT ? key : 0u), (uint8_t)(key < DRUM_COUNT ? key : 0u),
                                  {fx, fx}};
                 int byte = id < PID_ENGINE + 16u || id == PID_PITCH || id == PID_FINE;
+                int32_t lo, hi;
                 d = params_def(&k, id);
                 if (!d)
                     continue;
                 n++;
-                /* (as int32_t: a def's range is a byte since 0.3.4, so the type holds these by itself today; the
-                 * checks stay for the day it widens) */
-                if ((int32_t)d->min < SEQ_ACT_VMIN || (int32_t)d->max > SEQ_ACT_VMAX || d->min > d->max
-                    || (byte && ((int32_t)d->min < -128 || (int32_t)d->max > 127))) {
+                /* (int32_t locals: a def's range is a byte since 0.3.4, so the type holds these by itself today, and
+                 * gcc refuses the always-false compares on the field, cast or not; the checks stay for the day it
+                 * widens) */
+                lo = d->min, hi = d->max;
+                if (lo < SEQ_ACT_VMIN || hi > SEQ_ACT_VMAX || lo > hi || (byte && (lo < -128 || hi > 127))) {
                     printf("     param %u (key %u, %s): range %d..%d does not fit\n", (unsigned)id, (unsigned)key,
-                           d->name, (int)d->min, (int)d->max);
+                           d->name, (int)lo, (int)hi);
                     bad++;
                 }
             }

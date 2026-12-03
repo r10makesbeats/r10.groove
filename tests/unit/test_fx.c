@@ -608,12 +608,16 @@ static void t_punch(void)
     uint8_t v[FXP_NPAR];
     fxp_init(&grv_tp, grv_tcap, FXP_MEM_BYTES);
     for (id = 0; id < FXP_COUNT; id++)   /* fxp_t.v keeps a value in a byte (0.3.3): every range must be inside one */
-        for (k = 0; k < FXP_NPAR; k++)
-            if (FXP_PARAMS[id][k].min < -128 || FXP_PARAMS[id][k].max > 127) {
+        for (k = 0; k < FXP_NPAR; k++) {
+            /* (int32_t locals: a def's range is a byte since 0.3.4, so the type holds this by itself today, and gcc
+             * refuses the always-false compare on the field, cast or not; the check stays for the day it widens) */
+            int32_t lo = FXP_PARAMS[id][k].min, hi = FXP_PARAMS[id][k].max;
+            if (lo < -128 || hi > 127) {
                 printf("     punch %u value %u: range %d..%d is outside a byte\n", (unsigned)id, (unsigned)k,
-                       (int)FXP_PARAMS[id][k].min, (int)FXP_PARAMS[id][k].max);
+                       (int)lo, (int)hi);
                 ok = 0;
             }
+        }
     for (id = 0; id < FXP_COUNT; id++)
         for (e = 0; e < 3u; e++) {    /* the defaults, every value at its bottom, at its top */
             float jt, js, jd;
