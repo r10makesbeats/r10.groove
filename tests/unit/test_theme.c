@@ -146,10 +146,14 @@ void test_theme(void)
         {TH_GLOW, TH_CAP, 3.0, "the strike on a white key that is down"},
         {TH_GLOW, 0x000000u, 3.0, "the strike on a black key"},
         {TH_TEXT, 0x000000u, 3.0, "a white key at rest on the gaps"},
-        /* 0.3.8: the header's battery. The cell (its wall and blocks) and its % or USB beside it, in the label
-         * colour, both in the warning colour at 15 % and under */
-        {TH_MUTED, TH_MENU_TOP, 4.5, "the battery's % and its USB mark"},
-        {TH_MUTED, TH_MENU_TOP, 3.0, "the battery's cell"},
+        /* 0.3.8: the header's right end. CPU and its % under one name, a rule, then the battery's group: a plug
+         * mark on USB power, the cell (its wall and blocks) and its % right of it. All in the label colour; the
+         * CPU's in the warning colour when it warns, the battery's on the cell at 15 % and under */
+        {TH_MUTED, TH_MENU_TOP, 4.5, "the header's CPU label and its %"},
+        {TH_HOT, TH_MENU_TOP, 4.5, "the header's CPU label and its % when it warns"},
+        {TH_CAP, TH_MENU_TOP, 3.0, "the rule between the CPU's group and the battery's"},
+        {TH_MUTED, TH_MENU_TOP, 4.5, "the battery's %"},
+        {TH_MUTED, TH_MENU_TOP, 3.0, "the battery's cell and its plug mark"},
         {TH_HOT, TH_MENU_TOP, 4.5, "a low battery's %"},
         {TH_HOT, TH_MENU_TOP, 3.0, "a low battery's cell"},
         {TH_HOT, TH_MENU_TOP, 4.5, "LOW BATTERY: the message and its frame"},

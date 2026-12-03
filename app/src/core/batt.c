@@ -12,10 +12,9 @@ static const uint8_t BATT_PC[BATT_PTS] = {0, 5, 15, 30, 50, 70, 85, 100};
 void batt_init(batt_t *b)
 {
     b->acc = 0;
-    b->cell_at = 0;
     b->n = 0;
     b->shown = BATT_NONE;
-    b->hold = 0;
+    b->usb = 0;
     b->said = 0;
 }
 
@@ -50,34 +49,28 @@ static void batt_avg(batt_t *b, int32_t raw)
     }
 }
 
-int batt_sample(batt_t *b, uint32_t now, int32_t raw, int usb)
+int batt_sample(batt_t *b, int32_t raw, int usb)
 {
-    uint32_t step;
-    if ((usb != 0) != (b->shown == BATT_USB)) {   /* USB power came or went: the average so far was the other one's */
+    uint32_t p10, step;
+    if ((usb != 0) != (b->usb != 0)) {   /* USB power came or went: the average and the number were the other
+                                          * supply's, and both start over (the latch too, and what was said) */
+        b->usb = (uint8_t)(usb != 0);
         b->acc = 0;
         b->n = 0;
-    }
-    if (usb) {                        /* the reading is the charger's end of the cell: averaged for the log (the
-                                       * scale is measured there, batt.h), never shown; the latch starts over */
-        b->shown = BATT_USB;
-        b->hold = 0;
-        b->said = 0;
-        batt_avg(b, raw);
-        return 0;
-    }
-    if (b->shown == BATT_USB) {       /* the plug was pulled: the cell settles for a minute before it is believed */
         b->shown = BATT_NONE;
-        b->hold = 1;
-        b->cell_at = now;
+        b->said = 0;
     }
-    /* (its first three quarters are not averaged at all: the % is the mean of the minute's last 16 s) */
-    if (b->hold && now - b->cell_at < BATT_HOLD_MS - BATT_AVG_N * BATT_STEP_MS)
-        return 0;
     batt_avg(b, raw);
-    if (b->n < BATT_BOOT_N || (b->hold && now - b->cell_at < BATT_HOLD_MS))
+    if (b->n < BATT_BOOT_N)
         return 0;
-    b->hold = 0;
-    step = batt_step(batt_pct10(batt_mv(b)));
+    p10 = batt_pct10(batt_mv(b));
+    step = batt_step(p10);
+    if (b->usb) {                     /* the cell on its charger: up and down with the reading, past a step's edge */
+        uint32_t at = b->shown * 10u;
+        if (b->shown == BATT_NONE || p10 >= at + BATT_EDGE || p10 + BATT_EDGE <= at)
+            b->shown = (uint8_t)step;
+        return 0;                     /* (and nothing warns there) */
+    }
     if (b->shown == BATT_NONE || step < b->shown)   /* on the cell it only falls */
         b->shown = (uint8_t)step;
     if (b->shown <= BATT_SAY && !b->said) {

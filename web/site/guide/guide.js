@@ -51,7 +51,7 @@ const STEPS = [
            ["Tap white keys 1, 5, 9 and 13.", { p: ["W1"], lit: ["W5", "W9", "W13"], s: [2, 150, 236, 48] },
             "Each key lights up softly: the kick will play on those four steps, one on every beat."]] },
   { t: "PLAY", sub: "Play the pattern and add a snare.", shot: "qs/play", alt: "The kit playing: SNARE selected, the snare on steps 5 and 13, the play lamp on in the header",
-    acts: [["Press [PLAY] (bottom row, fifth button).", { p: ["PLAY"], s: [151, 3, 14, 18] },
+    acts: [["Press [PLAY] (bottom row, fifth button).", { p: ["PLAY"], s: [117, 3, 12, 18] },
             "PLAY turns green and the pattern loops. A marker moves along the 16 steps at the bottom of the screen."],
            ["Turn the [MASTER] knob (top left) to set the volume.", { p: ["MASTER"] },
             "MASTER is the output level of the whole FM-1."],
@@ -105,7 +105,7 @@ const STEPS = [
            ["Let go of the key and tap [FX].", { p: ["FX"] },
             "The screen says PUNCH-IN CLOSED, and the keys play notes again."]] },
   { t: "PATTERN", sub: "Copy the beat to a second pattern, without the keys part.", shot: "qs/pattern", alt: "HOME held on pattern A2: the tools of the black keys listed, 3 CP PAT (copy pattern), 4 PASTE, 7 CLEAR",
-    acts: [["Press [PLAY] to stop.", { p: ["PLAY"], s: [112, 3, 16, 16] },
+    acts: [["Press [PLAY] to stop.", { p: ["PLAY"], s: [80, 3, 16, 16] },
             "The pattern stops. The top of the screen shows A1: the pattern you have built so far."],
            ["Hold {HOME} and press black key 3.", { p: ["HOME", "B3"], s: [118, 98, 52, 12] },
             "The screen says COPY PATTERN: every track of A1 is copied. While HOME is held, the screen lists the tool on each black key."],
@@ -139,7 +139,7 @@ const STEPS = [
             "The list closes and nothing is saved again."]] },
 ];
 /* the screen's anatomy on fw/step: [name, text, box] */
-const ANAT = [["HEADER", "The selected track's number and engine, the pattern, the tempo, the play and record lamps, the CPU load and the battery.", [0, 0, 240, 22]],
+const ANAT = [["HEADER", "The selected track's number and engine, the pattern, the tempo, the play and record lamps, the CPU load, and after the thin line the battery with its charge in %.", [0, 0, 240, 22]],
   ["PAGE", "The page you are on. It is drawn live and moves with the sound.", [2, 26, 236, 120]],
   ["STEPS", "The 16 steps on the white keys, with the playhead moving over them.", [2, 150, 236, 48]],
   ["KNOBS", "What KNOB1-KNOB4 change, left to right, with their values. A locked value glows.", [0, 200, 240, 40]]];
@@ -1472,8 +1472,8 @@ export function mountGuide(el, { section } = {}) {
         <div class="g-facts">
           ${fact("Steps", "A step with a note is a blue bar; its height is how hard it plays. A white cap on top marks an accent. A checker pattern means the step plays only sometimes. Black lines across it are ratchets (repeats within the step). A violet dot under it means it has values locked to it. The step playing right now turns white.")}
           ${fact("Colours", "Each page has its own colour, on the line under the header: SEL green, ENV sky blue, LFO violet, FX teal, GLO lemon, EDIT tan, ARP slate blue.")}
-          ${fact("CPU %", "The load of the busier of the two processor cores. It turns orange once the audio has run late since power-on, and flashes while the FM-1 makes room by ending the oldest notes.")}
-          ${fact("Battery", "The number beside the battery at the top right is its charge in %, in steps of 5. While the FM-1 is plugged into a computer it shows USB instead; unplug the cable and the number comes back after about a minute. On a wall charger or a power bank it keeps showing a number, which is not the charge while it charges: unplug, then switch the FM-1 off and on for a fresh number. On the battery the number only goes down. At 15 % and under it turns orange, and at 10 % the message LOW BATTERY appears once while the music plays on. The number is an estimate.")}
+          ${fact("CPU %", "The figure after CPU: the load of the busier of the two processor cores. It turns orange once the audio has run late since power-on, and flashes while the FM-1 makes room by ending the oldest notes.")}
+          ${fact("Battery", "The cell at the top right, after the thin line, and the % beside it are the battery's charge, in steps of 5. On the battery the number only goes down. At 15% and under it turns orange, and at 10% the message LOW BATTERY appears once while the music plays on. Plugged into a computer, a small plug appears left of the cell: the number then reads high while the battery charges, and shows 100% on a full one. Unplug and the battery's own number is back in two seconds. A wall charger or a power bank shows no plug, and the number reads high there too while it charges: unplug, then switch the FM-1 off and on for a fresh number. The number is an estimate.")}
           ${fact("Messages", "Messages appear for a moment over the page; a warning has an orange frame. SAFE START at power-on means the last start failed: an empty project plays, and your saved project is untouched.")}
         </div>
       </div>`)}

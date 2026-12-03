@@ -872,40 +872,50 @@ wait 200
 expect playing 0
 tap REC
 # The header's battery (0.3.8; core/batt.h, docs/DESIGN.md § UI, The battery). The simulator's cell is full: every
-# shot above has the cell lit whole and 100 beside it (kit.png, 0.6 s after the start: the cell hollow, no number
-# yet). On USB power: the cell hollow, USB for the number
+# shot above has the cell lit whole and 100% right of it (kit.png, 0.6 s after the start: the cell hollow, no number
+# yet), CPU under its name left of the rule. Plugged into a computer: the plug mark, and still a number (the reading
+# with USB power in: 100% on a full cell)
 expect batt 100
+expect batt_usb 0
+supply 1
+wait 2500
+expect batt_usb 1
+expect batt 100
+shot head_usb.png
+# the plug pulled, the cell at 3.90 V: the mark gone, the cell's own number after its first 2 s (70%)
+battery 3900
+supply 0
+wait 2500
+expect batt_usb 0
+expect batt 70
+shot head_cell.png
+# 3.65 V after USB power again: 15% in the warning colour (on the cell only)
 supply 1
 wait 300
-expect batt -2
-shot head_usb.png
-# the plug pulled, the cell at 3.65 V: the cell hollow and no number for a minute, then 15 in the warning colour
 battery 3650
 supply 0
-wait 1000
-expect batt -1
-shot head_wait.png
-wait 59600
+wait 2500
 expect batt 15
 expect batt_low 0
 shot head_low.png
-# 3.55 V after USB power again: 5, and LOW BATTERY said once (a message: nothing stops)
+# 3.55 V: 5%, and LOW BATTERY said once (a message: nothing stops)
 supply 1
 wait 300
 battery 3550
 supply 0
-wait 60600
+wait 2500
 expect batt 5
 expect batt_low 1
 shot head_low_say.png
 wait 1600
-# the header at its fullest: the kit preset MIXTAPE beside a lowered KIT, D15 playing with D16 queued, a full cell
-# (the preset gives its room to the pattern: the letters that fit, here none; whole again once D16 plays alone)
+# the header at its fullest, on the cell: the kit preset MIXTAPE beside a lowered KIT, D15 playing with D16 queued,
+# a three-digit tempo, CPU 100% ("headcpu": the figure the header shows), the cell at 100%. Nothing right of the
+# engine is cut; the preset and the 22K tag have given their room to the pattern (back once D16 plays alone)
 supply 1
 wait 300
 battery 4180
 supply 0
-wait 60600
+wait 2500
 expect batt 100
 tap SEL
 press SEL
@@ -913,7 +923,6 @@ spin PRESET 8
 release SEL
 wait 1700
 expect preset 7
-shot head_preset.png
 spin PRESET 61
 wait 100
 expect pattern 62
@@ -922,7 +931,21 @@ wait 300
 spin PRESET 1
 wait 50
 expect queued 63
+headcpu 100
+wait 300
 shot head_full.png
+# .. and the same plugged into a computer: the plug mark between the rule and the cell
+supply 1
+wait 2500
+expect batt_usb 1
+expect batt 100
+spin PRESET -1
+wait 50
+expect pattern 63
+expect queued 62
+shot head_full_usb.png
+supply 0
+headcpu -1
 tap PLAY
 wait 200
 expect playing 0

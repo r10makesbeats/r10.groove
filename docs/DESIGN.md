@@ -45,8 +45,8 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 ### RAM and flash
 
 **0.3.8 (a track's SPEED, the pattern's time signature, a punch-in never louder, the battery in the header)**,
-measured by `./build.sh --release 0.3.8`: image **679,568 B** (+8,380: 57,644 B left in the app slot; 0.3.7: 671,188;
-the first two parts 5,388 of it, the punch-ins' guard 1,476, the battery 1,516: `core/batt.c`, the header's cell,
+measured by `./build.sh --release 0.3.8`: image **679,736 B** (+8,548: 57,476 B left in the app slot; 0.3.7: 671,188;
+the first two parts 5,388 of it, the punch-ins' guard 1,476, the battery 1,684: `core/batt.c`, the header's cell and its CPU label,
 the log's two lines, and fm1-base's `plat_battery_raw` / `plat_battery_charging` with their reads of the supply);
 SRAM **465,228 B of 491,264 used, 26,036 B free** (+140: RAM code
 24,084 B as it was, .data + .bss 94,784 B (+16), pool 346,348 B (+124): the seq's `done[12]` 48 B, each unpacked
@@ -2824,18 +2824,29 @@ panel.
   (1.34 us a pixel):
   - HEAD (rows 0-23): the track number on its track colour (1-12: the chip widens for two digits), the engine (a lowered track: its short name and a 22K / 11K tag in
     glow), a KIT track's last kit preset; the pattern as A1 .. D16 (> the
-    queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
-    CPU % of the busier core, in the label colour at rest (warning colour after an underrun, flashing when the
-    governor has nothing left, and for a quarter second after it stole voices or muted: 0.2.13); the battery
-    (0.3.8, § The battery below); the rule under the strip in the page's colour. The columns since 0.3.8 (the
-    battery took the right end and everything else moved 32 px left of where it was): the pattern ends at x 126
-    (the queued one takes that place and the playing one moves left of it; before, it began at 122 and the queued
-    one was added on its right), the tempo at 132, the lamps' chip at 152, the CPU % ends at 204, the battery's
-    cell at 208 and its number at 218. The CPU %, the pattern and the tempo are never cut; the preset is: it has
-    the room the pattern leaves (the letters that fit, 4 px short of the pattern; fewer than three of a longer
-    name: none). At rest a preset's 8 letters fit on tracks 1-9 and on 10-12; beside a 22K / 11K tag 7 fit with
-    a pattern A1 .. A9 (6 with A10 .. A16; 4 on tracks 10-12), and while a pattern is queued the name is cut or
-    gone until the hand-over.
+    queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); **CPU** and
+    the measured % of the busier core, in the label colour at rest (warning colour after an underrun, flashing when
+    the governor has nothing left, and for a quarter second after it stole voices or muted: 0.2.13); a thin rule;
+    the battery (0.3.8, § The battery below); the rule under the strip in the page's colour.
+    - The columns (0.3.8, `screen.c` `GRV_HX_*`), fixed, each as wide as its fullest, so nothing moves when a
+      figure gains a digit: the track's chip at 4 (16 px; 22 for 10-12, 26 before), the engine 4 px after it; the
+      pattern **ends** at 94 (the queued one takes that place and the playing one moves left of it: `D15>D16`
+      begins at 52); the tempo at 98 (three digits); the lamps' chip at 118 (22 px, 26 before: its pads 2 px);
+      `CPU` at 146 and its % at 166 (to 190 at 100%); a rule at 192 (2 px, the outline colour); the plug mark at
+      196 (6 px), the cell at 204 (8 px), its % at 214 (to 238 at 100%).
+    - Why the label and the rule (the owner's first look at 0.3.8, the cable in): the header read `8% [cell] USB`,
+      and the `8%` was taken for the battery's charge. A figure without a name beside a battery is the battery's.
+      So the CPU figure carries its name, the battery's number carries its own % and stands right of its cell,
+      and a rule stands between the two groups (at the fullest, `CPU 100%`, the rule and the plug mark stand 2 px
+      apart; at rest the CPU's figure is shorter and the plug's place empty, so each group has air).
+    - What is never cut: the tempo, the pattern (the queued one too), `CPU` and its %, the battery. What gives
+      way, in this order, is what stands between the track's chip and the pattern: the KIT's preset (the letters
+      that fit, 4 px short of the pattern; fewer than three of a longer name: none), then the 22K / 11K tag (2 px
+      short), then the engine's long name for its three-letter one (which always fits: track 12 with `D15>D16`
+      queued leaves it 4 px). At rest: the tag always; a preset's first 5 letters on tracks 1-9 (4 beside a
+      pattern A10 .. D16; 4 and 3 on tracks 10-12), and none beside a tag. While a pattern is queued, until the
+      hand-over: no tag and no preset, and an engine's name of 7 letters by its three. The preset's whole name is
+      on the KIT's page. The fullest header is the goldens' `head_full.png` and `head_full_usb.png`.
   - MAIN (24-143): a menu box with the page's name on its chip, its bank's name and a dot per bank, and the page's visual
     editor or an overlay. LIVE: what of it moves with the sound, pushed alone at most every 40 ms (§ Motion below:
     the pixels that changed, not a rectangle of the page, since 0.2.16).
@@ -2859,27 +2870,40 @@ panel.
     the big font, the unit small beside it in the label colour.
 - The battery (0.3.8; `core/batt.c`, `app.c` `grv_batt_read`, `screen.c` `grv_batt`). At the header's right end on
   every page: a cell standing up (8 x 16 px on the 2 px grid: a cap, a 2 px wall, five blocks lit from the bottom)
-  and its charge beside it as a number, 0 .. 100 in steps of 5, both in the label colour like the CPU %.
-  - **Plugged into a computer** the cell is hollow and **USB** stands for the number. It is never called charging:
-    whether the chip's charger runs has not been proven on an FM-1. The % comes back a minute (`BATT_HOLD_MS`)
-    after the plug is pulled, from the readings of that minute's last 16 s: a cell just off the charger reads high
-    while it settles. Until then the cell is hollow with no number.
+  and its charge right of it as a number with its own % sign, 0% .. 100% in steps of 5, both in the label colour
+  like the CPU's; a 2 px rule stands between the CPU's group and the battery's.
+  - **Always a number** (the owner's decision after the first look: a cell with `USB` beside it and no number sent
+    the eye to the CPU's figure). Once the converter has answered, the number is there, on the cell and on USB
+    power alike.
+  - **Plugged into a computer:** a small plug mark left of the cell (6 x 12 px: two prongs, a body, a cord), and
+    the number is the % of the reading with USB power in. That reading is the cell on its charger: 100% on a full
+    cell, and **it reads high while the cell charges** (the charger lifts the cell's voltage). The screen does not
+    say so (and never says charging: whether the chip's charger runs has not been proven on an FM-1); the guide
+    and FIRST-PLAY do. On USB power the number follows the reading up and down, no latch (it moves a step once
+    the reading is half a point past the step's edge, so it does not flicker on one), and nothing warns: no
+    warning colour, no LOW BATTERY.
+  - **Unplugged: the cell's own number at once.** When USB power comes or goes the average starts over and the
+    number is back after the first 2 s of readings, as at a start (the cell hollow and no number for those 2 s:
+    never a number from the other supply). There is no minute's wait (0.3.8's first build had one, with no number
+    in it). The latch then starts from that first value: a cell just off its charger reads a little high and
+    settles down over the next minutes, which the latch allows.
   - **The mark's one sign is the port** (`plat_battery() == 4`: a USB host has configured it and it is not
     suspended). The chip's own "5 V on the supply pin" (`plat_battery_charging() > 0`, the chip maker's kit's
     registers) is **not a usable sign on an FM-1**: measured on 2026-12-03, it reads 0, no 5 V, with the cable in,
     the port configured and the FM-1 running from it (the log: `usb 1 supply 0`). The code still ORs it in: it is
     0 there and changes nothing, and a board where it did answer would gain by it. So **a wall charger or a power
-    bank is not seen** (nor a computer asleep with its port suspended): no USB mark and no minute's wait. Plugged
-    in while the FM-1 runs, the number stays where it was while the cell charges (it only falls); started on the
-    charger, the first number is a cell being charged and reads high, and falls to the truth once the plug is
-    pulled. Neither is the charge: the guide says so, and tells the player to unplug and switch off and on for a
-    fresh number.
-  - **Not read yet** (the first 2 s after a start; a converter that never answers; the browser's emulator, which
-    has no battery): the cell hollow and nothing beside it. Never a number that was not measured.
-  - **Low:** at 15 % and under the cell and the number are in the warning colour; when the number first reaches
-    10 % the message LOW BATTERY appears once (with the number; to a screen reader too, whose summary also has
-    BATTERY N or USB POWER). It is a message like the others: nothing stops, nothing asks for a key. It can come
-    again only after a new start or after USB power was in.
+    bank is not seen** (nor a computer asleep with its port suspended): no plug mark, and the number is treated as
+    the cell's. Plugged in while the FM-1 runs, the number stays where it was while the cell charges (it only
+    falls); started on the charger, the first number is a cell being charged and reads high, and falls to the
+    truth once the plug is pulled. Neither is the charge: the guide says so, and tells the player to unplug and
+    switch off and on for a fresh number.
+  - **Not read yet** (the first 2 s after a start or a change of supply; a converter that never answers; the
+    browser's emulator, which has no battery): the cell hollow and nothing beside it (the plug mark still shows
+    when the port says so). Never a number that was not measured.
+  - **Low, on the cell only:** at 15% and under the cell and the number are in the warning colour; when the number
+    first reaches 10% the message LOW BATTERY appears once (with the number; to a screen reader too, whose summary
+    has BATTERY N, and BATTERY N USB POWER on the cable). It is a message like the others: nothing stops, nothing
+    asks for a key. It can come again only after a new start or after USB power was in.
   - **The reading.** The battery's divider on the converter's channel 3, 10 bits. On the FM-1 the reading is the
     key scan's own (`fm1_an.batt`, felucca-bsp: one conversion about every 0.2 s while the keys' readings own the
     converter), not `plat_battery_raw`: fm1-base's average of it moves whole counts by a sixteenth of the
@@ -2896,7 +2920,7 @@ panel.
     between 4.10 V 100, 4.00 V 85, 3.90 V 70, 3.80 V 50, 3.72 V 30, 3.65 V 15, 3.55 V 5 and 3.40 V 0 (under about
     3.3 V the converter's reference sags with the cell and the reading stops falling) -> the nearest 5 -> shown.
     **On the cell the number only falls**: a loud speaker sags the cell by tens of mV, and the number must not
-    come back up when it stops. The latch starts over at a start and after USB power. So after a long loud
+    come back up when it stops. The latch starts over at a start and when USB power goes. So after a long loud
     passage the number may read 5 or 10 low until then: steady and a little early was chosen over a number that
     bounces.
   - **The scale is one constant, measured on one unit.** `BATT_RAW_FULL` (`core/batt.h`) is 630: the counts of a
@@ -2910,8 +2934,9 @@ panel.
     steepest, so another FM-1 may read that far off until its own count is put in. The curve itself is a generic
     cell's, not this one's measured discharge.
   - The header is pushed only when what it shows changes (its strip whole, 240 x 24: a byte compare like every
-    region): the number moves at most 20 times in a discharge. The simulator's cell is full (100 in the goldens,
-    the widest number); a scenario sets it with `battery MV` and `supply 0|1`.
+    region): the number moves at most 20 times in a discharge. The simulator's cell is full (100% in the goldens,
+    the widest number); a scenario sets it with `battery MV` and `supply 0|1` and reads `batt` (the number, -1
+    none) and `batt_usb` (the plug mark).
 - Motion (0.2.16; `screen.c` `screen_draw`, `app.c` `grv_motion`). What moves by itself is pushed as the few pixels
   that changed, never as its strip, at a pace of its own; a push that is not due is dropped, not queued (the next
   one draws the newest view).

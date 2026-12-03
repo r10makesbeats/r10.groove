@@ -108,21 +108,23 @@ log: groove batt pct 87 shown -2 usb 1 supply 0
 ```
 
 `raw` is the converter's reading now (10 bits; 0: not read yet), `avg10` the app's average of it x 10 (16 s; it
-starts over when USB power comes or goes, and is 0 for the first 44 s after it went: the cell is left to settle),
+starts over when USB power comes or goes, and the header's number is back 2 s after),
 `mv` that average as the cell's volts by the constant; `pct` the curve's % before the steps of 5 and the latch,
-`shown` what the header shows (-1 the cell alone, -2 USB), `usb` whether a USB host has configured the port,
+`shown` the number the header shows (-1: none, the cell alone; the first 0.3.8 builds printed -2 for their USB
+mark, as below), `usb` whether a USB host has configured the port (the header's plug mark),
 `supply` fm1-base's `plat_battery_charging` (by its registers: 0 no 5 V, 1 or 2 5 V in, -1 not read).
 
 **`supply` is not a sign of USB power on an FM-1.** The measurement above has `usb 1 supply 0`: the cable in, the
-port configured, the FM-1 running from it, and the chip's register says no 5 V. The header's USB mark therefore
-comes from the port alone (`usb 1`: plugged into a computer that is awake); a wall charger or a power bank shows a
-number, which is not the charge while it charges (docs/DESIGN.md § UI, The battery).
+port configured, the FM-1 running from it, and the chip's register says no 5 V. The header's plug mark therefore
+comes from the port alone (`usb 1`: plugged into a computer that is awake); a wall charger or a power bank shows no
+mark, and its number is not the charge while it charges either (docs/DESIGN.md § UI, The battery).
 
-The log is read over USB, so always with the mark up (`shown -2`): the reading is then the cell on its charger. The
+The log is read over USB, so always with the plug mark up (`usb 1`): the reading, and the number the header shows
+with it, are then the cell on its charger: 100 on a full cell, high while the cell charges. The
 constant is measured on one unit, and units spread a few % (10 counts are about 10 to 16 points of %). To measure
 another FM-1: charge it fully, leave the cable in 20 s or more after a start or a re-plug, ask for the log and put
 `avg10` / 10 (rounded) in `BATT_RAW_FULL`: with the charger done the cell stands at its full voltage, taken as
-4.18 V. Then the check, which needs no computer: pulled off the cable for a minute, a full FM-1 shows 100.
+4.18 V. Then the check, which needs no computer: pulled off the cable, a full FM-1 shows 100% two seconds later.
 
 ### How app SysEx gets in and out (what fm1-base has, checked against it)
 

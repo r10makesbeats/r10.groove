@@ -1,10 +1,13 @@
-# The battery in the header (0.3.8; core/batt.h, docs/DESIGN.md § UI, The battery): a cell and its % in 5s, read in
-# the main loop four times a second. "battery MV" is the cell as the converter reads it from here on (mV; 0: not
-# read), "supply 1 / 0" USB power in / out; expect batt is what the header shows (-1: the cell alone, -2: USB),
-# batt_mv the average, batt_low whether LOW BATTERY was said. The simulator's own cell is full.
+# The battery in the header (0.3.8; core/batt.h, docs/DESIGN.md § UI, The battery): a cell and its % in 5s right of
+# it, read in the main loop four times a second; always a number once the converter has answered, a plug mark
+# beside the cell while USB power is in. "battery MV" is the cell as the converter reads it from here on (mV; 0:
+# not read), "supply 1 / 0" USB power in / out; expect batt is the number the header shows (-1: none, the cell
+# alone), batt_usb its plug mark, batt_mv the average, batt_low whether LOW BATTERY was said. The simulator's own
+# cell is full.
 # the start: no number until the first 2 s of readings, then 100
 wait 100
 expect batt -1
+expect batt_usb 0
 wait 2400
 expect batt 100
 expect batt_mv 4180
@@ -13,6 +16,7 @@ listen
 where
 wait 100
 said BATTERY 100
+unsaid USB POWER
 # nothing moves: the header is not pushed again (it is redrawn only when what it shows changes)
 expect pxreset 0
 wait 20000
@@ -37,28 +41,47 @@ battery 3900
 wait 300000
 expect batt 50
 expect batt_mv >3895
-# USB power in: the mark at once, no number (the reading is the charger's)
+# plugged into a computer: the plug mark at once, and after its own first 2 s a number there too, the reading with
+# USB power in (4.20 V: 100, up from the cell's 50: no latch on USB power)
 battery 4200
 supply 1
 wait 300
-expect batt -2
+expect batt_usb 1
+expect batt -1
+wait 2200
+expect batt 100
 where
 wait 100
-said USB POWER
-unsaid BATTERY
-# the plug pulled while it plays, the cell at 3.60 V: no number for a minute (the cell alone), then 10 in the
-# warning colour and LOW BATTERY said once; the pattern plays on, nothing asks for a key
+said BATTERY 100 USB POWER
+shot usb.png
+# .. it follows the reading down and up again
+battery 3900
+wait 120000
+expect batt 70
+expect batt_usb 1
+battery 4100
+wait 120000
+expect batt 100
+# .. and nothing warns there: 3.55 V with the cable in is 5 in the label colour, no LOW BATTERY
+battery 3550
+wait 120000
+expect batt 5
+expect batt_low 0
+unsaid LOW BATTERY
+shot usb_low.png
+# the plug pulled while it plays, the cell at 3.60 V: the mark gone at once, the cell's own number after its first
+# 2 s (not a minute): 10 in the warning colour and LOW BATTERY said once; the pattern plays on, nothing asks for a key
 demo
 tap PLAY
 wait 200
 expect playing 1
 battery 3600
 supply 0
-wait 59000
+wait 300
+expect batt_usb 0
 expect batt -1
 expect batt_low 0
-unsaid LOW BATTERY
-wait 1600
+wait 2200
 expect batt 10
 expect batt_low 1
 said LOW BATTERY 10%
@@ -78,12 +101,34 @@ unsaid LOW BATTERY
 expect playing 1
 tap PLAY
 wait 200
+# a cell just off its charger reads a little high, then settles: 100 two seconds after the plug, 85 where it rests
+battery 4150
+supply 1
+wait 3000
+expect batt 100
+battery 4110
+supply 0
+wait 2500
+expect batt 100
+battery 4000
+wait 120000
+expect batt 85
 # a new start: the latch starts over (3.90 V: 70)
+battery 3900
 reboot
 wait 100
 expect batt -1
 wait 2400
 expect batt 70
+# a KIT's preset in the header: its letters as far as the pattern leaves room (MIXTAPE: five of them)
+demo
+wait 300
+press SEL
+spin PRESET 8
+release SEL
+wait 1700
+expect preset 7
+shot preset.png
 # a converter that never answers (as the browser's emulator): the cell alone, never a number
 battery 0
 reboot
@@ -91,8 +136,9 @@ wait 30000
 expect batt -1
 expect batt_mv 0
 shot none.png
-# .. but USB power still shows
+# .. the plug mark still shows when the port says so
 supply 1
 wait 300
-expect batt -2
-shot usb.png
+expect batt_usb 1
+expect batt -1
+shot usb_none.png

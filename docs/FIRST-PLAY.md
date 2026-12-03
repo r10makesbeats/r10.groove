@@ -9,7 +9,7 @@ one you saved last. Nothing saves by itself: SAVE is lit while there are changes
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
 **The screen:** the header shows the track (number, engine, a KIT's last kit preset), the pattern (A1 .. D16; a queued one after
-`>`), the tempo, play and record lamps, the CPU load and the battery. The big box in the middle is the page you are on; under it
+`>`), the tempo, play and record lamps, the CPU load (CPU and a %) and, right of a thin line, the battery. The big box in the middle is the page you are on; under it
 the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
 
 **The colours (0.2.16):** every page has one, on the line under the header, behind the page's name, on its bank dot
@@ -519,7 +519,7 @@ track's engine. A change reaches the next notes; hold a step and turn RATE to lo
 
 ## The header and messages
 
-The % at the right is the measured load of the busier core. It turns orange once the audio has run out of time since
+The % after **CPU** is the measured load of the busier core. It turns orange once the audio has run out of time since
 power-on, and flashes while the machine is over its budget with nothing left to cut. Since 0.2.13 it also flashes
 for a moment whenever the machine made room: a new note always sounds, and when it would not fit, the oldest notes
 go first (released ones, then the oldest held, with a short fade). A project far over the machine is muted for a
@@ -527,15 +527,23 @@ quarter second at a time (longer if it keeps happening) while the meter flashes:
 a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
 the last start failed, so an empty project plays and your saved one is untouched (docs/FLASHING.md).
 
-**The battery (0.3.8)** is at the right end: a cell and its charge beside it in %, in steps of 5. While the FM-1 is
-plugged into a computer it shows **USB** in place of the number (it does not say whether the battery is charging);
-pull the cable and the number comes back after about a minute, once the reading has settled. On a wall charger or a
-power bank it keeps showing a number, because the FM-1 cannot tell that one is there: while it charges, that number
-is not the charge (it stays where it was, or reads high if you switched on while charging). For a fresh number,
-unplug, then switch the FM-1 off and on. For the first two seconds after
-power-on the cell is hollow with no number. On the battery the number only goes down: playing loud pulls the
-battery's voltage down for a moment, and the number does not jump back up after. At 15 % and under the cell and the
-number turn orange; at 10 % the message LOW BATTERY appears once, and the music plays on. The number is an estimate
-from the battery's voltage: expect it to be a few points off, more in the middle of the charge. Since 0.3.8 the
-pattern, the tempo, the lamps and the CPU % sit further left to make room, and a KIT's preset name is shortened when
-a 22K / 11K tag or a queued pattern leaves it less room.
+**The battery (0.3.8)** is at the right end, right of a thin line: a cell and its charge beside it in %, in steps
+of 5. It is the only % there without a name: the other one says CPU. For the first two seconds after power-on, and
+after you plug or unplug a computer's cable, the cell is hollow with no number while the FM-1 takes its readings.
+
+- **On the battery** the number only goes down: playing loud pulls the battery's voltage down for a moment, and the
+  number does not jump back up after. At 15% and under the cell and the number turn orange; at 10% the message LOW
+  BATTERY appears once, and the music plays on.
+- **Plugged into a computer** a small plug stands left of the cell, and the number is still there: it is what the
+  battery reads with the cable in. On a full battery that is 100%. **While the battery charges it reads high**: do
+  not take it for the charge until you unplug. It does not say whether the battery is charging. Pull the cable and
+  the battery's own number is back in two seconds; just off the cable it reads a little high and comes down to
+  where it belongs over the next minutes.
+- **On a wall charger or a power bank** there is no plug mark, because the FM-1 cannot tell that one is there. The
+  number is not the charge there either: it stays where it was, or reads high if you switched on while charging.
+  For a fresh number, unplug, then switch the FM-1 off and on.
+
+The number is an estimate from the battery's voltage: expect it to be a few points off, more in the middle of the
+charge. Since 0.3.8 the pattern, the tempo, the lamps and the CPU % sit further left to make room. A KIT's preset
+name shows its first letters there (the whole name is on the KIT's page), and it and the 22K / 11K tag step aside
+while a pattern is queued.

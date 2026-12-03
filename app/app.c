@@ -351,6 +351,7 @@ void app_init(void)
 #ifdef PLAT_HOST
 static int32_t grv_batt_host = -1;    /* (host) the script's cell, mV ("battery MV"; 0 not read; -1: the simulator's) */
 static uint8_t grv_usb_host;          /* (host) the script's USB power ("supply 1") */
+static int32_t grv_cpu_host = -1;     /* (host) the CPU figure the header shows ("headcpu N"; -1: the measured one) */
 #else
 /* The device's reading is the key scan's own (felucca-bsp fm1_input.h: fm1_an.batt, a conversion about every 0.2 s
  * while the keys' readings own the converter), not plat_battery_raw: that one is fm1-base's average of it, whole
@@ -445,7 +446,7 @@ void app_log(void (*line)(const char *t))
     line(t);
     {   /* the battery (0.3.8, core/batt.h): the converter's counts now, the average x 10 (BATT_RAW_FULL is this,
          * / 10, on a full FM-1 with its cable in: docs/REMOTE.md § The battery's reading) and the mV it makes; then
-         * the % before the 5s and the latch, what the header shows (-1 not read, -2 USB), the port's state and the
+         * the % before the 5s and the latch, the number the header shows (-1: none), the port's state and the
          * supply's (plat_battery_charging: 0 on an FM-1 even with the cable in, grv_batt_read) */
         int usb, raw = grv_batt_read(&usb);
         k = 0;
@@ -455,8 +456,7 @@ void app_log(void (*line)(const char *t))
         line(t);
         k = 0;
         log_put(t, &k, "groove batt pct ", (int32_t)(batt_pct10(batt_mv(&grv_batt_st)) / 10u));
-        log_put(t, &k, " shown ", grv_batt_st.shown == BATT_NONE ? -1 : grv_batt_st.shown == BATT_USB ? -2
-                                                                                       : grv_batt_st.shown);
+        log_put(t, &k, " shown ", grv_batt_st.shown == BATT_NONE ? -1 : grv_batt_st.shown);
         log_put(t, &k, " usb ", plat_battery() == 4);
         log_put(t, &k, " supply ", plat_battery_charging());
         line(t);
@@ -507,7 +507,7 @@ void app_say(const char *a, const char *b)
 
 static void speak(void)                  /* a screen reader that starts listening (or asks) hears the screen */
 {
-    char t[112], n[12];
+    char t[128], n[12];
     if (ann_on() && ann_where()) {
         t[0] = 0;
         text_cat(t, APP_NAME ". TRACK ");
@@ -524,12 +524,14 @@ static void speak(void)                  /* a screen reader that starts listenin
         params_int_text(ui.cpu, n);
         text_cat(t, n);
         text_cat(t, plat_cpu2_on() ? " 2 CORES" : " 1 CORE");
-        if (grv_batt_st.shown == BATT_USB) {
-            text_cat(t, ". USB POWER");
-        } else if (grv_batt_st.shown != BATT_NONE) {
+        if (grv_batt_st.shown != BATT_NONE) {   /* the battery's number, and whether it is the cell on its charger */
             text_cat(t, ". BATTERY ");
             params_int_text(grv_batt_st.shown, n);
             text_cat(t, n);
+            if (grv_batt_st.usb)
+                text_cat(t, " USB POWER");
+        } else if (grv_batt_st.usb) {
+            text_cat(t, ". USB POWER");
         }
         if (ui.xruns > 0) {
             text_cat(t, ". XRUNS ");
@@ -1349,6 +1351,7 @@ static void view(screen_view_t *v, uint32_t dt)
         while (e[len])
             len++;
         copy8(v->head.engine, len > 7u ? GRV_ENG3[prj.trk[nav.track].engine % ENG_COUNT] : e);
+        v->head.eng = (uint8_t)(prj.trk[nav.track].engine % ENG_COUNT);   /* (the screen's, when the room is short) */
     }
     if (prj.trk[nav.track].engine != ENG_MIDI && prj.trk[nav.track].route != ROUTE_MIDI) {
         uint32_t r = vpool_rate(&core.seq, nav.track, nav.track, 0);   /* lowered: a tag, the engine's short name */
@@ -1367,7 +1370,7 @@ static void view(screen_view_t *v, uint32_t dt)
     v->head.rec = nav.rec;
     v->head.cpu = (int16_t)(ui.cpu2 > ui.cpu ? ui.cpu2 : ui.cpu);
     v->head.warn = (uint8_t)(ui.hot || ui.xruns > 0 || ui.fixed_hot);
-    v->head.batt = grv_batt_st.shown;
+    v->head.batt = batt_view(&grv_batt_st);
     /* the message of the moment */
     if (ui.msg_until) {
         for (i = 0; i < 24u; i++) {
@@ -1473,6 +1476,10 @@ void app_frame(void)
                     core.seq.tp.playing && (!grv_bench.active || grv_bench.live) && ui.cpu_at);
         ui.cpu_at = now;
         ui.cpu = (int32_t)plat_cpu_pct();
+#ifdef PLAT_HOST
+        if (grv_cpu_host >= 0)        /* (a shot of the header at its fullest: the computer's own load is 0) */
+            ui.cpu = grv_cpu_host;
+#endif
         ui.cpu2 = core.mix.cores == 2u ? (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)) : -1;
         ui.xruns = (int32_t)plat_xruns();
         ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
@@ -1483,7 +1490,7 @@ void app_frame(void)
         grv_prof_take();
         {   /* the battery, on the same quarter second (core/batt.h BATT_STEP_MS): a message, not a stop */
             int usb, raw = grv_batt_read(&usb);
-            if (batt_sample(&grv_batt_st, now, raw, usb)) {
+            if (batt_sample(&grv_batt_st, raw, usb)) {
                 char n[12];
                 params_int_text(grv_batt_st.shown, n);
                 text_cat(n, "%");
@@ -1837,6 +1844,10 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
     if (!strcmp(cmd, "battery")) {    /* battery MV: the cell as the converter reads it from here on, in mV (0: not
                                        * read; in volts, so a scenario holds when BATT_RAW_FULL is measured) */
         grv_batt_host = atoi(a);
+        return 1;
+    }
+    if (!strcmp(cmd, "headcpu")) {    /* headcpu N: the header's CPU figure reads N % from here on (-1: measured) */
+        grv_cpu_host = atoi(a);
         return 1;
     }
     if (!strcmp(cmd, "supply")) {     /* supply 1 / supply 0: USB power in, out (the platform's "usb" is the cable's data) */
@@ -2201,10 +2212,11 @@ int app_expect(const char *what, int *got)
         *got = (int)core.admits;
     else if (!strcmp(what, "valve"))         /* the debt valve: armed 1, + 2 x its mutes (0 on the host: off) */
         *got = (int)(core.vlv.on + 2u * core.vlv.mutes);
-    else if (!strcmp(what, "batt"))          /* the battery as the header shows it: 0 .. 100 %, -1 not read (the icon
-                                              * alone), -2 USB power */
-        *got = grv_scr.shown.head.batt == BATT_NONE ? -1 : grv_scr.shown.head.batt == BATT_USB ? -2
-                                                                                  : grv_scr.shown.head.batt;
+    else if (!strcmp(what, "batt"))          /* the battery's number as the header shows it: 0 .. 100 %, -1 none (the
+                                              * cell alone: not read yet) */
+        *got = (grv_scr.shown.head.batt & 0x7Fu) == BATT_NONE ? -1 : (int)(grv_scr.shown.head.batt & 0x7Fu);
+    else if (!strcmp(what, "batt_usb"))      /* .. its plug mark: USB power is in */
+        *got = (grv_scr.shown.head.batt & BATT_PLUG) != 0;
     else if (!strcmp(what, "batt_mv"))       /* .. its average as the cell's mV (0: none yet) */
         *got = (int)batt_mv(&grv_batt_st);
     else if (!strcmp(what, "batt_low"))      /* .. LOW BATTERY said since the start or the last USB power */
