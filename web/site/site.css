@@ -80,6 +80,9 @@ a { color: var(--cool); }
 .devlcd .l2 { font-size: 18px; min-height: 18px; white-space: nowrap; overflow: hidden; }
 .modes { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
 .modes .pad { padding: 16px 22px; font-size: 12px; min-width: 150px; }
+/* the guide is a long read: the deck widens for it (a contents column beside the text) */
+body[data-mode="guide"] .app { max-width: 1320px; }
+body[data-mode="guide"] .deck { max-width: 1280px; }
 .view { display: grid; gap: 14px; min-width: 0; outline: none; }
 .view.inserting { animation: ins 240ms steps(4); }
 @keyframes ins { from { transform: translateY(-14px); opacity: 0.2; } to { transform: none; opacity: 1; } }

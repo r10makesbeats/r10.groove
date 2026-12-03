@@ -83,6 +83,7 @@ async function open(m, sub = "", focus = false) {
   if (panel) (panel.destroy || panel.unmount || (() => {})).call(panel);   // (PROJECTS: unmount)
   panel = null; guide = null; mode = m;
   view.className = "view mode-" + m;
+  document.body.dataset.mode = m;                          // (the guide widens the deck: site.css)
   view.setAttribute("aria-label", m.toUpperCase());
   view.innerHTML = "";
   view.classList.remove("inserting"); void view.offsetWidth; view.classList.add("inserting");
@@ -108,7 +109,7 @@ async function open(m, sub = "", focus = false) {
     try {
       const mod = await import("./guide/guide.js");
       if (mode !== "guide") return;
-      guide = mod.mountGuide(host, { section: sub || "start" });
+      guide = mod.mountGuide(host, { section: sub });   // (none: the top, no scroll)
       panel = guide;
       host.addEventListener("guide:section", (e) => setHash(`guide/${e.detail.section}`));
     } catch (e) {

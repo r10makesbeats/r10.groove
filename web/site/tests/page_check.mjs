@@ -69,6 +69,36 @@ async function page({ w = 1280, h = 900, mobile = false, init = "", fake = true 
   return { ev, go, until, shot, close, errors, downloads };
 }
 
+// every numbered list beside a device picture: its numbers 1..n are the discs on the picture, no disc without its line
+const pinsCheck = `[...document.querySelectorAll('#view .g-devfig')].map(f => {
+  const box = f.closest('.g-step, .g-layer, .g-anat'), list = box && box.querySelector('.g-acts');
+  if (!list) return 'a picture without its list';
+  const text = [...list.querySelectorAll('.g-n')].map(e => e.textContent.trim());
+  const discs = new Set([...f.querySelectorAll('.g-disc')].map(e => e.dataset.n));
+  const miss = text.filter(n => !discs.has(n)), extra = [...discs].filter(n => !text.includes(n));
+  return miss.length || extra.length ? (box.querySelector('h3, h2') || {}).textContent + ': missing ' + miss + ' extra ' + extra : '';
+}).filter(Boolean).join('; ')`;
+// the callouts: every disc outside the device (nothing sits on it) and clear of every other disc; every outline on the
+// device; on a phone a disc is 26 px or more
+const discCheck = (minPx) => `[...document.querySelectorAll('#view svg.g-dev')].map(svg => {
+  const name = (svg.closest('.g-step, .g-layer, .g-anat').querySelector('h3, h2') || {}).textContent;
+  const [x, y, w, h] = svg.dataset.dev.split(' ').map(Number), m = svg.getScreenCTM();
+  const dev = { left: x * m.a + m.e, top: y * m.d + m.f, right: (x + w) * m.a + m.e, bottom: (y + h) * m.d + m.f };
+  const hit = (a, b, t = 1) => a.left < b.right - t && b.left < a.right - t && a.top < b.bottom - t && b.top < a.bottom - t;
+  const discs = [...svg.querySelectorAll('.g-disc')].map(d => ({ n: d.dataset.n, r: d.getBoundingClientRect() }));
+  const bad = [];
+  discs.forEach((d, i) => {
+    if (hit(d.r, dev)) bad.push('disc ' + d.n + ' on the device');
+    if (d.r.width < ${minPx} - 0.5) bad.push('disc ' + d.n + ' ' + d.r.width.toFixed(1) + ' px');
+    discs.slice(i + 1).forEach(e => { if (hit(d.r, e.r)) bad.push('discs ' + d.n + '/' + e.n + ' overlap'); });
+  });
+  for (const t of svg.querySelectorAll('.g-tgt')) { const r = t.getBoundingClientRect();
+    if (r.left < dev.left - 3 || r.right > dev.right + 3 || r.top < dev.top - 3 || r.bottom > dev.bottom + 3) bad.push('outline ' + t.dataset.n + ' off the device'); }
+  return bad.length ? name + ': ' + bad.join(', ') : '';
+}).filter(Boolean).join('; ')`;
+const buildAll = "document.querySelector('#view .guide').dispatchEvent(new Event('guide:buildall'))";
+// the captures inside the pictures load
+const svgImgs = `Promise.all([...document.querySelectorAll('#view svg image')].map(i => fetch(i.getAttribute('href')).then(r => r.ok ? '' : i.getAttribute('href')))).then(l => [...new Set(l.filter(Boolean))].join(' '))`;
 const overflow = "document.documentElement.scrollWidth > innerWidth + 1";
 // (lazy images load only near the viewport: made eager first; a 5 s cap so a stuck one fails instead of hanging)
 const imgsOk = `Promise.all([...document.querySelectorAll('#view img')].map(i => { i.loading = 'eager'; return i.complete && i.naturalWidth ? i : new Promise(r => { i.addEventListener('load', () => r(i)); i.addEventListener('error', () => r(i)); setTimeout(() => r(i), 5000); }); })).then(l => l.filter(i => !i.naturalWidth).map(i => i.getAttribute('src')))`;
@@ -89,15 +119,43 @@ try {
   await p.shot("desk-projects");
   await p.ev("document.querySelector('[data-m=guide]').click()");
   check(await p.until("document.querySelector('#view .guide') !== null", 5000), "GUIDE opens");
-  for (const sec of ["start", "controls", "screen", "engines", "fx", "projects", "combos"]) {
-    await p.ev(`location.hash = 'guide/${sec}'`); await sleep(400);
-    const bad = await p.ev(imgsOk);
-    check(bad.length === 0, `guide ${sec}: images load${bad.length ? " (" + bad.join(", ") + ")" : ""}`);
-  }
-  await p.ev("location.hash = 'guide/start'"); await sleep(400);
-  await p.shot("desk-guide");
-  await p.ev("location.hash = 'guide/controls'"); await sleep(400);
-  await p.shot("desk-guide-controls");
+  // one long page: every section and its images there at once
+  const secs = await p.ev("[...document.querySelectorAll('#view .g-sec')].map(s => s.dataset.sec)");
+  check(["start", "controls", "screen", "engines", "fx", "projects", "combos"].every((x) => secs.includes(x)), `guide: one page holds every section (${secs.join(" ")})`);
+  check(await p.ev("!document.querySelector('#view .g-secsel') && !document.querySelector('#view details')"), "guide: no section dropdown, no folds");
+  check(await p.ev("!document.querySelector('#view .guide select')"), "guide: no dropdowns left");
+  check(await p.ev("document.querySelectorAll('#view .g-layer').length") === 15, "guide: every Controls layer on the page");
+  await p.ev(buildAll); await sleep(800);
+  const bad = await p.ev(imgsOk);
+  check(bad.length === 0, `guide: every image loads${bad.length ? " (" + bad.join(", ") + ")" : ""}`);
+  const badSvg = await p.ev(svgImgs);
+  check(!badSvg, `guide: every capture in a device picture loads${badSvg ? " (" + badSvg + ")" : ""}`);
+  const pc = await p.ev(pinsCheck);
+  check(pc === "", `guide: each list's numbers are the discs on its picture${pc ? " (" + pc + ")" : ""}`);
+  const dc = await p.ev(discCheck(20));
+  check(dc === "", `guide: discs off the device and apart, outlines on it${dc ? " (" + dc.slice(0, 600) + ")" : ""}`);
+  await p.shot("desk-guide-top", false);
+  // the contents: a link jumps, the section is highlighted
+  await p.ev("document.querySelector('#view .g-toc a[data-sec=engines]').click()"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-sec[data-sec=engines]').getBoundingClientRect().top) < 120"), "TOC: ENGINES jumps to its section");
+  check(await p.ev("document.querySelector('#view .g-toc a[data-sec=engines]').classList.contains('g-now') && location.hash === '#guide/engines'"), "TOC: ENGINES highlighted, in the address");
+  check(await p.ev("document.querySelector('#view .g-toc').getBoundingClientRect().top >= 0 && document.querySelector('#view .g-toc').getBoundingClientRect().top < 40"), "TOC: stays in view (sticky)");
+  await p.shot("desk-guide-engines", false);
+  await p.ev("location.hash = 'guide/start/3'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-step[data-step=\"3\"]').getBoundingClientRect().top) < 120"), "deep link #guide/start/3 scrolls to step 3");
+  check(await p.ev("document.querySelector('#view .g-ts[data-sec=start][data-item=\"3\"]').classList.contains('g-now')"), "TOC: step 3 highlighted");
+  await p.shot("desk-guide-step3", false);
+  for (const k of [1, 5]) { await p.ev(`location.hash = 'guide/start/${k}'`); await sleep(1500); await p.shot(`desk-guide-step${k}`, false); }
+  await p.ev("location.hash = 'guide/controls/home'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=controls][data-item=home]').getBoundingClientRect().top) < 120"), "deep link #guide/controls/home scrolls to the HOME layer");
+  check(await p.ev("[...document.querySelectorAll('#view .g-toc a.g-now')].some(a => a.dataset.item === 'home') && !document.querySelector('#view .g-tocsub[id$=sub-controls]').hidden"), "TOC: the Controls parts unfold, HOME highlighted");
+  await p.shot("desk-guide-controls", false);
+  await p.ev("location.hash = 'guide/engines/piano'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=engines][data-item=piano]').getBoundingClientRect().top) < 120"), "deep link #guide/engines/piano");
+  await p.ev("location.hash = 'guide/fx/SAT'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-item=ins-sat]').getBoundingClientRect().top) < 140"), "deep link #guide/fx/SAT finds the insert");
+  await p.ev("location.hash = 'guide/screen'"); await sleep(1500);
+  await p.shot("desk-guide-screen", false);
   // keyboard: the pads are buttons in the tab order
   check(await p.ev("[...document.querySelectorAll('[data-m]')].every(b => b.tagName === 'BUTTON' && b.tabIndex === 0)"), "pads are keyboard reachable");
   await p.ev("document.querySelector('#mot').click()");
@@ -114,12 +172,23 @@ try {
   await q.ev("location.hash = 'projects'"); await sleep(1200);
   check(!(await q.ev(overflow)), "phone PROJECTS: no sideways overflow");
   await q.shot("phone-projects");
-  for (const sec of ["start", "controls", "engines", "fx"]) {
-    await q.ev(`location.hash = 'guide/${sec}'`); await sleep(600);
-    check(!(await q.ev(overflow)), `phone guide ${sec}: no sideways overflow`);
-  }
-  await q.ev("location.hash = 'guide/start'"); await sleep(400);
-  await q.shot("phone-guide");
+  await q.ev("location.hash = 'guide'"); await sleep(1200);
+  check(!(await q.ev(overflow)), "phone guide: no sideways overflow");
+  await q.ev(buildAll); await sleep(800);
+  const qdc = await q.ev(discCheck(26));
+  check(qdc === "", `phone guide: discs 26 px+, off the device and apart${qdc ? " (" + qdc.slice(0, 600) + ")" : ""}`);
+  await q.shot("phone-guide-top", false);
+  await q.ev("location.hash = 'guide/start/1'"); await sleep(1500);
+  check(await q.ev("(r => r.top >= 0 && r.top < 10)(document.querySelector('#view .g-toc').getBoundingClientRect())"), "phone: the CONTENTS bar sticks to the top");
+  await q.shot("phone-guide-step1", false);
+  await q.ev("window.scrollBy(0, 900)"); await sleep(600);
+  await q.shot("phone-guide-step1b", false);
+  await q.ev("document.querySelector('#view .g-tocbtn').click()"); await sleep(300);
+  check(await q.ev("getComputedStyle(document.querySelector('#view .g-toclist')).display !== 'none' && document.querySelector('#view .g-tocbtn').getAttribute('aria-expanded') === 'true'"), "phone: CONTENTS opens the list");
+  await q.shot("phone-guide-contents", false);
+  await q.ev("document.querySelector('#view .g-toclist a[data-sec=fx]').click()"); await sleep(1500);
+  check(await q.ev("getComputedStyle(document.querySelector('#view .g-toclist')).display === 'none' && Math.abs(document.querySelector('#view .g-sec[data-sec=fx]').getBoundingClientRect().top) < 140"), "phone: a CONTENTS link jumps and closes the list");
+  check(!(await q.ev(overflow)), "phone guide FX: no sideways overflow");
   check(q.errors.length === 0, `phone: no page errors${q.errors.length ? ": " + q.errors.join(" | ") : ""}`);
   await q.close();
 

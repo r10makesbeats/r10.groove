@@ -5,8 +5,8 @@
 #
 #   tools/make_pages.sh OUT_DIR [--fwsc-dir DIR] [--releases FILE.json] [--no-wasm]
 #
-# OUT_DIR gets: the deck (web/site/ but projects/ and tests/), lib/ (fm1-base's fm1ports.js, fm1pkg.js, fm1ota.js,
-# MPL-2.0, copied unmodified), img/ (docs/img/: the guide's screenshots), firmware/ (the .fwsc files and
+# OUT_DIR gets: the deck (web/site/ but projects/ and tests/), lib/ (fm1-base's fm1ports.js, fm1pkg.js, fm1ota.js, fm1panel.js
+# and the panel's Barlow face, MPL-2.0 / OFL, copied unmodified), img/fw/ (the guide's screen captures from tests/golden/), firmware/ (the .fwsc files and
 # releases.json, newest first) and projects/ (web/site/projects/ plus, unless --no-wasm, tools/build_wasm.sh's
 # render.js + render.wasm beside projects.js).
 #
@@ -73,10 +73,18 @@ FWSC="$(cd "$FWSC" && pwd)"
 copy_tree "$SITE" "$OUT" ! -path './projects/*' ! -path './tests/*' ! -name 'package.json'
 
 # fm1-base's browser modules, as they are (their MPL-2.0 headers kept)
-for f in fm1ports.js fm1pkg.js fm1ota.js; do cp "$ROOT/fm1-base/web/$f" "$OUT/lib/$f"; done
+for f in fm1ports.js fm1pkg.js fm1ota.js fm1panel.js; do cp "$ROOT/fm1-base/web/$f" "$OUT/lib/$f"; done
+# the panel drawing's label face (Barlow Semi Condensed, SIL OFL 1.1, with its licence and where it came from)
+mkdir -p "$OUT/lib/fonts"
+for f in BarlowSemiCondensed-600.woff2 OFL.txt FROM.txt; do cp "$ROOT/fm1-base/web/fonts/$f" "$OUT/lib/fonts/$f"; done
 
-# the guide's screenshots
-cp "$ROOT"/docs/img/*.png "$OUT/img/"
+# the guide's screen captures: each "fw/NAME" the guide names is the host's 0.2.24 screen tests/golden/NAME.png
+# (the shots tools/test.sh checks; committed, so CI has them too)
+mkdir -p "$OUT/img/fw"
+for n in $(grep -oE '"fw/[a-z0-9_]+"' "$SITE/guide/guide.js" | tr -d '"' | sed 's#^fw/##' | sort -u); do
+  [[ -f "$ROOT/tests/golden/$n.png" ]] || { echo "make_pages.sh: the guide names fw/$n, but tests/golden/$n.png is missing" >&2; exit 1; }
+  cp "$ROOT/tests/golden/$n.png" "$OUT/img/fw/$n.png"
+done
 
 # the firmware and its list
 python3 - "$ROOT" "$FWSC" "$OUT/firmware" "$RELEASES" <<'PY'
