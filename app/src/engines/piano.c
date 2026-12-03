@@ -66,7 +66,7 @@ const param_def_t PIANO_PARAMS[PIANO_NPARAMS] = {
     {"FELT", 0, 100, 70, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},       /* bare hammers .. the practice felt */
     {"TONE", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* close and dark .. open */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.4 .. x2.5 every ring */
-    {"RELEAS", 0, 127, 39, PF_MS, PC_EXP, 0, 0, 0, 60.0f, 1200.0f},   /* the damper at note-off (T60, mid) */
+    {"RELEAS", 0, 127, 39, PF_MS, PC_EXP, 0, 0, 0, 25.0f, 8651.5f},  /* the damper at note-off (T60, mid) */
     {"AGE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* the unisons and the keys drifting out */
     {"HAMMER", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* the knock and felt noise of the strike */
     {"PEDAL", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* the damper and key noise of the note-off */
@@ -105,6 +105,19 @@ static float fpar(const engine_note_t *n, uint32_t id)
 static __attribute__((noinline)) float ipar(const engine_note_t *n, uint32_t id)
 {
     return params_phys(&PIANO_PARAMS[id], params_clamp(&PIANO_PARAMS[id], n->get(n->ctx, PID_ENGINE + id)));
+}
+
+/* a widened knob (0.2.23): x as it always was at its default d, then on to bot at x = 0 and top at x = 1 (quadratics
+ * that keep the default's slope): the default sounds as before, the range reaches much further both ways (bot = 0,
+ * top = 1: that side as it was) */
+static __attribute__((noinline)) float kw2(float x, float d, float bot, float top)
+{
+    float u = x - d;
+    if (u > 0.0f)
+        return d + u * (1.0f + ((top - d) / (1.0f - d) - 1.0f) / (1.0f - d) * u);
+    if (u < 0.0f && d > 0.0f)
+        return d + u * (1.0f - ((d - bot) / d - 1.0f) / d * u);
+    return x;
 }
 
 static piano_slot_t *slot_of(const pn_t *v)
@@ -294,10 +307,12 @@ static void pn_on(void *vv, const engine_note_t *n)
     v->rsh = (uint8_t)n->rsh;
     v->key = pn_key(n);
     v->j0 = v->key < 28.5f ? 1u : 0u;
-    age = ipar(n, PNO_AGE);
+    /* AGE (0.2.23: on past its old top to a honky-tonk upright: the twins to 0 dB and 40 cents apart, the keys to
+     * +-10 cents off) */
+    age = kw2(ipar(n, PNO_AGE), 0.25f, 0.0f, 1.6f);
     h = (uint32_t)v->key * 2654435761u;   /* the key's own offset: the same key always off the same way */
     v->cents = age * 6.0f * ((float)(h >> 16 & 0xFFFFu) * (1.0f / 32768.0f) - 1.0f);
-    v->dcent = 0.2f * pn_exp2(5.907f * age);    /* 0.2 .. 12 cents */
+    v->dcent = 0.2f * pn_exp2(5.907f * fm_minf(age, 1.3f));    /* 0.2 .. 41 cents */
     v->B = pn_table(PN_LB, v->key);
     v->f0 = pn_hz(v, n);
     v->relt = ipar(n, PNO_RELEASE);
@@ -311,8 +326,10 @@ static void pn_on(void *vv, const engine_note_t *n)
     lfc = 10.0499f - 1.6f * felt + (v->key < 72.0f ? 0.38f / 12.0f : 0.18f / 12.0f) * (v->key - 72.0f)
           + 1.5f * (vt - 0.8f);
     ifc = pn_exp2(-lfc) / (FM_TWO_PI * n->dt);    /* (1 / corner, in radians a sample) */
-    tilt = 1.9932f * (ipar(n, PNO_TONE) - 0.5f);  /* -6 .. +6 dB an octave */
-    t1 = pn_table(PN_LT, v->key) * 0.4f * pn_exp2(2.6439f * ipar(n, PNO_DECAY)) * (1.0f - 0.4f * felt);
+    tilt = 1.9932f * (kw2(ipar(n, PNO_TONE), 0.5f, -0.4f, 1.4f) - 0.5f);   /* -11 .. +11 dB an octave (0.2.23) */
+    /* DECAY: x0.16 .. x6.3 every ring (0.2.23; x0.4 .. x2.5 before, the middle as it was) */
+    t1 = pn_table(PN_LT, v->key) * 0.4f * pn_exp2(2.6439f * kw2(ipar(n, PNO_DECAY), 0.5f, -0.5f, 1.5f))
+         * (1.0f - 0.4f * felt);
     np = piano_partials(v->key, &ntw);
     pn_angles(v, v->f0, n->dt, hc, hs, hw);
     top = PN_TOP * FM_TWO_PI;
@@ -332,7 +349,7 @@ static void pn_on(void *vv, const engine_note_t *n)
         big = fm_maxf(big, fm_fabsf(a));
     }
     /* the twins: -24 dB under their string on a young instrument, -6 dB on an old one */
-    tw = pn_exp2((-24.0f + 18.0f * age) * 0.166096f);
+    tw = pn_exp2((-24.0f + 18.0f * fm_minf(age, 1.333f)) * 0.166096f);
     for (j = 0; j < np; j++) {
         float a = fm_fabsf(amp[j]) < 0.002f * big ? 0.0f : amp[j];   /* (55 dB under the strongest: not a mode) */
         amp[j] = a;
@@ -354,7 +371,7 @@ static void pn_on(void *vv, const engine_note_t *n)
      * noise at four times its deviation, 0.14 of its gain) */
     lvl = fm_minf(PN_RMS * pn_rsqrt(sq) * (n->accent ? 1.1f : 1.0f),
                   fm_minf(PN_PEAK, PN_FULL - (PN_TH_LV[0] + PN_TH_LV[1]) * ham * tv - 0.56f * nz) / sum);
-    t1 = PN_LN1000 / (fm_maxf(t1, 0.2f) * n->sr);   /* (the first partial's exponent a sample) */
+    t1 = PN_LN1000 / (fm_maxf(t1, 0.04f) * n->sr);   /* (the first partial's exponent a sample) */
     for (j = 0; j < np; j++) {
         float x = t1 * (1.0f + 0.12f * (float)(PN_K[j + v->j0] - 1u)), r;   /* an upper partial dies sooner */
         if (amp[j] == 0.0f)

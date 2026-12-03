@@ -38,13 +38,13 @@ const param_def_t KFM_TABLES[DRUM_MODAL0 - DRUM_FM0][KIT_PARAMS] = {
     {
         HZ("TUNE", 46, 60.0f, 500.0f), MS("DECAY", 70, 30.0f, 4000.0f), ST("PITCH", 0, 36, 12),
         MS("PTIME", 80, 5.0f, 800.0f), PCT("FM", 30), ST("RATIO", -24, 36, 7), PCT("CLICK", 30),
-        HZ("FILTER", 93, 200.0f, 16000.0f),
+        HZW("FILTER", 93, 200.0f, 16000.0f),
     },
     /* SPARK: a tone with a pitch envelope over noise through a resonant band-pass: TUNE, DECAY, PITCH, PTIME, NOISE
      * the mix, FILTER the band, RES its resonance, CLICK */
     {
-        HZ("TUNE", 45, 100.0f, 600.0f), MS("DECAY", 65, 30.0f, 2000.0f), ST("PITCH", 0, 36, 10),
-        MS("PTIME", 69, 2.0f, 300.0f), PCT("NOISE", 60), HZ("FILTER", 71, 500.0f, 16000.0f), PCT("RES", 20),
+        HZ("TUNE", 45, 100.0f, 600.0f), MS("DECAY", 65, 30.0f, 2000.0f), STW("PITCH", 0, 36, 10),
+        MSW("PTIME", 69, 2.0f, 300.0f), PCT("NOISE", 60), HZ("FILTER", 71, 500.0f, 16000.0f), PCT("RES", 20),
         PCT("CLICK", 35),
     },
     /* CHIP: a closed hat: one carrier frequency-modulated by a sine (FM, RATIO) and by noise (NOISE), through a
@@ -100,27 +100,27 @@ static void kf_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     s->svd = 1.0f / (0.004f * sr);    /* the snap: 4 ms */
     s->cn = 1.0f;
     if (m == DRUM_ZAP || m == DRUM_BEND) {
-        float fm = kit_kp(n, m, 4);
+        float fm = kit_kw(n, m, 4, 0.0f, 0.39f);
         s->pamt = kit_exp2(kit_kp(n, m, 2) * (1.0f / 12.0f)) - 1.0f;
         s->pd = 1.0f / (kit_kp(n, m, 3) * 0.001f * sr);
-        s->f1 = 2.0f * fm * fm;
+        s->f1 = fm_minf(2.0f * fm * fm, 3.9f);   /* (kf_pm's 4 cycles) */
         s->mi = fm_minf(s->ci * kit_exp2(kit_kp(n, m, 5) * (1.0f / 12.0f)), 0.45f);
-        click = kit_kp(n, m, 6) * hv;
+        click = kit_kw(n, m, 6, 0.0f, 2.0f) * hv;
         if (m == DRUM_ZAP) {
             float d = kit_kp(n, m, 7) * 0.95f;
             s->drk = 2.0f * d / (1.0f - d);
         } else {
-            kf_svf(&s->sc, kit_kp(n, m, 7), 1.4f, sr, dt);
+            kf_svf(&s->sc, kit_kw(n, m, 7, 0.4f, 0.0f), 1.4f, sr, dt);
             peak = 1.15f;
         }
     } else if (m == DRUM_SPARK) {
         float res = kit_kp(n, m, 6), k = 2.0f - 1.9f * res;
-        s->pamt = kit_exp2(kit_kp(n, m, 2) * (1.0f / 12.0f)) - 1.0f;
-        s->pd = 1.0f / (kit_kp(n, m, 3) * 0.001f * sr);
+        s->pamt = kit_exp2(kit_kw(n, m, 2, 0.0f, 0.6f) * (1.0f / 12.0f)) - 1.0f;
+        s->pd = 1.0f / (kit_kw(n, m, 3, 0.5f, 0.5f) * 0.001f * sr);
         s->nm = kit_kp(n, m, 4);
         kf_svf(&s->sc, kit_kp(n, m, 5), k, sr, dt);
         s->nd = fm_minf(1.4f * kit_rsqrt(k), 3.0f);   /* (here: the band's make-up gain, its narrowness) */
-        click = kit_kp(n, m, 7) * hv;
+        click = kit_kw(n, m, 7, 0.0f, 2.0f) * hv;
         peak = 1.3f;
     } else {                          /* CHIP, GLASS, SHEEN */
         float res;
@@ -135,12 +135,15 @@ static void kf_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
             click = 0.25f * hv;
             kf_svf(&s->sc, kit_kp(n, m, 6), 1.4f, sr, dt);
         } else {
+            float rs = kit_kw(n, m, 6, 0.0f, 0.35f);
             s->nd = 0.8f * kit_kp(n, m, 4);
-            res = kit_kp(n, m, 6) + 0.2f;   /* (the noise's FM pushes the high-pass harder: more headroom) */
-            click = kit_kp(n, m, 7) * hv;
-            kf_svf(&s->sc, kit_kp(n, m, 5), 2.0f - 1.4f * kit_kp(n, m, 6), sr, dt);
+            s->f1 = fm_minf(1.5f * kit_kw(n, m, 2, 0.0f, 1.2f), 3.9f - s->nd);   /* (kf_pm's 4 cycles) */
+            res = rs + 0.2f;          /* (the noise's FM pushes the high-pass harder: more headroom) */
+            click = kit_kw(n, m, 7, 0.0f, 2.0f) * hv;
+            kf_svf(&s->sc, kit_kp(n, m, 5), 2.0f - 1.4f * rs, sr, dt);
         }
-        peak = 1.15f + 1.5f * res;    /* the high-pass's peak at the corner */
+        /* the high-pass's peak at the corner (RES past its old top rings much harder: more headroom still) */
+        peak = 1.15f + 1.5f * res + (m == DRUM_SHEEN ? 0.0f : 6.0f * fm_maxf(res - 1.2f, 0.0f));
     }
     s->sa = click;
     s->cl = 0.6f * click;

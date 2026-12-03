@@ -67,8 +67,9 @@ static float fpar(const engine_note_t *n, uint32_t id)
 
 static void targets(texture_t *v, const engine_note_t *n)
 {
-    v->tden = fm_clampf(fpar(n, TX_DENSITY), 0.0f, 1.0f);
-    v->ttone = fm_clampf(fpar(n, TX_TONE), 0.0f, 1.0f);
+    /* DENSTY and TONE widened (osc.h): the defaults as ever; DENSTY x2.6 the events at 100 %, TONE +-4 octaves */
+    v->tden = osc_wide_u(fm_clampf(fpar(n, TX_DENSITY), 0.0f, 1.0f), 0.4f, 0.0f, 1.5f);
+    v->ttone = osc_wide_u(fm_clampf(fpar(n, TX_TONE), 0.0f, 1.0f), 0.5f, 1.0f, 1.0f);
     v->tlvl = fm_clampf(fpar(n, TX_LEVEL), 0.0f, 1.0f);
     v->tmot = fm_clampf(fpar(n, TX_MOTION), 0.0f, 1.0f);
     v->tmix = fm_clampf(fpar(n, TX_MIX), 0.0f, 1.0f);
@@ -133,7 +134,7 @@ static int tx_render(void *vv, float *out, uint32_t n)
     texture_t *v = (texture_t *)vv;
     const tx_model_t *M;
     float sr, dt, fn, ct, cl, cr, hg, rg, eg, p, tf, lvl0, dl, hum, whis, km, rr, rp, re, im, kr, ki;
-    float lpt, lpl, rum, hc, hs, wc, ws, hr, hi, wr, wi, ng, flo, fspan, emix;
+    float lpt, lpl, rum, hc, hs, wc, ws, hr, hi, wr, wi, ng, flo, fspan, emix, me;
     uint32_t i, rng, popn, pc = 0;
     if (!v->live || !n)
         return v->live;
@@ -147,8 +148,11 @@ static int tx_render(void *vv, float *out, uint32_t n)
     v->lvl += 0.2f * (v->tlvl - v->lvl);
     v->mot += 0.2f * (v->tmot - v->mot);
     v->mix += 0.2f * (v->tmix - v->mix);
-    /* MOTION: two slow walks (the second, the colour, twice as quick: TAPE's wow) */
-    km = 1.0f - fm_expf(-FM_TWO_PI * M->mhz * (float)n * dt);
+    /* MOTION: two slow walks (the second, the colour, twice as quick: TAPE's wow). Past its default (30 %) they
+     * also run faster and the colour swings further: x8 and +-3 octaves at 100 % (a drift heard within a note) */
+    me = fm_maxf(v->mot - 0.3f, 0.0f) * (1.0f / 0.7f);
+    me *= me;
+    km = 1.0f - fm_expf(-FM_TWO_PI * M->mhz * (me > 0.0f ? fm_exp2f(3.0f * me) : 1.0f) * (float)n * dt);
     rng = v->rng;
     walk(&v->m1, &v->m1t, km, &rng);
     walk(&v->m2, &v->m2t, fm_minf(2.0f * km, 0.5f), &rng);
@@ -159,7 +163,7 @@ static int tx_render(void *vv, float *out, uint32_t n)
     }
     cl = M->cluster ? 0.15f + 3.0f * v->cl : 1.0f;
     /* the colour: TONE (+-2 octaves), the note, MOTION's colour walk (+-1 octave) */
-    tf = fm_exp2f((v->tone - 0.5f) * 4.0f + v->mot * v->m2) * v->pf;
+    tf = fm_exp2f((v->tone - 0.5f) * 4.0f + v->mot * (1.0f + 2.0f * me) * v->m2) * v->pf;
     ct = dsp_lp1(M->hz * tf, sr);
     cr = dsp_lp1(fm_minf(M->low * fm_sqrtf(tf), 0.2f * sr), sr);
     /* each noise's level, normalised by its band (white noise's rms through a one-pole goes as sqrt(c / 2)) */
@@ -172,6 +176,12 @@ static int tx_render(void *vv, float *out, uint32_t n)
     whis = M->whis * fm_minf(2.0f * emix, 1.0f);
     p = (M->r0 + (M->r1 - M->r0) * v->den * v->den) * cl * fm_maxf(1.0f + 0.6f * v->mot * v->m1, 0.1f) * dt;
     p = fm_minf(p, 0.25f);
+    if (v->den > 1.0f && M->r1 > 0.0f) {   /* past the old top (DENSTY widened): busier, each event softer: at the
+                                            * same energy, a clustered bed's at the same level (its bursts pile up in
+                                            * the one resonator) */
+        float q = M->r1 / (M->r0 + (M->r1 - M->r0) * v->den * v->den);
+        eg *= M->cluster ? q : fm_sqrtf(q);
+    }
     rr = fm_expf(-1.0f / (M->ems * 0.001f * sr));
     rp = M->pop_n ? fm_expf(-1.0f / (M->pop_ms * 0.001f * sr)) : rr;
     flo = M->flo * fm_sqrtf(tf);

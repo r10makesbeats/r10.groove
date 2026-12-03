@@ -55,10 +55,10 @@ const param_def_t STRINGS_PARAMS[STR_NPARAMS] = {
     {"ONSET", 0, 127, 60, PF_MS, PC_EXP, 73, 0, 0, 8.0f, 900.0f},      /* bow: bite .. swell; pluck: nail .. finger */
     {"BRIGHT", 0, 100, 35, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},      /* bow pressure; the loop's brightness */
     {"POS", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},          /* near the bridge .. toward the board */
-    {"VIB", 0, 100, 35, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},          /* vibrato depth: 0..+-30 cents */
-    {"V RATE", 0, 100, 45, PF_HZ, PC_LIN, 0, 0, 0, 4.0f, 7.0f},
+    {"VIB", 0, 100, 35, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},          /* vibrato depth: 0..+-100 cents */
+    {"V RATE", 0, 100, 45, PF_HZ, PC_LIN, 0, 0, 0, 0.85f, 10.85f},    /* (5.35 Hz at the default, to the bit) */
     {"V DLY", 0, 127, 64, PF_MS, PC_SQR, 0, 0, 0, 0.0f, 1500.0f},      /* straight tone first, then the vibrato */
-    {"ENSEM", 0, 100, 65, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* solo .. a section of three, +-9 cents */
+    {"ENSEM", 0, 100, 65, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* solo .. a section of three, +-27 cents */
     {"NOISE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* bow hair; the finger on the string */
     {"DECAY", 0, 127, 80, PF_MS, PC_EXP, 0, 0, 0, 150.0f, 12000.0f},   /* plucked T60; bowed: the ring after the lift */
     /* a chord's notes one after another, as a hand crosses the strings: the time from the first string to the
@@ -272,15 +272,30 @@ static void body_tune(strings_slot_t *S)
     S->bsize = S->size;
 }
 
-/* the live values the hook (and the note-on) reads: targets the render eases to */
+/* a widened knob (0.2.23): x as it always was at its default d, then on to bot at x = 0 and top at x = 1 (quadratics
+ * that keep the default's slope): the default sounds as before, the range reaches much further (bot 0: that side as
+ * it was) */
+static float kw2(float x, float d, float bot, float top)
+{
+    float u = x - d;
+    if (u > 0.0f)
+        return d + u * (1.0f + ((top - d) / (1.0f - d) - 1.0f) / (1.0f - d) * u);
+    if (u < 0.0f && bot != 0.0f)
+        return d + u * (1.0f - ((d - bot) / d - 1.0f) / d * u);
+    return x;
+}
+
+/* the live values the hook (and the note-on) reads: targets the render eases to. Widened (0.2.23): BRIGHT down to a
+ * feather-light, almost flautando bow and up to a heavy one; VIB to +-100 cents; ENSEM to +-27 cents; NOISE to an
+ * airy bow */
 static void targets(strings_slot_t *S, const engine_note_t *n)
 {
-    S->tbr = spf(n, STR_BRIGHT);
+    S->tbr = kw2(spf(n, STR_BRIGHT), 0.35f, -0.45f, 1.3f);
     S->tpos = spf(n, STR_POS);
-    S->tvib = spf(n, STR_VIB);
+    S->tvib = kw2(spf(n, STR_VIB), 0.35f, 0.0f, 3.33f);
     S->tvr = spf(n, STR_VRATE);
-    S->tens = spf(n, STR_ENSEM);
-    S->tnz = spf(n, STR_NOISE);
+    S->tens = kw2(spf(n, STR_ENSEM), 0.65f, 0.0f, 3.0f);
+    S->tnz = kw2(spf(n, STR_NOISE), 0.25f, 0.0f, 8.0f);
     S->tsize = spf(n, STR_SIZE);
 }
 
@@ -305,7 +320,8 @@ static float bow_cutoff(const strings_slot_t *S)
 static float pluck_c(const strings_slot_t *S)
 {
     const pl_model_t *M = PLM(S);
-    float h = M->h0 * fm_powf(M->hx, S->br) * (0.7f + 0.6f * S->vel), fc = S->f0 * fm_maxf(h, 2.5f), c;
+    /* (a widened BRIGHT reaches a duller pluck; its top stays where it was: an open loop only peaks higher) */
+    float h = M->h0 * fm_powf(M->hx, fm_minf(S->br, 1.0f)) * (0.7f + 0.6f * S->vel), fc = S->f0 * fm_maxf(h, 2.5f), c;
     /* past 0.3 SR the one-pole runs out of top: open it on toward no filter at all, so a high string (whose loop
      * the filter would otherwise empty in a few hundred periods) still rings */
     c = dsp_lp1(fm_minf(fc, 0.3f * S->sr), S->sr);
@@ -489,9 +505,9 @@ static void str_start(void *vv, const engine_note_t *n)
         S->ec = dsp_lp1(M->ec_hz * fm_powf(M->ec_span, onset) * (0.6f + 0.8f * vel), S->sr);
         S->es = S->es2 = S->dc = S->op = 0.0f;
         S->amp = g * S->beta / (S->beta + 0.1f) * 1.53f;   /* a pluck near the bridge is steep: even it out */
-        S->nlev = S->nz * 0.08f * g * M->nzl;
+        S->nlev = fm_minf(S->nz, 1.5f) * 0.08f * g * M->nzl;   /* (a widened NOISE: a firmer finger, never a scrape) */
         /* the bridge's slope shelf lifts a high note's fundamental too (|1 + j f0 / 1 kHz|): take it back */
-        S->og = M->level * (S->ens > 0.01f ? 1.0f / (1.0f + 0.7f * S->ens) : 1.0f)
+        S->og = M->level * (S->ens > 0.01f ? 1.0f / (1.0f + 0.7f * fm_minf(S->ens, 1.0f)) : 1.0f)
                 * fm_rsqrtf(1.0f + hz * hz * (M->shelf * M->shelf) * (1.0f / (1000.0f * 1000.0f)))
                 * (1.0f / (1.0f + M->btrim * S->br * S->br + M->htrim * (1.0f - onset) * (1.0f - onset)
                            + M->rtrim * fm_clampf((hz - 250.0f) * (1.0f / 750.0f), 0.0f, 1.5f)));
@@ -776,7 +792,7 @@ static __attribute__((noinline)) int bowed_render(strings_slot_t *S, float *out,
     Df = D - (float)Di;
     /* bow hair: a hiss while the bow moves, more while it bites (e1 ahead of e2) */
     nA = S->nz * 0.012f;
-    nB = S->nz * 0.25f;
+    nB = fm_minf(S->nz, 1.5f) * 0.25f;   /* (a widened NOISE: more air on the bow, never a bigger scrape) */
     hiss = S->nz > 1e-4f || S->nbp.s1 != 0.0f || S->nbp.s2 != 0.0f;   /* (NOISE at nothing and its band rung out:
                                                                         * the pass adds nothing) */
     env[0] = S->e1, env[1] = S->e2;
@@ -855,7 +871,7 @@ GRV_INLINE float lag_read(lag_t *r, const int16_t *b, uint32_t w, float d)
 
 static __attribute__((noinline)) int plucked_render(strings_slot_t *S, float *out, uint32_t n)
 {
-    float fn = 1.0f / (float)n, fade, d0[2], dd[2], gl, c, g2 = S->ens, og = S->og, peak = 0.0f;
+    float fn = 1.0f / (float)n, fade, d0[2], dd[2], gl, c, g2 = fm_minf(S->ens, 1.0f), og = S->og, peak = 0.0f;
     float s0 = S->s[0], s1 = S->s[1], es = S->es, es2 = S->es2, ec = S->ec, nl = S->nlev, beta = S->beta;
     float dc = S->dc, op = S->op, amp = S->amp, n0 = S->n0;
     uint32_t i, k, nl2 = S->ens > 0.0f ? 2u : 1u, w = S->w, t = S->t, rng = S->rng;

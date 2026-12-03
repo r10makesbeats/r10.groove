@@ -2,13 +2,15 @@
  * Copyright (C) 2026 r10makesbeats */
 /* The KIT engine: every model sounds at its defaults; every knob at both ends (and random mixes of them) stays
  * finite, denormal-free, audible and under full scale, and the voice ends; the kick's pitch follows TUNE; DECAY
- * lengthens every model's decay. */
+ * lengthens every model's decay; a widened knob (kit_kw) keeps its default's value exactly and reaches past both ends. */
 #include "t.h"
 #include "engines/kit.h"
 #include "groove.h"
 #include "fastmath.h"
 
 void test_kit(void);
+/* (engines/kit_voice.h, the KIT's own: the widened knobs' mapping) */
+float kit_kw(const engine_note_t *n, uint32_t m, uint32_t i, float lo, float hi);
 
 typedef struct { int32_t p[128]; } kctx_t;
 
@@ -119,6 +121,31 @@ void test_kit(void)
         for (i = 0; i < KIT_PARAMS; i++)
             CHECK(KIT_TABLES[m][i].def >= KIT_TABLES[m][i].min && KIT_TABLES[m][i].def <= KIT_TABLES[m][i].max);
     }
+
+    /* the widened knobs (0.2.23): at the default exactly the registered value (a kit at its defaults renders as
+     * before), a step beside it within a tenth of a step of the registered one, the ends past the registered ends */
+    for (m = 0; m < DRUM_COUNT; m++)
+        for (i = 0; i < KIT_PARAMS; i++) {
+            const param_def_t *d = &KIT_TABLES[m][i];
+            engine_note_t n;
+            float step, up;
+            int32_t v = d->def < d->max ? d->def + 1 : d->def - 1;
+            if (d->fmt == PF_INT || d->max <= d->min)
+                continue;
+            kdefaults(&c, m);
+            n.get = kget, n.ctx = &c, n.pitch = 0.0f, n.sr = 44117.647f;
+            CHECK(kit_kw(&n, m, i, 1.0f, 1.0f) == params_phys(d, d->def));
+            step = fm_fabsf(params_phys(d, v) - params_phys(d, d->def));
+            c.p[PID_DRUM + i] = v;
+            CHECK(fm_fabsf(kit_kw(&n, m, i, 1.0f, 1.0f) - params_phys(d, d->def)) <= 2.0f * step + 1e-6f);
+            c.p[PID_DRUM + i] = d->max;
+            up = params_phys(d, d->max) > params_phys(d, d->min) ? 1.0f : -1.0f;
+            if (d->def < d->max)
+                CHECK(up * (kit_kw(&n, m, i, 0.0f, 0.5f) - params_phys(d, d->max)) > 0.0f);
+            c.p[PID_DRUM + i] = d->min;
+            if (d->def > d->min)
+                CHECK(up * (params_phys(d, d->min) - kit_kw(&n, m, i, 0.5f, 0.0f)) > 0.0f);
+        }
 
     /* every model at its defaults, accented and soft (the chain scales the level by velocity: a soft hit here is
      * only a softer attack, and an unaccented one a little quieter) */

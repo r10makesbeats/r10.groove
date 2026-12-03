@@ -91,21 +91,24 @@ static void kb_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     const float sr = v->sr;
     float f = kit_kp(n, m, 0), dec = kit_kp(n, m, 1), lvl, nz, burst = 0.0f, hp, lp, nk;
     if (m == DRUM_SKIN) {             /* two head modes, stretched at the strike; a burst of the upper modes */
-        float mode2 = kit_kp(n, m, 6), str = kit_kp(n, m, 5) * hv;
-        lvl = 0.9f * g / (1.0f + 0.8f * mode2 + 1.0f * str);
-        s->pamt = 1.7f * kit_kp(n, m, 2);
+        float mode2 = kit_kw(n, m, 6, 0.0f, 2.0f), str = kit_kw(n, m, 5, 0.0f, 2.0f) * hv, ham = kit_kw(n, m, 4, 2.0f, 1.5f);
+        /* (HAMMER under 0 lifts the upper mode and the burst: their share of the peak) */
+        lvl = 0.9f * g / (1.0f + 0.8f * mode2 + 1.0f * str + fm_maxf(-ham, 0.0f) * (0.5f * mode2 + 1.0f * str));
+        s->pamt = 1.7f * kit_kw(n, m, 2, 0.0f, 1.5f);
         v->u16 = k_pack(kit_tau(kit_kp(n, m, 3), sr));
         kb_mode(v, s, f, 1.0f, lvl, 0);
-        /* (a softer hammer excites the upper mode less) */
-        kb_mode(v, s, f, 1.595f, 0.8f * mode2 * (1.0f - 0.6f * kit_kp(n, m, 4)) * lvl, 1);
+        /* (a softer hammer excites the upper mode less; under 0 a metal one, more) */
+        kb_mode(v, s, f, 1.595f, 0.8f * mode2 * fm_maxf(1.0f - 0.6f * ham, 0.0f) * lvl, 1);
         s->kA = kit_t60(dec, sr);
-        s->kB = kit_t60(dec * (1.0f - 0.85f * kit_kp(n, m, 7)), sr);
-        nz = 1.2f * str * lvl;        /* (HAMMER: a softer hammer, a lower, longer burst) */
+        /* DAMP under 0: the upper mode outlasts the first */
+        s->kB = kit_t60(fm_minf(dec * (1.0f - 0.85f * kit_kw(n, m, 7, 2.0f, 0.14f)), fm_maxf(dec, 2500.0f)), sr);
+        /* (HAMMER: a softer hammer, a lower, longer burst; at the top a felt thud, under 0 a louder metal tick) */
+        nz = 1.2f * str * lvl * (1.0f + 0.8f * fm_maxf(-ham, 0.0f));
         hp = 400.0f;
-        lp = 7000.0f * kit_pow(0.08f, kit_kp(n, m, 4));
-        nk = kit_tau(1.5f + 2.5f * kit_kp(n, m, 4), sr);
+        lp = 7000.0f * kit_pow(0.08f, ham);
+        nk = kit_tau(1.5f + 2.5f * ham, sr);
     } else if (m == DRUM_SHELL) {     /* head modes, one more by RATIO / POS, the shell's tube modes (SIZE) */
-        float pos = kit_kp(n, m, 3), sh = kit_kp(n, m, 5), hard = kit_kp(n, m, 7) * hv;
+        float pos = kit_kw(n, m, 3, 0.0f, 3.0f), sh = kit_kp(n, m, 5), hard = kit_kw(n, m, 7, 0.0f, 2.0f) * hv;
         float fs = 1.0f / (1.063e-3f + 33.1e-6f * 127.0f * kit_kp(n, m, 4));
         lvl = 0.9f * g / (1.85f + 0.63f * pos + 0.9f * sh + 0.6f * hard);
         s->pamt = 0.05f + 0.05f * hard;
@@ -113,7 +116,8 @@ static void kb_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
         kb_mode(v, s, f, 1.0f, lvl, 0);
         kb_mode(v, s, f, 1.1f, 0.5f * lvl, 0);
         kb_mode(v, s, f, 1.99f, 0.35f * lvl, 0);
-        kb_mode(v, s, f, 1.01f + 1.08f * kit_kp(n, m, 2), (0.2f + 0.43f * pos) * lvl, 0);
+        /* (RATIO past its old ends: from a mode under the first to one past four times it) */
+        kb_mode(v, s, f, 1.01f + 1.08f * kit_kw(n, m, 2, 0.45f, 2.0f), (0.2f + 0.43f * pos) * lvl, 0);
         kb_mode(v, s, fs, 1.0f, 0.6f * sh * lvl, 1);
         kb_mode(v, s, fs, 2.0f, 0.3f * sh * lvl, 1);
         s->kA = kit_t60(dec, sr);
@@ -123,11 +127,12 @@ static void kb_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
         lp = 5000.0f;
         nk = kit_tau(2.0f, sr);
     } else if (m == DRUM_TAUT) {      /* head modes, RING's longer one, the wires; a strike burst */
-        float ring = kit_kp(n, m, 3), w = kit_kp(n, m, 4), hard = kit_kp(n, m, 6) * hv;
+        float ring = kit_kw(n, m, 3, 0.0f, 2.0f), w = kit_kp(n, m, 4), hard = kit_kw(n, m, 6, 0.0f, 2.0f) * hv;
         w *= w;
         lvl = 0.9f * g / (1.0f + 0.6f + 0.45f + 0.25f * (0.5f + hard) + 0.6f * ring + 1.5f * w + 0.5f * hard);
-        s->pamt = 0.12f * kit_kp(n, m, 2);
-        v->u16 = k_pack(kit_tau(15.0f, sr));
+        float tn = kit_kw(n, m, 2, 0.0f, 4.0f);
+        s->pamt = 0.12f * tn;         /* past the old top: a bend of up to 60 %, relaxing slower (to 75 ms) */
+        v->u16 = k_pack(kit_tau(15.0f * (1.0f + (tn - kit_kp(n, m, 2))), sr));
         kb_mode(v, s, f, 1.0f, lvl, 0);
         kb_mode(v, s, f, 1.21f, 0.6f * lvl, 0);
         kb_mode(v, s, f, 1.77f, 0.45f * lvl, 0);
@@ -138,7 +143,7 @@ static void kb_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
         nz = 1.5f * w * lvl;
         burst = 0.5f * hard * lvl;
         hp = 1500.0f;
-        lp = 2000.0f * kit_pow(7.0f, kit_kp(n, m, 7));
+        lp = 2000.0f * kit_pow(7.0f, kit_kw(n, m, 7, 1.0f, 0.5f));
         nk = kit_t60(kit_kp(n, m, 5), sr);
     } else {                          /* EDGE: four rim modes over a head mode, a crack */
         float rim = kit_kp(n, m, 4), head = kit_kp(n, m, 5), sp = kit_kp(n, m, 6), cr = kit_kp(n, m, 2) * hv;
@@ -150,7 +155,7 @@ static void kb_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
         kb_mode(v, s, f, 2.09f + 0.41f * sp, 0.5f * rim * lvl, 1);
         kb_mode(v, s, f, 3.2f + 0.8f * sp, 0.3f * rim * lvl, 1);
         s->kA = kit_t60(dec, sr);
-        s->kB = kit_t60(dec * (1.0f - 0.8f * kit_kp(n, m, 7)), sr);
+        s->kB = kit_t60(fm_minf(dec * (1.0f - 0.8f * kit_kw(n, m, 7, 2.0f, 0.21f)), fm_maxf(dec, 2500.0f)), sr);   /* (under 0: the upper ring on) */
         nz = 1.8f * cr * lvl;
         hp = 0.7f * ct;
         lp = 1.4f * ct;
@@ -230,7 +235,7 @@ static void ks_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     s->ig = 0.5f / s->bp.b0 * kit_rsqrt(1.0f + s->gp * ring);
     s->ae = 1.0f;
     s->ak = kit_tau(kit_kp(n, m, 5) * 0.4f, sr);
-    s->lc = kit_lp1(16000.0f * kit_pow(0.156f, kit_kp(n, m, 4)), sr);
+    s->lc = kit_lp1(16000.0f * kit_pow(0.156f, kit_kw(n, m, 4, 0.0f, 1.0f)), sr);
     s->hl = 0.6f * kit_kp(n, m, 6) * kit_bp_gain(hz, q, sr) / (1.0f + 3.0f * s->ig * s->bp.b0);
     v->env = g * 0.75f * (0.8f + 0.2f * hv) * kit_vary(&v->rng, 0.4f * vy) / (1.0f + kit_kp(n, m, 6));
     v->k = kit_t60(kit_kp(n, m, 1) * kit_vary(&v->rng, 0.3f * vy), sr);
@@ -278,8 +283,8 @@ static void kz_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
 {
     kz_t *s = (kz_t *)v->u.f;
     const float sr = v->sr;
-    float f = kit_kp(n, m, 0), dec = kit_kp(n, m, 1), br = kit_kp(n, m, 2), sp = kit_kp(n, m, 4);
-    float nz = kit_kp(n, m, 5), st = kit_kp(n, m, 7) * hv, gr = kit_kp(n, m, 6), w[KZ_N], sum = 0.0f, lvl;
+    float f = kit_kp(n, m, 0), dec = kit_kp(n, m, 1), br = kit_kw(n, m, 2, 2.0f, 0.15f), sp = kit_kw(n, m, 4, 1.0f, 2.0f);
+    float nz = kit_kp(n, m, 5), st = kit_kw(n, m, 7, 0.0f, 3.0f) * hv, gr = kit_kp(n, m, 6), w[KZ_N], sum = 0.0f, lvl;
     uint32_t j;
     for (j = 0; j < KZ_N; j++) {      /* struck afresh: each partial's level and tuning a little different */
         float rt = (KZ_RA[j] + sp * (KZ_RB[j] - KZ_RA[j])) * kit_vary(&v->rng, 0.02f), hz = f * rt;
@@ -293,7 +298,7 @@ static void kz_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     for (j = 0; j < KZ_N; j++)
         s->a[j] = w[j] * lvl;
     s->kA = kit_t60(dec, sr);
-    s->kB = kit_t60(dec * (0.25f + 0.75f * kit_kp(n, m, 3)), sr);
+    s->kB = kit_t60(dec * (0.25f + 0.75f * kit_kw(n, m, 3, 0.3f, 2.0f)), sr);
     s->hc = kit_lp1(3000.0f, sr);
     s->se = 1.2f * st * lvl;
     s->grab = gr > 0.005f ? (uint32_t)((40.0f + 260.0f * (1.0f - gr)) * 0.001f * sr) : 0u;

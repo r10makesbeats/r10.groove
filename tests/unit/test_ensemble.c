@@ -427,11 +427,11 @@ static void test_post(void)
     c.p[ENS_DEPTH] = 0;
     wobble(&c, &sp0, &xm);
     c.p[ENS_DEPTH] = 100;
-    c.p[ENS_RATE] = 0;
+    c.p[ENS_RATE] = 45;               /* (0.15 Hz, the slowest before 0.2.23: the new bottom barely moves in the capture) */
     wobble(&c, &sp1, &xl);
     c.p[ENS_RATE] = 127;
     wobble(&c, &spm, &xh);
-    printf("  ensemble post: a sine's period spread %.4f frames dry, %.3f / %.3f at DEPTH 100 (RATE min / max); "
+    printf("  ensemble post: a sine's period spread %.4f frames dry, %.3f / %.3f at DEPTH 100 (RATE 0.15 Hz / max); "
            "wobble crossings %u / %u\n", sp0, sp1, spm, xl, xh);
     CHECK(sp0 < 0.01 && sp1 > 0.05 && spm > 0.05);
     CHECK(xh > 2u * xl && xl >= 2u);

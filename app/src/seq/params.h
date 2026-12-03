@@ -57,6 +57,9 @@ enum { PC_LIN, PC_EXP, PC_SQR };                     /* how params_phys maps it:
 #define PF_NOMOD 2u                   /* .. not an LFO destination (NOTE: PITCH is the one to modulate) */
 #define PF_INKEY 4u                   /* .. a note: a knob's detent goes to the next note of the project's scale
                                        * (chromatic with SCALE OFF) */
+#define PF_PLAIN 8u                   /* .. shown as a plain number, not its unit: a % (0..100), or -100..+100 for a
+                                       * range under 0 (0.2.23: a widened drum knob plays past lo..hi at its ends,
+                                       * so its Hz / ms / semitones would not be what plays) */
 
 typedef struct {
     const char *name;                 /* at most 6 characters: the knob strip */

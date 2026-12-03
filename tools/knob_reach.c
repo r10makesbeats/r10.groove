@@ -51,7 +51,12 @@
  *   --set ID=VAL          a base value for every render of the selection (repeatable)
  *   --note N              the melodic note (MIDI number) instead of the engine's own
  *   --wav NAME PARAM      also write NAME_PARAM_{min,25,def,75,max}.wav (repeatable; selects that engine / model)
- *   --tsv FILE            the TSV's path instead */
+ *   --tsv FILE            the TSV's path instead
+ *   --hit FILE            no measuring: write the one selected drum model's hit (its defaults and the --set values)
+ *                         as a 32-bit float WAV (a factory kit's sound before and after a change; build this tool
+ *                         against an older tree's sources for the "before")
+ *   --cmp A.wav B.wav     no measuring: two hits' distance (dB, as above) and their largest sample difference (dBFS;
+ *                         under -90 is a match), from the float or 16-bit WAVs this tool writes */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -621,6 +626,62 @@ static int cmp(const void *a, const void *b)
     return x->reach < y->reach ? -1 : x->reach > y->reach ? 1 : 0;
 }
 
+static void write_f32(const char *path, const float *x, uint32_t n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "knob_reach: cannot write %s\n", path);
+        exit(1);
+    }
+    fwrite("RIFF", 1, 4, f), put32(f, 36u + 4u * n), fwrite("WAVEfmt ", 1, 8, f);
+    put32(f, 16u), put16(f, 3u), put16(f, 1u), put32(f, 44118u), put32(f, 176472u), put16(f, 4u), put16(f, 32u);
+    fwrite("data", 1, 4, f), put32(f, 4u * n);
+    fwrite(x, 4, n, f);
+    fclose(f);
+}
+
+/* this tool's WAVs only (a 44-byte header, mono, float or 16-bit) */
+static uint32_t read_wav(const char *path, float *x, uint32_t cap)
+{
+    unsigned char h[44];
+    uint32_t n = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f || fread(h, 1, 44, f) != 44) {
+        fprintf(stderr, "knob_reach: cannot read %s\n", path);
+        exit(1);
+    }
+    if (h[20] == 3) {
+        n = (uint32_t)fread(x, 4, cap, f);
+    } else {
+        int16_t v;
+        while (n < cap && fread(&v, 2, 1, f) == 1)
+            x[n++] = (float)v / 32767.0f;
+    }
+    fclose(f);
+    return n;
+}
+
+static int compare(const char *a, const char *b)
+{
+    uint32_t na = read_wav(a, buf[0], MAXF), nb = read_wav(b, buf[1], MAXF), n, i;
+    rstat_t ra = {0.0f, 0, 0}, rb = {0.0f, 0, 0};
+    double md = 0.0;
+    for (i = 0; i < MAXF; i++) {
+        if (i >= na)
+            buf[0][i] = 0.0f;
+        if (i >= nb)
+            buf[1][i] = 0.0f;
+    }
+    n = (na > nb ? na : nb) / HOP * HOP;
+    for (i = 0; i < n; i++)
+        md = fabs((double)buf[0][i] - buf[1][i]) > md ? fabs((double)buf[0][i] - buf[1][i]) : md;
+    scan(buf[0], n, &ra), scan(buf[1], n, &rb);
+    analyse(buf[0], n, &ra, &sp[0]);
+    analyse(buf[1], n, &rb, &sp[1]);
+    printf("%.2f\t%.1f\t%.3f\t%.3f\n", dist(&sp[0], &sp[1]), md > 0.0 ? 20.0 * log10(md) : -999.0, ra.peak, rb.peak);
+    return 0;
+}
+
 static void usage(void)
 {
     fprintf(stderr, "usage: knob_reach [--out DIR] [--engine A,B] [--model A,B] [--set ID=VAL] [--note N]\n"
@@ -630,7 +691,7 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-    const char *eng_f = 0, *mod_f = 0, *tsv = 0;
+    const char *eng_f = 0, *mod_f = 0, *tsv = 0, *hit = 0, *cmp_a = 0, *cmp_b = 0;
     char path[1024], filt[256] = "";
     uint32_t e, m, i, nmeas = 0;
     int a;
@@ -652,6 +713,10 @@ int main(int argc, char **argv)
             if (!q)
                 usage();
             set_id[nset] = (uint32_t)atoi(s), set_val[nset++] = atoi(q + 1);
+        } else if (!strcmp(argv[a], "--hit") && a + 1 < argc) {
+            hit = argv[++a];
+        } else if (!strcmp(argv[a], "--cmp") && a + 2 < argc) {
+            cmp_a = argv[++a], cmp_b = argv[++a];
         } else if (!strcmp(argv[a], "--wav") && a + 2 < argc && nwav < MAXWAV) {
             wav_name[nwav] = argv[++a], wav_par[nwav++] = argv[++a];
         } else
@@ -662,7 +727,23 @@ int main(int argc, char **argv)
     hold_len = (uint32_t)(HOLD_S * SR) / GROOVE_BLOCK * GROOVE_BLOCK;
     drum_len = (uint32_t)(DRUM_S * SR) / GROOVE_BLOCK * GROOVE_BLOCK;
     analysis_init();
+    if (cmp_a)
+        return compare(cmp_a, cmp_b);
     fresh();
+    if (hit) {                        /* the one model --model names, at its defaults and the --set values */
+        for (m = 0; m < DRUM_COUNT; m++)
+            if (in_list(mod_f, DRUM_NAMES[m])) {
+                ctx_t c;
+                rstat_t r;
+                base_ctx(1, m, &c);
+                r = render_drum(m, &c, buf[2], 0);
+                write_f32(hit, buf[2], drum_len);
+                printf("%s\t%.3f%s\n", DRUM_NAMES[m], r.peak, r.bad ? "\tNAN" : "");
+                return 0;
+            }
+        fprintf(stderr, "knob_reach: --hit needs --model\n");
+        return 1;
+    }
     for (e = 0; e < ENG_COUNT; e++) {
         ctx_t c;
         int pick = eng_f || mod_f || nwav ? in_list(eng_f, ENAMES[e]) || wav_wanted(ENAMES[e], 0) : 1;

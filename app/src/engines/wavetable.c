@@ -23,7 +23,7 @@ const param_def_t WAVETABLE_PARAMS[WT_NPARAMS] = {
     {"WARP", 0, 100, 0, PF_PCT, PC_LIN, 71, 0, 0, 0.0f, 1.0f},
     {"W MODE", 0, WT_WMODES - 1, WT_BEND, PF_ENUM, PC_LIN, 0, 0, WMODES, 0.0f, 0.0f},
     {"UNISON", 1, 3, 1, PF_INT, PC_LIN, 0, 0, 0, 1.0f, 3.0f},
-    {"DETUNE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* to +-25 cents */
+    {"DETUNE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* +-6 cents at 25 %, +-80 at 100 % */
     {"SUB", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},           /* a sine an octave under */
 };
 
@@ -64,7 +64,7 @@ static void targets(wt_t *v, const engine_note_t *n)
 {
     v->tpos = fm_clampf(fpar(n, WT_POS), 0.0f, 1.0f);
     v->twarp = fm_clampf(fpar(n, WT_WARP), 0.0f, 1.0f);
-    v->tdet = fpar(n, WT_DETUNE);
+    v->tdet = osc_wide(&WAVETABLE_PARAMS[WT_DETUNE], fraw(n, WT_DETUNE), 0.0f, 3.0f);   /* (widened: osc.h) */
     v->tsub = fpar(n, WT_SUB);
 }
 

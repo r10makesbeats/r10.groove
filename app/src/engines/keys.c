@@ -101,9 +101,9 @@ const param_def_t KEYS_PARAMS[KEYS_NPARAMS] = {
     {"HAMMER", 0, 100, 35, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* strike hardness: attack brightness */
     {"BELL", 0, 100, 45, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* tine / bell partials (clav: snap) */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.25 .. x4 the model's own decay */
-    {"RELEAS", 0, 127, 61, PF_MS, PC_EXP, 0, 0, 0, 15.0f, 2000.0f},   /* the damper at note-off (T60) */
+    {"RELEAS", 0, 127, 61, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11410.18f},  /* the damper at note-off (T60, 157 ms) */
     {"TREM", 0, 100, 25, PF_PCT, PC_LIN, 92, 0, 0, 0.0f, 1.0f},       /* tremolo depth */
-    {"T RATE", 0, 127, 88, PF_HZ, PC_EXP, 0, 0, 0, 0.5f, 12.0f},      /* tremolo rate */
+    {"T RATE", 0, 127, 88, PF_HZ, PC_EXP, 0, 0, 0, 0.1f, 24.48793f},  /* tremolo rate (4.5 Hz: to a flutter) */
     {"KEYTRK", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* how far brightness follows the key */
     {"VEL", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* how much velocity changes the timbre */
     {"OCT", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, -2.0f, 2.0f},
@@ -140,9 +140,9 @@ static float ipar(const engine_note_t *n, uint32_t id)
 static const float KEYS_HCAP[KEYS_NH] = {0.9f, 2.0f / 3.0f, 2.0f / 4.0f, 2.0f / 5.0f, 2.0f / 6.0f, 2.0f / 7.0f,
                                          2.0f / 8.0f, 2.0f / 9.0f};   /* min(2 / k, 0.9), k = 2..9 */
 
-static void harm_w(const keys_model_t *M, float g, float tone, float adb, float f0, float top, float iw, float *w)
+static float harm_tilt(const keys_model_t *M, float g, float tl, float adb, float f0, float top, float iw, float *w)
 {
-    float tl = 1.2f * (tone - 0.4f);
+    float sum = 0.0f;
     uint32_t k;
     g = fm_minf(g, 1.0f);
     for (k = 0; k < M->nh; k++) {
@@ -150,6 +150,23 @@ static void harm_w(const keys_model_t *M, float g, float tone, float adb, float 
         float db = M->lo[k] + g * (M->hi[k] - M->lo[k]) + tl * (h - 1.0f) + M->p[k] * adb;
         w[k] = fm_minf(fm_db2lin(fm_maxf(db, -200.0f)), KEYS_HCAP[k])
                * fm_clampf((top - h * f0) * iw, 0.0f, 1.0f);
+        sum += w[k];
+    }
+    return sum;
+}
+
+/* TONE widened (osc.h, 2026-12-02): 40 % flat as ever, the ends -1.4 .. +2.9 dB a harmonic, under the caps. Past the
+ * old top (100 % then: +0.72 dB a harmonic) the weights are held to that tilt's sum: brighter, not louder (the
+ * level's guard, worked out at the old top, stays true) */
+static void harm_w(const keys_model_t *M, float g, float tone, float adb, float f0, float top, float iw, float *w)
+{
+    float tw = osc_wide_u(tone, 0.4f, 3.0f, 3.0f), s = harm_tilt(M, g, 1.2f * (tw - 0.4f), adb, f0, top, iw, w);
+    if (tw > 1.0f) {
+        float w1[KEYS_NH], s1 = harm_tilt(M, g, 1.2f * (1.0f - 0.4f), adb, f0, top, iw, w1);
+        uint32_t k;
+        if (s > s1)
+            for (k = 0; k < M->nh; k++)
+                w[k] *= s1 / s;
     }
 }
 
@@ -159,6 +176,10 @@ static float part_w(const keys_model_t *M, float tone, float g)
 {
     return (0.55f + 0.9f * tone) * (1.0f + M->bark * (fm_minf(g, 1.0f) - 0.3f));
 }
+
+/* BARK widened (osc.h) for the struck models: 30 % as ever, 0 % a little cleaner, full bark reached by about 70 %
+ * (the drive is held at full bark: harm_w). The clav's BARK (its filter's Q) stays as it was */
+static float keys_bark(float b) { return osc_wide_u(b, 0.3f, 1.0f, 1.5f); }
 
 /* the peak of the fundamental with its harmonics at weights w (all sines: they start together, so this is the
  * waveform's own peak, sampled at 96 phases plus a margin for between them) */
@@ -208,7 +229,7 @@ static void keys_on(void *vv, const engine_note_t *n)
     keys_t *v = (keys_t *)vv;
     uint32_t model = (uint32_t)params_clamp(&KEYS_PARAMS[KEYS_MODEL], n->get(n->ctx, PID_ENGINE + KEYS_MODEL)), k;
     const keys_model_t *M = &grv_keys_models[model];
-    float p = keys_note(n), vel, vt, kt, oc, kfac, hard, dmul, bell, tone, bark;
+    float p = keys_note(n), vel, vt, kt, oc, kfac, hard, hw, dmul, bell, tone, bark;
     float sc = (float)(1u << n->rsh);   /* the partials' Nyquist guard at the voice's rate */
     v->model = (uint8_t)model;
     v->gate = 1;
@@ -220,8 +241,9 @@ static void keys_on(void *vv, const engine_note_t *n)
     oc = (p - 60.0f) * (1.0f / 12.0f);
     kfac = fm_clampf(fm_exp2f(-(1.0f - kt) * oc), 0.2f, 5.0f);   /* KEYTRK 0: a fixed corner in Hz (dark highs) */
     hard = ipar(n, KEYS_HAMMER);
+    hw = osc_wide_u(hard, 0.35f, 1.0f, 1.5f);   /* HAMMER widened (osc.h): the corner x1/4 .. x30, the swing */
     dmul = fm_exp2f(4.0f * (ipar(n, KEYS_DECAY) - 0.5f));
-    bell = ipar(n, KEYS_BELL);
+    bell = osc_wide_u(ipar(n, KEYS_BELL), 0.45f, 0.0f, 1.5f);   /* (widened: osc.h; x1.8 at 100 %) */
     tone = fpar(n, KEYS_TONE);
     bark = fpar(n, KEYS_BARK);
     v->relt = ipar(n, KEYS_RELEASE);
@@ -231,7 +253,8 @@ static void keys_on(void *vv, const engine_note_t *n)
     v->lvl = M->level * (n->accent ? 1.1f : 1.0f);
 
     if (model == KEYS_CLAV) {
-        float hc = M->hc * fm_exp2f(3.5f * hard) * fm_exp2f(1.5f * (vt - 0.75f)) * kfac;
+        /* (the clav's HAMMER widened upward only: its soft end already closes the string to its fundamental) */
+        float hc = M->hc * fm_exp2f(3.5f * (hard > 0.35f ? hw : hard)) * fm_exp2f(1.5f * (vt - 0.75f)) * kfac;
         float t60 = fm_clampf(M->t60 * dmul * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f)), 0.1f, 12.0f);
         v->gv = 0.5f + 0.5f * fm_minf(vt, 1.0f);
         v->u.p.ph = 0.5f;             /* mid-cycle: the three saws' sum starts near its middle */
@@ -253,7 +276,7 @@ static void keys_on(void *vv, const engine_note_t *n)
     {
         /* the hammer: a low-pass on the strike levels, its corner in harmonics: harder, faster, and (by KEYTRK)
          * following the key */
-        float hc = M->hc * fm_exp2f(3.0f * (hard - 0.35f)) * fm_exp2f(1.6f * (vt - 0.85f)) * kfac;
+        float hc = M->hc * fm_exp2f(3.0f * (hw - 0.35f)) * fm_exp2f(1.6f * (vt - 0.85f)) * kfac;
         float t0 = fm_clampf(M->t60 * dmul * fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f)), 0.35f, 40.0f);
         float dk = fm_sqrtf(dmul) * fm_minf(fm_exp2f(-(p - 60.0f) * (1.0f / 24.0f)), 1.6f), w[KEYS_NH], sum;
         float kd = fm_clampf(fm_sqrtf(kfac), 0.5f, 1.25f);   /* KEYTRK: the drive follows the key too */
@@ -283,10 +306,10 @@ static void keys_on(void *vv, const engine_note_t *n)
         }
         /* a hard hit swings the tine (the reed) further past the pickup: velocity drives the bark even at BARK 0,
          * and BARK sets how far a full swing goes; a harder hammer swings it further too */
-        vt2 *= vt2 * kd * (0.8f + 0.6f * hard);
+        vt2 *= vt2 * kd * (0.8f + 0.6f * hw);
         v->gf = 0.55f * vt2;
         v->gv = 0.45f * vt2;
-        v->u.s.g = v->u.s.tg = v->gf + v->gv * bark;
+        v->u.s.g = v->u.s.tg = v->gf + v->gv * keys_bark(bark);
         v->u.s.tn = v->u.s.ttn = tone;
         /* the level: the loudest the model can be with the hardest hit and BARK and TONE anywhere (an LFO may take
          * them there), kept under the ceiling; the same at every velocity (the chain's velocity sets the loudness).
@@ -295,7 +318,7 @@ static void keys_on(void *vv, const engine_note_t *n)
         if (grv_keys_peak[model] <= 0.0f) {   /* (the model's own figure: worked out at its first note, 0.2.13;
                                                * every note-on ran its 96 phases x 8 harmonics before: half of a
                                                * warm note-on's 23 per mille) */
-            harm_w(M, 1.0f, 1.0f, 0.0f, 0.0f, 18000.0f, 1.0f / 4000.0f, w);
+            harm_tilt(M, 1.0f, 1.2f * (1.0f - 0.4f), 0.0f, 0.0f, 18000.0f, 1.0f / 4000.0f, w);   /* (TONE's old top) */
             grv_keys_peak[model] = harm_peak(w, M->nh);
         }
         sum = grv_keys_peak[model] + 0.7f * sum * part_w(M, 1.0f, 1.0f);
@@ -393,7 +416,7 @@ void keys_control(void *vv, const engine_note_t *n)
         v->u.p.tq = 1.0f / (0.55f + 2.2f * bark * v->gv);
         v->u.p.ttn = fpar(n, KEYS_TONE);
     } else {
-        v->u.s.tg = v->gf + v->gv * bark;
+        v->u.s.tg = v->gf + v->gv * keys_bark(bark);
         v->u.s.ttn = fpar(n, KEYS_TONE);
     }
 }

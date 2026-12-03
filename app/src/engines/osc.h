@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "fastmath.h"
 #include "../groove.h"
+#include "../seq/params.h"
 
 /* the residual of a unit-height step at phase 0 (a falling saw edge's: subtract it), dt the increment */
 GRV_INLINE float osc_blep(float t, float dt, float inv)
@@ -50,4 +51,20 @@ GRV_INLINE float osc_noise(uint32_t *s)
 {
     *s = *s * 1664525u + 1013904223u;
     return (float)(int32_t)*s * (1.0f / 2147483648.0f);
+}
+
+/* A widened knob (2026-12-02: r10 found many knobs too subtle). The knob's place u (0..1 over its raw range) is moved
+ * away from its default's ud by k e^3 / s^2 (e = u - ud, s the room on that side): at the default exactly u itself (the
+ * default sounds as it did, to the bit), near it nearly so, and each end k times its room further out (klo below the
+ * default, khi above; 0: that side as it was). The physical value then follows the def's curve past lo..hi (PC_EXP
+ * keeps multiplying, PC_LIN keeps adding). The engine's own mapping, not the registry's: the screen shows the raw
+ * knob as before. Flash code: a control hook's or a note-on's, never a render loop's */
+float osc_wide(const param_def_t *d, float v, float klo, float khi);
+
+/* the same stretch on a place u (0..1) with its default at ud: for a 0..1 knob whose physical value is its place (a
+ * PF_PCT over 0..1: ud is the default's value, e.g. 0.4f for 40 %, exact) */
+static inline float osc_wide_u(float u, float ud, float klo, float khi)
+{
+    float e = u - ud, sd = e < 0.0f ? ud : 1.0f - ud, k = e < 0.0f ? klo : khi;
+    return sd > 0.0f ? u + k * e * e * e / (sd * sd) : u;
 }

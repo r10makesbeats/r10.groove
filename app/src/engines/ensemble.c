@@ -31,7 +31,7 @@ const param_def_t ENSEMBLE_PARAMS[ENS_NPARAMS] = {
     {"CELLO", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},     /* the dark one: mostly 8', full */
     {"TONE", 0, 100, 55, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},     /* the tone low-pass: dark .. bright */
     {"DEPTH", 0, 100, 70, PF_PCT, PC_LIN, 93, 0, 0, 0.0f, 1.0f},    /* the ensemble: swing and wet share */
-    {"RATE", 0, 127, 99, PF_HZ, PC_EXP, 0, 0, 0, 0.15f, 0.8f},      /* its slow LFO (the fast one x9) */
+    {"RATE", 0, 127, 99, PF_HZ, PC_EXP, 0, 0, 0, 0.05f, 1.0915f}, /* its slow LFO (the fast one x9; 0.55 Hz) */
     {"BODY", 0, 100, 40, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* the formant-ish body EQ */
     {"OCT", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, -2.0f, 2.0f},
 };
@@ -44,6 +44,14 @@ static float fraw(const engine_note_t *n, uint32_t id)
 }
 static float fpar(const engine_note_t *n, uint32_t id) { return params_physf(&ENSEMBLE_PARAMS[id], fraw(n, id)); }
 
+/* a widened knob (0.2.23): x as it always was up to its default d, then on to top at x = 1 (a quadratic that keeps
+ * the default's slope): the default sounds as before, the range's top reaches much further */
+static float kw(float x, float d, float top)
+{
+    float u = x - d;
+    return u > 0.0f ? d + u * (1.0f + ((top - d) / (1.0f - d) - 1.0f) / (1.0f - d) * u) : x;
+}
+
 /* the sections: the 8' and 4' weights and the corner (Hz) each brings */
 static const float SEC_A8[3] = {0.48f, 0.78f, 0.95f};
 static const float SEC_A4[3] = {0.62f, 0.34f, 0.10f};
@@ -54,11 +62,12 @@ static const float SEC_LOGC[3] = {12.77f, 12.13f, 11.34f};   /* log2 of 7.0, 4.5
  * voice's Nyquist fades out (an increment over 0.3 a frame: no aliasing at the top) */
 static void ens_targets(ens_t *v, const engine_note_t *n)
 {
-    float w[3], sum, a8 = 0.0f, a4 = 0.0f, lc = 0.0f, norm, hz;
+    float w[3], sum, a8 = 0.0f, a4 = 0.0f, lc = 0.0f, norm, hz, t;
     uint32_t k;
-    w[0] = fpar(n, ENS_VIOLIN);
-    w[1] = fpar(n, ENS_VIOLA);
-    w[2] = fpar(n, ENS_CELLO);
+    /* (0.2.23: a section turned up past its default takes over the blend, up to four times a full section) */
+    w[0] = kw(fpar(n, ENS_VIOLIN), 0.70f, 4.0f);
+    w[1] = kw(fpar(n, ENS_VIOLA), 0.45f, 4.0f);
+    w[2] = kw(fpar(n, ENS_CELLO), 0.30f, 4.0f);
     sum = w[0] + w[1] + w[2];
     for (k = 0; k < 3u; k++) {
         a8 += w[k] * SEC_A8[k];
@@ -70,7 +79,9 @@ static void ens_targets(ens_t *v, const engine_note_t *n)
     norm = ENS_LEVEL * fm_minf(sum, 1.0f) / fm_maxf(a8 + a4, 1e-4f);
     v->tg8 = a8 * norm * fm_clampf((0.42f - v->inc) * (1.0f / 0.12f), 0.0f, 1.0f);
     v->tg4 = a4 * norm * fm_clampf((0.42f - 2.0f * v->inc) * (1.0f / 0.12f), 0.0f, 1.0f);
-    hz = fm_exp2f(lc + 3.0f * (fpar(n, ENS_TONE) - 0.55f)) * v->acc;
+    /* TONE: +-1.65 octaves about the blend's corner, opened on to -3 .. +3.2 (0.2.23: the middle as before) */
+    t = fpar(n, ENS_TONE) - 0.55f;
+    hz = fm_exp2f(lc + 3.0f * t * (1.0f + (t > 0.0f ? 3.0f : 1.5f) * fm_fabsf(t))) * v->acc;
     v->tc = dsp_lp1(hz, n->sr);
 }
 
@@ -199,13 +210,22 @@ static float rd(const int16_t *m, float pos)
     return (s0 + fr * ((float)m[i1] - s0)) * (1.0f / ENS_Q16);
 }
 
+/* RATE (0.2.23: 0.05 .. 1.09 Hz, 0.15 .. 0.8 before). Its registered default reads the old range's row: fastmath's
+ * powf differs by about 1e-4 between the two, and the default is to sound to the bit as it did */
+static float ens_rate(float raw)
+{
+    static const param_def_t WAS = {"RATE", 0, 127, 99, PF_HZ, PC_EXP, 0, 0, 0, 0.15f, 0.8f};
+    const param_def_t *d = &ENSEMBLE_PARAMS[ENS_RATE];
+    return params_physf(raw == (float)d->def ? &WAS : d, raw);
+}
+
 int ens_post_run(void *mem, float *x, float *y, uint32_t n, engine_getf_fn get, const void *ctx)
 {
     ens_post_t *S = (ens_post_t *)mem;
     const float sr = ENGINE_SR[0], srh = 0.5f * ENGINE_SR[0];
     float dep1 = params_physf(&ENSEMBLE_PARAMS[ENS_DEPTH], get(ctx, PID_ENGINE + ENS_DEPTH));
-    float bod1 = params_physf(&ENSEMBLE_PARAMS[ENS_BODY], get(ctx, PID_ENGINE + ENS_BODY));
-    float rate = params_physf(&ENSEMBLE_PARAMS[ENS_RATE], get(ctx, PID_ENGINE + ENS_RATE));
+    float bod1 = kw(params_physf(&ENSEMBLE_PARAMS[ENS_BODY], get(ctx, PID_ENGINE + ENS_BODY)), 0.40f, 4.0f);
+    float rate = ens_rate(get(ctx, PID_ENGINE + ENS_RATE));
     float fn = 1.0f / (float)(n ? n : 1u), dep, bod, ddep, dbod, cl = dsp_lp1(180.0f, sr);
     float b10, b11, b12, b20, b21, b22, ms = 0.001f * srh, incs, incf;
     float tp0 = S->tp[0], tp1 = S->tp[1], tp2 = S->tp[2], td0 = S->td[0], td1 = S->td[1], td2 = S->td[2];

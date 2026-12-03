@@ -23,8 +23,8 @@ const param_def_t FLUTE_PARAMS[FL_NPARAMS] = {
     {"TONE", 0, 100, 50, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},        /* dark .. bright */
     {"OVERBL", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* toward the octave register */
     {"CHIFF", 0, 100, 40, PF_PCT, PC_LIN, 73, 0, 0, 0.0f, 1.0f},       /* the attack transient */
-    {"VIB", 0, 100, 25, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},          /* breath vibrato depth */
-    {"V RATE", 0, 100, 50, PF_HZ, PC_LIN, 0, 0, 0, 4.5f, 6.5f},
+    {"VIB", 0, 100, 25, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},          /* breath vibrato depth: to +-100 cents */
+    {"V RATE", 0, 100, 50, PF_HZ, PC_LIN, 0, 0, 0, 1.0f, 10.0f},      /* (5.5 Hz at the default, as before) */
     {"V DLY", 0, 127, 60, PF_MS, PC_SQR, 0, 0, 0, 0.0f, 1500.0f},      /* the vibrato's onset */
     {"SLUR", 0, 127, 50, PF_MS, PC_SQR, 5, 0, 0, 15.0f, 300.0f},       /* LEGATO: the slur's time */
 };
@@ -78,12 +78,20 @@ static float ipar(const engine_note_t *n, uint32_t id)
     return params_phys(&FLUTE_PARAMS[id], params_clamp(&FLUTE_PARAMS[id], n->get(n->ctx, PID_ENGINE + id)));
 }
 
+/* a widened knob (0.2.23): x as it always was up to its default d, then on to top at x = 1 (a quadratic that keeps
+ * the default's slope): the default sounds as before, the range's top reaches much further */
+static float kw(float x, float d, float top)
+{
+    float u = x - d;
+    return u > 0.0f ? d + u * (1.0f + ((top - d) / (1.0f - d) - 1.0f) / (1.0f - d) * u) : x;
+}
+
 static void targets(flute_t *v, const engine_note_t *n)
 {
-    v->tbr = fpar(n, FL_BREATH);
+    v->tbr = kw(fpar(n, FL_BREATH), 0.30f, 2.0f);   /* (to a breathy, airy tone at the top) */
     v->ttone = fpar(n, FL_TONE);
     v->tob = fm_clampf(fpar(n, FL_OVER), 0.0f, 1.0f);
-    v->tvib = fpar(n, FL_VIB);
+    v->tvib = kw(fpar(n, FL_VIB), 0.25f, 6.67f);   /* 3.75 cents at the default, 100 at the top */
     v->vr = fpar(n, FL_VRATE);
 }
 
@@ -240,8 +248,8 @@ static int fl_render(void *vv, float *out, uint32_t n)
     nB = (v->br * M->nb * 0.9f + 0.25f) * nsc;
     dnA = ch0 * 1.6f * nsc;
     dnB = (ch1 - ch0) * 1.6f * nsc * fn;
-    nH = v->br * M->nb * 0.05f;
-    am = 0.18f * v->vib * vs;         /* the breath vibrato's level swing */
+    nH = fm_minf(v->br, 1.0f) * M->nb * 0.05f;   /* (the broadband air at its old most: more is pitched air) */
+    am = 0.18f * fm_minf(v->vib, 1.0f) * vs;   /* the breath vibrato's level swing (held at its old most) */
     c = v->c;
     s = v->s;
     e1 = v->e1;

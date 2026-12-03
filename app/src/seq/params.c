@@ -165,6 +165,18 @@ void params_format(const param_def_t *d, int32_t v, char *out)
         out[i] = 0;
         return;
     }
+    if (d->flags & PF_PLAIN) {        /* (what plays is past the unit's numbers: say where the knob is, not a unit) */
+        int32_t h = d->min < 0 ? (d->max > -d->min ? d->max : -d->min) : d->max - d->min;
+        if (d->min < 0 && v > 0)
+            *e++ = '+';
+        params_int_text((d->min < 0 ? v : v - d->min) * 100 / (h > 0 ? h : 1), e);
+        if (d->min >= 0) {
+            for (; *e; e++)
+                ;
+            cat(e, "%");
+        }
+        return;
+    }
     switch (d->fmt) {
     case PF_PCT:
         params_int_text((v - d->min) * 100 / (d->max > d->min ? d->max - d->min : 1), out);

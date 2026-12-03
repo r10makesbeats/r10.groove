@@ -38,19 +38,34 @@ static float k_unpack(uint16_t u) { return 1.0f - (float)u * (1.0f / 1048576.0f)
 static void kick_on(kit_voice_t *v, const engine_note_t *n, float g, float hv)
 {
     kick_t *s = &v->u.kick;
-    float hz = kp(n, DRUM_KICK, 0), tone = kp(n, DRUM_KICK, 5), click = kp(n, DRUM_KICK, 4);
+    float hz = kp(n, DRUM_KICK, 0), tone = kit_kw(n, DRUM_KICK, 5, 0.6f, 0.4f), click = kit_kw(n, DRUM_KICK, 4, 0.0f, 1.5f);
+    float knock = kit_kw(n, DRUM_KICK, 7, 0.0f, 2.0f), ck = 0.99140f;   /* the click: a 2.6 ms time constant */
+    /* TONE's widened part (x: none near the default, growing to the ends) also sets the click's length, from a
+     * 20 ms thump at the dark end to a 1 ms tick at the bright one, and brings it forward (so TONE is heard at any
+     * CLICK); x^2 and x^3 so the settings near the default keep their click */
+    float x = tone - kp(n, DRUM_KICK, 5), x2 = x * fm_fabsf(x);
+    if (x != 0.0f)
+        ck = kit_pow(ck, kit_exp2(x2 * 8.3f));
+    s->cek = dsp_kpow(ck, v->rsh);
     s->inc = hz / v->sr;
-    s->pamt = fm_exp2f(kp(n, DRUM_KICK, 2) * (1.0f / 12.0f)) - 1.0f;
+    /* (every pitch drop held under 0.45 of the voice's rate at its start: a high TUNE, the track's PITCH, a low rate) */
+    s->pamt = fm_minf(fm_exp2f(kp(n, DRUM_KICK, 2) * (1.0f / 12.0f)) - 1.0f, 0.45f / s->inc - 1.0f);
     s->pe = 1.0f;
     s->pk = dsp_tau(kp(n, DRUM_KICK, 3), v->sr);
     s->clc = dsp_lp1(500.0f * fm_powf(28.0f, tone), v->sr);
     s->ce = 1.0f;
     /* a dark click is quieter through the low-pass: give part of that back so CLICK stays audible at any TONE */
-    s->clvl = click * click * 0.5f * g * hv * fm_minf(fm_rsqrtf(s->clc) * 0.35f, 2.0f);
-    s->knock = kp(n, DRUM_KICK, 7) * 0.6f;
+    s->clvl = click * click * 0.5f * g * hv * fm_minf(fm_rsqrtf(s->clc) * 0.35f, 2.0f) * (1.0f + 170.0f * fm_fabsf(x2 * x));
+    s->knock = knock * 0.6f;
     s->hold = (uint32_t)(kp(n, DRUM_KICK, 6) * 0.150f * v->sr);
     /* a long hold and a big knock add level: trim the body so the peak stays put */
-    v->env = g * 0.85f / (1.0f + 0.35f * s->knock + 0.25f * click * click);
+    v->env = g * 0.85f / (1.0f + 0.35f * s->knock + 0.25f * fm_minf(click * click, 1.0f));
+    /* the worst case: both sines' peaks and the click's (a low-passed noise peaks lower the darker it is) */
+    x = v->env * (1.0f + s->knock) + s->clvl * fm_minf(3.0f * kit_sqrt(s->clc), 1.0f);
+    if (x > 1.05f * g) {              /* (the widened ends only: no registered setting gets here) */
+        v->env *= 1.05f * g / x;
+        s->clvl *= 1.05f * g / x;
+    }
     v->k = dsp_t60(kp(n, DRUM_KICK, 1), v->sr);
 }
 
@@ -59,7 +74,7 @@ GRV_INLINE int kick_run(kit_voice_t *v, float *out, uint32_t n)
     kick_t *s = &v->u.kick;
     float ph = s->ph, pe = s->pe, env = v->env, ce = s->ce, clp = s->clp;
     const float inc = s->inc, pk = s->pk, pamt = s->pamt, clc = s->clc, clvl = s->clvl, kn = s->knock, k = v->k;
-    const float cek = dsp_kpow(0.99140f, v->rsh);   /* the click: a 2.6 ms time constant */
+    const float cek = s->cek;
     uint32_t hold = s->hold, r = v->rng, i;
     if (ce * clvl > 1e-6f) {          /* the click still sounds (its first ~60 ms) */
         for (i = 0; i < n; i++) {
@@ -108,14 +123,15 @@ static void snare_on(kit_voice_t *v, const engine_note_t *n, float g, float hv)
 {
     snare_t *s = &v->u.sn;
     float body = kp(n, DRUM_SNARE, 2), hp = 300.0f * fm_powf(16.67f, kp(n, DRUM_SNARE, 3));
-    float lp = 1500.0f * fm_powf(9.33f, kp(n, DRUM_SNARE, 4)), share;
+    float lp = 1500.0f * fm_powf(9.33f, kit_kw(n, DRUM_SNARE, 4, 0.7f, 0.15f)), share;
     s->inc = kp(n, DRUM_SNARE, 0) / v->sr;
-    s->pamt = fm_exp2f(kp(n, DRUM_SNARE, 6) * (1.0f / 12.0f)) - 1.0f;
+    s->pamt = fm_exp2f(kit_kw(n, DRUM_SNARE, 6, 0.5f, 1.0f) * (1.0f / 12.0f)) - 1.0f;   /* (under 0: a rise) */
+    s->pamt = fm_minf(s->pamt, 0.45f / (s->inc * 1.594f) - 1.0f);
     s->pe = 1.0f;
     s->hc = dsp_lp1(hp, v->sr);
     s->lc = dsp_lp1(lp, v->sr);
     s->bk = dsp_t60(kp(n, DRUM_SNARE, 5), v->sr);
-    s->crack = kp(n, DRUM_SNARE, 7) * 1.6f * hv;
+    s->crack = kit_kw(n, DRUM_SNARE, 7, 0.0f, 2.0f) * 1.6f * hv;
     /* the wires' band share of the spectrum: a narrow band gets louder so SNAP and TONE change colour, not level */
     share = fm_clampf((fm_maxf(lp - hp, 400.0f)) / (0.5f * v->sr), 0.02f, 1.0f);
     v->env = g * 0.62f * (1.0f - 0.75f * body) * fm_minf(fm_rsqrtf(share), 3.0f) * 0.55f
@@ -177,7 +193,10 @@ static void clap_on(kit_voice_t *v, const engine_note_t *n, float g, float hv)
     dsp_bp_set(&s->bp, hz, q, v->sr);
     s->gain = g * 0.36f * dsp_bp_noise_gain(hz, q, v->sr) / (1.0f + 0.6f * kp(n, DRUM_CLAP, 6));
     s->be = 0.0f;
-    s->bk = dsp_tau(kp(n, DRUM_CLAP, 7), v->sr);
+    float bms = kit_kw(n, DRUM_CLAP, 7, 0.5f, 0.8f);
+    s->bk = dsp_tau(bms, v->sr);
+    if (bms > 12.0f)                  /* (BURST past its old top: a long burst rings the band up, so less of it) */
+        s->gain *= kit_rsqrt(bms * (1.0f / 12.0f));
     s->cnt = 0;                       /* the first burst at once */
     s->snap = kp(n, DRUM_CLAP, 6) * 0.2f * hv / fm_maxf(s->gain, 1e-3f) * g;
     s->tail = 0.15f + 0.6f * kp(n, DRUM_CLAP, 5);
@@ -231,9 +250,17 @@ static void hat_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, 
 {
     hat_t *s = &v->u.hat;
     float vy = kp(n, m, 7), hz = kp(n, m, 3) * vary(&v->rng, vy * 0.12f), q = kp(n, m, 4), base;
-    base = 205.0f * fm_exp2f(kp(n, m, 0) * (1.0f / 12.0f)) * vary(&v->rng, vy * 0.04f);
-    v->u16 = (uint16_t)(base * 65536.0f / v->sr + 0.5f);
-    v->aux = (uint8_t)(kp(n, m, 6) * 255.0f + 0.5f);
+    float sp = kit_kw(n, m, 6, 1.5f, 3.0f);   /* SPREAD: under 0 the cluster closes (beating), over 1 it opens */
+    uint32_t b16, j;
+    base = 205.0f * fm_exp2f(kit_kw(n, m, 0, 1.0f, 1.0f) * (1.0f / 12.0f)) * vary(&v->rng, vy * 0.04f);
+    base = fm_minf(base, 0.2f * v->sr);   /* (a 16-bit increment: TUNE's top with the track's PITCH at a low rate) */
+    b16 = (uint16_t)(base * 65536.0f / v->sr + 0.5f);
+    for (j = 0; j < 6u; j++) {        /* (the registered range in the integer blend it always had: same metal) */
+        uint32_t ra = HAT_RA[j], rb = HAT_RB[j], a = (uint32_t)(sp * 255.0f + 0.5f);
+        s->inc[j] = (uint16_t)(sp >= 0.0f && sp <= 1.0f ? (b16 * ((ra * (255u - a) + rb * a) / 255u)) >> 10
+                                                         : (uint32_t)((float)b16 * ((float)ra + sp * (float)((int32_t)rb
+                                                                      - (int32_t)ra)) * (1.0f / 1024.0f)));
+    }
     dsp_bp_set(&s->bp, hz, q, v->sr);
     /* the squares carry little energy up in the band: the metal is lifted to sit with the noise; only the noise
      * gets the narrow band's make-up gain (a metal partial in a narrow band would run away with it) */
@@ -247,14 +274,13 @@ static void hat_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, 
 GRV_INLINE int hat_run(kit_voice_t *v, float *out, uint32_t n)
 {
     hat_t *s = &v->u.hat;
-    uint32_t inc[6], j, i, r = v->rng, sp = v->aux, base = v->u16;
+    uint32_t inc[6], j, i, r = v->rng;
     uint16_t ph[6];
     float hs = s->hs, te = s->te, env = v->env;
     const float mg = s->mg, ng = s->ng, k = v->k;
     const float hc = dsp_c1(0.30f, v->rsh), tk = dsp_kpow(0.99250f, v->rsh);   /* the high-pass, the stick: 3 ms */
     for (j = 0; j < 6; j++) {
-        uint32_t ra = HAT_RA[j], rb = HAT_RB[j];
-        inc[j] = (base * ((ra * (255u - sp) + rb * sp) / 255u)) >> 10;
+        inc[j] = s->inc[j];
         ph[j] = s->ph[j];
     }
     for (i = 0; i < n; i++) {
@@ -285,17 +311,26 @@ GRV_INLINE int hat_run(kit_voice_t *v, float *out, uint32_t n)
 static void noise_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv)
 {
     noise_t *s = &v->u.nz;
-    float vy = kp(n, m, 7), hz = kp(n, m, 0) * vary(&v->rng, vy * 0.10f), q = kp(n, m, 2), rate = kp(n, m, 5);
+    float vy = kp(n, m, 7), hz = kp(n, m, 0) * vary(&v->rng, vy * 0.10f), q = kp(n, m, 2);
+    float rate = kit_kw(n, m, 5, 0.0f, 0.0f), gr = kit_kw(n, m, 4, 0.0f, 1.5f), tone = kit_kw(n, m, 6, 0.0f, 3.0f);
+    float sparse = fm_maxf(gr - 1.0f, 0.0f);   /* GRAIN past full: fewer and shorter beads (a crackle) */
     dsp_bp_set(&s->bp, hz, q, v->sr);
-    s->ak = dsp_tau(kp(n, m, 3) * 0.4f, v->sr);   /* ATTACK is the time to about 92 % */
+    s->ak = dsp_tau(kit_kw(n, m, 3, 0.4f, 0.6f) * 0.4f, v->sr);   /* ATTACK is the time to about 92 % */
     s->ae = 1.0f;
-    s->grain = kp(n, m, 4);
+    s->grain = gr > 1.0f ? 0.97f : gr;   /* (sparse beads over a trace of the noise: never quite silent) */
+    /* a model that shakes at random by default: its tick train gates the noise at least as deep as RATE is up (so
+     * the ticks are heard at any GRAIN) */
+    if (rate >= 0.005f && KIT_TABLES[m][5].def == 0)
+        s->grain = fm_maxf(s->grain, fm_minf(1.2f * rate, 1.0f));
     s->bead = 0.0f;
     s->cnt = 1;
-    s->air = kp(n, m, 6) * 0.25f * hv / dsp_bp_noise_gain(hz, q, v->sr);
+    s->bk = dsp_kpow(sparse > 0.0f ? kit_pow(0.9813f, 1.0f + 6.0f * sparse) : 0.9813f, v->rsh);   /* a bead: 1.2 ms */
+    s->bch = 0.012f * (float)(1u << v->rsh) / (1.0f + 12.0f * sparse);   /* about 530 a second */
+    s->air = tone * 0.25f * hv / dsp_bp_noise_gain(hz, q, v->sr);
     v->u16 = rate < 0.005f ? 0 : (uint16_t)(v->sr / (6.0f * fm_powf(26.7f, (rate - 0.01f) / 0.99f)));
     /* the beads gate the noise: more grain, fewer samples sound, so lift it to keep the level */
-    v->env = g * 0.28f * dsp_bp_noise_gain(hz, q, v->sr) * (1.0f + 0.5f * s->grain) * vary(&v->rng, vy * 0.4f);
+    v->env = g * 0.28f * dsp_bp_noise_gain(hz, q, v->sr) * (1.0f + 0.5f * s->grain) * vary(&v->rng, vy * 0.4f)
+             * (1.0f + 1.5f * sparse) / (1.0f + 0.35f * fm_maxf(tone - 1.0f, 0.0f));
     v->k = dsp_t60(kp(n, m, 1) * vary(&v->rng, vy * 0.3f), v->sr);
 }
 
@@ -304,7 +339,7 @@ GRV_INLINE int noise_run(kit_voice_t *v, float *out, uint32_t n)
     noise_t *s = &v->u.nz;
     float ae = s->ae, bead = s->bead, prev = s->prev, env = v->env;
     const float ak = s->ak, gr = s->grain, air = s->air, k = v->k;
-    const float bk = dsp_kpow(0.9813f, v->rsh), bp = 0.012f * (float)(1u << v->rsh);   /* a bead: 1.2 ms; ~530 a s */
+    const float bk = s->bk, bp = s->bch;
     uint32_t cnt = s->cnt, per = v->u16, r = v->rng, i;
     for (i = 0; i < n; i++) {
         float x;
@@ -360,26 +395,38 @@ static void modal_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g
     modal_t *s = &v->u.md;
     const modal_def_t *d = &MODAL[m];
     float vy = kp(n, m, 7), hz = kp(n, m, 0) * vary(&v->rng, vy * 0.06f), dec = kp(n, m, 1) * vary(&v->rng, vy * 0.3f);
-    float tone = kp(n, m, 4) * 2.0f, damp = kp(n, m, 5) * d->damp, sh = kp(n, m, 6), r2, r3, a2, a3, lvl;
-    r2 = d->ra[0] + sh * (d->rb[0] - d->ra[0]);
-    r3 = d->ra[1] + sh * (d->rb[1] - d->ra[1]);
+    float tone = kit_kw(n, m, 4, 0.0f, 1.5f) * 2.0f, sh = kit_kw(n, m, 6, 1.0f, 1.0f), r2, r3, a2, a3, lvl;
+    float ck = kit_kw(n, m, 3, 0.0f, 2.0f);
+    /* DAMP under 0: the upper modes outlast the first (a lingering overtone); at the top they all but vanish */
+    float damp = fm_minf(kit_kw(n, m, 5, 2.0f, 0.3f) * d->damp, 0.97f), c = fm_clampf(sh, 0.0f, 1.0f);
+    r2 = d->ra[0] + c * (d->rb[0] - d->ra[0]);
+    r3 = d->ra[1] + c * (d->rb[1] - d->ra[1]);
+    if (sh > 1.0f) {                  /* SHAPE past set b: the modes spread out (wooden, then metallic) */
+        r2 *= 1.0f + 1.2f * (sh - 1.0f);
+        r3 *= 1.0f + 1.2f * (sh - 1.0f);
+    } else if (sh < 0.0f) {           /* .. under set a: they close in on the first (a beating cluster) */
+        r2 = 1.0f + (r2 - 1.0f) * (1.0f + 0.9f * fm_maxf(sh, -1.0f));
+        r3 = 1.0f + (r3 - 1.0f) * (1.0f + 0.9f * fm_maxf(sh, -1.0f));
+    }
     s->inc1 = hz / v->sr;
     s->inc2 = s->inc1 * r2;
     s->inc3 = s->inc1 * r3;
     /* a mode the pitch drop would push past Nyquist is left out (aliasing) */
-    s->pamt = fm_exp2f(kp(n, m, 2) * (1.0f / 12.0f)) - 1.0f;
+    s->pamt = fm_clampf(fm_exp2f(kp(n, m, 2) * (1.0f / 12.0f)) - 1.0f, -0.5f, 0.45f / s->inc1 - 1.0f);
     a2 = s->inc2 * (1.0f + s->pamt) < 0.45f ? d->l2 * tone : 0.0f;
     a3 = s->inc3 * (1.0f + s->pamt) < 0.45f ? d->l3 * tone : 0.0f;
-    lvl = g * 0.62f * vary(&v->rng, vy * 0.4f) / (1.0f + 0.85f * (a2 + a3) + 0.6f * kp(n, m, 3));
+    lvl = g * 0.62f * vary(&v->rng, vy * 0.4f) / (1.0f + 0.85f * (a2 + a3) + 0.6f * ck);
     v->env = lvl;
     s->e2 = lvl * a2;
     s->e3 = lvl * a3;
     v->k = dsp_t60(dec, v->sr);
-    s->k2 = dsp_t60(dec * (1.0f - damp) * 0.8f, v->sr);
-    s->k3 = dsp_t60(dec * (1.0f - damp) * 0.55f, v->sr);
+    /* (DAMP under 0 lets the upper modes outlast the first, at most to 2.5 s past a short one) */
+    s->k2 = dsp_t60(fm_minf(dec * (1.0f - damp) * 0.8f, fm_maxf(dec, 2500.0f)), v->sr);
+    s->k3 = dsp_t60(fm_minf(dec * (1.0f - damp) * 0.55f, fm_maxf(dec, 2500.0f)), v->sr);
     s->pe = 1.0f;
     v->u16 = k_pack(dsp_tau(d->ptau, v->sr));
-    v->aux = (uint8_t)(kp(n, m, 3) * hv * 255.0f + 0.5f);
+    v->aux = (uint8_t)(fm_minf(ck, 1.0f) * hv * 255.0f + 0.5f);
+    s->cg = (float)v->aux * (1.0f / 255.0f) * 1.1f * fm_maxf(ck, 1.0f);   /* (CLICK past its old top: louder still) */
     s->ph1 = s->ph2 = s->ph3 = 0.0f;
 }
 
@@ -388,7 +435,7 @@ GRV_INLINE int modal_run(kit_voice_t *v, float *out, uint32_t n)
     modal_t *s = &v->u.md;
     float ph1 = s->ph1, ph2 = s->ph2, ph3 = s->ph3, e1 = v->env, e2 = s->e2, e3 = s->e3, pe = s->pe;
     const float i1 = s->inc1, i2 = s->inc2, i3 = s->inc3, k1 = v->k, k2 = s->k2, k3 = s->k3, pamt = s->pamt;
-    const float pk = k_unpack(v->u16), cg = (float)v->aux * (1.0f / 255.0f) * 1.1f;
+    const float pk = k_unpack(v->u16), cg = s->cg;
     uint32_t r = v->rng, i = 0;
     if (e2 <= KIT_SILENT && e3 <= KIT_SILENT && pe <= 1e-3f && pe * fm_fabsf(pamt) < 1e-6f) {
         /* mode 1 alone: the others under -80 dB, the drop and the stick over (their sines and noise not made) */

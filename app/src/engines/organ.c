@@ -108,6 +108,10 @@ static void organ_targets(const organ_t *v, float pe, float *tw)
     /* (the leak reaches the wheels above 2' only when a drawbar above it is out: a low registration keeps its short
      * recurrence) */
     leak = (float)v->q[OQ_LEAK] * (1.0f / ORG_Q);
+    if (leak > 0.151f) {              /* past its default (15 %) LEAK opens wide: x10 at 100 % (a worn console) */
+        float e = (leak - 0.151f) * (1.0f / 0.849f);
+        leak *= 1.0f + 9.0f * e * e;
+    }
     if (leak > 0.0f)
         for (i = 0; i < 7u && (ORG_LEAK_H[i] < 8u || hi > 8u); i++) {
             float l = leak * fm_db2lin(ORG_LEAK_DB[i]);
@@ -171,7 +175,10 @@ static void organ_on(void *vv, const engine_note_t *n)
     v->c = 1.0f;                      /* the output is the sines: they start at 0 (no click of their own) */
     v->s = 0.0f;
     read_live(v, n);
-    v->q[OQ_PLVL] = (int16_t)(perc != ORGAN_PERC_OFF ? (float)iraw(n, ORGAN_PLVL) * 0.01f * ORG_Q + 0.5f : 0.0f);
+    /* P LVL widened (osc.h): 60 % as ever, x4 at 100 % (the percussion over the drawbars, which the sum then drops) */
+    v->q[OQ_PLVL] = (int16_t)(perc != ORGAN_PERC_OFF
+                                  ? osc_wide_u((float)iraw(n, ORGAN_PLVL) * 0.01f, 0.6f, 0.0f, 7.5f) * ORG_Q + 0.5f
+                                  : 0.0f);
     v->q[OQ_CLICK] = (int16_t)((float)iraw(n, ORGAN_CLICK) * 0.01f * ORG_Q + 0.5f);
     /* single trigger: the percussion strikes only a note that starts the group (every note of a chord does) */
     v->perc = (uint8_t)(perc == ORGAN_PERC_OFF || n->legato != ENGINE_LEGATO_NONE ? 0u
@@ -259,8 +266,20 @@ ORG_LOOP(loop_ramp16, 16u, 1)
 /* the key click: low-passed noise under a fast decay, its rms the same at every rate */
 static void loop_click(organ_t *v, float *out, uint32_t n, float sr)
 {
-    float a = dsp_lp1(ORG_CLICK_HZ, sr), k = dsp_t60(ORG_CLICK_MS, sr), e = v->ce, lp = v->clp;
-    float g = ORG_CLICK_LVL * fm_sqrtf(3.0f * (2.0f - a) / a);
+    /* past CLICK's default (35 %) the burst lasts longer and opens up: x8 (64 ms) and 3 kHz -> 6 kHz at 100 %, its
+     * level down as it lengthens (by its fourth root: a longer burst at full level would top the drawbars past full
+     * scale) */
+    float x = fm_maxf((float)v->q[OQ_CLICK] * (1.0f / ORG_Q) - 0.35f, 0.0f) * (1.0f / 0.65f), ms = ORG_CLICK_MS;
+    float hz = ORG_CLICK_HZ, a, k, e = v->ce, lp = v->clp, g = ORG_CLICK_LVL;
+    if (x > 0.0f) {
+        float m = fm_exp2f(3.0f * x * x);
+        ms *= m;
+        hz *= fm_exp2f(x * x);
+        g *= fm_rsqrtf(fm_sqrtf(m));
+    }
+    a = dsp_lp1(hz, sr);
+    k = dsp_t60(ms, sr);
+    g *= fm_sqrtf(3.0f * (2.0f - a) / a);
     uint32_t i, r = v->rng;
     for (i = 0; i < n; i++) {
         lp += a * (dsp_noise(&r) - lp);

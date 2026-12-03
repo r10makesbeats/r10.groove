@@ -81,10 +81,10 @@ const param_def_t MALLETS_PARAMS[MAL_NPARAMS] = {
     {"HARD", 0, 100, 40, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},       /* the mallet: soft yarn .. hard plastic */
     {"POS", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* strike: the centre .. near the end */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.25 .. x4 the model's own */
-    {"DAMP", 0, 127, 90, PF_MS, PC_EXP, 0, 0, 0, 15.0f, 6000.0f},     /* the damper at note-off (T60) */
+    {"DAMP", 0, 127, 90, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11628.02f},    /* the damper at note-off (T60, 1.05 s) */
     {"RESON", 0, 100, 50, PF_PCT, PC_LIN, 71, 0, 0, 0.0f, 1.0f},      /* the tube / box / shell */
     {"TREM", 0, 100, 0, PF_PCT, PC_LIN, 92, 0, 0, 0.0f, 1.0f},        /* the motor's tremolo depth */
-    {"T RATE", 0, 127, 70, PF_HZ, PC_EXP, 0, 0, 0, 1.0f, 10.0f},      /* its rate */
+    {"T RATE", 0, 127, 70, PF_HZ, PC_EXP, 0, 0, 0, 0.3f, 26.65463f},  /* its rate (3.56 Hz: to a flutter) */
     {"VEL", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* how much velocity hardens the mallet */
     {"OCT", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, -2.0f, 2.0f},
 };
@@ -148,7 +148,9 @@ static void mal_on(void *vv, const engine_note_t *n)
     v->f0 = 440.0f * fm_exp2f((p - 69.0f) * (1.0f / 12.0f));
     vel = fm_clampf((float)n->vel * (1.0f / 127.0f), 0.0f, 1.0f);
     vt = 1.0f - ipar(n, MAL_VEL) * (1.0f - vel) + (n->accent ? 0.15f : 0.0f);
-    hard = ipar(n, MAL_HARD);
+    /* HARD widened (osc.h): 40 % as ever, -0.8 .. 2.5 at the ends (the corner x1/28 .. x360: a pure fundamental ..
+     * every mode full) */
+    hard = osc_wide_u(ipar(n, MAL_HARD), 0.4f, 2.0f, 2.5f);
     he = fm_clampf(hard + 0.35f * (vt - 0.8f), 0.0f, 1.0f);   /* the mallet as the hand plays it */
     hc = M->hc * fm_exp2f(4.0f * (hard - 0.4f)) * fm_exp2f(2.5f * (vt - 0.8f));
     pos = ipar(n, MAL_POS);

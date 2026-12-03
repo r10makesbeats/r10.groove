@@ -69,7 +69,9 @@ static void fm2_targets(fm2_t *v, const engine_note_t *n, float frames)
     e = frames > 0.0f ? env_run(&v->ie, &v->iep, frames) : v->ie.lvl;
     vs = fpar(n, FM2_VEL);
     idx = (fpar(n, FM2_INDEX) + fpar(n, FM2_ENVAMT) * e) * (1.0f - vs * (1.0f - (float)v->vel * (1.0f / 127.0f)));
-    idx *= fm_exp2f(-fpar(n, FM2_KEY) * ((float)v->note - 60.0f) * (1.0f / 24.0f));   /* +-1 octave of index a 2 */
+    /* +-1 octave of index a 2 octaves at +-50 %, widened (osc.h osc_wide) to +-3 at the ends */
+    idx *= fm_exp2f(-osc_wide(&FM2_PARAMS[FM2_KEY], fraw(n, FM2_KEY), 2.0f, 2.0f) * ((float)v->note - 60.0f)
+                    * (1.0f / 24.0f));
     if (v->acc)
         idx *= 1.3f;
     /* sidebands up to fc + (I + 1) fm (I in radians) stay under 19 kHz (0.43 of the voice's rate) */

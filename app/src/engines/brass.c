@@ -22,8 +22,8 @@ const param_def_t BRASS_PARAMS[BR_NPARAMS] = {
     {"ATTACK", 0, 100, 35, PF_PCT, PC_LIN, 73, 0, 0, 0.0f, 1.0f},     /* soft tongue .. a crisp lip attack */
     {"BREATH", 0, 100, 25, PF_PCT, PC_LIN, 2, 0, 0, 0.0f, 1.0f},      /* breath noise */
     {"SCOOP", 0, 100, 15, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* the pitch settles up into the note */
-    {"VIB", 0, 100, 20, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},         /* vibrato depth: 0..+-25 cents */
-    {"V RATE", 0, 100, 50, PF_HZ, PC_LIN, 0, 0, 0, 4.5f, 6.5f},
+    {"VIB", 0, 100, 20, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},         /* vibrato depth: 0..+-100 cents */
+    {"V RATE", 0, 100, 50, PF_HZ, PC_LIN, 0, 0, 0, 1.0f, 10.0f},      /* (5.5 Hz at the default, as before) */
     {"V DLY", 0, 127, 70, PF_MS, PC_SQR, 0, 0, 0, 0.0f, 1500.0f},
     {"MUTE", 0, BR_NMUTES - 1, BR_OPEN, PF_ENUM, PC_LIN, 0, 0, MUTES, 0.0f, 0.0f},
     {"ENSEM", 0, 100, 55, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* solo .. a section of three */
@@ -123,14 +123,22 @@ static uint32_t slot_pick(void)
     return best;
 }
 
+/* a widened knob (0.2.23): x as it always was up to its default d, then on to top at x = 1 (a quadratic that keeps
+ * the default's slope): the default sounds as before, the range's top reaches much further */
+static float kw(float x, float d, float top)
+{
+    float u = x - d;
+    return u > 0.0f ? d + u * (1.0f + ((top - d) / (1.0f - d) - 1.0f) / (1.0f - d) * u) : x;
+}
+
 static void targets(brass_slot_t *S, const engine_note_t *n)
 {
     S->tbr = bpf(n, BR_BRIGHT);
-    S->tdyn = bpf(n, BR_DYN);
-    S->tbn = bpf(n, BR_BREATH);
-    S->tvib = bpf(n, BR_VIB);
+    S->tdyn = kw(bpf(n, BR_DYN), 0.60f, 2.0f);      /* (a hard note opens far more at the top) */
+    S->tbn = kw(bpf(n, BR_BREATH), 0.25f, 12.0f);   /* (a breathy, airy tone at the top) */
+    S->tvib = kw(bpf(n, BR_VIB), 0.20f, 4.0f);      /* 5 cents at the default, 100 at the top */
     S->tvr = bpf(n, BR_VRATE);
-    S->tens = bpf(n, BR_ENSEM);
+    S->tens = kw(bpf(n, BR_ENSEM), 0.55f, 2.5f);    /* (to +-15 cents and 40 ms late at the top) */
 }
 
 static void svf_coef(float fc, float sr, float *a1, float *a2, float *a3)
@@ -204,15 +212,19 @@ static void br_on(void *vv, const engine_note_t *n)
     S->quiet = 0;
     S->rng = 0x7F4A7C15u ^ (grv_br_gen * 2654435761u);
     att = bp(n, BR_ATTACK);
-    /* the breath: a crisper attack is quicker, and a harder note too */
-    S->kon = 1.0f - dsp_tau(0.5f * I->att * (1.7f - 1.2f * att) * (1.25f - 0.5f * vel), S->sr);
+    /* the breath: a crisper attack is quicker, and a harder note too; under the default it slows on to a soft swell
+     * (a quarter second at 0), over it the lip's attack goes on to a brassy blat (0.2.23) */
+    g = att < 0.2f ? 1.7f - 1.2f * att + 150.0f * (0.2f - att) * (0.2f - att) : 1.7f - 1.2f * fm_minf(att, 1.0f);
+    S->kon = 1.0f - dsp_tau(0.5f * I->att * g * (1.25f - 0.5f * vel), S->sr);
+    att = kw(att, 0.35f, 2.0f);
     S->koff = 1.0f - dsp_tau(ENGINE_REL_MS(n, I->rel) * (1.0f / 6.0f), S->sr);   /* rel: about the release's T60;
                                                                                     * never ahead of the amp REL */
     S->e1 = S->e2 = 0.0f;
     S->blat = att * (0.4f + 0.6f * vel) * 0.6f;
     S->kblat = fm_expf(-(float)GROOVE_CTL / (0.030f * S->sr));   /* (per GROOVE_CTL of the voice's frames) */
-    S->scoop = -(6.0f + 70.0f * bp(n, BR_SCOOP) * I->scoop);   /* a hint of the lip settling, always */
-    S->kscoop = fm_expf(-(float)GROOVE_CTL / ((0.018f + 0.045f * bp(n, BR_SCOOP)) * S->sr));
+    g = kw(bp(n, BR_SCOOP), 0.15f, 5.0f);   /* (to a rip of 3.5 semitones up into the note at the top) */
+    S->scoop = -(6.0f + 70.0f * g * I->scoop);   /* a hint of the lip settling, always */
+    S->kscoop = fm_expf(-(float)GROOVE_CTL / ((0.018f + 0.045f * fm_minf(g, 1.4f)) * S->sr));   /* (in tune by 0.4 s) */
     for (k = 0; k < 3u; k++) {
         S->ph[k] = k ? dsp_rand01(&S->rng) : 0.0f;
         S->vph[k] = dsp_rand01(&S->rng);
@@ -320,7 +332,7 @@ static int br_render(void *vv, float *out, uint32_t n)
     nbp = S->nbp;
     /* breath noise: a little under the tone, more as the air starts (e1 ahead of e2) and with the lip's attack */
     nA = S->bn * (0.015f + 0.08f * S->blat);
-    nB = S->bn * 0.30f;
+    nB = fm_minf(S->bn, 1.5f) * 0.30f;   /* (a widened BREATH is more air under the tone, never a bigger chuff) */
     lift = 1.0f + 0.2f * S->blat;     /* the lip's attack is a touch louder too */
     for (i = 0; i < n; i++) {
         float x = 0.0f, v1, v2, v3, y, z;

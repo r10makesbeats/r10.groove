@@ -7,6 +7,7 @@
  * samples (a step in either writes a step into the line, which the pickup's velocity term turns into a click). */
 #include "bass.h"
 #include "dsp_kit.h"
+#include "osc.h"
 
 #define BASS_MASK (BASS_LINE_FRAMES - 1u)
 #define BASS_MAX_LINES 8u
@@ -23,11 +24,11 @@ const param_def_t BASS_PARAMS[BASS_NPARAMS] = {
     {"BRIGHT", 0, 100, 45, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},       /* loop filter: 6..80 harmonics */
     {"PLUCK", 0, 100, 35, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* near the bridge .. mid-string */
     {"PICKUP", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* neck .. bridge */
-    {"TONE", 0, 127, 76, PF_HZ, PC_EXP, 71, 0, 0, 400.0f, 9000.0f},     /* the pickup's tone low-pass */
+    {"TONE", 0, 127, 76, PF_HZ, PC_EXP, 71, 0, 0, 60.0f, 32096.0f},    /* the pickup's tone low-pass (2.58 k) */
     {"MUTE", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},           /* palm mute */
     {"NOISE", 0, 100, 20, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* fret and finger noise */
     {"GLIDE", 0, 127, 0, PF_MS, PC_SQR, 5, 0, 0, 0.0f, 250.0f},         /* legato slide time (0: no slide) */
-    {"RELEAS", 0, 127, 60, PF_MS, PC_EXP, 0, 0, 0, 15.0f, 400.0f},      /* the mute at note-off (T60) */
+    {"RELEAS", 0, 127, 60, PF_MS, PC_EXP, 0, 0, 0, 4.0f, 1750.095f},    /* the mute at note-off (T60, 71 ms) */
     {"VELO", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},          /* how much a harder hit brightens */
 };
 
@@ -214,9 +215,13 @@ static void bass_on(void *vv, const engine_note_t *n)
     L->pe = style == BASS_SLAP ? 1.0f : 0.0f;
     L->cr = fm_minf(L->c * (1.0f + L->bboost * L->be), 0.92f);   /* the first block's loop filter: no ramp in */
     L->sharp = 0.0035f;               /* the slap's attack runs about 6 cents sharp and settles in ~25 ms */
-    L->flev = bp(n, BASS_NOISE) * g * 0.06f;
-    L->fe = L->flev;
-    L->fk = dsp_tau(12.0f, L->sr);
+    {   /* NOISE widened (osc.h osc_wide): x5 at 100 %, and a longer scrape (12 ms .. 92 ms) */
+        float nz = bp(n, BASS_NOISE), nw = osc_wide(&BASS_PARAMS[BASS_NOISE],
+                                                    (float)n->get(n->ctx, PID_ENGINE + BASS_NOISE), 0.0f, 5.0f);
+        L->flev = nw * g * 0.06f;
+        L->fe = L->flev;
+        L->fk = dsp_tau(12.0f + 20.0f * (nw - nz), L->sr);
+    }
     /* level: the pickup's velocity shelf lifts a high note's fundamental too (|1 + j f0 / 350 Hz|): take it back */
     L->out = 0.40f * (1.0f + 0.25f * mute) * (style == BASS_PICK ? 0.8f : style == BASS_SLAP ? 0.65f : 1.0f)
              * fm_rsqrtf(1.0f + hz * hz * (1.0f / (350.0f * 350.0f)));

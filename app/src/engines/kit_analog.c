@@ -41,8 +41,8 @@ const param_def_t KAN_TABLES[DRUM_FM0 - DRUM_ANALOG0][KIT_PARAMS] = {
     /* SMACK: TUNE the body sine, DECAY the wires, BDECAY the body, BUMP its strike bend, SNAP a held 2-7 kHz burst,
      * WIRES the ring-modulated noise, RING its carrier, CLIP */
     {
-        HZ("TUNE", 83, 150.0f, 500.0f), MS("DECAY", 56, 40.0f, 1500.0f), MS("BDECAY", 59, 20.0f, 800.0f),
-        ST("BUMP", 0, 24, 5), PCT("SNAP", 40), PCT("WIRES", 60), HZ("RING", 89, 3000.0f, 10000.0f), PCT("CLIP", 0),
+        HZW("TUNE", 83, 150.0f, 500.0f), MS("DECAY", 56, 40.0f, 1500.0f), MS("BDECAY", 59, 20.0f, 800.0f),
+        STW("BUMP", 0, 24, 5), PCT("SNAP", 40), PCT("WIRES", 60), HZW("RING", 89, 3000.0f, 10000.0f), PCT("CLIP", 0),
     },
     /* HANDS: TUNE the room band, DECAY its tail, COUNT the hands, RATE their spacing, HARD the hands brightness, RICH
      * a hand's length, ROOM its level, RES its narrowness */
@@ -81,26 +81,26 @@ const param_def_t KAN_TABLES[DRUM_FM0 - DRUM_ANALOG0][KIT_PARAMS] = {
      * their length, DAMP a low-pass, RES the band's Q */
     {
         HZ("TUNE", 77, 3000.0f, 15000.0f), MS("DECAY", 67, 10.0f, 400.0f), MS("ATTACK", 37, 0.5f, 220.0f),
-        PCT("RETURN", 30), PCT("GRAIN", 60), MS("GLEN", 60, 0.2f, 6.0f), PCT("DAMP", 20), QX("RES", 48, 0.5f, 5.0f),
+        PCT("RETURN", 30), PCT("GRAIN", 60), MSW("GLEN", 60, 0.2f, 6.0f), PCT("DAMP", 20), QX("RES", 48, 0.5f, 5.0f),
     },
     /* TIGHT: six squares over noise: TUNE, DECAY a hold, GAP the fall after it, HPF and LPF, METAL squares against
      * noise, TICK the stick, RING a band at the top */
     {
-        ST("TUNE", -12, 12, 0), MS("DECAY", 67, 1.0f, 300.0f), MS("GAP", 56, 10.0f, 800.0f),
-        HZ("HPF", 98, 1500.0f, 9000.0f), HZ("LPF", 104, 3000.0f, 18000.0f), PCT("METAL", 60), PCT("TICK", 35),
+        STW("TUNE", -12, 12, 0), MS("DECAY", 67, 1.0f, 300.0f), MS("GAP", 56, 10.0f, 800.0f),
+        HZ("HPF", 98, 1500.0f, 9000.0f), HZW("LPF", 104, 3000.0f, 18000.0f), PCT("METAL", 60), PCT("TICK", 35),
         PCT("RING", 20),
     },
     /* LOOSE: the same, held about three times as long */
     {
-        ST("TUNE", -12, 12, 0), MS("DECAY", 69, 10.0f, 2000.0f), MS("GAP", 78, 30.0f, 3000.0f),
-        HZ("HPF", 85, 1500.0f, 9000.0f), HZ("LPF", 104, 3000.0f, 18000.0f), PCT("METAL", 60), PCT("TICK", 20),
+        STW("TUNE", -12, 12, 0), MS("DECAY", 69, 10.0f, 2000.0f), MS("GAP", 78, 30.0f, 3000.0f),
+        HZ("HPF", 85, 1500.0f, 9000.0f), HZW("LPF", 104, 3000.0f, 18000.0f), PCT("METAL", 60), PCT("TICK", 20),
         PCT("RING", 20),
     },
     /* WASH: a cymbal: TUNE the squares, DECAY, TOP the band above 5 kHz, TTUNE its centre, SIZE the body's high-pass,
      * RICH the lower squares, PEAK the band's Q, TDEC how much sooner the top dies */
     {
-        ST("TUNE", -12, 12, 0), MS("DECAY", 72, 600.0f, 8000.0f), PCT("TOP", 55), HZ("TTUNE", 58, 5000.0f, 14000.0f),
-        HZ("SIZE", 59, 380.0f, 1400.0f), PCT("RICH", 50), QX("PEAK", 45, 0.7f, 6.0f), PCT("TDEC", 45),
+        ST("TUNE", -12, 12, 0), MS("DECAY", 72, 600.0f, 8000.0f), PCT("TOP", 55), HZW("TTUNE", 58, 5000.0f, 14000.0f),
+        HZW("SIZE", 59, 380.0f, 1400.0f), PCT("RICH", 50), QX("PEAK", 45, 0.7f, 6.0f), PCT("TDEC", 45),
     },
 };
 
@@ -127,7 +127,7 @@ static void ak_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     s->sw = 1.0f;
     v->k = kit_t60(kit_kp(n, m, 1), sr);
     if (m == DRUM_THUMP) {            /* a fixed thump of about 35 Hz gone in ~18 ms; RAMP up to +730 Hz (its cube) */
-        float r = kit_kp(n, m, 2), cl = kit_kp(n, m, 4), h = kit_kp(n, m, 6);
+        float r = kit_kp(n, m, 2), cl = kit_kw(n, m, 4, 0.0f, 2.0f), h = kit_kp(n, m, 6);
         nz = kit_kp(n, m, 5);
         nz = 0.5f * (nz + nz * nz);
         s->th = 35.0f / sr;
@@ -146,8 +146,8 @@ static void ak_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
         s->rp = 457.0f * r * r / sr;
         s->rk = kit_tau(38.0f, sr);
         s->ck1 = kit_tau(0.5f, sr), s->ck2 = kit_tau(0.1f, sr);
-        ck = kit_kp(n, m, 4) * 1.7f * hv;
-        nz = kit_kp(n, m, 5);
+        ck = kit_kw(n, m, 4, 0.0f, 2.0f) * 1.7f * hv;
+        nz = kit_kw(n, m, 5, 0.0f, 2.0f);
         s->nbk = kit_t60(70.0f, sr);
         s->q = d > 0.005f ? 0.004f * kit_pow(125.0f, d) : 0.0f;   /* three levels a side at the top */
         s->drv = kit_kp(n, m, 7);
@@ -160,7 +160,7 @@ static void ak_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
         s->rp = 360.0f * r / sr;
         s->rk = kit_t60(kit_kp(n, m, 3), sr);
         s->ck1 = kit_tau(0.6f, sr), s->ck2 = kit_tau(0.12f, sr);
-        ck = kit_kp(n, m, 5) * 1.4f * hv * (1.0f + dm);
+        ck = kit_kw(n, m, 5, 0.0f, 2.0f) * 1.4f * hv * (1.0f + dm);
         s->drv = kit_kp(n, m, 6);
         s->hpc = fc > 21.0f ? kit_lp1(fc, sr) : 0.0f;
     }
@@ -240,12 +240,13 @@ static void as_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
 {
     as_t *s = (as_t *)v->u.f;
     const float sr = v->sr;
-    float wires = kit_kp(n, m, 5), snap = kit_kp(n, m, 4) * hv, sc;
-    s->inc = kit_kp(n, m, 0) / sr;
+    float wires = kit_kp(n, m, 5), snap = kit_kw(n, m, 4, 0.0f, 2.0f) * hv, sc;
+    s->inc = fm_minf(kit_kw(n, m, 0, 0.6f, 0.4f), 0.45f * sr) / sr;
     s->bk = kit_t60(kit_kp(n, m, 2), sr);
     s->pe = 1.0f;
-    s->pamt = kit_exp2(kit_kp(n, m, 3) * (1.0f / 12.0f)) - 1.0f;
-    s->rinc = fm_minf(kit_kp(n, m, 6), 0.45f * sr) / sr;
+    s->pamt = fm_minf(kit_exp2(kit_kw(n, m, 3, 0.5f, 1.0f) * (1.0f / 12.0f)) - 1.0f, 0.45f / s->inc - 1.0f);
+    /* the wires' ring: past the old bottom it falls to ~40 Hz, where it flutters the noise rather than shifting it */
+    s->rinc = fm_minf(kit_kw(n, m, 6, 3.5f, 0.3f), 0.45f * sr) / sr;
     s->hc = kit_lp1(800.0f, sr);
     s->scnt = (uint32_t)(0.015f * sr);
     s->sk = kit_t60(40.0f, sr);
@@ -305,8 +306,8 @@ static void ac_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
 {
     ac_t *s = (ac_t *)v->u.f;
     const float sr = v->sr;
-    float hz = kit_kp(n, m, 0), q = kit_kp(n, m, 7), hard = kit_kp(n, m, 4), room = kit_kp(n, m, 6);
-    float hh = 900.0f * kit_pow(4.4f, hard), hq = 0.5f + 1.5f * hard;
+    float hz = kit_kp(n, m, 0), q = kit_kp(n, m, 7), hard = kit_kw(n, m, 4, 0.8f, 0.8f), room = kit_kp(n, m, 6);
+    float hh = 900.0f * kit_pow(4.4f, hard), hq = 0.5f + 1.5f * hard;   /* (275 Hz thuds .. 12 kHz hiss) */
     int32_t cnt = kit_raw(n, 2);
     kit_bp_set(&s->hb, hh, hq, sr);
     kit_bp_set(&s->rb, hz, q, sr);
@@ -372,7 +373,7 @@ static void ar_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     s->si = rhz / sr;
     s->sinv = 1.0f / s->si;
     s->sp = 0.37f;                    /* (a free-running saw caught mid-cycle) */
-    s->lc = kit_lp1(1000.0f * kit_pow(14.0f, kit_kp(n, m, 5)), sr);
+    s->lc = kit_lp1(1000.0f * kit_pow(14.0f, kit_kw(n, m, 5, 1.0f, 0.0f)), sr);
     s->cnt = (uint32_t)(kit_kp(n, m, 4) * 0.001f * sr);
     s->rk = kit_tau(4.0f, sr);
     s->re = 1.0f;
@@ -428,15 +429,17 @@ static void ab_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
     ab_t *s = (ab_t *)v->u.f;
     const float sr = v->sr;
     float f = 1117.0f * kit_exp2(kit_kp(n, m, 0) * (1.0f / 12.0f)), dec = kit_kp(n, m, 1);
-    float body = kit_kp(n, m, 3), damp = kit_kp(n, m, 4), line = kit_kp(n, m, 7), sc;
+    float body = kit_kw(n, m, 3, 0.0f, 2.0f), damp = kit_kw(n, m, 4, 2.0f, 0.12f), line = kit_kw(n, m, 7, 0.0f, 2.0f), sc;
     s->i1 = fm_minf(f, 0.45f * sr) / sr;
     s->dt1 = 1.0f / s->i1;
-    s->i2 = s->i1 * (0.88f + 0.115f * kit_kp(n, m, 6));
+    /* BEAT past its old ends: the second voice leaves the unison for a fifth under to a fourth over (a clang) */
+    s->i2 = fm_minf(s->i1 * (0.88f + 0.115f * kit_kw(n, m, 6, 3.0f, 3.0f)), 0.45f);
     s->i3 = fm_minf(s->i1 * 1.568f, 0.45f);
     s->p1 = 0.0f;
     s->lc = kit_lp1(1500.0f * kit_pow(9.33f, kit_kp(n, m, 2)), sr);
     s->pe = 1.0f;
-    s->pamt = 0.5f * kit_kp(n, m, 5) * hv;   /* up to a fifth (x1.5) at the strike */
+    s->pamt = 0.5f * kit_kw(n, m, 5, 1.0f, 2.0f) * hv;   /* a fifth (x1.5) at the old top, under 0 a rise */
+    s->pamt = fm_clampf(s->pamt, -0.9f, 0.45f / fm_maxf(s->i1, fm_maxf(s->i2, s->i3)) - 1.0f);   /* (under 0.45) */
     sc = 0.9f * g / (1.0f + body + 0.6f * line);
     v->env = sc;
     s->e2 = body * sc;
@@ -486,15 +489,20 @@ static void al_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
 {
     al_t *s = (al_t *)v->u.f;
     const float sr = v->sr;
-    float hz = kit_kp(n, m, 0), dec = kit_kp(n, m, 1), dual = kit_kp(n, m, 2), hard = kit_kp(n, m, 3) * hv;
-    float sec = kit_kp(n, m, 4), ratio = 1.25f + 2.25f * kit_kp(n, m, 5), full;
+    float hz = kit_kp(n, m, 0), dec = kit_kp(n, m, 1), dual = kit_kp(n, m, 2), hard = kit_kw(n, m, 3, 0.0f, 2.0f) * hv;
+    float sec = kit_kp(n, m, 4), ratio = 1.25f + 2.25f * kit_kw(n, m, 5, 0.4f, 1.0f), full, x;
     s->inc = fm_minf(hz, 0.4f * sr) / sr;
     s->inc2 = fm_minf(hz * ratio, 0.45f * sr) / sr;
     s->pamt = kit_exp2(kit_kp(n, m, 7) * (1.0f / 12.0f)) - 1.0f;
     s->pe = 1.0f;
     s->ce = 1.0f;
-    s->cl = (0.3f * kit_kp(n, m, 6) + 0.25f * hard) * g;
+    s->cl = (0.3f * kit_kw(n, m, 6, 0.0f, 3.0f) + 0.25f * hard) * g;
     full = g * 0.45f * (1.0f + 0.3f * hard) / ((dual > 0.005f ? 1.4f : 1.0f) * (1.0f + 0.7f * sec) + 0.6f * s->cl);
+    x = full * (1.0f + 0.7f * sec) * 1.3f + 1.2f * s->cl;   /* the worst case (HARD and CLICK past their old tops) */
+    if (x > 0.95f * g) {              /* (only those: no registered setting gets here) */
+        full *= 0.95f * g / x;
+        s->cl *= 0.95f * g / x;
+    }
     s->sec = -0.7f * sec * full;
     v->k = kit_t60(dec, sr);
     s->k2 = kit_t60(dec * 0.7f, sr);
@@ -562,14 +570,18 @@ static void ash_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, 
     kit_bp_set(&s->bp, hz, q, sr);
     s->ae = 1.0f;
     s->ak = kit_tau(kit_kp(n, m, 2) * 0.3f, sr);
-    s->gr = kit_kp(n, m, 4);
-    s->gp = 2.0f / (kit_kp(n, m, 5) * 0.001f * sr);   /* about two grains a grain's length: a flicker */
-    s->bk = kit_tau(kit_kp(n, m, 5), sr);
+    float gw = kit_kw(n, m, 4, 0.0f, 1.5f), gl = kit_kw(n, m, 5, 0.5f, 0.6f), sparse = fm_maxf(gw - 1.0f, 0.0f);
+    s->gr = gw > 1.0f ? 0.97f : gw;   /* (sparse grains over a trace of the noise: never quite silent) */
+    /* about two grains a grain's length: a flicker (GRAIN past full: fewer, a crackle, at least 30 a second) */
+    s->gp = 2.0f / (gl * 0.001f * sr);
+    if (sparse > 0.0f)
+        s->gp = fm_maxf(s->gp / (1.0f + 40.0f * sparse), 30.0f / sr);
+    s->bk = kit_tau(gl, sr);
     s->lc = kit_lp1(18000.0f * kit_pow(0.11f, kit_kp(n, m, 6)), sr);
     s->cnt = (uint32_t)(sus * 0.001f * sr);
     s->cnt2 = ret > 0.005f ? (uint32_t)((50.0f + 120.0f * ret) * 0.001f * sr) : 0u;
     s->rk = kit_t60(0.7f * sus + 30.0f, sr);
-    v->env = g * 0.30f * (0.7f + 0.3f * hv) * kit_bp_gain(hz, q, sr) / (1.0f + 0.4f * s->gr);
+    v->env = g * 0.30f * (0.7f + 0.3f * hv) * kit_bp_gain(hz, q, sr) / (1.0f + 0.4f * s->gr) * (1.0f + 1.5f * sparse);
     s->rl = 0.6f * ret * v->env;
     v->k = kit_t60(20.0f + 0.5f * sus, sr);
 }
@@ -622,39 +634,41 @@ static void am_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, f
 {
     am_t *s = (am_t *)v->u.f;
     const float sr = v->sr;
-    float tune = kit_exp2(kit_kp(n, m, 0) * (1.0f / 12.0f)), sc;
+    float tune = kit_exp2(kit_kw(n, m, 0, m == DRUM_WASH ? 0.0f : 0.5f, m == DRUM_WASH ? 0.0f : 0.5f) * (1.0f / 12.0f)), sc;
+    tune = fm_minf(tune, 0.45f * sr / AM_HZ[5]);   /* (the top square under 0.45 of the rate: 16-bit increments) */
     uint32_t j;
     for (j = 0; j < 6u; j++) {
         s->inc[j] = (uint16_t)(AM_HZ[j] * tune * 65536.0f / sr + 0.5f);
         s->ph[j] = (uint16_t)(j * 9973u);   /* (free-running: not in phase at the hit) */
     }
     if (m == DRUM_WASH) {
-        float top = kit_kp(n, m, 2), dec = kit_kp(n, m, 1);
-        s->hc = kit_lp1(kit_kp(n, m, 4), sr);
+        float top = kit_kw(n, m, 2, 0.0f, 3.0f), dec = kit_kp(n, m, 1), size = kit_kw(n, m, 4, 1.0f, 0.5f);
+        s->hc = kit_lp1(size, sr);
         s->lc = kit_lp1(16000.0f, sr);
-        s->wa = 0.15f + 0.45f * kit_kp(n, m, 5);
+        s->wa = 0.15f + 0.45f * kit_kw(n, m, 5, 0.0f, 2.0f);
         s->wb = 0.3f;
         s->ng = 0.12f;
-        kit_bp_set(&s->bp, kit_kp(n, m, 3), kit_kp(n, m, 6), sr);
+        kit_bp_set(&s->bp, kit_kw(n, m, 3, 1.5f, 0.0f), kit_kw(n, m, 6, 0.5f, 0.7f), sr);
         /* the squares' worst sum, less what SIZE's high-pass takes; a higher TUNE passes more of them */
-        sc = g * 0.8f / ((3.0f * (s->wa + s->wb) + s->ng) * (1.0f + 0.4f * top)) * kit_sqrt(kit_kp(n, m, 4) / 700.0f)
+        sc = g * 0.8f / ((3.0f * (s->wa + s->wb) + s->ng) * (1.0f + 0.4f * top + 0.6f * fm_maxf(top - 1.0f, 0.0f))) * kit_sqrt(size / 700.0f)
              / kit_pow(tune, 0.35f);
         s->tl = 1.6f * top * sc;
         s->te = 1.0f;
-        s->tk = kit_t60(dec * (0.15f + 0.85f * kit_kp(n, m, 7)), sr);
+        s->tk = kit_t60(dec * (0.15f + 0.85f * kit_kw(n, m, 7, 0.12f, 2.0f)), sr);   /* (over 1: the top outlasts) */
         s->hold = 0;
         s->tick = 0.0f;
         v->env = sc;
         v->k = kit_t60(dec, sr);
     } else {                          /* TIGHT, LOOSE: METAL trades the squares against the noise */
-        float metal = kit_kp(n, m, 5), lpf = kit_kp(n, m, 4), ring = kit_kp(n, m, 7), gap = kit_kp(n, m, 2);
+        float metal = kit_kp(n, m, 5), lpf = kit_kw(n, m, 4, 1.0f, 0.0f), ring = kit_kw(n, m, 7, 0.0f, 2.0f);
+        float gap = kit_kp(n, m, 2);
         float hpf = fm_minf(kit_kp(n, m, 3), 0.2f * sr), r;   /* (a lowered rate keeps a band under its Nyquist) */
         s->hc = kit_lp1(hpf, sr);
         s->lc = kit_lp1(lpf, sr);
         s->wa = s->wb = 0.5f * metal;
         s->ng = 0.9f * (1.0f - metal) + 0.05f;
         kit_bp_set(&s->bp, fm_minf(lpf, 0.4f * sr) * 0.7f, 3.0f, sr);
-        s->tick = kit_kp(n, m, 6) * 2.0f * hv;
+        s->tick = kit_kw(n, m, 6, 0.0f, 2.0f) * 2.0f * hv;
         /* the two-pole high-pass takes more the higher it sits (of the squares more than of the noise), the low-pass
          * the lower: give it back */
         r = fm_maxf(hpf * (1.0f / 1500.0f), 1.0f);

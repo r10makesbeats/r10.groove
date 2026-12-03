@@ -84,7 +84,7 @@ static void t_decay(void)
     double f0 = ehz(60), a, b, d, e;
     plain(&c);
     c.p[PNO_AGE] = 25;                /* (the twin a hair off: no beat inside these windows worth the name) */
-    c.p[PNO_DECAY] = 0;               /* (x0.4: both stages inside three seconds) */
+    c.p[PNO_DECAY] = 19;              /* (x0.4: both stages inside three seconds; DECAY 0 is x0.16 since 0.2.23) */
     c.p[PNO_FELT] = 0;
     erun(ENG_PIANO, &c, 60, 100, 200000u, ECAP, 0);
     a = lvl(4410u, 4410u, f0);
@@ -186,7 +186,7 @@ static void t_age(void)
         off[i] = cents(efreq(2000u, 16384u, ehz(NOTES[i]), GROOVE_SR), ehz(NOTES[i]));
         erun(ENG_PIANO, &c, NOTES[i], 60, 100000u, 60000u, 0);   /* (another strike of the same key) */
         again = cents(efreq(2000u, 16384u, ehz(NOTES[i]), GROOVE_SR), ehz(NOTES[i]));
-        CHECK(fabs(again - off[i]) < 0.05 && fabs(off[i]) < 6.3);
+        CHECK(fabs(again - off[i]) < 0.05 && fabs(off[i]) < 9.7);   /* (AGE 100: +-9.6 cents since 0.2.23) */
         lo = off[i] < lo ? off[i] : lo;
         hi = off[i] > hi ? off[i] : hi;
     }
@@ -240,11 +240,11 @@ static void t_damper(void)
     double f0 = ehz(60), a, b, top;
     uint32_t off = 22016u;
     plain(&c);
-    c.p[PNO_RELEASE] = 68;            /* 298 ms */
+    c.p[PNO_RELEASE] = 54;            /* 300 ms (0.2.23's 25 .. 8,650 ms range) */
     erun(ENG_PIANO, &c, 60, 100, off, 44000u, 0);
     a = lvl(off + 441u, 1764u, f0);
     b = lvl(off + 7057u, 1764u, f0);
-    printf("  piano: RELEAS 298 ms: middle C's first partial falls %.1f dB in 150 ms after the key (30.2 by its T60)\n",
+    printf("  piano: RELEAS 300 ms: middle C's first partial falls %.1f dB in 150 ms after the key (30.0 by its T60)\n",
            a - b);
     CHECK(a - b > 26.0 && a - b < 34.0);
     erun(ENG_PIANO, &c, 96, 100, off, 44000u, 0);

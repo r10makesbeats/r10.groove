@@ -12,7 +12,7 @@
 typedef struct {                      /* KICK */
     float ph, inc, pe, pk, pamt;      /* body phase, base increment, pitch envelope, its decay, sweep depth */
     float ce, clp, clc, clvl;         /* click envelope, its low-pass state and coefficient, level */
-    float knock;
+    float knock, cek;                 /* the knock's level; the click's decay (TONE lengthens it at the dark end) */
     uint32_t hold;                    /* samples left at full level */
 } kick_t;
 
@@ -30,8 +30,8 @@ typedef struct {                      /* CLAP: aux = bursts left, u16 = burst sp
     float prev, snap, tail, gain;
 } clap_t;
 
-typedef struct {                      /* HAT: u16 = base increment (16-bit phase), aux = SPREAD 0..255 */
-    uint16_t ph[6];
+typedef struct {                      /* HAT: the six squares' 16-bit phases and increments (SPREAD and TUNE in them) */
+    uint16_t ph[6], inc[6];
     dsp_bp_t bp;
     float hs, mg, ng, te;             /* high-pass state; metal and noise gains; the stick's envelope (from TICK) */
 } hat_t;
@@ -42,11 +42,12 @@ typedef struct {                      /* NOISE: u16 = tick period (0: random bea
     float bead, grain;
     uint32_t cnt;
     float prev, air;
+    float bk, bch;                    /* a bead's decay and its chance a frame (GRAIN past its top: sparser, shorter) */
 } noise_t;
 
 typedef struct {                      /* MODAL: mode 1's envelope is the voice's; aux = click 0..255, u16 = pitch decay */
     float ph1, inc1, ph2, inc2, e2, k2, ph3, inc3, e3, k3;
-    float pe, pamt;
+    float pe, pamt, cg;               /* (cg: the stick's level) */
 } modal_t;
 
 typedef struct {
@@ -77,6 +78,10 @@ typedef char grv_kit_voice_fits[sizeof(kit_voice_t) <= ENGINE_VOICE_BYTES ? 1 : 
 #define QX(nm, d, lo, hi) {nm, 0, 127, d, PF_PCT, PC_EXP, 0, 0, 0, lo, hi}   /* a filter's Q, shown as a % */
 #define ST(nm, mn, mx, d) {nm, mn, mx, d, PF_ST, PC_LIN, 0, 0, 0, (float)(mn), (float)(mx)}
 #define INT(nm, mn, mx, d) {nm, mn, mx, d, PF_INT, PC_LIN, 0, 0, 0, (float)(mn), (float)(mx)}
+/* a widened knob whose unit would not say what plays at its ends (kit_kw past lo..hi): shown as a plain % or +-100 */
+#define HZW(nm, d, lo, hi) {nm, 0, 127, d, PF_HZ, PC_EXP, 0, PF_PLAIN, 0, lo, hi}
+#define MSW(nm, d, lo, hi) {nm, 0, 127, d, PF_MS, PC_EXP, 0, PF_PLAIN, 0, lo, hi}
+#define STW(nm, mn, mx, d) {nm, mn, mx, d, PF_ST, PC_LIN, 0, PF_PLAIN, 0, (float)(mn), (float)(mx)}
 
 #define KIT_U_BYTES (ENGINE_VOICE_BYTES - 24u)   /* the union's room */
 typedef char grv_kit_head[sizeof(kit_voice_t) == ENGINE_VOICE_BYTES ? 1 : -1];
@@ -86,6 +91,9 @@ float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i);
 /* the track's tuning on a model's TUNE (parameter 0, engine_note_t.pitch: kit_kp applies it): semitones added, Hz
  * scaled; down to two octaves under the knob's range, up to its top (the region the kit's tests hold stable) */
 float kit_tune(const param_def_t *d, float x, float st);
+/* a widened knob's value (kit_tables.c): the default exactly as kit_kp, the ends lo / hi of the range further out
+ * (fractions of the registered range; 0: that end as registered). Note-on only */
+float kit_kw(const engine_note_t *n, uint32_t m, uint32_t i, float lo, float hi);
 static inline int32_t kit_raw(const engine_note_t *n, uint32_t i) { return n->get(n->ctx, PID_DRUM + i); }
 
 /* a per-hit humanise factor around 1 (amt: its full spread) */

@@ -471,8 +471,82 @@ static void test_kit_lowered(void)
         CHECK(F_core.vp.set[0][k].live == 0u);
 }
 
+/* the widened knobs' ends (0.2.23) with the track's tuning at its ends (PITCH +-24, FINE: +-25 semitones; an LFO on
+ * PITCH sweeps within that), every engine knob and every drum knob at its min and its max, a low and a high note,
+ * at 44 / 22 / 11 kHz: finite, no denormal, no blow-up (a drum stays under full scale) */
+static uint32_t wide_bad(uint32_t total, float cap)
+{
+    uint32_t i, bad = 0;
+    for (i = 0; i < total; i++) {
+        float a = fabsf(grv_rc[i]);
+        bad |= grv_rc[i] != grv_rc[i] || a >= cap || (a > 0.0f && a < 1.17549435e-38f);
+    }
+    return bad;
+}
+
+static void test_wide_edges(void)
+{
+    static const float P[2][2] = {{25.0f, 25.0f}, {-25.0f, 25.0f}};   /* at the note-on, then under the held note */
+    static const uint8_t NOTE[2] = {120, 24};
+    uint32_t e, i, k, r, j, fails = 0, runs = 0;
+    rctx_t c;
+    fx_reset();
+    for (e = 0; e < ENG_COUNT; e++) {
+        param_sel_t sel = {(uint8_t)e, 0, {0, 0}};
+        if (e == ENG_KIT || e == ENG_MIDI)
+            continue;
+        for (i = 0; i < 16u; i++) {
+            const param_def_t *d = params_def(&sel, PID_ENGINE + i);
+            if (!d)
+                continue;
+            for (k = 0; k < 2u; k++)
+                for (r = 0; r < ENGINE_RATES; r++)
+                    for (j = 0; j < 2u; j++) {
+                        uint32_t q, tot;
+                        for (q = 0; q < PID_COUNT; q++)
+                            c.p[q] = 0;
+                        for (q = 0; q < 16u; q++) {
+                            const param_def_t *dq = params_def(&sel, PID_ENGINE + q);
+                            c.p[PID_ENGINE + q] = dq ? (int16_t)dq->def : 0;
+                        }
+                        c.p[PID_ENGINE + i] = (int16_t)(k ? d->max : d->min);
+                        tot = rrender_p(e, &c, NOTE[j], r, 0, P[j][0], P[j][1]);
+                        runs++;
+                        if (wide_bad(tot, 16.0f)) {
+                            fails++;
+                            printf("  rate: wide %s %s=%d at %u, note %u: bad or blown up\n", engine_ops(e)->name,
+                                   d->name, (int)c.p[PID_ENGINE + i], (unsigned)r, (unsigned)NOTE[j]);
+                        }
+                    }
+        }
+    }
+    for (e = 0; e < DRUM_COUNT; e++)  /* (TUNE at its default, its top, its bottom: under each other knob's ends) */
+        for (i = 0; i < KIT_PARAMS * 3u; i++)
+            for (k = 0; k < 2u; k++)
+                for (r = 0; r < ENGINE_RATES; r++) {
+                    uint32_t tot;
+                    rdefaults(&c, KIT_TABLES[e], KIT_PARAMS, PID_DRUM);
+                    c.p[KP_MODEL] = (int16_t)e;
+                    if (i >= KIT_PARAMS)
+                        c.p[PID_DRUM] = (int16_t)(i >= 2u * KIT_PARAMS ? KIT_TABLES[e][0].min : KIT_TABLES[e][0].max);
+                    c.p[PID_DRUM + i % KIT_PARAMS] = (int16_t)(k ? KIT_TABLES[e][i % KIT_PARAMS].max
+                                                                 : KIT_TABLES[e][i % KIT_PARAMS].min);
+                    tot = rrender_p(ENG_KIT, &c, 60, r, 1, 25.0f, 25.0f);
+                    runs++;
+                    if (wide_bad(tot, 1.0f)) {
+                        fails++;
+                        printf("  rate: wide KIT %s TUNE=%d %s=%d at %u: bad or over full scale\n", DRUM_NAMES[e],
+                               (int)c.p[PID_DRUM], KIT_TABLES[e][i % KIT_PARAMS].name,
+                               (int)c.p[PID_DRUM + i % KIT_PARAMS], (unsigned)r);
+                    }
+                }
+    printf("  rate: wide ends at PITCH +-25: %u renders, %u bad\n", (unsigned)runs, (unsigned)fails);
+    CHECK(fails == 0);
+}
+
 void test_rate(void)
 {
+    test_wide_edges();
     test_tune();
     test_env();
     test_images();

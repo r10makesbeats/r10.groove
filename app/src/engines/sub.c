@@ -15,7 +15,7 @@
 #define SUB_NH 7u                     /* harmonics 1..7 */
 #define SUB_PEAK 0.70f                /* the oscillator's peak (the click adds at most SUB_CLICK_MAX) */
 #define SUB_CLICK_MAX 0.25f
-#define SUB_CLICK_MS 10.0f            /* the click's T60 */
+#define SUB_CLICK_MS 10.0f            /* the click's T60 at the defaults */
 #define SUB_SAT_K 3.5f                /* the drive's saturator: tanh(k x), matched to the clean peak */
 
 typedef struct {
@@ -44,9 +44,9 @@ const param_def_t SUB_PARAMS[SUB_NPARAMS] = {
     {"D TIME", 0, 127, 64, PF_MS, PC_EXP, 0, 0, 0, 5.0f, 500.0f},     /* how long the drop takes to settle */
     {"GLIDE", 0, 127, 0, PF_MS, PC_SQR, 5, 0, 0, 0.0f, 500.0f},       /* portamento (0: none) */
     {"CLICK", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* the attack transient */
-    {"C TONE", 0, 127, 76, PF_HZ, PC_EXP, 0, 0, 0, 200.0f, 6000.0f},  /* the click's pitch */
+    {"C TONE", 0, 127, 76, PF_HZ, PC_EXP, 0, 0, 0, 40.0f, 17668.39f}, /* the click's pitch (1.53 kHz kept) */
     {"DRIVE", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* saturation, mixed in */
-    {"TONE", 0, 127, 100, PF_HZ, PC_EXP, 74, 0, 0, 120.0f, 8000.0f},  /* the low-pass corner */
+    {"TONE", 0, 127, 100, PF_HZ, PC_EXP, 74, 0, 0, 25.0f, 12218.70f}, /* the low-pass corner (3.28 kHz kept) */
     {"VELO", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* how much velocity raises the click */
 };
 
@@ -120,7 +120,8 @@ static void targets(sub_t *v, const engine_note_t *n)
         v->tg = level_of(v, wv, hv);
     }
     v->tdr = fpar(n, SUB_DRIVE);
-    v->ttc = dsp_lp1(fpar(n, SUB_TONE), n->sr);
+    /* (TONE's widened low end held at 0.12 of the note: a high note under the lowest TONE stays heard, -18 dB) */
+    v->ttc = dsp_lp1(fm_maxf(fpar(n, SUB_TONE), 0.12f * v->f0), n->sr);
 }
 
 /* the attack: the click (added to one still ringing: no step) and the drop */
@@ -128,8 +129,17 @@ static void attack(sub_t *v, const engine_note_t *n)
 {
     float vel = fm_clampf((float)n->vel * (1.0f / 127.0f), 0.0f, 1.0f), vs = ipar(n, SUB_VELO);
     float amp = SUB_CLICK_MAX * ipar(n, SUB_CLICK) * (1.0f - vs * (1.0f - vel)) * (n->accent ? 1.0f : 0.85f);
-    float w = FM_TWO_PI * fm_minf(ipar(n, SUB_CTONE), 0.4f * n->sr) * n->dt, cw = fm_cosf(w), sw = fm_sinf(w);
-    float r = dsp_t60(SUB_CLICK_MS, n->sr) / fm_sqrtf(cw * cw + sw * sw), dtime = ipar(n, SUB_DTIME);
+    float ct = ipar(n, SUB_CTONE), cd = params_phys(&SUB_PARAMS[SUB_CTONE], SUB_PARAMS[SUB_CTONE].def);
+    float ck = ipar(n, SUB_CLICK) - 0.25f, t60 = SUB_CLICK_MS;
+    float w = FM_TWO_PI * fm_minf(ct, 0.4f * n->sr) * n->dt, cw = fm_cosf(w), sw = fm_sinf(w), r, dtime;
+    /* the click rings longer the lower its pitch (a low one a thump, the same cycles as at the default's 1.5 kHz
+     * a sqrt), and past CLICK's default longer still (x32 at 100 %: a knock, then a ping): at the defaults 10 ms */
+    if (ct != cd)
+        t60 *= fm_sqrtf(cd / ct);
+    if (ck > 0.0f)
+        t60 *= fm_exp2f(5.0f * ck * ck * (1.0f / (0.75f * 0.75f)));
+    r = dsp_t60(t60, n->sr) / fm_sqrtf(cw * cw + sw * sw);
+    dtime = ipar(n, SUB_DTIME);
     v->kr = r * cw;
     v->ki = r * sw;
     v->cc += amp;                     /* the phasor's imaginary part is the output: it moves on from where it is */

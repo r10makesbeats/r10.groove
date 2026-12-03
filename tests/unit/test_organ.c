@@ -268,8 +268,8 @@ static void test_perc_click_leak(void)
     orun(&c, 45, 100, ENGINE_LEGATO_NONE, 0, 4410, 4410);
     c1 = odb(0, 256, 4000.0, GROOVE_SR);
     CHECK(c1 > c0 + 30.0 && orms(2205, 2048) > 0.0);
-    {   /* and it is over in a few ms: 20 ms on, the click's band is gone */
-        double late = odb(882, 256, 4000.0, GROOVE_SR);
+    {   /* and it is soon over: 90 ms on, the click's band is gone (CLICK 100 % rings 64 ms since 2026-12-02) */
+        double late = odb(3969, 256, 4000.0, GROOVE_SR);
         CHECK(late < c1 - 30.0);
     }
     /* LEAK: 0 clean (5f / 2 far down), up: there */
@@ -283,7 +283,7 @@ static void test_perc_click_leak(void)
     l1 = odb(4410, 8192, 2.5 * f0, GROOVE_SR) - odb(4410, 8192, f0, GROOVE_SR);
     printf("  organ: CLICK +%.1f dB at the onset; LEAK 0 %.1f dB, 100 %% %.1f dB (5 f / 2 under the 8')\n", c1 - c0,
            l0, l1);
-    CHECK(l0 < -90.0 && l1 > -45.0 && l1 < -20.0);
+    CHECK(l0 < -90.0 && l1 > -45.0 && l1 < -5.0);   /* (100 %: a worn console's -10 dB since 2026-12-02) */
 }
 
 /* the rms difference of two captures of 0.3 s, against the first's rms */

@@ -19,28 +19,28 @@ static const param_def_t KICK[] = {
  * TONE their low-pass (1.5..14 kHz), BDECAY the shell's T60, PITCH its drop, CRACK the attack's boost */
 static const param_def_t SNARE[] = {
     HZ("TUNE", 64, 110.0f, 420.0f), MS("DECAY", 62, 50.0f, 1500.0f), PCT("BODY", 45), PCT("SNAP", 35),
-    PCT("TONE", 40), MS("BDECAY", 60, 30.0f, 900.0f), ST("PITCH", 0, 24, 4), PCT("CRACK", 40),
+    PCT("TONE", 40), MS("BDECAY", 60, 30.0f, 900.0f), STW("PITCH", 0, 24, 4), PCT("CRACK", 40),
 };
 /* CLAP: TUNE the band, DECAY the tail's T60, SPREAD the burst spacing, COUNT the bursts, RES the band's Q, TAIL the
  * tail's level, SNAP the unfiltered top, BURST each burst's length */
 static const param_def_t CLAP[] = {
     HZ("TUNE", 54, 500.0f, 3500.0f), MS("DECAY", 73, 40.0f, 2000.0f), MS("SPREAD", 61, 3.0f, 30.0f),
-    INT("COUNT", 1, 6, 4), QX("RES", 61, 0.6f, 6.0f), PCT("TAIL", 60), PCT("SNAP", 25), MS("BURST", 64, 1.0f, 12.0f),
+    INT("COUNT", 1, 6, 4), QX("RES", 61, 0.6f, 6.0f), PCT("TAIL", 60), PCT("SNAP", 25), MSW("BURST", 64, 1.0f, 12.0f),
 };
 /* HATS: TUNE the metal (semitones), DECAY, METAL metal against noise, COLOR the band, RES its Q, TICK the stick's
  * attack, SPREAD the metal's inharmonicity, VARY a per-hit humanise (level, tune, decay) */
 static const param_def_t CHAT[] = {
-    ST("TUNE", -12, 12, 0), MS("DECAY", 80, 15.0f, 700.0f), PCT("METAL", 55), HZ("COLOR", 87, 3000.0f, 15000.0f),
+    STW("TUNE", -12, 12, 0), MS("DECAY", 80, 15.0f, 700.0f), PCT("METAL", 55), HZ("COLOR", 87, 3000.0f, 15000.0f),
     QX("RES", 43, 0.5f, 5.0f), PCT("TICK", 35), PCT("SPREAD", 20), PCT("VARY", 15),
 };
 static const param_def_t OHAT[] = {
-    ST("TUNE", -12, 12, 0), MS("DECAY", 65, 100.0f, 5000.0f), PCT("METAL", 55), HZ("COLOR", 72, 3000.0f, 15000.0f),
+    STW("TUNE", -12, 12, 0), MS("DECAY", 65, 100.0f, 5000.0f), PCT("METAL", 55), HZ("COLOR", 72, 3000.0f, 15000.0f),
     QX("RES", 43, 0.5f, 5.0f), PCT("TICK", 20), PCT("SPREAD", 20), PCT("VARY", 15),
 };
 /* NOISE family: TUNE the band, DECAY, RES its Q, ATTACK a swell, GRAIN how much the noise comes in beads / ticks,
  * RATE 0 random beads, else a tick train 6..160 Hz (the guiro's scrape), TONE the unfiltered air, VARY a humanise */
 #define NOISE_TAB(t, tl, th, d, dl, dh, q, ql, qh, a, al, ah, g, rt, tn, vy)                                    \
-    {HZ("TUNE", t, tl, th), MS("DECAY", d, dl, dh), QX("RES", q, ql, qh), MS("ATTACK", a, al, ah), PCT("GRAIN", g), \
+    {HZ("TUNE", t, tl, th), MS("DECAY", d, dl, dh), QX("RES", q, ql, qh), MSW("ATTACK", a, al, ah), PCT("GRAIN", g), \
      PCT("RATE", rt), PCT("TONE", tn), PCT("VARY", vy)}
 static const param_def_t SHAKER[] = NOISE_TAB(77, 2000.0f, 14000.0f, 65, 30.0f, 900.0f, 38, 0.5f, 5.0f, 80, 0.5f,
                                               80.0f, 35, 0, 30, 25);
@@ -93,6 +93,32 @@ float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i)
 {
     float x = params_phys(&KIT_TABLES[m][i], n->get(n->ctx, PID_DRUM + i));
     return i == 0u && n->pitch != 0.0f ? kit_tune(&KIT_TABLES[m][0], x, n->pitch) : x;   /* the track's tuning */
+}
+
+/* A widened knob (0.2.23): the registered range's fraction re-curved past both ends, u - lo t^2 under the default
+ * and u + hi t^2 over it (t: the way from the default to that end, 0..1), then mapped by the table's curve without
+ * its clamp. So the default is exactly what it was (the same value: a factory sound at its defaults renders as
+ * before), the steps beside it barely move, and the ends reach lo / hi of the range further out. */
+float kit_kw(const engine_note_t *n, uint32_t m, uint32_t i, float lo, float hi)
+{
+    const param_def_t *d = &KIT_TABLES[m][i];
+    int32_t raw = n->get(n->ctx, PID_DRUM + i);
+    float span = (float)(d->max - d->min), u, ud, t;
+    if (raw == d->def || span <= 0.0f)
+        return kit_kp(n, m, i);
+    u = fm_clampf((float)(raw - d->min) / span, 0.0f, 1.0f);
+    ud = (float)(d->def - d->min) / span;
+    if (u > ud) {
+        t = (u - ud) / (1.0f - ud);
+        u += hi * t * t;
+    } else {
+        t = (ud - u) / ud;
+        u -= lo * t * t;
+    }
+    u = d->curve == PC_EXP ? d->lo * fm_powf(d->hi / d->lo, u) : d->lo + (d->hi - d->lo) * u;
+    if (i == 0u && n->pitch != 0.0f)  /* the track's tuning on a widened TUNE: not clamped back into the range */
+        u = d->fmt == PF_ST ? u + n->pitch : fm_clampf(u * fm_exp2f(n->pitch * (1.0f / 12.0f)), 5.0f, 0.45f * n->sr);
+    return u;
 }
 
 float kit_t60(float ms, float sr) { return dsp_t60(ms, sr); }

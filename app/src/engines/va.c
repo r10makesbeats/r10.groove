@@ -15,7 +15,7 @@ const param_def_t VA_PARAMS[VA_NPARAMS] = {
     {"WAVE 1", 0, VA_WAVES - 1, VA_SAW, PF_ENUM, PC_LIN, 0, 0, WAVES, 0.0f, 0.0f},
     {"WAVE 2", 0, VA_WAVES - 1, VA_SAW, PF_ENUM, PC_LIN, 0, 0, WAVES, 0.0f, 0.0f},
     {"MIX", 0, 100, 40, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
-    {"DETUNE", -100, 100, 8, PF_BIP, PC_LIN, 94, 0, 0, -0.5f, 0.5f},   /* +-50 cents (semitones) */
+    {"DETUNE", -100, 100, 8, PF_BIP, PC_LIN, 94, 0, 0, -0.5f, 0.5f},   /* +-50 cents, widened to -3..+3 st */
     {"OCT 2", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
     {"SEMI 2", -12, 12, 0, PF_ST, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
     {"SHAPE", 0, 100, 50, PF_PCT, PC_LIN, 70, 0, 0, 0.05f, 0.95f},
@@ -54,7 +54,9 @@ static float fraw(const engine_note_t *n, uint32_t id)
 static void va_targets(va_t *v, const engine_note_t *n)
 {
     float base = (float)v->note + 12.0f * fraw(n, VA_OCT) + fpar(n, VA_FINE) + n->pitch;   /* (+ the track's) */
-    float o2 = base + 12.0f * fraw(n, VA_OCT2) + fraw(n, VA_SEMI2) + fpar(n, VA_DETUNE);
+    /* DETUNE widened (osc.h osc_wide): the default's +4 cents as ever, the ends a sour +-3 semitones */
+    float o2 = base + 12.0f * fraw(n, VA_OCT2) + fraw(n, VA_SEMI2)
+               + osc_wide(&VA_PARAMS[VA_DETUNE], fraw(n, VA_DETUNE), 4.6f, 5.4f);
     float mix = fpar(n, VA_MIX), lvl = VA_LEVEL * (v->acc ? 1.25f : 1.0f);
     v->w1 = (uint8_t)ienum(n, VA_WAVE1, VA_WAVES - 1);
     v->w2 = (uint8_t)ienum(n, VA_WAVE2, VA_WAVES - 1);
@@ -130,7 +132,7 @@ GRV_INLINE float naive(uint32_t w, float t, float sh)
     case VA_SINE:
         return osc_sin(t < sh ? 0.5f * t / sh : 0.5f + 0.5f * (t - sh) / (1.0f - sh));
     default: {
-        float o = fm_fabsf(sh - 0.5f) * 0.9f, t2 = osc_wrap(t + o);
+        float o = fm_fabsf(sh - 0.5f) * (1.0f / 0.9f), t2 = osc_wrap(t + o);   /* (as wave: below) */
         return t + t2 - 1.0f;         /* (2t - 1 + 2 t2 - 1) / 2 */
     }
     }
@@ -151,7 +153,8 @@ GRV_INLINE float wave(uint32_t w, float t, float dt, float inv, float sh, float 
     case VA_SINE:
         return osc_sin(t < sh ? 0.5f * t * ish : 0.5f + 0.5f * (t - sh) * ish2);
     default: {
-        float o = fm_fabsf(sh - 0.5f) * 0.9f, t2, s;
+        /* the second saw's offset: SHAPE's ends reach half a cycle (0.45 / 0.9: the saw an octave up) */
+        float o = fm_fabsf(sh - 0.5f) * (1.0f / 0.9f), t2, s;
         if (o < 1e-4f)                /* SHAPE at the middle: one saw */
             return edge ? 2.0f * t - 1.0f - osc_blep(t, dt, inv) : 2.0f * t - 1.0f;
         t2 = osc_wrap(t + o);

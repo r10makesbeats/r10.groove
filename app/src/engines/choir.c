@@ -19,8 +19,8 @@ const param_def_t CHOIR_PARAMS[CHOIR_NPARAMS] = {
     {"SIZE", 1, 4, 3, PF_INT, PC_LIN, 0, 0, 0, 1.0f, 4.0f},           /* singers */
     {"SPREAD", 0, 100, 45, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* their detune and entry spread */
     {"BREATH", 0, 100, 20, PF_PCT, PC_LIN, 2, 0, 0, 0.0f, 1.0f},
-    {"VIB", 0, 100, 30, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},         /* vibrato depth: to +-30 cents */
-    {"V RATE", 0, 100, 45, PF_HZ, PC_LIN, 0, 0, 0, 4.0f, 6.5f},
+    {"VIB", 0, 100, 30, PF_PCT, PC_LIN, 1, 0, 0, 0.0f, 1.0f},         /* vibrato depth: to +-100 cents */
+    {"V RATE", 0, 100, 45, PF_HZ, PC_LIN, 0, 0, 0, 0.625f, 10.625f},  /* (5.125 Hz at the default, as before) */
     {"SOFT", 0, 100, 40, PF_PCT, PC_LIN, 73, 0, 0, 0.0f, 1.0f},       /* the onset: 20 .. 350 ms */
     {"TONE", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* the source's brightness */
 };
@@ -110,14 +110,22 @@ static uint32_t slot_pick(void)
     return best;
 }
 
+/* a widened knob (0.2.23): x as it always was up to its default d, then on to top at x = 1 (a quadratic that keeps
+ * the default's slope): the default sounds as before, the range's top reaches much further */
+static float kw(float x, float d, float top)
+{
+    float u = x - d;
+    return u > 0.0f ? d + u * (1.0f + ((top - d) / (1.0f - d) - 1.0f) / (1.0f - d) * u) : x;
+}
+
 static void targets(choir_slot_t *S, const engine_note_t *n)
 {
     S->tvow = fm_clampf(cpf(n, CHR_VOWEL), 0.0f, 1.0f);
     S->tgnd = fm_clampf(cpf(n, CHR_GENDER), 0.0f, 1.0f);
-    S->tbr = cpf(n, CHR_BREATH);
-    S->tvib = cpf(n, CHR_VIB);
+    S->tbr = kw(cpf(n, CHR_BREATH), 0.20f, 2.4f);   /* (to a whispered, airy section at the top) */
+    S->tvib = kw(cpf(n, CHR_VIB), 0.30f, 3.33f);    /* 9 cents at the default, 100 at the top */
     S->tvr = cpf(n, CHR_VRATE);
-    S->tspr = cpf(n, CHR_SPREAD);
+    S->tspr = kw(cpf(n, CHR_SPREAD), 0.45f, 3.0f);  /* (to +-33 cents and 120 ms of entries at the top) */
     S->ttone = cpf(n, CHR_TONE);
 }
 
@@ -300,7 +308,11 @@ static int cr_render(void *vv, float *out, uint32_t n)
     }
     S->vt += n;
     /* the tilt: the source darker while the voices come in, TONE and velocity open it */
-    tc1 = dsp_lp1((900.0f + 3600.0f * S->tone * S->tone + 900.0f * S->vel) * (0.45f + 0.55f * S->e), S->sr);
+    {   /* (0.2.23: wider both ways, the default as before: under it the floor falls to a quarter, a hummed, muffled
+         * section; over it the top goes on to an open, bright one) */
+        float t = S->tone, lo = t < 0.5f ? 1.0f - 1.5f * (0.5f - t) : 1.0f, hi = t > 0.5f ? kw(t, 0.5f, 1.8f) : t;
+        tc1 = dsp_lp1((900.0f * lo + 3600.0f * hi * hi + 900.0f * S->vel * lo) * (0.45f + 0.55f * S->e), S->sr);
+    }
     tc = S->tc > 0.0f ? S->tc : tc1;
     dtc = (tc1 - tc) * fn;
     for (p = 0; p < CHOIR_FORMANTS; p++) {

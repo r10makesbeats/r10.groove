@@ -58,6 +58,19 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.23 (wide knobs)**, measured by `./build.sh --release 0.2.23`: image 719,540 B (+6,328; 17,672 B left in the
+app slot): r10 found many knobs too subtle, so 196 knobs across the drums, the synths and the modelled instruments
+reach much further at their ends while each registered default renders as before, to the bit (the KIT's 141 in
+note-on maths through `kit_kw`, kit_tables.c; the synths' 25 through `osc_wide`, engines/osc.h, or a PF_MS / PF_HZ
+lo / hi that keeps the default's value; the modelled instruments' 30 in each engine: § Kit, § Engines, the
+modelled rule). No work a sample was added (`tools/target_budget.sh` within its +10 %). A widened drum knob whose
+unit would lie at its ends shows a plain % or -100..+100 (`PF_PLAIN`); the synths' re-curved knobs were % or
++/- already. Every pitch drop is held under the voice's Nyquist at its start (a widened TUNE with PITCH +24 and an
+LFO at 11 kHz; test_rate.c `test_wide_edges`). The factory kits store non-default values: they moved at most
+2.2 dB (meter distance), none re-voiced. SRAM **465,468 B of 475,136 used, 9,668 B free** (+32: the sections'
+rounding). No storage change: ids, raw ranges and defaults are as before. `tools/knob_reach.sh` (`--hit`,
+`--cmp`) measured it; the listening page is r10's.
+
 **0.2.22 (NOTE as a p-lock)**, measured by `./build.sh --release 0.2.22`: image 713,212 B (+736; 24,000 B left in
 the app slot): the TRACK group's NOTE (id 92, its definition and flags), the render moving a locked trig's chord
 (`notes_move`), a step's lowest note for the knob (`pattern_low_note`, `core_lock_base`), the TUNE bank's third knob,
@@ -654,11 +667,52 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 - Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 always DECAY), plus the sound's own MODEL, LEVEL,
   PAN, SEND A, SEND B. The registry keys a table per model (`PARAM_KEYS` 48: 46 models).
-- Wide ranges: every knob is audible across its whole range; only instability or runaway level is blocked. Each
-  newer model's note-on divides its parts' worst-case peaks into about 0.9, so any knob mix stays under full scale;
-  saturation (CLIP, DRIVE, DIRT, the waveshaper) is a mix-in, clean at 0. tests/unit/test_kit_families.c checks each
-  family (both ends of every knob finite, bounded, ending and audible, the models told apart, level and length at 22
-  / 11 kHz), test_kit.c every model (random knob mixes, DECAY's reach), test_rate.c a tonal model of each in tune.
+- Wide ranges: every knob is audible across its whole range, and its ends reach odd territory; only instability or
+  runaway level is blocked. Each newer model's note-on divides its parts' worst-case peaks into about 0.9, so any
+  knob mix stays under full scale; saturation (CLIP, DRIVE, DIRT, the waveshaper) is a mix-in, clean at 0.
+  tests/unit/test_kit_families.c checks each family (both ends of every knob finite, bounded, ending and audible,
+  the models told apart, level and length at 22 / 11 kHz), test_kit.c every model (random knob mixes, DECAY's
+  reach, the widened mapping), test_rate.c a tonal model of each in tune and every knob's ends under TUNE's ends
+  and the track's PITCH at +-25 semitones at every rate.
+- Widened knobs (0.2.23): a subtle knob is re-curved in its model's note-on, not in the registry: `kit_kw`
+  (kit_tables.c) takes the registered range's fraction u and bends it past both ends, u - lo t^2 under the default
+  and u + hi t^2 over it (t: the way from the default to that end), then maps it by the table's curve unclamped. So
+  a knob at its registered default gives exactly the value it always did (every model's default hit renders
+  bit-identical to 0.2.22), the steps beside it barely move, and the ends reach lo / hi of the range further out.
+  Ids, raw ranges and defaults are unchanged. A widened knob whose unit would not say what plays at its ends (HZ,
+  MS, ST) is shown as a plain number (`PF_PLAIN`: a %, or -100..+100 for a range under 0): SNARE PITCH, CLAP BURST,
+  the hats' TUNE, the noise family's ATTACK, SMACK TUNE / BUMP / RING, RATTLE GLEN, TIGHT / LOOSE TUNE / LPF, WASH
+  TTUNE / SIZE, BEND FILTER, SPARK PITCH / PTIME; the widened % knobs show their % as before. Level guards that only
+  the widened ends reach (the kick's click, CLACK, a long CLAP burst, WASH's TOP, the FM hats' RES) keep peaks under
+  full scale; DAMP under 0 (upper modes outlasting the first) is capped at 2.5 s past a short decay; every pitch
+  drop is held under 0.45 of the voice's rate at its start and the squares' 16-bit increments under their wrap
+  (a widened TUNE with the track's PITCH and an LFO at a lowered rate). No knob adds work a sample: the widening is
+  note-on maths. `tools/knob_reach.sh` measured it (2026-12-02): 141 drum knobs changed, the defaults matched, the
+  factory kits moved at most 2.2 dB (the meter's distance).
+- What the widened ends do (beyond more of the same: CLICK, TICK, CRACK, SNAP, STRIKE, HARD, BODY, LINE, RING, POS,
+  MODE2, TOP, RICH, KNOCK, NOISE up to 3-4x their old top; TUNE, PITCH, BUMP, ATTACK, PTIME, BURST, GLEN, LPF,
+  FILTER, RES, SIZE, TTUNE, PEAK further out on their own scale):
+  CLASSIC: KICK TONE's widened part also sets the click's length (a 20 ms thump at the dark end, a 1 ms tick at the
+  bright one) and brings it forward, so TONE is heard at any CLICK; SNARE PITCH under 0 is a rise; the modal
+  family's SHAPE closes the modes in on the first (a beating cluster) under its range and spreads them to 2.2x over
+  it, DAMP under 0 lets the upper modes outlast the first, CLICK past its old top is louder still; the noise family's
+  GRAIN past full is sparse short beads (a crackle) over a trace of the noise, and a model that shakes at random by
+  default (SHAKER, TAMB, CABASA, SNAP) gates its noise by RATE's tick train as deep as RATE is up; the hats' SPREAD
+  closes to a near-unison cluster or opens far past the wide set, TUNE +-36 semitones.
+  ANALOG: CLANG BEAT moves the second voice from a fifth under to a fourth over, DAMP under 0 lets it and the line
+  outlast the pulse, BUMP under 0 is a rise; SMACK RING falls to ~40 Hz (a flutter on the wires); HANDS HARD 275 Hz
+  .. 12 kHz; TOCK TONE down to ~70 Hz; TIGHT / LOOSE LPF down to 500 Hz, TUNE +-18; WASH TDEC from 5 % of the decay
+  to 2.7x it; RATTLE GRAIN past full is sparse grains.
+  FM DRUM: ZAP / BEND FM to the phase limit, BEND FILTER down to ~35 Hz, SPARK PITCH / PTIME wider, CHIP / GLASS RES
+  to a ringing whistle (more headroom), their FM to 2.2 (heard with NOISE low).
+  MODAL: SKIN HAMMER under 0 is a metal hammer (a louder tick, a stronger upper mode), at the top a felt thud (no
+  upper mode), DAMP under 0 lets the upper mode outlast the first; SHELL RATIO puts its extra mode from 0.5x to
+  4.25x; TAUT TENS bends up to 60 %, relaxing to 75 ms; TAUT TONE from 285 Hz; SEEDS HARD down to ~390 Hz; EDGE
+  DAMP under 0 lets the upper rim modes ring on; BRONZE SPREAD compresses or stretches the partials 3x, BRIGHT from
+  very dark to flat, RING 2.5 % .. 2.5x.
+  Still subtle at the defaults because another knob hides them (the meter's needs column): EDGE CTONE (RIM 0),
+  WASH TTUNE / PEAK (TOP or TDEC up), CHIP / GLASS FM, RATIO, TUNE and ZAP RATIO (NOISE low / FM up), CLAVE /
+  WOODBL SHAPE (TONE up), CABASA / TAMB TONE (TUNE down).
 - A voice stays inside `ENGINE_VOICE_BYTES` (engines/kit_voice.h: a 24-byte head, then each family's union member,
   checked in its file); kit voices draw no amp envelope, filter or pan of their own beyond what makes the drum (the
   chain's are on top, as for CLASSIC). Note-on maths runs out of line (`kit_t60`, `kit_pow` ...: flash, not speed).
@@ -1287,7 +1341,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | Engine | What it is |
 | --- | --- |
 | KIT | 11 drum sounds, one per black key (above) |
-| BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, subtle fret noise |
+| BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, fret noise (subtle at its default, a long scrape at 100 %) |
 | VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice. GLIDE (0.2.18, id 13; 0 - 1 s, 0 off) and G MODE (id 14: LEGATO, RETRIG; the pool's, not lockable): below |
 | FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
 | STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PIZZ (the plucked mode until 0.2.14, unchanged): a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body; 0.2.15: NYLON, STEEL, ELECTRIC, HARP, KOTO on the same string, each with its own pluck, losses and body; STRUM spreads a chord's notes (below) |
@@ -1300,7 +1354,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | ENSEMBLE | (id 11) a 70s divide-down string machine: 8' and 4' saws with a VIOLIN / VIOLA / CELLO tone balance and TONE, the chain's slow envelope, and per track (the post hook) BODY and the three-phase ensemble (DEPTH, RATE) |
 | FLUTE | (id 12) the breath-driven flute family, a source-filter model: FLUTE, ALTO (low flute), PAN pipe, RECORDER, WHISTLE; BREATH, TONE, OVERBL (to the octave register, always clean), CHIFF, breath VIB (V RATE, V DLY), MODE LEGATO (slurs over SLUR) / POLY |
 | CHOIR | (id 13) a small section of formant voices: VOWEL (OO OH AH EH EE MM), GENDER (bass .. soprano formants), SIZE 1-4 singers with SPREAD (detune, entry), BREATH, VIB / V RATE, SOFT (the onset), TONE |
-| WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE, SUB |
+| WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE (to +-80 cents), SUB |
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
 | PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, RELEAS (the damper), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
 
@@ -1315,6 +1369,36 @@ note still held, the envelopes carrying on, and a note after a gap starts on its
 whatever still sounds, held or releasing, and starts the envelopes again from their level. GLIDE is lockable (a
 slide on one step: the pool reads it at the note), G MODE is not. Unit: `voice` (`va_glide`: the time at two
 intervals and at 22 kHz, no step at the note, the key tracking, the two modes, GLIDE 0 the same samples).
+
+**Wide knobs (0.2.23, `engines/osc.h` `osc_wide`).** r10 found many synth knobs too subtle. A widened knob keeps its
+registered default exactly (the default renders as before, to the 16-bit sample) and opens toward its ends: the
+knob's place u is moved from its default's ud by k e^3 / s^2 (e = u - ud, s the room on that side), so near the
+default it barely changes and each end goes k times its room further. This is the engine's own mapping: the screen
+shows the knob as before (a % or a +/- value). The PF_MS / PF_HZ knobs were widened by their lo / hi instead, the
+default's ms / Hz kept, so the screen shows the real value: SUB C TONE 40 Hz-17.7 kHz and TONE 25 Hz-12.2 kHz,
+BASS TONE 60 Hz-32 kHz (held under the voice's Nyquist) and RELEAS 4 ms-1.75 s, KEYS RELEAS 3 ms-11.4 s and T RATE
+0.1-24.5 Hz, MALLETS DAMP 3 ms-11.6 s and T RATE 0.3-26.7 Hz. Re-curved: VA DETUNE (+-3 semitones at the ends) and
+SHAPE (the saw's second saw half a cycle on at the ends: an octave up), FM2 KEY (+-3 octaves of index per 2
+octaves), WAVETABLE DETUNE (+-80 cents), SUB CLICK (rings to 320 ms; a lower C TONE rings longer), BASS NOISE (x5,
+to a 92 ms scrape), KEYS TONE (-1.4 .. +2.9 dB a harmonic, past the old top held to its sum: brighter, not louder),
+HAMMER, BARK (struck models; the clav's BARK as it was), BELL, ORGAN P LVL (x4), CLICK (to 64 ms and 6 kHz, its
+level down by the fourth root), LEAK (x10: -10 dB), MALLETS HARD, TEXTURE DENSTY (x3.6 the events, past the old top
+softer each), TONE (+-4 octaves) and MOTION (x8 faster, +-3 octaves of colour). Only instability and runaway level
+are blocked: every engine's unit test still holds every knob's ends and random mixes under full scale, and
+test_rate.c (`test_wide_edges`) renders every engine and drum knob at both ends under the track's PITCH at +-25
+semitones, a low and a high note, at 44 / 22 / 11 kHz (finite, no denormal, no blow-up, a drum under full scale).
+`tools/knob_reach.sh` measures them; the release knobs (BASS RELEAS, KEYS RELEAS, MALLETS DAMP) are heard only
+under an amp REL longer than theirs (the registry's 152 ms cuts them).
+
+**Wide knobs, the modelled instruments (0.2.23).** STRINGS: BRIGHT (bow pressure) reaches down to a feather-light,
+almost flautando bow and up past its old top (plucked: only the dull end widened); VIB to +-100 cents, V RATE 0.85
+.. 10.85 Hz; ENSEM to +-27 cents (plucked: +-21 and a 30 ms second string, its level held); NOISE: the bow's steady
+air to 8x, the bite's burst held at 1.5x (the finger's noise too: never a scrape). SIZE kept its range (past the
+violin and the bass the body moved the sound less, and a big steel body broke the plucks' full-scale bound). BRASS:
+VIB to +-100 cents, V RATE 1 .. 10 Hz; SCOOP to a rip of 3.5 semitones up into the note (in tune by 0.4 s); ATTACK
+under 20 % slows to a soft swell (a quarter second at 0), over its default the lip's overshoot goes on to a blat;
+BREATH: the steady air to 12x, the onset's chuff held at 1.5x; DYN to 2x; ENSEM to +-15 cents and 40 ms late
+entries. PIANO, ENSEMBLE, FLUTE and CHOIR: in their own sections below.
 
 **The bells in MALLETS (0.2.18, `engines/mallets.c`).** Two models on the same five-phasor voice, every phasor a
 partial (no mallet click: HARD brings the fifth up and its low-pass still shapes the strike). Ratios against the
@@ -1356,8 +1440,8 @@ string wanted RAM the machine does not have, and a harmonic recurrence reads as 
 
   A partial is at k f0 sqrt((1 + B k^2) / (1 + B)): a stiff string's, the first on the note (`rate`: in tune at 44,
   22 and 11 kHz). The eighth is never one: the hammer strikes an eighth of the way along, that partial's node, and
-  each partial's share of the strike is sin(k pi / 8) / k. A twin is the note's second string, 0.2 .. 12 cents off
-  (AGE) and ringing three times as long, 24 .. 6 dB under the first: the slow beat and the two-stage decay of a real
+  each partial's share of the strike is sin(k pi / 8) / k. A twin is the note's second string, 0.2 .. 41 cents off
+  (AGE) and ringing three times as long, 24 .. 0 dB under the first: the slow beat and the two-stage decay of a real
   unison (the first partial falls fast, then the tail takes over about 30 dB down). The thump is two short modes of
   the case (105 and 235 Hz, T60 110 and 70 ms). A mode over 0.43 of the voice's rate is left out; one under -100 dB
   is dropped (the last live one takes its place), one 55 dB under the strike's strongest is never made.
@@ -1396,15 +1480,19 @@ string wanted RAM the machine does not have, and a harmonic recurrence reads as 
   recordings' includes the room and the partials' own build-up); the knock under the note is -25 dB at HAMMER's
   default against -16 to -24; there is no eighth partial; no room, no sympathetic strings.
 - The knobs. FELT (default 70 %): the practice felt: the corner down, the onset rounder, the ring shorter. TONE
-  (50 %): the strike tilted -6 .. +6 dB an octave. DECAY (50 %): every ring x0.4 .. x2.5. RELEAS (151 ms; 60 ms ..
-  1.2 s): the damper at note-off, its T60 in the middle; up to 2.7 x in the bass (longer, heavier strings), an
+  (50 %): the strike tilted -11 .. +11 dB an octave. DECAY (50 %): every ring x0.16 .. x6.3 (the first partial's
+  T60 at least 40 ms). RELEAS (151 ms; 25 ms .. 8.65 s): the damper at note-off, its T60 in the middle; up to 2.7 x in the bass (longer, heavier strings), an
   upper partial sooner (1 / sqrt of its number), never slower than the note was dying; above G6 there are no
-  dampers, as on the instrument. AGE (25 %): the twins louder and further off, and each key up to 6 cents out by
-  a hash of its number: the same key always off the same way. HAMMER (50 %): the case's knock and 25 ms of the
+  dampers, as on the instrument. AGE (25 %): the twins louder and further off (to a honky-tonk upright at the top), and each key up to
+  9.6 cents out by a hash of its number: the same key always off the same way. HAMMER (50 %): the case's knock and 25 ms of the
   felt's noise at the strike (a harder strike: more). PEDAL (30 %): 90 ms of low noise at the note-off, the damper
   and the key coming back; noise only: there is no sustain pedal. VEL (70 %): how much velocity opens the felt
   (timbre only: the chain sets the level). OCT. HAMMER and PEDAL are mix-ins, silent at 0 (unit `piano`). No
   width: a voice is mono, the track has a widener.
+  0.2.23 widened TONE, DECAY, RELEAS and AGE (r10: "odd but musical"): each knob is re-curved about its default
+  (a quadratic that keeps the default's slope), so the default sounds to the bit as before; PEDAL and HAMMER kept
+  their ranges (a louder thud breaks the DC bound of the note-off's noise; a stronger knock leaves the strings no
+  headroom).
 - With the chain's envelope. The amp envelope is the chain's (§ Per-track voice chain): RELEAS and PEDAL's noise
   live under REL, as BASS's, KEYS' and MALLETS' dampers do, so the shorter of the two is heard. At REL's default
   (152 ms) a note is gone about 60 ms after the key, the damper's time is not heard and PEDAL is a tick: a PIANO
@@ -1466,10 +1554,12 @@ The slice-2 engines (2026-11-29), in detail:
 - **ENSEMBLE** (`engines/ensemble.c`, id 11): a 70s divide-down string machine. A voice is two phase-locked polyBLEP saws
   (8' at the note, 4' an exact octave up from the same phase) through one one-pole tone low-pass; VIOLIN / VIOLA /
   CELLO are a tone balance on those two saws (bright and 4'-heavy .. dark and 8'-heavy: their levels blend the saws'
-  weights and the corner; any full blend at one loudness), TONE moves the corner, OCT; 44 B a voice, no envelope (the
+  weights and the corner; any full blend at one loudness; 0.2.23: a section past its default rises to 4x a full section and takes the
+  blend over; TONE moves the corner -3 .. +3.2 octaves, +-1.65 before), TONE moves the corner, OCT; 44 B a voice, no envelope (the
   chain's AMP ENV makes the swell: the factory sounds set slow ATK / REL). Per track, in the post hook
-  (`ENSEMBLE_POST`): BODY (two gentle normalised resonant peaks, ~900 Hz and 2.6 kHz), then the three-phase ensemble:
-  three taps of a short delay 120 degrees apart on a slow (RATE 0.15..0.8 Hz) plus a fast (x9) sine, 2.3..7.8 ms,
+  (`ENSEMBLE_POST`): BODY (two normalised resonant peaks, ~900 Hz and 2.6 kHz: gentle at the default, a boxy nasal honk at
+  the top, 4x), then the three-phase ensemble: three taps of a short delay 120 degrees apart on a slow (RATE
+  0.05..1.09 Hz; 0.15..0.8 before 0.2.23, whose row the default still reads: to the bit) plus a fast (x9) sine, 2.3..7.8 ms,
   left and right different blends of the three (width; each blend sums to 1, so the level holds: a chord measured
   -0.4 dB at full DEPTH), the lows under ~180 Hz dry and centred; DEPTH 0 is the dry voices, mono. Its memory: 568 of
   the track's 576 post bytes (88 B of state, a 240-sample 16-bit line at half rate: 10.9 ms); its tail ~12 ms.
@@ -1483,12 +1573,15 @@ The slice-2 engines (2026-11-29), in detail:
   the tone, plus a little broadband air. An internal breath envelope (two cascaded one-poles: the air leads the tone)
   starts and ends the note like a flute; the chain's envelope still sets the level. OVERBL blends toward the octave
   register (harmonic 2j takes the recipe's j): no squeal or split note is reachable. CHIFF: a noise burst at the pipe's
-  pitch and harmonics 2-4 spitting in, decaying in 16-34 ms. VIB: breath vibrato (the level +-18 %, the pitch +-15
-  cents) after V DLY. MODE (the pool's): LEGATO one voice, an overlapping note slurs there over SLUR (`legato` SLIDE: no
+  pitch and harmonics 2-4 spitting in, decaying in 16-34 ms. VIB: breath vibrato (the level +-18 %, the pitch to +-100
+  cents: 3.75 at the default, as before) after V DLY; V RATE 1 .. 10 Hz. BREATH reaches twice its old most: the
+  pitched air grows, the broadband hiss stays at its old most. MODE (the pool's): LEGATO one voice, an overlapping note slurs there over SLUR (`legato` SLIDE: no
   new chiff, the breath runs on); POLY 4.
 - **CHOIR** (`engines/choir.c`, id 13): a section of formant voices. Each singer is a polyBLEP saw a few cents off the
-  note (SPREAD: to +-11 cents) entering a few ms late (to 40 ms), with its own vibrato; the section's sum through a
-  spectral tilt (a one-pole: darker while the voices come in, TONE and velocity open it) and the breath (aspiration
+  note (SPREAD: to +-33 cents) entering a few ms late (to 120 ms), with its own vibrato (VIB to +-100 cents,
+  V RATE 0.6 .. 10.6 Hz); the section's sum through a
+  spectral tilt (a one-pole: darker while the voices come in, TONE and velocity open it; 0.2.23: under the default the tilt's floor falls to a quarter, a hummed, muffled
+  section, over it the top goes on to ~13 kHz) and the breath (aspiration
   noise pulsing with the voice) goes through four parallel TPT band-passes: the vowel's formants (published sung-vowel
   measurements for a bass and a soprano section, widened a little), their coefficients set once a control tick from
   the eased VOWEL and GENDER (formants interpolated in log frequency), each level lifted by its centre over F1's to the
@@ -1550,8 +1643,12 @@ The slice-2 engines (2026-11-29), in detail:
   end of `MIX_MEM_BYTES` (4,608 B of pool): every track may be ENSEMBLE or ORGAN, no cap. It reads the track's live
   values (`tget`: base or lock, plus the LFOs) once a block; its `pm` joins the FX's estimate. ENSEMBLE's ensemble
   and BODY, ORGAN's scanner use it; the voices stay the chain's.
-- Modelled instruments play like pros only: the controls map into the clean region, with no reachable harsh or
-  poor-technique state. Dirt comes only from FX.
+- Modelled instruments: odd but musical (r10, 0.2.23). Wide ranges reach stranger, still playable territory at the
+  ends (a flautando bow, a breathy horn or flute, a huge vibrato, a honky-tonk upright, a rip into the note), never a
+  squeak, a broken scratch, harsh noise, crackle or an unstable state; only instability and runaway level are
+  otherwise blocked. Dirt comes only from FX, saturation is never baked in. A widened knob is re-curved about its
+  registered default (in the engine, or a PF_MS / PF_HZ lo / hi that keeps the default's value), so the default
+  sounds to the bit as before.
 - Engine ids are stored in projects (`app/src/engines/engine.h`): append only, never renumber.
 - The rate contract (§ Lo-fi rate): a voice renders at `GROOVE_SR >> rsh`, given at its note-on in
   `engine_note_t` (`rsh`, `sr`, `dt`; `engine_note_rate` sets them) and fixed for its life. Every per-sample constant
@@ -1572,7 +1669,7 @@ loop keeps over BRIGHT (the instruments' loops sit at dozens of harmonics and ta
 period, where the pizzicato's thump keeps eight), DECAY's scale and its fall with the register (high strings ring
 shorter), what note-off does (a hand damps a guitar's string in 160-200 ms; a harp's rings on for 0.6 of its
 decay, a koto's for 0.4), the pluck's pull on the pitch (cents sharp at a hard pluck, falling back in 40-70 ms: a
-koto's 40 cents are its voice; its vibrato is the full +-30 where a pizzicato's is a third), the finger or pick
+koto's 40 cents are its voice; its vibrato is VIB's full depth (to +-100 cents since 0.2.23) where a pizzicato's is a third), the finger or pick
 noise, and a body (`BODY`): a nylon guitar's box (air near 100 Hz, the top an octave up), a steel-string's
 (stiffer, more hill), a harp's long board, a koto's, and for ELECTRIC no box but a pickup: its resonance, and its
 place along the string as a comb in the pluck itself (SIZE: bridge to neck), which costs the ringing string
