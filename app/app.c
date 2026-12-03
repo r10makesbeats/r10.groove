@@ -1227,7 +1227,7 @@ static void view(screen_view_t *v, uint32_t dt)
 {
     static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
     const pattern_t *p = core_pat(&core);
-    uint32_t lane = nav_lane(&nav), i, ph, len, nf, ps;
+    uint32_t lane = nav_lane(&nav), i, ph, len, ps;
     nav_cell_t cells[4];
     {   /* zeroed whole, so unused bytes compare equal frame to frame */
         uint8_t *z = (uint8_t *)v;
@@ -1272,11 +1272,7 @@ static void view(screen_view_t *v, uint32_t dt)
     v->head.pc = v->knobs.pc = grv_pc(&v->main);
     grv_view_met(v, dt);
     /* steps */
-    do {                              /* the step sounding and the frames into it, as one reading (the render may
-                                       * move on between the two: a new step began if the frames went back) */
-        nf = core.seq.now_frames;
-        ps = core.seq.now_pstep;
-    } while (core.seq.now_frames < nf);
+    ps = core.seq.now_pstep;           /* the step sounding */
     len = p->trk[nav.track].len;
     v->steps.page0 = (int16_t)(nav.steppage * GROOVE_PAGE_STEPS);
     v->steps.len = (int16_t)len;
@@ -1323,13 +1319,6 @@ static void view(screen_view_t *v, uint32_t dt)
         copy8(v->steps.lane, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
         if (project_lanes(&prj, nav.track) > GROOVE_KIT_SOUNDS)
             v->steps.sec = (uint8_t)('A' + nav_section(&nav));
-    }
-    /* the playhead's block: at its step, and as far into it as the step has played (motion level 2: by steps) */
-    v->run = -1;
-    if (v->steps.step >= 0) {
-        float spp = seq_spp(&core.seq), fr = grv_anim.lvl < 2u && spp > 1.0f ? (float)nf / spp : 0.0f;
-        fr = fr > 0.99f ? 0.99f : fr;
-        v->run = (int16_t)(8 + ((int32_t)(((float)v->steps.step + fr) * 14.0f + 1.0f) & ~1));
     }
     /* knobs */
     nav_cells(&nav, cells);
@@ -1960,9 +1949,8 @@ int app_expect(const char *what, int *got)
         *got = 0;
     } else if (!strncmp(what, "px_", 3)) {   /* pixels pushed since, by kind: px_head, px_main (the box, its strips,
                                               * the toast), px_live, px_met (meters), px_steps (the strip whole),
-                                              * px_cell (the playhead's two steps), px_run (its lane), px_knobs,
-                                              * px_all */
-        static const char *const K[GRV_PX_N] = {"head", "main", "live", "met", "steps", "cell", "run", "knobs"};
+                                              * px_cell (the playhead's two steps), px_knobs, px_all */
+        static const char *const K[GRV_PX_N] = {"head", "main", "live", "met", "steps", "cell", "knobs"};
         uint32_t i;
         *got = 0;
         for (i = 0; i < GRV_PX_N; i++)
@@ -1988,8 +1976,6 @@ int app_expect(const char *what, int *got)
         *got = grv_anim.lvl;
     else if (!strcmp(what, "wipe"))          /* a page change's strips still to come (0: the box is whole) */
         *got = grv_scr.wipe ? 3 - grv_scr.wipe : 0;
-    else if (!strcmp(what, "runx"))          /* the playhead's block: its left edge on the screen, px (-1: none) */
-        *got = grv_scr.shown.run;
     else if (!strncmp(what, "meter", 5) && what[5] >= '1' && what[5] <= '8')   /* meterN: mixer strip N's bar, px */
         *got = grv_scr.shown.met.bar[what[5] - '1'] * 2;
     else if (!strcmp(what, "tel_sent"))      /* the remote (core/remote.h): telemetry frames sent */

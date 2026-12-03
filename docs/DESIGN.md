@@ -58,6 +58,14 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.24 (no playhead lane)**, measured by `./build.sh --release 0.2.24`: image 719,252 B (-288; 17,960 B left in
+the app slot): r10 found the playhead's glow block gliding in its own lane above the steps read off the beat (it
+showed the render-ahead's block and the screen's pace, not the sound), so it is gone: no drawing, no 30 fps pushes of
+its lane, no position worked out a frame (`screen_view_t.run`, `grv_runner`, `grv_run_move`, px_run, runx). The
+step itself is the beat now: the sounding trig's bar white, an empty step outlined in glow, pushed as its two cells
+on each step change. Rows 158-161 are plain background (nothing else moved). 24 goldens lost the block, nothing else
+changed. SRAM **465,452 B of 475,136 used, 9,684 B free** (16 B more: the two views' run fields, its pace stamp).
+
 **0.2.23 (wide knobs)**, measured by `./build.sh --release 0.2.23`: image 719,540 B (+6,328; 17,672 B left in the
 app slot): r10 found many knobs too subtle, so 196 knobs across the drums, the synths and the modelled instruments
 reach much further at their ends while each registered default renders as before, to the bit (the KIT's 141 in
@@ -2302,8 +2310,9 @@ panel.
     into that many parts (as many as 2 px parts fit: 4 at the default velocity; the count is EDIT's RATCH). An empty
     step is its floor line (brighter on the beats, steps 1, 5, 9, 13) and is outlined in glow while the playhead is
     on it. A held step is framed in white. P-locks: a violet dot under the step. The selected step (EDIT, ARP): a
-    white bar under it, around the dot. The playhead has its own lane above the steps (rows 158-161): a 12 px glow
-    block at its step, gliding to the next as the step plays. Steps past the track's length are left out. The title
+    white bar under it, around the dot. The playhead is the step itself (the white bar, the glow outline): 0.2.24
+    dropped its gliding lane above the steps (rows 158-161 are plain background now), which read off the beat
+    (render-ahead latency and the screen's pace). Steps past the track's length are left out. The title
     row: STEP nn, a SIZE 22 kit's section, a kit sound's name, the page's boxes.
   - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers, lit in
     the page's colour; the strip's rule in it too. A number with a unit ("235ms", "45%", "18.0k"): the number in
@@ -2311,9 +2320,9 @@ panel.
 - Motion (0.2.16; `screen.c` `screen_draw`, `app.c` `grv_motion`). What moves by itself is pushed as the few pixels
   that changed, never as its strip, at a pace of its own; a push that is not due is dropped, not queued (the next
   one draws the newest view).
-  - The playhead's block: 30 pushes a second of the lane's columns it left and took (about 16 x 4 px). A step change
-    pushes the two steps it left and reached (2 x 12 x 18 px), not the strip. At 120 bpm that is ~1,500 + ~3,500
-    pixels a second (2 + 5 ms of SPI) where the whole strip a step cost 92,000 (123 ms) until 0.2.15.
+  - The playhead: a step change pushes the two steps it left and reached (2 x 12 x 18 px), not the strip, never
+    paced. At 120 bpm that is ~3,500 pixels a second (5 ms of SPI) where the whole strip a step cost 92,000 (123 ms)
+    until 0.2.15 (0.2.16-0.2.23 also pushed a gliding block's lane, ~1,500 more: dropped in 0.2.24).
   - The mixer's meters (GLO's MIX, TRACK and MIDI banks, in place of the "sounding" lamps): beside each fader a
     6 x 44 px column, -48 .. 0 dB, the level now as a glow bar (up at once, down 20 dB a second: the render keeps
     it, `mix_t.trk_lvl`, a block's peak after the fader, so no peak is lost between two frames) and a peak tick that
@@ -2339,8 +2348,8 @@ panel.
     header and the knob cells change at once. A bank change or a value is one push as before. What changes during a
     wipe waits for its end (80 ms at most); another page change starts it over.
   - The level (`grv_motion`): 0 while the first core's measured audio load is under 80 % and frames come on time;
-    1 (every pace halved: the playhead and the meters 15 a second, the live parts 12) from 80 % or frames 24 ms
-    apart; 2 (none: the playhead moves by steps, the meters 7 and the live parts 6 a second, a page change is one
+    1 (every pace halved: the meters 15 a second, the live parts 12) from 80 % or frames 24 ms
+    apart; 2 (none: the meters 7 and the live parts 6 a second, a page change is one
     push) from 92 % or 48 ms. A song that leaves the main loop 15 % of a core (the everyday LOFI) runs at level 1:
     on the mixer 5,200 pixels a second, 7 ms of SPI in the 150 ms a second it has.
   - The host's `shot` is of a settled screen (app.c `app_host_cmd`: a wipe's strips all pushed, what moves drawn

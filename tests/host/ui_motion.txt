@@ -4,21 +4,17 @@
 demo
 wait 600
 expect cv_cuts 0
-expect runx -1
 tap PLAY
 wait 500
 expect playing 1
 expect motion 0
-# the playhead: its block glides in its lane (30 pushes a second of the columns it left and took), and a step
-# change pushes its two steps, never the strip (a 16th at 120 bpm: 8 a second, 2 x 12 x 18 px: 3,456 a second)
+# the playhead (0.2.24: no lane of its own above the steps): a step change pushes its two steps, never the strip (a
+# 16th at 120 bpm: 8 a second, 2 x 12 x 18 px: 3,456 a second), and nothing else moves on the step strip
 expect pxreset 0
 wait 1000
-expect runx >7
 expect px_steps 0
 expect px_cell >3000
 expect px_cell <4000
-expect px_run >1000
-expect px_run <2400
 expect px_knobs 0
 # a page change: the main box in three strips of 40 rows, 40 ms apart (the first at once) ..
 expect pxreset 0
@@ -59,21 +55,20 @@ expect px_live 0
 expect px_met >200
 expect px_met <4000
 shot mixer.png
-# little time (the first core's audio at 85 %): the paces halve
+# little time (the first core's audio at 85 %): the paces halve; the playhead's steps are never paced
 motion 85
 wait 300
 expect motion 1
 expect pxreset 0
 wait 1000
-expect px_run >500
-expect px_run <1400
-# none (95 %): the playhead moves by steps, a page change is one push
+expect px_cell >3000
+expect px_cell <4000
+# none (95 %): a page change is one push, the playhead's steps still every step
 motion 95
 wait 300
 expect motion 2
 expect pxreset 0
 wait 1000
-expect px_run <1100
 expect px_cell >3000
 expect px_cell <4000
 expect pxreset 0
@@ -765,7 +760,6 @@ wait 100
 tap PLAY
 wait 200
 expect playing 0
-expect runx -1
 tap GLO
 wait 3500
 expect meter1 0

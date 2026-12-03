@@ -151,7 +151,6 @@ typedef struct {
     scr_steps_t steps;
     scr_knobs_t knobs;
     scr_met_t met;
-    int16_t run, rsv;                 /* the playhead's block in its lane: its left edge, px (-1: none) */
 } screen_view_t;
 
 enum { GRV_CO_BLACK, GRV_CO_BEVHI, GRV_CO_BEVLO, GRV_CO_CAP, GRV_CO_TITLE, GRV_CO_GLOW, GRV_CO_TEXT, GRV_CO_MUTED,
@@ -169,8 +168,7 @@ static const uint16_t GRV_C[GRV_CO_N] = {
     TH_565(TH_TEAL_DK), TH_565(TH_SKIN1), TH_565(TH_SKIN2), TH_565(TH_SKIN3), TH_565(TH_HEAD)};
 
 #ifdef PLAT_HOST                      /* the host counts the pixels each kind of push sends (expect px_*, app.c) */
-enum { GRV_PX_HEAD, GRV_PX_MAIN, GRV_PX_LIVE, GRV_PX_MET, GRV_PX_STEPS, GRV_PX_CELL, GRV_PX_RUN, GRV_PX_KNOBS,
-       GRV_PX_N };
+enum { GRV_PX_HEAD, GRV_PX_MAIN, GRV_PX_LIVE, GRV_PX_MET, GRV_PX_STEPS, GRV_PX_CELL, GRV_PX_KNOBS, GRV_PX_N };
 static uint32_t grv_px[GRV_PX_N], grv_px_cat;
 #define GRV_CAT(n) (grv_px_cat = GRV_PX_##n)
 #else
@@ -182,7 +180,7 @@ static struct {
     uint16_t menu[4][2];                   /* menu box bands, plain and dithered */
     screen_view_t shown;
     uint32_t live_at;                      /* the live rectangle's last push (ms) */
-    uint32_t wipe_at, run_at, met_at;      /* .. a wipe's last strip, the playhead's block, the meters */
+    uint32_t wipe_at, met_at;              /* .. a wipe's last strip, the meters */
     uint32_t pushed;                       /* pixels this draw sent (app.c: a frame late by its own push is not lag) */
     uint8_t wipe;                          /* a page change under way: the strip to push next (0: none) */
     uint8_t lvl;                           /* the motion's level (app.c grv_motion): 0 all, 1 half the paces, 2 none */
@@ -455,17 +453,10 @@ static void grv_knobs(const scr_knobs_t *k)
 }
 
 /* ----------------------------------------------------------------- steps --- */
-/* the playhead: a glow block in its own lane above the steps (x: its left edge; the lane is columns 6..233) */
-static void grv_runner(int32_t x)
-{
-    int32_t a = grv_max(x, 6), b = grv_min(x + 12, 234);
-    grv_rect(a, 158, b - a, 4, GC(GLOW));
-}
-
-/* run: the playhead's block (-1: none). A step is a black well: a trig is a bar as tall as its velocity (white
+/* A step is a black well: a trig is a bar as tall as its velocity (white
  * while it is the step sounding), an accent its top split off, a ratchet black dividers, an empty step its floor
  * (the beats brighter; outlined in glow when the playhead is on it), a held step framed, p-locks a dot under it */
-static void grv_steps(const scr_steps_t *s, int32_t run)
+static void grv_steps(const scr_steps_t *s)
 {
     char t[8];
     int32_t i, x;
@@ -488,11 +479,6 @@ static void grv_steps(const scr_steps_t *s, int32_t run)
             grv_rect(px, 151, 6, 6, GC(GLOW));
         else
             grv_outline(px, 151, 6, 6, GC(CAP));
-    }
-    if (run >= 0) {
-        grv_runner(run);
-        if (run > 218 && s->npages <= 1)              /* leaving on the right, it comes in on the left (one page) */
-            grv_runner(run - 224);
     }
     for (i = 0; i < 16; i++) {
         int32_t sx = 8 + i * 14, h = 4 + (s->ratch[i] >> 4) * 2, n = s->ratch[i] & 15, r;
@@ -1621,7 +1607,7 @@ static void grv_region(const screen_view_t *v, int32_t x, int32_t y, int32_t w, 
     if (grv_hit(0, 24, 240, 120))
         grv_main(v);
     if (grv_hit(0, 144, 240, 48))
-        grv_steps(&v->steps, v->run);
+        grv_steps(&v->steps);
     if (grv_hit(0, 192, 240, 48))
         grv_knobs(&v->knobs);
     if (y < 130 && y + h > 44 && grv_pic(&v->main))
@@ -1785,30 +1771,6 @@ static void grv_met_move(const scr_met_t *a, const scr_met_t *b, uint32_t i)
     grv_met_span(b, i, lo, hi);
 }
 
-/* the playhead's lane, columns a..b (inside 6..233), pushed alone */
-static void grv_run_span(const screen_view_t *v, int32_t a, int32_t b)
-{
-    a = grv_max(a, 6), b = grv_min(b, 234);
-    if (b > a)
-        grv_region(v, a, 158, b - a, 4);
-}
-
-/* the playhead's block moved from x0 to x1 (-1: none): the columns it left and took, as one push for a short move */
-static void grv_run_move(const screen_view_t *v, int32_t x0, int32_t x1)
-{
-    int32_t k;
-    if (x0 >= 0 && x1 >= 0 && x0 <= 218 && x1 <= 218 && x1 - x0 <= 16 && x0 - x1 <= 16) {
-        grv_run_span(v, grv_min(x0, x1), grv_max(x0, x1) + 12);
-        return;
-    }
-    for (k = 0; k < 2; k++, x0 = x1)
-        if (x0 >= 0) {
-            grv_run_span(v, x0, x0 + 12);
-            if (x0 > 218)
-                grv_run_span(v, x0 - 224, x0 - 212);
-        }
-}
-
 /* draw what changed (force: everything); now: ms, for the paces */
 static void screen_draw(const screen_view_t *v, int force, uint32_t now)
 {
@@ -1893,15 +1855,8 @@ static void screen_draw(const screen_view_t *v, int force, uint32_t now)
         } else {
             GRV_CAT(STEPS);
             grv_region(v, 0, 144, 240, 48);
-            s->steps = v->steps, s->run = v->run;
-            grv_scr.run_at = now;
+            s->steps = v->steps;
         }
-    }
-    if (v->run != s->run && (grv_scr.lvl >= 2u || now - grv_scr.run_at >= pace)) {   /* (level 2: it moves by steps) */
-        GRV_CAT(RUN);
-        grv_run_move(v, s->run, v->run);
-        s->run = v->run;
-        grv_scr.run_at = now;
     }
     if (force || grv_differ(&v->knobs, &s->knobs, sizeof v->knobs)) {
         GRV_CAT(KNOBS);
