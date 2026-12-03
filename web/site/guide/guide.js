@@ -29,7 +29,7 @@ let MOUNTS = 0;
 const SECTIONS = [
   ["START", [["start", "Quick start"]]],
   ["LEARN", [["controls", "Controls"], ["screen", "The screen"]]],
-  ["SOUND", [["engines", "Engines"], ["fx", "FX"]]],
+  ["SOUND", [["engines", "Engines"], ["kit", "Drum kit"], ["fx", "FX"]]],
   ["MORE", [["projects", "Projects"], ["combos", "Every combo"]]],
 ];
 const SECTION_IDS = SECTIONS.flatMap(([, l]) => l.map(([id]) => id));
@@ -41,7 +41,7 @@ const SECTION_NAME = Object.fromEntries(SECTIONS.flatMap(([, l]) => l));
  * MASTER SELECT PRESETS ALGORITHM, K1-K4, W1-W16 (white keys), B1-B11 (black keys).
  * tests/host/quickstart.txt does every step as written, in order, from a fresh start: change both together. */
 const STEPS = [
-  { t: "STEPS", sub: "Program a kick drum pattern.", shot: "qs/steps", alt: "Track 1, the drum kit: KICK selected, its drum and its curves, the kick on steps 1, 5, 9 and 13",
+  { t: "STEPS", sub: "Program a kick drum pattern.", go: [["Kit sounds", "kit"], ["All engines", "engines"]], shot: "qs/steps", alt: "Track 1, the drum kit: KICK selected, its drum and its curves, the kick on steps 1, 5, 9 and 13",
     acts: [["Check that the top-left corner of the screen says 1 KIT.", { p: ["ALGORITHM"], s: [1, 1, 48, 20] },
             "Track 1 is the drum kit, and a fresh start opens on it. If you see another track, turn the ALGORITHM knob (left of the screen, lower right) until it says 1 KIT."],
            ["Check that the [SEQ] button is lit (right-hand buttons, bottom row).", { p: ["SEQ"] },
@@ -59,7 +59,7 @@ const STEPS = [
             "You hear the snare, and the screen shows SNARE. The kick keeps its steps; the white keys now set the snare's."],
            ["Tap white keys 5 and 13.", { p: ["W5"], lit: ["W13"], s: [2, 150, 236, 48] },
             "The snare plays on beats 2 and 4, over the kick."]] },
-  { t: "SOUND", sub: "Add a bass line and change its sound.", shot: "qs/sound", alt: "Track 2, BASS: a picture of the bass guitar, its steps on the strip, STYLE OCT DECAY BRIGHT on the knobs",
+  { t: "SOUND", sub: "Add a bass line and change its sound.", go: [["BASS in detail", "engines/bass"], ["All engines", "engines"]], shot: "qs/sound", alt: "Track 2, BASS: a picture of the bass guitar, its steps on the strip, STYLE OCT DECAY BRIGHT on the knobs",
     acts: [["Turn the [ALGORITHM] knob one click right.", { p: ["ALGORITHM"], s: [1, 1, 50, 20] },
             "The top-left corner says 2 BASS: track 2, a modelled electric bass. The screen shows its SOUND page, a picture of the bass."],
            ["Tap white keys 1, 4, 9 and 11.", { p: ["W1"], lit: ["W4", "W9", "W11"], s: [2, 150, 236, 48] },
@@ -68,7 +68,7 @@ const STEPS = [
             "The bottom row of the screen names what each knob changes (STYLE, OCT, DECAY, BRIGHT) and shows its value. You hear each change."],
            ["Turn the [SELECT] knob (top left, next to MASTER) one click right.", { p: ["SELECT"], s: [196, 31, 38, 12] },
             "The four knobs now change the next four settings: PLUCK, PICKUP, TONE and MUTE. The dots at the top right of the page show which set you are on."]] },
-  { t: "ENGINE", sub: "Swap the bass for another instrument.", shot: "qs/engine", alt: "The engine list on track 2: DRUMS, BASS and KEYS groups, SUB under the cursor, SEL/KEY = OK",
+  { t: "ENGINE", sub: "Swap the bass for another instrument.", go: [["All engines", "engines"]], shot: "qs/engine", alt: "The engine list on track 2: DRUMS, BASS and KEYS groups, SUB under the cursor, SEL/KEY = OK",
     acts: [["Hold the {SEL} button (top row, second button).", { p: ["SEL"] },
             "Keep holding it for the next action."],
            ["While holding SEL, turn the [PRESETS] knob (below MASTER) one click right.", { p: ["PRESETS"], s: [99, 70, 133, 18] },
@@ -464,60 +464,533 @@ const ENGINES = [
 const EGROUPS = ["DRUMS", "BASS", "KEYS", "SYNTH", "ORCH", "OTHER"];
 const DEFAULT_TRACKS = ["KIT", "BASS", "KEYS", "VA", "FM2", "STRINGS", "BRASS", "MIDI", "ORGAN", "MALLETS", "TEXTURE", "MIDI"];
 
-/* the KIT's 46 drum models (engines/kit_tables.c, kit_analog.c, kit_fm.c, kit_modal.c) */
-const CL_K = "TUNE DECAY PITCH PTIME CLICK TONE PUNCH KNOCK", CL_S = "TUNE DECAY BODY SNAP TONE BDECAY PITCH CRACK",
-      CL_C = "TUNE DECAY SPREAD COUNT RES TAIL SNAP BURST", CL_H = "TUNE DECAY METAL COLOR RES TICK SPREAD VARY",
-      CL_N = "TUNE DECAY RES ATTACK GRAIN RATE TONE VARY", CL_M = "TUNE DECAY PITCH CLICK TONE DAMP SHAPE VARY";
-const DRUMS = [
-  ["CLASSIC", [["KICK", "A kick drum: a sine that sweeps down in pitch, with a beater click.", CL_K],
-    ["SNARE", "A snare drum: a tuned shell under noisy wires.", CL_S],
-    ["CLAP", "A hand clap: a few quick bursts of noise and a short tail.", CL_C],
-    ["C HAT", "A closed hi-hat: metallic tones over noise.", CL_H],
-    ["O HAT", "An open hi-hat: the closed hat's sound, ringing longer.", CL_H],
-    ["SHAKER", "A shaker: a short burst of noise beads.", CL_N],
-    ["TAMB", "A tambourine: bright, jingling noise.", CL_N],
-    ["GUIRO", "A guiro: a ridged scrape made of fast ticks.", CL_N],
-    ["CABASA", "A cabasa: crisp beads of noise.", CL_N],
-    ["SNAP", "A finger snap: a short, sharp crack.", CL_N],
-    ["LO TOM", "A low tom: a struck drum head that drops in pitch.", CL_M],
-    ["MD TOM", "A mid tom: a struck drum head that drops in pitch.", CL_M],
-    ["HI TOM", "A high tom: a struck drum head that drops in pitch.", CL_M],
-    ["CONGA", "A conga: a tall hand drum.", CL_M],
-    ["BONGO", "A bongo: a small, high hand drum.", CL_M],
-    ["COWBEL", "A cowbell: a short metallic clank.", CL_M],
-    ["CLAVE", "A clave: two hard wooden sticks struck together.", CL_M],
-    ["RIM", "A rim shot: the stick on the rim of a drum.", CL_M],
-    ["TIMBAL", "A timbale: a bright, metal-shelled drum.", CL_M],
-    ["WOODBL", "A woodblock: a hollow wooden knock.", CL_M],
-    ["TRIANG", "A triangle: a long, ringing metal ting.", CL_M]]],
-  ["ANALOG", [["THUMP", "A circuit-style kick: a sine body with a pitch sweep from above (RAMP) and a beater click.", "TUNE DECAY RAMP RTIME CLICK NOISE HARM CLIP"],
-    ["BOOM", "A long, booming kick that swells in (HOLD) before it decays.", "TUNE DECAY RAMP HOLD TICK NOISE DIRT DRIVE"],
-    ["KNOCK", "A tighter kick: a downward click, then a sweeping sine.", "TUNE DECAY RAMP RTIME DAMP CLICK DRIVE HPF"],
-    ["SMACK", "A circuit-style snare: a sine body under ring-modulated noise wires.", "TUNE DECAY BDECAY BUMP SNAP WIRES RING CLIP"],
-    ["HANDS", "A hand clap of up to 8 hands, with a short room after it.", "TUNE DECAY COUNT RATE HARD RICH ROOM RES"],
-    ["TOCK", "A rim shot: a short burst over a pitched tone.", "TUNE DECAY RIM RTUNE RLEN TONE BODY DRIVE"],
-    ["THUD", "A circuit-style tom, built like KNOCK and tuned higher.", "TUNE DECAY RAMP RTIME DAMP CLICK DRIVE HPF"],
-    ["CLANG", "A cowbell: a pulse wave beating against a sine.", "TUNE DECAY TONE BODY DAMP BUMP BEAT LINE"],
-    ["CLACK", "A clave-like wooden click; DUAL adds a quieter strike just before it.", "TUNE DECAY DUAL HARD SECOND RATIO CLICK BEND"],
-    ["RATTLE", "Maracas: a shake of noise grains; RETURN adds a second shake.", "TUNE DECAY ATTACK RETURN GRAIN GLEN DAMP RES"],
-    ["TIGHT", "A closed hi-hat: six square waves over noise.", "TUNE DECAY GAP HPF LPF METAL TICK RING"],
-    ["LOOSE", "An open hi-hat: TIGHT held about three times as long.", "TUNE DECAY GAP HPF LPF METAL TICK RING"],
-    ["WASH", "A cymbal: six square waves with a bright top band.", "TUNE DECAY TOP TTUNE SIZE RICH PEAK TDEC"]]],
-  ["FM DRUM", [["ZAP", "An FM kick: a sine modulated by a sine, with a fast pitch drop.", "TUNE DECAY PITCH PTIME FM RATIO CLICK DRIVE"],
-    ["BEND", "An FM tom: ZAP's sound through a low-pass filter.", "TUNE DECAY PITCH PTIME FM RATIO CLICK FILTER"],
-    ["SPARK", "An FM snare: a falling tone over noise, through a resonant filter.", "TUNE DECAY PITCH PTIME NOISE FILTER RES CLICK"],
-    ["CHIP", "An FM closed hi-hat: a tone modulated by a sine and by noise, through a high-pass filter.", "TUNE DECAY FM RATIO NOISE FILTER RES CLICK"],
-    ["GLASS", "An FM open hi-hat: CHIP held longer.", "TUNE DECAY FM RATIO NOISE FILTER RES CLICK"],
-    ["SHEEN", "An FM cymbal: a tone modulated by two sines, with noise mixed in.", "TUNE DECAY FM1 RATIO1 FM2 RATIO2 FILTER NOISE"]]],
-  ["MODAL", [["SKIN", "A modelled kick drum: two head tones that stretch at the hit (TENS) and relax.", "TUNE DECAY TENS TTIME HAMMER STRIKE MODE2 DAMP"],
-    ["SHELL", "A modelled tom: the head's tones over the shell's own ring.", "TUNE DECAY RATIO POS SIZE SHELL DAMP HARD"],
-    ["TAUT", "A modelled snare: the head's tones with WIRES under them.", "TUNE DECAY TENS RING WIRES WDECAY HARD TONE"],
-    ["SEEDS", "A modelled shaker: seeds striking at random inside a shell.", "TUNE DECAY GRAINS GLEN HARD ATTACK HISS VARY"],
-    ["EDGE", "A modelled rim shot: ringing rim tones over the head, with a crack of noise.", "TUNE DECAY CRACK CTONE RIM HEAD SPREAD DAMP"],
-    ["BRONZE", "A modelled cymbal: ten ringing partials over noise; GRAB chokes it by hand.", "TUNE DECAY BRIGHT RING SPREAD NOISE GRAB STRIKE"]]],
+/* ------------------------------------------------------------------ DRUM KIT, by component
+ * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 46 drum models in
+ * the MODEL picker's order (by family), each on its own: name, family, a picture (its kind's capture, or its family's),
+ * what it is, and its eight knobs [name as on the screen, what it does on this model, range as the screen shows it
+ * (plain-number knobs with their real range after)]: generated from the parameter tables (engines/kit_tables.c,
+ * kit_analog.c, kit_fm.c, kit_modal.c, through params_format) and their comments.
+ * FKITS: the factory kits (store/factory.c), in the order PRESETS browses them. */
+const KIT_KEYS = ["KICK", "SNARE", "CLAP", "C HAT", "O HAT", "LO TOM", "MD TOM", "HI TOM", "RIM", "COWBEL", "SHAKER"];
+const DMODELS = [
+  { n: "KICK", fam: "CLASSIC", pic: ["fw/pic_kit_kick", "The KIT page with a kick selected: its instrument struck, and its curves"],
+    what: "A kick drum: a sine that sweeps down in pitch, with a beater click.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "28 Hz to 120 Hz"],
+      ["DECAY", "How long the kick rings.", "40 ms to 4 s"],
+      ["PITCH", "How far above TUNE the hit starts; it sweeps down to TUNE.", "0 to +48 semitones"],
+      ["PTIME", "How fast that sweep falls.", "2 ms to 300 ms"],
+      ["CLICK", "The level of the beater's click at the start.", "0-100 %"],
+      ["TONE", "The click's brightness (a low-pass, 500 Hz to 14 kHz).", "0-100 %"],
+      ["PUNCH", "Holds the kick at full level for up to 150 ms before it decays.", "0-100 %"],
+      ["KNOCK", "A second harmonic that rides the sweep: the knock in the mids.", "0-100 %"]] },
+  { n: "SNARE", fam: "CLASSIC", pic: ["fw/pic_kit_snare", "The KIT page with a snare selected: its instrument struck, and its curves"],
+    what: "A snare drum: a tuned shell under noisy wires.",
+    knobs: [
+      ["TUNE", "The snare's pitch.", "110 Hz to 420 Hz"],
+      ["DECAY", "How long the wires ring.", "50 ms to 1.5 s"],
+      ["BODY", "The shell against the wires: up for more drum, down for more rattle.", "0-100 %"],
+      ["SNAP", "The wires' high-pass (300 Hz to 5 kHz): up for a thinner, snappier rattle.", "0-100 %"],
+      ["TONE", "The wires' low-pass (1.5 to 14 kHz): up for brighter wires.", "0-100 %"],
+      ["BDECAY", "How long the shell (body) rings.", "30 ms to 900 ms"],
+      ["PITCH", "How far the shell's pitch drops at the hit.", "0-100 % (0 to +24 semitones)"],
+      ["CRACK", "Boosts the attack: a harder crack.", "0-100 %"]] },
+  { n: "CLAP", fam: "CLASSIC", pic: ["fw/pic_kit_clap", "The KIT page with a clap selected: its instrument struck, and its curves"],
+    what: "A hand clap: a few quick bursts of noise and a short tail.",
+    knobs: [
+      ["TUNE", "The centre of the clap's band: lower is fuller, higher is thinner.", "500 Hz to 3.5 kHz"],
+      ["DECAY", "How long the clap's tail lasts.", "40 ms to 2 s"],
+      ["SPREAD", "The gap between the bursts.", "3 ms to 30 ms"],
+      ["COUNT", "How many bursts: 1 is a single slap, 6 a loose group.", "1 to 6"],
+      ["RES", "How narrow the band is: higher is more pitched.", "0-100 %"],
+      ["TAIL", "The level of the tail after the bursts.", "0-100 %"],
+      ["SNAP", "Unfiltered top end in the bursts.", "0-100 %"],
+      ["BURST", "Each burst's length.", "0-100 % (1 ms to 12 ms)"]] },
+  { n: "C HAT", fam: "CLASSIC", pic: ["fw/pic_kit_chat", "The KIT page with a closed hat selected: its instrument struck, and its curves"],
+    what: "A closed hi-hat: metallic tones over noise.",
+    knobs: [
+      ["TUNE", "The pitch of the metal.", "-100 to +100 (-12 to +12 semitones)"],
+      ["DECAY", "How long the closed hat rings.", "15 ms to 700 ms"],
+      ["METAL", "Metal tones against noise.", "0-100 %"],
+      ["COLOR", "The band the sound sits in: higher is brighter.", "3 kHz to 15 kHz"],
+      ["RES", "How narrow that band is.", "0-100 %"],
+      ["TICK", "The stick's tick at the start.", "0-100 %"],
+      ["SPREAD", "How out of tune the metal's tones are with each other: more is clangier.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "O HAT", fam: "CLASSIC", pic: ["fw/pic_kit_ohat", "The KIT page with a open hat selected: its instrument struck, and its curves"],
+    what: "An open hi-hat: the closed hat's sound, ringing longer.",
+    knobs: [
+      ["TUNE", "The pitch of the metal.", "-100 to +100 (-12 to +12 semitones)"],
+      ["DECAY", "How long the open hat rings.", "100 ms to 5 s"],
+      ["METAL", "Metal tones against noise.", "0-100 %"],
+      ["COLOR", "The band the sound sits in: higher is brighter.", "3 kHz to 15 kHz"],
+      ["RES", "How narrow that band is.", "0-100 %"],
+      ["TICK", "The stick's tick at the start.", "0-100 %"],
+      ["SPREAD", "How out of tune the metal's tones are with each other: more is clangier.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "SHAKER", fam: "CLASSIC", pic: ["fw/pic_kit_shaker", "The KIT page with a shaker selected: its instrument struck, and its curves"],
+    what: "A shaker: a short burst of noise beads.",
+    knobs: [
+      ["TUNE", "The centre of the noise band.", "2 kHz to 14 kHz"],
+      ["DECAY", "How long the shaker's sound lasts.", "30 ms to 900 ms"],
+      ["RES", "How narrow the band is: higher is more pitched.", "0-100 %"],
+      ["ATTACK", "A swell at the start: higher fades in more slowly.", "0-100 % (0.5 ms to 80 ms)"],
+      ["GRAIN", "How much the noise comes as separate beads or ticks.", "0-100 %"],
+      ["RATE", "At 0 the beads come at random; above 0 they are an even train of ticks (6 to 160 a second), as on a guiro.", "0-100 %"],
+      ["TONE", "Unfiltered air mixed in.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "LO TOM", fam: "CLASSIC", pic: ["fw/pic_kit_tom", "The KIT page with a low tom selected: its instrument struck, and its curves"],
+    what: "A low tom: a struck drum head that drops in pitch.",
+    knobs: [
+      ["TUNE", "The low tom's pitch (its lowest tone).", "50 Hz to 250 Hz"],
+      ["DECAY", "How long the low tom rings.", "80 ms to 3 s"],
+      ["PITCH", "How far the low tom's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the low tom's upper tones: up for a brighter low tom.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller low tom.", "0-100 %"],
+      ["SHAPE", "Moves the low tom's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "MD TOM", fam: "CLASSIC", pic: ["fw/pic_kit_tom", "The KIT page with the low tom (the picture every tom shares) selected: its instrument struck, and its curves"],
+    what: "A mid tom: a struck drum head that drops in pitch.",
+    knobs: [
+      ["TUNE", "The mid tom's pitch (its lowest tone).", "70 Hz to 350 Hz"],
+      ["DECAY", "How long the mid tom rings.", "80 ms to 2.5 s"],
+      ["PITCH", "How far the mid tom's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the mid tom's upper tones: up for a brighter mid tom.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller mid tom.", "0-100 %"],
+      ["SHAPE", "Moves the mid tom's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "HI TOM", fam: "CLASSIC", pic: ["fw/pic_kit_tom", "The KIT page with the low tom (the picture every tom shares) selected: its instrument struck, and its curves"],
+    what: "A high tom: a struck drum head that drops in pitch.",
+    knobs: [
+      ["TUNE", "The high tom's pitch (its lowest tone).", "90 Hz to 450 Hz"],
+      ["DECAY", "How long the high tom rings.", "60 ms to 2 s"],
+      ["PITCH", "How far the high tom's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the high tom's upper tones: up for a brighter high tom.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller high tom.", "0-100 %"],
+      ["SHAPE", "Moves the high tom's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "CONGA", fam: "CLASSIC", pic: ["fw/pic_kit_conga", "The KIT page with a conga selected: its instrument struck, and its curves"],
+    what: "A conga: a tall hand drum.",
+    knobs: [
+      ["TUNE", "The conga's pitch (its lowest tone).", "150 Hz to 600 Hz"],
+      ["DECAY", "How long the conga rings.", "50 ms to 1.5 s"],
+      ["PITCH", "How far the conga's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The hand's slap at the hit.", "0-100 %"],
+      ["TONE", "The level of the conga's upper tones: up for a brighter conga.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller conga.", "0-100 %"],
+      ["SHAPE", "Moves the conga's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "BONGO", fam: "CLASSIC", pic: ["fw/pic_kit_bongo", "The KIT page with a bongo selected: its instrument struck, and its curves"],
+    what: "A bongo: a small, high hand drum.",
+    knobs: [
+      ["TUNE", "The bongo's pitch (its lowest tone).", "250 Hz to 900 Hz"],
+      ["DECAY", "How long the bongo rings.", "40 ms to 1 s"],
+      ["PITCH", "How far the bongo's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The hand's slap at the hit.", "0-100 %"],
+      ["TONE", "The level of the bongo's upper tones: up for a brighter bongo.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller bongo.", "0-100 %"],
+      ["SHAPE", "Moves the bongo's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "COWBEL", fam: "CLASSIC", pic: ["fw/pic_kit_cowbell", "The KIT page with a cowbell selected: its instrument struck, and its curves"],
+    what: "A cowbell: a short metallic clank.",
+    knobs: [
+      ["TUNE", "The cowbell's pitch (its lowest tone).", "300 Hz to 1.2 kHz"],
+      ["DECAY", "How long the cowbell rings.", "50 ms to 2 s"],
+      ["PITCH", "How far the cowbell's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the cowbell's upper tones: up for a brighter cowbell.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller cowbell.", "0-100 %"],
+      ["SHAPE", "Moves the cowbell's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "CLAVE", fam: "CLASSIC", pic: ["fw/pic_kit_clave", "The KIT page with a clave selected: its instrument struck, and its curves"],
+    what: "A clave: two hard wooden sticks struck together.",
+    knobs: [
+      ["TUNE", "The clave's pitch (its lowest tone).", "1.2 kHz to 4 kHz"],
+      ["DECAY", "How long the clave rings.", "15 ms to 500 ms"],
+      ["PITCH", "How far the clave's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the clave's upper tones: up for a brighter clave.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller clave.", "0-100 %"],
+      ["SHAPE", "Moves the clave's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "RIM", fam: "CLASSIC", pic: ["fw/pic_kit_rim", "The KIT page with a rim shot selected: its instrument struck, and its curves"],
+    what: "A rim shot: the stick on the rim of a drum.",
+    knobs: [
+      ["TUNE", "The rim shot's pitch (its lowest tone).", "300 Hz to 2 kHz"],
+      ["DECAY", "How long the rim shot rings.", "10 ms to 400 ms"],
+      ["PITCH", "How far the rim shot's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the rim shot's upper tones: up for a brighter rim shot.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller rim shot.", "0-100 %"],
+      ["SHAPE", "Moves the rim shot's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "TAMB", fam: "CLASSIC", pic: ["fw/pic_kit_tamb", "The KIT page with a tambourine selected: its instrument struck, and its curves"],
+    what: "A tambourine: bright, jingling noise.",
+    knobs: [
+      ["TUNE", "The centre of the noise band.", "3 kHz to 15 kHz"],
+      ["DECAY", "How long the tambourine's sound lasts.", "60 ms to 2 s"],
+      ["RES", "How narrow the band is: higher is more pitched.", "0-100 %"],
+      ["ATTACK", "A swell at the start: higher fades in more slowly.", "0-100 % (0.3 ms to 40 ms)"],
+      ["GRAIN", "How much the noise comes as separate beads or ticks.", "0-100 %"],
+      ["RATE", "At 0 the beads come at random; above 0 they are an even train of ticks (6 to 160 a second), as on a guiro.", "0-100 %"],
+      ["TONE", "Unfiltered air mixed in.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "TIMBAL", fam: "CLASSIC", pic: ["fw/pic_kit_timbale", "The KIT page with a timbale selected: its instrument struck, and its curves"],
+    what: "A timbale: a bright, metal-shelled drum.",
+    knobs: [
+      ["TUNE", "The timbale's pitch (its lowest tone).", "200 Hz to 900 Hz"],
+      ["DECAY", "How long the timbale rings.", "80 ms to 2.5 s"],
+      ["PITCH", "How far the timbale's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the timbale's upper tones: up for a brighter timbale.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller timbale.", "0-100 %"],
+      ["SHAPE", "Moves the timbale's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "GUIRO", fam: "CLASSIC", pic: ["fw/pic_kit_guiro", "The KIT page with a guiro selected: its instrument struck, and its curves"],
+    what: "A guiro: a ridged scrape made of fast ticks.",
+    knobs: [
+      ["TUNE", "The centre of the noise band.", "1 kHz to 9 kHz"],
+      ["DECAY", "How long the scrape lasts.", "80 ms to 1.5 s"],
+      ["RES", "How narrow the band is: higher is more pitched.", "0-100 %"],
+      ["ATTACK", "A swell at the start: higher fades in more slowly.", "0-100 % (2 ms to 200 ms)"],
+      ["GRAIN", "How much the noise comes as separate beads or ticks.", "0-100 %"],
+      ["RATE", "At 0 the beads come at random; above 0 they are an even train of ticks (6 to 160 a second), as on a guiro.", "0-100 %"],
+      ["TONE", "Unfiltered air mixed in.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "CABASA", fam: "CLASSIC", pic: ["fw/pic_kit_cabasa", "The KIT page with a cabasa selected: its instrument struck, and its curves"],
+    what: "A cabasa: crisp beads of noise.",
+    knobs: [
+      ["TUNE", "The centre of the noise band.", "3 kHz to 15 kHz"],
+      ["DECAY", "How long the cabasa's sound lasts.", "30 ms to 900 ms"],
+      ["RES", "How narrow the band is: higher is more pitched.", "0-100 %"],
+      ["ATTACK", "A swell at the start: higher fades in more slowly.", "0-100 % (0.5 ms to 60 ms)"],
+      ["GRAIN", "How much the noise comes as separate beads or ticks.", "0-100 %"],
+      ["RATE", "At 0 the beads come at random; above 0 they are an even train of ticks (6 to 160 a second), as on a guiro.", "0-100 %"],
+      ["TONE", "Unfiltered air mixed in.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "TRIANG", fam: "CLASSIC", pic: ["fw/pic_kit_triangle", "The KIT page with a triangle selected: its instrument struck, and its curves"],
+    what: "A triangle: a long, ringing metal ting.",
+    knobs: [
+      ["TUNE", "The triangle's pitch (its lowest tone).", "600 Hz to 3.5 kHz"],
+      ["DECAY", "How long the triangle rings: it can ring for seconds.", "200 ms to 6 s"],
+      ["PITCH", "How far the triangle's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the triangle's upper tones: up for a brighter triangle.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller triangle.", "0-100 %"],
+      ["SHAPE", "Moves the triangle's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "WOODBL", fam: "CLASSIC", pic: ["fw/pic_kit_block", "The KIT page with a woodblock selected: its instrument struck, and its curves"],
+    what: "A woodblock: a hollow wooden knock.",
+    knobs: [
+      ["TUNE", "The woodblock's pitch (its lowest tone).", "400 Hz to 2.5 kHz"],
+      ["DECAY", "How long the woodblock rings.", "15 ms to 500 ms"],
+      ["PITCH", "How far the woodblock's pitch drops right after the hit.", "0 to +24 semitones"],
+      ["CLICK", "The stick's click at the hit.", "0-100 %"],
+      ["TONE", "The level of the woodblock's upper tones: up for a brighter woodblock.", "0-100 %"],
+      ["DAMP", "How much sooner those upper tones die: up for a duller woodblock.", "0-100 %"],
+      ["SHAPE", "Moves the woodblock's tones between two tunings: changes its character.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "SNAP", fam: "CLASSIC", pic: ["fw/pic_kit_snap", "The KIT page with a snap selected: its instrument struck, and its curves"],
+    what: "A finger snap: a short, sharp crack.",
+    knobs: [
+      ["TUNE", "The centre of the noise band.", "800 Hz to 5 kHz"],
+      ["DECAY", "How long the snap's sound lasts.", "20 ms to 600 ms"],
+      ["RES", "How narrow the band is: higher is more pitched.", "0-100 %"],
+      ["ATTACK", "A swell at the start: higher fades in more slowly.", "0-100 % (0.2 ms to 20 ms)"],
+      ["GRAIN", "How much the noise comes as separate beads or ticks.", "0-100 %"],
+      ["RATE", "At 0 the beads come at random; above 0 they are an even train of ticks (6 to 160 a second), as on a guiro.", "0-100 %"],
+      ["TONE", "Unfiltered air mixed in.", "0-100 %"],
+      ["VARY", "Small random changes on every hit (level, tune, length), so repeats sound played.", "0-100 %"]] },
+  { n: "THUMP", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A circuit-style kick: a sine body with a pitch sweep from above (RAMP) and a beater click.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "30 Hz to 120 Hz"],
+      ["DECAY", "How long the kick rings.", "40 ms to 6 s"],
+      ["RAMP", "A sweep down from above at the hit: how far above TUNE it starts.", "0-100 %"],
+      ["RTIME", "How fast the RAMP sweep falls.", "4 ms to 1.4 s"],
+      ["CLICK", "The beater's click.", "0-100 %"],
+      ["NOISE", "A burst of noise at the hit.", "0-100 %"],
+      ["HARM", "Adds the second harmonic, for a fuller body.", "0-100 %"],
+      ["CLIP", "Hard clipping, mixed in. Clean at 0.", "0-100 %"]] },
+  { n: "BOOM", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A long, booming kick that swells in (HOLD) before it decays.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "20 Hz to 110 Hz"],
+      ["DECAY", "How long the kick rings.", "55 ms to 7 s"],
+      ["RAMP", "A sweep down from above at the hit: how far above TUNE it starts.", "0-100 %"],
+      ["HOLD", "How long the kick swells in and holds before DECAY starts.", "1 ms to 2 s"],
+      ["TICK", "A short spike at the very start.", "0-100 %"],
+      ["NOISE", "A burst of noise above 1 kHz at the hit.", "0-100 %"],
+      ["DIRT", "Coarser, stepped sound (fewer levels), mixed in.", "0-100 %"],
+      ["DRIVE", "Hard clipping, mixed in. Clean at 0.", "0-100 %"]] },
+  { n: "KNOCK", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A tighter kick: a downward click, then a sweeping sine.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "35 Hz to 140 Hz"],
+      ["DECAY", "How long the kick rings.", "75 ms to 3 s"],
+      ["RAMP", "A sweep down from above at the hit: how far above TUNE it starts.", "0-100 %"],
+      ["RTIME", "How fast the RAMP sweep falls.", "23 ms to 600 ms"],
+      ["DAMP", "Trades body for click.", "0-100 %"],
+      ["CLICK", "The downward click at the start.", "0-100 %"],
+      ["DRIVE", "Hard clipping, mixed in. Clean at 0.", "0-100 %"],
+      ["HPF", "A high-pass filter after it: thins out the low end.", "20 Hz to 400 Hz"]] },
+  { n: "SMACK", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A circuit-style snare: a sine body under ring-modulated noise wires.",
+    knobs: [
+      ["TUNE", "The snare's pitch.", "0-100 % (150 Hz to 500 Hz)"],
+      ["DECAY", "How long the wires ring.", "40 ms to 1.5 s"],
+      ["BDECAY", "How long the shell (body) rings.", "20 ms to 800 ms"],
+      ["BUMP", "A pitch bend at the strike.", "0-100 % (0 to +24 semitones)"],
+      ["SNAP", "A held burst of noise (2 to 7 kHz) at the hit.", "0-100 %"],
+      ["WIRES", "The level of the ring-modulated noise that plays the wires.", "0-100 %"],
+      ["RING", "The pitch of the wires' ring modulation.", "0-100 % (3 kHz to 10 kHz)"],
+      ["CLIP", "Hard clipping, mixed in. Clean at 0.", "0-100 %"]] },
+  { n: "HANDS", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A hand clap of up to 8 hands, with a short room after it.",
+    knobs: [
+      ["TUNE", "The centre of the clap's band: lower is fuller, higher is thinner.", "550 Hz to 3 kHz"],
+      ["DECAY", "How long the clap's room tail lasts.", "40 ms to 2.5 s"],
+      ["COUNT", "How many hands clap: 1 to 8.", "1 to 8"],
+      ["RATE", "The gap between the hands.", "3 ms to 40 ms"],
+      ["HARD", "The hands' brightness.", "0-100 %"],
+      ["RICH", "Each hand's length.", "1 ms to 20 ms"],
+      ["ROOM", "The level of the short room after the clap.", "0-100 %"],
+      ["RES", "How narrow the room's band is.", "0-100 %"]] },
+  { n: "TOCK", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A rim shot: a short burst over a pitched tone.",
+    knobs: [
+      ["TUNE", "The pitch of the tone (its level follows it).", "150 Hz to 1.5 kHz"],
+      ["DECAY", "How long the rim shot rings.", "40 ms to 3.8 s"],
+      ["RIM", "The level of a short buzzing burst at the hit.", "0-100 %"],
+      ["RTUNE", "The burst's pitch.", "200 Hz to 2 kHz"],
+      ["RLEN", "How long the burst lasts.", "1 ms to 30 ms"],
+      ["TONE", "The burst's brightness (a low-pass).", "0-100 %"],
+      ["BODY", "The level of the tone.", "0-100 %"],
+      ["DRIVE", "Odd harmonics, mixed in. Clean at 0.", "0-100 %"]] },
+  { n: "THUD", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A circuit-style tom, built like KNOCK and tuned higher.",
+    knobs: [
+      ["TUNE", "The tom's pitch.", "60 Hz to 400 Hz"],
+      ["DECAY", "How long the tom rings.", "75 ms to 5 s"],
+      ["RAMP", "A sweep down from above at the hit: how far above TUNE it starts.", "0-100 %"],
+      ["RTIME", "How fast the RAMP sweep falls.", "23 ms to 600 ms"],
+      ["DAMP", "Trades body for click.", "0-100 %"],
+      ["CLICK", "The downward click at the start.", "0-100 %"],
+      ["DRIVE", "Hard clipping, mixed in. Clean at 0.", "0-100 %"],
+      ["HPF", "A high-pass filter after it: thins out the low end.", "20 Hz to 400 Hz"]] },
+  { n: "CLANG", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A cowbell: a pulse wave beating against a sine.",
+    knobs: [
+      ["TUNE", "The pitch, shown -12 to +12 semitones.", "-12 to +12 semitones"],
+      ["DECAY", "How long the cowbell rings.", "9 ms to 3.1 s"],
+      ["TONE", "The pulse wave's brightness.", "0-100 %"],
+      ["BODY", "The level of the second voice.", "0-100 %"],
+      ["DAMP", "How much sooner the second voice and the line die.", "0-100 %"],
+      ["BUMP", "A pitch bend at the strike.", "0-100 %"],
+      ["BEAT", "Detunes the second voice: the bell's beating.", "0-100 %"],
+      ["LINE", "The level of a third, plain tone.", "0-100 %"]] },
+  { n: "CLACK", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A clave-like wooden click; DUAL adds a quieter strike just before it.",
+    knobs: [
+      ["TUNE", "The pitch of the tone.", "800 Hz to 4 kHz"],
+      ["DECAY", "How long the clave rings.", "30 ms to 2.3 s"],
+      ["DUAL", "A quieter first strike up to 15 ms before the main one. 0: a single strike.", "0-100 %"],
+      ["HARD", "A harder, brighter strike.", "0-100 %"],
+      ["SECOND", "The level of a second tone in opposite phase.", "0-100 %"],
+      ["RATIO", "The second tone's interval.", "0-100 %"],
+      ["CLICK", "One millisecond of noise at the hit.", "0-100 %"],
+      ["BEND", "A pitch drop at the hit, 0 to 12 semitones.", "0 to +12 semitones"]] },
+  { n: "RATTLE", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "Maracas: a shake of noise grains; RETURN adds a second shake.",
+    knobs: [
+      ["TUNE", "The centre of the noise band.", "3 kHz to 15 kHz"],
+      ["DECAY", "How long the shake holds.", "10 ms to 400 ms"],
+      ["ATTACK", "How the shake rises at the start.", "0.5 ms to 220 ms"],
+      ["RETURN", "A second shake after the first.", "0-100 %"],
+      ["GRAIN", "How much of the sound is separate grains.", "0-100 %"],
+      ["GLEN", "How long each grain (or seed) rings.", "0-100 % (0.2 ms to 6 ms)"],
+      ["DAMP", "A low-pass filter: higher is darker.", "0-100 %"],
+      ["RES", "How narrow the noise band is.", "0-100 %"]] },
+  { n: "TIGHT", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "A closed hi-hat: six square waves over noise.",
+    knobs: [
+      ["TUNE", "The pitch of the metal.", "-100 to +100 (-12 to +12 semitones)"],
+      ["DECAY", "How long it holds before it falls.", "1 ms to 300 ms"],
+      ["GAP", "How long it takes to fall after the hold.", "10 ms to 800 ms"],
+      ["HPF", "A high-pass filter: higher is thinner.", "1.5 kHz to 9 kHz"],
+      ["LPF", "A low-pass filter: lower is darker.", "0-100 % (3 kHz to 18 kHz)"],
+      ["METAL", "The square waves against noise.", "0-100 %"],
+      ["TICK", "The stick's tick at the start.", "0-100 %"],
+      ["RING", "A ringing band at the very top.", "0-100 %"]] },
+  { n: "LOOSE", fam: "ANALOG", pic: ["fw/sel_kit_analog", "The family's picture: BOOM, an ANALOG model, on the SEL page"],
+    what: "An open hi-hat: TIGHT held about three times as long.",
+    knobs: [
+      ["TUNE", "The pitch of the metal.", "-100 to +100 (-12 to +12 semitones)"],
+      ["DECAY", "How long it holds before it falls.", "10 ms to 2 s"],
+      ["GAP", "How long it takes to fall after the hold.", "30 ms to 3 s"],
+      ["HPF", "A high-pass filter: higher is thinner.", "1.5 kHz to 9 kHz"],
+      ["LPF", "A low-pass filter: lower is darker.", "0-100 % (3 kHz to 18 kHz)"],
+      ["METAL", "The square waves against noise.", "0-100 %"],
+      ["TICK", "The stick's tick at the start.", "0-100 %"],
+      ["RING", "A ringing band at the very top.", "0-100 %"]] },
+  { n: "WASH", fam: "ANALOG", pic: ["fw/pic_kit_cymbal", "The KIT page with a cymbal selected: its instrument struck, and its curves"],
+    what: "A cymbal: six square waves with a bright top band.",
+    knobs: [
+      ["TUNE", "The pitch of the square waves.", "-12 to +12 semitones"],
+      ["DECAY", "How long the cymbal rings.", "600 ms to 8 s"],
+      ["TOP", "The level of the band above 5 kHz.", "0-100 %"],
+      ["TTUNE", "The centre of that top band.", "0-100 % (5 kHz to 14 kHz)"],
+      ["SIZE", "The body's high-pass: how big the cymbal sounds.", "0-100 % (380 Hz to 1.4 kHz)"],
+      ["RICH", "The lower square waves' level.", "0-100 %"],
+      ["PEAK", "How narrow the top band is.", "0-100 %"],
+      ["TDEC", "How much sooner the top dies than the rest.", "0-100 %"]] },
+  { n: "ZAP", fam: "FM DRUM", pic: ["fw/sel_kit_fm", "The family's picture: ZAP, an FM DRUM model, on the SEL page"],
+    what: "An FM kick: a sine modulated by a sine, with a fast pitch drop.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "30 Hz to 200 Hz"],
+      ["DECAY", "How long the kick rings.", "30 ms to 3 s"],
+      ["PITCH", "The pitch drop at the hit: how far above TUNE it starts. The FM depth follows it.", "0 to +60 semitones"],
+      ["PTIME", "How fast the pitch drop falls.", "2 ms to 400 ms"],
+      ["FM", "How much a second sine modulates the tone: more is brighter and grittier.", "0-100 %"],
+      ["RATIO", "The modulating sine's interval above or below the tone.", "-24 to +36 semitones"],
+      ["CLICK", "A pitched snap and a tick of noise at the hit.", "0-100 %"],
+      ["DRIVE", "A waveshaper for grit. Clean at 0.", "0-100 %"]] },
+  { n: "BEND", fam: "FM DRUM", pic: ["fw/sel_kit_fm", "The family's picture: ZAP, an FM DRUM model, on the SEL page"],
+    what: "An FM tom: ZAP's sound through a low-pass filter.",
+    knobs: [
+      ["TUNE", "The tom's pitch.", "60 Hz to 500 Hz"],
+      ["DECAY", "How long the tom rings.", "30 ms to 4 s"],
+      ["PITCH", "The pitch drop at the hit: how far above TUNE it starts. The FM depth follows it.", "0 to +36 semitones"],
+      ["PTIME", "How fast the pitch drop falls.", "5 ms to 800 ms"],
+      ["FM", "How much a second sine modulates the tone: more is brighter and grittier.", "0-100 %"],
+      ["RATIO", "The modulating sine's interval above or below the tone.", "-24 to +36 semitones"],
+      ["CLICK", "A pitched snap and a tick of noise at the hit.", "0-100 %"],
+      ["FILTER", "A low-pass filter: lower is darker.", "0-100 % (200 Hz to 16 kHz)"]] },
+  { n: "SPARK", fam: "FM DRUM", pic: ["fw/sel_kit_fm", "The family's picture: ZAP, an FM DRUM model, on the SEL page"],
+    what: "An FM snare: a falling tone over noise, through a resonant filter.",
+    knobs: [
+      ["TUNE", "The snare's pitch.", "100 Hz to 600 Hz"],
+      ["DECAY", "How long the snare rings.", "30 ms to 2 s"],
+      ["PITCH", "How far the tone drops in pitch at the hit.", "0-100 % (0 to +36 semitones)"],
+      ["PTIME", "How fast that drop falls.", "0-100 % (2 ms to 300 ms)"],
+      ["NOISE", "Noise against tone.", "0-100 %"],
+      ["FILTER", "The band-pass filter's centre: where the snare sits.", "500 Hz to 16 kHz"],
+      ["RES", "The filter's resonance: a sharper, ringing edge.", "0-100 %"],
+      ["CLICK", "A click at the hit.", "0-100 %"]] },
+  { n: "CHIP", fam: "FM DRUM", pic: ["fw/sel_kit_fm", "The family's picture: ZAP, an FM DRUM model, on the SEL page"],
+    what: "An FM closed hi-hat: a tone modulated by a sine and by noise, through a high-pass filter.",
+    knobs: [
+      ["TUNE", "The pitch of the tone the modulation works on.", "200 Hz to 3 kHz"],
+      ["DECAY", "How long the closed hat rings.", "10 ms to 600 ms"],
+      ["FM", "How much a sine modulates the tone: more is more metallic.", "0-100 %"],
+      ["RATIO", "The modulating sine's interval above or below the tone.", "-12 to +36 semitones"],
+      ["NOISE", "How much noise modulates the tone.", "0-100 %"],
+      ["FILTER", "The high-pass filter: higher is thinner.", "1 kHz to 14 kHz"],
+      ["RES", "The filter's resonance: a sharper, ringing edge.", "0-100 %"],
+      ["CLICK", "A click at the hit.", "0-100 %"]] },
+  { n: "GLASS", fam: "FM DRUM", pic: ["fw/sel_kit_fm", "The family's picture: ZAP, an FM DRUM model, on the SEL page"],
+    what: "An FM open hi-hat: CHIP held longer.",
+    knobs: [
+      ["TUNE", "The pitch of the tone the modulation works on.", "200 Hz to 3 kHz"],
+      ["DECAY", "How long the open hat rings.", "80 ms to 4 s"],
+      ["FM", "How much a sine modulates the tone: more is more metallic.", "0-100 %"],
+      ["RATIO", "The modulating sine's interval above or below the tone.", "-12 to +36 semitones"],
+      ["NOISE", "How much noise modulates the tone.", "0-100 %"],
+      ["FILTER", "The high-pass filter: higher is thinner.", "1 kHz to 14 kHz"],
+      ["RES", "The filter's resonance: a sharper, ringing edge.", "0-100 %"],
+      ["CLICK", "A click at the hit.", "0-100 %"]] },
+  { n: "SHEEN", fam: "FM DRUM", pic: ["fw/sel_kit_fm", "The family's picture: ZAP, an FM DRUM model, on the SEL page"],
+    what: "An FM cymbal: a tone modulated by two sines, with noise mixed in.",
+    knobs: [
+      ["TUNE", "The pitch of the tone the modulation works on.", "150 Hz to 2 kHz"],
+      ["DECAY", "How long the cymbal rings.", "200 ms to 8 s"],
+      ["FM1", "How much the first sine modulates the tone.", "0-100 %"],
+      ["RATIO1", "The first sine's interval.", "-12 to +36 semitones"],
+      ["FM2", "How much the second sine modulates the tone.", "0-100 %"],
+      ["RATIO2", "The second sine's interval.", "-12 to +36 semitones"],
+      ["FILTER", "The high-pass filter: higher is thinner.", "500 Hz to 12 kHz"],
+      ["NOISE", "A layer of noise under the tones.", "0-100 %"]] },
+  { n: "SKIN", fam: "MODAL", pic: ["fw/sel_kit_modal", "The family's picture: SKIN, a MODAL model, on the SEL page"],
+    what: "A modelled kick drum: two head tones that stretch at the hit (TENS) and relax.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "29 Hz to 160 Hz"],
+      ["DECAY", "How long the kick rings.", "60 ms to 4 s"],
+      ["TENS", "Stretches the pitch at the hit (up to 2.7 times on SKIN), as a tight head does.", "0-100 %"],
+      ["TTIME", "How fast the stretch relaxes.", "5 ms to 200 ms"],
+      ["HAMMER", "Softens the strike: lowers its burst.", "0-100 %"],
+      ["STRIKE", "The level of the strike's burst.", "0-100 %"],
+      ["MODE2", "The level of the upper head tone.", "0-100 %"],
+      ["DAMP", "Makes the upper tone die sooner.", "0-100 %"]] },
+  { n: "SHELL", fam: "MODAL", pic: ["fw/sel_kit_modal", "The family's picture: SKIN, a MODAL model, on the SEL page"],
+    what: "A modelled tom: the head's tones over the shell's own ring.",
+    knobs: [
+      ["TUNE", "The tom's pitch.", "60 Hz to 400 Hz"],
+      ["DECAY", "How long the tom rings.", "80 ms to 4 s"],
+      ["RATIO", "The pitch of one extra head tone (1.01 to 2.09 times TUNE).", "0-100 %"],
+      ["POS", "That extra tone's level.", "0-100 %"],
+      ["SIZE", "The size of the shell under the head.", "0-100 %"],
+      ["SHELL", "The level of the shell's ring.", "0-100 %"],
+      ["DAMP", "How soon the shell's ring dies.", "0-100 %"],
+      ["HARD", "How hard the stick strikes: a brighter attack.", "0-100 %"]] },
+  { n: "TAUT", fam: "MODAL", pic: ["fw/sel_kit_modal", "The family's picture: SKIN, a MODAL model, on the SEL page"],
+    what: "A modelled snare: the head's tones with WIRES under them.",
+    knobs: [
+      ["TUNE", "The snare's pitch.", "86 Hz to 340 Hz"],
+      ["DECAY", "How long the snare rings.", "20 ms to 600 ms"],
+      ["TENS", "A pitch bend at the strike, as a tight head does.", "0-100 %"],
+      ["RING", "A higher head tone that rings longer.", "0-100 %"],
+      ["WIRES", "The level of the snare wires.", "0-100 %"],
+      ["WDECAY", "How long the wires rattle.", "20 ms to 700 ms"],
+      ["HARD", "How hard the stick strikes: a brighter attack.", "0-100 %"],
+      ["TONE", "The wires' brightness (a low-pass).", "0-100 %"]] },
+  { n: "SEEDS", fam: "MODAL", pic: ["fw/sel_kit_modal", "The family's picture: SKIN, a MODAL model, on the SEL page"],
+    what: "A modelled shaker: seeds striking at random inside a shell.",
+    knobs: [
+      ["TUNE", "The shell's band, where the seeds ring.", "2 kHz to 9 kHz"],
+      ["DECAY", "How long the shake lasts.", "30 ms to 1.5 s"],
+      ["GRAINS", "How many seeds strike.", "0-100 %"],
+      ["GLEN", "How long each grain (or seed) rings.", "0-100 %"],
+      ["HARD", "Higher makes the seeds darker.", "0-100 %"],
+      ["ATTACK", "How the shake rises at the start.", "0.5 ms to 100 ms"],
+      ["HISS", "Plain noise under the seeds.", "0-100 %"],
+      ["VARY", "Small random changes on every hit, so repeats sound played.", "0-100 %"]] },
+  { n: "EDGE", fam: "MODAL", pic: ["fw/sel_kit_modal", "The family's picture: SKIN, a MODAL model, on the SEL page"],
+    what: "A modelled rim shot: ringing rim tones over the head, with a crack of noise.",
+    knobs: [
+      ["TUNE", "The pitch of the lowest rim tone.", "144 Hz to 700 Hz"],
+      ["DECAY", "How long the rim shot rings.", "200 ms to 1.7 s"],
+      ["CRACK", "The level of a burst of noise at the hit.", "0-100 %"],
+      ["CTONE", "The pitch of that noise burst.", "600 Hz to 5 kHz"],
+      ["RIM", "The level of the rim tones.", "0-100 %"],
+      ["HEAD", "The level of the drum head under the rim.", "0-100 %"],
+      ["SPREAD", "How far apart the rim tones' pitches are.", "0-100 %"],
+      ["DAMP", "How much sooner the two upper rim tones die.", "0-100 %"]] },
+  { n: "BRONZE", fam: "MODAL", pic: ["fw/sel_kit_modal", "The family's picture: SKIN, a MODAL model, on the SEL page"],
+    what: "A modelled cymbal: ten ringing partials over noise; GRAB chokes it by hand.",
+    knobs: [
+      ["TUNE", "The pitch of the lowest partial.", "200 Hz to 900 Hz"],
+      ["DECAY", "How long the cymbal rings.", "400 ms to 8 s"],
+      ["BRIGHT", "The level of the upper partials.", "0-100 %"],
+      ["RING", "How long the partials ring.", "0-100 %"],
+      ["SPREAD", "How far apart the partials' pitches are.", "0-100 %"],
+      ["NOISE", "A layer of noise under the tones.", "0-100 %"],
+      ["GRAB", "A hand grabbing the cymbal 40 to 300 ms after the hit: cuts it short. 0: it rings out.", "0-100 %"],
+      ["STRIKE", "The stick's attack.", "0-100 %"]] },
 ];
-const DMOD = DRUMS.flatMap(([f, ms]) => ms.map(([n, w, p]) => ({ f, n, w, v: p.split(" ") })));
-const KITS = ["BOOM", "DUSTY", "CRISP", "LATIN", "CIRCUIT", "FM BITS", "MODAL", "MIXTAPE"];
+const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL"];
+
+const FKITS = [["BOOM", "A long, deep kick with a slow sweep, a fat snare and a wide clap."],
+  ["DUSTY", "Dark and short: a knocking kick, a muffled snare, a snap and soft hats."],
+  ["CRISP", "Tight and bright: a clicky kick, a cracking snare and sharp hats."],
+  ["LATIN", "Hand percussion spread across the stereo field, over a soft kick."],
+  ["CIRCUIT", "ANALOG models: a long thumping kick with a little clip, a ringing snare, toms and a boom under it."],
+  ["FM BITS", "FM DRUM models: a zapping kick, a bright snare, glassy hats, toms and a ringing cymbal."],
+  ["MODAL", "MODAL models: a two-tone kick, a wired snare, shell toms, a rim, seeds and a bronze cymbal."],
+  ["MIXTAPE", "The families mixed: an ANALOG kick and open hat, a MODAL snare and an FM DRUM closed hat, which choke each other as one hi-hat."]];
+const KITS = FKITS.map(([n]) => n);
 
 /* ------------------------------------------------------------------ FX (app/src/fx) */
 const INSERTS = [
@@ -866,6 +1339,8 @@ export function mountGuide(el, { section } = {}) {
   /* the figures are built when they come near (figs[i]: () => { svg, spec }) */
   const figs = [];
   const fig = (make, cls = "") => { figs.push(make); return `<figure class="g-fig g-devfig ${cls}" data-fig="${figs.length - 1}"></figure>`; };
+  /* "Go deeper": small text links to other parts of the guide (#guide/...: main.js scrolls there, the contents follow) */
+  const go = l => `<p class="g-go"><span class="lab">Go deeper</span>${l.map(([t, h]) => `<a href="#guide/${h}" data-go="${esc(h)}">${esc(t)}</a>`).join("")}</p>`;
   const acts = list => `<ol class="g-acts">${list.map(([n, html]) => `<li>${num(n)}<span>${html}</span></li>`).join("")}</ol>`;
   const item = (sec, id, html, cls = "") => `<div class="g-item ${cls}" id="${sid(sec + "-" + id)}" data-sec="${sec}" data-item="${esc(id)}">${html}</div>`;
 
@@ -874,14 +1349,15 @@ export function mountGuide(el, { section } = {}) {
     start: STEPS.map((s, i) => [String(i + 1), s.t, i + 1]),
     controls: LAYERS.map(l => [l.id, l.tab]),
     screen: [["anatomy", "Anatomy"], ["pages", "The pages"]],
-    engines: [...ENGINES.map(e => [e.id, e.nm]), ["drums", "Drum models"], ["tune", "Tune + lo-fi"]],
+    engines: [...ENGINES.map(e => [e.id, e.nm]), ["tune", "Tune + lo-fi"]],
+    kit: [["layout", "The kit"], ["kits", "Kits"], ...DFAMS.flatMap(f => [[null, f], ...DMODELS.filter(m => m.fam === f).map(m => [slug(m.n), m.n])])],
     fx: [["chain", "The chain"], ["inserts", "Inserts"], ["sends", "Sends + master"], ["punch", "Punch-ins"]],
     projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["kits", "Kits"], ["own", "The FM-1's own"], ["backup", "Backup + stems"]],
     combos: COMBOS.map(([g]) => [slug(g), g]),
   };
   const toc = SECTIONS.map(([g, l]) => `<li class="g-tocg"><span class="lab">${esc(g)}</span><ul>${l.map(([id, n]) => `<li class="g-tocs" data-sec="${id}">
       <div class="g-tocrow"><a class="g-tl" href="#guide/${id}" data-sec="${id}">${esc(n)}</a><button type="button" class="g-fold" aria-expanded="false" aria-controls="${sid("sub-" + id)}" aria-label="${esc(n)}: show its parts"><span aria-hidden="true">+</span></button></div>
-      <ol class="g-tocsub" id="${sid("sub-" + id)}" hidden>${SUBS[id].map(([sub, name, k]) => `<li><a class="g-tl g-ts" href="#guide/${id}/${encodeURIComponent(sub)}" data-sec="${id}" data-item="${esc(sub)}">${k ? num(k, "g-n-s") : ""}${esc(name)}</a></li>`).join("")}</ol>
+      <ol class="g-tocsub" id="${sid("sub-" + id)}" hidden>${SUBS[id].map(([sub, name, k]) => sub === null ? `<li class="g-tsh"><span class="lab">${esc(name)}</span></li>` : `<li><a class="g-tl g-ts" href="#guide/${id}/${encodeURIComponent(sub)}" data-sec="${id}" data-item="${esc(sub)}">${k ? num(k, "g-n-s") : ""}${esc(name)}</a></li>`).join("")}</ol>
     </li>`).join("")}</ul></li>`).join("");
 
   const stepItems = s => s.acts.map(([, a], k) => ({ n: k + 1, ...a }));
@@ -898,6 +1374,7 @@ export function mountGuide(el, { section } = {}) {
       <div class="g-ehead"><h3>${esc(e.nm)} <span class="lab">${esc(e.grp)}</span></h3>
         <div class="lcd g-elcd"><span><span class="g-dim">VOICES</span> ${esc(e.voices)}</span><span><span class="g-dim">CPU</span> ${esc(e.cpu)}%</span></div></div>
       <p>${esc(e.what)}</p>
+      ${e.id === "kit" ? go([["Every drum model and its knobs", "kit"], ["Kits", "kit/kits"]]) : ""}
       <div class="g-ecols">
         <div class="g-stack">
           ${e.banks.length ? `<span class="lab">SEL banks · K1-K4</span>` : `<span class="lab">SEL · TUNE only</span>`}
@@ -935,6 +1412,7 @@ export function mountGuide(el, { section } = {}) {
         <header class="g-stephead">${num(i + 1, "g-n-big")}<div><h3 id="${sid("st" + (i + 1))}">${esc(s.t)}</h3><p class="g-sub">${esc(s.sub)}</p></div></header>
         ${fig(() => device(s.shot, `The FM-1 for step ${i + 1}, ${s.t}: ${s.alt}; the controls and the screen's parts this step uses outlined and numbered`, stepItems(s), s.acts.flatMap(([, a]) => a.lit || [])), "g-stepfig")}
         ${acts(s.acts.map(([t, , r], k) => [k + 1, `<span class="g-do">${fmt(t)}</span>${r ? `<span class="g-res">${fmt(r)}</span>` : ""}`]))}
+        ${s.go ? go(s.go) : ""}
       </article>`)).join("")}
     </section>
 
@@ -975,11 +1453,6 @@ export function mountGuide(el, { section } = {}) {
         <div class="lcd g-tracks" aria-label="A new project's tracks">${DEFAULT_TRACKS.map((t, i) => `<span><span class="g-dim">${i + 1}</span> ${t}</span>`).join("")}</div>
       </div>
       ${EGROUPS.map(g => `<h3 class="g-grp">${esc(g)}</h3>${ENGINES.filter(e => e.grp === g).map(engineHtml).join("")}`).join("")}
-      ${item("engines", "drums", `<div class="plate g-stack">
-        <h2>Drum models</h2>
-        <p>Each of a kit's sounds plays one drum model. To change the selected sound's model, open the SEL page's third bank (SOUND) and turn ${fmt("[KNOB1]")} (MODEL). A kit can mix models from every family. The SEL page's first two banks then hold the model's eight knobs, listed here:</p>
-        ${DRUMS.map(([f, ms]) => `<h3 class="g-grp">${esc(f)}</h3><div class="g-mgrid">${ms.map(([n, w, v]) => card("engines", "drum-" + slug(n), n, "", w, v.split(" "))).join("")}</div>`).join("")}
-      </div>`)}
       ${item("engines", "tune", `<div class="g-two">
         <div class="plate g-stack">
           <h2>Tune</h2>
@@ -996,6 +1469,42 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
     </section>
 
+    <section class="g-sec" data-sec="kit" id="${sid("kit")}" aria-labelledby="${sid("h-kit")}">
+      ${item("kit", "layout", `<div class="plate g-stack">
+        <h2 id="${sid("h-kit")}">Drum kit</h2>
+        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 46 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
+        ${go([["All engines", "engines"], ["The KIT engine", "engines/kit"]])}
+        <div class="g-anat">
+          ${img("fw/kit", "The KIT page: the 11 sounds as pads, the kick selected, its drum and its curves")}
+          <div class="g-stack">
+            <span class="lab">A new kit · black keys 1-11</span>
+            <div class="g-tablebox"><table class="g-ktab"><thead><tr><th>Key</th><th>Sound</th></tr></thead><tbody>${KIT_KEYS.map((k, i) => `<tr><td>Black ${i + 1}</td><td>${esc(k)}</td></tr>`).join("")}</tbody></table></div>
+          </div>
+        </div>
+        <div class="g-bks">${bank("SEL 1-2", [["8 KNOBS", "the model's own"], null, null, null])}${bank("SOUND", [["MODEL", "46 models"], ["LEVEL", "the sound's level"], ["PAN", "left to right"], ["SIZE", "11 or 22 sounds"]])}${bank("SENDS", [["SEND A", "to the delay"], ["SEND B", "to the reverb"], null, null])}${bank("TUNE", [["PITCH", "the whole kit"], ["FINE", "the whole kit"], null, null])}</div>
+        ${notes(["To change the selected sound's model, open the SEL page's third bank (SOUND) and turn [KNOB1] (MODEL): a list grouped by family. The first two banks then hold that model's eight knobs.",
+          "The models come in four families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation) and MODAL (physical drums, modelled as ringing tones).",
+          "SIZE 22 doubles the kit: sounds 12-22 sit on the same black keys as a second section, and start as the same eleven. In play mode OCT- and OCT+ switch sections; in step entry press OCT- and OCT+ together. A 22-sound kit takes both kit slots, so the project can have no other KIT track.",
+          "To mute single drums, hold HOME and press OCT+: the black keys mute the kit's sounds and white keys 1-11 solo them."])}
+      </div>`)}
+      ${item("kit", "kits", `<div class="plate g-stack">
+        <h2>Kits</h2>
+        <p>A kit is the whole set of a KIT track's sounds: each sound's model and its knobs, level, pan and sends. Kits are the only presets on r10.groove: every other sound lives in its project. Loading a kit changes the sounds, never the steps.</p>
+        ${notes(["Browse: on a KIT track, hold [SEL] and turn [PRESETS]. Each click loads the next kit at once: the 8 factory kits, then your own. Turning back past the first one opens ENGINE..., the engine list.",
+          "Save your own: on a KIT track, hold [SEL] and press [SAVE]. Name it (8 characters): [KNOB1] picks the letter's place, [KNOB2] the letter (A-Z, 0-9, - or a space), [KNOB3] or [PRESETS] the slot, 01 to 10. Press [SAVE] to store it; HOME or a page button cancels.",
+          "On any other track, SEL + SAVE says NO PRESETS, KITS ONLY."])}
+        <span class="lab">The 8 factory kits</span>
+        <div class="g-tablebox"><table class="g-ktab"><tbody>${FKITS.map(([n, w]) => `<tr><td class="g-c">${esc(n)}</td><td>${esc(w)}</td></tr>`).join("")}</tbody></table></div>
+      </div>`)}
+      ${DFAMS.map(f => `<h3 class="g-grp">${esc(f)}</h3>${DMODELS.filter(m => m.fam === f).map(m => item("kit", slug(m.n), `<article class="plate g-drum">
+        <header class="g-dhead"><h3>${esc(m.n)}</h3><span class="lab">${esc(m.fam)}</span></header>
+        <div class="g-dbody">
+          <figure class="g-dfig">${img(m.pic[0], m.pic[1], "g-img g-dimg")}${m.pic[1].startsWith("The family's picture") ? `<figcaption class="g-dim2">The ${esc(m.fam)} family's picture: ${esc(m.pic[1].replace(/^The family's picture: (\w+).*$/, "$1"))} shown.</figcaption>` : ""}</figure>
+          <div class="g-stack"><p>${esc(m.what)}</p>
+          <div class="g-tablebox"><table class="g-ktab g-dk"><thead><tr><th>Knob</th><th>What it does</th><th>Range</th></tr></thead><tbody>${m.knobs.map(([n, w, r]) => `<tr><td class="g-c">${esc(n)}</td><td>${esc(w)}</td><td class="g-kv" data-l="Range">${esc(r)}</td></tr>`).join("")}</tbody></table></div></div>
+        </div>
+      </article>`)).join("")}`).join("")}
+    </section>
     <section class="g-sec" data-sec="fx" id="${sid("fx")}" aria-labelledby="${sid("h-fx")}">
       ${item("fx", "chain", `<div class="plate g-stack">
         <h2 id="${sid("h-fx")}">FX</h2>
@@ -1045,9 +1554,8 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
-        <p>A kit is a KIT track's set of 11 (or 22) drum sounds. Kits are the only presets: every other sound is saved in its project.</p>
-        <div class="g-bks">${bank("KIT", [["SEL + PRESETS", "load the next kit"], ["SEL + SAVE", "name and save"], ["10", "slots for yours"], null])}</div>
-        <div class="chips">${KITS.map(k => `<span class="chip">${esc(k)}</span>`).join("")}</div>
+        <p>Kits are the only presets: 8 factory kits and 10 slots for your own. Every other sound is saved in its project. Browsing, saving and the factory kits are in the Drum kit section.</p>
+        ${go([["Kits", "kit/kits"], ["Drum kit", "kit"]])}
       </div>`)}
       ${item("projects", "own", `<div class="plate g-stack">
         <h2>The FM-1's own</h2>
@@ -1154,11 +1662,15 @@ export function mountGuide(el, { section } = {}) {
   const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   const show = (s = "") => {
     const [p, ...rest] = String(s).split("/"), sub = decodeURIComponent(rest.join("/"));
-    const id = SECTION_IDS.includes(p) ? p : p === "screens" ? "screen" : "start";
+    let id = SECTION_IDS.includes(p) ? p : p === "screens" ? "screen" : "start";
     let target = $(`#${CSS.escape(sid(id))}`);
     if (sub) {
       const t = [sub, slug(sub), "drum-" + slug(sub), "ins-" + slug(sub), "pin-" + slug(sub)].map(x => $(`#${CSS.escape(sid(id + "-" + x))}`)).find(Boolean);
       if (t) target = t;
+      else if (id === "engines") {    /* (the drum models moved to the Drum kit section: #guide/engines/thump, /drums) */
+        const k = sub === "drums" ? $(`#${CSS.escape(sid("kit"))}`) : $(`#${CSS.escape(sid("kit-" + slug(sub)))}`);
+        if (k) { target = k; id = "kit"; }
+      }
     }
     cur = id; curItem = sub && (SUBS[id] || []).some(([x]) => x === sub) ? sub : ""; mark();
     requestAnimationFrame(() => target.scrollIntoView({ behavior: smooth(), block: "start" }));

@@ -147,6 +147,28 @@
 .guide td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #1c2a22; vertical-align: top; }
 .guide td.g-c { color: var(--glow); width: 42%; }
 
+/* ---- DRUM KIT: one entry a drum model, its picture beside its knob table */
+.guide .g-tsh { padding: 8px 10px 2px; }
+.guide .g-drum { display: grid; gap: 14px; scroll-margin-top: 24px; }
+.guide .g-dhead { display: flex; gap: 14px; align-items: baseline; }
+.guide .g-dhead h3 { font-size: 16px; color: var(--title); text-shadow: 2px 2px 0 #000; }
+.guide .g-dbody { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 20px; align-items: start; }
+.guide .g-dimg { width: 180px; height: auto; }
+.guide .g-dfig { margin: 0; display: grid; gap: 6px; }
+.guide .g-dfig figcaption { font-size: 18px; max-width: 180px; }
+.guide .g-dk td.g-c { width: 90px; }
+.guide .g-ktab td { font-size: 22px; line-height: 1.25; padding: 8px 10px; }
+.guide .g-ktab th { text-align: left; padding: 8px 10px; font: 10px/1.4 var(--f-px); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid #2a3a30; }
+.guide .g-ktab td.g-c { width: auto; white-space: nowrap; }
+.guide .g-ktab td.g-kv { color: var(--muted); }
+.guide .g-dim2 { color: var(--muted); font-size: 23px; }
+
+/* ---- "Go deeper": small text links (not pads), the site's link colour, a clear focus ring */
+.guide .g-go { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; margin: 0; font-size: 23px; }
+.guide .g-go a { color: var(--cool); text-decoration: underline; text-underline-offset: 3px; }
+.guide .g-go a:hover { color: #fff; }
+.guide .g-go a:focus-visible { outline: 2px solid var(--cool); outline-offset: 3px; }
+
 /* ---- narrower: the contents become a sticky bar that opens a grouped list */
 @media (max-width: 900px) {
   .guide .g-wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -162,6 +184,13 @@
   .guide .g-body { gap: 56px; }
 }
 @media (max-width: 720px) {
+  .guide .g-dbody { grid-template-columns: minmax(0, 1fr); }
+  .guide .g-dimg { width: 160px; }
+  /* the kit's tables: a row becomes a small block, each cell under the last, labelled */
+  .guide .g-ktab thead { display: none; }
+  .guide .g-ktab tr { display: block; padding: 8px 0; border-bottom: 1px solid #1c2a22; }
+  .guide .g-ktab td { display: block; border: 0; padding: 2px 0; }
+  .guide .g-ktab td[data-l]::before { content: attr(data-l) " · "; color: var(--muted); font: 10px/1.4 var(--f-px); text-transform: uppercase; letter-spacing: 0.06em; }
   .guide { font-size: 25px; }
   .guide .plate { padding: 18px; }
   .guide .g-step { padding: 20px 16px; gap: 22px; }

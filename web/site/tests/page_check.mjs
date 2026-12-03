@@ -152,6 +152,20 @@ try {
   await p.shot("desk-guide-controls", false);
   await p.ev("location.hash = 'guide/engines/piano'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=engines][data-item=piano]').getBoundingClientRect().top) < 120"), "deep link #guide/engines/piano");
+  // the Drum kit section: the kit, the kits, then one block a kind of drum holding all 46 models
+  check(await p.ev("(l => l.length === 46 && l.every((e) => e.querySelectorAll('.g-dk tbody tr').length > 0 && [...e.querySelectorAll('.g-dk tbody tr')].every((r) => r.cells[0].textContent.trim() && r.cells[1].textContent.trim())))([...document.querySelectorAll('#view .g-item[data-sec=kit] .g-drum')])"), "Drum kit: 46 model entries, each with its knob list");
+  check(await p.ev("document.querySelectorAll('#view .g-toc .g-ts[data-sec=kit]').length === 48 && document.querySelectorAll('#view .g-toc .g-tsh').length === 4"), "TOC: the kit, kits, 4 family headers and 46 models");
+  await p.ev("location.hash = 'guide/kit/thump'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=kit][data-item=thump]').getBoundingClientRect().top) < 120"), "deep link #guide/kit/thump");
+  check(await p.ev("document.querySelector('#view .g-toc .g-ts[data-sec=kit][data-item=thump]').classList.contains('g-now')"), "TOC: THUMP highlighted");
+  await p.ev("location.hash = 'guide/engines/c-hat'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=kit][data-item=c-hat]').getBoundingClientRect().top) < 120"), "old deep link #guide/engines/c-hat finds its entry");
+  // every "Go deeper" link leads somewhere on the page; one followed scrolls there
+  check(await p.ev(`[...document.querySelectorAll('#view .g-go a')].length >= 6 && [...document.querySelectorAll('#view .g-go a')].every((a) => {
+      const [sec, sub] = a.dataset.go.split('/');
+      return sub ? !!document.querySelector('#view .g-item[data-sec="' + sec + '"][data-item="' + sub + '"]') : !!document.querySelector('#view .g-sec[data-sec="' + sec + '"]'); })`), "every Go deeper link's target is on the page");
+  await p.ev("document.querySelector('#view .g-step[data-step=\"1\"] .g-go a[data-go=kit]').click()"); await sleep(1500);
+  check(await p.ev("location.hash === '#guide/kit' && Math.abs(document.querySelector('#view .g-sec[data-sec=kit]').getBoundingClientRect().top) < 120"), "step 1's Kit sounds link scrolls to the Drum kit");
   await p.ev("location.hash = 'guide/fx/SAT'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-item=ins-sat]').getBoundingClientRect().top) < 140"), "deep link #guide/fx/SAT finds the insert");
   await p.ev("location.hash = 'guide/screen'"); await sleep(1500);
