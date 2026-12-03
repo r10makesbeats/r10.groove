@@ -610,7 +610,11 @@ static void test_repack_empty(void)
         CHECK(project_bank_put(&P, 9, pk2, GROOVE_BANK_BYTES - n - (pass ? 21u : 20u)) == 0);
         CHECK(project_bank_repack(&P, &B) == pass);
         CHECK(P.bank_len[3] == (pass ? 215u : 194u) && fx_bank_old(&P) == 2u - pass);
-        CHECK(pattern_unpack(&x, project_bank_get(&P, 3, &len), len) == 0 && pattern_sfx_count(&x) == 30u);
+        {   /* (the entry first, then its length read: in one argument list the order is the compiler's choice, and
+             * gcc on x86-64 read the length before the call that sets it) */
+            const uint8_t *b = project_bank_get(&P, 3, &len);
+            CHECK(len == P.bank_len[3] && pattern_unpack(&x, b, len) == 0 && pattern_sfx_count(&x) == 30u);
+        }
         CHECK(P.bank_len[9] == GROOVE_BANK_BYTES - n - (pass ? 21u : 20u) && !P.bank[P.bank_len[3]]);
     }
 }
