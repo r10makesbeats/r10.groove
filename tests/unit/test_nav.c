@@ -491,10 +491,36 @@ void test_nav(void)
     CHECK(N.steppage == 1u);                           /* (32 steps: two pages) */
     tapb(B_OCTDN);
 
-    /* the engine: a third KIT is refused */
+    /* RESET (K2) beside LEN, SCOPE (K4: TRACK, ALL) on the TRACK bank (0.3.2) */
+    CHECK(nav_slot(&N, 1).kind == NV_TRACK && nav_slot(&N, 1).id == TV_RESET && nav_slot(&N, 3).id == GV_SCOPE);
+    nav_turn(&N, EN_K2, 5);
+    CHECK(p->trk[0].reset == 5u && p->trk[1].reset == 0u);
+    nav_turn(&N, EN_K2, -9);
+    CHECK(p->trk[0].reset == 0u);
+    nav_turn(&N, EN_K4, 1);
+    CHECK(F_prj.scope == SCOPE_ALL);
+    {
+        nav_cell_t cl[4];
+        nav_cells(&N, cl);
+        CHECK(streq(cl[0].label, "ALL LEN") && streq(cl[1].label, "ALL RST") && streq(cl[1].value, "OFF")
+              && streq(cl[3].value, "ALL"));
+    }
+    nav_turn(&N, EN_K2, 16);
+    nav_turn(&N, EN_K1, -1);                           /* (every track: the selected one's 31) */
+    CHECK(p->trk[0].reset == 16u && p->trk[7].reset == 16u && p->trk[11].len == 31u && p->trk[0].len == 31u);
+    nav_turn(&N, EN_K2, -20);
+    nav_turn(&N, EN_K1, 1);
+    nav_turn(&N, EN_K4, -1);
+    CHECK(F_prj.scope == SCOPE_TRACK && p->trk[5].reset == 0u && p->trk[5].len == 32u);
+    for (i = 1; i < GROOVE_TRACKS; i++)
+        p->trk[i].len = 16;
+
+    /* the engine (the ENGINE bank after TRACK, K1): a third KIT is refused */
+    nav_turn(&N, EN_SELECT, 1);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
     nav_turn(&N, EN_ALGO, 4);
     CHECK(N.track == 4u && F_core.sel_track == 4u);
-    nav_turn(&N, EN_K3, 3);                            /* the grouped list's order: FM2 -> WAVETABLE -> STRINGS ->
+    nav_turn(&N, EN_K1, 3);                            /* the grouped list's order: FM2 -> WAVETABLE -> STRINGS ->
                                                         * ENSEMBLE, under the cursor only (browse, then confirm) */
     CHECK(F_prj.trk[4].engine == ENG_FM2 && N.br == NB_ENGINE);
     {
@@ -506,15 +532,15 @@ void test_nav(void)
             heads += pk.group[i][0] != 0;
         CHECK(heads >= 2u);                            /* (SYNTH, ORCH: headings over their engines) */
     }
-    nav_turn(&N, EN_K3, -5);                           /* ENSEMBLE -> STRINGS WAVETABLE FM2 VA MALLETS */
+    nav_turn(&N, EN_K1, -5);                           /* ENSEMBLE -> STRINGS WAVETABLE FM2 VA MALLETS */
     CHECK(F_prj.trk[4].engine == ENG_FM2);
     tapb(B_GLO);                                       /* the page's button confirms (its bank stays) */
-    CHECK(F_prj.trk[4].engine == ENG_MALLETS && !N.br && N.page == PAGE_GLO && N.bank[PAGE_GLO] == NAV_GLO_TRACK);
-    nav_turn(&N, EN_K3, -15);                          /* -> KIT (the list's first) */
+    CHECK(F_prj.trk[4].engine == ENG_MALLETS && !N.br && N.page == PAGE_GLO && N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
+    nav_turn(&N, EN_K1, -15);                          /* -> KIT (the list's first) */
     tapk(W[5]);                                        /* a white key confirms (no trig) */
     CHECK(F_prj.trk[4].engine == ENG_KIT && !N.br && !(pattern_step_c(fx_pat(), nav_lane(&N), 5)->flags & SF_TRIG));
     nav_turn(&N, EN_ALGO, 1);
-    nav_turn(&N, EN_K3, -12);
+    nav_turn(&N, EN_K1, -12);
     tapb(B_GLO);
     CHECK(F_prj.trk[5].engine == ENG_STRINGS && streq(N.msg[0], "KIT SLOTS FULL"));   /* (refused: it stays) */
 

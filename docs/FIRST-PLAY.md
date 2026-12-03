@@ -84,7 +84,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE), ENGINE (ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
@@ -107,10 +107,10 @@ the sound is doing right now:
   tracks' mute keys light: what you hear). HOME + OCT- is the **SOLO** page: white 1-12 solo the tracks (OCT+ back).
   HOME + OCT+ is a kit's **SOUNDS** page (black 1-11 mute its sounds, white 1-11 solo them; a 22-sound kit's sounds
   12-22 one more OCT+ on).
-- Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE,
-  7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and mix stay; UNDO brings it back),
-  10 QUANTIZE (see Record live).
-- K1 BPM, K2 SWING, K3 PATTERN, K4 the track's length.
+- Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE (the
+  selected track: twice the length, its steps repeated), 7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every
+  track's steps, the sounds and mix stay; UNDO brings it back), 10 QUANTIZE (see Record live).
+- K1 BPM, K2 SWING, K3 LEN and K4 RESET: the selected track's (see Length and reset). PRESETS picks the pattern.
 - Try it now: hold HOME and tap white 4, 5, 6 and 7 to bring in the lead, bells, pad and stabs.
 
 ![HOME held](img/overlay-home.png)
@@ -128,6 +128,23 @@ LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own
 SCALE: on a melodic track the 16 white keys play the scale set on GLO's GLOBAL bank (SCALE, ROOT) in order, from the
 root in octave 3 (no scale: the major scale on the root); OCT- / OCT+ move them an octave, the black keys rest.
 Chords, the arp and recording follow the note you hear.
+
+## Length and reset
+
+Each track has its own **LEN** (1-64 steps) and **RESET** (OFF, or 1-64), set on HOME (K3, K4) or GLO's TRACK bank
+(K1, K2), side by side. LEN is how many steps the track plays before it goes round. RESET is when it starts over at
+step 1, counted in the pattern's steps from the start, whatever its length.
+
+- RESET OFF (the default): the track goes round on its own. A 3-step track against a 16-step beat drifts: its first
+  step lands somewhere new every bar, and comes back in line after 3 bars.
+- LEN 3, RESET 16: the track plays 1 2 3 1 2 3 1 2 3 1 2 3 1 2 3 1, then starts again at 1 with the bar. The same
+  3-step figure, in line with every bar.
+- LEN 16, RESET 6: only steps 1-6 play, over and over.
+
+**SCOPE** (GLO's TRACK bank, K4) says what LEN, RESET and DOUBLE act on: TRACK (the default) the selected track,
+ALL every track at once (the knobs then say ALL LEN and ALL RST; DOUBLE doubles every track of 32 steps or fewer).
+It is saved with the project. GLO's TRACK bank draws each track's LEN as a bar and its RESET as a line across it.
+Conditions count each start at step 1 as a new pass, the reset's too: FIRST plays on the pattern's first pass only.
 
 ## Record live
 
@@ -341,7 +358,7 @@ folder `P01` .. `P64` (A1 .. D16 on the FM-1):
 - `pattern.mid`: the notes as they played (swing, ratchets, arps, chance), kit sounds as drum notes on channel 10,
   each track on its own channel.
 
-Each file is the pattern played 4 times (`--loops N`), longer when tracks of odd lengths need it to line up again;
+Each file is the pattern played 4 times (`--loops N`), longer when tracks of odd lengths (or RESETs) need it to line up again;
 the loop before plays first, so the reverb and delay tails are in the file and it loops cleanly. The files are
 24-bit at 44,100 Hz (or `--rate 48000`), exactly on the tempo grid of a DAW. The rendering runs on the Mac with the
 firmware's own code, so it sounds like the FM-1 (one difference: the FM-1's MASTER knob is not applied).
@@ -390,7 +407,7 @@ ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the genera
 
 ## More engines
 
-**Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's TRACK bank, K3 ENGINE). A grouped
+**Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's ENGINE bank, K1 ENGINE). A grouped
 list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS,
 ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
 let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn

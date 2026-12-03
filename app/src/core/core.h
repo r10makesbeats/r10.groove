@@ -371,10 +371,13 @@ void core_copy_page(core_t *c, uint32_t track, uint32_t lane, uint32_t page);   
 int core_copy_pattern(core_t *c);
 /* -1 nothing / no fit; a page onto a KIT: lane's section */
 int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t page);
-void core_double(core_t *c);
+/* DOUBLE (0.3.2: GLO's SCOPE): track GROOVE_TRACKS: every track of 32 steps or fewer, else that track. The tracks
+ * doubled (0: none was 32 or fewer) */
+uint32_t core_double(core_t *c, uint32_t track);
 void core_clear_track(core_t *c, uint32_t track);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane; lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
+void core_set_reset(core_t *c, uint32_t track, uint32_t reset);   /* RESET: 0 OFF, 1..64 */
 /* the project's grid + strength on the track's trigs (every lane of a KIT), with their data and p-locks; steps: only
  * those (nsteps 0: all). The trigs moved, -1 the grid is OFF (nothing done) */
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps);

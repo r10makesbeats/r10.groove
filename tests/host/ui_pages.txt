@@ -56,7 +56,7 @@ wait 1620
 tap GLO
 wait 100
 shot glo.png
-spin SELECT 4
+spin SELECT 5
 wait 100
 shot glo_scale.png
 spin SELECT 8
@@ -156,13 +156,13 @@ spin K3 1
 wait 2120
 expect pick 0
 shot glo_lofi_grit.png
-# the ENGINE choice (GLO's TRACK bank, track 7): the grouped picklist, then each new engine's SEL page (after the
+# the ENGINE choice (GLO's ENGINE bank, K1, track 7): the grouped picklist, then each new engine's SEL page (after the
 # rest: their times kept)
 spin ALGO 4
 wait 40
 expect track 6
 spin SELECT -1
-spin K3 -10
+spin K1 -10
 wait 60
 expect pick 6
 expect browse 1
@@ -175,7 +175,7 @@ tap SEL
 wait 100
 shot sel_sub.png
 tap GLO
-spin K3 3
+spin K1 3
 tap GLO
 wait 1620
 tap SEL
@@ -196,21 +196,21 @@ key 14 up
 tap SEQ
 wait 1400
 tap GLO
-spin K3 1
+spin K1 1
 tap GLO
 wait 1620
 tap SEL
 wait 100
 shot sel_mallets.png
 tap GLO
-spin K3 5
+spin K1 5
 tap GLO
 wait 1620
 tap SEL
 wait 100
 shot sel_ensemble.png
 tap GLO
-spin K3 -2
+spin K1 -2
 tap GLO
 wait 1620
 tap SEL
@@ -231,14 +231,14 @@ key 14 up
 tap SEQ
 wait 1400
 tap GLO
-spin K3 4
+spin K1 4
 tap GLO
 wait 1620
 tap SEL
 wait 100
 shot sel_flute.png
 tap GLO
-spin K3 1
+spin K1 1
 tap GLO
 wait 1620
 tap SEL
@@ -259,7 +259,7 @@ key 14 up
 tap SEQ
 wait 1400
 tap GLO
-spin K3 1
+spin K1 1
 tap GLO
 wait 1620
 tap SEL
@@ -530,7 +530,7 @@ wait 1800
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
 spin SELECT -6
-spin K3 -7
+spin K1 -7
 wait 60
 expect browse 1
 shot pick_piano.png
@@ -802,3 +802,32 @@ expect prg_saved 0
 tap SEQ
 wait 100
 expect cv_cuts 0
+# GLO's TRACK bank (0.3.2): each track's LEN as a bar, its RESET a rule across it, both as numbers; the knobs LEN
+# RESET SWING SCOPE. Track 3 at LEN 3, RESET 16; track 5 at LEN 32, RESET 12; then HOME held (K3 LEN, K4 RESET side
+# by side); then SCOPE ALL (every strip framed, the labels ALL LEN, ALL RST)
+spin ALGO -11
+spin ALGO 2
+expect track 2
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 -13
+spin K2 16
+spin ALGO 2
+spin K1 16
+spin K2 12
+spin ALGO -2
+wait 1400
+expect len3 3
+expect len5 32
+expect len1 16
+shot glo_track.png
+press HOME
+wait 200
+shot home_len.png
+release HOME
+spin K4 1
+wait 100
+shot glo_track_all.png
+spin K4 -1
+wait 100

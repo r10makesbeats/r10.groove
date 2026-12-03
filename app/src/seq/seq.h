@@ -11,7 +11,10 @@
  * block then hands out the queued events that fall inside it, in time order, with their frame offsets.
  *
  * Polymeter: each track plays step (pattern step % its length) and counts its loops (pattern step / its length): the
- * A:B and FIRST conditions read that count. The pattern ends every pattern_master_len steps (the longest track): a
+ * A:B and FIRST conditions read that count. A track's RESET (0.3.2, pattern.h ptrack_step) starts it over at its step
+ * 1 every RESET pattern steps from the pattern's start, whatever its length; each start is a new loop. The pattern
+ * step counts from the pattern's start (PLAY, a queued pattern taking over), so a RESET counts from there. The
+ * pattern ends every pattern_master_len steps (the longest track): a
  * queued pattern takes over there. Probability uses a xorshift generator seeded from the project at every start, so
  * a run is repeatable. MIDI clock: with the project's clock on EXT, steps advance on the clock in (24 ppqn: 6 a
  * step), the tempo measured from it; on INT the seq sends clock out (EV_CLOCK, 6 a step) when the project says so.

@@ -440,7 +440,8 @@ int project_valid(const project_t *p)
         || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
         || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
         || p->perf.key_lvl > 127u || p->perf.keys >= KK_COUNT || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX
-        || (p->mute | p->solo) >> GROOVE_TRACKS || p->chain.n > PRJ_CHAIN || p->chain.on > 1u)
+        || (p->mute | p->solo) >> GROOVE_TRACKS || p->chain.n > PRJ_CHAIN || p->chain.on > 1u
+        || p->scope >= SCOPE_COUNT)
         return 0;
     for (t = 0; t < p->chain.n; t++)
         if (p->chain.pat[t] >= GROOVE_PATTERNS)

@@ -252,14 +252,14 @@ static uint32_t gcd(uint32_t a, uint32_t b)
     return a;
 }
 
-/* the loop-length rule (docs/DESIGN.md § Export): every active track's length (and the step-FX lane's, the pattern's
- * master length, when it has entries) */
+/* the loop-length rule (docs/DESIGN.md § Export): every active track's length, or its RESET when on (0.3.2: where it
+ * repeats), and the step-FX lane's, the pattern's master length, when it has entries */
 static void pattern_lengths(const pattern_t *p, uint32_t active, uint32_t loops, pat_t *o)
 {
     uint32_t t, lcm = 1, lmax = 1, total;
     for (t = 0; t < GROOVE_TRACKS; t++)
         if (active >> t & 1u) {
-            uint32_t n = p->trk[t].len ? p->trk[t].len : 16u;
+            uint32_t n = p->trk[t].reset ? p->trk[t].reset : p->trk[t].len ? p->trk[t].len : 16u;
             lmax = n > lmax ? n : lmax;
             lcm = lcm > 4096u ? lcm : lcm / gcd(lcm, n) * n;
         }
@@ -771,12 +771,15 @@ int main(int argc, char **argv)
     FILE *rd;
     for (i = 1; i < (uint32_t)argc; i++) {
         const char *a = argv[i], *v = i + 1u < (uint32_t)argc ? argv[i + 1u] : 0;
-        if (!strcmp(a, "--rule") && v) {   /* (the tests: --rule LOOPS LEN... -> "steps pre cycle" of the length rule) */
+        if (!strcmp(a, "--rule") && v) {   /* (the tests: --rule LOOPS LEN[/RESET]... -> "steps pre cycle" of the
+                                            * length rule) */
             pat_t q;
             uint32_t k, active = 0;
             pattern_clear(&scratch);
             for (k = i + 2u; k < (uint32_t)argc && k - i - 2u < GROOVE_TRACKS; k++) {
+                const char *sl = strchr(argv[k], '/');
                 scratch.trk[k - i - 2u].len = (uint8_t)atoi(argv[k]);
+                scratch.trk[k - i - 2u].reset = (uint8_t)(sl ? atoi(sl + 1) : 0);
                 active |= 1u << (k - i - 2u);
             }
             pattern_lengths(&scratch, active, (uint32_t)atoi(v), &q);

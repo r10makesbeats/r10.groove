@@ -2081,13 +2081,15 @@ static uint32_t track_lanes(const core_t *c, uint32_t t, uint8_t *lanes)
     return n;
 }
 
-void core_double(core_t *c)
+uint32_t core_double(core_t *c, uint32_t track)
 {
     uint8_t lanes[GROOVE_KIT_MAX];
-    uint32_t t, f = L(c);
+    uint32_t t, f = L(c), n = 0;
     for (t = 0; t < GROOVE_TRACKS; t++)
-        pattern_double_track(core_pat(c), t, lanes, track_lanes(c, t, lanes));
+        if (track >= GROOVE_TRACKS || t == track)
+            n += (uint32_t)pattern_double_track(core_pat(c), t, lanes, track_lanes(c, t, lanes));
     U(c, f);
+    return n;
 }
 
 void core_clear_track(core_t *c, uint32_t track)
@@ -2137,13 +2139,29 @@ void core_set_len(core_t *c, uint32_t track, uint32_t len)
     core_pat(c)->trk[GROOVE_TRK(track)].len = (uint8_t)(len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len);
 }
 
+void core_set_reset(core_t *c, uint32_t track, uint32_t reset)
+{
+    core_pat(c)->trk[GROOVE_TRK(track)].reset = (uint8_t)(reset > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : reset);
+}
+
+/* a tick on the pattern's grid (1/24 steps from its step 0) as the track's: its step where it is then (its LEN and
+ * RESET), the rest kept; a count-in's (negative) as it is */
+static int32_t track_tick(const ptrack_t *pt, int32_t tick)
+{
+    uint32_t ps;
+    if (tick < 0)
+        return tick;
+    ps = (uint32_t)tick / QUANT_TICKS;
+    return (int32_t)ptrack_step(pt, ps, 0) * QUANT_TICKS + (tick - (int32_t)ps * QUANT_TICKS);
+}
+
 /* where a note played now is in the track's loop, in 1/24-step ticks (0: not to be recorded). During a count-in
  * only its last half step counts: a note there is early for step 0 (a negative tick, at most 11 early) */
 static int rec_tick(const core_t *c, uint32_t track, int32_t *tick, uint32_t *len)
 {
     const pattern_t *p = c->slot[c->seq.now_slot & 1u];
     float spp = seq_spp(&c->seq), frac;
-    *len = p->trk[GROOVE_TRK(track)].len ? p->trk[GROOVE_TRK(track)].len : 16u;
+    *len = ptrack_span(&p->trk[GROOVE_TRK(track)]);   /* (a RESET under the length: the loop it plays) */
     if (!c->seq.tp.playing)
         return 0;
     spp = spp > 1.0f ? spp : 1.0f;
@@ -2157,7 +2175,8 @@ static int rec_tick(const core_t *c, uint32_t track, int32_t *tick, uint32_t *le
         return 1;
     }
     frac = (float)c->seq.now_frames / spp;
-    *tick = (int32_t)(c->seq.now_pstep % *len) * QUANT_TICKS + (int32_t)(frac * (float)QUANT_TICKS + 0.5f);
+    *tick = (int32_t)ptrack_step(&p->trk[GROOVE_TRK(track)], c->seq.now_pstep, 0) * QUANT_TICKS
+          + (int32_t)(frac * (float)QUANT_TICKS + 0.5f);
     return 1;
 }
 
@@ -2245,16 +2264,14 @@ uint32_t core_record_arps(core_t *c)
     seq_arec_t e;
     uint32_t got = 0;
     while (seq_take_arec(&c->seq, &e)) {
-        uint32_t t = GROOVE_TRK(e.track), len = core_pat(c)->trk[t].len ? core_pat(c)->trk[t].len : 16u, step;
+        uint32_t t = GROOVE_TRK(e.track), len = ptrack_span(&core_pat(c)->trk[t]), step;
         const project_live_t *L = &c->prj->live[t];
         float iv = live_rate_steps(L->rate);
-        int32_t loop = (int32_t)len * QUANT_TICKS, tick = e.tick;
+        int32_t tick = track_tick(&core_pat(c)->trk[t], e.tick);
         step_t *st;
         got++;
         if (project_is_kit(c->prj, t) || tick < 1 - STEP_MICRO_MAX)
             continue;                 /* (a count-in's: only its last half step records, as a played note's) */
-        if (tick >= 0)
-            tick %= loop;
         if (live_rate_step_arp(L->rate) == 0xFFu) {   /* one note a step or slower: each note onto its step */
             step = rec_put(c, t, 0, e.note, e.vel, tick, len);
             st = pattern_step(core_pat(c), t, step);

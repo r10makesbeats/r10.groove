@@ -1,7 +1,7 @@
 # A MIDI track picked to a sound plays it (0.2.4, a device bug: OUT stayed MIDI and the track was silent): a confirmed
 # ENGINE pick from MIDI to an internal engine sets OUT to INT; picking MIDI sets OUT to MIDI again. Track 8 (MIDI by
 # default): SEL + PRESETS, one back from MIDI (the list's last) is TEXTURE; SEL confirms; two steps then sound on
-# the track. Then GLO's TRACK K3 back to MIDI (a white key confirms): OUT MIDI again
+# the track. Then GLO's ENGINE K1 back to MIDI (a white key confirms): OUT MIDI again
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
 demo
 wait 600
@@ -33,10 +33,10 @@ wait 1000
 expect trkpeak8 >0
 tap PLAY
 wait 50
-# back to MIDI (GLO's TRACK K3, a white key confirms): OUT MIDI
+# back to MIDI (GLO's ENGINE K1, a white key confirms): OUT MIDI
 tap GLO
-spin SELECT 1
-spin K3 1
+spin SELECT 2
+spin K1 1
 wait 50
 expect browse 1
 tapkey w0

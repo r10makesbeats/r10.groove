@@ -228,20 +228,21 @@ static void process_step(seq_t *s, float T, float spp)
         for (t = 0; t < CLOCKS_PER_STEP; t++)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        uint32_t len = pat->trk[t].len ? pat->trk[t].len : 16u, sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing;
+        uint32_t sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing, loop, st;
         uint32_t l, nl = project_lanes(P, t), kit = P->trk[t].kit, so;
         float delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
         if ((s->on[SM_MUTE] >> t & 1u) || (s->on[SM_SOLO] && !(s->on[SM_SOLO] >> t & 1u)))
             continue;
+        st = ptrack_step(&pat->trk[t], s->pnext, &loop);   /* (its LEN and RESET; a KIT's lanes all follow it) */
         if (kit >= GROOVE_KIT_SLOTS) {
-            fire(s, pat, t, t, 0, s->pnext % len, s->pnext / len, T + delay, spp);
+            fire(s, pat, t, t, 0, st, loop, T + delay, spp);
             continue;
         }
         so = s->on[SM_KSOLO + kit] | (P->trk[t].kit22 ? s->on[SM_KSOLO + (kit ^ 1u)] : 0u);
         for (l = 0; l < nl; l++) {
             uint32_t lane = project_track_lane(P, t, l);
             if (!lane_out(s, lane, so))
-                fire(s, pat, t, lane, l, s->pnext % len, s->pnext / len, T + delay, spp);
+                fire(s, pat, t, lane, l, st, loop, T + delay, spp);
         }
     }
     s->gnext++;
@@ -672,6 +673,5 @@ int seq_queued(const seq_t *s) { return s->queue_on && s->queue_gen != s->queue_
 uint32_t seq_track_step(const seq_t *s, uint32_t track)
 {
     const pattern_t *p = s->slot[s->now_slot & 1u];
-    uint32_t len = p->trk[GROOVE_TRK(track)].len;
-    return s->now_pstep % (len ? len : 16u);
+    return ptrack_step(&p->trk[GROOVE_TRK(track)], s->now_pstep, 0);
 }

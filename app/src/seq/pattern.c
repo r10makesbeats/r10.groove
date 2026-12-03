@@ -77,7 +77,7 @@ void pattern_clear(pattern_t *p)
     for (l = 0; l < GROOVE_TRACKS; l++) {
         p->trk[l].len = 16;
         p->trk[l].swing = 0;
-        p->trk[l].rsv[0] = p->trk[l].rsv[1] = 0;
+        p->trk[l].reset = p->trk[l].rsv = 0;
     }
     for (l = 0; l < GROOVE_LANES; l++)
         for (s = 0; s < GROOVE_MAX_STEPS; s++) {
@@ -504,10 +504,12 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 
 
 /* ---------------------------------------------------------------- packing --- */
-/* Version 6 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
- * as its common case allows. 'G' 'P' 6, then H (the parts present: PH_*), then, each only when its bit is set:
+/* Version 7 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
+ * as its common case allows. 'G' 'P' 7, then H (the parts present: PH_*), then, each only when its bit is set:
  *   PH_TRK   u16: the tracks whose length or swing is not the default (16, 0); a byte each: len, | 0x80 when its swing
  *            byte follows
+ *   PH_RST   u16: the tracks whose RESET is on (7; version 6 is 7 without this part: every RESET OFF); a byte each,
+ *            1..64
  *   PH_MEL   u16: the melodic lanes with steps; PH_LONG u16: those of them whose step map is 8 bytes (a step at or past
  *            the track's length holds something), the others' ceil(len / 8)
  *   PH_KIT0, PH_KIT1  u16 a kit slot: its lanes with steps (bits 0..10), their maps' bytes - 1 (bits 11..13: the
@@ -516,7 +518,7 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
  *   PH_SFX   u8: the step-FX entries
  * then each lane in order: its step map (little-endian bits), then each step in it: a presence byte (PS_*) and the
  * fields it names; then the locks (PL_*: a tag, then what it does not imply); then the step-FX entries (7 bytes each:
- * step, id, len, 4 values). Never bigger than version 5's bytes: each part is at most its version 5 size (a step
+ * step, id, len, 4 values). Without RESET, never bigger than version 5's bytes: each part is at most its version 5 size (a step
  * that would take more than 8 bytes takes the dense form's 8; a pool the compact form makes bigger goes raw), so a
  * bank always shrinks when its patterns are repacked (project_bank_repack). An empty pattern: 4 bytes */
 #define PV6_HDR 4u
@@ -526,7 +528,9 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 #define PH_KIT0 0x08u                 /* (PH_KIT0 << slot) */
 #define PH_LOCK 0x20u
 #define PH_SFX 0x40u
-#define PH_ALL 0x7Fu
+#define PH_RST 0x80u                  /* (7) */
+#define PH_ALL6 0x7Fu
+#define PH_ALL 0xFFu
 /* a step's presence byte: the flags (bits 0-1: 0 none, 1 TRIG, 2 TRIG + ACCENT, 3 their byte follows), PS_VEL,
  * PS_LEN (their byte follows), PS_MORE (a byte of PM_* follows, then those fields), PS_DENSE (bits 0..4 zero: 7
  * bytes hold every field), bits 6-7 a melodic step's notes (PN_*). SF_LOCKS is never stored: the locks set it */
@@ -826,10 +830,11 @@ static int locks_put(const pattern_t *p, uint8_t *out, uint32_t pos, uint32_t ma
     return (int)pos;
 }
 
-/* the pattern's version 6 bytes (out NULL: only counted, max ignored); -1 over max */
-static int pack6(const pattern_t *p, uint8_t *out, uint32_t max)
+/* the pattern's version 7 bytes (out NULL: only counted, max ignored); -1 over max */
+static int pack7(const pattern_t *p, uint8_t *out, uint32_t max)
 {
     uint32_t um[GROOVE_LANES][2], nb[GROOVE_LANES], kit[GROOVE_KIT_SLOTS], h = 0, mel = 0, lng = 0, tm = 0, nsfx = 0;
+    uint32_t rm = 0;
     uint32_t l, s, t, k, pos, raw = 0, n;
     uint8_t b[PS_MAX];
     const uint8_t *prev;
@@ -846,6 +851,8 @@ static int pack6(const pattern_t *p, uint8_t *out, uint32_t max)
     for (t = 0; t < GROOVE_TRACKS; t++) {
         if (p->trk[t].len != 16u || p->trk[t].swing)
             tm |= 1u << t;
+        if (p->trk[t].reset)
+            rm |= 1u << t;
         if (!nb[t])
             continue;
         mel |= 1u << t;
@@ -873,7 +880,7 @@ static int pack6(const pattern_t *p, uint8_t *out, uint32_t max)
         raw = (uint32_t)lk > 4u * p->nlock;
         h |= PH_LOCK;
     }
-    h |= (tm ? PH_TRK : 0u) | (mel ? PH_MEL : 0u) | (lng ? PH_LONG : 0u) | (nsfx ? PH_SFX : 0u);
+    h |= (tm ? PH_TRK : 0u) | (rm ? PH_RST : 0u) | (mel ? PH_MEL : 0u) | (lng ? PH_LONG : 0u) | (nsfx ? PH_SFX : 0u);
 #define PUT(v)                                                                                                         \
     do {                                                                                                               \
         if (out) {                                                                                                     \
@@ -897,6 +904,13 @@ static int pack6(const pattern_t *p, uint8_t *out, uint32_t max)
                 if (p->trk[t].swing)
                     PUT(p->trk[t].swing);
             }
+    }
+    if (rm) {
+        PUT(rm);
+        PUT(rm >> 8);
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            if (rm >> t & 1u)
+                PUT(p->trk[t].reset);
     }
     if (mel) {
         PUT(mel);
@@ -970,9 +984,9 @@ static int pack6(const pattern_t *p, uint8_t *out, uint32_t max)
     return (int)pos;
 }
 
-int pattern_packed_size(const pattern_t *p) { return pack6(p, 0, 0); }
+int pattern_packed_size(const pattern_t *p) { return pack7(p, 0, 0); }
 
-int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack6(p, out, max) : -1; }
+int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack7(p, out, max) : -1; }
 
 uint32_t pattern_pack_empty(uint8_t *out)
 {
@@ -1006,12 +1020,13 @@ static int sfx_get(pattern_t *p, const uint8_t *in, uint32_t ver)
     return 0;
 }
 
+/* versions 6 and 7 (6: 7 without PH_RST, every RESET OFF) */
 static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
 {
     uint32_t h = in[3], pos = PV6_HDR, mel = 0, lng = 0, kit[GROOVE_KIT_SLOTS] = {0, 0}, nlock = 0, raw = 0, nsfx = 0;
     uint32_t l, t, s, k, nb, end, i, prev = 0;
     const uint8_t *pnt;
-    if (h & ~PH_ALL || ((h & PH_LONG) && !(h & PH_MEL)))
+    if (h & ~(in[2] == 6u ? PH_ALL6 : PH_ALL) || ((h & PH_LONG) && !(h & PH_MEL)))
         return -1;
     if (h & PH_TRK) {
         uint32_t tm;
@@ -1038,6 +1053,21 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
                 p->trk[t].swing = in[pos++];
             }
         }
+    }
+    if (h & PH_RST) {
+        uint32_t rm;
+        if (pos + 2u > len)
+            return -1;
+        rm = get16(in + pos);
+        pos += 2u;
+        if (!rm || rm >> GROOVE_TRACKS)
+            return -1;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            if (rm >> t & 1u) {
+                if (pos >= len || in[pos] < 1u || in[pos] > GROOVE_MAX_STEPS)
+                    return -1;
+                p->trk[t].reset = in[pos++];
+            }
     }
     if (h & PH_MEL) {
         if (pos + 2u > len)
@@ -1301,7 +1331,7 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
         return 0;                     /* (a bank entry never written: an empty pattern) */
     if (len < PV6_HDR || in[0] != 'G' || in[1] != 'P' || in[2] < 2u || in[2] > PATTERN_VERSION)
         return -1;
-    r = in[2] == PATTERN_VERSION ? unpack6(p, in, len) : unpack_old(p, in, len);
+    r = in[2] >= 6u ? unpack6(p, in, len) : unpack_old(p, in, len);
     if (r)
         pattern_clear(p);
     return r;

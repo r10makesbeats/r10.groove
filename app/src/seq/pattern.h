@@ -16,7 +16,9 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 6u            /* 6 (0.3.1): field-sparse steps, maps to the lane's length, a compact header
+#define PATTERN_VERSION 7u            /* 7 (0.3.2): a track's RESET (ptrack_t.reset; PH_RST, packed only when on: a
+                                       * version 6 pattern is a 7 without it, every RESET OFF);
+                                       * 6 (0.3.1): field-sparse steps, maps to the lane's length, a compact header
                                        * and compact locks (pattern.c: a quarter to a half of 5's bytes; never more);
                                        * 5: 12 tracks (lanes 0..11 melodic, 12..33 the kit slots'), the lock's
                                        * 6-bit lane, a 42-byte header (4 and older unpack: their lanes 8.. move up 4);
@@ -67,8 +69,36 @@ typedef struct {
 typedef struct {
     uint8_t len;                      /* 1..64 */
     uint8_t swing;                    /* 0: the project's, else 50..75 % */
-    uint8_t rsv[2];
+    uint8_t reset;                    /* RESET (0.3.2): 0 OFF (free polymeter), else 1..64: the track starts over at
+                                       * its step 1 every this many pattern steps, counted from the pattern's start */
+    uint8_t rsv;
 } ptrack_t;
+
+/* where a track is on pattern step ps (counted from the pattern's start: seq.c's pnext): its step, and in *loop
+ * (NULL: not wanted) its pass, the count the A:B and FIRST conditions read. Free (RESET OFF): step ps % len, pass
+ * ps / len. With RESET r: the same inside each r-step window (ps % r), and every start at step 1, whether the
+ * length or the reset brought it there, is a new pass: a window holds ceil(r / len) of them, its last cut short
+ * when r is not a multiple of len (LEN 3, RESET 16: 1 2 3 1 2 3 1 2 3 1 2 3 1 2 3 1, six passes a window) */
+static inline uint32_t ptrack_step(const ptrack_t *t, uint32_t ps, uint32_t *loop)
+{
+    uint32_t len = t->len ? t->len : 16u, r = t->reset, w;
+    if (!r) {
+        if (loop)
+            *loop = ps / len;
+        return ps % len;
+    }
+    w = ps % r;
+    if (loop)
+        *loop = ps / r * ((r + len - 1u) / len) + w / len;
+    return w % len;
+}
+/* the steps a track's playing position runs over before it repeats: RESET r below its length plays only r of
+ * them (live record quantises on that loop) */
+static inline uint32_t ptrack_span(const ptrack_t *t)
+{
+    uint32_t len = t->len ? t->len : 16u;
+    return t->reset && t->reset < len ? t->reset : len;
+}
 
 /* the step-FX lane (docs/DESIGN.md § Punch-in and step FX): one punch-in a step at most, on the pattern's master
  * length (the longest track); playback engages it on the step's grid time and releases it len quarter steps later */
@@ -144,7 +174,8 @@ void pattern_clear_lane(pattern_t *p, uint32_t lane);
 void pattern_copy_steps(const pattern_t *p, pclip_t *c, uint32_t lane0, uint32_t nlanes, uint32_t step0,
                         uint32_t nsteps);
 uint32_t pattern_paste_steps(pattern_t *p, const pclip_t *c, uint32_t lane0, uint32_t step0);   /* locks dropped */
-/* double a track: its lanes' steps 0..len-1 again at len..2len-1 (locks too), len x 2. 0: already over 32 */
+/* double a track: its lanes' steps 0..len-1 again at len..2len-1 (locks too), len x 2 (its RESET as it was). 0:
+ * already over 32 */
 int pattern_double_track(pattern_t *p, uint32_t track, const uint8_t *lanes, uint32_t nlanes);
 
 /* quantise (docs/DESIGN.md § Live record). Times are 1/24-step ticks in a track's loop of len steps (step * 24 +
@@ -164,7 +195,7 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 
-/* packing (version 6, pattern.c): only what differs from an empty pattern, each step only its fields that differ
+/* packing (version 7, pattern.c): only what differs from an empty pattern, each step only its fields that differ
  * from the step's defaults, the locks a byte or two each, the step-FX entries; never more bytes than version 5's.
  * Bytes written, -1 when over max (out NULL: -1) */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);

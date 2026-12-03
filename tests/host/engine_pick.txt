@@ -48,10 +48,10 @@ wait 50
 expect browse 0
 expect engine 3
 said FM2
-# GLO's TRACK K3: the same list, a white key confirms (no trig): WAVETABLE
+# GLO's ENGINE K1: the same list, a white key confirms (no trig): WAVETABLE
 tap GLO
-spin SELECT 1
-spin K3 1
+spin SELECT 2
+spin K1 1
 wait 1000
 expect pick 6
 expect engine 3

@@ -122,6 +122,8 @@ static void rnd_pattern(pattern_t *p, uint32_t dens, int dense)
             p->trk[t].len = (uint8_t)(1u + rnd(GROOVE_MAX_STEPS));
         if (!rnd(4))
             p->trk[t].swing = (uint8_t)(50u + rnd(26));
+        if (!rnd(4))                  /* (RESET, 0.3.2: 1..64) */
+            p->trk[t].reset = (uint8_t)(1u + rnd(GROOVE_MAX_STEPS));
     }
     for (l = 0; l < GROOVE_LANES; l++) {
         uint32_t span;
@@ -163,17 +165,32 @@ static void rnd_pattern(pattern_t *p, uint32_t dens, int dense)
 }
 
 /* pack, sizes agree, unpack equal, packed again the same bytes, no bigger than version 5's (which reads back the
- * same pattern too); returns the bytes */
+ * same pattern too, but its RESETs: version 5 has none; a RESET adds its byte and, the first, the mask's 2); a pattern
+ * without RESET packs as version 6 did (its bytes with the version byte 6 read back the same); returns the bytes */
 static int round_trip(const pattern_t *p, int *v5)
 {
+    static pattern_t q;
     int n = pattern_pack(p, pk, sizeof pk), m;
-    uint32_t n5 = fx_pattern_v5(p, pk5, sizeof pk5);
+    uint32_t n5, t, nr = 0;
+    q = *p;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (q.trk[t].reset)
+            q.trk[t].reset = 0, nr++;
+    n5 = fx_pattern_v5(&q, pk5, sizeof pk5);
     CHECK(n > 0 && n == pattern_packed_size(p) && pk[2] == PATTERN_VERSION);
     CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, p, sizeof B));
     m = pattern_pack(&B, pk2, sizeof pk2);
     CHECK(m == n && !memcmp(pk, pk2, (size_t)n));
-    CHECK(n5 > 0u && (uint32_t)n <= n5);
-    CHECK(pattern_unpack(&B, pk5, n5) == 0 && !memcmp(&B, p, sizeof B));
+    CHECK(n5 > 0u && (uint32_t)n <= n5 + (nr ? 2u + nr : 0u));
+    CHECK(pattern_unpack(&B, pk5, n5) == 0 && !memcmp(&B, &q, sizeof B));
+    if (!nr) {                        /* (version 6: the same bytes; with a RESET part, 6 refuses them) */
+        pk[2] = 6u;
+        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, p, sizeof B));
+    } else {
+        pk[2] = 6u;
+        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == -1);
+    }
+    pk[2] = PATTERN_VERSION;
     if (v5)
         *v5 = (int)n5;
     return n;
@@ -206,6 +223,12 @@ static void test_busy(void)
         pattern_lock_set(&A, 2, 0, PID_FILTER, 30);
         pattern_lock_set(&A, 2, 1, PID_FILTER, 40);
         CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2);   /* (+ count, locks) */
+        round_trip(&A, 0);
+        A.trk[2].reset = 12;          /* a RESET: its mask and a byte (0.3.2) */
+        CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2 + 3);
+        round_trip(&A, 0);
+        A.trk[5].reset = 64;
+        CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2 + 4);
         round_trip(&A, 0);
     }
 }
@@ -243,6 +266,18 @@ static void test_refusals(void)
     CHECK(pattern_unpack(&B, pk2, 4) == -1);
     pk2[2] = PATTERN_VERSION + 1u, pk2[3] = 0;   /* (a later version: refused) */
     CHECK(pattern_unpack(&B, pk2, 4) == -1);
+    {   /* RESET's part: a mask with no track, a track past 12, a RESET of 0 or 65: refused */
+        static const uint8_t BAD[4][7] = {{'G', 'P', 7, 0x80, 0, 0, 0}, {'G', 'P', 7, 0x80, 0, 0x10, 5},
+                                          {'G', 'P', 7, 0x80, 1, 0, 0}, {'G', 'P', 7, 0x80, 1, 0, 65}};
+        static const uint8_t OK[6] = {'G', 'P', 7, 0x80, 2, 0};
+        uint8_t ok[7];
+        for (i = 0; i < 4u; i++)
+            CHECK(pattern_unpack(&B, BAD[i], i ? 7u : 6u) == -1);
+        memcpy(ok, OK, 6), ok[6] = 3;
+        CHECK(pattern_unpack(&B, ok, 7) == 0 && B.trk[1].reset == 3u && B.trk[0].reset == 0u && B.trk[1].len == 16u);
+        ok[2] = 6;
+        CHECK(pattern_unpack(&B, ok, 7) == -1);   /* (version 6 has no RESET part) */
+    }
     for (i = 0; i < 3000u; i++) {     /* (flipped bits: refused or a pattern that packs again) */
         memcpy(pk2, pk, (size_t)n);
         pk2[3u + rnd((uint32_t)n - 3u)] ^= (uint8_t)(1u << rnd(8));
@@ -282,6 +317,8 @@ static void test_repack(void)
             busy(&pat[i], 1);
         else
             rnd_pattern(&pat[i], 30u, 0);
+        for (k = 0; k < GROOVE_TRACKS; k++)   /* (version 5 has no RESET) */
+            pat[i].trk[k].reset = 0;
         n = fx_pattern_v5(&pat[i], pk5, sizeof pk5);
         if (i == 4u) {                /* (an 8-track version 4 one: tracks 9-12 empty) */
             busy(&pat[i], 0);
@@ -314,7 +351,7 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 6u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 7u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();

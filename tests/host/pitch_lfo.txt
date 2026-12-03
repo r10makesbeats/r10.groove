@@ -13,10 +13,10 @@ spin K2 23
 spin K3 1
 expect base42 1
 expect base41 87
-# the engine: KIT -> KEYS (GLO's TRACK bank, the grouped list's fourth)
+# the engine: KIT -> KEYS (GLO's ENGINE bank, the grouped list's fourth)
 tap GLO
-spin SELECT 1
-spin K3 3
+spin SELECT 2
+spin K1 3
 tap GLO
 wait 1700
 expect base43 90

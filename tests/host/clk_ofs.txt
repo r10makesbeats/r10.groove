@@ -8,7 +8,7 @@ expect midi_held 0
 expect clkofs 0
 expect clkofs_saved 0
 tap GLO
-spin SELECT 3
+spin SELECT 4
 wait 100
 shot midi_bank.png
 spin K4 12
@@ -23,7 +23,7 @@ expect clkofs 12
 expect clkofs_saved 12
 # its ends
 tap GLO
-spin SELECT 3
+spin SELECT 4
 spin K4 60
 wait 300
 expect clkofs 50

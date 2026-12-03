@@ -81,6 +81,86 @@ static void lengths_polymeter(void)
     }
 }
 
+/* the steps (0..63, pattern steps from the start) lane plays a trig on, as a bit set, over n pattern steps */
+static uint64_t steps_heard(int lane, uint32_t n)
+{
+    uint64_t m = 0;
+    uint32_t i;
+    for (i = 0; i < F_nev; i++)
+        if (F_ev[i].e.type == ON && (int)F_ev[i].e.lane == lane) {
+            uint32_t st = (uint32_t)((float)F_ev[i].t / spp + 0.5f);
+            if (st < n && st < 64u)
+                m |= 1ull << st;
+        }
+    return m;
+}
+
+/* RESET (0.3.2): a track starts over at its step 1 every RESET pattern steps, whatever its length; the others free */
+static void reset_polymeter(void)
+{
+    uint64_t want = 0;
+    uint32_t i;
+    fx_reset();
+    fx_pat()->trk[1].len = 3;                          /* LEN 3, RESET 16: 1 2 3 1 2 3 .. 1 2 3 1 | 1 2 3 */
+    fx_pat()->trk[1].reset = 16;
+    fx_trig(1, 0, 100);
+    fx_pat()->trk[2].len = 3;                          /* LEN 3, RESET OFF: free (0 3 6 .. 15 18 21 ..) */
+    fx_trig(2, 0, 100);
+    fx_pat()->trk[3].len = 16;                         /* LEN 16, RESET 6: steps 1-6 over and over */
+    fx_pat()->trk[3].reset = 6;
+    fx_trig(3, 5, 100);
+    fx_trig(3, 6, 100);                                /* (step 7: never reached) */
+    start();
+    fx_run((uint32_t)(31.5f * spp), 256);
+    for (i = 0; i < 32u; i++)
+        if (i % 16u % 3u == 0u)
+            want |= 1ull << i;
+    CHECK(steps_heard(1, 32) == want);                 /* 0 3 6 9 12 15 16 19 .. 31 */
+    CHECK(steps_heard(2, 32) == 0x49249249ull);        /* 0 3 6 .. 30 */
+    CHECK(steps_heard(3, 32) == ((1ull << 5) | (1ull << 11) | (1ull << 17) | (1ull << 23) | (1ull << 29)));
+    /* a KIT's lanes follow their track's RESET (track 1, the KIT on slot 0) */
+    fx_reset();
+    fx_pat()->trk[0].len = 4;
+    fx_pat()->trk[0].reset = 6;
+    fx_trig(GROOVE_TRACKS + 0, 0, 100);
+    fx_trig(GROOVE_TRACKS + 2, 3, 100);
+    start();
+    fx_run((uint32_t)(11.5f * spp), 256);
+    CHECK(steps_heard(GROOVE_TRACKS + 0, 12) == ((1ull << 0) | (1ull << 4) | (1ull << 6) | (1ull << 10)));
+    CHECK(steps_heard(GROOVE_TRACKS + 2, 12) == ((1ull << 3) | (1ull << 9)));
+    /* the playhead the screen shows: the same place */
+    CHECK(F_core.seq.now_pstep == 11u && seq_track_step(&F_core.seq, 0) == 1u);
+    /* conditions count passes: each start at step 1 (the length's or the reset's) is a new one. LEN 3, RESET 8:
+     * passes 0 1 2 | 3 4 5 | ..: step 1 at 1:2 plays on pattern steps 0 6 | 11 | 16 22 .. (passes 0 2 4 6 ..) */
+    fx_reset();
+    fx_pat()->trk[1].len = 3;
+    fx_pat()->trk[1].reset = 8;
+    fx_trig(1, 0, 100);
+    pattern_step(fx_pat(), 1, 0)->cond = (uint8_t)cond_ab(1, 2);
+    fx_trig(2, 0, 100);                                /* (FIRST: once, at the very start) */
+    fx_pat()->trk[2].len = 3;
+    fx_pat()->trk[2].reset = 8;
+    pattern_step(fx_pat(), 2, 0)->cond = COND_FIRST;
+    start();
+    fx_run((uint32_t)(23.5f * spp), 256);
+    CHECK(steps_heard(1, 24) == ((1ull << 0) | (1ull << 6) | (1ull << 11) | (1ull << 16) | (1ull << 22)));
+    CHECK(steps_heard(2, 24) == 1ull);
+    /* a queued pattern takes over at the end (16): the count starts again there with it */
+    fx_reset();
+    fx_pat()->trk[4].len = 16;
+    pattern_clear(F_core.slot[1]);
+    F_core.slot[1]->trk[1].len = 5;
+    F_core.slot[1]->trk[1].reset = 7;
+    F_core.slot[1]->mel[1][0].flags = SF_TRIG;
+    F_core.slot[1]->mel[1][0].vel = 100;
+    start();
+    fx_run((uint32_t)(3.5f * spp), 256);
+    seq_req_queue(&F_core.seq);
+    fx_run((uint32_t)(28.0f * spp), 256);
+    CHECK(F_core.seq.cur == 1u);
+    CHECK(steps_heard(1, 32) == ((1ull << 16) | (1ull << 21) | (1ull << 23) | (1ull << 28) | (1ull << 30)));
+}
+
 static uint32_t loops_with(uint32_t cond, uint32_t fill)
 {
     fx_reset();
@@ -414,6 +494,7 @@ void test_seq(void)
 {
     swing_micro();
     lengths_polymeter();
+    reset_polymeter();
     conditions();
     probability();
     ratchets_chords_arps();

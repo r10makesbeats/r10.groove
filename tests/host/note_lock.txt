@@ -46,7 +46,7 @@ expect_out USB 87 41 00
 expect_no_out USB 97 3E 7F
 # in key (GLO's GLOBAL bank: A MINOR): a detent the next scale note, F4 -> G4, then two back to E4
 tap GLO
-spin SELECT 4
+spin SELECT 5
 spin K3 2
 spin K4 9
 tap SEL

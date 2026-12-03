@@ -151,9 +151,14 @@ static void edits(void)
     core_clear_track(&F_core, 1);
     CHECK(!(p->mel[1][0].flags & SF_TRIG) && pattern_lock_count(p, 1, -1) == 0u);
     CHECK(core_paste(&F_core, 1, 1, 0, 0) == 0 && (p->mel[1][0].flags & SF_TRIG) && pattern_lock_count(p, 1, -1) == 4u);
-    /* double: every track up to 32 doubles */
-    core_double(&F_core);
-    CHECK(p->trk[1].len == 64u && p->trk[2].len == 32u && (p->mel[1][32].flags & SF_TRIG));
+    /* double (0.3.2): one track (SCOPE TRACK), the others as they were; then every track up to 32 (SCOPE ALL) */
+    p->trk[2].reset = 12;
+    CHECK(core_double(&F_core, 2) == 1u && p->trk[2].len == 32u && p->trk[2].reset == 12u && p->trk[1].len == 32u
+          && p->trk[3].len == 16u);
+    p->trk[2].len = 16;
+    CHECK(core_double(&F_core, GROOVE_TRACKS) == GROOVE_TRACKS);
+    CHECK(p->trk[1].len == 64u && p->trk[2].len == 32u && p->trk[3].len == 32u && (p->mel[1][32].flags & SF_TRIG));
+    CHECK(core_double(&F_core, 1) == 0u && p->trk[1].len == 64u);   /* (over 32: nothing) */
     CHECK(core_lock_clear(&F_core, 1, -1, PID_PAN) == 8u);
 }
 

@@ -23,7 +23,9 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 12u           /* 12 (0.3.1): the bank's patterns in PATTERN_VERSION 6 (the same layout: an 11
+#define PROJECT_VERSION 13u           /* 13 (0.3.2): SCOPE (project_t.scope, the old spare byte: the same size; a 12
+                                       * loads with SCOPE TRACK) and the bank's patterns in PATTERN_VERSION 7 (a
+                                       * track's RESET: older firmware refuses a 13 rather than drop it); 12 (0.3.1): the bank's patterns in PATTERN_VERSION 6 (the same layout: an 11
                                        * loads as it is and its bank is repacked, project_bank_repack; older firmware
                                        * refuses a 12 rather than misread its bank); 11: the pattern chain (project_chain_t, between bank_len and the bank);
                                        * 10: 12 tracks (trk, live), 64 patterns (bank_len), the tracks' mutes and
@@ -35,14 +37,16 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 28572u          /* sizeof (project_t) at PROJECT_VERSION (the same at 11; 28,552 at 10, 27,492
+#define PROJECT_BYTES 28572u          /* sizeof (project_t) at PROJECT_VERSION (the same at 11, 12; 28,552 at 10, 27,492
                                        * at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u
 #define PROJECT_BEND_DEFAULT 2u
 
-enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
+enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };
+/* SCOPE (0.3.2, GLO's TRACK bank): what LEN, RESET and DOUBLE act on: the selected track, or every track at once */
+enum { SCOPE_TRACK, SCOPE_ALL, SCOPE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
 enum { CLOCK_INT, CLOCK_EXT };                 /* the tempo: our own, or MIDI clock in */
 /* live record (docs/DESIGN.md § Live record): the quantise grid (project_t.quant; version 2's 1 / 0 read as 1/16 /
  * OFF), the count-in, the click */
@@ -159,7 +163,8 @@ typedef struct {
     uint8_t bend;                     /* BEND RANGE: the semitones a MIDI track's full pitch bend means to its
                                        * receiver (PROJECT_BEND_MIN..MAX; the track's PITCH / FINE send bend) */
     uint16_t mute, solo;              /* the mutes and solos (seq_t's) as saved: a bit per track */
-    uint16_t rsv;
+    uint8_t scope;                    /* SCOPE_* (13; 12 and older: the spare byte, read as SCOPE_TRACK) */
+    uint8_t rsv;
     uint32_t seed;                    /* the probability dice's seed at each start: repeatable */
     track_t trk[GROOVE_TRACKS];
     ksound_t ks[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS];

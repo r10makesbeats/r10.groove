@@ -90,7 +90,9 @@ typedef struct {                      /* the main box (what does not move by its
                  uint8_t mtm, kvel, klvl, keys;   /* PERFORM: MUTE AT, KEY VEL, LEVEL, KEYS (project_perf_t's) */
                  /* CHAIN (0.2.21): its length, on, the entry playing (core.h: 0xFF not followed, 0xFE paused), the
                   * STEP cursor, the pattern LENGTH would add, the entries; PRG CHG (REC) */
-                 uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, prg, ch_pat[PRJ_CHAIN]; } glo;
+                 uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, prg, ch_pat[PRJ_CHAIN];
+                 /* TRACK (0.3.2): each track's LEN and RESET (0: OFF) in the pattern on show; SCOPE (project_t's) */
+                 uint8_t len[GROOVE_TRACKS], rst[GROOVE_TRACKS], scope, rsv4; } glo;
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
@@ -520,7 +522,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "SENDS", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"MIX", "TRACK", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
+    {"MIX", "TRACK", "ENGINE", "LO-FI", "MIDI", "GLOBAL", "REC", "CLICK", "PERFORM", "M INS 1", "M INS 1", "M INS 2", "M INS 2",
      "EQ", "COMP", "LIMITER", "CHAIN"},
     {"STEP", "STEP"},
     {"LIVE CHORD", "LIVE ARP"}};
@@ -902,6 +904,31 @@ static void grv_page_glo(const scr_main_t *m, const scr_met_t *met)
             grv_rect(sx + 14, 124, 8, 2, GC(CAP));
             grv_rect(px, 122, 4, 6, GC(TEXT));
         }
+    } else if (b == NAV_GLO_TRACK) {                  /* TRACK: each track's LEN as a bar on 64 steps, its RESET a
+                                                       * rule across it (where its steps start over), both as numbers;
+                                                       * SCOPE ALL: every strip framed, the knobs move them all */
+        int all = m->u.glo.scope != 0u;
+        for (i = f0; i < f0 + 8; i++) {
+            int32_t sx = 8 + (i - f0) * 28, ln = m->u.glo.len[i], rs = m->u.glo.rst[i], h = (ln * 40 / 64 + 1) & ~1;
+            int sel = i == m->u.glo.sel;
+            grv_int(t, i + 1, 1);
+            grv_rect(sx + 2, 46, i >= 9 ? 14 : 12, 12, GT((uint32_t)i));
+            grv_text_c(sx + 2, i >= 9 ? 14 : 12, 46, &FONT_XS, t, GC(BLACK));
+            grv_int(t, ln, 1);
+            grv_text(sx + 2, 60, &FONT_XS, t, sel || all ? GC(TEXT) : GC(MUTED));
+            grv_rect(sx + 2, 74, 14, 44, GC(BLACK));
+            grv_outline(sx + 2, 74, 14, 44, sel || all ? GC(TEXT) : GC(CAP));
+            grv_rect(sx + 4, 116 - h, 10, h, GT((uint32_t)i));
+            if (rs) {                                 /* the reset: a rule at its step (past the bar: the steps it
+                                                       * waits through, the length over and over) */
+                int32_t y = 116 - ((rs * 40 / 64 + 1) & ~1);
+                grv_rect(sx + 2, y < 76 ? 76 : y, 14, 2, GC(TEXT));
+                grv_int(t, rs, 1);
+                grv_text(sx + 2, 122, &FONT_XS, t, sel || all ? GC(TEXT) : GC(MUTED));
+            } else {
+                grv_text(sx + 2, 122, &FONT_XS, "--", GC(DIM));
+            }
+        }
     } else if (b == NAV_GLO_LOFI) {                   /* LO-FI: each track's rate as three cells, GRIT in voice 3 */
         static const char *const RN[3] = {"44", "22", "11"};
         for (i = f0; i < f0 + 8; i++) {
@@ -1215,7 +1242,7 @@ static void grv_page_sounds(const scr_main_t *m, const scr_live_t *l)
     int32_t i;
     if (m->u.sounds.track >= GROOVE_TRACKS) {
         grv_title("SOUNDS", "NO KIT", 0, 0);
-        grv_text(12, 60, &FONT_XS, "NO KIT TRACK: SET ONE ON GLO > TRACK", GC(DIM));
+        grv_text(12, 60, &FONT_XS, "NO KIT: PICK ONE ON GLO > ENGINE", GC(DIM));
         return;
     }
     grv_copy(t, "TRACK ", sizeof t);

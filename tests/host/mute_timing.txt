@@ -5,7 +5,7 @@
 demo
 wait 600
 tap GLO
-spin SELECT 7
+spin SELECT 8
 spin K1 1
 wait 50
 tap PLAY

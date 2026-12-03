@@ -88,6 +88,17 @@ int nav_sounds_track(const nav_t *n)
     return -1;
 }
 static uint32_t track_len(const nav_t *n) { return core_pat(n->c)->trk[n->track].len; }
+static uint32_t track_reset(const nav_t *n) { return core_pat(n->c)->trk[n->track].reset; }
+static void reset_text(const nav_t *n, char *v)   /* RESET: OFF, or its steps */
+{
+    uint32_t r = track_reset(n), i;
+    if (r) {
+        params_int_text((int32_t)r, v);
+        return;
+    }
+    for (i = 0; i < 4u; i++)
+        v[i] = "OFF"[i];
+}
 static uint32_t pages_of(const nav_t *n) { return (track_len(n) + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS; }
 
 void nav_init(nav_t *n, core_t *c)
@@ -154,7 +165,10 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
 #define G_(g, i) SLOT(NV_FXG, FXG(g, i))
     static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
         {SLOT(NV_PARAM, PID_VOL), SLOT(NV_PARAM, PID_PAN), SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B)},
-        {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_SWING), SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE)},
+        /* TRACK: its timing, LEN and RESET side by side (0.3.2), SCOPE: what LEN, RESET and DOUBLE act on */
+        {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_RESET), SLOT(NV_TRACK, TV_SWING), SLOT(NV_GLOBAL, GV_SCOPE)},
+        /* ENGINE: the track's engine (browse, then confirm) and where it plays */
+        {SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE), NONE_, NONE_},
         /* LO-FI: the track's RATE and GRIT (parameters: a held step locks that note's), the project's */
         {SLOT(NV_PARAM, PID_RATE), SLOT(NV_PARAM, PID_GRIT), SLOT(NV_GLOBAL, GV_RATE), SLOT(NV_GLOBAL, GV_GRIT)},
         /* MIDI: the track's channel, then the clock: who leads, clock out, and CLK OFS (0.2.14, the device's: the
@@ -784,14 +798,14 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
     static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
-    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE"};
+    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
-                                               "CLK OFS", "PRG CHG", "CHAIN", "LENGTH", "STEP", "PATTERN"};
+                                               "CLK OFS", "PRG CHG", "SCOPE", "CHAIN", "LENGTH", "STEP", "PATTERN"};
     static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
-    static const char *const HOME_LABEL[] = {"BPM", "SWING", "PATTERN", "LEN"};
+    static const char *const HOME_LABEL[] = {"BPM", "SWING", "LEN", "RESET"};
     const project_t *P = n->c->prj;
     uint32_t k;
     char v[10];
@@ -904,9 +918,11 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case TV_ENGINE: copy_txt(v, ENG_NAMES[t->engine < ENG_COUNT ? t->engine : 0], 10); break;
             case TV_ROUTE: copy_txt(v, t->route == ROUTE_MIDI || t->engine == ENG_MIDI ? "MIDI" : "INT", 8); break;
             case TV_KSIZE: params_int_text((int32_t)project_lanes(P, n->track), v); break;
+            case TV_RESET: reset_text(n, v); break;
             default: params_int_text(t->chan + 1, v); break;
             }
-            cell(c, TRACK_LABEL[s.id], v, 1);
+            cell(c, P->scope == SCOPE_ALL && s.id == TV_LEN ? "ALL LEN"
+                    : P->scope == SCOPE_ALL && s.id == TV_RESET ? "ALL RST" : TRACK_LABEL[s.id], v, 1);
             break;
         }
         case NV_GLOBAL:
@@ -932,6 +948,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_KEYS: copy_txt(v, P->perf.keys == KK_SCALE ? "SCALE" : "PIANO", 8); break;
             case GV_CPU: copy_txt(v, n->c->cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER", 8); break;
             case GV_PRG: copy_txt(v, PRG_NAMES[n->c->prg & 3u], 8); break;
+            case GV_SCOPE: copy_txt(v, P->scope == SCOPE_ALL ? "ALL" : "TRACK", 8); break;
             case GV_CHAIN: copy_txt(v, P->chain.on ? "ON" : "OFF", 8); break;
             case GV_CHLEN: params_int_text(P->chain.n, v); break;
             case GV_CHSTEP:           /* (an empty chain has no entry: "--") */
@@ -1001,12 +1018,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             switch (s.id) {
             case HV_BPM: params_int_text(P->bpm, v); break;
             case HV_SWING: params_int_text(P->swing, v); break;
-            case HV_PATTERN:
-                project_pattern_name(n->c->pat_queued != CORE_NONE ? n->c->pat_queued : n->c->pat_cur, v);
-                break;
-            default: params_int_text((int32_t)track_len(n), v); break;
+            case HV_LEN: params_int_text((int32_t)track_len(n), v); break;
+            default: reset_text(n, v); break;
             }
-            cell(c, HOME_LABEL[s.id], v, 1);
+            /* (SCOPE ALL: LEN and RESET set every track: the labels say so) */
+            cell(c, P->scope == SCOPE_ALL && s.id == HV_LEN ? "ALL LEN"
+                    : P->scope == SCOPE_ALL && s.id == HV_RESET ? "ALL RST" : HOME_LABEL[s.id], v, 1);
             break;
         default:
             cell(c, "--", "--", 0);
@@ -1155,11 +1172,21 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
     pattern_t *p = core_pat(c);
     switch (id) {
     case TV_LEN:
+    case TV_RESET: {                  /* SCOPE ALL: the selected track's new value on every track */
+        uint32_t k, x = id == TV_LEN ? (uint32_t)clampi((int32_t)track_len(n) + det, 1, GROOVE_MAX_STEPS)
+                                     : (uint32_t)clampi((int32_t)track_reset(n) + det, 0, GROOVE_MAX_STEPS);
         mark(n);
-        core_set_len(c, n->track, (uint32_t)clampi((int32_t)track_len(n) + det, 1, GROOVE_MAX_STEPS));
+        for (k = 0; k < GROOVE_TRACKS; k++)
+            if (k == n->track || c->prj->scope == SCOPE_ALL) {
+                if (id == TV_LEN)
+                    core_set_len(c, k, x);
+                else
+                    core_set_reset(c, k, x);
+            }
         if (n->steppage >= pages_of(n))
             n->steppage = (uint8_t)(pages_of(n) - 1u);
         break;
+    }
     case TV_SWING: {                  /* 49 stands for GLB: the project's swing */
         int32_t x = p->trk[n->track].swing ? p->trk[n->track].swing : 49;
         x = clampi(x + det, 49, 75);
@@ -1260,6 +1287,7 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_KEYVEL: P->perf.key_vel = det > 0 ? KV_FIXED : KV_ON; break;
     case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
     case GV_KEYS: P->perf.keys = det > 0 ? KK_SCALE : KK_PIANO; break;
+    case GV_SCOPE: P->scope = det > 0 ? SCOPE_ALL : SCOPE_TRACK; break;
     case GV_CPU:                      /* (the render takes it at its next block; the app saves it once stopped) */
         n->c->cpu_mode = (uint8_t)(det > 0 ? CORE_CPU_LOWLAT : CORE_CPU_POWER);
         break;
@@ -1502,7 +1530,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     if (enc < EN_K1 || enc > EN_K4)
         return;
     s = nav_slot(n, enc - EN_K1);
-    if (s.kind != NV_NONE && !(s.kind == NV_HOME && s.id == HV_PATTERN)
+    if (s.kind != NV_NONE
         && !(s.kind == NV_GLOBAL && (s.id == GV_CPU || s.id == GV_CLKOFS || s.id == GV_PRG || s.id == GV_CHSTEP)))
         n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE,
                                        * CLK OFS and PRG CHG are the device's, not the project's; the chain's STEP is
@@ -1519,10 +1547,8 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
             turn_global(n, GV_BPM, det);
         else if (s.id == HV_SWING)
             turn_global(n, GV_SWING, det);
-        else if (s.id == HV_PATTERN)
-            pick_pattern(n, det);
         else
-            turn_track(n, TV_LEN, det);
+            turn_track(n, s.id == HV_LEN ? TV_LEN : TV_RESET, det);
         break;
     default:
         break;
@@ -1832,10 +1858,18 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
         else
             say(n, "UNDO", "");
         break;
-    case HK_DOUBLE:
+    case HK_DOUBLE:                   /* SCOPE TRACK (the default since 0.3.2): the selected track; ALL: every one */
         core_undo_mark(c);
-        core_double(c);
-        say(n, "DOUBLE", "");
+        if (c->prj->scope == SCOPE_ALL) {
+            core_double(c, GROOVE_TRACKS);
+            say(n, "DOUBLE", "ALL");
+        } else {
+            char tw[10] = "TRACK ";
+            two_digits(tw + 6, (uint32_t)n->track + 1u);
+            if (tw[6] == '0')
+                tw[6] = tw[7], tw[7] = 0;
+            say(n, core_double(c, n->track) ? "DOUBLE" : "OVER 32", tw);
+        }
         break;
     case HK_CLEAR:
         core_undo_mark(c);

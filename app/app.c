@@ -1150,7 +1150,10 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.glo.vol[i] = (int16_t)project_base(&prj, i, 0, PID_VOL);
             m->u.glo.pan[i] = (int16_t)(pd ? params_unit(pd, project_base(&prj, i, 0, PID_PAN)) * 256.0f : 128.0f);
             m->u.glo.eng[i] = prj.trk[i].engine;
+            m->u.glo.len[i] = core_pat(&core)->trk[i].len;
+            m->u.glo.rst[i] = core_pat(&core)->trk[i].reset;
         }
+        m->u.glo.scope = prj.scope;
         m->u.glo.vol[t] = (int16_t)grv_pval(PID_VOL);
         for (i = 0; i < 12u; i++)
             if (prj.scale == SCALE_OFF || scale_snap(prj.scale, prj.root, (int32_t)(60u + i)) == (int32_t)(60u + i))
@@ -1278,7 +1281,8 @@ static void view(screen_view_t *v, uint32_t dt)
     v->steps.len = (int16_t)len;
     v->steps.page = nav.steppage;
     v->steps.npages = (int16_t)((len + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS);
-    ph = core.seq.tp.playing ? ps % (len ? len : 16u) : 0xFFFFu;   /* (seq_track_step, on that reading) */
+    ph = core.seq.tp.playing ? ptrack_step(&p->trk[nav.track], ps, 0) : 0xFFFFu;   /* (seq_track_step, on that
+                                                                                     * reading: LEN and RESET) */
     v->steps.step = (int16_t)(ph / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(ph % GROOVE_PAGE_STEPS) : -1);
     v->steps.sel = (int16_t)(nav.sel_step / GROOVE_PAGE_STEPS == nav.steppage ? (int32_t)(nav.sel_step % GROOVE_PAGE_STEPS)
                                                                               : -1);
@@ -1841,6 +1845,14 @@ int app_expect(const char *what, int *got)
         *got = nav.home_page;
     else if (!strcmp(what, "len"))
         *got = p->trk[nav.track].len;
+    else if (!strncmp(what, "len", 3) && what[3] >= '1' && what[3] <= '9')   /* lenN: track N's LEN */
+        *got = p->trk[GROOVE_TRK((uint32_t)atoi(what + 3) - 1u)].len;
+    else if (!strncmp(what, "rst", 3) && what[3] >= '1' && what[3] <= '9')   /* rstN: track N's RESET (0 OFF) */
+        *got = p->trk[GROOVE_TRK((uint32_t)atoi(what + 3) - 1u)].reset;
+    else if (!strncmp(what, "tstep", 5) && what[5])   /* tstepN: track N's step sounding (LEN, RESET), -1 stopped */
+        *got = core.seq.tp.playing ? (int)seq_track_step(&core.seq, (uint32_t)atoi(what + 5) - 1u) : -1;
+    else if (!strcmp(what, "scope"))           /* GLO's SCOPE: 0 TRACK, 1 ALL */
+        *got = prj.scope;
     else if (!strcmp(what, "nlock"))
         *got = p->nlock;
     else if (!strcmp(what, "drops"))

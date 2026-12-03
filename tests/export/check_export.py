@@ -143,7 +143,8 @@ def check_export(out):
     print(f"  export: pattern.mid {sum(len(v) for v in tracks.values())} notes ({len(kicks)} kicks on their hits)")
     # the loop-length rule
     rule = {("4", "16"): "64 16 16", ("4", "16", "12"): "96 48 48", ("4", "16", "15"): "240 240 240",
-            ("2", "64", "48"): "192 192 192", ("4", "13", "7", "5"): "52 13 0", ("1", "64", "3"): "192 192 192"}
+            ("2", "64", "48"): "192 192 192", ("4", "13", "7", "5"): "52 13 0", ("1", "64", "3"): "192 192 192",
+            ("4", "16", "3/16"): "64 16 16", ("4", "16", "32/12"): "96 48 48"}   # (LEN/RESET: the reset is its loop)
     for a, w in rule.items():
         got = subprocess.run([RENDER, "--rule", *a], capture_output=True, text=True).stdout.strip()
         check(got == w, f"the length rule {a}: {got} (want {w})")

@@ -329,7 +329,7 @@ static void test_projfile_old(uint32_t len10)
     CHECK(projfile_read(&P2, b9, n9) == 0 && P2.version == PROJECT_VERSION && P2.size == sizeof P2);
     CHECK(!memcmp(P2.trk, SRC.trk, 8u * sizeof(track_t)) && !memcmp(P2.ks, SRC.ks, sizeof P2.ks));
     CHECK(!memcmp(P2.live, SRC.live, 8u * sizeof(project_live_t)) && !memcmp(&P2.perf, &SRC.perf, sizeof P2.perf));
-    CHECK(P2.mute == SRC.mute && P2.solo == SRC.solo && P2.seed == SRC.seed && P2.bpm == 93u && !P2.rsv);
+    CHECK(P2.mute == SRC.mute && P2.solo == SRC.solo && P2.seed == SRC.seed && P2.bpm == 93u && !P2.rsv && P2.scope == SCOPE_TRACK);
     CHECK(P2.trk[8].engine == ENG_ORGAN && P2.trk[9].engine == ENG_MALLETS && P2.trk[10].engine == ENG_TEXTURE);
     CHECK(P2.trk[11].engine == ENG_MIDI && P2.trk[11].chan == 11u && P2.trk[9].p[PID_VOL] == 62);
     for (t = 8; t < GROOVE_TRACKS; t++)
@@ -491,13 +491,52 @@ static void test_projfile_v11(void)
     core_reload(&F_core);
 }
 
+/* version 12 (0.3.1): this layout with SCOPE's byte spare, its bank's patterns in PATTERN_VERSION 6 (7 without the
+ * RESET part). It loads with SCOPE TRACK whatever the spare byte held, every RESET OFF; the bank repacks as 7, the
+ * same bytes but the version's */
+static void test_projfile_v12(void)
+{
+    static project_t Q, SRC;
+    static pattern_t x;
+    uint32_t i, len, l1, l2, n = 0;
+    SRC = F_prj;
+    Q = F_prj;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t l;
+        const uint8_t *b = project_bank_get(&Q, i, &l);
+        if (l) {
+            CHECK(pattern_unpack(&x, b, l) == 0);
+            for (l2 = 0; l2 < GROOVE_TRACKS; l2++)
+                CHECK(!x.trk[l2].reset);
+            Q.bank[b - Q.bank + 2] = 6u, n++;
+        }
+    }
+    Q.version = 12u;
+    Q.scope = 0xA5u;                  /* (spare then: never read) */
+    len = projfile_len(&Q);
+    memset(&P2, 0x5A, sizeof P2);
+    CHECK(n > 0u && projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
+    CHECK(P2.scope == SCOPE_TRACK && !P2.rsv);
+    memcpy(&F_prj, &P2, sizeof P2);
+    core_reload(&F_core);
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *a = project_bank_get(&SRC, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        CHECK(l1 == l2 && (!l1 || (b[2] == PATTERN_VERSION && !memcmp(a, b, l1))));
+    }
+    Q.version = PROJECT_VERSION, Q.scope = SCOPE_COUNT;   /* (13: SCOPE is read; out of range: refused) */
+    CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == -3);
+    memcpy(&F_prj, &SRC, sizeof SRC);
+    core_reload(&F_core);
+}
+
 static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 12 (11's: only its bank's pattern format changed): bump the version
+    /* the layout of PROJECT_VERSION 13 (11's and 12's: SCOPE in the spare byte, the bank's pattern format): bump the version
      * (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 12u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 28572u);
+    CHECK(PROJECT_VERSION == 13u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 28572u);
+    CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, rsv) == 23u);   /* (13: SCOPE, the spare byte) */
     CHECK(offsetof(project_t, bend) == 17u && offsetof(project_t, solo) == 20u && offsetof(track_t, kit22) == 5u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 18u);
@@ -591,6 +630,7 @@ static void test_projfile(void)
     CHECK(projfile_read(&P2, blob2, len) == 0 && P2.perf.keys == KK_SCALE);
     F_prj.perf.keys = KK_PIANO;
     test_projfile_v11();
+    test_projfile_v12();
     test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);

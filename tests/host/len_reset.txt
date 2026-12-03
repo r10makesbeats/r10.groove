@@ -1,0 +1,195 @@
+# A track's LEN and RESET, and GLO's SCOPE (0.3.2; docs/DESIGN.md § Sequencer). HOME held: K3 LEN, K4 RESET side by
+# side; GLO's TRACK bank: K1 LEN, K2 RESET, K3 SWING, K4 SCOPE (TRACK: the selected track only, the default; ALL:
+# every track at once). HOME + black 6 DOUBLE follows SCOPE too.
+# The owner's report (0.3.1): "set a length or double it on HOME and every other track changes". The lengths were
+# always the track's own; DOUBLE doubled every track of 32 steps or fewer, and HOME's LEN knob never said which track
+# it set. Here: lengths set on HOME, track by track, each other track checked after each; then playing, a pattern
+# change, a save and a reboot keep them; DOUBLE doubles the selected track alone.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+listen
+spin ALGO 1
+expect track 1
+press HOME
+wait 20
+spin K3 -4
+release HOME
+expect len2 12
+expect len1 16
+expect len3 16
+expect len4 16
+expect len12 16
+spin ALGO 1
+press HOME
+spin K3 8
+release HOME
+expect len3 24
+expect len2 12
+expect len1 16
+expect len4 16
+spin ALGO 1
+press HOME
+spin K3 -11
+release HOME
+expect len4 5
+expect len3 24
+expect len2 12
+expect len1 16
+expect len5 16
+# playing: each track its own step (4.6 s at 120 BPM: step 37 of the pattern sounding)
+tap PLAY
+wait 4620
+expect playing 1
+expect tstep1 5
+expect tstep2 1
+expect tstep3 13
+expect tstep4 2
+expect tstep5 5
+expect len1 16
+expect len2 12
+expect len3 24
+expect len4 5
+# DOUBLE (SCOPE TRACK, the default): track 4 alone, its steps repeated
+expect scope 0
+press HOME
+tapkey b5
+release HOME
+said DOUBLE TRACK 4
+expect len4 10
+expect len1 16
+expect len2 12
+expect len3 24
+# a pattern change and back (the bank packs and unpacks them): the same
+spin PRESET 1
+wait 3200
+expect pattern 1
+spin PRESET -1
+wait 3200
+expect pattern 0
+expect len1 16
+expect len2 12
+expect len3 24
+expect len4 10
+tap PLAY
+wait 200
+# RESET: track 4 at LEN 3, RESET 16 (HOME K4): 1 2 3 1 2 3 .. and back to 1 on every 16th pattern step
+press HOME
+spin K3 -7
+spin K4 16
+release HOME
+expect len4 3
+expect rst4 16
+expect rst3 0
+expect rst1 0
+tap PLAY
+wait 1740
+expect tstep1 14
+expect tstep4 2
+wait 125
+expect tstep1 15
+expect tstep4 0
+wait 125
+expect tstep1 0
+expect tstep4 0
+wait 125
+expect tstep1 1
+expect tstep4 1
+tap PLAY
+wait 200
+# saved and loaded again: LEN, RESET kept
+tap SAVE
+wait 500
+reboot
+wait 600
+expect len4 3
+expect rst4 16
+expect len3 24
+expect len2 12
+expect len1 16
+expect scope 0
+# SCOPE ALL (GLO's TRACK bank, K4): LEN and RESET set every track to the selected one's new value; DOUBLE doubles
+# every track of 32 steps or fewer
+spin ALGO 3
+expect track 3
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K4 1
+expect scope 1
+expect dirty 1
+spin K1 1
+expect len1 4
+expect len2 4
+expect len4 4
+expect len12 4
+spin K2 -4
+expect rst1 12
+expect rst4 12
+expect rst12 12
+spin K2 -20
+expect rst1 0
+expect rst4 0
+press HOME
+spin K3 4
+release HOME
+expect len1 8
+expect len7 8
+spin ALGO -2
+press HOME
+tapkey b5
+release HOME
+said DOUBLE ALL
+expect len1 16
+expect len2 16
+expect len12 16
+# SCOPE TRACK again: track 2 alone
+spin K4 -1
+expect scope 0
+press HOME
+spin K3 -10
+spin K4 7
+release HOME
+expect len2 6
+expect rst2 7
+expect len1 16
+expect rst1 0
+expect len3 16
+tap SAVE
+wait 500
+reboot
+wait 600
+expect scope 0
+expect len2 6
+expect rst2 7
+# conditions with RESET (a MIDI track, track 8, its notes counted as they go out): LEN 3, RESET 8, step 1 at 1:2.
+# Each start at step 1 is a new pass, the reset's too: passes start on pattern steps 0 3 6 | 8 11 14 | 16 19 22 |
+# 24 27 ..; 1:2 plays the even ones: 0 6 11 16 22 (five in 3 s at 120 BPM)
+spin ALGO 7
+expect track 7
+expect engine 7
+press HOME
+spin K3 -13
+spin K4 8
+release HOME
+expect len8 3
+expect rst8 8
+expect stepmode 1
+tapkey w0
+expect trig1 1
+tap EDIT
+spin SELECT 1
+spin K1 7
+expect midi_notes 0
+tap PLAY
+wait 2990
+tap PLAY
+wait 100
+expect midi_notes 5
+# FIRST: once, at the very start (not again at each reset)
+spin K1 -4
+tap PLAY
+wait 2990
+tap PLAY
+wait 100
+expect midi_notes 6

@@ -1,4 +1,4 @@
-# The slice-2 and slice-3 engines (SUB, ORGAN, MALLETS, ENSEMBLE; WAVETABLE, FLUTE, CHOIR, TEXTURE) on track 4: each chosen on GLO > TRACK > ENGINE, a 4-step
+# The slice-2 and slice-3 engines (SUB, ORGAN, MALLETS, ENSEMBLE; WAVETABLE, FLUTE, CHOIR, TEXTURE) on track 4: each chosen on GLO > ENGINE > ENGINE, a 4-step
 # pattern with p-locks on two steps and LFO 1 on an engine parameter, played at its registered defaults (the sound
 # presets went on 2026-12-01): it sounds, nothing runs away, the estimate stays in budget, and the voices end after
 # the stop. Each engine change remaps the locks by name (docs/DESIGN.md § Per-track voice chain): the
@@ -29,13 +29,13 @@ wait 40
 expect trig1 1
 expect trig13 1
 tap GLO
-spin SELECT 1
+spin SELECT 2
 wait 40
 tap SEL
 wait 40
 # SUB
 tap GLO
-spin K3 -5
+spin K1 -5
 tap GLO
 wait 1700
 tap SEL
@@ -74,7 +74,7 @@ wait 4500
 expect voices 0
 # ORGAN
 tap GLO
-spin K3 3
+spin K1 3
 tap GLO
 wait 1700
 tap SEL
@@ -113,7 +113,7 @@ wait 4500
 expect voices 0
 # MALLETS
 tap GLO
-spin K3 1
+spin K1 1
 tap GLO
 wait 1700
 tap SEL
@@ -152,7 +152,7 @@ wait 4500
 expect voices 0
 # ENSEMBLE
 tap GLO
-spin K3 5
+spin K1 5
 tap GLO
 wait 1700
 tap SEL
@@ -191,7 +191,7 @@ wait 4500
 expect voices 0
 # WAVETABLE (POS and WARP locked; step 5 keeps ENSEMBLE's OCT, moved to WAVETABLE's: 2; step 9's CELLO goes: 1)
 tap GLO
-spin K3 -2
+spin K1 -2
 tap GLO
 wait 1700
 tap SEL
@@ -230,7 +230,7 @@ wait 4500
 expect voices 0
 # FLUTE (OCT and BREATH locked: MODE is not lockable)
 tap GLO
-spin K3 4
+spin K1 4
 tap GLO
 wait 1700
 tap SEL
@@ -269,7 +269,7 @@ wait 4500
 expect voices 0
 # CHOIR (OCT and GENDER locked)
 tap GLO
-spin K3 1
+spin K1 1
 tap GLO
 wait 1700
 tap SEL
@@ -308,7 +308,7 @@ wait 4500
 expect voices 0
 # TEXTURE (DENSITY and TONE locked)
 tap GLO
-spin K3 1
+spin K1 1
 tap GLO
 wait 1700
 tap SEL
@@ -347,7 +347,7 @@ wait 4500
 expect voices 0
 # PIANO (0.2.20; FELT and DECAY locked: step 9 keeps TEXTURE's TONE, moved to PIANO's: 2)
 tap GLO
-spin K3 -12
+spin K1 -12
 tap GLO
 wait 1700
 expect engine 16

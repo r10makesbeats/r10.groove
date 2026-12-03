@@ -64,7 +64,8 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION || v == 11u)   /* (11: this layout; its bank's older patterns: project_bank_repack) */
+    if (v == PROJECT_VERSION || v == 12u || v == 11u)   /* (11, 12: this layout, SCOPE spare; their bank's older
+                                                         * patterns: project_bank_repack) */
         return sz == (sizeof(project_t) & 0xFFFFu) ? 0 : -2;
     if (v == 10u) {
         *gap = V10_GAP;
@@ -133,7 +134,7 @@ static void upgrade_v9(project_t *p)
     p->bend = bend;
     p->mute = mute;
     p->solo = solo;
-    p->rsv = 0;
+    p->scope = p->rsv = 0;
     for (k = V9_PATTERNS; k < GROOVE_PATTERNS; k++)
         p->bank_len[k] = 0;
     for (t = 0; t < V9_TRACKS; t++) {
@@ -198,6 +199,8 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
         for (i = 0; i < FXP_COUNT; i++)
             if (FXP_V4_IDS >> i & 1u)
                 fxp_defaults(i, p->pin[i]);
+    if (ver < 13u)                    /* version 2 to 12: SCOPE TRACK (its byte was spare) */
+        p->scope = p->rsv = 0;
     if (ver < 7u)                     /* version 2 to 6: BEND RANGE 2 (its byte was spare: 0); every track's PITCH
                                        * and FINE were spare ids (0: in tune) */
         p->bend = PROJECT_BEND_DEFAULT;

@@ -245,7 +245,7 @@ The project is bigger than slice 1's
 (22,452 B with 12 melodic lanes: 12 x 64 x 8 B + 4 notes, the rest as below) (8 melodic lanes of
 64 steps x 8 B + 4 chord notes, 22 kit lanes x 64 x 8 B, a 384-entry lock pool x 4 B), so 16 would be 297 KB. So only
 the playing and the queued pattern are unpacked; the others live packed in the project's bank (§ Storage, The pattern
-pack: PATTERN_VERSION 6 since 0.3.1, an empty pattern 4 B, a busy one (11 kit lanes, 5 melodic tracks of 16 steps,
+pack: PATTERN_VERSION 7 since 0.3.2 (6 since 0.3.1), an empty pattern 4 B, a busy one (11 kit lanes, 5 melodic tracks of 16 steps,
 50 locks) 565 B with chords on two tracks, 483 B with single notes; 2,098 B at version 5). The bank holds 24 KB: about
 43 such busy patterns (11 at version 5), and a pattern change that cannot be packed back says MEMORY FULL.
 
@@ -395,8 +395,26 @@ A new project takes every registered default (`project_defaults`); a new engine 
 
 - Up to 64 steps per track, with its own length (1-64) per track: odd lengths and polymeter work. Each track counts
   its own loops (pattern step / its length): A:B and FIRST read that count.
+- **RESET (0.3.2): a track's own restart point** (`ptrack_t.reset`, per pattern per track like LEN and SWING; OFF, the
+  default, or 1-64). OFF: the track runs free as above. RESET N: the track goes back to its step 1 every N pattern
+  steps, whatever its length: LEN 3, RESET 16 plays 1 2 3 1 2 3 1 2 3 1 2 3 1 2 3 1, then 1 again on pattern step 17
+  (a 3-step figure that lines up with the bar every bar); LEN 16, RESET 6 plays steps 1-6 only. The pattern step counts
+  from the pattern's start: PLAY, or a queued pattern taking over (`seq_t.pnext`), so the windows run from there and a
+  RESET longer than the pattern keeps counting while the pattern repeats. One helper places a track for the render,
+  the playhead, live record and the screen (`pattern.h` `ptrack_step`: two divides a track a step, the old cost);
+  every lane of a KIT follows its track's RESET, and the trigs, locks, micro-timing, ratchets and arps are the step's
+  where it is. Conditions: each start at step 1 is a new pass, whether the length or the reset brought it there
+  (a window of N steps holds ceil(N / LEN) passes, the last cut short): FIRST is the pattern's first pass only, A:B
+  counts on across the windows (LEN 3, RESET 8, 1:2 on step 1: pattern steps 1 7 12 17 23 ..). The renderer's loop
+  rule takes RESET as the track's length (§ Export).
+- **SCOPE (0.3.2, `project_t.scope`, GLO's TRACK bank K4): TRACK (the default) or ALL.** TRACK: LEN, RESET and HOME's
+  DOUBLE act on the selected track. ALL: LEN and RESET set every track to the selected track's new value (a turn of
+  one detent from 16 makes every track 17), DOUBLE doubles every track of 32 steps or fewer (the old DOUBLE); the
+  knobs' labels say ALL LEN / ALL RST. Saved with the project; a project from before loads with TRACK. Why: DOUBLE
+  doubled every track, and HOME's LEN knob never named a track, so a DOUBLE then a LEN turn read as "every track
+  changes" (the 0.3.1 report; the lengths themselves were always per track).
 - 64 patterns per project (16 before 2026-12-01), in four banks of 16: PRESETS turns 1-64, shown A1-A16, B1-B16,
-  C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts, HOME's K3). The same 24 KB packed bank holds them:
+  C1-C16, D1-D16 (`project_pattern_name`; the header, the toasts). The same 24 KB packed bank holds them:
   a pattern never written is 0 bytes (an empty pattern: `pattern_unpack`'s), so 64 empty ones cost nothing and a bank
   that is full says MEMORY FULL as before. Copy / paste of a pattern works across all 64. Live chaining: the next pattern is queued and starts at the end of the current one (the
   pattern's end: every `longest track length` steps). While stopped a pick is at once. Without a queue
@@ -2171,13 +2189,14 @@ panel.
   stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the next value ends
   the last one first; silent while playing); REC + turn while playing records NOTE locks on the step playing); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
-  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
+  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE since 0.3.2: each track's LEN as a bar on 64
+  steps, its RESET a rule across it; SCOPE ALL frames every strip), ENGINE (ENGINE OUT, 0.3.2: TRACK's two moved), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN; K4 PRG CHG since 0.2.21: OFF IN OUT BOTH, the
   device's, here because the MIDI bank is full and this knob was free), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
   pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), PERFORM (MUTE AT: NOW NEXT BAR
   PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; KEYS: PIANO SCALE, § Sequencer; 3 and 2 choices: no picklist), then the
-  master's 7, then CHAIN (0.2.21, the 16th and last, so no bank before it moved: SELECT turned right to the end;
+  master's 7, then CHAIN (0.2.21, the last (17th since 0.3.2): SELECT turned right to the end;
   CHAIN LENGTH STEP PATTERN, § Sequencer). Its view: CHAIN ON / OFF / PAUSED, what LENGTH would add (the pattern
   on PRESETS), the length of 16, and the 16 places in two rows of eight: an entry is its pattern's name in a box,
   the entry playing filled with glow, STEP's outlined in the page's colour, a free place a dash;
@@ -2215,7 +2234,7 @@ panel.
     CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: PIANO KEYS ORGAN MALLETS;
     SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
-  - The ENGINE picker has two doors: GLO's TRACK bank, K3; and SEL + PRESETS on the track itself (a melodic or MIDI
+  - The ENGINE picker has two doors: GLO's ENGINE bank, K1 (TRACK's K3 before 0.3.2); and SEL + PRESETS on the track itself (a melodic or MIDI
     track: the list at once; a KIT track: the kits as before, and turning back past the first kit reaches the top
     entry ENGINE..., which opens the list with its cursor on KIT, the kit loaded last kept). Once open, PRESETS moves
     the cursor with or without SEL: letting SEL go does not cancel (the list waits for a confirm or a cancel), and SEL
@@ -2225,7 +2244,9 @@ panel.
   step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
   (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
   lengths and swings stay; UNDO brings it back), 10 QUANTIZE (the track's trigs, or the held steps, to the QUANT
-  grid by STRENGTH: § Live record); K1 BPM, K2 SWING, K3 PATTERN, K4 the track's LEN. HOME + OCT+ flips the layer
+  grid by STRENGTH: § Live record); K1 BPM, K2 SWING, K3 LEN, K4 RESET (0.3.2: the selected track's, or every
+  track's with SCOPE ALL, § Sequencer; PATTERN left HOME's K3 for it: PRESETS picks the pattern). DOUBLE doubles the
+  selected track (SCOPE ALL: every track of 32 steps or fewer); OVER 32 when it cannot. HOME + OCT+ flips the layer
   to the SOUNDS page (the selected track's kit, else the first KIT track's; no KIT: it says NO KIT and the keys do
   nothing): black 1-11 mute the kit's sounds, white 1-11 solo them; on a SIZE 22 kit OCT+ again shows section B
   (sounds 12-22), OCT- back to A; OCT- on A or HOME let go goes back (the next HOME starts on the tracks). The pages
@@ -2562,16 +2583,19 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
   this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
-### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 6, 0.3.1)
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 7, 0.3.2; 6 since 0.3.1)
 
 A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
 its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
-write version 6; `pattern_unpack` reads 2 to 6.
+write version 7; `pattern_unpack` reads 2 to 7.
 
-- Header: `'G' 'P' 6` and a byte of the parts present (track settings, melodic lanes, long maps, each kit slot,
-  locks, step-FX); each part only when present. An empty pattern is those 4 bytes (42 at version 5). Track settings:
-  a 12-bit mask of the tracks whose length or swing is not the default (16, 0), a byte each (length, bit 7: a swing
-  byte follows).
+- Header: `'G' 'P' 7` and a byte of the parts present (track settings, RESETs, melodic lanes, long maps, each kit
+  slot, locks, step-FX); each part only when present. An empty pattern is those 4 bytes (42 at version 5). Track
+  settings: a 12-bit mask of the tracks whose length or swing is not the default (16, 0), a byte each (length, bit 7:
+  a swing byte follows). RESETs (7, the header's last free bit, `PH_RST`): a 12-bit mask of the tracks whose RESET is
+  on, a byte each (1-64): 3 bytes for the first, 1 for each more; nothing while every RESET is OFF.
+- Version 6 is version 7 without the RESET part: its bytes read the same (every RESET OFF); a 6 with that bit is
+  refused. The bank repacks a 6 as a 7 on load, the same bytes but the version's.
 - Step maps sized to the lane: a melodic lane's map is ceil(length / 8) bytes of its track's length (8 when a step at
   or past the length holds something: the long-maps mask); a kit slot's lanes share one map size, its highest step
   used (the pattern does not know which track plays the slot), in the slot's 16-bit word with its 11 lane bits.
@@ -2587,8 +2611,9 @@ write version 6; `pattern_unpack` reads 2 to 6.
   version 5). When the compact form would be bigger than 4 bytes a lock (wide values on lone locks), the pool goes
   raw, version 5's entries. GROOVE_LOCKS stays 384 (LOCKS FULL).
 - Step-FX entries as version 5 (7 bytes: step, id, length, 4 values), after the locks.
-- Never bigger than version 5's bytes for the same pattern (each part is at most its version 5 size; `test_pack.c`
-  fuzzes 1,500 random patterns: exact round trips, the worst 98 % of version 5). So an older bank always shrinks
+- Never bigger than version 5's bytes for the same pattern without RESET (each part is at most its version 5 size;
+  `test_pack.c` fuzzes 1,500 random patterns, a quarter of their tracks with a RESET: exact round trips, the worst 98 %
+  of version 5). So an older bank always shrinks
   when it is repacked: `project_bank_repack` (core_reload, every LOAD) packs each older entry again in place, in
   order, each written at or below where it was; one that does not unpack, or would grow (a version 2 one with many
   step-FX entries: 5 bytes each then), stays as it is and still reads.
@@ -2612,6 +2637,11 @@ write version 6; `pattern_unpack` reads 2 to 6.
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 13 (0.3.2): SCOPE (`project_t.scope`, TRACK / ALL) in the byte that was spare after the solos, and
+  the bank's patterns in PATTERN_VERSION 7 (a track's RESET); the layout and size of 11 and 12 (28,572 B). A version
+  11 or 12 project loads as it is with SCOPE TRACK (whatever the spare byte held) and every RESET OFF; its bank is
+  repacked on load as below. 0.3.1 and older refuse a 13 rather than drop its RESETs (unit `store`
+  `test_projfile_v12`).
 - PROJECT_VERSION 12 (0.3.1): the bank's patterns in PATTERN_VERSION 6 (§ The pattern pack); the layout and size of
   11 (28,572 B). A version 11 project loads as it is (`layout_of` takes 11 as this layout) and the machine repacks its
   bank when it loads (`core_reload`: `project_bank_repack`, smaller, each pattern the same); the next SAVE writes

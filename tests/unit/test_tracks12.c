@@ -131,9 +131,9 @@ static void kit22(void)
     CHECK(project_lanes(&F_prj, 0) == 22u && F_prj.trk[0].kit22 == 1u);
     /* no second KIT now: KIT SLOTS FULL */
     N.track = 5;
-    N.page = PAGE_GLO, N.bank[PAGE_GLO] = NAV_GLO_TRACK;
+    N.page = PAGE_GLO, N.bank[PAGE_GLO] = NAV_GLO_ENGINE;
     for (i = 0; i < 20u; i++)
-        nav_turn(&N, EN_K3, -1);      /* (ENGINE: KIT is the list's first) */
+        nav_turn(&N, EN_K1, -1);      /* (ENGINE: KIT is the list's first) */
     tapb(B_GLO);                      /* (the confirm) */
     CHECK(F_prj.trk[5].engine != ENG_KIT && !strcmp(N.msg[0], "KIT SLOTS FULL"));
     N.track = 0;
