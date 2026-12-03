@@ -35,7 +35,9 @@ package, `FM-1_47000300` for 0.3.0). A tag with a suffix (`v0.3.1-rc1`) becomes 
 6. Publishing starts **Pages** (`.github/workflows/pages.yml`): it downloads every published release's `.fwsc`
    (browsers cannot fetch GitHub's release files themselves), writes the releases list, runs
    `tools/make_pages.sh` and deploys <https://r10makesbeats.github.io/r10.groove/>. Check the installer offers the
-   new version.
+   new version. If the deploy job fails with "Tag vX.Y.Z is not allowed to deploy to github-pages", the
+   environment rule below (setup step 3) is missing: run `gh workflow run pages.yml --ref main` (it deploys every
+   published release the same way), then add the rule.
 7. The FM-1 Firmware Hub picks the new release up by itself within about three hours (once r10.groove is listed:
    below).
 
@@ -54,7 +56,9 @@ Rebuild the site without a release: `gh workflow run pages.yml`.
    attestations and GitHub Pages need a public repository (the release workflow's attest step fails on a private
    one).
 3. Settings → Pages → Build and deployment → Source: **GitHub Actions**. (Or: `gh api -X POST
-   repos/r10makesbeats/r10.groove/pages -f build_type=workflow`.)
+   repos/r10makesbeats/r10.groove/pages -f build_type=workflow`.) Then Settings → Environments → github-pages →
+   Deployment branches and tags → Add rule → Tag, pattern `v*`: GitHub only lets `main` deploy by default, and a
+   published release runs the site workflow on its tag.
 4. Settings → Actions → General: Actions allowed, including reusable workflows from other repositories
    (`zvenson/fm1-build`). The workflows ask for the token permissions they need themselves.
 5. Optional: Settings → General → Features → Issues on (it is by default); the bug form is
