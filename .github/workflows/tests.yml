@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+# The host tests on every push to main and every pull request: tools/test.sh (unit tests, the host simulator's
+# scenarios, the export end to end, the screen goldens). No toolchain, no FM-1. The release runs the same tests
+# again inside the shared builder (release.yml), where a failure stops the release.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'      # as the shared builder's
+
+      - name: Python packages and the fonts' FriBiDi
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q Pillow numpy
+          sudo apt-get install -y -qq libfribidi0
+
+      - name: tools/test.sh
+        run: sh tools/test.sh
+
+      - name: Keep the shots and logs when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: build/tests/
+          retention-days: 7

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+blank_issues_enabled: true
+contact_links:
+  - name: Install r10.groove
+    url: https://r10makesbeats.github.io/r10.groove/
+    about: The installer, the manual and the releases.

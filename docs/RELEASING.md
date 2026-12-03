@@ -1,0 +1,111 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Copyright (C) 2026 r10makesbeats -->
+# Releasing r10.groove
+
+For the owner and for coding sessions. A release is a git tag: GitHub builds it from source with the shared FM-1
+builder, tests it, signs it, and leaves a draft; the owner publishes the draft; publishing deploys the site.
+
+Versions are plain `0.x.y` (`v0.3.0`, `v0.3.1` ...): normal releases, not pre-releases. Under 1.0 is the open beta.
+Nothing is bumped by hand: the version comes from the tag (`fm1-base/tools/build.py --release` puts it in the
+package, `FM-1_47000300` for 0.3.0). A tag with a suffix (`v0.3.1-rc1`) becomes a pre-release instead.
+
+## Each release
+
+1. On `main`, everything committed and pushed, the Tests workflow green.
+2. Tag and push:
+
+       git tag v0.3.0 && git push origin v0.3.0
+
+3. **Build and attest firmware** (`.github/workflows/release.yml`) runs: it makes a draft release, then the shared
+   builder (`zvenson/fm1-build@v1`) runs `./build.sh --release 0.3.0` and `./build.sh --rfm1 --release 0.3.0`,
+   runs `tools/test.sh` (a failure stops the release), signs build provenance for every asset and attaches them to
+   the draft, and a last job checks the sums and the signatures. Assets: `r10.groove-0.3.0.fwsc`,
+   `r10.groove-0.3.0-app.bin`, `r10.groove-0.3.0.rfm1`, `firmware.json`, `SHA256SUMS`.
+   Watch it: `gh run watch` (or the Actions tab).
+4. Read the draft's notes (GitHub generates them from the commits) and write them for players: what is new, what
+   changed in the sound, whether projects carry over.
+
+       gh release view v0.3.0
+       gh release edit v0.3.0 --notes-file notes.md      # if rewritten
+
+5. Publish it:
+
+       gh release edit v0.3.0 --draft=false
+
+6. Publishing starts **Pages** (`.github/workflows/pages.yml`): it downloads every published release's `.fwsc`
+   (browsers cannot fetch GitHub's release files themselves), writes the releases list, runs
+   `tools/make_pages.sh` and deploys <https://r10makesbeats.github.io/r10.groove/>. Check the installer offers the
+   new version.
+7. The FM-1 Firmware Hub picks the new release up by itself within about three hours (once r10.groove is listed:
+   below).
+
+A failed build leaves the draft: fix, move the tag (`git tag -f v0.3.0 && git push -f origin v0.3.0`) and the
+workflow rebuilds into the same draft. It refuses to rebuild a published release: make a new version instead.
+Rebuild the site without a release: `gh workflow run pages.yml`.
+
+## One-time setup
+
+1. Create the repository (private first, for the review) and push:
+
+       gh repo create r10makesbeats/r10.groove --private --source . --remote origin --push
+
+2. Review it on GitHub, then make it public: `gh repo edit r10makesbeats/r10.groove --visibility public
+   --accept-visibility-change-consequences`. Tag only after this: on a free account the build-provenance
+   attestations and GitHub Pages need a public repository (the release workflow's attest step fails on a private
+   one).
+3. Settings → Pages → Build and deployment → Source: **GitHub Actions**. (Or: `gh api -X POST
+   repos/r10makesbeats/r10.groove/pages -f build_type=workflow`.)
+4. Settings → Actions → General: Actions allowed, including reusable workflows from other repositories
+   (`zvenson/fm1-build`). The workflows ask for the token permissions they need themselves.
+5. Optional: Settings → General → Features → Issues on (it is by default); the bug form is
+   `.github/ISSUE_TEMPLATE/bug_report.yml`.
+
+## The FM-1 Firmware Hub
+
+The Hub (thefirmwarehub.com) lists a firmware after a submission, not automatically: it does not read
+`firmware.json` for discovery (that file is for RemoteFM1, M-Flasher and other readers). What it needs
+(thefirmwarehub.com/submit/, read 2026-12-02):
+
+- A public repository with the complete source browsable at each release's tag, an open licence (GPL-3.0 is fine),
+  and a GitHub release with the `.fwsc` attached (the packages carry fm1-base's update loader, as required).
+- An `FM-1_` identity no other firmware uses: r10.groove answers `FM-1_47XXYYZZ` (`id_prefix` in `app/fm1.toml`,
+  marked unregistered). Check it with the submit page's "Is my identity free?" and the list at
+  thefirmwarehub.com/kb/#ids before submitting.
+- Both flash parts accepted (`856014` and `B36014`): r10.groove does.
+- **`fmhub.json` in the repository's root** (the card's text). A draft for r10.groove:
+
+  ```json
+  {
+    "what": "A hip-hop groovebox: 12 tracks and 64 patterns with p-locks, swing, ratchets, chords and arps; drum kits, bass, keys, strings, brass, choir, synths and more; inserts, sends and 32 punch-in FX.",
+    "author": "r10makesbeats",
+    "kinds": "groove",
+    "image": "docs/img/screen-playing.png",
+    "sounds": "own"
+  }
+  ```
+
+  `what` is plain text up to 300 characters; `kinds` is one of synth, groove, drums, chords, tracker, other;
+  `image` a square PNG of 240 to 1024 px, at most 300 KB; `sounds` says where any samples, banks or recordings come
+  from (r10.groove has no samples; its only data bank is the WAVETABLE engine's tables, generated by
+  `tools/gen_wavetables.py`: `"own"`). Optional: `color`
+  (`#RRGGBB`, bright), `video`, `play`, `editor`, `cheat` (https links).
+- It must have run on a real FM-1, and leaving it again (back to stock) must work: the form asks how it was tested.
+
+Steps: commit `fmhub.json`, push the first release, then send the form on thefirmwarehub.com/submit/ with the
+repository's URL. The Hub mails a confirmation link; it shows a code `hub-XXXXXXXX`: add it to `fmhub.json` as
+`"verify": "hub-XXXXXXXX"` and push. The Hub checks the repository and the release by itself, then its maintainer
+reviews it (test site first, then live). From then on it offers the newest release with a `.fwsc` within about three
+hours; a 0.x version gets a beta tag on its card. The **Built from source** badge comes from the release workflow's
+attestations (signed by `zvenson/fm1-build/.github/workflows/build.yml@v1`); check one yourself:
+
+    gh attestation verify r10.groove-0.3.0.fwsc --repo r10makesbeats/r10.groove \
+      --signer-workflow zvenson/fm1-build/.github/workflows/build.yml
+
+## Notes for coding sessions
+
+- Never push tags, publish releases or change the repository's settings unless the owner asks in that session.
+- The release workflow's layout lines (`pkg=r10.groove`, `fm1-base/`, `./build.sh`, `tools/test.sh`) are this
+  repository's; the builder call and the attestation steps are fm1-base's template's and stay as they are (the Hub
+  recognises that builder at that tag).
+- A local release build (`./build.sh --release X.Y.Z`, copied to `dist/`) is for flashing a test FM-1 only; the
+  published packages are always the ones GitHub built.

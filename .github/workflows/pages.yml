@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+# The site on GitHub Pages (https://r10makesbeats.github.io/r10.groove/), rebuilt whenever a release is published.
+# A browser cannot fetch() a GitHub release's files (no CORS on release downloads), so this puts every published
+# release's package into the site itself, with a releases JSON beside it (the site never asks api.github.com).
+# Deployed by this workflow, not by fm1-base/tools/publish_site.sh's gh-pages push (docs/RELEASING.md).
+#
+# The releases JSON (--releases): a list, newest first, one object a published release:
+#   {"tag": "v0.3.0", "version": "0.3.0", "name": "r10.groove 0.3.0", "date": "2026-12-03T10:00:00Z",
+#    "prerelease": false, "notes": "<the release notes, markdown>",
+#    "file": "r10.groove-0.3.0.fwsc", "sha256": "<hex>", "size": 772455,
+#    "res": null | {"file": "r10.groove-0.3.0-res.bin", "sha256": "<hex>", "size": N}}
+# "file" and "res.file" name files in --fwsc-dir.
+name: Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages and the fonts' FriBiDi
+        run: |
+          set -euo pipefail
+          python3 -m pip install -q Pillow
+          sudo apt-get install -y -qq libfribidi0
+
+      - name: Every published release's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          dir=build/pages-fwsc
+          mkdir -p "$dir"
+          echo '[]' > build/releases.json
+          # published releases only (no drafts), newest first
+          gh release list --limit 200 --exclude-drafts --json tagName,isDraft,publishedAt \
+            --jq 'map(select(.isDraft | not)) | sort_by(.publishedAt) | reverse | .[].tagName' > build/tags.txt
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            gh release view "$tag" --json tagName,name,body,publishedAt,isPrerelease,assets > build/release.json
+            fwsc=$(jq -r '[.assets[].name | select(test("^r10\\.groove-[0-9][^/]*\\.fwsc$"))][0] // empty' build/release.json)
+            if [ -z "$fwsc" ]; then echo "skip $tag: no r10.groove-*.fwsc"; continue; fi
+            res=$(jq -r '[.assets[].name | select(test("^r10\\.groove-[0-9][^/]*-res\\.bin$"))][0] // empty' build/release.json)
+            gh release download "$tag" --pattern "$fwsc" --dir "$dir" --clobber
+            res_json=null
+            if [ -n "$res" ]; then
+              gh release download "$tag" --pattern "$res" --dir "$dir" --clobber
+              res_json=$(jq -n --arg f "$res" --arg s "$(sha256sum "$dir/$res" | cut -d' ' -f1)" \
+                --argjson n "$(stat -c %s "$dir/$res")" '{file: $f, sha256: $s, size: $n}')
+            fi
+            jq --arg file "$fwsc" --arg sha "$(sha256sum "$dir/$fwsc" | cut -d' ' -f1)" \
+               --argjson size "$(stat -c %s "$dir/$fwsc")" --argjson res "$res_json" \
+               '{tag: .tagName, version: (.tagName | ltrimstr("v")), name: .name, date: .publishedAt,
+                 prerelease: .isPrerelease, notes: .body, file: $file, sha256: $sha, size: $size, res: $res}' \
+               build/release.json > build/entry.json
+            jq --slurpfile e build/entry.json '. + $e' build/releases.json > build/releases.tmp
+            mv build/releases.tmp build/releases.json
+            echo "release $tag: $fwsc${res:+ + $res}"
+          done < build/tags.txt
+          jq -r '"\(length) releases"' build/releases.json
+
+      - name: Emscripten (pinned as release.yml pins it)
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          git -C "$RUNNER_TEMP/emsdk" checkout -q a2b92777574c2feda07994cd4f1079a3dfc151f8   # emsdk 6.0.10
+          "$RUNNER_TEMP/emsdk/emsdk" install 6.0.10
+          "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
+
+      - name: Build the site
+        run: |
+          set -euo pipefail
+          set +u; source "$RUNNER_TEMP/emsdk/emsdk_env.sh"; set -u
+          emcc --version
+          tools/make_pages.sh build/pages --fwsc-dir build/pages-fwsc --releases build/releases.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -6,3 +6,8 @@ app/web/words/
 .DS_Store
 # the release packages (./build.sh --release X.Y.Z, copied here for flashing: docs/FLASHING.md)
 dist/
+# never public: local settings, secrets, installed packages
+.env
+.env.*
+.claude/settings.local.json
+node_modules/

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+name: Bug report
+description: Something on the FM-1 does not work as it should.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: The r10.groove version on your FM-1 (the release you installed from the site, for example 0.3.0).
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The steps, key by key if you can. Which page, which track, playing or stopped.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you heard or saw, and what you expected instead. A photo of the screen helps.
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: Project export (if it matters)
+      description: If it happens with one project, attach its backup (.r10g, zipped). Drag the file in here.
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      description: Anything connected (USB, MIDI, Bluetooth), and the computer and browser if it is about installing.
