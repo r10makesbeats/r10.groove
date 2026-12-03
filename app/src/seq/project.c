@@ -86,6 +86,8 @@ param_sel_t project_sel(const project_t *p, uint32_t track, uint32_t sound)
 int32_t project_base(const project_t *p, uint32_t track, uint32_t sound, uint32_t pid)
 {
     const ksound_t *k;
+    if (pid == PID_NOTE)              /* (NOTE's base is the track's note: one copy of it) */
+        return p->trk[GROOVE_TRK(track)].note;
     if (pid < PID_TRACK_COUNT)
         return p->trk[GROOVE_TRK(track)].p[pid];
     k = pid < PID_COUNT ? ks_of(p, track, sound) : 0;
@@ -95,6 +97,8 @@ int32_t project_base(const project_t *p, uint32_t track, uint32_t sound, uint32_
 int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uint32_t pid)
 {
     const ksound_t *k;
+    if (pid == PID_NOTE)
+        return p->trk[GROOVE_TRK(track)].note;
     if (pid < PID_TRACK_COUNT)
         return p->trk[GROOVE_TRK(track)].p[pid];
     k = pid < PID_COUNT ? project_lane_ks(p, lane) : 0;
@@ -104,7 +108,9 @@ int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uin
 void project_set_base(project_t *p, uint32_t track, uint32_t sound, uint32_t pid, int32_t v)
 {
     ksound_t *k;
-    if (pid < PID_TRACK_COUNT)
+    if (pid == PID_NOTE)
+        p->trk[GROOVE_TRK(track)].note = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+    else if (pid < PID_TRACK_COUNT)
         p->trk[GROOVE_TRK(track)].p[pid] = (int16_t)v;
     else if (pid < PID_COUNT && (k = ks_of(p, track, sound)) != 0)
         k->p[pid - PID_DRUM] = (int16_t)v;
@@ -186,6 +192,8 @@ static void reset_range(project_t *p, uint32_t track, uint32_t sound, uint32_t f
     uint32_t id;
     for (id = first; id < first + n; id++) {
         const param_def_t *d = params_def(&sel, id);
+        if (id == PID_NOTE)
+            continue;                 /* (the track's note is no default: a new track's is DEF_NOTE's) */
         project_set_base(p, track, sound, id, d ? d->def : 0);
     }
 }

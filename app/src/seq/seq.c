@@ -107,6 +107,7 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     const step_t *st = pattern_step_c(pat, lane, st_i);
     uint8_t notes[GROOVE_CHORD];
     uint32_t n = 0, i, k, acc;
+    int32_t nlock = -1;               /* a NOTE lock: the trig's lowest note (its chord moves with it) */
     float at, len;
     if (!(st->flags & SF_TRIG) || !cond_pass(s, st, lane, loop))
         return;
@@ -120,7 +121,10 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
             uint32_t e = pat->lock[i];
             if (LOCK_LANE(e) != lane || LOCK_STEP(e) != st_i)
                 break;
-            push(s, at, EV_LOCK, t, lane, 0, 0, LOCK_PID(e), lock_value(e));
+            if (LOCK_PID(e) == PID_NOTE)   /* (the trig's own: it moves the notes below, nothing to hold on to) */
+                nlock = lock_value(e);
+            else
+                push(s, at, EV_LOCK, t, lane, 0, 0, LOCK_PID(e), lock_value(e));
         }
         s->had_locks[lane] = 1;
     } else if (s->had_locks[lane]) {
@@ -132,6 +136,8 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
         for (k = 0; k < GROOVE_CHORD; k++)
             if (nt[k] <= 127u)
                 notes[n++] = nt[k];
+        if (nlock >= 0)               /* the chord's shape kept, as entered (ORDER plays it so) */
+            notes_move(notes, n, nlock);
     } else {
         notes[n++] = (uint8_t)sound;
     }

@@ -61,3 +61,4 @@ void test_valve(void);
 void test_midihold(void);
 void test_tracks12(void);
 void test_loadtests(void);
+void test_notelock(void);

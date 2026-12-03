@@ -114,6 +114,11 @@ step_t *pattern_step(pattern_t *p, uint32_t lane, uint32_t step);
 const step_t *pattern_step_c(const pattern_t *p, uint32_t lane, uint32_t step);
 uint8_t *pattern_notes(pattern_t *p, uint32_t lane, uint32_t step);   /* NULL: a kit lane */
 uint32_t pattern_master_len(const pattern_t *p);   /* the longest track: where a queued pattern takes over */
+/* NOTE locks (seq/params.h PID_NOTE, 0.2.22): a melodic step's lowest note (-1: a kit lane, a step with no trig or
+ * no note), and a chord of n notes moved so its lowest is low, the others keeping their intervals (each clamped into
+ * 0..127) */
+int32_t pattern_low_note(const pattern_t *p, uint32_t lane, uint32_t step);
+void notes_move(uint8_t *notes, uint32_t n, int32_t low);
 static inline uint32_t step_ratchet(const step_t *s) { return ((s->flags & SF_RAT) >> SF_RAT_SH) + 1u; }
 static inline void step_set_ratchet(step_t *s, uint32_t n)
 {

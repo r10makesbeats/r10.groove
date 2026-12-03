@@ -330,7 +330,7 @@ static void midi_out(void)
     CHECK(nth_midi(0x90u, 0, &d1, &d2) && d1 == DRUM_GM_NOTE[KIT_DEFAULT_MODELS[0]] && !nth_midi(0xE0u, 0, &d1, &d2));
 }
 
-/* the knobs: SEL's TUNE bank (every engine's, a KIT's too), an LFO's DEST as a grouped picklist (OFF, TRACK first),
+/* the knobs: SEL's TUNE bank (every engine's, a KIT's too; NOTE but on a KIT: test_notelock.c), an LFO's DEST as a grouped picklist (OFF, TRACK first),
  * GLO MIDI's BEND RANGE */
 static void knobs(void)
 {
@@ -345,13 +345,14 @@ static void knobs(void)
         N.page = PAGE_SOUND;
         N.bank[PAGE_SOUND] = NAV_SND_TUNE;
         CHECK(nav_banks(&N) == NAV_SND_TUNE + 1u);
-        CHECK(nav_slot(&N, 0).id == PID_PITCH && nav_slot(&N, 1).id == PID_FINE && nav_slot(&N, 2).kind == NV_NONE);
+        CHECK(nav_slot(&N, 0).id == PID_PITCH && nav_slot(&N, 1).id == PID_FINE && nav_slot(&N, 3).kind == NV_NONE);
+        CHECK(t ? nav_slot(&N, 2).id == PID_NOTE : nav_slot(&N, 2).kind == NV_NONE);   /* (NOTE: 0.2.22) */
         nav_turn(&N, EN_K1, 3);
         nav_turn(&N, EN_K2, -20);
         CHECK(F_prj.trk[t].p[PID_PITCH] == 3 && F_prj.trk[t].p[PID_FINE] == -20);
         nav_cells(&N, cells);
         CHECK(!strcmp(cells[0].label, "PITCH") && !strcmp(cells[0].value, "+3") && !strcmp(cells[1].value, "-20"));
-        CHECK(!strcmp(cells[2].value, "--"));
+        CHECK(!strcmp(cells[2].value, t ? "C2" : "--") && !strcmp(cells[3].value, "--"));
     }
     /* LFO 1's DEST on the KEYS track: down to OFF, then up the list: PITCH, FINE (TRACK) .. */
     N.track = 2;

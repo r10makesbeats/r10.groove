@@ -1075,6 +1075,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             }
             copy8(m->u.snd.x.names[NAV_SND_TUNE][0], CH_TRACK[CH_PITCH].name);   /* TUNE: every engine's */
             copy8(m->u.snd.x.names[NAV_SND_TUNE][1], CH_TRACK[CH_FINE].name);
+            copy8(m->u.snd.x.names[NAV_SND_TUNE][2], CH_TRACK[CH_NOTE].name);   /* (0.2.22: not a KIT's) */
             m->u.snd.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
             l->hits = 0;
         }
@@ -1859,6 +1860,10 @@ int app_expect(const char *what, int *got)
         *got = (pattern_step_c(p, lane, (uint32_t)atoi(what + 4) - 1u)->flags & SF_TRIG) != 0u;
     else if (!strncmp(what, "locks", 5) && what[5])
         *got = (int)pattern_lock_count(p, lane, atoi(what + 5) - 1);
+    else if (!strncmp(what, "nlk", 3) && what[3]) {   /* nlkN: step N's NOTE lock on the lane (-1: none) */
+        int li = pattern_lock_find(p, lane, (uint32_t)atoi(what + 3) - 1u, PID_NOTE);
+        *got = li < 0 ? -1 : lock_value(p->lock[li]);
+    }
     else if (!strncmp(what, "notes", 5) && what[5]) {   /* notesN: step N's chord notes on the lane */
         const uint8_t *nt = pattern_notes((pattern_t *)p, lane, (uint32_t)atoi(what + 5) - 1u);
         uint32_t k, c = 0;

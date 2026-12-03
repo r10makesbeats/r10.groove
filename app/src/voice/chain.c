@@ -55,7 +55,11 @@ const param_def_t CH_TRACK[CH_TRACK_N] = {
     /* the track's tuning (every engine; a MIDI track: whole semitones transpose, the rest is pitch bend) */
     {"PITCH", -24, 24, 0, PF_ST, PC_LIN, 0, 0, 0, -24.0f, 24.0f},
     {"FINE", -100, 100, 0, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f},
+    /* a trig's note (SEL TUNE K3, melodic and MIDI tracks): locked on a step it moves the step's chord; unlocked it is
+     * the track's note (project_base: track_t.note); the scale's notes in in-key mode */
+    {"NOTE", 0, 127, 60, PF_NOTE, PC_LIN, 0, PF_NOMOD | PF_INKEY, 0, 0.0f, 127.0f},
 };
+typedef char ch_note_id[PID_TRACK + CH_NOTE == PID_NOTE ? 1 : -1];   /* (params.h names it for the sequencer) */
 
 void chain_register(void)
 {

@@ -107,7 +107,9 @@ typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav
 #define NAV_PICK_ROWS 6u
 enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DRUM,
        NAV_PICK_DEST };               /* nav_t.pick_grouped (DEST: an LFO's, core_dests' list, OFF first) */
-#define NAV_SND_TUNE 4u               /* the SEL page's last bank: the track's TUNE (PITCH FINE), every engine's */
+#define NAV_SND_TUNE 4u               /* the SEL page's last bank: the track's TUNE (PITCH FINE, NOTE but on a KIT),
+                                       * every engine's */
+#define NAV_AUD_MS 250u               /* a held step's NOTE audition: how long it sounds */
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
     char title[8];
     char item[NAV_PICK_ROWS][10], group[NAV_PICK_ROWS][10];   /* group: a heading above the item, or empty */
@@ -143,6 +145,8 @@ typedef struct {
     uint8_t key_arp[27];              /* .. into the track's live arp, not as notes */
     uint8_t live_chord[4];            /* the live chord played last (the ARP page's keyboard) */
     uint32_t aud_keys;                /* step entry: the black keys sounding a kit audition (let go: its off) */
+    uint8_t aud_note, aud_track;      /* step entry: a held step's NOTE heard (0xFF none), on that track, since aud_ms */
+    uint32_t aud_ms;
     uint32_t live_keys;               /* play mode: the keys sounding a note, a chord or holding the arp's (0.2.18).
                                        * Their release ends what they began (key_track / key_note / key_chord, as
                                        * pressed) whatever the keys mean by then: SEQ, HOME or FX in between */

@@ -32,6 +32,10 @@ enum {
     PID_DRUM = 112, PID_KIT = 120, PID_COUNT = 128
 };
 enum { PID_VOL = PID_MIX, PID_PAN, PID_SEND_A, PID_SEND_B };
+/* the TRACK group's NOTE (0.2.22, voice/chain.h CH_NOTE): a trig's note as a p-lock (seq.c moves the step's chord
+ * so its lowest note is the lock's). Its base is the track's note (track_t.note, what a new step gets: project_base
+ * reads and writes that, there is no second copy in track_t.p). Named here because the sequencer plays it */
+enum { PID_NOTE = PID_TRACK + 4 };
 enum { KP_MODEL = PID_KIT, KP_LEVEL, KP_PAN, KP_SEND_A, KP_SEND_B };
 #define PID_KIT_N 16u                 /* a kit sound's ids: 112..127 */
 #define PID_IS_KIT(id) ((id) >= PID_DRUM)
@@ -50,6 +54,9 @@ enum { PF_INT, PF_PCT, PF_BIP, PF_PAN, PF_ENUM, PF_NOTE, PF_MS, PF_HZ, PF_ST, PF
 /* a PF_INT with labels shows labels[0] at its minimum (GATE's SWING: TRACK, then 50..75) */
 enum { PC_LIN, PC_EXP, PC_SQR };                     /* how params_phys maps it: lo..hi straight, exponential, x^2 */
 #define PF_NOLOCK 1u                  /* flags: not lockable (a choice that would make no sense per step) */
+#define PF_NOMOD 2u                   /* .. not an LFO destination (NOTE: PITCH is the one to modulate) */
+#define PF_INKEY 4u                   /* .. a note: a knob's detent goes to the next note of the project's scale
+                                       * (chromatic with SCALE OFF) */
 
 typedef struct {
     const char *name;                 /* at most 6 characters: the knob strip */

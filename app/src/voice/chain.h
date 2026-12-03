@@ -16,7 +16,8 @@ enum { CH_SHAPE, CH_RATE, CH_DEPTH, CH_DEST, CH_SYNC, CH_MODE, CH_PHASE, CH_LFO_
  * limited back to 44.1 kHz, GRIT: sample repeat, the images kept), read at each note-on (a lock: that note's); PITCH
  * (-24..+24 semitones) and FINE (-100..+100 cents), every engine's tuning on top of its own: the pool hands their
  * sum, locks and LFOs in, to the engine as engine_note_t.pitch (semitones) at the note-on and every control tick */
-enum { CH_VRATE, CH_GRIT, CH_PITCH, CH_FINE, CH_TRACK_N };
+/* NOTE (0.2.22, seq/params.h PID_NOTE): a trig's note as a p-lock, not an LFO destination; its base is track_t.note */
+enum { CH_VRATE, CH_GRIT, CH_PITCH, CH_FINE, CH_NOTE, CH_TRACK_N };
 enum { PID_RATE = PID_TRACK + CH_VRATE, PID_GRIT = PID_TRACK + CH_GRIT, PID_PITCH = PID_TRACK + CH_PITCH,
        PID_FINE = PID_TRACK + CH_FINE };
 enum { TRATE_GLOBAL, TRATE_44, TRATE_22, TRATE_11, TRATE_N };

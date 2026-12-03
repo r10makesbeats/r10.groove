@@ -362,6 +362,8 @@ uint32_t core_dests(const project_t *p, uint32_t track, uint32_t sound, uint8_t 
 void core_undo_mark(core_t *c);       /* before an edit: what UNDO goes back to */
 int core_undo(core_t *c);             /* 0 done, -1 nothing to undo */
 void core_step_toggle(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t vel);
+/* what a held step's knob shows and a new lock starts from: the base, but for NOTE the step's own (lowest) note */
+int32_t core_lock_base(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t pid);
 int core_lock_set(core_t *c, uint32_t lane, uint32_t step, uint32_t pid, int32_t v);
 uint32_t core_lock_clear(core_t *c, uint32_t lane, int step, uint32_t pid);   /* step -1: the whole lane */
 void core_copy_step(core_t *c, uint32_t lane, uint32_t step);

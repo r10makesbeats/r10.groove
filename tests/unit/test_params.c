@@ -36,7 +36,8 @@ void test_params(void)
     CHECK(params_def(&sel, PID_RATE) && streq(params_def(&sel, PID_RATE)->name, "RATE"));   /* the lo-fi rate */
     CHECK(params_def(&sel, PID_PITCH) && streq(params_def(&sel, PID_PITCH)->name, "PITCH"));   /* the tuning */
     CHECK(params_def(&sel, PID_FINE) && streq(params_def(&sel, PID_FINE)->name, "FINE"));
-    CHECK(!params_def(&sel, PID_TRACK + 4));           /* nothing there until a later slice registers it */
+    CHECK(params_def(&sel, PID_NOTE) && streq(params_def(&sel, PID_NOTE)->name, "NOTE"));   /* 0.2.22's note lock */
+    CHECK(!params_def(&sel, PID_TRACK + 5));           /* nothing there until a later slice registers it */
     sel.engine = ENG_KIT;
     CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
 

@@ -127,6 +127,33 @@ const step_t *pattern_step_c(const pattern_t *p, uint32_t lane, uint32_t step)
     return pattern_step((pattern_t *)p, lane, step);
 }
 
+int32_t pattern_low_note(const pattern_t *p, uint32_t lane, uint32_t step)
+{
+    int32_t low = -1;
+    uint32_t k;
+    if (lane >= GROOVE_TRACKS || step >= GROOVE_MAX_STEPS || !(p->mel[lane][step].flags & SF_TRIG))
+        return -1;
+    for (k = 0; k < GROOVE_CHORD; k++)
+        if (p->note[lane][step][k] <= 127u && (low < 0 || p->note[lane][step][k] < low))
+            low = p->note[lane][step][k];
+    return low;
+}
+
+void notes_move(uint8_t *notes, uint32_t n, int32_t low)
+{
+    int32_t was = 128, d, v;
+    uint32_t k;
+    for (k = 0; k < n; k++)
+        was = notes[k] < was ? notes[k] : was;
+    if (!n || was > 127)
+        return;
+    d = low - was;
+    for (k = 0; k < n; k++) {
+        v = (int32_t)notes[k] + d;
+        notes[k] = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
+    }
+}
+
 uint8_t *pattern_notes(pattern_t *p, uint32_t lane, uint32_t step)
 {
     return lane < GROOVE_TRACKS ? p->note[lane][step & (GROOVE_MAX_STEPS - 1u)] : 0;

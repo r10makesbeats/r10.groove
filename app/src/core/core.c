@@ -183,7 +183,7 @@ int core_dest_ok(const project_t *p, uint32_t track, uint32_t sound, int32_t id)
         return 0;
     sel = project_sel(p, track, sound);
     d = params_def(&sel, (uint32_t)id);
-    return d && !(d->flags & PF_NOLOCK);
+    return d && !(d->flags & (PF_NOLOCK | PF_NOMOD));
 }
 
 uint32_t core_dests(const project_t *p, uint32_t track, uint32_t sound, uint8_t *ids)
@@ -1970,6 +1970,12 @@ void core_step_toggle(core_t *c, uint32_t track, uint32_t lane, uint32_t step, u
             n[0] = c->prj->trk[GROOVE_TRK(track)].note;
     }
     st->flags |= SF_TRIG;
+}
+
+int32_t core_lock_base(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t pid)
+{
+    int32_t low = pid == PID_NOTE ? pattern_low_note(core_pat(c), lane, step) : -1;
+    return low >= 0 ? low : project_lane_base(c->prj, track, lane, pid);
 }
 
 int core_lock_set(core_t *c, uint32_t lane, uint32_t step, uint32_t pid, int32_t v)

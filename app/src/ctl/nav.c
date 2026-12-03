@@ -98,6 +98,7 @@ void nav_init(nav_t *n, core_t *c)
         p[i] = 0;
     n->c = c;
     n->stepmode = 1;
+    n->aud_note = 0xFF;
     for (i = 0; i < 27u; i++) {
         n->key_rec[i] = 0xFF;
         n->key_chord[i][0] = GROOVE_NOTE_NONE;
@@ -114,6 +115,7 @@ void nav_loaded(nav_t *n)
     uint32_t i;
     n->live_keys = n->aud_keys = 0;   /* (the core started over: nothing of the keys' sounds; a MIDI track's notes
                                        * were let go by core_reload) */
+    n->aud_note = 0xFF;               /* (a NOTE audition's too) */
     n->held = 0;
     n->held_used = 0;
     n->mode = NM_NONE;
@@ -200,9 +202,10 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
     }
     switch (n->page) {
     case PAGE_SOUND:
-        if (b == NAV_SND_TUNE) {      /* TUNE: the track's PITCH and FINE (a KIT's: every sound's on top) */
-            s.kind = k < 2u ? NV_PARAM : NV_NONE;
-            s.id = (uint8_t)(k == 0u ? PID_PITCH : k == 1u ? PID_FINE : 0u);
+        if (b == NAV_SND_TUNE) {      /* TUNE: the track's PITCH and FINE (a KIT's: every sound's on top), and on a
+                                       * melodic or MIDI track NOTE (0.2.22: a KIT's drums have PITCH, no dead knob) */
+            s.kind = k < 2u || (k == 2u && !is_kit(n)) ? NV_PARAM : NV_NONE;
+            s.id = (uint8_t)(k == 0u ? PID_PITCH : k == 1u ? PID_FINE : k == 2u ? PID_NOTE : 0u);
             return s;
         }
         if (is_kit(n))
@@ -481,6 +484,8 @@ static int32_t pstep(const nav_t *n, const param_def_t *d, int32_t v, int32_t de
 {
     uint8_t ids[PID_COUNT];
     uint32_t cnt;
+    if (d->flags & PF_INKEY)          /* a note: along the project's scale (ROOT's), chromatic with SCALE OFF */
+        return scale_move(n->c->prj->scale, n->c->prj->root, params_clamp(d, v), det);
     if (d->fmt != PF_DEST)
         return params_step(d, v, det);
     cnt = dest_list(n, ids);
@@ -832,10 +837,10 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             }
             x = base_of(n, s.id);
             c->locked = 0;
-            if (nst) {
+            if (nst) {                /* the held step's lock, else what one would start from (NOTE: its note) */
                 int i = pattern_lock_find(core_pat(n->c), nav_lane(n), steps[0], s.id);
-                if (i >= 0)
-                    x = lock_value(core_pat(n->c)->lock[i]);
+                x = i >= 0 ? lock_value(core_pat(n->c)->lock[i])
+                           : core_lock_base(n->c, n->track, nav_lane(n), steps[0], s.id);
                 pformat(n, d, x, v);
                 cell(c, d->name, v, 1);
                 c->locked = i >= 0;
@@ -1048,6 +1053,25 @@ static void turn_step(nav_t *n, uint32_t id, int32_t det)
     }
 }
 
+/* a held step's new NOTE heard while stopped (silent while playing): a short note on the track, at the step's
+ * velocity; the next value ends it, else nav_frame after NAV_AUD_MS. It always ends on the track it began on */
+static void note_aud_off(nav_t *n)
+{
+    if (n->aud_note > 127u)
+        return;
+    core_live(n->c, n->aud_track, 0, n->aud_note, 0);
+    n->aud_note = 0xFF;
+}
+
+static void note_audition(nav_t *n, uint32_t note, uint32_t vel)
+{
+    note_aud_off(n);
+    n->aud_track = n->track;
+    n->aud_note = (uint8_t)note;
+    n->aud_ms = n->ms;
+    core_live(n->c, n->track, 0, note, vel ? vel : 1u);
+}
+
 static void turn_param(nav_t *n, uint32_t id, int32_t det)
 {
     core_t *c = n->c;
@@ -1072,7 +1096,7 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         return;
     }
     if (cnt || (n->rec && c->seq.tp.playing)) {
-        int rs;
+        int rs, held = cnt != 0u;
         if (d->flags & PF_NOLOCK) {
             say(n, "NO LOCK", d->name);
             return;
@@ -1089,11 +1113,14 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
         for (i = 0; i < cnt; i++) {
             pattern_t *p = core_pat(c);
             int li = pattern_lock_find(p, lane, steps[i], id);
-            int32_t v = li >= 0 ? lock_value(p->lock[li]) : base_of(n, id);
-            if (core_lock_set(c, lane, steps[i], id, pstep(n, d, v, det)))
+            int32_t v = li >= 0 ? lock_value(p->lock[li]) : core_lock_base(c, n->track, lane, steps[i], id);
+            int32_t to = pstep(n, d, v, det);
+            if (core_lock_set(c, lane, steps[i], id, to))
                 say(n, "LOCKS FULL", "");
             if (!(pattern_step(p, lane, steps[i])->flags & SF_TRIG))
                 core_step_toggle(c, n->track, lane, steps[i], STEP_VEL_DEFAULT);
+            if (!i && id == PID_NOTE && held && to != v && !c->seq.tp.playing)
+                note_audition(n, (uint32_t)to, pattern_step(p, lane, steps[0])->vel);
         }
         return;
     }
@@ -2086,6 +2113,8 @@ void nav_frame(nav_t *n)
         n->fx_latched = 1;            /* (shown as soon as it latches, FX still down) */
         say(n, "PUNCH-IN", "LATCHED");
     }
+    if (n->aud_note <= 127u && n->ms - n->aud_ms >= NAV_AUD_MS)
+        note_aud_off(n);              /* (a NOTE audition's end) */
     c->mix.pin.arm = (uint32_t)nav_pin_layer(n);   /* the capture's pre-roll while the layer is open */
     if (n->sfx_edit && !nav_pin_layer(n))
         sfx_close(n);                 /* (the layer closed: the keys are punch-ins again next time) */

@@ -58,6 +58,14 @@ starter + FX 56.9 -> 59.0 %, all 8 tracks + FX 118.4 -> 121.9 % (one core; on tw
 outs had laid out as backward jumps that the count took for loops). The governor's tables (`voice/cost_tables.h`,
 `CT_MIX_BASE_PM`) are 0.2.0's device bench: a device bench of this build should refresh them.
 
+**0.2.22 (NOTE as a p-lock)**, measured by `./build.sh --release 0.2.22`: image 713,212 B (+736; 24,000 B left in
+the app slot): the TRACK group's NOTE (id 92, its definition and flags), the render moving a locked trig's chord
+(`notes_move`), a step's lowest note for the knob (`pattern_low_note`, `core_lock_base`), the TUNE bank's third knob,
+its scale steps and its audition (`note_audition`, ended by the next value or `nav_frame` after 250 ms), NOTE in the
+SOUND page's bank list. SRAM as 0.2.21, **465,500 B of 475,136 used, 9,636 B free**: the control map's six new
+bytes (the audition's note, track and time) left the total as it was (the sections' rounding). No storage change: the lock format is the same and the
+base is `track_t.note`, which projects already keep (PATTERN_VERSION 5, projects version 11).
+
 **0.2.21 (the pattern chain, program change, an engine's own envelope start)**, measured by `./build.sh --release
 0.2.21`: image 712,476 B (+3,396; 24,736 B left in the app slot): the chain's run (`core_poll`, the queue, the
 picks) about 0.8 KB, its bank on GLO (the knobs, their texts and messages) 0.9, its view 0.7, program change in and
@@ -325,7 +333,7 @@ and the knobs name parameters by id only, so the sequencer never knows what one 
 | 40-47, 48-55, 56-63 | LFO 1, 2, 3 | one table each |
 | 64-71, 72-79 | INSERT 1, 2 | the slot's FX type (its first id) |
 | 80-87 | MIXER: VOL PAN SEND A SEND B (+4 spare) | one table |
-| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), the rest spare for later per-track parameters | one table |
+| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), NOTE (92), the rest spare for later per-track parameters | one table |
 | 112-119 | DRUM: a kit sound's model parameters (8) | the sound's drum model |
 | 120-127 | KIT: MODEL LEVEL PAN SEND A SEND B (+3 spare) | one table |
 
@@ -334,6 +342,14 @@ TRACK's PITCH (-24..+24 semitones, 0) and FINE (-100..+100 cents, 0) tune every 
 `engine_note_t.pitch` (§ Engines), a KIT's sounds all together on top of each one's TUNE, a MIDI track as transposition
 and bend (§ Tracks). An LFO on PITCH moves it unrounded (DEPTH 1: +-0.48 semitones, a wide vibrato); on FINE, DEPTH 10
 is +-20 cents. No CC (a MIDI track bends instead).
+
+TRACK's NOTE (0.2.22, id 92; 0..127, shown as a note name, MIDI 60 = C4) is a trig's note as a p-lock: a lock moves
+the step's notes (§ Sequencer). Its base is the track's note (`track_t.note`, what a newly tapped step gets):
+`project_base` / `project_set_base` read and write that, so there is one copy (`track_t.p[92]` is never used and
+stays 0; `reset_range` skips it, a new track's note is its own, not a registered default). Flags `PF_NOMOD` (not an
+LFO destination: `core_dest_ok`; PITCH is the one to modulate) and `PF_INKEY` (a detent goes to the next note of the
+project's scale, chromatic with SCALE OFF: `scale_move`). No CC. The one special case outside the registry: a held
+step's knob starts from that step's own lowest note, not the base (`core_lock_base`).
 
 Ids 0-111 are a track's (`track_t.p`), 112-127 each kit sound's own (`ksound_t.p`). A definition (`param_def_t`)
 holds the name (6 characters), the raw range and default (within -4096..4095: a lock keeps 13 bits since 2026-12-01,
@@ -405,7 +421,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Pattern double: duplicates the content to 2x the length (64 at most).
 - Mutes and solos of tracks and of a kit's sounds, landing at once, on the next bar or at the pattern's start
   (§ Mutes).
-- P-locks on every parameter (engine, filter, envelopes, LFOs, FX sends and inserts, mixer), stored as a sparse lock
+- P-locks on every parameter (engine, filter, envelopes, LFOs, FX sends and inserts, mixer, the track's RATE GRIT
+  PITCH FINE and, since 0.2.22, NOTE: below), stored as a sparse lock
   pool (step, param, value entries shared by the pattern), not a full per-step parameter copy. An entry is 32 bits:
   lane 6 (34 lanes: 12 melodic, 2 x 11 kit), step 6, parameter id 7, value 13 (`seq/pattern.h` LOCK_MAKE; PATTERN_VERSION
   5, 2026-12-01: 5 and 14 before, read by `pattern_unpack`).
@@ -425,6 +442,14 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Per step: accent (+20 velocity on MIDI, louder on the voices), velocity, note length (1/8 step to 16 steps).
 - P-locks apply from their trig until the lane's next trig. On a KIT track a lock lives on the sound's lane, so a
   lock of a track parameter (VOL, a filter) acts on that sound's voices only.
+- **NOTE locks** (0.2.22, melodic and MIDI tracks; SEL's TUNE bank K3): a lock of NOTE (id 92) plays the trig on
+  that note. A chord step (live record, a recorded arp: up to 4 notes) moves whole: its lowest note becomes the
+  lock's and the others keep their intervals, each clamped into 0..127 (`notes_move`, `seq.c` `fire`); its arp and
+  ratchets play the moved chord. The step's stored notes stay as they are (SAVE + turn gives them back). It is the
+  trig's only: the render moves the notes and holds no lock for it (not an `EV_LOCK`). A PITCH lock stacks on top
+  (NOTE picks the note, PITCH transposes it); a MIDI track sends the locked note, its note-off to it. Glow, SAVE +
+  turn, copy / paste, QUANTIZE, undo and live record's knob locks are every lock's. A KIT has no NOTE (its drums
+  have PITCH).
 - Live record (REC, § Live record below): a played note lands where it was played in the track's loop, moved toward
   the QUANT grid by STRENGTH; notes on the same step in one pass build a chord; the note's held time is its length.
   Knob moves on a parameter page while recording are written as p-locks on the step playing. MIDI notes in record
@@ -435,7 +460,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   undone); pattern double (every track up to 32 steps doubles, longer ones stay).
 - In-key mode for melodic tracks: a scale (MAJOR MINOR DORIAN PHRYGIAN MIXOLYDIAN HARMONIC MINOR, minor and major
   pentatonic, BLUES) and a root per project. The keys snap to the scale (a key between two scale notes plays the
-  lower); the NOTE knobs move along the scale. MIDI in is not snapped.
+  lower); NOTE (a step's NOTE lock, the track's note) moves along the scale. MIDI in is not snapped.
 - **KEYS** (GLO's PERFORM bank, K4, `project_perf_t.keys`, project-wide, 2026-12-01): PIANO (the keys as above) or
   SCALE: on a melodic track in play mode the 16 white keys play the project's scale in order (`live.c`
   `live_scale_key`): white 1 the root in octave 3 (the lowest root at or above C3, MIDI 48), each next key the next
@@ -2035,7 +2060,11 @@ panel.
 - ALGORITHM = track 1-12, PRESETS = pattern A1-D16 (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
   4 values shown in the bottom strip. A page button again steps to its next bank.
 - Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
-  LEVEL PAN SIZE, then SEND A B), then on every engine TUNE (the track's PITCH FINE, 2 slots "--"); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
+  LEVEL PAN SIZE, then SEND A B), then on every engine TUNE (the track's PITCH FINE NOTE, K4 "--"; a KIT's PITCH
+  FINE, K3 K4 "--": since 0.2.22 NOTE, no step held, sets the track's note, the one a newly tapped step gets; with
+  steps held it locks their note, starting from each one's own lowest note, along the scale in in-key mode, and while
+  stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the next value ends
+  the last one first; silent while playing); REC + turn while playing records NOTE locks on the step playing); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
   TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
   GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN SWING ENGINE OUT), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
@@ -2053,7 +2082,7 @@ panel.
   ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4; GATE 5-100 % in 5s):
   the track's, for play mode's keys (§ Live chords and arp). Decision (2026-11-30, r10): the ARP page is those two
   banks only; a step's own chord and arp (NOTE 1-4, ARP RATE: what live record writes, a chord or a run faster than
-  a step) are stored and played as before, not edited there. EDIT acts on the held steps, else on the selected step
+  a step) are stored and played as before, not edited there (0.2.22: SEL TUNE's NOTE lock moves a step's chord). EDIT acts on the held steps, else on the selected step
   (the last one touched).
   A slot with nothing registered shows "--".
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob

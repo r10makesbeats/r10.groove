@@ -1,0 +1,136 @@
+# NOTE as a p-lock (0.2.22, docs/DESIGN.md § Sequencer, § Controls): SEL's TUNE bank is PITCH FINE NOTE on a melodic
+# or MIDI track. No step held, NOTE is the track's note (what a tapped step gets); a held step's turn locks the note
+# from the step's own (lowest) note, heard while stopped and ended; the lock plays that note, a chord moves with its
+# shape, in-key steps along the scale, SAVE + turn clears it, REC + turn records it on the step playing; a KIT's K3
+# is "--". Track 8 (MIDI on channel 8: its notes go out as 97 / 87). 120 BPM: a step is 125 ms
+wait 300
+spin ALGO 7
+wait 40
+expect track 7
+tap SEL
+spin SELECT 9
+# no step held: the track's note, C4 -> D4; a tapped step gets it
+spin K3 2
+wait 40
+expect base92 62
+expect nlock 0
+tapkey w0
+wait 40
+expect trig1 1
+expect note1 62
+# step 1 held: the lock starts at its note (D4 -> F4), heard at its velocity (a tap's 127) while stopped, then it ends
+out
+key w0 down
+wait 40
+spin K3 3
+wait 40
+expect_out USB 97 41 7F
+wait 400
+expect_out USB 87 41 00
+shot held.png
+key w0 up
+wait 40
+expect trig1 1
+expect locks1 1
+expect nlk1 65
+expect note1 62
+expect base92 62
+# played: the locked note goes out, its note-off to it
+out
+tap PLAY
+wait 200
+tap PLAY
+wait 100
+expect_out USB 97 41 7F
+expect_out USB 87 41 00
+expect_no_out USB 97 3E 7F
+# in key (GLO's GLOBAL bank: A MINOR): a detent the next scale note, F4 -> G4, then two back to E4
+tap GLO
+spin SELECT 4
+spin K3 2
+spin K4 9
+tap SEL
+wait 40
+key w0 down
+wait 40
+spin K3 1
+wait 40
+expect nlk1 67
+spin K3 -2
+wait 40
+expect nlk1 64
+key w0 up
+wait 400
+# SAVE + turn: the lock goes, the trig and its note stay
+key w0 down
+wait 40
+press SAVE
+wait 20
+spin K3 1
+wait 20
+release SAVE
+wait 20
+key w0 up
+wait 40
+expect locks1 0
+expect nlk1 -1
+expect trig1 1
+expect note1 62
+expect store_writes 0
+# a recorded chord (F3 + A3 on one step, live record in play mode), then locked: it moves with its shape
+tap SEQ
+expect stepmode 0
+tap PLAY
+tap REC
+wait 270
+key 0 down
+key 4 down
+wait 60
+key 0 up
+key 4 up
+wait 40
+tap REC
+tap PLAY
+wait 100
+tap SEQ
+expect stepmode 1
+expect trig4 1
+expect notes4 2
+expect note4 53
+key w3 down
+wait 40
+spin K3 1
+wait 40
+key w3 up
+wait 400
+expect nlk4 55
+out
+tap PLAY
+wait 600
+tap PLAY
+wait 100
+expect_out USB 97 37 64
+expect_out USB 97 3B 64
+expect_out USB 87 37 00
+expect_out USB 87 3B 00
+# REC + turn while playing (no step held): a NOTE lock on the step playing, the track's note left alone
+expect base92 57
+expect nlock 1
+tap PLAY
+tap REC
+wait 300
+spin K3 1
+wait 40
+tap REC
+tap PLAY
+wait 100
+expect nlock 2
+expect base92 57
+# a KIT (track 1): K3 is "--", a turn changes nothing
+spin ALGO -7
+wait 40
+expect track 0
+spin K3 3
+wait 40
+expect base92 36
+shot kit.png
