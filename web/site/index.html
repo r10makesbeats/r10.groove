@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) 2026 r10makesbeats
+     r10.groove's site: one groovebox deck with three pads, each opening its panel in place: UPDATE (the firmware over
+     Web MIDI, update.js), PROJECTS (stems from a project, projects/projects.js), GUIDE (guide/guide.js). Assembled by
+     tools/make_pages.sh; every path is relative (served under /r10.groove/). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>r10.groove</title>
+<meta name="description" content="r10.groove: a free, open-source hip-hop groovebox firmware for the FM-1. Update it, export stems and read the guide in the browser.">
+<meta name="theme-color" content="#080808">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="guide/guide.css">
+<link rel="stylesheet" href="projects/projects.css">
+<link rel="modulepreload" href="main.js">
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+<div class="app">
+  <header class="head">
+    <h1 class="logo"><span class="chrome big-chrome">r10.groove</span></h1>
+    <p class="tag lcd">FM-1 GROOVEBOX <span class="dim">· FREE · OPEN SOURCE</span></p>
+  </header>
+
+  <main class="deck" id="deck">
+    <div class="plate deckhead">
+      <div class="lcd devlcd" id="devLcd">
+        <span class="l1" role="status" aria-live="polite"><span class="led" id="devLed"></span><span id="devTxt">NO FM-1</span></span>
+        <span class="l2 dim" id="tip" aria-live="off">&nbsp;</span>
+      </div>
+      <div class="ledpad"><span class="led" id="linkLed"></span><button type="button" class="pad" id="link" data-tip="Find the FM-1 on USB.">Link</button></div>
+    </div>
+    <nav class="plate modes" aria-label="Deck">
+      <div class="ledpad"><span class="led" data-led="update"></span><button type="button" class="pad" data-m="update" aria-controls="view" data-tip="New firmware, or an older one.">Update</button></div>
+      <div class="ledpad"><span class="led" data-led="projects"></span><button type="button" class="pad" data-m="projects" aria-controls="view" data-tip="Turn a project into stems.">Projects</button></div>
+      <div class="ledpad"><span class="led" data-led="guide"></span><button type="button" class="pad" data-m="guide" aria-controls="view" data-tip="How to play it.">Guide</button></div>
+    </nav>
+    <section id="view" class="view" tabindex="-1" aria-live="off"></section>
+  </main>
+
+  <footer class="foot">
+    <div class="ledpad"><span class="led on"></span><a class="pad" href="https://github.com/r10makesbeats/r10.groove" target="_blank" rel="noopener" data-tip="The source code (opens a new tab).">Source</a></div>
+    <p class="plate fine">r10makesbeats · GPL-3.0 · built on fm1-base + felucca-bsp</p>
+    <div class="ledpad"><span class="led" id="motLed"></span><button type="button" class="pad" id="mot" aria-pressed="true" data-tip="Background animation on or off.">Motion</button></div>
+  </footer>
+</div>
+<noscript><p class="plate fine" style="max-width:40em;margin:0 auto">This page needs JavaScript.</p></noscript>
+<script type="module" src="main.js"></script>
+</body>
+</html>

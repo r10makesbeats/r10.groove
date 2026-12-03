@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Copyright (C) 2026 r10makesbeats -->
+<!-- The PROJECTS panel on its own with a fake FM-1 (fake_device.js): served from a folder holding projects/ (the
+     panel + render.js / render.wasm) and harness/ (this page, fake_device.js, current.r10g, slot2.r10g). -->
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROJECTS harness</title>
+<style>body { margin: 0; padding: 16px; background: #222; } #panel { max-width: 980px; margin: 0 auto; }</style>
+</head><body><div id="panel"></div>
+<script type="module">
+import { mountProjects } from "../projects/projects.js";
+import { fakeDevice } from "./fake_device.js";
+const get = async (u) => { const r = await fetch(u); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+const device = fakeDevice({ 127: await get("current.r10g"), 1: await get("slot2.r10g"), 0: null, 2: null, 3: null });
+window.dev = device;
+window.panel = mountProjects(document.getElementById("panel"), { device });
+</script></body></html>

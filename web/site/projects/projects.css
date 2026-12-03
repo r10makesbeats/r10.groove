@@ -1,0 +1,99 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The PROJECTS panel (projects.js): the approved CANDY-32 mockup's pads, LEDs, LCDs and LED-VU, scoped to .r10p so
+ * the panel stands on its own; the site's own tokens win where the shell sets them (--glow, --lcd, --f-px ...). */
+.r10p {
+  --p-glow: var(--glow, #b5ff3a); --p-hot: var(--hot, #ff7331); --p-cool: var(--cool, #7bd6ff);
+  --p-text: var(--text, #e6efe6); --p-muted: var(--muted, #a5b5a5); --p-ink: var(--ink, #000);
+  --p-lcd: var(--lcd, #050805); --p-lcd-ink: var(--lcd-ink, #b5ff3a); --p-lcd-dim: var(--lcd-dim, #2c4a1c);
+  --p-led-off: var(--led-off, #213129); --p-focus: var(--focus, #ffe860);
+  --p-pad: var(--pad, #3a4242); --p-pad-hi: var(--pad-hi, #5a636b); --p-pad-lo: var(--pad-lo, #101414);
+  --p-lit: var(--lit, linear-gradient(180deg, #deff9c 0 33%, #ceff6b 0 66%, #b5ff3a 0));
+  --p-lit-hot: var(--lit-hot, linear-gradient(180deg, #ffa57b 0 33%, #ff8c52 0 66%, #ff7331 0));
+  --p-px: var(--f-px, "Press Start 2P", ui-monospace, "Courier New", monospace);
+  --p-lcdf: var(--f-lcd, "VT323", ui-monospace, "Courier New", monospace);
+  --p-dither: conic-gradient(rgba(0,0,0,0.09) 25%, transparent 0 50%, rgba(0,0,0,0.09) 0 75%, transparent 0);
+  --p-plate: linear-gradient(180deg, rgba(16,25,25,0.94) 0 50%, rgba(8,16,16,0.94) 0 75%, rgba(8,16,8,0.94) 0);
+  --p-edge: inset 2px 2px 0 #9ca59c, inset -2px -2px 0 #000, 0 0 0 1px #000, 4px 4px 0 rgba(0,0,0,0.35);
+  display: grid; gap: 14px; color: var(--p-text); font: 20px/1.15 var(--p-lcdf); min-width: 0;
+  -webkit-font-smoothing: none;
+}
+.r10p * { box-sizing: border-box; }
+.r10p button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.r10p :focus-visible { outline: 2px solid var(--p-focus); outline-offset: 2px; }
+.r10p .plate { background: var(--p-dither) 0 0 / 2px 2px, var(--p-plate); box-shadow: var(--p-edge); padding: 14px; min-width: 0; }
+.r10p .stack { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.r10p .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.r10p .row.spread { justify-content: space-between; }
+.r10p .lab { font: 7px/1 var(--p-px); color: var(--p-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* LCD */
+.r10p .lcd { background: var(--p-lcd); color: var(--p-lcd-ink); box-shadow: inset 2px 2px 0 #000, inset -1px -1px 0 #2a3a2a, 0 0 0 1px #000;
+  font: 24px/1 var(--p-lcdf); padding: 6px 10px; position: relative; overflow: hidden; font-variant-numeric: tabular-nums; }
+.r10p .lcd::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(180deg, rgba(0,0,0,0.28) 0 1px, transparent 1px 3px); pointer-events: none; }
+.r10p .lcd .dim { color: var(--p-lcd-dim); }
+.r10p .lcd .hot { color: var(--p-hot); }
+.r10p .r10p-lcd { flex: 1 1 220px; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+.r10p .r10p-msg { display: block; overflow: hidden; text-overflow: ellipsis; }
+
+/* pads + LEDs */
+.r10p .pad { position: relative; background: linear-gradient(180deg, var(--p-pad-hi) 0 3px, var(--p-pad) 3px calc(100% - 4px), var(--p-pad-lo) 0);
+  box-shadow: 0 0 0 1px #000, 0 4px 0 #000, 0 6px 0 rgba(0,0,0,0.35); padding: 10px 12px; font: 9px/1.2 var(--p-px);
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--p-text); text-shadow: 1px 1px 0 #000;
+  transition: transform 50ms steps(2), box-shadow 50ms steps(2); min-width: 0; }
+.r10p .pad:active:not([disabled]) { transform: translateY(4px); box-shadow: 0 0 0 1px #000, 0 0 0 #000, 0 2px 0 rgba(0,0,0,0.35); }
+.r10p .pad.on { background: var(--p-lit); color: var(--p-ink); text-shadow: none; }
+.r10p .pad.warn { background: var(--p-lit-hot); color: var(--p-ink); text-shadow: none; }
+.r10p .pad[disabled] { opacity: 0.55; cursor: not-allowed; }
+.r10p .pad.sm { padding: 7px 9px; font-size: 8px; }
+.r10p .pad.big { padding: 14px 26px; font-size: 12px; margin-left: auto; }
+.r10p .led { display: inline-block; width: 10px; height: 6px; background: var(--p-led-off); box-shadow: 0 0 0 1px #000; vertical-align: middle; }
+.r10p .led.on { background: var(--p-glow); box-shadow: 0 0 0 1px #000, 0 0 6px rgba(181,255,58,0.6); }
+.r10p .led.cool { background: var(--p-cool); box-shadow: 0 0 0 1px #000, 0 0 6px rgba(123,214,255,0.6); }
+
+/* sources */
+.r10p .slots { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.r10p .slot { display: grid; gap: 6px; padding: 8px; text-align: left; }
+.r10p .slot .sn { font: 20px/1 var(--p-lcdf); text-transform: none; letter-spacing: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.r10p .slot .sb { font: 18px/1 var(--p-lcdf); text-transform: none; color: var(--p-muted); min-height: 18px; }
+.r10p .slot.on .sb { color: #203010; }
+
+/* LED-VU progress */
+.r10p .vu { display: grid; grid-template-columns: repeat(32, 1fr); gap: 2px; padding: 4px; background: #000; box-shadow: 0 0 0 1px #000; }
+.r10p .vu i { height: 10px; background: #142014; }
+.r10p .vu i.on { background: var(--p-glow); }
+.r10p .vu i.on.y { background: #ffe860; }
+.r10p .vu i.on.r { background: var(--p-hot); }
+
+/* patterns: a bank a row of 16 */
+.r10p .bank { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 8px; align-items: end; }
+.r10p .bk { font: 8px/1 var(--p-px); color: var(--p-muted); padding-bottom: 10px; }
+.r10p .steps16 { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 6px; }
+.r10p .stp { display: grid; gap: 5px; justify-items: center; }
+.r10p .stp .pad { width: 100%; aspect-ratio: 1; padding: 0; font-size: 7px; display: grid; place-items: center; }
+.r10p .stp .pad.cue { outline: 2px solid var(--p-cool); outline-offset: 1px; }
+.r10p .stp .led { width: 100%; height: 5px; }
+
+/* options */
+.r10p .ctrls { display: flex; gap: 14px 18px; flex-wrap: wrap; align-items: end; }
+.r10p .ctl { display: grid; gap: 6px; justify-items: start; }
+.r10p .lcdstep { display: flex; align-items: stretch; }
+.r10p .lcdstep .pad { padding: 8px 10px; }
+.r10p .lcdstep .lcd { min-width: 52px; text-align: center; font-size: 26px; padding: 2px 8px; }
+.r10p .tog { display: flex; gap: 6px; }
+.r10p .tog .pad { padding: 8px 9px; font-size: 8px; }
+.r10p .summary { font-size: 22px; display: flex; gap: 16px; flex: 1 1 140px; white-space: nowrap; }
+.r10p .scope { height: 64px; padding: 0; }
+.r10p .scope canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+
+@media (max-width: 640px) {
+  .r10p .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .r10p .steps16 { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .r10p .stp .pad { font-size: 8px; }
+  .r10p .pad.big { margin-left: 0; flex: 1 1 100%; }
+  .r10p .r10p-lcd { flex-basis: 100%; white-space: normal; }
+  .r10p .r10p-msg { white-space: normal; }
+  .r10p .summary { flex-basis: 100%; order: -1; }
+  .r10p .plate { padding: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .r10p .pad { transition: none; } }

@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+# Assemble r10.groove's static site (the project's pages, served under /r10.groove/: every path in it is relative).
+#
+#   tools/make_pages.sh OUT_DIR [--fwsc-dir DIR] [--releases FILE.json] [--no-wasm]
+#
+# OUT_DIR gets: the deck (web/site/ but projects/ and tests/), lib/ (fm1-base's fm1ports.js, fm1pkg.js, fm1ota.js,
+# MPL-2.0, copied unmodified), img/ (docs/img/: the guide's screenshots), firmware/ (the .fwsc files and
+# releases.json, newest first) and projects/ (web/site/projects/ plus, unless --no-wasm, tools/build_wasm.sh's
+# render.js + render.wasm beside projects.js).
+#
+# --fwsc-dir DIR      the r10.groove-X.Y.Z.fwsc files (and any r10.groove-X.Y.Z-res.bin); default: dist/
+# --releases FILE     the CI's release list: [{tag, version, name, date, prerelease, notes, file, sha256, size,
+#                     res: null | {file, sha256, size}}], `file` (and res.file) names inside --fwsc-dir. Without it the
+#                     list is made from the .fwsc files found: the date and notes from the git commits whose subject
+#                     names the version (none matched: the file's date, no notes).
+# Each entry also gets `project`, the PROJECT_VERSION its firmware saves (app/src/seq/project.h at the matched commit;
+# null when git can't tell): the UPDATE panel warns when a rollback goes to firmware that can't open newer projects.
+# Needs bash, python3 (standard library only), git (optional: notes, dates, project versions).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="" FWSC="$ROOT/dist" RELEASES="" WASM=1
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --fwsc-dir) FWSC="${2:?--fwsc-dir DIR}"; shift 2 ;;
+    --releases) RELEASES="${2:?--releases FILE}"; shift 2 ;;
+    --no-wasm) WASM=0; shift ;;
+    -h|--help) sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "make_pages.sh: unknown option $1" >&2; exit 2 ;;
+    *) [[ -z "$OUT" ]] || { echo "make_pages.sh: one OUT_DIR only" >&2; exit 2; }; OUT="$1"; shift ;;
+  esac
+done
+[[ -n "$OUT" ]] || { echo "usage: tools/make_pages.sh OUT_DIR [--fwsc-dir DIR] [--releases FILE.json] [--no-wasm]" >&2; exit 2; }
+[[ -d "$FWSC" ]] || { echo "make_pages.sh: no folder $FWSC (--fwsc-dir)" >&2; exit 1; }
+[[ -z "$RELEASES" || -f "$RELEASES" ]] || { echo "make_pages.sh: no file $RELEASES (--releases)" >&2; exit 1; }
+case "$OUT" in /|"$ROOT"|"$ROOT/"|"$HOME"|"$HOME/") echo "make_pages.sh: refusing OUT_DIR $OUT" >&2; exit 1 ;; esac
+
+SITE="$ROOT/web/site"
+rm -rf "$OUT"
+mkdir -p "$OUT/lib" "$OUT/img" "$OUT/firmware"
+OUT="$(cd "$OUT" && pwd)"
+FWSC="$(cd "$FWSC" && pwd)"
+
+# the deck
+( cd "$SITE" && find . -type f ! -path './projects/*' ! -path './tests/*' ! -name '.DS_Store' ! -name 'package.json' -print0 ) |
+  while IFS= read -r -d '' f; do mkdir -p "$OUT/$(dirname "$f")"; cp "$SITE/$f" "$OUT/$f"; done
+touch "$OUT/.nojekyll"
+
+# fm1-base's browser modules, as they are (their MPL-2.0 headers kept)
+for f in fm1ports.js fm1pkg.js fm1ota.js; do cp "$ROOT/fm1-base/web/$f" "$OUT/lib/$f"; done
+
+# the guide's screenshots
+cp "$ROOT"/docs/img/*.png "$OUT/img/"
+
+# the firmware and its list
+python3 - "$ROOT" "$FWSC" "$OUT/firmware" "$RELEASES" <<'PY'
+import hashlib, json, os, re, shutil, subprocess, sys, datetime
+
+root, fwsc, out, releases = sys.argv[1:5]
+NAME = re.compile(r"^r10\.groove-(\d+\.\d+\.\d+)\.fwsc$")
+vt = lambda v: tuple(int(x) for x in v.split("."))
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+def git(*args):
+    try:
+        return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, check=True).stdout
+    except Exception:
+        return None
+
+log = [l.split("\t", 2) for l in (git("log", "--format=%H\t%ad\t%s", "--date=short") or "").splitlines() if l.count("\t") >= 2]
+
+def commits_for(v):
+    # the subject names the release at its end: "... (0.2.24)", "...; 0.1.9", "...; release 0.1.5"
+    pat = re.compile(r"(?:\(|[;,]\s*(?:release\s+)?|\brelease\s+)" + re.escape(v) + r"\)?\s*$")
+    return [c for c in log if pat.search(c[2])]
+
+def clean(subject, v):
+    s = re.sub(r"^(feat|fix|perf|test|tools|docs|chore|refactor)(\([^)]*\))?:\s*", "", subject)
+    s = re.sub(r"\s*\(" + re.escape(v) + r"\)\s*$", "", s)
+    s = re.sub(r"[;,]\s*(release\s+)?" + re.escape(v) + r"\s*$", "", s)
+    s = s.strip()
+    return s[:1].upper() + s[1:] if s else ""
+
+def project_at(h):
+    src = git("show", f"{h}:app/src/seq/project.h")
+    m = re.search(r"#define\s+PROJECT_VERSION\s+(\d+)u?", src or "")
+    return int(m.group(1)) if m else None
+
+def from_git(v):
+    cs = commits_for(v)
+    real = [c for c in cs if not c[2].startswith("docs:")]
+    notes = "\n".join("- " + n for n in (clean(c[2], v) for c in reversed(real)) if n)
+    pick = (real or cs)
+    first = pick[-1] if pick else None      # (log is newest first: the release's own commit is the oldest match)
+    return {"date": first[1] if first else "", "notes": notes, "project": project_at(first[0]) if first else None}
+
+def file_info(name):
+    p = os.path.join(fwsc, name)
+    return {"file": name, "sha256": sha(p), "size": os.path.getsize(p)}
+
+if releases:
+    with open(releases) as f:
+        rels = json.load(f)
+    if not isinstance(rels, list):
+        sys.exit("make_pages.sh: --releases must hold a JSON list")
+    keep = []
+    for r in rels:
+        v, name = str(r.get("version", "")).lstrip("v"), r.get("file") or ""
+        if not re.fullmatch(r"\d+\.\d+\.\d+", v) or not os.path.isfile(os.path.join(fwsc, os.path.basename(name))):
+            print(f"make_pages.sh: skipping release {r.get('version')!r}: no file {name!r} in {fwsc}", file=sys.stderr)
+            continue
+        r["version"], r["file"] = v, os.path.basename(name)
+        info = file_info(r["file"])
+        if r.get("sha256") and r["sha256"] != info["sha256"]:
+            sys.exit(f"make_pages.sh: {r['file']}: sha256 differs from the release list")
+        r.update(info)
+        res = r.get("res")
+        if res and res.get("file") and os.path.isfile(os.path.join(fwsc, os.path.basename(res["file"]))):
+            r["res"] = file_info(os.path.basename(res["file"]))
+        else:
+            r["res"] = None
+        r.setdefault("tag", "v" + v); r.setdefault("name", "r10.groove " + v)
+        r.setdefault("date", ""); r.setdefault("prerelease", False); r.setdefault("notes", "")
+        if r.get("project") is None:
+            r["project"] = from_git(v)["project"]
+        keep.append(r)
+    rels = keep
+else:
+    rels = []
+    for name in os.listdir(fwsc):
+        m = NAME.match(name)
+        if not m:
+            continue
+        v = m.group(1)
+        g = from_git(v)
+        date = g["date"] or datetime.datetime.utcfromtimestamp(os.path.getmtime(os.path.join(fwsc, name))).strftime("%Y-%m-%d")
+        res = f"r10.groove-{v}-res.bin"
+        rels.append({"tag": "v" + v, "version": v, "name": "r10.groove " + v, "date": date, "prerelease": False,
+                     "notes": g["notes"], **file_info(name),
+                     "res": file_info(res) if os.path.isfile(os.path.join(fwsc, res)) else None,
+                     "project": g["project"]})
+
+rels.sort(key=lambda r: vt(r["version"]), reverse=True)
+# a release git could not place sits between two that it could: when both save the same project version, so does it
+for i, r in enumerate(rels):
+    if r["project"] is None:
+        newer = next((x["project"] for x in reversed(rels[:i]) if x["project"] is not None), None)
+        older = next((x["project"] for x in rels[i + 1:] if x["project"] is not None), None)
+        if newer is not None and newer == older:
+            r["project"] = newer
+
+for r in rels:
+    shutil.copy2(os.path.join(fwsc, r["file"]), os.path.join(out, r["file"]))
+    if r["res"]:
+        shutil.copy2(os.path.join(fwsc, r["res"]["file"]), os.path.join(out, r["res"]["file"]))
+with open(os.path.join(out, "releases.json"), "w") as f:
+    json.dump(rels, f, indent=1)
+    f.write("\n")
+print(f"firmware: {len(rels)} releases" + (f", newest {rels[0]['version']}" if rels else ""))
+PY
+
+# PROJECTS: its panel, and the renderer in WebAssembly beside projects.js
+if [[ -d "$SITE/projects" ]]; then
+  mkdir -p "$OUT/projects"
+  cp -R "$SITE/projects/." "$OUT/projects/"
+  find "$OUT/projects" -name '.DS_Store' -delete
+  if [[ "$WASM" == 1 ]]; then
+    "$ROOT/tools/build_wasm.sh" "$OUT/projects"
+  fi
+fi
+
+echo "site: $OUT"

@@ -412,6 +412,11 @@ static int mev_cmp(const void *a, const void *b)
         return x->tick < y->tick ? -1 : 1;
     if (x->on != y->on)
         return x->on ? 1 : -1;        /* (an off before an on at the same tick: a repeated note stays two) */
+    if (x->note != y->note)           /* (then a total order, low notes first: qsort is not stable and libcs differ,
+                                       * so the browser's renderer writes the same bytes as this one) */
+        return x->note < y->note ? -1 : 1;
+    if (x->vel != y->vel)
+        return x->vel < y->vel ? -1 : 1;
     return 0;
 }
 
@@ -571,6 +576,7 @@ static void run_pass(const pass_t *ps, const pat_t *pt, const opts_t *o, const c
     }
 }
 
+#ifndef RENDER_NO_MAIN   /* (tools/render_wasm.c: the browser's renderer, no fork: its own driver over the parts above) */
 /* ------------------------------------------------------------------------------------- the jobs --- */
 static int running;
 static int failed;
@@ -602,6 +608,7 @@ static void spawn(const pass_t *ps, const pat_t *pt, const opts_t *o, const char
     }
     running++;
 }
+#endif
 
 static void stem_name(char *out, size_t n, uint32_t t)
 {
@@ -624,6 +631,122 @@ static void sound_names(uint32_t t, char names[GROOVE_KIT_MAX][40])   /* (every 
     }
 }
 
+/* the project's bytes into the machine set up by machine_init (0, or projfile_read's error), CHAIN off, the stems'
+ * names */
+static int project_load(const uint8_t *blob, size_t blen)
+{
+    uint32_t t;
+    int r = projfile_read(&prj, blob, (uint32_t)blen);
+    if (r)
+        return r;
+    prj.chain.on = 0;                 /* (0.2.21: the export is a pattern a folder; with CHAIN on, PLAY would start
+                                       * every pattern's render at the chain's first entry) */
+    core_reload(&core);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        stem_name(track_name[t], sizeof track_name[t], t);
+    return 0;
+}
+
+/* the patterns of want with a trig into pt (their count) */
+static uint32_t scan_patterns(uint64_t want, uint32_t loops, pat_t *pt)
+{
+    uint32_t i, np = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++)
+        if ((want >> i & 1u) && pattern_scan(i, loops, &pt[np]))
+            np++;
+    return np;
+}
+
+/* README.txt in out */
+static void write_readme(const char *out, const opts_t *o, const char *source, const pat_t *pt, uint32_t np)
+{
+    static const char *const SCALE[SCALE_COUNT] = {"chromatic", "major", "minor", "dorian", "phrygian", "mixolydian",
+                                                   "harmonic minor", "minor pentatonic", "major pentatonic", "blues"};
+    static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    char path[4096];
+    FILE *rd;
+    uint32_t i, t;
+    snprintf(path, sizeof path, "%s/README.txt", out);
+    rd = fopen(path, "w");
+    if (!rd)
+        die("cannot write ", path);
+    fprintf(rd, "r10.groove export%s%s\n\n", *source ? ": " : "", source);
+    fprintf(rd, "Tempo %u BPM, swing %u %%, scale %s%s%s\n", prj.bpm, prj.swing,
+            prj.scale == SCALE_OFF ? "off (chromatic)" : ROOT[prj.root % 12u], prj.scale == SCALE_OFF ? "" : " ",
+            prj.scale == SCALE_OFF ? "" : SCALE[prj.scale % SCALE_COUNT]);
+    fprintf(rd, "Rendered at the FM-1's rate (44,117.6 Hz) and resampled to %u Hz, 24-bit WAV; stems %s the master "
+                "chain%s.\n\n", o->rate, o->master_on ? "through" : "before",
+            o->master_on ? "" : " (they sum to the mix before it)");
+    fprintf(rd, "Tracks:\n");
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        const track_t *k = &prj.trk[t];
+        fprintf(rd, "  T%u %s%s%s\n", t + 1u, k->engine < ENG_COUNT ? ENG[k->engine] : "?",
+                k->route == ROUTE_MIDI || k->engine == ENG_MIDI ? " (MIDI out: notes only, no audio)" : "",
+                (prj.mute >> t & 1u) ? " (muted)" : "");
+        if (project_is_kit(&prj, t)) {
+            char nm[GROOVE_KIT_MAX][40];
+            uint32_t s;
+            sound_names(t, nm);
+            fprintf(rd, "     sounds:");
+            for (s = 0; s < project_lanes(&prj, t); s++)
+                fprintf(rd, "%s %s", s ? "," : "", nm[s]);
+            fprintf(rd, "\n");
+        }
+    }
+    fprintf(rd, "\nPatterns (each file: the loop played %u times, made up to where every track lines up again; one "
+                "loop of pre-roll before it, so the tails are in and it loops seamlessly):\n", o->loops);
+    for (i = 0; i < np; i++) {
+        double bars = pt[i].steps / 16.0;
+        char pn[4];
+        project_pattern_name(pt[i].idx, pn);
+        fprintf(rd, "  P%02u (%s)  %g bars (%u steps), longest track %u steps", pt[i].idx + 1u, pn, bars, pt[i].steps,
+                pt[i].loop);
+        if (pt[i].cycle && pt[i].cycle != pt[i].loop)
+            fprintf(rd, ", tracks line up every %u steps", pt[i].cycle);
+        else if (!pt[i].cycle)
+            fprintf(rd, ", tracks line up only after more than 16 bars");
+        fprintf(rd, "\n");
+    }
+    fprintf(rd, "\npattern.mid: SMF type 1 at %u BPM; kit sounds on channel 10 (kick 36, snare 38, clap 39, closed hat "
+                "42, open hat 46, toms 41 / 45 / 48), the other tracks on channels 1-9 and 11-13 (track N on channel N, tracks "
+                "10-12 one up: channel 10 is the drums').\n",
+            prj.bpm);
+    fclose(rd);
+}
+
+/* the stems' passes of a pattern whose master pass played tracks and lanes (its .played), in pdir, into ps (their
+ * count; the kits' folders made) */
+#define STEM_PASSES (GROOVE_TRACKS * (1u + GROOVE_KIT_MAX))
+static uint32_t stem_passes(const char *pdir, uint32_t tracks, uint64_t lanes, pass_t *ps)
+{
+    uint32_t t, n = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        const track_t *k = &prj.trk[t];
+        if (!(tracks >> t & 1u) || k->route == ROUTE_MIDI || k->engine == ENG_MIDI)
+            continue;     /* (no notes, or no audio: MIDI out) */
+        ps[n].kind = PASS_TRACK, ps[n].track = t, ps[n].lane = 0;
+        snprintf(ps[n].path, sizeof ps[n].path, "%s/%s.wav", pdir, track_name[t]);
+        n++;
+        if (project_is_kit(&prj, t)) {
+            char nm[GROOVE_KIT_MAX][40], kd[4096];
+            uint32_t s;
+            sound_names(t, nm);
+            snprintf(kd, sizeof kd, "%s/%s", pdir, track_name[t]);
+            mkdirs(kd);
+            for (s = 0; s < project_lanes(&prj, t); s++) {   /* (each of a SIZE 22 kit's 22: a WAV each) */
+                uint32_t l = project_track_lane(&prj, t, s);
+                if (!(lanes >> l & 1u))
+                    continue;
+                ps[n].kind = PASS_SOUND, ps[n].track = t, ps[n].lane = l;
+                snprintf(ps[n].path, sizeof ps[n].path, "%s/%s.wav", kd, nm[s]);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+#ifndef RENDER_NO_MAIN
 static void usage(void)
 {
     fputs("usage: r10.groove_render PROJECT.r10g OUTDIR [--loops N] [--master on|off] [--rate 44100|48000]\n"
@@ -635,13 +758,11 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-    static const char *const SCALE[SCALE_COUNT] = {"chromatic", "major", "minor", "dorian", "phrygian", "mixolydian",
-                                                   "harmonic minor", "minor pentatonic", "major pentatonic", "blues"};
-    static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    static pass_t stems[STEM_PASSES];
     opts_t o = {4, 44100, 0, 0, 0, 0, 1, 0};
     const char *in = 0, *out = 0, *source = "";
     uint64_t want = ~(uint64_t)0;
-    uint32_t i, t, np = 0;
+    uint32_t i, t, np;
     pat_t pt[GROOVE_PATTERNS];
     uint8_t *blob;
     size_t blen;
@@ -720,65 +841,12 @@ int main(int argc, char **argv)
     }
     machine_init();
     blob = read_file(in, &blen);
-    r = projfile_read(&prj, blob, (uint32_t)blen);
+    r = project_load(blob, blen);
     if (r)
         die(r == -2 ? "another firmware version's project (not this build's): " : "not a project: ", in);
-    prj.chain.on = 0;                 /* (0.2.21: the export is a pattern a folder; with CHAIN on, PLAY would start
-                                       * every pattern's render at the chain's first entry) */
-    core_reload(&core);
-    for (t = 0; t < GROOVE_TRACKS; t++)
-        stem_name(track_name[t], sizeof track_name[t], t);
-    for (i = 0; i < GROOVE_PATTERNS; i++)
-        if ((want >> i & 1u) && pattern_scan(i, o.loops, &pt[np]))
-            np++;
+    np = scan_patterns(want, o.loops, pt);
     mkdirs(out);
-    /* README.txt */
-    snprintf(path, sizeof path, "%s/README.txt", out);
-    rd = fopen(path, "w");
-    if (!rd)
-        die("cannot write ", path);
-    fprintf(rd, "r10.groove export%s%s\n\n", *source ? ": " : "", source);
-    fprintf(rd, "Tempo %u BPM, swing %u %%, scale %s%s%s\n", prj.bpm, prj.swing,
-            prj.scale == SCALE_OFF ? "off (chromatic)" : ROOT[prj.root % 12u], prj.scale == SCALE_OFF ? "" : " ",
-            prj.scale == SCALE_OFF ? "" : SCALE[prj.scale % SCALE_COUNT]);
-    fprintf(rd, "Rendered at the FM-1's rate (44,117.6 Hz) and resampled to %u Hz, 24-bit WAV; stems %s the master "
-                "chain%s.\n\n", o.rate, o.master_on ? "through" : "before",
-            o.master_on ? "" : " (they sum to the mix before it)");
-    fprintf(rd, "Tracks:\n");
-    for (t = 0; t < GROOVE_TRACKS; t++) {
-        const track_t *k = &prj.trk[t];
-        fprintf(rd, "  T%u %s%s%s\n", t + 1u, k->engine < ENG_COUNT ? ENG[k->engine] : "?",
-                k->route == ROUTE_MIDI || k->engine == ENG_MIDI ? " (MIDI out: notes only, no audio)" : "",
-                (prj.mute >> t & 1u) ? " (muted)" : "");
-        if (project_is_kit(&prj, t)) {
-            char nm[GROOVE_KIT_MAX][40];
-            uint32_t s;
-            sound_names(t, nm);
-            fprintf(rd, "     sounds:");
-            for (s = 0; s < project_lanes(&prj, t); s++)
-                fprintf(rd, "%s %s", s ? "," : "", nm[s]);
-            fprintf(rd, "\n");
-        }
-    }
-    fprintf(rd, "\nPatterns (each file: the loop played %u times, made up to where every track lines up again; one "
-                "loop of pre-roll before it, so the tails are in and it loops seamlessly):\n", o.loops);
-    for (i = 0; i < np; i++) {
-        double bars = pt[i].steps / 16.0;
-        char pn[4];
-        project_pattern_name(pt[i].idx, pn);
-        fprintf(rd, "  P%02u (%s)  %g bars (%u steps), longest track %u steps", pt[i].idx + 1u, pn, bars, pt[i].steps,
-                pt[i].loop);
-        if (pt[i].cycle && pt[i].cycle != pt[i].loop)
-            fprintf(rd, ", tracks line up every %u steps", pt[i].cycle);
-        else if (!pt[i].cycle)
-            fprintf(rd, ", tracks line up only after more than 16 bars");
-        fprintf(rd, "\n");
-    }
-    fprintf(rd, "\npattern.mid: SMF type 1 at %u BPM; kit sounds on channel 10 (kick 36, snare 38, clap 39, closed hat "
-                "42, open hat 46, toms 41 / 45 / 48), the other tracks on channels 1-9 and 11-13 (track N on channel N, tracks "
-                "10-12 one up: channel 10 is the drums').\n",
-            prj.bpm);
-    fclose(rd);
+    write_readme(out, &o, source, pt, np);
     if (!np) {
         printf("no pattern with a trig: nothing to render\n");
         return 0;
@@ -816,28 +884,10 @@ int main(int argc, char **argv)
         printf("\n");
         if (!o.stems)
             continue;
-        for (t = 0; t < GROOVE_TRACKS; t++) {
-            const track_t *k = &prj.trk[t];
-            if (!(tracks >> t & 1u) || k->route == ROUTE_MIDI || k->engine == ENG_MIDI)
-                continue;     /* (no notes, or no audio: MIDI out) */
-            ps.kind = PASS_TRACK, ps.track = t;
-            snprintf(ps.path, sizeof ps.path, "%s/%s.wav", pdir, track_name[t]);
-            spawn(&ps, &pt[i], &o, pdir);
-            if (project_is_kit(&prj, t)) {
-                char nm[GROOVE_KIT_MAX][40], kd[4096];
-                uint32_t s;
-                sound_names(t, nm);
-                snprintf(kd, sizeof kd, "%s/%s", pdir, track_name[t]);
-                mkdirs(kd);
-                for (s = 0; s < project_lanes(&prj, t); s++) {   /* (each of a SIZE 22 kit's 22: a WAV each) */
-                    uint32_t l = project_track_lane(&prj, t, s);
-                    if (!(lanes >> l & 1u))
-                        continue;
-                    ps.kind = PASS_SOUND, ps.track = t, ps.lane = l;
-                    snprintf(ps.path, sizeof ps.path, "%s/%s.wav", kd, nm[s]);
-                    spawn(&ps, &pt[i], &o, pdir);
-                }
-            }
+        {
+            uint32_t k, ns = stem_passes(pdir, tracks, lanes, stems);
+            for (k = 0; k < ns; k++)
+                spawn(&stems[k], &pt[i], &o, pdir);
         }
     }
     while (running)
@@ -847,3 +897,4 @@ int main(int argc, char **argv)
     printf("export: %u pattern%s in %s\n", np, np == 1 ? "" : "s", out);
     return 0;
 }
+#endif

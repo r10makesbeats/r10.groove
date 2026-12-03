@@ -1,0 +1,3 @@
+Press Start 2P (The Press Start 2P Project Authors, CodeMan38) and VT323 (The VT323 Project Authors, Peter Hull),
+both SIL Open Font License 1.1 (OFL-PressStart2P.txt, OFL-VT323.txt). The fonts as published, unmodified (no subset:
+Press Start 2P carries a Reserved Font Name), served with the page so it asks no outside host for a font.

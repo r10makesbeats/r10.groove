@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 r10makesbeats
+# The PROJECTS panel's renderer (tools/build_wasm.sh, run in Node by render_node.mjs) against the desktop one
+# (app/build/host/r10.groove_render, ./build.sh --host): every WAV, pattern.mid and README.txt must be the same bytes.
+# The starter beat always, plus any backups given; then the DUMP reading's tests (test_dump.mjs). Needs emcc + node.
+#   tests/web/projects/test_wasm_render.sh [BACKUP.r10g ...]      -> build/wasm_test/
+set -eu
+cd "$(dirname "$0")/../../.."
+OUT=build/wasm_test
+rm -rf "$OUT"
+mkdir -p "$OUT"
+[ -x app/build/host/r10.groove_render ] || ./build.sh --host >/dev/null
+tools/build_wasm.sh "$OUT/wasm"
+R=app/build/host/r10.groove_render
+"$R" --starter "$OUT/starter.r10g"
+fail=0
+k=0
+check() {    # FILE ARGS...: render both ways, compare
+    f=$1; shift
+    k=$((k + 1))
+    "$R" "$f" "$OUT/host$k" --source X "$@" >/dev/null
+    NODE_NO_WARNINGS=1 node tests/web/projects/render_node.mjs "$OUT/wasm" "$f" "$OUT/wasm$k" --source X "$@" | tail -1
+    if diff -r "$OUT/host$k" "$OUT/wasm$k" >/dev/null; then
+        echo "  same bytes: $(basename "$f") $* ($(find "$OUT/host$k" -type f | wc -l | tr -d ' ') files)"
+    else
+        echo "FAIL: $(basename "$f") $*: the browser's render differs"; diff -rq "$OUT/host$k" "$OUT/wasm$k" | head; fail=1
+    fi
+}
+check "$OUT/starter.r10g"
+check "$OUT/starter.r10g" --master on --rate 48000 --loops 1
+for f in "$@"; do check "$f"; done
+NODE_NO_WARNINGS=1 node tests/web/projects/test_dump.mjs || fail=1
+exit $fail
