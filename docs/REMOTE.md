@@ -96,26 +96,33 @@ terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device
 ### The battery's reading (0.3.8: in the log, no frame of its own)
 
 The header's battery % (docs/DESIGN.md § UI, The battery) stands on one constant, `BATT_RAW_FULL` in
-`app/src/core/batt.h`: the converter's counts for a full cell at rest. The log has what it takes to measure it, in
-two lines after the app's others:
+`app/src/core/batt.h`: the converter's counts for a full cell. The log has what it takes to measure it, in two lines
+after the app's others. This is the measurement the constant's 630 comes from (one FM-1, 2026-12-03, a full cell, the
+cable in for minutes, on the first 0.3.8 build, whose constant was 655: with 630 the same reading prints `mv 4177`
+and `pct 100`):
 
 ```
 ~/fm1-venv/bin/python fm1-base/tools/fm1_remote.py log | grep "groove batt"
-log: groove batt raw 652 avg10 6518 mv 4160
-log: groove batt pct 100 shown -2 usb 1 supply 1
+log: groove batt raw 629 avg10 6295 mv 4017
+log: groove batt pct 87 shown -2 usb 1 supply 0
 ```
 
 `raw` is the converter's reading now (10 bits; 0: not read yet), `avg10` the app's average of it x 10 (16 s; it
 starts over when USB power comes or goes, and is 0 for the first 44 s after it went: the cell is left to settle),
 `mv` that average as the cell's volts by the constant; `pct` the curve's % before the steps of 5 and the latch,
 `shown` what the header shows (-1 the cell alone, -2 USB), `usb` whether a USB host has configured the port,
-`supply` fm1-base's `plat_battery_charging` (0 no 5 V, 1 or 2 5 V in, -1 not read).
+`supply` fm1-base's `plat_battery_charging` (by its registers: 0 no 5 V, 1 or 2 5 V in, -1 not read).
 
-The log is read over USB, so always with USB power in (`shown -2`): the reading is then the cell held by the
-charger. To set the scale, charge the FM-1 fully, leave the cable in 20 s or more after a start or a re-plug, ask
-for the log and put `avg10` / 10 (rounded) in `BATT_RAW_FULL`: with the charger done the cell stands at its full
-voltage, about what it rests at. Then the check, which needs no computer: pulled off the cable for a minute, a full
-FM-1 shows 100, and `usb 1 supply 1` (or 2) with the cable in says the supply's registers read as fm1-base expects.
+**`supply` is not a sign of USB power on an FM-1.** The measurement above has `usb 1 supply 0`: the cable in, the
+port configured, the FM-1 running from it, and the chip's register says no 5 V. The header's USB mark therefore
+comes from the port alone (`usb 1`: plugged into a computer that is awake); a wall charger or a power bank shows a
+number, which is not the charge while it charges (docs/DESIGN.md § UI, The battery).
+
+The log is read over USB, so always with the mark up (`shown -2`): the reading is then the cell on its charger. The
+constant is measured on one unit, and units spread a few % (10 counts are about 10 to 16 points of %). To measure
+another FM-1: charge it fully, leave the cable in 20 s or more after a start or a re-plug, ask for the log and put
+`avg10` / 10 (rounded) in `BATT_RAW_FULL`: with the charger done the cell stands at its full voltage, taken as
+4.18 V. Then the check, which needs no computer: pulled off the cable for a minute, a full FM-1 shows 100.
 
 ### How app SysEx gets in and out (what fm1-base has, checked against it)
 

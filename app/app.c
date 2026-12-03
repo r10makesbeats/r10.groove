@@ -364,8 +364,11 @@ typedef char grv_batt_scan_is_u16[sizeof fm1_an.batt == 2u ? 1 : -1];
 #endif
 static int32_t grv_batt_read(int *usb)   /* the converter's counts (0: not read yet); *usb: USB power is in */
 {
-    /* a USB host has configured the port, or the chip sees 5 V on its supply pin (1 or 2: the registers are the
-     * chip maker's kit's, not yet measured on an FM-1, so the port's state stands beside them) */
+    /* USB power: a USB host has configured the port. That is the one sign an FM-1 gives. plat_battery_charging (the
+     * chip's "5 V on the supply pin", the chip maker's kit's registers) reads 0 on an FM-1 with the cable in and the
+     * port configured (measured 2026-12-03: the log's "usb 1 supply 0"): kept in the OR, where it is 0 and changes
+     * nothing, for a board on which it answers. So a wall charger or a power bank is not seen: no mark, a number
+     * that is not the charge while it charges (docs/DESIGN.md § UI, The battery) */
     *usb = plat_battery() == 4 || plat_battery_charging() > 0;
 #ifdef PLAT_HOST
     *usb |= grv_usb_host;
@@ -443,7 +446,7 @@ void app_log(void (*line)(const char *t))
     {   /* the battery (0.3.8, core/batt.h): the converter's counts now, the average x 10 (BATT_RAW_FULL is this,
          * / 10, on a full FM-1 with its cable in: docs/REMOTE.md § The battery's reading) and the mV it makes; then
          * the % before the 5s and the latch, what the header shows (-1 not read, -2 USB), the port's state and the
-         * supply's (plat_battery_charging) */
+         * supply's (plat_battery_charging: 0 on an FM-1 even with the cable in, grv_batt_read) */
         int usb, raw = grv_batt_read(&usb);
         k = 0;
         log_put(t, &k, "groove batt raw ", raw);

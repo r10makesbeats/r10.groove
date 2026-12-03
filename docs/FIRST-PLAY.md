@@ -527,9 +527,12 @@ quarter second at a time (longer if it keeps happening) while the meter flashes:
 a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
 the last start failed, so an empty project plays and your saved one is untouched (docs/FLASHING.md).
 
-**The battery (0.3.8)** is at the right end: a cell and its charge beside it in %, in steps of 5. While a USB cable
-powers the FM-1 it shows **USB** in place of the number (it does not say whether the battery is charging); pull the
-cable and the number comes back after about a minute, once the reading has settled. For the first two seconds after
+**The battery (0.3.8)** is at the right end: a cell and its charge beside it in %, in steps of 5. While the FM-1 is
+plugged into a computer it shows **USB** in place of the number (it does not say whether the battery is charging);
+pull the cable and the number comes back after about a minute, once the reading has settled. On a wall charger or a
+power bank it keeps showing a number, because the FM-1 cannot tell that one is there: while it charges, that number
+is not the charge (it stays where it was, or reads high if you switched on while charging). For a fresh number,
+unplug, then switch the FM-1 off and on. For the first two seconds after
 power-on the cell is hollow with no number. On the battery the number only goes down: playing loud pulls the
 battery's voltage down for a moment, and the number does not jump back up after. At 15 % and under the cell and the
 number turn orange; at 10 % the message LOW BATTERY appears once, and the music plays on. The number is an estimate

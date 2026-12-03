@@ -5,27 +5,29 @@
  * times a second in the main loop and hands the reading and the time here; the screen draws batt_t.shown.
  *
  *   reading (10-bit counts) -> an average of it x 256 (the mean of what came so far, then a time constant of 16 s:
- *   a single reading is 6 mV a count and jumps by a count or two) -> mV by BATT_RAW_FULL -> % by one cell's curve
+ *   a single reading is 7 mV a count and jumps by a count or two) -> mV by BATT_RAW_FULL -> % by one cell's curve
  *   under a light load -> 5 % steps -> shown, which only falls on the cell (a loud speaker sags the cell by tens
  *   of mV: the number must not come back up when it stops) until the FM-1 starts again or USB power was in.
  *
- * On USB power the reading is the charger's, not the cell's: the header shows the USB mark (never "charging":
- * nothing has proven the charger's state on an FM-1), and the % comes back BATT_HOLD_MS after the plug is pulled,
+ * On USB power (as app.c can tell it: on an FM-1, plugged into a computer; a wall charger is not seen) the reading
+ * is the charger's, not the cell's: the header shows the USB mark (never "charging": nothing has proven the
+ * charger's state on an FM-1), and the % comes back BATT_HOLD_MS after the plug is pulled,
  * from the readings of that minute's last 16 s (a cell just off the charger reads high while it settles). The
  * average goes on meanwhile, apart from the cell's own, so that the log can say what a full cell reads.
  * This module reads nothing and writes nothing of the chip's: no charger or power register is touched anywhere. */
 #pragma once
 #include <stdint.h>
 
-/* THE SCALE. The converter's counts for a full cell at rest (4.18 V): the one number that turns counts into volts
- * (mV = counts x BATT_FULL_MV / BATT_RAW_FULL).
- * 655 IS AN ESTIMATE (a 3.2 V reference and a divider of about 1/2 give 640 .. 670; neither is documented):
- * replace it with what a fully charged FM-1 reports. The log is read over USB, so with USB power in: the charger
+/* THE SCALE. The converter's counts for a full cell (4.18 V): the one number that turns counts into volts
+ * (mV = counts x BATT_FULL_MV / BATT_RAW_FULL; 6.6 mV a count).
+ * 630: measured on one FM-1 (2026-12-03: a full cell, the cable in for minutes, the log's "groove batt raw 629
+ * avg10 6295"). One unit only: units spread a few % (the converter's reference, the divider's resistors), and 10
+ * counts are 10 to 16 points of %. To measure another: the log is read over USB, so with the cable in; the charger
  * done, the cell stands at its full voltage with no load on it, and the average kept meanwhile is that count: the
  * "avg10" of the log's line "groove batt raw R avg10 A mv M", divided by 10, once the cable has been in 20 s or
  * more (docs/REMOTE.md § The battery's reading). */
-#define BATT_RAW_FULL 655u
-#define BATT_FULL_MV 4180u            /* what a full cell rests at */
+#define BATT_RAW_FULL 630u
+#define BATT_FULL_MV 4180u            /* what a full cell is taken to stand at, its charger done */
 
 #define BATT_STEP_MS 250u             /* the app samples this often (4 a second) */
 #define BATT_AVG_N 64u                /* the average's length in samples: 16 s */

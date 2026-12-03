@@ -40,7 +40,7 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 | Screen | 240 x 240 RGB565 over SPI | a full push ~77 ms; draw changed strips only; canvas 240 x 144 px max per blit |
 | Audio format | stereo interleaved int32 holding 24-bit samples | full scale +-8,388,607 |
 | Controls | 7 detented endless encoders (no push), MASTER pot, 14 buttons, 27 keys | velocity and pressure from `lib/touch.h` |
-| Battery | one Li-ion cell, its divider on the converter's channel 3 (10 bits, 6 to 7 mV a count: an estimate) | read only, in the main loop 4 times a second (0.3.8: § UI, The battery); no charger or power register is written |
+| Battery | one Li-ion cell, its divider on the converter's channel 3 (10 bits, 6.6 mV a count: measured on one unit) | read only, in the main loop 4 times a second (0.3.8: § UI, The battery); no charger or power register is written |
 
 ### RAM and flash
 
@@ -2860,12 +2860,20 @@ panel.
 - The battery (0.3.8; `core/batt.c`, `app.c` `grv_batt_read`, `screen.c` `grv_batt`). At the header's right end on
   every page: a cell standing up (8 x 16 px on the 2 px grid: a cap, a 2 px wall, five blocks lit from the bottom)
   and its charge beside it as a number, 0 .. 100 in steps of 5, both in the label colour like the CPU %.
-  - **On USB power** the cell is hollow and **USB** stands for the number. It is never called charging: whether
-    the chip's charger runs has not been proven on an FM-1. USB power is "a USB host has configured the port"
-    (`plat_battery() == 4`) or "the chip sees 5 V on its supply pin" (`plat_battery_charging() > 0`: the chip
-    maker's kit's registers, not yet measured on an FM-1, which is why the port's state stands beside them). The %
-    comes back a minute (`BATT_HOLD_MS`) after USB power left, from the readings of that minute's last 16 s: a
-    cell just off the charger reads high while it settles. Until then the cell is hollow with no number.
+  - **Plugged into a computer** the cell is hollow and **USB** stands for the number. It is never called charging:
+    whether the chip's charger runs has not been proven on an FM-1. The % comes back a minute (`BATT_HOLD_MS`)
+    after the plug is pulled, from the readings of that minute's last 16 s: a cell just off the charger reads high
+    while it settles. Until then the cell is hollow with no number.
+  - **The mark's one sign is the port** (`plat_battery() == 4`: a USB host has configured it and it is not
+    suspended). The chip's own "5 V on the supply pin" (`plat_battery_charging() > 0`, the chip maker's kit's
+    registers) is **not a usable sign on an FM-1**: measured on 2026-12-03, it reads 0, no 5 V, with the cable in,
+    the port configured and the FM-1 running from it (the log: `usb 1 supply 0`). The code still ORs it in: it is
+    0 there and changes nothing, and a board where it did answer would gain by it. So **a wall charger or a power
+    bank is not seen** (nor a computer asleep with its port suspended): no USB mark and no minute's wait. Plugged
+    in while the FM-1 runs, the number stays where it was while the cell charges (it only falls); started on the
+    charger, the first number is a cell being charged and reads high, and falls to the truth once the plug is
+    pulled. Neither is the charge: the guide says so, and tells the player to unplug and switch off and on for a
+    fresh number.
   - **Not read yet** (the first 2 s after a start; a converter that never answers; the browser's emulator, which
     has no battery): the cell hollow and nothing beside it. Never a number that was not measured.
   - **Low:** at 15 % and under the cell and the number are in the warning colour; when the number first reaches
@@ -2891,14 +2899,16 @@ panel.
     come back up when it stops. The latch starts over at a start and after USB power. So after a long loud
     passage the number may read 5 or 10 low until then: steady and a little early was chosen over a number that
     bounces.
-  - **The scale is one constant and an estimate.** `BATT_RAW_FULL` (`core/batt.h`): the counts of a full cell at
-    rest, 4.18 V. Counts to volts is not documented; a 3.2 V reference and a divider of about 1/2 give 640 .. 670,
-    and 655 stands until it is measured. The log is read over USB, so the measure is taken with USB power in: on a
-    fully charged FM-1 the charger is done and the cell stands at its full voltage with no load, and the average
-    the module keeps on USB power (apart from the cell's, for this only) is that count: `avg10` / 10 of the log's
-    line `groove batt raw R avg10 A mv M` (`fm1_remote.py log`, docs/REMOTE.md § The battery's reading). 10 counts
-    too many or too few are 60 mV: about 9 points of % between 3.9 and 4.1 V, 14 where the curve is steepest.
-    The curve itself is a generic cell's, not this one's measured discharge.
+  - **The scale is one constant, measured on one unit.** `BATT_RAW_FULL` (`core/batt.h`) is 630: the counts of a
+    full cell, taken as 4.18 V (6.6 mV a count). Counts to volts is not documented (a 3.2 V reference and a
+    divider of about 1/2 had suggested 640 .. 670, and 0.3.8 was first built with 655), so it was measured: one
+    FM-1, 2026-12-03, a cell its owner had charged full, the cable in for minutes, the log's `groove batt raw 629
+    avg10 6295` (docs/REMOTE.md § The battery's reading). The log is read over USB, so the measure is of the cell
+    on its charger with the charger done, not of a cell at rest off the cable, and the 4.18 V is what such a cell
+    is taken to stand at, not a meter's reading. Unit spread is a few % (the converter's reference, the divider's
+    resistors): 10 counts are 66 mV, about 10 points of % between 3.9 and 4.1 V and 16 where the curve is
+    steepest, so another FM-1 may read that far off until its own count is put in. The curve itself is a generic
+    cell's, not this one's measured discharge.
   - The header is pushed only when what it shows changes (its strip whole, 240 x 24: a byte compare like every
     region): the number moves at most 20 times in a discharge. The simulator's cell is full (100 in the goldens,
     the widest number); a scenario sets it with `battery MV` and `supply 0|1`.
