@@ -21,7 +21,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  public:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nothing private in the repository (tools/check_public.sh)
+        run: tools/check_public.sh
+
   prepare:
+    needs: public
     runs-on: ubuntu-24.04
     permissions:
       contents: write

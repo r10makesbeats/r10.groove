@@ -94,6 +94,9 @@ jobs:
           emcc --version
           tools/make_pages.sh build/pages --fwsc-dir build/pages-fwsc --releases build/releases.json
 
+      - name: Nothing private in the site (tools/check_public.sh --site)
+        run: tools/check_public.sh --site build/pages
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

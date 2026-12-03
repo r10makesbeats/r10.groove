@@ -26,6 +26,9 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Nothing private in the repository (tools/check_public.sh)
+        run: tools/check_public.sh
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'      # as the shared builder's

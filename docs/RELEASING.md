@@ -103,6 +103,10 @@ attestations (signed by `zvenson/fm1-build/.github/workflows/build.yml@v1`); che
 
 ## Notes for coding sessions
 
+- The guard: `tools/check_public.sh` refuses private files and text (coding-session notes, `.claude/`, `.planning/`,
+  project backups, keys, home-folder paths, mail addresses, tokens) in git and, with `--site DIR`, in the built site;
+  it runs first in Tests and in the release, and on the site before every deploy. Once per clone,
+  `tools/install_hooks.sh` makes it a pre-commit hook. Never weaken it to let something through: fix the file.
 - Never push tags, publish releases or change the repository's settings unless the owner asks in that session.
 - The release workflow's layout lines (`pkg=r10.groove`, `fm1-base/`, `./build.sh`, `tools/test.sh`) are this
   repository's; the builder call and the attestation steps are fm1-base's template's and stay as they are (the Hub

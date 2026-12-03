@@ -17,6 +17,8 @@
 #                     names the version (none matched: the file's date, no notes).
 # Each entry also gets `project`, the PROJECT_VERSION its firmware saves (app/src/seq/project.h at the matched commit;
 # null when git can't tell): the UPDATE panel warns when a rollback goes to firmware that can't open newer projects.
+# Only an allowlist of file types is copied (allowed below; .txt only as licence texts), and the finished site goes
+# through tools/check_public.sh --site: no markdown, notes, dotfiles, backups or source maps ever reach it.
 # Needs bash, python3 (standard library only), git (optional: notes, dates, project versions).
 set -euo pipefail
 
@@ -38,15 +40,37 @@ done
 case "$OUT" in /|"$ROOT"|"$ROOT/"|"$HOME"|"$HOME/") echo "make_pages.sh: refusing OUT_DIR $OUT" >&2; exit 1 ;; esac
 
 SITE="$ROOT/web/site"
+
+# the file types a site may hold (tools/check_public.sh --site checks the same list)
+allowed() {
+  local b ext
+  b=$(basename "$1" | tr 'A-Z' 'a-z'); ext="${b##*.}"
+  case "$b" in .*|*.md|claude*) return 1 ;; esac
+  case "$ext" in
+    html|css|js|mjs|json|svg|png|jpg|webp|ttf|woff2|wasm|fwsc|bin) return 0 ;;
+    txt) case "$b" in licen[cs]e*|copying*|notice*|ofl*|from*) return 0 ;; esac ;;
+  esac
+  return 1
+}
+# copy SRC_DIR's allowed files into DST_DIR (keeping folders), the rest named and left out
+copy_tree() {
+  local src="$1" dst="$2"; shift 2
+  ( cd "$src" && find . -type f "$@" -print0 ) |
+    while IFS= read -r -d '' f; do
+      f="${f#./}"
+      if allowed "$f"; then mkdir -p "$dst/$(dirname "$f")"; cp "$src/$f" "$dst/$f"
+      else case "$(basename "$f")" in .DS_Store) ;; *) echo "make_pages.sh: left out $f (not a site file type)" ;; esac
+      fi
+    done
+}
 rm -rf "$OUT"
 mkdir -p "$OUT/lib" "$OUT/img" "$OUT/firmware"
 OUT="$(cd "$OUT" && pwd)"
 FWSC="$(cd "$FWSC" && pwd)"
 
 # the deck
-( cd "$SITE" && find . -type f ! -path './projects/*' ! -path './tests/*' ! -name '.DS_Store' ! -name 'package.json' -print0 ) |
-  while IFS= read -r -d '' f; do mkdir -p "$OUT/$(dirname "$f")"; cp "$SITE/$f" "$OUT/$f"; done
-touch "$OUT/.nojekyll"
+# (no .nojekyll: Pages deploys this folder from an Actions artifact, no Jekyll runs)
+copy_tree "$SITE" "$OUT" ! -path './projects/*' ! -path './tests/*' ! -name 'package.json'
 
 # fm1-base's browser modules, as they are (their MPL-2.0 headers kept)
 for f in fm1ports.js fm1pkg.js fm1ota.js; do cp "$ROOT/fm1-base/web/$f" "$OUT/lib/$f"; done
@@ -170,11 +194,12 @@ PY
 # PROJECTS: its panel, and the renderer in WebAssembly beside projects.js
 if [[ -d "$SITE/projects" ]]; then
   mkdir -p "$OUT/projects"
-  cp -R "$SITE/projects/." "$OUT/projects/"
-  find "$OUT/projects" -name '.DS_Store' -delete
+  copy_tree "$SITE/projects" "$OUT/projects"
   if [[ "$WASM" == 1 ]]; then
     "$ROOT/tools/build_wasm.sh" "$OUT/projects"
   fi
 fi
 
+# the guard: nothing private, nothing outside the allowlist
+"$ROOT/tools/check_public.sh" --site "$OUT"
 echo "site: $OUT"
