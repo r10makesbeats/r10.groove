@@ -9,7 +9,7 @@ int main(int argc, char **argv)
 {
     static const struct { const char *name; void (*fn)(void); } SUITES[] = {
         {"transport", test_transport}, {"settings", test_settings}, {"theme", test_theme}, {"params", test_params},
-        {"pattern", test_pattern}, {"project", test_project}, {"seq", test_seq}, {"core", test_core}, {"nav", test_nav},
+        {"pattern", test_pattern}, {"pack", test_pack}, {"project", test_project}, {"seq", test_seq}, {"core", test_core}, {"nav", test_nav},
         /* kit after suites that render kit hits (core, voice): kit_seed_reset keeps it independent of the order */
         {"voice", test_voice}, {"kit", test_kit}, {"kit analog", test_kit_analog}, {"kit fm", test_kit_fm},
         {"kit modal", test_kit_modal}, {"bass", test_bass},

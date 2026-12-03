@@ -361,7 +361,7 @@ name says which):
 - `dense-beat.r10g`: a busy boom-bap / trap beat in C minor (90 BPM, swing 58): hat ratchets, ghost snares,
   conditions, a sub-bass line with PITCH locks, min9 keys with arp steps, a pad, a filtered lead, bells, eight step-FX
   punch-ins, 4 patterns of 32 and 64 steps with 180-300 locks each. A listening test too.
-- `64-patterns.r10g`: all 64 patterns filled (lengths 8-64, sparse to busy, locks), the bank 2 bytes short of full:
+- `64-patterns.r10g`: all 64 patterns filled (lengths 8-64, sparse to busy, locks), the bank a few bytes short of full:
   switch patterns while playing; any edit that grows a pattern says MEMORY FULL.
 - `seq-torture.r10g`: polymeter (5 to 64 steps), ratchets of 8 with ramps, x8 step arps, micro-timing at both ends,
   every condition, 4-note chords, live arps set, a 1/32 kit at 170 BPM, MIDI notes on channel 12.

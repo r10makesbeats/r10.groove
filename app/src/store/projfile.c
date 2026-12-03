@@ -64,7 +64,7 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION)
+    if (v == PROJECT_VERSION || v == 11u)   /* (11: this layout; its bank's older patterns: project_bank_repack) */
         return sz == (sizeof(project_t) & 0xFFFFu) ? 0 : -2;
     if (v == 10u) {
         *gap = V10_GAP;

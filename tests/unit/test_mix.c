@@ -362,7 +362,7 @@ static void t_step_lane(void)
          * (DECAY 50), PITCH and MIX at their defaults; a page 2 id there is refused */
         p->sfx[63].id = 0;
         p->sfx[10].len = 6, p->sfx[10].id = FXP_STUTTER + 1u;
-        n = pattern_pack(p, pk, sizeof pk);
+        n = (int)fx_pattern_v5(p, pk, sizeof pk);
         CHECK(n > 0);
         n = (int)fx_pattern_v4(pk, (uint32_t)n, pk4);   /* (the old versions' 8-track bytes) */
         CHECK(n > 0);
@@ -395,8 +395,8 @@ static void t_step_lane(void)
                 for (k = 0; k < 4u; k++)
                     p->sfx[j * 3u].v[k] = V3[j][k];
             }
-            n = pattern_pack(p, pk, sizeof pk);
-            CHECK(n > 0 && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 5u);
+            n = (int)fx_pattern_v5(p, pk, sizeof pk);   /* (version 5's bytes as they were: values unchecked) */
+            CHECK(n > 0 && pk[2] == 5u && PATTERN_VERSION == 6u);
             n = (int)fx_pattern_v4(pk, (uint32_t)n, pk4);
             CHECK(n > 0 && pk4[2] == 4u);
             memcpy(pk, pk4, (size_t)n);

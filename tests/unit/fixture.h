@@ -28,8 +28,11 @@ uint32_t fx_now(void);
 float fx_spp(void);
 void fx_trig(uint32_t lane, uint32_t step, uint32_t vel);
 
-/* older formats from this version's, for the migrations' tests: a packed pattern (PATTERN_VERSION 5) as version 4's
+/* older formats from this version's, for the migrations' tests: a packed pattern (PATTERN_VERSION 5 or 6) as version 4's
  * bytes (8 tracks: lanes 8-11 must be empty; the bytes written, 0 not possible), and a project as version 9's blob (its
  * first 8 tracks and 16 patterns; the bytes written; out: sizeof (project_v9_t)) */
 uint32_t fx_pattern_v4(const uint8_t *in, uint32_t n, uint8_t *out);
+/* a pattern as PATTERN_VERSION 5's bytes (the packer of 0.2.x / 0.3.0; the bytes written, 0 over max). fx_pattern_v4
+ * also takes this version's bytes (made version 5's first) */
+uint32_t fx_pattern_v5(const pattern_t *p, uint8_t *out, uint32_t max);
 uint32_t fx_project_v9(const project_t *p, uint8_t *out);

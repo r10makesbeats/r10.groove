@@ -1352,7 +1352,7 @@ export function mountGuide(el, { section } = {}) {
     engines: [...ENGINES.map(e => [e.id, e.nm]), ["tune", "Tune + lo-fi"]],
     kit: [["layout", "The kit"], ["kits", "Kits"], ...DFAMS.flatMap(f => [[null, f], ...DMODELS.filter(m => m.fam === f).map(m => [slug(m.n), m.n])])],
     fx: [["chain", "The chain"], ["inserts", "Inserts"], ["sends", "Sends + master"], ["punch", "Punch-ins"]],
-    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["kits", "Kits"], ["own", "The FM-1's own"], ["backup", "Backup + stems"]],
+    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["backup", "Backup + stems"]],
     combos: COMBOS.map(([g]) => [slug(g), g]),
   };
   const toc = SECTIONS.map(([g, l]) => `<li class="g-tocg"><span class="lab">${esc(g)}</span><ul>${l.map(([id, n]) => `<li class="g-tocs" data-sec="${id}">
@@ -1551,6 +1551,14 @@ export function mountGuide(el, { section } = {}) {
             ${notes(["NEW starts an empty project in the chosen slot. The slot keeps its saved copy until you save.", "CLEAR empties the saved slot at once. It asks first: press SAVE again to confirm."])}
           </div>
         </div>
+      </div>`)}
+      ${item("projects", "fits", `<div class="plate g-stack">
+        <h2>How much fits</h2>
+        <p>A project's 64 patterns share 24 KB. A pattern takes room only for what you put in it: an empty pattern takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2.</p>
+        ${notes(["A busy pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes about 0.5 KB, so about 40 of them fit in one project. Before 0.3.1 it took 2 KB.",
+                 "MEMORY FULL: the patterns no longer fit in the 24 KB. The FM-1 stays on the pattern you are editing, and SAVE does not save. Clear steps, p-locks or a pattern you no longer need, then try again.",
+                 "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
+                 "A project saved by 0.3.0 or older loads as it was and takes less room once loaded. After you save it with 0.3.1, firmware older than 0.3.1 cannot open it."])}
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>

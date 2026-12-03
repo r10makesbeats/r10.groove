@@ -124,6 +124,8 @@ void core_reload(core_t *c)
     int8_t ofs = c->clk_ofs;          /* (the device's setting) */
     uint8_t prg = c->prg;             /* (the device's setting) */
     core_midi_flush(c);               /* (what MIDI out still held: a note-off must not go with the old core) */
+    project_bank_repack(prj, b);      /* (an older firmware's patterns as this one's: the bank shrinks; b is
+                                       * cleared by core_init next) */
     {   /* .. and the MIDI tracks' notes still sounding out there (a key held over a LOAD, NEW or CLEAR: its release
          * finds another project): their note-offs now, to the notes and the channel they went out on */
         uint32_t t, k;

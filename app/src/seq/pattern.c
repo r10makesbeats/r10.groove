@@ -63,12 +63,6 @@ void step_default(step_t *s)
     s->arp = 0;
 }
 
-static int step_is_default(const step_t *s)
-{
-    return !s->flags && s->vel == STEP_VEL_DEFAULT && s->len == STEP_LEN_DEFAULT && !s->micro && s->prob == 100u
-        && !s->cond && !s->ramp && !s->arp;
-}
-
 static void notes_default(uint8_t *n)
 {
     n[0] = 60;
@@ -394,7 +388,6 @@ int pattern_double_track(pattern_t *p, uint32_t track, const uint8_t *lanes, uin
     return 1;
 }
 
-/* ---------------------------------------------------------------- packing --- */
 /* --------------------------------------------------------------- quantise --- */
 static int32_t floor_div(int32_t a, int32_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
@@ -509,13 +502,70 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
     return moved;
 }
 
-/* header: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), each track's len and swing (2 bytes, 12 tracks), the
- * lane mask (two u32: lanes 0..31, 32..33); then per lane in the mask: 8 bytes of step mask, then each step in it (8
- * bytes, + 4 notes on a melodic lane); then the locks, 4 bytes each (little-endian); then the step-FX entries, 7 bytes
- * each (step, id, len, 4 values; version 2: 5, step, id, len and two depths, which fxp_from_v2 turns into this
- * version's values; version 3: 7, the values of the old sweeps, HALF TIME, VOWEL and DOUBLE TIME, which fxp_from_v3
- * turns into this version's). Versions 2 to 4 (8 tracks): a 44-byte header (8 x ptrack_t's 4 bytes, one u32 lane
- * mask of 30 lanes), the kit lanes at 8.., the lock's lane 5 bits and value 14 */
+
+/* ---------------------------------------------------------------- packing --- */
+/* Version 6 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
+ * as its common case allows. 'G' 'P' 6, then H (the parts present: PH_*), then, each only when its bit is set:
+ *   PH_TRK   u16: the tracks whose length or swing is not the default (16, 0); a byte each: len, | 0x80 when its swing
+ *            byte follows
+ *   PH_MEL   u16: the melodic lanes with steps; PH_LONG u16: those of them whose step map is 8 bytes (a step at or past
+ *            the track's length holds something), the others' ceil(len / 8)
+ *   PH_KIT0, PH_KIT1  u16 a kit slot: its lanes with steps (bits 0..10), their maps' bytes - 1 (bits 11..13: the
+ *            highest step used; the pattern does not know which track plays the slot)
+ *   PH_LOCK  u16: the locks (bits 0..8), raw (bit 15: 4 bytes each, version 5's, when that is smaller)
+ *   PH_SFX   u8: the step-FX entries
+ * then each lane in order: its step map (little-endian bits), then each step in it: a presence byte (PS_*) and the
+ * fields it names; then the locks (PL_*: a tag, then what it does not imply); then the step-FX entries (7 bytes each:
+ * step, id, len, 4 values). Never bigger than version 5's bytes: each part is at most its version 5 size (a step
+ * that would take more than 8 bytes takes the dense form's 8; a pool the compact form makes bigger goes raw), so a
+ * bank always shrinks when its patterns are repacked (project_bank_repack). An empty pattern: 4 bytes */
+#define PV6_HDR 4u
+#define PH_TRK 0x01u
+#define PH_MEL 0x02u
+#define PH_LONG 0x04u
+#define PH_KIT0 0x08u                 /* (PH_KIT0 << slot) */
+#define PH_LOCK 0x20u
+#define PH_SFX 0x40u
+#define PH_ALL 0x7Fu
+/* a step's presence byte: the flags (bits 0-1: 0 none, 1 TRIG, 2 TRIG + ACCENT, 3 their byte follows), PS_VEL,
+ * PS_LEN (their byte follows), PS_MORE (a byte of PM_* follows, then those fields), PS_DENSE (bits 0..4 zero: 7
+ * bytes hold every field), bits 6-7 a melodic step's notes (PN_*). SF_LOCKS is never stored: the locks set it */
+#define PS_FLAGS 0x03u
+#define PS_VEL 0x04u
+#define PS_LEN 0x08u
+#define PS_MORE 0x10u
+#define PS_DENSE 0x20u
+#define PS_NOTES_SH 6u
+#define PM_MICRO 0x01u
+#define PM_PROB 0x02u
+#define PM_COND 0x04u
+#define PM_RAMP 0x08u
+#define PM_ARP 0x10u
+#define PS_MAX (8u + GROOVE_CHORD)    /* a step's most bytes: the dense form and 4 notes (version 5's 12) */
+/* the notes: the default (60 alone, none after it), a list (the first 1..4 notes, none after them; bit 7 on the
+ * last byte), the same 4 as the lane's step before it in the pack (a held chord, a repeated bass note), the 4 bytes as
+ * they are */
+enum { PN_DEF, PN_LIST, PN_SAME, PN_RAW };
+/* a lock's tag: bits 0-1 where it is (PL_STEP the step before's lane and step, bits 4..7 its id's rise over the lock
+ * before; PL_NEXT the same lane, bits 4..7 the step's rise - 1; PL_FAR the same lane, a step byte follows; PL_LANE a
+ * new lane, its bits 0..3 in bits 4..7, then a byte of its bits 4-5 | step << 2), PL_PID its id's byte follows (else
+ * on a new step: the first id of the step before, the usual run of one knob over a lane), PL_WIDE its value's 2
+ * bytes follow (else 1, signed) */
+#define PL_WHERE 0x03u
+enum { PL_STEP, PL_NEXT, PL_FAR, PL_LANE };
+#define PL_PID 0x04u
+#define PL_WIDE 0x08u
+typedef char grv_pat_v6[GROOVE_TRACKS <= 16u && GROOVE_KIT_SLOTS == 2u && GROOVE_KIT_SOUNDS <= 11u
+                        && GROOVE_MAX_STEPS == 64u && GROOVE_LOCKS < 512u && GROOVE_LANES <= 64u
+                        && COND_COUNT <= 64u && STEP_LEN_MAX <= 128u && PATTERN_PACK_EMPTY == PV6_HDR ? 1 : -1];
+
+/* Versions 2 to 5: 'G' 'P' version 0, size (u16), nlock (u16), nsfx (u16), each track's len and swing (2 bytes, 12
+ * tracks), the lane mask (two u32: lanes 0..31, 32..33); then per lane in the mask: 8 bytes of step mask, then each
+ * step in it (8 bytes, + 4 notes on a melodic lane); then the locks, 4 bytes each (little-endian); then the step-FX
+ * entries, 7 bytes each (step, id, len, 4 values; version 2: 5, step, id, len and two depths, which fxp_from_v2 turns
+ * into this version's values; version 3: 7, the values of the old sweeps, HALF TIME, VOWEL and DOUBLE TIME, which
+ * fxp_from_v3 turns into this version's). Versions 2 to 4 (8 tracks): a 44-byte header (8 x ptrack_t's 4 bytes, one
+ * u32 lane mask of 30 lanes), the kit lanes at 8.., the lock's lane 5 bits and value 14 */
 #define HDR 42u
 #define HDR4 44u
 #define TRACKS4 8u
@@ -523,8 +573,7 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 #define SFX_BYTES 7u
 #define SFX_BYTES_V2 5u
 #define SFX_IDS FXP_COUNT             /* the ids a lane may hold (version 2: page 1's 16) */
-typedef char grv_pat_hdr[HDR == 10u + 2u * GROOVE_TRACKS + 8u && PATTERN_PACK_EMPTY == HDR && GROOVE_LANES <= 64u ? 1
-                                                                                                             : -1];
+typedef char grv_pat_hdr[HDR == 10u + 2u * GROOVE_TRACKS + 8u ? 1 : -1];
 
 static void put16(uint8_t *o, uint32_t v) { o[0] = (uint8_t)v, o[1] = (uint8_t)(v >> 8); }
 static void put32(uint8_t *o, uint32_t v) { put16(o, v), put16(o + 2, v >> 16); }
@@ -536,94 +585,609 @@ static int notes_are_default(const uint8_t *n)
     return n[0] == 60u && n[1] == GROOVE_NOTE_NONE && n[2] == GROOVE_NOTE_NONE && n[3] == GROOVE_NOTE_NONE;
 }
 
-static int lane_step_used(const pattern_t *p, uint32_t l, uint32_t s)
+/* 32 steps of a lane that differ from the defaults (SF_LOCKS aside: the locks set it), a bit each; nt their notes
+ * (NULL: a kit lane). Every field OR-ed into one test and the bits kept in a register: this scan of the whole
+ * pattern is most of a pack's time */
+static uint32_t used32(const step_t *st, const uint8_t (*nt)[GROOVE_CHORD])
 {
-    return !step_is_default(pattern_step_c(p, l, s)) || (l < GROOVE_TRACKS && !notes_are_default(p->note[l][s]));
+    uint32_t s, x, w = 0;
+    for (s = 0; s < 32u; s++, st++) {
+        x = ((uint32_t)st->flags & ~SF_LOCKS) | ((uint32_t)st->vel ^ STEP_VEL_DEFAULT)
+          | ((uint32_t)st->len ^ STEP_LEN_DEFAULT) | (uint8_t)st->micro | ((uint32_t)st->prob ^ 100u) | st->cond
+          | (uint8_t)st->ramp | st->arp;
+        if (nt)
+            x |= ((uint32_t)nt[s][0] ^ 60u) | ((uint32_t)nt[s][1] ^ GROOVE_NOTE_NONE)
+               | ((uint32_t)nt[s][2] ^ GROOVE_NOTE_NONE) | ((uint32_t)nt[s][3] ^ GROOVE_NOTE_NONE);
+        w |= ((x | (0u - x)) >> 31) << s;   /* (no branch: 1 when x is not 0) */
+    }
+    return w;
 }
 
-int pattern_packed_size(const pattern_t *p)
+/* a melodic step's notes' code (PN_*) and *k the bytes they take; prev the notes of the lane's step before (NULL:
+ * its first) */
+static uint32_t notes_code(const uint8_t *nt, const uint8_t *prev, uint32_t *k)
 {
-    uint32_t n = HDR + 4u * p->nlock + SFX_BYTES * pattern_sfx_count(p), l, s, any;
-    for (l = 0; l < GROOVE_LANES; l++) {
-        for (s = 0, any = 0; s < GROOVE_MAX_STEPS; s++)
-            if (lane_step_used(p, l, s)) {
-                n += l < GROOVE_TRACKS ? 12u : 8u;
-                any = 1;
-            }
-        n += any ? 8u : 0u;
-    }
-    return (int)n;
+    /* by the bytes that are NONE (a bit each) when no other byte is over 127: the notes before the first NONE and
+     * only NONEs after them are a list (16: the 4 bytes as they are) */
+    static const uint8_t LIST[16] = {4, 16, 16, 16, 16, 16, 16, 16, 3, 16, 16, 16, 2, 16, 1, 16};
+    uint32_t w = (uint32_t)nt[0] | (uint32_t)nt[1] << 8 | (uint32_t)nt[2] << 16 | (uint32_t)nt[3] << 24, hi, nn, c;
+    *k = 0;
+    if (w == (60u | 0xFFFFFF00u))
+        return PN_DEF;
+    if (prev && w == ((uint32_t)prev[0] | (uint32_t)prev[1] << 8 | (uint32_t)prev[2] << 16 | (uint32_t)prev[3] << 24))
+        return PN_SAME;
+    hi = w & 0x80808080u;
+    nn = (nt[0] == GROOVE_NOTE_NONE) | (nt[1] == GROOVE_NOTE_NONE) << 1 | (nt[2] == GROOVE_NOTE_NONE) << 2
+       | (nt[3] == GROOVE_NOTE_NONE) << 3;
+    c = (hi >> 7 & 1u) | (hi >> 14 & 2u) | (hi >> 21 & 4u) | (hi >> 28 & 8u);
+    c = c == nn ? LIST[nn] : 16u;
+    *k = c > 4u ? GROOVE_CHORD : c;
+    return c > 4u ? PN_RAW : PN_LIST;
 }
 
-int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max)
+/* a step's bytes (b: PS_MAX), nt its notes (NULL: a kit lane's step), prev the lane's step before's (NULL: none) */
+static uint32_t step_enc(const step_t *s, const uint8_t *nt, const uint8_t *prev, uint8_t *b)
 {
-    uint32_t pos = HDR, l, s, k, lanes[2] = {0, 0}, i;
-    if (max < HDR)
-        return -1;
-    out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION, out[3] = 0;
-    put16(out + 6, p->nlock);
-    put16(out + 8, pattern_sfx_count(p));
-    for (l = 0; l < GROOVE_TRACKS; l++) {
-        out[10 + 2 * l] = p->trk[l].len;
-        out[11 + 2 * l] = p->trk[l].swing;
+    uint32_t f = s->flags & ~SF_LOCKS & 0xFFu, n = 1, i, k, nc;
+    uint32_t ps = !f ? 0u : f == SF_TRIG ? 1u : f == (SF_TRIG | SF_ACCENT) ? 2u : 3u;
+    if (ps == 3u)
+        b[n++] = (uint8_t)f;
+    if (s->vel != STEP_VEL_DEFAULT)
+        ps |= PS_VEL, b[n++] = s->vel;
+    if (s->len != STEP_LEN_DEFAULT)
+        ps |= PS_LEN, b[n++] = s->len;
+    if (s->micro || s->prob != 100u || s->cond || s->ramp || s->arp) {
+        uint32_t at = n++, m = 0;
+        ps |= PS_MORE;
+        if (s->micro)
+            m |= PM_MICRO, b[n++] = (uint8_t)s->micro;
+        if (s->prob != 100u)
+            m |= PM_PROB, b[n++] = s->prob;
+        if (s->cond)
+            m |= PM_COND, b[n++] = s->cond;
+        if (s->ramp)
+            m |= PM_RAMP, b[n++] = (uint8_t)s->ramp;
+        if (s->arp)
+            m |= PM_ARP, b[n++] = s->arp;
+        b[at] = (uint8_t)m;
     }
-    for (l = 0; l < GROOVE_LANES; l++) {
-        uint8_t mask[8] = {0};
-        uint32_t any = 0;
-        for (s = 0; s < GROOVE_MAX_STEPS; s++)
-            if (lane_step_used(p, l, s)) {
-                mask[s >> 3] = (uint8_t)(mask[s >> 3] | 1u << (s & 7u));
-                any = 1;
-            }
-        if (!any)
-            continue;
-        lanes[l >> 5] |= 1u << (l & 31u);
-        if (pos + 8u > max)
-            return -1;
-        for (k = 0; k < 8u; k++)
-            out[pos++] = mask[k];
-        for (s = 0; s < GROOVE_MAX_STEPS; s++) {
-            const step_t *st;
-            if (!(mask[s >> 3] >> (s & 7u) & 1u))
-                continue;
-            if (pos + (l < GROOVE_TRACKS ? 12u : 8u) > max)
+    if (n > 8u) {                     /* (more than 7 bytes of fields: every field in 7, as their ranges allow) */
+        uint32_t a = (s->vel & 127u) | ((s->len - 1u) & 127u) << 7 | ((uint32_t)(s->micro + 12) & 31u) << 14
+                   | (s->prob & 127u) << 19 | (uint32_t)(s->cond & 63u) << 26;
+        uint32_t c = (uint32_t)(uint8_t)(s->ramp + 100) | (uint32_t)s->arp << 8 | ((f & 3u) | (f >> 3) << 2) << 16;
+        ps = PS_DENSE;
+        put32(b + 1, a);
+        b[5] = (uint8_t)c, b[6] = (uint8_t)(c >> 8), b[7] = (uint8_t)(c >> 16);
+        n = 8u;
+    }
+    if (nt) {
+        nc = notes_code(nt, prev, &k);
+        ps |= nc << PS_NOTES_SH;
+        for (i = 0; i < k; i++)
+            b[n++] = nt[i];
+        if (nc == PN_LIST)
+            b[n - 1u] |= 0x80u;
+    }
+    b[0] = (uint8_t)ps;
+    return n;
+}
+
+/* step_enc's byte count alone (pattern_packed_size: the same answer, fewer branches) */
+static uint32_t step_size(const step_t *s, const uint8_t *nt, const uint8_t *prev)
+{
+    uint32_t f = s->flags & ~SF_LOCKS & 0xFFu, n, k;
+    n = 1u + (f != 0u && f != SF_TRIG && f != (SF_TRIG | SF_ACCENT)) + (s->vel != STEP_VEL_DEFAULT)
+      + (s->len != STEP_LEN_DEFAULT);
+    k = (s->micro != 0) + (s->prob != 100u) + (s->cond != 0u) + (s->ramp != 0) + (s->arp != 0u);
+    n += k ? k + 1u : 0u;
+    n = n > 8u ? 8u : n;
+    if (nt) {
+        notes_code(nt, prev, &k);
+        n += k;
+    }
+    return n;
+}
+
+/* a step from in (avail bytes), on a cleared step; nt NULL: a kit lane's, prev the notes of the lane's step before
+ * (NULL: its first). The bytes it took, 0 refused */
+static uint32_t step_dec(step_t *s, uint8_t *nt, const uint8_t *prev, const uint8_t *in, uint32_t avail)
+{
+    uint32_t ps, n = 1, f, m, k, nc;
+    if (!avail)
+        return 0;
+    ps = in[0];
+    nc = ps >> PS_NOTES_SH;
+    if (!nt && nc)
+        return 0;
+    if (ps & PS_DENSE) {
+        uint32_t a, c;
+        if ((ps & 0x1Fu) || avail < 8u)
+            return 0;
+        a = get32(in + 1);
+        c = (uint32_t)in[5] | (uint32_t)in[6] << 8 | (uint32_t)in[7] << 16;
+        if (c >> 23)
+            return 0;
+        f = c >> 16 & 127u;
+        s->flags = (uint8_t)((f & 3u) | (f >> 2) << 3);
+        s->vel = (uint8_t)(a & 127u);
+        s->len = (uint8_t)((a >> 7 & 127u) + 1u);
+        s->micro = (int8_t)((int32_t)(a >> 14 & 31u) - 12);
+        s->prob = (uint8_t)(a >> 19 & 127u);
+        s->cond = (uint8_t)(a >> 26);
+        s->ramp = (int8_t)((int32_t)(c & 255u) - 100);
+        s->arp = (uint8_t)(c >> 8);
+        n = 8u;
+    } else {
+        f = ps & PS_FLAGS;
+        m = 0;
+        k = (f == 3u) + !!(ps & PS_VEL) + !!(ps & PS_LEN) + !!(ps & PS_MORE);
+        if (n + k > avail)
+            return 0;
+        if (ps & PS_MORE) {           /* (its byte is the last of these: the count of what follows it) */
+            m = in[n + k - 1u];
+            if (m & ~0x1Fu || n + k + !!(m & PM_MICRO) + !!(m & PM_PROB) + !!(m & PM_COND) + !!(m & PM_RAMP)
+                                  + !!(m & PM_ARP) > avail)
+                return 0;
+        }
+        s->flags = (uint8_t)(f == 3u ? in[n++] & ~SF_LOCKS : f == 2u ? SF_TRIG | SF_ACCENT : f);
+        if (ps & PS_VEL)
+            s->vel = in[n++];
+        if (ps & PS_LEN)
+            s->len = in[n++];
+        if (ps & PS_MORE) {
+            n++;
+            if (m & PM_MICRO)
+                s->micro = (int8_t)in[n++];
+            if (m & PM_PROB)
+                s->prob = in[n++];
+            if (m & PM_COND)
+                s->cond = in[n++];
+            if (m & PM_RAMP)
+                s->ramp = (int8_t)in[n++];
+            if (m & PM_ARP)
+                s->arp = in[n++];
+        }
+    }
+    if (s->vel < 1u || s->vel > 127u || s->len < 1u || s->len > STEP_LEN_MAX || s->micro < -STEP_MICRO_MAX
+        || s->micro > STEP_MICRO_MAX || s->prob > 100u || s->cond >= COND_COUNT || s->ramp < -100 || s->ramp > 100
+        || ARP_MODE(s->arp) >= ARP_MODES || ARP_RATE(s->arp) >= ARP_RATES)
+        return 0;
+    if (!nt || nc == PN_DEF)
+        return n;
+    if (nc == PN_SAME) {
+        if (!prev || notes_are_default(prev))
+            return 0;
+        for (k = 0; k < GROOVE_CHORD; k++)
+            nt[k] = prev[k];
+        return n;
+    }
+    for (k = 0; k < GROOVE_CHORD; k++)
+        nt[k] = GROOVE_NOTE_NONE;
+    if (nc == PN_LIST) {
+        for (k = 0;; k++) {
+            if (k == GROOVE_CHORD || n >= avail)
+                return 0;
+            nt[k] = in[n] & 127u;
+            if (in[n++] & 0x80u)
+                break;
+        }
+    } else if (nc == PN_RAW) {
+        if (n + GROOVE_CHORD > avail)
+            return 0;
+        for (k = 0; k < GROOVE_CHORD; k++, n++) {
+            if (in[n] > 127u && in[n] != GROOVE_NOTE_NONE)
+                return 0;
+            nt[k] = in[n];
+        }
+    }
+    return n;
+}
+
+/* the locks' compact bytes from pos (out NULL: only counted); the end, -1 past max */
+static int locks_put(const pattern_t *p, uint8_t *out, uint32_t pos, uint32_t max)
+{
+    uint32_t i, plane = 0xFFu, pstep = 0, ppid = 0, pfirst = 0;
+    for (i = 0; i < p->nlock; i++) {
+        uint32_t e = p->lock[i], lane = LOCK_LANE(e), step = LOCK_STEP(e), pid = LOCK_PID(e), t, n = 1, k;
+        int32_t v = lock_value(e);
+        uint8_t b[5];
+        if (lane == plane && step == pstep) {
+            if (pid > ppid && pid - ppid <= 15u)
+                t = PL_STEP | (pid - ppid) << 4;
+            else
+                t = PL_STEP | PL_PID, b[n++] = (uint8_t)pid;
+        } else {
+            if (lane != plane)
+                t = PL_LANE | (lane & 15u) << 4, b[n++] = (uint8_t)(lane >> 4 | step << 2);
+            else if (step - pstep <= 16u)
+                t = PL_NEXT | (step - pstep - 1u) << 4;
+            else
+                t = PL_FAR, b[n++] = (uint8_t)step;
+            if (pid != pfirst)
+                t |= PL_PID, b[n++] = (uint8_t)pid;
+            pfirst = pid;
+        }
+        if (v >= -128 && v <= 127) {
+            b[n++] = (uint8_t)v;
+        } else {
+            t |= PL_WIDE;
+            b[n++] = (uint8_t)v, b[n++] = (uint8_t)((uint32_t)v >> 8);
+        }
+        b[0] = (uint8_t)t;
+        if (out) {
+            if (pos + n > max)
                 return -1;
-            st = pattern_step_c(p, l, s);
-            out[pos++] = st->flags, out[pos++] = st->vel, out[pos++] = st->len, out[pos++] = (uint8_t)st->micro;
-            out[pos++] = st->prob, out[pos++] = st->cond, out[pos++] = (uint8_t)st->ramp, out[pos++] = st->arp;
-            if (l < GROOVE_TRACKS)
-                for (k = 0; k < GROOVE_CHORD; k++)
-                    out[pos++] = p->note[l][s][k];
+            for (k = 0; k < n; k++)
+                out[pos + k] = b[k];
         }
+        pos += n;
+        plane = lane, pstep = step, ppid = pid;
     }
-    put32(out + HDR - 8u, lanes[0]);
-    put32(out + HDR - 4u, lanes[1]);
-    if (pos + 4u * p->nlock > max)
-        return -1;
-    for (i = 0; i < p->nlock; i++, pos += 4u)
-        put32(out + pos, p->lock[i]);
-    if (pos + SFX_BYTES * pattern_sfx_count(p) > max)
-        return -1;
-    for (s = 0; s < GROOVE_MAX_STEPS; s++)
-        if (p->sfx[s].id) {
-            out[pos++] = (uint8_t)s, out[pos++] = p->sfx[s].id, out[pos++] = p->sfx[s].len;
-            for (k = 0; k < 4u; k++)
-                out[pos++] = p->sfx[s].v[k];
-        }
-    put16(out + 4, pos);
     return (int)pos;
 }
 
+/* the pattern's version 6 bytes (out NULL: only counted, max ignored); -1 over max */
+static int pack6(const pattern_t *p, uint8_t *out, uint32_t max)
+{
+    uint32_t um[GROOVE_LANES][2], nb[GROOVE_LANES], kit[GROOVE_KIT_SLOTS], h = 0, mel = 0, lng = 0, tm = 0, nsfx = 0;
+    uint32_t l, s, t, k, pos, raw = 0, n;
+    uint8_t b[PS_MAX];
+    const uint8_t *prev;
+    int lk = 0;
+    for (l = 0; l < GROOVE_LANES; l++) {   /* the steps used, and each lane's map bytes to its last */
+        const step_t *st = pattern_step_c(p, l, 0);
+        const uint8_t(*nt)[GROOVE_CHORD] = l < GROOVE_TRACKS ? (const uint8_t(*)[GROOVE_CHORD])p->note[l] : 0;
+        um[l][0] = used32(st, nt);
+        um[l][1] = used32(st + 32, nt ? nt + 32 : 0);
+        for (k = 8; k > 0u && !(um[l][(k - 1u) >> 2] >> ((k - 1u) & 3u) * 8u & 255u); k--)
+            ;
+        nb[l] = k;
+    }
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        if (p->trk[t].len != 16u || p->trk[t].swing)
+            tm |= 1u << t;
+        if (!nb[t])
+            continue;
+        mel |= 1u << t;
+        k = (p->trk[t].len + 7u) / 8u;
+        if (nb[t] > k)
+            lng |= 1u << t, k = 8u;
+        nb[t] = k;
+    }
+    for (t = 0; t < GROOVE_KIT_SLOTS; t++) {   /* a slot's lanes share one map size */
+        uint32_t mx = 0, m = 0;
+        for (k = 0; k < GROOVE_KIT_SOUNDS; k++) {
+            l = GROOVE_TRACKS + t * GROOVE_KIT_SOUNDS + k;
+            if (nb[l])
+                m |= 1u << k, mx = nb[l] > mx ? nb[l] : mx;
+        }
+        for (k = 0; k < GROOVE_KIT_SOUNDS; k++)
+            nb[GROOVE_TRACKS + t * GROOVE_KIT_SOUNDS + k] = mx;
+        kit[t] = m ? m | (mx - 1u) << 11 : 0u;
+        h |= m ? PH_KIT0 << t : 0u;
+    }
+    for (s = 0; s < GROOVE_MAX_STEPS; s++)
+        nsfx += p->sfx[s].id != 0u;
+    if (p->nlock) {
+        lk = locks_put(p, 0, 0, 0);
+        raw = (uint32_t)lk > 4u * p->nlock;
+        h |= PH_LOCK;
+    }
+    h |= (tm ? PH_TRK : 0u) | (mel ? PH_MEL : 0u) | (lng ? PH_LONG : 0u) | (nsfx ? PH_SFX : 0u);
+#define PUT(v)                                                                                                         \
+    do {                                                                                                               \
+        if (out) {                                                                                                     \
+            if (pos >= max)                                                                                            \
+                return -1;                                                                                             \
+            out[pos] = (uint8_t)(v);                                                                                   \
+        }                                                                                                              \
+        pos++;                                                                                                         \
+    } while (0)
+    pos = 0;
+    PUT('G');
+    PUT('P');
+    PUT(PATTERN_VERSION);
+    PUT(h);
+    if (tm) {
+        PUT(tm);
+        PUT(tm >> 8);
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            if (tm >> t & 1u) {
+                PUT((p->trk[t].len & 127u) | (p->trk[t].swing ? 0x80u : 0u));
+                if (p->trk[t].swing)
+                    PUT(p->trk[t].swing);
+            }
+    }
+    if (mel) {
+        PUT(mel);
+        PUT(mel >> 8);
+    }
+    if (lng) {
+        PUT(lng);
+        PUT(lng >> 8);
+    }
+    for (t = 0; t < GROOVE_KIT_SLOTS; t++)
+        if (kit[t]) {
+            PUT(kit[t]);
+            PUT(kit[t] >> 8);
+        }
+    if (p->nlock) {
+        PUT(p->nlock);
+        PUT((p->nlock >> 8) | raw << 7);
+    }
+    if (nsfx)
+        PUT(nsfx);
+    for (l = 0; l < GROOVE_LANES; l++) {
+        const step_t *st = pattern_step_c(p, l, 0);
+        const uint8_t(*nt)[GROOVE_CHORD] = l < GROOVE_TRACKS ? (const uint8_t(*)[GROOVE_CHORD])p->note[l] : 0;
+        if (!(um[l][0] | um[l][1]))
+            continue;
+        for (k = 0; k < nb[l]; k++)
+            PUT(um[l][k >> 2] >> (k & 3u) * 8u);
+        for (s = 0, prev = 0; s < nb[l] * 8u; s++) {
+            if (!(um[l][s >> 5] >> (s & 31u) & 1u))
+                continue;
+            if (!out) {
+                pos += step_size(st + s, nt ? nt[s] : 0, prev);
+            } else {
+                if (pos + PS_MAX <= max) {   /* (room for the most a step takes: straight in) */
+                    pos += step_enc(st + s, nt ? nt[s] : 0, prev, out + pos);
+                } else {
+                    n = step_enc(st + s, nt ? nt[s] : 0, prev, b);
+                    if (pos + n > max)
+                        return -1;
+                    for (k = 0; k < n; k++)
+                        out[pos + k] = b[k];
+                    pos += n;
+                }
+            }
+            prev = nt ? nt[s] : 0;
+        }
+    }
+    if (raw) {
+        for (k = 0; k < p->nlock; k++) {
+            uint32_t e = p->lock[k];
+            PUT(e);
+            PUT(e >> 8);
+            PUT(e >> 16);
+            PUT(e >> 24);
+        }
+    } else if (p->nlock) {
+        lk = out ? locks_put(p, out, pos, max) : (int)pos + lk;   /* (counted above) */
+        if (lk < 0)
+            return -1;
+        pos = (uint32_t)lk;
+    }
+    for (s = 0; s < GROOVE_MAX_STEPS; s++)
+        if (p->sfx[s].id) {
+            PUT(s);
+            PUT(p->sfx[s].id);
+            PUT(p->sfx[s].len);
+            for (k = 0; k < 4u; k++)
+                PUT(p->sfx[s].v[k]);
+        }
+#undef PUT
+    return (int)pos;
+}
+
+int pattern_packed_size(const pattern_t *p) { return pack6(p, 0, 0); }
+
+int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack6(p, out, max) : -1; }
+
 uint32_t pattern_pack_empty(uint8_t *out)
 {
-    uint32_t i;
-    for (i = 0; i < HDR; i++)
-        out[i] = 0;
-    out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION;
-    put16(out + 4, HDR);
-    for (i = 0; i < GROOVE_TRACKS; i++)
-        out[10 + 2 * i] = 16;
-    return HDR;
+    out[0] = 'G', out[1] = 'P', out[2] = (uint8_t)PATTERN_VERSION, out[3] = 0;
+    return PV6_HDR;
+}
+
+/* a step-FX entry (eb bytes: step, id, len, values) of a pattern of version ver; 0 ok */
+static int sfx_get(pattern_t *p, const uint8_t *in, uint32_t ver)
+{
+    sfx_t *e;
+    uint32_t k;
+    if (in[0] >= GROOVE_MAX_STEPS || !in[1] || in[1] > (ver == 2u ? 16u : SFX_IDS) || !in[2] || p->sfx[in[0]].id)
+        return -1;
+    e = &p->sfx[in[0]];
+    e->len = in[2];
+    if (ver == 2u) {                  /* (two depths then: the same sound in this version's values) */
+        fxp_from_v2(in[1] - 1u, in[3], in[4], e->v);
+    } else {
+        for (k = 0; k < 4u; k++)
+            e->v[k] = in[3 + k];
+        if (ver == 3u)                /* (the knobs that changed at version 4: this version's values) */
+            fxp_from_v3(in[1] - 1u, e->v);
+        for (k = 0; k < 4u; k++) {
+            const param_def_t *d = &FXP_PARAMS[in[1] - 1u][k];
+            if ((int32_t)e->v[k] > d->max - d->min)
+                e->v[k] = (uint8_t)(d->def - d->min);
+        }
+    }
+    e->id = in[1];
+    return 0;
+}
+
+static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
+{
+    uint32_t h = in[3], pos = PV6_HDR, mel = 0, lng = 0, kit[GROOVE_KIT_SLOTS] = {0, 0}, nlock = 0, raw = 0, nsfx = 0;
+    uint32_t l, t, s, k, nb, end, i, prev = 0;
+    const uint8_t *pnt;
+    if (h & ~PH_ALL || ((h & PH_LONG) && !(h & PH_MEL)))
+        return -1;
+    if (h & PH_TRK) {
+        uint32_t tm;
+        if (pos + 2u > len)
+            return -1;
+        tm = get16(in + pos);
+        pos += 2u;
+        if (!tm || tm >> GROOVE_TRACKS)
+            return -1;
+        for (t = 0; t < GROOVE_TRACKS; t++) {
+            uint32_t x, ln;
+            if (!(tm >> t & 1u))
+                continue;
+            if (pos >= len)
+                return -1;
+            x = in[pos++];
+            ln = x & 127u;
+            if (ln < 1u || ln > GROOVE_MAX_STEPS)
+                return -1;
+            p->trk[t].len = (uint8_t)ln;
+            if (x & 0x80u) {
+                if (pos >= len || in[pos] < 50u || in[pos] > 75u)
+                    return -1;
+                p->trk[t].swing = in[pos++];
+            }
+        }
+    }
+    if (h & PH_MEL) {
+        if (pos + 2u > len)
+            return -1;
+        mel = get16(in + pos);
+        pos += 2u;
+        if (!mel || mel >> GROOVE_TRACKS)
+            return -1;
+    }
+    if (h & PH_LONG) {
+        if (pos + 2u > len)
+            return -1;
+        lng = get16(in + pos);
+        pos += 2u;
+        if (!lng || lng & ~mel)
+            return -1;
+    }
+    for (t = 0; t < GROOVE_KIT_SLOTS; t++)
+        if (h & PH_KIT0 << t) {
+            if (pos + 2u > len)
+                return -1;
+            kit[t] = get16(in + pos);
+            pos += 2u;
+            if (!(kit[t] & ((1u << GROOVE_KIT_SOUNDS) - 1u)) || kit[t] >> 14 || (kit[t] & 0x7FFu) >> GROOVE_KIT_SOUNDS)
+                return -1;
+        }
+    if (h & PH_LOCK) {
+        if (pos + 2u > len)
+            return -1;
+        nlock = get16(in + pos);
+        pos += 2u;
+        raw = nlock >> 15;
+        nlock &= 0x7FFFu;
+        if (!nlock || nlock > GROOVE_LOCKS)
+            return -1;
+    }
+    if (h & PH_SFX) {
+        if (pos >= len)
+            return -1;
+        nsfx = in[pos++];
+        if (!nsfx || nsfx > GROOVE_MAX_STEPS)
+            return -1;
+    }
+    if (pos + SFX_BYTES * nsfx > len)
+        return -1;
+    end = len - SFX_BYTES * nsfx;     /* (the lanes and the locks end here) */
+    for (l = 0; l < GROOVE_LANES; l++) {
+        const uint8_t *map;
+        uint32_t any = 0;
+        if (l < GROOVE_TRACKS) {
+            if (!(mel >> l & 1u))
+                continue;
+            nb = lng >> l & 1u ? 8u : (p->trk[l].len + 7u) / 8u;
+        } else {
+            uint32_t sl = (l - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS, so = (l - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS;
+            if (!(kit[sl] >> so & 1u))
+                continue;
+            nb = (kit[sl] >> 11 & 7u) + 1u;
+        }
+        if (pos + nb > end)
+            return -1;
+        map = in + pos;
+        pos += nb;
+        for (s = 0, pnt = 0; s < nb * 8u; s++) {
+            if (!(map[s >> 3] >> (s & 7u) & 1u))
+                continue;
+            k = step_dec(pattern_step(p, l, s), pattern_notes(p, l, s), pnt, in + pos, end - pos);
+            if (!k)
+                return -1;
+            pos += k;
+            pnt = pattern_notes(p, l, s);
+            any = 1;
+        }
+        if (!any)
+            return -1;
+    }
+    if (raw) {
+        if (pos + 4u * nlock > end)
+            return -1;
+        for (i = 0; i < nlock; i++, pos += 4u) {
+            uint32_t e = get32(in + pos);
+            if (LOCK_LANE(e) >= GROOVE_LANES || (i && LOCK_KEY(e) <= prev))
+                return -1;
+            prev = LOCK_KEY(e);
+            p->lock[i] = e;
+        }
+    } else {
+        uint32_t plane = 0, pstep = 0, ppid = 0, pfirst = 0;
+        for (i = 0; i < nlock; i++) {
+            uint32_t t8, w, lane, step, pid, e;
+            int32_t v;
+            if (pos >= end)
+                return -1;
+            t8 = in[pos++];
+            w = t8 & PL_WHERE;
+            if (t8 >> 4 && w == PL_FAR)
+                return -1;
+            if (w == PL_LANE) {
+                if (pos >= end)
+                    return -1;
+                lane = (t8 >> 4) | (in[pos] & 3u) << 4;
+                step = in[pos++] >> 2;
+            } else {
+                if (!i)
+                    return -1;
+                lane = plane;
+                step = w == PL_STEP ? pstep : w == PL_NEXT ? pstep + 1u + (t8 >> 4) : (pos < end ? in[pos++] : 64u);
+            }
+            if (t8 & PL_PID) {
+                if (pos >= end || (w == PL_STEP && t8 >> 4) || in[pos] > 127u)
+                    return -1;
+                pid = in[pos++];
+            } else if (w == PL_STEP) {
+                if (!(t8 >> 4))
+                    return -1;
+                pid = ppid + (t8 >> 4);
+            } else {
+                pid = pfirst;
+            }
+            if (w != PL_STEP)
+                pfirst = pid;
+            if (t8 & PL_WIDE) {
+                if (pos + 2u > end)
+                    return -1;
+                v = (int16_t)get16(in + pos);
+                pos += 2u;
+            } else {
+                if (pos >= end)
+                    return -1;
+                v = (int8_t)in[pos++];
+            }
+            if (lane >= GROOVE_LANES || step >= GROOVE_MAX_STEPS || pid > 127u || v < PARAM_VMIN || v > PARAM_VMAX)
+                return -1;
+            e = LOCK_MAKE(lane, step, pid, v);
+            if (i && LOCK_KEY(e) <= prev)
+                return -1;
+            prev = LOCK_KEY(e);
+            p->lock[i] = e;
+            plane = lane, pstep = step, ppid = pid;
+        }
+    }
+    if (pos != end)
+        return -1;
+    for (i = 0; i < nsfx; i++, pos += SFX_BYTES)
+        if (sfx_get(p, in + pos, PATTERN_VERSION))
+            return -1;
+    p->nlock = (uint16_t)nlock;
+    for (i = 0; i < nlock; i++)
+        pattern_step(p, LOCK_LANE(p->lock[i]), LOCK_STEP(p->lock[i]))->flags |= SF_LOCKS;
+    return 0;
 }
 
 /* a version 2 to 4 lock entry (lane 5 bits, step 6, id 7, value 14) as this version's: its lane moved like the lanes */
@@ -635,13 +1199,11 @@ static uint32_t lock_from_v4(uint32_t e)
     return LOCK_MAKE(lane < TRACKS4 ? lane : lane + GROOVE_TRACKS - TRACKS4, e >> 21 & 63u, e >> 14 & 127u, x);
 }
 
-int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
+/* versions 2 to 5 (pattern_unpack: the magic checked, p cleared) */
+static int unpack_old(pattern_t *p, const uint8_t *in, uint32_t len)
 {
     uint32_t pos, l, s, k, lanes[2], nlock, nsfx, i, prev = 0, ver, eb, old, ntrk, hdr;
-    pattern_clear(p);
-    if (!len)
-        return 0;                     /* (a bank entry never written: an empty pattern) */
-    if (len < HDR || in[0] != 'G' || in[1] != 'P' || in[2] < 2u || in[2] > PATTERN_VERSION || get16(in + 4) != len)
+    if (len < HDR || get16(in + 4) != len)
         return -1;
     ver = in[2];
     old = ver < 5u;                   /* (8 tracks: the header, the lanes and the locks as they were) */
@@ -720,33 +1282,27 @@ int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
         prev = LOCK_KEY(e);
         p->lock[i] = e;
     }
-    for (i = 0; i < nsfx; i++, pos += eb) {
-        sfx_t *e;
-        if (in[pos] >= GROOVE_MAX_STEPS || !in[pos + 1] || in[pos + 1] > (ver == 2u ? 16u : SFX_IDS) || !in[pos + 2]
-            || p->sfx[in[pos]].id)
+    for (i = 0; i < nsfx; i++, pos += eb)
+        if (sfx_get(p, in + pos, ver))
             goto bad;
-        e = &p->sfx[in[pos]];
-        e->len = in[pos + 2];
-        if (ver == 2u) {              /* (two depths then: the same sound in this version's values) */
-            fxp_from_v2(in[pos + 1] - 1u, in[pos + 3], in[pos + 4], e->v);
-        } else {
-            for (k = 0; k < 4u; k++)
-                e->v[k] = in[pos + 3 + k];
-            if (ver == 3u)            /* (the knobs that changed at version 4: this version's values) */
-                fxp_from_v3(in[pos + 1] - 1u, e->v);
-            for (k = 0; k < 4u; k++) {
-                const param_def_t *d = &FXP_PARAMS[in[pos + 1] - 1u][k];
-                if ((int32_t)e->v[k] > d->max - d->min)
-                    e->v[k] = (uint8_t)(d->def - d->min);
-            }
-        }
-        e->id = in[pos + 1];
-    }
     p->nlock = (uint16_t)nlock;
     for (i = 0; i < nlock; i++)
         pattern_step(p, LOCK_LANE(p->lock[i]), LOCK_STEP(p->lock[i]))->flags |= SF_LOCKS;
     return 0;
 bad:
-    pattern_clear(p);
     return -1;
+}
+
+int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len)
+{
+    int r;
+    pattern_clear(p);
+    if (!len)
+        return 0;                     /* (a bank entry never written: an empty pattern) */
+    if (len < PV6_HDR || in[0] != 'G' || in[1] != 'P' || in[2] < 2u || in[2] > PATTERN_VERSION)
+        return -1;
+    r = in[2] == PATTERN_VERSION ? unpack6(p, in, len) : unpack_old(p, in, len);
+    if (r)
+        pattern_clear(p);
+    return r;
 }

@@ -23,7 +23,9 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 11u           /* 11: the pattern chain (project_chain_t, between bank_len and the bank);
+#define PROJECT_VERSION 12u           /* 12 (0.3.1): the bank's patterns in PATTERN_VERSION 6 (the same layout: an 11
+                                       * loads as it is and its bank is repacked, project_bank_repack; older firmware
+                                       * refuses a 12 rather than misread its bank); 11: the pattern chain (project_chain_t, between bank_len and the bank);
                                        * 10: 12 tracks (trk, live), 64 patterns (bank_len), the tracks' mutes and
                                        * solos 16 bits, a KIT's SIZE (track_t.kit22, a spare byte before); 9: LP / HP
                                        * FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (fx/fx.h FXP_V4_IDS), KEYS
@@ -33,7 +35,8 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 28572u          /* sizeof (project_t) at PROJECT_VERSION (28,552 at 10, 27,492 at 9) */
+#define PROJECT_BYTES 28572u          /* sizeof (project_t) at PROJECT_VERSION (the same at 11; 28,552 at 10, 27,492
+                                       * at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u
@@ -233,3 +236,6 @@ const uint8_t *project_bank_get(const project_t *p, uint32_t idx, uint32_t *len)
 int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at);
 int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t len);
 uint32_t project_bank_used(const project_t *p);
+/* every entry packed by an older PATTERN_VERSION packed again as this one's, in place (scratch: any pattern, left
+ * cleared); never bigger (an entry that would grow, or does not unpack, stays as it is). The entries converted */
+uint32_t project_bank_repack(project_t *p, pattern_t *scratch);

@@ -88,10 +88,9 @@ void test_pattern(void)
     CHECK(same(&A, &B));
     CHECK(step_ratchet(&B.mel[3][10]) == 5u);
     CHECK(pattern_pack(&A, buf, (uint32_t)n - 1u) == -1);   /* too small: refused, not overrun */
-    buf[4] ^= 1u;                                            /* a wrong size: refused, the pattern left empty */
-    CHECK(pattern_unpack(&B, buf, (uint32_t)n) == -1 && B.nlock == 0u && !(B.mel[3][10].flags & SF_TRIG));
-    buf[4] ^= 1u;
-    buf[n - 1] = 0xFF;                                       /* a lock past the lanes: refused */
+    /* cut short: refused, the pattern left empty (test_pack.c: every cut, broken bytes) */
+    CHECK(pattern_unpack(&B, buf, (uint32_t)n - 1u) == -1 && B.nlock == 0u && !(B.mel[3][10].flags & SF_TRIG));
+    buf[3] |= 0x80u;                                         /* a part no version has: refused */
     CHECK(pattern_unpack(&B, buf, (uint32_t)n) == -1);
 
     /* a kit lane last, no locks: the exact size is enough (the bank packs into exactly that) */

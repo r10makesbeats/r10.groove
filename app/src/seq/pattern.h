@@ -16,7 +16,9 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 5u            /* 5: 12 tracks (lanes 0..11 melodic, 12..33 the kit slots'), the lock's
+#define PATTERN_VERSION 6u            /* 6 (0.3.1): field-sparse steps, maps to the lane's length, a compact header
+                                       * and compact locks (pattern.c: a quarter to a half of 5's bytes; never more);
+                                       * 5: 12 tracks (lanes 0..11 melodic, 12..33 the kit slots'), the lock's
                                        * 6-bit lane, a 42-byte header (4 and older unpack: their lanes 8.. move up 4);
                                        * 4: LP / HP FILTER, HALF TIME, VOWEL, DOUBLE TIME's new knobs (3 migrates:
                                        * fx/fx.h fxp_from_v3); 3: a step-FX entry's 4 values; 2: the step-FX lane */
@@ -162,11 +164,13 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 
-/* packing: only the steps that differ from the default, the locks and the step-FX entries (5 bytes each: step, id,
- * len, a, b, after the locks; their count in the header's spare u16). Bytes written, -1 when over max */
+/* packing (version 6, pattern.c): only what differs from an empty pattern, each step only its fields that differ
+ * from the step's defaults, the locks a byte or two each, the step-FX entries; never more bytes than version 5's.
+ * Bytes written, -1 when over max (out NULL: -1) */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
 int pattern_packed_size(const pattern_t *p);
-/* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok) */
+/* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok). Reads every
+ * version from 2 (an older one's bytes stay as they are until packed again: project_bank_repack) */
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);
-#define PATTERN_PACK_EMPTY 42u        /* the packed size of an empty pattern (44 before version 5) */
+#define PATTERN_PACK_EMPTY 4u         /* the packed size of an empty pattern (42 at version 5, 44 before) */
 uint32_t pattern_pack_empty(uint8_t *out);   /* an empty pattern's bytes (PATTERN_PACK_EMPTY), no pattern needed */

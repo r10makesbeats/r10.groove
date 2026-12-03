@@ -244,10 +244,10 @@ The project is bigger than slice 1's
 48 KB guess because all 16 (64 since 2026-12-01) patterns can't live unpacked in RAM: one unpacked pattern was 18,980 B
 (22,452 B with 12 melodic lanes: 12 x 64 x 8 B + 4 notes, the rest as below) (8 melodic lanes of
 64 steps x 8 B + 4 chord notes, 22 kit lanes x 64 x 8 B, a 384-entry lock pool x 4 B), so 16 would be 297 KB. So only
-the playing and the queued pattern are unpacked; the other 14 live packed in the project's bank (only the steps that
-differ from the default, plus the locks: an empty pattern packs to 44 B, a busy one (11 kit lanes, 5 melodic
-tracks of 16 steps, 50 locks) to about 2 KB). The bank holds 24 KB: a typical project fits with room; a project of
-16 very dense patterns does not, and a pattern change that cannot be packed back says MEMORY FULL.
+the playing and the queued pattern are unpacked; the others live packed in the project's bank (§ Storage, The pattern
+pack: PATTERN_VERSION 6 since 0.3.1, an empty pattern 4 B, a busy one (11 kit lanes, 5 melodic tracks of 16 steps,
+50 locks) 565 B with chords on two tracks, 483 B with single notes; 2,098 B at version 5). The bank holds 24 KB: about
+43 such busy patterns (11 at version 5), and a pattern change that cannot be packed back says MEMORY FULL.
 
 Slice 6A (storage) measured by `./build.sh`: image 253,656 B (+16.5 KB: the store code and the factory presets);
 .data + .bss 49,156 B (+4 KB: a preset save's bank copy, 3,612 B); the pool unchanged (210,308 B before the FX). The
@@ -2562,6 +2562,42 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
   commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
   this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 6, 0.3.1)
+
+A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
+its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
+write version 6; `pattern_unpack` reads 2 to 6.
+
+- Header: `'G' 'P' 6` and a byte of the parts present (track settings, melodic lanes, long maps, each kit slot,
+  locks, step-FX); each part only when present. An empty pattern is those 4 bytes (42 at version 5). Track settings:
+  a 12-bit mask of the tracks whose length or swing is not the default (16, 0), a byte each (length, bit 7: a swing
+  byte follows).
+- Step maps sized to the lane: a melodic lane's map is ceil(length / 8) bytes of its track's length (8 when a step at
+  or past the length holds something: the long-maps mask); a kit slot's lanes share one map size, its highest step
+  used (the pattern does not know which track plays the slot), in the slot's 16-bit word with its 11 lane bits.
+- Field-sparse steps: a presence byte (the flags as 0 / TRIG / TRIG + ACCENT / a byte, then VEL, LEN, and a byte for
+  MICRO PROB COND RAMP ARP when any of them differs), then only those fields. A melodic step's notes in the top two
+  bits: the default (60 alone), a list of 1-4 notes (bit 7 on the last), the same as the lane's step before (a held
+  chord, a repeated note), or the 4 bytes. A plain trig is 1 byte, a single-note step 2, a repeated chord 1. A step
+  whose fields would take more than 7 bytes takes the dense form (every field bit-packed in 7), so a step is never
+  more than version 5's 8 (12 with notes). SF_LOCKS is never stored: the locks set it.
+- Locks: sorted (lane, step, id) as in RAM; a tag byte each (where: the same step with the id's rise in its top
+  nibble, the next steps (1-16 later), a step byte, or a new lane; the id implied on a new step when it is the step
+  before's first, else a byte; the value 1 byte signed or 2). A knob locked down a lane costs 2 bytes a lock (4 at
+  version 5). When the compact form would be bigger than 4 bytes a lock (wide values on lone locks), the pool goes
+  raw, version 5's entries. GROOVE_LOCKS stays 384 (LOCKS FULL).
+- Step-FX entries as version 5 (7 bytes: step, id, length, 4 values), after the locks.
+- Never bigger than version 5's bytes for the same pattern (each part is at most its version 5 size; `test_pack.c`
+  fuzzes 1,500 random patterns: exact round trips, the worst 98 % of version 5). So an older bank always shrinks
+  when it is repacked: `project_bank_repack` (core_reload, every LOAD) packs each older entry again in place, in
+  order, each written at or below where it was; one that does not unpack, or would grow (a version 2 one with many
+  step-FX entries: 5 bytes each then), stays as it is and still reads.
+- Measured (host, `tests/unit/test_pack.c`): the busy pattern 2,098 B -> 565 B (483 B with single notes); the
+  load-test projects' banks (version 5 -> 6): CPU MAX 1,954 -> 663 B, DENSE BEAT 11,688 -> 5,510, 64 PATTERNS 24,574
+  -> 11,346, SEQ TORTURE 2,522 -> 1,797, LOFI 2,572 -> 1,051, TRAP 2,206 -> 935, SOUL 4,578 -> 1,915 (the lock-heavy
+  ones halve: random lock values take 2 bytes). Pack time on a busy pattern (size + pack, as `core_commit`) 6.1 us
+  against version 5's 7.2 on the computer (the scan of every step keeps its bits in a register), unpack the same.
+
 ### Projects (`store/projfile.c`)
 
 - The format is `project_t`'s bytes as they are (magic "1GRP", `PROJECT_VERSION`, `size` = sizeof), up to the
@@ -2576,6 +2612,12 @@ copy is its valid region with the highest sequence number. CLEAR erases every co
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 12 (0.3.1): the bank's patterns in PATTERN_VERSION 6 (§ The pattern pack); the layout and size of
+  11 (28,572 B). A version 11 project loads as it is (`layout_of` takes 11 as this layout) and the machine repacks its
+  bank when it loads (`core_reload`: `project_bank_repack`, smaller, each pattern the same); the next SAVE writes
+  version 12. 0.3.0 and older refuse a version 12 project rather than misread its bank (the site's rollback warning
+  reads PROJECT_VERSION). Old `.r10g` files and a RESTORE of an old backup load the same way, and the export renders
+  them to the same bytes as before (unit `store` `test_projfile_v11`, `pack`).
 - PROJECT_VERSION 11 (0.2.21): the pattern chain, `project_chain_t chain` (20 B: n, on, 16 patterns, 2 spare)
   between `bank_len` and the bank: 28,572 B, 68 B under the region's room. A version 10 file is this version's
   head up to the chain and its bank 20 bytes lower: `projfile_read` copies it with that gap (the reader's own

@@ -99,11 +99,92 @@ static uint32_t g32(const uint8_t *b) { return g16(b) | g16(b + 2) << 16; }
 static void p16(uint8_t *b, uint32_t v) { b[0] = (uint8_t)v, b[1] = (uint8_t)(v >> 8); }
 static void p32(uint8_t *b, uint32_t v) { p16(b, v), p16(b + 2, v >> 16); }
 
+/* version 5's step test: anything but the defaults, SF_LOCKS included (that version stored it) */
+static int v5_used(const pattern_t *p, uint32_t l, uint32_t s)
+{
+    const step_t *st = pattern_step_c(p, l, s);
+    const uint8_t *n = l < GROOVE_TRACKS ? p->note[l][s] : 0;
+    return st->flags || st->vel != STEP_VEL_DEFAULT || st->len != STEP_LEN_DEFAULT || st->micro || st->prob != 100u
+        || st->cond || st->ramp || st->arp
+        || (n && (n[0] != 60u || n[1] != GROOVE_NOTE_NONE || n[2] != GROOVE_NOTE_NONE || n[3] != GROOVE_NOTE_NONE));
+}
+
+/* the version 5 packer as it was (0.2.x / 0.3.0): the older patterns the migrations read */
+uint32_t fx_pattern_v5(const pattern_t *p, uint8_t *out, uint32_t max)
+{
+    uint32_t pos = 42u, l, s, k, lanes[2] = {0, 0}, i;
+    if (max < 42u)
+        return 0;
+    out[0] = 'G', out[1] = 'P', out[2] = 5u, out[3] = 0;
+    p16(out + 6, p->nlock);
+    p16(out + 8, pattern_sfx_count(p));
+    for (l = 0; l < GROOVE_TRACKS; l++) {
+        out[10 + 2 * l] = p->trk[l].len;
+        out[11 + 2 * l] = p->trk[l].swing;
+    }
+    for (l = 0; l < GROOVE_LANES; l++) {
+        uint8_t mask[8] = {0};
+        uint32_t any = 0;
+        for (s = 0; s < GROOVE_MAX_STEPS; s++)
+            if (v5_used(p, l, s)) {
+                mask[s >> 3] = (uint8_t)(mask[s >> 3] | 1u << (s & 7u));
+                any = 1;
+            }
+        if (!any)
+            continue;
+        lanes[l >> 5] |= 1u << (l & 31u);
+        if (pos + 8u > max)
+            return 0;
+        for (k = 0; k < 8u; k++)
+            out[pos++] = mask[k];
+        for (s = 0; s < GROOVE_MAX_STEPS; s++) {
+            const step_t *st;
+            if (!(mask[s >> 3] >> (s & 7u) & 1u))
+                continue;
+            if (pos + (l < GROOVE_TRACKS ? 12u : 8u) > max)
+                return 0;
+            st = pattern_step_c(p, l, s);
+            out[pos++] = st->flags, out[pos++] = st->vel, out[pos++] = st->len, out[pos++] = (uint8_t)st->micro;
+            out[pos++] = st->prob, out[pos++] = st->cond, out[pos++] = (uint8_t)st->ramp, out[pos++] = st->arp;
+            if (l < GROOVE_TRACKS)
+                for (k = 0; k < GROOVE_CHORD; k++)
+                    out[pos++] = p->note[l][s][k];
+        }
+    }
+    p32(out + 42u - 8u, lanes[0]);
+    p32(out + 42u - 4u, lanes[1]);
+    if (pos + 4u * p->nlock > max)
+        return 0;
+    for (i = 0; i < p->nlock; i++, pos += 4u)
+        p32(out + pos, p->lock[i]);
+    if (pos + 7u * pattern_sfx_count(p) > max)
+        return 0;
+    for (s = 0; s < GROOVE_MAX_STEPS; s++)
+        if (p->sfx[s].id) {
+            out[pos++] = (uint8_t)s, out[pos++] = p->sfx[s].id, out[pos++] = p->sfx[s].len;
+            for (k = 0; k < 4u; k++)
+                out[pos++] = p->sfx[s].v[k];
+        }
+    p16(out + 4, pos);
+    return pos;
+}
+
 uint32_t fx_pattern_v4(const uint8_t *in, uint32_t n, uint8_t *out)
 {
-    uint32_t l, k, pos = 42u, o = 44u, nlock = g16(in + 6), nsfx = g16(in + 8), kit, m, i;
-    uint64_t lanes = (uint64_t)g32(in + 34) | (uint64_t)g32(in + 38) << 32;
-    if (n < 42u || in[2] != 5u || (lanes >> 8 & 15u))
+    static pattern_t q;
+    static uint8_t v5[GROOVE_BANK_BYTES];
+    uint32_t l, k, pos = 42u, o = 44u, nlock, nsfx, kit, m, i;
+    uint64_t lanes;
+    if (n >= 3u && in[2] == PATTERN_VERSION) {   /* (this version's bytes: version 5's first) */
+        if (pattern_unpack(&q, in, n) || !(n = fx_pattern_v5(&q, v5, sizeof v5)))
+            return 0;
+        in = v5;
+    }
+    if (n < 42u || in[2] != 5u)
+        return 0;
+    nlock = g16(in + 6), nsfx = g16(in + 8);
+    lanes = (uint64_t)g32(in + 34) | (uint64_t)g32(in + 38) << 32;
+    if (lanes >> 8 & 15u)
         return 0;                     /* (tracks 9-12 had no lanes then) */
     kit = (uint32_t)(lanes >> GROOVE_TRACKS);
     m = (uint32_t)(lanes & 0xFFu) | kit << 8;

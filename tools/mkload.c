@@ -8,7 +8,9 @@
  *                                              lofi.r10g, trap.r10g, soul.r10g
  *   r10.groove_mkload --check FILE [--loops N] load it (projfile_read + core_reload, as a LOAD does), check the round
  *                                              trip (the bytes a save would write again, each pattern unpacked and
- *                                              packed back the same), then play each pattern with a trig N loops (2)
+ *                                              packed back the same; an older firmware's patterns repacked as a LOAD
+ *                                              does, each the same pattern: the bank's bytes before and after), then
+ *                                              play each pattern with a trig N loops (2)
  *                                              and print its peak (dBFS) and the governor's CPU estimate: each core's
  *                                              share as the FM-1 splits it (per mille of a core, average and worst
  *                                              block), the voices it shed and the blocks it found over a core, and
@@ -161,14 +163,32 @@ static int check(const char *file, uint32_t loops)
     uint32_t i, np = 0, bad = 0, all;
     double worst_peak = 0.0, worst_avg[2] = {0, 0};
     uint32_t worst_max[2] = {0, 0}, sheds = 0, cuts = 0, over = 0, worst_pat = 0, worst_v = 0;
+    static project_t orig;
+    uint32_t ver = blen >= 8u ? (uint32_t)blob[4] | (uint32_t)blob[5] << 8 : 0u, used0, conv;
     int r = projfile_read(&prj, blob, (uint32_t)blen);
     if (r)
         die(r == -3 ? "out of range (the FM-1 would load the factory project): " : "not this build's project: ", file);
-    /* the round trip: a save right after the load writes the same bytes */
-    if (projfile_len(&prj) != blen || memcmp(&prj, blob, blen)) {
+    /* the round trip: a save right after the load writes the same bytes (this version's own projects) */
+    if (ver == PROJECT_VERSION && (projfile_len(&prj) != blen || memcmp(&prj, blob, blen))) {
         printf("FAIL %s: a save after the load would write other bytes (clamped values?)\n", file);
         bad++;
     }
+    /* an older firmware's patterns: repacked as a LOAD does (core_reload), each the same pattern as before */
+    orig = prj;
+    used0 = project_bank_used(&prj);
+    conv = project_bank_repack(&prj, &scratch);
+    for (i = 0; conv && i < GROOVE_PATTERNS; i++) {
+        static pattern_t was;
+        uint32_t l0, l1;
+        const uint8_t *b0 = project_bank_get(&orig, i, &l0), *b1 = project_bank_get(&prj, i, &l1);
+        if (pattern_unpack(&was, b0, l0) || pattern_unpack(&scratch, b1, l1) || memcmp(&was, &scratch, sizeof was)) {
+            printf("FAIL pattern %u is not the same after the repack\n", i + 1u);
+            bad++;
+        }
+    }
+    if (conv)
+        printf("%s: project version %u, %u pattern%s of an older format repacked: bank %u -> %u B\n", file, ver, conv,
+               conv == 1u ? "" : "s", used0, project_bank_used(&prj));
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len;
         const uint8_t *b = project_bank_get(&prj, i, &len);
@@ -186,8 +206,9 @@ static int check(const char *file, uint32_t loops)
             bad++;
         }
     }
-    printf("%s: %zu B, bank %u / %u B (%.1f %%), %u BPM, round trip %s\n", file, blen, project_bank_used(&prj),
-           GROOVE_BANK_BYTES, 100.0 * project_bank_used(&prj) / GROOVE_BANK_BYTES, prj.bpm, bad ? "FAILED" : "ok");
+    printf("%s: %zu B, bank %u / %u B (%.1f %%) used (%u B as saved), %u BPM, round trip %s\n", file, blen,
+           project_bank_used(&prj), GROOVE_BANK_BYTES, 100.0 * project_bank_used(&prj) / GROOVE_BANK_BYTES, used0,
+           prj.bpm, bad ? "FAILED" : "ok");
     locks_total(&prj, &all);
     /* play each pattern from a fresh machine (a LOAD with it playing) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {

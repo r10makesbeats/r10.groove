@@ -5,8 +5,9 @@
  * magic, the version and the size (sizeof (project_t) at that version) against this build's, and the length
  * against the bank's lengths, before it copies anything; then the ranges (project_valid) and the parameter values
  * (project_clamp). Versions 2 to 9 are migrated (docs/DESIGN.md § Projects: read in version 9's layout, then moved up
- * to this version's in place: tracks 9-12 and patterns 17-64 come in empty); anything else is refused: the caller
- * loads the factory project.
+ * to this version's in place: tracks 9-12 and patterns 17-64 come in empty), 10 gets the empty chain, 11 is this
+ * layout (its bank's patterns are an older PATTERN_VERSION: core_reload repacks them, project_bank_repack); anything
+ * else is refused: the caller loads the factory project.
  * Pure: the bytes come from the slot store (store/jstore.h) or a test. */
 #pragma once
 #include <stdint.h>

@@ -524,6 +524,40 @@ int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at)
     return 0;
 }
 
+/* in order, each entry written at or below where it was (it never grows), so nothing unread is overwritten */
+uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
+{
+    uint32_t i, k, from = 0, to = 0, n = 0, any = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        if (from + p->bank_len[i] > GROOVE_BANK_BYTES)
+            return 0;                 /* (not a valid bank: project_valid refuses it) */
+        any |= p->bank_len[i] >= 3u && p->bank[from + 2u] != PATTERN_VERSION;
+        from += p->bank_len[i];
+    }
+    if (!any)
+        return 0;
+    for (i = 0, from = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t len = p->bank_len[i];
+        const uint8_t *src = p->bank + from;
+        int sz = -1;
+        if (len >= 3u && src[2] != PATTERN_VERSION && !pattern_unpack(scratch, src, len))
+            sz = pattern_packed_size(scratch);
+        if (sz >= 0 && (uint32_t)sz <= len && pattern_pack(scratch, p->bank + to, (uint32_t)sz) == sz) {
+            p->bank_len[i] = (uint16_t)sz;
+            n++;
+        } else {
+            for (k = 0; k < len; k++)  /* (to <= from: a forward copy) */
+                p->bank[to + k] = src[k];
+        }
+        from += len;
+        to += p->bank_len[i];
+    }
+    for (k = to; k < from; k++)
+        p->bank[k] = 0;
+    pattern_clear(scratch);
+    return n;
+}
+
 int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t len)
 {
     uint8_t *at;
