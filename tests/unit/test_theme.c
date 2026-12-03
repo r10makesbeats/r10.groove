@@ -146,6 +146,13 @@ void test_theme(void)
         {TH_GLOW, TH_CAP, 3.0, "the strike on a white key that is down"},
         {TH_GLOW, 0x000000u, 3.0, "the strike on a black key"},
         {TH_TEXT, 0x000000u, 3.0, "a white key at rest on the gaps"},
+        /* 0.3.8: the header's battery. The cell (its wall and blocks) and its % or USB beside it, in the label
+         * colour, both in the warning colour at 15 % and under */
+        {TH_MUTED, TH_MENU_TOP, 4.5, "the battery's % and its USB mark"},
+        {TH_MUTED, TH_MENU_TOP, 3.0, "the battery's cell"},
+        {TH_HOT, TH_MENU_TOP, 4.5, "a low battery's %"},
+        {TH_HOT, TH_MENU_TOP, 3.0, "a low battery's cell"},
+        {TH_HOT, TH_MENU_TOP, 4.5, "LOW BATTERY: the message and its frame"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

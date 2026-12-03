@@ -9,7 +9,7 @@ one you saved last. Nothing saves by itself: SAVE is lit while there are changes
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
 **The screen:** the header shows the track (number, engine, a KIT's last kit preset), the pattern (A1 .. D16; a queued one after
-`>`), the tempo, play and record lamps, and the CPU load. The big box in the middle is the page you are on; under it
+`>`), the tempo, play and record lamps, the CPU load and the battery. The big box in the middle is the page you are on; under it
 the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
 
 **The colours (0.2.16):** every page has one, on the line under the header, behind the page's name, on its bank dot
@@ -526,3 +526,13 @@ go first (released ones, then the oldest held, with a short fade). A project far
 quarter second at a time (longer if it keeps happening) while the meter flashes: take an FX or a track out. Messages appear for a moment in
 a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
 the last start failed, so an empty project plays and your saved one is untouched (docs/FLASHING.md).
+
+**The battery (0.3.8)** is at the right end: a cell and its charge beside it in %, in steps of 5. While a USB cable
+powers the FM-1 it shows **USB** in place of the number (it does not say whether the battery is charging); pull the
+cable and the number comes back after about a minute, once the reading has settled. For the first two seconds after
+power-on the cell is hollow with no number. On the battery the number only goes down: playing loud pulls the
+battery's voltage down for a moment, and the number does not jump back up after. At 15 % and under the cell and the
+number turn orange; at 10 % the message LOW BATTERY appears once, and the music plays on. The number is an estimate
+from the battery's voltage: expect it to be a few points off, more in the middle of the charge. Since 0.3.8 the
+pattern, the tempo, the lamps and the CPU % sit further left to make room, and a KIT's preset name is shortened when
+a 22K / 11K tag or a queued pattern leaves it less room.

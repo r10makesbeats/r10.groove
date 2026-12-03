@@ -24,6 +24,10 @@
                                           * it again into the caller's buffer (fm1-base device/storage.c) */
 #define APP_DIM_LEVELS                   /* plat_dim_ns: the dim layer's pulse set by the app (app_ui_init: the
                                           * middle level then keeps fm1-base's 1 frame in 8; docs/DESIGN.md § Controls) */
+#define APP_BATTERY_RAW                  /* plat_battery_raw, plat_battery_charging: the battery's reading and whether
+                                          * 5 V is in, for the header's % (app.c grv_batt_read, core/batt.h). Reads
+                                          * only: fm1-base then reads three of the chip's power registers twice a
+                                          * second, and nothing here or there writes one */
 
 /* the store: the app's objects, the panel calibration (the platform's) and Bluetooth's address and pairing (own
  * stack), and their flash offsets (never below 0x4000: the boot area) */

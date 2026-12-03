@@ -6,7 +6,8 @@
  * A full 240 x 240 push takes about 77 ms over SPI, so the screen is cut into regions, each pushed only when what it
  * shows has changed (a byte compare of its part of screen_view_t):
  *
- *   HEAD   y   0..23   dark strip: track + engine + preset, pattern (and the queued one), tempo, play / rec, CPU
+ *   HEAD   y   0..23   dark strip: track + engine + preset, pattern (and the queued one), tempo, play / rec, CPU,
+ *                      the battery
  *   MAIN   y  24..143  body bands + a menu box: the page's visual editor, or an overlay (picklist, HOME, punch-in,
  *                      the project picker, the preset name editor)
  *     LIVE             what of MAIN moves with the sound (the LFO's dot, the envelopes' stage dots, the kit's hits,
@@ -30,6 +31,7 @@
 #include "ui/theme.h"
 #include "voice/chain.h"
 #include "seq/live.h"
+#include "core/batt.h"
 
 #define GRV_LIVE_MS 40u               /* the live parts' fastest push (25 a second; halved a motion level) */
 #define GRV_PIC_MS 80u                /* a SOUND page's picture: 12 a second at most (halved a motion level) */
@@ -44,7 +46,8 @@ typedef struct {                      /* the header strip */
     int16_t track, pattern, queued, bpm, cpu;
     uint8_t playing, rec, warn, lofi; /* lofi: the track plays lowered, 1 22 kHz, 2 11 kHz (a tag after the engine) */
     char engine[8], preset[10];
-    uint8_t pc, rsv;                  /* the page's colour (GRV_CO_*, grv_pc): the rule under the strip */
+    uint8_t pc;                       /* the page's colour (GRV_CO_*, grv_pc): the rule under the strip */
+    uint8_t batt;                     /* the battery (core/batt.h batt_t.shown): 0 .. 100 %, BATT_NONE, BATT_USB */
 } scr_head_t;
 
 typedef struct {                      /* the knob strip */
@@ -382,10 +385,43 @@ static void grv_text_c(int32_t x, int32_t w, int32_t y, const felucca_font_t *f,
 }
 
 /* ------------------------------------------------------------------ head --- */
+/* The strip's columns, left to right (0.3.8: the battery took the right end, everything else moved left of it):
+ *   4        the track's chip (16 px, 26 for 10-12), then the engine, a lowered track's tag, a KIT's preset
+ *   .. 126   the pattern, its right end here (the queued one takes the place, the playing one moves left of it):
+ *            the room it does not use is the preset's, which is cut to the letters that fit before it
+ *   132      the tempo (3 digits)          152  the lamps' chip (26 px)
+ *   .. 204   the CPU %, its right end      208  the battery (8 px), 218 its % or USB (18 px) */
+#define GRV_HX_PAT 126
+#define GRV_HX_BPM 132
+#define GRV_HX_LAMP 152
+#define GRV_HX_CPU 204
+#define GRV_HX_BATT 208
+
+/* The battery: a cell standing up (8 x 16 px on the 2 px grid: a cap, a 2 px wall, five 2 px blocks inside, lit from
+ * the bottom) and its % beside it in 5s, both in the label colour, both in the warning colour at BATT_LOW and
+ * under. On USB power the cell is hollow and USB stands for the number; not read yet (and in the browser's
+ * emulator, which has no battery): hollow and nothing beside it, never a number that was not measured */
+static void grv_batt(int32_t x, uint32_t batt)
+{
+    char t[8];
+    uint32_t pct = batt <= 100u ? batt : 0u, lit = pct ? (pct + 10u) / 20u : 0u;
+    uint16_t c = batt <= BATT_LOW ? GC(HOT) : GC(MUTED);
+    lit = pct && !lit ? 1u : lit;                    /* (5 %: still one block, 0 %: none) */
+    grv_rect(x + 2, 4, 4, 2, c);
+    grv_outline(x, 6, 8, 14, c);
+    grv_rect(x + 2, 18 - (int32_t)lit * 2, 4, (int32_t)lit * 2, c);
+    if (batt == BATT_USB) {
+        grv_text(x + 10, 6, &FONT_XS, "USB", c);
+    } else if (batt <= 100u) {
+        grv_int(t, (int32_t)batt, 1);
+        grv_text(x + 10, 6, &FONT_XS, t, c);
+    }
+}
+
 static void grv_head(const scr_head_t *h)
 {
-    char t[12];
-    int32_t x, k;
+    char t[12], q[8];
+    int32_t x, k, px;
     grv_menu_fill(0, 0, 240, 22, 3);
     grv_rect(0, 22, 240, 2, GRV_C[h->pc]);       /* the rule: the page's colour */
     grv_int(t, h->track + 1, 1);                     /* the track: black on its colour (1-12: two digits wider) */
@@ -395,31 +431,45 @@ static void grv_head(const scr_head_t *h)
     x = grv_text(8 + k, 6, &FONT_XS, h->engine, GC(TEXT));
     if (h->lofi)                                     /* the lo-fi rate's tag (the engine then by its short name) */
         x = grv_text(x + 4, 6, &FONT_XS, h->lofi == 2u ? "11K" : "22K", GC(GLOW));
-    if (h->preset[0])
-        grv_text(x + 6, 6, &FONT_XS, h->preset, GC(MUTED));
     project_pattern_name((uint32_t)h->pattern, t);      /* the pattern (A1 .. D16), the queued one in glow */
-    x = grv_text(122, 6, &FONT_XS, t, GC(TEXT));
+    px = GRV_HX_PAT - text_w(&FONT_XS, t);
+    if (h->queued >= 0) {
+        project_pattern_name((uint32_t)h->queued, q);
+        px -= text_w(&FONT_XS, ">") + text_w(&FONT_XS, q);
+    }
+    if (h->preset[0]) {                              /* a KIT's preset: the letters that fit before the pattern */
+        char p[sizeof h->preset];
+        grv_copy(p, h->preset, sizeof p);
+        for (k = 0; p[k]; k++)
+            ;
+        while (k > 0 && x + 4 + text_w(&FONT_XS, p) > px - 4)
+            p[--k] = 0;
+        if (k > 2 || !h->preset[k])                  /* (whole, or three letters and more: fewer say nothing) */
+            grv_text(x + 4, 6, &FONT_XS, p, GC(MUTED));
+    }
+    x = grv_text(px, 6, &FONT_XS, t, GC(TEXT));
     if (h->queued >= 0) {
         x = grv_text(x, 6, &FONT_XS, ">", GC(MUTED));
-        project_pattern_name((uint32_t)h->queued, t);
-        grv_text(x, 6, &FONT_XS, t, GC(GLOW));
+        grv_text(x, 6, &FONT_XS, q, GC(GLOW));
     }
     grv_int(t, h->bpm, 1);
-    grv_text(164, 6, &FONT_XS, t, GC(TEXT));
-    grv_rect(184, 4, 26, 16, GC(BLACK));             /* the lamps: play (glow), rec (lamp red), off grey */
+    grv_text(GRV_HX_BPM, 6, &FONT_XS, t, GC(TEXT));
+    grv_rect(GRV_HX_LAMP, 4, 26, 16, GC(BLACK));     /* the lamps: play (glow), rec (lamp red), off grey */
     for (k = 0; k < 3; k++)
-        grv_rect(188 + k * 2, 6 + k * 2, 2, 12 - k * 4, h->playing ? GC(GLOW) : GC(LAMPOFF));
+        grv_rect(GRV_HX_LAMP + 4 + k * 2, 6 + k * 2, 2, 12 - k * 4, h->playing ? GC(GLOW) : GC(LAMPOFF));
     {
         uint16_t c = h->rec ? GC(LAMPON) : GC(LAMPOFF);
-        grv_rect(200, 8, 4, 2, c);
-        grv_rect(198, 10, 8, 4, c);
-        grv_rect(200, 14, 4, 2, c);
+        grv_rect(GRV_HX_LAMP + 16, 8, 4, 2, c);
+        grv_rect(GRV_HX_LAMP + 14, 10, 8, 4, c);
+        grv_rect(GRV_HX_LAMP + 16, 14, 4, 2, c);
     }
     grv_int(t, h->cpu > 999 ? 999 : h->cpu, 1);       /* the measured CPU of the busier core */
     for (k = 0; t[k]; k++)
         ;
     t[k++] = '%', t[k] = 0;
-    grv_text(236 - text_w(&FONT_XS, t), 6, &FONT_XS, t, h->warn ? GC(HOT) : GC(MUTED));   /* (quiet until it warns) */
+    grv_text(GRV_HX_CPU - text_w(&FONT_XS, t), 6, &FONT_XS, t, h->warn ? GC(HOT) : GC(MUTED));   /* (quiet until it
+                                                                                                  * warns) */
+    grv_batt(GRV_HX_BATT, h->batt);
 }
 
 /* ----------------------------------------------------------------- knobs --- */
@@ -1585,7 +1635,7 @@ static int grv_warning(const char *a, const char *b)
 {
     static const char *const W[] = {"STOP FIRST", "SAFE START", "MEMORY FULL", "LOCKS FULL", "BAD PROJECT",
                                     "OLD PROJECT", "KIT SLOTS FULL", "NO LOCK", "TOO BIG", "EXT CLOCK", "NO PRESETS",
-                                    "CPU HIGH"};
+                                    "CPU HIGH", "LOW BATTERY"};
     uint32_t i;
     for (i = 0; i < sizeof W / sizeof W[0]; i++)
         if (grv_same(W[i], a))

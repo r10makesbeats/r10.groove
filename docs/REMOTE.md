@@ -55,7 +55,8 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   job, its serial part; and the split's trim, per mille: docs/DESIGN.md § Render), printed with the rest. 0.2.13's
   adds `groove valve debt D mute M` (the debt valve since boot: its highest debt, per mille of a block, and its
   mutes) and `groove steal admit A fast F deep E` (voices stolen at admission and by the valve's two steps:
-  docs/DESIGN.md § CPU budget "0.2.13").
+  docs/DESIGN.md § CPU budget "0.2.13"). 0.3.8's adds the battery's two lines (§ The app's frames, The battery's
+  reading).
   **POLL** asks every 2 s and draws the last 3 minutes (the dotted line is 75 %, the smoke test's limit).
 - **TELEMETRY / BENCH / MIRROR pane** (0.1.4). **TELEMETRY** asks for 10 frames a second (renewed every 2 s): the
   readout above, and per track the engine, voices and peak; STATE, the governor's CORRECTION per core (measured /
@@ -91,6 +92,30 @@ back to back the FM-1 may drop one, as `fm1_remote.py release-all` notes. Turns 
 Built in 0.1.4 (`app/src/core/remote.c`, `core/bench.c`, `core/govern.c`, the glue in `app/app.c`). The page reads them
 (`frames.js` `parseTelemetry`, `parseBenchRow`) and says "r10.groove 0.1.4 adds it" when nothing answers. From a
 terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device_remote.py`, below).
+
+### The battery's reading (0.3.8: in the log, no frame of its own)
+
+The header's battery % (docs/DESIGN.md § UI, The battery) stands on one constant, `BATT_RAW_FULL` in
+`app/src/core/batt.h`: the converter's counts for a full cell at rest. The log has what it takes to measure it, in
+two lines after the app's others:
+
+```
+~/fm1-venv/bin/python fm1-base/tools/fm1_remote.py log | grep "groove batt"
+log: groove batt raw 652 avg10 6518 mv 4160
+log: groove batt pct 100 shown -2 usb 1 supply 1
+```
+
+`raw` is the converter's reading now (10 bits; 0: not read yet), `avg10` the app's average of it x 10 (16 s; it
+starts over when USB power comes or goes, and is 0 for the first 44 s after it went: the cell is left to settle),
+`mv` that average as the cell's volts by the constant; `pct` the curve's % before the steps of 5 and the latch,
+`shown` what the header shows (-1 the cell alone, -2 USB), `usb` whether a USB host has configured the port,
+`supply` fm1-base's `plat_battery_charging` (0 no 5 V, 1 or 2 5 V in, -1 not read).
+
+The log is read over USB, so always with USB power in (`shown -2`): the reading is then the cell held by the
+charger. To set the scale, charge the FM-1 fully, leave the cable in 20 s or more after a start or a re-plug, ask
+for the log and put `avg10` / 10 (rounded) in `BATT_RAW_FULL`: with the charger done the cell stands at its full
+voltage, about what it rests at. Then the check, which needs no computer: pulled off the cable for a minute, a full
+FM-1 shows 100, and `usb 1 supply 1` (or 2) with the cable in says the supply's registers read as fm1-base expects.
 
 ### How app SysEx gets in and out (what fm1-base has, checked against it)
 

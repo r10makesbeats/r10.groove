@@ -40,17 +40,32 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 | Screen | 240 x 240 RGB565 over SPI | a full push ~77 ms; draw changed strips only; canvas 240 x 144 px max per blit |
 | Audio format | stereo interleaved int32 holding 24-bit samples | full scale +-8,388,607 |
 | Controls | 7 detented endless encoders (no push), MASTER pot, 14 buttons, 27 keys | velocity and pressure from `lib/touch.h` |
+| Battery | one Li-ion cell, its divider on the converter's channel 3 (10 bits, 6 to 7 mV a count: an estimate) | read only, in the main loop 4 times a second (0.3.8: § UI, The battery); no charger or power register is written |
 
 ### RAM and flash
 
-**0.3.8 (a track's SPEED, the pattern's time signature, a punch-in never louder)**, measured by
-`./build.sh --release 0.3.8`: image **678,052 B** (+6,864: 59,160 B left in the app slot; 0.3.7: 671,188; the first
-two parts 5,388 of it, the punch-ins' guard 1,476); SRAM **465,228 B of 491,264 used, 26,036 B free** (+140: RAM code
+**0.3.8 (a track's SPEED, the pattern's time signature, a punch-in never louder, the battery in the header)**,
+measured by `./build.sh --release 0.3.8`: image **679,568 B** (+8,380: 57,644 B left in the app slot; 0.3.7: 671,188;
+the first two parts 5,388 of it, the punch-ins' guard 1,476, the battery 1,516: `core/batt.c`, the header's cell,
+the log's two lines, and fm1-base's `plat_battery_raw` / `plat_battery_charging` with their reads of the supply);
+SRAM **465,228 B of 491,264 used, 26,036 B free** (+140: RAM code
 24,084 B as it was, .data + .bss 94,784 B (+16), pool 346,348 B (+124): the seq's `done[12]` 48 B, each unpacked
 pattern's signature 4 B, the bar in `fxd_t` and `fxp_t` 4 B each, the send stash's 4 B, and the guard's fourteen
-words in `fxp_t` 56 B: `FXP_STATE_WORDS` 273). PATTERN_VERSION 9, PROJECT_VERSION 16, `project_t` 43,996 B as it
+words in `fxp_t` 56 B: `FXP_STATE_WORDS` 273). The battery added nothing to it: its 12 B of state (`batt_t`) are in
+`PLAT_SPARE`, outside the budget, and must stay there or in a section of their own: as an ordinary static of app.c
+they moved where the compiler packs the unity build's statics, eight of fm1-base's interrupt functions (the scan's
+timer, Bluetooth's, USB audio's) then came out with other instruction lengths with and without the flash pass, and
+`tools/check_size_pass.sh` failed on them (in the one read through, `ble_hw_adv_stop`, the same work at other
+addresses and registers: the check cannot prove that). PATTERN_VERSION 9,
+PROJECT_VERSION 16, `project_t` 43,996 B as it
 was. The guard's cost: 427 ns a block on the host (the median), 0.8 % of a device core by the host's ratio, in the
-estimate as `CT_FXP_GUARD_PM` (a placeholder until a device bench: § Punch-in and step FX, CPU).
+estimate as `CT_FXP_GUARD_PM` (a placeholder until a device bench: § Punch-in and step FX, CPU). The battery costs
+the render nothing (no line of the audio path changed: `tools/target_budget.sh`'s 38 rows as they were) and the main
+loop four readings a second of a value the key scan already takes, a few dozen integer operations each; fm1-base's
+part reads three of the chip's power registers twice a second with interrupts off for the three transfers.
+
+The battery against the first three parts: every one of the 103 screen goldens moved (the header's columns, the
+cell and its number; six new ones, `head_*.png`), and the guide's ten quick-start captures were shot again.
 
 What did not move, the first two parts against 0.3.7: every WAV the export's renderer writes for 0.3.7's own eight
 files (the starter and the seven load-test projects) is the same bytes (1,152 files, 21 of them `pattern.mid` files
@@ -2811,8 +2826,16 @@ panel.
     glow), a KIT track's last kit preset; the pattern as A1 .. D16 (> the
     queued one in glow); the tempo; a black lamp chip (play triangle glow / grey, rec dot red / grey); the measured
     CPU % of the busier core, in the label colour at rest (warning colour after an underrun, flashing when the
-    governor has nothing left, and for a quarter second after it stole voices or muted: 0.2.13); the rule under the
-    strip in the page's colour.
+    governor has nothing left, and for a quarter second after it stole voices or muted: 0.2.13); the battery
+    (0.3.8, § The battery below); the rule under the strip in the page's colour. The columns since 0.3.8 (the
+    battery took the right end and everything else moved 32 px left of where it was): the pattern ends at x 126
+    (the queued one takes that place and the playing one moves left of it; before, it began at 122 and the queued
+    one was added on its right), the tempo at 132, the lamps' chip at 152, the CPU % ends at 204, the battery's
+    cell at 208 and its number at 218. The CPU %, the pattern and the tempo are never cut; the preset is: it has
+    the room the pattern leaves (the letters that fit, 4 px short of the pattern; fewer than three of a longer
+    name: none). At rest a preset's 8 letters fit on tracks 1-9 and on 10-12; beside a 22K / 11K tag 7 fit with
+    a pattern A1 .. A9 (6 with A10 .. A16; 4 on tracks 10-12), and while a pattern is queued the name is cut or
+    gone until the hand-over.
   - MAIN (24-143): a menu box with the page's name on its chip, its bank's name and a dot per bank, and the page's visual
     editor or an overlay. LIVE: what of it moves with the sound, pushed alone at most every 40 ms (§ Motion below:
     the pixels that changed, not a rectangle of the page, since 0.2.16).
@@ -2834,6 +2857,51 @@ panel.
   - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers, lit in
     the page's colour; the strip's rule in it too. A number with a unit ("235ms", "45%", "18.0k"): the number in
     the big font, the unit small beside it in the label colour.
+- The battery (0.3.8; `core/batt.c`, `app.c` `grv_batt_read`, `screen.c` `grv_batt`). At the header's right end on
+  every page: a cell standing up (8 x 16 px on the 2 px grid: a cap, a 2 px wall, five blocks lit from the bottom)
+  and its charge beside it as a number, 0 .. 100 in steps of 5, both in the label colour like the CPU %.
+  - **On USB power** the cell is hollow and **USB** stands for the number. It is never called charging: whether
+    the chip's charger runs has not been proven on an FM-1. USB power is "a USB host has configured the port"
+    (`plat_battery() == 4`) or "the chip sees 5 V on its supply pin" (`plat_battery_charging() > 0`: the chip
+    maker's kit's registers, not yet measured on an FM-1, which is why the port's state stands beside them). The %
+    comes back a minute (`BATT_HOLD_MS`) after USB power left, from the readings of that minute's last 16 s: a
+    cell just off the charger reads high while it settles. Until then the cell is hollow with no number.
+  - **Not read yet** (the first 2 s after a start; a converter that never answers; the browser's emulator, which
+    has no battery): the cell hollow and nothing beside it. Never a number that was not measured.
+  - **Low:** at 15 % and under the cell and the number are in the warning colour; when the number first reaches
+    10 % the message LOW BATTERY appears once (with the number; to a screen reader too, whose summary also has
+    BATTERY N or USB POWER). It is a message like the others: nothing stops, nothing asks for a key. It can come
+    again only after a new start or after USB power was in.
+  - **The reading.** The battery's divider on the converter's channel 3, 10 bits. On the FM-1 the reading is the
+    key scan's own (`fm1_an.batt`, felucca-bsp: one conversion about every 0.2 s while the keys' readings own the
+    converter), not `plat_battery_raw`: fm1-base's average of it moves whole counts by a sixteenth of the
+    difference and so stops within 15 counts (0.1 V, 10 to 20 points of %) of the truth. app.c reads it in the main
+    loop four times a second, on the CPU readout's quarter second (never in the render: nothing was added to the
+    audio path), and a compile-time check stops the build if a fm1-base bump renames or retypes it.
+    `APP_BATTERY_RAW` (app.h) builds `plat_battery_raw` (the fallback while the keys' readings are off) and
+    `plat_battery_charging`: fm1-base then reads three of the chip's power registers twice a second.
+    **Nothing writes a charger or power register**, here or in fm1-base's part: there is no charge limit and no
+    charger control (the idea was cancelled).
+  - **The maths** (`core/batt.c`, pure, integer; unit suite `batt`, scenario `tests/host/battery.txt`): the
+    reading -> an average of it x 256 (the mean of what came so far, then a time constant of 16 s; no % before 8
+    readings) -> mV = counts x 4180 / `BATT_RAW_FULL` -> % by one Li-ion cell's curve under a light load, linear
+    between 4.10 V 100, 4.00 V 85, 3.90 V 70, 3.80 V 50, 3.72 V 30, 3.65 V 15, 3.55 V 5 and 3.40 V 0 (under about
+    3.3 V the converter's reference sags with the cell and the reading stops falling) -> the nearest 5 -> shown.
+    **On the cell the number only falls**: a loud speaker sags the cell by tens of mV, and the number must not
+    come back up when it stops. The latch starts over at a start and after USB power. So after a long loud
+    passage the number may read 5 or 10 low until then: steady and a little early was chosen over a number that
+    bounces.
+  - **The scale is one constant and an estimate.** `BATT_RAW_FULL` (`core/batt.h`): the counts of a full cell at
+    rest, 4.18 V. Counts to volts is not documented; a 3.2 V reference and a divider of about 1/2 give 640 .. 670,
+    and 655 stands until it is measured. The log is read over USB, so the measure is taken with USB power in: on a
+    fully charged FM-1 the charger is done and the cell stands at its full voltage with no load, and the average
+    the module keeps on USB power (apart from the cell's, for this only) is that count: `avg10` / 10 of the log's
+    line `groove batt raw R avg10 A mv M` (`fm1_remote.py log`, docs/REMOTE.md § The battery's reading). 10 counts
+    too many or too few are 60 mV: about 9 points of % between 3.9 and 4.1 V, 14 where the curve is steepest.
+    The curve itself is a generic cell's, not this one's measured discharge.
+  - The header is pushed only when what it shows changes (its strip whole, 240 x 24: a byte compare like every
+    region): the number moves at most 20 times in a discharge. The simulator's cell is full (100 in the goldens,
+    the widest number); a scenario sets it with `battery MV` and `supply 0|1`.
 - Motion (0.2.16; `screen.c` `screen_draw`, `app.c` `grv_motion`). What moves by itself is pushed as the few pixels
   that changed, never as its strip, at a pace of its own; a push that is not due is dropped, not queued (the next
   one draws the newest view).

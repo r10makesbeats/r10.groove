@@ -1,0 +1,98 @@
+# The battery in the header (0.3.8; core/batt.h, docs/DESIGN.md § UI, The battery): a cell and its % in 5s, read in
+# the main loop four times a second. "battery MV" is the cell as the converter reads it from here on (mV; 0: not
+# read), "supply 1 / 0" USB power in / out; expect batt is what the header shows (-1: the cell alone, -2: USB),
+# batt_mv the average, batt_low whether LOW BATTERY was said. The simulator's own cell is full.
+# the start: no number until the first 2 s of readings, then 100
+wait 100
+expect batt -1
+wait 2400
+expect batt 100
+expect batt_mv 4180
+# the screen reader's summary has it
+listen
+where
+wait 100
+said BATTERY 100
+# nothing moves: the header is not pushed again (it is redrawn only when what it shows changes)
+expect pxreset 0
+wait 20000
+expect px_head 0
+# on the cell the number only falls. 3.90 V for two minutes: 70, by steps of 5 on the way down
+battery 3900
+wait 120000
+expect batt 70
+expect batt_mv >3895
+expect batt_mv <3905
+# a loud passage: the cell sags 60 mV for 2 s, the number stands; a minute at 3.80 V takes it to 50, and back at
+# 3.90 V for five minutes it stays 50
+battery 3840
+wait 2000
+battery 3900
+wait 20000
+expect batt 70
+battery 3800
+wait 60000
+expect batt 50
+battery 3900
+wait 300000
+expect batt 50
+expect batt_mv >3895
+# USB power in: the mark at once, no number (the reading is the charger's)
+battery 4200
+supply 1
+wait 300
+expect batt -2
+where
+wait 100
+said USB POWER
+unsaid BATTERY
+# the plug pulled while it plays, the cell at 3.60 V: no number for a minute (the cell alone), then 10 in the
+# warning colour and LOW BATTERY said once; the pattern plays on, nothing asks for a key
+demo
+tap PLAY
+wait 200
+expect playing 1
+battery 3600
+supply 0
+wait 59000
+expect batt -1
+expect batt_low 0
+unsaid LOW BATTERY
+wait 1600
+expect batt 10
+expect batt_low 1
+said LOW BATTERY 10%
+expect playing 1
+shot low.png
+# .. once: 5 and 0 say nothing more, and a cell that reads higher again does not bring the number back
+battery 3550
+wait 90000
+expect batt 5
+battery 3300
+wait 90000
+expect batt 0
+battery 3900
+wait 60000
+expect batt 0
+unsaid LOW BATTERY
+expect playing 1
+tap PLAY
+wait 200
+# a new start: the latch starts over (3.90 V: 70)
+reboot
+wait 100
+expect batt -1
+wait 2400
+expect batt 70
+# a converter that never answers (as the browser's emulator): the cell alone, never a number
+battery 0
+reboot
+wait 30000
+expect batt -1
+expect batt_mv 0
+shot none.png
+# .. but USB power still shows
+supply 1
+wait 300
+expect batt -2
+shot usb.png
