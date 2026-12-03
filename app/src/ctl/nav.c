@@ -210,11 +210,11 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         }
         if (is_kit(n))
             return KIT_SOUND[b & 3u][k];
-        /* fall through: an engine's ids 0..15 */
+        /* fall through - an engine's ids 0..15 */
     case PAGE_FX:
         if (b >= 4u)
             return FXB[(b - 4u) % 5u][k];
-        /* fall through: INSERT 1, 2 */
+        /* fall through - INSERT 1, 2 */
     case PAGE_ENV:
     case PAGE_LFO:
         s.kind = NV_PARAM;

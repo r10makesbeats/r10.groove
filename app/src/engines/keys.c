@@ -435,9 +435,9 @@ static float trem_gain(float ph, float d) { return 1.0f - d * 0.5f * (1.0f - osc
         float w[KEYS_NH + 1u], d[KEYS_NH + 1u], pc[KEYS_NP + 1u], ps[KEYS_NP + 1u], pr[KEYS_NP + 1u];             \
         float pq[KEYS_NP + 1u], a0;                                                                                \
         uint32_t i, k;                                                                                             \
-        for (k = 0; k < (NH); k++)                                                                                 \
+        for (k = 0; (int32_t)k < (int32_t)(NH); k++)                                                               \
             w[k] = w0[k], d[k] = dw[k];                                                                            \
-        for (k = 0; k < (NP); k++)                                                                                 \
+        for (k = 0; (int32_t)k < (int32_t)(NP); k++)                                                               \
             pc[k] = v->u.s.m[k].c, ps[k] = v->u.s.m[k].s, pr[k] = v->u.s.m[k].kr, pq[k] = v->u.s.m[k].ki;          \
         for (i = 0; i < n; i++) {                                                                                  \
             float t = kr * c - ki * s, c2, xm = 0.0f, x, y, q = 0.0f;                                              \
@@ -445,14 +445,14 @@ static float trem_gain(float ph, float d) { return 1.0f - d * 0.5f * (1.0f - osc
             c = t;                                                                                                 \
             c2 = 2.0f * c;                                                                                         \
             x = y = s;                                                                                             \
-            for (k = 0; k < (NH); k++) {                                                                           \
+            for (k = 0; (int32_t)k < (int32_t)(NH); k++) {                                                         \
                 float xn = c2 * x - xm;                                                                            \
                 xm = x;                                                                                            \
                 x = xn;                                                                                            \
                 w[k] += d[k];                                                                                      \
                 y += w[k] * xn;                                                                                    \
             }                                                                                                      \
-            for (k = 0; k < (NP); k++) {                                                                           \
+            for (k = 0; (int32_t)k < (int32_t)(NP); k++) {                                                         \
                 float u = pr[k] * pc[k] - pq[k] * ps[k];                                                           \
                 ps[k] = pq[k] * pc[k] + pr[k] * ps[k];                                                             \
                 pc[k] = u;                                                                                         \
@@ -466,7 +466,7 @@ static float trem_gain(float ph, float d) { return 1.0f - d * 0.5f * (1.0f - osc
         /* back on the unit circle (rounding would drift it over a long ring) */                                  \
         a0 = fm_rsqrtf(c * c + s * s);                                                                             \
         v->u.s.c = c * a0, v->u.s.s = s * a0, v->u.s.a = a;                                                        \
-        for (k = 0; k < (NP); k++)                                                                                 \
+        for (k = 0; (int32_t)k < (int32_t)(NP); k++)                                                               \
             v->u.s.m[k].c = pc[k], v->u.s.m[k].s = ps[k];                                                          \
         (void)w;                                                                                                   \
         (void)d;                                                                                                   \

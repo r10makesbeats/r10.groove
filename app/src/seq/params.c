@@ -250,7 +250,7 @@ void params_format(const param_def_t *d, int32_t v, char *out)
             out[i] = 0;
             break;
         }
-        /* fall through: free Hz */
+        /* fall through - free Hz */
     case PF_HZ: {
         float f = params_phys(d, v);
         int32_t hz = (int32_t)(f + 0.5f);

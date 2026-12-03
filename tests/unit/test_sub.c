@@ -7,6 +7,9 @@
  * a SLIDE glides to the new note (midway between, there by GLIDE) without a step, GLIDE 0 jumps; RETRIG strikes a
  * new click, SLIDE none; live WAVE moves (an LFO) ramp without a step. */
 #include <math.h>
+#ifndef M_PI                          /* (not in strict C99: glibc hides it) */
+#define M_PI 3.14159265358979323846
+#endif
 #include "t.h"
 
 #pragma GCC diagnostic ignored "-Wdouble-promotion"   /* (host-only double maths: the measurements) */

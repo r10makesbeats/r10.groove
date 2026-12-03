@@ -7,6 +7,9 @@
  * heard; a drawbar moved under a held note glides; the scanner (the post hook): OFF passes the dry exactly, V3 bends
  * the pitch more than V1, C3 beats against the dry, its output is bounded, its tail ends and reset silences. */
 #include <math.h>
+#ifndef M_PI                          /* (not in strict C99: glibc hides it) */
+#define M_PI 3.14159265358979323846
+#endif
 #include "t.h"
 #include "engines/organ.h"
 #include "engines/osc.h"

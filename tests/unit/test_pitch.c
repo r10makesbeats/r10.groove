@@ -251,7 +251,7 @@ static void remaps(void)
     pset(1, PID_LFO2 + CH_DEST, PID_ENGINE + KEYS_OCT);
     CHECK(core_set_engine(&F_core, 1, ENG_VA) == 0);
     CHECK(F_prj.trk[1].p[PID_LFO1 + CH_DEST] == -1 && F_prj.trk[1].p[PID_LFO2 + CH_DEST] == PID_ENGINE + VA_OCT);
-    CHECK(lock_at(p, 1, 0, PID_ENGINE + KEYS_TONE) == -9999 || KEYS_TONE == VA_OCT);
+    CHECK(lock_at(p, 1, 0, PID_ENGINE + KEYS_TONE) == -9999 || (int)KEYS_TONE == (int)VA_OCT);
     CHECK(lock_at(p, 1, 4, PID_ENGINE + VA_OCT) == -1);
     /* an engine's own FINE with no namesake: the track's FINE; a PITCH / TUNE: the track's PITCH */
     pset(1, PID_LFO1 + CH_DEST, PID_ENGINE + VA_FINE);
