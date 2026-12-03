@@ -7,8 +7,9 @@
  * (project_clamp). Versions 2 to 9 are migrated (docs/DESIGN.md § Projects: read in version 9's layout, then moved up
  * to this version's in place: tracks 9-12 and patterns 17-64 come in empty), 10 gets the empty chain, 11 to 13 are
  * this layout with the bank they had (PROJFILE_V13_BANK bytes: the bank is the last field, so the bytes are a
- * shorter copy of this version's; 11's and 12's patterns are an older PATTERN_VERSION: core_reload repacks them,
- * project_bank_repack); anything else is refused: the caller loads the factory project.
+ * shorter copy of this version's), 14 is this layout as it is; the patterns of 11 to 14 are an older
+ * PATTERN_VERSION: core_reload packs them again (project_bank_repack: each the same pattern in the same bytes or
+ * fewer, so it cannot run out of room); anything else is refused: the caller loads the factory project.
  * Pure: the bytes come from the slot store (store/jstore.h) or a test. */
 #pragma once
 #include <stdint.h>

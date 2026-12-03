@@ -301,26 +301,40 @@ static void remap_track(core_t *c, uint32_t t, remap_t *x)
 
 /* .. and every other pattern of the bank, when none is queued (the render running: they are worked on in the spare
  * slot, which it does not read while nothing is queued; core_pick_pattern fills it the same way). A pattern queued
- * meanwhile keeps its stale ids (flagged: the spare is in use) */
-static void remap_bank(core_t *c, uint32_t t, remap_t *x)
+ * meanwhile keeps its stale ids (flagged: the spare is in use).
+ * Locks under other ids can take more bytes (the pack writes an id as its rise over the one before: MIDI's three
+ * knobs as BASS's are 17 B more on 48 locks), so a remapped pattern may not fit a full bank. dry: nothing is
+ * written, the patterns that grow are counted against the bank's room (those that shrink not credited: every commit
+ * of the real pass then fits, in any order). 0; -1 no room (dry), a commit refused (never after a dry run's 0) */
+static int remap_bank(core_t *c, uint32_t t, remap_t *x, int dry)
 {
     project_t *P = c->prj;
-    uint32_t i;
+    pattern_t *sp = c->slot[(c->seq.cur ^ 1u) & 1u];
+    uint32_t i, room = GROOVE_BANK_BYTES - project_bank_used(P);
+    int r = 0;
     if (c->pat_queued != CORE_NONE)
-        return;
+        return 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        pattern_t *sp = c->slot[(c->seq.cur ^ 1u) & 1u];
-        uint32_t len;
+        uint32_t len, n;
         const uint8_t *b;
         if (i == c->pat_cur)
             continue;
         b = project_bank_get(P, i, &len);
-        if (len <= PATTERN_PACK_EMPTY || pattern_unpack(sp, b, len))
+        if (len <= PATTERN_PACK_EMPTY || pattern_unpack(sp, b, len) || !pattern_lock_map(sp, t, remap_id, x))
             continue;
-        if (pattern_lock_map(sp, t, remap_id, x))
-            commit_from(c, sp, i);    /* (never bigger: a lock is renamed or dropped) */
+        if (!dry) {
+            r |= commit_from(c, sp, i);
+            continue;
+        }
+        n = (uint32_t)pattern_packed_size(sp);
+        if (n > len && n - len > room) {
+            r = -1;
+            break;
+        }
+        room -= n > len ? n - len : 0u;
     }
-    pattern_clear(c->slot[(c->seq.cur ^ 1u) & 1u]);
+    pattern_clear(sp);
+    return r;
 }
 
 static void remap_begin(const core_t *c, uint32_t t, remap_t *x, uint32_t ins)
@@ -330,6 +344,10 @@ static void remap_begin(const core_t *c, uint32_t t, remap_t *x, uint32_t ins)
     x->ins = (uint8_t)ins;
 }
 
+/* a change about to be made (x: remap_begin's, and n, nkit, midi as the change will leave them): -1 when the bank
+ * has no room for its other patterns' locks under the new ids. Nothing is changed either way */
+static int remap_fits(core_t *c, uint32_t t, remap_t *x) { return remap_bank(c, t, x, 1); }
+
 static void remap_end(core_t *c, uint32_t t, remap_t *x)
 {
     x->n = project_sel(c->prj, t, 0);
@@ -338,18 +356,29 @@ static void remap_end(core_t *c, uint32_t t, remap_t *x)
     remap_track(c, t, x);
 }
 
-void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type)
+int core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type)
 {
-    uint32_t f = L(c), was = track < GROOVE_TRACKS ? (uint32_t)c->prj->trk[track].p[slot ? PID_INS2 : PID_INS1] : type;
+    uint32_t f, was = track < GROOVE_TRACKS ? (uint32_t)c->prj->trk[track].p[slot ? PID_INS2 : PID_INS1] : type;
     remap_t x;
+    if (track < GROOVE_TRACKS && type != was) {   /* (the bank's room first: project_set_insert's type) */
+        remap_begin(c, track, &x, (slot & 1u) + 1u);
+        x.n = x.o;
+        x.n.ins[slot ? 1 : 0] = (uint8_t)(type >= FX_INSERT_COUNT ? FX_NONE : type);
+        x.nkit = x.okit;
+        x.midi = (uint8_t)(c->prj->trk[track].engine == ENG_MIDI);
+        if (remap_fits(c, track, &x))
+            return -2;
+    }
+    f = L(c);
     if (track < GROOVE_TRACKS)
         remap_begin(c, track, &x, (slot & 1u) + 1u);
     project_set_insert(c->prj, track, slot, type);
     if (track < GROOVE_TRACKS && type != was)
         remap_end(c, track, &x);
     U(c, f);
-    if (track < GROOVE_TRACKS && type != was)
-        remap_bank(c, track, &x);
+    if (track < GROOVE_TRACKS && type != was && remap_bank(c, track, &x, 0))
+        c->mem |= CORE_MEM_SAY;       /* (never: checked above) */
+    return 0;
 }
 
 /* the step a punch-in pressed now goes on: the master length's step playing, the next one past half way */
@@ -1694,25 +1723,59 @@ static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx)
 {
     uint8_t *at;
     int n = pattern_packed_size(pat);
+    if (n == (int)PATTERN_PACK_EMPTY)
+        n = 0;                        /* (an empty pattern: no bytes, as one never written) */
     if (project_bank_resize(c->prj, idx, (uint32_t)n, &at))
         return -1;
-    if (pattern_pack(pat, at, (uint32_t)n) == n)
+    if (!n || pattern_pack(pat, at, (uint32_t)n) == n)
         return 0;
     project_bank_resize(c->prj, idx, PATTERN_PACK_EMPTY, &at);   /* (never: the size is exact) a valid entry */
     pattern_pack_empty(at);
     return -1;
 }
 
-int core_commit(core_t *c) { return commit_from(c, core_pat(c), c->pat_cur); }
+/* the pattern waiting in the spare slot with edits the bank had no room for (CORE_MEM_OWED: core_poll) into the bank
+ * now: 0 done, or none waits; -1 still no room (it stays there, queued) */
+static int settle(core_t *c)
+{
+    if (!(c->mem & CORE_MEM_OWED))
+        return 0;
+    if (c->pat_queued != CORE_NONE && commit_from(c, c->slot[(c->seq.cur ^ 1u) & 1u], c->pat_queued))
+        return -1;
+    c->mem = (uint8_t)(c->mem & ~CORE_MEM_OWED);
+    return 0;
+}
+
+int core_commit(core_t *c) { return settle(c) ? -1 : commit_from(c, core_pat(c), c->pat_cur); }
+
+int core_take_full(core_t *c)
+{
+    int r = (c->mem & CORE_MEM_SAY) != 0;
+    c->mem = (uint8_t)(c->mem & ~CORE_MEM_SAY);
+    return r;
+}
 
 /* while playing: pattern idx into the spare slot, to take over at the end of the one playing (1); the one playing
- * itself: nothing queued (0) */
+ * itself: nothing queued (0). The pattern playing goes to the bank first (0.3.6: the hand-over's commit came too
+ * late to refuse anything): -1 the bank has no room for it as it is, and nothing changes, as for a pick while
+ * stopped: it plays on with its edits, and a pattern already queued stays queued */
 static int queue_pattern(core_t *c, uint32_t idx)
 {
     pattern_t *spare;
     uint32_t blen;
     const uint8_t *blob;
+    if (c->mem & CORE_MEM_OWED) {     /* (the spare holds the only copy of the pattern queued: it stays) */
+        if (idx == c->pat_queued)
+            return 1;
+        if (settle(c))
+            return -1;
+    }
     seq_req_unqueue(&c->seq);         /* the render will not take the spare over while it is rewritten */
+    if (idx != c->pat_cur && commit_from(c, core_pat(c), c->pat_cur)) {
+        if (c->pat_queued != CORE_NONE && c->seq.queue_gen != c->seq.queue_done)
+            seq_req_queue(&c->seq);   /* (the one that waited: still to come) */
+        return -1;
+    }
     c->pat_queued = CORE_NONE;
     if (idx == c->pat_cur)
         return 0;
@@ -1763,13 +1826,25 @@ void core_poll(core_t *c)
     if (c->pat_queued != CORE_NONE && !seq_queued(&c->seq)) {
         /* the queued pattern took over: the old slot (now the spare) goes back to the bank */
         const pattern_t *old = c->slot[(c->seq.cur ^ 1u) & 1u];
-        commit_from(c, old, c->pat_cur);
+        uint8_t was = c->pat_cur;
+        c->mem = (uint8_t)(c->mem & ~CORE_MEM_OWED);   /* (one that waited in the spare for room: it plays now) */
         c->pat_cur = c->pat_queued;
         c->prj->pattern = c->pat_cur;
         c->pat_queued = CORE_NONE;
         c->seq.queue_on = 0;
         c->undo_len = 0;
         took = 1;
+        if (commit_from(c, old, was)) {
+            /* no room for it as its last edits left it (they came after it was queued: queue_pattern put it in
+             * the bank then). It stays in the spare slot as it is, queued to come back at the end of this one,
+             * and MEMORY FULL is said: nothing is dropped, and nothing else gets the slot until the bank has
+             * room for it (settle) */
+            c->pat_queued = was;
+            c->pc_pat[(c->seq.cur ^ 1u) & 1u] = was;
+            c->chain_to = CORE_NONE;  /* (not the chain's own hand-over) */
+            c->mem |= CORE_MEM_OWED | CORE_MEM_SAY;
+            seq_req_queue(&c->seq);
+        }
     }
     if (!h->on || !h->n || !(c->seq.tp.playing || c->seq.tp.req_play)) {
         /* stopped, or CHAIN off: not followed, and its own armed hand-over is off (the pattern playing stays; one
@@ -1779,6 +1854,7 @@ void core_poll(core_t *c)
             c->pat_queued = CORE_NONE;
         }
         c->chain_pos = c->chain_to = CORE_NONE;
+        c->mem = (uint8_t)(c->mem & ~CORE_MEM_HELD);
         return;
     }
     if (c->chain_pos == CORE_NONE) {  /* CHAIN went on while playing, or the clock in started it: from the pattern
@@ -1799,9 +1875,18 @@ void core_poll(core_t *c)
      * over on it) and no pattern picked by hand waits: its pattern queued, or (the same pattern again) the next
      * end waited for */
     if (c->chain_pos < h->n && c->chain_to == CORE_NONE && c->pat_queued == CORE_NONE && c->seq.tp.playing
-        && c->seq.pnext) {
+        && c->seq.pnext && !((c->mem & CORE_MEM_HELD) && c->seq.ends == c->chain_ends)) {
         c->chain_to = (uint8_t)((c->chain_pos + 1u) % h->n);
-        queue_pattern(c, h->pat[c->chain_to]);
+        if (queue_pattern(c, h->pat[c->chain_to]) < 0) {
+            /* no room in the bank for the pattern playing: the chain waits on it (it plays again), MEMORY FULL
+             * is said the first time, and the next is tried again a pass later */
+            if (!(c->mem & CORE_MEM_HELD))
+                c->mem |= CORE_MEM_SAY;
+            c->mem |= CORE_MEM_HELD;
+            c->chain_to = CORE_NONE;
+        } else {
+            c->mem = (uint8_t)(c->mem & ~CORE_MEM_HELD);
+        }
         c->chain_ends = c->seq.ends;
     }
 }
@@ -1814,6 +1899,22 @@ int core_pick_pattern(core_t *c, uint32_t idx)
     if (!c->seq.tp.playing && !c->seq.tp.req_play) {
         if (idx == c->pat_cur)
             return 0;
+        if ((c->mem & CORE_MEM_OWED) && idx == c->pat_queued) {
+            /* the pattern waiting in the spare slot for room: that copy is the one to go to (the bank's is older) */
+            uint32_t f;
+            if (commit_from(c, core_pat(c), c->pat_cur))
+                return -1;
+            seq_req_unqueue(&c->seq);
+            f = L(c);
+            *core_pat(c) = *c->slot[(c->seq.cur ^ 1u) & 1u];
+            U(c, f);
+            c->mem = (uint8_t)(c->mem & ~CORE_MEM_OWED);
+            c->pat_queued = CORE_NONE;
+            c->pat_cur = (uint8_t)idx;
+            c->prj->pattern = (uint8_t)idx;
+            c->undo_len = 0;
+            return 0;
+        }
         if (core_commit(c))
             return -1;
         c->pat_queued = CORE_NONE;
@@ -1920,16 +2021,28 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel)
 
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine)
 {
-    uint32_t f = L(c), was = c->prj->trk[GROOVE_TRK(track)].engine;
+    uint32_t f, t = GROOVE_TRK(track), was = c->prj->trk[t].engine;
     remap_t x;
     int r;
-    remap_begin(c, GROOVE_TRK(track), &x, 0);
+    /* the bank's room first, against the selectors the change will leave (a KIT with no slot left: refused below as
+     * that) */
+    if (engine != was && engine < ENG_COUNT
+        && !(engine == ENG_KIT && project_kit_used(c->prj) == (1u << GROOVE_KIT_SLOTS) - 1u)) {
+        remap_begin(c, t, &x, 0);
+        x.n = project_sel_engine(c->prj, track, engine);
+        x.nkit = (uint8_t)(engine == ENG_KIT);
+        x.midi = (uint8_t)(engine == ENG_MIDI);
+        if (remap_fits(c, t, &x))
+            return -2;
+    }
+    f = L(c);
+    remap_begin(c, t, &x, 0);
     r = project_set_engine(c->prj, track, engine);
     if (!r && engine != was)
-        remap_end(c, GROOVE_TRK(track), &x);
+        remap_end(c, t, &x);
     U(c, f);
-    if (!r && engine != was)
-        remap_bank(c, GROOVE_TRK(track), &x);
+    if (!r && engine != was && remap_bank(c, t, &x, 0))
+        c->mem |= CORE_MEM_SAY;       /* (never: checked above) */
     return r;
 }
 

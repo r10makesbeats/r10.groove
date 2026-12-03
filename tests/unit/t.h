@@ -23,6 +23,7 @@ void test_theme(void);
 void test_params(void);
 void test_pattern(void);
 void test_pack(void);
+void test_bankfull(void);
 void test_project(void);
 void test_seq(void);
 void test_core(void);

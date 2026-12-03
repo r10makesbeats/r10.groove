@@ -16,15 +16,18 @@
 /* The one place to bump: any change to project_t (or to what it holds: track_t, ksound_t) changes PROJECT_VERSION
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
- * refused cleanly (the factory project loads instead), except versions 2 to 13, which store/projfile.c migrates (11
- * to 13 are this layout with the 24,576-byte bank; 10
+ * refused cleanly (the factory project loads instead), except versions 2 to 14, which store/projfile.c migrates (14
+ * is this layout, its bank's patterns an older PATTERN_VERSION; 11 to 13 are this layout with the 24,576-byte bank; 10
  * lacks the pattern chain: empty and off, the bank moved up by its 20 bytes; 9:
  * 8 tracks and 16 patterns: tracks 9-12 come in empty (ORGAN MALLETS TEXTURE MIDI), patterns 17-64 empty; 8 has the
  * old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 14u           /* 14 (0.3.5): the bank is 40,000 B (24,576 before: the last field, so a 13 is
+#define PROJECT_VERSION 15u           /* 15 (0.3.6): the bank's patterns in PATTERN_VERSION 8 (the same layout: a 14
+                                       * loads as it is and its bank is repacked, project_bank_repack, which can
+                                       * only shrink it; older firmware refuses a 15 rather than misread its bank);
+                                       * 14 (0.3.5): the bank is 40,000 B (24,576 before: the last field, so a 13 is
                                        * this layout with a shorter bank and loads as it is; older firmware
                                        * refuses a 14); 13 (0.3.2): SCOPE (project_t.scope, the old spare byte: the same size; a 12
                                        * loads with SCOPE TRACK) and the bank's patterns in PATTERN_VERSION 7 (a
@@ -40,8 +43,8 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (28,572 at 11, 12 and 13; 28,552 at
-                                       * 10, 27,492 at 9) */
+#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14; 28,572 at 11, 12 and 13;
+                                       * 28,552 at 10, 27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
 #define PROJECT_BEND_MAX 24u
@@ -205,6 +208,9 @@ uint32_t project_track_lane(const project_t *p, uint32_t track, uint32_t sound);
 uint32_t project_lane_sound(const project_t *p, uint32_t lane);   /* a kit lane's sound in its track (0..21), else 0 */
 uint32_t project_lane_track(const project_t *p, uint32_t lane);   /* the track a lane plays on (GROOVE_TRACKS: none) */
 uint32_t project_kit_used(const project_t *p);   /* the kit slots taken: a bit each */
+/* the track's selectors (sound 1's) as project_set_engine would leave them with this engine, nothing changed: what
+ * a change of engine is checked against before it is made (core.c: the bank's room for the locks under new ids) */
+param_sel_t project_sel_engine(const project_t *p, uint32_t track, uint32_t engine);
 /* a lane's kit sound (ids 112..127), NULL: not a kit lane */
 static inline const ksound_t *project_lane_ks(const project_t *p, uint32_t lane)
 {
@@ -245,5 +251,6 @@ int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at);
 int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t len);
 uint32_t project_bank_used(const project_t *p);
 /* every entry packed by an older PATTERN_VERSION packed again as this one's, in place (scratch: any pattern, left
- * cleared); never bigger (an entry that would grow, or does not unpack, stays as it is). The entries converted */
+ * cleared); never bigger (an entry that would grow, or does not unpack, stays as it is), and an empty pattern's
+ * bare header becomes 0 bytes. The entries converted */
 uint32_t project_bank_repack(project_t *p, pattern_t *scratch);

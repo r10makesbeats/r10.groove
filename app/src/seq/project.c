@@ -289,16 +289,35 @@ static void chain_starts(project_t *p, uint32_t track, uint32_t was, uint32_t en
     }
 }
 
+/* the kit slot a track plays as a KIT: its own, else the first free one (GROOVE_KIT_SLOTS: none left) */
+static uint32_t kit_slot_for(const project_t *p, const track_t *t)
+{
+    uint32_t slot = t->kit, used;
+    if (slot < GROOVE_KIT_SLOTS)
+        return slot;
+    used = project_kit_used(p);
+    for (slot = 0; slot < GROOVE_KIT_SLOTS && (used >> slot & 1u); slot++)
+        ;
+    return slot;
+}
+
+param_sel_t project_sel_engine(const project_t *p, uint32_t track, uint32_t engine)
+{
+    param_sel_t s = project_sel(p, track, 0);
+    uint32_t slot = engine == ENG_KIT ? kit_slot_for(p, &p->trk[GROOVE_TRK(track)]) : GROOVE_KIT_SLOTS;
+    s.engine = (uint8_t)engine;
+    s.drum = slot < GROOVE_KIT_SLOTS ? (uint8_t)p->ks[slot][0].p[KP_MODEL - PID_DRUM] : 0u;
+    return s;
+}
+
 int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
 {
     track_t *t = &p->trk[GROOVE_TRK(track)];
-    uint32_t slot, used, was = t->engine;
+    uint32_t slot, was = t->engine;
     if (engine >= ENG_COUNT)
         return -1;
     if (engine == ENG_KIT && t->kit >= GROOVE_KIT_SLOTS) {
-        used = project_kit_used(p);
-        for (slot = 0; slot < GROOVE_KIT_SLOTS && (used >> slot & 1u); slot++)
-            ;
+        slot = kit_slot_for(p, t);
         if (slot >= GROOVE_KIT_SLOTS)
             return -1;
         t->kit = (uint8_t)slot;
@@ -543,6 +562,8 @@ uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
         int sz = -1;
         if (len >= 3u && src[2] != PATTERN_VERSION && !pattern_unpack(scratch, src, len))
             sz = pattern_packed_size(scratch);
+        if (sz == (int)PATTERN_PACK_EMPTY)
+            sz = 0;                   /* (an empty pattern: no bytes, as one never written) */
         if (sz >= 0 && (uint32_t)sz <= len && pattern_pack(scratch, p->bank + to, (uint32_t)sz) == sz) {
             p->bank_len[i] = (uint16_t)sz;
             n++;

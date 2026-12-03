@@ -1574,11 +1574,12 @@ export function mountGuide(el, { section } = {}) {
       ${item("projects", "fits", `<div class="plate g-stack">
         <h2>How much fits</h2>
         <p>A project's 64 patterns share 40,000 bytes. A pattern takes room only for what you put in it: an empty pattern takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2.</p>
-        ${notes(["A busy pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes about 570 bytes, and so does a 4-bar pattern of 108 notes played by hand: all 64 patterns of a project can be that busy.",
-                 "A very dense pattern (64 steps, 300 p-locks) takes about 1,800 bytes: 22 of those fit in one project.",
-                 "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 stays on the pattern you are editing, and SAVE does not save. Clear steps, p-locks or a pattern you no longer need, then try again.",
+        ${notes(["A 4-bar pattern of 108 notes played by hand takes about 310 bytes. A busy programmed pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes about 490. All 64 patterns of a project can be that busy, with room to spare.",
+                 "A very dense pattern (64 steps, 300 p-locks) takes about 1,400 bytes: 28 of those fit in one project.",
+                 "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
+                 "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
-                 "Before 0.3.5 the patterns shared 24,576 bytes. A project saved by 0.3.4 or older loads as it was. After you save it with 0.3.5, firmware older than 0.3.5 cannot open it: it says OLD PROJECT and leaves the save alone."])}
+                 "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone."])}
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>

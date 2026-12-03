@@ -21,6 +21,12 @@
 
 #define CORE_NONE 0xFFu
 #define CORE_CHAIN_PAUSED 0xFEu       /* core_t.chain_pos: the chain is on but a pattern outside it plays */
+/* core_t.mem, the bank's room (0.3.6): MEMORY FULL is to be said (core_take_full); the spare slot holds the pattern
+ * queued as its edits left it, which the bank had no room for (nothing else may take the slot until it has); the
+ * chain's next was refused for room on the pass chain_ends counts (it tries again a pass later) */
+#define CORE_MEM_SAY 1u
+#define CORE_MEM_OWED 2u
+#define CORE_MEM_HELD 4u
 enum { CORE_PRG_IN = 1, CORE_PRG_OUT = 2 };   /* core_t.prg (settings_t.prg): PRG CHG OFF, IN, OUT, BOTH */
 #define CORE_PRG_CHAN 15u             /* program changes go out on channel 16: no track's own (a new track's is 1 ..
                                        * 12), so no synth a MIDI track plays has its patch changed by a pattern */
@@ -197,7 +203,8 @@ typedef struct core {
     uint16_t undo_len, clip_len;
     uint8_t rec_lane, rec_step;       /* live record: the last step written, and when */
     uint32_t rec_gstep;
-    uint8_t arec_on, arec_track, arec_step, rsv_a;   /* live record of a fast arp: the step its run went on */
+    uint8_t arec_on, arec_track, arec_step;   /* live record of a fast arp: the step its run went on */
+    uint8_t mem;                      /* the bank's room (0.3.6; CORE_MEM_*: core_poll, core_take_full) */
     int32_t arec_tick0;               /* .. and that run's first note (1/24 steps in the track's loop) */
     /* the render's view of the main loop's choices */
     volatile uint8_t sel_track;       /* MIDI in plays it */
@@ -284,7 +291,9 @@ void core_punch(core_t *c, uint32_t id, int on, int rec);
 /* a punch-in's value k (fx/fx.h FXP_PARAMS) to raw: into the project (saved with it), and live if it sounds */
 void core_pin_value(core_t *c, uint32_t id, uint32_t k, int32_t raw);
 int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k);
-void core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);   /* track 12: the master's */
+/* track 12: the master's. 0; -2: the bank has no room for its patterns' locks under the new type's ids (MEMORY
+ * FULL: nothing changed, as core_set_engine) */
+int core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type);
 void core_sfx_clear(core_t *c);       /* the playing pattern's step-FX lane emptied (the lane's punch-ins let go) */
 /* the step-FX lane editor (docs/DESIGN.md § Punch-in and step FX; nav: FX layer + SEQ). Steps are the pattern's
  * (0..63, on its master length). core_sfx_find: the step whose entry of punch-in id plays at step (it starts there,
@@ -309,13 +318,20 @@ void core_midi_in(core_t *c, uint32_t pkt);
 
 /* main loop */
 pattern_t *core_pat(core_t *c);       /* the pattern being played and edited */
-void core_poll(core_t *c);            /* every frame: a queued pattern that took over gets the old one committed */
-int core_pick_pattern(core_t *c, uint32_t idx);   /* 0 now, 1 queued, -1 refused (no room) */
+/* every frame: a queued pattern that took over gets the old one committed, the chain's next is armed. No room in the
+ * bank (0.3.6) loses nothing: the chain waits on its pattern, a pattern left that outgrew the bank after it was
+ * queued stays in the spare slot, queued to come back; either way core_take_full says so once */
+void core_poll(core_t *c);
+int core_take_full(core_t *c);        /* 1 once: MEMORY FULL to say (core_poll's, a remap's) */
+/* 0 now, 1 queued, -1 refused (no room in the bank for the pattern playing as it is: it stays, stopped or playing,
+ * and what was queued stays queued) */
+int core_pick_pattern(core_t *c, uint32_t idx);
 void core_chain_changed(core_t *c);   /* prj->chain was edited: a running chain arms its next entry anew */
 uint32_t core_picked(const core_t *c);   /* the pattern PRESETS stands on: one queued by hand, else the one playing
                                           * (a running chain's own queued next is not a pick) */
 int core_take_pc(core_t *c);          /* a program change in: the pattern it asks for (-1: none); it stays quiet out */
-int core_commit(core_t *c);           /* the playing pattern into the bank: 0, -1 no room */
+int core_commit(core_t *c);           /* the playing pattern into the bank (and one waiting in the spare slot for
+                                       * room, CORE_MEM_OWED): 0, -1 no room */
 void core_play(core_t *c);            /* toggle; from stopped with REC armed (core_set_rec): the count-in first */
 void core_set_rec(core_t *c, int on); /* REC armed: the count-in and CK_REC's click follow it */
 uint32_t core_count_beat(const core_t *c);   /* a count-in runs: the beats left (1 the last), else 0 */
@@ -333,7 +349,9 @@ uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound);
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);   /* vel 0: off */
 /* a note held into (vel 0: let go from) the track's live arp, which the render plays (docs § Live chords and arp) */
 void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
-/* -1: no kit slot left. A new engine (or an insert's new type, core_set_insert) remaps the track's LFO DESTs and its
+/* -1: no kit slot left; -2 (0.3.6): the bank has no room for its other patterns' locks under the new engine's ids
+ * (MEMORY FULL; checked before anything changes: nothing did). A new engine (or an insert's new type,
+ * core_set_insert) remaps the track's LFO DESTs and its
  * locks by name (core.c remap_id; docs/DESIGN.md § Per-track voice chain); UNDO's snapshot goes when locks moved */
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);
 /* The edit-time CPU warning (docs/DESIGN.md § CPU budget): the fixed cost of the project's FX (every sounding track's

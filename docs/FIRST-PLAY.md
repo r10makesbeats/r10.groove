@@ -323,14 +323,19 @@ across projects.
   4 slots (used or empty, NOW the one you are in). From 0.1.6 the FM-1 keeps **4 projects** (it had 8): the room
   went to the firmware. Keep more on the computer (Export and backup, below). 0.1.6 erases the projects saved under
   0.1.5 once, at its first start; presets and settings stay.
-- **How much fits** (0.3.5): a project's 64 patterns share 40,000 bytes (24,576 before). A pattern takes room only
-  for what you put in it: an empty one takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2. A
-  busy pattern (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) takes 565 bytes, and a 4-bar pattern
-  of 108 notes played by hand 573: all 64 patterns of a project can be that busy. A very dense one (64 steps, 300
-  p-locks) takes about 1,800 bytes: 22 of those fit. When the patterns no longer fit, the edit that grows one says
-  MEMORY FULL and SAVE does not save: clear steps, p-locks or a pattern you no longer need. A project saved by 0.3.4
-  or older loads as it was. After you save it with 0.3.5, older firmware cannot open it: it says OLD PROJECT and
-  leaves the save alone.
+- **How much fits** (0.3.6): a project's 64 patterns share 40,000 bytes. A pattern takes room only for what you
+  put in it: an empty one takes none, a plain hit about 1 byte, a note about 2, a p-lock about 2. Since 0.3.6 a
+  pattern you played by hand takes about half the room it did: a 4-bar pattern of 108 played notes takes 314 bytes
+  (573 before), and a busy programmed one (an 11-sound beat and 5 melodic tracks of 16 steps, 50 p-locks) 492
+  (565). All 64 patterns of a project can be that busy, with room to spare. A very dense one (64 steps, 300
+  p-locks) takes about 1,400 bytes: 28 of those fit. DOUBLE no longer doubles the bytes: 2 played bars doubled to 4
+  take about half as much again (p-locks still count twice).
+  When the patterns no longer fit, the FM-1 says MEMORY FULL as you leave the pattern that grew, and stays on it
+  with everything you put in, stopped or playing (the pattern chain waits on it); SAVE says MEMORY FULL and does
+  not save; a new ENGINE or insert TYPE on a track with p-locks can say MEMORY FULL too (its p-locks in the other
+  patterns need room), and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try
+  again. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6,
+  older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (8 factory kits, then your own); each
@@ -387,7 +392,7 @@ name says which):
   conditions, a sub-bass line with PITCH locks, min9 keys with arp steps, a pad, a filtered lead, bells, eight step-FX
   punch-ins, 4 patterns of 32 and 64 steps with 180-300 locks each. A listening test too.
 - `64-patterns.r10g`: all 64 patterns filled (lengths 8-64, sparse to busy, locks), the bank a few bytes short of full:
-  switch patterns while playing; any edit that grows a pattern says MEMORY FULL.
+  switch patterns while playing; add a note, and leaving that pattern says MEMORY FULL.
 - `seq-torture.r10g`: polymeter (5 to 64 steps), ratchets of 8 with ramps, x8 step arps, micro-timing at both ends,
   every condition, 4-note chords, live arps set, a 1/32 kit at 170 BPM, MIDI notes on channel 12.
 

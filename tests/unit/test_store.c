@@ -568,8 +568,8 @@ static void test_tail_rotate(void)
 
 /* what 0.3.4 saved (v13_region.h: its own bytes in a region, a version 13 project): found where it is with the tails
  * erased or full of something else, checked, loaded as this version's with nothing but the version and the size
- * moved, and nothing written; the next save writes version 14 to another region; the same bytes as a backup file
- * restored from the computer load too */
+ * moved, and nothing written; the next save writes this version to another region; the same bytes as a backup file
+ * restored from the computer load too; in the machine its patterns (version 7's) are packed again, smaller */
 static void test_v13(void)
 {
     const uint8_t *file = V13_REGION + JSTORE_HEAD;
@@ -602,12 +602,12 @@ static void test_v13(void)
         for (i = 0, k = 0; i < GROOVE_PATTERNS; i++) {   /* its patterns as they were: TRAP's two */
             const uint8_t *b = project_bank_get(&P2, i, &l);
             if (l) {
-                CHECK(b[2] == PATTERN_VERSION && pattern_unpack(&x, b, l) == 0);
+                CHECK(b[2] == 7u && pattern_unpack(&x, b, l) == 0);
                 k++;
             }
         }
         CHECK(k == 2u && fl_writes == w0 && fl_erases == e0 && !memcmp(&FL[at], V13_REGION, V13_REGION_BYTES));
-        /* the player's next save: version 14, in another region; 0.3.4's copy is not touched by it */
+        /* the player's next save: this version, in another region; 0.3.4's copy is not touched by it */
         CHECK(jstore_save(&S, 1, &P2, projfile_len(&P2)) == 0);
         prj_store();
         CHECK(jstore_size(&S, 1) == (int)n && reg_of(1) != 3u && jstore_data(&S, 1)[4] == PROJECT_VERSION);
@@ -633,7 +633,7 @@ static void test_v13(void)
     memcpy(&F_prj, &P2, sizeof P2);   /* .. and it plays */
     core_reload(&F_core);
     CHECK(project_valid(&F_prj) && core_pick_pattern(&F_core, 1) == 0 && core_commit(&F_core) == 0);
-    CHECK(projfile_len(&F_prj) == n);
+    CHECK(projfile_len(&F_prj) < n && F_prj.bank[2] == PATTERN_VERSION);   /* (the load packed them again) */
     fx_reset();
 }
 
@@ -893,23 +893,27 @@ static void test_projfile_v11(void)
 }
 
 /* version 12 (0.3.1): this layout with SCOPE's byte spare, its bank's patterns in PATTERN_VERSION 6 (7 without the
- * RESET part). It loads with SCOPE TRACK whatever the spare byte held, every RESET OFF; the bank repacks as 7, the
- * same bytes but the version's */
+ * RESET part: pack_v7.c's bytes with the version byte 6). It loads with SCOPE TRACK whatever the spare byte held,
+ * every RESET OFF; the bank repacks as this version's, each pattern the same and no bigger */
 static void test_projfile_v12(void)
 {
     static project_t Q, SRC;
-    static pattern_t x;
+    static pattern_t x, y;
+    static uint8_t v6[GROOVE_UNDO_BYTES];
     uint32_t i, len, l1, l2, n = 0;
     SRC = F_prj;
     Q = F_prj;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t l;
-        const uint8_t *b = project_bank_get(&Q, i, &l);
+        const uint8_t *b = project_bank_get(&SRC, i, &l);
         if (l) {
             CHECK(pattern_unpack(&x, b, l) == 0);
             for (l2 = 0; l2 < GROOVE_TRACKS; l2++)
                 CHECK(!x.trk[l2].reset);
-            Q.bank[b - Q.bank + 2] = 6u, n++;
+            l = fx_pattern_v7(&x, v6, sizeof v6);
+            v6[2] = 6u;
+            CHECK(l > 0u && project_bank_put(&Q, i, v6, l) == 0);
+            n++;
         }
     }
     Q.version = 12u;
@@ -922,8 +926,13 @@ static void test_projfile_v12(void)
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        const uint8_t *a = project_bank_get(&SRC, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
-        CHECK(l1 == l2 && (!l1 || (b[2] == PATTERN_VERSION && !memcmp(a, b, l1))));
+        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        CHECK(l2 <= l1 && (!l1) == (!l2));
+        if (l1)
+            CHECK(a[2] == 6u && b[2] == PATTERN_VERSION && pattern_unpack(&x, a, l1) == 0
+                  && pattern_unpack(&y, b, l2) == 0 && !memcmp(&x, &y, sizeof x));
+        a = project_bank_get(&SRC, i, &l1);   /* (.. which is what this version packed in the first place) */
+        CHECK(l1 == l2 && !memcmp(a, b, l1));
     }
     Q.version = 13u, Q.scope = SCOPE_COUNT;   /* (13 on: SCOPE is read; out of range: refused) */
     CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == -3);
@@ -931,9 +940,11 @@ static void test_projfile_v12(void)
     CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == -3);
     Q.scope = SCOPE_ALL;
     CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.scope == SCOPE_ALL);
-    Q.version = 13u;                  /* (a 13 at this version's size, a 14 at 13's: refused) */
+    Q.version = 13u;                  /* (a 13 at this version's size, a 14 or this version at 13's: refused) */
     CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
     Q.version = PROJECT_VERSION, Q.size = (uint16_t)PROJFILE_V13_BYTES;
+    CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
+    Q.version = 14u;
     CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
     memcpy(&F_prj, &SRC, sizeof SRC);
     core_reload(&F_core);
@@ -943,9 +954,9 @@ static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 14 (11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare byte): bump the
-     * version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 14u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    /* the layout of PROJECT_VERSION 15 (14's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare byte): bump
+     * the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 15u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, rsv) == 23u);   /* (13: SCOPE, the spare byte) */
@@ -1278,7 +1289,8 @@ static void test_xfer(void)
         CHECK(frames == 2u + (len + XF_CHUNK - 1u) / XF_CHUNK && !xf_dump_busy(&d));
         /* a short save of this version: to 0.3.4 a record as any other, of a version it refuses */
         CHECK(jstore_save(&S, 3, &F_prj, PROJFILE_HEAD_BYTES + 100u) == 0);
-        CHECK(old034_valid(reg_of(3), &l34) && l34 == PROJFILE_HEAD_BYTES + 100u && jstore_data(&S, 3)[4] == 14u);
+        CHECK(old034_valid(reg_of(3), &l34) && l34 == PROJFILE_HEAD_BYTES + 100u);
+        CHECK(jstore_data(&S, 3)[4] == PROJECT_VERSION);
     }
     busy_project();
 }

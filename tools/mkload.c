@@ -209,6 +209,21 @@ static int check(const char *file, uint32_t loops)
     printf("%s: %zu B, bank %u / %u B (%.1f %%) used (%u B as saved), %u BPM, round trip %s\n", file, blen,
            project_bank_used(&prj), GROOVE_BANK_BYTES, 100.0 * project_bank_used(&prj) / GROOVE_BANK_BYTES, used0,
            prj.bpm, bad ? "FAILED" : "ok");
+    /* each pattern's bytes in the bank, and how many of it the bank holds (an older format's: as saved -> now) */
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t l0, l1;
+        char nm[4];
+        project_bank_get(&orig, i, &l0);
+        project_bank_get(&prj, i, &l1);
+        if (!l1)
+            continue;
+        project_pattern_name(i, nm);
+        if (conv)
+            printf("  %-3s %4u -> %4u B in the bank (%u -> %u of it fit)\n", nm, l0, l1, GROOVE_BANK_BYTES / l0,
+                   GROOVE_BANK_BYTES / l1);
+        else
+            printf("  %-3s %4u B in the bank (%u of it fit)\n", nm, l1, GROOVE_BANK_BYTES / l1);
+    }
     locks_total(&prj, &all);
     /* play each pattern from a fresh machine (a LOAD with it playing) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {

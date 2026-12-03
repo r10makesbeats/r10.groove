@@ -69,6 +69,10 @@ GM_UNIT = "src/voice/gmath.c"         # the shared copies: never given to the ma
 # audio-path roots by name (every one must exist, or nothing is marked: a rename must not turn hot code cold).
 # app_init.HK is app.c's core_hooks_t: the render calls the platform through it
 ROOTS = ("app_render", "core_job", "app_init.HK", "app_overload", "app_panic")
+# .. and the platform's own memcpy and memset: the compiler calls them for a struct copy or a cleared array where the
+# IR names neither, in audio code too, so they are roots by name (0.3.6) and not by the luck of an audio function
+# that spells one out
+ROOTS += ("memcpy", "memset")
 # not the audio path's, but kept at its level all the same (with all it reaches): the pattern's pack runs on every
 # edit (the undo mark) and every pattern change, a whole pattern each time
 FAST = ("pattern_pack",)

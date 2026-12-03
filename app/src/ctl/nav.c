@@ -443,8 +443,10 @@ static void br_confirm(nav_t *n)
         return;
     n->dirty = 1;
     if (kind == NB_ENGINE) {
-        if (core_set_engine(c, t, (uint32_t)v)) {   /* (a third kit slot: refused, nothing changed) */
-            say(n, "KIT SLOTS FULL", "");
+        int r = core_set_engine(c, t, (uint32_t)v);
+        if (r) {                      /* (a third kit slot, or no room in the bank for the patterns' locks under the
+                                       * new engine's ids: refused, nothing changed) */
+            say(n, r == -2 ? "MEMORY FULL" : "KIT SLOTS FULL", "");
             return;
         }
         n->preset_idx[t] = 0xFF;      /* another engine: no kit preset */
@@ -455,7 +457,11 @@ static void br_confirm(nav_t *n)
         say(n, hot ? "CPU HIGH" : "ENGINE", ENG_NAMES[v]);
         return;
     }
-    core_set_insert(c, t, slot, (uint32_t)v);   /* (the type's own defaults: project_set_insert) */
+    if (core_set_insert(c, t, slot, (uint32_t)v)) {   /* (the type's own defaults: project_set_insert; no room
+                                                       * in the bank for the locks under its ids: nothing changed) */
+        say(n, "MEMORY FULL", "");
+        return;
+    }
     say(n, hot ? "CPU HIGH" : t >= GROOVE_TRACKS ? (slot ? "MASTER INS 2" : "MASTER INS 1") : slot ? "INSERT 2" : "INSERT 1",
         d && d->labels ? d->labels[v - d->min] : "");
 }
@@ -2154,6 +2160,8 @@ void nav_frame(nav_t *n)
         sfx_close(n);                 /* (the layer closed: the keys are punch-ins again next time) */
     core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
     core_poll(c);
+    if (core_take_full(c))            /* (a hand-over or the chain found no room in the bank: nothing was dropped) */
+        say(n, "MEMORY FULL", "");
     if (c->chain_pos != n->chain_was) {   /* the chain left for a pattern it does not hold: said once */
         if (c->chain_pos == CORE_CHAIN_PAUSED)
             say(n, "CHAIN PAUSED", "");

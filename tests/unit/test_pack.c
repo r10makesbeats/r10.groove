@@ -1,20 +1,30 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The pattern pack, PATTERN_VERSION 6 (seq/pattern.c, docs/DESIGN.md § Storage): exact round trips (a fuzz of
- * random steps, chords, locks, lengths and step-FX), never bigger than version 5's bytes (fixture.c fx_pattern_v5,
- * the packer of 0.2.x / 0.3.0), every older version still read, refusals of cut or broken bytes, the sizes of a busy
- * pattern, and a bank of older patterns repacked in place (project_bank_repack). */
+/* The pattern pack, PATTERN_VERSION 8 (seq/pattern.c, docs/DESIGN.md § Storage): exact round trips (a fuzz of
+ * random steps, chords, locks, lengths and step-FX, and one of patterns as a hand plays them: a velocity and a
+ * length most steps share, micro-timing on most, bars that come again, tracks doubled), never bigger than version
+ * 7's bytes (pack_v7.c, the packer of 0.3.2 to 0.3.5) nor version 5's (fixture.c fx_pattern_v5, the packer of 0.2.x
+ * / 0.3.0), every older version still read as the same pattern, refusals of cut or broken bytes, version 8's bytes
+ * by hand, the sizes of a busy pattern and of a played one, what DOUBLE costs, a bank of older patterns repacked in
+ * place (project_bank_repack) and a project as 0.3.5 saved it (v14_project.h). */
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
 #include "seq/pattern.h"
 #include "seq/params.h"
 #include "seq/project.h"
+#include "store/projfile.h"
 #include "fx/fx.h"
+#include "loadtests.h"
+#include "v14_project.h"
 
+#define DOUBLE_LOFI_PC 175             /* DOUBLE on the LOFI song's first pattern: x1.71 measured (its 56 locks
+                                        * double too, and locks are packed as before); x1.92 at version 7 */
 static pattern_t A, B;
-static uint8_t pk[GROOVE_BANK_BYTES], pk5[GROOVE_BANK_BYTES], pk2[GROOVE_BANK_BYTES];
+static uint8_t pk[GROOVE_BANK_BYTES], pk5[GROOVE_BANK_BYTES], pk2[GROOVE_BANK_BYTES], pk7[GROOVE_BANK_BYTES];
 static uint32_t rs = 12345u;
+static uint32_t parts[5];             /* version 8's parts in the packs made: base length, velocity, length, common
+                                       * fields, back-references */
 
 static uint32_t rnd(uint32_t n)
 {
@@ -164,51 +174,118 @@ static void rnd_pattern(pattern_t *p, uint32_t dens, int dense)
         }
 }
 
-/* pack, sizes agree, unpack equal, packed again the same bytes, no bigger than version 5's (which reads back the
- * same pattern too, but its RESETs: version 5 has none; a RESET adds its byte and, the first, the mask's 2); a pattern
- * without RESET packs as version 6 did (its bytes with the version byte 6 read back the same); returns the bytes */
-static int round_trip(const pattern_t *p, int *v5)
+/* the back-references in a pack's lanes are not told from its bytes without reading it: a pattern that packs
+ * smaller than version 7 with none of the track word's parts has them */
+static void parts_of(const uint8_t *b, int n, uint32_t n7)
+{
+    uint32_t tm = b[3] & 1u ? (uint32_t)b[4] | (uint32_t)b[5] << 8 : 0u, k, any = 0;
+    for (k = 0; k < 4u; k++)
+        if (tm >> (15u - k) & 1u)
+            parts[k]++, any = 1;
+    if (!any && (uint32_t)n < n7)
+        parts[4]++;
+}
+
+/* pack, sizes agree, unpack equal, packed again the same bytes; never bigger than version 7's bytes (pack_v7.c), and
+ * the same bytes but for the version when no smaller (none of version 8's parts used: each only where it is
+ * smaller); version 7's bytes read back as the same pattern, and as version 6 when no RESET is on (with one, 6
+ * refuses them); no bigger than version 5's (which reads back the same pattern too, but its RESETs: version 5 has
+ * none; a RESET adds its byte and, the first, the mask's 2). Returns the bytes; v5, v7: those versions' */
+static int round_trip(const pattern_t *p, int *v5, int *v7)
 {
     static pattern_t q;
     int n = pattern_pack(p, pk, sizeof pk), m;
-    uint32_t n5, t, nr = 0;
+    uint32_t n5, n7, t, nr = 0;
     q = *p;
     for (t = 0; t < GROOVE_TRACKS; t++)
         if (q.trk[t].reset)
             q.trk[t].reset = 0, nr++;
     n5 = fx_pattern_v5(&q, pk5, sizeof pk5);
+    n7 = fx_pattern_v7(p, pk7, sizeof pk7);
     CHECK(n > 0 && n == pattern_packed_size(p) && pk[2] == PATTERN_VERSION);
     CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, p, sizeof B));
     m = pattern_pack(&B, pk2, sizeof pk2);
     CHECK(m == n && !memcmp(pk, pk2, (size_t)n));
+    CHECK(pattern_pack(p, pk2, (uint32_t)n) == n && (n < 2 || pattern_pack(p, pk2, (uint32_t)n - 1u) == -1));
+    CHECK(n7 > 0u && (uint32_t)n <= n7 && pk7[2] == 7u);
+    CHECK((uint32_t)n < n7 || (!memcmp(pk, pk7, 2) && !memcmp(pk + 3, pk7 + 3, n7 - 3u)));
+    parts_of(pk, n, n7);
+    CHECK(pattern_unpack(&B, pk7, n7) == 0 && !memcmp(&B, p, sizeof B));
+    pk7[2] = 6u;
+    if (!nr)
+        CHECK(pattern_unpack(&B, pk7, n7) == 0 && !memcmp(&B, p, sizeof B));
+    else
+        CHECK(pattern_unpack(&B, pk7, n7) == -1);
+    pk[2] = 7u;                       /* (this version's parts in an older version's pack: refused, or, with none
+                                       * of them in it, the same pattern) */
+    CHECK(pattern_unpack(&B, pk, (uint32_t)n) == ((uint32_t)n < n7 ? -1 : 0));
+    pk[2] = PATTERN_VERSION;
     CHECK(n5 > 0u && (uint32_t)n <= n5 + (nr ? 2u + nr : 0u));
     CHECK(pattern_unpack(&B, pk5, n5) == 0 && !memcmp(&B, &q, sizeof B));
-    if (!nr) {                        /* (version 6: the same bytes; with a RESET part, 6 refuses them) */
-        pk[2] = 6u;
-        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, p, sizeof B));
-    } else {
-        pk[2] = 6u;
-        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == -1);
-    }
-    pk[2] = PATTERN_VERSION;
     if (v5)
         *v5 = (int)n5;
+    if (v7)
+        *v7 = (int)n7;
     return n;
+}
+
+/* a pattern as a hand plays it (the shape of the busiest real one measured for 0.3.6: 4 bars, drums on 4 kit
+ * sounds, a bass line, two melodic lines; nearly every hit at one velocity, nearly every one off the grid): every
+ * track bars * 16 steps long; vary: how many hits in 16 get another velocity, and another length on the melodic lanes;
+ * repeat: bars 3 and 4 are bars 1 and 2 again (a loop played twice, or DOUBLE) but for a hit in 8 */
+static void played(pattern_t *p, uint32_t bars, uint32_t vary, int repeat)
+{
+    static const uint8_t SCALE[7] = {0, 2, 3, 5, 7, 8, 10};
+    uint32_t t, s, k, len = bars * 16u, half = repeat && bars >= 2u ? len / 2u : len;
+    pattern_clear(p);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        p->trk[t].len = (uint8_t)len;
+    for (k = 0; k < 4u; k++)          /* the kit: kick, snare, two hats */
+        for (s = 0; s < half; s++) {
+            step_t *st = &p->kit[0][k][s];
+            if (rnd(100) >= (k == 3u ? 45u : k == 2u ? 30u : 14u))
+                continue;
+            st->flags = SF_TRIG;
+            st->vel = (uint8_t)(rnd(16) < vary ? 40u + rnd(80) : 127u);
+            st->micro = (int8_t)(rnd(10) ? (int32_t)rnd(2u * STEP_MICRO_MAX) - STEP_MICRO_MAX + 1 : 0);
+        }
+    for (t = 1; t <= 3u; t++)         /* a bass line, two melodic lines */
+        for (s = 0; s < half; s++) {
+            step_t *st = &p->mel[t][s];
+            if (rnd(100) >= (t == 1u ? 32u : 16u))
+                continue;
+            st->flags = SF_TRIG;
+            st->vel = (uint8_t)(rnd(16) < vary ? 40u + rnd(80) : 127u);
+            st->len = (uint8_t)(rnd(16) < vary + 4u ? 1u + rnd(40) : t == 1u ? 8u : 16u);
+            st->micro = (int8_t)(rnd(10) ? (int32_t)rnd(2u * STEP_MICRO_MAX) - STEP_MICRO_MAX + 1 : 0);
+            p->note[t][s][0] = (uint8_t)(24u + 12u * t + SCALE[rnd(7)]);
+            if (t == 3u && !rnd(3))
+                p->note[t][s][1] = (uint8_t)(p->note[t][s][0] + 7u);
+        }
+    if (half < len)
+        for (t = 0; t < GROOVE_LANES; t++)
+            for (s = 0; s < half; s++) {
+                *pattern_step(p, t, s + half) = *pattern_step(p, t, s);
+                if (t < GROOVE_TRACKS)
+                    memcpy(p->note[t][s + half], p->note[t][s], GROOVE_CHORD);
+                if (!rnd(8) && (pattern_step(p, t, s)->flags & SF_TRIG))
+                    pattern_step(p, t, s + half)->vel = (uint8_t)(60u + rnd(60));
+            }
 }
 
 static void test_busy(void)
 {
-    int n, n5, n1, t;
+    int n, n5, n7, n1, t, t7;
     busy(&A, 1);
     CHECK(A.nlock == 50u);
-    n = round_trip(&A, &n5);
+    n = round_trip(&A, &n5, &n7);
     busy(&A, 0);
-    n1 = round_trip(&A, &t);
-    printf("  pack: a busy pattern (11 kit lanes, 5 melodic tracks of 16 steps, 50 locks): %d B at version 5, %d B "
-           "now (%d B with single notes), %u copies in the bank (%u at version 5)\n",
-           n5, n, n1, GROOVE_BANK_BYTES / (uint32_t)n, GROOVE_BANK_BYTES / (uint32_t)n5);
-    CHECK(n5 == 2098 && n <= 600 && n1 <= 500);
-    CHECK(GROOVE_BANK_BYTES / (uint32_t)n >= 40u);
+    n1 = round_trip(&A, &t, &t7);
+    printf("  pack: a busy pattern (11 kit lanes, 5 melodic tracks of 16 steps, 50 locks): %d B at version 5, %d B at "
+           "version 7, %d B now (%d B with single notes; %d at version 7), %u copies in the bank (%u at version 7)\n",
+           n5, n7, n, n1, t7, GROOVE_BANK_BYTES / (uint32_t)n, GROOVE_BANK_BYTES / (uint32_t)n7);
+    CHECK(n5 == 2098 && n7 == 565 && n == 492 && t7 == 483 && n1 == 420);
+    CHECK(GROOVE_BANK_BYTES / (uint32_t)n >= 64u);
     {   /* the common steps: a plain trig 1 byte, a melodic note 2 (its map 2 per 16 steps) */
         pattern_clear(&A);
         A.kit[0][0][0].flags = SF_TRIG;
@@ -223,29 +300,228 @@ static void test_busy(void)
         pattern_lock_set(&A, 2, 0, PID_FILTER, 30);
         pattern_lock_set(&A, 2, 1, PID_FILTER, 40);
         CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2);   /* (+ count, locks) */
-        round_trip(&A, 0);
+        round_trip(&A, 0, 0);
         A.trk[2].reset = 12;          /* a RESET: its mask and a byte (0.3.2) */
         CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2 + 3);
-        round_trip(&A, 0);
+        round_trip(&A, 0, 0);
         A.trk[5].reset = 64;
         CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2 + 4);
-        round_trip(&A, 0);
+        round_trip(&A, 0, 0);
     }
 }
 
 static void test_fuzz(void)
 {
-    uint32_t it, worst = 0, sum6 = 0, sum5 = 0;
+    uint32_t it, worst = 0, sum8 = 0, sum7 = 0, sum5 = 0, k;
     for (it = 0; it < 1500u; it++) {
-        int n5, n;
+        int n5, n7, n;
         rnd_pattern(&A, 1u + rnd(100), it % 50u == 7u);
-        n = round_trip(&A, &n5);
-        sum6 += (uint32_t)n, sum5 += (uint32_t)n5;
-        worst = (uint32_t)n * 1000u / (uint32_t)n5 > worst ? (uint32_t)n * 1000u / (uint32_t)n5 : worst;
+        n = round_trip(&A, &n5, &n7);
+        sum8 += (uint32_t)n, sum7 += (uint32_t)n7, sum5 += (uint32_t)n5;
+        worst = (uint32_t)n * 1000u / (uint32_t)n7 > worst ? (uint32_t)n * 1000u / (uint32_t)n7 : worst;
     }
-    printf("  pack: 1500 random patterns: %u B at version 5, %u B now; the worst %u per mille of its version 5 bytes\n",
-           sum5, sum6, worst);
-    CHECK(worst <= 1000u);
+    printf("  pack: 1500 random patterns: %u B at version 5, %u B at version 7, %u B now; the worst %u per mille of "
+           "its version 7 bytes\n", sum5, sum7, sum8, worst);
+    CHECK(worst <= 1000u && sum8 <= sum7);
+    /* patterns as a hand plays them, 1 to 4 bars, with and without bars that come again, some with random steps,
+     * locks and lengths on top: every part of version 8 is used, and often */
+    for (k = 0; k < 5u; k++)
+        parts[k] = 0;
+    sum8 = sum7 = worst = 0;
+    for (it = 0; it < 600u; it++) {
+        int n7, n;
+        uint32_t t, s;
+        played(&A, 1u + rnd(4), rnd(6), (int)rnd(2));
+        if (it % 3u == 1u) {          /* (odd lengths, a swing, a RESET, steps of every kind, some locks) */
+            for (t = 0; t < 4u; t++)
+                A.trk[rnd(GROOVE_TRACKS)].len = (uint8_t)(1u + rnd(GROOVE_MAX_STEPS));
+            A.trk[rnd(GROOVE_TRACKS)].swing = (uint8_t)(50u + rnd(26));
+            if (rnd(2))
+                A.trk[rnd(GROOVE_TRACKS)].reset = (uint8_t)(1u + rnd(GROOVE_MAX_STEPS));
+            for (t = 0; t < 12u; t++) {
+                uint32_t l = rnd(GROOVE_LANES);
+                s = rnd(GROOVE_MAX_STEPS);
+                rnd_step(pattern_step(&A, l, s), !rnd(6));
+                if (l < GROOVE_TRACKS)
+                    rnd_notes(A.note[l][s], s ? A.note[l][s - 1u] : 0, 0);
+            }
+            for (t = 0; t < 20u; t++)
+                pattern_lock_set(&A, rnd(GROOVE_LANES), rnd(GROOVE_MAX_STEPS), rnd(128), (int32_t)rnd(256) - 128);
+        }
+        if (it % 3u == 2u)            /* (every step carries a condition or a chance: the common fields' other bits) */
+            for (t = 0; t < GROOVE_LANES; t++)
+                for (s = 0; s < GROOVE_MAX_STEPS; s++)
+                    if (pattern_step(&A, t, s)->flags & SF_TRIG) {
+                        if (it % 2u)
+                            pattern_step(&A, t, s)->prob = (uint8_t)(50u + rnd(50));
+                        else
+                            pattern_step(&A, t, s)->cond = (uint8_t)(1u + rnd(COND_COUNT - 1u));
+                    }
+        n = round_trip(&A, 0, &n7);
+        sum8 += (uint32_t)n, sum7 += (uint32_t)n7;
+        worst = (uint32_t)n * 1000u / (uint32_t)n7 > worst ? (uint32_t)n * 1000u / (uint32_t)n7 : worst;
+    }
+    printf("  pack: 600 played patterns: %u B at version 7, %u B now (%u per mille; the worst %u); the track base "
+           "length in %u, a base velocity in %u, a base length in %u, common fields in %u\n",
+           sum7, sum8, sum8 * 1000u / sum7, worst, parts[0], parts[1], parts[2], parts[3]);
+    CHECK(worst <= 1000u && sum8 * 100u <= sum7 * 75u);
+    CHECK(parts[0] >= 400u && parts[1] >= 400u && parts[2] >= 400u && parts[3] >= 400u);
+}
+
+/* what the busiest kind of real pattern takes, and what DOUBLE costs (0.3.6: a doubled pattern was twice the bytes
+ * at version 7) */
+static void test_played(void)
+{
+    uint8_t lanes[GROOVE_KIT_SOUNDS];
+    int n, n7, d, d7, m, m7;
+    uint32_t t, k;
+    rs = 2026u;
+    played(&A, 4, 2, 0);              /* 4 bars played through */
+    n = round_trip(&A, 0, &n7);
+    played(&A, 2, 2, 0);              /* 2 bars, then DOUBLE on every track: 4 bars */
+    m = round_trip(&A, 0, &m7);
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        if (t == 0u) {
+            for (k = 0; k < GROOVE_KIT_SOUNDS; k++)
+                lanes[k] = (uint8_t)(GROOVE_TRACKS + k);
+            CHECK(pattern_double_track(&A, t, lanes, GROOVE_KIT_SOUNDS) == 1);
+        } else {
+            lanes[0] = (uint8_t)t;
+            CHECK(pattern_double_track(&A, t, lanes, 1) == 1);
+        }
+    }
+    d = round_trip(&A, 0, &d7);
+    printf("  pack: a played pattern of 4 bars: %d B at version 7, %d B now (%u in the bank, %u at version 7); 2 bars "
+           "%d -> %d B, doubled to 4: %d -> %d B (x%.2f; version 7: %d -> %d, x%.2f)\n",
+           n7, n, GROOVE_BANK_BYTES / (uint32_t)n, GROOVE_BANK_BYTES / (uint32_t)n7, m7, m, d7, d,
+           (double)((float)d / (float)m), m7, d7, (double)((float)d7 / (float)m7));
+    CHECK(n * 100 <= n7 * 70 && GROOVE_BANK_BYTES / (uint32_t)n >= 64u);
+    /* (version 7: nearly twice. Now x1.45: a byte for each step that comes again, and the lanes' longer maps) */
+    CHECK(d7 * 10 >= m7 * 19 && d * 100 <= m * 150 && d == 295 && m == 203);
+    /* the LOFI load-test song's first pattern (32 steps), every track doubled: 438 -> 840 B at version 7 */
+    fx_reset();
+    CHECK(lt_build(&F_core, LT_LOFI) == 0);
+    A = *core_pat(&F_core);
+    m = round_trip(&A, 0, &m7);
+    CHECK(core_double(&F_core, GROOVE_TRACKS) == GROOVE_TRACKS);
+    A = *core_pat(&F_core);
+    d = round_trip(&A, 0, &d7);
+    printf("  pack: the LOFI song's first pattern (32 steps, 56 locks) %d -> %d B, every track doubled (112 locks) "
+           "%d -> %d B: x%.2f now, x%.2f at version 7\n", m7, m, d7, d, (double)((float)d / (float)m),
+           (double)((float)d7 / (float)m7));
+    CHECK(m7 == 438 && d7 == 840 && d * 100 <= m * DOUBLE_LOFI_PC);
+}
+
+/* version 8's bytes by hand: what each part means, and what is refused */
+static void test_v8_bytes(void)
+{
+    /* the tracks' base length: every track 32 long in 3 bytes (version 7: the word and 12 bytes) */
+    static const uint8_t BASE[7] = {'G', 'P', 8, 0x01, 0x00, 0x80, 32};
+    /* .. and one track listed beside it: track 2, 12 steps with swing 60 */
+    static const uint8_t BASE1[9] = {'G', 'P', 8, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
+    /* a base velocity 127 and micro on every step: kit slot 1's first lane, steps 1, 3 and 4: a hit at 127 with micro
+     * +5; one at 90 with micro -3; the first one again (one byte: the fields of the step 2 before it) */
+    static const uint8_t KIT[18] = {'G', 'P', 8, 0x09, 0x00, 0x50, 127, 0x01, 0x01, 0x00, 0x0D,
+                                    0x01, 5, 0x05, 90, 0xFD, 0x22, 0};
+    /* a base length 16 on a melodic lane (track 3), three notes: 48 at length 16; 50 at length 16 with a chance of 50
+     * (PS_MORE: not one of the common fields); the first note's fields again with the note of the step named */
+    static const uint8_t MEL[21] = {'G', 'P', 8, 0x03, 0x00, 0x20, 16, 0x04, 0x00, 0x07, 0x00,
+                                    0x41, 0x80 | 48, 0x51, 0x02, 50, 0x80 | 50, 0xA2, 0, 0, 0};
+    uint32_t t, i;
+    uint8_t b[24];
+    CHECK(pattern_unpack(&B, BASE, 7) == 0);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        CHECK(B.trk[t].len == 32u && !B.trk[t].swing);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 7 && !memcmp(pk, BASE, 7) && fx_pattern_v7(&B, pk7, sizeof pk7) == 18u);
+    CHECK(pattern_unpack(&B, BASE1, 9) == 0 && B.trk[1].len == 12u && B.trk[1].swing == 60u && B.trk[0].len == 32u);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 9 && !memcmp(pk, BASE1, 9));
+    CHECK(pattern_unpack(&B, KIT, 17) == 0);
+    CHECK(B.kit[0][0][0].flags == SF_TRIG && B.kit[0][0][0].vel == 127u && B.kit[0][0][0].micro == 5);
+    CHECK(B.kit[0][0][2].flags == SF_TRIG && B.kit[0][0][2].vel == 90u && B.kit[0][0][2].micro == -3);
+    CHECK(!memcmp(&B.kit[0][0][3], &B.kit[0][0][0], sizeof(step_t)) && B.kit[0][0][1].vel == STEP_VEL_DEFAULT);
+    CHECK(pattern_unpack(&B, MEL, 18) == 0);
+    CHECK(B.mel[2][0].len == 16u && B.note[2][0][0] == 48u && B.mel[2][0].prob == 100u);
+    CHECK(B.mel[2][1].len == 16u && B.note[2][1][0] == 50u && B.mel[2][1].prob == 50u);
+    CHECK(!memcmp(&B.mel[2][2], &B.mel[2][0], sizeof(step_t)) && B.note[2][2][0] == 48u && B.mel[2][3].len == 6u);
+    /* refused, whole (the pattern left empty): */
+    memcpy(b, BASE, 7), b[4] = b[5] = 0;          /* a track word of 0: kept for a later version */
+    CHECK(pattern_unpack(&B, b, 7) == -1 && B.trk[0].len == 16u);
+    memcpy(b, BASE, 7), b[6] = 0;                 /* a base track length of 0, of 65 */
+    CHECK(pattern_unpack(&B, b, 7) == -1);
+    b[6] = 65;
+    CHECK(pattern_unpack(&B, b, 7) == -1);
+    memcpy(b, BASE, 7), b[2] = 7;                 /* version 7 with a bit of 8's in its track word */
+    CHECK(pattern_unpack(&B, b, 7) == -1);
+    CHECK(pattern_unpack(&B, BASE, 6) == -1);     /* (cut before the byte) */
+    for (i = 0; i < 4u; i++) {                    /* a base velocity of 0 or 128; common fields: none, a bit past */
+        static const uint8_t AT[4] = {6, 6, 7, 7}, V[4] = {0, 128, 0, 0x20};
+        memcpy(b, KIT, 17), b[AT[i]] = V[i];
+        CHECK(pattern_unpack(&B, b, 17) == -1);
+    }
+    memcpy(b, MEL, 18), b[6] = 0;                 /* a base length of 0, of 129 */
+    CHECK(pattern_unpack(&B, b, 18) == -1);
+    b[6] = 129;
+    CHECK(pattern_unpack(&B, b, 18) == -1);
+    memcpy(b, KIT, 17), b[11] = 0x21;             /* a back-reference with no step before it */
+    CHECK(pattern_unpack(&B, b, 17) == -1);
+    memcpy(b, KIT, 17), b[16] = 0x23;             /* .. to the third before, of two */
+    CHECK(pattern_unpack(&B, b, 17) == -1);
+    memcpy(b, KIT, 17), b[16] = 0x62;             /* .. with notes on a kit lane */
+    CHECK(pattern_unpack(&B, b, 17) == -1);
+    memcpy(b, KIT, 17), b[2] = 7, b[5] = 0;       /* .. in a version 7 pack (its track word of 0: refused anyway) */
+    CHECK(pattern_unpack(&B, b, 17) == -1);
+    memcpy(b, MEL, 18), b[17] = 0xA1;             /* (the step just before it named instead: its fields, its note) */
+    CHECK(pattern_unpack(&B, b, 18) == 0 && B.note[2][2][0] == 50u && B.mel[2][2].prob == 50u);
+    memcpy(b, KIT, 17), b[13] = 0x15, b[14] = 0x01;   /* PS_MORE naming a field the common mask already carries */
+    CHECK(pattern_unpack(&B, b, 17) == -1);
+    /* a back-reference in an older pack: version 7's reader refused that presence byte, and this one still does */
+    {
+        static const uint8_t OLD[10] = {'G', 'P', 7, 0x08, 0x01, 0x00, 0x03, 0x01, 0x21, 0};
+        CHECK(pattern_unpack(&B, OLD, 9) == -1);
+        memcpy(b, OLD, 9), b[2] = 8;
+        CHECK(pattern_unpack(&B, b, 9) == 0 && B.kit[0][0][1].flags == SF_TRIG);
+    }
+}
+
+/* a project as 0.3.5 saved it (v14_project.h: SOUL, version 14, its patterns in version 7): it loads as this version's,
+ * the bank repacked by the load, each pattern the one it was and no entry bigger; older firmware's reader refuses
+ * this version's file (the check 0.3.5 makes, which this build makes the same way for a version after its own) */
+static void test_v14(void)
+{
+    static project_t P, Q;
+    static pattern_t x, y;
+    uint32_t i, used7, l1, l2, n = 0;
+    CHECK(V14_PROJECT[4] == 14u && !V14_PROJECT[5] && projfile_check(V14_PROJECT, V14_PROJECT_BYTES) == 0);
+    CHECK(projfile_read(&P, V14_PROJECT, V14_PROJECT_BYTES) == 0 && P.version == PROJECT_VERSION);
+    CHECK(P.size == sizeof P && projfile_len(&P) == V14_PROJECT_BYTES);   /* (the bank as it was: the load repacks) */
+    used7 = project_bank_used(&P);
+    CHECK(used7 == 1915u && P.bank[2] == 7u);
+    fx_reset();
+    memcpy(&F_prj, &P, sizeof P);
+    core_reload(&F_core);
+    CHECK(project_bank_used(&F_prj) < used7 && project_valid(&F_prj));
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *a = project_bank_get(&P, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        CHECK(l2 <= l1 && (!l1) == (!l2));
+        if (!l1)
+            continue;
+        CHECK(a[2] == 7u && b[2] == PATTERN_VERSION);
+        CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b, l2) == 0 && !memcmp(&x, &y, sizeof x));
+        n++;
+    }
+    CHECK(n == 3u && F_prj.bank_len[0] < 725u && F_prj.bank_len[1] < 793u && F_prj.bank_len[2] < 397u);
+    printf("  pack: a project 0.3.5 saved (SOUL): bank %u B, repacked %u B (its patterns 725, 793, 397 -> %u, %u, "
+           "%u)\n", used7, project_bank_used(&F_prj), F_prj.bank_len[0], F_prj.bank_len[1], F_prj.bank_len[2]);
+    /* saved again it is this version's, which reads back the same; with the version one more (a later firmware's
+     * file, as this one's is to 0.3.5) it is refused as another version's: -2, "OLD PROJECT", nothing loaded */
+    l1 = projfile_len(&F_prj);
+    CHECK(((const uint8_t *)&F_prj)[4] == PROJECT_VERSION && projfile_read(&Q, (const uint8_t *)&F_prj, l1) == 0);
+    CHECK(!memcmp(&Q, &F_prj, l1));
+    memcpy(&Q, &F_prj, l1);
+    Q.version = PROJECT_VERSION + 1u;
+    CHECK(projfile_check((const uint8_t *)&Q, l1) == -2);
+    Q.version = 14u, Q.size = (uint16_t)(sizeof Q - 1u);   /* (a 14 of another size: refused too) */
+    CHECK(projfile_check((const uint8_t *)&Q, l1) == -2);
 }
 
 /* cut short, a step past the lanes, broken bytes: refused (and the pattern left empty), never read past the end */
@@ -351,12 +627,15 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 7u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 8u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();
     test_fuzz();
+    test_played();
+    test_v8_bytes();
     test_refusals();
     test_old();
     test_repack();
+    test_v14();
 }

@@ -16,7 +16,11 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 7u            /* 7 (0.3.2): a track's RESET (ptrack_t.reset; PH_RST, packed only when on: a
+#define PATTERN_VERSION 8u            /* 8 (0.3.6): the bytes of a pattern played by hand or doubled (pattern.c: a
+                                       * base velocity, a base length, fields every step carries, the tracks' base
+                                       * length, a step as "the fields of the k-th before it"; each only where it
+                                       * is smaller, so never more bytes than 7's; a 6 or a 7 is an 8 without them);
+                                       * 7 (0.3.2): a track's RESET (ptrack_t.reset; PH_RST, packed only when on: a
                                        * version 6 pattern is a 7 without it, every RESET OFF);
                                        * 6 (0.3.1): field-sparse steps, maps to the lane's length, a compact header
                                        * and compact locks (pattern.c: a quarter to a half of 5's bytes; never more);
@@ -195,13 +199,14 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 
-/* packing (version 7, pattern.c): only what differs from an empty pattern, each step only its fields that differ
- * from the step's defaults, the locks a byte or two each, the step-FX entries; never more bytes than version 5's.
- * Bytes written, -1 when over max (out NULL: -1) */
+/* packing (version 8, pattern.c): only what differs from an empty pattern, each step only its fields that differ
+ * from the pattern's commonest (or one byte when a step before it has the same), the locks a byte or two each, the
+ * step-FX entries; never more bytes than version 7's or 5's. Bytes written, -1 when over max (out NULL: -1) */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
 int pattern_packed_size(const pattern_t *p);
 /* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok). Reads every
  * version from 2 (an older one's bytes stay as they are until packed again: project_bank_repack) */
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);
-#define PATTERN_PACK_EMPTY 4u         /* the packed size of an empty pattern (42 at version 5, 44 before) */
+#define PATTERN_PACK_EMPTY 4u         /* the packed size of an empty pattern (42 at version 5, 44 before); the bank
+                                       * keeps 0 bytes for one (core.c commit_from, project_bank_repack) */
 uint32_t pattern_pack_empty(uint8_t *out);   /* an empty pattern's bytes (PATTERN_PACK_EMPTY), no pattern needed */
