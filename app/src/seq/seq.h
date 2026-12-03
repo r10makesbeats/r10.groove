@@ -39,6 +39,9 @@
 
 #define SEQ_QUEUE 320u                /* events waiting (a step's ratchets, arps, note-offs, locks, clocks) */
 #define SEQ_ACT 16u                   /* locks live at once per lane */
+#define SEQ_ACT_VMIN (-256)           /* a live lock keeps 9 bits of value (seq_t.act; a pattern's lock 13): every
+                                       * registered range is inside (unit suite params), a value beyond saturates */
+#define SEQ_ACT_VMAX 255
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
 #define SEQ_LIVE_ARP 0x80u            /* a live entry for the track's arp (a key held / let go), not a note. An
                                        * entry: bit 31 on, 22..27 the lane, 15..21 the note, 8..14 the velocity,
@@ -99,9 +102,11 @@ typedef struct {
     uint8_t pre[GROOVE_LANES];        /* PRE: the last judged condition's result, per lane */
     uint8_t had_locks[GROOVE_LANES];
     uint8_t nact[GROOVE_LANES];
-    uint32_t act[GROOVE_LANES][SEQ_ACT];
+    uint16_t act[GROOVE_LANES][SEQ_ACT];   /* the live locks: param id << 9 | value (9 bits, signed) */
     seq_ev_t q[SEQ_QUEUE];
     uint16_t nq;
+    uint16_t nout;                    /* the events at q's head the last block handed out in place (seq_block_view):
+                                       * dropped before the queue is next used */
     uint8_t live_r, sring_w;
     struct { uint32_t pstep, gstep; uint8_t slot, rsv; uint16_t m[SM_N]; } sring[8];
     uint16_t on[SM_N];                /* the mutes and solos the steps are judged with */
@@ -133,7 +138,11 @@ typedef struct {
 } seq_t;
 
 void seq_init(seq_t *s, const project_t *prj, const pattern_t *a, const pattern_t *b);
-/* render: one block of n frames: the events inside it into out (at most max; SEQ_QUEUE is always enough), sorted */
+/* render: one block of n frames: its events, sorted, left in place at the queue's head (no second list: 3.8 KB).
+ * *out points at them: read only, and only until the next seq_block_view, seq_block, seq_note_now or seq_midi_rt
+ * call (each drops them first) */
+uint32_t seq_block_view(seq_t *s, uint32_t n, const seq_ev_t **out);
+/* .. the same block, its events copied into out (at most max; SEQ_QUEUE is always enough): the tests' and tools' */
 uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max);
 /* render: a MIDI real-time byte (F8 FA FB FC) in, frame: where in the coming block (0 if not known) */
 void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame);

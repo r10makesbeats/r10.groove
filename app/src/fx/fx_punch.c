@@ -315,7 +315,7 @@ void fxp_set(fxp_t *p, uint32_t id, uint32_t k, float raw)
         return;
     d = &FXP_PARAMS[id][k];
     raw = fm_clampf(raw, (float)d->min, (float)d->max);
-    p->v[id][k] = (int16_t)(raw < 0.0f ? raw - 0.5f : raw + 0.5f);
+    p->v[id][k] = (int8_t)(raw < 0.0f ? raw - 0.5f : raw + 0.5f);
 }
 void fxp_values(fxp_t *p, uint32_t id, const uint8_t *v)
 {

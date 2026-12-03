@@ -26,6 +26,30 @@ void test_params(void)
     char t[8];
 
     core_register_params();
+    /* every registered range fits what the render keeps of a value (0.3.3): a live lock's 9 bits (seq_t.act), and for
+     * an engine's 16 values and the track's PITCH and FINE the lane cache's change key, a byte (vc_lane_t.eraw).
+     * The groups are keyed apart, so each key walks alone */
+    {
+        uint32_t key, id, bad = 0, n = 0;
+        for (key = 0; key < PARAM_KEYS; key++)
+            for (id = 0; id < PID_COUNT; id++) {
+                uint8_t fx = (uint8_t)(key < FX_INSERT_COUNT ? key : 0u);
+                param_sel_t k = {(uint8_t)(key < ENG_COUNT ? key : 0u), (uint8_t)(key < DRUM_COUNT ? key : 0u),
+                                 {fx, fx}};
+                int byte = id < PID_ENGINE + 16u || id == PID_PITCH || id == PID_FINE;
+                d = params_def(&k, id);
+                if (!d)
+                    continue;
+                n++;
+                if (d->min < SEQ_ACT_VMIN || d->max > SEQ_ACT_VMAX || d->min > d->max
+                    || (byte && (d->min < -128 || d->max > 127))) {
+                    printf("     param %u (key %u, %s): range %d..%d does not fit\n", (unsigned)id, (unsigned)key,
+                           d->name, (int)d->min, (int)d->max);
+                    bad++;
+                }
+            }
+        CHECK(n > 1000u && !bad);
+    }
     /* the test voice (on MIDI, which plays nothing: every other engine has its own), the mixer, the kit, the chain */
     CHECK(params_def(&sel, PID_ENGINE) && streq(params_def(&sel, PID_ENGINE)->name, "PITCH"));
     CHECK(params_def(&sel, PID_VOL) && params_def(&sel, PID_VOL)->cc == 7u);

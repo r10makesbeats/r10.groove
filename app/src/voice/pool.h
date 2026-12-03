@@ -94,8 +94,10 @@ typedef struct {                      /* a lane's chain values on this tick (res
     uint16_t fpm, rsv;                /* a note's cost at the full rate (full_pm), worked out once a block and lane */
     uint32_t fblk;                    /* .. the block (vpool_t.blk) it was worked out in */
     uint32_t estamp, egen;            /* the engine's values (eraw) checked on tick estamp; egen: bumped when they move */
-    int16_t eraw[VPOOL_ERAW];         /* (PID_ENGINE .. + 15 as the hooks read them, then the track's PITCH and FINE
-                                       * (engine_note_t.pitch); locks in, LFOs apart) */
+    int8_t eraw[VPOOL_ERAW];          /* (PID_ENGINE .. + 15 as the hooks read them, then the track's PITCH and FINE
+                                       * (engine_note_t.pitch); locks in, LFOs apart. A byte each: only a change
+                                       * key, and every registered range of these ids is inside one, unit suite
+                                       * params) */
 } vc_lane_t;
 
 typedef struct {
@@ -120,12 +122,8 @@ typedef struct {
     uint32_t spans;                   /* spans rendered (render_span calls: the core zeroes it a block; the bench's
                                        * live rows count a block's, 0.2.10) */
     float tmp[GROOVE_CTL];
-    float lo[VPOOL_LO_N][VPOOL_LO];   /* a CLEAN set's sum at its rate: left (mono), right, send A, send B (L R) */
-    /* the span's LFOs (0.2.8, the voice-major render: pool.c render_span), by chunk: each track's offsets and which
-     * are on (a bit per LFO), as each tick left them; the voices of one engine tick through the span before the
-     * next engine's do, so each puts its tick's back */
-    float samt[VPOOL_SPAN][GROOVE_TRACKS][VPOOL_LFOS];
-    uint8_t son[VPOOL_SPAN][GROOVE_TRACKS];
+    float lo[VPOOL_LO];               /* a CLEAN set's sum at its rate: left (mono). A kit set's other channels are
+                                       * the pool's (vpool_t.lo_kit), the span's LFO values too (samt, son) */
     uint8_t pos, ticked, was_playing, active;
 } vc_grp_t;
 
@@ -137,10 +135,8 @@ typedef struct {
 #define VPOOL_UPH (VPOOL_UPA + VPOOL_UPB)
 #define VPOOL_FLUSH 20u               /* frames at 11 kHz (16 + 6 / 2) or 22 kHz (16) that empty the histories */
 typedef struct {
-    float h[VPOOL_UPH];
     uint8_t live, rlive, slive, rsv;
-} vc_set_t;
-typedef struct { float h[VPOOL_LO_N - 1u][VPOOL_UPH]; } vc_setx_t;   /* a kit slot's set: right, the sends */
+} vc_set_t;                           /* (the histories: vpool_t h22 / h11, x22 / x11, each rate at its own length) */
 
 typedef struct {
     const seq_t *seq;
@@ -149,8 +145,21 @@ typedef struct {
     vc_mod_t mod[GROOVE_TRACKS][VPOOL_LFOS];
     vc_lane_t lc[GROOVE_LANES];
     vc_grp_t g[VPOOL_GROUPS];
+    /* a kit set's right, send A, send B (L R) at its rate. One copy, not one a group: only a KIT track's set writes
+     * them, and every KIT track renders in one group (pool.c ENG_CLASS: the kits are one unit) */
+    float lo_kit[VPOOL_LO_N - 1u][VPOOL_LO];
+    /* the span's LFOs (0.2.8, the voice-major render: pool.c render_span), by chunk: each track's offsets and which
+     * are on (a bit per LFO), as each tick left them; the voices of one engine tick through the span before the
+     * next engine's do, so each puts its tick's back. One copy: a group reads and writes only its own tracks' rows */
+    float samt[VPOOL_SPAN][GROOVE_TRACKS][VPOOL_LFOS];
+    uint8_t son[VPOOL_SPAN][GROOVE_TRACKS];
     vc_set_t set[GROOVE_TRACKS][ENGINE_RATES - 1u];        /* [track][rsh - 1] */
-    vc_setx_t setx[GROOVE_KIT_SLOTS][ENGINE_RATES - 1u];   /* a kit track's (by its kit slot) */
+    /* the sets' interpolator histories, each rate at the length it reads (pool.c up_add): a 22 kHz set the
+     * halfband's 16, an 11 kHz set both stages' 22; then a kit track's right and sends, by its kit slot */
+    float h22[GROOVE_TRACKS][VPOOL_UPA];
+    float h11[GROOVE_TRACKS][VPOOL_UPH];
+    float x22[GROOVE_KIT_SLOTS][VPOOL_LO_N - 1u][VPOOL_UPA];
+    float x11[GROOVE_KIT_SLOTS][VPOOL_LO_N - 1u][VPOOL_UPH];
     uint32_t trk_pm[GROOVE_TRACKS];   /* each track's voices' estimate at its group's last tick (the split's weights) */
     uint8_t grp[GROOVE_TRACKS];       /* each track's group this block (vpool_split) */
     /* the per-track voice time (0.2.7, the stage profile: core.h core_prof_t): with a clock (the core sets it a block;

@@ -129,7 +129,8 @@ extern const uint8_t FXI_COUNT[FX_INSERT_COUNT];               /* entries in eac
 void fx_register_params(void);        /* every insert table into PG_INS1 and PG_INS2 (boot, from core) */
 
 #define FXI_MEM_BYTES 512u
-#define FXI_STATE_WORDS 72u
+#define FXI_STATE_WORDS 49u            /* the biggest type's state to the word (PHASER, SAMPLER: 196 B; fx_insert.c's
+                                       * fits-check): a slot more of it costs 26 slots' worth */
 
 /* Idle (docs/DESIGN.md § FX, 2026-12-01; 0.2.4's rule): a slot whose input has been silent (under FXI_SILENT,
  * -90 dBFS) for FXI_IDLE_FRAMES while its own output stayed under FXI_SILENT and its hidden state settled (COMP's
@@ -205,7 +206,7 @@ enum { DLY_MONO, DLY_PING, DLY_WIDE };   /* MODE: one tap both sides; left at T,
 extern const param_def_t FXD_PARAMS[DLY_N];
 #define FXD_SAMPLES 27304u            /* one line at GROOVE_SR / 2, 12 bits a sample (two in 3 bytes): 1.24 s */
 #define FXD_MEM_BYTES (FXD_SAMPLES / 2u * 3u)
-#define FXD_STATE_WORDS 48u
+#define FXD_STATE_WORDS 43u            /* (dly_t to the word: fx_send.c's fits-check) */
 typedef struct {
     uint8_t *buf;
     uint32_t len, w, ph, dirty;
@@ -227,7 +228,7 @@ enum { REV_ROOM, REV_PLATE, REV_HALL };
 extern const param_def_t FXR_PARAMS[REV_N];
 #define FXR_LINES 8u
 #define FXR_MEM_BYTES 14868u
-#define FXR_STATE_WORDS 96u
+#define FXR_STATE_WORDS 62u            /* (rev_t to the word: fx_send.c's fits-check) */
 typedef struct {
     int16_t *buf;
     uint32_t ok, ph, dirty;
@@ -246,7 +247,7 @@ enum { MST_LOW, MST_MID, MST_MFREQ, MST_HIGH, MST_THRESH, MST_RATIO, MST_ATTACK,
        MST_CEIL, MST_LREL, MST_N };
 extern const param_def_t FXM_PARAMS[MST_N];
 #define FXM_LOOK 32u                  /* the limiter's lookahead (0.73 ms): its latency, and the frames it holds */
-#define FXM_STATE_WORDS 64u
+#define FXM_STATE_WORDS 47u            /* (mst_t to the word: fx_master.c's fits-check) */
 typedef struct {
     fxi_t ins[2];
     uint32_t dirty;
@@ -334,7 +335,8 @@ typedef struct {
     volatile uint32_t req_on, req_off;   /* the main loop's engage / release bits (the render applies them) */
     volatile uint32_t arm;            /* main loop: the punch-in layer is open (the capture keeps a pre-roll) */
     uint32_t arm_lane;                /* render: frames the step-FX lane wants the pre-roll for (SCRATCH, BACKSPIN) */
-    int16_t v[FXP_COUNT][FXP_NPAR];   /* the raw values, as last set (whole knob steps) */
+    int8_t v[FXP_COUNT][FXP_NPAR];    /* the raw values, as last set (whole knob steps: every FXP_PARAMS range is
+                                       * inside a byte, fx_punch.c's check and unit suite fx) */
     uint32_t st[FXP_STATE_WORDS];
 } fxp_t;
 /* the send punch-ins' work for the mix (THROW, WASH, ECHO OUT): what the target adds into each send bus, what its

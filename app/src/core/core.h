@@ -177,7 +177,8 @@ typedef struct core {
     uint8_t *undo, *clip;             /* GROOVE_UNDO_BYTES each (word aligned) */
     core_hooks_t hk;
     seq_t seq;
-    seq_ev_t ev[SEQ_QUEUE];
+    const seq_ev_t *ev;               /* this block's events, in place at the seq's queue head (seq_block_view:
+                                       * blk_ev of them, good until the render's next seq call) */
     vpool_t vp;                       /* the voices (voice/pool.h) */
     mix_t mix;                        /* the inserts, sends, master and punch-ins (core/mix.h) */
     void *fxmem;                      /* the FX lines (MIX_MEM_BYTES) and the block buffers: core_attach */

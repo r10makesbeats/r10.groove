@@ -43,6 +43,59 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.3.3 (the RAM pass)**, measured by `./build.sh --release 0.3.3`: image 725,144 B (-120; 12,068 B left in the app
+slot); SRAM **449,632 B of 491,264 used, 41,632 B free** (33,440 above the 8 KB spare; 0.3.2: 465,452 of 475,136,
+9,684 free: 31,948 B came back): RAM code 24,084 B (-56), .data + .bss 94,736 B (-5,472), pool 330,800 B (-10,300),
+and the budget itself 16,128 B bigger. Nothing a player hears, sees or saves moved: the export's renderer writes the
+same bytes for the seven load-test projects before and after (333 WAV and MIDI files compared), the goldens pass as
+they were, no format or flash layout change. What moved:
+- The main loop's stack, `main_stack = 8192` (fm1.toml; fm1-base's default 24,320): its unused 16,128 B are SRAM
+  budget now (475,136 -> 491,264). The static worst on this image is 2,388 B (`fm1_main` 608 > `app_frame` 172 >
+  `input` 140 > `nav_key` 96 > `core_quantize` 140 > `pattern_quantize` 1,208), and 6,400 B if the interrupts'
+  nested worst (4,012: Bluetooth 548, audio 2,256, the key timer 180, the fault path 1,028) ran on it too, which they
+  do not. An overflow traps (the stack limit and the guard band move with the setting): a crash record, not damage.
+  How it was measured: frames and direct calls from the image's listing with fm1-base's `tools/stack_depth.py`
+  parser, each call through a pointer resolved from the source (the hook tables, the engines' ops); fm1-base's own
+  `stack_check = true` cannot run on this app as shipped (it wants an `ir_pass`). The device's word on it: the log
+  line `groove c2 .. main N` (`plat_stack_least_ever(PLAT_STK_MAIN)`: the least room the stack ever had). Not read on
+  a device yet.
+- The store's buffer, `APP_STORE_BOUNCE 1` (app.h): fm1-base keeps one 256-byte page, not a whole payload (`st_buf`
+  3,840 -> 256 B of .bss, -3,584); a load reads its payload (12..208 B here) twice.
+- Budgets at their real size (each has its compile-time fits-check): an insert's state `FXI_STATE_WORDS` 72 -> 49
+  (PHASER's and SAMPLER's 196 B; 92 B x 26 slots = 2,392), the REVERB's 96 -> 62 (136), the master's 64 -> 47 (68),
+  the DELAY's 48 -> 43 (20), a punch-in value in a byte (`fxp_t.v`, 128; every range is inside one, unit suite fx),
+  an engine's post block `ENGINE_POST_BYTES` 576 -> 568 (ENSEMBLE's; 96 B of `MIX_MEM_BYTES`, now 100,528).
+- The live locks, `seq_t.act`, as 16-bit entries (the param id over 9 bits of value, -256..255, saturating: every
+  registered range is inside, unit suite params): 1,088 B.
+- The block's event list handed out in place (`seq_block_view`): the due events stay at the head of the seq's queue
+  for the block and are dropped before the queue is next used (`out_drop`: the next block, a MIDI note in, a clock
+  in), so `core_t.ev` is a pointer, not a second list of 320 events: 3,836 B.
+- The voice pool (`vpool_t` 24,248 -> 21,756 B): a kit set's right and send channels at its rate once, not once a
+  group (only the group with the KITs writes them: 640 B), the span's LFO values once (each group its own tracks'
+  rows: 780 B), the lowered sets' histories at the length each rate reads (16 floats at 22 kHz, 22 at 11 kHz: 528
+  B), a lane cache's engine change key in bytes (`vc_lane_t.eraw`, 244 -> 228 B a lane: 544 B). A set whose track
+  left the KIT while its right or sends still flushed now ends mono (it read a slot that was no longer there).
+- `nav` (764 B) and the screen's state `grv_scr` (696 B), main-loop only, in `PLAT_SPARE`: 13,644 B of that room
+  used, 180 B left.
+- The tests' insert meter (`mix_t.ins_gmin`, the host's `expect insgainN`) is not in the device build
+  (`MIX_INS_METER`, core/mix.h): 48 B, `peak1_ram` (36 B of RAM code), and two to four peak passes a block on every
+  track with an insert. The governor's tables were measured with those passes: its estimate of such a track is a
+  touch high until the next device bench.
+- A restore piece's 448-byte buffer (`xf_restore`) is a local of its one call (.bss -448).
+- `core_t` 52,096 -> 41,892 B. The static stack bound, the same way, on this image: the audio interrupt's deepest
+  path 2,256 B (was 2,268), the second core's job 1,600 B of 2,560 usable (was 1,612): `render_set` keeps no value
+  across its calls and `grp_voices` reads the events off the core (a pointer held there cost 16 B on both).
+  `tools/target_budget.sh` holds (the voice chain 3,892 against 4,020, the mix's track 477 against 495).
+- Not measured: the device (two real cores, its CPU, the stack's room: the log line above).
+
+Still available (measured 2026-12-03, not done): the canvas at 240 x 64 or 240 x 48 drawn in bands (26,880 / 34,560
+B; the main loop waits 13-26 ms more on a whole-box redraw); the screen mirror's tables at `MR_SEGW 60` and `MRQ
+2048` (6,400 B); four RAM functions back in the flash (`kit_render_classic`, `wt_render`, `fm2_render`, `svf_run`:
+9,810 B; needs a mixed-engine device bench first); the undo snapshot in the bank's unused tail (8,192 B); steps of 6
+and 7 bytes (7,168 B); the lane cache split by kind with integer change keys (about 2,500 B more); `OSC_SINE` as a
+const table (4,100 B of RAM for 4,100 B of flash); the project head's values as bytes (about 1,800 B; it would hold
+every later parameter to one byte).
+
 **Part B (2026-12-01: 12 tracks, 64 patterns, the 22-sound kit)**, measured by `./build.sh`: image **644,820 B** of
 737,212 (+2,840: 92,392 B left in the app slot); SRAM **435,356 B of 475,136 used, 39,780 B free** (31,588 above the 8
 KB spare; was 63,468): RAM code 22,492 B (the same), .data + .bss 77,024 B (+4,192: the mix's 4 more track buffers, 4
@@ -201,9 +254,9 @@ spare above it (55,276 B to spend; was 40,368 free, 32,176 above the spare, on t
 - `font_trim = true` (fm1.toml): each glyph stored as its lit box, the same pixels (the goldens are the same): the
   terminus set about 61.8 KB -> 21.1 KB of flash. The sound presets' tables and code went too (§ Storage: about 6
   KB with the rest of the change); the idle inserts (§ FX) cost 16 B a slot (`fxi_t`).
-- Not done: the main loop's stack is fm1-base's default 24,320 B (`main_stack`, packed only; `stack_check` would
-  bound what it can give back), and felucca-bsp's USB audio output ring (`uo_ring`, 8 KB .bss, `chip/usb.c`) goes only
-  with `usb_audio_out = false`.
+- Not done then: the main loop's stack was fm1-base's default 24,320 B (`main_stack`, packed only): 8,192 B since
+  0.3.3 (above, with the bound that allows it). Still not done: felucca-bsp's USB audio output ring (`uo_ring`, 8 KB
+  .bss, `chip/usb.c`) goes only with `usb_audio_out = false`.
 
 Measured by the slice-4 device build (`./build.sh`, `app/build/sizes.json`): image 237,140 B of the 581,564 B app
 slot (slice 2: 160,712); .data + .bss 45,060 B of 96 KB; pool 210,308 B of 344,064 (336 KB): 133,756 B free for
@@ -223,22 +276,23 @@ each (the step-FX lane).
 | Canvas | 56.25 KB (240 x 120 x 2) | pool (fm1-base) | 69 KB (240 x 144) until 2026-12-01 (app.h `APP_CANVAS_PX`) |
 | Project (`project_t`): 12 tracks, kit sounds, settings, the bank | 27.9 KB | pool | the bank is 24 KB of it (27.2 KB with 8 tracks) |
 | Two unpacked patterns (`pattern_t` x 2: playing + queued) | 2 x 22,452 B = 43.9 KB | pool | see below (19,364 B each with 8 tracks) |
-| Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool | |
-| Core (`core_t`): seq event queue, live locks, the voice pool (13.2 KB: 24 voices x 268 B, 30 lane caches, 24 LFOs) | 23.4 KB | pool | slice 3 (was 15.3 KB with slice 2's 48 test voices) |
-| The lo-fi rate in the pool (`vpool_t`): each group's scratch (`vc_grp_t.lo`, 6 x 32 floats), the tracks' interpolator histories (`vc_set_t` 8 x 2, `vc_setx_t` 2 kit slots x 2) | 4,192 B | pool | 2026-11-29 (§ Lo-fi rate) |
-| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,376 B each) | 16,752 B | pool | slice 3 (+8 B 2026-11-29: the loop filter's ramp) |
-| STRINGS slots (`GROOVE_STRINGS_SLOTS` x `strings_slot_t`, 4,432 B: two 1024-sample lines of 16-bit floats) | 17,728 B | pool | slice 4 |
+| Undo + clipboard (a packed pattern each) | 2 x 8 KB | pool (undo), `PLAT_SPARE` (clipboard) | |
+| Core (`core_t`): the seq 6,180 B (its queue of 320 events x 12 B, which a block's events are read from in place; the live locks 34 lanes x 16 x 2 B), the voice pool 21,756 B (24 voices x 280 B, 34 lane caches x 228 B, 36 LFOs), the mix's states 11,552 B (the FX states below, the tail, the meters), the rest 2,404 B | 41,892 B (40.9 KB) | pool | 0.3.3 (52,096 B before it; 23.4 KB at slice 3) |
+| The lo-fi rate in the pool (`vpool_t`, inside the row above): each group's left scratch (`vc_grp_t.lo`, 32 floats), the KITs' right and send channels (`lo_kit`, 5 x 32 floats, one copy), the sets' interpolator histories (`h22` 12 x 16 floats, `h11` 12 x 22, a kit slot's `x22` 2 x 5 x 16, `x11` 2 x 5 x 22), their flags (`vc_set_t` 12 x 2) | 4,336 B | pool | 2026-11-29 (§ Lo-fi rate); 0.3.3 (5,504 B before it) |
+| BASS strings (`GROOVE_BASS_LINES` x `bass_line_t`, 8,396 B each) | 16,792 B | pool | slice 3 |
+| STRINGS slots (`GROOVE_STRINGS_SLOTS` x `strings_slot_t`, 4,436 B: two 1024-sample lines of 16-bit floats) | 17,744 B | pool | slice 4 |
 | BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
 | PIANO slots (`GROOVE_PIANO_SLOTS` x `piano_slot_t`, 200 B: twelve modes) | 1,200 B | pool | 0.2.20 |
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
-| Nav, the render's two float buffers | 0.4 KB + 2 KB | .bss | |
+| Nav (`nav_t`, 764 B), the render's two float buffers | 0.7 KB + 2 KB | `PLAT_SPARE` (0.3.3), .bss | |
 | FX: DELAY line (`FXD_MEM_BYTES`: 27,304 12-bit samples at half rate, 1.24 s, mono line, stereo taps) | 40,956 B | pool | slice 5A, `app/src/fx/` |
 | FX: REVERB (`FXR_MEM_BYTES`: 100 ms pre-delay, 2 diffusers, 8 lines, 16-bit at a third of the rate) | 14,868 B | pool | slice 5A |
 | FX: punch-in capture (`FXP_MEM_BYTES`: 8,192 frames of 12-bit stereo; also REVERSE's and ECHO FREEZE's) | 24,576 B | pool | slice 5A |
-| FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 18: 16 track slots + 2 master; CHORUS and TAPE use them) | 9,216 B | pool | slice 5A |
-| FX: states (16 `fxi_t` x 352 B, `fxm_t` 1,924 B with the limiter's 32-frame lookahead, `fxd_t`, `fxr_t`, `fxp_t`) | 9,012 B | pool | slice 5A (32-bit sizes) |
-| FX total | 98,628 B (96.3 KB) | pool | budget ~110 KB |
-| Mix block buffers (`mix_bufs_t`: 12 track buffers, 12 right ones (a kit track's pair, a widened track's right: 0.2.4, was 2 kit + 1 shared), the 2 stereo send buses; CPU MODE POWER's stash (0.2.5: a sum, 2 send buses, 2 master DUCK keys); 256 floats each) | 36,864 B | .bss | slice 5B (`core/mix.h`) |
+| FX: insert slot lines (`FXI_MEM_BYTES` 512 B x 26: 24 track slots + 2 master; CHORUS and TAPE use them) | 13,312 B | pool | slice 5A (18 slots then) |
+| FX: the engines' post blocks (`ENGINE_POST_BYTES` 568 B x 12 tracks: ENSEMBLE's line, ORGAN's scanner) | 6,816 B | pool | the end of `MIX_MEM_BYTES` (100,528 B with the four rows above) |
+| FX: states (24 `fxi_t` x 272 B, `fxm_t` 1,704 B with its 2 slots and the limiter's 32-frame lookahead, `fxd_t` 224 B, `fxr_t` 292 B, `fxp_t` 1,184 B) | 9,932 B | pool (in `core_t`) | 0.3.3 (32-bit sizes; `fxi_t` was 364 B) |
+| FX total | 110,460 B (107.9 KB) | pool | budget ~110 KB |
+| Mix block buffers (`mix_bufs_t`, 38 of 256 floats: 12 track buffers, 12 right ones (a kit track's pair, a widened track's right: 0.2.4, was 2 kit + 1 shared), the 2 stereo send buses, the third set's bus B (0.2.12); CPU MODE POWER's stash (0.2.5: a sum, 2 send buses, 2 master DUCK keys; LOW LAT: the other sets of send buses)) | 38,912 B | .bss | slice 5B (`core/mix.h`) |
 
 The project is bigger than slice 1's
 48 KB guess because all 16 (64 since 2026-12-01) patterns can't live unpacked in RAM: one unpacked pattern was 18,980 B

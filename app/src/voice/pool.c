@@ -374,8 +374,9 @@ static uint32_t eng_gen(vpool_t *p, uint32_t tick, uint32_t t, uint32_t lane, ui
         L->estamp = tick;
         for (i = 0; i < VPOOL_ERAW; i++) {
             int32_t v = live_value(p->seq, t, lane, eng_pid(i));
-            if (v != L->eraw[i]) {
-                L->eraw[i] = (int16_t)v;
+            if (v != L->eraw[i]) {    /* (a value outside a byte, which no registered range is, reads as moved
+                                       * every tick: the hook runs, nothing is missed) */
+                L->eraw[i] = (int8_t)v;
                 moved = 1;
             }
         }
@@ -1276,19 +1277,30 @@ GRV_RAM static void up_add(float *h, uint32_t sh, const float *x, uint32_t n, fl
 
 static uint8_t count_down(uint8_t c, uint32_t n) { return (uint8_t)(c > n ? c - n : 0u); }
 
-/* track t's CLEAN voices at 2^sh below the full rate, this pass: summed at their rate in the group's scratch, then
- * through the track's interpolators into its buffers (and a kit track's pair and sends) */
+/* track t's CLEAN voices at 2^sh below the full rate, this pass: summed at their rate in the group's scratch (a kit
+ * set's right and sends: the pool's one copy), then through the track's interpolators into its buffers (and a kit
+ * track's pair and sends) */
 static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint32_t sh, uint32_t from, uint32_t n)
 {
     vc_set_t *S = &p->set[t][sh - 1u];
     uint32_t lo = from >> sh, k = ((from + n) >> sh) - lo, at = lo << sh, i, c, has = 0, pan = 0, snd = 0;
     uint32_t slot = p->seq->prj->trk[t].kit;
-    vc_setx_t *X = slot < GROOVE_KIT_SLOTS && b->y[t] ? &p->setx[slot][sh - 1u] : 0;
+    /* the set's histories at its rate's length (SET_HN floats: what up_add reads), its kit slot's right and sends
+     * (a kit track only: SET_KIT), and each channel's sum at its rate. Worked out where they are used, not kept:
+     * this function is inlined into the deepest render path, and a value held across its calls is stack on both
+     * cores */
+#define SET_KIT (slot < GROOVE_KIT_SLOTS)   /* a kit track: its slot's right and sends are there */
+#define SET_HN (sh == 1u ? VPOOL_UPA : VPOOL_UPH)
+#define SET_H (sh == 1u ? p->h22[t] : p->h11[t])
+#define SET_HX(c) (sh == 1u ? p->x22[slot][c] : p->x11[slot][c])
+#define SET_CH(c) ((c) == VPOOL_LO_L ? G->lo : p->lo_kit[(c) - 1u])
     int stereo, sends;
     vc_dst_t d;
     float *r;
     if (!k)
         return;
+    if (!b->y[t])                     /* (no right buffer: not a kit track's set, whatever its slot says) */
+        slot = GROOVE_KIT_SLOTS;
     for (i = 0; i < GROOVE_VOICES; i++) {
         const vc_voice_t *v = &p->v[i];
         if (!(G->mask >> i & 1u) || !v->on || v->track != t || v->rsh != sh || v->grit)
@@ -1297,31 +1309,33 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
         pan |= v->gl != v->gr || v->dgl != v->dgr || v->tl != v->tr;
         snd |= v->sa > 0.0f || v->sb > 0.0f;
     }
-    if (!X)                           /* (a melodic track: centred, no sends of its own) */
+    if (!SET_KIT)                     /* (a melodic track: centred, no sends of its own) */
         pan = snd = 0;
     if (pan && !S->rlive)             /* the right channel has been the left: it starts from the left's history */
-        for (i = 0; i < VPOOL_UPH; i++)
-            X->h[0][i] = S->h[i];
+        for (i = 0; i < SET_HN; i++)
+            SET_HX(0)[i] = SET_H[i];
     if (snd && !S->slive)
         for (c = 1; c < VPOOL_LO_N - 1u; c++)
-            for (i = 0; i < VPOOL_UPH; i++)
-                X->h[c][i] = 0.0f;
+            for (i = 0; i < SET_HN; i++)
+                SET_HX(c)[i] = 0.0f;
     if (has)
         S->live = VPOOL_FLUSH;
     if (pan)
         S->rlive = VPOOL_FLUSH;
     if (snd)
         S->slive = VPOOL_FLUSH;
-    stereo = S->rlive != 0u;
-    sends = S->slive != 0u && b->sa[0];
+    /* (SET_KIT: a track that left the KIT while its right or sends still flushed has no slot's histories any
+     * more, and the shared channels are the kits' group's alone: mono, no sends, from here) */
+    stereo = SET_KIT && S->rlive != 0u;
+    sends = SET_KIT && S->slive != 0u && b->sa[0];
     for (c = 0; c < VPOOL_LO_N; c++)
         if (c == VPOOL_LO_L || (c == VPOOL_LO_R && stereo) || (c >= VPOOL_LO_SA && sends))
             for (i = 0; i < k; i++)
-                G->lo[c][i] = 0.0f;
-    d.l = G->lo[VPOOL_LO_L];
-    d.r = stereo ? G->lo[VPOOL_LO_R] : 0;
-    d.sa[0] = sends ? G->lo[VPOOL_LO_SA] : 0, d.sa[1] = G->lo[VPOOL_LO_SA + 1];
-    d.sb[0] = G->lo[VPOOL_LO_SB], d.sb[1] = G->lo[VPOOL_LO_SB + 1];
+                SET_CH(c)[i] = 0.0f;
+    d.l = SET_CH(VPOOL_LO_L);
+    d.r = stereo ? SET_CH(VPOOL_LO_R) : 0;
+    d.sa[0] = sends ? SET_CH(VPOOL_LO_SA) : 0, d.sa[1] = SET_CH(VPOOL_LO_SA + 1);
+    d.sb[0] = SET_CH(VPOOL_LO_SB), d.sb[1] = SET_CH(VPOOL_LO_SB + 1);
     d.rep = 1;
     d.tk = TAIL_KR[sh];
     for (i = 0; i < GROOVE_VOICES && has; i++) {
@@ -1330,15 +1344,15 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
             render_lo(G->tmp, v, &d, k, vq_of(p, v));
     }
     r = bus_track(b, t, stereo);      /* (the right buffer once the track is stereo: a mono set adds there too) */
-    GRV_FAR(up_add)(S->h, sh, G->lo[VPOOL_LO_L], k, b->x[t] + at, r && !stereo ? r + at : 0);
-    if (stereo)                       /* (stereo: X and r are there) */
-        GRV_FAR(up_add)(X->h[0], sh, G->lo[VPOOL_LO_R], k, r + at, 0);
+    GRV_FAR(up_add)(SET_H, sh, SET_CH(VPOOL_LO_L), k, b->x[t] + at, r && !stereo ? r + at : 0);
+    if (stereo)                       /* (stereo: the slot's histories and r are there) */
+        GRV_FAR(up_add)(SET_HX(0), sh, SET_CH(VPOOL_LO_R), k, r + at, 0);
     if (sends) {
         bus_sends(b);
-        GRV_FAR(up_add)(X->h[1], sh, G->lo[VPOOL_LO_SA], k, b->sa[0] + at, 0);
-        GRV_FAR(up_add)(X->h[2], sh, G->lo[VPOOL_LO_SA + 1], k, b->sa[1] + at, 0);
-        GRV_FAR(up_add)(X->h[3], sh, G->lo[VPOOL_LO_SB], k, b->sb[0] + at, 0);
-        GRV_FAR(up_add)(X->h[4], sh, G->lo[VPOOL_LO_SB + 1], k, b->sb[1] + at, 0);
+        GRV_FAR(up_add)(SET_HX(1), sh, SET_CH(VPOOL_LO_SA), k, b->sa[0] + at, 0);
+        GRV_FAR(up_add)(SET_HX(2), sh, SET_CH(VPOOL_LO_SA + 1), k, b->sa[1] + at, 0);
+        GRV_FAR(up_add)(SET_HX(3), sh, SET_CH(VPOOL_LO_SB), k, b->sb[0] + at, 0);
+        GRV_FAR(up_add)(SET_HX(4), sh, SET_CH(VPOOL_LO_SB + 1), k, b->sb[1] + at, 0);
     }
     if (!has)
         S->live = count_down(S->live, k);
@@ -1346,6 +1360,11 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
         S->rlive = count_down(S->rlive, k);
     if (!snd)
         S->slive = count_down(S->slive, k);
+#undef SET_KIT
+#undef SET_HN
+#undef SET_H
+#undef SET_HX
+#undef SET_CH
 }
 
 /* ------------------------------------------------------------ the span --- */
@@ -1355,7 +1374,7 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
  * rather than once a tick (0.2.8: a song of ten engines read about 1.7 x the sum of its parts). Within a run the
  * chunks go in order, its voices' controls on each tick's first frame as before, so the lanes' cache still serves a
  * chord once a tick. The group's LFOs run first, for every tick the span crosses (they read nothing a voice writes);
- * what a control reads of them (each LFO's on and offset) is kept a tick (vc_grp_t son, samt) and put back on the
+ * what a control reads of them (each LFO's on and offset) is kept a tick (vpool_t son, samt) and put back on the
  * run's tracks before its voices tick. Only the sum's order changes (float noise) */
 typedef struct {
     uint32_t n, last, lfo;            /* chunks; the chunk of the span's last tick (VPOOL_SPAN: none); tracks with an
@@ -1391,9 +1410,9 @@ static void span_plan(vpool_t *p, uint32_t gi, uint32_t n, vc_span_t *s)
                     continue;
                 for (k = 0; k < VPOOL_LFOS; k++) {
                     on |= (uint32_t)(p->mod[t][k].on != 0u) << k;
-                    G->samt[c][t][k] = p->mod[t][k].amt;
+                    p->samt[c][t][k] = p->mod[t][k].amt;
                 }
-                G->son[c][t] = (uint8_t)on;
+                p->son[c][t] = (uint8_t)on;
                 s->lfo |= on ? 1u << t : 0u;
             }
             s->last = c;
@@ -1413,14 +1432,14 @@ static void span_plan(vpool_t *p, uint32_t gi, uint32_t n, vc_span_t *s)
 }
 
 /* the LFOs as they were on chunk c's tick, on the tracks given (a bit each) */
-static void span_mods(vpool_t *p, const vc_grp_t *G, uint32_t c, uint32_t tracks)
+static void span_mods(vpool_t *p, uint32_t c, uint32_t tracks)
 {
     uint32_t t, k;
     for (t = 0; tracks; t++, tracks >>= 1)
         if (tracks & 1u)
             for (k = 0; k < VPOOL_LFOS; k++) {
-                p->mod[t][k].on = (uint8_t)(G->son[c][t] >> k & 1u);
-                p->mod[t][k].amt = G->samt[c][t][k];
+                p->mod[t][k].on = (uint8_t)(p->son[c][t] >> k & 1u);
+                p->mod[t][k].amt = p->samt[c][t][k];
             }
 }
 
@@ -1440,7 +1459,7 @@ static void render_run(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, c
         if (s->tick[c] && run) {
             uint32_t t0 = PROF_T();
             if (tracks)
-                span_mods(p, G, c, tracks);
+                span_mods(p, c, tracks);
             for (i = 0, mk = run; mk; i++, mk >>= 1)
                 if (mk & 1u)
                     voice_tick(p, s->no[c], i, c == s->last ? a : 0);
@@ -1535,7 +1554,7 @@ static void render_span(vpool_t *p, uint32_t gi, vpool_bus_t *b, uint32_t from, 
         render_run(p, gi, b, from, &s, 0, flush, 0);
     if (s.last < VPOOL_SPAN) {
         acc_keep(G, &a);
-        span_mods(p, G, s.last, s.lfo);   /* the LFOs as the last tick left them (a note-on, the next span) */
+        span_mods(p, s.last, s.lfo);   /* the LFOs as the last tick left them (a note-on, the next span) */
     }
 }
 

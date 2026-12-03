@@ -34,6 +34,20 @@ float seq_spp(const seq_t *s)
 }
 
 /* ------------------------------------------------------------------ queue --- */
+/* the last block's events still sit at the queue's head (seq_block_view hands them out in place; the core reads them
+ * there for the whole block): out before anything is queued, sorted or counted again. Only the render calls the
+ * three entries that queue (seq_block*, seq_note_now, seq_midi_rt), each between blocks: each starts with this */
+static void out_drop(seq_t *s)
+{
+    uint32_t i, k = s->nout;
+    if (!k)
+        return;
+    for (i = k; i < s->nq; i++)
+        s->q[i - k] = s->q[i];
+    s->nq = (uint16_t)(s->nq - k);
+    s->nout = 0;
+}
+
 static int room(const seq_t *s, uint32_t n) { return s->nq + n <= SEQ_QUEUE; }
 
 static void push(seq_t *s, float at, uint32_t type, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel,
@@ -431,6 +445,15 @@ static void stop(seq_t *s)
         s->nact[l] = s->had_locks[l] = 0;
 }
 
+/* a live lock (seq_t.act): the param id over 9 bits of value (the lane is the row; half a pattern lock's word) */
+static uint16_t act_make(uint32_t pid, int32_t v)
+{
+    v = v < SEQ_ACT_VMIN ? SEQ_ACT_VMIN : v > SEQ_ACT_VMAX ? SEQ_ACT_VMAX : v;
+    return (uint16_t)((pid & 127u) << 9 | ((uint32_t)v & 0x1FFu));
+}
+static uint32_t act_pid(uint16_t a) { return (uint32_t)a >> 9; }
+static int32_t act_value(uint16_t a) { return (int32_t)((uint32_t)a << 23) >> 23; }
+
 static void apply_lock(seq_t *s, const seq_ev_t *e)
 {
     uint32_t l = e->lane, i;
@@ -441,19 +464,20 @@ static void apply_lock(seq_t *s, const seq_ev_t *e)
         return;
     }
     for (i = 0; i < s->nact[l]; i++)
-        if (LOCK_PID(s->act[l][i]) == e->pid) {
-            s->act[l][i] = LOCK_MAKE(l, 0, e->pid, e->value);
+        if (act_pid(s->act[l][i]) == e->pid) {
+            s->act[l][i] = act_make(e->pid, e->value);
             return;
         }
     if (s->nact[l] < SEQ_ACT)
-        s->act[l][s->nact[l]++] = LOCK_MAKE(l, 0, e->pid, e->value);
+        s->act[l][s->nact[l]++] = act_make(e->pid, e->value);
 }
 
-uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
+uint32_t seq_block_view(seq_t *s, uint32_t n, const seq_ev_t **out)
 {
     const project_t *P = s->prj;
     uint32_t r, got = 0, i, k;
     float spp;
+    out_drop(s);
     mutes_land(s, !s->tp.playing, !s->tp.playing);   /* stopped: everything at once; playing: what does not wait */
     if (!s->tp.playing)
         for (i = 0; i < SM_N; i++)
@@ -529,14 +553,12 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
             s->step_frame = s->frames + (uint32_t)e->at;
         } else if (e->type == EV_NOTE_ON)
             s->notes_on++;
-        if (got < max)
-            out[got++] = *e;
+        got++;
     }
-    for (k = 0; i < s->nq; i++, k++) {
-        s->q[k] = s->q[i];
-        s->q[k].at -= (int32_t)n;
-    }
-    s->nq = (uint16_t)k;
+    for (; i < s->nq; i++)            /* (the rest keep their places behind this block's: out_drop closes up) */
+        s->q[i].at -= (int32_t)n;
+    s->nout = (uint16_t)got;
+    *out = s->q;
     if (s->tp.playing)
         s->next -= (float)n;
     s->ext_bfr -= (float)n;
@@ -545,9 +567,21 @@ uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
     return got;
 }
 
+uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max)
+{
+    const seq_ev_t *e;
+    uint32_t got = seq_block_view(s, n, &e), i;
+    if (got > max)
+        got = max;
+    for (i = 0; i < got; i++)
+        out[i] = e[i];
+    return got;
+}
+
 void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame)
 {
     uint32_t now = s->frames + frame, k;
+    out_drop(s);                      /* (a Stop empties the queue: the last block's events first) */
     if (s->prj->clock != CLOCK_EXT)
         return;
     switch (byte) {
@@ -616,6 +650,7 @@ void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame)
 
 void seq_note_now(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
 {
+    out_drop(s);                      /* (the last block's events are not the coming block's) */
     if (room(s, 1))
         push(s, 0.0f, vel ? EV_NOTE_ON : EV_NOTE_OFF, track, lane, note, vel, 0, 0);
 }
@@ -625,8 +660,8 @@ int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid)
     uint32_t i;
     if (lane < GROOVE_LANES)
         for (i = 0; i < s->nact[lane]; i++)
-            if (LOCK_PID(s->act[lane][i]) == pid)
-                return lock_value(s->act[lane][i]);
+            if (act_pid(s->act[lane][i]) == pid)
+                return act_value(s->act[lane][i]);
     return project_lane_base(s->prj, track, lane, pid);
 }
 

@@ -36,6 +36,15 @@ audio_ahead = true
 # pool's room. The second core's misreads are a unit's, not an address's (fm1-base docs/SECOND-CORE.md): the job's
 # check word and cpu2_fallback cover them in either map (docs/DESIGN.md § RAM and flash)
 ram_layout = "packed"
+# the main loop's stack (0.3.3; default 24,320 B): the 16,128 B it never used become SRAM budget. Safe because the
+# deepest call path on the main loop is 2,388 B (static, on the 0.3.3 image: every frame and call of the listing, the
+# calls through a pointer resolved from the source; fm1_main > app_frame > input > nav_key > core_quantize >
+# pattern_quantize), and 6,400 B even if every interrupt level and the fault path ran on this stack too (they have
+# their own). An overflow traps on the stack limit and the write-protected guard band below it (a crash record): it
+# never corrupts the RAM under it. To re-check: the device's log line "groove c2 .. main N" is the least room this
+# stack ever had (plat_stack_least_ever, kept across restarts): N stays in the thousands; and the static bound again
+# after a change that deepens the main loop (docs/DESIGN.md § RAM and flash, 0.3.3: how it was measured)
+main_stack = 8192
 # each glyph stored as its lit box (fm1-base tools/gen_font.py FM1_FONT_TRIM): the same pixels, the fonts smaller
 font_trim = true
 # the screen mirrored over USB (fm1-base device/mirror.c; web/remote/ draws it, docs/REMOTE.md § The screen mirror):

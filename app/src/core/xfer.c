@@ -111,7 +111,6 @@ void xf_restore_cancel(xf_rx_t *r) { r->on = 0, r->tx.on = 0; }
 
 int xf_restore(xf_rx_t *r, jstore_t *js, const uint8_t *p, uint32_t n, int playing, char *ans)
 {
-    static uint8_t buf[XF_RX_MAX];    /* (main loop only: one piece at a time) */
     uint32_t op = n > 4u ? p[4] : 0xFFu;
     int rc;
     if (op == XF_ABORT) {
@@ -156,6 +155,8 @@ int xf_restore(xf_rx_t *r, jstore_t *js, const uint8_t *p, uint32_t n, int playi
         return 0;
     }
     if (op == XF_DATA) {
+        uint8_t buf[XF_RX_MAX];       /* the piece unpacked: scratch for this call only (jstore_put writes it out
+                                       * before it returns), so the main loop's stack, not 448 B of .bss */
         int m = n > 10u ? xf_unpack7(p + 10, n - 10u, buf, XF_RX_MAX) : -1;
         if (m <= 0 || xf_get35(p + 5) != r->tx.got) {
             xf_restore_cancel(r);

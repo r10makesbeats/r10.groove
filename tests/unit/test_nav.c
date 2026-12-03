@@ -565,7 +565,7 @@ void test_nav(void)
     /* REC + playing: a played note lands on the step playing (REC pressed while playing: at once, no count-in) */
     tapb(B_PLAY);
     tapb(B_REC);
-    seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
     CHECK(F_core.seq.tp.playing && N.rec);
     nav_leds(&N, &l);                  /* PLAY: red while recording, green while only playing */
     CHECK((l.btn >> B_PLAY & 1u) && !(l.btn & LED_PLAY_GREEN));
@@ -641,14 +641,14 @@ void test_nav(void)
     /* step entry on the kit, REC on and playing: a black key auditions its sound and records nothing */
     nav_turn(&N, EN_ALGO, -2);
     tapb(B_SEQ);
-    seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
     CHECK(N.track == 0u && N.stepmode && N.rec && F_core.seq.tp.playing);
     {
         uint32_t k0 = kit_trigs(fx_pat(), 0), nl = fx_pat()->nlock;
         uint8_t w0 = F_core.seq.live_w;
         nav_key(&N, BK[0], 1, 64, ms += 10);
         CHECK(F_core.seq.live_w == (uint8_t)(w0 + 1u) && (F_core.seq.live[w0 % SEQ_LIVE] >> 8 & 127u) == 64u);
-        seq_block(&F_core.seq, 256, F_core.ev, SEQ_QUEUE);
+        seq_block_view(&F_core.seq, 256, &F_core.ev);
         nav_key(&N, BK[0], 0, 0, ms += 10);
         CHECK(F_core.seq.live_w == (uint8_t)(w0 + 2u));
         CHECK(kit_trigs(fx_pat(), 0) == k0 && fx_pat()->nlock == nl && N.sound[0] == 0u);

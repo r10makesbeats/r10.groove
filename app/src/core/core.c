@@ -67,6 +67,7 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
     if (hk)
         c->hk = *hk;
     seq_init(&c->seq, prj, a, b);
+    c->ev = c->seq.q;                 /* (never NULL: blk_ev is 0 until the first block) */
     vpool_init(&c->vp, &c->seq);
     gov_init(&c->gov);
     for (i = 0; i < FXP_COUNT; i++)
@@ -829,7 +830,10 @@ static void grp_voices(core_t *c, uint32_t g)
     vpool_bus_t *b = g ? &c->mix.bus2 : &c->mix.bus;
     uint32_t i, pos = 0, n = c->blk_n;
     for (i = 0; i < c->blk_ev; i++) {
-        const seq_ev_t *e = &c->ev[i];
+        /* (c->ev, read as what it is, the seq's queue head: an address off c, not a pointer held across the render
+         * calls. This is the deepest path of the second core's job and of the audio interrupt: a held value is 16
+         * bytes of both stacks. Unit suite core checks the two are one) */
+        const seq_ev_t *e = &c->seq.q[i];
         uint32_t at = (uint32_t)e->at;
         if (!voice_event(c, e) || c->vp.grp[GROOVE_TRK(e->track)] != g)
             continue;
@@ -1300,7 +1304,7 @@ static void core_merge(core_t *c)     /* after both groups: one bus again, for t
  * silence core_render cleared */
 static void mute_block(core_t *c, uint32_t n)
 {
-    uint32_t got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE), i;
+    uint32_t got = seq_block_view(&c->seq, n, &c->ev), i;
     c->blk_n = n;
     for (i = 0; i < got; i++) {
         const seq_ev_t *e = &c->ev[i];
@@ -1427,7 +1431,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     ts = CORE_T(c);
     pb[CP_BEGIN] = ts - tb;
     t0 = PROF_T();
-    got = seq_block(&c->seq, n, c->ev, SEQ_QUEUE);
+    got = seq_block_view(&c->seq, n, &c->ev);
     PROF_ADD(PF_SEQ, t0);
     t0 = PROF_T();
     tv = CORE_T(c);

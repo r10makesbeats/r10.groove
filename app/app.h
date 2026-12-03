@@ -19,6 +19,9 @@
 #define APP_CANVAS_PX (240u * 120u)     /* the biggest region the UI draws is the main box, 240 x 120 (src/ui/screen.c
                                           * grv_region: head 24, main 120, steps 48, knobs 48 rows); fm1-base's own
                                           * screens draw in strips (gfx.c draw_text_box). 11,520 B less pool than 240 x 144 */
+#define APP_STORE_BOUNCE 1               /* the store keeps one 256-byte page, not a whole payload (3,584 B of .bss
+                                          * back): a load checks its payload (12..208 B here) page by page, then reads
+                                          * it again into the caller's buffer (fm1-base device/storage.c) */
 #define APP_DIM_LEVELS                   /* plat_dim_ns: the dim layer's pulse set by the app (app_ui_init: the
                                           * middle level then keeps fm1-base's 1 frame in 8; docs/DESIGN.md § Controls) */
 

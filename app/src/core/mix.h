@@ -54,9 +54,18 @@
 #include "../voice/pool.h"
 #include "../voice/cost_tables.h"
 
+/* the tests' insert meter (mix_t.ins_gmin, the host's `expect insgainN`): two to four peak passes a block on every
+ * track with an insert, for a number only the host's tests and tools read. Not in the device build (told from the
+ * host's as groove.h tells it for GROOVE_AHEAD) */
+#if defined(FM1B_BUILD) && !defined(PLAT_HOST) && !defined(__EMSCRIPTEN__)
+#define MIX_INS_METER 0
+#else
+#define MIX_INS_METER 1
+#endif
+
 #define MIX_INS_SLOTS (2u * GROOVE_TRACKS + 2u)   /* every insert slot with a line: 24 tracks' and the master's 2 */
 /* the FX lines, then each track's engine post-process block (engines/engine.h ENGINE_POST_BYTES: ENSEMBLE's
- * ensemble line, ORGAN's scanner; 12 x 576 B) */
+ * ensemble line, ORGAN's scanner; 12 x 568 B) */
 #define MIX_POST_OFFSET (MIX_INS_SLOTS * FXI_MEM_BYTES + FXD_MEM_BYTES + FXR_MEM_BYTES + FXP_MEM_BYTES)
 #define MIX_MEM_BYTES (MIX_POST_OFFSET + GROOVE_TRACKS * ENGINE_POST_BYTES)
 #define MIX_SEND_IDLE 86u             /* blocks (0.5 s) of input and return under -90 dBFS: the bus is skipped */
@@ -204,7 +213,9 @@ typedef struct {
     float trk_lvl[GROOVE_TRACKS];     /* .. and now, for the mixer's meters (0.2.16): up at once with a block's peak,
                                        * down MIX_METER_FALL a block. The render's alone to write; the screen reads it
                                        * whenever it draws, so no block's peak is missed between two frames */
+#if MIX_INS_METER
     float ins_gmin[GROOVE_TRACKS];    /* the lowest block's peak after the inserts / before them (1: untouched) */
+#endif
     float send_in[2];                 /* each bus's input peak since mix_meter_reset */
     float out_peak;                   /* the master's peak (after the limiter) since mix_meter_reset */
     volatile uint32_t lane_hits;      /* punch-ins the step-FX lane engaged (tests) */

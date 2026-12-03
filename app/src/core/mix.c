@@ -185,7 +185,9 @@ void mix_meter_reset(mix_t *m)
     uint32_t t;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         m->trk_peak[t] = 0.0f;
+#if MIX_INS_METER
         m->ins_gmin[t] = 1.0f;
+#endif
     }
     m->send_in[0] = m->send_in[1] = m->out_peak = 0.0f;
     m->click.peak = 0.0f;
@@ -459,6 +461,7 @@ void mix_step(core_t *c, uint32_t ring, uint32_t at)
 
 /* RAM code (groove.h GRV_RAM): the mix's per-frame loops, every block through them. The same arithmetic as the
  * fastmath helpers they replace (spelled out: RAM code calls nothing) */
+#if MIX_INS_METER                     /* (one buffer's peak: the tests' insert meter is its only reader) */
 GRV_RAM static float peak1_ram(const float *x, uint32_t n)
 {
     float p = 0.0f;
@@ -470,6 +473,7 @@ GRV_RAM static float peak1_ram(const float *x, uint32_t n)
     return p;
 }
 static float peak1(const float *x, uint32_t n) { return GRV_FAR(peak1_ram)(x, n); }
+#endif
 /* .. of a pair in one pass (a send bus, the master's output: 0.2.12, two passes each before) */
 GRV_RAM static float peak2_ram(const float *x, const float *y, uint32_t n)
 {
@@ -765,7 +769,10 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
         uint32_t bit = 1u << t, fm0 = fm;
         fxi_t *f0 = &m->ins[t][0], *f1 = &m->ins[t][1];
         int ins = f0->type != FX_NONE || f1->type != FX_NONE;
-        float *x = B->trk[t], *y, pre = 0.0f, post;
+        float *x = B->trk[t], *y;
+#if MIX_INS_METER
+        float pre = 0.0f, post;
+#endif
         uint32_t eng = P->trk[t].engine;
         const engine_post_t *pe;
         int pon = 0;
@@ -800,8 +807,10 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
             m->post_live[t] = (uint8_t)(pe->run(m->post_mem[t], x, y, n, tget, &px0) != 0);
             fm += pe->pm;
         }
+#if MIX_INS_METER
         if (ins)
             pre = fm_maxf(peak1(x, n), y ? peak1(y, n) : 0.0f);
+#endif
         for (s = 0; s < 2u; s++) {
             fxi_t *f = &m->ins[t][s];
             if (f->type == FX_NONE)
@@ -827,10 +836,12 @@ void mix_tracks(core_t *c, uint32_t g, uint32_t n)
                 fxi_process_mono(f, x, n);
             fm += fxi_cost_pm(f, y != 0);
         }
+#if MIX_INS_METER
         if (ins && pre > 1e-4f) {     /* (a meter for the tests: what the inserts did to the level) */
             post = fm_maxf(peak1(x, n), y ? peak1(y, n) : 0.0f);
             m->ins_gmin[t] = fm_minf(m->ins_gmin[t], post / pre);
         }
+#endif
         m->trk_fx[t] = (uint16_t)(fm - fm0 > 65535u ? 65535u : fm - fm0);
         live |= bit;
         if (y)

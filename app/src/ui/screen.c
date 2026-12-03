@@ -190,7 +190,8 @@ static struct {
     uint8_t pc;                            /* the page's colour while its main box is drawn */
     uint8_t clip;                          /* a picture is being drawn: grv_rect keeps to its rows of the box */
     int32_t vx, rx0, ry0, rx1, ry1;        /* the region being drawn, screen coordinates */
-} grv_scr;
+} grv_scr PLAT_SPARE;                      /* (main loop only: plat.h's spare room outside the SRAM budget, zeroed at
+                                            * boot as .bss) */
 
 #define GC(n) (GRV_C[GRV_CO_##n])
 #define GP (GRV_C[grv_scr.pc])    /* the page's colour: its title chip, its bank dot, what its knobs are on */

@@ -607,6 +607,13 @@ static void t_punch(void)
     int ok = 1, quiet = 1;
     uint8_t v[FXP_NPAR];
     fxp_init(&grv_tp, grv_tcap, FXP_MEM_BYTES);
+    for (id = 0; id < FXP_COUNT; id++)   /* fxp_t.v keeps a value in a byte (0.3.3): every range must be inside one */
+        for (k = 0; k < FXP_NPAR; k++)
+            if (FXP_PARAMS[id][k].min < -128 || FXP_PARAMS[id][k].max > 127) {
+                printf("     punch %u value %u: range %d..%d is outside a byte\n", (unsigned)id, (unsigned)k,
+                       (int)FXP_PARAMS[id][k].min, (int)FXP_PARAMS[id][k].max);
+                ok = 0;
+            }
     for (id = 0; id < FXP_COUNT; id++)
         for (e = 0; e < 3u; e++) {    /* the defaults, every value at its bottom, at its top */
             float jt, js, jd;

@@ -168,7 +168,8 @@ engine_control_fn engine_control(uint32_t engine);   /* the engine's control hoo
  * context. run returns 1 while it still sounds: once the voices have stopped the mix keeps calling it with x zeroed
  * until it returns 0 (its tail). pm: its cost, per mille of one core, a track (tools/bench.sh). No allocation, no
  * locks, bounded work; float only, the same rules as render */
-#define ENGINE_POST_BYTES 576u
+#define ENGINE_POST_BYTES 568u         /* the biggest block to the byte (ENSEMBLE's 568; ORGAN's 536): each engine's
+                                       * fits-check; 12 of them in MIX_MEM_BYTES */
 typedef float (*engine_getf_fn)(const void *ctx, uint32_t pid);
 typedef struct {
     void (*reset)(void *mem);

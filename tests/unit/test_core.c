@@ -74,6 +74,9 @@ static void audio(void)
     pk = render(44100);
     CHECK(pk > 0.1f && pk < 1.0f);
     CHECK(F_core.int_notes >= 7u && F_core.seq.drops == 0u);   /* steps 0-7: 2 kicks, a snare, 4 hats */
+    /* the block's events are handed out in place (0.3.3): the core's list is the seq's queue head, which is where
+     * the voices' render reads them (core.c grp_voices), and the count is what the seq left there */
+    CHECK(F_core.ev == F_core.seq.q && F_core.blk_ev == F_core.seq.nout);
     /* a melodic test voice follows the note and the velocity (a louder note, a louder peak) */
     fx_reset();
     core_live(&F_core, 2, 0, 69, 40);

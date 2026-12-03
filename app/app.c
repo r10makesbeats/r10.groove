@@ -71,7 +71,8 @@ static uint32_t choir_mem[GROOVE_CHOIR_SLOTS * CHOIR_SLOT_BYTES / 4u] PLAT_POOL;
 static uint32_t piano_mem[GROOVE_PIANO_SLOTS * PIANO_SLOT_BYTES / 4u] PLAT_POOL;   /* the PIANO voices' modes */
 static uint32_t fx_mem[MIX_MEM_BYTES / 4u] PLAT_POOL;   /* the FX lines: delay, reverb, punch-in capture, inserts */
 static mix_bufs_t grv_mixbuf;                 /* the mix's block buffers (15 KB): .bss, beside the render's own */
-static nav_t nav;
+static nav_t nav PLAT_SPARE;                  /* (main loop only, like the clipboard: NOINIT's spare room, zeroed at
+                                               * boot as .bss; the linker refuses what does not fit) */
 static bench_t grv_bench;                     /* the on-device bench (core/bench.h): runs in the render, stopped */
 
 /* ------------------------------------------------------------------ render --- */
@@ -363,6 +364,9 @@ void app_log(void (*line)(const char *t))
     log_put(t, &k, "groove c2 ", (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)));   /* % of a 5.8 ms block */
     log_put(t, &k, " stk ", (int32_t)plat_cpu2_stack());
     log_put(t, &k, " voices ", (int32_t)vpool_voices(&core.vp));
+    /* the main loop's stack: the least room it ever had, bytes (fm1.toml main_stack = 8192 stands on this staying
+     * in the thousands; -1 not known yet) */
+    log_put(t, &k, " main ", plat_stack_least_ever(PLAT_STK_MAIN));
     line(t);
     k = 0;
     log_put(t, &k, "groove sheds ", (int32_t)(core.vp.sheds & 0x7FFFFFFFu));
