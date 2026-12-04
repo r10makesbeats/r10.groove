@@ -1,0 +1,261 @@
+# MUTES, per project or per pattern (0.3.9; docs/DESIGN.md § Mutes). GLO's MUTE bank (just before PERFORM): K1 MUTE
+# AT, K2 MUTES: PROJECT (the default: one set of mutes) or PATTERN (each pattern its own track mutes and kit sound
+# mutes; the solos stay the project's). Here: PROJECT keeps the mutes through a pick; PATTERN makes the mutes on the
+# playing pattern's; an empty pattern starts unmuted; COPY PATTERN / PASTE brings the mutes; a tap edits only the
+# playing pattern; a queued pattern's mutes land when it takes over, not before; a tap still waiting lands on top
+# of them; a chain; a save and a reboot; CLEAR PATTERN and its UNDO; back to PROJECT and to PATTERN again.
+# the starter beat (the host's "demo": projects start empty since 0.2.14): the lead, bells, pad and stabs (tracks
+# 4-7) wait muted: 8 + 16 + 32 + 64 = 120
+demo
+wait 600
+expect mutes 0
+expect mute 120
+expect pmute 0
+expect plen 16
+# PROJECT: another pattern, the same mutes; nothing is kept with a pattern
+spin PRESET 1
+wait 200
+expect pattern 1
+expect mute 120
+expect pmute 0
+spin PRESET -1
+wait 200
+expect pattern 0
+# GLO's MUTE bank, K2 right: PATTERN. The mutes on now are A1's own from here
+tap GLO
+spin SELECT 9
+wait 1400
+shot mute_project.png
+spin K2 1
+wait 50
+expect mutes 1
+expect mute 120
+expect pmute 120
+expect dirty 1
+shot mute_pattern.png
+# an empty pattern starts with nothing muted (it does not take A1's)
+spin PRESET 1
+wait 200
+expect pattern 1
+expect mute 0
+expect pmute 0
+# COPY PATTERN on A1 (HOME + black 3), PASTE on A2 (HOME + black 4): the pattern brings its mutes
+spin PRESET -1
+wait 200
+expect mute 120
+press HOME
+tapkey b2
+release HOME
+wait 50
+spin PRESET 1
+wait 200
+expect mute 0
+press HOME
+tapkey b3
+release HOME
+wait 50
+expect mute 120
+expect pmute 120
+# A2's own: the lead (track 4) unmuted, the kit (track 1) muted: 120 - 8 + 1 = 113. A1 keeps its 120
+press HOME
+tapkey w3
+tapkey w0
+wait 1400
+shot home_pattern.png
+release HOME
+wait 50
+expect mute 113
+expect pmute 113
+spin PRESET -1
+wait 200
+expect pattern 0
+expect mute 120
+expect pmute 120
+# the kit's sounds follow the pattern too (HOME + OCT+, the SOUNDS page): the kick (black 1) muted in A1, not in A2
+press HOME
+tap OCT+
+tapkey b0
+wait 100
+expect homepage 1
+expect kmute 1
+expect pkmute 1
+wait 1400
+shot sounds_pattern.png
+release HOME
+spin PRESET 1
+wait 200
+expect pattern 1
+expect kmute 0
+expect pkmute 0
+expect mute 113
+# the solos are the project's: track 2 soloed in A2 (HOME + OCT-: the SOLO page, white 2) is soloed in A1 too
+press HOME
+tap OCT-
+tapkey w1
+wait 50
+expect solo 2
+release HOME
+spin PRESET -1
+wait 200
+expect pattern 0
+expect solo 2
+expect kmute 1
+press HOME
+tap OCT-
+tapkey w1
+wait 50
+expect solo 0
+release HOME
+# playing A1 (16 steps: 2 s at 120 BPM), A2 picked: queued. Its mutes land when it takes over, not before: the lead
+# (muted in A1) is silent until then and plays in A2
+expect meterreset 0
+tap PLAY
+wait 150
+spin PRESET 1
+wait 50
+expect queued 1
+expect pattern 0
+expect mute 120
+expect trkpeak4 0
+# (HOME held through the change: the page's title names the pattern playing, A1 MUTE 1-12, then A2 MUTE 1-12 with
+# A2's mutes: the page redraws when the queued pattern takes over. Shots home_a1.png, home_a2.png)
+press HOME
+wait 1400
+expect pattern 0
+shot home_a1.png
+wait 800
+expect pattern 1
+shot home_a2.png
+release HOME
+expect queued -1
+expect mute 113
+expect pmute 113
+expect kmute 0
+expect mwait 0
+expect trkpeak4 >0
+# a tap edits the playing pattern only: the bass (track 2) muted in A2: 115
+press HOME
+tapkey w1
+release HOME
+wait 100
+expect mute 115
+expect pmute 115
+# MUTE AT PATTERN (K1 right twice), A1 picked, then track 12 tapped: the tap waits; when A1 takes over it lands on
+# top of A1's own mutes (120 + 2048) and is stored with A1. A2 keeps its 115
+spin K1 2
+spin PRESET -1
+wait 50
+expect queued 0
+press HOME
+tapkey w11
+release HOME
+wait 50
+expect mwait 1
+expect mute 115
+wait 2200
+expect pattern 0
+expect mute 2168
+expect pmute 2168
+expect kmute 1
+expect mwait 0
+spin PRESET 1
+wait 2200
+expect pattern 1
+expect mute 115
+expect pmute 115
+tap PLAY
+wait 200
+expect playing 0
+# a chain A1 A2 (GLO's CHAIN bank, the last: LENGTH right adds the pattern on PRESETS): each step's pattern brings
+# its mutes
+spin PRESET -1
+wait 200
+expect pattern 0
+expect mute 2168
+spin SELECT 20
+spin K2 1
+spin PRESET 1
+wait 200
+spin K2 1
+spin K1 1
+wait 50
+expect chain_n 2
+expect chain 1
+tap PLAY
+wait 1000
+expect pattern 0
+expect mute 2168
+wait 2000
+expect pattern 1
+expect mute 115
+wait 2000
+expect pattern 0
+expect mute 2168
+tap PLAY
+wait 200
+expect playing 0
+spin K1 -1
+wait 50
+expect chain 0
+# saved and loaded again: MUTES, the playing pattern's mutes at once, the other's when it is picked
+expect pattern 0
+tap SAVE
+wait 500
+reboot
+wait 600
+expect mutes 1
+expect pattern 0
+expect mute 2168
+expect pmute 2168
+expect kmute 1
+spin PRESET 1
+wait 200
+expect pattern 1
+expect mute 115
+expect kmute 0
+# CLEAR PATTERN (HOME + black 9) clears the pattern's mutes with its steps; UNDO (HOME + black 5) brings both back
+expect trig1 1
+press HOME
+tapkey b8
+release HOME
+wait 50
+expect trig1 0
+expect mute 0
+expect pmute 0
+press HOME
+tapkey b4
+release HOME
+wait 50
+expect trig1 1
+expect mute 115
+expect pmute 115
+# back to PROJECT: the mutes on stay as the project's set, whatever pattern plays; the patterns keep their own,
+# unread and unwritten (the bass unmuted here: 113; A1's 2168 is not touched)
+tap GLO
+spin SELECT -20
+spin SELECT 9
+spin K2 -1
+wait 50
+expect mutes 0
+expect mute 115
+press HOME
+tapkey w1
+release HOME
+wait 50
+expect mute 113
+expect pmute 115
+spin PRESET -1
+wait 200
+expect pattern 0
+expect mute 113
+expect pmute 2168
+# .. and PATTERN again: the mutes on become the playing pattern's (A1: 113); A2 still has its own 115
+spin K2 1
+wait 50
+expect mutes 1
+expect mute 113
+expect pmute 113
+spin PRESET 1
+wait 200
+expect pattern 1
+expect mute 115

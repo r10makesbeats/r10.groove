@@ -31,6 +31,24 @@ if app/build/host/r10.groove_render --starter-time "$OUT/time/time.r10g" > "$OUT
 else
     echo "  FAIL export 7/8 (see $OUT/time/render.log)"; fail=1
 fi
+# 0.3.9: MUTES PATTERN: each pattern's export plays its own mutes. P01 is the starter with its tracks 4-7 muted (no
+# lead stem); P02 the same beat with the lead playing and the bass and the kit's snare muted (no stem for those)
+mkdir -p "$OUT/mutes"
+if app/build/host/r10.groove_render --starter-mutes "$OUT/mutes/mutes.r10g" > "$OUT/mutes/render.log" 2>&1 \
+        && app/build/host/r10.groove_render "$OUT/mutes/mutes.r10g" "$OUT/mutes/out" --loops 1 --jobs 8 >> "$OUT/mutes/render.log" 2>&1; then
+    m="$OUT/mutes/out"
+    if [ -f "$m/P01/T2 BASS.wav" ] && [ ! -f "$m/P01/T4 VA.wav" ] && [ -f "$m/P01/T1 KIT/snare.wav" ] \
+            && [ ! -f "$m/P02/T2 BASS.wav" ] && [ -f "$m/P02/T4 VA.wav" ] && [ ! -f "$m/P02/T1 KIT/snare.wav" ] \
+            && [ -f "$m/P02/T1 KIT/kick.wav" ] && [ -f "$m/P02/T3 KEYS.wav" ] \
+            && grep -q "P01 (A1) .* muted: T4 T5 T6 T7$" "$m/README.txt" \
+            && grep -q "P02 (A2) .* muted: T2 T5 T6 T7$" "$m/README.txt" && ! grep -q "(muted)" "$m/README.txt"; then
+        echo "  ok   export mutes per pattern (each pattern's stems by its own mutes)"
+    else
+        echo "  FAIL export mutes per pattern (see $m)"; fail=1
+    fi
+else
+    echo "  FAIL export mutes per pattern (see $OUT/mutes/render.log)"; fail=1
+fi
 # the restore, through the host simulator: frames made by export_project.py's own code
 "$PY" tests/export/check_export.py --restore-script "$OUT/current.r10g" "$OUT/restore.txt" || fail=1
 mkdir -p "$OUT/restore"

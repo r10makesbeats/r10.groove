@@ -730,7 +730,7 @@ static void test_projfile_old(uint32_t len10)
     CHECK(projfile_read(&P2, b9, n9) == 0 && P2.version == PROJECT_VERSION && P2.size == sizeof P2);
     CHECK(!memcmp(P2.trk, SRC.trk, 8u * sizeof(track_t)) && !memcmp(P2.ks, SRC.ks, sizeof P2.ks));
     CHECK(!memcmp(P2.live, SRC.live, 8u * sizeof(project_live_t)) && !memcmp(&P2.perf, &SRC.perf, sizeof P2.perf));
-    CHECK(P2.mute == SRC.mute && P2.solo == SRC.solo && P2.seed == SRC.seed && P2.bpm == 93u && !P2.rsv && P2.scope == SCOPE_TRACK);
+    CHECK(P2.mute == SRC.mute && P2.solo == SRC.solo && P2.seed == SRC.seed && P2.bpm == 93u && P2.mutes == MM_PROJECT && P2.scope == SCOPE_TRACK);
     CHECK(P2.trk[8].engine == ENG_ORGAN && P2.trk[9].engine == ENG_MALLETS && P2.trk[10].engine == ENG_TEXTURE);
     CHECK(P2.trk[11].engine == ENG_MIDI && P2.trk[11].chan == 11u && P2.trk[9].p[PID_VOL] == 62);
     for (t = 8; t < GROOVE_TRACKS; t++)
@@ -926,7 +926,7 @@ static void test_projfile_v12(void)
     len = projfile_len(&Q);
     memset(&P2, 0x5A, sizeof P2);
     CHECK(n > 0u && projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
-    CHECK(P2.scope == SCOPE_TRACK && !P2.rsv);
+    CHECK(P2.scope == SCOPE_TRACK && P2.mutes == MM_PROJECT);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
     CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
@@ -1006,16 +1006,109 @@ static void test_projfile_v15(void)
     CHECK(fx_bank_old(&F_prj) == 0u);
 }
 
+/* version 16 (0.3.8): this layout with the MUTES byte spare, its bank's patterns in PATTERN_VERSION 9 (pack_v9.c: the
+ * packer as it was). It loads as it is with MUTES PROJECT whatever the spare byte held, no pattern with mutes of its
+ * own, the bank repacked in the very same bytes but each pattern's version byte, and it plays as it did: the saved
+ * mutes and solos, the same notes on the same frames as the project it was made from. A save of it differs from
+ * 0.3.8's file in the two version numbers only; 0.3.8 refuses that file as this build refuses the next version's */
+static void test_projfile_v16(void)
+{
+    static project_t Q, SRC;
+    static pattern_t x, y;
+    static uint8_t v9[GROOVE_UNDO_BYTES];
+    static fx_ev_t ref[FX_EVS];
+    static project_t KEEP;
+    uint32_t i, len, l1, l2, n = 0, nref, pass;
+    KEEP = F_prj;
+    busy_project();
+    core_pick_pattern(&F_core, 0);
+    core_set_speed(&F_core, 2, SPD_2);            /* (what 0.3.8 added: in version 9's bytes) */
+    core_set_sig(&F_core, 7, SIG_8);
+    F_core.seq.want[SM_SOLO] = F_core.seq.want[SM_KSOLO] = 0;   /* (more than the one soloed sound to hear) */
+    CHECK(core_commit(&F_core) == 0);
+    core_store_mutes(&F_core);
+    SRC = F_prj;
+    Q = F_prj;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t l;
+        const uint8_t *b = project_bank_get(&SRC, i, &l);
+        if (l) {
+            CHECK(pattern_unpack(&x, b, l) == 0 && !x.mute && !x.kmute[0] && !x.kmute[1]);
+            l = fx_pattern_v9(&x, v9, sizeof v9);
+            CHECK(l > 0u && v9[2] == 9u && project_bank_put(&Q, i, v9, l) == 0);
+            n++;
+        }
+    }
+    Q.version = 16u;
+    Q.mutes = 1;                                  /* (the spare byte, with something in it) */
+    len = projfile_len(&Q);
+    CHECK(n > 1u && len == projfile_len(&SRC) && SRC.mute == 0x22u && SRC.mutes == MM_PROJECT);
+    for (pass = 0, nref = 0; pass < 2u; pass++) { /* the project itself, then its version 16 file */
+        fx_reset();
+        memset(&P2, 0x5A, sizeof P2);
+        if (pass)
+            CHECK(projfile_check((const uint8_t *)&Q, len) == 0);
+        CHECK(projfile_read(&P2, (const uint8_t *)(pass ? &Q : &SRC), len) == 0 && P2.version == PROJECT_VERSION);
+        CHECK(P2.mutes == MM_PROJECT);
+        memcpy(&F_prj, &P2, sizeof P2);
+        core_reload(&F_core);
+        CHECK(F_core.seq.want[SM_MUTE] == 0x22u && !F_core.seq.want[SM_SOLO] && F_core.seq.want[SM_KMUTE] == 0x405u);
+        fx_play();
+        for (i = 0; i < 300u; i++) {
+            fx_run(256, 256);
+            core_poll(&F_core);
+        }
+        CHECK(fx_count(EV_NOTE_ON, -1) > 20u && F_nev < FX_EVS && F_core.seq.shown[SM_MUTE] == 0x22u);
+        if (!pass) {
+            nref = F_nev;
+            memcpy(ref, F_ev, nref * sizeof ref[0]);
+        } else {
+            CHECK(F_nev == nref && !memcmp(ref, F_ev, nref * sizeof ref[0]));
+        }
+        fx_play();
+        fx_run(512, 256);
+    }
+    CHECK(fx_bank_old(&F_prj) == 0u && project_bank_used(&F_prj) == project_bank_used(&Q));
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        CHECK(l1 == l2);
+        if (!l1)
+            continue;
+        CHECK(a[2] == 9u && b[2] == PATTERN_VERSION && !memcmp(a + 3, b + 3, l1 - 3u));
+        CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b, l2) == 0 && !memcmp(&x, &y, sizeof x));
+        CHECK(!y.mute && !y.kmute[0] && !y.kmute[1]);
+    }
+    /* saved again: 0.3.8's bytes but for the version (the project's, each pattern's) and the spare byte it ignored */
+    CHECK(core_commit(&F_core) == 0);
+    core_store_mutes(&F_core);
+    CHECK(projfile_len(&F_prj) == len);
+    for (i = 0, n = 0; i < len; i++)
+        if (((const uint8_t *)&F_prj)[i] != ((const uint8_t *)&Q)[i])
+            n++;
+    for (i = 0, l2 = 0; i < GROOVE_PATTERNS; i++)
+        l2 += F_prj.bank_len[i] != 0u;
+    CHECK(n == 2u + l2 && F_prj.version == 17u && F_prj.mutes == MM_PROJECT);
+    Q.version = 16u, Q.size = (uint16_t)(sizeof Q - 1u);   /* (a 16 of another size: refused) */
+    CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
+    Q.version = PROJECT_VERSION + 1u, Q.size = (uint16_t)sizeof Q;   /* (a later version: refused, as 0.3.8 refuses
+                                                                     * this one) */
+    CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
+    memcpy(&F_prj, &KEEP, sizeof KEEP);
+    core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);
+}
+
 static void test_projfile(void)
 {
     uint32_t len, len2, i;
     const pattern_t *p;
-    /* the layout of PROJECT_VERSION 16 (14's and 15's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
-     * byte): bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 16u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    /* the layout of PROJECT_VERSION 17 (14's to 16's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
+     * byte, 17: MUTES in the one after it): bump the version (seq/project.h) when any of these move */
+    CHECK(PROJECT_VERSION == 17u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
-    CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, rsv) == 23u);   /* (13: SCOPE, the spare byte) */
+    CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, mutes) == 23u);   /* (13: SCOPE; 17: MUTES) */
+    CHECK(offsetof(pattern_t, mute) == 6u && offsetof(pattern_t, kmute) == 8u && offsetof(pattern_t, trk) == 12u);
     CHECK(offsetof(project_t, bend) == 17u && offsetof(project_t, solo) == 20u && offsetof(track_t, kit22) == 5u);
     CHECK(offsetof(project_t, version) == 4u && offsetof(project_t, size) == 6u && offsetof(project_t, bpm) == 8u);
     CHECK(offsetof(project_t, swing) == 10u && offsetof(project_t, pattern) == 16u && offsetof(project_t, mute) == 18u);
@@ -1112,6 +1205,7 @@ static void test_projfile(void)
     test_projfile_v11();
     test_projfile_v12();
     test_projfile_v15();
+    test_projfile_v16();
     test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);

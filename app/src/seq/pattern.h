@@ -16,7 +16,10 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 9u            /* 9 (0.3.8): the tracks' SPEEDs and the time signature (ptrack_t.speed,
+#define PATTERN_VERSION 10u           /* 10 (0.3.9): the pattern's own mutes (pattern_t.mute / kmute, MUTES
+                                       * PATTERN: docs/DESIGN.md § Mutes; packed only when one is set, under a bit
+                                       * of the time part 9 refused. A 9 is a 10 without them);
+                                       * 9 (0.3.8): the tracks' SPEEDs and the time signature (ptrack_t.speed,
                                        * pattern_t.beats / unit; packed only when not 1x / 4/4, behind the marker 8
                                        * kept free: a zero track word. An 8 is a 9 without them);
                                        * 8 (0.3.6): the bytes of a pattern played by hand or doubled (pattern.c: a
@@ -190,7 +193,11 @@ typedef struct {
     uint16_t nlock;                   /* entries of lock in use */
     uint8_t beats;                    /* the time signature (0.3.8): BEATS 1..16 (0 reads as 4) */
     uint8_t unit;                     /* .. over UNIT: SIG_4, SIG_8, SIG_16 (a beat of 4, 2, 1 steps) */
-    uint8_t rsv[2];
+    /* the pattern's own mutes (0.3.9, docs/DESIGN.md § Mutes): a bit per track, and per sound of each kit slot.
+     * What plays while the project's MUTES is PATTERN; kept, ignored, while it is PROJECT. The main loop's (a word
+     * at a time); the render reads them when the pattern takes over */
+    uint16_t mute;
+    uint16_t kmute[GROOVE_KIT_SLOTS];
     ptrack_t trk[GROOVE_TRACKS];
     step_t mel[GROOVE_TRACKS][GROOVE_MAX_STEPS];
     uint8_t note[GROOVE_TRACKS][GROOVE_MAX_STEPS][GROOVE_CHORD];   /* GROOVE_NOTE_NONE: unused */
@@ -298,14 +305,14 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 
-/* packing (version 9, pattern.c): only what differs from an empty pattern, each step only its fields that differ
+/* packing (version 10, pattern.c): only what differs from an empty pattern, each step only its fields that differ
  * from the pattern's commonest (or one byte when a step before it has the same), the locks a byte or two each, the
- * step-FX entries, the speeds and the signature only when not 1x / 4/4; never more bytes than version 8's, 7's or
- * 5's. Bytes written, -1 when over max (out NULL: -1) */
+ * step-FX entries, the speeds and the signature only when not 1x / 4/4, the mutes only when one is set; never more
+ * bytes than version 8's, 7's or 5's for what those could hold. Bytes written, -1 when over max (out NULL: -1) */
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max);
 int pattern_packed_size(const pattern_t *p);
-/* 1: the pattern holds nothing but, perhaps, a time signature (which alone does not make a pattern written: the
- * bank keeps no bytes for it, core.c commit_from) */
+/* 1: the pattern holds nothing but, perhaps, a time signature or mutes (which alone do not make a pattern written:
+ * the bank keeps no bytes for it, core.c commit_from) */
 int pattern_blank(const pattern_t *p);
 /* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok). Reads every
  * version from 2 (an older one's bytes stay as they are until packed again: project_bank_repack) */

@@ -84,7 +84,7 @@ or the whole lane with none held).
 | **ENV** | FILTER, FILTER ENV, AMP ENV |
 | **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE), TIME (SPEED BEATS UNIT), ENGINE (ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), PERFORM (MUTE AT, KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
+| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE), TIME (SPEED BEATS UNIT), ENGINE (ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), MUTE (MUTE AT, MUTES), PERFORM (KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
 | **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
 
@@ -120,11 +120,29 @@ track). The black keys mute its 11 sounds (lit: playing, dim: muted; while a sou
 light), the white keys 1-11 solo them (several at once play together; tap again to clear). OCT- or letting go of HOME goes back. A muted sound plays nothing from the
 steps, but its key still sounds it, so you can still edit and record it.
 
-**Mute timing:** GLO's PERFORM bank, K1 MUTE AT: NOW, NEXT BAR or PATTERN (when the pattern comes round, where a
-queued pattern starts). It counts for every mute and solo, tracks and kit sounds. A waiting change blinks its key
-until it lands; tap it again to cancel. Hold SEQ with HOME for the opposite on that tap (NOW waits for the pattern;
-NEXT BAR and PATTERN go at once). Stopped, every change is at once. K2 KEY VEL FIXED plays the FM-1's keys at K3
-LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own velocity). K4 **KEYS**: PIANO, or
+**Mute timing:** GLO's MUTE bank (the one before PERFORM), K1 MUTE AT: NOW, NEXT BAR or PATTERN (when the pattern
+comes round, where a queued pattern starts). It counts for every mute and solo, tracks and kit sounds. A waiting
+change blinks its key until it lands; tap it again to cancel. Hold SEQ with HOME for the opposite on that tap (NOW
+waits for the pattern; NEXT BAR and PATTERN go at once). Stopped, every change is at once. (Before 0.3.9 MUTE AT was
+PERFORM's K1, and KEY VEL, LEVEL and KEYS were its K2 to K4.)
+
+**Mutes per pattern (0.3.9):** the same bank's K2, **MUTES**: PROJECT or PATTERN.
+
+- PROJECT (how a project starts, and how every older project opens): one set of mutes for the whole project.
+- PATTERN: each pattern has its own track mutes and its own kit sound mutes. Solos stay the project's. The HOME
+  and SOUNDS pages then name the pattern in their title: A1 MUTE 1-12, A1 TRACK 1.
+- You mute as before. A tap changes the pattern that is playing, and only that one.
+- When another pattern takes over (one you picked, or the chain's next), its mutes start with its first step. A
+  mute still waiting for NEXT BAR or PATTERN at that moment lands on the new pattern and stays with it.
+- An empty pattern starts with nothing muted. A pattern with no steps does not keep its mutes when you leave it.
+- COPY PATTERN and PASTE bring the pattern's mutes. CLEAR PATTERN clears them; UNDO right after brings them back.
+- Turn MUTES to PATTERN and the mutes that are on become the playing pattern's. Turn it back to PROJECT and the
+  mutes that are on stay, for every pattern; each pattern's own are kept for the next time you choose PATTERN.
+- An export (see Export and backup) plays each pattern with its own mutes; a muted track has no stem there.
+- MUTES is saved with the project. After you save a project with 0.3.9, older firmware cannot open it.
+
+**Key velocity and scale keys:** GLO's PERFORM bank. K1 KEY VEL FIXED plays the FM-1's keys at K2
+LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own velocity). K3 **KEYS**: PIANO, or
 SCALE: on a melodic track the 16 white keys play the scale set on GLO's GLOBAL bank (SCALE, ROOT) in order, from the
 root in octave 3 (no scale: the major scale on the root); OCT- / OCT+ move them an octave, the black keys rest.
 Chords, the arp and recording follow the note you hear.

@@ -116,7 +116,7 @@ void pattern_clear(pattern_t *p)
     p->nlock = 0;
     p->beats = 4;
     p->unit = SIG_4;
-    p->rsv[0] = p->rsv[1] = 0;
+    p->mute = p->kmute[0] = p->kmute[1] = 0;
     for (l = 0; l < GROOVE_TRACKS; l++) {
         p->trk[l].len = 16;
         p->trk[l].swing = 0;
@@ -551,8 +551,8 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 
 
 /* ---------------------------------------------------------------- packing --- */
-/* Version 9 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
- * as its common case allows. 'G' 'P' 9, then H (the parts present: PH_*), then, each only when its bit is set:
+/* Version 10 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
+ * as its common case allows. 'G' 'P' 10, then H (the parts present: PH_*), then, each only when its bit is set:
  *   PH_TRK   u16 `tm`: bits 0..11 the tracks listed below; (8) bits 12..15 what the pattern's steps and tracks are
  *            packed against (PT_*), a byte each in this order: PT_BASE the length of every track not listed (else
  *            16), PT_BVEL the velocity of a step with no velocity byte (else 100), PT_BLEN the length of a melodic
@@ -591,11 +591,19 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 /* (9) the time part, behind a zero track word: a byte of what follows (XT_*), then XT_SIG a byte (BEATS - 1 in
  * bits 0..3, the UNIT's id in bits 4..5), XT_SPD u16 the tracks with a SPEED (bits 0..11) and a byte each (SPD_*,
  * 1..6), XT_TRK the track word and its bytes as above. Written only for a pattern with a speed or a signature
- * that is not 4/4: every other pattern's bytes are version 8's */
+ * that is not 4/4: every other pattern's bytes are version 8's.
+ * (10) XT_MUT, after the speeds and before the track word: the pattern's own mutes, u16: bits 0..11 the tracks
+ * muted, MUT_KIT0 << slot "that kit slot's word follows" (never 0, the top two bits refused), then each of those
+ * words (bits 0..10 the sounds muted, never 0). Written only for a pattern with a mute: every other pattern's bytes
+ * are version 9's */
 #define XT_TRK 0x01u
 #define XT_SIG 0x02u
 #define XT_SPD 0x04u
-#define XT_ALL 0x07u
+#define XT_MUT 0x08u                  /* (10) */
+#define XT_ALL9 0x07u
+#define XT_ALL 0x0Fu
+#define MUT_KIT0 0x1000u              /* (MUT_KIT0 << slot) */
+typedef char grv_pat_mut[GROOVE_TRACKS <= 12u && GROOVE_KIT_SLOTS == 2u && GROOVE_KIT_SOUNDS > 8u && GROOVE_KIT_SOUNDS <= 16u ? 1 : -1];
 /* a step's presence byte: the flags (bits 0-1: 0 none, 1 TRIG, 2 TRIG + ACCENT, 3 their byte follows), PS_VEL,
  * PS_LEN (their byte follows: not the base velocity, not the base length), PS_MORE (a byte of PM_* follows, then
  * those fields: the ones the common mask does not already put on every step, whose bytes come before it), PS_DENSE
@@ -1016,7 +1024,9 @@ typedef struct {
     uint16_t kit[GROOVE_KIT_SLOTS], tm, rm, mel, lng;
     uint8_t h, nsfx, raw, base;       /* base: the length of the tracks tm does not list, when not 16 (0: 16) */
     uint16_t sm;                      /* (9) the tracks with a SPEED */
-    uint8_t x, sig;                   /* (9) the time part's XT_SIG | XT_SPD (0: none), the signature's byte */
+    uint8_t x, sig;                   /* (9) the time part's XT_SIG | XT_SPD | (10) XT_MUT (0: none), the
+                                       * signature's byte */
+    uint16_t mw;                      /* (10) the mutes' word: the tracks muted, MUT_KIT0 << slot */
     int lk;                           /* the locks' compact bytes */
 } pscan_t;
 
@@ -1090,6 +1100,13 @@ static void scan(const pattern_t *p, pscan_t *c)
     c->sm = (uint16_t)k;
     c->sig = (uint8_t)((pattern_beats(p) - 1u) | (p->unit < SIG_UNITS ? p->unit : 0u) << 4);
     c->x = (uint8_t)((k ? XT_SPD : 0u) | (pattern_sig_plain(p) ? 0u : XT_SIG));
+    k = p->mute & ((1u << GROOVE_TRACKS) - 1u);
+    for (t = 0; t < GROOVE_KIT_SLOTS; t++)
+        if (p->kmute[t] & ((1u << GROOVE_KIT_SOUNDS) - 1u))
+            k |= MUT_KIT0 << t;
+    c->mw = (uint16_t)k;
+    if (k)
+        c->x |= XT_MUT;
 }
 
 /* the pattern's bytes against o (out NULL: only counted, max ignored; ct: the lanes' counts gathered, lane_put);
@@ -1125,6 +1142,15 @@ static int put_all(const pattern_t *p, const pscan_t *c, const popt_t *o, uint8_
             for (t = 0; t < GROOVE_TRACKS; t++)
                 if (c->sm >> t & 1u)
                     PUT(p->trk[t].speed);
+        }
+        if (c->x & XT_MUT) {          /* (10) the mutes: the word, then each kit slot's it names */
+            PUT(c->mw);
+            PUT(c->mw >> 8);
+            for (t = 0; t < GROOVE_KIT_SLOTS; t++)
+                if (c->mw & MUT_KIT0 << t) {
+                    PUT(p->kmute[t]);
+                    PUT((p->kmute[t] >> 8) & ((1u << (GROOVE_KIT_SOUNDS - 8u)) - 1u));
+                }
         }
     }
     if (tm) {
@@ -1283,7 +1309,7 @@ int pattern_blank(const pattern_t *p)
 {
     pscan_t c;
     scan(p, &c);
-    return !c.h && !c.tm && !(c.x & XT_SPD);
+    return !c.h && !c.tm && !(c.x & XT_SPD);   /* (a signature, mutes: not content) */
 }
 
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack8(p, out, max) : -1; }
@@ -1321,7 +1347,7 @@ static int sfx_get(pattern_t *p, const uint8_t *in, uint32_t ver)
     return 0;
 }
 
-/* versions 6 to 9 (8: 9 without the time part; 7: 8 without PT_* and PS_REF; 6: 7 without PH_RST, every RESET OFF). Anything a version does not
+/* versions 6 to 10 (9: 10 without the mutes; 8: 9 without the time part; 7: 8 without PT_* and PS_REF; 6: 7 without PH_RST, every RESET OFF). Anything a version does not
  * have is refused, and the pattern with it: a flag, a bit of a word past what it holds, a byte out of its range */
 static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
 {
@@ -1342,7 +1368,7 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
             if (ver < 9u || pos >= len)
                 return -1;
             x = in[pos++];
-            if (!x || x & ~XT_ALL)
+            if (!x || x & ~(ver >= 10u ? XT_ALL : XT_ALL9))
                 return -1;
             if (x & XT_SIG) {
                 if (pos >= len)
@@ -1366,6 +1392,27 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
                         if (pos >= len || in[pos] < 1u || in[pos] >= SPD_COUNT)
                             return -1;
                         p->trk[t].speed = in[pos++];
+                    }
+            }
+            if (x & XT_MUT) {         /* (10) the pattern's own mutes */
+                uint32_t mw;
+                if (pos + 2u > len)
+                    return -1;
+                mw = get16(in + pos);
+                pos += 2u;
+                if (!mw || mw >> (GROOVE_TRACKS + GROOVE_KIT_SLOTS))
+                    return -1;
+                p->mute = (uint16_t)(mw & ((1u << GROOVE_TRACKS) - 1u));
+                for (t = 0; t < GROOVE_KIT_SLOTS; t++)
+                    if (mw & MUT_KIT0 << t) {
+                        uint32_t km;
+                        if (pos + 2u > len)
+                            return -1;
+                        km = get16(in + pos);
+                        pos += 2u;
+                        if (!km || km >> GROOVE_KIT_SOUNDS)
+                            return -1;
+                        p->kmute[t] = (uint16_t)km;
                     }
             }
             if (x & XT_TRK) {

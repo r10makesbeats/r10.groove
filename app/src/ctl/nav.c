@@ -181,8 +181,11 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), SLOT(NV_GLOBAL, GV_PRG)},
         /* the click; CPU MODE (the device's: POWER plays 5.8 ms late with the tail on the second core) */
         {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), SLOT(NV_GLOBAL, GV_BEND), SLOT(NV_GLOBAL, GV_CPU)},
-        /* PERFORM: when a mute or solo lands, the FM-1's keys' velocity */
-        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), SLOT(NV_GLOBAL, GV_KEYS)},
+        /* MUTE (0.3.9): when a mute or solo lands, and whose the mutes are: the project's, or each pattern's own */
+        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_MUTES), NONE_, NONE_},
+        /* PERFORM: the FM-1's keys' velocity, and what its white keys play (MUTE AT was its K1 until 0.3.9: the
+         * three moved up, no hole between them) */
+        {SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), SLOT(NV_GLOBAL, GV_KEYS), NONE_},
         /* the master: its two slots, then EQ, glue COMP, LIMITER */
         {G_(FXG_MINS1, 0), G_(FXG_MINS1, 1), G_(FXG_MINS1, 2), G_(FXG_MINS1, 3)},
         {G_(FXG_MINS1, 4), G_(FXG_MINS1, 5), G_(FXG_MINS1, 6), G_(FXG_MINS1, 7)},
@@ -814,8 +817,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
-                                               "CLK OFS", "PRG CHG", "SCOPE", "BEATS", "UNIT", "CHAIN", "LENGTH", "STEP",
-                                               "PATTERN"};
+                                               "CLK OFS", "PRG CHG", "SCOPE", "BEATS", "UNIT", "MUTES", "CHAIN", "LENGTH",
+                                               "STEP", "PATTERN"};
     static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "LEN", "RESET"};
@@ -966,6 +969,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_SCOPE: copy_txt(v, P->scope == SCOPE_ALL ? "ALL" : "TRACK", 8); break;
             case GV_BEATS: params_int_text((int32_t)pattern_beats(core_pat(n->c)), v); break;
             case GV_UNIT: params_int_text((int32_t)(16u / pattern_beat(core_pat(n->c))), v); break;
+            case GV_MUTES: copy_txt(v, P->mutes == MM_PATTERN ? "PATTERN" : "PROJECT", 8); break;
             case GV_CHAIN: copy_txt(v, P->chain.on ? "ON" : "OFF", 8); break;
             case GV_CHLEN: params_int_text(P->chain.n, v); break;
             case GV_CHSTEP:           /* (an empty chain has no entry: "--") */
@@ -1314,6 +1318,7 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
     case GV_KEYS: P->perf.keys = det > 0 ? KK_SCALE : KK_PIANO; break;
     case GV_SCOPE: P->scope = det > 0 ? SCOPE_ALL : SCOPE_TRACK; break;
+    case GV_MUTES: core_set_mutes(n->c, det > 0 ? MM_PATTERN : MM_PROJECT); break;
     case GV_BEATS:
     case GV_UNIT: {                   /* the pattern's time signature: the lengths of whole bars follow it (an
                                        * undo snapshot first: UNDO brings them back) */

@@ -45,3 +45,6 @@ uint32_t fx_pattern_v7(const pattern_t *p, uint8_t *out, uint32_t max);
 /* a pattern as PATTERN_VERSION 8's bytes (pack_v8.c: the packer of 0.3.6 and 0.3.7 as it was; it knows no SPEED and
  * no time signature: a pattern's as if every track were 1x in 4/4). The bytes written, 0 over max */
 uint32_t fx_pattern_v8(const pattern_t *p, uint8_t *out, uint32_t max);
+/* a pattern as PATTERN_VERSION 9's bytes (pack_v9.c: the packer of 0.3.8 as it was; it knows the SPEEDs and the
+ * time signature and no mutes: a pattern's as if it had none of its own). The bytes written, 0 over max */
+uint32_t fx_pattern_v9(const pattern_t *p, uint8_t *out, uint32_t max);

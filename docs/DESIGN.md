@@ -44,6 +44,17 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.3.9 (mutes per pattern: MUTES on GLO's new MUTE bank, § Mutes)**, measured by `./build.sh --release 0.3.9`:
+image **682,136 B** (+2,400: 55,076 B left in the app slot; 0.3.8: 679,736); SRAM **465,244 B of 491,264 used,
+26,020 B free** (+16: RAM code 24,084 B and .data + .bss 94,784 B as they were, pool 346,364 B (+16): each of the
+two unpacked patterns' own mutes 4 B, the seq's `mleft`, `mtake` and `mseen` 8 B; `core_t.undo_whole` sits in
+padding). No new static in the unity build (`tools/check_size_pass.sh` as before). PATTERN_VERSION 10,
+PROJECT_VERSION 17, `project_t` 43,996 B as it was (MUTES is the byte that was spare after SCOPE). The render pays
+a compare a mute word a step and three words loaded when a pattern takes over (`tools/target_budget.sh`'s 38 rows
+within their bounds). A PROJECT project with no pattern mutes renders as 0.3.8 did (the starter, its 7/8 2x
+variant and two load-test songs: every file the same bytes) and saves the same bytes but the project's and each
+pattern's version byte; 0.3.8's renderer refuses the saved file.
+
 **0.3.8 (a track's SPEED, the pattern's time signature, a punch-in never louder, the battery in the header)**,
 measured by `./build.sh --release 0.3.8`: image **679,736 B** (+8,548: 57,476 B left in the app slot; 0.3.7: 671,188;
 the first two parts 5,388 of it, the punch-ins' guard 1,476, the battery 1,684: `core/batt.c`, the header's cell and its CPU label,
@@ -941,7 +952,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - In-key mode for melodic tracks: a scale (MAJOR MINOR DORIAN PHRYGIAN MIXOLYDIAN HARMONIC MINOR, minor and major
   pentatonic, BLUES) and a root per project. The keys snap to the scale (a key between two scale notes plays the
   lower); NOTE (a step's NOTE lock, the track's note) moves along the scale. MIDI in is not snapped.
-- **KEYS** (GLO's PERFORM bank, K4, `project_perf_t.keys`, project-wide, 2026-12-01): PIANO (the keys as above) or
+- **KEYS** (GLO's PERFORM bank, K3 (K4 before 0.3.9), `project_perf_t.keys`, project-wide, 2026-12-01): PIANO (the keys as above) or
   SCALE: on a melodic track in play mode the 16 white keys play the project's scale in order (`live.c`
   `live_scale_key`): white 1 the root in octave 3 (the lowest root at or above C3, MIDI 48), each next key the next
   degree (a 7-note scale: 2 octaves + 2 notes; a pentatonic: 3 octaves + 1); with SCALE OFF (chromatic) the major
@@ -1020,7 +1031,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   no condition judged; its ringing notes ring out, and since it fires nothing it chokes nothing. The keys still play
   it (play mode, step entry's audition) and MIDI in too, so a muted sound can be edited; live record of a muted sound
   records it (the steps go in, silent until unmuted: the lane's own playback is what the mute stops).
-- **MUTE AT** (GLO's PERFORM bank, K1, `project_perf_t.mute_tm`): NOW, NEXT BAR (pattern step % the bar's steps ==
+- **MUTE AT** (GLO's MUTE bank, K1 (PERFORM's K1 before 0.3.9), `project_perf_t.mute_tm`): NOW, NEXT BAR (pattern step % the bar's steps ==
   0, `pattern_bar`: 16 in 4/4; bars count from the pattern's step 0, so after a pattern change from its start), PATTERN (pattern step % the master length ==
   0: the longest track looping, the step a queued pattern takes over on). It covers all of them: tracks' and sounds',
   mutes and solos. Hold SEQ with HOME while tapping: the opposite for that tap (NOW: waits for the pattern's start;
@@ -1029,6 +1040,41 @@ A new project takes every registered default (`project_defaults`); a new engine 
   at once. A change waiting blinks its key (8 frames lit, 8 dark: `nav_t.tick`, the LEDs have no blink of their own);
   the HOME and SOUNDS pages outline it in glow and say AT NEXT BAR / AT PATTERN (glow while one waits). Tapped again
   before it lands, it is cancelled.
+- **MUTES** (0.3.9, r10's ask; GLO's MUTE bank, K2, `project_t.mutes`: `MM_PROJECT` / `MM_PATTERN`): PROJECT, the
+  default and what every project from before loads as: one set of mutes for the whole project, as above. PATTERN:
+  each pattern has its own track mutes and its own kit sounds' mutes (`pattern_t.mute`, `kmute[2]`, by kit slot);
+  the playing pattern's are the ones that play. The solos (the tracks' and the kit sounds') are the project's in
+  both.
+  - A tap edits the playing pattern's mutes, at MUTE AT as ever: the pattern's word is what was asked (`want`),
+    written with the tap, as the project's is at a save.
+  - Another pattern taking over (a queued one at its start, a chain's step) brings its own: they land on its first
+    step before that step's trigs are judged (`seq.c mutes_take`, where an `at_pat` change lands), and `shown`
+    follows with that step. A pick while stopped, a load: at once. An empty pattern has nothing muted: it does not
+    take the mutes of the pattern left (unlike the time signature).
+  - A tap still waiting when another pattern takes over lands on top of that pattern's mutes on its first step,
+    with the value it asked for, and is stored with that pattern; the pattern left keeps the mutes it ended with
+    (the tap never sounded there).
+  - Who writes what: the render never writes `want` (the main loop's). On the takeover it loads `on` from the new
+    pattern (the waiting bits on top), keeps what the pattern left sounded with (`mleft`) and counts `mtake`;
+    until the main loop has answered (`mseen`: core.c `mutes_sync`, each `core_poll` and before every tap: `want`
+    and the new pattern's words made `on`, the old pattern's made `mleft`, the timing bits dropped) the render
+    judges those three words by `on` alone, so the stale `want` of the pattern before is never landed.
+  - Switching PROJECT -> PATTERN: the mutes on now become the playing pattern's; every other pattern has what is
+    stored with it (nothing, in a project that never used PATTERN). PATTERN -> PROJECT: the mutes on now stay as the
+    project's set. In PROJECT the patterns' stored mutes are ignored and never written by a tap; they survive load,
+    save, copy and repack and are back when MUTES is switched to PATTERN again.
+  - CLEAR PATTERN clears the pattern's mutes (PATTERN: unmuted at once); a pattern copied and pasted brings its
+    mutes. UNDO is the pattern's and leaves the mutes as they are, but an UNDO that puts a whole pattern back
+    (after CLEAR PATTERN, after a pattern's paste: `core_t.undo_whole`) puts its mutes back with it.
+  - A pattern that holds nothing but mutes is still no bytes in the bank (`pattern_blank`, like one holding only
+    a time signature): an empty pattern's mutes go when it is left.
+  - While MUTES is PATTERN the HOME layer's MUTE page and the SOUNDS page name the pattern whose mutes they show,
+    before their title's text and in its style: "A1 MUTE 1-12", "A1 TRACK 1" (the playing pattern's name, as the
+    header writes it; it follows a queued pattern taking over: the name is in the page's view, so the page
+    redraws). The MUTE AT line at the right is as in PROJECT, and in PROJECT both pages are 0.3.8's to the pixel.
+    The SOLO page is never tagged: solos are the project's. (A PAT word before the MUTE AT line was tried and
+    dropped before release: "PAT AT NEXT BAR" read as one phrase.) The longest title, "D16 TRACK 12 B", ends at x
+    142; AT NEXT BAR starts at 164.
 - **How it lands** (`seq/seq.h`): six 16-bit words (`SM_*`: tracks' mutes, solos (12 bits), each kit slot's sounds'
   mutes, solos (11 bits)). A SIZE 22 kit's sounds 12-22 are its other slot's word's (the slot they live in), and its
   solos are both words together: a solo in either section leaves only the soloed ones of both. The main loop writes `want` and, per bit, `at_bar` / `at_pat` (the timing first, then the change); the render
@@ -1039,8 +1085,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
   frames of the bar and the pattern's start, the cancel, SEQ, kit solos, live notes of a muted sound.
 - **Saved** like the track mutes, in the project: `project_t.mute` / `solo` (16 bits since version 10) and `project_perf_t.kmute` / `ksolo` (by kit
   slot: they stay with the slot, as its sounds and lanes do), what was asked (`want`). Not undone (UNDO is the
-  pattern's), as before.
-- **KEY VEL** (PERFORM K2, ON / FIXED) and **LEVEL** (K3, 1-127, default 127; K4 is KEYS, § Sequencer): FIXED plays the FM-1's own keys at
+  pattern's), as before. MUTES (0.3.9) is `project_t.mutes`, the byte that was spare after SCOPE (the project's size
+  stays); a pattern's own mutes are in its pack, only when it has any (§ The pattern pack: 5 to 9 bytes). With
+  MUTES PATTERN the project's words hold the set on at the save, and a load plays the playing pattern's.
+- **KEY VEL** (PERFORM K1, ON / FIXED) and **LEVEL** (K2, 1-127, default 127; K3 is KEYS, § Sequencer; K2-K4 before 0.3.9, when MUTE AT was K1 here): FIXED plays the FM-1's own keys at
   LEVEL: live play, live record, a kit's audition (`nav_key`). MIDI in keeps its velocity; step entry's taps stay at
   127.
 
@@ -2703,9 +2751,11 @@ panel.
   GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
   SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN; K4 PRG CHG since 0.2.21: OFF IN OUT BOTH, the
   device's, here because the MIDI bank is full and this knob was free), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
-  pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), PERFORM (MUTE AT: NOW NEXT BAR
-  PATTERN; KEY VEL: ON FIXED; LEVEL: § Mutes; KEYS: PIANO SCALE, § Sequencer; 3 and 2 choices: no picklist), then the
-  master's 7, then CHAIN (0.2.21, the last (18th since 0.3.8): SELECT turned right to the end;
+  pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), MUTE (0.3.9, just before PERFORM: K1 MUTE AT:
+  NOW NEXT BAR PATTERN, PERFORM's K1 before; K2 MUTES: PROJECT PATTERN, § Mutes; 3 and 2 choices: no picklist; K3
+  and K4 free), PERFORM (K1 KEY VEL: ON FIXED; K2 LEVEL: § Mutes; K3 KEYS: PIANO SCALE, § Sequencer; K4 free:
+  re-packed when MUTE AT left, so no knob between them is dead), then the
+  master's 7, then CHAIN (0.2.21, the last (19th since 0.3.9, 18th at 0.3.8): SELECT turned right to the end;
   CHAIN LENGTH STEP PATTERN, § Sequencer). Its view: CHAIN ON / OFF / PAUSED, what LENGTH would add (the pattern
   on PRESETS), the length of 16, and the 16 places in two rows of eight: an entry is its pattern's name in a box,
   the entry playing filled with glow, STEP's outlined in the page's colour, a free place a dash;
@@ -3089,12 +3139,14 @@ panel.
   pushed whole only when the notes held change).
 - The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right; CPU HIGH in the warning colour
   when the choice under the cursor would put a core's fixed cost over ~70 %: § CPU budget); HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
-  SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW); SOUNDS
+  SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW: `grv_when`; while MUTES is PATTERN the MUTE page's title names the playing pattern, A1 MUTE 1-12); SOUNDS
   (HOME + OCT+: the kit's 11 sounds as its black keys (a SIZE 22 kit: the section's, numbered 12-22 in B, TRACK n A / B
   in the title), filled voice 2 while playing, outlined voice 2 when out by a
   solo, dim when muted; white 1-11 the solos, filled in the lamp colour; a bar under a sound while it sounds; the 11
-  names under them, dim when out, glow when soloed); GLO's PERFORM bank (MUTE AT as three cells, the chosen one in
-  glow; KEY VEL and LEVEL; a key's touch -> the velocity played: the diagonal in voice 2 when ON, a flat glow line at
+  names under them, dim when out, glow when soloed; while MUTES is PATTERN the playing pattern's name before TRACK n); GLO's MUTE
+  bank (0.3.9: MUTE AT as three cells, the chosen one in the page's colour; MUTES as two, PROJECT / PATTERN; the
+  twelve tracks as cells, filled while playing, hollow when muted: the set that plays now) and its PERFORM bank
+  (KEY VEL, LEVEL and KEYS; a key's touch -> the velocity played: the diagonal in voice 2 when ON, a flat glow line at
   LEVEL when FIXED); punch-in while FX is held (the 16 white keys and their FX names, the ones sounding in glow, the
   target, a REC lamp while writing); the project picker (4 slots, used / empty, NOW); the name editor (8 letters,
   the cursor, the user slots).
@@ -3244,12 +3296,25 @@ tails, 0xF9000 left free). `jstore_tail` tells the store; a store without tails 
   commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
   this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
-### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 9, 0.3.8; 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 10, 0.3.9; 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
 
 A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
 its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
-write version 9; `pattern_unpack` reads 2 to 9, and 6 to 9 with one reader: a 6 or a 7 is an 8 that uses none of
-8's parts, an 8 is a 9 without the time part.
+write version 10; `pattern_unpack` reads 2 to 10, and 6 to 10 with one reader: a 6 or a 7 is an 8 that uses none of
+8's parts, an 8 is a 9 without the time part, a 9 is a 10 without the mutes.
+
+- **Version 10's mutes (0.3.9, MUTES PATTERN: § Mutes)**, only when a pattern has any: a pattern with nothing
+  muted packs to version 9's very bytes but for the version byte (unit `pack`: 600 played and 1,500 random
+  patterns, with and without speeds and signatures, against the frozen packer of 0.3.8,
+  `tests/unit/pack_v9.c`). They sit in the part behind the zero track word, under `x`'s bit 3, `XT_MUT`, after
+  the signature and the speeds and before the track word: a 16-bit word, bits 0-11 the tracks muted, bit 12
+  "kit slot 1's word follows", bit 13 "kit slot 2's follows" (never 0, the top two bits refused), then each of
+  those words (bits 0-10 the sounds muted; never 0, the top five refused). Only the words that are not zero cost
+  bytes: track mutes alone 5 bytes (2 when the pattern already has a speed or a signature: the two zero bytes
+  and `x` are there), each kit slot's 2 more, 9 at most. `x` keeps bits 4-7 for a later part. A version 9
+  reader refuses `XT_MUT` (and PROJECT_VERSION 17 keeps 0.3.8 from loading the project at all). The mutes alone
+  do not make a pattern written: one that is blank but for them is no bytes in the bank (`pattern_blank`), as
+  one that holds only a signature.
 
 - **Version 9's time part (0.3.8): the tracks' SPEEDs and the time signature**, only when a pattern has any: a
   pattern whose tracks are all 1x in 4/4 packs to version 8's very bytes but for the version byte (unit `pack`:
@@ -3261,9 +3326,9 @@ write version 9; `pattern_unpack` reads 2 to 9, and 6 to 9 with one reader: a 6 
   each, the speed's id 1-6; bit 0 `XT_TRK` the real track word and its bytes as at version 8 (a zero word refused
   here too). 7/8 costs 4 bytes, one track at 2x 6, both 7; ALL SPD 2x 17. A version 8 or older reader refuses a
   zero `tm`, so older firmware never misreads a pattern with a speed as one without (and PROJECT_VERSION 16 keeps
-  it from loading the project at all).
+  it from loading the project at all). Version 9 refused `x`'s bits 3-7; version 10 took bit 3 (the mutes, above).
 
-- Header: `'G' 'P' 9` and a byte of the parts present (track settings, RESETs, melodic lanes, long maps, each kit
+- Header: `'G' 'P' 10` and a byte of the parts present (track settings, RESETs, melodic lanes, long maps, each kit
   slot, locks, step-FX); each part only when present. An empty pattern is those 4 bytes (42 at version 5; the bank
   keeps none for it). Track settings: a 16-bit word `tm`, bits 0-11 the tracks listed, then a byte each (length,
   bit 7: a swing byte follows); a track not listed is 16 long with the project's swing. RESETs (7, the header's
@@ -3313,7 +3378,8 @@ write version 9; `pattern_unpack` reads 2 to 9, and 6 to 9 with one reader: a 6 
   later version adds a field the same way, under a bit one of those checks refuses today, with a new version
   number. One combination is kept free on purpose, at no cost in bytes: a track word of zero (`PH_TRK` set, `tm`
   0), which no packer writes and every reader refuses: "more follows", if a version ever needs a part the header
-  byte has no bit for. Version 9 took it (the time part above); its `x` byte keeps bits 3-7 for the same use.
+  byte has no bit for. Version 9 took it (the time part above); its `x` byte kept bits 3-7 for the same use,
+  version 10 took bit 3 (the mutes) and keeps 4-7.
 - Locks: sorted (lane, step, id) as in RAM; a tag byte each (where: the same step with the id's rise in its top
   nibble, the next steps (1-16 later), a step byte, or a new lane; the id implied on a new step when it is the step
   before's first, else a byte; the value 1 byte signed or 2). A knob locked down a lane costs 2 bytes a lock (4 at
@@ -3381,7 +3447,7 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
   bank's used bytes; the bank is the last field. Everything is saved: the 64 patterns (the playing one packed back
   first, `core_commit`), each track's engine, output and all 112 base values (sound, chain, LFOs, inserts, mixer), the
   kit sounds, tempo, swing, scale and root, clock settings, live record's (quantise grid and strength, count-in,
-  click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, KEY VEL and LEVEL, KEYS, each track's live chord and arp.
+  click), the pattern playing, the mutes and solos (the tracks' and the kit sounds'), MUTE AT, MUTES (0.3.9; each pattern's own mutes are in its pack), KEY VEL and LEVEL, KEYS, each track's live chord and arp.
 - A load checks the magic, the version and the size against this build's and the bank's lengths against the length
   before it copies anything (a version this build does not read, a later one's: OLD PROJECT, nothing changes), then `project_valid` and
   `project_clamp` (every base value into its parameter's range). Anything corrupt boots or loads an empty project
@@ -3389,6 +3455,14 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 17 (0.3.9): MUTES (`project_t.mutes`, PROJECT / PATTERN: § Mutes) in the byte that was spare
+  after SCOPE, and the bank's patterns in PATTERN_VERSION 10 (a pattern's own mutes: § The pattern pack); the
+  layout and size of 14 to 16 (43,996 B). A version 16 project loads as it is with MUTES PROJECT whatever the
+  spare byte held, no pattern with mutes of its own, and plays as it did; its bank is repacked on load (the same
+  bytes but each pattern's version byte: never more), 11 to 15 after their own steps. The next SAVE writes version
+  17: with MUTES PROJECT and no pattern mutes the file is 0.3.8's bytes but for the two version numbers. One way:
+  0.3.8 refuses a version 17 project (a slot reads empty there; the site's rollback warning reads
+  PROJECT_VERSION) rather than play a PATTERN project with one set of mutes.
 - PROJECT_VERSION 16 (0.3.8): the bank's patterns in PATTERN_VERSION 9 (the tracks' SPEEDs and the time signature:
   § The pattern pack); the layout and size of 14 and 15 (43,996 B). A version 15 project loads as it is and its
   bank is repacked on load (the same bytes but each pattern's version byte: never more), 11 to 14 after their own
@@ -3771,7 +3845,7 @@ stems and MIDI with the firmware's own code.
   N). Since 0.3.8 a track's loop is its length in time (LEN x 24 / SPEED ticks, or its RESET; the rule counts in
   ticks, so a 3/2x track of 16 steps is 10 2/3 16ths and lines up with the rest after 32) and a bar is the
   pattern's (`pattern_bar`: 16 bars of 7/8 are 224 steps); the render's length is whole 16ths. A cycle of pre-roll (or the longest track's loop) plays first; the capture starts after it, with the tails of
-  the loop before: the file loops seamlessly in a DAW. Mutes as saved (a muted track has no stem), the project's
+  the loop before: the file loops seamlessly in a DAW. Mutes as saved (a muted track has no stem; with MUTES PATTERN, 0.3.9, each pattern's export plays that pattern's own mutes, its solos the project's, and the README lists them by pattern), the project's
   seed (`--seed` another): probability and conditions as that render played them, in the WAVs and the MIDI alike.
 - **Rate**: the FM-1 runs at 44,117.6 Hz (`GROOVE_SR`); the capture is resampled (a Kaiser-windowed sinc, 256 taps,
   flat to about 21 kHz, 100 dB down past the lower Nyquist) to exactly 44,100 or 48,000 Hz, so a file's length is the

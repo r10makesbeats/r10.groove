@@ -192,15 +192,38 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     }
 }
 
+/* word i's changes asked for and not yet landed. MUTES PATTERN: none on a pattern's own words while want is still
+ * the pattern before's (seq.h: mtake, mseen) */
+static uint32_t mutes_diff(const seq_t *s, uint32_t i)
+{
+    if (SM_PAT(i) && s->mtake != s->mseen)
+        return 0;
+    return (uint32_t)(s->want[i] ^ s->on[i]);
+}
+
 /* the main loop's mutes and solos into on: a waiting bit on its boundary (bar, pat: this step is one), the rest now */
 static void mutes_land(seq_t *s, int bar, int pat)
 {
     uint32_t i;
     for (i = 0; i < SM_N; i++) {
-        uint32_t d = (uint32_t)(s->want[i] ^ s->on[i]), wb = s->at_bar[i], wp = s->at_pat[i];
+        uint32_t d = mutes_diff(s, i), wb = s->at_bar[i], wp = s->at_pat[i];
         if (d)
             s->on[i] = (uint16_t)(s->on[i] ^ ((d & ~(wb | wp)) | (bar ? d & wb : 0u) | (pat ? d & wp : 0u)));
     }
+}
+
+/* MUTES PATTERN: pat took over. Its own mutes are what plays from this step (before its trigs are judged); a
+ * change still waiting lands on top with the value it asked for; what the pattern left ended with is kept for the
+ * main loop (mleft), which follows with want (mtake) */
+static void mutes_take(seq_t *s, const pattern_t *pat)
+{
+    uint32_t k;
+    for (k = 0; k < SM_PAT_N; k++) {
+        uint32_t w = SM_PAT_W(k), d = mutes_diff(s, w);
+        s->mleft[k] = s->on[w];
+        s->on[w] = (uint16_t)((pattern_mutes(pat, k) & ~d) | (s->want[w] & d));
+    }
+    s->mtake = (uint8_t)(s->mtake + 1u);
 }
 
 /* a kit lane muted, or out by another's solo: the lane's slot's words (a SIZE 22 kit's section B is the other slot's);
@@ -268,7 +291,7 @@ static __attribute__((noinline)) void speed_fire(seq_t *s, const pattern_t *pat,
         if (q > s->pnext) {           /* early: the mutes of its own 16th */
             int b = q / bar != s->pnext / bar, e = q / ml != s->pnext / ml;
             for (i = 0; i < SM_N; i++) {
-                uint32_t x = (uint32_t)(s->want[i] ^ s->on[i]);
+                uint32_t x = mutes_diff(s, i);
                 on2[i] = (uint16_t)(s->on[i] ^ ((b ? x & s->at_bar[i] : 0u) | (e ? x & s->at_pat[i] : 0u)));
             }
             on = on2;
@@ -300,6 +323,8 @@ static void process_step(seq_t *s, float T, float spp)
                 s->pre[t] = 0;
             for (t = 0; t < GROOVE_TRACKS; t++)
                 s->done[t] = 0;
+            if (P->mutes == MM_PATTERN)
+                mutes_take(s, s->slot[s->cur]);
         }
         s->edge = EDGE_NONE;
     }

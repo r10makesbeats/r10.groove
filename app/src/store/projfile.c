@@ -62,7 +62,7 @@ static uint32_t at_of(uint32_t v)
 #define V10_GAP ((uint32_t)sizeof(project_chain_t))
 typedef char grv_prj_v10[offsetof(project_t, chain) + sizeof(project_chain_t) == offsetof(project_t, bank) ? 1 : -1];
 
-/* the layout of a blob: 0 this version's (gap 0; versions 14's and 15's too: this layout, their bank's patterns an older
+/* the layout of a blob: 0 this version's (gap 0; versions 14's to 16's too: this layout, their bank's patterns an older
  * PATTERN_VERSION, which project_bank_repack packs again), 3 this layout with the bank of versions 11 to 13 (gap 0),
  * 1 version 9's or older (*gap: how many bytes short of version 9's it is), 2 version 10's (*gap: the chain's bytes
  * it lacks), -2 another version or size */
@@ -70,7 +70,7 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION || v == 14u || v == 15u)
+    if (v == PROJECT_VERSION || v == 14u || v == 15u || v == 16u)
         return sz == (uint32_t)sizeof(project_t) ? 0 : -2;
     if (v == 13u || v == 12u || v == 11u)   /* (this layout with the old bank; 11, 12: SCOPE spare, their bank's
                                              * older patterns: project_bank_repack) */
@@ -143,7 +143,7 @@ static void upgrade_v9(project_t *p)
     p->bend = bend;
     p->mute = mute;
     p->solo = solo;
-    p->scope = p->rsv = 0;
+    p->scope = p->mutes = 0;
     for (k = V9_PATTERNS; k < GROOVE_PATTERNS; k++)
         p->bank_len[k] = 0;
     for (t = 0; t < V9_TRACKS; t++) {
@@ -209,7 +209,9 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
             if (FXP_V4_IDS >> i & 1u)
                 fxp_defaults(i, p->pin[i]);
     if (ver < 13u)                    /* version 2 to 12: SCOPE TRACK (its byte was spare) */
-        p->scope = p->rsv = 0;
+        p->scope = 0;
+    if (ver < 17u)                    /* version 2 to 16: MUTES PROJECT (its byte was spare) */
+        p->mutes = MM_PROJECT;
     if (ver < 7u)                     /* version 2 to 6: BEND RANGE 2 (its byte was spare: 0); every track's PITCH
                                        * and FINE were spare ids (0: in tune) */
         p->bend = PROJECT_BEND_DEFAULT;

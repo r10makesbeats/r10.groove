@@ -59,7 +59,7 @@ shot glo.png
 spin SELECT 6
 wait 100
 shot glo_scale.png
-spin SELECT 8
+spin SELECT 9
 wait 100
 shot glo_eq.png
 spin SELECT 1
@@ -139,7 +139,7 @@ expect cv_cuts 0
 # GLO's live record banks (last, so the shots above keep their times): REC (the grid on 16 steps, the strength, the
 # count-in), CLICK (a bar's beats, the level)
 tap GLO
-spin SELECT -8
+spin SELECT -9
 wait 100
 shot glo_rec.png
 spin SELECT 1
@@ -266,13 +266,17 @@ tap SEL
 wait 100
 shot sel_texture.png
 expect cv_cuts 0
-# GLO's PERFORM bank (after the rest: their times kept): MUTE AT NEXT BAR, KEY VEL FIXED at LEVEL 100 (the flat line)
+# GLO's MUTE bank, then PERFORM (after the rest: their times kept; 0.3.9: MUTE AT moved to the MUTE bank just before
+# PERFORM, whose three knobs moved up): MUTE AT NEXT BAR, then KEY VEL FIXED at LEVEL 100 (the flat line), KEYS
+# (two spins more than before and a wait of 99, not 100: the run was a millisecond shorter with 98, and the sound
+# pictures shot after this are a function of the instant)
 tap GLO
 spin SELECT 6
 spin K1 1
-spin K2 1
-spin K3 -27
-wait 100
+spin SELECT 1
+spin K1 1
+spin K2 -27
+wait 99
 shot glo_perform.png
 # HOME + OCT+: the SOUNDS page of the first KIT (track 7 is no kit): the low tom muted at the bar, then the clap's
 # mute and the snare's solo waiting for the next one (outlined in glow, AT NEXT BAR lit)
@@ -529,7 +533,7 @@ wait 1800
 # the PIANO (0.2.20): this track's engine changed on GLO (7 back in the list from STRINGS), then its picture with a
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
-spin SELECT -6
+spin SELECT -7
 spin K1 -7
 wait 60
 expect browse 1
@@ -791,7 +795,7 @@ tap PLAY
 wait 300
 expect playing 0
 # .. and PRG CHG on the REC bank's fourth knob (the device's: put back to OFF)
-spin SELECT -10
+spin SELECT -11
 spin K4 3
 wait 100
 expect prg 3
@@ -949,3 +953,38 @@ headcpu -1
 tap PLAY
 wait 200
 expect playing 0
+# GLO's MUTE bank (0.3.9, just before PERFORM; after the rest: their times kept): MUTE AT as three cells (NEXT BAR,
+# set above), MUTES as two (PROJECT), the twelve tracks as they play now (filled: playing; hollow: muted). Then
+# MUTES PATTERN: the mutes on become this pattern's own, and the HOME layer's title names the pattern (A1 MUTE 1-12;
+# its SOLO page does not: the solos stay the project's), the SOUNDS page's too (A1 TRACK 1); AT NEXT BAR stays where
+# it is in PROJECT. Back on A1 first (the header's D16>D15 was the fullest header's)
+spin PRESET -64
+wait 200
+expect pattern 0
+expect queued -1
+tap GLO
+spin SELECT -20
+spin SELECT 9
+wait 2600
+expect mutes 0
+shot glo_mute.png
+spin K2 1
+wait 100
+expect mutes 1
+shot glo_mute_pat.png
+press HOME
+wait 200
+shot home_pat.png
+tap OCT-
+wait 200
+expect homepage 2
+shot home_solo_pat.png
+tap OCT+
+tap OCT+
+wait 200
+expect homepage 1
+shot sounds_pat.png
+release HOME
+spin K2 -1
+wait 100
+expect mutes 0

@@ -75,6 +75,7 @@ enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QS
        GV_SCOPE,                      /* SCOPE (0.3.2, project_t.scope): LEN, RESET, SPEED, DOUBLE on the track or ALL */
        GV_BEATS, GV_UNIT,             /* the pattern's time signature (0.3.8, pattern_t.beats / unit): BEATS 1..16
                                        * over UNIT 4 8 16 */
+       GV_MUTES,                      /* MUTES (0.3.9, project_t.mutes): PROJECT, or each PATTERN its own mutes */
        /* the pattern chain (GLO's CHAIN bank, project_chain_t): CHAIN on / off; LENGTH (right: the pattern on
         * PRESETS joins the end; left: the last entry goes); STEP (the entry PATTERN edits); PATTERN (its pattern) */
        GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT };
@@ -83,12 +84,13 @@ enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by 
  * chords, fast arps) are played and stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
 #define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
-#define NAV_GLO_BANKS 18u             /* MIX TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK PERFORM, the master's 7,
-                                       * CHAIN (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING SCOPE, its
-                                       * ENGINE and OUT the ENGINE bank after it; 0.3.8: TIME after TRACK: SPEED
-                                       * BEATS UNIT) */
+#define NAV_GLO_BANKS 19u             /* MIX TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK MUTE PERFORM, the
+                                       * master's 7, CHAIN (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING
+                                       * SCOPE, its ENGINE and OUT the ENGINE bank after it; 0.3.8: TIME after
+                                       * TRACK: SPEED BEATS UNIT; 0.3.9: MUTE before PERFORM: MUTE AT, which was
+                                       * PERFORM's K1, and MUTES) */
 enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_TIME, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL,
-       NAV_GLO_REC, NAV_GLO_CLICK, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 17 };
+       NAV_GLO_REC, NAV_GLO_CLICK, NAV_GLO_MUTE, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 18 };
 /* the banks the 12-track mixer shows on (TRACK: the tracks' LEN and RESET instead) */
 #define NAV_GLO_MIXER(b) ((b) == NAV_GLO_MIX || (b) == NAV_GLO_ENGINE || (b) == NAV_GLO_MIDI)
 /* HOME's black keys */

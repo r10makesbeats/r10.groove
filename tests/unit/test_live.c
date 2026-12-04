@@ -495,7 +495,7 @@ static void keys(void)
     fx_reset();
 }
 
-/* KEYS SCALE (GLO PERFORM K4): the white keys play the scale in order from its root in octave 3; OCT moves them;
+/* KEYS SCALE (GLO PERFORM K3; K4 before 0.3.9): the white keys play the scale in order from its root in octave 3; OCT moves them;
  * the black keys are silent on a melodic track; the live chord, live record work on the mapped note; a KIT is as
  * before; PIANO as before */
 static void scale_keys(void)
@@ -520,7 +520,7 @@ static void scale_keys(void)
           && live_scale_key(&F_prj, 7, 0) == 62);
     F_prj.scale = SCALE_BLUES, F_prj.root = 11;   /* B blues: the lowest B at or above C3 is B3 (59) */
     CHECK(live_scale_key(&F_prj, 0, 0) == 59 && live_scale_key(&F_prj, 1, 0) == 62);
-    /* through the panel: GLO's PERFORM bank, K4 */
+    /* through the panel: GLO's PERFORM bank, K3 */
     F_prj.scale = SCALE_MINOR, F_prj.root = 9;
     nav_init(N, &F_core);
     nav_turn(N, EN_ALGO, 2);          /* track 3 (KEYS), play mode */
@@ -529,13 +529,13 @@ static void scale_keys(void)
     nav_buttons(N, 1u << B_GLO);
     nav_buttons(N, 0);
     N->bank[PAGE_GLO] = NAV_GLO_PERF;
-    CHECK(nav_slot(N, 3).kind == NV_GLOBAL && nav_slot(N, 3).id == GV_KEYS);
-    nav_turn(N, EN_K4, 1);
+    CHECK(nav_slot(N, 2).kind == NV_GLOBAL && nav_slot(N, 2).id == GV_KEYS);   /* (K3 since 0.3.9) */
+    nav_turn(N, EN_K3, 1);
     CHECK(F_prj.perf.keys == KK_SCALE);
     {
         nav_cell_t c[4];
         nav_cells(N, c);
-        CHECK(c[3].label[0] == 'K' && c[3].value[0] == 'S');
+        CHECK(c[2].label[0] == 'K' && c[2].value[0] == 'S');
     }
     w0 = F_core.seq.live_w;
     nav_key(N, WK[2], 1, 90, ms += 10);   /* white 3: C4 */

@@ -95,7 +95,7 @@ wait 100
 expect pattern 1
 tap GLO
 spin SELECT 20
-spin SELECT -10
+spin SELECT -11
 spin K4 3
 wait 300
 expect prg 3

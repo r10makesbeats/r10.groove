@@ -101,7 +101,7 @@ expect clickhits 23
 tap PLAY
 wait 200
 tap REC
-# MUTE AT NEXT BAR (GLO's PERFORM bank): the bass (track 2) tapped on step 6 waits for step 15, the bar's start
+# MUTE AT NEXT BAR (GLO's MUTE bank, right after CLICK): the bass (track 2) tapped on step 6 waits for step 15, the bar's start
 spin SELECT 1
 spin K1 1
 tap PLAY

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The pattern pack, PATTERN_VERSION 9 (seq/pattern.c, docs/DESIGN.md § Storage): a pattern whose tracks are all 1x
+/* The pattern pack, PATTERN_VERSION 10 (seq/pattern.c, docs/DESIGN.md § Storage): a pattern with no mutes of its
+ * own packs to version 9's very bytes but for the version (pack_v9.c, the packer of 0.3.8), version 10's mutes by
+ * hand, in a fuzz and refused when broken (test_v10); a pattern whose tracks are all 1x
  * in 4/4 packs to version 8's very bytes but for the version (pack_v8.c, the packer of 0.3.6 / 0.3.7), version 9's
  * time part (SPEEDs, the time signature) by hand, in a fuzz and refused when broken (test_v9); exact round trips (a fuzz of
  * random steps, chords, locks, lengths and step-FX, and one of patterns as a hand plays them: a velocity and a
@@ -25,7 +27,13 @@
                                         * double too, and locks are packed as before); x1.92 at version 7 */
 static pattern_t A, B;
 static uint8_t pk[GROOVE_BANK_BYTES], pk5[GROOVE_BANK_BYTES], pk2[GROOVE_BANK_BYTES], pk7[GROOVE_BANK_BYTES];
-static uint8_t pk8[GROOVE_BANK_BYTES];
+static uint8_t pk8[GROOVE_BANK_BYTES], pk9[GROOVE_BANK_BYTES];
+
+/* n bytes of this version's pack against a reference written with another version's byte: the same but that byte */
+static int same_but_version(const uint8_t *now, const uint8_t *ref, uint32_t n)
+{
+    return n >= 3u && now[2] == PATTERN_VERSION && !memcmp(now, ref, 2) && !memcmp(now + 3, ref + 3, n - 3u);
+}
 static uint32_t rs = 12345u;
 static uint32_t parts[5];             /* version 8's parts in the packs made: base length, velocity, length, common
                                        * fields, back-references */
@@ -213,6 +221,11 @@ static int round_trip(const pattern_t *p, int *v5, int *v7)
         uint32_t n8 = fx_pattern_v8(p, pk8, sizeof pk8);
         CHECK(n8 == (uint32_t)n && pk8[2] == 8u && !memcmp(pk, pk8, 2) && !memcmp(pk + 3, pk8 + 3, n8 - 3u));
         CHECK(pattern_unpack(&B, pk8, n8) == 0 && !memcmp(&B, p, sizeof B));
+    }
+    {   /* (no mutes of its own, as every pattern here: version 9's very bytes too) */
+        uint32_t n9 = fx_pattern_v9(p, pk9, sizeof pk9);
+        CHECK(n9 == (uint32_t)n && pk9[2] == 9u && same_but_version(pk, pk9, n9));
+        CHECK(pattern_unpack(&B, pk9, n9) == 0 && !memcmp(&B, p, sizeof B));
     }
     m = pattern_pack(&B, pk2, sizeof pk2);
     CHECK(m == n && !memcmp(pk, pk2, (size_t)n));
@@ -426,8 +439,8 @@ static void test_played(void)
 static void test_v8_bytes(void)
 {
     /* the tracks' base length: every track 32 long in 3 bytes (version 7: the word and 12 bytes) */
-    static const uint8_t BASE9[7] = {'G', 'P', 9, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
-    static const uint8_t BASE19[9] = {'G', 'P', 9, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
+    static const uint8_t BASE9[7] = {'G', 'P', 10, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
+    static const uint8_t BASE19[9] = {'G', 'P', 10, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
     static const uint8_t BASE[7] = {'G', 'P', 8, 0x01, 0x00, 0x80, 32};
     /* .. and one track listed beside it: track 2, 12 steps with swing 60 */
     static const uint8_t BASE1[9] = {'G', 'P', 8, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
@@ -685,7 +698,7 @@ static void test_v9(void)
     static const uint8_t BAD[][12] = {
         {'G', 'P', 8, 0x01, 0, 0, 0x02, 0x16},             /* a zero track word at version 8: refused as ever */
         {'G', 'P', 9, 0x01, 0, 0, 0x00, 0x16},             /* x of nothing */
-        {'G', 'P', 9, 0x01, 0, 0, 0x0A, 0x16},             /* a bit of x no version has */
+        {'G', 'P', 9, 0x01, 0, 0, 0x0A, 0x16},             /* a bit of x version 9 has not (10's mutes) */
         {'G', 'P', 9, 0x01, 0, 0, 0x02, 0x36},             /* UNIT 3 */
         {'G', 'P', 9, 0x01, 0, 0, 0x02, 0x56},             /* the signature's top bits */
         {'G', 'P', 9, 0x01, 0, 0, 0x04, 0x00, 0x00, 6},    /* a speed mask of no track */
@@ -699,13 +712,13 @@ static void test_v9(void)
     uint32_t i, t, k, more = 0, tot8 = 0, tot9 = 0;
     int n;
     CHECK(pattern_unpack(&B, SIG, 8) == 0 && B.beats == 7u && B.unit == SIG_8 && pattern_bar(&B) == 14u);
-    CHECK(pattern_pack(&B, pk, sizeof pk) == 8 && !memcmp(pk, SIG, 8) && pattern_packed_size(&B) == 8);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 8 && same_but_version(pk, SIG, 8) && pattern_packed_size(&B) == 8);
     CHECK(pattern_blank(&B));         /* (a signature alone: nothing written) */
     CHECK(pattern_unpack(&B, SPD, 10) == 0 && B.trk[2].speed == SPD_2 && !B.trk[1].speed && pattern_sig_plain(&B));
-    CHECK(pattern_pack(&B, pk, sizeof pk) == 10 && !memcmp(pk, SPD, 10) && !pattern_blank(&B));
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 10 && same_but_version(pk, SPD, 10) && !pattern_blank(&B));
     CHECK(pattern_unpack(&B, ALL, 15) == 0 && B.beats == 3u && B.unit == SIG_4 && B.trk[0].speed == SPD_1_2
           && B.trk[11].speed == SPD_3_2 && B.trk[1].len == 12u && B.trk[0].len == 16u);
-    CHECK(pattern_pack(&B, pk, sizeof pk) == 15 && !memcmp(pk, ALL, 15));
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 15 && same_but_version(pk, ALL, 15));
     for (k = 0; k < 15u; k++)         /* (every cut of it: refused) */
         CHECK(pattern_unpack(&B, ALL, k) == (k ? -1 : 0));
     for (i = 0; i < sizeof BAD / sizeof BAD[0]; i++)
@@ -749,6 +762,94 @@ static void test_v9(void)
     CHECK(more > 300u);
     printf("  pack: 500 patterns, %u with a SPEED or a time signature: %u B at version 8 without them, %u B now\n",
            more, tot8, tot9);
+}
+
+/* version 10's mutes (0.3.9): by hand, what is refused, and a fuzz against the frozen packer of 0.3.8 (pack_v9.c) */
+static void test_v10(void)
+{
+    /* track 3 muted alone: the zero track word, x = XT_MUT, the word */
+    static const uint8_t TRK[9] = {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x04, 0x00};
+    /* 7/8; tracks 1 and 12 muted; kit slot 1's sounds 1 and 11, slot 2's sound 3 (the word's bits 12 and 13) */
+    static const uint8_t ALL[14] = {'G', 'P', 10, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
+    /* kit slot 2's sound 1 alone (no track muted: the word is its bit 13), and a track word after it: track 2 is
+     * 12 steps long */
+    static const uint8_t KIT2[14] = {'G', 'P', 10, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
+    static const uint8_t BAD[][12] = {
+        {'G', 'P', 9, 0x01, 0, 0, 0x08, 0x04, 0x00},              /* the mutes in a version 9 pack */
+        {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x00},             /* a word of nothing */
+        {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x04, 0x40},             /* its top bits */
+        {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x04, 0x80},
+        {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x10, 0x00, 0x00}, /* a kit slot's word named and nothing in it */
+        {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x10, 0x00, 0x08}, /* .. a sound past its 11 */
+        {'G', 'P', 10, 0x01, 0, 0, 0x18, 0x04, 0x00},             /* a bit of x no version has */
+        {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x30, 0x01, 0x00}, /* cut before the second kit word */
+    };
+    static const uint8_t BADN[] = {9, 9, 9, 9, 11, 11, 9, 11};
+    static pattern_t C;
+    uint32_t i, t, k, more = 0, tot9 = 0, tot10 = 0;
+    int n;
+    CHECK(pattern_unpack(&B, TRK, 9) == 0 && B.mute == 4u && !B.kmute[0] && !B.kmute[1] && pattern_sig_plain(&B));
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 9 && !memcmp(pk, TRK, 9) && pattern_packed_size(&B) == 9);
+    CHECK(pattern_blank(&B));         /* (mutes alone: nothing written; the bank keeps no bytes for it) */
+    CHECK(pattern_unpack(&B, ALL, 14) == 0 && B.mute == 0x801u && B.kmute[0] == 0x401u && B.kmute[1] == 4u);
+    CHECK(B.beats == 7u && B.unit == SIG_8 && pattern_blank(&B));
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 14 && !memcmp(pk, ALL, 14));
+    for (k = 0; k < 14u; k++)         /* (every cut of it: refused) */
+        CHECK(pattern_unpack(&B, ALL, k) == (k ? -1 : 0));
+    CHECK(pattern_unpack(&B, KIT2, 14) == 0 && !B.mute && !B.kmute[0] && B.kmute[1] == 1u && B.trk[1].len == 12u);
+    CHECK(pattern_pack(&B, pk, sizeof pk) == 14 && !memcmp(pk, KIT2, 14) && !pattern_blank(&B));
+    for (i = 0; i < sizeof BAD / sizeof BAD[0]; i++)
+        CHECK(pattern_unpack(&B, BAD[i], BADN[i]) == -1 && pattern_blank(&B) && !B.mute && !B.kmute[0] && !B.kmute[1]);
+    pattern_clear(&A);
+    A.mute = 0xF000u, A.kmute[0] = 0x0800u;   /* (bits no track or sound has: not mutes, nothing written) */
+    CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY);
+    /* the fuzz: random and played patterns, a third with speeds, most with a signature; without mutes: version
+     * 9's very bytes but for the version byte. With mutes: exact round trips, the same bytes packed again, and
+     * the size is version 9's plus the mutes' own bytes: 2 for the word (5 when the pattern had no time part: its
+     * two zero bytes and x come with it), 2 for each kit slot's */
+    for (i = 0; i < 600u; i++) {
+        uint32_t n9, nk = 0, any, timed = 0;
+        if (i & 1u)
+            rnd_pattern(&A, 2u + rnd(40), 0);
+        else
+            played(&A, 1u + rnd(4), rnd(6), (int)rnd(2));
+        if (!rnd(3))
+            for (t = 0; t < GROOVE_TRACKS; t++)
+                if (!rnd(3))
+                    A.trk[t].speed = (uint8_t)(1u + rnd(SPD_COUNT - 1u)), timed = 1;
+        if (rnd(2)) {
+            A.beats = (uint8_t)(1u + rnd(SIG_BEATS_MAX));
+            A.unit = (uint8_t)rnd(SIG_UNITS);
+            timed |= !pattern_sig_plain(&A);
+        }
+        C = A;                        /* (no mutes of its own: what version 9 knew) */
+        n9 = fx_pattern_v9(&C, pk9, sizeof pk9);
+        n = pattern_pack(&C, pk, sizeof pk);
+        CHECK(n9 > 0u && (uint32_t)n == n9 && pk9[2] == 9u && same_but_version(pk, pk9, n9));
+        CHECK(pattern_unpack(&B, pk9, n9) == 0 && !memcmp(&B, &C, sizeof B));   /* (version 9's: no mutes) */
+        if (rnd(4))
+            A.mute = (uint16_t)(rnd(2) ? rnd(1u << GROOVE_TRACKS) : 1u << rnd(GROOVE_TRACKS));
+        for (k = 0; k < GROOVE_KIT_SLOTS; k++)
+            if (!rnd(3))
+                A.kmute[k] = (uint16_t)(1u + rnd((1u << GROOVE_KIT_SOUNDS) - 1u)), nk++;
+        any = A.mute || nk;
+        n = pattern_pack(&A, pk, sizeof pk);
+        CHECK(n > 0 && n == pattern_packed_size(&A));
+        CHECK((uint32_t)n == n9 + (any ? (timed ? 2u : 5u) + 2u * nk : 0u));
+        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, &A, sizeof B));
+        CHECK(pattern_pack(&B, pk2, sizeof pk2) == n && !memcmp(pk, pk2, (size_t)n));
+        CHECK(pattern_pack(&A, pk2, (uint32_t)n) == n && pattern_pack(&A, pk2, (uint32_t)n - 1u) == -1);
+        CHECK(pattern_blank(&A) == pattern_blank(&C));   /* (the mutes do not make a pattern written) */
+        if (any) {                    /* (0.3.8's reader refuses the part: never a pattern's mutes dropped unseen) */
+            pk[2] = 9u;
+            CHECK(pattern_unpack(&B, pk, (uint32_t)n) == -1);
+            more++;
+        }
+        tot9 += n9, tot10 += (uint32_t)n;
+    }
+    CHECK(more > 400u);
+    printf("  pack: 600 patterns, %u with mutes of their own: %u B at version 9 without them, %u B now\n", more,
+           tot9, tot10);
 }
 
 /* cut short, a step past the lanes, broken bytes: refused (and the pattern left empty), never read past the end */
@@ -854,7 +955,7 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 9u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 10u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();
@@ -862,6 +963,7 @@ void test_pack(void)
     test_played();
     test_v8_bytes();
     test_v9();
+    test_v10();
     test_refusals();
     test_old();
     test_repack();

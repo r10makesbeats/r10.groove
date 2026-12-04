@@ -1062,6 +1062,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         int kt = nav_sounds_track(&nav);
         m->kind = GRV_MK_SOUNDS;
         m->u.sounds.tm = prj.perf.mute_tm;
+        m->u.sounds.pat = (uint8_t)(prj.mutes == MM_PATTERN ? core.pat_cur + 1u : 0u);
         l->hits = 0;
         if (kt < 0) {
             m->u.sounds.track = 0xFF;
@@ -1095,6 +1096,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.home.wmute = (uint16_t)core_mute_waiting(&core, SM_MUTE);
         m->u.home.wsolo = (uint16_t)core_mute_waiting(&core, SM_SOLO);
         m->u.home.tm = prj.perf.mute_tm;
+        m->u.home.pat = (uint8_t)(prj.mutes == MM_PATTERN ? core.pat_cur + 1u : 0u);
         return;
     }
     m->kind = KIND[m->page];
@@ -1232,6 +1234,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.glo.solo = core.seq.shown[SM_SOLO];
         m->u.glo.mtm = prj.perf.mute_tm, m->u.glo.kvel = prj.perf.key_vel, m->u.glo.klvl = prj.perf.key_lvl;
         m->u.glo.keys = prj.perf.keys;
+        m->u.glo.mmode = (uint8_t)(prj.mutes == MM_PATTERN);
         for (i = 0; i < GROOVE_TRACKS; i++) {
             s0 = project_sel(&prj, i, 0);
             pd = params_def(&s0, PID_PAN);
@@ -1981,6 +1984,14 @@ int app_expect(const char *what, int *got)
         for (w = 0; w < SM_N; w++)
             nw += core_mute_waiting(&core, w) ? 1u : 0u;
         *got = (int32_t)nw;
+    } else if (!strcmp(what, "mutes"))        /* MUTES: 0 PROJECT, 1 PATTERN */
+        *got = prj.mutes;
+    else if (!strcmp(what, "pmute"))           /* the playing pattern's own track mutes, as stored with it */
+        *got = p->mute;
+    else if (!strcmp(what, "pkmute")) {        /* .. and its own mutes of the SOUNDS page's kit's sounds (-1: no kit) */
+        int kt = nav_sounds_track(&nav);
+        *got = kt < 0 ? -1 : p->kmute[((project_track_lane(&prj, (uint32_t)kt, nav.home_sec * GROOVE_KIT_SOUNDS)
+                                        - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS) % GROOVE_KIT_SLOTS];
     } else if (!strcmp(what, "homepage"))
         *got = nav.home_page;
     else if (!strcmp(what, "len"))

@@ -200,6 +200,8 @@ typedef struct core {
     uint8_t chain_pos, chain_to, chain_ends;
     uint8_t pc_quiet;                 /* a pattern + 1 a program change in picked: its start is not sent back */
     uint8_t clip_kind, clip_track;
+    uint8_t undo_whole;               /* the edit after the undo's snapshot replaced the whole pattern (CLEAR
+                                       * PATTERN, a pattern's paste): UNDO brings its mutes back too (§ Mutes) */
     uint16_t undo_len, clip_len;
     uint8_t rec_lane, rec_step;       /* live record: the last step written, and when */
     uint32_t rec_gstep;
@@ -275,6 +277,9 @@ void core_demo(core_t *c);            /* a starter beat in pattern 1 (a fresh pr
  * the same buffers, the playing pattern unpacked, the saved mutes and solos back */
 void core_reload(core_t *c);
 void core_store_mutes(core_t *c);     /* the mutes and solos into the project (before a save) */
+/* MUTES (docs/DESIGN.md § Mutes): MM_PROJECT or MM_PATTERN. To PATTERN: the mutes on now become the playing
+ * pattern's; to PROJECT: they stay as the project's set, the patterns' own kept as they are */
+void core_set_mutes(core_t *c, uint32_t mode);
 /* the FX memory (MIX_MEM_BYTES, word aligned: the pool) and the mix's block buffers (.bss): after core_init, once;
  * a core_reload keeps them. Without them the render outputs silence */
 void core_attach(core_t *c, void *fxmem, uint32_t bytes, mix_bufs_t *bufs);
@@ -396,7 +401,8 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
  * doubled (0: none was 32 or fewer) */
 uint32_t core_double(core_t *c, uint32_t track);
 void core_clear_track(core_t *c, uint32_t track);
-void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane; lengths, swings kept */
+void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane, the pattern's own mutes;
+                                       * lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
 void core_set_reset(core_t *c, uint32_t track, uint32_t reset);   /* RESET: 0 OFF, 1..64 */
 void core_set_speed(core_t *c, uint32_t track, uint32_t speed);   /* SPEED: SPD_* (seq/pattern.h) */

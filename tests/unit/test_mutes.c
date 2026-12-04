@@ -2,10 +2,17 @@
  * Copyright (C) 2026 r10makesbeats */
 /* Mutes and solos (docs/DESIGN.md § Mutes): MUTE TIMING (a change lands at once, on the next bar or at the pattern's
  * start, on the boundary step's frame), a re-tap cancels, SEQ the opposite timing for a tap, the kit sounds' mutes
- * and solos (no trigs, the live notes still play), the SOUNDS page's gestures and blink, KEY VEL. */
+ * and solos (no trigs, the live notes still play), the SOUNDS page's gestures and blink, KEY VEL. MUTES PATTERN
+ * (0.3.9): a pattern taking over lands its own mutes on its first step's frame, a tap edits only the playing
+ * pattern, a waiting tap lands on top of the new pattern's, the kit sounds' mutes follow and the solos do not,
+ * both switches of the mode, a pick while stopped, an empty pattern, paste / CLEAR PATTERN / UNDO, a chain, a save
+ * and a load, the MUTE bank's knobs. */
+#include <stddef.h>
+#include <string.h>
 #include "t.h"
 #include "fixture.h"
 #include "plat.h"
+#include "store/projfile.h"
 
 #define ON EV_NOTE_ON
 
@@ -276,16 +283,33 @@ static void key_vel(void)
     CHECK(N.key_vel[W[3]] == 77u);    /* FIXED: LEVEL, live play and record alike */
     nav_key(&N, W[3], 0, 0, ms += 50);
     N.page = PAGE_GLO;
-    N.bank[PAGE_GLO] = NAV_GLO_PERF;
+    N.bank[PAGE_GLO] = NAV_GLO_PERF;  /* (0.3.9: KEY VEL, LEVEL, KEYS on K1-K3; MUTE AT moved to the MUTE bank) */
     {
         nav_cell_t c[4];
         nav_cells(&N, c);
-        CHECK(c[0].value[0] == 'N' && c[1].value[0] == 'F' && c[2].value[0] == '7' && c[2].unit > 150);
+        CHECK(c[0].value[0] == 'F' && c[1].value[0] == '7' && c[1].unit > 150 && c[2].value[0] == 'P');
+        CHECK(nav_slot(&N, 3).kind == NV_NONE);
+        nav_turn(&N, EN_K2, 60);
+        nav_turn(&N, EN_K4, 3);       /* (free: nothing) */
+        CHECK(F_prj.perf.mute_tm == MT_NOW && F_prj.perf.key_lvl == 127u);
+        nav_turn(&N, EN_K1, -1);
+        nav_turn(&N, EN_K3, 1);
+        CHECK(F_prj.perf.key_vel == KV_ON && F_prj.perf.keys == KK_SCALE);
+        F_prj.perf.keys = KK_PIANO;
+        N.bank[PAGE_GLO] = NAV_GLO_MUTE;   /* K1 MUTE AT, K2 MUTES; K3 and K4 free */
+        nav_cells(&N, c);
+        CHECK(c[0].value[0] == 'N' && c[0].value[1] == 'O' && !strcmp(c[1].value, "PROJECT"));
+        CHECK(nav_slot(&N, 2).kind == NV_NONE && nav_slot(&N, 3).kind == NV_NONE);
         nav_turn(&N, EN_K1, 1);
-        nav_turn(&N, EN_K3, 60);
-        CHECK(F_prj.perf.mute_tm == MT_BAR && F_prj.perf.key_lvl == 127u);
+        CHECK(F_prj.perf.mute_tm == MT_BAR && F_prj.mutes == MM_PROJECT);
+        nav_turn(&N, EN_K2, 1);
+        nav_cells(&N, c);
+        CHECK(F_prj.mutes == MM_PATTERN && !strcmp(c[1].value, "PATTERN") && !strcmp(c[0].value, "NEXT BAR"));
+        nav_turn(&N, EN_K2, 3);
+        CHECK(F_prj.mutes == MM_PATTERN);
         nav_turn(&N, EN_K2, -1);
-        CHECK(F_prj.perf.key_vel == KV_ON);
+        CHECK(F_prj.mutes == MM_PROJECT && NAV_GLO_BANKS == 19u && NAV_GLO_PERF == NAV_GLO_MUTE + 1u);
+        F_prj.perf.mute_tm = MT_NOW;
     }
     /* MIDI in keeps its own velocity */
     F_prj.perf.key_vel = KV_FIXED;
@@ -296,10 +320,272 @@ static void key_vel(void)
     CHECK(got == 1u);
 }
 
+/* ---- MUTES PATTERN (0.3.9) ---- */
+/* the seq and the main loop's poll, a block each, to a step */
+static void runp(float steps)
+{
+    while (fx_now() < (uint32_t)(steps * spp)) {
+        fx_run(256, 256);
+        core_poll(&F_core);
+    }
+}
+
+/* the first note-on of a lane at or after frame t (-1: none) */
+static int32_t first_on(int lane, uint32_t t)
+{
+    uint32_t i;
+    for (i = 0; i < F_nev; i++)
+        if (F_ev[i].e.type == ON && F_ev[i].e.lane == (uint32_t)lane && F_ev[i].t >= t)
+            return (int32_t)F_ev[i].t;
+    return -1;
+}
+
+/* note-ons of a lane in the steps [a, b) */
+static uint32_t ons_in(int lane, float a, float b)
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < F_nev; i++)
+        if (F_ev[i].e.type == ON && F_ev[i].e.lane == (uint32_t)lane && (float)F_ev[i].t >= a * spp - 2.0f
+            && (float)F_ev[i].t < b * spp - 2.0f)
+            n++;
+    return n;
+}
+
+/* pattern idx's own track mutes as the bank holds it (0xFFFF: it does not unpack); k: 1, 2 a kit slot's */
+static uint32_t bank_mutes(uint32_t idx, uint32_t k)
+{
+    static pattern_t x;
+    uint32_t len;
+    const uint8_t *b = project_bank_get(&F_prj, idx, &len);
+    if (pattern_unpack(&x, b, len))
+        return 0xFFFFu;
+    return k ? x.kmute[k - 1u] : x.mute;
+}
+
+/* patterns 1 and 2 (A, B; 8 steps): tracks 2, 3 and 4 and the first KIT's kick and snare on every step; stopped
+ * on A, MUTES as asked */
+static void two_patterns(uint32_t mode)
+{
+    uint32_t i, t, s;
+    fx_reset();
+    F_prj.clock_out = 0;
+    spp = transport_samples_per_step(120.0f);
+    for (i = 2; i-- > 0;) {
+        CHECK(core_pick_pattern(&F_core, i) == 0);
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            fx_pat()->trk[t].len = 8;
+        for (s = 0; s < 8u; s++) {
+            fx_trig(1, s, 100), fx_trig(2, s, 100), fx_trig(3, s, 100);
+            fx_trig(GROOVE_TRACKS, s, 100), fx_trig(GROOVE_TRACKS + 1u, s, 100);
+        }
+        CHECK(core_commit(&F_core) == 0);
+    }
+    core_set_mutes(&F_core, mode);
+    CHECK(F_core.pat_cur == 0u && F_prj.mutes == mode);
+}
+
+static void pattern_mutes_play(void)
+{
+    const int K0 = (int)GROOVE_TRACKS;
+    /* PROJECT -> PATTERN: the mutes on now become the playing pattern's; the other pattern has none */
+    two_patterns(MM_PROJECT);
+    CHECK(core_mute_tap(&F_core, SM_MUTE, 1, 0) == CORE_MT_NOW && !fx_pat()->mute);   /* (PROJECT: not the pattern's) */
+    CHECK(core_mute_tap(&F_core, SM_KMUTE, 0, 0) == CORE_MT_NOW && !fx_pat()->kmute[0]);
+    CHECK(core_mute_tap(&F_core, SM_SOLO, 2, 0) == CORE_MT_NOW && core_mute_tap(&F_core, SM_SOLO, 2, 0) == CORE_MT_NOW);
+    core_set_mutes(&F_core, MM_PATTERN);
+    CHECK(fx_pat()->mute == 2u && fx_pat()->kmute[0] == 1u && !fx_pat()->kmute[1] && F_core.seq.want[SM_MUTE] == 2u);
+    CHECK(bank_mutes(1, 0) == 0u && bank_mutes(1, 1) == 0u);
+    /* A plays with track 2 and the kick muted. B, queued, takes over on step 8: its own mutes (none) land on that
+     * step's frame, before its trigs are judged: track 2's and the kick's first notes are step 8's */
+    fx_play();
+    runp(3.5f);
+    CHECK(core_pick_pattern(&F_core, 1) == 1 && F_core.seq.shown[SM_MUTE] == 2u);
+    runp(11.0f);
+    CHECK(F_core.pat_cur == 1u && ons_in(1, 0.0f, 8.0f) == 0u && ons_in(K0, 0.0f, 8.0f) == 0u);
+    CHECK_NEAR(first_on(1, 0), (int32_t)(8.0f * spp), 1);
+    CHECK_NEAR(first_on(K0, 0), (int32_t)(8.0f * spp), 1);
+    CHECK(ons_in(2, 0.0f, 11.0f) == 11u && ons_in(K0 + 1, 0.0f, 11.0f) == 11u);
+    CHECK(!F_core.seq.want[SM_MUTE] && !F_core.seq.shown[SM_MUTE] && !F_core.seq.want[SM_KMUTE]);
+    CHECK(!core_mute_waiting(&F_core, SM_MUTE) && !core_mute_view(&F_core, SM_MUTE) && !fx_pat()->mute);
+    CHECK(bank_mutes(0, 0) == 2u && bank_mutes(0, 1) == 1u);   /* (A, left: its own, in the bank) */
+    /* a tap edits only the playing pattern (B: track 3); the kit's too (the snare) */
+    CHECK(core_mute_tap(&F_core, SM_MUTE, 2, 0) == CORE_MT_NOW && core_mute_tap(&F_core, SM_KMUTE, 1, 0) == CORE_MT_NOW);
+    CHECK(fx_pat()->mute == 4u && fx_pat()->kmute[0] == 2u && bank_mutes(0, 0) == 2u && bank_mutes(0, 1) == 1u);
+    runp(12.5f);
+    /* back to A on step 16: track 2 and the kick muted from that step's frame, track 3 and the snare play again */
+    CHECK(core_pick_pattern(&F_core, 0) == 1);
+    runp(20.0f);
+    CHECK(F_core.pat_cur == 0u && F_core.seq.shown[SM_MUTE] == 2u && F_core.seq.want[SM_MUTE] == 2u);
+    CHECK(F_core.seq.shown[SM_KMUTE] == 1u && fx_pat()->mute == 2u && fx_pat()->kmute[0] == 1u);
+    CHECK(bank_mutes(1, 0) == 4u && bank_mutes(1, 1) == 2u);
+    CHECK_NEAR(last_on(K0), (int32_t)(15.0f * spp), 1);
+    CHECK_NEAR(last_on(1), (int32_t)(15.0f * spp), 1);
+    CHECK_NEAR(first_on(K0 + 1, (uint32_t)(13.0f * spp)), (int32_t)(16.0f * spp), 1);
+    CHECK_NEAR(first_on(2, (uint32_t)(13.0f * spp)), (int32_t)(16.0f * spp), 1);
+    CHECK(ons_in(K0, 16.0f, 20.0f) == 0u && ons_in(K0 + 1, 16.0f, 20.0f) == 4u);
+    CHECK(ons_in(1, 16.0f, 20.0f) == 0u && ons_in(2, 16.0f, 20.0f) == 4u);
+    /* the solos are the project's: a track's and a kit sound's stay through the change of pattern (B does not
+     * mute track 2, but track 4's solo leaves only track 4 and, soloed with it, the KIT's snare) */
+    CHECK(core_mute_tap(&F_core, SM_SOLO, 3, 0) == CORE_MT_NOW && core_mute_tap(&F_core, SM_SOLO, 0, 0) == CORE_MT_NOW);
+    CHECK(core_mute_tap(&F_core, SM_KSOLO, 1, 0) == CORE_MT_NOW && !fx_pat()->kmute[1] && fx_pat()->mute == 2u);
+    CHECK(core_pick_pattern(&F_core, 1) == 1);
+    runp(28.0f);
+    CHECK(F_core.pat_cur == 1u && F_core.seq.shown[SM_MUTE] == 4u && F_core.seq.shown[SM_KMUTE] == 2u);
+    CHECK(F_core.seq.want[SM_SOLO] == 9u && F_core.seq.shown[SM_SOLO] == 9u && F_core.seq.shown[SM_KSOLO] == 2u);
+    CHECK(ons_in(3, 24.0f, 28.0f) == 4u && ons_in(1, 24.0f, 28.0f) == 0u && ons_in(K0, 24.0f, 28.0f) == 0u);
+
+    /* a tap still waiting when another pattern takes over: its value lands on top of that pattern's mutes on its
+     * first step and is stored with it; the pattern left keeps what it ended with. A: track 2 muted; B: tracks 2
+     * and 3. At MUTE AT PATTERN in A: track 2 unmuted, track 4 muted, the kick muted: B starts with 3 and 4 */
+    two_patterns(MM_PATTERN);
+    CHECK(core_pick_pattern(&F_core, 1) == 0);
+    core_mute_tap(&F_core, SM_MUTE, 1, 0), core_mute_tap(&F_core, SM_MUTE, 2, 0);
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && !F_core.seq.want[SM_MUTE] && bank_mutes(1, 0) == 6u);
+    core_mute_tap(&F_core, SM_MUTE, 1, 0);
+    F_prj.perf.mute_tm = MT_PAT;
+    fx_play();
+    runp(2.5f);
+    CHECK(core_pick_pattern(&F_core, 1) == 1);
+    CHECK(core_mute_tap(&F_core, SM_MUTE, 1, 0) == CORE_MT_QUEUED && core_mute_tap(&F_core, SM_MUTE, 3, 0) == CORE_MT_QUEUED);
+    CHECK(core_mute_tap(&F_core, SM_KMUTE, 0, 0) == CORE_MT_QUEUED);
+    CHECK(core_mute_waiting(&F_core, SM_MUTE) == 10u && F_core.seq.shown[SM_MUTE] == 2u);
+    runp(12.0f);
+    CHECK(F_core.pat_cur == 1u && F_core.seq.shown[SM_MUTE] == 12u && F_core.seq.want[SM_MUTE] == 12u);
+    CHECK(!core_mute_waiting(&F_core, SM_MUTE) && !core_mute_waiting(&F_core, SM_KMUTE));
+    CHECK(fx_pat()->mute == 12u && fx_pat()->kmute[0] == 1u && F_core.seq.shown[SM_KMUTE] == 1u);
+    CHECK(bank_mutes(0, 0) == 2u && bank_mutes(0, 1) == 0u);   /* (A: the taps never sounded there) */
+    CHECK(ons_in(1, 0.0f, 8.0f) == 0u && ons_in(1, 8.0f, 12.0f) == 4u);
+    CHECK(ons_in(3, 0.0f, 8.0f) == 8u && ons_in(3, 8.0f, 12.0f) == 0u && ons_in(2, 8.0f, 12.0f) == 0u);
+    CHECK(ons_in(K0, 0.0f, 8.0f) == 8u && ons_in(K0, 8.0f, 12.0f) == 0u);
+    /* .. and with nothing queued the waiting tap lands in the pattern it was tapped in, as ever (its next start) */
+    CHECK(core_mute_tap(&F_core, SM_MUTE, 3, 0) == CORE_MT_QUEUED && fx_pat()->mute == 4u);
+    runp(18.0f);
+    CHECK(F_core.pat_cur == 1u && F_core.seq.shown[SM_MUTE] == 4u && ons_in(3, 16.0f, 18.0f) == 2u);
+
+    /* PATTERN -> PROJECT: the mutes on stay as the project's set; the patterns keep theirs, unread and unwritten;
+     * a pattern taking over changes nothing. Back to PATTERN: the mutes on become the playing pattern's, the
+     * other's are still there */
+    core_set_mutes(&F_core, MM_PROJECT);
+    F_prj.perf.mute_tm = MT_NOW;
+    CHECK(F_core.seq.want[SM_MUTE] == 4u && fx_pat()->mute == 4u);
+    CHECK(core_mute_tap(&F_core, SM_MUTE, 5, 0) == CORE_MT_NOW && fx_pat()->mute == 4u);
+    CHECK(core_pick_pattern(&F_core, 0) == 1);
+    runp(27.0f);
+    CHECK(F_core.pat_cur == 0u && F_core.seq.shown[SM_MUTE] == 36u && F_core.seq.want[SM_MUTE] == 36u);
+    CHECK(fx_pat()->mute == 2u && bank_mutes(1, 0) == 4u && F_core.seq.mtake == F_core.seq.mseen);
+    CHECK(ons_in(2, 24.0f, 27.0f) == 0u && ons_in(1, 24.0f, 27.0f) == 3u);
+    core_set_mutes(&F_core, MM_PATTERN);
+    CHECK(fx_pat()->mute == 36u && bank_mutes(1, 0) == 4u);
+    CHECK(core_pick_pattern(&F_core, 1) == 1);
+    runp(35.0f);
+    CHECK(F_core.pat_cur == 1u && F_core.seq.shown[SM_MUTE] == 4u && bank_mutes(0, 0) == 36u);
+}
+
+static void pattern_mutes_edit(void)
+{
+    static project_t saved;
+    static uint8_t blob[sizeof(project_t)];
+    static const uint8_t CH[2] = {0, 1};
+    uint32_t len, i;
+    /* stopped: a pick lands the pattern's own at once; an empty pattern starts with nothing muted (it does not take
+     * the mutes of the pattern left) */
+    two_patterns(MM_PATTERN);
+    core_mute_tap(&F_core, SM_MUTE, 1, 0), core_mute_tap(&F_core, SM_KMUTE + 1, 4, 0);
+    core_mute_tap(&F_core, SM_SOLO, 0, 0);
+    CHECK(core_pick_pattern(&F_core, 1) == 0 && !F_core.seq.want[SM_MUTE] && !F_core.seq.want[SM_KMUTE + 1]);
+    fx_run(256, 256);
+    CHECK(!F_core.seq.shown[SM_MUTE] && F_core.seq.shown[SM_SOLO] == 1u && !core_mute_view(&F_core, SM_MUTE));
+    core_mute_tap(&F_core, SM_MUTE, 7, 0);
+    CHECK(core_pick_pattern(&F_core, 5) == 0 && !F_core.seq.want[SM_MUTE] && !fx_pat()->mute);
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && F_core.seq.want[SM_MUTE] == 2u && F_core.seq.want[SM_KMUTE + 1] == 16u);
+    fx_run(256, 256);
+    CHECK(F_core.seq.shown[SM_MUTE] == 2u && F_core.seq.on[SM_KMUTE + 1] == 16u);
+    /* a pattern that is blank but for its mutes is no bytes in the bank: left, its mutes are gone */
+    CHECK(core_pick_pattern(&F_core, 5) == 0);
+    core_mute_tap(&F_core, SM_MUTE, 3, 0);
+    CHECK(fx_pat()->mute == 8u && pattern_blank(fx_pat()));
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && !F_prj.bank_len[5]);
+    CHECK(core_pick_pattern(&F_core, 5) == 0 && !F_core.seq.want[SM_MUTE]);
+    /* copy / paste of a pattern brings its mutes; UNDO of the paste puts the whole pattern back, its mutes too */
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && core_copy_pattern(&F_core) == 0);
+    CHECK(core_pick_pattern(&F_core, 5) == 0);
+    core_mute_tap(&F_core, SM_MUTE, 9, 0);
+    core_undo_mark(&F_core);
+    CHECK(core_paste(&F_core, 0, 0, 0, 0) == 0 && fx_pat()->mute == 2u && F_core.seq.want[SM_MUTE] == 2u);
+    CHECK(fx_pat()->kmute[1] == 16u && F_core.seq.want[SM_KMUTE + 1] == 16u);
+    CHECK(core_undo(&F_core) == 0 && fx_pat()->mute == 512u && F_core.seq.want[SM_MUTE] == 512u && !fx_pat()->kmute[1]);
+    /* CLEAR PATTERN clears the pattern's mutes; its UNDO brings them back with the steps */
+    CHECK(core_pick_pattern(&F_core, 0) == 0);
+    core_undo_mark(&F_core);
+    core_clear_pattern(&F_core);
+    CHECK(!fx_pat()->mute && !fx_pat()->kmute[1] && !F_core.seq.want[SM_MUTE] && !F_core.seq.want[SM_KMUTE + 1]);
+    CHECK(F_core.seq.want[SM_SOLO] == 1u && !(pattern_step_c(fx_pat(), 1, 0)->flags & SF_TRIG));
+    core_mute_tap(&F_core, SM_MUTE, 6, 0);
+    CHECK(core_undo(&F_core) == 0 && fx_pat()->mute == 2u && F_core.seq.want[SM_MUTE] == 2u);
+    CHECK(F_core.seq.want[SM_KMUTE + 1] == 16u && (pattern_step_c(fx_pat(), 1, 0)->flags & SF_TRIG));
+    /* .. but the mutes are not an edit's to undo: a step's UNDO leaves a mute tapped after the edit as it is */
+    core_undo_mark(&F_core);
+    core_step_toggle(&F_core, 5, 5, 3, 100);
+    core_mute_tap(&F_core, SM_MUTE, 4, 0);
+    CHECK(core_undo(&F_core) == 0 && fx_pat()->mute == 18u && F_core.seq.want[SM_MUTE] == 18u);
+    CHECK(!(pattern_step_c(fx_pat(), 5, 3)->flags & SF_TRIG));
+    /* PROJECT: CLEAR PATTERN clears the pattern's own (kept, unread) and leaves the project's mutes alone */
+    core_set_mutes(&F_core, MM_PROJECT);
+    core_undo_mark(&F_core);
+    core_clear_pattern(&F_core);
+    CHECK(!fx_pat()->mute && F_core.seq.want[SM_MUTE] == 18u);
+    CHECK(core_undo(&F_core) == 0 && fx_pat()->mute == 18u && F_core.seq.want[SM_MUTE] == 18u);
+    core_set_mutes(&F_core, MM_PATTERN);
+
+    /* a chain: each step's pattern brings its mutes (A: track 2 muted; B: track 3) */
+    two_patterns(MM_PATTERN);
+    core_mute_tap(&F_core, SM_MUTE, 1, 0);
+    CHECK(core_pick_pattern(&F_core, 1) == 0);
+    core_mute_tap(&F_core, SM_MUTE, 2, 0);
+    F_prj.chain.n = 2, F_prj.chain.on = 1;
+    F_prj.chain.pat[0] = CH[0], F_prj.chain.pat[1] = CH[1];
+    core_chain_changed(&F_core);
+    core_play(&F_core);               /* (the chain's first entry: A, picked at once, its mutes with it) */
+    CHECK(F_core.pat_cur == 0u && F_core.seq.want[SM_MUTE] == 2u);
+    runp(36.0f);
+    for (i = 0; i < 4u; i++) {        /* A B A B: 8 steps each */
+        float a = (float)(i * 8u), b = a + 8.0f;
+        CHECK(ons_in(1, a, b) == (i & 1u ? 8u : 0u) && ons_in(2, a, b) == (i & 1u ? 0u : 8u) && ons_in(3, a, b) == 8u);
+    }
+    core_play(&F_core);
+    fx_run(512, 256);
+    core_poll(&F_core);
+    CHECK(!F_core.seq.tp.playing && F_core.pat_cur == 0u && F_core.seq.shown[SM_MUTE] == 2u);
+    /* a save and a load: the mode, the playing pattern's mutes at once, the other's when it is picked; the solos */
+    core_mute_tap(&F_core, SM_SOLO, 3, 0);
+    CHECK(core_commit(&F_core) == 0);
+    core_store_mutes(&F_core);
+    len = projfile_len(&F_prj);
+    memcpy(blob, &F_prj, len);
+    saved = F_prj;
+    fx_reset();
+    CHECK(F_prj.mutes == MM_PROJECT && projfile_read(&F_prj, blob, len) == 0);
+    core_reload(&F_core);
+    CHECK(F_prj.mutes == MM_PATTERN && F_core.seq.want[SM_MUTE] == 2u && F_core.seq.on[SM_MUTE] == 2u);
+    CHECK(F_core.seq.shown[SM_MUTE] == 2u && F_core.seq.want[SM_SOLO] == 8u && saved.mute == 2u);
+    CHECK(core_pick_pattern(&F_core, 1) == 0 && F_core.seq.want[SM_MUTE] == 4u && F_core.seq.want[SM_SOLO] == 8u);
+    /* .. and the same file with MUTES PROJECT: the project's saved set, whatever the patterns hold */
+    blob[offsetof(project_t, mutes)] = MM_PROJECT, blob[offsetof(project_t, mute)] = 32;
+    fx_reset();
+    CHECK(projfile_read(&F_prj, blob, len) == 0);
+    core_reload(&F_core);
+    CHECK(F_core.seq.want[SM_MUTE] == 32u && fx_pat()->mute == 2u);
+    CHECK(core_pick_pattern(&F_core, 1) == 0 && F_core.seq.want[SM_MUTE] == 32u && fx_pat()->mute == 4u);
+    blob[offsetof(project_t, mutes)] = MM_COUNT;   /* (out of range: not a project) */
+    CHECK(projfile_read(&saved, blob, len) == -3);
+}
+
 void test_mutes(void)
 {
     timing();
     kit_sounds();
     gestures();
     key_vel();
+    pattern_mutes_play();
+    pattern_mutes_edit();
 }

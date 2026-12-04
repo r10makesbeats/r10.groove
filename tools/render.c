@@ -242,6 +242,7 @@ typedef struct {
     uint32_t loop, cycle, steps, pre; /* steps: the longest active track; cycle: where all line up (0: over 16 bars);
                                        * steps: the capture; pre: the pre-roll */
     uint32_t bar, beats, unit;        /* the pattern's bar in steps and its time signature (unit: 4, 8, 16) */
+    uint32_t mute;                    /* the pattern's own track mutes (what its export plays with MUTES PATTERN) */
 } pat_t;
 
 static uint32_t gcd(uint32_t a, uint32_t b)
@@ -305,6 +306,7 @@ static int pattern_scan(uint32_t idx, uint32_t loops, pat_t *o)
         return 0;
     o->idx = idx;
     o->active = active;
+    o->mute = scratch.mute;
     pattern_lengths(&scratch, active, loops, o);
     return 1;
 }
@@ -703,7 +705,7 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
         const track_t *k = &prj.trk[t];
         fprintf(rd, "  T%u %s%s%s\n", t + 1u, k->engine < ENG_COUNT ? ENG[k->engine] : "?",
                 k->route == ROUTE_MIDI || k->engine == ENG_MIDI ? " (MIDI out: notes only, no audio)" : "",
-                (prj.mute >> t & 1u) ? " (muted)" : "");
+                prj.mutes != MM_PATTERN && (prj.mute >> t & 1u) ? " (muted)" : "");
         if (project_is_kit(&prj, t)) {
             char nm[GROOVE_KIT_MAX][40];
             uint32_t s;
@@ -714,6 +716,8 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
             fprintf(rd, "\n");
         }
     }
+    if (prj.mutes == MM_PATTERN)
+        fprintf(rd, "\nMutes: each pattern plays its own (MUTES PATTERN); they are listed with the patterns.\n");
     fprintf(rd, "\nPatterns (each file: the loop played %u times, made up to where every track lines up again; one "
                 "loop of pre-roll before it, so the tails are in and it loops seamlessly):\n", o->loops);
     for (i = 0; i < np; i++) {
@@ -728,6 +732,12 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
             fprintf(rd, ", tracks line up every %u steps", pt[i].cycle);
         else if (!pt[i].cycle)
             fprintf(rd, ", tracks line up only after more than 16 bars");
+        if (prj.mutes == MM_PATTERN && pt[i].mute) {   /* (MUTES PATTERN, 0.3.9: each pattern plays its own) */
+            fprintf(rd, ", muted:");
+            for (t = 0; t < GROOVE_TRACKS; t++)
+                if (pt[i].mute >> t & 1u)
+                    fprintf(rd, " T%u", t + 1u);
+        }
         fprintf(rd, "\n");
     }
     fprintf(rd, "\npattern.mid: SMF type 1 at %u BPM; kit sounds on channel 10 (kick 36, snare 38, clap 39, closed hat "
@@ -775,7 +785,8 @@ static void usage(void)
     fputs("usage: r10.groove_render PROJECT.r10g OUTDIR [--loops N] [--master on|off] [--rate 44100|48000]\n"
           "                         [--seed N] [--jobs N] [--patterns 1,3] [--premaster] [--no-stems]\n"
           "                         [--source TEXT]\n"
-          "       r10.groove_render --starter FILE | --starter-time FILE | --starter-punch FILE\n", stderr);
+          "       r10.groove_render --starter FILE | --starter-time FILE | --starter-punch FILE | --starter-mutes FILE\n",
+          stderr);
     exit(2);
 }
 
@@ -817,13 +828,25 @@ int main(int argc, char **argv)
             pattern_lengths(&scratch, active, (uint32_t)atoi(v), &q);
             printf("%u %u %u\n", q.steps, q.pre, q.cycle);
             return 0;
-        } else if ((!strcmp(a, "--starter") || !strcmp(a, "--starter-time") || !strcmp(a, "--starter-punch")) && v) {
+        } else if ((!strcmp(a, "--starter") || !strcmp(a, "--starter-time") || !strcmp(a, "--starter-punch")
+                    || !strcmp(a, "--starter-mutes")) && v) {
             FILE *f;
             machine_init();
             core_demo(&core);
             if (a[9] == '-' && a[10] == 't') {   /* (the tests: the starter in 7/8, its bass at 2x) */
                 core_set_sig(&core, 7, SIG_8);
                 core_set_speed(&core, 1, SPD_2);
+            } else if (a[9] == '-' && a[10] == 'm') {   /* (the tests, 0.3.9: MUTES PATTERN. A1: the starter with
+                                       * its tracks 4-7 muted, now its own; A2: the same beat, the lead playing, the
+                                       * bass and the KIT's snare muted) */
+                core_set_mutes(&core, MM_PATTERN);
+                if (core_copy_pattern(&core) || core_pick_pattern(&core, 1) || core_paste(&core, 0, 0, 0, 0))
+                    die("the starter does not copy", 0);
+                core_mute_tap(&core, SM_MUTE, 3, 0);
+                core_mute_tap(&core, SM_MUTE, 1, 0);
+                core_mute_tap(&core, SM_KMUTE + prj.trk[0].kit % GROOVE_KIT_SLOTS, 1, 0);
+                if (core_pick_pattern(&core, 0))
+                    die("the starter does not pack", 0);
             } else if (a[9]) {        /* (the tests: punch-ins on its step-FX lane that the guard holds down, 0.3.8:
                                        * OCTAVE UP from step 3 and JET from step 11, every value at its top) */
                 uint8_t pv[FXP_NPAR];

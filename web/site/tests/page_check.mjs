@@ -124,7 +124,7 @@ try {
   check(["start", "controls", "screen", "engines", "fx", "projects", "combos"].every((x) => secs.includes(x)), `guide: one page holds every section (${secs.join(" ")})`);
   check(await p.ev("!document.querySelector('#view .g-secsel') && !document.querySelector('#view details')"), "guide: no section dropdown, no folds");
   check(await p.ev("!document.querySelector('#view .guide select')"), "guide: no dropdowns left");
-  check(await p.ev("document.querySelectorAll('#view .g-layer').length") === 17, "guide: every Controls layer on the page (17 since 0.3.8: Speed + time)");
+  check(await p.ev("document.querySelectorAll('#view .g-layer').length") === 18, "guide: every Controls layer on the page (18 since 0.3.9: Mutes per pattern)");
   await p.ev(buildAll); await sleep(800);
   const bad = await p.ev(imgsOk);
   check(bad.length === 0, `guide: every image loads${bad.length ? " (" + bad.join(", ") + ")" : ""}`);

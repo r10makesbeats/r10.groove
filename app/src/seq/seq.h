@@ -31,7 +31,13 @@
  * pattern takes over); the render lands a change (on, what process_step judges with) on that step, before its trigs
  * are judged, so it is heard from the boundary's frame. A bit in neither waits for nothing; while stopped every
  * change lands at once. shown is what plays, published as each step sounds (its EV_STEP). A muted or un-soloed lane
- * fires nothing (its ringing notes ring out); live notes (the keys, MIDI in) still play it. */
+ * fires nothing (its ringing notes ring out); live notes (the keys, MIDI in) still play it.
+ * MUTES PATTERN (0.3.9, project_t.mutes): the tracks' mutes and the kit slots' sounds' mutes (SM_PAT: not the solos)
+ * are the playing pattern's own (pattern_t.mute / kmute). The main loop keeps want and the pattern's words alike; when
+ * another pattern takes over, the render loads on from that pattern on its first step, before its trigs are judged
+ * (a change still waiting: on top, with the value it asked for), keeps what the pattern left ended with (mleft) and
+ * counts mtake. want is the main loop's alone, so until it has answered (mseen == mtake: core.c mutes_sync, which
+ * makes want and the new pattern's words what plays) the render judges those words by on and lands nothing on them. */
 #pragma once
 #include <stdint.h>
 #include "../groove.h"
@@ -53,6 +59,12 @@
 enum { ARF_START = 1, ARF_CHG = 2 };  /* an arp note: the first of a run; the held notes changed before it */
 
 enum { SM_MUTE, SM_SOLO, SM_KMUTE, SM_KSOLO = SM_KMUTE + GROOVE_KIT_SLOTS, SM_N = SM_KSOLO + GROOVE_KIT_SLOTS };
+/* the words a pattern has of its own (MUTES PATTERN): the tracks' mutes, each kit slot's sounds' mutes. SM_PAT_N of
+ * them; k's SM_* word, a pattern's word k */
+#define SM_PAT_N (1u + GROOVE_KIT_SLOTS)
+#define SM_PAT(w) ((w) == SM_MUTE || ((w) >= SM_KMUTE && (w) < SM_KSOLO))
+#define SM_PAT_W(k) ((k) ? SM_KMUTE + (k) - 1u : (uint32_t)SM_MUTE)
+static inline uint16_t pattern_mutes(const pattern_t *p, uint32_t k) { return k ? p->kmute[(k - 1u) % GROOVE_KIT_SLOTS] : p->mute; }
 
 enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_START, EV_STOP, EV_CONTINUE, EV_CLICK };
 
@@ -116,6 +128,10 @@ typedef struct {
     uint8_t live_r, sring_w;
     struct { uint32_t pstep, gstep; uint8_t slot, rsv; uint16_t m[SM_N]; } sring[8];
     uint16_t on[SM_N];                /* the mutes and solos the steps are judged with */
+    uint16_t mleft[SM_PAT_N];         /* MUTES PATTERN: the mutes the pattern left ended with (set with mtake) */
+    volatile uint8_t mtake;           /* .. patterns that took over with their own mutes (wraps): the main loop's
+                                       * want is the pattern before's until mseen says it has followed */
+    uint8_t rsv_m;
     seq_arp_t arp[GROOVE_TRACKS];     /* the live arps (render-owned; the screen and live record read them) */
     uint32_t arng;                    /* the live arps' RANDOM (not the dice: a run still repeats) */
     seq_arec_t arec[SEQ_AREC];
@@ -138,6 +154,7 @@ typedef struct {
     volatile uint8_t fill;                  /* the fill condition */
     volatile uint16_t want[SM_N];           /* the mutes and solos: a bit per track, per kit slot's sound */
     volatile uint16_t at_bar[SM_N], at_pat[SM_N];   /* a bit's change waits for the next bar, the pattern's start */
+    volatile uint8_t mseen;                 /* MUTES PATTERN: the mtake want has followed */
     volatile uint8_t rec;                   /* REC is armed (CK_REC's click) */
     volatile uint8_t live_w;
     volatile uint32_t live[SEQ_LIVE];

@@ -52,6 +52,70 @@ static int unpack_into(core_t *c, pattern_t *p, uint32_t idx)
     return r;
 }
 
+/* ---- MUTES PATTERN (docs/DESIGN.md § Mutes): the playing pattern's own mutes are what is wanted ---- */
+static uint16_t *pat_mutes(pattern_t *p, uint32_t k) { return k ? &p->kmute[k - 1u] : &p->mute; }
+
+/* a pattern took over with its own mutes (seq.c mutes_take): what plays now is that pattern's and what is wanted,
+ * with nothing waiting; the pattern left keeps what it ended with (a change that waited never sounded there). The
+ * render lands nothing on these words until mseen follows. Before anything reads or writes want */
+static void mutes_sync(core_t *c)
+{
+    seq_t *s = &c->seq;
+    uint32_t k, f;
+    if (s->mtake == s->mseen)
+        return;
+    f = L(c);
+    {
+        pattern_t *now = core_pat(c), *old = c->slot[(s->cur ^ 1u) & 1u];
+        for (k = 0; k < SM_PAT_N; k++) {
+            uint32_t w = SM_PAT_W(k);
+            *pat_mutes(old, k) = s->mleft[k];
+            *pat_mutes(now, k) = s->on[w];
+            s->want[w] = s->on[w];
+            s->at_bar[w] = s->at_pat[w] = 0;
+        }
+        s->mseen = s->mtake;
+    }
+    U(c, f);
+}
+
+/* the playing pattern's own mutes as what is wanted, at once (a pick while stopped, a paste, CLEAR PATTERN, an UNDO
+ * of those): the change first, then its timing off */
+static void mutes_from_pat(core_t *c)
+{
+    uint32_t k;
+    mutes_sync(c);
+    if (c->prj->mutes != MM_PATTERN)
+        return;
+    for (k = 0; k < SM_PAT_N; k++) {
+        uint32_t w = SM_PAT_W(k);
+        c->seq.want[w] = *pat_mutes(core_pat(c), k);
+        c->seq.at_bar[w] = c->seq.at_pat[w] = 0;
+    }
+}
+
+/* .. and word w of what is wanted into the playing pattern (a tap) */
+static void mutes_to_pat(core_t *c, uint32_t w)
+{
+    if (c->prj->mutes == MM_PATTERN && SM_PAT(w))
+        *pat_mutes(core_pat(c), w == SM_MUTE ? 0u : w - SM_KMUTE + 1u) = c->seq.want[w];
+}
+
+void core_set_mutes(core_t *c, uint32_t mode)
+{
+    uint32_t k, f;
+    mutes_sync(c);
+    mode = mode == MM_PATTERN ? MM_PATTERN : MM_PROJECT;
+    if (mode == c->prj->mutes)
+        return;
+    f = L(c);
+    if (mode == MM_PATTERN)           /* the mutes on now: the playing pattern's from here on */
+        for (k = 0; k < SM_PAT_N; k++)
+            *pat_mutes(core_pat(c), k) = c->seq.want[SM_PAT_W(k)];
+    c->prj->mutes = (uint8_t)mode;    /* (to PROJECT: what is wanted stays; the patterns keep theirs, unread) */
+    U(c, f);
+}
+
 void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *undo, uint8_t *clip,
                const core_hooks_t *hk)
 {
@@ -152,6 +216,9 @@ void core_reload(core_t *c)
             m[SM_KMUTE + i] = prj->perf.kmute[i];
             m[SM_KSOLO + i] = prj->perf.ksolo[i];
         }
+        if (prj->mutes == MM_PATTERN)   /* (.. the playing pattern's own) */
+            for (i = 0; i < SM_PAT_N; i++)
+                m[SM_PAT_W(i)] = *pat_mutes(core_pat(c), i);
         for (i = 0; i < SM_N; i++)
             c->seq.want[i] = c->seq.on[i] = c->seq.shown[i] = m[i];
     }
@@ -535,6 +602,7 @@ int32_t core_pin_raw(const core_t *c, uint32_t id, uint32_t k)
 void core_store_mutes(core_t *c)
 {
     uint32_t i;
+    mutes_sync(c);
     c->prj->mute = c->seq.want[SM_MUTE];
     c->prj->solo = c->seq.want[SM_SOLO];
     for (i = 0; i < GROOVE_KIT_SLOTS; i++) {
@@ -1833,10 +1901,12 @@ void core_poll(core_t *c)
 {
     const project_chain_t *h = &c->prj->chain;
     int took = 0;
+    mutes_sync(c);                    /* (before the pattern left is committed, before another is queued) */
     if (c->pat_queued != CORE_NONE && !seq_queued(&c->seq)) {
         /* the queued pattern took over: the old slot (now the spare) goes back to the bank */
         const pattern_t *old = c->slot[(c->seq.cur ^ 1u) & 1u];
         uint8_t was = c->pat_cur;
+        mutes_sync(c);                /* (it took over since the look above: the pattern left's mutes first) */
         c->mem = (uint8_t)(c->mem & ~CORE_MEM_OWED);   /* (one that waited in the spare for room: it plays now) */
         c->pat_cur = c->pat_queued;
         c->prj->pattern = c->pat_cur;
@@ -1923,6 +1993,7 @@ int core_pick_pattern(core_t *c, uint32_t idx)
             c->pat_cur = (uint8_t)idx;
             c->prj->pattern = (uint8_t)idx;
             c->undo_len = 0;
+            mutes_from_pat(c);
             return 0;
         }
         if (core_commit(c))
@@ -1939,6 +2010,7 @@ int core_pick_pattern(core_t *c, uint32_t idx)
         c->pat_cur = (uint8_t)idx;
         c->prj->pattern = (uint8_t)idx;
         c->undo_len = 0;
+        mutes_from_pat(c);            /* (MUTES PATTERN: its own, at once; an empty pattern: nothing muted) */
         return 0;
     }
     c->chain_to = CORE_NONE;          /* (a pick by hand: not the chain's own hand-over; core_poll finds its place,
@@ -1992,15 +2064,25 @@ static void mute_flip(core_t *c, uint32_t w, uint32_t bit, uint32_t tm)   /* the
     c->seq.at_bar[w] = (uint16_t)(tm == MT_BAR ? c->seq.at_bar[w] | b : c->seq.at_bar[w] & ~b);
     c->seq.at_pat[w] = (uint16_t)(tm == MT_PAT ? c->seq.at_pat[w] | b : c->seq.at_pat[w] & ~b);
     c->seq.want[w] = (uint16_t)(c->seq.want[w] ^ b);
+    mutes_to_pat(c, w);
 }
 
-void core_toggle_mute(core_t *c, uint32_t t) { mute_flip(c, SM_MUTE, GROOVE_TRK(t), MT_NOW); }
+void core_toggle_mute(core_t *c, uint32_t t)
+{
+    mutes_sync(c);
+    mute_flip(c, SM_MUTE, GROOVE_TRK(t), MT_NOW);
+}
 void core_toggle_solo(core_t *c, uint32_t t) { mute_flip(c, SM_SOLO, GROOVE_TRK(t), MT_NOW); }
+
+/* (a pattern that just took over with its own mutes, before core_poll has followed: what plays, nothing waiting) */
+static int mutes_stale(const seq_t *s, uint32_t w) { return SM_PAT(w) && s->mtake != s->mseen; }
 
 uint32_t core_mute_waiting(const core_t *c, uint32_t w)
 {
     const seq_t *s = &c->seq;
-    return w < SM_N ? (uint32_t)((s->want[w] ^ s->shown[w]) & (s->at_bar[w] | s->at_pat[w])) : 0u;
+    if (w >= SM_N || mutes_stale(s, w))
+        return 0;
+    return (uint32_t)((s->want[w] ^ s->shown[w]) & (s->at_bar[w] | s->at_pat[w]));
 }
 
 uint32_t core_mute_view(const core_t *c, uint32_t w)
@@ -2009,6 +2091,8 @@ uint32_t core_mute_view(const core_t *c, uint32_t w)
     uint32_t now;
     if (w >= SM_N)
         return 0;
+    if (mutes_stale(s, w))
+        return s->shown[w];
     now = (uint32_t)((s->want[w] ^ s->shown[w]) & ~(s->at_bar[w] | s->at_pat[w]));
     return (s->shown[w] ^ now) & 0xFFFFu;
 }
@@ -2018,8 +2102,10 @@ int core_mute_tap(core_t *c, uint32_t w, uint32_t bit, int inv)
     uint32_t tm = c->prj->perf.mute_tm < MT_COUNT ? c->prj->perf.mute_tm : MT_NOW;
     if (w >= SM_N || bit >= 16u)
         return CORE_MT_NOW;
+    mutes_sync(c);                    /* (MUTES PATTERN: the tap is the playing pattern's) */
     if (core_mute_waiting(c, w) >> bit & 1u) {   /* tapped again before it landed: it does not happen */
         c->seq.want[w] = (uint16_t)(c->seq.want[w] ^ (1u << bit));
+        mutes_to_pat(c, w);
         return CORE_MT_CANCEL;
     }
     if (inv)
@@ -2084,18 +2170,31 @@ void core_undo_mark(core_t *c)
 {
     int n = pattern_pack(core_pat(c), c->undo, GROOVE_UNDO_BYTES);
     c->undo_len = (uint16_t)(n > 0 ? n : 0);   /* too big to keep: no undo for this edit */
+    c->undo_whole = 0;
 }
 
 int core_undo(core_t *c)
 {
-    uint32_t f;
+    pattern_t *p = core_pat(c);
+    uint16_t keep[SM_PAT_N];
+    uint32_t f, k;
     int r;
     if (!c->undo_len)
         return -1;
+    mutes_sync(c);
+    for (k = 0; k < SM_PAT_N; k++)
+        keep[k] = *pat_mutes(p, k);
     f = L(c);
-    r = pattern_unpack(core_pat(c), c->undo, c->undo_len);
+    r = pattern_unpack(p, c->undo, c->undo_len);
+    if (!c->undo_whole)               /* the mutes are not an edit's to undo: as they are now. But an UNDO that
+                                       * puts a whole pattern back (CLEAR PATTERN, a pattern's paste) brings its */
+        for (k = 0; k < SM_PAT_N; k++)
+            *pat_mutes(p, k) = keep[k];
     U(c, f);
     c->undo_len = 0;
+    if (c->undo_whole)
+        mutes_from_pat(c);
+    c->undo_whole = 0;
     return r;
 }
 
@@ -2205,9 +2304,12 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
         return 0;
     }
     case CLIP_PATTERN:
+        mutes_sync(c);
         f = L(c);
         r = pattern_unpack(core_pat(c), c->clip, c->clip_len);
         U(c, f);
+        c->undo_whole = 1;
+        mutes_from_pat(c);            /* (the pattern copied brings its own mutes: MUTES PATTERN plays them) */
         return r;
     default:
         return -1;
@@ -2247,15 +2349,20 @@ void core_clear_pattern(core_t *c)
 {
     pattern_t *p = core_pat(c);
     ptrack_t keep[GROOVE_TRACKS];
-    uint32_t t, f = L(c), beats = p->beats, unit = p->unit;
+    uint32_t t, f, beats = p->beats, unit = p->unit;
+    mutes_sync(c);
+    f = L(c);
     for (t = 0; t < GROOVE_TRACKS; t++)
         keep[t] = p->trk[t];
-    pattern_clear(p);                 /* (the step-FX lane too: an empty pattern; UNDO brings it all back) */
+    pattern_clear(p);                 /* (the step-FX lane and its own mutes too: an empty pattern; UNDO brings
+                                       * it all back) */
     for (t = 0; t < GROOVE_TRACKS; t++)
         p->trk[t] = keep[t];          /* (the lengths, RESETs, SPEEDs and swings stay, and the time signature) */
     p->beats = (uint8_t)beats;
     p->unit = (uint8_t)unit;
     U(c, f);
+    c->undo_whole = 1;
+    mutes_from_pat(c);                /* (MUTES PATTERN: nothing muted, at once) */
 }
 
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps)
