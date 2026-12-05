@@ -76,8 +76,9 @@ const param_def_t *const KIT_TABLES[DRUM_COUNT] = {
     KAN_TABLES[7], KAN_TABLES[8], KAN_TABLES[9], KAN_TABLES[10], KAN_TABLES[11], KAN_TABLES[12],
     KFM_TABLES[0], KFM_TABLES[1], KFM_TABLES[2], KFM_TABLES[3], KFM_TABLES[4], KFM_TABLES[5],
     KMD_TABLES[0], KMD_TABLES[1], KMD_TABLES[2], KMD_TABLES[3], KMD_TABLES[4], KMD_TABLES[5],
+    KFX_TABLES[0], KFX_TABLES[1], KFX_TABLES[2], KFX_TABLES[3], KFX_TABLES[4], KFX_TABLES[5], KFX_TABLES[6],
 };
-typedef char grv_kit_tables[DRUM_COUNT - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
+typedef char grv_kit_tables[DRUM_COUNT - DRUM_FX0 == 7 && DRUM_FX0 - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
                             ? 1 : -1];
 
 float kit_tune(const param_def_t *d, float x, float st)

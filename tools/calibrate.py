@@ -76,15 +76,16 @@ HOST_PIN = {16: 5.07, 17: 5.37, 18: 7.37, 19: 0.84, 20: 0.84, 21: 0.84, 22: 8.64
 # block, the median over the 26 punch-ins whose own code did not change (267 .. 644), where page 2's rows above are
 # 523 ns for each % of a device core: 0.82 %
 HOST_PIN_GUARD = 0.82
-DRUMS = 46                            # (engines/engine.h DRUM_COUNT)
+DRUMS = 53                            # (engines/engine.h DRUM_COUNT)
 # PLACEHOLDERS: the drum models no device bench has timed yet (the ANALOG, FM DRUM and MODAL families, 2026-11-29:
-# models 21-45) cost their host bench figure (tools/bench.sh "KIT per model", the engine with the chain's share, % of
+# models 21-45; the FX family, 0.3.12: 46-52) cost their host bench figure (tools/bench.sh "KIT per model", the engine with the chain's share, % of
 # a core) x HOST_KIT_X, until a device bench holds their rows ("eng KIT mN ..."); a model's measured rows always win.
 # The device read 1.0-1.3 x the host bench on the CLASSIC models (0.1.7): x 2.5 keeps the governor on the safe side.
 HOST_KIT_X = 2.5
 HOST_KIT = {21: 4.05, 22: 3.38, 23: 3.43, 24: 3.71, 25: 3.64, 26: 2.52, 27: 3.45, 28: 3.41, 29: 2.87, 30: 3.66,
             31: 3.70, 32: 3.71, 33: 3.72, 34: 3.49, 35: 4.20, 36: 3.68, 37: 2.47, 38: 4.26, 39: 4.80, 40: 3.19,
-            41: 4.22, 42: 3.83, 43: 3.63, 44: 3.50, 45: 3.00}
+            41: 4.22, 42: 3.83, 43: 3.63, 44: 3.50, 45: 3.00,
+            46: 4.22, 47: 4.01, 48: 6.45, 49: 4.49, 50: 4.36, 51: 4.04, 52: 5.00}
 # WAVETABLE's terms (pool.c: BASE + UNISON x (OSC, or MIRROR when warped) + SUB) have two bench rows (the default,
 # the dearest) for four unknowns: their split is the host bench's (tools/bench.sh 2026-11-29: default 3.18, UNISON 3
 # 6.78, MIRROR 60 5.05, the dearest 13.29 %), the default row scaling BASE and OSC, the dearest MIRROR and SUB

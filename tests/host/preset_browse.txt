@@ -70,21 +70,21 @@ wait 300
 said DUSTYB
 expect mode 0
 expect pre_used 1
-# a reboot: the kit is the project's again (not saved), the user kit is still there, after the factory 8
+# a reboot: the kit is the project's again (not saved), the user kit is still there, after the factory 9
 reboot
 wait 600
 expect track 0
 expect base113 71
 press SEL
-spin PRESET 9
+spin PRESET 10
 release SEL
 wait 50
-expect preset 8
+expect preset 9
 expect base113 62
 listen
 press SEL
 spin PRESET 1
 release SEL
 wait 50
-expect preset 8
+expect preset 9
 expect cv_cuts 0

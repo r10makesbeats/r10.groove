@@ -130,7 +130,7 @@ void test_kit(void)
             engine_note_t n;
             float step, up;
             int32_t v = d->def < d->max ? d->def + 1 : d->def - 1;
-            if (d->fmt == PF_INT || d->max <= d->min)
+            if (d->fmt == PF_INT || d->fmt == PF_ENUM || d->max <= d->min)   /* (counts and choices: never widened) */
                 continue;
             kdefaults(&c, m);
             n.get = kget, n.ctx = &c, n.pitch = 0.0f, n.sr = 44117.647f;
@@ -219,9 +219,10 @@ void test_kit(void)
     for (m = 0; m < DRUM_COUNT; m++) {
         kstat_t a, b;
         kdefaults(&c, m);
-        c.p[PID_DRUM + 1] = 15;
+        /* (a DECAY in beats, the FX family's long models: its shortest and its longest choice) */
+        c.p[PID_DRUM + 1] = KIT_TABLES[m][1].fmt == PF_ENUM ? KIT_TABLES[m][1].min : 15;
         a = krun(&c, 127, 1);
-        c.p[PID_DRUM + 1] = 110;
+        c.p[PID_DRUM + 1] = KIT_TABLES[m][1].fmt == PF_ENUM ? KIT_TABLES[m][1].max : 110;
         b = krun(&c, 127, 1);
         CHECK(b.t40 > a.t40 + a.t40 / 2u);
         if (b.t40 <= a.t40 + a.t40 / 2u)

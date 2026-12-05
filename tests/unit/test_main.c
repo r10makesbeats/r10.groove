@@ -12,7 +12,7 @@ int main(int argc, char **argv)
         {"pattern", test_pattern}, {"pack", test_pack}, {"project", test_project}, {"seq", test_seq}, {"core", test_core}, {"nav", test_nav},
         /* kit after suites that render kit hits (core, voice): kit_seed_reset keeps it independent of the order */
         {"voice", test_voice}, {"kit", test_kit}, {"kit analog", test_kit_analog}, {"kit fm", test_kit_fm},
-        {"kit modal", test_kit_modal}, {"bass", test_bass},
+        {"kit modal", test_kit_modal}, {"kit fx", test_kit_fx}, {"bass", test_bass},
         {"keys", test_keys}, {"strings", test_strings}, {"brass", test_brass},
         {"sub", test_sub}, {"organ", test_organ}, {"mallets", test_mallets}, {"ensemble", test_ensemble},
         {"flute", test_flute}, {"choir", test_choir}, {"wavetable", test_wavetable}, {"texture", test_texture}, {"piano", test_piano},

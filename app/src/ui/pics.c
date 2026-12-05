@@ -568,7 +568,7 @@ static void pic_organ(const scr_main_t *m, const scr_pic_t *l)
  * with PTIME: 20 Hz .. 8 kHz).
  * The hit sounding is a dot on each, at its age, the level's at the level it really has (against its own peak) */
 /* The selected sound's instrument (0.2.19): one picture a KIND of instrument, every model of the kind sharing it
- * (PIC_DRUM: each of the 46 models' kind, by what the model is: its General MIDI note says the same, but for SNAP,
+ * (PIC_DRUM: each of the 53 models' kind, by what the model is: its General MIDI note says the same, but for SNAP,
  * which General MIDI has no note for). A kind is three shape lists around the picture's middle (50, 94), drawn at
  * the sound's size (the model's own, and smaller as TUNE goes up):
  *   still   the instrument
@@ -692,10 +692,24 @@ static const int8_t PD_GUIRO[] = {DE(WOOD, 0, 6, 36, 12),  DE(WOODDK, 0, 6, 34, 
                                   DR(WOODLT, -10, -2, 2, 16), DR(WOODLT, 0, -4, 2, 20), DR(WOODLT, 10, -2, 2, 16),
                                   DR(WOODLT, 20, 0, 2, 12), DEND};
 static const int8_t PD_SCRAPER[] = {DL(SKIN1, 0, 0, 6, -26), DL(SKIN1, 2, 0, 6, -26), DEND};
+/* the FX family (0.3.12). RAY: an emitter and its grip, the beam it throws lit by the level (LASER, RISER); HORN: a
+ * tube opening into a bell mouth, the mouth and the air before it lit (SIREN, HORN, ALARM); BLIP: a small game
+ * screen with its pad and buttons, three blocks climbing on it lit (ARCADE) */
+static const int8_t PD_RAY[] = {DR(MUTED, -30, -8, 26, 14), DR(CAP, -28, -6, 22, 10), DR(MUTED, -26, 6, 8, 16),
+                                DR(TAN, -4, -5, 6, 8),      DE(TAN, -16, -10, 6, 3),  DEND};
+static const int8_t PD_RAY_LIT[] = {DL(TEXT, 4, -4, 26, -18), DL(TEXT, 4, -2, 26, -18), DL(TEXT, 4, 0, 26, -18), DEND};
+static const int8_t PD_HORN[] = {DE(CAP, -28, 0, 6, 8),    DR(TAN, -26, -4, 22, 8),  DR(WOOD, -24, -2, 18, 4),
+                                 DR(TAN, -8, -8, 14, 16),  DR(WOOD, -6, -6, 10, 12), DE(TAN, 12, 0, 12, 22),
+                                 DE(WOODDK, 14, 0, 8, 18), DEND};
+static const int8_t PD_HORN_LIT[] = {DE(TEXT, 14, 0, 6, 14), DR(TEXT, 28, -8, 2, 16), DEND};
+static const int8_t PD_BLIP[] = {DR(MUTED, -24, -26, 48, 54), DR(BLACK, -20, -22, 40, 30), DR(CAP, -18, 16, 12, 4),
+                                 DR(CAP, -14, 12, 4, 12),     DR(TAN, 4, 18, 6, 6),        DR(TAN, 12, 12, 6, 6),
+                                 DEND};
+static const int8_t PD_BLIP_LIT[] = {DR(TEXT, -14, -4, 6, 6), DR(TEXT, -4, -10, 6, 6), DR(TEXT, 6, -16, 6, 6), DEND};
 
 enum { PD_K_KICK, PD_K_SNARE, PD_K_RIM, PD_K_CLAP, PD_K_SNAP, PD_K_CHAT, PD_K_OHAT, PD_K_CYMBAL, PD_K_TOM,
        PD_K_TIMBALE, PD_K_CONGA, PD_K_BONGO, PD_K_COWBELL, PD_K_CLAVE, PD_K_BLOCK, PD_K_TAMB, PD_K_SHAKER,
-       PD_K_CABASA, PD_K_GUIRO, PD_K_TRI, PD_KINDS };
+       PD_K_CABASA, PD_K_GUIRO, PD_K_TRI, PD_K_RAY, PD_K_HORN, PD_K_BLIP, PD_KINDS };
 static const pic_drum_t PIC_KIND[PD_KINDS] = {
     {PD_KICK, 0, PD_KICK_LIT, 0, 0, 0, 0, PM_STRIKE, 0},
     {PD_SNARE, PD_STICK, PD_SNARE_LIT, 4, -10, -2, -8, PM_STRIKE, 0},
@@ -717,6 +731,9 @@ static const pic_drum_t PIC_KIND[PD_KINDS] = {
     {0, PD_CABASA, PD_CABASA_LIT, -4, 0, 10, 0, PM_LEVEL | PM_RIDE, 0},
     {PD_GUIRO, PD_SCRAPER, 0, -22, 0, 38, 0, PM_LEVEL, 0},
     {PD_TRI, PD_BEATER, PD_TRI, 10, 6, 6, 0, PM_STRIKE, 0},   /* (all of it rings: its own list, in white) */
+    {PD_RAY, 0, PD_RAY_LIT, 0, 0, 0, 0, PM_STRIKE, 0},
+    {PD_HORN, 0, PD_HORN_LIT, 0, 0, 0, 0, PM_STRIKE, 0},
+    {PD_BLIP, 0, PD_BLIP_LIT, 0, 0, 0, 0, PM_STRIKE, 0},
 };
 
 /* each drum model's kind (low 5 bits) and its size: 16 less 2 x the top 3 bits, sixteenths (a high tom, a bongo) */
@@ -732,7 +749,9 @@ static const uint8_t PIC_DRUM[DRUM_COUNT] = {
     /* FM DRUM: ZAP, BEND, SPARK, CHIP, GLASS, SHEEN */
     PD(KICK, 0), PD(TOM, 0), PD(SNARE, 0), PD(CHAT, 0), PD(OHAT, 0), PD(CYMBAL, 0),
     /* MODAL: SKIN, SHELL, TAUT, SEEDS, EDGE, BRONZE */
-    PD(KICK, 0), PD(TOM, 1), PD(SNARE, 0), PD(SHAKER, 0), PD(RIM, 0), PD(CYMBAL, 0)};
+    PD(KICK, 0), PD(TOM, 1), PD(SNARE, 0), PD(SHAKER, 0), PD(RIM, 0), PD(CYMBAL, 0),
+    /* FX: LASER, SIREN, HORN, RISER, ARCADE, ALARM, IMPACT (a big drum) */
+    PD(RAY, 0), PD(HORN, 1), PD(HORN, 0), PD(RAY, 1), PD(BLIP, 0), PD(HORN, 2), PD(KICK, 0)};
 
 /* the selected sound's instrument: q its level now (0..15 against the hit's peak), hit: the hit is new */
 static void pic_drum(const scr_main_t *m, int32_t q, int hit)

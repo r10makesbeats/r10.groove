@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KIT's voice, shared by its four families' files (kit.c CLASSIC, kit_analog.c, kit_fm.c, kit_modal.c): a
+/* The KIT's voice, shared by its five families' files (kit.c CLASSIC, kit_analog.c, kit_fm.c, kit_modal.c, kit_fx.c): a
  * 24-byte head every model uses the same way, then a union each family lays out for itself (KIT_U_BYTES, checked in
  * each file). Private to the KIT: nothing outside engines/kit*.c includes it. */
 #pragma once
@@ -119,7 +119,10 @@ void kfm_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float h
 int kfm_run(kit_voice_t *v, float *out, uint32_t n);
 void kmd_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv);
 int kmd_run(kit_voice_t *v, float *out, uint32_t n);
+void kfx_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv);
+int kfx_run(kit_voice_t *v, float *out, uint32_t n);
 /* their parameter tables (kit_tables.c joins them into KIT_TABLES) */
 extern const param_def_t KAN_TABLES[DRUM_FM0 - DRUM_ANALOG0][KIT_PARAMS];
 extern const param_def_t KFM_TABLES[DRUM_MODAL0 - DRUM_FM0][KIT_PARAMS];
-extern const param_def_t KMD_TABLES[DRUM_COUNT - DRUM_MODAL0][KIT_PARAMS];
+extern const param_def_t KMD_TABLES[DRUM_FX0 - DRUM_MODAL0][KIT_PARAMS];
+extern const param_def_t KFX_TABLES[DRUM_COUNT - DRUM_FX0][KIT_PARAMS];

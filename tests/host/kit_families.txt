@@ -1,7 +1,8 @@
 # A kit mixing the newer drum families (docs/DESIGN.md § Kit track): track 1's kick becomes ANALOG's THUMP, its
 # snare MODAL's TAUT, its closed hat FM DRUM's CHIP and its open hat ANALOG's LOOSE (one hi-hat: they choke each
-# other); p-locks on THUMP's TUNE and RAMP and on CHIP's DECAY; the starter's beat plays them, with the estimate's
-# placeholders (voice/cost_tables.h) and no underrun
+# other), its toms FX's LASER, RISER and SIREN; p-locks on THUMP's TUNE and RAMP, on CHIP's DECAY, on the LASER's
+# DIVE and the SIREN's DECAY (a length in beats); the starter's beat plays them, with the estimate's placeholders
+# (voice/cost_tables.h) and no underrun
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
 demo
 wait 600
@@ -69,6 +70,28 @@ spin K1 28
 tap SEL
 wait 40
 expect base120 32
+# the FX family (0.3.12): the low tom becomes a LASER, the mid tom a RISER, the high tom a SIREN (the list's last
+# group, past MODAL's six)
+tapkey b5
+wait 40
+spin K1 40
+tap SEL
+wait 40
+expect base120 46
+tapkey b6
+wait 40
+spin K1 42
+tap SEL
+wait 40
+expect base120 49
+tapkey b7
+wait 40
+spin K1 39
+tap SEL
+wait 40
+expect base120 47
+# (a long model's DECAY is a length in beats: SIREN's starts at 1/2, choice 4)
+expect base113 4
 # the kick (its lane: steps 1, 8, 11): step 8 locked lower and swept harder (bank 1: TUNE DECAY RAMP RTIME)
 spin SELECT -3
 tapkey b0
@@ -94,6 +117,33 @@ key w2 up
 wait 40
 expect locks3 1
 expect trig3 1
+# the LASER on step 5, its DIVE locked lower; the RISER from step 1 (its top a bar on); the SIREN on step 9, its
+# DECAY locked from 1/2 to 1/8
+tapkey b5
+wait 40
+key w4 down 100
+wait 40
+spin K3 -20
+wait 200
+key w4 up
+wait 40
+expect trig5 1
+expect locks5 1
+tapkey b6
+wait 40
+tapkey w0
+wait 40
+expect trig1 1
+tapkey b7
+wait 40
+key w8 down 100
+wait 40
+spin K2 -3
+wait 200
+key w8 up
+wait 40
+expect trig9 1
+expect locks9 1
 # play the beat: every family sounds, the locks with it
 peakreset
 expect meterreset 0

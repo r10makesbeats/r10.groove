@@ -48,6 +48,7 @@ REPORT = [
     ("engine", "KIT ANALOG (its eight loops summed), a voice", ["kan_run"], 0, 1),
     ("engine", "KIT FM DRUM (its four loops summed), a voice", ["kfm_run"], 0, 1),
     ("engine", "KIT MODAL (its three loops summed), a voice", ["kmd_run"], 0, 1),
+    ("engine", "KIT FX (its three loops' passes summed; the outer loop is the 16-frame segments'), a voice", ["kfx_run"], 1, 1),
     ("engine", "BASS, a voice", ["bass_render"], 0, 1),
     ("engine", "VA, a voice", ["va_render"], 0, 1),
     ("engine", "FM2, a voice", ["fm2_render"], 0, 1),

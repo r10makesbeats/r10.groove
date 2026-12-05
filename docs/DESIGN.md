@@ -44,6 +44,15 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.3.12 (the KIT's FX family: seven sound-effect models, the SFX kit: § Kit track)**, measured by `./build.sh
+--release 0.3.12`: image **699,108 B** (+9,680: 38,104 B left in the app slot; 0.3.11: 689,428): `kit_fx.c`'s three
+loops and their note-on / segment maths, the seven tables (1,344 B) and their choice names, three picture kinds (six
+shape lists), the SFX kit. SRAM **465,724 B of 491,264 used, 25,540 B free** (+112: the registry's keyed tables,
+`PARAM_KEYS` 48 -> 56; a voice is `ENGINE_VOICE_BYTES` as before, no new static). The file formats are 0.3.9's
+(the model ids are appended). Without the flash pass the image (744,068 B) no longer fits the app slot:
+`tools/check_size_pass.sh` takes that build as its reference when the slot is its one failure (it never ships).
+`tools/target_budget.sh` has 39 rows (KIT FX added), `tools/check_size_pass_host.sh`'s seven load tests the same bytes.
+
 **0.3.11 (the control map reworked: the MIXER, GLO in sections, REC's play keys, RESET ALL: § Controls)**, measured
 by `./build.sh --release 0.3.11`: image **689,428 B** (+7,292: 47,784 B left in the app slot; 0.3.9: 682,136); SRAM
 **465,612 B of 491,264 used, 25,652 B free** (+368: RAM code 24,084 B and the pool 346,364 B as they were, .data +
@@ -1193,7 +1202,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Each sound has its own sub-sequence (a lane) with its own steps and p-locks, sharing the track's length. Select a
   sound with its black key; the 16 white keys then show and edit that sound's steps. (Per-lane length would be cheap:
   a byte per lane and a modulo in the render; left out to keep one length per track on the screen and the keys.)
-- Every kit sound picks its drum model (MODEL, a grouped picklist: more than 3 choices) from four families; a kit
+- Every kit sound picks its drum model (MODEL, a grouped picklist: more than 3 choices) from five families; a kit
   mixes them freely. The ids are stored (`drum_model_t`, engines/engine.h): each family was appended whole, so the
   list's groups follow the ids (`drum_group`), and nothing was renumbered.
 
@@ -1203,14 +1212,37 @@ A new project takes every registered default (`project_defaults`); a new engine 
 | ANALOG (21-33) | THUMP (sine kick: a fixed thump, RAMP's sweep, a click, NOISE, HARM, CLIP), BOOM (long kick: swell, HOLD, TICK, DIRT, DRIVE), KNOCK (second kick: downward click, damped sine, HPF), SMACK (body sine, ring-modulated wires, held SNAP), HANDS (hands' band, narrow ROOM), TOCK (pitch-led tone, held saw rim), THUD (KNOCK's model as a tom), CLANG (pulse beating a sine, a line), CLACK (sine, DUAL strike, opposite-phase SECOND), RATTLE (gated grains), TIGHT / LOOSE (six squares over noise, hold then GAP), WASH (the squares as a cymbal, a TOP band) | kit_analog.c: eight loops, sound-alike from an MIT project's published fit notes (NOTICE) |
 | FM DRUM (34-39) | ZAP (FM kick, waveshaper), BEND (FM tom, low-pass), SPARK (tone + resonant-band noise snare), CHIP / GLASS (carrier modulated by a sine and by noise, resonant high-pass), SHEEN (three-operator cymbal) | kit_fm.c: a modified GPL-3.0-only port (NOTICE), sampled transients replaced by a procedural click |
 | MODAL (40-45) | SKIN (two head modes stretched at the strike), SHELL (head modes over two tube modes), TAUT (head modes, RING's longer mode, wires), SEEDS (seeds ringing in a shell band), EDGE (rim modes over a head mode, a crack), BRONZE (ten partials struck afresh, GRAB) | kit_modal.c: three loops, sound-alike from the same MIT project's notes |
+| FX (46-52, 0.3.12) | LASER (a tone diving to TUNE: DIVE, SPEED, CURVE, FLUTTR, a TICK), SIREN (a tone swept by its own LFO: RATE, DEPTH, SHAPE RISE / FALL / TRI / 2TONE, DRIFT, FADE), HORN (1-3 saw-to-pulse reeds SPREAD from a unison to a chord, through a band: BRIGHT, REED, DROOP, BLOOM), RISER (a noise band and a tone sweeping RANGE to TUNE, a tremolo speeding up, SWELL), ARCADE (a run of pulse notes: PATTRN COIN / JUMP / POWER / FALL / RANDOM, SPEED, WIDTH, STEP, VIB, BLIP), ALARM (two tones taking turns: INTERV, RATE, DUTY, BUZZ's ring, CHIRP), IMPACT (a sub falling DROP under low-passed noise: COLOR, SLAM, RUMBLE, a pre-SWELL) | kit_fx.c: three loops (TONE, REEDS, NOISE) in passes over 16-frame segments, written new |
 
 - Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 always DECAY), plus the sound's own MODEL, LEVEL,
-  PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 48: 46 models).
+  PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 56: 53 models).
+- **Lengths in beats (FX, 0.3.12).** A kit voice is a one-shot: it ignores the note's length. So the long FX models
+  (SIREN, HORN, RISER, ALARM) take their length from DECAY as a choice of beats (`PF_ENUM`: 1/16 1/8 1/4 3/8 1/2 3/4
+  1 BAR 2 BAR; `kit_len_steps`: 1 BAR and 2 BAR are the playing pattern's bar, `pattern_bar`, the others 16ths); the
+  short ones (LASER, ARCADE, IMPACT) keep DECAY as a time. The note-on asks the tempo and the bar through the note's
+  own `get` / `getf` with two ids past the registry's 128 (`ENGINE_Q_STEP`: `seq_spp`, frames a 16th, the project's
+  tempo while stopped and the clock's on EXT; `ENGINE_Q_BAR`: `seq_bar`; engines/engine.h, answered in pool.c
+  `ctx_getf`): `engine_note_t` is unchanged and the render's timing untouched. The length is fixed at the hit (a
+  tempo change moves the next hit's); swing is not in it. A caller that knows no tempo (a test's bare note) gets
+  120 BPM in 4/4. The voice counts its frames: a sound is full to its length's last frame, then lets go in 40-60 ms
+  (HORN: longer with DROOP). A RISER's sweep and SWELL reach their top on that last frame and its tremolo ends on a
+  peak, so a RISER whose step is its length before a downbeat lands on it. IMPACT's SWELL is the other way: the
+  noise rises first and the hit comes up to 0.6 s after its step. The SEL picture's level curve shows a beat
+  length as its time at the tempo (app.c, `kit_len_steps`). Unit `kit fx` (test_kit_families.c): every choice at 90
+  and 140 BPM and in 3/4 at the three rates lasts what it says, a RISER is loudest in its last 12 ms.
+- FX's loops work in passes over segments of 16 frames (the chip's 16 registers): what makes a model (the pitch's
+  path, the gate, the sweep, the filter's corner) is worked out once a segment (`kt_ctl`, `kh_ctl`, `kn_ctl`: the
+  pitch and the filter step there, phase continuous; the level ramps a frame), the oscillators are polyBLEP
+  (`osc_blep`), pitches are held under 0.4 of the voice's rate and 10 kHz (14 kHz for the noise's corner). No
+  saturation in the family. Their costs are host placeholders (`tools/calibrate.py` `HOST_KIT` 46-52, x 2.5: 11-18 %
+  of a core a voice in the estimate, about 4-6.5 % on the host bench) until a device bench times them. An older
+  firmware has no table for ids 46-52: `project_clamp` loads such a sound as KICK (model 0, its values clamped to
+  KICK's ranges), so a 0.3.12 project opened and saved on 0.3.11 loses its FX sounds; nothing else changes.
 - Wide ranges: every knob is audible across its whole range, and its ends reach odd territory; only instability or
   runaway level is blocked. Each newer model's note-on divides its parts' worst-case peaks into about 0.9, so any
   knob mix stays under full scale; saturation (CLIP, DRIVE, DIRT, the waveshaper) is a mix-in, clean at 0.
   tests/unit/test_kit_families.c checks each family (both ends of every knob finite, bounded, ending and audible,
-  the models told apart, level and length at 22 / 11 kHz), test_kit.c every model (random knob mixes, DECAY's
+  the models told apart, level and length at 22 / 11 kHz; FX: § Lengths in beats above), test_kit.c every model (random knob mixes, DECAY's
   reach, the widened mapping), test_rate.c a tonal model of each in tune and every knob's ends under TUNE's ends
   and the track's PITCH at +-25 semitones at every rate.
 - Widened knobs (0.2.23): a subtle knob is re-curved in its model's note-on, not in the registry: `kit_kw`
@@ -1255,8 +1287,9 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - A voice stays inside `ENGINE_VOICE_BYTES` (engines/kit_voice.h: a 24-byte head, then each family's union member,
   checked in its file); kit voices draw no amp envelope, filter or pan of their own beyond what makes the drum (the
   chain's are on top, as for CLASSIC). Note-on maths runs out of line (`kit_t60`, `kit_pow` ...: flash, not speed).
-- Factory kits (store/factory.c): BOOM DUSTY CRISP LATIN (CLASSIC), CIRCUIT (ANALOG), FM BITS (FM DRUM), MODAL, and
-  MIXTAPE (all three newer families mixed).
+- Factory kits (store/factory.c): BOOM DUSTY CRISP LATIN (CLASSIC), CIRCUIT (ANALOG), FM BITS (FM DRUM), MODAL,
+  MIXTAPE (ANALOG, FM DRUM and MODAL mixed) and SFX (0.3.12: FX's seven at their defaults over a CLASSIC kick, snare,
+  closed hat and clap; appended, so the kits before it keep their places).
 
 ## Voices
 
@@ -1961,7 +1994,7 @@ ratio says inside 5 cents at 44, 22 and 11 kHz (unit `mallets`, which also tells
 other's and finds every knob audible on the new two).
 
 Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE). Id 16 is PIANO (0.2.20): `ENGINE_IDS` went from 16 to
-32 for it (the ENGINE group is keyed per engine, `PARAM_KEYS` 48; the core keeps a bit an engine in a 32-bit word;
+32 for it (the ENGINE group is keyed per engine, `PARAM_KEYS` 48 then, 56 since 0.3.12; the core keeps a bit an engine in a 32-bit word;
 the 16 was the preset store's, which had a bank for every id but MIDI's until 2026-12-01). An engine id and its
 parameter ids are stored: appended, `PROJECT_VERSION` unchanged (a project from before has no track with id 16;
 0.2.19 and older refuse a project that has one: `project.c` checks the id against its own `ENG_COUNT`).
@@ -3190,12 +3223,12 @@ panel.
     the hit is new (0.1 s) and back after (a stick, a hand, a finger, the second clave, a beater), displaced as
     far as the level (the shaker's throw, the cabasa's turn, the guiro's scraper), or fixed (a hat's top cymbal:
     on the lower one closed, above it open; the light is on it). All from the hit's real age and level: a silent
-    sound's picture is still. The 20 kinds and the models that share them (the kind by what the model is: its
+    sound's picture is still. The 23 kinds (20 until 0.3.12) and the models that share them (the kind by what the model is: its
     General MIDI note says the same, but for SNAP, which has none):
 
     | Kind | Picture | Models |
     |---|---|---|
-    | kick | the bass drum front on, on its legs: hoop, head, eight lugs | KICK, THUMP, BOOM, KNOCK (a size smaller), ZAP, SKIN |
+    | kick | the bass drum front on, on its legs: hoop, head, eight lugs | KICK, THUMP, BOOM, KNOCK (a size smaller), ZAP, SKIN, IMPACT |
     | snare | a shallow drum, its wires under it, a stick | SNARE, SMACK, SPARK, TAUT |
     | rim | the snare with a stick lying across its rim (the light at the rim) | RIM, TOCK, EDGE |
     | clap | two hands, the right one coming in, rays over them | CLAP, HANDS |
@@ -3215,6 +3248,9 @@ panel.
     | cabasa | a cylinder of beads on a handle, turned as far as its level | CABASA |
     | guiro | a ridged gourd, the scraper along it as far as its level | GUIRO |
     | triangle | its three sides ringing white, a beater inside | TRIANG |
+    | ray (0.3.12) | an emitter and its grip, the beam it throws lit by the level | LASER, RISER (a size smaller) |
+    | horn (0.3.12) | a tube opening into a bell mouth, the mouth and the air before it lit | HORN, SIREN (a size smaller), ALARM (two) |
+    | blip (0.3.12) | a small game screen with its pad and buttons, three blocks climbing on it lit | ARCADE |
   - Contrast: an instrument's body is a rim that reads on the box (wood, or voice 4 for the electric) around a
     darker face that its strings, hands and fittings read on; fingerboards are black with edge lines. The mockups'
     one-ink bodies, shade fingerboards and shade hair would not pass 3:1 (`test_theme.c`). The kit's: a drum is a
@@ -3693,8 +3729,8 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 - One user bank for the KIT, saved whole into the kit store: 10 kits (360 B each); 3,612 B (the same bytes as 0.2.2's
   bank, which loads as it is). Browsing lists the factory kits, then the bank's filled slots. Banks are read
   in place from the flash; every value applied is clamped to its parameter's range.
-- Factory content (read only, const tables in `store/factory.c`): 8 kits (BOOM, DUSTY, CRISP, LATIN, CIRCUIT, FM BITS,
-  MODAL, MIXTAPE), each listed as the values that differ from the registered defaults. Generic names only.
+- Factory content (read only, const tables in `store/factory.c`): 9 kits (BOOM, DUSTY, CRISP, LATIN, CIRCUIT, FM BITS,
+  MODAL, MIXTAPE, SFX), each listed as the values that differ from the registered defaults. Generic names only.
 
 ### The gestures (docs § Controls)
 

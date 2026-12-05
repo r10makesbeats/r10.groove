@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The factory kits (read only, in the image): 8 kits for hip hop (the factory sounds, 8 per engine, were dropped on
+/* The factory kits (read only, in the image): 9 kits for hip hop (the factory sounds, 8 per engine, were dropped on
  * 2026-12-01 with the sound presets: a track starts from its engine's registered defaults). Each lists only what
  * differs from the registered defaults (engines/kit_tables.c), as raw values. Generic names only. */
 #include "preset.h"
@@ -132,5 +132,22 @@ const factory_kit_t FACTORY_KITS[KIT_FACTORY] = {
         {DRUM_SEEDS, {PN(20)}},
         {DRUM_ZAP, {D(0, 80), D(1, 25), D(5, 12), PN(-15), LV(80)}},
         {DRUM_BRONZE, {D(2, 70), D(6, 40), LV(75)}},
+    }},
+    /* FX (engines/kit_fx.c): LASER TUNE DECAY DIVE SPEED CURVE TONE FLUTTR TICK, SIREN TUNE DECAY RATE DEPTH SHAPE
+     * TONE DRIFT FADE, HORN TUNE DECAY SPREAD BRIGHT REED DROOP BLOOM VOICES, RISER TUNE DECAY RANGE RES TONE TREM
+     * TRATE SWELL, ARCADE TUNE DECAY PATTRN SPEED WIDTH STEP VIB BLIP, ALARM TUNE DECAY INTERV RATE TONE BUZZ DUTY
+     * CHIRP, IMPACT TUNE DECAY DROP COLOR NOISE SLAM RUMBLE SWELL (the long ones' DECAY: 0 1/16 .. 7 2 BAR) */
+    {"SFX", {      /* the seven sound effects at their defaults, under a kick, a snare, a hat and a clap */
+        {DRUM_KICK, {D(0, 40), D(1, 80), LV(112)}},
+        {DRUM_SNARE, {D(1, 56), D(7, 55)}},
+        {DRUM_CHAT, {D(1, 70), LV(85)}},
+        {DRUM_CLAP, {D(5, 45)}},
+        {DRUM_LASER, {LV(85)}},
+        {DRUM_SIREN, {LV(80)}},
+        {DRUM_HORN, {LV(85)}},
+        {DRUM_RISER, {LV(80)}},
+        {DRUM_ARCADE, {LV(80)}},
+        {DRUM_ALARM, {LV(70)}},
+        {DRUM_IMPACT, {LV(105)}},
     }},
 };

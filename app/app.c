@@ -17,6 +17,7 @@
 #include "core/core.h"
 #include "voice/chain.h"
 #include "engines/bass.h"
+#include "engines/kit.h"
 #include "engines/strings.h"
 #include "engines/brass.h"
 #include "engines/choir.h"
@@ -1133,7 +1134,11 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                     m->u.kit.tune = grv_q8(params_unit(d, val));
                     hz = d->fmt == PF_HZ ? (int32_t)params_phys(d, val) : 0;
                 } else if (grv_same(d->name, "DECAY")) {
-                    m->u.kit.dec = (uint16_t)fm_minf(params_phys(d, val), 60000.0f);
+                    /* (a length in beats, the FX family's long models: its time at the tempo, engines/kit.h) */
+                    m->u.kit.dec = (uint16_t)fm_minf(d->fmt == PF_ENUM
+                                                         ? (float)kit_len_steps(val, seq_bar(&core.seq)) * seq_spp(&core.seq)
+                                                               * (1000.0f / GROOVE_SR)
+                                                         : params_phys(d, val), 60000.0f);
                 } else if (grv_same(d->name, "PITCH") && d->fmt == PF_ST) {
                     m->u.kit.pst = (int8_t)val;
                 } else if (grv_same(d->name, "PTIME")) {

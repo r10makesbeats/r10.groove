@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KIT engine: 46 synthesized drum models (engine.h drum_model_t) in four families, behind the voice contract. A kit note's sound picks its model with KP_MODEL; the model's 8 parameters are ids 112..119 (PID_DRUM),
+/* The KIT engine: 53 synthesized drum models (engine.h drum_model_t) in five families, behind the voice contract. A kit note's sound picks its model with KP_MODEL; the model's 8 parameters are ids 112..119 (PID_DRUM),
  * one table per model (kit_tables.c); LEVEL and PAN are the kit sound's own (KP_LEVEL, KP_PAN, applied by the
  * core). Parameter 0 is always TUNE and 1 always DECAY.
  *
@@ -20,6 +20,8 @@
  * cymbal, ported from a GPL-3.0 drum firmware (NOTICE) and rewritten in float for this contract.
  * MODAL (40-45, kit_modal.c): decaying-mode drums (a two-mode kick, a tom with its shell, a snare with wires,
  * seeds ringing in a shell, a rim, a partial cymbal), re-implemented from the same MIT project's fit notes.
+ * FX (46-52, kit_fx.c, written new): sound effects (a laser, a siren, a horn, a riser, game blips, an alarm, an
+ * impact); the long ones' DECAY is a count of beats at the tempo (kit_len_steps).
  * Kit voices are one-shots: note_off does nothing. A voice never holds more than ENGINE_VOICE_BYTES (kit_voice.h). */
 #pragma once
 #include <stdint.h>
@@ -33,3 +35,7 @@ extern const param_def_t *const KIT_TABLES[DRUM_COUNT];   /* each model's KIT_PA
 void kit_register(void);              /* params_register(PG_DRUM, model, KIT_TABLES[model], 8) for every model */
 /* the hit-to-hit noise / VARY seed back to its start (engine_register_params does it): hits then repeat exactly */
 void kit_seed_reset(void);
+/* a model whose DECAY is a length in beats (FX's SIREN, HORN, RISER, ALARM), and such a DECAY's value in 16ths
+ * (1/16 .. 3/4, then 1 BAR and 2 BAR of bar 16ths: the playing pattern's, pattern_bar) */
+int kit_decay_beats(uint32_t model);
+uint32_t kit_len_steps(int32_t raw, uint32_t bar);

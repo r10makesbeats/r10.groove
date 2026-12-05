@@ -44,8 +44,9 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
   hat, low / mid / high tom, rim, cowbell, shaker). SEL shows them as a row of
   small pads laid out like the black keys (the selected one in green, each flashing white while it sounds), and
   under them the selected sound: its instrument (0.2.19: a kick, a snare and its stick, hands for a clap, hats
-  closed or open, a cymbal, toms, congas and bongos, a cowbell, claves, a shaker, a guiro, a triangle and more: 20
-  kinds for the 46 models), the part that is struck lighting with every hit, and the curves its knobs make (how
+  closed or open, a cymbal, toms, congas and bongos, a cowbell, claves, a shaker, a guiro, a triangle and more, and
+  for the FX family a ray, a horn and a game screen: 23 kinds for the 53 models), the part that is struck lighting
+  with every hit, and the curves its knobs make (how
   the level dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is
   right now.
 - **The KIT's four banks** (0.3.11; the name of the bank stands beside the dots): DRUM 1-4 and DRUM 5-8 (the
@@ -57,7 +58,7 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
 
 ![The KIT view](img/page-kit.png)
 
-- **Drum models:** SEL's KIT bank, K1 MODEL, picks a sound's model from a list grouped in four families. You choose
+- **Drum models:** SEL's KIT bank, K1 MODEL, picks a sound's model from a list grouped in five families. You choose
   by ear (0.3.11): turn K1 and the list opens; the drum under the cursor is the one that plays, on its key and in
   the pattern. Press SEL or a white key to keep it. Turn another knob, press another button or wait 8 s and the
   old drum is back with its 8 knobs exactly as they were. Any kit
@@ -70,6 +71,13 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
     CLICK the snap), SPARK snare, CHIP and GLASS hats, the SHEEN cymbal.
   - **MODAL:** struck physical drums: SKIN kick (TENS stretches it at the hit), SHELL tom, TAUT snare with its
     WIRES, SEEDS shaker, EDGE rim, the BRONZE cymbal (GRAB chokes it by hand).
+  - **FX** (0.3.12): sound effects as kit sounds, with steps, locks, LEVEL, PAN and sends like any drum: LASER (a
+    zap diving to TUNE), SIREN (a dub siren: RATE, DEPTH, SHAPE), HORN (an air horn chord: SPREAD, VOICES), RISER
+    (a build-up that arrives at TUNE at its end), ARCADE (game blips: PATTRN COIN, JUMP, POWER, FALL, RANDOM), ALARM
+    (two tones taking turns) and IMPACT (a deep hit with a long tail). A drum ignores its step's length, so the
+    long ones (SIREN, HORN, RISER, ALARM) set theirs with DECAY in beats: 1/16 to 2 BAR, at the tempo and the
+    pattern's time signature. Put a RISER's step its DECAY before a downbeat and its top lands on it. The factory
+    kit SFX holds all seven over a kick, a snare, a hat and a clap.
   Every family's closed hat chokes every open hat in the same kit (one hi-hat).
 
 - **The step grid:** a step with a trig is a blue bar, as tall as its velocity (a white cap split off its top: an
@@ -460,7 +468,7 @@ across projects.
   older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
 
 ![The project picker](img/overlay-picker.png)
-- **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (8 factory kits, then your own); each
+- **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (9 factory kits, then your own); each
   detent loads one. Your kit as it was when you started turning is kept as **EDITED**, the entry before the first
   kit (0.3.11): turn back to it and nothing is lost. (Back past EDITED: ENGINE..., see More engines.) Presets are kits only (0.2.3: the sound
   presets are gone): on any other track SEL + PRESETS is the engine picker and SEL + SAVE says NO PRESETS. A new

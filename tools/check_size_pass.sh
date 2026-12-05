@@ -14,7 +14,15 @@ REF=build/size_pass_check
 rm -rf "$REF"
 mkdir -p "$REF/off/o2"
 if ! SIZE_PASS=off ./build.sh "$@" > "$REF/off.log" 2>&1; then
-    tail -20 "$REF/off.log"; echo "check_size_pass: the build with the pass off failed"; exit 1
+    # 0.3.12: without the pass the image no longer fits the app slot. That build never ships: it is only the code
+    # this check compares with, and it is whole (linked, disassembled) before the slot is checked. So a build whose
+    # one failure is the slot's is taken; any other failure stops here as before
+    if [ "$(grep -c '^  FAIL' "$REF/off.log")" = 1 ] && grep -q '^  FAIL  image .* exceeds the app slot' "$REF/off.log" \
+            && [ -f app/build/sizes.json ]; then
+        echo "  (the build with the pass off is over the app slot: $(grep -o 'image [0-9]* B exceeds the app slot ([0-9]* B)' "$REF/off.log"); used as the reference only)"
+    else
+        tail -20 "$REF/off.log"; echo "check_size_pass: the build with the pass off failed"; exit 1
+    fi
 fi
 cp app/build/o2/*.o "$REF/off/o2/"
 cp app/build/unity.o app/build/ramtext.bin app/build/size_pass.json app/build/sizes.json app/build/*.elf \

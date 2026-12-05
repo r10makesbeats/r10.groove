@@ -810,3 +810,60 @@ expect pxreset 0
 wait 500
 expect px_all 0
 expect cv_cuts 0
+# the FX family's pictures (0.3.12): the ray's beam, the horn's mouth and the screen's blocks lit by the level, as
+# the tiles that changed and as a full redraw
+tap SEQ
+wait 100
+spin ALGO -12
+wait 40
+expect track 0
+tap SEL
+tapkey b0
+wait 2000
+spin SELECT -4
+spin SELECT 3
+spin K1 -60
+tap SEL
+wait 400
+spin K1 46
+tap SEL
+wait 1720
+expect base120 46
+tapkey b0
+wait 61
+shot kitray0.png
+redraw
+shot kitray0_full.png
+wait 139
+shot kitray1.png
+redraw
+shot kitray1_full.png
+wait 900
+spin K1 2
+tap SEL
+wait 1720
+expect base120 48
+tapkey b0
+wait 61
+shot kithorn0.png
+redraw
+shot kithorn0_full.png
+wait 139
+shot kithorn1.png
+redraw
+shot kithorn1_full.png
+wait 900
+spin K1 2
+tap SEL
+wait 1720
+expect base120 50
+tapkey b0
+wait 61
+shot kitblip0.png
+redraw
+shot kitblip0_full.png
+wait 139
+shot kitblip1.png
+redraw
+shot kitblip1_full.png
+expect cv_cuts 0

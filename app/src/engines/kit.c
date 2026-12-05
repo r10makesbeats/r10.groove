@@ -492,6 +492,10 @@ static void kit_on(void *vv, const engine_note_t *n)
     v->model = (uint8_t)m;
     v->rsh = (uint8_t)n->rsh;
     v->sr = n->sr;
+    if (m >= DRUM_FX0) {
+        kfx_on(v, n, (uint32_t)m, g, hv);
+        return;
+    }
     if (m >= DRUM_MODAL0) {
         kmd_on(v, n, (uint32_t)m, g, hv);
         return;
@@ -540,8 +544,10 @@ static int kit_render(void *vv, float *out, uint32_t n)
         return kan_run(v, out, n);
     if (v->model < DRUM_MODAL0)
         return kfm_run(v, out, n);
-    if (v->model < DRUM_COUNT)
+    if (v->model < DRUM_FX0)
         return kmd_run(v, out, n);
+    if (v->model < DRUM_COUNT)
+        return kfx_run(v, out, n);
     return 0;
 }
 

@@ -16,7 +16,7 @@
 
 #define PRESET_NAME 8u
 #define KIT_USER 10u                  /* user kits */
-#define KIT_FACTORY 8u               /* (4 CLASSIC, then one per newer family and a mixed one, 2026-11-29) */
+#define KIT_FACTORY 9u               /* (4 CLASSIC, then one per newer family and a mixed one, 2026-11-29; SFX, 0.3.12) */
 #define PBANK_MAGIC 0x4B4E4250u       /* "PBNK" */
 #define PBANK_VERSION 1u
 #define PBANK_BYTES 3612u             /* the bank's size since slice 6A (the same bytes as 0.2.2's: its kits still load) */

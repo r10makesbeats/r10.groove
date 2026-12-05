@@ -51,7 +51,7 @@ typedef enum {
     ENG_COUNT
 } engine_id_t;
 
-/* engine ids stay below 32: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS: 48), and the
+/* engine ids stay below 32: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS: 56), and the
  * core keeps a bit an engine in a word (the note-ons' cold / warm count). It was 16 while the preset store had a bank
  * for every id but MIDI's (until 2026-12-01: presets are kits only) */
 #define ENGINE_IDS 32u
@@ -63,9 +63,10 @@ typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
 #define ENGINE_SHORT {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG", "MAL", "ENS", "FLU", "CHO", \
                       "WAV", "TEX", "PNO"}
 
-/* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Four families (the MODEL picklist's
+/* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Five families (the MODEL picklist's
  * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM
- * DRUM (34-39, engines/kit_fm.c) and MODAL (40-45, physical modal drums, engines/kit_modal.c) */
+ * DRUM (34-39, engines/kit_fm.c), MODAL (40-45, physical modal drums, engines/kit_modal.c) and FX (46-52, sound
+ * effects, engines/kit_fx.c: 0.3.12) */
 typedef enum {
     DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_SHAKER, DRUM_LTOM, DRUM_MTOM, DRUM_HTOM, DRUM_CONGA,
     DRUM_BONGO, DRUM_COWBELL, DRUM_CLAVE, DRUM_RIM, DRUM_TAMB, DRUM_TIMBALE, DRUM_GUIRO, DRUM_CABASA, DRUM_TRIANGLE,
@@ -77,18 +78,21 @@ typedef enum {
     DRUM_ZAP, DRUM_BEND, DRUM_SPARK, DRUM_CHIP, DRUM_GLASS, DRUM_SHEEN,
     /* MODAL */
     DRUM_SKIN, DRUM_SHELL, DRUM_TAUT, DRUM_SEEDS, DRUM_EDGE, DRUM_BRONZE,
+    /* FX (0.3.12) */
+    DRUM_LASER, DRUM_SIREN, DRUM_HORN, DRUM_RISER, DRUM_ARCADE, DRUM_ALARM, DRUM_IMPACT,
     DRUM_COUNT
 } drum_model_t;
 #define DRUM_CLASSIC_N DRUM_THUMP     /* the first family's models: 0 .. DRUM_CLASSIC_N - 1 */
 #define DRUM_ANALOG0 DRUM_THUMP
 #define DRUM_FM0 DRUM_ZAP
 #define DRUM_MODAL0 DRUM_SKIN
-enum { DRUM_GRP_CLASSIC, DRUM_GRP_ANALOG, DRUM_GRP_FM, DRUM_GRP_MODAL, DRUM_GROUPS };
+#define DRUM_FX0 DRUM_LASER
+enum { DRUM_GRP_CLASSIC, DRUM_GRP_ANALOG, DRUM_GRP_FM, DRUM_GRP_MODAL, DRUM_GRP_FX, DRUM_GROUPS };
 extern const char *const DRUM_GROUP_NAMES[DRUM_GROUPS];   /* the picklist's headings */
 static inline uint32_t drum_group(uint32_t m)
 {
     return m < DRUM_ANALOG0 ? DRUM_GRP_CLASSIC : m < DRUM_FM0 ? DRUM_GRP_ANALOG : m < DRUM_MODAL0 ? DRUM_GRP_FM
-                                                                                                  : DRUM_GRP_MODAL;
+                                                                              : m < DRUM_FX0 ? DRUM_GRP_MODAL : DRUM_GRP_FX;
 }
 extern const char *const DRUM_NAMES[DRUM_COUNT];   /* short names (6 characters) for the screen */
 extern const uint8_t DRUM_GM_NOTE[DRUM_COUNT];     /* the General MIDI percussion note a MIDI kit sends */
@@ -138,6 +142,14 @@ typedef struct {
  * glide (a new increment or rotation for the next call: phase continuous, stepped once a tick at most, as a glide
  * steps; a delay-line engine's period eases there). A kit voice takes it at its hit, on each model's TUNE
  * (kit_tune: Hz scaled, semitones added). 0: the engine as it always was. */
+
+/* What a note-on may ask besides parameters (0.3.12), through the note's get / getf with an id past the registry's
+ * 128: the tempo and the bar, for a sound whose length is in beats (the KIT's FX family: kit_fx.c). The pool answers
+ * (voice/pool.c ctx_getf) with seq_spp (frames a 16th at the full rate: the project's tempo while stopped, the clock's
+ * on EXT) and seq_bar (the playing pattern's bar in 16ths); a caller that knows neither answers 0 or anything out of
+ * range, and the engine takes 120 BPM in 4/4. Read at the note-on only: the render's timing is untouched */
+#define ENGINE_Q_STEP 128u
+#define ENGINE_Q_BAR 129u
 
 /* the note's track + 1 (0.2.15; 0: none said, a test's bare note): what an engine needs to tell one track's chord
  * from another's (STRINGS' STRUM) */

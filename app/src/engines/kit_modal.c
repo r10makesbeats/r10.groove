@@ -14,7 +14,7 @@
 
 #define S_ KIT_SILENT
 
-const param_def_t KMD_TABLES[DRUM_COUNT - DRUM_MODAL0][KIT_PARAMS] = {
+const param_def_t KMD_TABLES[DRUM_FX0 - DRUM_MODAL0][KIT_PARAMS] = {
     /* SKIN: a kick of two head modes (f, 1.595 f): TUNE, DECAY, TENS stretches both at the strike (up to 2.7 x), TTIME
      * their relaxing, HAMMER lowers the strike's burst, STRIKE its level, MODE2 the upper mode, DAMP how much sooner
      * it dies */

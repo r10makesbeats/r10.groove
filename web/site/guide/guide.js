@@ -301,7 +301,7 @@ const LAYERS = [
          KNOB1: ["PLACE", "When naming a kit: which letter to change."], KNOB2: ["LETTER", "When naming a kit: the letter (A-Z, 0-9, - or a space)."],
          KNOB3: ["SLOT", "When naming a kit: the user slot, 01 to 10. Tap SAVE to store it."] },
     w: nums(16, i => i < 12 ? ["TRACK " + (i + 1), i === 0 ? "With SEL held, white keys 1-12 pick tracks 1-12 and open the track's sound; the screen says TRACK 6, STRINGS. No step is set and no note plays. While the engine list is open, any white key confirms it instead." : ""] : null),
-    notes: ["Turning another knob, pressing another button or waiting 8 s cancels the engine list. Nothing changes.", "The 8 factory kits come first, then your own.",
+    notes: ["Turning another knob, pressing another button or waiting 8 s cancels the engine list. Nothing changes.", "The 9 factory kits come first, then your own.",
             "EDITED keeps your kit safe while you browse: turn back to it and the kit is as you left it. It is there for that browse only."] },
   { id: "fx", grp: "HOLD", tab: "Hold FX: page 1", how: "Hold FX, then hold white keys (hold FX over 2 s to latch)", hold: ["FX"], shot: "fw/punch_latched",
     intro: "Punch-ins are effects that play only while you hold their key. Holding FX turns the white keys into 16 of them. Hold FX for over 2 s and the layer stays open after you let go.",
@@ -443,7 +443,7 @@ const ENGINES = [
     banks: [[["TUNE", "the drum's pitch"], ["DECAY", "how long it rings"], ["PITCH", "sweep depth"], ["PTIME", "sweep time"]],
             [["CLICK", "beater click"], ["TONE", "click brightness"], ["PUNCH", "full-level hold"], ["KNOCK", "mid knock"]],
             [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]],
-            [["MODEL", "46 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
+            [["MODEL", "53 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
     bn: ["DRUM 1-4", "DRUM 5-8", "MIX", "KIT"],
     tips: ["The first two banks hold the eight knobs of the selected sound's model; KICK's are shown here. Every model starts with TUNE and DECAY.",
            "Press SEL again to jump from the DRUM banks to MIX, then to KIT. The bank's name stands beside the dots.",
@@ -568,11 +568,11 @@ const EGROUPS = ["DRUMS", "BASS", "KEYS", "SYNTH", "ORCH", "OTHER"];
 const DEFAULT_TRACKS = ["KIT", "BASS", "KEYS", "VA", "FM2", "STRINGS", "BRASS", "MIDI", "ORGAN", "MALLETS", "TEXTURE", "MIDI"];
 
 /* ------------------------------------------------------------------ DRUM KIT, by component
- * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 46 drum models in
+ * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 53 drum models in
  * the MODEL picker's order (by family), each on its own: name, family, a picture (its kind's capture, or its family's),
  * what it is, and its eight knobs [name as on the screen, what it does on this model, range as the screen shows it
  * (plain-number knobs with their real range after)]: generated from the parameter tables (engines/kit_tables.c,
- * kit_analog.c, kit_fm.c, kit_modal.c, through params_format) and their comments.
+ * kit_analog.c, kit_fm.c, kit_modal.c, kit_fx.c, through params_format) and their comments.
  * FKITS: the factory kits (store/factory.c), in the order PRESETS browses them. */
 const KIT_KEYS = ["KICK", "SNARE", "CLAP", "C HAT", "O HAT", "LO TOM", "MD TOM", "HI TOM", "RIM", "COWBEL", "SHAKER"];
 const DMODELS = [
@@ -1082,8 +1082,85 @@ const DMODELS = [
       ["NOISE", "A layer of noise under the tones.", "0-100 %"],
       ["GRAB", "A hand grabbing the cymbal 40 to 300 ms after the hit: cuts it short. 0: it rings out.", "0-100 %"],
       ["STRIKE", "The stick's attack.", "0-100 %"]] },
+  { n: "LASER", fam: "FX", pic: ["fw/pic_kit_ray", "The KIT page with a LASER selected: its emitter, the beam lit by the hit, and its curves"],
+    what: "A laser zap: a tone that dives to TUNE, from a short pew to a long sweep.",
+    knobs: [
+      ["TUNE", "The pitch the dive ends on.", "60 Hz to 2.4 kHz"],
+      ["DECAY", "How long the zap lasts.", "30 ms to 3 s"],
+      ["DIVE", "How far above TUNE the zap starts. Under 0 it starts below and rises.", "-24 to +72 semitones"],
+      ["SPEED", "How soon the dive is over: low takes the whole zap, high is done at once.", "0-100 %"],
+      ["CURVE", "The dive's shape: 50 % is a straight fall, lower holds then plunges, higher falls fast first.", "0-100 %"],
+      ["TONE", "From a pure sine to a brighter pulse.", "0-100 %"],
+      ["FLUTTR", "A fast wobble of the pitch: deeper and faster as it goes up.", "0-100 %"],
+      ["TICK", "A tick of noise at the start.", "0-100 %"]] },
+  { n: "SIREN", fam: "FX", pic: ["fw/pic_kit_horn", "The FX family's horn picture, here with a HORN selected: SIREN shows the same horn, a size smaller"],
+    what: "A dub siren: a tone swept up and down by its own slow wave, for as many beats as DECAY says.",
+    knobs: [
+      ["TUNE", "The pitch the sweep moves around.", "100 Hz to 2 kHz"],
+      ["DECAY", "How long the siren sounds, in beats at the tempo. A step holds no length: this knob is the length.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
+      ["RATE", "How fast the sweep repeats.", "0.2 Hz to 40 Hz"],
+      ["DEPTH", "How far the sweep moves the pitch. 0 is a steady tone.", "0 to +36 semitones"],
+      ["SHAPE", "The sweep's shape: RISE climbs and jumps back, FALL drops, TRI goes up and down, 2TONE switches between two notes.", "RISE, FALL, TRI, 2TONE"],
+      ["TONE", "From a soft sine to a bright square.", "0-100 %"],
+      ["DRIFT", "Moves the whole siren up or down over its length.", "-24 to +24 semitones"],
+      ["FADE", "How much the level falls by the end. 0 holds it full, 100 fades to silence.", "0-100 %"]] },
+  { n: "HORN", fam: "FX", pic: ["fw/pic_kit_horn", "The KIT page with a HORN selected: its tube and bell mouth, the mouth lit by the hit, and its curves"],
+    what: "An air horn stab: up to three reed voices in a chord, for as many beats as DECAY says.",
+    knobs: [
+      ["TUNE", "The pitch of the horn's main voice.", "80 Hz to 800 Hz"],
+      ["DECAY", "How long the horn sounds, in beats at the tempo.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
+      ["SPREAD", "How far apart the voices are: 0 is one thick note, higher opens a chord (up to a fifth above and a fourth below).", "0-100 %"],
+      ["BRIGHT", "The horn's brightness.", "0-100 %"],
+      ["REED", "From a smooth buzz to a thin, nasal honk.", "0-100 %"],
+      ["DROOP", "The pitch sags over the second half and the horn lets go slower, as the air runs out.", "0-100 %"],
+      ["BLOOM", "A slower start: the horn swells in from just under its pitch.", "0-100 %"],
+      ["VOICES", "How many voices play.", "1 to 3"]] },
+  { n: "RISER", fam: "FX", pic: ["fw/pic_kit_ray", "The FX family's ray picture, here with a LASER selected: RISER shows the same emitter, a size smaller"],
+    what: "A build-up: noise and a tone sweep up to TUNE and arrive exactly at the end of DECAY's beats.",
+    knobs: [
+      ["TUNE", "The pitch the sweep arrives at.", "300 Hz to 8 kHz"],
+      ["DECAY", "How long the rise takes, in beats at the tempo. Put its step that long before a downbeat and the top lands on it.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
+      ["RANGE", "How far below TUNE the sweep starts. Under 0 it starts above and falls.", "-48 to +48 semitones"],
+      ["RES", "How narrow and whistling the band of noise is.", "0-100 %"],
+      ["TONE", "The balance: 0 is all noise, 100 all tone.", "0-100 %"],
+      ["TREM", "A stutter in the level that gets faster toward the end.", "0-100 %"],
+      ["TRATE", "The stutter's speed at the end. It starts at an eighth of this.", "1 Hz to 48 Hz"],
+      ["SWELL", "How much the level grows to the end. 0 is the same level all along.", "0-100 %"]] },
+  { n: "ARCADE", fam: "FX", pic: ["fw/pic_kit_blip", "The KIT page with an ARCADE selected: a game screen, its blocks lit by the hit, and its curves"],
+    what: "Game blips: a short run of square-wave notes, from a coin to a power-up.",
+    knobs: [
+      ["TUNE", "The pitch of the first note.", "100 Hz to 2 kHz"],
+      ["DECAY", "How long the run lasts.", "40 ms to 3 s"],
+      ["PATTRN", "The run: COIN plays two notes, JUMP slides up, POWER climbs in arpeggios, FALL steps down, RANDOM picks notes by chance.", "COIN, JUMP, POWER, FALL, RANDOM"],
+      ["SPEED", "How many notes a second.", "2 Hz to 60 Hz"],
+      ["WIDTH", "The square wave's width: 0 is hollow, higher is thinner and buzzier.", "0-100 %"],
+      ["STEP", "How far apart the notes are.", "+1 to +12 semitones"],
+      ["VIB", "A vibrato: deeper and faster as it goes up.", "0-100 %"],
+      ["BLIP", "Makes each note die away inside its own slot: short blips.", "0-100 %"]] },
+  { n: "ALARM", fam: "FX", pic: ["fw/pic_kit_horn", "The FX family's horn picture, here with a HORN selected: ALARM shows the same horn, two sizes smaller"],
+    what: "An alarm or a ring: two tones taking turns, for as many beats as DECAY says.",
+    knobs: [
+      ["TUNE", "The pitch of the first tone.", "200 Hz to 3 kHz"],
+      ["DECAY", "How long the alarm sounds, in beats at the tempo.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
+      ["INTERV", "How far the second tone is from the first. 0 repeats one tone.", "-12 to +12 semitones"],
+      ["RATE", "How many turns a second.", "1 Hz to 40 Hz"],
+      ["TONE", "From a soft sine to a bright square.", "0-100 %"],
+      ["BUZZ", "Mixes in a rough, metallic buzz.", "0-100 %"],
+      ["DUTY", "How much of each turn sounds. 100 is no gap, lower leaves short beeps.", "0-100 %"],
+      ["CHIRP", "Slides each turn up or down.", "-12 to +12 semitones"]] },
+  { n: "IMPACT", fam: "FX", pic: ["fw/pic_kit_kick", "The KIT page with a kick selected: IMPACT shows the same big drum"],
+    what: "A cinematic hit: a deep thud under a burst of noise with a long tail.",
+    knobs: [
+      ["TUNE", "The pitch of the thud.", "22 Hz to 220 Hz"],
+      ["DECAY", "How long the tail rings.", "200 ms to 6 s"],
+      ["DROP", "How far above TUNE the thud starts; it falls to TUNE, and the noise darkens with it.", "0 to +60 semitones"],
+      ["COLOR", "The noise's brightness.", "150 Hz to 12 kHz"],
+      ["NOISE", "The balance between the thud and the noise.", "0-100 %"],
+      ["SLAM", "A bright crack at the hit.", "0-100 %"],
+      ["RUMBLE", "The tail gets darker and shakes as it dies.", "0-100 %"],
+      ["SWELL", "Noise rises before the hit, which then comes up to 0.6 s after its step. 0: the hit is on its step.", "0-100 %"]] },
 ];
-const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL"];
+const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX"];
 
 const FKITS = [["BOOM", "A long, deep kick with a slow sweep, a fat snare and a wide clap."],
   ["DUSTY", "Dark and short: a knocking kick, a muffled snare, a snap and soft hats."],
@@ -1092,7 +1169,8 @@ const FKITS = [["BOOM", "A long, deep kick with a slow sweep, a fat snare and a 
   ["CIRCUIT", "ANALOG models: a long thumping kick with a little clip, a ringing snare, toms and a boom under it."],
   ["FM BITS", "FM DRUM models: a zapping kick, a bright snare, glassy hats, toms and a ringing cymbal."],
   ["MODAL", "MODAL models: a two-tone kick, a wired snare, shell toms, a rim, seeds and a bronze cymbal."],
-  ["MIXTAPE", "The families mixed: an ANALOG kick and open hat, a MODAL snare and an FM DRUM closed hat, which choke each other as one hi-hat."]];
+  ["MIXTAPE", "The families mixed: an ANALOG kick and open hat, a MODAL snare and an FM DRUM closed hat, which choke each other as one hi-hat."],
+  ["SFX", "The seven FX models (a laser, a siren, a horn, a riser, game blips, an alarm and an impact) over a kick, a snare, a hat and a clap."]];
 const KITS = FKITS.map(([n]) => n);
 
 /* ------------------------------------------------------------------ FX (app/src/fx) */
@@ -1599,7 +1677,7 @@ export function mountGuide(el, { section } = {}) {
     <section class="g-sec" data-sec="kit" id="${sid("kit")}" aria-labelledby="${sid("h-kit")}">
       ${item("kit", "layout", `<div class="plate g-stack">
         <h2 id="${sid("h-kit")}">Drum kit</h2>
-        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 46 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
+        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 53 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
         ${go([["All engines", "engines"], ["The KIT engine", "engines/kit"]])}
         <div class="g-anat">
           ${img("fw/kit", "The KIT page: the 11 sounds as pads, the kick selected, its drum and its curves")}
@@ -1608,21 +1686,22 @@ export function mountGuide(el, { section } = {}) {
             <div class="g-tablebox"><table class="g-ktab"><thead><tr><th>Key</th><th>Sound</th></tr></thead><tbody>${KIT_KEYS.map((k, i) => `<tr><td>Black ${i + 1}</td><td>${esc(k)}</td></tr>`).join("")}</tbody></table></div>
           </div>
         </div>
-        <div class="g-bks">${bank("DRUM", [["8 KNOBS", "the model's own, on two banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "46 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
+        <div class="g-bks">${bank("DRUM", [["8 KNOBS", "the model's own, on two banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "53 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
         ${notes(["The SEL page of a KIT has four banks in three sections: DRUM 1-4 and DRUM 5-8, MIX, and KIT. The bank's name stands beside the dots. Turn [SELECT] to walk them, or press [SEL] again to jump to the next section.",
           "To change the selected sound's model, open the KIT bank and turn [KNOB1] (MODEL): a list grouped by family opens. You choose by ear: the drum under the cursor is the one that plays, on its key and in the pattern. Press [SEL] or a white key to keep it. Turn another knob, press another button or wait 8 s, and the old drum is back with its eight knobs exactly as they were.",
-          "The models come in four families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation) and MODAL (physical drums, modelled as ringing tones).",
+          "The models come in five families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation), MODAL (physical drums, modelled as ringing tones) and FX (sound effects).",
+          "A drum plays out its own length: a step's length changes nothing. So the long FX models (SIREN, HORN, RISER, ALARM) set their length with DECAY, in beats: 1/16 to 2 BAR at the project's tempo and the pattern's time signature.",
           "SIZE 22 doubles the kit: sounds 12-22 sit on the same black keys as a second section, and start as the same eleven. In play mode OCT- and OCT+ switch sections; in step entry press OCT- and OCT+ together. A 22-sound kit takes both kit slots, so the project can have no other KIT track.",
           "To mute single drums, hold HOME and press OCT+: the black keys mute the kit's sounds and white keys 1-11 solo them."])}
       </div>`)}
       ${item("kit", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
         <p>A kit is the whole set of a KIT track's sounds: each sound's model and its knobs, level, pan and sends. Kits are the only presets on r10.groove: every other sound lives in its project. Loading a kit changes the sounds, never the steps.</p>
-        ${notes(["Browse: on a KIT track, hold [SEL] and turn [PRESETS]. Each click loads the next kit at once: the 8 factory kits, then your own.",
+        ${notes(["Browse: on a KIT track, hold [SEL] and turn [PRESETS]. Each click loads the next kit at once: the 9 factory kits, then your own.",
           "EDITED: your kit as it was when you started turning is kept as the entry before the first kit, unless it is a kit exactly as loaded. Turn back to it and the screen says KIT EDITED: nothing is lost by browsing. Before EDITED is ENGINE..., the engine list.",
           "Save your own: on a KIT track, hold [SEL] and press [SAVE]. Name it (8 characters): [KNOB1] picks the letter's place, [KNOB2] the letter (A-Z, 0-9, - or a space), [KNOB3] or [PRESETS] the slot, 01 to 10. Press [SAVE] to store it; HOME or a page button cancels.",
           "On any other track, SEL + SAVE says NO PRESETS, KITS ONLY."])}
-        <span class="lab">The 8 factory kits</span>
+        <span class="lab">The 9 factory kits</span>
         <div class="g-tablebox"><table class="g-ktab"><tbody>${FKITS.map(([n, w]) => `<tr><td class="g-c">${esc(n)}</td><td>${esc(w)}</td></tr>`).join("")}</tbody></table></div>
       </div>`)}
       ${DFAMS.map(f => `<h3 class="g-grp">${esc(f)}</h3>${DMODELS.filter(m => m.fam === f).map(m => item("kit", slug(m.n), `<article class="plate g-drum">
@@ -1701,7 +1780,7 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
-        <p>Kits are the only presets: 8 factory kits and 10 slots for your own. Every other sound is saved in its project. Browsing, saving and the factory kits are in the Drum kit section.</p>
+        <p>Kits are the only presets: 9 factory kits and 10 slots for your own. Every other sound is saved in its project. Browsing, saving and the factory kits are in the Drum kit section.</p>
         ${go([["Kits", "kit/kits"], ["Drum kit", "kit"]])}
       </div>`)}
       ${item("projects", "own", `<div class="plate g-stack">

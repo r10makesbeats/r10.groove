@@ -1157,3 +1157,54 @@ tap PLAY
 tap ENV
 expect mode 0
 expect cv_cuts 0
+# the FX family's pictures (0.3.12, the three new kinds): track 1's first sound as a LASER (a ray: the emitter, its
+# beam lit by the level), a HORN (a tube into a bell mouth, the mouth and the air before it lit) and an ARCADE (a
+# game screen, three blocks climbing on it lit), each 40 ms into its hit
+spin ALGO -12
+wait 40
+expect track 0
+tap SEL
+tapkey b0
+wait 2000
+spin SELECT -4
+spin SELECT 3
+spin K1 -60
+tap SEL
+wait 400
+expect base120 0
+spin K1 46
+tap SEL
+wait 1720
+expect pick 0
+expect base120 46
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_ray.png
+key b0 up
+wait 900
+spin K1 2
+tap SEL
+wait 1720
+expect pick 0
+expect base120 48
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_horn.png
+key b0 up
+wait 900
+spin K1 2
+tap SEL
+wait 1720
+expect pick 0
+expect base120 50
+key b0 down
+wait 40
+expect picn 1
+shot pic_kit_blip.png
+key b0 up
+wait 900
+tap SEQ
+wait 100
+expect cv_cuts 0

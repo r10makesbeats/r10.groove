@@ -190,6 +190,8 @@ float vpool_value(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t pid) { r
 static float ctx_getf(const void *ctx, uint32_t pid)
 {
     const vc_ctx_t *x = (const vc_ctx_t *)ctx;
+    if (pid >= PID_COUNT)             /* (not a parameter: the tempo and the bar, engine.h ENGINE_Q_*) */
+        return pid == ENGINE_Q_STEP ? seq_spp(x->p->seq) : pid == ENGINE_Q_BAR ? (float)seq_bar(x->p->seq) : 0.0f;
     return value_of(x->p, x->track, x->lane, pid);
 }
 

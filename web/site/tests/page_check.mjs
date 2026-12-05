@@ -152,9 +152,9 @@ try {
   await p.shot("desk-guide-controls", false);
   await p.ev("location.hash = 'guide/engines/piano'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=engines][data-item=piano]').getBoundingClientRect().top) < 120"), "deep link #guide/engines/piano");
-  // the Drum kit section: the kit, the kits, then one block a kind of drum holding all 46 models
-  check(await p.ev("(l => l.length === 46 && l.every((e) => e.querySelectorAll('.g-dk tbody tr').length > 0 && [...e.querySelectorAll('.g-dk tbody tr')].every((r) => r.cells[0].textContent.trim() && r.cells[1].textContent.trim())))([...document.querySelectorAll('#view .g-item[data-sec=kit] .g-drum')])"), "Drum kit: 46 model entries, each with its knob list");
-  check(await p.ev("document.querySelectorAll('#view .g-toc .g-ts[data-sec=kit]').length === 48 && document.querySelectorAll('#view .g-toc .g-tsh').length === 4"), "TOC: the kit, kits, 4 family headers and 46 models");
+  // the Drum kit section: the kit, the kits, then one block a kind of drum holding all 53 models
+  check(await p.ev("(l => l.length === 53 && l.every((e) => e.querySelectorAll('.g-dk tbody tr').length > 0 && [...e.querySelectorAll('.g-dk tbody tr')].every((r) => r.cells[0].textContent.trim() && r.cells[1].textContent.trim())))([...document.querySelectorAll('#view .g-item[data-sec=kit] .g-drum')])"), "Drum kit: 53 model entries, each with its knob list");
+  check(await p.ev("document.querySelectorAll('#view .g-toc .g-ts[data-sec=kit]').length === 55 && document.querySelectorAll('#view .g-toc .g-tsh').length === 5"), "TOC: the kit, kits, 5 family headers and 53 models");
   await p.ev("location.hash = 'guide/kit/thump'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=kit][data-item=thump]').getBoundingClientRect().top) < 120"), "deep link #guide/kit/thump");
   check(await p.ev("document.querySelector('#view .g-toc .g-ts[data-sec=kit][data-item=thump]').classList.contains('g-now')"), "TOC: THUMP highlighted");

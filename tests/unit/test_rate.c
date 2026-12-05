@@ -268,6 +268,7 @@ static void test_tune(void)
             {DRUM_THUD, {{2, 0}, {4, 0}, {5, 0}}, "ANALOG THUD"},     /* RAMP, DAMP, CLICK */
             {DRUM_BEND, {{2, 0}, {4, 0}, {6, 0}}, "FM DRUM BEND"},    /* PITCH, FM, CLICK */
             {DRUM_SKIN, {{2, 0}, {5, 0}, {6, 0}}, "MODAL SKIN"},      /* TENS, STRIKE, MODE2 */
+            {DRUM_LASER, {{2, 0}, {5, 0}, {7, 0}}, "FX LASER"},       /* DIVE, TONE (a sine), TICK */
         };
         uint32_t k, j;
         for (k = 0; k < sizeof K / sizeof K[0]; k++) {
