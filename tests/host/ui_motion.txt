@@ -408,8 +408,8 @@ expect wipe 0
 redraw
 shot wipe0_full.png
 release GLO
-# (GLO's ENGINE bank: eight of the tracks as strips, their meters)
-spin SELECT 2
+# (GLO's ENGINE bank: eight of the tracks as strips)
+spin SELECT 1
 wait 211
 shot glo0.png
 redraw
@@ -565,7 +565,7 @@ wait 1800
 # then let go
 tap GLO
 spin SELECT -20
-spin SELECT 2
+spin SELECT 1
 spin K1 -1
 tap GLO
 wait 1620
@@ -720,7 +720,7 @@ wait 40
 expect track 5
 tap GLO
 spin SELECT -20
-spin SELECT 2
+spin SELECT 1
 spin K1 -7
 tap GLO
 wait 1620

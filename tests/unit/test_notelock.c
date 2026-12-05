@@ -129,10 +129,10 @@ static void knob(void)
     nav_init(&N, &F_core);
     N.page = PAGE_SOUND;
     N.bank[PAGE_SOUND] = NAV_SND_TUNE;
-    N.track = 0;                      /* a KIT: K3 is "--" */
+    N.track = 0;                      /* a KIT: K3 is a blank place */
     CHECK(nav_slot(&N, 2).kind == NV_NONE);
     nav_cells(&N, cells);
-    CHECK(!strcmp(cells[2].value, "--"));
+    CHECK(!cells[2].value[0] && !cells[2].used);
     N.track = 2;                      /* KEYS: K3 NOTE, no step held: the track's note (a new tap's) */
     CHECK(nav_slot(&N, 2).kind == NV_PARAM && nav_slot(&N, 2).id == PID_NOTE && nav_slot(&N, 3).kind == NV_NONE);
     nav_turn(&N, EN_K3, 2);

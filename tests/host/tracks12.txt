@@ -65,7 +65,6 @@ spin ALGO -9
 wait 30
 expect track 0
 tap SEL
-tap SEL
 wait 30
 spin K4 1
 wait 50
@@ -82,7 +81,6 @@ expect sound 19
 tapkey w2
 wait 30
 expect trig3 1
-tap SEL
 tap SEL
 tap SEL
 wait 30

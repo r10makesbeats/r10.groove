@@ -1,4 +1,4 @@
-# CLK OFS (0.2.14; GLO's MIDI bank, K4, beside CLOCK and CLK OUT): the device's setting, in ms, 0 by default, -50 ..
+# CLK OFS (0.2.14; GLO's MIDI bank, K3, beside CLOCK and CLK OUT): the device's setting, in ms, 0 by default, -50 ..
 # +50; saved in the settings once stopped (not the project: SAVE stays dark), kept across a reboot; a turn while
 # playing takes effect at once and is saved at the stop. And MIDI out's hold: with render-ahead (app/fm1.toml) MIDI
 # waits the block the sound got later (256 frames), and nothing is left waiting after a stop
@@ -8,10 +8,10 @@ expect midi_held 0
 expect clkofs 0
 expect clkofs_saved 0
 tap GLO
-spin SELECT 4
+spin SELECT 7
 wait 100
 shot midi_bank.png
-spin K4 12
+spin K3 12
 wait 300
 expect clkofs 12
 expect clkofs_saved 12
@@ -23,25 +23,25 @@ expect clkofs 12
 expect clkofs_saved 12
 # its ends
 tap GLO
-spin SELECT 4
-spin K4 60
+spin SELECT 7
+spin K3 60
 wait 300
 expect clkofs 50
-spin K4 -120
+spin K3 -120
 wait 300
 expect clkofs -50
 expect clkofs_saved -50
-# clock out on (K3), playing: the clock goes out through the hold; a turn while playing is the render's at once and
+# clock out on (K2), playing: the clock goes out through the hold; a turn while playing is the render's at once and
 # the settings' at the stop; after the stop nothing waits
-spin K3 1
-spin K4 45
+spin K2 1
+spin K3 45
 wait 300
 expect clkofs -5
 tap PLAY
 wait 1000
 expect playing 1
 expect clocks_out >30
-spin K4 8
+spin K3 8
 wait 100
 expect clkofs 3
 expect clkofs_saved -5
@@ -51,7 +51,7 @@ expect playing 0
 expect clkofs_saved 3
 expect midi_held 0
 expect dirty 1
-# BEND RNG moved to the CLICK bank's K3 for it
-spin SELECT 3
+# BEND RNG is on the ENGINE bank (K4), beside the track's OUT and CHAN (0.3.11)
+spin SELECT -6
 wait 100
-shot click_bank.png
+shot engine_bank.png

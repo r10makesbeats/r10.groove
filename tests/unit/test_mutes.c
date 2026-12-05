@@ -283,23 +283,35 @@ static void key_vel(void)
     CHECK(N.key_vel[W[3]] == 77u);    /* FIXED: LEVEL, live play and record alike */
     nav_key(&N, W[3], 0, 0, ms += 50);
     N.page = PAGE_GLO;
-    N.bank[PAGE_GLO] = NAV_GLO_PERF;  /* (0.3.9: KEY VEL, LEVEL, KEYS on K1-K3; MUTE AT moved to the MUTE bank) */
+    N.bank[PAGE_GLO] = NAV_GLO_PERF;  /* (0.3.11: MUTE AT, MUTES, KEY VEL, KEYS: no free knob. KEY VEL is one knob
+                                       * over the two stored fields: PLAYED, then every key at 1 .. 127) */
     {
         nav_cell_t c[4];
         nav_cells(&N, c);
-        CHECK(c[0].value[0] == 'F' && c[1].value[0] == '7' && c[1].unit > 150 && c[2].value[0] == 'P');
-        CHECK(nav_slot(&N, 3).kind == NV_NONE);
-        nav_turn(&N, EN_K2, 60);
-        nav_turn(&N, EN_K4, 3);       /* (free: nothing) */
-        CHECK(F_prj.perf.mute_tm == MT_NOW && F_prj.perf.key_lvl == 127u);
-        nav_turn(&N, EN_K1, -1);
-        nav_turn(&N, EN_K3, 1);
+        CHECK(!strcmp(c[2].label, "KEY VEL") && !strcmp(c[2].value, "77") && c[2].unit > 150 && c[3].value[0] == 'P');
+        CHECK(nav_slot(&N, 2).id == GV_KEYVEL && nav_slot(&N, 3).id == GV_KEYS);
+        nav_turn(&N, EN_K3, 60);
+        CHECK(F_prj.perf.mute_tm == MT_NOW && F_prj.perf.key_lvl == 127u && F_prj.perf.key_vel == KV_FIXED);
+        nav_turn(&N, EN_K3, -126);
+        CHECK(F_prj.perf.key_lvl == 1u && F_prj.perf.key_vel == KV_FIXED);
+        nav_turn(&N, EN_K3, -1);      /* under 1: PLAYED (the keys' own touch), and it stays there */
+        nav_cells(&N, c);
+        CHECK(F_prj.perf.key_vel == KV_ON && !strcmp(c[2].value, "PLAYED") && c[2].unit < 0);
+        nav_turn(&N, EN_K3, -9);
+        CHECK(F_prj.perf.key_vel == KV_ON);
+        nav_key(&N, W[3], 1, 40, ms += 50);
+        CHECK(N.key_vel[W[3]] == 40u);
+        nav_key(&N, W[3], 0, 0, ms += 50);
+        nav_turn(&N, EN_K3, 100);     /* PLAYED is 0 on the knob: 100 clicks on, every key at 100 */
+        nav_key(&N, W[3], 1, 40, ms += 50);
+        CHECK(F_prj.perf.key_vel == KV_FIXED && F_prj.perf.key_lvl == 100u && N.key_vel[W[3]] == 100u);
+        nav_key(&N, W[3], 0, 0, ms += 50);
+        nav_turn(&N, EN_K3, -100);
+        nav_turn(&N, EN_K4, 1);
         CHECK(F_prj.perf.key_vel == KV_ON && F_prj.perf.keys == KK_SCALE);
         F_prj.perf.keys = KK_PIANO;
-        N.bank[PAGE_GLO] = NAV_GLO_MUTE;   /* K1 MUTE AT, K2 MUTES; K3 and K4 free */
-        nav_cells(&N, c);
+        nav_cells(&N, c);             /* K1 MUTE AT, K2 MUTES on the same bank */
         CHECK(c[0].value[0] == 'N' && c[0].value[1] == 'O' && !strcmp(c[1].value, "PROJECT"));
-        CHECK(nav_slot(&N, 2).kind == NV_NONE && nav_slot(&N, 3).kind == NV_NONE);
         nav_turn(&N, EN_K1, 1);
         CHECK(F_prj.perf.mute_tm == MT_BAR && F_prj.mutes == MM_PROJECT);
         nav_turn(&N, EN_K2, 1);
@@ -308,7 +320,7 @@ static void key_vel(void)
         nav_turn(&N, EN_K2, 3);
         CHECK(F_prj.mutes == MM_PATTERN);
         nav_turn(&N, EN_K2, -1);
-        CHECK(F_prj.mutes == MM_PROJECT && NAV_GLO_BANKS == 18u && NAV_GLO_PERF == NAV_GLO_MUTE + 1u);
+        CHECK(F_prj.mutes == MM_PROJECT && NAV_GLO_BANKS == 17u && NAV_GLO_PERF == NAV_GLO_KEYTIME + 1u);
         F_prj.perf.mute_tm = MT_NOW;
     }
     /* MIDI in keeps its own velocity */

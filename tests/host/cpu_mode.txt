@@ -1,4 +1,4 @@
-# CPU MODE (GLO's CLICK bank, K4; docs/DESIGN.md § Render): the device's setting, LOW LAT by default (0.2.6; POWER
+# CPU MODE (GLO's DEVICE bank, the last, K1; docs/DESIGN.md § Render): the device's setting, LOW LAT by default (0.2.6; POWER
 # runs the mix's tail a block late on the second core), saved in the settings once stopped (not the project: SAVE
 # stays dark), kept across a reboot; a turn while playing takes effect at once and is saved at the stop
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
@@ -7,9 +7,9 @@ wait 600
 expect cpumode 1
 expect cpusaved 1
 tap GLO
-spin SELECT 7
+spin SELECT 16
 wait 100
-spin K4 -1
+spin K1 -1
 wait 100
 expect cpumode 0
 expect cpusaved 0
@@ -28,8 +28,8 @@ expect prof_job >0
 expect prof_trk1 >0
 expect prof_v1 >0
 tap GLO
-spin SELECT 7
-spin K4 1
+spin SELECT 16
+spin K1 1
 wait 100
 expect cpumode 1
 tap PLAY
@@ -48,8 +48,8 @@ wait 500
 wavstop
 expect peak_db_min -24
 tap GLO
-spin SELECT 7
-spin K4 -1
+spin SELECT 16
+spin K1 -1
 wait 100
 expect cpumode 0
 expect cpusaved 1

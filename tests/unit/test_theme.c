@@ -167,6 +167,17 @@ void test_theme(void)
         {TH_DIM, 0x000000u, 3.0, "the MIXER's PAN row: the level's bar, dimmed"},
         {TH_TEXT, TH_MENU_TOP, 3.0, "the pan marks, the selected track's well frame"},
         {TH_DIM, TH_MENU_TOP, 3.0, "a MIDI track's knob in the MIXER's strip: MIDI, dimmed (nothing to mix)"},
+        /* 0.3.11: the title's bank dots stand in their sections: the bank on the knobs in the page's colour (the
+         * lines above), the rest of its section lighter than the other sections'. GLO's regrouped pictures: a
+         * choice's cells (the chosen one black on lemon), MIDI in the page's colour on the ENGINE bank, CLK OFS's
+         * mark on its rule; a knob the settings beside it switch off is dimmed in the strip */
+        {TH_MUTED, TH_MENU_TOP, 3.0, "the bank dots of the section on show"},
+        {TH_CAP, TH_MENU_TOP, 3.0, "the bank dots of the other sections"},
+        {TH_DIM, TH_MENU_TOP, 3.0, "a choice's cells not chosen (MUTE AT, MUTES, CPU MODE): dimmed"},
+        {TH_LEMON, TH_MENU_TOP, 4.5, "GLO's ENGINE bank: MIDI under a track out over MIDI"},
+        {TH_MUTED, TH_MENU_TOP, 4.5, "GLO's ENGINE bank: INT, an engine's letters; DEVICE's two lines"},
+        {TH_LEMON, TH_MENU_TOP, 3.0, "CLK OFS's mark on its rule, the swung steps"},
+        {TH_DIM, TH_MENU_TOP, 3.0, "a knob switched off by the one beside it (LEVEL with CLICK OFF): dimmed"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

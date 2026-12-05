@@ -251,7 +251,7 @@ tap GLO
 wait 50
 expect page 4
 # 9.2 turn SELECT right until the page says CHAIN
-spin SELECT 20
+spin SELECT 15
 wait 100
 expect chain_n 0
 # 9.3 turn PRESETS one click left, then KNOB2 one click right: CHAIN ADD A1

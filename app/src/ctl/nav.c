@@ -173,6 +173,29 @@ uint32_t nav_banks(const nav_t *n)
 
 const char *nav_page_name(const nav_t *n) { return PAGE_NAMES[n->page]; }
 
+uint32_t nav_page_sections(uint32_t page, int kit)
+{
+    /* SEL: the engine's banks, TUNE (a KIT: the drum's 8, the sound's own, TUNE); ENV: FILTER, F ENV, AMP ENV; LFO: 1,
+     * 2, 3; FX: INSERT 1, INSERT 2, DELAY, REVERB; GLO: TRACK, SONG, MASTER, CHAIN, DEVICE; EDIT, ARP, the MIXER: each
+     * bank its own */
+    static const uint32_t SEC[PAGE_COUNT] = {1u | 1u << NAV_SND_TUNE, 0x15u, 0x15u, 0x55u,
+                                             1u | 1u << NAV_GLO_TEMPO | 1u << NAV_GLO_MASTER0 | 1u << NAV_GLO_CHAIN
+                                                 | 1u << NAV_GLO_DEVICE,
+                                             3u, 3u, 0xFu};
+    if (page == PAGE_SOUND && kit)
+        return 1u | 1u << 2 | 1u << NAV_SND_TUNE;
+    return SEC[page < PAGE_COUNT ? page : 0u];
+}
+
+/* a page's button pressed again: the next section's first bank, the first one after the last */
+static void next_section(nav_t *n)
+{
+    uint32_t sec = nav_page_sections(n->page, is_kit(n)), b;
+    for (b = n->bank[n->page] + 1u; b < nav_banks(n) && !(sec >> b & 1u); b++)
+        ;
+    n->bank[n->page] = (uint8_t)(b < nav_banks(n) ? b : 0u);
+}
+
 /* the value on knob k; home: HOME's four instead (nav_slot: while it is held; the knob strip: while it shows) */
 static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
 {
@@ -183,28 +206,24 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
         {SLOT(NV_PARAM, KP_SEND_A), SLOT(NV_PARAM, KP_SEND_B), NONE_, NONE_}};
 #define G_(g, i) SLOT(NV_FXG, FXG(g, i))
     static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
-        /* TRACK: its timing, LEN and RESET side by side (0.3.2), SCOPE: what LEN, RESET and DOUBLE act on */
-        {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_RESET), SLOT(NV_TRACK, TV_SWING), SLOT(NV_GLOBAL, GV_SCOPE)},
-        /* TIME (0.3.8): the track's SPEED (every track's with SCOPE ALL), the pattern's time signature */
-        {SLOT(NV_TRACK, TV_SPEED), SLOT(NV_GLOBAL, GV_BEATS), SLOT(NV_GLOBAL, GV_UNIT), NONE_},
-        /* ENGINE: the track's engine (browse, then confirm) and where it plays */
-        {SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE), NONE_, NONE_},
+        /* ---- TRACK: the selected track's. Its timing: LEN and RESET side by side, SPEED, and SCOPE: what the three
+         * and DOUBLE act on (the track, or ALL) */
+        {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_RESET), SLOT(NV_TRACK, TV_SPEED), SLOT(NV_GLOBAL, GV_SCOPE)},
+        /* ENGINE: its engine (browse, then confirm), where it plays, and a MIDI track's channel and bend range */
+        {SLOT(NV_TRACK, TV_ENGINE), SLOT(NV_TRACK, TV_ROUTE), SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_BEND)},
         /* LO-FI: the track's RATE and GRIT (parameters: a held step locks that note's), the project's */
         {SLOT(NV_PARAM, PID_RATE), SLOT(NV_PARAM, PID_GRIT), SLOT(NV_GLOBAL, GV_RATE), SLOT(NV_GLOBAL, GV_GRIT)},
-        /* MIDI: the track's channel, then the clock: who leads, clock out, and CLK OFS (0.2.14, the device's: the
-         * FM-1 against its sync partner, ms; BEND RNG moved to the CLICK bank's free knob for it) */
-        {SLOT(NV_TRACK, TV_CHAN), SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), SLOT(NV_GLOBAL, GV_CLKOFS)},
-        {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT)},
-        /* live record, the click; PRG CHG (0.2.21, the device's: the MIDI bank is full, this knob was free) */
-        {SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR), SLOT(NV_GLOBAL, GV_COUNTIN), SLOT(NV_GLOBAL, GV_PRG)},
-        /* the click; CPU MODE (the device's: POWER plays 5.8 ms late with the tail on the second core) */
-        {SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), SLOT(NV_GLOBAL, GV_BEND), SLOT(NV_GLOBAL, GV_CPU)},
-        /* MUTE (0.3.9): when a mute or solo lands, and whose the mutes are: the project's, or each pattern's own */
-        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_MUTES), NONE_, NONE_},
-        /* PERFORM: the FM-1's keys' velocity, and what its white keys play (MUTE AT was its K1 until 0.3.9: the
-         * three moved up, no hole between them) */
-        {SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYLVL), SLOT(NV_GLOBAL, GV_KEYS), NONE_},
-        /* the master: its two slots, then EQ, glue COMP, LIMITER */
+        /* ---- SONG. TEMPO: the tempo, the click and its level, the count-in */
+        {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), SLOT(NV_GLOBAL, GV_COUNTIN)},
+        /* GROOVE: the project's swing and the selected track's own, live record's grid and its strength */
+        {SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_TRACK, TV_SWING), SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR)},
+        /* KEY+TIME: the scale and its root, the pattern's time signature */
+        {SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT), SLOT(NV_GLOBAL, GV_BEATS), SLOT(NV_GLOBAL, GV_UNIT)},
+        /* PERFORM: when a mute lands and whose the mutes are, the keys' velocity (one knob), what the white keys play */
+        {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_MUTES), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYS)},
+        /* MIDI: who leads the clock, clock out, CLK OFS and PRG CHG (those two the device's, not the project's) */
+        {SLOT(NV_GLOBAL, GV_CLOCK), SLOT(NV_GLOBAL, GV_CLKOUT), SLOT(NV_GLOBAL, GV_CLKOFS), SLOT(NV_GLOBAL, GV_PRG)},
+        /* ---- MASTER: its two slots, then EQ, glue COMP, COMP + LIMIT */
         {G_(FXG_MINS1, 0), G_(FXG_MINS1, 1), G_(FXG_MINS1, 2), G_(FXG_MINS1, 3)},
         {G_(FXG_MINS1, 4), G_(FXG_MINS1, 5), G_(FXG_MINS1, 6), G_(FXG_MINS1, 7)},
         {G_(FXG_MINS2, 0), G_(FXG_MINS2, 1), G_(FXG_MINS2, 2), G_(FXG_MINS2, 3)},
@@ -212,8 +231,11 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
         {G_(FXG_MST, MST_LOW), G_(FXG_MST, MST_MID), G_(FXG_MST, MST_MFREQ), G_(FXG_MST, MST_HIGH)},
         {G_(FXG_MST, MST_THRESH), G_(FXG_MST, MST_RATIO), G_(FXG_MST, MST_ATTACK), G_(FXG_MST, MST_RELEASE)},
         {G_(FXG_MST, MST_MAKEUP), G_(FXG_MST, MST_CMIX), G_(FXG_MST, MST_CEIL), G_(FXG_MST, MST_LREL)},
-        /* the pattern chain */
-        {SLOT(NV_GLOBAL, GV_CHAIN), SLOT(NV_GLOBAL, GV_CHLEN), SLOT(NV_GLOBAL, GV_CHSTEP), SLOT(NV_GLOBAL, GV_CHPAT)}};
+        /* ---- CHAIN: the pattern chain */
+        {SLOT(NV_GLOBAL, GV_CHAIN), SLOT(NV_GLOBAL, GV_CHLEN), SLOT(NV_GLOBAL, GV_CHSTEP), SLOT(NV_GLOBAL, GV_CHPAT)},
+        /* ---- DEVICE: CPU MODE, the device's own (POWER plays 5.8 ms late with the tail on the second core); the
+         * other three places are blank, not knobs */
+        {SLOT(NV_GLOBAL, GV_CPU), NONE_, NONE_, NONE_}};
     /* the FX page after the inserts' 4 banks: the send buses' settings (the track's sends into them: the MIXER) */
     static const nav_slot_t FXB[4][4] = {
         {G_(FXG_DLY, DLY_TIME), G_(FXG_DLY, DLY_MS), G_(FXG_DLY, DLY_FDBK), G_(FXG_DLY, DLY_HP)},
@@ -838,12 +860,12 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
     static const char *const STEP_LABEL[] = {"VEL", "LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
-    static const char *const TRACK_LABEL[] = {"LEN", "SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET", "SPEED"};
+    static const char *const TRACK_LABEL[] = {"LEN", "TRK SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET", "SPEED"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
                                                "CLK OFS", "PRG CHG", "SCOPE", "BEATS", "UNIT", "MUTES", "CHAIN", "LENGTH",
-                                               "STEP", "PATTERN"};
+                                               "ENTRY", "PATTERN"};
     static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "LEN", "RESET"};
@@ -867,8 +889,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
         for (k = 0; k < 4u; k++) {
             const param_def_t *d = &FXP_PARAMS[id][k];
             int32_t x = at >= 0 ? d->min + (int32_t)core_pat(n->c)->sfx[at].v[k] : core_pin_raw(n->c, id, k);
-            if (!fxp_has(id, k)) {    /* (past its count, or an empty slot: "--", as a page's free knob) */
-                cell(&out[k], "--", "--", 0);
+            if (!fxp_has(id, k)) {    /* (past its count, or an empty slot: blank, as a page's free place) */
+                cell(&out[k], "", "", 0);
                 continue;
             }
             params_format(d, x, v);
@@ -887,7 +909,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
         case NV_PARAM: {
             const param_def_t *d = pdef(n, s.id);
             if (!d) {
-                cell(c, "--", "--", 0);
+                cell(c, "", "", 0);
                 break;
             }
             x = base_of(n, s.id);
@@ -903,7 +925,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 break;
             }
             pformat(n, d, x, v);
-            cell(c, d->name, v, 1);
+            /* (a track out over MIDI has no voices to lower: its RATE and GRIT are dimmed) */
+            cell(c, d->name, v, !((s.id == PID_RATE || s.id == PID_GRIT) && nav_track_midi(n, n->track)));
             c->unit = unit_of(d, x);
             break;
         }
@@ -911,7 +934,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             const param_def_t *d = fxg_def(n, s.id);
             const int16_t *pv = fxg_ptr(n, s.id);
             if (!d || !pv) {
-                cell(c, "--", "--", 0);
+                cell(c, "", "", 0);
                 break;
             }
             params_format(d, *pv, v);
@@ -963,9 +986,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case TV_SPEED: copy_txt(v, SPD_NAMES[spd_place(core_pat(n->c)->trk[n->track].speed)], 8); break;
             default: params_int_text(t->chan + 1, v); break;
             }
+            /* (dimmed: what the track as it is ignores. OUT on the MIDI engine, MIDI by definition; CHAN on a track
+             * that plays inside) */
             cell(c, P->scope == SCOPE_ALL && s.id == TV_LEN ? "ALL LEN"
                     : P->scope == SCOPE_ALL && s.id == TV_RESET ? "ALL RST"
-                    : P->scope == SCOPE_ALL && s.id == TV_SPEED ? "ALL SPD" : TRACK_LABEL[s.id], v, 1);
+                    : P->scope == SCOPE_ALL && s.id == TV_SPEED ? "ALL SPD" : TRACK_LABEL[s.id], v,
+                 !(s.id == TV_ROUTE && t->engine == ENG_MIDI) && !(s.id == TV_CHAN && !nav_track_midi(n, n->track)));
             break;
         }
         case NV_GLOBAL:
@@ -986,8 +1012,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_RATE: copy_txt(v, LR_NAMES[P->lofi.rate < LR_COUNT ? P->lofi.rate : 0], 8); break;
             case GV_GRIT: copy_txt(v, P->lofi.grit == LG_GRIT ? "GRIT" : "CLEAN", 8); break;
             case GV_MUTETM: copy_txt(v, MUTETM_NAMES[P->perf.mute_tm < MT_COUNT ? P->perf.mute_tm : 0], 10); break;
-            case GV_KEYVEL: copy_txt(v, P->perf.key_vel == KV_FIXED ? "FIXED" : "ON", 8); break;
-            case GV_KEYLVL: params_int_text(P->perf.key_lvl, v); break;
+            case GV_KEYVEL:           /* one knob: PLAYED (the keys' own touch), then every key at 1 .. 127 */
+                if (P->perf.key_vel == KV_FIXED)
+                    params_int_text(P->perf.key_lvl, v);
+                else
+                    copy_txt(v, "PLAYED", 8);
+                break;
             case GV_KEYS: copy_txt(v, P->perf.keys == KK_SCALE ? "SCALE" : "PIANO", 8); break;
             case GV_CPU: copy_txt(v, n->c->cpu_mode == CORE_CPU_LOWLAT ? "LOW LAT" : "POWER", 8); break;
             case GV_PRG: copy_txt(v, PRG_NAMES[n->c->prg & 3u], 8); break;
@@ -1023,10 +1053,15 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 break;
             default: params_int_text(P->rec.click_lvl, v); break;
             }
-            cell(c, GLOBAL_LABEL[s.id], v, 1);
+            /* (dimmed: what the settings beside it switch off. The click's LEVEL with CLICK OFF, STRENGTH with QUANT
+             * OFF, an empty chain's ENTRY and PATTERN, BEND RNG on a track that plays inside) */
+            cell(c, GLOBAL_LABEL[s.id], v,
+                 !(s.id == GV_CLICKLVL && P->rec.click == CK_OFF) && !(s.id == GV_QSTR && !QG_STEPS(P->quant))
+                     && !((s.id == GV_CHSTEP || s.id == GV_CHPAT) && !P->chain.n)
+                     && !(s.id == GV_BEND && !nav_track_midi(n, n->track)));
             if (s.id == GV_QSTR || s.id == GV_CLICKLVL)   /* (the knob's LED bar) */
                 c->unit = (int16_t)((s.id == GV_QSTR ? P->rec.qstr : P->rec.click_lvl) * 256 / 100);
-            if (s.id == GV_KEYLVL)
+            if (s.id == GV_KEYVEL && P->perf.key_vel == KV_FIXED)
                 c->unit = (int16_t)(P->perf.key_lvl * 256 / 127);
             break;
         case NV_LIVE: {
@@ -1103,8 +1138,9 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             cell(c, P->scope == SCOPE_ALL && s.id == HV_LEN ? "ALL LEN"
                     : P->scope == SCOPE_ALL && s.id == HV_RESET ? "ALL RST" : HOME_LABEL[s.id], v, 1);
             break;
-        default:
-            cell(c, "--", "--", 0);
+        default:                      /* (a place with no value, GLO's DEVICE bank's three: blank, never a knob
+                                       * with "--" on it; 0.3.11) */
+            cell(c, "", "", 0);
             break;
         }
     }
@@ -1397,8 +1433,14 @@ static void turn_global(nav_t *n, uint32_t id, int32_t det)
     case GV_RATE: P->lofi.rate = (uint8_t)clampi(P->lofi.rate + det, 0, LR_COUNT - 1); break;   /* (next notes) */
     case GV_GRIT: P->lofi.grit = det > 0 ? LG_GRIT : LG_CLEAN; break;
     case GV_MUTETM: P->perf.mute_tm = (uint8_t)clampi(P->perf.mute_tm + det, 0, MT_COUNT - 1); break;
-    case GV_KEYVEL: P->perf.key_vel = det > 0 ? KV_FIXED : KV_ON; break;
-    case GV_KEYLVL: P->perf.key_lvl = (uint8_t)clampi(P->perf.key_lvl + det, 1, 127); break;
+    case GV_KEYVEL: {                 /* PLAYED, then 1 .. 127: the two stored fields under one knob (PLAYED keeps
+                                       * the level it left) */
+        int32_t x = clampi((P->perf.key_vel == KV_FIXED ? P->perf.key_lvl : 0) + det, 0, 127);
+        P->perf.key_vel = x ? KV_FIXED : KV_ON;
+        if (x)
+            P->perf.key_lvl = (uint8_t)x;
+        break;
+    }
     case GV_KEYS: P->perf.keys = det > 0 ? KK_SCALE : KK_PIANO; break;
     case GV_SCOPE: P->scope = det > 0 ? SCOPE_ALL : SCOPE_TRACK; break;
     case GV_MUTES: core_set_mutes(n->c, det > 0 ? MM_PATTERN : MM_PROJECT); break;
@@ -1665,7 +1707,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     if (s.kind != NV_NONE
         && !(s.kind == NV_GLOBAL && (s.id == GV_CPU || s.id == GV_CLKOFS || s.id == GV_PRG || s.id == GV_CHSTEP)))
         n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE,
-                                       * CLK OFS and PRG CHG are the device's, not the project's; the chain's STEP is
+                                       * CLK OFS and PRG CHG are the device's, not the project's; the chain's ENTRY is
                                        * a cursor) */
     switch (s.kind) {
     case NV_PARAM: turn_param(n, s.id, det); break;
@@ -1739,8 +1781,8 @@ void nav_buttons(nav_t *n, uint32_t held)
             }
             if (PAGE_OF[b]) {
                 uint32_t pg = PAGE_OF[b] - 1u;
-                if (n->page == pg)
-                    n->bank[pg] = (uint8_t)((n->bank[pg] + 1u) % nav_banks(n));
+                if (n->page == pg)    /* again: the next section's first bank (SELECT walks every bank) */
+                    next_section(n);
                 else
                     n->page = (uint8_t)pg;
             }
@@ -1880,7 +1922,7 @@ void nav_buttons(nav_t *n, uint32_t held)
                 n->fx_latched = 1;
             } else if (!n->fx_used) {
                 if (n->page == PAGE_FX)
-                    n->bank[PAGE_FX] = (uint8_t)((n->bank[PAGE_FX] + 1u) % nav_banks(n));
+                    next_section(n);
                 else
                     n->page = PAGE_FX;
             }

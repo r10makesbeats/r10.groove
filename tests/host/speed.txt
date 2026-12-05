@@ -1,6 +1,6 @@
-# A track's SPEED (0.3.8; docs/DESIGN.md § Sequencer). GLO's TIME bank (right after TRACK): K1 SPEED, the selected
+# A track's SPEED (0.3.8; docs/DESIGN.md § Sequencer). GLO's TRACK bank (LEN RESET SPEED SCOPE): K3 SPEED, the selected
 # track's steps against the pattern's 16ths: 1/8x 1/4x 1/2x 3/4x 1x 3/2x 2x in the knob's order (7 choices: a
-# picklist; 1x the default), K2 BEATS, K3 UNIT. Here: the knob's ends and the track it sets; playing, each track
+# picklist; 1x the default). Here: the knob's ends and the track it sets; playing, each track
 # where its speed puts it (a 2x track's playhead moves twice a 16th); a MIDI track's notes as they go out at 2x,
 # 1/2x and 3/2x; a change while playing (the track is where it would be, nothing hangs); the pattern's end with a
 # slower track; SCOPE ALL (ALL SPD); a pattern change, a save and a reboot keep the speeds.
@@ -8,23 +8,22 @@
 demo
 wait 600
 tap GLO
-spin SELECT 1
 wait 50
 spin ALGO 1
 expect track 1
 expect spd2 8
 expect plen 16
-spin K1 1
+spin K3 1
 wait 100
 expect spd2 12
 expect pick 6
-spin K1 5
+spin K3 5
 wait 100
 expect spd2 16
 shot speed_pick.png
-spin K1 -9
+spin K3 -9
 expect spd2 1
-spin K1 2
+spin K3 2
 expect spd2 4
 expect spd1 8
 expect spd3 8
@@ -34,7 +33,7 @@ expect plen 32
 wait 1700
 expect pick 0
 spin ALGO 1
-spin K1 2
+spin K3 2
 expect spd3 16
 expect spd2 4
 wait 1700
@@ -53,7 +52,7 @@ expect tstep2 5
 expect tstep3 5
 # a change while playing: track 3 to 3/2x, where it would be had it always been (16th 20: tick 480, its step 30 = 15
 # of 16)
-spin K1 -1
+spin K3 -1
 expect spd3 12
 wait 1187
 expect pstep 20
@@ -83,21 +82,21 @@ wait 2880
 tap PLAY
 wait 100
 expect midi_notes 6
-spin K1 2
+spin K3 2
 expect spd8 16
 tap PLAY
 wait 2880
 tap PLAY
 wait 100
 expect midi_notes 18
-spin K1 -4
+spin K3 -4
 expect spd8 4
 tap PLAY
 wait 2880
 tap PLAY
 wait 100
 expect midi_notes 21
-spin K1 3
+spin K3 3
 expect spd8 12
 tap PLAY
 wait 2880
@@ -105,12 +104,10 @@ tap PLAY
 wait 100
 expect midi_notes 30
 expect drops 0
-# SCOPE ALL (GLO's TRACK bank, K4): a SPEED turn sets every track to the selected one's new speed
-spin SELECT -1
+# SCOPE ALL (the same bank's K4): a SPEED turn sets every track to the selected one's new speed
 spin K4 1
 expect scope 1
-spin SELECT 1
-spin K1 1
+spin K3 1
 wait 100
 expect spd8 16
 expect spd1 16
@@ -121,20 +118,18 @@ expect spd12 16
 expect plen 8
 wait 1700
 shot speed_all.png
-spin K1 -2
+spin K3 -2
 expect spd1 8
 expect spd12 8
-spin SELECT -1
 spin K4 -1
 expect scope 0
-spin SELECT 1
 # SCOPE TRACK again: track 2 at 3/4x, track 3 at 1/4x; a pattern change and back, a save and a reboot keep them
 spin ALGO -6
 expect track 1
-spin K1 -1
+spin K3 -1
 expect spd2 6
 spin ALGO 1
-spin K1 -3
+spin K3 -3
 expect spd3 2
 expect spd1 8
 spin PRESET 1

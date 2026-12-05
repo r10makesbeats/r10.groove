@@ -1,4 +1,4 @@
-# The time signature, per pattern (0.3.8; docs/DESIGN.md § Sequencer). GLO's TIME bank: K2 BEATS 1-16, K3 UNIT 4 8
+# The time signature, per pattern (0.3.8; docs/DESIGN.md § Sequencer). GLO's KEY+TIME bank: K3 BEATS 1-16, K4 UNIT 4 8
 # 16; 4/4 the default. A step stays a 16th; a bar is BEATS x 16 / UNIT steps. Here: 4/4 -> 3/4 keeps the bars of the
 # tracks whose LEN was whole bars (16 -> 12, 32 -> 24; 10 stays), HOME's UNDO brings the old signature and lengths
 # back; 7/8; the click on its beats and the count-in of its bar; MUTE AT NEXT BAR on its bar; an empty pattern takes
@@ -18,13 +18,13 @@ expect len1 16
 expect len2 32
 expect len3 10
 tap GLO
-spin SELECT 1
+spin SELECT 5
 wait 50
 expect beats 4
 expect unit 4
 expect bar 16
 # 3/4: a bar of 12 steps
-spin K2 -1
+spin K3 -1
 expect beats 3
 expect unit 4
 expect bar 12
@@ -46,12 +46,12 @@ expect len1 16
 expect len2 32
 expect len3 10
 # 7/8: UNIT 8 (a beat of 2 steps), BEATS 7: a bar of 14
-spin K3 1
+spin K4 1
 expect unit 8
 expect bar 8
 expect len1 8
 expect len2 16
-spin K2 3
+spin K3 3
 expect beats 7
 expect bar 14
 expect len1 14
@@ -59,22 +59,22 @@ expect len2 28
 expect len3 10
 expect plen 28
 # the ends: BEATS 1-16, UNIT 4 8 16
-spin K2 20
+spin K3 20
 expect beats 16
-spin K3 5
+spin K4 5
 expect unit 16
 expect bar 16
-spin K3 -1
-spin K2 -9
+spin K4 -1
+spin K3 -9
 expect beats 7
 expect unit 8
 expect bar 14
 expect len1 14
 wait 1700
 shot time_78.png
-# the click (GLO's CLICK bank, ALWAYS): a beat every 2 steps; 28 steps and a little: 15 of them
-spin SELECT 6
-spin K1 2
+# the click (GLO's TEMPO bank, CLICK ALWAYS): a beat every 2 steps; 28 steps and a little: 15 of them
+spin SELECT -2
+spin K2 2
 expect clickhits 0
 tap PLAY
 wait 3530
@@ -82,7 +82,7 @@ expect pstep 28
 tap PLAY
 wait 200
 expect clickhits 15
-spin K1 -1
+spin K2 -1
 # the count-in (REC, PLAY): a bar of 7/8, 7 beats over 14 steps, then step 1
 tap REC
 tap PLAY
@@ -101,8 +101,8 @@ expect clickhits 23
 tap PLAY
 wait 200
 tap REC
-# MUTE AT NEXT BAR (GLO's MUTE bank, right after CLICK): the bass (track 2) tapped on step 6 waits for step 15, the bar's start
-spin SELECT 1
+# MUTE AT NEXT BAR (GLO's PERFORM bank, K1): the bass (track 2) tapped on step 6 waits for step 15, the bar's start
+spin SELECT 3
 spin K1 1
 tap PLAY
 wait 700
@@ -139,8 +139,8 @@ tapkey w0
 tapkey w4
 tap GLO
 spin SELECT -20
-spin SELECT 1
-spin K2 -2
+spin SELECT 5
+spin K3 -2
 expect beats 5
 expect bar 10
 spin PRESET -1

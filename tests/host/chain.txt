@@ -1,14 +1,14 @@
-# The pattern chain and program change (0.2.21; docs/DESIGN.md § Sequencer). GLO's last bank is CHAIN: K1 CHAIN,
+# The pattern chain and program change (0.2.21; docs/DESIGN.md § Sequencer). GLO's CHAIN bank (its own section, before DEVICE): K1 CHAIN,
 # K2 LENGTH (right: the pattern on PRESETS joins the end; left: the last entry goes), K3 STEP, K4 PATTERN. With
 # CHAIN on PLAY starts at the first entry and each hands over at its pattern's end; a pattern picked by hand plays
-# next and the chain goes on from its place, one it does not hold pauses it. PRG CHG (GLO REC K4, the device's):
+# next and the chain goes on from its place, one it does not hold pauses it. PRG CHG (GLO MIDI K4, the device's):
 # a program change in picks a pattern as PRESETS does and is not sent back; out follows the pattern on channel 16.
 # the starter beat (the host's "demo": projects start empty since 0.2.14): A1 has steps, A2 .. A4 are empty, 16 each
 demo
 wait 600
 listen
 tap GLO
-spin SELECT 20
+spin SELECT 15
 wait 100
 expect chain 0
 expect chain_n 0
@@ -94,8 +94,7 @@ midi C0 03 00
 wait 100
 expect pattern 1
 tap GLO
-spin SELECT 20
-spin SELECT -11
+spin SELECT 7
 spin K4 3
 wait 300
 expect prg 3

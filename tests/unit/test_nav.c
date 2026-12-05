@@ -236,7 +236,7 @@ static void test_nav_punch(void)
     nav_key(&N, W[2], 1, 100, ms += 10);
     CHECK(N.pin_sel == FXP_SWEEPLP && F_core.mix.pin.v[FXP_SWEEPLP][2] == 0);
     nav_cells(&N, c);
-    CHECK(streq(c[0].label, "CUTOFF") && streq(c[1].label, "RESO") && !c[2].used && streq(c[2].label, "--") && streq(c[2].value, "--")
+    CHECK(streq(c[0].label, "CUTOFF") && streq(c[1].label, "RESO") && !c[2].used && !c[2].label[0] && !c[2].value[0]
           && streq(c[3].label, "MIX") && c[3].used);
     nav_turn(&N, EN_K3, 9);
     nav_turn(&N, EN_K3, -30);
@@ -670,64 +670,71 @@ void test_nav(void)
     for (i = 1; i < GROOVE_TRACKS; i++)
         p->trk[i].len = 16;
 
-    /* TIME (0.3.8), the bank after TRACK: K1 SPEED along the knob's order (7 choices: a picklist), K2 BEATS, K3
-     * UNIT, K4 free; SCOPE ALL: every track's speed; a new signature keeps the whole bars, UNDO brings them back */
-    nav_turn(&N, EN_SELECT, 1);
-    CHECK(N.bank[PAGE_GLO] == NAV_GLO_TIME && nav_slot(&N, 0).kind == NV_TRACK && nav_slot(&N, 0).id == TV_SPEED
-          && nav_slot(&N, 1).id == GV_BEATS && nav_slot(&N, 2).id == GV_UNIT && nav_slot(&N, 3).kind == NV_NONE);
-    nav_turn(&N, EN_K1, 2);                            /* 1x -> 3/2x -> 2x */
+    /* SPEED (0.3.8; 0.3.11: the TRACK bank's K3, beside LEN and RESET): along the knob's order (7 choices: a
+     * picklist); SCOPE ALL: every track's speed */
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_TRACK && nav_slot(&N, 2).kind == NV_TRACK && nav_slot(&N, 2).id == TV_SPEED);
+    nav_turn(&N, EN_K3, 2);                            /* 1x -> 3/2x -> 2x */
     CHECK(p->trk[0].speed == SPD_2 && p->trk[1].speed == SPD_1);
     {
         nav_cell_t cl[4];
         nav_pick_t pk;
         nav_cells(&N, cl);
         nav_pick(&N, &pk);
-        CHECK(streq(cl[0].label, "SPEED") && streq(cl[0].value, "2x") && streq(cl[1].label, "BEATS")
-              && streq(cl[1].value, "4") && streq(cl[2].label, "UNIT") && streq(cl[2].value, "4") && !cl[3].used);
+        CHECK(streq(cl[2].label, "SPEED") && streq(cl[2].value, "2x") && streq(cl[0].label, "LEN") && cl[3].used);
         CHECK(pk.n >= 3u && !strcmp(pk.item[pk.sel], "2x"));
     }
-    nav_turn(&N, EN_K1, 5);                            /* (its end) */
+    nav_turn(&N, EN_K3, 5);                            /* (its end) */
     CHECK(p->trk[0].speed == SPD_2);
-    nav_turn(&N, EN_K1, -9);
+    nav_turn(&N, EN_K3, -9);
     CHECK(p->trk[0].speed == SPD_1_8);
-    nav_turn(&N, EN_K1, 3);
+    nav_turn(&N, EN_K3, 3);
     CHECK(p->trk[0].speed == SPD_3_4);
-    nav_turn(&N, EN_K1, 1);
+    nav_turn(&N, EN_K3, 1);
     CHECK(p->trk[0].speed == SPD_1);
     F_prj.scope = SCOPE_ALL;
-    nav_turn(&N, EN_K1, -2);
+    nav_turn(&N, EN_K3, -2);
     {
         nav_cell_t cl[4];
         nav_cells(&N, cl);
-        CHECK(streq(cl[0].label, "ALL SPD") && streq(cl[0].value, "1/2x"));
+        CHECK(streq(cl[2].label, "ALL SPD") && streq(cl[2].value, "1/2x"));
     }
     CHECK(p->trk[0].speed == SPD_1_2 && p->trk[11].speed == SPD_1_2 && pattern_master_len(p) == 64u);
-    nav_turn(&N, EN_K1, 2);
+    nav_turn(&N, EN_K3, 2);
     F_prj.scope = SCOPE_TRACK;
     CHECK(p->trk[7].speed == SPD_1 && p->trk[0].len == 32u && p->trk[1].len == 16u);
+    /* the time signature (0.3.8; 0.3.11: the KEY+TIME bank, SCALE ROOT BEATS UNIT): a new one keeps the whole bars,
+     * UNDO brings them back */
+    N.bank[PAGE_GLO] = NAV_GLO_KEYTIME;
+    {
+        nav_cell_t cl[4];
+        nav_cells(&N, cl);
+        CHECK(streq(cl[0].label, "SCALE") && streq(cl[1].label, "ROOT") && streq(cl[2].label, "BEATS")
+              && streq(cl[2].value, "4") && streq(cl[3].label, "UNIT") && streq(cl[3].value, "4"));
+    }
     p->trk[3].len = 10, p->trk[2].reset = 16;
     N.undo_armed = 1;
-    nav_turn(&N, EN_K2, -1);                           /* 4/4 -> 3/4: 2 bars stay 2 bars, 1 stays 1; 10 was no bar */
+    nav_turn(&N, EN_K3, -1);                           /* 4/4 -> 3/4: 2 bars stay 2 bars, 1 stays 1; 10 was no bar */
     CHECK(p->beats == 3u && pattern_bar(p) == 12u && p->trk[0].len == 24u && p->trk[1].len == 12u
           && p->trk[3].len == 10u && p->trk[2].reset == 12u);
     CHECK(core_undo(&F_core) == 0 && pattern_bar(p) == 16u && p->trk[0].len == 32u && p->trk[1].len == 16u
           && p->trk[2].reset == 16u);
-    nav_turn(&N, EN_K3, 1);                            /* 4/8: a bar of 8 */
+    nav_turn(&N, EN_K4, 1);                            /* 4/8: a bar of 8 */
     CHECK(p->unit == SIG_8 && p->trk[0].len == 16u && p->trk[1].len == 8u);
-    nav_turn(&N, EN_K2, 3);                            /* 7/8: 14 */
+    nav_turn(&N, EN_K3, 3);                            /* 7/8: 14 */
     CHECK(pattern_bar(p) == 14u && p->trk[0].len == 28u && p->trk[1].len == 14u);
-    nav_turn(&N, EN_K3, -1);                           /* 7/4: 28 */
+    nav_turn(&N, EN_K4, -1);                           /* 7/4: 28 */
     CHECK(pattern_bar(p) == 28u && p->trk[0].len == 56u && p->trk[1].len == 28u);
-    nav_turn(&N, EN_K2, 9);                            /* 16/4: 64, the most: 2 bars do not fit, 1 does */
+    nav_turn(&N, EN_K3, 9);                            /* 16/4: 64, the most: 2 bars do not fit, 1 does */
     CHECK(pattern_bar(p) == 64u && p->trk[0].len == 64u && p->trk[1].len == 64u);
-    nav_turn(&N, EN_K2, -12);                          /* back to 4/4: a bar each */
-    nav_turn(&N, EN_K3, 5);                            /* (UNIT's end: 16) */
+    nav_turn(&N, EN_K3, -12);                          /* back to 4/4: a bar each */
+    nav_turn(&N, EN_K4, 5);                            /* (UNIT's end: 16) */
     CHECK(p->unit == SIG_16 && pattern_bar(p) == 4u && p->trk[0].len == 4u);
-    nav_turn(&N, EN_K3, -2);
+    nav_turn(&N, EN_K4, -2);
     CHECK(pattern_sig_plain(p) && p->trk[0].len == 16u && p->trk[1].len == 16u && p->trk[3].len == 10u);
     p->trk[0].len = 32, p->trk[3].len = 16, p->trk[2].reset = 0;
 
-    /* the engine (the ENGINE bank after TIME, K1): a third KIT is refused */
+    N.bank[PAGE_GLO] = NAV_GLO_TRACK;
+    /* the engine (the ENGINE bank after TRACK, K1): a third KIT is refused */
     nav_turn(&N, EN_SELECT, 1);
     CHECK(N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
     nav_turn(&N, EN_ALGO, 4);
@@ -801,17 +808,35 @@ void test_nav(void)
     tapb(B_SEL);
     nav_turn(&N, EN_K1, 2);
     CHECK(pattern_lock_find(fx_pat(), 2, 0, PID_ENGINE) >= 0);
-    /* GLO's REC and CLICK banks: QUANT (a picklist: 4 choices), STRENGTH, COUNT-IN; CLICK, LEVEL */
+    /* GLO again and again: the next section's first bank (TRACK > SONG > MASTER > CHAIN > DEVICE, then round); SELECT
+     * walks every bank */
     tapb(B_GLO);
-    while (N.bank[PAGE_GLO] != NAV_GLO_REC)
-        tapb(B_GLO);
+    N.bank[PAGE_GLO] = NAV_GLO_LOFI;
+    tapb(B_GLO);
+    CHECK(N.page == PAGE_GLO && N.bank[PAGE_GLO] == NAV_GLO_TEMPO);
+    tapb(B_GLO);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_MASTER0);
+    nav_turn(&N, EN_SELECT, 3);       /* (from inside a section too: MASTER 2's second bank) */
+    tapb(B_GLO);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_CHAIN);
+    tapb(B_GLO);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_DEVICE && NAV_GLO_DEVICE == NAV_GLO_BANKS - 1u);
+    tapb(B_GLO);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_TRACK);
+    CHECK(nav_page_sections(PAGE_ENV, 0) == 0x15u && nav_page_sections(PAGE_FX, 0) == 0x55u
+          && nav_page_sections(PAGE_SOUND, 0) == (1u | 1u << NAV_SND_TUNE));
+    /* GROOVE: SWING, TRK SWING, QUANT (a picklist: 4 choices), STRENGTH (dimmed while QUANT is OFF) */
+    nav_turn(&N, EN_SELECT, (int32_t)NAV_GLO_GROOVE);
     nav_cells(&N, c);
-    CHECK(streq(c[0].label, "QUANT") && streq(c[0].value, "1/16") && streq(c[1].label, "STRENGTH"));
-    CHECK(streq(c[1].value, "100%") && streq(c[2].label, "COUNT-IN") && streq(c[2].value, "1 BAR"));
-    CHECK(c[3].used && streq(c[3].label, "PRG CHG") && streq(c[3].value, "OFF"));   /* (0.2.21: the device's) */
-    nav_turn(&N, EN_K1, 2);
-    nav_turn(&N, EN_K2, -40);
-    nav_turn(&N, EN_K3, 1);
+    CHECK(streq(c[0].label, "SWING") && streq(c[1].label, "TRK SWING") && streq(c[1].value, "GLB"));
+    CHECK(streq(c[2].label, "QUANT") && streq(c[2].value, "1/16") && streq(c[3].label, "STRENGTH")
+          && streq(c[3].value, "100%") && c[3].used);
+    nav_turn(&N, EN_K2, 11);          /* (49 stands for GLB: 60) */
+    CHECK(fx_pat()->trk[N.track].swing == 60u);
+    nav_turn(&N, EN_K2, -30);
+    CHECK(fx_pat()->trk[N.track].swing == 0u);
+    nav_turn(&N, EN_K3, 2);
+    nav_turn(&N, EN_K4, -40);
     {
         nav_pick_t pk;
         nav_pick(&N, &pk);
@@ -827,24 +852,39 @@ void test_nav(void)
         nav_pick(&N, &pk);
         CHECK(pk.n == 0u);
     }
-    CHECK(F_prj.quant == QG_4 && F_prj.rec.qstr == 60u && F_prj.rec.count_in == CI_2BARS);
-    tapb(B_GLO);
+    CHECK(F_prj.quant == QG_4 && F_prj.rec.qstr == 60u);
+    nav_turn(&N, EN_K3, -3);
     nav_cells(&N, c);
-    CHECK(streq(c[0].label, "CLICK") && streq(c[0].value, "REC ONLY") && streq(c[1].label, "LEVEL"));
-    nav_turn(&N, EN_K1, 5);
-    nav_turn(&N, EN_K2, 100);
-    CHECK(F_prj.rec.click == CK_ALWAYS && F_prj.rec.click_lvl == 100u);
-    /* CPU MODE on the CLICK bank's K4: the device's setting (the core's, which the app saves), not the project's */
+    CHECK(F_prj.quant == QG_OFF && !c[3].used && streq(c[3].value, "60%"));
+    nav_turn(&N, EN_K3, 3);
+    /* TEMPO, the bank before it: BPM, CLICK, the click's LEVEL (dimmed while CLICK is OFF), COUNT-IN */
+    nav_turn(&N, EN_SELECT, -1);
+    nav_cells(&N, c);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_TEMPO && streq(c[0].label, "BPM") && streq(c[1].label, "CLICK")
+          && streq(c[1].value, "REC ONLY") && streq(c[2].label, "LEVEL") && c[2].used
+          && streq(c[3].label, "COUNT-IN") && streq(c[3].value, "1 BAR"));
+    nav_turn(&N, EN_K4, 1);
+    nav_turn(&N, EN_K2, -5);
+    nav_cells(&N, c);
+    CHECK(F_prj.rec.click == CK_OFF && !c[2].used);
+    nav_turn(&N, EN_K2, 5);
+    nav_turn(&N, EN_K3, 100);
+    CHECK(F_prj.rec.click == CK_ALWAYS && F_prj.rec.click_lvl == 100u && F_prj.rec.count_in == CI_2BARS);
+    /* CPU MODE alone on the DEVICE bank, the last: the device's setting (the core's, which the app saves), not the
+     * project's; the other three places are blank, not knobs */
     {
         uint8_t was = N.dirty;
+        N.bank[PAGE_GLO] = NAV_GLO_DEVICE;
         N.dirty = 0;
         F_core.cpu_mode = CORE_CPU_POWER;
         nav_cells(&N, c);
-        CHECK(streq(c[2].label, "BEND RNG") && streq(c[3].label, "CPU MODE") && streq(c[3].value, "POWER"));
-        nav_turn(&N, EN_K4, 1);
+        CHECK(streq(c[0].label, "CPU MODE") && streq(c[0].value, "POWER") && c[0].used);
+        CHECK(nav_slot(&N, 1).kind == NV_NONE && !c[1].used && !c[1].label[0] && !c[1].value[0] && !c[3].label[0]);
+        nav_turn(&N, EN_K1, 1);
         nav_cells(&N, c);
-        CHECK(F_core.cpu_mode == CORE_CPU_LOWLAT && streq(c[3].value, "LOW LAT") && !N.dirty);
-        nav_turn(&N, EN_K4, -1);
+        CHECK(F_core.cpu_mode == CORE_CPU_LOWLAT && streq(c[0].value, "LOW LAT") && !N.dirty);
+        nav_turn(&N, EN_K1, -1);
+        nav_turn(&N, EN_K3, 4);       /* (a blank place: nothing) */
         CHECK(F_core.cpu_mode == CORE_CPU_POWER && !N.dirty);
         F_core.cpu_mode = CORE_CPU_LOWLAT;
         N.dirty = was;

@@ -15,7 +15,8 @@
  *                selected sound's section (the first one's page move undone)
  *   ALGORITHM    track 1-12  PRESETS  pattern A1-D16 (playing: queued)      SELECT  the page's bank of 4 values
  *   K1-K4        the 4 values shown; hold steps + turn = p-lock them; hold SAVE + turn = clear that lock
- *   SEL ENV LFO FX GLO EDIT ARP   the pages (again: the next bank)
+ *   SEL ENV LFO FX GLO EDIT ARP   the pages (again: the next section's first bank, wrapping: nav_page_sections;
+ *                SELECT walks every bank)
  *   HOME tapped  (down and up within NAV_HOME_TAP_MS, nothing else touched, and not the press that closed the picker,
  *                the naming or a browse): the MIXER page, from anywhere; again: back to the page it was opened from.
  *                MIXER: all 12 tracks; SELECT its row (LEVEL, PAN, DLY SEND, REV SEND), K1-K4 that row's value of four
@@ -52,11 +53,9 @@
  *                sends are the MIXER's rows since 0.3.11)
  *   ARP page     CHORD (NOTE 1-4), ARP (ARP RATE): the held or selected step's; LIVE CHORD (CHORD VOICING INVERT
  *                ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's, for play mode's keys
- *   GLO page     TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
- *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL, KEYS PIANO / SCALE:
- *                SCALE plays the project's scale in order on a melodic track's white keys), then the master:
- *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
- *                LIMITER. A list of more than 3 choices shows as a picklist while turned (NAV_PICK_MS after the last
+ *   GLO page     its sections and banks: NAV_GLO_BANKS below. KEYS SCALE plays the project's scale in order on a
+ *                melodic track's white keys; KEY VEL is one knob: PLAYED, then 1-127 (every key at that velocity).
+ *                A list of more than 3 choices shows as a picklist while turned (NAV_PICK_MS after the last
  *                detent). The big changes, the track's ENGINE and an insert's TYPE (grouped), browse, then confirm
  *                (nav_t.br): a turn moves the list's cursor only; SEL, the page's button or a white key confirms;
  *                another knob, another button or NAV_BROWSE_MS untouched cancels (nothing changed) */
@@ -78,7 +77,11 @@ enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE,   /* TV_KSIZE: 
        TV_RESET,                      /* RESET (0.3.2): OFF, 1..64 pattern steps (seq/pattern.h ptrack_t.reset) */
        TV_SPEED };                    /* SPEED (0.3.8): 1/8x .. 2x (seq/pattern.h ptrack_t.speed, SPD_ORDER) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
-       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM, GV_KEYVEL, GV_KEYLVL, GV_BEND, GV_KEYS,
+       GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM,
+       GV_KEYVEL,                     /* KEY VEL, one knob since 0.3.11: PLAYED, then 1 .. 127 (project_perf_t's key_vel
+                                       * and key_lvl under it) */
+       GV_KEYLVL,                     /* (no knob of its own since 0.3.11: KEY VEL's) */
+       GV_BEND, GV_KEYS,
        GV_CPU,                        /* CPU MODE: the device's setting (core.h CORE_CPU_*), not the project's */
        GV_CLKOFS,                     /* CLK OFS: the device's too (core.h core_t.clk_ofs, ms) */
        GV_PRG,                        /* PRG CHG: the device's too (core.h CORE_PRG_*: OFF IN OUT BOTH) */
@@ -87,22 +90,26 @@ enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QS
                                        * over UNIT 4 8 16 */
        GV_MUTES,                      /* MUTES (0.3.9, project_t.mutes): PROJECT, or each PATTERN its own mutes */
        /* the pattern chain (GLO's CHAIN bank, project_chain_t): CHAIN on / off; LENGTH (right: the pattern on
-        * PRESETS joins the end; left: the last entry goes); STEP (the entry PATTERN edits); PATTERN (its pattern) */
+        * PRESETS joins the end; left: the last entry goes); ENTRY (the entry PATTERN edits; GV_CHSTEP); PATTERN (its
+        * pattern) */
        GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT };
 enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by side; PATTERN was K3) */
 /* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
  * chords, fast arps) are played and stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
 #define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
-#define NAV_GLO_BANKS 18u             /* TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK MUTE PERFORM, the master's 7,
-                                       * CHAIN (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING SCOPE, its
-                                       * ENGINE and OUT the ENGINE bank after it; 0.3.8: TIME after TRACK: SPEED
-                                       * BEATS UNIT; 0.3.9: MUTE before PERFORM: MUTE AT, which was PERFORM's K1, and
-                                       * MUTES; 0.3.11: MIX, the first, went: the MIXER page has its four values) */
-enum { NAV_GLO_TRACK, NAV_GLO_TIME, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL,
-       NAV_GLO_REC, NAV_GLO_CLICK, NAV_GLO_MUTE, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 17 };
-/* the banks that show eight of the tracks as strips with their meters (TRACK: the tracks' LEN and RESET instead) */
-#define NAV_GLO_MIXER(b) ((b) == NAV_GLO_ENGINE || (b) == NAV_GLO_MIDI)
+/* GLO's banks (0.3.11: regrouped into sections, SELECT walks them all, GLO again jumps to the next section's first):
+ *   TRACK (the selected track's)   TRACK: LEN RESET SPEED SCOPE; ENGINE: ENGINE OUT CHAN BEND RNG; LO-FI: RATE GRIT GLB
+ *                                  RATE GLB GRIT
+ *   SONG                           TEMPO: BPM CLICK LEVEL COUNT-IN; GROOVE: SWING TRK SWING QUANT STRENGTH; KEY+TIME:
+ *                                  SCALE ROOT BEATS UNIT; PERFORM: MUTE AT MUTES KEY VEL KEYS; MIDI: CLOCK CLK OUT CLK
+ *                                  OFS PRG CHG
+ *   MASTER                         MASTER 1 (2 banks), MASTER 2 (2), EQ, COMP, COMP + LIMIT
+ *   CHAIN                          CHAIN LENGTH ENTRY PATTERN
+ *   DEVICE                         CPU MODE (the device's own; three blank places, not knobs) */
+#define NAV_GLO_BANKS 17u
+enum { NAV_GLO_TRACK, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_TEMPO, NAV_GLO_GROOVE, NAV_GLO_KEYTIME, NAV_GLO_PERF,
+       NAV_GLO_MIDI, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 15, NAV_GLO_DEVICE };
 /* the MIXER page's rows (its banks, SELECT): each a track value (seq/params.h PID_VOL ..) */
 enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
 #define NAV_HOME_TAP_MS 350u          /* HOME down and up within this, nothing else touched: a tap (the MIXER) */
@@ -221,12 +228,15 @@ typedef struct {
     int16_t br_pos;                   /* the cursor: a place in the grouped list */
     uint32_t br_ms;                   /* its last touch */
     uint8_t turn_enc;                 /* the knob turning now (a browse remembers it) */
-    uint8_t chain_cur;                /* the CHAIN bank's STEP: the entry PATTERN edits */
+    uint8_t chain_cur;                /* the CHAIN bank's ENTRY: the entry PATTERN edits */
     uint8_t chain_was;                /* the chain's place last frame (core_t.chain_pos): a pause is said once */
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 
-uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's STEP inside the chain as it is (0: an empty one) */
+uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's ENTRY inside the chain as it is (0: an empty one) */
+/* a page's sections: a bit per bank that is a section's first (kit: the SOUND page of a KIT track). The page's button
+ * pressed again goes to the next one; the title's bank dots stand in these groups */
+uint32_t nav_page_sections(uint32_t page, int kit);
 
 #define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer */
 uint32_t nav_sfx_len(const nav_t *n); /* the lane editor's steps: the playing pattern's master length */

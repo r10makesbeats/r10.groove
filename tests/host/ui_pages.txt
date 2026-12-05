@@ -19,12 +19,13 @@ shot sound.png
 tap ENV
 wait 100
 shot env_filter.png
+# (ENV again: the next section, F ENV, then AMP ENV; until 0.3.11 two presses each: the 80 ms keep the shots' times)
 tap ENV
-tap ENV
+wait 80
 wait 300
 shot env.png
 tap ENV
-tap ENV
+wait 80
 wait 300
 shot env_amp.png
 # LFO 1 on the cutoff at depth 60: the shape, the live dot
@@ -52,8 +53,8 @@ expect browse 2
 shot pick.png
 tap FX
 wait 1620
-# the MIXER (a tap of HOME: the 12 tracks, the LEVEL row; its other rows at the end), then GLO: the scale, the master's
-# EQ and COMP (live record's REC and CLICK at the end)
+# the MIXER (a tap of HOME: the 12 tracks, the LEVEL row; its other rows at the end), then GLO: KEY+TIME (the scale on
+# an octave, the bar), the master's EQ and COMP (GROOVE and TEMPO further down)
 tap HOME
 wait 100
 expect page 7
@@ -61,8 +62,8 @@ shot mixer.png
 tap GLO
 spin SELECT 5
 wait 20
-shot glo_scale.png
-spin SELECT 9
+shot glo_keytime.png
+spin SELECT 7
 wait 100
 shot glo_eq.png
 spin SELECT 1
@@ -141,18 +142,20 @@ expect mode 0
 spin ALGO 2
 expect track 2
 expect cv_cuts 0
-# GLO's live record banks (last, so the shots above keep their times): REC (the grid on 16 steps, the strength, the
-# count-in), CLICK (a bar's beats, the level)
+# GLO's GROOVE and TEMPO banks (last, so the shots above keep their times): GROOVE (16 steps as the track swings them,
+# the record grid's points, its strength, the swings), TEMPO (a bar's beats as the click plays them, its level, the
+# tempo, the count-in)
 tap GLO
 spin SELECT -9
 wait 100
-shot glo_rec.png
-spin SELECT 1
+expect glo 4
+shot glo_groove.png
+spin SELECT -1
 wait 100
-shot glo_click.png
+shot glo_tempo.png
 # GLO's LO-FI bank (after the rest: their times kept): each track's rate (the starter's keys and pad at 22 kHz),
 # then the selected track at 11 kHz GRIT (the header's tag), and the project's
-spin SELECT -4
+spin SELECT -1
 wait 100
 shot glo_lofi.png
 spin K1 3
@@ -271,17 +274,16 @@ tap SEL
 wait 100
 shot sel_texture.png
 expect cv_cuts 0
-# GLO's MUTE bank, then PERFORM (after the rest: their times kept; 0.3.9: MUTE AT moved to the MUTE bank just before
-# PERFORM, whose three knobs moved up): MUTE AT NEXT BAR, then KEY VEL FIXED at LEVEL 100 (the flat line), KEYS
-# (two spins more than before and a wait of 99, not 100: the run was a millisecond shorter with 98, and the sound
+# GLO's PERFORM bank (after the rest: their times kept; 0.3.11: MUTE AT, MUTES, KEY VEL, KEYS on one bank): MUTE AT
+# NEXT BAR, then KEY VEL from PLAYED to every key at 73 (the flat line)
+# (a spin is a millisecond: three of them and a wait of 101 take what the five and 99 before 0.3.11 took; the sound
 # pictures shot after this are a function of the instant)
 tap GLO
-spin SELECT 6
+spin SELECT 5
 spin K1 1
-spin SELECT 1
-spin K1 1
-spin K2 -27
-wait 99
+spin K3 73
+expect keyvel 73
+wait 101
 shot glo_perform.png
 # HOME + OCT+: the SOUNDS page of the first KIT (track 7 is no kit): the low tom muted at the bar, then the clap's
 # mute and the snare's solo waiting for the next one (outlined in glow, AT NEXT BAR lit)
@@ -538,7 +540,7 @@ wait 1800
 # the PIANO (0.2.20): this track's engine changed on GLO (7 back in the list from STRINGS), then its picture with a
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
-spin SELECT -7
+spin SELECT -5
 spin K1 -7
 wait 60
 expect browse 1
@@ -776,11 +778,13 @@ expect picn 0
 shot pic_kit_rest.png
 tap SEQ
 wait 100
-# GLO's CHAIN bank (0.2.21, the last one): empty and off; then A1 A2 A2 A4 and CHAIN on, STEP on the third entry
-# (the page's colour); playing: the entry playing lit, the queued one in the header
+# GLO's CHAIN bank (0.2.21; the last but DEVICE): empty and off; then A1 A2 A2 A4 and CHAIN on, ENTRY on the third
+# entry (the page's colour); playing: the entry playing lit, the queued one in the header
 tap GLO
 spin SELECT 20
-wait 1500
+spin SELECT -1
+wait 1499
+expect glo 15
 shot chain_empty.png
 spin K2 1
 spin PRESET 1
@@ -799,12 +803,12 @@ shot chain_play.png
 tap PLAY
 wait 300
 expect playing 0
-# .. and PRG CHG on the REC bank's fourth knob (the device's: put back to OFF)
-spin SELECT -11
+# .. and GLO's MIDI bank: the clock, CLK OFS's rule, PRG CHG on its fourth knob (the device's: put back to OFF)
+spin SELECT -8
 spin K4 3
 wait 100
 expect prg 3
-shot glo_rec_prg.png
+shot glo_midi.png
 spin K4 -3
 wait 300
 expect prg_saved 0
@@ -840,16 +844,16 @@ wait 20
 shot glo_track_all.png
 spin K4 -1
 wait 20
-# GLO's TIME bank (0.3.8, right after TRACK; after the rest: their times kept): each track's SPEED, the bar's beats,
-# the time signature and the bar in steps; then track 3 at 2x and the pattern in 7/8 (the whole bars follow: 16 ->
-# 14, 32 -> 28; the track of 3 steps stays)
-spin SELECT 1
-wait 100
+# track 3 at 2x (SPEED: the TRACK bank's K3), then GLO's KEY+TIME bank (after the rest: their times kept): the bar's
+# beats, the time signature and the bar in steps, in 4/4 and then in 7/8 (the whole bars follow: 16 -> 14, 32 -> 28;
+# the track of 3 steps stays)
+spin K3 2
+spin SELECT 5
+wait 99
 shot glo_time.png
-spin K1 2
-spin K2 3
-spin K3 1
-wait 1700
+spin K3 3
+spin K4 1
+wait 1701
 expect pick 0
 expect spd3 16
 expect bar 14
@@ -865,11 +869,10 @@ expect track 0
 shot strip_78.png
 # .. and the count-in of a 7/8 bar: 7 beats, the first taller (CHAIN off first: PLAY would go to its first entry,
 # a 4/4 pattern, and count that one's bar)
-spin SELECT 20
+spin SELECT 10
 spin K1 -1
-spin SELECT -20
-spin SELECT 1
-wait 1700
+spin SELECT -10
+wait 1701
 expect beats 7
 tap REC
 tap PLAY
@@ -958,8 +961,8 @@ headcpu -1
 tap PLAY
 wait 200
 expect playing 0
-# GLO's MUTE bank (0.3.9, just before PERFORM; after the rest: their times kept): MUTE AT as three cells (NEXT BAR,
-# set above), MUTES as two (PROJECT), the twelve tracks as they play now (filled: playing; hollow: muted). Then
+# GLO's PERFORM bank again (after the rest: their times kept): MUTE AT as three cells (NEXT BAR, set above), MUTES as
+# two (PROJECT). Then
 # MUTES PATTERN: the mutes on become this pattern's own, and the HOME layer's title names the pattern (A1 MUTE 1-12;
 # its SOLO page does not: the solos stay the project's), the SOUNDS page's too (A1 TRACK 1); AT NEXT BAR stays where
 # it is in PROJECT. Back on A1 first (the header's D16>D15 was the fullest header's)
@@ -969,7 +972,7 @@ expect pattern 0
 expect queued -1
 tap GLO
 spin SELECT -20
-spin SELECT 8
+spin SELECT 6
 wait 2600
 expect mutes 0
 shot glo_mute.png
@@ -1029,3 +1032,40 @@ shot mixer_lock.png
 key w4 up
 wait 50
 expect trig5 1
+# GLO's other regrouped banks (0.3.11; after the rest: their times kept), track 10 selected: the strips are tracks
+# 5-12. TRACK with track 10 at 1/2x; ENGINE (each track's engine, INT or MIDI and its channel, the bend range; CHAN
+# and BEND RNG dimmed on a track that plays inside); GROOVE with the project's swing at 62 and track 10's own at 69
+# (every other step late); TEMPO with CLICK OFF (the beats outlined, the click's LEVEL dimmed); then GLO pressed
+# again, section by section (MASTER, CHAIN, DEVICE): DEVICE, CPU MODE alone, the other three places blank
+tap GLO
+spin SELECT -20
+spin K3 -2
+wait 1700
+expect spd10 4
+expect pick 0
+shot glo_track_spd.png
+spin SELECT 1
+wait 100
+shot glo_engine.png
+spin SELECT 3
+spin K1 12
+spin K2 20
+wait 100
+expect glo 4
+shot glo_groove_swing.png
+spin SELECT -1
+spin K2 -5
+wait 100
+shot glo_tempo_off.png
+spin K2 1
+tap GLO
+expect glo 8
+tap GLO
+expect glo 15
+tap GLO
+wait 100
+expect glo 16
+shot glo_device.png
+tap GLO
+expect glo 0
+expect cv_cuts 0

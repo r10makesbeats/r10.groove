@@ -1,0 +1,158 @@
+# One rule on every page (0.3.11; docs/DESIGN.md § Controls): a page's button pressed again goes to the next section's
+# first bank and wraps; SELECT walks every bank. ENV: FILTER > F ENV > AMP ENV; LFO: 1 > 2 > 3; FX (a tap): INSERT 1 >
+# INSERT 2 > DELAY > REVERB; SEL: the engine's banks > TUNE (a KIT: the drum's 8 > the sound's own > TUNE); EDIT and
+# ARP: their banks; GLO: TRACK > SONG > MASTER > CHAIN > DEVICE. Then GLO's regrouped banks through the hands: SPEED on
+# TRACK, the time signature on KEY+TIME, KEY VEL as one knob (PLAYED, then 1-127), CPU MODE alone on DEVICE.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+# ENV
+tap ENV
+expect page 1
+expect pagebank 0
+tap ENV
+expect pagebank 2
+spin SELECT 1
+expect pagebank 3
+tap ENV
+expect pagebank 4
+tap ENV
+expect pagebank 0
+# LFO
+tap LFO
+expect page 2
+tap LFO
+expect pagebank 2
+tap LFO
+tap LFO
+expect pagebank 0
+# FX, a tap each
+tap FX
+expect page 3
+expect pagebank 0
+tap FX
+expect pagebank 2
+tap FX
+expect pagebank 4
+spin SELECT 1
+tap FX
+expect pagebank 6
+tap FX
+expect pagebank 0
+# SEL on the bass (track 2): the engine's banks, then TUNE
+spin ALGO 1
+tap SEL
+expect page 0
+expect pagebank 0
+spin SELECT 2
+tap SEL
+expect pagebank 4
+tap SEL
+expect pagebank 0
+# SEL on the kit (track 1): the drum's 8, the sound's own, TUNE
+spin ALGO -1
+tap SEL
+expect pagebank 2
+tap SEL
+expect pagebank 4
+tap SEL
+expect pagebank 0
+# EDIT, ARP: each bank its own
+tap EDIT
+tap EDIT
+expect page 5
+expect pagebank 1
+tap EDIT
+expect pagebank 0
+spin ALGO 1
+tap ARP
+tap ARP
+expect page 6
+expect pagebank 1
+# GLO: TRACK (0) > SONG (TEMPO, 3) > MASTER (8) > CHAIN (15) > DEVICE (16) > TRACK; SELECT stops at every bank
+tap GLO
+expect page 4
+expect glo 0
+spin SELECT 2
+expect glo 2
+tap GLO
+expect glo 3
+spin SELECT 4
+expect glo 7
+tap GLO
+expect glo 8
+tap GLO
+expect glo 15
+tap GLO
+expect glo 16
+shot device.png
+# DEVICE: CPU MODE on K1 (the device's: SAVE stays dark), the other three places turn nothing
+expect dirty 0
+spin K1 -1
+expect cpumode 0
+spin K2 3
+spin K3 3
+spin K4 3
+expect cpumode 0
+spin K1 1
+expect cpumode 1
+expect dirty 0
+tap GLO
+expect glo 0
+# TRACK: SPEED on K3 (the bass at 2x)
+spin K3 2
+expect spd2 16
+spin K3 -2
+expect spd2 8
+wait 1700
+# KEY+TIME: BEATS on K3, UNIT on K4 (7/8: a bar of 14 steps), back to 4/4
+spin SELECT 5
+spin K3 3
+spin K4 1
+expect beats 7
+expect unit 8
+expect bar 14
+spin K4 -1
+spin K3 -3
+expect bar 16
+# PERFORM: KEY VEL, one knob (K3). PLAYED: a key's own touch is recorded; turned right: every key at that velocity;
+# back under 1: PLAYED again
+spin SELECT 1
+expect glo 6
+expect keyvel 0
+shot perform_played.png
+# (track 9: no notes of its own in the starter)
+spin ALGO 7
+expect track 8
+tap SEQ
+expect stepmode 0
+tap PLAY
+wait 100
+tap REC
+expect rec 1
+key w6 down 40
+wait 60
+key w6 up
+wait 60
+# (the note lands on step 3, as touched)
+expect trig3 1
+expect vel3 <50
+spin K3 110
+expect keyvel 110
+wait 300
+key w6 down 40
+wait 60
+key w6 up
+wait 60
+# (.. and the next on step 7, at 110 whatever the touch)
+expect trig7 1
+expect vel7 110
+spin K3 -200
+expect keyvel 0
+tap REC
+tap PLAY
+wait 100
+expect playing 0
+shot perform_back.png
+expect drops 0
+expect cv_cuts 0

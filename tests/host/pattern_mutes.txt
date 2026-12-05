@@ -1,4 +1,4 @@
-# MUTES, per project or per pattern (0.3.9; docs/DESIGN.md § Mutes). GLO's MUTE bank (just before PERFORM): K1 MUTE
+# MUTES, per project or per pattern (0.3.9; docs/DESIGN.md § Mutes). GLO's PERFORM bank: K1 MUTE
 # AT, K2 MUTES: PROJECT (the default: one set of mutes) or PATTERN (each pattern its own track mutes and kit sound
 # mutes; the solos stay the project's). Here: PROJECT keeps the mutes through a pick; PATTERN makes the mutes on the
 # playing pattern's; an empty pattern starts unmuted; COPY PATTERN / PASTE brings the mutes; a tap edits only the
@@ -21,9 +21,9 @@ expect pmute 0
 spin PRESET -1
 wait 200
 expect pattern 0
-# GLO's MUTE bank, K2 right: PATTERN. The mutes on now are A1's own from here
+# GLO's PERFORM bank, K2 right: PATTERN. The mutes on now are A1's own from here
 tap GLO
-spin SELECT 8
+spin SELECT 6
 wait 1400
 shot mute_project.png
 spin K2 1
@@ -166,13 +166,13 @@ expect pmute 115
 tap PLAY
 wait 200
 expect playing 0
-# a chain A1 A2 (GLO's CHAIN bank, the last: LENGTH right adds the pattern on PRESETS): each step's pattern brings
+# a chain A1 A2 (GLO's CHAIN bank: LENGTH right adds the pattern on PRESETS): each step's pattern brings
 # its mutes
 spin PRESET -1
 wait 200
 expect pattern 0
 expect mute 2168
-spin SELECT 20
+spin SELECT 9
 spin K2 1
 spin PRESET 1
 wait 200
@@ -233,7 +233,7 @@ expect pmute 115
 # unread and unwritten (the bass unmuted here: 113; A1's 2168 is not touched)
 tap GLO
 spin SELECT -20
-spin SELECT 8
+spin SELECT 6
 spin K2 -1
 wait 50
 expect mutes 0

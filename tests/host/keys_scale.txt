@@ -1,4 +1,4 @@
-# KEYS SCALE (GLO's PERFORM bank, K3; docs/DESIGN.md § Controls): on a melodic track in play mode the white keys
+# KEYS SCALE (GLO's PERFORM bank, K4; docs/DESIGN.md § Controls): on a melodic track in play mode the white keys
 # play the project's scale in order from its root in octave 3 (A MINOR: white 1 A3, white 3 C4), OCT+ an octave up;
 # the black keys are silent; live record writes the note heard; a KIT's black keys still play its sounds; PIANO as
 # before. 120 BPM: a step is 125 ms
@@ -13,10 +13,10 @@ tapkey b6
 release HOME
 tap GLO
 spin SELECT 5
-spin K3 2
-spin K4 9
-spin SELECT 4
-spin K3 1
+spin K1 2
+spin K2 9
+spin SELECT 1
+spin K4 1
 expect keys 1
 tap SEQ
 expect stepmode 0
@@ -48,12 +48,12 @@ expect note4 64
 tap REC
 tap PLAY
 # PIANO: the keyboard as before (white 3 is A3's key)
-spin K3 -1
+spin K4 -1
 expect keys 0
 tapkey w2
 expect lnote 57
 # a KIT track (track 1): its black keys still sound
-spin K3 1
+spin K4 1
 spin ALGO -2
 wait 1500
 expect voices 0

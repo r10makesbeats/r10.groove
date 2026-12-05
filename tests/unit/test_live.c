@@ -529,13 +529,13 @@ static void scale_keys(void)
     nav_buttons(N, 1u << B_GLO);
     nav_buttons(N, 0);
     N->bank[PAGE_GLO] = NAV_GLO_PERF;
-    CHECK(nav_slot(N, 2).kind == NV_GLOBAL && nav_slot(N, 2).id == GV_KEYS);   /* (K3 since 0.3.9) */
-    nav_turn(N, EN_K3, 1);
+    CHECK(nav_slot(N, 3).kind == NV_GLOBAL && nav_slot(N, 3).id == GV_KEYS);   /* (K4 since 0.3.11) */
+    nav_turn(N, EN_K4, 1);
     CHECK(F_prj.perf.keys == KK_SCALE);
     {
         nav_cell_t c[4];
         nav_cells(N, c);
-        CHECK(c[2].label[0] == 'K' && c[2].value[0] == 'S');
+        CHECK(c[3].label[0] == 'K' && c[3].label[3] == 'S' && c[3].value[0] == 'S');
     }
     w0 = F_core.seq.live_w;
     nav_key(N, WK[2], 1, 90, ms += 10);   /* white 3: C4 */

@@ -837,15 +837,14 @@ static uint32_t grv_motion(uint32_t cpu, uint32_t lag)
     return cpu >= 92u || lag >= 48u ? 2u : cpu >= 80u || lag >= 24u ? 1u : 0u;
 }
 
-/* the mixer's meters (the MIXER's 12 strips; GLO's ENGINE and MIDI banks: the 8 strips shown): the render's level of
- * each track (mix_t.trk_lvl: up at once, down 20 dB a second) on -48 .. 0 dB over 44 px, and a peak tick of the
- * screen's own that holds 0.6 s, then falls about twice as fast. dt: ms since the last frame */
+/* the MIXER's meters: the render's level of each track (mix_t.trk_lvl: up at once, down 20 dB a second) on -48 .. 0
+ * dB over 44 px, and a peak tick of the screen's own that holds 0.6 s, then falls about twice as fast. dt: ms since
+ * the last frame */
 static void grv_view_met(screen_view_t *v, uint32_t dt)
 {
     const scr_main_t *m = &v->main;
-    int mix = m->kind == GRV_MK_MIX;
-    uint32_t i, f0 = mix ? 0u : m->u.glo.sel >= 8u ? GROOVE_TRACKS - 8u : 0u, cnt = mix ? GROOVE_TRACKS : 8u, ticks;
-    if (!mix && (m->kind != GRV_MK_GLO || !NAV_GLO_MIXER(m->bank))) {   /* not on the screen: the ticks start over */
+    uint32_t i, ticks;
+    if (m->kind != GRV_MK_MIX) {      /* not on the screen: the ticks start over */
         for (i = 0; i < GROOVE_TRACKS; i++)
             grv_anim.pkq[i] = grv_anim.hold[i] = 0;
         return;
@@ -867,9 +866,9 @@ static void grv_view_met(screen_view_t *v, uint32_t dt)
             pk = pk - (int32_t)ticks > q ? pk - (int32_t)ticks : q;
         }
         grv_anim.pkq[i] = (uint8_t)pk;
-        if (i >= f0 && i < f0 + cnt && (mix ? !(m->u.mix.midi >> i & 1u) : m->u.glo.rate[i] < 3u)) {
-            v->met.bar[i - f0] = (uint8_t)((q + 4) >> 3);
-            v->met.pk[i - f0] = (uint8_t)(((pk + 4) >> 3) | (pk > 170 ? 128 : 0));   /* (hot above -1.5 dB) */
+        if (!(m->u.mix.midi >> i & 1u)) {
+            v->met.bar[i] = (uint8_t)((q + 4) >> 3);
+            v->met.pk[i] = (uint8_t)(((pk + 4) >> 3) | (pk > 170 ? 128 : 0));   /* (hot above -1.5 dB) */
         }
     }
 }
@@ -1051,7 +1050,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             l->notes[i] = 0;
         return;
     }
-    if (nav_home_shown(&nav) || m->page == PAGE_GLO) {   /* the tracks sounding */
+    if (nav_home_shown(&nav)) {       /* the tracks sounding */
         l->hits = 0;
         for (i = 0; i < GROOVE_VOICES; i++)
             if (core.vp.v[i].on && core.vp.v[i].track < GROOVE_TRACKS)
@@ -1228,55 +1227,50 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             l->notes[i] = 0;
         break;
     }
-    case PAGE_GLO: {
-        param_sel_t s0;
-        const param_def_t *pd;
-        m->u.glo.sel = (uint8_t)t, m->u.glo.mute = core.seq.shown[SM_MUTE];
-        m->u.glo.solo = core.seq.shown[SM_SOLO];
-        m->u.glo.mtm = prj.perf.mute_tm, m->u.glo.kvel = prj.perf.key_vel, m->u.glo.klvl = prj.perf.key_lvl;
-        m->u.glo.keys = prj.perf.keys;
-        m->u.glo.mmode = (uint8_t)(prj.mutes == MM_PATTERN);
-        for (i = 0; i < GROOVE_TRACKS; i++) {
-            s0 = project_sel(&prj, i, 0);
-            pd = params_def(&s0, PID_PAN);
-            m->u.glo.vol[i] = (int16_t)project_base(&prj, i, 0, PID_VOL);
-            m->u.glo.pan[i] = (int16_t)(pd ? params_unit(pd, project_base(&prj, i, 0, PID_PAN)) * 256.0f : 128.0f);
+    case PAGE_GLO: {                  /* (every bank's values: the picture drawn is the bank's, screen.c) */
+        const pattern_t *gp = core_pat(&core);
+        m->u.glo.sel = (uint8_t)t, m->u.glo.scope = prj.scope;
+        for (i = 0; i < GROOVE_TRACKS; i++) {   /* (LO-FI: the rate and GRIT a note of each track takes now) */
+            uint32_t g, r = vpool_rate(&core.seq, i, i, &g);
+            int midi = nav_track_midi(&nav, i);
             m->u.glo.eng[i] = prj.trk[i].engine;
-            m->u.glo.len[i] = core_pat(&core)->trk[i].len;
-            m->u.glo.rst[i] = core_pat(&core)->trk[i].reset;
-            m->u.glo.spd[i] = (uint8_t)spd_place(core_pat(&core)->trk[i].speed);
+            m->u.glo.len[i] = gp->trk[i].len;
+            m->u.glo.rst[i] = gp->trk[i].reset;
+            m->u.glo.spd[i] = (uint8_t)spd_place(gp->trk[i].speed);
+            m->u.glo.chan[i] = prj.trk[i].chan;
+            m->u.glo.rate[i] = (uint8_t)(midi ? 0xFFu : r);
+            m->u.glo.midi = (uint16_t)(m->u.glo.midi | (midi ? 1u << i : 0u));
+            m->u.glo.grit = (uint16_t)(m->u.glo.grit | (!midi && g ? 1u << i : 0u));
         }
-        m->u.glo.scope = prj.scope;
-        m->u.glo.beats = (uint8_t)pattern_beats(core_pat(&core));
-        m->u.glo.unit = (uint8_t)(16u / pattern_beat(core_pat(&core)));
-        m->u.glo.barsteps = (uint8_t)pattern_bar(core_pat(&core));
-        m->u.glo.vol[t] = (int16_t)grv_pval(PID_VOL);
+        m->u.glo.bend = prj.bend;
+        m->u.glo.cpu = (uint8_t)(core.cpu_mode == CORE_CPU_LOWLAT);
+        m->u.glo.bpm = (int16_t)prj.bpm;
+        m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl, m->u.glo.cin = prj.rec.count_in;
+        m->u.glo.swing = prj.swing, m->u.glo.tswing = gp->trk[t].swing;
+        m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr;
         for (i = 0; i < 12u; i++)
             if (prj.scale == SCALE_OFF || scale_snap(prj.scale, prj.root, (int32_t)(60u + i)) == (int32_t)(60u + i))
                 m->u.glo.scale |= (uint16_t)(1u << i);
         m->u.glo.root = (uint8_t)(prj.root % 12u);
+        m->u.glo.beats = (uint8_t)pattern_beats(gp);
+        m->u.glo.unit = (uint8_t)(16u / pattern_beat(gp));
+        m->u.glo.barsteps = (uint8_t)pattern_bar(gp);
+        m->u.glo.mtm = prj.perf.mute_tm, m->u.glo.mmode = (uint8_t)(prj.mutes == MM_PATTERN);
+        m->u.glo.kvel = prj.perf.key_vel, m->u.glo.klvl = prj.perf.key_lvl, m->u.glo.keys = prj.perf.keys;
+        m->u.glo.clock = (uint8_t)(prj.clock == CLOCK_EXT), m->u.glo.clkout = prj.clock_out;
+        m->u.glo.prg = core.prg, m->u.glo.clkofs = core.clk_ofs;
         m->u.glo.mins[0] = prj.fx.mins[0][0], m->u.glo.mins[1] = prj.fx.mins[1][0];
         m->u.glo.eq[0] = prj.fx.mst[MST_LOW], m->u.glo.eq[1] = prj.fx.mst[MST_MID];
         m->u.glo.eq[2] = prj.fx.mst[MST_HIGH];
         m->u.glo.eq[3] = (int16_t)params_phys(&FXM_PARAMS[MST_MFREQ], prj.fx.mst[MST_MFREQ]);
         m->u.glo.thresh = prj.fx.mst[MST_THRESH], m->u.glo.ratio = prj.fx.mst[MST_RATIO];
         m->u.glo.ceil = prj.fx.mst[MST_CEIL];
-        m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr, m->u.glo.cin = prj.rec.count_in;
-        m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl;
-        m->u.glo.cpu = (uint8_t)(core.cpu_mode == CORE_CPU_LOWLAT);
-        m->u.glo.prg = core.prg;
         m->u.glo.ch_n = prj.chain.n, m->u.glo.ch_on = prj.chain.on;
         m->u.glo.ch_pos = core.chain_pos, m->u.glo.ch_cur = (uint8_t)nav_chain_cur(&nav);
         m->u.glo.ch_add = (uint8_t)core_picked(&core);
         for (i = 0; i < PRJ_CHAIN; i++)
             m->u.glo.ch_pat[i] = prj.chain.pat[i];
-        for (i = 0; i < GROOVE_TRACKS; i++) {   /* LO-FI: the rate and GRIT a note of each track takes now */
-            uint32_t g, r = vpool_rate(&core.seq, i, i, &g);
-            int midi = prj.trk[i].engine == ENG_MIDI || prj.trk[i].route == ROUTE_MIDI;
-            m->u.glo.rate[i] = (uint8_t)(midi ? 0xFFu : r);
-            m->u.glo.grit = (uint16_t)(m->u.glo.grit | (!midi && g ? 1u << i : 0u));
-        }
-        l->hits = 0;                  /* (the mixer's lamps became meters, 0.2.16: grv_view_met) */
+        l->hits = 0;
         break;
     }
     case PAGE_MIX: {                  /* the MIXER: the row's value of every track (the selected track's: a held
@@ -1523,17 +1517,17 @@ void app_frame(void)
         }
     }
     if (core.cpu_mode != grv_cpu_mode() && !core.seq.tp.playing && !grv_bench.active) {   /* CPU MODE turned (GLO
-                                                                                            * CLICK K4): saved once
+                                                                                            * DEVICE K1): saved once
                                                                                             * stopped */
         set.cpu = core.cpu_mode == CORE_CPU_POWER ? SETTINGS_CPU_POWER : SETTINGS_CPU_LOWLAT;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
     if (core.clk_ofs != set.clk_ofs && !core.seq.tp.playing && !grv_bench.active) {   /* CLK OFS turned (GLO MIDI
-                                                                                        * K4): saved once stopped */
+                                                                                        * K3): saved once stopped */
         set.clk_ofs = core.clk_ofs;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
-    if (core.prg != set.prg && !core.seq.tp.playing && !grv_bench.active) {   /* PRG CHG (GLO REC K4): likewise */
+    if (core.prg != set.prg && !core.seq.tp.playing && !grv_bench.active) {   /* PRG CHG (GLO MIDI K4): likewise */
         set.prg = core.prg;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
@@ -2090,6 +2084,12 @@ int app_expect(const char *what, int *got)
         *got = p->sfx[((uint32_t)atoi(what + 5) - 1u) & 63u].v[0];
     else if (!strcmp(what, "keys"))          /* KEYS: 0 PIANO, 1 SCALE (GLO PERFORM K4) */
         *got = prj.perf.keys;
+    else if (!strcmp(what, "keyvel"))        /* KEY VEL: 0 PLAYED, else every key at this velocity (GLO PERFORM K3) */
+        *got = prj.perf.key_vel == KV_FIXED ? prj.perf.key_lvl : 0;
+    else if (!strcmp(what, "glo"))           /* GLO's bank (nav.h NAV_GLO_*) */
+        *got = nav.bank[PAGE_GLO];
+    else if (!strcmp(what, "pagebank"))      /* the bank of the page on show */
+        *got = nav.bank[nav.page];
     else if (!strcmp(what, "lnote"))         /* the note the last melodic key played (its live chord's lowest) */
         *got = nav.live_chord[0] == GROOVE_NOTE_NONE ? -1 : nav.live_chord[0];
     else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '9') {   /* noteN: step N's first note */
@@ -2177,8 +2177,8 @@ int app_expect(const char *what, int *got)
         *got = grv_anim.lvl;
     else if (!strcmp(what, "wipe"))          /* a page change's strips still to come (0: the box is whole) */
         *got = grv_scr.wipe ? 3 - grv_scr.wipe : 0;
-    else if (!strncmp(what, "meter", 5) && what[5] >= '1' && what[5] <= '9')   /* meterN: mixer strip N's bar, px
-                                              * (the MIXER: track N's; GLO's 8 strips: the Nth shown) */
+    else if (!strncmp(what, "meter", 5) && what[5] >= '1' && what[5] <= '9')   /* meterN: the MIXER's track N: its
+                                              * meter's bar, px */
         *got = grv_scr.shown.met.bar[((uint32_t)atoi(what + 5) - 1u) % GROOVE_TRACKS] * 2;
     else if (!strcmp(what, "mixrow"))        /* the MIXER's row (nav.h NAV_MIX_*: 0 LEVEL 1 PAN 2 DLY SEND 3 REV SEND) */
         *got = nav.bank[PAGE_MIX];
