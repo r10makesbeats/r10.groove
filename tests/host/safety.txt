@@ -1,0 +1,156 @@
+# Nothing lost by a slip (0.3.11; docs/DESIGN.md § Storage, § Controls). SAVE tapped while playing: SAVES AT STOP, the
+# save happens when PLAY stops (SAVE again: not after all). SAVE held for a knob turn: no save on its release. The
+# project list: LOAD and NEW over unsaved work ask once (UNSAVED / SAVE = LOAD 02; a knob takes the question back,
+# the second SAVE does it); while playing it says STOP FIRST and stays open with its choice; the keys do nothing
+# under it. SEL + PRESETS on an edited kit: the kit is kept as the list's EDITED entry for that browse.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+expect prj_used 0
+# an edit, PLAY, SAVE: nothing written while it plays; PLAY stops: saved
+tapkey w2
+expect dirty 1
+tap PLAY
+wait 300
+listen
+tap SAVE
+wait 50
+said SAVES AT STOP
+expect savewait 1
+expect store_writes 0
+expect prj_used 0
+shot saves_at_stop.png
+tap PLAY
+wait 300
+expect playing 0
+said SAVED PROJECT 01
+expect savewait 0
+expect prj_used 1
+expect dirty 0
+# .. and SAVE again before the stop: not after all
+tapkey w3
+tap PLAY
+wait 200
+tap SAVE
+expect savewait 1
+listen
+tap SAVE
+wait 50
+said SAVE CANCELLED
+expect savewait 0
+tap PLAY
+wait 300
+expect playing 0
+expect dirty 1
+# SAVE held for a turn of an EDIT knob (VEL): the value moves, SAVE's release saves nothing
+tap EDIT
+press SAVE
+wait 20
+spin K2 -20
+wait 20
+release SAVE
+wait 100
+expect vel4 107
+expect dirty 1
+expect prj_used 1
+# the project list over unsaved work: LOAD 01 asks once; a knob takes the question back; asked again, SAVE: loaded
+press HOME
+tap SAVE
+release HOME
+spin K2 -1
+listen
+tap SAVE
+wait 50
+said UNSAVED SAVE = LOAD 01
+expect mode 1
+expect trig4 1
+shot unsaved.png
+spin K2 1
+spin K2 -1
+tap SAVE
+wait 50
+expect mode 1
+expect trig4 1
+# the keys do nothing under the list (no step set, no sound picked); a key takes the question back too
+tapkey w8
+tapkey b3
+expect trig9 0
+expect sound 0
+expect mode 1
+tap SAVE
+tap SAVE
+wait 300
+expect mode 0
+expect trig4 0
+expect trig3 1
+expect dirty 0
+# nothing unsaved: LOAD does not ask
+press HOME
+tap SAVE
+release HOME
+spin K2 -1
+listen
+tap SAVE
+wait 300
+said LOADED PROJECT 01
+expect mode 0
+# NEW over unsaved work asks the same way
+tapkey w6
+expect dirty 1
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+listen
+tap SAVE
+wait 50
+said UNSAVED SAVE = NEW 01
+expect mode 1
+expect trig7 1
+# .. while playing: STOP FIRST, and the list stays open on NEW
+tap ENV
+expect mode 0
+tap PLAY
+wait 200
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+listen
+tap SAVE
+wait 50
+said STOP FIRST FOR NEW
+expect mode 1
+tap PLAY
+wait 200
+expect playing 0
+expect mode 1
+tap ENV
+expect mode 0
+# SEL + PRESETS on the kit, its kick's TUNE moved first (47 -> 60): a kit on, then back before the first: EDITED, the
+# moved kick on the track again
+tap SEL
+spin SELECT -4
+tapkey b0
+spin K1 13
+expect base112 60
+press SEL
+spin PRESET 1
+wait 50
+expect preset 0
+expect kitedit 0
+spin PRESET 1
+wait 50
+expect preset 1
+listen
+spin PRESET -5
+wait 50
+said KIT EDITED
+expect kitedit 1
+expect preset -1
+expect base112 60
+release SEL
+wait 100
+expect browse 0
+expect drops 0
+expect cv_cuts 0

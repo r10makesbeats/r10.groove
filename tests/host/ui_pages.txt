@@ -110,12 +110,16 @@ release SEL
 wait 100
 expect preset -1
 shot browse.png
-# SAVE while playing: STOP FIRST (a warning)
+# SAVE while playing: SAVES AT STOP (0.3.11: it waits for the stop; STOP FIRST until then), then SAVE again: not
+# after all (the second tap's 80 ms come off the wait after PLAY; the warning's own shot, warn.png, is at the end)
 tap SAVE
 wait 60
-shot warn.png
+expect savewait 1
+shot saves_at_stop.png
+tap SAVE
+expect savewait 0
 tap PLAY
-wait 1400
+wait 1320
 # HOME + SAVE: the project picker
 press HOME
 tap SAVE
@@ -1112,4 +1116,44 @@ spin SELECT -1
 spin K1 1
 wait 100
 shot edit_kit.png
+expect cv_cuts 0
+# 0.3.11's questions and signposts (after the rest: their times kept). HOME + black 11: RESET ALL? asked (the title,
+# black 11 and its name in glow; HOME let go takes it back). The punch-in layer with a track as its target: from MASTER
+# the first click of ALGORITHM is the selected track. The project list asking before a LOAD over unsaved work. And a
+# warning's colours: STOP FIRST, the list's LOAD while playing (the list stays open)
+press HOME
+tapkey b10
+wait 100
+expect resetask 1
+wait 1400
+shot home_reset.png
+release HOME
+expect resetask 0
+press FX
+spin ALGO 1
+wait 1400
+expect target 1
+shot punch_target.png
+spin ALGO -12
+expect target 0
+release FX
+wait 100
+press HOME
+tap SAVE
+release HOME
+spin PRESET 1
+spin K2 -1
+tap SAVE
+wait 1400
+expect mode 1
+shot project_ask.png
+tap PLAY
+wait 100
+tap SAVE
+wait 60
+expect mode 1
+shot warn.png
+tap PLAY
+tap ENV
+expect mode 0
 expect cv_cuts 0

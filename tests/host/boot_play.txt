@@ -31,12 +31,18 @@ expect steps_fired >6
 expect clicks >5
 expect drops 0
 shot playing.png
-# SAVE while playing is refused (a flash erase would drop audio)
+# SAVE while playing writes nothing yet (a flash erase would drop audio): it waits for the stop (0.3.11: STOP FIRST
+# before); SAVE again: not after all (tests/host/safety.txt has the save at the stop)
 listen
 tap SAVE
 wait 30
-said STOP FIRST
+said SAVES AT STOP
+expect savewait 1
 expect store_writes 0
+tap SAVE
+wait 30
+said SAVE CANCELLED
+expect savewait 0
 # HOME + K1 sets the tempo, PLAY stops
 press HOME
 turn K1 5

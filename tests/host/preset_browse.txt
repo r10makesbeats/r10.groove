@@ -19,7 +19,7 @@ expect engine 1
 expect preset -1
 expect base0 0
 expect dirty 0
-wait 4100
+wait 8100
 expect browse 0
 expect engine 1
 press SEL

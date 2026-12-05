@@ -241,6 +241,11 @@ void project_defaults(project_t *p);
 /* tracks from .. 11 as a new project has them: 9 ORGAN, 10 MALLETS, 11 TEXTURE, 12 MIDI (channel 12), the mix's
  * headroom; no steps (a version 9 project's migration: store/projfile.c) */
 void project_new_tracks(project_t *p, uint32_t from);
+uint32_t project_default_engine(uint32_t track);   /* a new project's engine on the track */
+/* RESET ALL's part past the engines and the inserts' types (the core's: core_reset_all, with the bank's locks): every
+ * track's values, where it plays, its note, its live chord and arp, both kits' sounds, the DELAY, the REVERB, the
+ * master chain, the punch-ins' values and target and the lo-fi rates as a new project has them */
+void project_reset_sounds(project_t *p);
 void project_reset_engine(project_t *p, uint32_t track);   /* engine ids 0..15 to the engine's defaults */
 void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t model);
 /* an insert slot's type (slot 0 / 1 of a track; track GROOVE_TRACKS: the master's): the type and its defaults */

@@ -374,6 +374,33 @@ void project_new_tracks(project_t *p, uint32_t from)
     }
 }
 
+uint32_t project_default_engine(uint32_t track) { return DEF_ENG[GROOVE_TRK(track)]; }
+
+void project_reset_sounds(project_t *p)
+{
+    uint32_t t, s, i, n;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        track_t *k = &p->trk[t];
+        const engine_start_t *st = engine_start(k->engine, &n);
+        k->route = (uint8_t)(k->engine == ENG_MIDI ? ROUTE_MIDI : ROUTE_INT);
+        k->chan = (uint8_t)t;
+        k->note = DEF_NOTE[t];
+        reset_range(p, t, 0, PID_ENGINE, PID_TRACK_COUNT);
+        for (i = 0; i < n; i++)       /* (the engine's own chain starts, as project_set_engine gives a new track) */
+            project_set_base(p, t, 0, st[i].pid, st[i].raw);
+        if (t >= 8u && !project_is_kit(p, t))
+            k->p[PID_VOL] = NEW_TRACK_VOL;
+    }
+    project_live_defaults(p);
+    for (s = 0; s < GROOVE_KIT_SLOTS; s++)
+        for (i = 0; i < GROOVE_KIT_SOUNDS; i++)
+            project_reset_sound(p, s, i, KIT_DEFAULT_MODELS[i]);
+    project_fx_defaults(p);
+    project_pin_defaults(p);
+    p->lofi.rate = LR_44;
+    p->lofi.grit = LG_CLEAN;
+}
+
 void project_defaults(project_t *p)
 {
     uint32_t i, t, s;

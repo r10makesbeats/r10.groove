@@ -42,6 +42,7 @@ static int black_of(uint32_t key)
 
 static void live_off(nav_t *n, uint32_t key);
 static void fit_sound(nav_t *n);
+static void copy_txt(char *d, const char *s, uint32_t max);
 
 static void say(nav_t *n, const char *a, const char *b)
 {
@@ -158,6 +159,7 @@ void nav_loaded(nav_t *n)
     n->mode = NM_NONE;
     n->br = NB_NONE;                  /* (a browse open: cancelled) */
     n->pick_on = 0;
+    n->reset_ask = n->save_wait = n->kit_keep = 0;
     sfx_close(n);
     n->dirty = 0;
     for (i = 0; i < GROOVE_TRACKS; i++) {
@@ -458,8 +460,8 @@ static int32_t br_now(const nav_t *n)   /* the value in place */
     const project_t *P = n->c->prj;
     if (n->br == NB_ENGINE)
         return P->trk[n->br_track].engine;
-    if (n->br == NB_MODEL)            /* (br_slot: the kit sound the list was opened on) */
-        return project_base(P, n->br_track, n->br_slot, KP_MODEL);
+    if (n->br == NB_MODEL)            /* (the model the list found: what plays meanwhile is the one under the cursor) */
+        return n->br_keep[8];
     if (n->br_track >= GROOVE_TRACKS)
         return P->fx.mins[n->br_slot][0];
     return base_of(n, n->br_slot ? PID_INS2 : PID_INS1);   /* (br_track is the selected track: ALGO cancels) */
@@ -482,8 +484,32 @@ static const param_def_t *br_def(const nav_t *n)
     return pdef(n, n->br_slot ? PID_INS2 : PID_INS1);
 }
 
+/* a kit sound takes a model: its own 8 values (vals: these 8 instead, a browse put back), the sound's mix kept */
+static void model_put(nav_t *n, uint32_t t, uint32_t sound, int32_t model, const int16_t *vals)
+{
+    core_t *c = n->c;
+    uint32_t kl = core_lane(c, t, sound) - GROOVE_TRACKS, k, f;   /* (the sound's place in ks: its lane's) */
+    ksound_t *ks = &c->prj->ks[0][0] + kl;
+    int16_t keep[4];
+    if (!project_is_kit(c->prj, t) || kl >= GROOVE_KIT_MAX)
+        return;
+    f = core_lock(c);
+    for (k = 0; k < 4u; k++)
+        keep[k] = ks->p[KP_LEVEL - PID_DRUM + k];
+    project_reset_sound(c->prj, kl / GROOVE_KIT_SOUNDS, kl % GROOVE_KIT_SOUNDS, (uint32_t)model);
+    for (k = 0; k < 4u; k++)
+        ks->p[KP_LEVEL - PID_DRUM + k] = keep[k];
+    for (k = 0; vals && k < 8u; k++)
+        ks->p[k] = vals[k];
+    core_unlock(c, f);
+}
+
+/* a browse closed without a confirm (another knob or button, the time-out): nothing changed. A MODEL list was heard
+ * as it was browsed: the sound gets back the model and the 8 values the list found */
 static void br_close(nav_t *n)
 {
+    if (n->br == NB_MODEL)
+        model_put(n, n->br_track, n->br_slot, n->br_keep[8], n->br_keep);
     n->br = NB_NONE;
     n->br_hot = 0;
     n->pick_on = 0;
@@ -506,6 +532,8 @@ static void br_turn(nav_t *n, int32_t det)
     n->br_hot = (uint8_t)(n->br != NB_MODEL && br_at(n) != br_now(n)
                           && core_cpu_high(n->c, n->br_track, n->br == NB_ENGINE ? -1 : (int32_t)n->br_slot, br_at(n)));
     pick_show(n, d, br_at(n), n->br == NB_ENGINE ? NAV_PICK_ENGINE : n->br == NB_MODEL ? NAV_PICK_DRUM : NAV_PICK_FX);
+    if (n->br == NB_MODEL && br_at(n) != project_base(n->c->prj, n->br_track, n->br_slot, KP_MODEL))
+        model_put(n, n->br_track, n->br_slot, br_at(n), br_at(n) == n->br_keep[8] ? n->br_keep : 0);   /* heard now */
 }
 
 /* a browse of kind (NB_*) on the track's (GROOVE_TRACKS: the master's) slot, its cursor at the value in place, moved
@@ -516,6 +544,11 @@ static void br_open(nav_t *n, uint32_t kind, uint32_t enc, uint32_t track, uint3
     n->br_enc = (uint8_t)enc;
     n->br_track = (uint8_t)track;
     n->br_slot = (uint8_t)slot;
+    if (kind == NB_MODEL) {           /* (what a cancel puts back: the sound's 8 values and its model) */
+        uint32_t k;
+        for (k = 0; k < 9u; k++)
+            n->br_keep[k] = (int16_t)project_base(n->c->prj, track, slot, PID_DRUM + k);
+    }
     n->br_pos = (int16_t)(kind == NB_ENGINE ? nav_eng_order((uint32_t)br_now(n))
                           : kind == NB_MODEL ? (uint32_t)br_now(n) : nav_fx_order((uint32_t)br_now(n)));
     br_turn(n, det);
@@ -528,6 +561,7 @@ static void br_confirm(nav_t *n)
     int32_t v = br_at(n), was = br_now(n);
     const param_def_t *d = br_def(n);
     int hot = n->br_hot;
+    n->br = NB_NONE;                  /* (closed as confirmed: a MODEL list's model stays as heard) */
     br_close(n);
     if (v == was)
         return;
@@ -548,19 +582,7 @@ static void br_confirm(nav_t *n)
         say(n, hot ? "CPU HIGH" : "ENGINE", ENG_NAMES[v]);
         return;
     }
-    if (kind == NB_MODEL) {           /* a new model on the kit sound: its own 8 values, the sound's mix kept */
-        uint32_t kl = core_lane(c, t, slot) - GROOVE_TRACKS, k, f;   /* (the sound's place in ks: its lane's) */
-        ksound_t *ks = &c->prj->ks[0][0] + kl;
-        int16_t keep[4];
-        if (!project_is_kit(c->prj, t) || kl >= GROOVE_KIT_MAX)
-            return;
-        f = core_lock(c);
-        for (k = 0; k < 4u; k++)
-            keep[k] = ks->p[KP_LEVEL - PID_DRUM + k];
-        project_reset_sound(c->prj, kl / GROOVE_KIT_SOUNDS, kl % GROOVE_KIT_SOUNDS, (uint32_t)v);
-        for (k = 0; k < 4u; k++)
-            ks->p[KP_LEVEL - PID_DRUM + k] = keep[k];
-        core_unlock(c, f);
+    if (kind == NB_MODEL) {           /* (in place since the cursor reached it: only said) */
         say(n, "MODEL", d && d->labels ? d->labels[v - d->min] : "");
         return;
     }
@@ -657,8 +679,31 @@ static void put_name(char *d, const char *s)   /* up to 8 characters, 0-terminat
     d[i] = 0;
 }
 
-/* SEL + PRESETS: the next (or previous) kit goes onto a KIT track, back past the first one the top entry ENGINE...:
- * the ENGINE list (browse, then confirm); other tracks (no presets since 2026-12-01): the ENGINE list at once */
+/* SEL + PRESETS overwrites a KIT with each kit it turns to. The kit as it stood when the browse began (0.3.11: an
+ * edited kit was gone at the first detent) is kept here as the list's top entry EDITED for that browse, unless it is
+ * a preset exactly as loaded: turning back to it puts it on the track again. One kit, the main loop's (360 B) */
+static kit_preset_t KIT_KEEP;
+static uint8_t KIT_KEEP_SLOT;
+
+static void kit_keep_start(nav_t *n, const preset_bank_t *ub, kit_preset_t *tmp)
+{
+    uint32_t idx = n->preset_idx[n->track], s, k;
+    int same = 0;
+    KIT_KEEP_SLOT = (uint8_t)nav_kit_slot(n);
+    preset_capture_kit(n->c->prj, KIT_KEEP_SLOT, n->preset_name[n->track], &KIT_KEEP);
+    if (idx != 0xFFu && !preset_get_kit(ub, idx, tmp)) {
+        same = 1;
+        for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
+            for (k = 0; k < PID_KIT_N; k++)
+                same &= tmp->p[s][k] == KIT_KEEP.p[s][k];
+    }
+    n->kit_keep = (uint8_t)(same ? 0u : n->track + 1u);
+    n->kit_edit = (uint8_t)!same;     /* (it is what plays now: the browse stands on it) */
+}
+
+/* SEL + PRESETS: the next (or previous) kit goes onto a KIT track; before the first one EDITED (above), and back past
+ * that the top entry ENGINE...: the ENGINE list (browse, then confirm); other tracks (no presets since 2026-12-01):
+ * the ENGINE list at once */
 static void browse(nav_t *n, int32_t det)
 {
     core_t *c = n->c;
@@ -666,8 +711,10 @@ static void browse(nav_t *n, int32_t det)
     uint32_t eng = track_engine(n), cnt, f;
     const preset_bank_t *ub = user_bank(n, eng);
     int32_t i;
+    int first = !n->sel_browsed, kept;
     char name[PRESET_NAME + 1];
-    if (!n->sel_browsed && n->page == PAGE_SOUND)
+    kit_preset_t k;
+    if (first && n->page == PAGE_SOUND)
         n->bank[PAGE_SOUND] = n->sel_bank0;   /* the press of SEL stepped the bank: a browse puts it back */
     n->sel_browsed = 1;
     cnt = preset_count(eng, ub);
@@ -675,21 +722,33 @@ static void browse(nav_t *n, int32_t det)
         br_open(n, NB_ENGINE, EN_PRESET, n->track, 0, det);
         return;
     }
-    i = n->preset_idx[n->track] == 0xFF ? (det > 0 ? -1 : (int32_t)cnt) : n->preset_idx[n->track];
+    if (first)
+        kit_keep_start(n, ub, &k);
+    kept = n->kit_keep == n->track + 1u && KIT_KEEP_SLOT == nav_kit_slot(n);
+    i = kept && n->kit_edit ? -1 : n->preset_idx[n->track] == 0xFF ? (det > 0 ? -1 : (int32_t)cnt)
+                                                                   : n->preset_idx[n->track];
+    if (kept && !n->kit_edit && i + det < 0) {   /* back before the first kit: EDITED, the kit the browse began with */
+        f = core_lock(c);
+        preset_apply_kit(P, KIT_KEEP_SLOT, &KIT_KEEP);
+        core_unlock(c, f);
+        n->kit_edit = 1;
+        n->preset_idx[n->track] = 0xFF;
+        put_name(n->preset_name[n->track], KIT_KEEP.name);
+        say(n, "KIT", "EDITED");
+        return;
+    }
     if (i + det < 0) {                /* ENGINE...: the engine list, its cursor on the KIT (the kit stays) */
         br_open(n, NB_ENGINE, EN_PRESET, n->track, 0, 0);
         return;
     }
     i = nclamp(i + det, 0, (int32_t)cnt - 1);
-    {
-        kit_preset_t k;
-        if (preset_get_kit(ub, (uint32_t)i, &k))
-            return;
-        f = core_lock(c);
-        preset_apply_kit(P, nav_kit_slot(n), &k);   /* (a SIZE 22 kit: into the selected sound's section) */
-        core_unlock(c, f);
-        put_name(name, k.name);
-    }
+    if (preset_get_kit(ub, (uint32_t)i, &k))
+        return;
+    f = core_lock(c);
+    preset_apply_kit(P, nav_kit_slot(n), &k);   /* (a SIZE 22 kit: into the selected sound's section) */
+    core_unlock(c, f);
+    put_name(name, k.name);
+    n->kit_edit = 0;
     n->preset_idx[n->track] = (uint8_t)i;
     put_name(n->preset_name[n->track], name);
     n->dirty = 1;
@@ -732,7 +791,7 @@ static int name_char(char ch)
 static void mode_turn(nav_t *n, uint32_t enc, int32_t det)
 {
     if (n->mode == NM_PROJECT) {
-        n->prj_ask = 0;               /* (a turn takes the CLEAR's question back) */
+        n->prj_ask = 0;               /* (a turn takes the picker's question back) */
         if (enc == EN_PRESET || enc == EN_K1)
             n->prj_slot = (uint8_t)nclamp(n->prj_slot + det, 0, NAV_PRJ_SLOTS - 1);
         else if (enc == EN_K2)
@@ -790,11 +849,11 @@ int nav_mode_text(const nav_t *n, char *a, char *b)
         for (i = 0; PA_NAMES[n->prj_action % PA_COUNT][i]; i++)
             a[k++] = PA_NAMES[n->prj_action % PA_COUNT][i];
         a[k++] = ' ', a[k++] = t[0], a[k++] = t[1];
-        if (n->prj_ask)               /* "CLEAR 03?": the second SAVE does it */
+        if (n->prj_ask)               /* "CLEAR 03?", "LOAD 02?": the second SAVE does it */
             a[k++] = '?';
         a[k] = 0;
         {
-            const char *w = n->prj_ask ? "SAVE = YES" : "TAP SAVE";
+            const char *w = !n->prj_ask ? "TAP SAVE" : n->prj_action == PA_CLEAR ? "SAVE = YES" : "UNSAVED SAVE = YES";
             for (i = 0; w[i]; i++)
                 b[i] = w[i];
             b[i] = 0;
@@ -821,12 +880,27 @@ static void save_tap(nav_t *n)
 {
     static const uint8_t WANT[PA_COUNT] = {NW_PRJ_LOAD, NW_PRJ_SAVE, NW_PRJ_NEW, NW_PRJ_CLEAR};
     if (n->mode == NM_PROJECT) {
-        if (n->prj_action == PA_CLEAR && !n->prj_ask) {   /* CLEAR destroys saved work (0.2.14: the slot in use's
-                                                           * clears what plays too): asked once, on the screen and
-                                                           * to the screen reader; the next SAVE does it */
+        if (n->c->seq.tp.playing) {   /* (a flash erase silences the audio: stopped only. The list stays open, the
+                                       * choice as made: until 0.3.11 it closed and had to be made again) */
+            say(n, "STOP FIRST", n->prj_action == PA_SAVE ? "TO SAVE" : n->prj_action == PA_LOAD ? "TO LOAD"
+                                 : n->prj_action == PA_NEW ? "FOR NEW" : "TO CLEAR");
+            return;
+        }
+        /* CLEAR destroys saved work (0.2.14: the slot in use's clears what plays too), LOAD and NEW what was not
+         * saved (0.3.11): asked once, on the screen and to the screen reader; the next SAVE does it */
+        if (!n->prj_ask && (n->prj_action == PA_CLEAR
+                            || (n->dirty && (n->prj_action == PA_LOAD || n->prj_action == PA_NEW)))) {
             char a[24], b[24];
+            uint32_t i, k = 7;
             n->prj_ask = 1;
-            (void)nav_mode_text(n, a, b);
+            (void)nav_mode_text(n, a, b);   /* "CLEAR 03?" / "SAVE = YES" */
+            if (n->prj_action != PA_CLEAR) {   /* "UNSAVED" / "SAVE = LOAD 02" (a message's second line: 15) */
+                copy_txt(b, "SAVE = ", sizeof b);
+                for (i = 0; a[i] && a[i] != '?'; i++)
+                    b[k++] = a[i];
+                b[k] = 0;
+                copy_txt(a, "UNSAVED", sizeof a);
+            }
             say(n, a, b);
             return;
         }
@@ -848,11 +922,33 @@ static void save_tap(nav_t *n)
         n->prj_slot = n->prj_cur;
         n->prj_action = PA_SAVE;
         n->prj_ask = 0;
+        n->held = 0;                  /* (the keys do nothing under the list: a step held into it is let go) */
     } else if (n->btn >> B_SEL & 1u) {
+        if (!n->sel_browsed && n->page == PAGE_SOUND)
+            n->bank[PAGE_SOUND] = n->sel_bank0;   /* (SEL's press stepped the bank: put back, as a browse does) */
+        n->sel_browsed = 1;
         name_start(n);
+    } else if (n->c->seq.tp.playing) {
+        /* a plain tap while playing (a save silences the audio a moment): it waits for the stop (0.3.11: STOP
+         * FIRST and nothing saved until then); SAVE again: not after all */
+        n->save_wait ^= 1u;
+        say(n, n->save_wait ? "SAVES AT STOP" : "SAVE", n->save_wait ? "" : "CANCELLED");
     } else {
-        n->want_save = 1;             /* a plain tap: the app saves the project, stopped only */
+        n->want_save = 1;             /* a plain tap: the app saves the project */
     }
+}
+
+/* A punch-in's knobs, closed up: knob k is its k-th value that exists (fx.h fxp_has), FXP_NPAR past them. LP and HP
+ * FILTER keep an empty slot where DRIVE was (CUTOFF RESO -- MIX), LOFI RADIO too (BAND -- NOISE MIX): the knobs show
+ * and turn CUTOFF RESO MIX and BAND NOISE MIX. The UI's map only: the project's and a step-FX entry's bytes stay in
+ * their slots (an older file's byte in the empty one is never touched) */
+static uint32_t pin_slot(uint32_t id, uint32_t k)
+{
+    uint32_t sl;
+    for (sl = 0; sl < FXP_NPAR; sl++)
+        if (fxp_has(id, sl) && !k--)
+            return sl;
+    return FXP_NPAR;
 }
 
 /* ------------------------------------------------------------------ cells --- */
@@ -931,7 +1027,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
         mode_cells(n, out);
         return;
     }
-    if (nav_pin_layer(n)) {           /* the punch-in held or touched last: its values */
+    if (nav_pin_layer(n)) {           /* the punch-in held or touched last: its values, closed up (pin_slot) */
         uint32_t id = n->pin_sel < FXP_COUNT ? n->pin_sel : 0u;
         int at = -1;
         if (n->sfx_edit && n->sfx_held) {   /* the lane editor: a held step's entry (glowing, like a p-lock) */
@@ -940,12 +1036,14 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             at = core_sfx_find(n->c, id, n->sfx_page * GROOVE_PAGE_STEPS + k);
         }
         for (k = 0; k < 4u; k++) {
-            const param_def_t *d = &FXP_PARAMS[id][k];
-            int32_t x = at >= 0 ? d->min + (int32_t)core_pat(n->c)->sfx[at].v[k] : core_pin_raw(n->c, id, k);
-            if (!fxp_has(id, k)) {    /* (past its count, or an empty slot: blank, as a page's free place) */
+            uint32_t sl = pin_slot(id, k);
+            const param_def_t *d = &FXP_PARAMS[id][sl & 3u];
+            int32_t x;
+            if (sl >= FXP_NPAR) {     /* (past its values: a blank place, as a page's) */
                 cell(&out[k], "", "", 0);
                 continue;
             }
+            x = at >= 0 ? d->min + (int32_t)core_pat(n->c)->sfx[at].v[sl] : core_pin_raw(n->c, id, sl);
             params_format(d, x, v);
             cell(&out[k], d->name, v, 1);
             out[k].locked = at >= 0;
@@ -1680,7 +1778,7 @@ static void sfx_span(nav_t *n, uint32_t a, uint32_t b)
 }
 
 /* held steps + K1-K4: the value of each one's entry (a step without one gets one first) */
-static void sfx_turn(nav_t *n, uint32_t k, int32_t det)
+static void sfx_turn(nav_t *n, uint32_t k, int32_t det)   /* (k: the value's slot, as stored) */
 {
     uint32_t id = sfx_id(n), i;
     uint64_t done = 0;                /* (a span held on two of its steps: turned once) */
@@ -1739,7 +1837,8 @@ static void turn_pin(nav_t *n, uint32_t k, int32_t det)
     uint32_t id = n->pin_sel < FXP_COUNT ? n->pin_sel : 0u;
     const param_def_t *d;
     int32_t v;
-    if (!fxp_has(id, k))              /* (an empty slot: a turn does nothing) */
+    k = pin_slot(id, k);              /* (the knob's value: the punch-in's k-th that exists) */
+    if (k >= FXP_NPAR)                /* (past its values: a turn does nothing) */
         return;
     if (n->sfx_edit && n->sfx_held) { /* the lane editor's held steps: their entries' values */
         n->fx_used = 1;
@@ -1761,6 +1860,10 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         return;
     if (nav_home(n))
         n->home_tap = 0;              /* (HOME was held for this turn: its release is no tap) */
+    n->reset_ask = 0;                 /* (a knob takes RESET ALL's question back) */
+    if (n->btn >> B_SAVE & 1u)
+        n->save_used = 1;             /* SAVE held for a turn, whatever it turned: its release is no save (0.3.11: a
+                                       * step value, an ARP or GLO knob changed and then the project was saved) */
     if (n->mode) {
         mode_turn(n, enc, det);
         return;
@@ -1784,7 +1887,12 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     if (enc == EN_ALGO && nav_pin_layer(n)) {   /* FX + ALGORITHM: the punch-ins' target */
         project_t *P = n->c->prj;
         char t[10];
-        P->fx.pin_target = (uint8_t)clampi(P->fx.pin_target + det, 0, GROOVE_TRACKS);
+        /* MASTER, then the tracks: from MASTER the first click right is the selected track (the one in hand), on
+         * from there by one; left walks down to TRACK 1, then MASTER */
+        if (det > 0 && !P->fx.pin_target)
+            P->fx.pin_target = (uint8_t)clampi((int32_t)n->track + det, 1, GROOVE_TRACKS);
+        else
+            P->fx.pin_target = (uint8_t)clampi(P->fx.pin_target + det, 0, GROOVE_TRACKS);
         n->fx_used = 1;
         n->dirty = 1;
         nav_target_text(n, t);
@@ -1864,6 +1972,7 @@ void nav_buttons(nav_t *n, uint32_t held)
         }
         if (down >> b & 1u) {
             n->undo_armed = 1;
+            n->reset_ask = 0;         /* (any button takes RESET ALL's question back) */
             /* HOME: a tap of it is the MIXER, unless this press closes something (the picker, the naming, a browse),
              * the punch-in layer is open or another button is in the chord; anything used while it is down: a hold */
             if (b == B_HOME) {
@@ -1998,8 +2107,12 @@ void nav_buttons(nav_t *n, uint32_t held)
                 if (n->stepmode) {
                     n->oct_page0 = n->steppage;
                     n->steppage = (uint8_t)clampi(n->steppage + d, 0, (int32_t)pages_of(n) - 1);
-                } else {
+                } else {              /* play keys: the octave, said (the keys look the same) */
+                    char o[4] = "+0";
                     n->oct = (int8_t)clampi(n->oct + d, -3, 3);
+                    o[0] = n->oct < 0 ? '-' : '+';
+                    o[1] = (char)('0' + (n->oct < 0 ? -n->oct : n->oct));
+                    say(n, "OCTAVE", n->oct ? o : "0");
                 }
                 n->held = 0;
                 break;
@@ -2014,6 +2127,7 @@ void nav_buttons(nav_t *n, uint32_t held)
         if ((up >> b & 1u) && b == B_HOME) {
             n->home_page = NH_HOME;   /* (the next HOME starts on the tracks) */
             n->home_sec = 0;
+            n->reset_ask = 0;         /* (.. and RESET ALL's question goes with the layer) */
             if (n->home_tap && n->ms - n->home_ms <= NAV_HOME_TAP_MS) {   /* a tap: the MIXER, or back from it */
                 if (n->page != PAGE_MIX) {
                     n->mix_back = n->page;
@@ -2072,7 +2186,11 @@ static void tap_tempo(nav_t *n, uint32_t ms)
         if (sum)
             core_set_bpm(n->c, (int32_t)((60000u + sum / 2u) / sum));
     }
-    say(n, "TAP", "");
+    {
+        char b[8];                    /* (what the taps made of the tempo) */
+        params_int_text(n->c->prj->bpm, b);
+        say(n, "TAP", n->ntap >= 2u ? b : "");
+    }
 }
 
 /* a mute or solo tapped in the HOME layer: at MUTE AT, SEQ held the opposite (its press's step mode flip undone) */
@@ -2137,9 +2255,12 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
     }
     if (bk == HK_TAP || bk == HK_PASTE || bk == HK_UNDO || bk == HK_DOUBLE || bk == HK_CLEAR || bk == HK_CLEAR_PAT)
         n->dirty = 1;
-    if (w >= 0) {                     /* white 1-12: the tracks' mutes (the SOLO page: their solos); 13-16 nothing */
-        if (w >= (int)GROOVE_TRACKS)
+    if (w >= 0) {                     /* white 1-12: the tracks' mutes (the SOLO page: their solos) */
+        if (w >= (int)GROOVE_TRACKS) {   /* white 13-16: the pattern's bank A B C D, its number kept (A5 -> C5), as
+                                          * PRESETS picks one: at once stopped, queued while playing */
+            pick_to(n, (int32_t)((uint32_t)(w - (int)GROOVE_TRACKS) * 16u + core_picked(c) % 16u));
             return;
+        }
         two_digits(t, (uint32_t)w + 1u);
         mute_tap(n, n->home_page == NH_SOLO ? SM_SOLO : SM_MUTE, (uint32_t)w, t);
         return;
@@ -2160,13 +2281,16 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
     case HK_COPY_PAT:
         say(n, core_copy_pattern(c) ? "TOO BIG" : "COPY", "PATTERN");
         break;
-    case HK_PASTE:
+    case HK_PASTE: {                  /* (it says what went in: a step, a page, the pattern) */
+        static const char *const WHAT[4] = {"", "STEP", "PAGE", "PATTERN"};
+        uint32_t kind = c->clip_kind;
         core_undo_mark(c);
         if (core_paste(c, n->track, nav_lane(n), cnt ? steps[0] : n->sel_step, n->steppage))
             say(n, "NOTHING", "TO PASTE");
         else
-            say(n, "PASTE", "");
+            say(n, "PASTE", WHAT[kind & 3u]);
         break;
+    }
     case HK_UNDO:
         if (core_undo(c))
             say(n, "NOTHING", "TO UNDO");
@@ -2186,11 +2310,14 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
             say(n, core_double(c, n->track) ? "DOUBLE" : "OVER 32", tw);
         }
         break;
-    case HK_CLEAR:
+    case HK_CLEAR: {
+        char tw[10] = "TRACK ";
+        params_int_text((int32_t)n->track + 1, tw + 6);
         core_undo_mark(c);
         core_clear_track(c, n->track);
-        say(n, "CLEAR", "TRACK");
+        say(n, "CLEAR", tw);
         break;
+    }
     case HK_CLEAR_PAT:
         core_undo_mark(c);
         core_clear_pattern(c);
@@ -2212,6 +2339,34 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
         c->seq.fill = (uint8_t)!c->seq.fill;
         say(n, c->seq.fill ? "FILL ON" : "FILL OFF", "");
         break;
+    case HK_RESET: {                  /* RESET ALL: the sounds' part has no UNDO, so it asks once; black 11 again does
+                                       * it (any other control took the question back: nav_key, nav_turn, nav_buttons) */
+        uint32_t t;
+        int r;
+        if (!n->reset_ask) {
+            n->reset_ask = 1;
+            say(n, "RESET ALL?", "BLACK 11 = YES");
+            break;
+        }
+        n->reset_ask = 0;
+        br_close(n);
+        r = core_reset_all(c);
+        for (t = 0; t < GROOVE_TRACKS; t++) {   /* (as after a new project: no kit preset, the first sounds) */
+            n->preset_idx[t] = 0xFF;
+            n->preset_name[t][0] = 0;
+            n->sound[t] = 0;
+        }
+        n->kit_keep = 0;
+        n->held = 0;
+        n->steppage = 0;
+        n->sel_step = 0;
+        n->rl_pid = 0xFF;
+        c->sel_sound = 0;
+        fit_sound(n);
+        n->dirty = 1;
+        say(n, r ? "MEMORY FULL" : "RESET ALL", r ? "RESET IN PART" : "");
+        break;
+    }
     default:
         break;
     }
@@ -2328,9 +2483,33 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
         return;
     }
     if (down) {
-        n->prj_ask = 0;               /* (a key takes the picker's CLEAR question back) */
+        n->prj_ask = 0;               /* (a key takes the picker's question back) */
         if (nav_home(n))
             n->home_tap = 0;          /* (HOME was held for this key: its release is no tap) */
+        if (!(nav_home(n) && n->home_page != NH_SOUNDS && bk == HK_RESET))
+            n->reset_ask = 0;         /* (.. and RESET ALL's, but black 11 itself) */
+        if (n->mode)                  /* the project list, the naming: the keys do nothing there (0.3.11: they still
+                                       * set steps and played under the list) */
+            return;
+        if ((n->btn >> B_SEL & 1u) && w >= 0 && w < (int)GROOVE_TRACKS && !nav_pin_layer(n) && !nav_home(n)) {
+            /* SEL + white 1-12: that track, on its SOUND page (SEL's press went there; its bank step is undone, as
+             * a browse does); no trig, no note, and the key's up does nothing */
+            char tw[10] = "TRACK ";
+            if (!n->sel_browsed)
+                n->bank[PAGE_SOUND] = n->sel_bank0;
+            n->sel_browsed = 1;
+            n->track = (uint8_t)w;
+            c->sel_track = n->track;
+            c->sel_sound = n->sound[n->track];
+            fit_sound(n);
+            n->held = 0;
+            if (n->steppage >= pages_of(n))
+                n->steppage = 0;
+            n->eat_keys |= 1u << w;
+            params_int_text(w + 1, tw + 6);
+            say(n, tw, ENG_NAMES[track_engine(n) < ENG_COUNT ? track_engine(n) : 0]);
+            return;
+        }
         n->keys |= 1u << key;
         n->key_chord[key][0] = GROOVE_NOTE_NONE;   /* (play_live fills it) */
         n->key_vel[key] = (uint8_t)(vel ? vel : 100u);
@@ -2470,6 +2649,10 @@ void nav_frame(nav_t *n)
     }
     if (n->aud_note <= 127u && n->ms - n->aud_ms >= NAV_AUD_MS)
         note_aud_off(n);              /* (a NOTE audition's end) */
+    if (n->save_wait && !c->seq.tp.playing) {   /* SAVES AT STOP: stopped now */
+        n->save_wait = 0;
+        n->want_save = 1;
+    }
     c->mix.pin.arm = (uint32_t)nav_pin_layer(n);   /* the capture's pre-roll while the layer is open */
     if (n->sfx_edit && !nav_pin_layer(n))
         sfx_close(n);                 /* (the layer closed: the keys are punch-ins again next time) */
@@ -2589,10 +2772,17 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
             mute_leds(n, o, SM_SOLO, WHITE, GROOVE_TRACKS, 0, 0);
         else
             mute_leds(n, o, SM_MUTE, WHITE, GROOVE_TRACKS, 1, core_mute_view(c, SM_SOLO));
-        for (i = 0; i <= HK_QUANT; i++)
+        for (i = 0; i <= HK_RESET; i++)
             o->dim_keys |= 1u << BLACK[i];
         if (c->seq.fill)
             o->keys |= 1u << BLACK[HK_FILL];
+        if (n->reset_ask && (n->tick / NAV_BLINK_FRAMES & 1u))   /* RESET ALL asked: black 11 blinks */
+            o->keys |= 1u << BLACK[HK_RESET];
+        for (i = 0; i < 4u; i++)      /* white 13-16: the pattern's bank A B C D, the one PRESETS stands in lit */
+            if (core_picked(c) / 16u == i)
+                o->keys |= 1u << WHITE[GROOVE_TRACKS + i];
+            else
+                o->dim_keys |= 1u << WHITE[GROOVE_TRACKS + i];
         return;
     }
     if (nav_pin_layer(n) && n->sfx_edit) {   /* the lane editor: like step entry's (docs § Punch-in and step FX) */

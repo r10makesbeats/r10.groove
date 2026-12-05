@@ -109,6 +109,9 @@ tap SAVE
 release HOME
 spin K2 1
 tap SAVE
+# (unsaved work: NEW asks once, 0.3.11; SAVE again does it)
+expect mode 1
+tap SAVE
 wait 300
 expect_out USB 87 43 00
 key 14 up

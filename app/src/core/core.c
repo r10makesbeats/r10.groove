@@ -2367,6 +2367,38 @@ void core_clear_pattern(core_t *c)
     mutes_from_pat(c);                /* (MUTES PATTERN: nothing muted, at once) */
 }
 
+int core_reset_all(core_t *c)
+{
+    uint32_t t, k, f, pass;
+    int r;
+    mutes_sync(c);
+    f = L(c);
+    pattern_clear(core_pat(c));
+    for (k = 0; k < SM_N; k++)
+        c->seq.want[k] = c->seq.at_bar[k] = c->seq.at_pat[k] = 0;
+    U(c, f);
+    c->undo_len = 0;                  /* (the snapshot and the clipboard were the old engines') */
+    c->undo_whole = 0;
+    c->clip_kind = CLIP_NONE;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (project_lanes(c->prj, t) > GROOVE_KIT_SOUNDS)
+            core_set_kit_size(c, t, GROOVE_KIT_SOUNDS);
+    for (pass = 0; pass < 2u; pass++)   /* (the tracks that stop being a KIT first: a slot free for the one that is) */
+        for (t = 0; t < GROOVE_TRACKS; t++) {
+            uint32_t e = project_default_engine(t);
+            if ((e == ENG_KIT) == (pass != 0u) && (r = core_set_engine(c, t, e)) != 0)
+                return r;
+        }
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        for (k = 0; k < 2u; k++)
+            if ((r = core_set_insert(c, t, k, FX_NONE)) != 0)
+                return r;
+    f = L(c);
+    project_reset_sounds(c->prj);
+    U(c, f);
+    return 0;
+}
+
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps)
 {
     pattern_t *p = core_pat(c);

@@ -728,6 +728,8 @@ static void input(void)
     nav_leds(&nav, &l);
     if (nav.dirty || nav.mode)           /* SAVE lit: the project has changes to save (or a mode waits for it) */
         l.btn |= 1u << B_SAVE;
+    if (nav.save_wait && (nav.tick / NAV_BLINK_FRAMES & 1u))   /* SAVES AT STOP: it blinks until the stop */
+        l.btn &= ~(1u << B_SAVE);
     plat_lights(l.btn, l.keys, l.dim_btn & ~l.btn, l.dim_keys & ~l.keys, 1);
     plat_lights_mid(l.mid_btn & ~l.btn, l.mid_keys & ~l.keys);   /* (the trigs' level) */
 }
@@ -1097,6 +1099,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.home.wsolo = (uint16_t)core_mute_waiting(&core, SM_SOLO);
         m->u.home.tm = prj.perf.mute_tm;
         m->u.home.pat = (uint8_t)(prj.mutes == MM_PATTERN ? core.pat_cur + 1u : 0u);
+        m->u.home.bank = (uint8_t)(core_picked(&core) / 16u);
+        m->u.home.ask = nav.reset_ask;
         return;
     }
     m->kind = KIND[m->page];
@@ -2094,6 +2098,14 @@ int app_expect(const char *what, int *got)
         *got = prj.perf.key_vel == KV_FIXED ? prj.perf.key_lvl : 0;
     else if (!strcmp(what, "glo"))           /* GLO's bank (nav.h NAV_GLO_*) */
         *got = nav.bank[PAGE_GLO];
+    else if (!strcmp(what, "savewait"))      /* SAVES AT STOP: a save waits for the stop */
+        *got = nav.save_wait;
+    else if (!strcmp(what, "resetask"))      /* RESET ALL? asked (HOME + black 11 once) */
+        *got = nav.reset_ask;
+    else if (!strcmp(what, "kitedit"))       /* SEL + PRESETS stands on the list's EDITED entry */
+        *got = nav.kit_edit;
+    else if (!strcmp(what, "oct"))           /* the play keys' octave, -3 .. +3 */
+        *got = nav.oct;
     else if (!strcmp(what, "pagebank"))      /* the bank of the page on show */
         *got = nav.bank[nav.page];
     else if (!strcmp(what, "lnote"))         /* the note the last melodic key played (its live chord's lowest) */

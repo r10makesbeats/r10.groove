@@ -183,6 +183,16 @@ void test_theme(void)
         {TH_MUTED, TH_MENU_TOP, 4.5, "a KIT's SEL bank's name (DRUM 1-4, DRUM 5-8, MIX, KIT)"},
         {TH_TEXT, TH_MENU_TOP, 4.5, "EDIT: the selected step's note"},
         {TH_GLOW, TH_MENU_TOP, 4.5, "the knob strip: a value REC is writing as locks"},
+        /* 0.3.11: the HOME layer's bank keys (white 13-16: A B C D, the one in use black on white), RESET ALL's key
+         * and name in glow while its question stands, the hint rows (a key in the label colour, what it does in
+         * text); the punch-in layer's target in large type in the page's colour; the project list's warning */
+        {0x000000u, TH_TEXT, 4.5, "HOME: the pattern's bank in use (A B C D)"},
+        {TH_TEXT, TH_MENU_TOP, 4.5, "HOME: the other banks' letters, a hint's words"},
+        {0x000000u, TH_GLOW, 4.5, "HOME: black 11 while RESET ALL? stands"},
+        {TH_GLOW, TH_MENU_TOP, 4.5, "HOME: RESET's name while its question stands; a punch-in sounding"},
+        {TH_MUTED, TH_MENU_TOP, 4.5, "a hint's key (OCT-, BLK 7, SEQ), a punch-in's key number, TARGET"},
+        {TH_VOICE4, TH_MENU_TOP, 4.5, "the punch-ins' target in large type"},
+        {TH_HOT, TH_MENU_TOP, 4.5, "the project list: UNSAVED CHANGES WILL BE LOST"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

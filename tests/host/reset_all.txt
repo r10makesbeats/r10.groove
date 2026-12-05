@@ -1,0 +1,127 @@
+# RESET ALL (0.3.11; HOME + black 11; docs/DESIGN.md § Controls): asked once (RESET ALL? / BLACK 11 = YES; anything
+# but black 11 takes the question back), then the playing pattern is as one never used and every track's engine,
+# sound, mixer strip, inserts and LFOs, the FX and the punch-ins are a new project's. Kept: the other patterns, the
+# chain, the tempo, the scale. Here on the starter beat, with a second pattern, an engine changed, a level and a send
+# moved, an insert, a track's length and the tempo; while playing: the sound goes on, emptied.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+# pattern A2: a step on the bass, a lock on it
+spin PRESET 1
+spin ALGO 1
+tapkey w5
+key w5 down
+wait 40
+tap ENV
+spin K1 -30
+key w5 up
+wait 40
+expect trig6 1
+expect locks6 1
+spin PRESET -1
+wait 100
+expect pattern 0
+# A1 worked on: the bass's level and delay send (the MIXER), CRUSH on its insert 1, the keys as a VA, the bass at 12
+# steps, 97 bpm
+tap HOME
+spin K2 -40
+spin SELECT 2
+spin K2 66
+tap HOME
+expect base80 45
+expect base82 66
+tap FX
+spin SELECT -9
+spin K1 3
+tap FX
+wait 40
+expect base64 7
+spin ALGO 1
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 3
+tap GLO
+wait 100
+expect engine 2
+spin ALGO -1
+spin SELECT -1
+spin K1 -4
+expect len2 12
+spin SELECT 3
+spin K1 -23
+expect bpm 97
+expect dirty 1
+# HOME + black 11: asked; a knob takes the question back, nothing reset
+listen
+press HOME
+tapkey b10
+wait 50
+said RESET ALL? BLACK 11 = YES
+expect resetask 1
+shot ask.png
+spin K2 1
+expect resetask 0
+spin K2 -1
+tapkey b10
+expect resetask 1
+tapkey b7
+expect resetask 0
+tapkey b7
+release HOME
+wait 50
+expect len2 12
+expect base80 45
+# playing: asked, black 11 again: done. The pattern empty at 16 steps a track, the engines and the mix a new project's,
+# no voice left over, the tempo kept
+tap PLAY
+wait 600
+expect playing 1
+listen
+press HOME
+tapkey b10
+tapkey b10
+release HOME
+wait 100
+said RESET ALL
+expect resetask 0
+expect nlock 0
+expect len2 16
+expect trig1 0
+expect trig5 0
+expect trig9 0
+expect base80 100
+expect base82 0
+expect base64 0
+expect bpm 97
+expect dirty 1
+expect mute 0
+spin ALGO 1
+expect engine 6
+expect trig1 0
+spin ALGO -2
+expect engine 0
+expect trig1 0
+expect base113 71
+wait 1200
+expect voices 0
+expect playing 1
+tap PLAY
+wait 100
+shot done.png
+# UNDO has nothing to bring back (the snapshot was the old engines')
+listen
+press HOME
+tapkey b4
+release HOME
+wait 50
+said NOTHING TO UNDO
+# the other pattern is as it was: A2's step and its lock on the bass
+spin PRESET 1
+spin ALGO 1
+wait 100
+expect pattern 1
+expect trig6 1
+expect locks6 1
+expect drops 0
+expect cv_cuts 0

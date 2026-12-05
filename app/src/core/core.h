@@ -401,6 +401,15 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
  * doubled (0: none was 32 or fewer) */
 uint32_t core_double(core_t *c, uint32_t track);
 void core_clear_track(core_t *c, uint32_t track);
+/* RESET ALL (HOME + black 11, asked once; 0.3.11): the playing pattern as one never used (steps, locks, step FX, the
+ * tracks' LEN RESET SPEED and swings, 4/4, its own mutes), every mute and solo off, and every track's engine, sound,
+ * mixer strip, inserts and LFOs, the live chords and arps, the DELAY, the REVERB, the master chain, the punch-ins'
+ * values and target and the lo-fi rates as a new project has them. Kept: the other patterns (their locks follow the
+ * engines and inserts as with any change of those), the chain, the tempo, the scale and the rest of what the project
+ * sets for playing and recording, the device's settings. No UNDO after it and nothing to PASTE (both held the old
+ * engines' ids). 0; -2: no room in the bank for another pattern's locks under the new ids (the pattern is emptied,
+ * the engines changed up to there) */
+int core_reset_all(core_t *c);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane, the pattern's own mutes;
                                        * lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);

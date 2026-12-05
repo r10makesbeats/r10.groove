@@ -1,0 +1,125 @@
+# 0.3.11's shortcuts and what the messages say (docs/DESIGN.md § Controls). HOME + white 13-16: the pattern's bank A B
+# C D with its number kept, as a PRESETS turn (at once stopped, queued while playing). SEL + white 1-12: that track on
+# its SOUND page (no trig, no note). The punch-ins' target: from MASTER the first click of ALGORITHM is the selected
+# track. PASTE STEP / PAGE / PATTERN, CLEAR TRACK n, TAP and the tempo, OCTAVE and the octave.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+# stopped, pattern A3: HOME + white 15 is C3 at once; white 13 back to A3
+spin PRESET 2
+expect pattern 2
+listen
+press HOME
+tapkey w14
+wait 50
+said PATTERN C3
+expect pattern 34
+leds
+tapkey w12
+release HOME
+wait 50
+expect pattern 2
+expect page 0
+# playing: queued to the pattern's end, as PRESETS would
+spin PRESET -2
+tap PLAY
+wait 300
+listen
+press HOME
+tapkey w13
+release HOME
+wait 50
+said NEXT PATTERN B1
+expect pattern 0
+expect queued 16
+wait 2000
+expect pattern 16
+tap PLAY
+wait 100
+spin PRESET -16
+expect pattern 0
+# SEL + white 6: track 6 (STRINGS) on its SOUND page, from the LFO page; no step set on either track, no note
+tap LFO
+listen
+press SEL
+key w5 down
+wait 40
+said TRACK 6 STRINGS
+expect track 5
+expect page 0
+key w5 up
+release SEL
+wait 100
+expect trig6 0
+expect voices 0
+spin ALGO -5
+expect trig6 0
+# the punch-ins' target with track 4 selected: MASTER, then TRACK 4, 5; left to TRACK 1, MASTER
+spin ALGO 3
+expect target 0
+listen
+press FX
+spin ALGO 1
+wait 50
+said PUNCH-IN TRACK 4
+expect target 4
+spin ALGO 1
+expect target 5
+spin ALGO -4
+expect target 1
+spin ALGO -1
+expect target 0
+wait 300
+shot punch_target.png
+release FX
+wait 50
+expect track 3
+# the messages: a step copied and pasted, the page, the pattern; CLEAR TRACK; TAP twice at 500 ms: 120
+spin ALGO -3
+listen
+key w0 down
+wait 40
+press HOME
+tapkey b1
+release HOME
+key w0 up
+wait 40
+press HOME
+tapkey b3
+wait 50
+said PASTE STEP
+tapkey b1
+tapkey b3
+wait 50
+said PASTE PAGE
+tapkey b2
+tapkey b3
+wait 50
+said PASTE PATTERN
+tapkey b6
+wait 50
+said CLEAR TRACK 1
+tapkey b4
+tapkey b0
+wait 410
+tapkey b0
+wait 50
+said TAP 120
+release HOME
+expect bpm 120
+# play keys: OCT+ says the octave
+tap SEQ
+expect stepmode 0
+listen
+tap OCT+
+wait 50
+said OCTAVE +1
+expect oct 1
+tap OCT-
+tap OCT-
+wait 50
+said OCTAVE -1
+tap OCT+
+expect oct 0
+expect drops 0
+expect cv_cuts 0

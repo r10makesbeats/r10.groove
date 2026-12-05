@@ -20,11 +20,11 @@ const param_def_t FXM_PARAMS[MST_N] = {
     {"THRESH", -36, 0, -10, PF_BIP, PC_LIN, 0, 0, 0, -36.0f, 0.0f},
     {"RATIO", 1, 10, 2, PF_INT, PC_LIN, 0, 0, 0, 1.0f, 10.0f},
     {"ATTACK", 0, 100, 60, PF_MS, PC_EXP, 0, 0, 0, 1.0f, 50.0f},
-    {"RELEAS", 0, 100, 55, PF_MS, PC_EXP, 0, 0, 0, 50.0f, 1500.0f},
+    {"RELEASE", 0, 100, 55, PF_MS, PC_EXP, 0, 0, 0, 50.0f, 1500.0f},
     {"MAKEUP", 0, 12, 0, PF_BIP, PC_LIN, 0, 0, 0, 0.0f, 12.0f},
     {"GLUE", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"CEIL", -12, 0, -1, PF_BIP, PC_LIN, 0, 0, 0, -12.0f, 0.0f},
-    {"LIM RL", 0, 100, 40, PF_MS, PC_EXP, 0, 0, 0, 10.0f, 500.0f},
+    {"LIM REL", 0, 100, 40, PF_MS, PC_EXP, 0, 0, 0, 10.0f, 500.0f},
 };
 
 typedef struct {

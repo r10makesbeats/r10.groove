@@ -759,6 +759,44 @@ redraw
 shot pianooff1_full.png
 tap SEQ
 wait 100
+# the HOME layer held (0.3.11: its rows moved up for the bank keys and the hint row): the tracks sounding under their
+# keys; and the punch-in layer with STUTTER held: its name in glow
+press HOME
+wait 600
+expect homepage 0
+shot homehit0.png
+redraw
+shot homehit0_full.png
+wait 113
+shot homehit1.png
+redraw
+shot homehit1_full.png
+wait 211
+shot homehit2.png
+redraw
+shot homehit2_full.png
+release HOME
+wait 100
+press FX
+key w0 down
+wait 300
+expect pin 1
+shot punchhit0.png
+redraw
+shot punchhit0_full.png
+wait 113
+shot punchhit1.png
+redraw
+shot punchhit1_full.png
+key w0 up
+wait 211
+expect pin 0
+shot punchhit2.png
+redraw
+shot punchhit2_full.png
+release FX
+wait 100
+expect latched 0
 # stopped: no playhead, the meters fall to nothing (20 dB a second) and rest
 tap PLAY
 wait 200

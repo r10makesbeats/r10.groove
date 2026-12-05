@@ -112,7 +112,8 @@ typedef struct {                      /* the main box (what does not move by its
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
-        struct { uint16_t mute, solo, wmute, wsolo; uint8_t fill, tm, solo_page, pat; } home;   /* w*: waiting; tm:
+        struct { uint16_t mute, solo, wmute, wsolo; uint8_t fill, tm, solo_page, pat,
+                 bank, ask; } home;   /* bank: the pattern's (0 A .. 3 D: white 13-16); ask: RESET ALL? asked; w*: waiting; tm:
                                                                  * MUTE AT; pat: MUTES is PATTERN: the playing
                                                                  * pattern + 1, whose own the mutes shown are (0:
                                                                  * PROJECT) */
@@ -1556,56 +1557,81 @@ static void grv_page_sounds(const scr_main_t *m, const scr_live_t *l)
     }
 }
 
+/* a key and what it does, as a hint ("OCT+" in the label colour, "SOUNDS" in text); where the next one starts */
+static int32_t grv_hint(int32_t x, int32_t y, const char *key, const char *what)
+{
+    x = grv_text(x, y, &FONT_XS, key, GC(MUTED));
+    return grv_text(x + 6, y, &FONT_XS, what, GC(TEXT)) + 10;
+}
+
+/* HOME held (0.3.11: every key of the layer is on it). The black keys' functions as boxes over the keys and by name
+ * under them (1 TAP .. 10 QUANT, 11 RESET: RESET ALL, glowing while its question stands); white 1-12 the tracks'
+ * mutes (the SOLO page: solos), 13-16 the pattern's bank A B C D (the one in use filled); a row of where OCT-, OCT+
+ * and SAVE lead */
 static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
 {
-    static const char *const FN[9] = {"TAP", "COPY", "CP PAT", "PASTE", "UNDO", "DOUBLE", "CLEAR", "FILL",
-                                      "CLR PAT"};
+    static const char *const FN[11] = {"TAP", "COPY", "CP PAT", "PASTE", "UNDO", "DOUBLE", "CLEAR", "FILL",
+                                       "CLR PAT", "QUANT", "RESET"};
     char t[4], tt[16];
-    int32_t i;
+    int32_t i, x;
     int sp = m->u.home.solo_page != 0u;               /* the SOLO page (HOME + OCT-): the white keys solo */
     /* (MUTES PATTERN: "A1 MUTE 1-12", the pattern whose own they are; never the solos: the project's) */
-    grv_title("HOME", sp ? "SOLO 1-12" : grv_pat_title(tt, m->u.home.pat, "MUTE 1-12"), 0, 0, 0u);
+    grv_title("HOME", m->u.home.ask ? "RESET ALL? BLK 11 = YES" : sp ? "SOLO 1-12"
+                                                                    : grv_pat_title(tt, m->u.home.pat, "MUTE 1-12"),
+              0, 0, 0u);
     for (i = 0; i < 11; i++) {                        /* the black keys: the functions */
-        int32_t x = 8 + GRV_BLACK_AT[i] * 14 + 8;
+        int lit = (i == HK_FILL && m->u.home.fill) || (i == HK_RESET && m->u.home.ask);
+        x = 8 + GRV_BLACK_AT[i] * 14 + 7;            /* (12 wide: two digits fit) */
         grv_int(t, i + 1, 1);
-        if (i > HK_CLEAR_PAT)
-            grv_outline(x, 46, 10, 14, GC(DIM));
-        else if (i == HK_FILL && m->u.home.fill) {
-            grv_rect(x, 46, 10, 14, GC(GLOW));
-            grv_text(x + 2, 47, &FONT_XS, t, GC(BLACK));
-        } else {
-            grv_outline(x, 46, 10, 14, GC(CAP));
-            grv_text(x + 2, 47, &FONT_XS, t, GC(TEXT));
-        }
+        if (lit)
+            grv_rect(x, 46, 12, 12, GC(GLOW));
+        else
+            grv_outline(x, 46, 12, 12, GC(CAP));
+        grv_text_c(x, 12, 46, &FONT_XS, t, lit ? GC(BLACK) : GC(TEXT));
     }
-    grv_when(m->u.home.tm, (m->u.home.wmute | m->u.home.wsolo) != 0u);
+    if (!m->u.home.ask)
+        grv_when(m->u.home.tm, (m->u.home.wmute | m->u.home.wsolo) != 0u);
     for (i = 0; i < 16; i++) {                        /* the white keys: 1-12 the tracks' mutes (or solos) */
-        int32_t x = 8 + i * 14, tr = i;
+        int32_t tr = i;
         int on = sp ? (m->u.home.solo >> tr & 1u) : !(m->u.home.mute >> tr & 1u);
-        if (i >= (int32_t)GROOVE_TRACKS) {           /* 13-16: nothing */
-            grv_outline(x, 62, 12, 30, GC(DIM));
+        x = 8 + i * 14;
+        if (i >= (int32_t)GROOVE_TRACKS) {           /* 13-16: the pattern's bank */
+            t[0] = (char)('A' + i - (int32_t)GROOVE_TRACKS), t[1] = 0;
+            if (i - (int32_t)GROOVE_TRACKS == m->u.home.bank) {
+                grv_rect(x, 60, 12, 16, GC(TEXT));
+                grv_text_c(x, 12, 62, &FONT_XS, t, GC(BLACK));
+            } else {
+                grv_outline(x, 60, 12, 16, GC(CAP));
+                grv_text_c(x, 12, 62, &FONT_XS, t, GC(TEXT));
+            }
             continue;
         }
         grv_int(t, tr + 1, 1);
         if ((sp ? m->u.home.wsolo : m->u.home.wmute) >> tr & 1u) {   /* waiting for its boundary */
-            grv_outline(x, 62, 12, 30, GC(GLOW));
-            grv_text_c(x, 12, 78, &FONT_XS, t, GC(GLOW));
+            grv_outline(x, 60, 12, 16, GC(GLOW));
+            grv_text_c(x, 12, 62, &FONT_XS, t, GC(GLOW));
         } else if (on) {
-            grv_rect(x, 62, 12, 30, sp ? GC(LAMPON) : GC(V2));
-            grv_text_c(x, 12, 78, &FONT_XS, t, GC(BLACK));
+            grv_rect(x, 60, 12, 16, sp ? GC(LAMPON) : GC(V2));
+            grv_text_c(x, 12, 62, &FONT_XS, t, GC(BLACK));
         } else {
-            grv_outline(x, 62, 12, 30, GC(CAP));
-            grv_text_c(x, 12, 78, &FONT_XS, t, GC(DIM));
+            grv_outline(x, 60, 12, 16, GC(CAP));
+            grv_text_c(x, 12, 62, &FONT_XS, t, GC(DIM));
         }
         if (l->hits >> tr & 1u)                       /* the track sounding now */
-            grv_rect(x, 94, 12, 4, GC(GLOW));
+            grv_rect(x, 78, 12, 4, GC(GLOW));
     }
-    for (i = 0; i <= HK_CLEAR_PAT; i++) {           /* the names, 4 a row, 12 px apart (3 fit the box) */
-        int32_t x = 8 + (i & 3) * 56, y = 98 + (i >> 2) * 12;
+    for (i = 0; i < 11; i++) {                        /* the names, 4 a row, 12 px apart */
+        int lit = (i == HK_FILL && m->u.home.fill) || (i == HK_RESET && m->u.home.ask);
+        x = 8 + (i & 3) * 56;
         grv_int(t, i + 1, 1);
-        x = grv_text(x, y, &FONT_XS, t, GC(MUTED));
-        grv_text(x + 6, y, &FONT_XS, FN[i], i == HK_FILL && m->u.home.fill ? GC(GLOW) : GC(TEXT));
+        x = grv_text(x, 84 + (i >> 2) * 12, &FONT_XS, t, GC(MUTED));   /* ("9 CLR PAT": 4 px to "10 QUANT") */
+        grv_text(x + 4, 84 + (i >> 2) * 12, &FONT_XS, FN[i], lit ? GC(GLOW) : GC(TEXT));
     }
+    x = 8;                                            /* where the layer's other keys lead */
+    if (!sp)
+        x = grv_hint(x, 120, "OCT-", "SOLO");
+    x = grv_hint(x, 120, "OCT+", sp ? "MUTES" : "SOUNDS");
+    grv_hint(x, 120, "SAVE", "PROJECTS");
 }
 
 /* the count-in: the beats left as a big digit (a 3 x 5 cell font, 12 px cells), the bar's beats under it */
@@ -1637,17 +1663,12 @@ static void grv_page_count(const scr_main_t *m)
 
 /* the step-FX lane editor (FX layer + SEQ): the punch-in's steps on this page (its own filled, another one's
  * checkered, held ones white, the playhead outlined), the knobs' hint */
-static const char *const GRV_FXP_LONG[FXP_COUNT] = {
-    "STUTTER", "TAPE STOP", "LP FILTER", "HP FILTER", "BITCRUSH", "VINYL BRAKE", "GATE CHOP", "PITCH DROP",
-    "ECHO FREEZE", "REVERSE", "LOFI RADIO", "PUMP", "OCTAVE DOWN", "WOBBLE", "HALF TIME", "ROLL", "SCRATCH",
-    "BACKSPIN", "SPIN-UP", "DUB THROW", "WASH", "ECHO OUT", "RISER", "KILL LOW", "KILL MID", "KILL HIGH", "JET",
-    "VOWEL", "RING", "GRAIN", "OCTAVE UP", "DOUBLE TIME"};
 static void grv_page_lane(const scr_main_t *m)
 {
     char t[4];
     int32_t i, x;
     x = grv_chip("STEP FX");
-    grv_text(x, 32, &FONT_XS, GRV_FXP_LONG[m->u.punch.cur % FXP_COUNT], GP);
+    grv_text(x, 32, &FONT_XS, GRV_FXP[m->u.punch.cur % FXP_COUNT], GP);
     if (m->u.punch.latched) {
         grv_rect(146, 31, 48, 14, GC(GLOW));
         grv_text_c(146, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
@@ -1676,54 +1697,62 @@ static void grv_page_lane(const scr_main_t *m)
     grv_kv(10, 124, "SEQ", "BACK TO THE KEYS", GC(MUTED));
 }
 
+/* the punch-in layer (FX held, or latched; 0.3.11): the target in large type (ALGORITHM turns it), the page's 16
+ * punch-ins by key and name (sounding: glow; the one K1-K4 edit: underlined), and what the layer's other controls
+ * do: black 7, SEQ, OCT- / OCT+, and FX while it is latched */
 static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
 {
+    static const char ALG[] = "ALGORITHM = TARGET";
     char t[4];
     int32_t i, x, pg = m->u.punch.page ? (int32_t)FXP_PAGE : 0;
     if (m->u.punch.edit) {
         grv_page_lane(m);
         return;
     }
-    x = grv_chip("PUNCH-IN");         /* (4 px gaps after the chip: the target ends where it did) */
-    x = grv_text(x - 2, 32, &FONT_XS, m->u.punch.page ? "2" : "1", GC(TEXT));
-    x = grv_text(x + 4, 32, &FONT_XS, "TO", GC(MUTED));
-    grv_text(x + 4, 32, &FONT_XS, m->u.punch.target, GP);
+    x = grv_chip("PUNCH-IN");
+    grv_text(x - 2, 32, &FONT_XS, m->u.punch.page ? "PAGE 2" : "PAGE 1", GC(TEXT));
     if (m->u.punch.latched) {         /* the layer stays open with FX up (a tap of FX closes it) */
         grv_rect(146, 31, 48, 14, GC(GLOW));
         grv_text_c(146, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
     }
     grv_rect(196, 31, 34, 14, GC(BLACK));             /* REC while playing: written to the step-FX lane */
     grv_text(201, 32, &FONT_XS, "REC", m->u.punch.writing ? GC(LAMPON) : GC(LAMPOFF));
+    grv_text(10, 48, &FONT_XS, "TARGET", GC(MUTED));
+    grv_text(52, 46, &FONT_B, m->u.punch.target, GP);
+    grv_text(230 - text_w(&FONT_XS, ALG), 48, &FONT_XS, ALG, GC(MUTED));
     for (i = 0; i < 16; i++) {
-        int32_t kx = 8 + i * 14;
+        /* (four columns of 56, 58, 56 and 54 px: a key's number right-aligned in 12, 2 px, a name of 7 letters at
+         * most; the second is the widest for REVERSE left of 11, the last holds 6 letters) */
+        static const uint8_t COL[4] = {8, 64, 122, 178};
+        int32_t lx = COL[i & 3], y = 62 + (i >> 2) * 12, w = text_w(&FONT_XS, GRV_FXP[pg + i]);
         grv_int(t, i + 1, 1);         /* (the key's place: its page is in the title) */
-        if (l->hits >> i & 1u) {
-            grv_rect(kx, 48, 12, 26, GC(GLOW));
-            grv_text_c(kx, 12, 56, &FONT_XS, t, GC(BLACK));
-        } else {
-            grv_outline(kx, 48, 12, 26, GC(CAP));
-            grv_text_c(kx, 12, 56, &FONT_XS, t, GC(TEXT));
-        }
+        grv_text(lx + 12 - text_w(&FONT_XS, t), y, &FONT_XS, t, GC(MUTED));
+        grv_text(lx + 14, y, &FONT_XS, GRV_FXP[pg + i], l->hits >> i & 1u ? GC(GLOW) : GC(TEXT));
         if (i == m->u.punch.sel)      /* the one K1-K4 edit */
-            grv_rect(kx, 76, 12, 2, GC(TEXT));
+            grv_rect(lx + 14, y + 10, w - 2, 2, GC(TEXT));
     }
-    for (i = 0; i < 16; i++) {
-        int32_t lx = 8 + (i & 3) * 56, y = 80 + (i >> 2) * 12;
-        grv_int(t, i + 1, 1);
-        lx = grv_text(lx, y, &FONT_XS, t, GC(MUTED));
-        lx = grv_text(lx + 4, y, &FONT_XS, GRV_FXP[pg + i], l->hits >> i & 1u ? GC(GLOW) : GC(TEXT));
-        if (i == m->u.punch.sel)
-            grv_rect(lx - text_w(&FONT_XS, GRV_FXP[pg + i]), y + 10, text_w(&FONT_XS, GRV_FXP[pg + i]), 2, GC(TEXT));
-    }
+    x = grv_hint(8, 110, "BLK 7", "CLEAR STEP FX");
+    grv_hint(x, 110, "SEQ", "STEPS");
+    x = grv_hint(8, 122, m->u.punch.page ? "OCT-" : "OCT+", m->u.punch.page ? "PAGE 1" : "PAGE 2");
+    if (m->u.punch.latched)
+        grv_hint(x, 122, "FX", "CLOSE");
 }
 
 static void grv_page_project(const scr_main_t *m)
 {
     char t[4];
     int32_t i;
-    if (m->u.prj.ask) {               /* CLEAR asked once: "CLEAR 03? SAVE = YES" (the title's own colours) */
-        char q[24] = "CLEAR 00? SAVE = YES";
-        q[6] = (char)('0' + (m->u.prj.slot + 1u) / 10u), q[7] = (char)('0' + (m->u.prj.slot + 1u) % 10u);
+    static const char *const DO[4] = {"LOAD", "SAVE", "NEW", "CLEAR"};
+    int lose = m->u.prj.ask && m->u.prj.action != 3u; /* LOAD or NEW asked: there is unsaved work */
+    if (m->u.prj.ask) {               /* asked once: "CLEAR 03? SAVE = YES", "LOAD 02? SAVE = YES" (the title's own
+                                       * colours) */
+        char q[24];
+        uint32_t k = 0, c;
+        for (c = 0; DO[m->u.prj.action & 3u][c]; c++)
+            q[k++] = DO[m->u.prj.action & 3u][c];
+        q[k++] = ' ';
+        q[k++] = (char)('0' + (m->u.prj.slot + 1u) / 10u), q[k++] = (char)('0' + (m->u.prj.slot + 1u) % 10u);
+        grv_copy(q + k, "? SAVE = YES", sizeof q - k);
         grv_title("PROJECT", q, 0, 0, 0u);
     } else {
         grv_title("PROJECT", "TAP SAVE TO RUN", 0, 0, 0u);
@@ -1743,7 +1772,10 @@ static void grv_page_project(const scr_main_t *m)
             grv_text(x + 26, y + 6, &FONT_XS, "NOW", sel ? GC(BLACK) : GC(GLOW));
     }
     /* 4 slots since 0.1.6 (docs/DESIGN.md § Storage): more live on the computer */
-    grv_text(10, 96, &FONT_XS, "BACKUP AND EXPORT: ON A COMPUTER", GC(MUTED));
+    if (lose)
+        grv_text(10, 96, &FONT_XS, "UNSAVED CHANGES WILL BE LOST", GC(HOT));
+    else
+        grv_text(10, 96, &FONT_XS, "BACKUP AND EXPORT: ON A COMPUTER", GC(MUTED));
 }
 
 static void grv_page_name(const scr_main_t *m)
@@ -1786,7 +1818,8 @@ static void grv_live_rect(const scr_main_t *m, int32_t *r)
     case GRV_MK_ARP: r[1] = 48, r[3] = m->u.arp.kit ? 32 : 82; break;   /* the keys, the names and the cycle */
     case GRV_MK_ENV: r[1] = 44, r[3] = m->bank >= 2u ? 88 : 0; break;
     case GRV_MK_LFO: r[1] = 58, r[3] = 74; break;
-    case GRV_MK_HOME: case GRV_MK_SOUNDS: r[1] = 94, r[3] = 4; break;
+    case GRV_MK_HOME: r[1] = 78, r[3] = 4; break;
+    case GRV_MK_SOUNDS: r[1] = 94, r[3] = 4; break;
     case GRV_MK_PUNCH: r[1] = 46, r[3] = 86; break;
     default: r[2] = 0; break;
     }
@@ -1804,7 +1837,7 @@ static int grv_warning(const char *a, const char *b)
 {
     static const char *const W[] = {"STOP FIRST", "SAFE START", "MEMORY FULL", "LOCKS FULL", "BAD PROJECT",
                                     "OLD PROJECT", "KIT SLOTS FULL", "NO LOCK", "TOO BIG", "EXT CLOCK", "NO PRESETS",
-                                    "CPU HIGH", "LOW BATTERY"};
+                                    "CPU HIGH", "LOW BATTERY", "UNSAVED", "RESET ALL?"};
     uint32_t i;
     for (i = 0; i < sizeof W / sizeof W[0]; i++)
         if (grv_same(W[i], a))

@@ -66,7 +66,7 @@ const param_def_t PIANO_PARAMS[PIANO_NPARAMS] = {
     {"FELT", 0, 100, 70, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},       /* bare hammers .. the practice felt */
     {"TONE", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* close and dark .. open */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.4 .. x2.5 every ring */
-    {"RELEAS", 0, 127, 39, PF_MS, PC_EXP, 0, 0, 0, 25.0f, 8651.5f},  /* the damper at note-off (T60, mid) */
+    {"RELEASE", 0, 127, 39, PF_MS, PC_EXP, 0, 0, 0, 25.0f, 8651.5f},  /* the damper at note-off (T60, mid) */
     {"AGE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* the unisons and the keys drifting out */
     {"HAMMER", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* the knock and felt noise of the strike */
     {"PEDAL", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* the damper and key noise of the note-off */

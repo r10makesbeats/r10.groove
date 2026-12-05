@@ -8,14 +8,45 @@ wait 600
 expect track 0
 tap SEL
 wait 1500
-# (MODEL: K1 of the KIT bank, SEL's last on a KIT; 0.3.11: its list under a cursor, SEL confirms)
-spin SELECT 3
+# MODEL: K1 of the KIT bank, SEL's last on a KIT. 0.3.11: its list is heard as it is browsed (the drum under the
+# cursor is the one the key and the pattern play) and kept only by a confirm. First the kick's TUNE moved (47 -> 54),
+# the list opened three models on (its own first value, 0), and left by another button: the kick again, at 54
 tapkey b0
 wait 40
+spin SELECT -3
+expect base112 47
+spin K1 7
+expect base112 54
+spin SELECT 3
+spin K1 3
+wait 40
+expect browse 3
+expect base120 3
+expect base112 0
+tapkey b0
+wait 100
+expect browse 3
+tap ENV
+wait 40
+expect browse 0
+expect base120 0
+expect base112 54
+# .. and untouched for 8 s: the same
+tap SEL
+spin K1 3
+wait 8200
+expect browse 0
+expect base120 0
+expect base112 54
+spin SELECT -3
+spin K1 -7
+expect base112 47
+spin SELECT 3
+# SEL confirms: THUMP, at its own values
 spin K1 21
 wait 40
 expect browse 3
-expect base120 0
+expect base120 21
 tap SEL
 wait 40
 expect browse 0

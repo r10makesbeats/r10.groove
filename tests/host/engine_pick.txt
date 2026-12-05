@@ -1,6 +1,6 @@
 # The ENGINE picker (docs/DESIGN.md § Controls): browse, then confirm. On track 9 (ORGAN, no steps) SEL + PRESETS opens
 # the grouped ENGINE list; turns move its cursor only (SEL let go: it stays open, PRESETS moves on), still up 1 s after
-# the last detent (0.2.2's lists vanished in under 0.2 s: their frames were counted on every input poll); 4 s untouched
+# the last detent (0.2.2's lists vanished in under 0.2 s: their frames were counted on every input poll); 8 s untouched
 # or another knob cancels, SEL or a white key confirms. A live list (QUANT) applies each detent and stays up 1.5 s. On
 # the KIT track SEL + PRESETS browses the kits, and back past the first one ENGINE... opens the list at KIT
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
@@ -21,8 +21,8 @@ spin PRESET 2
 wait 50
 expect engine 9
 shot engine_browse.png
-# 4 s untouched: cancelled, nothing changed
-wait 4100
+# 8 s untouched (4 until 0.3.11): cancelled, nothing changed
+wait 8100
 expect browse 0
 expect pick 0
 expect engine 9
@@ -67,7 +67,8 @@ wait 1000
 expect pick 4
 wait 600
 expect pick 0
-# the KIT track: a kit, then back past the first: ENGINE..., the list at KIT (the kit stays); SEL up, it times out
+# the KIT track: a kit, then back before the first: EDITED (0.3.11: the kit the browse began with, on the track
+# again), and back past that: ENGINE..., the list at KIT (the kit stays); SEL up, it times out
 spin ALGO -8
 expect track 0
 press SEL
@@ -76,13 +77,17 @@ wait 50
 expect preset 0
 spin PRESET -1
 wait 50
+expect browse 0
+expect kitedit 1
+expect preset -1
+spin PRESET -1
+wait 50
 expect browse 1
 expect pick 6
 expect engine 0
-expect preset 0
 shot engine_kit.png
 release SEL
-wait 4100
+wait 8100
 expect browse 0
 expect engine 0
 expect cv_cuts 0

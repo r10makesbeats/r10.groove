@@ -72,7 +72,7 @@ static const param_def_t T_COMP[1 + COMP_N] = {
     {"THRESH", -48, 0, -18, PF_BIP, PC_LIN, 0, 0, 0, -48.0f, 0.0f},
     {"RATIO", 1, 20, 4, PF_INT, PC_LIN, 0, 0, 0, 1.0f, 20.0f},
     {"ATTACK", 0, 100, 50, PF_MS, PC_EXP, 0, 0, 0, 0.1f, 100.0f},
-    {"RELEAS", 0, 100, 40, PF_MS, PC_EXP, 0, 0, 0, 10.0f, 2000.0f},
+    {"RELEASE", 0, 100, 40, PF_MS, PC_EXP, 0, 0, 0, 10.0f, 2000.0f},
     {"MAKEUP", 0, 24, 3, PF_BIP, PC_LIN, 0, 0, 0, 0.0f, 24.0f},
     {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},          /* parallel compression below 100 */
     {"MODE", 0, 2, COMP_PUNCH, PF_ENUM, PC_LIN, 0, 0, COMPM, 0.0f, 0.0f},
@@ -130,7 +130,7 @@ static const param_def_t T_DUCK[1 + DUCK_N] = {
     {"DEPTH", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"ATTACK", 0, 100, 25, PF_MS, PC_EXP, 0, 0, 0, 0.1f, 50.0f},
     {"HOLD", 0, 100, 0, PF_MS, PC_LIN, 0, 0, 0, 0.0f, 300.0f},
-    {"RELEAS", 0, 100, 50, PF_MS, PC_EXP, 0, 0, 0, 10.0f, 1500.0f},
+    {"RELEASE", 0, 100, 50, PF_MS, PC_EXP, 0, 0, 0, 10.0f, 1500.0f},
     {"CURVE", -100, 100, 40, PF_BIP, PC_LIN, 0, 0, 0, -100.0f, 100.0f},
     {"MODE", 0, 1, DUCK_TRIG, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DUCKM, 0.0f, 0.0f},
 };

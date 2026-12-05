@@ -101,7 +101,7 @@ const param_def_t KEYS_PARAMS[KEYS_NPARAMS] = {
     {"HAMMER", 0, 100, 35, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* strike hardness: attack brightness */
     {"BELL", 0, 100, 45, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* tine / bell partials (clav: snap) */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.25 .. x4 the model's own decay */
-    {"RELEAS", 0, 127, 61, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11410.18f},  /* the damper at note-off (T60, 157 ms) */
+    {"RELEASE", 0, 127, 61, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11410.18f},  /* the damper at note-off (T60, 157 ms) */
     {"TREM", 0, 100, 25, PF_PCT, PC_LIN, 92, 0, 0, 0.0f, 1.0f},       /* tremolo depth */
     {"T RATE", 0, 127, 88, PF_HZ, PC_EXP, 0, 0, 0, 0.1f, 24.48793f},  /* tremolo rate (4.5 Hz: to a flutter) */
     {"KEYTRK", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* how far brightness follows the key */

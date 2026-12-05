@@ -52,7 +52,7 @@ static void hold_fx(uint32_t for_ms)
 }
 /* browse, then confirm: the ENGINE (GLO's K3, SEL + PRESETS, a KIT's ENGINE... entry) and an insert's TYPE (the
  * track's, the master's): a turn moves the cursor only; SEL, the page's button or a white key confirms; another knob,
- * another button or 4 s untouched cancels */
+ * another button or 8 s untouched cancels */
 static void test_nav_browse(void)
 {
     nav_pick_t pk;
@@ -91,7 +91,7 @@ static void test_nav_browse(void)
     press(B_SEL);
     nav_turn(&N, EN_PRESET, -1);
     release(B_SEL);
-    nav_time(&N, ms += 3900);
+    nav_time(&N, ms += NAV_BROWSE_MS - 100u);
     nav_frame(&N);
     nav_pick(&N, &pk);
     CHECK(N.br == NB_ENGINE && pk.n && streq(pk.item[pk.sel], "KEYS"));   /* (past the 1.5 s of a live list) */
@@ -104,9 +104,11 @@ static void test_nav_browse(void)
     press(B_SEL);
     nav_turn(&N, EN_PRESET, 1);
     CHECK(N.preset_idx[0] == 0u && !N.br);
+    nav_turn(&N, EN_PRESET, -1);      /* (before the first kit: EDITED, the kit the browse began with; then the list) */
+    CHECK(!N.br && N.kit_edit && N.preset_idx[0] == 0xFFu);
     nav_turn(&N, EN_PRESET, -1);
     nav_pick(&N, &pk);
-    CHECK(N.br == NB_ENGINE && streq(pk.item[pk.sel], "KIT") && N.preset_idx[0] == 0u);
+    CHECK(N.br == NB_ENGINE && streq(pk.item[pk.sel], "KIT"));
     nav_turn(&N, EN_PRESET, 1);       /* BASS under the cursor */
     release(B_SEL);
     CHECK(F_prj.trk[0].engine == ENG_KIT);
@@ -229,28 +231,33 @@ static void test_nav_punch(void)
     CHECK(!c[3].used && c[0].used && streq(c[0].label, "FREQ"));
     nav_turn(&N, EN_K4, 3);
     CHECK(F_prj.pin[FXP_KILLLO][3] == 0u);
-    /* the empty slot (0.3.8: LP FILTER's K3 and LOFI RADIO's K2 were DRIVE): it shows nothing and a turn does
-     * nothing, to the project's value (an older project's stays as stored) and to the sound's; the knobs beside
-     * it keep their places */
+    /* the empty slot (0.3.8: LP FILTER's third and LOFI RADIO's second value were DRIVE). 0.3.11: the knobs are
+     * closed up over it (CUTOFF RESO MIX on K1-K3, BAND NOISE MIX), the UI's map only: MIX is still the stored slot 4
+     * and NOISE slot 3, and the empty slot's byte is never touched (an older project's stays as stored), nor heard */
     tapb(B_OCTDN);
     F_prj.pin[FXP_SWEEPLP][2] = 80u, F_prj.pin[FXP_RADIO][1] = 40u;   /* (as an older project holds them) */
     nav_key(&N, W[2], 1, 100, ms += 10);
     CHECK(N.pin_sel == FXP_SWEEPLP && F_core.mix.pin.v[FXP_SWEEPLP][2] == 0);
     nav_cells(&N, c);
-    CHECK(streq(c[0].label, "CUTOFF") && streq(c[1].label, "RESO") && !c[2].used && !c[2].label[0] && !c[2].value[0]
-          && streq(c[3].label, "MIX") && c[3].used);
-    nav_turn(&N, EN_K3, 9);
-    nav_turn(&N, EN_K3, -30);
-    CHECK(F_prj.pin[FXP_SWEEPLP][2] == 80u && F_core.mix.pin.v[FXP_SWEEPLP][2] == 0);
-    nav_turn(&N, EN_K4, -25);
-    CHECK(F_prj.pin[FXP_SWEEPLP][3] == 75u && F_core.mix.pin.v[FXP_SWEEPLP][3] == 75);
+    CHECK(streq(c[0].label, "CUTOFF") && streq(c[1].label, "RESO") && streq(c[2].label, "MIX") && c[2].used
+          && !c[3].used && !c[3].label[0] && !c[3].value[0]);
+    nav_turn(&N, EN_K4, 9);           /* (the blank place: nothing) */
+    CHECK(F_prj.pin[FXP_SWEEPLP][2] == 80u && F_prj.pin[FXP_SWEEPLP][3] == 100u);
+    nav_turn(&N, EN_K3, -25);         /* K3 is MIX */
+    CHECK(F_prj.pin[FXP_SWEEPLP][3] == 75u && F_core.mix.pin.v[FXP_SWEEPLP][3] == 75
+          && F_prj.pin[FXP_SWEEPLP][2] == 80u && F_core.mix.pin.v[FXP_SWEEPLP][2] == 0);
     nav_key(&N, W[2], 0, 0, ms += 10);
     nav_key(&N, W[10], 1, 100, ms += 10);
     nav_key(&N, W[10], 0, 0, ms += 10);
     CHECK(N.pin_sel == FXP_RADIO);
     nav_cells(&N, c);
-    CHECK(streq(c[0].label, "BAND") && !c[1].used && streq(c[2].label, "NOISE") && streq(c[3].label, "MIX"));
-    nav_turn(&N, EN_K2, 40);
+    CHECK(streq(c[0].label, "BAND") && streq(c[1].label, "NOISE") && streq(c[2].label, "MIX") && !c[3].used);
+    {
+        uint8_t noise = F_prj.pin[FXP_RADIO][2];
+        nav_turn(&N, EN_K2, 4);       /* K2 is NOISE */
+        CHECK(F_prj.pin[FXP_RADIO][2] == noise + 4u);
+        nav_turn(&N, EN_K2, -4);
+    }
     CHECK(F_prj.pin[FXP_RADIO][1] == 40u && F_core.mix.pin.v[FXP_RADIO][1] == 0);
     core_pin_value(&F_core, FXP_RADIO, 1, 90);         /* (the core's call too: nothing) */
     CHECK(F_prj.pin[FXP_RADIO][1] == 40u);
@@ -487,54 +494,303 @@ static void test_nav_rec(void)
     seq_block_view(&F_core.seq, 256, &F_core.ev);
 }
 
-/* a kit sound's MODEL (0.3.11: the KIT bank's K1): browse, then confirm, as the ENGINE and an insert's TYPE. A turn
- * moves the list's cursor and changes nothing; SEL or a white key confirms: the model's own 8 values, the sound's mix
- * kept; another knob, another sound's black key or 8 s cancel; a held step: NO LOCK */
+/* a kit sound's MODEL (0.3.11: the KIT bank's K1): a list like the ENGINE's and an insert's TYPE, chosen by ear. The
+ * model under the cursor is the one that plays while the list is open (its own 8 values, the sound's mix kept); SEL
+ * or a white key confirms it; another knob, another sound's black key or the time-out put back the old model and its
+ * 8 values exactly as they were; a held step: NO LOCK */
 static void test_nav_model(void)
 {
     nav_pick_t pk;
-    int32_t was;
+    int32_t was, tune;
     fx_reset();
     nav_init(&N, &F_core);
     nav_time(&N, ms += 10);
     N.page = PAGE_SOUND, N.bank[PAGE_SOUND] = NAV_KIT_BANKS - 1u;
-    tapk(BK[1]);                      /* the snare */
+    tapk(BK[1]);                      /* the snare, its LEVEL and its first knob moved */
     project_set_base(&F_prj, 0, 1, KP_LEVEL, 50);
-    project_set_base(&F_prj, 0, 1, PID_DRUM, KIT_TABLES[DRUM_SNARE][0].def + 9);
+    tune = KIT_TABLES[DRUM_SNARE][0].def + 9;
+    project_set_base(&F_prj, 0, 1, PID_DRUM, tune);
     was = project_base(&F_prj, 0, 1, KP_MODEL);
     CHECK(was == DRUM_SNARE && nav_slot(&N, 0).id == KP_MODEL);
-    nav_turn(&N, EN_K1, 3);
+    nav_turn(&N, EN_K1, 3);           /* the list: its cursor's model plays, with its own 8 values */
     nav_pick(&N, &pk);
-    CHECK(N.br == NB_MODEL && project_base(&F_prj, 0, 1, KP_MODEL) == was && pk.n && streq(pk.title, "MODEL")
-          && streq(pk.item[pk.sel], DRUM_NAMES[was + 3]) && streq(pk.hint, "SEL/KEY = OK"));
-    nav_turn(&N, EN_K2, 1);           /* another knob: cancelled, and it turns (the kit's PITCH) */
-    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && F_prj.trk[0].p[PID_PITCH] == 1);
+    CHECK(N.br == NB_MODEL && pk.n && streq(pk.title, "MODEL") && streq(pk.item[pk.sel], DRUM_NAMES[was + 3])
+          && streq(pk.hint, "SEL/KEY = OK"));
+    CHECK(project_base(&F_prj, 0, 1, KP_MODEL) == was + 3
+          && project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[was + 3][0].def
+          && project_base(&F_prj, 0, 1, KP_LEVEL) == 50);
+    nav_turn(&N, EN_K1, -3);          /* the cursor back on the old one: as it was, its knob where it stood */
+    CHECK(N.br == NB_MODEL && project_base(&F_prj, 0, 1, KP_MODEL) == was && project_base(&F_prj, 0, 1, PID_DRUM) == tune);
     nav_turn(&N, EN_K1, 2);
-    tapk(BK[1]);                      /* its own black key: an audition, the list stays */
-    CHECK(N.br == NB_MODEL);
-    tapk(BK[3]);                      /* another sound's: the list was the snare's, gone */
-    CHECK(!N.br && N.sound[0] == 3u && project_base(&F_prj, 0, 1, KP_MODEL) == was);
+    nav_turn(&N, EN_K2, 1);           /* another knob: cancelled (the old model and its 8 values), and it turns */
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && project_base(&F_prj, 0, 1, PID_DRUM) == tune
+          && F_prj.trk[0].p[PID_PITCH] == 1);
+    nav_turn(&N, EN_K1, 2);
+    tapk(BK[1]);                      /* its own black key: heard as the cursor has it, the list stays */
+    CHECK(N.br == NB_MODEL && project_base(&F_prj, 0, 1, KP_MODEL) == was + 2);
+    tapk(BK[3]);                      /* another sound's: the list was the snare's, gone, the snare as it was */
+    CHECK(!N.br && N.sound[0] == 3u && project_base(&F_prj, 0, 1, KP_MODEL) == was
+          && project_base(&F_prj, 0, 1, PID_DRUM) == tune);
     tapk(BK[1]);
     nav_turn(&N, EN_K1, 3);
-    tapb(B_SEL);                      /* SEL confirms (its press steps no bank) */
+    tapb(B_SEL);                      /* SEL confirms (its press steps no bank): it stays as heard */
     CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was + 3 && N.bank[PAGE_SOUND] == NAV_KIT_BANKS - 1u
           && streq(N.msg[0], "MODEL") && streq(N.msg[1], DRUM_NAMES[was + 3]));
     CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[was + 3][0].def
           && project_base(&F_prj, 0, 1, KP_LEVEL) == 50);
     nav_turn(&N, EN_K1, -3);
-    tapk(W[5]);                       /* a white key confirms (no trig) */
-    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && !(fx_pat()->kit[0][1][5].flags & SF_TRIG));
-    nav_turn(&N, EN_K1, 1);
+    tapk(W[5]);                       /* a white key confirms (no trig): the snare again, at its own values */
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && !(fx_pat()->kit[0][1][5].flags & SF_TRIG)
+          && project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[DRUM_SNARE][0].def);
+    project_set_base(&F_prj, 0, 1, PID_DRUM, tune);
+    nav_turn(&N, EN_K1, 1);           /* untouched: the time-out, the old model and its knob back */
     nav_time(&N, ms += NAV_BROWSE_MS - 100u);
     nav_frame(&N);
-    CHECK(N.br == NB_MODEL);
+    CHECK(N.br == NB_MODEL && project_base(&F_prj, 0, 1, KP_MODEL) == was + 1);
     nav_time(&N, ms += 200);
     nav_frame(&N);
-    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was);
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && project_base(&F_prj, 0, 1, PID_DRUM) == tune);
     nav_key(&N, W[2], 1, 100, ms += 50);   /* a held step: MODEL takes no lock */
     nav_turn(&N, EN_K1, 1);
     nav_key(&N, W[2], 0, 0, ms += 50);
     CHECK(!N.br && streq(N.msg[0], "NO LOCK") && fx_pat()->nlock == 0);
+}
+
+/* 0.3.11's shortcuts and safety: HOME + white 13-16 the pattern's bank, SEL + white 1-12 a track on its SOUND page,
+ * the punch-ins' target from MASTER to the selected track, what the messages say (PASTE STEP / PAGE / PATTERN, CLEAR
+ * TRACK n, TAP and the tempo, OCTAVE), SAVE while playing (SAVES AT STOP), SAVE held for any turn (no save), the keys
+ * under the project list (nothing), SEL + SAVE (SEL's bank step undone) */
+static void test_nav_shortcuts(void)
+{
+    nav_leds_t l;
+    pattern_t *p;
+    uint32_t i;
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    /* HOME + white 15: bank C, the number kept (A5 -> C5); white 13: A5 again */
+    nav_turn(&N, EN_PRESET, 4);
+    CHECK(F_core.pat_cur == 4u);
+    press(B_HOME);
+    tapk(W[14]);
+    nav_leds(&N, &l);
+    CHECK(F_core.pat_cur == 36u && streq(N.msg[0], "PATTERN") && streq(N.msg[1], "C5")
+          && (l.keys >> W[14] & 1u) && (l.dim_keys >> W[12] & 1u));
+    tapk(W[14]);                      /* (the bank it is in: nothing) */
+    tapk(W[12]);
+    release(B_HOME);
+    CHECK(F_core.pat_cur == 4u && N.page != PAGE_MIX);
+    nav_turn(&N, EN_PRESET, -4);
+    p = fx_pat();
+    /* SEL + white 6: track 6 on its SOUND page; SEL's own bank step undone, no trig, no note, the key's up nothing */
+    N.page = PAGE_SOUND, N.bank[PAGE_SOUND] = 1;
+    press(B_SEL);
+    nav_key(&N, W[5], 1, 100, ms += 10);
+    CHECK(N.track == 5u && F_core.sel_track == 5u && N.page == PAGE_SOUND && N.bank[PAGE_SOUND] == 1u
+          && streq(N.msg[0], "TRACK 6") && streq(N.msg[1], "STRINGS") && !N.live_keys && !N.held);
+    nav_key(&N, W[5], 0, 0, ms += 10);
+    nav_key(&N, W[0], 1, 100, ms += 10);   /* (and another while SEL is still down) */
+    nav_key(&N, W[0], 0, 0, ms += 10);
+    release(B_SEL);
+    CHECK(N.track == 0u && N.bank[PAGE_SOUND] == 1u && nav_banks(&N) == NAV_KIT_BANKS);
+    for (i = 0; i < 16u; i++)
+        CHECK(!(p->mel[5][i].flags & SF_TRIG) && !(p->kit[0][0][i].flags & SF_TRIG));
+    /* from the LFO page: SEL + a key lands on SOUND (its bank as it was left) */
+    N.page = PAGE_LFO;
+    press(B_SEL);
+    tapk(W[2]);
+    release(B_SEL);
+    CHECK(N.track == 2u && N.page == PAGE_SOUND && N.bank[PAGE_SOUND] == 1u);
+    /* the punch-ins' target: from MASTER the first click right is the selected track, on from there; left walks down
+     * to TRACK 1, then MASTER */
+    nav_turn(&N, EN_ALGO, 4);         /* track 7 */
+    nav_time(&N, ms += 10);
+    press(B_FX);
+    nav_turn(&N, EN_ALGO, 1);
+    CHECK(F_prj.fx.pin_target == 7u && N.track == 6u && streq(N.msg[1], "TRACK 7"));
+    nav_turn(&N, EN_ALGO, 2);
+    CHECK(F_prj.fx.pin_target == 9u);
+    nav_turn(&N, EN_ALGO, -8);
+    CHECK(F_prj.fx.pin_target == 1u);
+    nav_turn(&N, EN_ALGO, -1);
+    CHECK(F_prj.fx.pin_target == 0u && streq(N.msg[1], "MASTER"));
+    nav_turn(&N, EN_ALGO, 3);         /* (three clicks at once: the selected track, then two on) */
+    CHECK(F_prj.fx.pin_target == 9u);
+    nav_turn(&N, EN_ALGO, -20);
+    release(B_FX);
+    /* the messages: PASTE says what went in, CLEAR which track, TAP the tempo, OCT the octave */
+    nav_turn(&N, EN_ALGO, -6);
+    N.page = PAGE_SOUND;
+    tapk(W[3]);
+    nav_key(&N, W[3], 1, 100, ms += 10);
+    press(B_HOME);
+    tapk(BK[HK_COPY]);
+    release(B_HOME);
+    nav_key(&N, W[3], 0, 0, ms += 10);
+    press(B_HOME);
+    tapk(BK[HK_PASTE]);
+    CHECK(streq(N.msg[0], "PASTE") && streq(N.msg[1], "STEP"));
+    tapk(BK[HK_COPY]);
+    tapk(BK[HK_PASTE]);
+    CHECK(streq(N.msg[0], "PASTE") && streq(N.msg[1], "PAGE"));
+    tapk(BK[HK_COPY_PAT]);
+    tapk(BK[HK_PASTE]);
+    CHECK(streq(N.msg[0], "PASTE") && streq(N.msg[1], "PATTERN"));
+    tapk(BK[HK_CLEAR]);
+    CHECK(streq(N.msg[0], "CLEAR") && streq(N.msg[1], "TRACK 1"));
+    nav_key(&N, BK[HK_TAP], 1, 100, ms += 3000);
+    nav_key(&N, BK[HK_TAP], 0, 0, ms);
+    CHECK(streq(N.msg[0], "TAP") && !N.msg[1][0]);   /* (one tap: no tempo yet) */
+    nav_key(&N, BK[HK_TAP], 1, 100, ms += 652);
+    nav_key(&N, BK[HK_TAP], 0, 0, ms);
+    CHECK(F_prj.bpm == 92u && streq(N.msg[0], "TAP") && streq(N.msg[1], "92"));
+    release(B_HOME);
+    F_prj.bpm = 120;
+    tapb(B_SEQ);
+    tapb(B_OCTUP);
+    CHECK(N.oct == 1 && streq(N.msg[0], "OCTAVE") && streq(N.msg[1], "+1"));
+    tapb(B_OCTDN);
+    tapb(B_OCTDN);
+    CHECK(N.oct == -1 && streq(N.msg[1], "-1"));
+    tapb(B_OCTUP);
+    CHECK(N.oct == 0 && streq(N.msg[1], "0"));
+    tapb(B_SEQ);
+    /* SAVE while playing: SAVES AT STOP (nothing asked of the app yet); SAVE again: not after all; armed again, the
+     * stop: the save. Stopped: at once */
+    N.want_save = 0;
+    F_core.seq.tp.playing = 1;
+    tapb(B_SAVE);
+    nav_frame(&N);
+    CHECK(N.save_wait && !N.want_save && streq(N.msg[0], "SAVES AT STOP"));
+    tapb(B_SAVE);
+    CHECK(!N.save_wait && !N.want_save && streq(N.msg[0], "SAVE") && streq(N.msg[1], "CANCELLED"));
+    tapb(B_SAVE);
+    F_core.seq.tp.playing = 0;
+    CHECK(N.save_wait && !N.want_save);
+    nav_frame(&N);
+    CHECK(!N.save_wait && N.want_save);
+    N.want_save = 0;
+    /* SAVE held for a turn on EDIT (a step value), on ARP, on GLO: the value turns, SAVE's release saves nothing
+     * (until 0.3.11 only a parameter's lock clear cancelled the save) */
+    N.page = PAGE_EDIT, N.bank[PAGE_EDIT] = 0;
+    press(B_SAVE);
+    nav_turn(&N, EN_K2, -7);
+    release(B_SAVE);
+    CHECK(!N.want_save && fx_pat()->kit[0][0][N.sel_step].vel != 0u);
+    N.page = PAGE_GLO, N.bank[PAGE_GLO] = NAV_GLO_TEMPO;
+    press(B_SAVE);
+    nav_turn(&N, EN_K1, 3);
+    release(B_SAVE);
+    CHECK(!N.want_save && F_prj.bpm == 123u);
+    F_prj.bpm = 120;
+    tapb(B_SAVE);
+    CHECK(N.want_save);
+    N.want_save = 0;
+    /* the project list: the keys do nothing under it (no trig, no note; a key still takes a question back) */
+    N.page = PAGE_SOUND;
+    p = fx_pat();
+    press(B_HOME);
+    tapb(B_SAVE);
+    release(B_HOME);
+    CHECK(N.mode == NM_PROJECT);
+    tapk(W[9]);
+    tapk(BK[4]);
+    CHECK(N.mode == NM_PROJECT && !(p->kit[0][0][9].flags & SF_TRIG) && N.sound[0] == 0u && !N.keys && !N.aud_keys);
+    tapb(B_ENV);
+    /* SEL + SAVE (name a kit): SEL's bank step is undone, as a browse does */
+    N.page = PAGE_SOUND, N.bank[PAGE_SOUND] = 0;
+    press(B_SEL);
+    CHECK(N.bank[PAGE_SOUND] == 2u);
+    tapb(B_SAVE);
+    release(B_SEL);
+    CHECK(N.mode == NM_NAME && N.bank[PAGE_SOUND] == 0u);
+    tapb(B_ENV);
+    N.page = PAGE_SOUND;
+}
+
+/* RESET ALL (HOME + black 11): asked once, anything but black 11 takes the question back; then the playing pattern
+ * is as one never used and every track's engine, sound, mixer strip, inserts, LFOs, live chord and arp, the kits, the
+ * DELAY, REVERB, master chain, the punch-ins' values and target are a new project's. Kept: the other patterns, the
+ * chain, the tempo, the scale and its root */
+static void test_nav_reset_all(void)
+{
+    static project_t ref;
+    pattern_t *p;
+    uint32_t t, cut = PID_FILTER + CH_CUTOFF;
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    project_defaults(&ref);
+    /* a project worked on: engines, an insert, the mixer, a kit sound, the FX, a punch-in, the live chord; pattern
+     * A2 with a trig and a lock on the bass; pattern A1 with steps, a lock, another length, 7/8 and a mute */
+    CHECK(core_set_engine(&F_core, 2, ENG_FM2) == 0 && core_set_engine(&F_core, 4, ENG_KIT) == 0);
+    CHECK(core_set_insert(&F_core, 1, 0, FX_SAT) == 0 && core_set_insert(&F_core, GROOVE_TRACKS, 1, FX_TAPE) == 0);
+    project_set_base(&F_prj, 1, 0, PID_VOL, 31);
+    project_set_base(&F_prj, 3, 0, PID_SEND_B, 77);
+    project_set_base(&F_prj, 3, 0, PID_LFO1 + CH_DEPTH, 40);
+    project_set_base(&F_prj, 0, 2, PID_DRUM, 99);
+    project_set_base(&F_prj, 0, 2, KP_LEVEL, 12);
+    core_set_kit_size(&F_core, 0, GROOVE_KIT_SOUNDS);
+    F_prj.fx.dly[DLY_FDBK] = 90, F_prj.fx.rev[REV_SIZE] = 5, F_prj.fx.mst[MST_CEIL] = -6, F_prj.fx.pin_target = 3;
+    F_prj.pin[FXP_STUTTER][0] = 1, F_prj.live[3].chord = CHD_MIN7, F_prj.lofi.rate = LR_11;
+    F_prj.trk[6].route = ROUTE_MIDI, F_prj.trk[6].chan = 3;
+    F_prj.bpm = 97, F_prj.scale = SCALE_MINOR, F_prj.root = 9;
+    F_prj.chain.n = 2, F_prj.chain.pat[0] = 0, F_prj.chain.pat[1] = 1;
+    nav_turn(&N, EN_PRESET, 1);
+    fx_trig(1, 6, 100);
+    CHECK(core_lock_set(&F_core, 1, 6, cut, 44) == 0);
+    nav_turn(&N, EN_PRESET, -1);
+    p = fx_pat();
+    fx_trig(1, 2, 100);
+    fx_trig(GROOVE_TRACKS + 1u, 4, 100);
+    CHECK(core_lock_set(&F_core, 1, 2, cut, 20) == 0);
+    core_set_len(&F_core, 3, 24);
+    core_set_sig(&F_core, 7, SIG_8);
+    p->sfx[3].id = 1, p->sfx[3].len = 4;
+    core_toggle_mute(&F_core, 2);
+    N.sound[0] = 5, N.preset_idx[0] = 3, N.dirty = 0;
+    /* asked once; a knob, a key, HOME let go take the question back (and nothing is reset) */
+    press(B_HOME);
+    tapk(BK[HK_RESET]);
+    CHECK(N.reset_ask && streq(N.msg[0], "RESET ALL?") && streq(N.msg[1], "BLACK 11 = YES")
+          && F_prj.trk[2].engine == ENG_FM2);
+    nav_turn(&N, EN_K1, 1);
+    CHECK(!N.reset_ask);
+    tapk(BK[HK_RESET]);
+    tapk(BK[HK_FILL]);
+    CHECK(!N.reset_ask && F_core.seq.fill);
+    tapk(BK[HK_FILL]);
+    tapk(BK[HK_RESET]);
+    release(B_HOME);
+    CHECK(!N.reset_ask);
+    press(B_HOME);
+    tapk(BK[HK_RESET]);
+    tapb(B_OCTDN);
+    CHECK(!N.reset_ask && F_prj.trk[2].engine == ENG_FM2 && F_prj.bpm == 98u && (p->mel[1][2].flags & SF_TRIG));
+    tapb(B_OCTUP);
+    F_prj.bpm = 97;
+    /* asked, and black 11 again: done */
+    tapk(BK[HK_RESET]);
+    tapk(BK[HK_RESET]);
+    release(B_HOME);
+    CHECK(!N.reset_ask && streq(N.msg[0], "RESET ALL") && N.dirty && N.sound[0] == 0u && N.preset_idx[0] == 0xFFu);
+    p = fx_pat();
+    CHECK(pattern_blank(p) && p->nlock == 0u && pattern_sfx_count(p) == 0u && p->trk[3].len == 16u
+          && pattern_sig_plain(p) && !(p->mel[1][2].flags & SF_TRIG));
+    CHECK(!F_core.seq.want[SM_MUTE] && !F_core.seq.want[SM_SOLO] && core_undo(&F_core) != 0);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        CHECK(F_prj.trk[t].engine == project_default_engine(t));
+    CHECK(!memcmp(F_prj.trk, ref.trk, sizeof ref.trk) && !memcmp(F_prj.ks, ref.ks, sizeof ref.ks));
+    CHECK(!memcmp(&F_prj.fx, &ref.fx, sizeof ref.fx) && !memcmp(F_prj.live, ref.live, sizeof ref.live)
+          && !memcmp(F_prj.pin, ref.pin, sizeof ref.pin) && !memcmp(&F_prj.lofi, &ref.lofi, sizeof ref.lofi));
+    CHECK(project_lanes(&F_prj, 0) == GROOVE_KIT_SOUNDS && project_kit_used(&F_prj) == 1u && project_valid(&F_prj));
+    /* kept: the tempo, the scale, the chain, and the other patterns (A2's trig and its lock on the bass's CUTOFF) */
+    CHECK(F_prj.bpm == 97u && F_prj.scale == SCALE_MINOR && F_prj.root == 9u && F_prj.chain.n == 2u);
+    nav_turn(&N, EN_PRESET, 1);
+    p = fx_pat();
+    CHECK((p->mel[1][6].flags & SF_TRIG) && pattern_lock_find(p, 1, 6, cut) >= 0
+          && lock_value(p->lock[pattern_lock_find(p, 1, 6, cut)]) == 44);
+    nav_turn(&N, EN_PRESET, -1);
 }
 
 void test_nav(void)
@@ -741,7 +997,10 @@ void test_nav(void)
     CHECK(F_core.seq.want[SM_MUTE] == 2u && F_core.seq.want[SM_SOLO] == 4u && F_core.seq.fill);
     /* track 3 soloed: the mute keys show what is heard: only track 3's lit, the others dark (track 2's mute too) */
     CHECK(!(l.dim_keys >> W[1] & 1u) && !(l.keys >> W[1] & 1u) && !(l.keys >> W[0] & 1u) && !(l.dim_keys >> W[0] & 1u));
-    CHECK((l.keys >> W[2] & 1u) && !(l.keys >> W[12] & 1u) && !(l.dim_keys >> W[12] & 1u) && (l.btn >> B_HOME & 1u));
+    CHECK((l.keys >> W[2] & 1u) && (l.btn >> B_HOME & 1u));
+    /* (white 13-16: the pattern's bank, A lit, B C D dim; black 10 and 11, QUANTIZE and RESET ALL, dim) */
+    CHECK((l.keys >> W[12] & 1u) && (l.dim_keys >> W[13] & 1u) && (l.dim_keys >> W[15] & 1u)
+          && (l.dim_keys >> BK[HK_QUANT] & 1u) && (l.dim_keys >> BK[HK_RESET] & 1u));
     CHECK((l.btn >> B_OCTDN & 1u) && (l.btn >> B_OCTUP & 1u));   /* (SOLO one way, SOUNDS the other) */
     press(B_HOME);
     press(B_OCTDN);
@@ -1061,4 +1320,6 @@ void test_nav(void)
     test_nav_mixer();
     test_nav_rec();
     test_nav_model();
+    test_nav_shortcuts();
+    test_nav_reset_all();
 }

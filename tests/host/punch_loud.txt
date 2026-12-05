@@ -1,6 +1,6 @@
 # A punch-in never makes the signal louder (0.3.8; docs/DESIGN.md § Punch-in and step FX; the guard itself: unit
-# suites fx and mix). Here, on the FM-1's own controls: LP FILTER's third knob and LOFI RADIO's second (DRIVE until
-# 0.3.8) are empty slots: "--" on the screen, a turn does nothing, the knobs beside them keep their places; and
+# suites fx and mix). Here, on the FM-1's own controls: LP FILTER's third value and LOFI RADIO's second (DRIVE until
+# 0.3.8) are empty slots: no knob shows them (0.3.11: the knobs close up over them), nothing writes them; and
 # the bass track's level with OCTAVE UP, JET and ECHO FREEZE held on it (every value turned up) stays under what it
 # reaches without (the mix's meter, % of full scale).
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
@@ -13,15 +13,20 @@ expect pinsel 2
 expect pinval3 0
 wait 100
 shot punch_lp.png
-spin K3 20
+# (0.3.11: the knobs are closed up over the empty slot: CUTOFF RESO MIX on K1-K3, K4 a blank place. MIX is still the
+# fourth stored value, the empty third is never written)
+spin K4 20
 expect pinval3 0
-spin K3 -50
+expect pinval4 100
+spin K4 -50
 expect pinval3 0
+expect pinval4 100
 spin K2 10
 expect pinval2 30
-spin K4 -30
+spin K3 -30
 expect pinval4 70
-spin K4 30
+expect pinval3 0
+spin K3 30
 spin K2 -10
 expect pinval2 20
 expect pinval4 100
@@ -29,8 +34,13 @@ tapkey w10
 expect pinsel 10
 wait 100
 shot punch_radio.png
-spin K2 30
+# (LOFI RADIO: BAND NOISE MIX on K1-K3; K4 blank; NOISE is the stored third value, the empty second never written)
+spin K4 30
 expect pinval2 0
+spin K2 7
+expect pinval2 0
+expect pinval3 >6
+spin K2 -7
 spin K1 10
 expect pinval1 60
 spin K1 -10

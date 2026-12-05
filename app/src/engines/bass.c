@@ -28,7 +28,7 @@ const param_def_t BASS_PARAMS[BASS_NPARAMS] = {
     {"MUTE", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},           /* palm mute */
     {"NOISE", 0, 100, 20, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* fret and finger noise */
     {"GLIDE", 0, 127, 0, PF_MS, PC_SQR, 5, 0, 0, 0.0f, 250.0f},         /* legato slide time (0: no slide) */
-    {"RELEAS", 0, 127, 60, PF_MS, PC_EXP, 0, 0, 0, 4.0f, 1750.095f},    /* the mute at note-off (T60, 71 ms) */
+    {"RELEASE", 0, 127, 60, PF_MS, PC_EXP, 0, 0, 0, 4.0f, 1750.095f},    /* the mute at note-off (T60, 71 ms) */
     {"VELO", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},          /* how much a harder hit brightens */
 };
 

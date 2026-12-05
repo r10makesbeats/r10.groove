@@ -25,7 +25,9 @@
  *                while playing: each knob writes on its own track. A track whose OUT is MIDI has no strip to mix
  *   HOME held    white 1-12 mute tracks 1-12 (OCT-: the SOLO page, white 1-12 solo them; OCT+ back); black 1 TAP,
  *                2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK,
- *                8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE (the track, or its held steps, to the grid);
+ *                8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE (the track, or its held steps, to the grid), 11 RESET ALL (asked
+ *                once: black 11 again does it; the playing pattern and every sound, mixer and FX as new); white 13-16
+ *                the pattern's bank A B C D, its number kept (as a PRESETS turn: queued while playing);
  *                K1 BPM K2 SWING K3 LEN K4 RESET (0.3.2: PATTERN is PRESETS'; LEN, RESET and DOUBLE act on the
  *                selected track, or on every track with GLO's SCOPE ALL); OCT+ the SOUNDS page (OCT- or letting HOME go: back): the kit's
  *                black 1-11 mute its sounds, white 1-11 solo them (the selected track's kit, else the first KIT's;
@@ -45,6 +47,7 @@
  *                a knob, a key or any other button takes the question back)
  *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; back past the first:
  *                ENGINE..., the ENGINE list. Other tracks: the ENGINE list (browse, then confirm: below)
+ *   SEL + white 1-12   that track, on its SOUND page (no trig, no note; SEL's own bank step undone)
  *   SEL + SAVE   a KIT track: save the kit as a user preset (NM_NAME; others: NO PRESETS): K1 the letter's place, K2 the
  *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode
  *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
@@ -121,7 +124,8 @@ enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
 #define NAV_HOME_TAP_MS 350u          /* HOME down and up within this, nothing else touched: a tap (the MIXER) */
 #define NAV_HOME_SHOW_MS 200u         /* HOME's layer shows once it is used or held this long (a tap: no flash of it) */
 /* HOME's black keys */
-enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
+enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT,
+       HK_RESET };                    /* black 11: RESET ALL (0.3.11; asked once: nav_t.reset_ask, core_reset_all) */
 /* the HOME layer's pages, OCT- / OCT+ along them: SOLO < HOME (mutes, the functions) > SOUNDS (a kit's; a SIZE 22
  * kit's section B one more OCT+ on: home_sec) */
 enum { NH_HOME, NH_SOUNDS, NH_SOLO };
@@ -146,8 +150,8 @@ typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav
 enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DRUM,
        NAV_PICK_DEST };               /* nav_t.pick_grouped (DEST: an LFO's, core_dests' list, OFF first) */
 #define NAV_KIT_BANKS 4u              /* a KIT's SEL banks (0.3.11): DRUM 1-4, DRUM 5-8 (the selected sound's model's 8),
-                                       * MIX (its LEVEL PAN DLY SEND REV SEND), KIT (its MODEL, browse then confirm;
-                                       * the track's PITCH FINE; SIZE) */
+                                       * MIX (its LEVEL PAN DLY SEND REV SEND), KIT (its MODEL: a list heard as it is
+                                       * browsed, then confirmed; the track's PITCH FINE; SIZE) */
 #define NAV_SND_TUNE 4u               /* the SEL page's last bank on the other engines: the track's TUNE (PITCH FINE;
                                        * a step's NOTE is EDIT's first knob since 0.3.11),
                                        * every engine's */
@@ -161,10 +165,13 @@ typedef struct {                      /* a picklist on screen while a choice of 
                                        * fixed cost over CORE_FIXED_HIGH_PM (still allowed) */
 } nav_pick_t;
 enum { NB_NONE, NB_ENGINE, NB_TYPE,   /* nav_t.br: a browse-then-confirm list open */
-       NB_MODEL };                    /* .. a kit sound's MODEL (0.3.11: a new model takes its own 8 values) */
+       NB_MODEL };                    /* .. a kit sound's MODEL (0.3.11). Chosen by ear: the model under the cursor is
+                                       * the one that plays (its own 8 values) while the list is open; a confirm keeps
+                                       * it, a cancel or the time-out puts the old model and its 8 values back as they
+                                       * were (nav_t.br_keep) */
 #define NAV_RECLOCK_MS 700u           /* REC lit, playing: detents this close are one turn (said once, one sweep) */
 #define NAV_PICK_MS 1500u             /* a live picklist stays up this long after the last detent */
-#define NAV_BROWSE_MS 4000u           /* a browse untouched this long: cancelled */
+#define NAV_BROWSE_MS 8000u           /* a browse untouched this long: cancelled (4 s until 0.3.11: too short to listen) */
 
 typedef struct {
     core_t *c;
@@ -211,7 +218,15 @@ typedef struct {
     uint8_t mode;                     /* NM_* */
     uint8_t want, want_slot;          /* NW_*: for the app (want_slot: the project slot, or the user preset slot) */
     uint8_t prj_slot, prj_action;     /* the picker: the slot shown, PA_* */
-    uint8_t prj_ask;                  /* .. its CLEAR asked once and waits for the second SAVE (0.2.14) */
+    uint8_t prj_ask;                  /* .. its CLEAR asked once and waits for the second SAVE (0.2.14); 0.3.11: LOAD
+                                       * and NEW too, while the project has unsaved changes */
+    uint8_t reset_ask;                /* HOME + black 11 asked RESET ALL? once: black 11 again does it, anything else
+                                       * takes the question back */
+    uint8_t save_wait;                /* SAVE tapped while playing: SAVES AT STOP (the save waits for the stop; SAVE
+                                       * again: not after all) */
+    uint8_t kit_keep, kit_edit;       /* SEL + PRESETS on a KIT: the kit as it was before the browse is kept as the
+                                       * list's EDITED entry (kit_keep: its track + 1, 0 none); kit_edit: the browse
+                                       * stands on it */
     uint8_t prj_cur;                  /* the slot the project lives in (the app keeps it) */
     uint32_t prj_used;                /* a bit per slot that holds a project (the app keeps it) */
     uint8_t name_pos, name_slot;      /* NM_NAME: the letter's place, the user slot */
@@ -246,6 +261,7 @@ typedef struct {
     uint8_t br_hot;                   /* the choice under the cursor: CPU HIGH (core_cpu_high) */
     int16_t br_pos;                   /* the cursor: a place in the grouped list */
     uint32_t br_ms;                   /* its last touch */
+    int16_t br_keep[9];               /* a MODEL list: the sound's 8 values and its model as the list found them */
     uint8_t turn_enc;                 /* the knob turning now (a browse remembers it) */
     uint8_t chain_cur;                /* the CHAIN bank's ENTRY: the entry PATTERN edits */
     uint8_t chain_was;                /* the chain's place last frame (core_t.chain_pos): a pause is said once */

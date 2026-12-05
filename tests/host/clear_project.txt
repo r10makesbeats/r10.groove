@@ -87,25 +87,23 @@ peakreset
 wait 1000
 expect playing 1
 expect peak_db_min -24
-# CLEAR refuses while playing, as the others do
+# CLEAR refuses while playing, as the others do: STOP FIRST, and the list stays open on CLEAR (0.3.11: it closed and
+# the choice had to be made again)
 press HOME
 tap SAVE
 release HOME
 spin K2 2
-tap SAVE
 listen
 tap SAVE
 wait 50
 said STOP FIRST
+expect mode 1
 expect prj_used 1
 tap PLAY
 wait 50
 expect playing 0
+expect mode 1
 # CLEAR the slot in use: the saved slot empty, the working project blank; still in slot 1, nothing to save
-press HOME
-tap SAVE
-release HOME
-spin K2 2
 wait 50
 listen
 tap SAVE
@@ -175,12 +173,20 @@ expect trig3 0
 expect trig1 0
 expect nlock 0
 expect dirty 1
+# (LOAD over unsaved work asks once, 0.3.11: UNSAVED / SAVE = LOAD 03; SAVE again does it)
 press HOME
 tap SAVE
 release HOME
 spin K2 -1
+listen
+tap SAVE
+wait 50
+said UNSAVED SAVE = LOAD 03
+expect mode 1
+expect trig3 0
 tap SAVE
 wait 300
+expect mode 0
 expect trig3 1
 expect dirty 0
 expect cv_cuts 0

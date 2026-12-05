@@ -184,9 +184,37 @@ static void test_preset_nav(void)
     CHECK(N.preset_idx[0] == 1u && project_base(&F_prj, 0, 2, KP_MODEL) == DRUM_SNAP);   /* DUSTY's snap */
     nav_turn(&N, EN_PRESET, -1);
     CHECK(N.preset_idx[0] == 0u);
-    nav_turn(&N, EN_PRESET, -5);       /* back past the first kit: ENGINE..., the ENGINE list (the kit stays) */
-    CHECK(N.preset_idx[0] == 0u && N.br == NB_ENGINE && F_prj.trk[0].engine == ENG_KIT);
+    /* back before the first kit: EDITED (0.3.11), the kit the browse began with, on the track again (the new
+     * project's own here: no preset); back past that: ENGINE..., the ENGINE list (the kit stays) */
+    nav_turn(&N, EN_PRESET, -5);
+    CHECK(N.preset_idx[0] == 0xFFu && !N.br && N.kit_edit && !strcmp(N.msg[0], "KIT") && !strcmp(N.msg[1], "EDITED"));
+    CHECK(project_base(&F_prj, 0, 2, KP_MODEL) == KIT_DEFAULT_MODELS[2] && !N.preset_name[0][0]);
+    nav_turn(&N, EN_PRESET, -1);
+    CHECK(N.br == NB_ENGINE && F_prj.trk[0].engine == ENG_KIT && project_base(&F_prj, 0, 2, KP_MODEL) == KIT_DEFAULT_MODELS[2]);
     CHECK(F_core.pat_cur == 0u);
+    release(B_SEL);                    /* (SEL again confirms the list where it stands: KIT, nothing changed) */
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, 1);        /* .. and on from EDITED: the first kit */
+    CHECK(!N.br && N.preset_idx[0] == 0u && !N.kit_edit && !strcmp(N.preset_name[0], "BOOM"));
+    project_set_base(&F_prj, 0, 0, PID_DRUM, project_base(&F_prj, 0, 0, PID_DRUM) + 5);   /* BOOM's kick moved .. */
+    release(B_SEL);
+    press(B_SEL);
+    nav_turn(&N, EN_PRESET, 1);        /* .. is EDITED for the next browse: a kit on, then back: the moved kick again */
+    CHECK(N.preset_idx[0] == 0u && N.kit_keep == 1u && !N.kit_edit);
+    nav_turn(&N, EN_PRESET, 1);
+    nav_turn(&N, EN_PRESET, -9);
+    {
+        kit_preset_t k;
+        CHECK(!preset_get_kit(&UB, 0, &k) && N.kit_edit
+              && project_base(&F_prj, 0, 0, PID_DRUM) == k.p[0][0] + 5 && !strcmp(N.preset_name[0], "BOOM"));
+        nav_turn(&N, EN_PRESET, 1);    /* (a preset as loaded is no EDITED: the next browse has none) */
+        release(B_SEL);
+        press(B_SEL);
+        nav_turn(&N, EN_PRESET, 1);
+        CHECK(N.preset_idx[0] == 1u && !N.kit_keep);
+        nav_turn(&N, EN_PRESET, -1);
+        CHECK(N.preset_idx[0] == 0u && project_base(&F_prj, 0, 0, PID_DRUM) == k.p[0][0]);
+    }
     /* SEL + SAVE: name it; K2 changes the letter at K1's place; SAVE stores it */
     tapb(B_SAVE);
     CHECK(N.mode == NM_NAME && !N.want_save && N.name_slot == 0u);
@@ -219,9 +247,45 @@ static void test_preset_nav(void)
     nav_cells(&N, c);
     CHECK(!strcmp(c[0].value, "04") && !strcmp(c[1].value, "LOAD") && !c[2].used && !c[3].used);
     CHECK(nav_mode_text(&N, a, b) && !strcmp(a, "LOAD 04"));
+    /* 0.3.11: unsaved work (SAVE lit): LOAD asks once, in CLEAR's form; a knob takes the question back; the second
+     * SAVE in a row does it. NEW likewise; with nothing unsaved neither asks */
+    CHECK(N.dirty);
+    N.msg_new = 0;
     tapb(B_SAVE);
-    CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && N.want_slot == 3u);
+    CHECK(N.mode == NM_PROJECT && N.prj_ask && N.want == NW_NONE && N.msg_new && !strcmp(N.msg[0], "UNSAVED")
+          && !strcmp(N.msg[1], "SAVE = LOAD 04"));
+    CHECK(nav_mode_text(&N, a, b) && !strcmp(a, "LOAD 04?") && !strcmp(b, "UNSAVED SAVE = YES"));
+    nav_turn(&N, EN_K2, 2);           /* NEW */
+    CHECK(!N.prj_ask && nav_mode_text(&N, a, b) && !strcmp(a, "NEW 04") && !strcmp(b, "TAP SAVE"));
+    tapb(B_SAVE);
+    CHECK(N.prj_ask && N.want == NW_NONE && nav_mode_text(&N, a, b) && !strcmp(a, "NEW 04?"));
+    nav_turn(&N, EN_K2, -2);
+    tapb(B_SAVE);
+    tapb(B_SAVE);
+    CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && N.want_slot == 3u && !N.prj_ask);
     N.want = NW_NONE;
+    N.dirty = 0;                      /* (saved: LOAD at once) */
+    press(B_HOME);
+    tapb(B_SAVE);
+    release(B_HOME);
+    nav_turn(&N, EN_K2, -1);
+    tapb(B_SAVE);
+    CHECK(N.mode == NM_NONE && N.want == NW_PRJ_LOAD && !N.prj_ask);
+    N.want = NW_NONE;
+    N.dirty = 1;
+    {   /* playing: the list stays open with its choice and says STOP FIRST (0.3.11: it closed) */
+        press(B_HOME);
+        tapb(B_SAVE);
+        release(B_HOME);
+        nav_turn(&N, EN_K2, 1);       /* SAVE .. NEW */
+        F_core.seq.tp.playing = 1;
+        tapb(B_SAVE);
+        CHECK(N.mode == NM_PROJECT && N.prj_action == PA_NEW && N.want == NW_NONE && !N.prj_ask
+              && !strcmp(N.msg[0], "STOP FIRST") && !strcmp(N.msg[1], "FOR NEW"));
+        F_core.seq.tp.playing = 0;
+        tapb(B_ENV);
+        CHECK(N.mode == NM_NONE);
+    }
     {   /* 0.2.14: CLEAR asks once ("CLEAR 03?" / "SAVE = YES", said too); a knob, a key or another button takes
          * the question back; the second SAVE in a row does it */
         press(B_HOME);

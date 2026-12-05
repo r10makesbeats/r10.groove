@@ -310,9 +310,11 @@ typedef enum {                        /* stored in step-FX lanes and projects: a
     FXP_COUNT
 } fxp_id_t;
 #define FXP_PAGE 16u                  /* punch-ins a page of white keys */
-#define FXP_NAMES {"STUTTR", "TAPSTP", "LP FLT", "HP FLT", "CRUSH", "BRAKE", "CHOP", "PDROP", "FREEZE", "REVRSE", \
-                   "RADIO", "PUMP", "OCT DN", "WOBBLE", "HALF T", "ROLL", "SCRTCH", "BKSPIN", "SPINUP", "THROW",   \
-                   "WASH", "ECHOUT", "RISER", "KILL L", "KILL M", "KILL H", "JET", "VOWEL", "RING", "GRAIN",       \
+/* (one spelling a punch-in, 7 letters at most and 6 for every fourth, the overlay's last column: the overlay's 4 x 4,
+ * the lane editor, the step strip, the messages and the guide all say these: 0.3.11) */
+#define FXP_NAMES {"STUTTER", "TAPSTOP", "LOWPASS", "HIPASS", "CRUSH", "BRAKE", "CHOP", "DROP", "FREEZE", "REVERSE", \
+                   "RADIO", "PUMP", "OCT DN", "WOBBLE", "HALF", "ROLL", "SCRATCH", "BK SPIN", "SPIN-UP", "THROW",    \
+                   "WASH", "ECH OUT", "RISER", "KILL L", "KILL M", "KILL H", "JET", "VOWEL", "RING", "GRAIN",        \
                    "OCT UP", "DOUBLE"}
 /* Each punch-in's knobs (K1-K4 in the punch-in layer, docs/DESIGN.md § Punch-in and step FX): up to FXP_NPAR raw
  * values in their tables' ranges (a span of 255 at most: stored as a byte, raw - min, in the project and in a

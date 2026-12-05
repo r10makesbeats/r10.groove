@@ -54,6 +54,12 @@ release HOME
 spin PRESET -2
 spin K2 -1
 wait 50
+# (unsaved work: LOAD asks once, 0.3.11; the second SAVE does it)
+listen
+tap SAVE
+wait 50
+said UNSAVED SAVE = LOAD 01
+expect prj_slot 2
 listen
 tap SAVE
 wait 300
@@ -73,9 +79,13 @@ listen
 tap SAVE
 wait 50
 said STOP FIRST
+# (the list stays open with its choice, 0.3.11; a page button leaves it)
+expect mode 1
 tap PLAY
 wait 50
 expect playing 0
+tap ENV
+expect mode 0
 # the remote's LOAD (0.2.9, docs/REMOTE.md § The app's frames: tools/device_bench.sh --load): a saved slot into the
 # stopped machine as the panel's LOAD does (the slot in use follows it); an empty slot and one past the 4 are said;
 # refused while playing
