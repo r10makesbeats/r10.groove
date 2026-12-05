@@ -130,22 +130,41 @@ expect locks3 0
 expect nlock 0
 expect store_writes 0
 # REC lit while playing: K1 and K3 each write on their own track's step playing (step 3 here: the kick's lane, the
-# keys'), not on the selected track's
+# keys'), not on the selected track's; K4's track has no trig on that step: nothing written, no trig made (a lock
+# rides on a trig). First a trig on step 3 of the kick and of the keys, none on the lead's
 spin SELECT -1
+spin ALGO -1
+tapkey w2
+expect trig3 1
+spin ALGO 2
+tapkey w2
+expect trig3 1
+# (.. and the lead's step 3 taken off)
+spin ALGO 1
+expect track 3
+tapkey w2
+expect trig3 0
+spin ALGO -2
+expect track 1
+listen
 tap PLAY
 wait 100
 tap REC
 expect playing 1
 expect rec 1
+expect stepmode 0
 expect step 2
 spin K1 -20
 spin K3 -30
+spin K4 -10
 wait 60
+said REC LOCK LEVEL
 tap PLAY
 tap REC
 wait 100
 expect playing 0
 expect rec 0
+expect stepmode 1
 expect locks3 0
 expect nlock 2
 spin ALGO -1
@@ -154,6 +173,10 @@ expect locks3 1
 spin ALGO 2
 expect track 2
 expect locks3 1
+spin ALGO 1
+expect locks3 0
+expect trig3 0
+spin ALGO -1
 # a MIDI track (8) has no strip: its knob turns nothing
 spin ALGO 5
 expect track 7

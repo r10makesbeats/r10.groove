@@ -1,0 +1,94 @@
+# REC and the keys, REC's locks (0.3.11; docs/DESIGN.md § Controls, § Live record). Arming REC from step entry turns
+# the keys into play keys (REC ON / PLAY KEYS, SEQ's light out): what REC records is what the hands play. REC off
+# puts step entry back, unless SEQ was pressed while it was armed. REC lit while playing, a parameter's knob: a lock
+# on each step with a trig the turn passes, said once (REC LOCK and the name), and never a new trig (the owner's
+# report: "a turned knob switches notes on"); a lane with no trig at all: NO NOTES, nothing written.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+expect nlock 0
+# track 9 (ORGAN: no notes in the starter), step entry
+spin ALGO 8
+expect track 8
+expect stepmode 1
+listen
+tap REC
+wait 50
+expect rec 1
+expect stepmode 0
+said REC ON PLAY KEYS
+shot rec_on.png
+tap REC
+wait 50
+expect rec 0
+expect stepmode 1
+said REC OFF STEP ENTRY
+# armed again, PLAY: the count-in (a bar: 2 s), then a key is a note, recorded where it falls (step 3)
+tap REC
+tap PLAY
+wait 2200
+expect playing 1
+expect stepmode 0
+key w6 down 90
+wait 60
+key w6 up
+wait 300
+expect trig3 1
+# SEQ while armed: the player's choice (step entry, REC still lit); REC off leaves it there
+tap SEQ
+expect stepmode 1
+expect rec 1
+tap REC
+expect rec 0
+expect stepmode 1
+# .. and from play keys REC changes nothing
+tap SEQ
+expect stepmode 0
+tap REC
+expect stepmode 0
+tap REC
+expect stepmode 0
+tap SEQ
+expect stepmode 1
+# REC lit, playing: ENV's CUTOFF (K1) turned through more than a bar: one lock, on the step with the trig (step 3),
+# REC LOCK CUTOFF said, no trig anywhere else
+tap ENV
+tap REC
+expect stepmode 0
+wait 100
+turn K1 -60 40
+wait 100
+said REC LOCK CUTOFF
+expect nlock 1
+expect locks3 1
+expect trig3 1
+expect trig1 0
+expect trig2 0
+expect trig4 0
+expect trig5 0
+expect trig8 0
+expect trig9 0
+expect trig13 0
+expect trig16 0
+shot rec_lock.png
+# the base is as it was: the turn was recorded, not applied
+expect base16 127
+# track 10 (no notes at all): nothing a lock could ride on. NO NOTES, nothing written, no trig made
+spin ALGO 1
+expect track 9
+turn K1 -20 40
+wait 100
+said NO NOTES NOTHING TO LOCK
+expect nlock 1
+expect trig1 0
+expect trig5 0
+expect trig9 0
+expect trig13 0
+tap REC
+tap PLAY
+wait 100
+expect playing 0
+expect rec 0
+expect stepmode 1
+expect drops 0
+expect cv_cuts 0

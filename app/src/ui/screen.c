@@ -108,7 +108,8 @@ typedef struct {                      /* the main box (what does not move by its
         /* the MIXER (0.3.11): the row (NAV_MIX_*), each track's value of it as a bar (0..127: its level on the LEVEL
          * and PAN rows, a send's on theirs), its pan (0..255), the tracks out over MIDI (no strip) */
         struct { uint8_t val[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo, midi; uint8_t sel, row; } mix;
-        struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; } edit;
+        /* EDIT: the selected step; note: its lowest note (a NOTE lock's, else as entered; 0xFF: a KIT's sound) */
+        struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
         struct { uint16_t mute, solo, wmute, wsolo; uint8_t fill, tm, solo_page, pat; } home;   /* w*: waiting; tm:
@@ -627,7 +628,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"STEP", "STEP"},
     {"LIVE CHORD", "LIVE ARP"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};   /* (the MIXER's rows) */
-static const char *const GRV_KIT_BANKS[5] = {"DRUM 1-4", "DRUM 5-8", "SOUND", "SENDS", "TUNE"};
+static const char *const GRV_KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};   /* (a KIT's SEL) */
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
 static const char *const GRV_FXP[FXP_COUNT] = FXP_NAMES;
 
@@ -758,8 +759,12 @@ static void grv_page_sound(const scr_main_t *m, const scr_live_t *l)
 
 static void grv_page_kit(const scr_main_t *m, const scr_live_t *l)
 {
+    /* the sound on the knobs; which of its banks (DRUM 1-4, DRUM 5-8, MIX, KIT) beside the banks' dots (the four
+     * dots and the gaps of its three sections: from 202) */
+    const char *bn = GRV_KIT_BANKS[m->bank < NAV_KIT_BANKS ? m->bank : 0u];
     grv_title(m->u.kit.sec ? (m->u.kit.sec == 'B' ? "KIT B" : "KIT A") : "KIT", m->u.kit.name, m->bank, m->nbanks,
               nav_page_sections(PAGE_SOUND, 1));
+    grv_text(196 - text_w(&FONT_XS, bn), 32, &FONT_XS, bn, GC(MUTED));
     if (grv_hit(8, 44, 224, 86)) {
         grv_scr.clip = 1;
         pic_kit(m, l);
@@ -1340,8 +1345,13 @@ static void grv_page_edit(const scr_main_t *m)
     grv_title("EDIT", "STEP", m->bank, m->nbanks, 3u);
     grv_int(t, m->u.edit.step + 1, 2);
     grv_text(10, 44, &FONT_M, t, GP);
-    if (!m->u.edit.trig)
+    if (!m->u.edit.trig) {
         grv_text(44, 52, &FONT_XS, "NO TRIG", GC(DIM));
+    } else if (m->u.edit.note <= 127u) {              /* the step's note (K1 on a melodic track) */
+        char nt[6];
+        params_note_text(m->u.edit.note, nt);
+        grv_text(48, 48, &FONT_B, nt, GC(TEXT));
+    }
     grv_rect(12, 128, 216, 2, GC(CAP));               /* a steady axis: a step is 48 px */
     for (k = 0; k < 5; k++)
         grv_rect(36 + k * 48 - (k == 4) * 2, 122, 2, 6, GC(CAP));

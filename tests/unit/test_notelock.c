@@ -120,28 +120,34 @@ static void playback(void)
           && nth_note(2, 3) == 57);
 }
 
-/* SEL's TUNE bank K3 */
+/* EDIT's first knob (0.3.11; SEL's TUNE bank K3 until then) */
 static void knob(void)
 {
     nav_cell_t cells[4];
     uint8_t r;
     fx_reset();
     nav_init(&N, &F_core);
-    N.page = PAGE_SOUND;
-    N.bank[PAGE_SOUND] = NAV_SND_TUNE;
-    N.track = 0;                      /* a KIT: K3 is a blank place */
-    CHECK(nav_slot(&N, 2).kind == NV_NONE);
+    N.page = PAGE_EDIT;
+    N.bank[PAGE_EDIT] = 0;
+    N.track = 0;                      /* a KIT: its sounds have no note, K1 is ACCENT */
+    CHECK(nav_slot(&N, 0).kind == NV_STEP && nav_slot(&N, 0).id == SV_ACCENT);
     nav_cells(&N, cells);
-    CHECK(!cells[2].value[0] && !cells[2].used);
-    N.track = 2;                      /* KEYS: K3 NOTE, no step held: the track's note (a new tap's) */
-    CHECK(nav_slot(&N, 2).kind == NV_PARAM && nav_slot(&N, 2).id == PID_NOTE && nav_slot(&N, 3).kind == NV_NONE);
-    nav_turn(&N, EN_K3, 2);
-    CHECK(F_prj.trk[2].note == 62 && fx_pat()->nlock == 0);
+    CHECK(!strcmp(cells[0].label, "ACCENT"));
+    N.track = 2;                      /* KEYS: K1 NOTE, no step held: the selected step's (step 1), a NOTE lock and no
+                                       * trig made for it; heard; and the note the next tapped step gets */
+    CHECK(nav_slot(&N, 0).kind == NV_PARAM && nav_slot(&N, 0).id == PID_NOTE && nav_slot(&N, 1).id == SV_VEL);
+    nav_turn(&N, EN_K1, 2);
+    CHECK(F_prj.trk[2].note == 62 && nlock(2, 0) == 62 && !(fx_pat()->mel[2][0].flags & SF_TRIG) && N.aud_note == 62);
     nav_cells(&N, cells);
-    CHECK(!strcmp(cells[2].label, "NOTE") && !strcmp(cells[2].value, "D4") && !cells[2].locked);
+    CHECK(!strcmp(cells[0].label, "NOTE") && !strcmp(cells[0].value, "D4") && cells[0].locked);
+    nav_time(&N, ms += NAV_AUD_MS + 10u);
+    nav_frame(&N);
     nav_key(&N, W[0], 1, 100, ms += 50);
     nav_key(&N, W[0], 0, 0, ms += 50);
     CHECK((fx_pat()->mel[2][0].flags & SF_TRIG) && pattern_notes(fx_pat(), 2, 0)[0] == 62);
+    nav_key(&N, W[1], 1, 100, ms += 50);               /* (a second tap: the last note chosen) */
+    nav_key(&N, W[1], 0, 0, ms += 50);
+    CHECK((fx_pat()->mel[2][1].flags & SF_TRIG) && pattern_notes(fx_pat(), 2, 1)[0] == 62 && nlock(2, 1) == -1);
     /* a chord step held: the knob shows its lowest note, the first detent starts there; heard while stopped */
     fx_trig(2, 4, 90);
     pattern_notes(fx_pat(), 2, 4)[0] = 64;
@@ -149,14 +155,14 @@ static void knob(void)
     nav_time(&N, ms += 10);
     nav_key(&N, W[4], 1, 100, ms += 50);
     nav_cells(&N, cells);
-    CHECK(!strcmp(cells[2].value, "A3") && !cells[2].locked);
+    CHECK(!strcmp(cells[0].value, "A3") && !cells[0].locked);
     r = F_core.seq.live_w;
-    nav_turn(&N, EN_K3, 1);
-    CHECK(nlock(2, 4) == 58 && F_prj.trk[2].note == 62);
+    nav_turn(&N, EN_K1, 1);
+    CHECK(nlock(2, 4) == 58 && F_prj.trk[2].note == 58);
     CHECK(N.aud_note == 58 && N.aud_track == 2 && (uint8_t)(F_core.seq.live_w - r) == 1u);   /* (a note-on) */
     nav_cells(&N, cells);
-    CHECK(!strcmp(cells[2].value, "A#3") && cells[2].locked);
-    nav_turn(&N, EN_K3, 1);           /* the next value ends the last one first */
+    CHECK(!strcmp(cells[0].value, "A#3") && cells[0].locked);
+    nav_turn(&N, EN_K1, 1);           /* the next value ends the last one first */
     CHECK(nlock(2, 4) == 59 && N.aud_note == 59 && (uint8_t)(F_core.seq.live_w - r) == 3u);
     nav_time(&N, ms += NAV_AUD_MS + 10u);
     nav_frame(&N);                    /* and it ends by itself */
@@ -164,13 +170,13 @@ static void knob(void)
     /* in key: A MINOR, a detent the next scale note (B3 -> C4 -> D4) */
     F_prj.scale = SCALE_MINOR;
     F_prj.root = 9;
-    nav_turn(&N, EN_K3, 2);
+    nav_turn(&N, EN_K1, 2);
     CHECK(nlock(2, 4) == 62);
-    nav_turn(&N, EN_K3, -1);
+    nav_turn(&N, EN_K1, -1);
     CHECK(nlock(2, 4) == 60);
     /* SAVE + turn: the lock goes */
     nav_buttons(&N, 1u << B_SAVE);
-    nav_turn(&N, EN_K3, 1);
+    nav_turn(&N, EN_K1, 1);
     nav_buttons(&N, 0);
     CHECK(nlock(2, 4) == -1 && pattern_notes(fx_pat(), 2, 4)[1] == 57);
     nav_key(&N, W[4], 0, 0, ms += 50);
@@ -181,7 +187,7 @@ static void knob(void)
     nav_key(&N, W[4], 1, 100, ms += 50);
     F_core.seq.tp.playing = 1;
     r = F_core.seq.live_w;
-    nav_turn(&N, EN_K3, 1);
+    nav_turn(&N, EN_K1, 1);
     CHECK(nlock(2, 4) == 59 && F_core.seq.live_w == r && N.aud_note == 0xFF);   /* (from its own A3 again, in key) */
     F_core.seq.tp.playing = 0;
     nav_key(&N, W[4], 0, 0, ms += 50);

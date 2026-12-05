@@ -60,12 +60,14 @@ shot pattern_d16.png
 spin PRESET -63
 wait 50
 expect pattern 0
-# track 1 (KIT): SIZE 22 on SEL's SOUND bank (K4)
+# track 1 (KIT): SIZE 22 on SEL's KIT bank (K4; SEL again from DRUM: MIX, then KIT)
 spin ALGO -9
 wait 30
 expect track 0
 tap SEL
+tap SEL
 wait 30
+expect pagebank 3
 spin K4 1
 wait 50
 shot kit22_size.png
@@ -82,8 +84,8 @@ tapkey w2
 wait 30
 expect trig3 1
 tap SEL
-tap SEL
 wait 30
+expect pagebank 0
 key w2 down
 wait 30
 spin K2 6

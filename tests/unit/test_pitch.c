@@ -341,18 +341,21 @@ static void knobs(void)
     fx_reset();
     nav_init(&N, &F_core);
     for (t = 0; t < 2u; t++) {        /* the KIT (track 1) and the BASS (track 2) */
+        uint32_t k0 = t ? 0u : 1u;    /* (0.3.11: a KIT's PITCH and FINE are K2 and K3 of its KIT bank, after MODEL;
+                                       * the others' TUNE bank is PITCH FINE and two blank places: NOTE is EDIT's) */
         N.track = (uint8_t)t;
         N.page = PAGE_SOUND;
-        N.bank[PAGE_SOUND] = NAV_SND_TUNE;
-        CHECK(nav_banks(&N) == NAV_SND_TUNE + 1u);
-        CHECK(nav_slot(&N, 0).id == PID_PITCH && nav_slot(&N, 1).id == PID_FINE && nav_slot(&N, 3).kind == NV_NONE);
-        CHECK(t ? nav_slot(&N, 2).id == PID_NOTE : nav_slot(&N, 2).kind == NV_NONE);   /* (NOTE: 0.2.22) */
-        nav_turn(&N, EN_K1, 3);
-        nav_turn(&N, EN_K2, -20);
+        N.bank[PAGE_SOUND] = (uint8_t)(t ? NAV_SND_TUNE : NAV_KIT_BANKS - 1u);
+        CHECK(nav_banks(&N) == (t ? NAV_SND_TUNE + 1u : NAV_KIT_BANKS));
+        CHECK(nav_slot(&N, k0).id == PID_PITCH && nav_slot(&N, k0 + 1u).id == PID_FINE);
+        CHECK(t ? nav_slot(&N, 2).kind == NV_NONE && nav_slot(&N, 3).kind == NV_NONE
+                : nav_slot(&N, 0).id == KP_MODEL && nav_slot(&N, 3).kind == NV_TRACK);
+        nav_turn(&N, EN_K1 + k0, 3);
+        nav_turn(&N, EN_K2 + k0, -20);
         CHECK(F_prj.trk[t].p[PID_PITCH] == 3 && F_prj.trk[t].p[PID_FINE] == -20);
         nav_cells(&N, cells);
-        CHECK(!strcmp(cells[0].label, "PITCH") && !strcmp(cells[0].value, "+3") && !strcmp(cells[1].value, "-20"));
-        CHECK(!strcmp(cells[2].value, t ? "C2" : "") && !cells[3].value[0]);
+        CHECK(!strcmp(cells[k0].label, "PITCH") && !strcmp(cells[k0].value, "+3") && !strcmp(cells[k0 + 1u].value, "-20"));
+        CHECK(t ? !cells[2].value[0] && !cells[3].value[0] && !cells[2].used : !strcmp(cells[3].label, "SIZE"));
     }
     /* LFO 1's DEST on the KEYS track: down to OFF, then up the list: PITCH, FINE (TRACK) .. */
     N.track = 2;

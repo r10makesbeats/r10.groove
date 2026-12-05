@@ -69,13 +69,13 @@ shot glo_eq.png
 spin SELECT 1
 wait 100
 shot glo_comp.png
-# EDIT: the selected step (step 1 of the bass line), a ratchet x3 with a ramp
+# EDIT: the selected step (step 1 of the bass line: its NOTE on K1), then a ratchet x3 with a ramp (PROB COND RATCH RAMP)
 tap EDIT
 wait 100
 shot edit.png
 spin SELECT 1
-spin K2 2
-spin K3 -6
+spin K3 2
+spin K4 -6
 wait 100
 shot edit_ratchet.png
 # track 3 (KEYS): ARP, the track's LIVE CHORD (no key held), then LIVE ARP
@@ -337,8 +337,9 @@ tap SEQ
 wait 100
 expect arpn 0
 expect cv_cuts 0
-# the kit's MODEL (after the rest: their times kept), track 1, its first sound: the picklist grouped by family
-# (CLASSIC, ANALOG, FM DRUM, MODAL), then a newer family's model on each SEL page (BOOM, ZAP, SKIN)
+# the kit's MODEL (after the rest: their times kept), track 1, its first sound, on SEL's KIT bank (the last of a
+# KIT's four; 0.3.11: browse, then SEL confirms): the picklist grouped by family (CLASSIC, ANALOG, FM DRUM, MODAL),
+# then a newer family's model on each SEL page (BOOM, ZAP, SKIN). (A confirm's tap is 80 ms: off the wait after it)
 spin ALGO -2
 wait 40
 expect track 0
@@ -346,29 +347,35 @@ tap SEL
 tapkey b0
 wait 2000
 spin SELECT -4
-spin SELECT 2
+spin SELECT 3
 spin K1 22
 wait 60
 expect pick 6
+expect browse 3
 shot pick_drum.png
-wait 1700
-spin SELECT -2
+tap SEL
+wait 1620
+expect browse 0
+spin SELECT -3
 wait 100
 shot sel_kit_analog.png
-spin SELECT 2
+spin SELECT 3
 spin K1 12
-wait 1700
-spin SELECT -2
+tap SEL
+wait 1620
+spin SELECT -3
 wait 100
 shot sel_kit_fm.png
-spin SELECT 2
+spin SELECT 3
 spin K1 6
-wait 1700
-spin SELECT -2
+tap SEL
+wait 1620
+spin SELECT -3
 wait 100
 shot sel_kit_modal.png
 expect cv_cuts 0
-# SEL's TUNE bank (2026-11-30: every engine's last, the kit's too), track 3 (KEYS): PITCH +2, FINE -15; then LFO 1's
+# SEL's TUNE bank (2026-11-30: every engine's last but a KIT's: PITCH and FINE are on its KIT bank), track 3 (KEYS):
+# PITCH +2, FINE -15, the other two places blank; then LFO 1's
 # DEST as a grouped picklist: OFF, TRACK's PITCH FINE RATE GRIT, then the ENGINE's (the ids KEYS has, nothing else)
 spin ALGO 2
 wait 40
@@ -583,7 +590,8 @@ tap SEQ
 wait 100
 # the KIT's picture, one a KIND of instrument (0.2.19): track 1's first sound through the CLASSIC models (the low
 # tom for the three) and a cymbal (WASH), each 40 ms into its hit: the struck part white, the stick / hand /
-# finger / scraper where the hit has it. (The sound was left on SKIN above: 40 back is KICK)
+# finger / scraper where the hit has it. (The sound was left on SKIN above: 40 back is KICK; each MODEL is
+# confirmed with SEL, its 80 ms off the wait after it)
 spin ALGO -5
 wait 40
 expect track 0
@@ -591,9 +599,10 @@ tap SEL
 tapkey b0
 wait 2000
 spin SELECT -4
-spin SELECT 2
+spin SELECT 3
 spin K1 -40
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -602,7 +611,8 @@ shot pic_kit_kick.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -611,7 +621,8 @@ shot pic_kit_snare.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -620,7 +631,8 @@ shot pic_kit_clap.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -629,7 +641,8 @@ shot pic_kit_chat.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -638,7 +651,8 @@ shot pic_kit_ohat.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -647,7 +661,8 @@ shot pic_kit_shaker.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -656,7 +671,8 @@ shot pic_kit_tom.png
 key b0 up
 wait 900
 spin K1 3
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -665,7 +681,8 @@ shot pic_kit_conga.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -674,7 +691,8 @@ shot pic_kit_bongo.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -683,7 +701,8 @@ shot pic_kit_cowbell.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -692,7 +711,8 @@ shot pic_kit_clave.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -701,7 +721,8 @@ shot pic_kit_rim.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -710,7 +731,8 @@ shot pic_kit_tamb.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -719,7 +741,8 @@ shot pic_kit_timbale.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -728,7 +751,8 @@ shot pic_kit_guiro.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -737,7 +761,8 @@ shot pic_kit_cabasa.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -746,7 +771,8 @@ shot pic_kit_triangle.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -755,7 +781,8 @@ shot pic_kit_block.png
 key b0 up
 wait 900
 spin K1 1
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -764,7 +791,8 @@ shot pic_kit_snap.png
 key b0 up
 wait 900
 spin K1 13
-wait 1800
+tap SEL
+wait 1720
 expect pick 0
 key b0 down
 wait 40
@@ -1068,4 +1096,20 @@ expect glo 16
 shot glo_device.png
 tap GLO
 expect glo 0
+expect cv_cuts 0
+# a KIT's SEL bank MIX (0.3.11: the selected sound's LEVEL PAN DLY SEND REV SEND, the bank's name beside the dots)
+# and the EDIT page on a KIT (K1 ACCENT: its sounds have no note), track 1
+spin ALGO -12
+expect track 0
+tap SEL
+spin SELECT -4
+spin SELECT 2
+wait 100
+expect pagebank 2
+shot sel_kit_mix.png
+tap EDIT
+spin SELECT -1
+spin K1 1
+wait 100
+shot edit_kit.png
 expect cv_cuts 0

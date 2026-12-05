@@ -1,6 +1,6 @@
 # One rule on every page (0.3.11; docs/DESIGN.md § Controls): a page's button pressed again goes to the next section's
 # first bank and wraps; SELECT walks every bank. ENV: FILTER > F ENV > AMP ENV; LFO: 1 > 2 > 3; FX (a tap): INSERT 1 >
-# INSERT 2 > DELAY > REVERB; SEL: the engine's banks > TUNE (a KIT: the drum's 8 > the sound's own > TUNE); EDIT and
+# INSERT 2 > DELAY > REVERB; SEL: the engine's banks > TUNE (a KIT: DRUM > MIX > KIT); EDIT and
 # ARP: their banks; GLO: TRACK > SONG > MASTER > CHAIN > DEVICE. Then GLO's regrouped banks through the hands: SPEED on
 # TRACK, the time signature on KEY+TIME, KEY VEL as one knob (PLAYED, then 1-127), CPU MODE alone on DEVICE.
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
@@ -49,12 +49,12 @@ tap SEL
 expect pagebank 4
 tap SEL
 expect pagebank 0
-# SEL on the kit (track 1): the drum's 8, the sound's own, TUNE
+# SEL on the kit (track 1): DRUM (its two banks), MIX, KIT
 spin ALGO -1
 tap SEL
 expect pagebank 2
 tap SEL
-expect pagebank 4
+expect pagebank 3
 tap SEL
 expect pagebank 0
 # EDIT, ARP: each bank its own

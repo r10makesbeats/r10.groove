@@ -8,30 +8,38 @@ wait 600
 expect track 0
 tap SEL
 wait 1500
-spin SELECT -4
-spin SELECT 2
+# (MODEL: K1 of the KIT bank, SEL's last on a KIT; 0.3.11: its list under a cursor, SEL confirms)
+spin SELECT 3
 tapkey b0
 wait 40
 spin K1 21
 wait 40
+expect browse 3
+expect base120 0
+tap SEL
+wait 40
+expect browse 0
 expect base120 21
 tapkey b1
 wait 40
 spin K1 41
+tap SEL
 wait 40
 expect base120 42
 tapkey b3
 wait 40
 spin K1 34
+tap SEL
 wait 40
 expect base120 37
 tapkey b4
 wait 40
 spin K1 28
+tap SEL
 wait 40
 expect base120 32
 # the kick (its lane: steps 1, 8, 11): step 8 locked lower and swept harder (bank 1: TUNE DECAY RAMP RTIME)
-spin SELECT -2
+spin SELECT -3
 tapkey b0
 wait 2000
 key w7 down 100

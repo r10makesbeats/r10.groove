@@ -178,7 +178,7 @@ tapkey w0
 expect trig1 1
 tap EDIT
 spin SELECT 1
-spin K1 7
+spin K2 7
 expect midi_notes 0
 tap PLAY
 wait 2990
@@ -186,7 +186,7 @@ tap PLAY
 wait 100
 expect midi_notes 5
 # FIRST: once, at the very start (not again at each reset)
-spin K1 -4
+spin K2 -4
 tap PLAY
 wait 2990
 tap PLAY

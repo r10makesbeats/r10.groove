@@ -1,19 +1,23 @@
-# NOTE as a p-lock (0.2.22, docs/DESIGN.md § Sequencer, § Controls): SEL's TUNE bank is PITCH FINE NOTE on a melodic
-# or MIDI track. No step held, NOTE is the track's note (what a tapped step gets); a held step's turn locks the note
-# from the step's own (lowest) note, heard while stopped and ended; the lock plays that note, a chord moves with its
-# shape, in-key steps along the scale, SAVE + turn clears it, REC + turn records it on the step playing; a KIT's K3
-# is "--". Track 8 (MIDI on channel 8: its notes go out as 97 / 87). 120 BPM: a step is 125 ms
+# NOTE as a p-lock (0.2.22, docs/DESIGN.md § Sequencer, § Controls; 0.3.11: EDIT's first knob on a melodic or MIDI
+# track, SEL's TUNE bank K3 until then). No step held: the selected step's note, a lock with no trig made for it, and
+# the note the next tapped step gets; a held step's turn locks the note from the step's own (lowest) note, heard while
+# stopped and ended; the lock plays that note, a chord moves with its shape, in-key steps along the scale, SAVE +
+# turn clears it; REC lit while playing it is still the selected step's (EDIT never writes at the playhead); a KIT's
+# K1 is ACCENT. Track 8 (MIDI on channel 8: its notes go out as 97 / 87). 120 BPM: a step is 125 ms
 wait 300
 spin ALGO 7
 wait 40
 expect track 7
-tap SEL
-spin SELECT 9
-# no step held: the track's note, C4 -> D4; a tapped step gets it
-spin K3 2
+tap EDIT
+expect page 5
+# no step held: the selected step (step 1, no trig yet), C4 -> D4: a NOTE lock, no trig made; a tapped step gets it
+spin K1 2
 wait 40
 expect base92 62
-expect nlock 0
+expect nlock 1
+expect nlk1 62
+expect trig1 0
+wait 400
 tapkey w0
 wait 40
 expect trig1 1
@@ -22,7 +26,7 @@ expect note1 62
 out
 key w0 down
 wait 40
-spin K3 3
+spin K1 3
 wait 40
 expect_out USB 97 41 7F
 wait 400
@@ -34,7 +38,8 @@ expect trig1 1
 expect locks1 1
 expect nlk1 65
 expect note1 62
-expect base92 62
+# (the note chosen last is what the next tapped step gets)
+expect base92 65
 # played: the locked note goes out, its note-off to it
 out
 tap PLAY
@@ -49,14 +54,14 @@ tap GLO
 spin SELECT 5
 spin K1 2
 spin K2 9
-tap SEL
+tap EDIT
 wait 40
 key w0 down
 wait 40
-spin K3 1
+spin K1 1
 wait 40
 expect nlk1 67
-spin K3 -2
+spin K1 -2
 wait 40
 expect nlk1 64
 key w0 up
@@ -66,7 +71,7 @@ key w0 down
 wait 40
 press SAVE
 wait 20
-spin K3 1
+spin K1 1
 wait 20
 release SAVE
 wait 20
@@ -99,7 +104,7 @@ expect notes4 2
 expect note4 53
 key w3 down
 wait 40
-spin K3 1
+spin K1 1
 wait 40
 key w3 up
 wait 400
@@ -113,24 +118,28 @@ expect_out USB 97 37 64
 expect_out USB 97 3B 64
 expect_out USB 87 37 00
 expect_out USB 87 3B 00
-# REC + turn while playing (no step held): a NOTE lock on the step playing, the track's note left alone
-expect base92 57
+# REC lit while playing, no step held: EDIT's NOTE is still the selected step's (step 4, touched last), not the step
+# playing: its lock one scale note on, no other made
+expect base92 55
 expect nlock 1
 tap PLAY
 tap REC
 wait 300
-spin K3 1
+spin K1 1
 wait 40
 tap REC
 tap PLAY
 wait 100
-expect nlock 2
+expect stepmode 1
+expect nlock 1
+expect nlk4 57
 expect base92 57
-# a KIT (track 1): K3 is "--", a turn changes nothing
+# a KIT (track 1): K1 is ACCENT (its sounds have no note): no NOTE lock from it
 spin ALGO -7
 wait 40
 expect track 0
-spin K3 3
+spin K1 1
 wait 40
+expect nlock 1
 expect base92 36
 shot kit.png

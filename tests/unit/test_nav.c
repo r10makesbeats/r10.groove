@@ -4,6 +4,7 @@
 #include "t.h"
 #include "fixture.h"
 #include "engines/kit.h"
+#include "voice/chain.h"
 #include "plat.h"
 
 static nav_t N;
@@ -402,6 +403,140 @@ static void test_nav_mixer(void)
     seq_block_view(&F_core.seq, 256, &F_core.ev);
 }
 
+/* REC and the keys (0.3.11): arming REC from step entry turns the keys into play keys (what REC records is what the
+ * hands play) and REC off puts step entry back, unless SEQ was pressed meanwhile; a key held over the change ends.
+ * REC lit while playing, a parameter's knob: locks on the steps with a trig the turn passes, never a new trig (a lock
+ * is only read with its step's trig), one sweep a turn, said once, the knob strip's value in glow meanwhile */
+static void test_nav_rec(void)
+{
+    nav_cell_t c[4];
+    nav_leds_t l;
+    pattern_t *p;
+    uint32_t i, cut = PID_FILTER + CH_CUTOFF;
+    int32_t base;
+    fx_reset();
+    nav_init(&N, &F_core);
+    p = fx_pat();
+    nav_time(&N, ms += 10);
+    nav_turn(&N, EN_ALGO, 2);         /* track 3 (KEYS) */
+    CHECK(N.stepmode);
+    tapb(B_REC);
+    nav_leds(&N, &l);
+    CHECK(N.rec && !N.stepmode && N.rec_flip && streq(N.msg[0], "REC ON") && streq(N.msg[1], "PLAY KEYS"));
+    CHECK(!(l.btn >> B_SEQ & 1u) && (l.btn >> B_REC & 1u));
+    nav_key(&N, 7, 1, 90, ms += 10);  /* a note held .. */
+    CHECK(N.live_keys >> 7 & 1u);
+    tapb(B_REC);                      /* .. over REC off: step entry again, the note ended, its key's up nothing */
+    CHECK(!N.rec && N.stepmode && !N.rec_flip && !N.live_keys && streq(N.msg[0], "REC OFF")
+          && streq(N.msg[1], "STEP ENTRY"));
+    nav_key(&N, 7, 0, 0, ms += 10);
+    for (i = 0; i < 16u; i++)
+        CHECK(!(p->mel[2][i].flags & SF_TRIG));
+    tapb(B_SEQ);                      /* from play keys: they stay, armed and off */
+    tapb(B_REC);
+    CHECK(N.rec && !N.stepmode && !N.rec_flip);
+    tapb(B_REC);
+    CHECK(!N.rec && !N.stepmode && !N.msg[1][0]);
+    tapb(B_SEQ);
+    tapb(B_REC);                      /* armed from step entry, then SEQ: the player's choice, REC off leaves it */
+    tapb(B_SEQ);
+    CHECK(N.rec && N.stepmode && !N.rec_flip);
+    tapb(B_REC);
+    CHECK(!N.rec && N.stepmode);
+    tapb(B_REC);
+    tapb(B_SEQ);
+    tapb(B_SEQ);                      /* (and to play keys again by SEQ: they stay play keys) */
+    tapb(B_REC);
+    CHECK(!N.rec && !N.stepmode);
+    tapb(B_SEQ);
+    /* REC lit, playing, ENV's CUTOFF turned on a lane with no trig: nothing to lock, nothing written, and it says so */
+    N.page = PAGE_ENV, N.bank[PAGE_ENV] = 0;
+    base = project_base(&F_prj, 2, 0, cut);
+    tapb(B_PLAY);
+    tapb(B_REC);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+    CHECK(F_core.seq.tp.playing && N.rec && core_rec_step(&F_core, 2) == 0);
+    nav_time(&N, ms += 1000);
+    nav_turn(&N, EN_K1, -5);
+    CHECK(p->nlock == 0 && !(p->mel[2][0].flags & SF_TRIG) && streq(N.msg[0], "NO NOTES")
+          && project_base(&F_prj, 2, 0, cut) == base);
+    /* a trig on step 2 only. The turn begins on step 1 (no trig): REC LOCK and the name, the value in glow on the
+     * strip, nothing written yet and no trig made .. */
+    fx_trig(2, 1, 100);
+    nav_time(&N, ms += 1000);
+    nav_turn(&N, EN_K1, -5);
+    nav_cells(&N, c);
+    CHECK(streq(N.msg[0], "REC LOCK") && streq(N.msg[1], "CUTOFF") && c[0].locked && p->nlock == 0
+          && !(p->mel[2][0].flags & SF_TRIG));
+    /* .. and goes on as step 2 plays: the lock there is the sweep's value (10 under the base), said once */
+    for (i = 0; i < 22u; i++)
+        seq_block_view(&F_core.seq, 256, &F_core.ev);
+    CHECK(core_rec_step(&F_core, 2) == 1);
+    N.msg_new = 0;
+    nav_time(&N, ms += 100);
+    nav_turn(&N, EN_K1, -5);
+    CHECK(p->nlock == 1 && lock_value(p->lock[pattern_lock_find(p, 2, 1, cut)]) == base - 10 && !N.msg_new
+          && !(p->mel[2][0].flags & SF_TRIG) && project_base(&F_prj, 2, 0, cut) == base);
+    nav_time(&N, ms += NAV_RECLOCK_MS + 10u);   /* the turn over: the strip shows the base again */
+    nav_cells(&N, c);
+    CHECK(!c[0].locked);
+    nav_turn(&N, EN_K1, 3);           /* a new turn starts from the step's own lock, and says itself again */
+    CHECK(lock_value(p->lock[pattern_lock_find(p, 2, 1, cut)]) == base - 7 && N.msg_new && streq(N.msg[0], "REC LOCK"));
+    tapb(B_REC);
+    tapb(B_PLAY);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+}
+
+/* a kit sound's MODEL (0.3.11: the KIT bank's K1): browse, then confirm, as the ENGINE and an insert's TYPE. A turn
+ * moves the list's cursor and changes nothing; SEL or a white key confirms: the model's own 8 values, the sound's mix
+ * kept; another knob, another sound's black key or 8 s cancel; a held step: NO LOCK */
+static void test_nav_model(void)
+{
+    nav_pick_t pk;
+    int32_t was;
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    N.page = PAGE_SOUND, N.bank[PAGE_SOUND] = NAV_KIT_BANKS - 1u;
+    tapk(BK[1]);                      /* the snare */
+    project_set_base(&F_prj, 0, 1, KP_LEVEL, 50);
+    project_set_base(&F_prj, 0, 1, PID_DRUM, KIT_TABLES[DRUM_SNARE][0].def + 9);
+    was = project_base(&F_prj, 0, 1, KP_MODEL);
+    CHECK(was == DRUM_SNARE && nav_slot(&N, 0).id == KP_MODEL);
+    nav_turn(&N, EN_K1, 3);
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_MODEL && project_base(&F_prj, 0, 1, KP_MODEL) == was && pk.n && streq(pk.title, "MODEL")
+          && streq(pk.item[pk.sel], DRUM_NAMES[was + 3]) && streq(pk.hint, "SEL/KEY = OK"));
+    nav_turn(&N, EN_K2, 1);           /* another knob: cancelled, and it turns (the kit's PITCH) */
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && F_prj.trk[0].p[PID_PITCH] == 1);
+    nav_turn(&N, EN_K1, 2);
+    tapk(BK[1]);                      /* its own black key: an audition, the list stays */
+    CHECK(N.br == NB_MODEL);
+    tapk(BK[3]);                      /* another sound's: the list was the snare's, gone */
+    CHECK(!N.br && N.sound[0] == 3u && project_base(&F_prj, 0, 1, KP_MODEL) == was);
+    tapk(BK[1]);
+    nav_turn(&N, EN_K1, 3);
+    tapb(B_SEL);                      /* SEL confirms (its press steps no bank) */
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was + 3 && N.bank[PAGE_SOUND] == NAV_KIT_BANKS - 1u
+          && streq(N.msg[0], "MODEL") && streq(N.msg[1], DRUM_NAMES[was + 3]));
+    CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == KIT_TABLES[was + 3][0].def
+          && project_base(&F_prj, 0, 1, KP_LEVEL) == 50);
+    nav_turn(&N, EN_K1, -3);
+    tapk(W[5]);                       /* a white key confirms (no trig) */
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was && !(fx_pat()->kit[0][1][5].flags & SF_TRIG));
+    nav_turn(&N, EN_K1, 1);
+    nav_time(&N, ms += NAV_BROWSE_MS - 100u);
+    nav_frame(&N);
+    CHECK(N.br == NB_MODEL);
+    nav_time(&N, ms += 200);
+    nav_frame(&N);
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was);
+    nav_key(&N, W[2], 1, 100, ms += 50);   /* a held step: MODEL takes no lock */
+    nav_turn(&N, EN_K1, 1);
+    nav_key(&N, W[2], 0, 0, ms += 50);
+    CHECK(!N.br && streq(N.msg[0], "NO LOCK") && fx_pat()->nlock == 0);
+}
+
 void test_nav(void)
 {
     pattern_t *p;
@@ -479,14 +614,29 @@ void test_nav(void)
     /* EDIT page: step options of the selected (last touched) step */
     tapb(B_EDIT);
     CHECK(N.page == PAGE_EDIT);
-    nav_turn(&N, EN_K1, -20);                          /* VEL of step 7 */
+    nav_cells(&N, c);                                  /* a KIT: ACCENT VEL NOTE LEN MICRO (0.3.11) */
+    CHECK(streq(c[0].label, "ACCENT") && streq(c[1].label, "VEL") && streq(c[2].label, "NOTE LEN")
+          && streq(c[3].label, "MICRO"));
+    nav_turn(&N, EN_K2, -20);                          /* VEL of step 7 */
     CHECK(p->kit[0][1][6].vel == 80);
-    nav_turn(&N, EN_SELECT, 1);                        /* bank 2: COND RATCH RAMP ACCENT */
-    nav_turn(&N, EN_K2, 3);
-    CHECK(step_ratchet(&p->kit[0][1][6]) == 4u);
-    nav_turn(&N, EN_K1, (int32_t)COND_AB);             /* 1:2 */
+    nav_turn(&N, EN_K1, 1);
+    CHECK(p->kit[0][1][6].flags & SF_ACCENT);
+    nav_turn(&N, EN_K1, -1);
+    CHECK(!(p->kit[0][1][6].flags & SF_ACCENT));
+    nav_turn(&N, EN_SELECT, 1);                        /* bank 2: PROB COND RATCH RAMP */
     nav_cells(&N, c);
-    CHECK(streq(c[0].value, "1:2") && streq(c[1].value, "x4"));
+    CHECK(streq(c[0].label, "PROB") && streq(c[3].label, "RAMP") && !c[3].used);   /* (x1: nothing to ramp over) */
+    nav_turn(&N, EN_K4, 4);
+    CHECK(p->kit[0][1][6].ramp == 0);
+    nav_turn(&N, EN_K3, 3);
+    CHECK(step_ratchet(&p->kit[0][1][6]) == 4u);
+    nav_turn(&N, EN_K4, 4);
+    nav_cells(&N, c);
+    CHECK(p->kit[0][1][6].ramp == 20 && c[3].used);
+    nav_turn(&N, EN_K4, -4);
+    nav_turn(&N, EN_K2, (int32_t)COND_AB);             /* 1:2 */
+    nav_cells(&N, c);
+    CHECK(streq(c[1].value, "1:2") && streq(c[2].value, "x4"));
     tapb(B_EDIT);                                      /* the same page again: the next bank (wraps) */
     CHECK(N.bank[PAGE_EDIT] == 0u);
 
@@ -909,4 +1059,6 @@ void test_nav(void)
     test_nav_browse();
     test_nav_cpu_high();
     test_nav_mixer();
+    test_nav_rec();
+    test_nav_model();
 }

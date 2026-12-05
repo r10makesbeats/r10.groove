@@ -178,6 +178,11 @@ void test_theme(void)
         {TH_MUTED, TH_MENU_TOP, 4.5, "GLO's ENGINE bank: INT, an engine's letters; DEVICE's two lines"},
         {TH_LEMON, TH_MENU_TOP, 3.0, "CLK OFS's mark on its rule, the swung steps"},
         {TH_DIM, TH_MENU_TOP, 3.0, "a knob switched off by the one beside it (LEVEL with CLICK OFF): dimmed"},
+        /* 0.3.11: a KIT's bank named beside its dots; EDIT's note beside the step's number; REC's lock under way
+         * in the knob strip, in glow like a held step's */
+        {TH_MUTED, TH_MENU_TOP, 4.5, "a KIT's SEL bank's name (DRUM 1-4, DRUM 5-8, MIX, KIT)"},
+        {TH_TEXT, TH_MENU_TOP, 4.5, "EDIT: the selected step's note"},
+        {TH_GLOW, TH_MENU_TOP, 4.5, "the knob strip: a value REC is writing as locks"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

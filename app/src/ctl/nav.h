@@ -33,7 +33,13 @@
  *                A mute or solo lands at GLO's MUTE AT (NOW, NEXT BAR, PATTERN: the pattern's start); hold SEQ too
  *                for the opposite on that tap (NOW: the pattern's start; the others: now); a waiting one blinks,
  *                tapped again it is cancelled
- *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first
+ *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first.
+ *                REC armed turns the keys into play keys (REC ON / PLAY KEYS; off: the mode before, unless SEQ was
+ *                pressed meanwhile). REC lit while playing, a parameter's knob: a lock on each step with a trig the
+ *                turn passes (REC LOCK and its name, once a turn; never a new trig)
+ *   EDIT page    NOTE (a KIT: ACCENT) VEL NOTE LEN MICRO, then PROB COND RATCH RAMP: the held steps', else the selected
+ *                step's. NOTE is a NOTE lock (heard while stopped; a KIT's sounds have no note)
+ *   SEL page     the engine's banks, then TUNE (PITCH FINE). A KIT: DRUM 1-4, DRUM 5-8, MIX, KIT (NAV_KIT_BANKS)
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *                (CLEAR destroys saved work: the first SAVE asks, "CLEAR 03?" / "SAVE = YES", the second does it;
  *                a knob, a key or any other button takes the question back)
@@ -139,7 +145,11 @@ typedef struct { uint32_t btn, keys, mid_btn, mid_keys, dim_btn, dim_keys; } nav
 #define NAV_PICK_ROWS 6u
 enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DRUM,
        NAV_PICK_DEST };               /* nav_t.pick_grouped (DEST: an LFO's, core_dests' list, OFF first) */
-#define NAV_SND_TUNE 4u               /* the SEL page's last bank: the track's TUNE (PITCH FINE, NOTE but on a KIT),
+#define NAV_KIT_BANKS 4u              /* a KIT's SEL banks (0.3.11): DRUM 1-4, DRUM 5-8 (the selected sound's model's 8),
+                                       * MIX (its LEVEL PAN DLY SEND REV SEND), KIT (its MODEL, browse then confirm;
+                                       * the track's PITCH FINE; SIZE) */
+#define NAV_SND_TUNE 4u               /* the SEL page's last bank on the other engines: the track's TUNE (PITCH FINE;
+                                       * a step's NOTE is EDIT's first knob since 0.3.11),
                                        * every engine's */
 #define NAV_AUD_MS 250u               /* a held step's NOTE audition: how long it sounds */
 typedef struct {                      /* a picklist on screen while a choice of more than 3 is turned */
@@ -150,7 +160,9 @@ typedef struct {                      /* a picklist on screen while a choice of 
     uint8_t warn;                     /* the hint in the warning colour: the choice under the cursor would put a core's
                                        * fixed cost over CORE_FIXED_HIGH_PM (still allowed) */
 } nav_pick_t;
-enum { NB_NONE, NB_ENGINE, NB_TYPE }; /* nav_t.br: a browse-then-confirm list open */
+enum { NB_NONE, NB_ENGINE, NB_TYPE,   /* nav_t.br: a browse-then-confirm list open */
+       NB_MODEL };                    /* .. a kit sound's MODEL (0.3.11: a new model takes its own 8 values) */
+#define NAV_RECLOCK_MS 700u           /* REC lit, playing: detents this close are one turn (said once, one sweep) */
 #define NAV_PICK_MS 1500u             /* a live picklist stays up this long after the last detent */
 #define NAV_BROWSE_MS 4000u           /* a browse untouched this long: cancelled */
 
@@ -159,6 +171,13 @@ typedef struct {
     uint8_t page, bank[PAGE_COUNT];
     uint8_t track, sound[GROOVE_TRACKS];
     uint8_t steppage, stepmode, rec;
+    uint8_t rec_flip;                 /* REC's press took the keys from step entry to play keys: REC off puts them back
+                                       * (SEQ pressed meanwhile: the player's own choice, kept) */
+    /* REC lit while playing, a knob turned: the turn under way (NAV_RECLOCK_MS): its parameter, its track, the value
+     * it has reached (written as a lock on each step with a trig it passes; the knob strip shows it in glow) */
+    uint8_t rl_pid, rl_track;
+    int16_t rl_val;
+    uint32_t rl_ms;
     uint8_t home_page;                /* NH_*: HOME + OCT+ the SOUNDS page, OCT- the SOLO page; HOME let go: back */
     uint8_t home_sec;                 /* the SOUNDS page's section (a SIZE 22 kit: 0 sounds 1-11, 1 12-22) */
     uint8_t home_tap;                 /* HOME is down and may still be a tap (nothing used since its press) */

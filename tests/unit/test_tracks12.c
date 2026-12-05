@@ -123,9 +123,11 @@ static void kit22(void)
     fx_reset();
     F_prj.clock_out = 0;
     nav_init(&N, &F_core);
-    /* SEL's SOUND bank (MODEL LEVEL PAN SIZE): SIZE 22 */
-    tapb(B_SEL);                      /* (the SOUND page already: a press, its next section: the sound's own) */
-    CHECK(N.page == PAGE_SOUND && N.bank[PAGE_SOUND] == 2u && nav_slot(&N, 3).kind == NV_TRACK);
+    /* SEL's KIT bank (MODEL PITCH FINE SIZE), the last of a KIT's four: SIZE 22 */
+    tapb(B_SEL);                      /* (the SOUND page already: a press, its next section: MIX, then KIT) */
+    tapb(B_SEL);
+    CHECK(N.page == PAGE_SOUND && N.bank[PAGE_SOUND] == NAV_KIT_BANKS - 1u && nav_slot(&N, 3).kind == NV_TRACK
+          && nav_banks(&N) == NAV_KIT_BANKS);
     nav_turn(&N, EN_K4, 1);
     CHECK(project_lanes(&F_prj, 0) == 22u && F_prj.trk[0].kit22 == 1u);
     /* no second KIT now: KIT SLOTS FULL */
@@ -261,7 +263,7 @@ static void kit22(void)
         CHECK(got >= 1u);
     }
     /* back to SIZE 11: the second slot free again, the selected sound in section A */
-    N.page = PAGE_SOUND, N.bank[PAGE_SOUND] = 2;
+    N.page = PAGE_SOUND, N.bank[PAGE_SOUND] = NAV_KIT_BANKS - 1u;
     nav_turn(&N, EN_K4, -1);
     CHECK(project_lanes(&F_prj, 0) == 11u && project_kit_used(&F_prj) == 1u && N.sound[0] < 11u);
     CHECK(project_valid(&F_prj));

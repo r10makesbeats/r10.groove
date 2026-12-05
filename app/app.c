@@ -1165,7 +1165,6 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             }
             copy8(m->u.snd.x.names[NAV_SND_TUNE][0], CH_TRACK[CH_PITCH].name);   /* TUNE: every engine's */
             copy8(m->u.snd.x.names[NAV_SND_TUNE][1], CH_TRACK[CH_FINE].name);
-            copy8(m->u.snd.x.names[NAV_SND_TUNE][2], CH_TRACK[CH_NOTE].name);   /* (0.2.22: not a KIT's) */
             m->u.snd.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
             l->hits = 0;
         }
@@ -1299,6 +1298,13 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.edit.trig = (st->flags & SF_TRIG) != 0u, m->u.edit.accent = (st->flags & SF_ACCENT) != 0u;
         m->u.edit.ratch = (uint8_t)step_ratchet(st), m->u.edit.prob = st->prob, m->u.edit.cond = st->cond;
         m->u.edit.vel = st->vel, m->u.edit.len = st->len, m->u.edit.micro = st->micro, m->u.edit.ramp = st->ramp;
+        m->u.edit.note = 0xFF;
+        if (!kit) {                   /* its note: the NOTE lock's, else its lowest as entered */
+            int li = pattern_lock_find(core_pat(&core), nav_lane(&nav), nav.sel_step, PID_NOTE);
+            int32_t low = li >= 0 ? lock_value(core_pat(&core)->lock[li])
+                                  : pattern_low_note(core_pat(&core), nav_lane(&nav), nav.sel_step);
+            m->u.edit.note = (uint8_t)(low >= 0 ? low : 0xFF);
+        }
         l->hits = 0;
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
@@ -2113,7 +2119,8 @@ int app_expect(const char *what, int *got)
         *got = (int)(core.mix.send_in[what[6] == 'B'] * 100.0f + 0.5f);
     else if (!strcmp(what, "outpeak"))       /* the master's peak after the limiter since, % */
         *got = (int)(core.mix.out_peak * 100.0f + 0.5f);
-    else if (!strcmp(what, "browse"))        /* a browse-then-confirm list open: nav's NB_* (1 ENGINE, 2 TYPE) */
+    else if (!strcmp(what, "browse"))        /* a browse-then-confirm list open: nav's NB_* (1 ENGINE, 2 TYPE, 3 a
+                                              * kit sound's MODEL) */
         *got = nav.br;
     else if (!strcmp(what, "out"))           /* the selected track's OUT: 0 INT, 1 MIDI */
         *got = prj.trk[nav.track].route;
