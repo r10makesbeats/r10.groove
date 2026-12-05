@@ -5,15 +5,15 @@
  *   voices ──> track t's mono buffer (a kit track's pair once a panned sound plays; a kit sound's own sends go
  *              straight to the buses)
  *   track t ─> [the engine's post hook: ENSEMBLE, ORGAN (engines/engine.h engine_post_t), stereo out] ─> INSERT 1 ─> INSERT 2 (mono; from a slot that widens, CHORUS, stereo) ─> [PUNCH-IN, its target]
- *           ─> VOL x PAN ─┬─> the master sum
- *                         ├─> x SEND A ─> the DELAY bus
- *                         └─> x SEND B ─> the REVERB bus
+ *           ─> LEVEL x PAN ─┬─> the master sum
+ *                           ├─> x DLY SEND ─> the DELAY bus
+ *                           └─> x REV SEND ─> the REVERB bus
  *   DELAY, REVERB (100 % wet) ─> into the master sum
  *   master sum ─> [PUNCH-IN, target MASTER] ─> master INSERT 1 ─> INSERT 2 ─> EQ ─> glue COMP ─> LIMITER
  *              ─> + the CLICK (the metronome: after the whole chain, no FX, no meter) ─> (the app: MASTER volume,
  *              the 24-bit conversion)
  *
- * The track values (inserts, VOL PAN SEND A SEND B) are read live once a block: the base or a lock (a kit track:
+ * The track values (inserts, LEVEL PAN DLY SEND REV SEND) are read live once a block: the base or a lock (a kit track:
  * any of its sounds' lanes with that lock active), plus the LFOs; the gains ramp across the block. A track with no
  * voice sounding and no insert awake costs nothing (an insert sleeps after 0.25 s under -90 dBFS in and out: fx.h
  * FXI_IDLE_FRAMES); a send bus whose input and return have been under -90 dBFS for 0.5 s is skipped. DUCK keys from fxi_duck_source: a track's or a kit sound's note-ons (TRIG; a kit sound in FOLLOW too),

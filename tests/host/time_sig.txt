@@ -18,7 +18,7 @@ expect len1 16
 expect len2 32
 expect len3 10
 tap GLO
-spin SELECT 2
+spin SELECT 1
 wait 50
 expect beats 4
 expect unit 4
@@ -139,7 +139,7 @@ tapkey w0
 tapkey w4
 tap GLO
 spin SELECT -20
-spin SELECT 2
+spin SELECT 1
 spin K2 -2
 expect beats 5
 expect bar 10

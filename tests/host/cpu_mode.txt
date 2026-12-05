@@ -7,7 +7,7 @@ wait 600
 expect cpumode 1
 expect cpusaved 1
 tap GLO
-spin SELECT 8
+spin SELECT 7
 wait 100
 spin K4 -1
 wait 100
@@ -28,7 +28,7 @@ expect prof_job >0
 expect prof_trk1 >0
 expect prof_v1 >0
 tap GLO
-spin SELECT 8
+spin SELECT 7
 spin K4 1
 wait 100
 expect cpumode 1
@@ -48,7 +48,7 @@ wait 500
 wavstop
 expect peak_db_min -24
 tap GLO
-spin SELECT 8
+spin SELECT 7
 spin K4 -1
 wait 100
 expect cpumode 0

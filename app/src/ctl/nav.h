@@ -16,6 +16,12 @@
  *   ALGORITHM    track 1-12  PRESETS  pattern A1-D16 (playing: queued)      SELECT  the page's bank of 4 values
  *   K1-K4        the 4 values shown; hold steps + turn = p-lock them; hold SAVE + turn = clear that lock
  *   SEL ENV LFO FX GLO EDIT ARP   the pages (again: the next bank)
+ *   HOME tapped  (down and up within NAV_HOME_TAP_MS, nothing else touched, and not the press that closed the picker,
+ *                the naming or a browse): the MIXER page, from anywhere; again: back to the page it was opened from.
+ *                MIXER: all 12 tracks; SELECT its row (LEVEL, PAN, DLY SEND, REV SEND), K1-K4 that row's value of four
+ *                tracks, the selected track's four (1-4, 5-8, 9-12: ALGORITHM moves them). Held steps + the selected
+ *                track's knob: a p-lock (the other three: LOCK / TRACK n ONLY); SAVE + that knob clears it; REC lit
+ *                while playing: each knob writes on its own track. A track whose OUT is MIDI has no strip to mix
  *   HOME held    white 1-12 mute tracks 1-12 (OCT-: the SOLO page, white 1-12 solo them; OCT+ back); black 1 TAP,
  *                2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK,
  *                8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE (the track, or its held steps, to the grid);
@@ -42,10 +48,11 @@
  *                held steps + K1-K4 their values; OCT- / OCT+ the pages; SEQ again or the layer closing: back). Held over 2 s (NAV_LATCH_MS): the layer
  *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
  *                held), a tap of FX closes it. A tap of FX (not latched): the FX page
- *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), the track's SEND A / B, DELAY (2 banks), REVERB (2)
+ *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), DELAY (2 banks), REVERB (2): 8 banks (the track's
+ *                sends are the MIXER's rows since 0.3.11)
  *   ARP page     CHORD (NOTE 1-4), ARP (ARP RATE): the held or selected step's; LIVE CHORD (CHORD VOICING INVERT
  *                ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's, for play mode's keys
- *   GLO page     MIX, TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
+ *   GLO page     TRACK, LO-FI (the track's RATE GRIT, the project's), MIDI, GLOBAL, REC (QUANT STRENGTH
  *                COUNT-IN), CLICK (CLICK LEVEL), PERFORM (MUTE AT, KEY VEL ON / FIXED, LEVEL, KEYS PIANO / SCALE:
  *                SCALE plays the project's scale in order on a melodic track's white keys), then the master:
  *                INSERT 1 (2 banks), INSERT 2 (2), EQ, COMP, COMP +
@@ -58,8 +65,11 @@
 #include "../core/core.h"
 #include "../store/preset.h"
 
-enum { PAGE_SOUND, PAGE_ENV, PAGE_LFO, PAGE_FX, PAGE_GLO, PAGE_EDIT, PAGE_ARP, PAGE_COUNT };
-enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE };
+enum { PAGE_SOUND, PAGE_ENV, PAGE_LFO, PAGE_FX, PAGE_GLO, PAGE_EDIT, PAGE_ARP,
+       PAGE_MIX,                      /* the MIXER (0.3.11): no button of its own, a tap of HOME (its bank: the row) */
+       PAGE_COUNT };
+enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE,
+       NV_MIX };                      /* the MIXER's knob k: the row's value of track nav_mix_track(k) */
 /* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
@@ -84,15 +94,19 @@ enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by 
  * chords, fast arps) are played and stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
 #define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
-#define NAV_GLO_BANKS 19u             /* MIX TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK MUTE PERFORM, the
-                                       * master's 7, CHAIN (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING
-                                       * SCOPE, its ENGINE and OUT the ENGINE bank after it; 0.3.8: TIME after
-                                       * TRACK: SPEED BEATS UNIT; 0.3.9: MUTE before PERFORM: MUTE AT, which was
-                                       * PERFORM's K1, and MUTES) */
-enum { NAV_GLO_MIX, NAV_GLO_TRACK, NAV_GLO_TIME, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL,
-       NAV_GLO_REC, NAV_GLO_CLICK, NAV_GLO_MUTE, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 18 };
-/* the banks the 12-track mixer shows on (TRACK: the tracks' LEN and RESET instead) */
-#define NAV_GLO_MIXER(b) ((b) == NAV_GLO_MIX || (b) == NAV_GLO_ENGINE || (b) == NAV_GLO_MIDI)
+#define NAV_GLO_BANKS 18u             /* TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK MUTE PERFORM, the master's 7,
+                                       * CHAIN (0.2.21: the last; 0.3.2: TRACK became LEN RESET SWING SCOPE, its
+                                       * ENGINE and OUT the ENGINE bank after it; 0.3.8: TIME after TRACK: SPEED
+                                       * BEATS UNIT; 0.3.9: MUTE before PERFORM: MUTE AT, which was PERFORM's K1, and
+                                       * MUTES; 0.3.11: MIX, the first, went: the MIXER page has its four values) */
+enum { NAV_GLO_TRACK, NAV_GLO_TIME, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_MIDI, NAV_GLO_GLOBAL,
+       NAV_GLO_REC, NAV_GLO_CLICK, NAV_GLO_MUTE, NAV_GLO_PERF, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 17 };
+/* the banks that show eight of the tracks as strips with their meters (TRACK: the tracks' LEN and RESET instead) */
+#define NAV_GLO_MIXER(b) ((b) == NAV_GLO_ENGINE || (b) == NAV_GLO_MIDI)
+/* the MIXER page's rows (its banks, SELECT): each a track value (seq/params.h PID_VOL ..) */
+enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
+#define NAV_HOME_TAP_MS 350u          /* HOME down and up within this, nothing else touched: a tap (the MIXER) */
+#define NAV_HOME_SHOW_MS 200u         /* HOME's layer shows once it is used or held this long (a tap: no flash of it) */
 /* HOME's black keys */
 enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT };
 /* the HOME layer's pages, OCT- / OCT+ along them: SOLO < HOME (mutes, the functions) > SOUNDS (a kit's; a SIZE 22
@@ -140,6 +154,9 @@ typedef struct {
     uint8_t steppage, stepmode, rec;
     uint8_t home_page;                /* NH_*: HOME + OCT+ the SOUNDS page, OCT- the SOLO page; HOME let go: back */
     uint8_t home_sec;                 /* the SOUNDS page's section (a SIZE 22 kit: 0 sounds 1-11, 1 12-22) */
+    uint8_t home_tap;                 /* HOME is down and may still be a tap (nothing used since its press) */
+    uint8_t mix_back;                 /* the page the MIXER was opened from (a second tap of HOME: back there) */
+    uint32_t home_ms;                 /* when HOME went down (nav_time's clock) */
     uint8_t oct_page0;                /* step entry: the page before an OCT press (OCT- + OCT+ undoes its move) */
     uint8_t seq_flip;                 /* SEQ's press flipped the step mode (a mute tap with SEQ held puts it back) */
     uint32_t tick;                    /* frames (a waiting mute's blink) */
@@ -231,6 +248,9 @@ uint32_t nav_lane(const nav_t *n);    /* the lane on the keys: the track's, or i
 uint32_t nav_section(const nav_t *n); /* a KIT's section on the keys: the selected sound's (0 A, 1 B: SIZE 22) */
 uint32_t nav_kit_slot(const nav_t *n);   /* the kit slot of that section (a kit preset loads into it), else 0 */
 int nav_home(const nav_t *n);         /* HOME is held */
+int nav_home_shown(const nav_t *n);   /* .. and its layer is on the screen (used, or held NAV_HOME_SHOW_MS) */
+uint32_t nav_mix_track(const nav_t *n, uint32_t k);   /* the MIXER: the track on knob k (the selected track's four) */
+int nav_track_midi(const nav_t *n, uint32_t t);       /* track t plays out over MIDI (nothing of it in the mix) */
 int nav_sounds_track(const nav_t *n); /* the SOUNDS page's kit track: the selected one if a KIT, else the first; -1 */
 void nav_loaded(nav_t *n);            /* after a project load (or a new one): nothing held, the presets forgotten */
 int nav_mode_text(const nav_t *n, char *a, char *b);   /* a mode's two header lines (23 characters): 1 in a mode */

@@ -35,7 +35,7 @@ tap PLAY
 wait 50
 # back to MIDI (GLO's ENGINE K1, a white key confirms): OUT MIDI
 tap GLO
-spin SELECT 3
+spin SELECT 2
 spin K1 1
 wait 50
 expect browse 1

@@ -370,7 +370,7 @@ static void knobs(void)
     nav_turn(&N, EN_K4, 200);         /* the end of the list: the mixer's last */
     CHECK(F_prj.trk[2].p[PID_LFO1 + CH_DEST] == PID_SEND_B);
     nav_pick(&N, &pk);
-    CHECK(pk.sel == NAV_PICK_ROWS - 1u && !strcmp(pk.item[pk.sel], "SEND B"));
+    CHECK(pk.sel == NAV_PICK_ROWS - 1u && !strcmp(pk.item[pk.sel], "REV SEND"));
     /* BEND RANGE: GLO's CLICK bank, K3 (0.2.14: CLK OFS took its place on the MIDI bank, beside the clock) */
     N.page = PAGE_GLO;
     N.bank[PAGE_GLO] = NAV_GLO_CLICK;

@@ -259,8 +259,8 @@ static void build_cpu_max(void)
     P->fx.dly[DLY_TIME] = DLY_1_8D, P->fx.dly[DLY_FDBK] = 60;
     /* the kit: every sound busy, the hats in ratchets */
     for (s = 0; s < GROOVE_KIT_MAX; s++) {
-        kset(0, s, PG_KIT, "SEND A", 40);
-        kset(0, s, PG_KIT, "SEND B", 50);
+        kset(0, s, PG_KIT, "DLY SEND", 40);
+        kset(0, s, PG_KIT, "REV SEND", 50);
         for (k = 0; k < 16u; k++)
             if ((k + s) % (s < 6u ? 2u : 3u) == 0u) {
                 step_t *st = ktrig(0, s, k, 70u + (k * 7u + s * 3u) % 50u);
@@ -343,7 +343,7 @@ static void dense_pattern(uint32_t len, uint32_t v)
         } else {
             ktrig(T_KIT, DK_SNAP, o + 4u, 90);
             ktrig(T_KIT, DK_SNAP, o + 12u, 95);
-            lock(T_KIT, DK_SNAP, o + 12u, PG_KIT, "SEND B", 70);
+            lock(T_KIT, DK_SNAP, o + 12u, PG_KIT, "REV SEND", 70);
         }
         /* hats: 16ths, accents on the 8ths, ratchet rolls (2-4) with ramps, DECAY and PAN locked every step */
         for (k = 0; k < 16u; k++) {
@@ -426,7 +426,7 @@ static void dense_pattern(uint32_t len, uint32_t v)
             st = mtrig(T_KEYS, o + 11u, 72, 4u * STEP_LEN_UNIT, ch);
             st->arp = ARP_MAKE(b & 1u ? ARP_UPDOWN : ARP_DOWN, 1u);
             lock(T_KEYS, 0, o + 11u, PG_FILTER, "CUTOFF", 88);
-            lock(T_KEYS, 0, o + 11u, PG_MIX, "SEND B", 50);
+            lock(T_KEYS, 0, o + 11u, PG_MIX, "REV SEND", 50);
         }
         /* ---- the pad (STRINGS): a bar-long chord; louder in the breakdown */
         if (v >= 2u || b % 2u == 1u) {
@@ -445,7 +445,7 @@ static void dense_pattern(uint32_t len, uint32_t v)
                 lock(T_LEAD, 0, o + LS[k], PG_FILTER, "CUTOFF", 40 + (int32_t)((k * 17u + b * 5u) % 70u));
                 lock(T_LEAD, 0, o + LS[k], PG_FILTER, "RESO", 10 + (int32_t)((k * 11u) % 50u));
                 if (k == 4u)
-                    lock(T_LEAD, 0, o + LS[k], PG_MIX, "SEND A", 80);   /* a delay throw */
+                    lock(T_LEAD, 0, o + LS[k], PG_MIX, "DLY SEND", 80);   /* a delay throw */
             }
         }
         /* ---- bells (FM2): sparse, high, into the delay */
@@ -456,7 +456,7 @@ static void dense_pattern(uint32_t len, uint32_t v)
                 if (k == 2u)
                     st->cond = (uint8_t)cond_ab(2, 4);
                 lock(T_BELL, 0, o + BS[k], PG_ENGINE, "INDEX", 20 + (int32_t)k * 15);
-                lock(T_BELL, 0, o + BS[k], PG_MIX, "SEND A", 30 + (int32_t)k * 20);
+                lock(T_BELL, 0, o + BS[k], PG_MIX, "DLY SEND", 30 + (int32_t)k * 20);
             }
         }
         /* ---- brass stabs and the vibes' counter line */
@@ -519,9 +519,9 @@ static void build_dense_beat(void)
     for (s = 0; s < GROOVE_KIT_MAX; s++)
         kmodel(T_KIT, s, KIT[s]);
     kset(T_KIT, DK_BOOM, PG_DRUM, "DECAY", 110);
-    kset(T_KIT, DK_SNARE, PG_KIT, "SEND B", 22);
-    kset(T_KIT, DK_CLAP, PG_KIT, "SEND B", 30);
-    kset(T_KIT, DK_SNAP, PG_KIT, "SEND B", 40);
+    kset(T_KIT, DK_SNARE, PG_KIT, "REV SEND", 22);
+    kset(T_KIT, DK_CLAP, PG_KIT, "REV SEND", 30);
+    kset(T_KIT, DK_SNAP, PG_KIT, "REV SEND", 40);
     kset(T_KIT, DK_OHAT, PG_KIT, "LEVEL", 80);
     kset(T_KIT, DK_SHAKER, PG_KIT, "PAN", 20);
     kset(T_KIT, DK_SEEDS, PG_KIT, "PAN", -20);
@@ -595,13 +595,13 @@ static const uint8_t AMIN[7] = {57, 59, 60, 62, 64, 65, 67};   /* A minor from A
 
 static void lock_any(uint32_t t, uint32_t sound, uint32_t step)
 {
-    static const char *const MEL[] = {"CUTOFF", "RESO", "VOL", "PAN", "SEND A", "SEND B"};
+    static const char *const MEL[] = {"CUTOFF", "RESO", "LEVEL", "PAN", "DLY SEND", "REV SEND"};
     uint32_t w = rnd(6);
     if (project_is_kit(C->prj, t)) {
         if (w < 2u)
             lock(t, sound, step, PG_DRUM, w ? "DECAY" : "TUNE", (int32_t)rnd(128));
         else
-            lock(t, sound, step, PG_KIT, w == 2u ? "LEVEL" : w == 3u ? "PAN" : w == 4u ? "SEND A" : "SEND B",
+            lock(t, sound, step, PG_KIT, w == 2u ? "LEVEL" : w == 3u ? "PAN" : w == 4u ? "DLY SEND" : "REV SEND",
                  w == 3u ? (int32_t)rnd(101) - 50 : (int32_t)rnd(128));
         return;
     }
@@ -962,7 +962,7 @@ static void lofi_pattern(uint32_t v)
         line(LF_FLUTE, FLUTE_B, 70, 0);
         note1(LF_BELL, 14, 60, 2u * STEP_LEN_UNIT, 81);
         note1(LF_BELL, 30, 66, 2u * STEP_LEN_UNIT, 86);
-        lock(LF_BELL, 0, 30, PG_MIX, "SEND A", 70);
+        lock(LF_BELL, 0, 30, PG_MIX, "DLY SEND", 70);
     } else {
         note1(LF_BELL, 30, 60, 2u * STEP_LEN_UNIT, 81);
     }
@@ -991,19 +991,19 @@ static void build_lofi(void)
     kit_size_11(LF_PERC, PERC);
     kset(LF_KIT, LK_KICK, PG_DRUM, "DECAY", 76);
     kset(LF_KIT, LK_SNARE, PG_DRUM, "TUNE", 56);   /* a lower, fatter snare */
-    kset(LF_KIT, LK_SNARE, PG_KIT, "SEND B", 26);
+    kset(LF_KIT, LK_SNARE, PG_KIT, "REV SEND", 26);
     kset(LF_KIT, LK_CHAT, PG_KIT, "LEVEL", 74);
     kset(LF_KIT, LK_CHAT, PG_KIT, "PAN", 12);
     kset(LF_KIT, LK_OHAT, PG_KIT, "LEVEL", 66);
     kset(LF_KIT, LK_SHAKER, PG_KIT, "LEVEL", 60);
     kset(LF_KIT, LK_SHAKER, PG_KIT, "PAN", -18);
-    kset(LF_KIT, LK_RIM, PG_KIT, "SEND A", 40);
+    kset(LF_KIT, LK_RIM, PG_KIT, "DLY SEND", 40);
     kset(LF_KIT, LK_THUMP, PG_KIT, "LEVEL", 70);
     kset(LF_KIT, LK_TAMB, PG_KIT, "LEVEL", 62);
     kset(LF_KIT, LK_SNAP, PG_KIT, "LEVEL", 64);
     kset(LF_PERC, LP_CONGA, PG_KIT, "PAN", -22);
     kset(LF_PERC, LP_CABASA, PG_KIT, "PAN", 20);
-    kset(LF_PERC, LP_TRI, PG_KIT, "SEND B", 50);
+    kset(LF_PERC, LP_TRI, PG_KIT, "REV SEND", 50);
     set(LF_BASS, PG_ENGINE, "BRIGHT", 30);   /* a round finger bass */
     set(LF_BASS, PG_ENGINE, "MUTE", 30);
     set(LF_SUB, PG_ENGINE, "MODE", 0);
@@ -1189,7 +1189,7 @@ static void trap_pattern(uint32_t v)
         line(TR_GLOCK, GLOCK_B, 60, 0);
         for (k = 0; FLUTE_B[k].len; k++)
             if (k % 3u == 2u)
-                lock(TR_FLUTE, 0, FLUTE_B[k].step, PG_MIX, "SEND A", 60);
+                lock(TR_FLUTE, 0, FLUTE_B[k].step, PG_MIX, "DLY SEND", 60);
     }
 }
 
@@ -1217,14 +1217,14 @@ static void build_trap(void)
     kit_size_11(TR_PERC, PERC);
     kset(TR_KIT, TK_KICK, PG_DRUM, "DECAY", 60);   /* a short punchy kick: the 808 is the tail */
     kset(TR_KIT, TK_KICK, PG_DRUM, "PUNCH", 30);
-    kset(TR_KIT, TK_CLAP, PG_KIT, "SEND B", 30);
+    kset(TR_KIT, TK_CLAP, PG_KIT, "REV SEND", 30);
     kset(TR_KIT, TK_CHAT, PG_KIT, "LEVEL", 70);
     kset(TR_KIT, TK_CHAT, PG_DRUM, "DECAY", 50);
     kset(TR_KIT, TK_OHAT, PG_KIT, "LEVEL", 64);
     kset(TR_KIT, TK_RIM, PG_KIT, "PAN", -20);
     kset(TR_KIT, TK_SNAP, PG_KIT, "PAN", 20);
     kset(TR_KIT, TK_WASH, PG_KIT, "LEVEL", 60);
-    kset(TR_PERC, TP_WOOD, PG_KIT, "SEND A", 40);
+    kset(TR_PERC, TP_WOOD, PG_KIT, "DLY SEND", 40);
     kset(TR_PERC, TP_WOOD, PG_KIT, "PAN", 25);
     kset(TR_PERC, TP_SHAKER, PG_KIT, "LEVEL", 56);
     kset(TR_PERC, TP_SHAKER, PG_KIT, "PAN", -25);
@@ -1425,7 +1425,7 @@ static void soul_pattern(uint32_t v, uint32_t len)
         line(SO_FLUTE, FLUTE_V, 74, 0);
         for (k = 0; FLUTE_V[k].len; k++)
             if (k % 4u == 1u)
-                lock(SO_FLUTE, 0, FLUTE_V[k].step, PG_MIX, "SEND A", 55);
+                lock(SO_FLUTE, 0, FLUTE_V[k].step, PG_MIX, "DLY SEND", 55);
     } else if (v == 1u) {
         line(SO_VIBES, VIBES_H, 64, 0);
     } else {
@@ -1457,7 +1457,7 @@ static void build_soul(void)
     kit_size_11(SO_KIT, KIT);
     kit_size_11(SO_PERC, PERC);
     kset(SO_KIT, SK_KICK, PG_DRUM, "DECAY", 70);
-    kset(SO_KIT, SK_SNARE, PG_KIT, "SEND B", 30);
+    kset(SO_KIT, SK_SNARE, PG_KIT, "REV SEND", 30);
     kset(SO_KIT, SK_CHAT, PG_KIT, "LEVEL", 70);
     kset(SO_KIT, SK_CHAT, PG_KIT, "PAN", 14);
     kset(SO_KIT, SK_OHAT, PG_KIT, "LEVEL", 64);
@@ -1465,7 +1465,7 @@ static void build_soul(void)
     kset(SO_KIT, SK_SHAKER, PG_KIT, "PAN", -16);
     kset(SO_KIT, SK_TAMB, PG_KIT, "LEVEL", 58);
     kset(SO_KIT, SK_TAMB, PG_KIT, "PAN", 18);
-    kset(SO_KIT, SK_RIM, PG_KIT, "SEND A", 30);
+    kset(SO_KIT, SK_RIM, PG_KIT, "DLY SEND", 30);
     kset(SO_PERC, SP_COWBELL, PG_KIT, "LEVEL", 54);
     kset(SO_PERC, SP_CABASA, PG_KIT, "PAN", 24);
     set(SO_BASS, PG_ENGINE, "STYLE", 0);      /* the upright-ish finger bass: dark, a long pluck */

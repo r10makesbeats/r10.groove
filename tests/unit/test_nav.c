@@ -275,6 +275,133 @@ static void test_nav_punch(void)
     project_pin_defaults(&F_prj);
 }
 
+/* the MIXER (0.3.11): a tap of HOME opens it from anywhere and a second one goes back; a hold, HOME with a key, a
+ * knob or another button, and the press that closes the picker do not. SELECT its row; K1-K4 the row's value of the
+ * selected track's four; a held step + the selected track's knob is a p-lock, the other three refuse; SAVE + turn
+ * clears it; REC lit while playing, each knob writes on its own track; a track out over MIDI has no strip */
+static void tap_home(uint32_t for_ms)
+{
+    nav_time(&N, ms += 10);
+    press(B_HOME);
+    nav_time(&N, ms += for_ms);
+    release(B_HOME);
+}
+
+static void test_nav_mixer(void)
+{
+    nav_cell_t c[4];
+    nav_leds_t l;
+    pattern_t *p;
+    fx_reset();
+    nav_init(&N, &F_core);
+    p = fx_pat();
+    N.page = PAGE_LFO, N.bank[PAGE_LFO] = 3;
+    tap_home(100u);
+    CHECK(N.page == PAGE_MIX && nav_banks(&N) == NAV_MIX_ROWS && streq(nav_page_name(&N), "MIXER"));
+    nav_leds(&N, &l);
+    CHECK((l.btn >> B_HOME & 1u) && !(l.btn >> B_LFO & 1u));
+    tap_home(NAV_HOME_TAP_MS);        /* again: back where it was opened from, the bank kept */
+    CHECK(N.page == PAGE_LFO && N.bank[PAGE_LFO] == 3u);
+    /* not a tap: a hold; HOME with a key, a knob, another button; the press that closes the picker */
+    tap_home(NAV_HOME_TAP_MS + 1u);
+    CHECK(N.page == PAGE_LFO);
+    nav_time(&N, ms += 10);
+    press(B_HOME);
+    CHECK(nav_home(&N) && !nav_home_shown(&N));   /* (the layer is the keys' at once, on the screen after a moment) */
+    nav_time(&N, ms += NAV_HOME_SHOW_MS);
+    CHECK(nav_home_shown(&N));
+    release(B_HOME);
+    CHECK(N.page == PAGE_MIX);        /* (200 ms: still a tap) */
+    tap_home(50u);
+    nav_time(&N, ms += 10);
+    press(B_HOME);
+    tapk(W[13]);                      /* (white 14: nothing of HOME's, a key all the same) */
+    CHECK(nav_home_shown(&N));
+    release(B_HOME);
+    press(B_HOME);
+    nav_turn(&N, EN_K1, 1);           /* HOME's K1: the tempo */
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "BPM") && F_prj.bpm == 121u);
+    release(B_HOME);
+    press(B_HOME);
+    tapb(B_OCTDN);
+    release(B_HOME);
+    press(B_SAVE);                    /* (SAVE first, then HOME: the picker's chord) */
+    press(B_HOME);
+    release(B_SAVE);
+    release(B_HOME);
+    CHECK(N.page == PAGE_LFO && N.mode == NM_PROJECT);
+    tap_home(50u);                    /* it closes the picker: no MIXER */
+    CHECK(N.page == PAGE_LFO && N.mode == NM_NONE);
+    F_prj.bpm = 120;
+    /* a page button leaves it (the page's bank as it was); the MIXER keeps its row */
+    tap_home(50u);
+    nav_turn(&N, EN_SELECT, 1);
+    tapb(B_ENV);
+    CHECK(N.page == PAGE_ENV && N.bank[PAGE_ENV] == 0u);
+    tap_home(50u);
+    CHECK(N.page == PAGE_MIX && N.bank[PAGE_MIX] == NAV_MIX_PAN);
+    nav_turn(&N, EN_SELECT, -3);
+    /* LEVEL: the four tracks 1-4 by number and engine; K2 is track 2's */
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "1 KIT") && streq(c[1].label, "2 BAS") && streq(c[1].value, "100") && c[1].used
+          && c[1].unit > 0);
+    nav_turn(&N, EN_K2, -10);
+    CHECK(project_base(&F_prj, 1, 0, PID_VOL) == 90 && project_base(&F_prj, 0, 0, PID_VOL) == 100 && N.dirty);
+    /* ALGORITHM moves the four with the selected track: 5-8; track 8 (MIDI) has no strip, its knob does nothing */
+    nav_turn(&N, EN_ALGO, 5);
+    nav_cells(&N, c);
+    CHECK(N.track == 5u && c[0].label[0] == '5' && c[3].label[0] == '8' && streq(c[3].value, "MIDI") && !c[3].used);
+    CHECK(nav_mix_track(&N, 2) == 6u && nav_track_midi(&N, 7) && !nav_track_midi(&N, 6));
+    N.msg_new = 0;
+    nav_turn(&N, EN_K4, 9);
+    CHECK(project_base(&F_prj, 7, 0, PID_VOL) == 100 && N.msg_new && streq(N.msg[0], "MIDI TRACK"));
+    /* the rows: PAN, DLY SEND, REV SEND */
+    nav_turn(&N, EN_SELECT, 1);
+    nav_turn(&N, EN_K1, -20);
+    CHECK(project_base(&F_prj, 4, 0, PID_PAN) == -20);
+    nav_turn(&N, EN_SELECT, 1);
+    nav_turn(&N, EN_K2, 30);
+    nav_turn(&N, EN_SELECT, 5);       /* (the last row) */
+    nav_turn(&N, EN_K3, 40);
+    CHECK(N.bank[PAGE_MIX] == NAV_MIX_REV && project_base(&F_prj, 5, 0, PID_SEND_A) == 30
+          && project_base(&F_prj, 6, 0, PID_SEND_B) == 40 && project_base(&F_prj, 6, 0, PID_SEND_A) == 0);
+    /* a held step + the selected track's knob: a p-lock, shown in its cell; another track's knob refuses (the steps
+     * on the keys are not its), and the step let go toggles nothing */
+    nav_turn(&N, EN_ALGO, -4);        /* track 2 */
+    N.msg_new = 0;
+    nav_key(&N, W[2], 1, 100, ms += 50);
+    nav_turn(&N, EN_K2, 20);
+    nav_cells(&N, c);
+    CHECK(c[1].locked && streq(c[1].value, "20") && !c[0].locked);
+    CHECK(lock_value(p->lock[pattern_lock_find(p, 1, 2, PID_SEND_B)]) == 20 && project_base(&F_prj, 1, 0, PID_SEND_B) == 0);
+    nav_turn(&N, EN_K1, 20);
+    CHECK(streq(N.msg[0], "LOCK") && streq(N.msg[1], "TRACK 2 ONLY") && project_base(&F_prj, 0, 0, PID_SEND_B) == 0
+          && pattern_lock_count(p, GROOVE_TRACKS, -1) == 0u);
+    /* SAVE + the other knob: nothing, and no save on its release; SAVE + its own knob: the lock goes */
+    press(B_SAVE);
+    nav_turn(&N, EN_K3, 1);
+    CHECK(pattern_lock_find(p, 1, 2, PID_SEND_B) >= 0);
+    nav_turn(&N, EN_K2, 1);
+    release(B_SAVE);
+    nav_key(&N, W[2], 0, 0, ms += 50);
+    CHECK(pattern_lock_find(p, 1, 2, PID_SEND_B) < 0 && !N.want_save && (p->mel[1][2].flags & SF_TRIG));
+    /* REC lit while playing: each knob writes on its own track's step playing (a trig there) */
+    fx_trig(0 + GROOVE_TRACKS, 0, 100);
+    fx_trig(2, 0, 100);
+    tapb(B_PLAY);
+    tapb(B_REC);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+    CHECK(F_core.seq.tp.playing && N.rec && N.track == 1u);
+    nav_turn(&N, EN_K3, 25);
+    nav_turn(&N, EN_K1, 15);
+    CHECK(lock_value(p->lock[pattern_lock_find(p, 2, 0, PID_SEND_B)]) == 25 && N.track == 1u
+          && lock_value(p->lock[pattern_lock_find(p, GROOVE_TRACKS, 0, PID_SEND_B)]) == 15);
+    tapb(B_REC);
+    tapb(B_PLAY);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+}
+
 void test_nav(void)
 {
     pattern_t *p;
@@ -506,9 +633,9 @@ void test_nav(void)
     CHECK(F_core.pat_cur == 0u && (fx_pat()->kit[0][1][6].flags & SF_TRIG));
     p = fx_pat();
 
-    /* the track's length (GLOBAL bank 2) and the step pages */
+    /* the track's length (GLOBAL's first bank, TRACK, since the MIXER took MIX: 0.3.11) and the step pages */
     tapb(B_GLO);
-    nav_turn(&N, EN_SELECT, 1);
+    CHECK(N.bank[PAGE_GLO] == NAV_GLO_TRACK && NAV_GLO_TRACK == 0u);
     nav_turn(&N, EN_K1, 16);
     CHECK(p->trk[0].len == 32u);
     tapb(B_OCTUP);
@@ -741,4 +868,5 @@ void test_nav(void)
     test_nav_punch();
     test_nav_browse();
     test_nav_cpu_high();
+    test_nav_mixer();
 }

@@ -7,17 +7,19 @@
 
 /* ------------------------------------------------------------ parameters --- */
 static const param_def_t MIX_PARAMS[] = {
-    {"VOL", 0, 127, 100, PF_INT, PC_LIN, 7, 0, 0, 0.0f, 0.0f},
+    /* (the names are what the screen says, never stored: LEVEL was VOL, the sends SEND A / SEND B until 0.3.11: named
+     * by where they go, the MIXER page's rows) */
+    {"LEVEL", 0, 127, 100, PF_INT, PC_LIN, 7, 0, 0, 0.0f, 0.0f},
     {"PAN", -50, 50, 0, PF_PAN, PC_LIN, 10, 0, 0, 0.0f, 0.0f},
-    {"SEND A", 0, 127, 0, PF_INT, PC_LIN, 91, 0, 0, 0.0f, 0.0f},
-    {"SEND B", 0, 127, 0, PF_INT, PC_LIN, 93, 0, 0, 0.0f, 0.0f},
+    {"DLY SEND", 0, 127, 0, PF_INT, PC_LIN, 91, 0, 0, 0.0f, 0.0f},
+    {"REV SEND", 0, 127, 0, PF_INT, PC_LIN, 93, 0, 0, 0.0f, 0.0f},
 };
 static const param_def_t KIT_PARAMS[] = {
     {"MODEL", 0, DRUM_COUNT - 1, 0, PF_ENUM, PC_LIN, 0, PF_NOLOCK, DRUM_NAMES, 0.0f, 0.0f},
     {"LEVEL", 0, 127, 100, PF_INT, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
     {"PAN", -50, 50, 0, PF_PAN, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
-    {"SEND A", 0, 127, 0, PF_INT, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
-    {"SEND B", 0, 127, 0, PF_INT, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
+    {"DLY SEND", 0, 127, 0, PF_INT, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
+    {"REV SEND", 0, 127, 0, PF_INT, PC_LIN, 0, 0, 0, 0.0f, 0.0f},
 };
 
 void core_register_params(void)

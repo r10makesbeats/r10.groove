@@ -7,7 +7,8 @@
 
 static const uint8_t WHITE[16] = PLAT_WHITE_KEYS, BLACK[11] = PLAT_BLACK_KEYS;
 static const char *const ENG_NAMES[ENG_COUNT] = ENGINE_NAMES;
-static const char *const PAGE_NAMES[PAGE_COUNT] = {"SOUND", "ENV", "LFO", "FX", "GLOBAL", "EDIT", "ARP"};
+static const char *const ENG_SHORT[ENG_COUNT] = ENGINE_SHORT;
+static const char *const PAGE_NAMES[PAGE_COUNT] = {"SOUND", "ENV", "LFO", "FX", "GLOBAL", "EDIT", "ARP", "MIXER"};
 /* the live chord and arp (docs/DESIGN.md § Live chords and arp) */
 static const char *const CHORD_NAMES[CHD_COUNT] = {"OFF", "TRIAD", "7TH", "9TH", "MAJ", "MIN", "MAJ7", "MIN7",
                                                    "DOM7", "MIN9", "SUS2", "SUS4", "POWER", "OCT"};
@@ -76,6 +77,22 @@ uint32_t nav_kit_slot(const nav_t *n)
 static uint32_t sec_sound(const nav_t *n, uint32_t k) { return nav_section(n) * GROOVE_KIT_SOUNDS + k; }
 
 int nav_home(const nav_t *n) { return (n->btn >> B_HOME & 1u) != 0u; }
+
+/* HOME's layer on the screen and in the knob strip: once HOME is used or held a moment, so a tap (the MIXER) does not
+ * flash it. The keys, the knobs and the lights are the layer's from the press on (nav_home) */
+int nav_home_shown(const nav_t *n)
+{
+    return nav_home(n) && (!n->home_tap || n->ms - n->home_ms >= NAV_HOME_SHOW_MS);
+}
+
+/* the MIXER's knobs: the four tracks the selected one is among (1-4, 5-8, 9-12) */
+uint32_t nav_mix_track(const nav_t *n, uint32_t k) { return (n->track & ~3u) + (k & 3u); }
+
+int nav_track_midi(const nav_t *n, uint32_t t)
+{
+    const track_t *tr = &n->c->prj->trk[GROOVE_TRK(t)];
+    return tr->engine == ENG_MIDI || tr->route == ROUTE_MIDI;
+}
 
 int nav_sounds_track(const nav_t *n)
 {
@@ -149,13 +166,15 @@ void nav_loaded(nav_t *n)
 /* ------------------------------------------------------------------ pages --- */
 uint32_t nav_banks(const nav_t *n)
 {
-    static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, 6, 6, 9, NAV_GLO_BANKS, 2, NAV_ARP_BANKS};
+    static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, 6, 6, 8, NAV_GLO_BANKS, 2, NAV_ARP_BANKS,
+                                              NAV_MIX_ROWS};
     return BANKS[n->page];
 }
 
 const char *nav_page_name(const nav_t *n) { return PAGE_NAMES[n->page]; }
 
-nav_slot_t nav_slot(const nav_t *n, uint32_t k)
+/* the value on knob k; home: HOME's four instead (nav_slot: while it is held; the knob strip: while it shows) */
+static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
 {
     static const nav_slot_t KIT_SOUND[4][4] = {
         {SLOT(NV_PARAM, PID_DRUM), SLOT(NV_PARAM, PID_DRUM + 1), SLOT(NV_PARAM, PID_DRUM + 2), SLOT(NV_PARAM, PID_DRUM + 3)},
@@ -164,7 +183,6 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {SLOT(NV_PARAM, KP_SEND_A), SLOT(NV_PARAM, KP_SEND_B), NONE_, NONE_}};
 #define G_(g, i) SLOT(NV_FXG, FXG(g, i))
     static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
-        {SLOT(NV_PARAM, PID_VOL), SLOT(NV_PARAM, PID_PAN), SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B)},
         /* TRACK: its timing, LEN and RESET side by side (0.3.2), SCOPE: what LEN, RESET and DOUBLE act on */
         {SLOT(NV_TRACK, TV_LEN), SLOT(NV_TRACK, TV_RESET), SLOT(NV_TRACK, TV_SWING), SLOT(NV_GLOBAL, GV_SCOPE)},
         /* TIME (0.3.8): the track's SPEED (every track's with SCOPE ALL), the pattern's time signature */
@@ -196,9 +214,8 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         {G_(FXG_MST, MST_MAKEUP), G_(FXG_MST, MST_CMIX), G_(FXG_MST, MST_CEIL), G_(FXG_MST, MST_LREL)},
         /* the pattern chain */
         {SLOT(NV_GLOBAL, GV_CHAIN), SLOT(NV_GLOBAL, GV_CHLEN), SLOT(NV_GLOBAL, GV_CHSTEP), SLOT(NV_GLOBAL, GV_CHPAT)}};
-    /* the FX page after the inserts' 4 banks: the track's sends, then the send buses' settings */
-    static const nav_slot_t FXB[5][4] = {
-        {SLOT(NV_PARAM, PID_SEND_A), SLOT(NV_PARAM, PID_SEND_B), NONE_, NONE_},
+    /* the FX page after the inserts' 4 banks: the send buses' settings (the track's sends into them: the MIXER) */
+    static const nav_slot_t FXB[4][4] = {
         {G_(FXG_DLY, DLY_TIME), G_(FXG_DLY, DLY_MS), G_(FXG_DLY, DLY_FDBK), G_(FXG_DLY, DLY_HP)},
         {G_(FXG_DLY, DLY_LP), G_(FXG_DLY, DLY_MODE), G_(FXG_DLY, DLY_MOD), G_(FXG_DLY, DLY_LOFI)},
         {G_(FXG_REV, REV_SIZE), G_(FXG_REV, REV_DECAY), G_(FXG_REV, REV_PRE), G_(FXG_REV, REV_DAMP)},
@@ -210,11 +227,11 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
     static const nav_slot_t ARP[NAV_ARP_BANKS][4] = {   /* the track's chord and arp for play mode's keys */
         {SLOT(NV_LIVE, LV_CHORD), SLOT(NV_LIVE, LV_VOICING), SLOT(NV_LIVE, LV_INVERT), SLOT(NV_LIVE, LV_ARP)},
         {SLOT(NV_LIVE, LV_MODE), SLOT(NV_LIVE, LV_RATE), SLOT(NV_LIVE, LV_OCT), SLOT(NV_LIVE, LV_GATE)}};
-    static const uint8_t FIRST[PAGE_COUNT] = {PID_ENGINE, PID_FILTER, PID_LFO1, PID_INS1, 0, 0, 0};
+    static const uint8_t FIRST[PAGE_COUNT] = {PID_ENGINE, PID_FILTER, PID_LFO1, PID_INS1, 0, 0, 0, 0};
     nav_slot_t s = NONE_;
     uint32_t b = n->bank[n->page];
     k &= 3u;
-    if (nav_home(n)) {
+    if (home) {
         s.kind = NV_HOME;
         s.id = (uint8_t)k;
         return s;
@@ -232,7 +249,7 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         /* fall through - an engine's ids 0..15 */
     case PAGE_FX:
         if (b >= 4u)
-            return FXB[(b - 4u) % 5u][k];
+            return FXB[(b - 4u) & 3u][k];
         /* fall through - INSERT 1, 2 */
     case PAGE_ENV:
     case PAGE_LFO:
@@ -245,10 +262,16 @@ nav_slot_t nav_slot(const nav_t *n, uint32_t k)
         return EDIT[b & 1u][k];
     case PAGE_ARP:
         return is_kit(n) ? s : ARP[b % NAV_ARP_BANKS][k];
+    case PAGE_MIX:
+        s.kind = NV_MIX;
+        s.id = (uint8_t)k;
+        return s;
     default:
         return s;
     }
 }
+
+nav_slot_t nav_slot(const nav_t *n, uint32_t k) { return slot_at(n, k, nav_home(n)); }
 
 /* the steps a step value or a lock goes to: the held ones, else the selected one */
 static uint32_t target_steps(const nav_t *n, uint8_t *out)
@@ -537,7 +560,7 @@ static void pformat(const nav_t *n, const param_def_t *d, int32_t v, char *out)
         out[i++] = PRE[g];
         out[i++] = ' ';
     }
-    for (k = 0; i < 7u && t->name[k]; k++)
+    for (k = 0; i < 8u && t->name[k]; k++)   /* (8: DLY SEND, REV SEND whole) */
         out[i++] = t->name[k];
     out[i] = 0;
 }
@@ -758,6 +781,8 @@ static void save_tap(nav_t *n)
 }
 
 /* ------------------------------------------------------------------ cells --- */
+static const uint8_t MIX_PID[NAV_MIX_ROWS] = {PID_VOL, PID_PAN, PID_SEND_A, PID_SEND_B};   /* the MIXER's rows */
+
 static void copy_txt(char *d, const char *s, uint32_t max)
 {
     uint32_t i;
@@ -854,7 +879,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
         return;
     }
     for (k = 0; k < 4u; k++) {
-        nav_slot_t s = nav_slot(n, k);
+        nav_slot_t s = slot_at(n, k, nav_home_shown(n));
         nav_cell_t *c = &out[k];
         int32_t x;
         v[0] = 0;
@@ -1035,6 +1060,38 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 c->unit = (int16_t)((L->invert + LIVE_INV_MAX) * 256 / (2 * LIVE_INV_MAX));
             break;
         }
+        case NV_MIX: {                /* the row's value of the knob's track, named over it ("5 BAS"); the selected
+                                       * track's shows a held step's lock. A track out over MIDI has no strip (a
+                                       * lock of its is a CC before the note: with a step held it shows) */
+            uint32_t t = nav_mix_track(n, k), id = MIX_PID[n->bank[PAGE_MIX] % NAV_MIX_ROWS], i = 0, j;
+            param_sel_t sel = project_sel(P, t, n->sound[t]);
+            const param_def_t *d = params_def(&sel, id);
+            const char *e = ENG_SHORT[P->trk[t].engine < ENG_COUNT ? P->trk[t].engine : 0];
+            char lb[10];
+            int li = -1, mine = nst && t == n->track;
+            params_int_text((int32_t)t + 1, lb);
+            while (lb[i])
+                i++;
+            lb[i++] = ' ';
+            for (j = 0; e[j] && i < 9u; j++)
+                lb[i++] = e[j];
+            lb[i] = 0;
+            if (!d || (nav_track_midi(n, t) && !mine)) {
+                cell(c, lb, "MIDI", 0);
+                break;
+            }
+            x = project_base(P, t, n->sound[t], id);
+            if (mine) {
+                li = pattern_lock_find(core_pat(n->c), nav_lane(n), steps[0], id);
+                x = li >= 0 ? lock_value(core_pat(n->c)->lock[li])
+                            : core_lock_base(n->c, n->track, nav_lane(n), steps[0], id);
+            }
+            params_format(d, x, v);
+            cell(c, lb, v, 1);
+            c->locked = li >= 0;
+            c->unit = unit_of(d, x);
+            break;
+        }
         case NV_HOME:
             switch (s.id) {
             case HV_BPM: params_int_text(P->bpm, v); break;
@@ -1184,6 +1241,32 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
             project_set_base(P, n->track, n->sound[n->track], id, v);
         }
     }
+}
+
+/* a MIXER knob: the row's value of its track. The steps on the keys are the selected track's, so only its knob takes
+ * a held step's lock (and SAVE + turn clears only its); REC lit while playing, each knob writes on its own track's
+ * step playing. A track out over MIDI has nothing to mix: only a lock of it means something (a CC before the note) */
+static void turn_mix(nav_t *n, uint32_t k, int32_t det)
+{
+    uint32_t t = nav_mix_track(n, k), sel = n->track, i = 6;
+    int save = (n->btn >> B_SAVE & 1u) != 0u, rec = n->rec && n->c->seq.tp.playing;
+    if (t != sel && (n->held || save)) {
+        char w[16] = "TRACK ";
+        params_int_text((int32_t)sel + 1, w + 6);
+        while (w[i])
+            i++;
+        copy_txt(w + i, " ONLY", 6);
+        n->held_used = 1;             /* (the steps were held for a lock: letting them go toggles nothing) */
+        say(n, "LOCK", w);
+        return;
+    }
+    if (nav_track_midi(n, t) && !n->held && !save && !rec) {
+        say(n, "MIDI TRACK", "LOCKS SEND CC");
+        return;
+    }
+    n->track = (uint8_t)t;            /* (as that track for the turn: its definition, its lane, its step playing) */
+    turn_param(n, MIX_PID[n->bank[PAGE_MIX] % NAV_MIX_ROWS], det);
+    n->track = (uint8_t)sel;
 }
 
 static void turn_track(nav_t *n, uint32_t id, int32_t det)
@@ -1526,6 +1609,8 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     nav_slot_t s;
     if (!det)
         return;
+    if (nav_home(n))
+        n->home_tap = 0;              /* (HOME was held for this turn: its release is no tap) */
     if (n->mode) {
         mode_turn(n, enc, det);
         return;
@@ -1589,6 +1674,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     case NV_GLOBAL: turn_global(n, s.id, det); break;
     case NV_FXG: turn_fxg(n, s.id, det); break;
     case NV_LIVE: turn_live(n, s.id, det); break;
+    case NV_MIX: turn_mix(n, s.id, det); break;
     case NV_HOME:
         if (s.id == HV_BPM)
             turn_global(n, GV_BPM, det);
@@ -1611,6 +1697,7 @@ void nav_buttons(nav_t *n, uint32_t held)
     core_t *c = n->c;
     n->btn = held;
     for (b = 0; b < NB; b++) {
+        int closed = 0;               /* this press cancelled a browse */
         if ((up >> b & 1u) && (n->eat_btn >> b & 1u)) {   /* its press confirmed a browse: nothing else */
             n->eat_btn &= ~(1u << b);
             continue;
@@ -1622,9 +1709,18 @@ void nav_buttons(nav_t *n, uint32_t held)
                 continue;
             }
             br_close(n);              /* (then the button does its own) */
+            closed = 1;
         }
         if (down >> b & 1u) {
             n->undo_armed = 1;
+            /* HOME: a tap of it is the MIXER, unless this press closes something (the picker, the naming, a browse),
+             * the punch-in layer is open or another button is in the chord; anything used while it is down: a hold */
+            if (b == B_HOME) {
+                n->home_ms = n->ms;
+                n->home_tap = (uint8_t)(!n->mode && !closed && !nav_pin_layer(n) && !(held & ~(1u << B_HOME)));
+            } else if (nav_home(n)) {
+                n->home_tap = 0;
+            }
             if (b != B_SAVE)
                 n->prj_ask = 0;       /* (any other button takes the picker's CLEAR question back) */
             if (n->mode && (PAGE_OF[b] || b == B_HOME))
@@ -1755,6 +1851,15 @@ void nav_buttons(nav_t *n, uint32_t held)
         if ((up >> b & 1u) && b == B_HOME) {
             n->home_page = NH_HOME;   /* (the next HOME starts on the tracks) */
             n->home_sec = 0;
+            if (n->home_tap && n->ms - n->home_ms <= NAV_HOME_TAP_MS) {   /* a tap: the MIXER, or back from it */
+                if (n->page != PAGE_MIX) {
+                    n->mix_back = n->page;
+                    n->page = PAGE_MIX;
+                } else {
+                    n->page = n->mix_back < PAGE_MIX ? n->mix_back : PAGE_SOUND;
+                }
+            }
+            n->home_tap = 0;
         }
         if ((up >> b & 1u) && b == B_SEQ)
             n->seq_flip = 0;
@@ -1775,7 +1880,7 @@ void nav_buttons(nav_t *n, uint32_t held)
                 n->fx_latched = 1;
             } else if (!n->fx_used) {
                 if (n->page == PAGE_FX)
-                    n->bank[PAGE_FX] = (uint8_t)((n->bank[PAGE_FX] + 1u) % 9u);
+                    n->bank[PAGE_FX] = (uint8_t)((n->bank[PAGE_FX] + 1u) % nav_banks(n));
                 else
                     n->page = PAGE_FX;
             }
@@ -2061,6 +2166,8 @@ void nav_key(nav_t *n, uint32_t key, int down, uint32_t vel, uint32_t ms)
     }
     if (down) {
         n->prj_ask = 0;               /* (a key takes the picker's CLEAR question back) */
+        if (nav_home(n))
+            n->home_tap = 0;          /* (HOME was held for this key: its release is no tap) */
         n->keys |= 1u << key;
         n->key_chord[key][0] = GROOVE_NOTE_NONE;   /* (play_live fills it) */
         n->key_vel[key] = (uint8_t)(vel ? vel : 100u);
@@ -2256,7 +2363,8 @@ static void mute_leds(const nav_t *n, nav_leds_t *o, uint32_t word, const uint8_
 
 void nav_leds(const nav_t *n, nav_leds_t *o)
 {
-    static const uint8_t PAGE_BTN[PAGE_COUNT] = {B_SEL, B_ENV, B_LFO, B_FX, B_GLO, B_EDIT, B_ARP};
+    static const uint8_t PAGE_BTN[PAGE_COUNT] = {B_SEL, B_ENV, B_LFO, B_FX, B_GLO, B_EDIT, B_ARP,
+                                                 B_HOME};   /* (the MIXER: HOME lit, a tap of it leaves) */
     const core_t *c = n->c;
     const pattern_t *p = c->slot[c->seq.cur & 1u];
     uint32_t i, lane = nav_lane(n), len = p->trk[n->track].len;

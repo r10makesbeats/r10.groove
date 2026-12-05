@@ -23,7 +23,7 @@ wait 200
 expect pattern 0
 # GLO's MUTE bank, K2 right: PATTERN. The mutes on now are A1's own from here
 tap GLO
-spin SELECT 9
+spin SELECT 8
 wait 1400
 shot mute_project.png
 spin K2 1
@@ -233,7 +233,7 @@ expect pmute 115
 # unread and unwritten (the bass unmuted here: 113; A1's 2168 is not touched)
 tap GLO
 spin SELECT -20
-spin SELECT 9
+spin SELECT 8
 spin K2 -1
 wait 50
 expect mutes 0

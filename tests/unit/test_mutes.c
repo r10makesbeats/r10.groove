@@ -308,7 +308,7 @@ static void key_vel(void)
         nav_turn(&N, EN_K2, 3);
         CHECK(F_prj.mutes == MM_PATTERN);
         nav_turn(&N, EN_K2, -1);
-        CHECK(F_prj.mutes == MM_PROJECT && NAV_GLO_BANKS == 19u && NAV_GLO_PERF == NAV_GLO_MUTE + 1u);
+        CHECK(F_prj.mutes == MM_PROJECT && NAV_GLO_BANKS == 18u && NAV_GLO_PERF == NAV_GLO_MUTE + 1u);
         F_prj.perf.mute_tm = MT_NOW;
     }
     /* MIDI in keeps its own velocity */

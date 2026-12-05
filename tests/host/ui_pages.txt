@@ -37,7 +37,7 @@ tap FX
 wait 100
 expect page 3
 shot fx.png
-spin SELECT 5
+spin SELECT 4
 wait 100
 shot fx_delay.png
 spin SELECT 2
@@ -52,12 +52,15 @@ expect browse 2
 shot pick.png
 tap FX
 wait 1620
-# GLO: the mixer, the scale, the master's EQ and COMP (live record's REC and CLICK at the end)
+# the MIXER (a tap of HOME: the 12 tracks, the LEVEL row; its other rows at the end), then GLO: the scale, the master's
+# EQ and COMP (live record's REC and CLICK at the end)
+tap HOME
+wait 100
+expect page 7
+shot mixer.png
 tap GLO
-wait 100
-shot glo.png
-spin SELECT 6
-wait 100
+spin SELECT 5
+wait 20
 shot glo_scale.png
 spin SELECT 9
 wait 100
@@ -87,11 +90,13 @@ shot arp_live_arp.png
 press HOME
 wait 200
 shot home.png
+# (held on past NAV_HOME_TAP_MS: a hold, not the MIXER's tap; the 160 ms come off the next wait)
+wait 160
 release HOME
 # FX held: the punch-ins on the white keys, the target; white 1 (STUTTER) held
 press FX
 key w0 down
-wait 200
+wait 40
 expect pin 1
 shot punch.png
 key w0 up
@@ -814,7 +819,6 @@ spin ALGO 2
 expect track 2
 tap GLO
 spin SELECT -20
-spin SELECT 1
 spin K1 -13
 spin K2 16
 spin ALGO 2
@@ -829,12 +833,13 @@ shot glo_track.png
 press HOME
 wait 200
 shot home_len.png
+wait 160
 release HOME
 spin K4 1
-wait 100
+wait 20
 shot glo_track_all.png
 spin K4 -1
-wait 100
+wait 20
 # GLO's TIME bank (0.3.8, right after TRACK; after the rest: their times kept): each track's SPEED, the bar's beats,
 # the time signature and the bar in steps; then track 3 at 2x and the pattern in 7/8 (the whole bars follow: 16 ->
 # 14, 32 -> 28; the track of 3 steps stays)
@@ -863,7 +868,7 @@ shot strip_78.png
 spin SELECT 20
 spin K1 -1
 spin SELECT -20
-spin SELECT 2
+spin SELECT 1
 wait 1700
 expect beats 7
 tap REC
@@ -964,7 +969,7 @@ expect pattern 0
 expect queued -1
 tap GLO
 spin SELECT -20
-spin SELECT 9
+spin SELECT 8
 wait 2600
 expect mutes 0
 shot glo_mute.png
@@ -988,3 +993,39 @@ release HOME
 spin K2 -1
 wait 100
 expect mutes 0
+# the MIXER's other rows (0.3.11; after the rest: their times kept): track 10 selected, so the knobs are on tracks
+# 9-12 and track 12 (MIDI) has no strip. PAN: the levels dimmed, the pan marks lit; DLY SEND and REV SEND: the sends
+# as bars; then a held step and the selected track's knob: its lock, the cell in glow
+tap HOME
+wait 100
+expect page 7
+spin ALGO -12
+spin ALGO 9
+expect track 9
+spin SELECT 1
+expect mixrow 1
+spin K1 -30
+spin K2 25
+wait 100
+shot mixer_pan.png
+spin SELECT 1
+spin K1 60
+spin K2 90
+spin K3 20
+wait 100
+shot mixer_dly.png
+spin SELECT 1
+spin K2 45
+wait 100
+expect mixrow 3
+shot mixer_rev.png
+expect stepmode 1
+key w4 down
+wait 40
+spin K2 30
+wait 100
+expect locks5 1
+shot mixer_lock.png
+key w4 up
+wait 50
+expect trig5 1

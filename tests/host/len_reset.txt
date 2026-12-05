@@ -114,7 +114,6 @@ spin ALGO 3
 expect track 3
 tap GLO
 spin SELECT -20
-spin SELECT 1
 spin K4 1
 expect scope 1
 expect dirty 1

@@ -837,14 +837,15 @@ static uint32_t grv_motion(uint32_t cpu, uint32_t lag)
     return cpu >= 92u || lag >= 48u ? 2u : cpu >= 80u || lag >= 24u ? 1u : 0u;
 }
 
-/* the mixer's meters (GLO's MIX, TRACK and MIDI banks): the render's level of each track (mix_t.trk_lvl: up at once,
- * down 20 dB a second) on -48 .. 0 dB over 44 px, and a peak tick of the screen's own that holds 0.6 s, then falls
- * about twice as fast. dt: ms since the last frame */
+/* the mixer's meters (the MIXER's 12 strips; GLO's ENGINE and MIDI banks: the 8 strips shown): the render's level of
+ * each track (mix_t.trk_lvl: up at once, down 20 dB a second) on -48 .. 0 dB over 44 px, and a peak tick of the
+ * screen's own that holds 0.6 s, then falls about twice as fast. dt: ms since the last frame */
 static void grv_view_met(screen_view_t *v, uint32_t dt)
 {
     const scr_main_t *m = &v->main;
-    uint32_t i, f0 = m->u.glo.sel >= 8u ? GROOVE_TRACKS - 8u : 0u, ticks;
-    if (m->kind != GRV_MK_GLO || !NAV_GLO_MIXER(m->bank)) {   /* not on the screen: the ticks start over */
+    int mix = m->kind == GRV_MK_MIX;
+    uint32_t i, f0 = mix ? 0u : m->u.glo.sel >= 8u ? GROOVE_TRACKS - 8u : 0u, cnt = mix ? GROOVE_TRACKS : 8u, ticks;
+    if (!mix && (m->kind != GRV_MK_GLO || !NAV_GLO_MIXER(m->bank))) {   /* not on the screen: the ticks start over */
         for (i = 0; i < GROOVE_TRACKS; i++)
             grv_anim.pkq[i] = grv_anim.hold[i] = 0;
         return;
@@ -866,7 +867,7 @@ static void grv_view_met(screen_view_t *v, uint32_t dt)
             pk = pk - (int32_t)ticks > q ? pk - (int32_t)ticks : q;
         }
         grv_anim.pkq[i] = (uint8_t)pk;
-        if (i >= f0 && i < f0 + 8u && m->u.glo.rate[i] < 3u) {
+        if (i >= f0 && i < f0 + cnt && (mix ? !(m->u.mix.midi >> i & 1u) : m->u.glo.rate[i] < 3u)) {
             v->met.bar[i - f0] = (uint8_t)((q + 4) >> 3);
             v->met.pk[i - f0] = (uint8_t)(((pk + 4) >> 3) | (pk > 170 ? 128 : 0));   /* (hot above -1.5 dB) */
         }
@@ -970,7 +971,7 @@ static uint8_t grv_q8(float x) { return (uint8_t)(x <= 0.0f ? 0 : x >= 1.0f ? 25
 static void grv_view_main(screen_view_t *v, uint32_t dt)
 {
     static const uint8_t KIND[PAGE_COUNT] = {GRV_MK_SOUND, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT,
-                                             GRV_MK_ARP};
+                                             GRV_MK_ARP, GRV_MK_MIX};
     static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
     scr_main_t *m = &v->main;
     scr_live_t *l = &v->live;
@@ -1050,7 +1051,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             l->notes[i] = 0;
         return;
     }
-    if (nav_home(&nav) || m->page == PAGE_GLO) {   /* the tracks sounding */
+    if (nav_home_shown(&nav) || m->page == PAGE_GLO) {   /* the tracks sounding */
         l->hits = 0;
         for (i = 0; i < GROOVE_VOICES; i++)
             if (core.vp.v[i].on && core.vp.v[i].track < GROOVE_TRACKS)
@@ -1058,7 +1059,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
     }
-    if (nav_home(&nav) && nav.home_page == NH_SOUNDS) {   /* a kit's sounds: mutes, solos, the ones sounding */
+    if (nav_home_shown(&nav) && nav.home_page == NH_SOUNDS) {   /* a kit's sounds: mutes, solos, the ones sounding */
         int kt = nav_sounds_track(&nav);
         m->kind = GRV_MK_SOUNDS;
         m->u.sounds.tm = prj.perf.mute_tm;
@@ -1087,7 +1088,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         }
         return;
     }
-    if (nav_home(&nav)) {
+    if (nav_home_shown(&nav)) {       /* (HOME used or held a moment: a tap of it, the MIXER, never flashes this) */
         m->kind = GRV_MK_HOME;
         m->u.home.mute = (uint16_t)core_mute_view(&core, SM_MUTE);
         m->u.home.solo = (uint16_t)core_mute_view(&core, SM_SOLO);
@@ -1201,7 +1202,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.lfo.random = m->u.lfo.shape == LFO_SH || m->u.lfo.shape == LFO_SMOOTH;
         m->u.lfo.depth = (int16_t)grv_pval(b + CH_DEPTH);
         m->u.lfo.phase = (int16_t)grv_pval(b + CH_PHASE);
-        copy8(m->u.lfo.dest, dd ? dd->name : "-- OFF");
+        copy10(m->u.lfo.dest, dd ? dd->name : "-- OFF");
         l->hits = 0;
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
@@ -1276,6 +1277,26 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.glo.grit = (uint16_t)(m->u.glo.grit | (!midi && g ? 1u << i : 0u));
         }
         l->hits = 0;                  /* (the mixer's lamps became meters, 0.2.16: grv_view_met) */
+        break;
+    }
+    case PAGE_MIX: {                  /* the MIXER: the row's value of every track (the selected track's: a held
+                                       * step's lock, as its knob shows it), their pans, mutes and solos */
+        static const uint8_t ROW[NAV_MIX_ROWS] = {PID_VOL, PID_VOL, PID_SEND_A, PID_SEND_B};   /* (PAN: the level) */
+        uint32_t id = ROW[m->bank % NAV_MIX_ROWS];
+        m->u.mix.row = (uint8_t)(m->bank % NAV_MIX_ROWS), m->u.mix.sel = (uint8_t)t;
+        m->u.mix.mute = core.seq.shown[SM_MUTE], m->u.mix.solo = core.seq.shown[SM_SOLO];
+        for (i = 0; i < GROOVE_TRACKS; i++) {
+            param_sel_t s0 = project_sel(&prj, i, 0);
+            const param_def_t *pd = params_def(&s0, PID_PAN);
+            int32_t pan = i == t ? grv_pval(PID_PAN) : project_base(&prj, i, 0, PID_PAN);
+            m->u.mix.val[i] = (uint8_t)(i == t ? grv_pval(id) : project_base(&prj, i, 0, id));
+            m->u.mix.pan[i] = grv_q8(pd ? params_unit(pd, pan) : 0.5f);
+            if (nav_track_midi(&nav, i))
+                m->u.mix.midi |= (uint16_t)(1u << i);
+        }
+        l->hits = 0;
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
         break;
     }
     case PAGE_EDIT: {
@@ -2156,8 +2177,11 @@ int app_expect(const char *what, int *got)
         *got = grv_anim.lvl;
     else if (!strcmp(what, "wipe"))          /* a page change's strips still to come (0: the box is whole) */
         *got = grv_scr.wipe ? 3 - grv_scr.wipe : 0;
-    else if (!strncmp(what, "meter", 5) && what[5] >= '1' && what[5] <= '8')   /* meterN: mixer strip N's bar, px */
-        *got = grv_scr.shown.met.bar[what[5] - '1'] * 2;
+    else if (!strncmp(what, "meter", 5) && what[5] >= '1' && what[5] <= '9')   /* meterN: mixer strip N's bar, px
+                                              * (the MIXER: track N's; GLO's 8 strips: the Nth shown) */
+        *got = grv_scr.shown.met.bar[((uint32_t)atoi(what + 5) - 1u) % GROOVE_TRACKS] * 2;
+    else if (!strcmp(what, "mixrow"))        /* the MIXER's row (nav.h NAV_MIX_*: 0 LEVEL 1 PAN 2 DLY SEND 3 REV SEND) */
+        *got = nav.bank[PAGE_MIX];
     else if (!strcmp(what, "tel_sent"))      /* the remote (core/remote.h): telemetry frames sent */
         *got = (int)grv_tel.sent;
     else if (!strcmp(what, "tel_hz"))        /* .. its lease's rate now (0: off) */

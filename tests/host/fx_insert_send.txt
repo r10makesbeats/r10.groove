@@ -1,5 +1,5 @@
 # The FX page: CRUSH on the kit track (insert 1's TYPE from the grouped picklist: browse, then FX confirms), a delay
-# send on the keys, then render the starter: the insert and the send cost, the delay bus gets the keys, the limiter
+# send on the keys (the MIXER's DLY SEND row), then render the starter: the insert and the send cost, the delay bus gets the keys, the limiter
 # holds the master
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
 demo
@@ -24,16 +24,23 @@ expect base64 7
 spin K2 -2
 wait 40
 expect base65 6
-# the keys (track 3): the FX page's bank 5 holds the track's sends
+# the keys (track 3): the MIXER (a tap of HOME), its DLY SEND row; track 3 is on K3
 spin ALGO 2
 wait 40
 expect track 2
-spin SELECT 4
+tap HOME
 wait 30
-spin K1 50
+expect page 7
+spin SELECT 2
+expect mixrow 2
+spin K3 50
 wait 40
 expect base82 50
-shot fx_sends.png
+shot mixer_send.png
+# HOME again: back on the FX page
+tap HOME
+wait 30
+expect page 3
 tap PLAY
 wait 30
 expect meterreset 0

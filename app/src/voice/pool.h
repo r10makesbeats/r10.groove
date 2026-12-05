@@ -78,7 +78,7 @@ typedef struct {
     uint32_t st[ENGINE_VOICE_BYTES / 4u];
 } vc_voice_t;
 
-#define VPOOL_RAWS 23u                /* (the last 4 are a kit sound's: LEVEL PAN SEND A SEND B) */                /* the chain's inputs of a lane (pool.c RAW_IDS) */
+#define VPOOL_RAWS 23u                /* (the last 4 are a kit sound's: LEVEL PAN DLY SEND REV SEND) */                /* the chain's inputs of a lane (pool.c RAW_IDS) */
 
 #define VPOOL_ERAW 18u                /* the values a pure control hook depends on (pool.c eng_gen) */
 typedef struct {                      /* a lane's chain values on this tick (resolved once a tick per lane) */

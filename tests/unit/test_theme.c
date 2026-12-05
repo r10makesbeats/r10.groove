@@ -157,6 +157,16 @@ void test_theme(void)
         {TH_HOT, TH_MENU_TOP, 4.5, "a low battery's %"},
         {TH_HOT, TH_MENU_TOP, 3.0, "a low battery's cell"},
         {TH_HOT, TH_MENU_TOP, 4.5, "LOW BATTERY: the message and its frame"},
+        /* 0.3.11: the MIXER page (a tap of HOME), in GLO's colour. The 12 strips: a chip (the track's colour, the
+         * lines above), under the four on the knobs their knob's name, the row's value as a bar in a black well
+         * (LEVEL: the track's colour; a send: the bus's; the PAN row: the level dimmed, the rails lit), a meter */
+        {TH_LEMON, TH_MENU_TOP, 4.5, "the MIXER: K1 .. K4 under the chips of the tracks on the knobs"},
+        {TH_LEMON, TH_MENU_TOP, 3.0, "the MIXER's PAN row: the pan rails lit"},
+        {TH_VOICE2, 0x000000u, 3.0, "the MIXER's DLY SEND row: a send's bar in its well"},
+        {TH_VOICE3, 0x000000u, 3.0, "the MIXER's REV SEND row: a send's bar in its well"},
+        {TH_DIM, 0x000000u, 3.0, "the MIXER's PAN row: the level's bar, dimmed"},
+        {TH_TEXT, TH_MENU_TOP, 3.0, "the pan marks, the selected track's well frame"},
+        {TH_DIM, TH_MENU_TOP, 3.0, "a MIDI track's knob in the MIXER's strip: MIDI, dimmed (nothing to mix)"},
     };
     unsigned i;
     for (i = 0; i < sizeof PAIRS / sizeof PAIRS[0]; i++) {

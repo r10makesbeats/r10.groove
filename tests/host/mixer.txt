@@ -1,0 +1,166 @@
+# The MIXER page (0.3.11; docs/DESIGN.md § Controls): a tap of HOME opens it from anywhere and a second tap goes back
+# to the page and bank it was opened from; holding HOME stays the mutes layer. Its rows on SELECT (LEVEL, PAN, DLY
+# SEND, REV SEND), K1-K4 the row's value of the selected track's four tracks; held steps + the selected track's knob a
+# p-lock, the other three refuse; SAVE held + that knob clears it; REC lit while playing, each knob writes on its own
+# track. The level and the sends are heard: the mix's meters.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+# from the LFO page's fourth bank: HOME tapped, the MIXER; tapped again, back there
+tap LFO
+spin SELECT 3
+tap HOME
+wait 50
+expect page 7
+expect mixrow 0
+shot mixer.png
+tap HOME
+wait 50
+expect page 2
+# HOME held (over the tap's time), and HOME with a key: the mutes layer as ever, no MIXER
+press HOME
+wait 400
+release HOME
+wait 50
+expect page 2
+press HOME
+tapkey w1
+release HOME
+wait 50
+expect page 2
+expect mute 122
+press HOME
+tapkey w1
+release HOME
+wait 50
+expect mute 120
+# HOME + SAVE opens the project list; HOME tapped closes it, and that tap is not the MIXER's
+press HOME
+tap SAVE
+release HOME
+wait 50
+expect mode 1
+tap HOME
+wait 50
+expect mode 0
+expect page 2
+# the MIXER again; a page button leaves it like any page
+tap HOME
+tap ENV
+wait 50
+expect page 1
+tap HOME
+wait 50
+expect page 7
+# LEVEL: K1-K4 are tracks 1-4; the bass (track 2, K2) down to nothing: it leaves the mix, the kit stays
+tap PLAY
+wait 2100
+expect meter1 >10
+expect meter2 >10
+expect meter12 0
+spin K2 -127
+wait 300
+expect meterreset 0
+wait 2000
+expect trkpeak2 0
+expect trkpeak1 >5
+spin ALGO 1
+expect track 1
+expect base80 0
+spin K2 85
+expect base80 85
+# DLY SEND: the kit (K1) into the delay bus
+spin SELECT 2
+expect mixrow 2
+spin K1 90
+wait 300
+expect meterreset 0
+wait 2000
+expect sendinA >1
+spin K1 -127
+# REV SEND, and the knobs follow ALGORITHM by fours: track 6 selected, K3 is track 7 (the starter's 20)
+spin SELECT 1
+spin ALGO 4
+expect track 5
+spin K3 33
+spin ALGO 1
+expect track 6
+expect base83 53
+spin K3 -33
+tap PLAY
+wait 100
+expect playing 0
+# PAN: held step 3 of the bass + its own knob (K2): a p-lock (a trig with it), the base as it was
+spin ALGO -5
+expect track 1
+spin SELECT -2
+expect mixrow 1
+key w2 down
+wait 40
+spin K2 -25
+wait 40
+expect locks3 1
+expect base81 0
+shot mixer_lock.png
+# another track's knob with the step held: nothing, and it says whose the steps are
+listen
+spin K1 9
+wait 40
+said LOCK TRACK 2 ONLY
+expect nlock 1
+key w2 up
+wait 40
+expect trig3 1
+spin ALGO -1
+expect base81 0
+expect locks3 0
+spin ALGO 1
+# SAVE held + the knob: the lock goes (and SAVE's release saves nothing)
+key w2 down
+wait 40
+press SAVE
+wait 20
+spin K2 1
+wait 20
+release SAVE
+wait 20
+key w2 up
+wait 40
+expect locks3 0
+expect nlock 0
+expect store_writes 0
+# REC lit while playing: K1 and K3 each write on their own track's step playing (step 3 here: the kick's lane, the
+# keys'), not on the selected track's
+spin SELECT -1
+tap PLAY
+wait 100
+tap REC
+expect playing 1
+expect rec 1
+expect step 2
+spin K1 -20
+spin K3 -30
+wait 60
+tap PLAY
+tap REC
+wait 100
+expect playing 0
+expect rec 0
+expect locks3 0
+expect nlock 2
+spin ALGO -1
+expect track 0
+expect locks3 1
+spin ALGO 2
+expect track 2
+expect locks3 1
+# a MIDI track (8) has no strip: its knob turns nothing
+spin ALGO 5
+expect track 7
+expect out 1
+spin K4 -40
+expect base80 100
+said MIDI TRACK
+shot mixer_midi.png
+expect drops 0
+expect cv_cuts 0

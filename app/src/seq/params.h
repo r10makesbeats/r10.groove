@@ -9,10 +9,10 @@
  *   16..23   FILTER     24..31 FILTER ENV     32..39 AMP ENV
  *   40..63   LFO 1..3   (8 each)
  *   64..79   INSERT 1, 2 (8 each: a table per FX id, the slot's type in its first)
- *   80..87   MIXER      VOL PAN SEND A SEND B (+4 spare)
+ *   80..87   MIXER      LEVEL PAN DLY SEND REV SEND (+4 spare; the ids PID_VOL .. PID_SEND_B)
  *   88..111  TRACK      spare for later per-track parameters
  *   112..119 DRUM       a kit sound's model parameters (a table per drum model)
- *   120..127 KIT        a kit sound's own: MODEL LEVEL PAN SEND A SEND B (+3 spare)
+ *   120..127 KIT        a kit sound's own: MODEL LEVEL PAN DLY SEND REV SEND (+3 spare)
  * Ids 0..111 are the track's (track_t.p), 112..127 a kit sound's (ksound_t.p, index id - 112).
  *
  * A slice adds its parameters by registering a table for its group (and key: an engine, FX or drum-model id) at

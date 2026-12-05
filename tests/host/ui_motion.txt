@@ -41,10 +41,10 @@ expect pxreset 0
 tap LFO
 expect wipe 0
 expect px_main 28800
-# the mixer's meters: each column's changed rows alone, the sounding tracks' bars up
-tap GLO
+# the MIXER's meters (a tap of HOME: its 12 strips): each column's changed rows alone, the sounding tracks' bars up
+tap HOME
 wait 400
-expect page 4
+expect page 7
 expect pxreset 0
 wait 1000
 expect meter1 >10
@@ -279,10 +279,10 @@ wait 211
 shot lfornd9.png
 redraw
 shot lfornd9_full.png
-# the mixer's meters
-tap GLO
+# the MIXER's meters
+tap HOME
 wait 100
-expect page 4
+expect page 7
 wait 139
 shot mix0.png
 redraw
@@ -408,6 +408,8 @@ expect wipe 0
 redraw
 shot wipe0_full.png
 release GLO
+# (GLO's ENGINE bank: eight of the tracks as strips, their meters)
+spin SELECT 2
 wait 211
 shot glo0.png
 redraw
@@ -562,7 +564,8 @@ wait 1800
 # the track as a WAVETABLE (GLO's ENGINE bank: K1 browses the engines, GLO confirms), a CHOIR, an ORGAN: keys down,
 # then let go
 tap GLO
-spin SELECT 3
+spin SELECT -20
+spin SELECT 2
 spin K1 -1
 tap GLO
 wait 1620
@@ -717,7 +720,7 @@ wait 40
 expect track 5
 tap GLO
 spin SELECT -20
-spin SELECT 3
+spin SELECT 2
 spin K1 -7
 tap GLO
 wait 1620
@@ -760,8 +763,9 @@ wait 100
 tap PLAY
 wait 200
 expect playing 0
-tap GLO
+tap HOME
 wait 3500
+expect page 7
 expect meter1 0
 expect meter2 0
 expect pxreset 0
