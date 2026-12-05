@@ -29,12 +29,23 @@ t("product identity", () => {
   assert.equal(R.productFor("1.100.0"), null);
   assert.equal(R.versionOfProduct("FM-1_47000110"), "0.1.10");
   assert.equal(R.versionOfProduct("FM-1_016"), null);
+  // 0.3.10 on: the Firmware Hub's own prefix; the old form is r10.groove only up to 0.3.9
+  assert.equal(R.productFor("0.3.9"), "FM-1_47000309");
+  assert.equal(R.productFor("0.3.10"), "FM-1_4770000310");
+  assert.equal(R.productFor("1.0.0"), "FM-1_4770010000");
+  assert.equal(R.versionOfProduct("FM-1_4770000310"), "0.3.10");
+  assert.equal(R.versionOfProduct("FM-1_47000309"), "0.3.9");
+  assert.equal(R.versionOfProduct("FM-1_47030401"), null);   // another firmware's 3.4.1
+  assert.equal(R.versionOfProduct("FM-1_4770000309"), null);
 });
 t("describeFirmware", () => {
   assert.deepEqual(R.describeFirmware({ hello: "r10.groove 0.2.24" }), { kind: "groove", version: "0.2.24", label: "r10.groove 0.2.24" });
   assert.equal(R.describeFirmware({ hello: "r10.groove dev" }).kind, "dev");
   assert.equal(R.describeFirmware({ id: "FM-1_47000201" }).version, "0.2.1");
   assert.equal(R.describeFirmware({ id: "FM-1_4700" }).kind, "dev");
+  assert.equal(R.describeFirmware({ id: "FM-1_477000" }).kind, "dev");
+  assert.equal(R.describeFirmware({ id: "FM-1_4770000310" }).version, "0.3.10");
+  assert.equal(R.describeFirmware({ id: "FM-1_47030401" }).kind, "other");
   assert.equal(R.describeFirmware({ id: "ota-FM-1_47" }).kind, "loader");
   assert.equal(R.describeFirmware({ id: "FM-1_016" }).kind, "stock");
   assert.equal(R.describeFirmware({ hello: "X0X 1.1" }).kind, "other");

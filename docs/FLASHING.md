@@ -4,8 +4,8 @@
 
 The easy way: open <https://r10makesbeats.github.io/r10.groove/> in Chrome or Edge on a computer, plug the FM-1 in by
 USB and press Install. The page always offers the newest release; what each release changed is in its notes on the
-[releases page](https://github.com/r10makesbeats/r10.groove/releases). The FM-1 reports itself as `FM-1_47XXYYZZ`
-after the install (`FM-1_47000300` for 0.3.0).
+[releases page](https://github.com/r10makesbeats/r10.groove/releases). The FM-1 reports itself as `FM-1_4770XXYYZZ`
+after the install (`FM-1_4770000310` for 0.3.10; 0.3.9 and older report `FM-1_47XXYYZZ`).
 
 Browsers: Chrome, Edge and Opera on a desktop computer work. Firefox works after it asks you to add a
 site-permission add-on (that is how Firefox grants MIDI). Safari, and every browser on an iPhone or iPad, cannot

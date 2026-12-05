@@ -18,27 +18,34 @@ export function cmpVersion(a, b) {
   return 0;
 }
 
-// the package identity of a release (app/fm1.toml id_prefix "FM-1_47", releases FM-1_47XXYYZZ) <-> its version
-export const ID_PREFIX = "FM-1_47";
+// the package identity of a release (app/fm1.toml id_prefix "FM-1_4770", releases FM-1_4770XXYYZZ) <-> its version.
+// 0.3.9 and older answer FM-1_47XXYYZZ (ID_PREFIX_OLD): another firmware holds FM-1_470.. to 474.. on the Firmware
+// Hub, so that form is read as r10.groove only up to OLD_LAST, the last release that used it
+export const ID_PREFIX = "FM-1_4770";
+export const ID_PREFIX_OLD = "FM-1_47";
+export const OLD_LAST = "0.3.9";
 export function productFor(version) {
   const v = parseVersion(version);
   if (!v || v.some((n) => n > 99)) return null;
-  return ID_PREFIX + v.map((n) => String(n).padStart(2, "0")).join("");
+  return (cmpVersion(version, OLD_LAST) > 0 ? ID_PREFIX : ID_PREFIX_OLD) + v.map((n) => String(n).padStart(2, "0")).join("");
 }
 export function versionOfProduct(text) {
-  const m = /^FM-1_47(\d\d)(\d\d)(\d\d)$/.exec(String(text || ""));
-  return m ? `${+m[1]}.${+m[2]}.${+m[3]}` : null;
+  const s = String(text || "");
+  const m = /^FM-1_4770(\d\d)(\d\d)(\d\d)$/.exec(s) || /^FM-1_47(\d\d)(\d\d)(\d\d)$/.exec(s);
+  if (!m) return null;
+  const v = `${+m[1]}.${+m[2]}.${+m[3]}`;
+  return productFor(v) === s ? v : null;
 }
 
 // what an identity (fm1ota.js: id.text) or a HELLO name says the FM-1 runs -> {kind, version, label}
-//   kind: "groove" (r10.groove X.Y.Z), "dev" (an r10.groove dev build, FM-1_4700), "stock", "loader" (update mode),
+//   kind: "groove" (r10.groove X.Y.Z), "dev" (an r10.groove dev build, FM-1_477000 or the old FM-1_4700), "stock", "loader" (update mode),
 //   "other" (another firmware)
 export function describeFirmware({ hello = "", id = "" } = {}) {
   const h = /^r10\.groove\s+(\S+)/i.exec(hello);
   if (h) return { kind: parseVersion(h[1]) ? "groove" : "dev", version: parseVersion(h[1]) ? h[1] : null, label: `r10.groove ${h[1]}` };
   const v = versionOfProduct(id);
   if (v) return { kind: "groove", version: v, label: `r10.groove ${v}` };
-  if (/^FM-1_47/.test(id)) return { kind: "dev", version: null, label: "r10.groove DEV" };
+  if (/^FM-1_47(7000|00)$/.test(id)) return { kind: "dev", version: null, label: "r10.groove DEV" };
   if (/^ota-/i.test(id)) return { kind: "loader", version: null, label: "UPDATE MODE" };
   if (/^FM-1_0\d\d$/.test(id)) return { kind: "stock", version: null, label: "STOCK FIRMWARE" };
   if (hello) return { kind: "other", version: null, label: hello.split(/\s+/)[0].slice(0, 16) };

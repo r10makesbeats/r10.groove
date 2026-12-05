@@ -7,7 +7,7 @@
 // the bytes it asks for are only checked to be inside the image.
 (() => {
   const FROM = window.__fakeFrom || "0.2.20", TO = window.__fakeTo || "0.2.24";
-  const pid = (v) => "FM-1_47" + v.split(".").map((n) => n.padStart(2, "0")).join("");
+  const pid = (v) => { const n = v.split(".").map(Number); return (n[0] * 10000 + n[1] * 100 + n[2] > 309 ? "FM-1_4770" : "FM-1_47") + n.map((x) => String(x).padStart(2, "0")).join(""); };   // releases.js productFor
   const pack7 = (data) => { const out = []; let acc = 0, nb = 0; for (const b of data) { acc |= b << nb; nb += 8; while (nb >= 7) { out.push(acc & 0x7F); acc >>>= 7; nb -= 7; } } if (nb) out.push(acc & 0x7F); return out; };
   const unpack7 = (s) => { const out = []; let acc = 0, nb = 0; for (const b of s) { acc |= (b & 0x7F) << nb; nb += 7; while (nb >= 8) { out.push(acc & 0xFF); acc >>>= 8; nb -= 8; } } return out; };
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -45,7 +45,7 @@
       const d = Array.from(data), hex = d.map((x) => x.toString(16).padStart(2, "0")).join(" ");
       st.log.push(hex.slice(0, 40));
       if (hex === "f0 7d 53 52 01 01 f7") { if (st.mode === "app") say([0xF0, 0x7D, 0x53, 0x52, 0x01, 0x01, ...[...`r10.groove ${st.ver}`].map((c) => c.charCodeAt(0)), 0, 0xF7]); return; }
-      if (hex === "f0 00 32 45 00 00 00 40 7f f7") { if (st.mode !== "gone") say(identity(st.mode === "app" ? "FM-1_470" : "ota-FM-1_470")); return; }
+      if (hex === "f0 00 32 45 00 00 00 40 7f f7") { if (st.mode !== "gone") say(identity((st.mode === "app" ? "" : "ota-") + pid(st.ver).slice(0, 8))); return; }
       if (hex === "f0 00 32 45 08 00 00 40 00 7e 01 f7") { if (st.mode === "app") say(identity(pid(st.ver))); return; }
       if (hex === "f0 22 24 35 7f f7") {                        // UPGRADE
         if (st.mode === "app") {

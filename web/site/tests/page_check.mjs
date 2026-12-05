@@ -215,16 +215,18 @@ try {
   check(r.errors.length === 0, `no Web MIDI: no page errors${r.errors.length ? ": " + r.errors.join(" | ") : ""}`);
   await r.close();
 
-  // ---- a fake FM-1: link, rollback warning, install with backup, version read back
-  const f = await page({ w: 1280, h: 900, init: PROJ + "window.__fakeFrom = '0.2.20'; window.__fakeTo = '0.2.24';" });
+  // ---- a fake FM-1: link, rollback warning, install with backup, version read back (PAGE_FROM / PAGE_TO: another
+  // pair of versions, as 0.3.9 to 0.3.10 across the change of the package identity)
+  const FROM = process.env.PAGE_FROM || "0.2.20", TO = process.env.PAGE_TO || "0.2.24";
+  const f = await page({ w: 1280, h: 900, init: PROJ + `window.__fakeFrom = '${FROM}'; window.__fakeTo = '${TO}';` });
   await f.go(URL0);
   await f.until("document.querySelector('#updPick') !== null");
   await f.ev("document.querySelector('#link').click()");
-  check(await f.until("document.querySelector('#devTxt').textContent.includes('r10.groove 0.2.20')", 6000), "LINK finds the FM-1 by its HELLO");
-  check(await f.until("document.querySelector('#updBig').textContent.includes('0.2.20')", 3000), "UPDATE shows the installed version");
+  check(await f.until(`document.querySelector('#devTxt').textContent.includes('r10.groove ${FROM}')`, 6000), "LINK finds the FM-1 by its HELLO");
+  check(await f.until(`document.querySelector('#updBig').textContent.includes('${FROM}')`, 3000), "UPDATE shows the installed version");
   await f.ev("(s => { s.value = '0.2.19'; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))");
   check(await f.until("document.querySelector('#go').textContent.includes('ROLL BACK')", 2000), "an older pick says ROLL BACK");
-  await f.ev("(s => { s.value = '0.2.24'; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))");
+  await f.ev(`(s => { s.value = '${TO}'; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))`);
   await f.ev("document.querySelector('#go').click()");
   check(await f.ev("document.querySelector('#go').textContent.includes('SURE')"), "INSTALL asks once more");
   await f.ev("document.querySelector('#go').click()");
@@ -234,8 +236,8 @@ try {
   const ok = await f.until("document.querySelector('#updMsg') && /OK ·/.test(document.querySelector('#updMsg').textContent)", 60000);
   const msg = await f.ev("document.querySelector('#updMsg')?.textContent || ''");
   check(ok, `fake install ends OK (${msg.trim()})`);
-  check(f.downloads.some((d) => /^r10\.groove-0\.2\.20-backup-.*\.zip$/.test(d)), `backup downloaded first (${f.downloads.join(", ") || "none"})`);
-  check(await f.ev("document.querySelector('#updBig').textContent.includes('0.2.24')"), "version read back: 0.2.24");
+  check(f.downloads.some((d) => d.startsWith(`r10.groove-${FROM}-backup-`) && d.endsWith(".zip")), `backup downloaded first (${f.downloads.join(", ") || "none"})`);
+  check(await f.ev(`document.querySelector('#updBig').textContent.includes('${TO}')`), `version read back: ${TO}`);
   await f.shot("desk-update-done", false);
   check(f.errors.length === 0, `fake FM-1: no page errors${f.errors.length ? ": " + f.errors.join(" | ") : ""}`);
   await f.close();

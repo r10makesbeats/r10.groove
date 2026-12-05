@@ -1,7 +1,7 @@
 # r10.groove build settings (fm1-base tools/build.py; run it through ../build.sh, which picks the pixel font set)
 name = "r10.groove"            # the build's file names: build/r10.groove.fwsc, build/host/r10.groove_host
 title = "r10.groove"
-id_prefix = "FM-1_47"          # package identity: dev FM-1_4700, releases FM-1_47XXYYZZ (unregistered: check before 1.0)
+id_prefix = "FM-1_4770"        # package identity: dev FM-1_477000, releases FM-1_4770XXYYZZ (the Firmware Hub's; 0.3.9 and older were FM-1_47XXYYZZ, another firmware's range: docs/RELEASING.md)
 usb_manufacturer = "r10makesbeats"
 usb_product = "r10.groove"
 include = ["src"]              # modules include each other as "seq/transport.h", "../groove.h"

@@ -7,7 +7,7 @@ builder, tests it, signs it, and leaves a draft; the owner publishes the draft; 
 
 Versions are plain `0.x.y` (`v0.3.0`, `v0.3.1` ...): normal releases, not pre-releases. Under 1.0 is the open beta.
 Nothing is bumped by hand: the version comes from the tag (`fm1-base/tools/build.py --release` puts it in the
-package, `FM-1_47000300` for 0.3.0). A tag with a suffix (`v0.3.1-rc1`) becomes a pre-release instead.
+package, `FM-1_4770000310` for 0.3.10). A tag with a suffix (`v0.3.1-rc1`) becomes a pre-release instead.
 
 ## Each release
 
@@ -72,21 +72,14 @@ The Hub (thefirmwarehub.com) lists a firmware after a submission, not automatica
 
 - A public repository with the complete source browsable at each release's tag, an open licence (GPL-3.0 is fine),
   and a GitHub release with the `.fwsc` attached (the packages carry fm1-base's update loader, as required).
-- An `FM-1_` identity no other firmware uses: r10.groove answers `FM-1_47XXYYZZ` (`id_prefix` in `app/fm1.toml`,
-  marked unregistered). Check it with the submit page's "Is my identity free?" and the list at
-  thefirmwarehub.com/kb/#ids before submitting.
+- An `FM-1_` identity no other firmware uses: r10.groove answers `FM-1_4770XXYYZZ` since 0.3.10 (`id_prefix` in
+  `app/fm1.toml`). 0.3.9 and older answered `FM-1_47XXYYZZ`, which the Hub's check refused on 2026-12-05: another
+  card holds `FM-1_470..` to `474..`. The site reads the old form as r10.groove only up to 0.3.9
+  (`web/site/releases.js`). Before any other change of it, check the submit page's "Is my identity free?" and the
+  list at thefirmwarehub.com/kb/#ids.
 - Both flash parts accepted (`856014` and `B36014`): r10.groove does.
-- **`fmhub.json` in the repository's root** (the card's text). A draft for r10.groove:
-
-  ```json
-  {
-    "what": "A hip-hop groovebox: 12 tracks and 64 patterns with p-locks, swing, ratchets, chords and arps; drum kits, bass, keys, strings, brass, choir, synths and more; inserts, sends and 32 punch-in FX.",
-    "author": "r10makesbeats",
-    "kinds": "groove",
-    "image": "docs/img/screen-playing.png",
-    "sounds": "own"
-  }
-  ```
+- **`fmhub.json` in the repository's root** (the card's text; the name and the version come from the repository
+  and its releases, and the check refuses a key it does not know).
 
   `what` is plain text up to 300 characters; `kinds` is one of synth, groove, drums, chords, tracker, other;
   `image` a square PNG of 240 to 1024 px, at most 300 KB; `sounds` says where any samples, banks or recordings come
