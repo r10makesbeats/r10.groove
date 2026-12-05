@@ -17,7 +17,7 @@
  * FELT is the practice felt between the hammers and the strings: the strike's low-pass comes down (18 dB an octave,
  * from 810 Hz to 270 Hz at middle C; it follows the key), the onset rounds (2 .. 10 ms) and the ring shortens (to
  * 0.6 x). TONE tilts the strike (close and dark .. open: -6 .. +6 dB an octave). DECAY scales every ring (x0.4 ..
- * x2.5). RELEAS is the damper at note-off (its T60 in the middle; the bass strings take longer to stop, the top
+ * x2.5). RELEASE is the damper at note-off (its T60 in the middle; the bass strings take longer to stop, the top
  * octave and a half has no dampers at all, as on the instrument). AGE is an old instrument: the twins louder (-24
  * .. -6 dB under their string) and further off (0.2 .. 12 cents), and each key a little out (up to 6 cents),
  * always the same key the same way. HAMMER brings the action's knock and the felt's noise in at the strike, PEDAL
@@ -25,7 +25,7 @@
  * felt (timbre only: the chain sets the level). No sustain pedal, no width (a voice is mono: the track has a
  * widener).
  *
- * Everything is the strike's (read at the note-on); RELEAS and PEDAL are read as the key goes up, and the track's
+ * Everything is the strike's (read at the note-on); RELEASE and PEDAL are read as the key goes up, and the track's
  * tuning turns the partials under a held note (piano_control). The amp envelope is the chain's: REL fades on top of
  * the damper, so the shorter of the two is heard (as on BASS, KEYS and MALLETS); a track that gets the engine starts
  * with REL at 517 ms (PIANO_START, engine.h engine_start), room for the damper and PEDAL's noise.

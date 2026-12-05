@@ -13,21 +13,26 @@ one you saved last. Nothing saves by itself: SAVE is lit while there are changes
 the 16 steps of the page; at the bottom what K1-K4 turn, left to right, with their values.
 
 **The colours (0.2.16):** every page has one, on the line under the header, behind the page's name, on its bank dot
-and in the knobs' little bars: SEL green, ENV sky blue, LFO violet, FX teal, GLO lemon, EDIT tan, ARP slate blue
-(HOME and the pickers white). A track has one too (its number in the header and on the mixer): green, blue,
+and in the knobs' little bars: SEL green, ENV sky blue, LFO violet, FX teal, GLO and the MIXER lemon, EDIT tan, ARP
+slate blue (HOME and the pickers white). A track has one too (its number in the header and on the MIXER): green, blue,
 violet, teal, then round again. Green also marks whatever moves with the sound (the playhead, the dots on the
 curves, the meters), white what happens this instant (the step firing, a pad sounding).
 
 **The knobs:** ALGORITHM picks the track (1-12), PRESETS the pattern (64: A1-A16, B1-B16, C1-C16, D1-D16; while playing, the new one waits for the end
 of the one playing), SELECT the page's bank of four values, K1-K4 change the four values shown at the bottom. MASTER is the volume.
+A place at the bottom with nothing in it has no knob. A value shown dim is switched off by a setting beside it (the
+click's LEVEL while CLICK is OFF): its knob does nothing until that setting changes.
 
 ## Play
 
 - **PLAY** starts and stops. **REC** arms live recording (notes you play while it runs go onto the steps; see
   Record live).
 - **SEQ** switches the keys between **step entry** (lit: how it starts) and **playing notes**. Playing notes: on a
-  melodic track the 27 keys are notes from F3 (OCT- / OCT+ shift the octave); on the KIT the black keys and white
-  keys 1-11 play its sounds.
+  melodic track the 27 keys are notes from F3 (OCT- / OCT+ shift the octave, and the screen says OCTAVE +1); on the
+  KIT the black keys and white keys 1-11 play its sounds.
+- **REC makes the keys play** (0.3.11): press REC and SEQ goes dark by itself (REC ON, PLAY KEYS), because what REC
+  records is what you play. Press REC again and the keys are steps again (REC OFF, STEP ENTRY). To enter steps
+  while REC is lit, press SEQ: the keys then stay as you set them.
 
 ## Steps
 
@@ -43,14 +48,20 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
   kinds for the 46 models), the part that is struck lighting with every hit, and the curves its knobs make (how
   the level dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is
   right now.
-- **A 22-sound kit:** SEL's third bank (MODEL LEVEL PAN SIZE): turn SIZE to 22 and the KIT takes both kit slots
+- **The KIT's four banks** (0.3.11; the name of the bank stands beside the dots): DRUM 1-4 and DRUM 5-8 (the
+  selected sound's 8 knobs), MIX (the selected sound's LEVEL, PAN, DLY SEND, REV SEND) and KIT (MODEL, the whole
+  kit's PITCH and FINE, SIZE). SELECT walks them; SEL again jumps DRUM, MIX, KIT.
+- **A 22-sound kit:** SEL's KIT bank, K4 SIZE: turn it to 22 and the KIT takes both kit slots
   (no second KIT then). Sounds 12-22 are section B: in play mode OCT- / OCT+ switch the black keys between sounds
   1-11 (A) and 12-22 (B); in step entry press OCT- and OCT+ together. The KIT page says KIT A or KIT B.
 
 ![The KIT view](img/page-kit.png)
 
-- **Drum models:** SEL's third bank, K1 MODEL, picks a sound's model from a list grouped in four families; any kit
-  can mix them (the factory kits CIRCUIT, FM BITS and MODAL hold one family each, MIXTAPE mixes those three newer families):
+- **Drum models:** SEL's KIT bank, K1 MODEL, picks a sound's model from a list grouped in four families. You choose
+  by ear (0.3.11): turn K1 and the list opens; the drum under the cursor is the one that plays, on its key and in
+  the pattern. Press SEL or a white key to keep it. Turn another knob, press another button or wait 8 s and the
+  old drum is back with its 8 knobs exactly as they were. Any kit
+  can mix the families (the factory kits CIRCUIT, FM BITS and MODAL hold one family each, MIXTAPE mixes those three newer families):
   - **CLASSIC:** the first 21 (kick, snare, clap, hats, toms, hand percussion).
   - **ANALOG:** circuit-style drums: THUMP and BOOM kicks (RAMP sweeps in from above, CLIP / DRIVE grit them up),
     KNOCK, SMACK snare, HANDS clap with its ROOM, TOCK rim, THUD tom, CLANG cowbell, CLACK, RATTLE maracas, TIGHT
@@ -64,8 +75,8 @@ of the one playing), SELECT the page's bank of four values, K1-K4 change the fou
 - **The step grid:** a step with a trig is a blue bar, as tall as its velocity (a white cap split off its top: an
   accent); a checker means it plays only sometimes (a probability or a condition), black lines across it are
   ratchets, a violet dot under it means p-locks, and the white bar under a step is the one EDIT acts on. An empty
-  step is a short line (brighter on the beats). The playhead is the green block gliding above the steps: the step
-  it is on turns white as it fires (an empty one gets a green outline).
+  step is a short line (brighter on the beats, taller where a bar starts). The playhead is the step itself: the one
+  playing turns white as it fires (an empty one gets a green outline).
 - **The lights:** in step entry the trigs are lit (with p-locks or not: the screen's step grid marks the locks), the
   playhead and held steps bright.
   PLAY is green while playing, red while recording.
@@ -76,42 +87,96 @@ Hold one step or several and turn K1-K4 on any page: the value is locked on thos
 had none; the bottom strip shows a lock in glow). Hold **SAVE** and turn a knob to clear that lock (on the held steps,
 or the whole lane with none held).
 
-## Pages (press again for the next bank)
+**Record a knob (0.3.11):** with REC lit while it plays, turn a knob of the sound, the envelopes, an LFO, an insert or
+the MIXER: the screen says REC LOCK and the knob's name, and the move is written as locks on the steps it passes.
+Only steps that already have a note take a lock, because a lock is only heard with its step's note: the turn
+never adds notes. On a track with no notes yet it says NO NOTES, NOTHING TO LOCK and writes nothing.
 
-| Button | What K1-K4 edit |
+## Pages
+
+A page's banks stand in sections: the dots beside the page's name are grouped the same way. One rule on every page
+(0.3.11): **SELECT walks every bank; the page's button, pressed again, jumps to the next section** and comes round
+to the first.
+
+| Button | Its sections and banks (K1-K4 in order) |
 | --- | --- |
-| **SEL** | the sound: the engine's parameters (KIT: the selected sound's 8, then MODEL LEVEL PAN, then SEND A B), then TUNE (PITCH, FINE) on every engine |
-| **ENV** | FILTER, FILTER ENV, AMP ENV |
-| **LFO** | LFO 1-3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
-| **FX** (tap) | INSERT 1 and 2 (TYPE from a grouped list, then its values), the track's SEND A B, DELAY, REVERB |
-| **GLO** | MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE), TIME (SPEED BEATS UNIT), ENGINE (ENGINE OUT), LO-FI (RATE GRIT, GLB RATE GLB GRIT), MIDI (CHAN CLOCK CLK OUT CLK OFS), GLOBAL (BPM SWING SCALE ROOT), REC (QUANT STRENGTH COUNT-IN), CLICK (CLICK LEVEL BEND RNG, K4 CPU MODE), MUTE (MUTE AT, MUTES), PERFORM (KEY VEL, LEVEL, KEYS), then the master's inserts, EQ, COMP, MAKEUP GLUE CEIL and the limiter |
-| **EDIT** | the step: VEL LEN MICRO PROB, then COND RATCH (ratchets) RAMP ACCENT |
+| **SEL** | the sound: the engine's banks, then TUNE (PITCH, FINE). A KIT: DRUM 1-4 and DRUM 5-8 (the selected sound's 8), then MIX (LEVEL PAN DLY SEND REV SEND), then KIT (MODEL PITCH FINE SIZE) |
+| **ENV** | FILTER, then FILTER ENV, then AMP ENV (two banks each) |
+| **LFO** | LFO 1, then 2, then 3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
+| **FX** (tap) | INSERT 1, then INSERT 2 (TYPE from a grouped list, then its values), then DELAY, then REVERB |
+| **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), KEY+TIME (SCALE ROOT BEATS UNIT), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
+| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP |
 | **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
+| **HOME** (tap) | the MIXER: every track's LEVEL, PAN, DLY SEND and REV SEND (see The mixer) |
 
-EDIT acts on the held steps, else on the last step you touched. Each page draws what its knobs do, and what
-the sound is doing right now:
+So GLO pressed again and again goes TRACK, TEMPO, the master, CHAIN, DEVICE and round; from TEMPO two clicks of
+SELECT reach KEY+TIME. (Until 0.3.11 a button stepped one bank at a time, GLO had 19 banks in the order they were
+added, and a track's level and sends were on GLO and FX.)
+
+EDIT acts on the held steps, else on the last step you touched. **NOTE** (0.3.11, K1 on a melodic track) is the
+step's note: hold steps and turn it to move their notes (along the scale when one is set); with no step held it
+sets the last step you touched, and the next step you tap takes that note. Stopped, you hear each note as you
+turn. RAMP is dim while RATCH is x1. Each page draws what its knobs do, and what the sound is doing right now:
 
 | | |
 | --- | --- |
 | ![SEL](img/page-sel.png) | **SEL:** a picture of the instrument that moves with the sound (BASS, STRINGS in every MODE, CHOIR, ORGAN, WAVETABLE, the KIT and, 0.2.20, the PIANO; the other engines still show their four banks and the notes sounding). The knobs change the picture: where the string is plucked, how wide the bow lies, how far each drawbar is out |
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
-| ![FX](img/page-fx.png) | **FX:** the track's insert chain and sends, the delay's repeats, the reverb's tail |
-| ![GLO](img/page-glo.png) | **GLO:** the mixer, 8 strips of the 12 (1-8, or 5-12 when a track past 8 is selected): each track's number in its colour (red: soloed, hollow: muted), its fader, and beside it a level meter with a peak tick that holds a moment; the scale, the master chain |
+| ![FX](img/page-fx.png) | **FX:** the track's insert chain, the delay's repeats, the reverb's tail |
+| ![GLO](img/page-glo.png) | **GLO:** each bank draws its own values: every track's length, reset and speed; the engine and where it plays; the tempo and the click; the swing and the grid; the scale and the time signature; the master chain; the chain's 16 places |
 | ![EDIT](img/page-edit.png) | **EDIT:** the step on a time line: its hits (ratchets, their ramp), length and nudge |
 | ![ARP](img/page-arp.png) | **ARP:** the live chord on the keyboard with its names, and the arp's notes in the order they play |
 
+## The mixer (tap HOME)
+
+![The MIXER](img/page-mixer.png)
+
+Tap **HOME** (press and let go, touching nothing else): the MIXER opens from anywhere, HOME lit. Tap HOME again to
+go back to the page you came from; any page's button leaves it too.
+
+- All 12 tracks stand side by side: the track's number in its colour (red: soloed, hollow: muted), the row's value
+  as a bar (the selected track's framed in white), and beside it a meter with a peak tick that holds a moment.
+- **SELECT** picks the row: LEVEL, PAN, DLY SEND (into the delay), REV SEND (into the reverb). The FM-1 remembers the
+  row for the next visit.
+- **K1-K4** set that row for four tracks at once: 1-4, 5-8 or 9-12, the four that hold the selected track (turn
+  ALGORITHM to move them). Each knob is named by its track: 2 BAS.
+- Hold steps and turn the selected track's knob for a p-lock (the other three say LOCK, TRACK 2 ONLY: the steps on
+  the keys are not theirs).
+- A track that plays over MIDI has no strip: its knob says MIDI.
+
+This is the one place for a track's level, pan and sends (0.3.11: GLO's MIX bank and FX's SENDS bank are gone;
+VOL is now LEVEL, SEND A is DLY SEND and SEND B is REV SEND). A kit sound's own four are on SEL's MIX bank.
+
 ## HOME (hold it)
+
+The screen shows the layer after a fifth of a second, so a tap (the MIXER) does not flash it; the keys and knobs
+are the layer's from the moment HOME goes down.
 
 - White 1-12 **mute** tracks 1-12 (the lit keys are the tracks playing; while a track is soloed only the soloed
   tracks' mute keys light: what you hear). HOME + OCT- is the **SOLO** page: white 1-12 solo the tracks (OCT+ back).
   HOME + OCT+ is a kit's **SOUNDS** page (black 1-11 mute its sounds, white 1-11 solo them; a 22-sound kit's sounds
   12-22 one more OCT+ on).
-- Black keys: 1 TAP tempo, 2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE (the
-  selected track: twice the length, its steps repeated), 7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every
-  track's steps, the sounds and mix stay; UNDO brings it back), 10 QUANTIZE (see Record live).
+- White 13-16 pick the pattern's **bank**, A B C D (0.3.11): the number stays (A5 becomes C5). Like a turn of
+  PRESETS: at once while stopped, at the end of the pattern while playing. The bank in use is the bright key.
+- Black keys: 1 TAP tempo (the screen says the tempo your taps made), 2 COPY (a held step, else the page), 3 COPY
+  PATTERN, 4 PASTE (it says what went in: STEP, PAGE or PATTERN), 5 UNDO, 6 DOUBLE (the selected track: twice the
+  length, its steps repeated), 7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and
+  mix stay; UNDO brings it back), 10 QUANTIZE (see Record live), 11 RESET ALL (below).
 - K1 BPM, K2 SWING, K3 LEN and K4 RESET: the selected track's (see Length and reset). PRESETS picks the pattern.
-- Try it now: hold HOME and tap white 4, 5, 6 and 7 to bring in the lead, bells, pad and stabs.
+- Try it now: with a few tracks playing, hold HOME and tap white 1 to mute the kit; tap it again to bring it back.
+
+**RESET ALL (HOME + black 11, 0.3.11):** a clean start without leaving the project. Stop first: while it plays the
+FM-1 says STOP FIRST, TO RESET ALL and changes nothing. Stopped, it asks RESET ALL? BLACK 11 = YES; press black 11
+again to do it, anything else (or let go of HOME) to take the question back.
+
+- Reset: the pattern you are on (its steps, locks, lengths, time signature), every mute and solo, and every
+  track's engine, sound, MIXER strip, inserts and LFOs, both kits, the delay, the reverb, the master chain and the
+  punch-ins' values.
+- Kept: the other patterns, the chain, the tempo, the scale, the click and record settings, and the FM-1's own
+  settings.
+- UNDO does not bring the sounds back. Nothing is saved until you press SAVE, so the project picker's LOAD still
+  brings back what you saved last.
 
 ![HOME held](img/overlay-home.png)
 
@@ -120,11 +185,10 @@ track). The black keys mute its 11 sounds (lit: playing, dim: muted; while a sou
 light), the white keys 1-11 solo them (several at once play together; tap again to clear). OCT- or letting go of HOME goes back. A muted sound plays nothing from the
 steps, but its key still sounds it, so you can still edit and record it.
 
-**Mute timing:** GLO's MUTE bank (the one before PERFORM), K1 MUTE AT: NOW, NEXT BAR or PATTERN (when the pattern
+**Mute timing:** GLO's PERFORM bank (in the SONG section), K1 MUTE AT: NOW, NEXT BAR or PATTERN (when the pattern
 comes round, where a queued pattern starts). It counts for every mute and solo, tracks and kit sounds. A waiting
 change blinks its key until it lands; tap it again to cancel. Hold SEQ with HOME for the opposite on that tap (NOW
-waits for the pattern; NEXT BAR and PATTERN go at once). Stopped, every change is at once. (Before 0.3.9 MUTE AT was
-PERFORM's K1, and KEY VEL, LEVEL and KEYS were its K2 to K4.)
+waits for the pattern; NEXT BAR and PATTERN go at once). Stopped, every change is at once.
 
 **Mutes per pattern (0.3.9):** the same bank's K2, **MUTES**: PROJECT or PATTERN.
 
@@ -141,9 +205,10 @@ PERFORM's K1, and KEY VEL, LEVEL and KEYS were its K2 to K4.)
 - An export (see Export and backup) plays each pattern with its own mutes; a muted track has no stem there.
 - MUTES is saved with the project. After you save a project with 0.3.9, older firmware cannot open it.
 
-**Key velocity and scale keys:** GLO's PERFORM bank. K1 KEY VEL FIXED plays the FM-1's keys at K2
-LEVEL however hard you hit (ON: as hard as you hit; MIDI in always keeps its own velocity). K3 **KEYS**: PIANO, or
-SCALE: on a melodic track the 16 white keys play the scale set on GLO's GLOBAL bank (SCALE, ROOT) in order, from the
+**Key velocity and scale keys:** GLO's PERFORM bank. K3 **KEY VEL** (one knob since 0.3.11): PLAYED plays the
+FM-1's keys as hard as you hit; turn it right for 1-127 and every key plays at that velocity (MIDI in always keeps
+its own). K4 **KEYS**: PIANO, or
+SCALE: on a melodic track the 16 white keys play the scale set on GLO's KEY+TIME bank (SCALE, ROOT) in order, from the
 root in octave 3 (no scale: the major scale on the root); OCT- / OCT+ move them an octave, the black keys rest.
 Chords, the arp and recording follow the note you hear.
 
@@ -166,8 +231,8 @@ Conditions count each start at step 1 as a new pass, the reset's too: FIRST play
 
 ## Speed and time signature
 
-GLO's **TIME** bank (two clicks of SELECT right of MIX) has each track's **SPEED** (K1) and the pattern's time
-signature, **BEATS** (K2) over **UNIT** (K3).
+Each track's **SPEED** is on GLO's TRACK bank (K3, beside LEN and RESET). The pattern's time signature, **BEATS**
+(K3) over **UNIT** (K4), is on GLO's KEY+TIME bank (in the SONG section, beside SCALE and ROOT).
 
 - **SPEED** (0.3.8): 1/8x, 1/4x, 1/2x, 3/4x, 1x (the default), 3/2x or 2x, picked from a list. At 1x a step is a 16th
   note; at 2x a 32nd, at 1/2x an 8th, at 3/2x a 16th-note triplet, at 3/4x a dotted 16th. A step's length, its
@@ -189,15 +254,15 @@ signature, **BEATS** (K2) over **UNIT** (K3).
 
 ## Record live
 
-- **REC, then PLAY** (from stopped): a **count-in** of one bar of clicks first (GLO's REC bank: COUNT-IN OFF, 1 BAR or
-  2 BARS). The screen counts the beats down with a big number; then the pattern plays from step 1 and records what
-  you play (PLAY KEYS mode, or MIDI in). A hit in the last half step before the downbeat is early, not lost: it lands
+- **REC, then PLAY** (from stopped): a **count-in** of one bar of clicks first (GLO's TEMPO bank, K4: COUNT-IN OFF, 1 BAR
+  or 2 BARS). The screen counts the beats down with a big number; then the pattern plays from step 1 and records what
+  you play (REC puts the keys in PLAY KEYS mode by itself; MIDI in records too). A hit in the last half step before the downbeat is early, not lost: it lands
   on step 1. With MIDI clock in (CLOCK EXT) there is no count-in: the clock starts the pattern.
 - **REC while playing** punches in at once, no count-in. PLAY without REC plays as always.
-- **The click** (GLO's CLICK bank): CLICK OFF, REC ONLY (the default: during the count-in and while recording) or
+- **The click** (GLO's TEMPO bank, K2 and K3): CLICK OFF, REC ONLY (the default: during the count-in and while recording) or
   ALWAYS, and its LEVEL. The first beat of each bar is higher. It goes straight to the output: not into the FX, the
   pattern or MIDI out. With CLICK OFF the count-in is silent (the screen still counts).
-- **CPU MODE** (GLO's CLICK bank, K4; the FM-1's own setting, kept for every project and across power-offs, saved
+- **CPU MODE** (GLO's DEVICE bank, the last one; the FM-1's own setting, kept for every project and across power-offs, saved
   when you stop): **LOW LAT** (the default since 0.2.6) plays with no added delay. **POWER** hands the sends and the
   whole master chain to the second core and plays everything 5.8 ms (one block) later; on the FM-1 it did not give
   more room (0.2.5's test), so it stays an experiment. Turning it while playing fades over one block. In POWER the
@@ -208,7 +273,7 @@ signature, **BEATS** (K2) over **UNIT** (K3).
   sound is 5.8 ms later than before. Since 0.2.14 MIDI out and the clock wait that block too, so gear synced to
   the FM-1 hears it where it did before 0.2.12. An FM-1 that
   ran 0.2.5 on POWER comes back on LOW LAT once; choose POWER again and it stays.
-- **CLK OFS** (GLO's MIDI bank, K4, beside CLOCK and CLK OUT; the FM-1's own setting like CPU MODE: kept for every
+- **CLK OFS** (GLO's MIDI bank, K3, beside CLOCK and CLK OUT; the FM-1's own setting like CPU MODE: kept for every
   project and across power-offs, saved when you stop): a sync trim in milliseconds, -50 to +50, 0 by default.
   - **The FM-1 leads (CLOCK INT):** it moves the FM-1's MIDI out (notes, clock, start and stop) against the FM-1's
     own sound: + sends it later, - earlier. At 0, MIDI out is about 3 to 5 ms ahead of the sound (as it was before
@@ -218,8 +283,9 @@ signature, **BEATS** (K2) over **UNIT** (K3).
     The FM-1's own sound comes out 14.5 ms after the clock on average (11.6 to 17.4): **-15 lines the FM-1 up
     with the master**. Earlier works from the second step on (the first step after Start cannot sound before its
     clock) and reaches half a step at most; after a sudden tempo jump give it two or three steps.
-- **QUANT** (GLO's REC bank) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
-  1/8 or 1/4. **STRENGTH** (0-100 %, 100 at first) moves a note that share of the way to the nearest grid point.
+- **QUANT** (GLO's GROOVE bank, K3) is the grid notes snap to as you record: OFF (as played, with the micro-timing), 1/16,
+  1/8 or 1/4. **STRENGTH** (K4; 0-100 %, 100 at first) moves a note that share of the way to the nearest grid point
+  (dim while QUANT is OFF).
 - **HOME + black 10 (QUANTIZE)** applies the grid and strength to the notes already on the track (every sound of a
   KIT, with their p-locks), or to the held steps only. Again pulls them closer; HOME + black 5 (UNDO) reverts it.
   Two notes on one step: the louder stays. With QUANT OFF it says QUANT OFF and does nothing.
@@ -244,17 +310,17 @@ for LIVE ARP):
   holds 4 notes, and the 9th chords always play without it), the arp's notes land one by one on their steps (QUANT
   and STRENGTH as for played notes). An arp faster than a step (1/16T, 1/32) becomes that step's own arp instead:
   its chord the notes you held, the same mode, as long as you held them.
-- A KIT ignores CHORD and ARP. On a MIDI track the chord and the arp go out as MIDI notes. KEY VEL FIXED plays the
-  arp at LEVEL too.
+- A KIT ignores CHORD and ARP. On a MIDI track the chord and the arp go out as MIDI notes. A fixed KEY VEL plays
+  the arp at that velocity too.
 
 The ARP page shows the chord on the keyboard with its notes' names, and the arp's notes in the order they play (the
 one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds the arp with no key down.
 
 ## Inserts
 
-FX page, bank 1 (and 3 for INSERT 2): K1 picks the slot's TYPE from a grouped list (browse, then confirm with FX, SEL
-or a white key, like the engine list below; the master's slots on GLO confirm with GLO), the other knobs and the next
-bank are its values. Besides SAT CLIP CRUSH (DRIVE), COMP DUCK (DYNAMICS), EQ3 DJ FILTER (TONE), CHORUS (MOTION), TAPE
+FX page, the INSERT 1 section's first bank (press FX again for INSERT 2): K1 picks the slot's TYPE from a grouped list (browse, then confirm with FX, SEL
+or a white key, like the engine list below; the master's slots, in GLO's MASTER section, confirm with GLO), the other knobs and the
+next bank are its values. Besides SAT CLIP CRUSH (DRIVE), COMP DUCK (DYNAMICS), EQ3 DJ FILTER (TONE), CHORUS (MOTION), TAPE
 VINYL (LO-FI), six more:
 
 - **FUZZ / FOLD** (DRIVE): MODE FUZZ (up to 48 dB), RECTFY (the octave up: SHAPE half .. full wave) or FOLD (a
@@ -271,11 +337,13 @@ VINYL (LO-FI), six more:
 
 ## Punch-in FX (hold FX)
 
-While FX is held the 16 white keys are momentary effects, on while held. Page 1: 1 STUTTER, 2 TAPE STOP, 3 LP FILTER,
-4 HP FILTER, 5 BITCRUSH, 6 VINYL BRAKE, 7 GATE CHOP, 8 PITCH DROP, 9 ECHO FREEZE, 10 REVERSE, 11 LOFI RADIO,
-12 SIDECHAIN PUMP, 13 OCTAVE DOWN, 14 WOBBLE, 15 HALF TIME, 16 ROLL. **OCT+** flips the keys to page 2 (**OCT-**
-back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISER, 8 KILL LOW, 9 KILL MID, 10 KILL HIGH,
-11 JET, 12 VOWEL, 13 RING, 14 GRAIN, 15 OCTAVE UP, 16 DOUBLE TIME. The lit OCT button points to the other page.
+While FX is held the 16 white keys are momentary effects, on while held. Page 1: 1 STUTTER, 2 TAPSTOP (a tape
+stop), 3 LOWPASS, 4 HIPASS, 5 CRUSH (a bitcrusher), 6 BRAKE (a record slowing down), 7 CHOP (a gate), 8 DROP (the
+pitch falls), 9 FREEZE (an echo that holds), 10 REVERSE, 11 RADIO, 12 PUMP (sidechain), 13 OCT DN, 14 WOBBLE,
+15 HALF (half time), 16 ROLL. **OCT+** flips the keys to page 2 (**OCT-** back): 1 SCRATCH, 2 BK SPIN (a backspin),
+3 SPIN-UP, 4 THROW (into the delay), 5 WASH, 6 ECH OUT (an echo out), 7 RISER, 8 KILL L, 9 KILL M, 10 KILL H (cut
+the lows, mids, highs), 11 JET, 12 VOWEL, 13 RING, 14 GRAIN, 15 OCT UP, 16 DOUBLE (double time). The lit OCT button
+points to the other page. Each has one name everywhere on the FM-1 (0.3.11): the one written here.
 
 - **Latch**: hold FX for more than 2 seconds and the layer stays open after you let go (the screen says LATCHED, the FX
   button glows at half brightness). The keys still play only while held, so one hand plays them and the other turns
@@ -283,7 +351,8 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 - **Knobs**: K1-K4 set the values of the punch-in held, or the one touched last (its keys' bar and its name are
   underlined; the knob strip shows its 4 values). Turn them while it plays: it follows smoothly. The values are kept
   per effect and saved with the project. Choices of more than 3 (STUTTER's RATE, ROLL's PATTRN ...) show a list.
-- FX + ALGORITHM picks where they play (MASTER or a track). With REC on while playing, they are written into the
+- FX + ALGORITHM picks where they play, shown in large type as the TARGET: MASTER or a track. From MASTER the first
+  click right is the track you are on, then on by one; left goes down to TRACK 1, then MASTER. With REC on while playing, they are written into the
   pattern's step-FX lane with the values they had (turning the knobs later does not change what was recorded);
   FX + black 7 clears the lane.
 - **Step-entering punch-ins**: in the layer, touch a punch-in's key, then press **SEQ**: the white keys are now steps
@@ -292,44 +361,46 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
   later one for one long entry over both; hold steps and turn K1-K4 to give those entries their own values. Lit half
   bright: this punch-in; dim: another one. **SEQ** again goes back to the punch-in keys. Works stopped or playing,
   and HOME + UNDO takes the last edit back.
-- LP / HP FILTER are a DJ's filter: pressed, they glide in from open to CUTOFF; turn CUTOFF while holding to sweep.
-  HALF TIME and DOUBLE TIME work on 8ths from the next beat (playing).
+- LOWPASS and HIPASS are a DJ's filter: pressed, they glide in from open to CUTOFF; turn CUTOFF while holding to
+  sweep. HALF and DOUBLE work on 8ths from the next beat (playing).
 - **A punch-in never makes the sound louder** (0.3.8): while one is held (or plays from the step-FX lane), its
   output is kept at or under the level of the sound it plays on, on the MASTER or on a track. One that takes sound
-  away (a filter, a band, a KILL, a stop) is quieter, as it should be. ECHO FREEZE's and the OCTAVEs' LEVEL still set
-  how much of the added layer you hear; the sum stays under the dry level. A knob that shows -- is empty: turning it
-  does nothing. LP FILTER, HP FILTER and LOFI RADIO had a DRIVE there before 0.3.8 (LOFI RADIO keeps its old default
-  drive inside); a project or a recorded punch-in from before plays as if it were at that default.
-- SCRATCH and BACKSPIN work on what just played: they reach back about a third of a second, so open the layer (or
-  latch it) a moment before. DUB THROW and WASH send the target into the delay / reverb with the feedback (or decay)
-  up while held; the tail rings out after. ECHO OUT throws the moment into the echoes and cuts the dry: only the
-  tails go on. SPIN-UP's MODE RELEAS holds the record stopped while the key is down and spins it up when you let go.
+  away (a filter, a band, a KILL, a stop) is quieter, as it should be. FREEZE's, OCT DN's and OCT UP's LEVEL still set
+  how much of the added layer you hear; the sum stays under the dry level. A punch-in with fewer than four values
+  shows them side by side from K1, and the places after them are blank (0.3.11: no empty knob in the middle).
+  LOWPASS, HIPASS and RADIO had a DRIVE before 0.3.8 (RADIO keeps its old default drive inside); a project or a
+  recorded punch-in from before plays as if it were at that default.
+- SCRATCH and BK SPIN work on what just played: they reach back about a third of a second, so open the layer (or
+  latch it) a moment before. THROW and WASH send the target into the delay / reverb with the feedback (or decay)
+  up while held; the tail rings out after. ECH OUT throws the moment into the echoes and cuts the dry: only the
+  tails go on. SPIN-UP's MODE RELEASE holds the record stopped while the key is down and spins it up when you let go.
 
 | Page 1 | K1 | K2 | K3 | K4 | Page 2 | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | STUTTER | RATE | DECAY | PITCH | MIX | SCRATCH | RATE | DEPTH | STYLE | MIX |
-| TAPE STOP | TIME | CURVE | DARK | MIX | BACKSPIN | TIME | SPEED | CURVE | MIX |
-| LP FILTER | CUTOFF | RESO | -- | MIX | SPIN-UP | TIME | MODE | DARK | MIX |
-| HP FILTER | CUTOFF | RESO | -- | MIX | DUB THROW | SEND | FDBK | TONE | TIME |
-| BITCRUSH | BITS | RATE | JITTER | MIX | WASH | SEND | DECAY | DAMP | DRY |
-| VINYL BRAKE | TIME | DARK | WOW | MIX | ECHO OUT | TAIL | THROW | SPACE | CUT |
-| GATE CHOP | RATE | DUTY | EDGE | DEPTH | RISER | TIME | NOISE | PITCH | FILTER |
-| PITCH DROP | TIME | DROP | CURVE | MIX | KILL LOW | FREQ | DEPTH | RESO | |
-| ECHO FREEZE | SIZE | LEVEL | DARKEN | DRY | KILL MID | LOW | HIGH | DEPTH | |
-| REVERSE | SIZE | SWELL | TONE | MIX | KILL HIGH | FREQ | DEPTH | RESO | |
-| LOFI RADIO | BAND | -- | NOISE | MIX | JET | RATE | DEPTH | FDBK | MIX |
-| SIDECHAIN PUMP | RATE | SHAPE | OFFSET | DEPTH | VOWEL | VOWEL | RESO | SHIFT | MIX |
-| OCTAVE DOWN | LEVEL | TONE | OCT | DRY | RING | FREQ | SWEEP | SHAPE | MIX |
+| TAPSTOP | TIME | CURVE | DARK | MIX | BK SPIN | TIME | SPEED | CURVE | MIX |
+| LOWPASS | CUTOFF | RESO | MIX | | SPIN-UP | TIME | MODE | DARK | MIX |
+| HIPASS | CUTOFF | RESO | MIX | | THROW | SEND | FDBK | TONE | TIME |
+| CRUSH | BITS | RATE | JITTER | MIX | WASH | SEND | DECAY | DAMP | DRY |
+| BRAKE | TIME | DARK | WOW | MIX | ECH OUT | TAIL | THROW | SPACE | CUT |
+| CHOP | RATE | DUTY | EDGE | DEPTH | RISER | TIME | NOISE | PITCH | FILTER |
+| DROP | TIME | DROP | CURVE | MIX | KILL L | FREQ | DEPTH | RESO | |
+| FREEZE | SIZE | LEVEL | DARKEN | DRY | KILL M | LOW | HIGH | DEPTH | |
+| REVERSE | SIZE | SWELL | TONE | MIX | KILL H | FREQ | DEPTH | RESO | |
+| RADIO | BAND | NOISE | MIX | | JET | RATE | DEPTH | FDBK | MIX |
+| PUMP | RATE | SHAPE | OFFSET | DEPTH | VOWEL | VOWEL | RESO | SHIFT | MIX |
+| OCT DN | LEVEL | TONE | OCT | DRY | RING | FREQ | SWEEP | SHAPE | MIX |
 | WOBBLE | RATE | DEPTH | SHAPE | MIX | GRAIN | SIZE | SPREAD | PITCH | MIX |
-| HALF TIME | SPEED | TONE | MIX | | OCTAVE UP | LEVEL | TONE | OCT | DRY |
-| ROLL | PATTRN | START | RISE | FADE | DOUBLE TIME | TONE | MIX | | |
+| HALF | SPEED | TONE | MIX | | OCT UP | LEVEL | TONE | OCT | DRY |
+| ROLL | PATTRN | START | RISE | FADE | DOUBLE | TONE | MIX | | |
 
 ![The punch-in layer, latched: page 1](img/overlay-punch.png)
 ![Page 2 (OCT+)](img/overlay-punch2.png)
 
 ## Chain patterns into a song
 
-1. Press **GLO** and turn **SELECT** right to the end: the CHAIN bank.
+1. Press **GLO** until the title says CHAIN (from GLO's first bank: three more presses; GLO goes TRACK, TEMPO, the
+   master, CHAIN).
 
    ![The CHAIN bank, empty](img/page-chain-empty.png)
 
@@ -342,26 +413,30 @@ back): 1 SCRATCH, 2 BACKSPIN, 3 SPIN-UP, 4 DUB THROW, 5 WASH, 6 ECHO OUT, 7 RISE
 
    ![The chain playing: the entry playing is lit](img/page-chain-play.png)
 
-- K2 left takes the last one off (a quick turn left empties the chain). K3 (STEP) picks an entry, K4 (PATTERN)
-  changes it. Up to 16 entries; the chain is saved with the project.
+- K2 left takes the last one off (a quick turn left empties the chain). K3 (ENTRY) picks an entry, K4 (PATTERN)
+  changes it (both dim while the chain is empty). Up to 16 entries; the chain is saved with the project.
 - While it plays, PRESETS still picks a pattern: it plays next and the chain carries on from there. A pattern that
   is not in the chain plays and stays, and the screen says CHAIN PAUSED; pick one that is in it to carry on.
 - CHAIN OFF: PLAY plays the pattern on PRESETS, as before.
 
 ## Program change
 
-On GLO's REC bank, **K4 (PRG CHG)**: IN lets a program change (0-63, any channel) pick pattern A1-D16, OUT sends
+On GLO's MIDI bank (in the SONG section), **K4 (PRG CHG)**: IN lets a program change (0-63, any channel) pick pattern A1-D16, OUT sends
 one on channel 16 whenever the pattern changes, BOTH does both. It is the FM-1's own setting (OFF at first), kept
 across projects.
 
-![PRG CHG on the REC bank](img/page-prg.png)
+![PRG CHG on the MIDI bank](img/page-prg.png)
 
 ## Save and presets
 
-- **SAVE** (tap, stopped): saves the project to its slot. While playing it says STOP FIRST (saving silences the
-  audio for a moment).
+- **SAVE** (tap, stopped): saves the project to its slot. While playing it says SAVES AT STOP (0.3.11): SAVE blinks,
+  and the project is saved the moment you stop (saving silences the audio for a moment, so it waits). Tap SAVE
+  again to cancel (SAVE, CANCELLED).
 - **HOME + SAVE**: the project picker. PRESETS or K1 picks the slot (01-04), K2 the action (LOAD, SAVE, NEW, CLEAR),
-  SAVE does it; a page button or HOME cancels. Projects are empty (no starter beat), so **NEW** and **CLEAR**
+  SAVE does it; a page button or HOME cancels. The keys do nothing while it is open. While playing it says STOP
+  FIRST and stays open: stop, then press SAVE again. **LOAD and NEW ask first when you have unsaved changes**
+  (0.3.11): UNSAVED, SAVE = LOAD 02, and the list says UNSAVED CHANGES WILL BE LOST; SAVE again does it, anything
+  else takes the question back. Projects are empty (no starter beat), so **NEW** and **CLEAR**
   differ only in the saved slot. **NEW** starts an empty project in the slot you picked and leaves that slot's
   saved copy alone until you SAVE ("NEW PROJECT 03, NOT SAVED YET": LOAD still brings the saved one back).
   **CLEAR** empties the saved slot now: on the slot you are in (NOW) what plays becomes empty too ("CLEARED 01,
@@ -386,7 +461,8 @@ across projects.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (8 factory kits, then your own); each
-  detent loads one (back past the first one: ENGINE..., see More engines). Presets are kits only (0.2.3: the sound
+  detent loads one. Your kit as it was when you started turning is kept as **EDITED**, the entry before the first
+  kit (0.3.11): turn back to it and nothing is lost. (Back past EDITED: ENGINE..., see More engines.) Presets are kits only (0.2.3: the sound
   presets are gone): on any other track SEL + PRESETS is the engine picker and SEL + SAVE says NO PRESETS. A new
   track or engine starts from the engine's own sound; shape it on SEL, ENV and LFO, and the project keeps it.
 - **SEL + SAVE** on a KIT track: name and save the kit as a preset: K1 the letter's place, K2 the letter, K3 or
@@ -471,19 +547,19 @@ ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the genera
 list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS,
 ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
 let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn
-another knob, press another button or wait 4 s to **cancel**. On a KIT track SEL + PRESETS browses the kits: turn back
-past the first kit to **ENGINE...** for the same list. The track takes the engine's defaults, a starting point to
+another knob, press another button or wait 8 s to **cancel**. On a KIT track SEL + PRESETS browses the kits: turn back
+past the first kit and EDITED to **ENGINE...** for the same list. The track takes the engine's defaults, a starting point to
 shape on SEL, ENV and LFO; its LFO destinations and p-locks follow by name where the new engine has them. A third
 KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 
 - **PIANO** (0.2.20): a felt upright, soft and close, for lo-fi and boom-bap chords. FELT is the practice felt
   between the hammers and the strings (up: darker, a rounder strike, a shorter ring; 0: bare hammers); TONE tilts it
-  from close and dark to open; DECAY is how long the strings ring; RELEAS the damper when you let a key go. AGE is an
+  from close and dark to open; DECAY is how long the strings ring; RELEASE the damper when you let a key go. AGE is an
   old instrument: the strings of a note drift apart and beat, and each key sits a little out, always the same way.
   HAMMER mixes in the knock of the action at each strike, PEDAL the soft thud of the damper and the key at each
   note-off: both are silent at 0. VEL is how much playing harder opens the tone. The top octave and a half has no
   dampers, as on a real one: those notes ring on. A track you switch to PIANO gets a longer amp REL (ENV, 517 ms,
-  since 0.2.21) so RELEAS and PEDAL are heard; a REL you have set yourself is kept. Six notes at once.
+  since 0.2.21) so RELEASE and PEDAL are heard; a REL you have set yourself is kept. Six notes at once.
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
 - **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh
@@ -491,7 +567,7 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 - **MALLETS:** marimba, vibes, kalimba, steel pan, glock and xylophone for lo-fi melodies; HARD is the mallet, RESON
   the tube under the bar, TREM the vibes' motor. Two bells too (0.2.18): CHIMES, a tubular bell, and BELL, a small
   cast bell with its minor third; on them RESON is the low hum under the note and HARD how bright the strike is.
-- **VA** (0.2.18): turn GLIDE up (SEL's last bank) and the synth plays one note at a time, sliding to each new one
+- **VA** (0.2.18): turn GLIDE up (SEL's last engine bank, before TUNE) and the synth plays one note at a time, sliding to each new one
   in that time. G MODE LEGATO slides only when you hold one note into the next; RETRIG slides every note and
   starts its envelope again. GLIDE at 0 is the chord synth it always was. Lock GLIDE on a step for a slide there.
 - **REL on BRASS, FLUTE, CHOIR and bowed STRINGS** (0.2.18): ENV's amp REL now fades these as it does every other
@@ -517,9 +593,10 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 
 ## Tune and vibrato
 
-SEL's last bank is **TUNE** on every engine: K1 **PITCH** (-24..+24 semitones) and K2 **FINE** (-100..+100 cents) tune
-the whole track (a KIT: every drum together, on top of each one's own TUNE; a MIDI track: whole semitones transpose
-the notes, the rest goes out as pitch bend over **BEND RNG** (GLO's CLICK bank, K3, since 0.2.14; set it to your synth's, 2 by default). Both
+SEL's last bank is **TUNE** (press SEL again to jump to it): K1 **PITCH** (-24..+24 semitones) and K2 **FINE**
+(-100..+100 cents) tune
+the whole track (a KIT: they are K2 and K3 of its KIT bank and move every drum together, on top of each one's own TUNE; a MIDI track: whole semitones transpose
+the notes, the rest goes out as pitch bend over **BEND RNG** (GLO's ENGINE bank, K4; set it to your synth's, 2 by default). Both
 lock per step: lock PITCH -12 on a step for a drop. For a **vibrato**, LFO page: DEST **FINE** (the list's TRACK
 group: OFF, PITCH, then FINE), DEPTH about 10 (+-20 cents), RATE about 5 Hz; DEST **PITCH** at DEPTH 1 is a wide one
 (+-half a semitone). Changing a track's engine keeps the LFOs and locks that the new engine can take (by name: TONE
@@ -527,7 +604,7 @@ stays TONE; a drum's PITCH or TUNE becomes the track's PITCH); the rest turn OFF
 
 ## Lo-fi rate
 
-GLO's LO-FI bank (GLO, then SELECT to its third bank): K1 RATE plays the track's sound at 44, 22 or 11 kHz (GLB: the
+GLO's LO-FI bank (the third bank of GLO's TRACK section: press GLO, then two clicks of SELECT right from TRACK): K1 RATE plays the track's sound at 44, 22 or 11 kHz (GLB: the
 project's), K2 GRIT how it comes back: CLEAN is just darker, GRIT keeps the aliasing and the steppy images (the
 sampler crunch). K3 and K4 set the project's own: GRIT for every track on GLB; RATE is a ceiling for every track
 (each plays at the lower of its own RATE and the project's: the project at 11K pulls every track to 11 kHz, at 44K
@@ -542,7 +619,7 @@ power-on, and flashes while the machine is over its budget with nothing left to 
 for a moment whenever the machine made room: a new note always sounds, and when it would not fit, the oldest notes
 go first (released ones, then the oldest held, with a short fade). A project far over the machine is muted for a
 quarter second at a time (longer if it keeps happening) while the meter flashes: take an FX or a track out. Messages appear for a moment in
-a box over the page; warnings (STOP FIRST, MEMORY FULL, a FAILED) have an orange frame. "SAFE START" at power-on:
+a box over the page; warnings (STOP FIRST, MEMORY FULL, UNSAVED, RESET ALL?, a FAILED) have an orange frame. "SAFE START" at power-on:
 the last start failed, so an empty project plays and your saved one is untouched (docs/FLASHING.md).
 
 **The battery (0.3.8)** is at the right end, right of a thin line: a cell and its charge beside it in %, in steps

@@ -422,7 +422,7 @@ static void pn_off(void *vv)
     pn_burst(v, 1.2f * v->ped * pn_sqrt(v->ped), 0.09f, 420.0f, 0.9f);
     if (v->key > 91.5f)               /* above G6 the instrument has no dampers: the strings ring on */
         return;
-    /* the damper: RELEAS in the middle, up to 2.7 x in the bass (longer, heavier strings); an upper partial goes
+    /* the damper: RELEASE in the middle, up to 2.7 x in the bass (longer, heavier strings); an upper partial goes
      * sooner (1 / sqrt of its number); never slower than it was dying already; the case's knock is not the
      * strings' */
     rel = v->relt * 0.001f * (1.0f + 1.7f * fm_clampf((60.0f - v->key) * (1.0f / 39.0f), 0.0f, 1.0f));

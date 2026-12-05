@@ -1,8 +1,8 @@
 # RESET ALL (0.3.11; HOME + black 11; docs/DESIGN.md § Controls): asked once (RESET ALL? / BLACK 11 = YES; anything
 # but black 11 takes the question back), then the playing pattern is as one never used and every track's engine,
 # sound, mixer strip, inserts and LFOs, the FX and the punch-ins are a new project's. Kept: the other patterns, the
-# chain, the tempo, the scale. Here on the starter beat, with a second pattern, an engine changed, a level and a send
-# moved, an insert, a track's length and the tempo; while playing: the sound goes on, emptied.
+# chain, the tempo, the scale. Stopped only: while playing it says STOP FIRST and changes nothing. Here on the starter
+# beat, with a second pattern, an engine changed, a level and a send moved, an insert, a track's length and the tempo.
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
 demo
 wait 600
@@ -72,11 +72,29 @@ release HOME
 wait 50
 expect len2 12
 expect base80 45
-# playing: asked, black 11 again: done. The pattern empty at 16 steps a track, the engines and the mix a new project's,
-# no voice left over, the tempo kept
+# playing: STOP FIRST, no question, nothing changed (every engine and insert it changes walks the bank with the render
+# held off: not for a song under way)
 tap PLAY
 wait 600
 expect playing 1
+listen
+press HOME
+tapkey b10
+wait 50
+said STOP FIRST TO RESET ALL
+expect resetask 0
+tapkey b10
+release HOME
+wait 100
+expect resetask 0
+expect len2 12
+expect base80 45
+expect base64 7
+tap PLAY
+wait 200
+expect playing 0
+# stopped: asked, black 11 again: done. The pattern empty at 16 steps a track, the engines and the mix a new
+# project's, the tempo kept
 listen
 press HOME
 tapkey b10
@@ -103,6 +121,7 @@ spin ALGO -2
 expect engine 0
 expect trig1 0
 expect base113 71
+tap PLAY
 wait 1200
 expect voices 0
 expect playing 1

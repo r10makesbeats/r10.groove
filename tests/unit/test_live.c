@@ -495,7 +495,7 @@ static void keys(void)
     fx_reset();
 }
 
-/* KEYS SCALE (GLO PERFORM K3; K4 before 0.3.9): the white keys play the scale in order from its root in octave 3; OCT moves them;
+/* KEYS SCALE (GLO PERFORM K4 since 0.3.11): the white keys play the scale in order from its root in octave 3; OCT moves them;
  * the black keys are silent on a melodic track; the live chord, live record work on the mapped note; a KIT is as
  * before; PIANO as before */
 static void scale_keys(void)

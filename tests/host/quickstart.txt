@@ -120,19 +120,19 @@ spin ALGO 1
 wait 100
 expect track 2
 expect engine 6
-# 5.2 press SEQ: dark, PLAY KEYS
-tap SEQ
-wait 50
-expect stepmode 0
-said PLAY KEYS
-# 5.3 press REC: recording starts at once (the beat still playing)
+# (SEQ is still lit: the keys are steps until REC)
+expect stepmode 1
+# (130 ms: the notes of 5.3 fall on the steps the guide's picture shows)
+wait 130
+# 5.2 press REC: REC lit, SEQ dark, REC ON / PLAY KEYS; recording starts at once (the beat still playing)
 tap REC
 wait 50
 expect rec 1
 expect playing 1
-said REC ON
+expect stepmode 0
+said REC ON PLAY KEYS
 leds
-# 5.4 play a few white keys: they land on the steps
+# 5.3 play a few white keys: they land on the steps
 tapkey w0
 wait 250
 tapkey w2
@@ -150,13 +150,13 @@ expect trig3 1
 expect trig6 1
 expect trig14 1
 expect trig7 0
-# 5.5 press REC again: recording off, the beat plays on with the notes
+# 5.4 press REC again: recording off, SEQ lit again (REC OFF / STEP ENTRY), the beat plays on with the notes
 tap REC
 wait 50
 expect rec 0
 expect playing 1
-said REC OFF
-# (the notes are on the track's steps: switching back to step entry shows them; done here only to count them)
+expect stepmode 1
+said REC OFF STEP ENTRY
 # ---- 6 MUTE: mute a track, set the tempo
 # 6.1 hold HOME
 press HOME
@@ -190,7 +190,7 @@ release FX
 wait 50
 expect latched 1
 said LATCHED
-# 7.2 hold white key 3: LP FILTER on while held
+# 7.2 hold white key 3: LOWPASS on while held
 key w2 down
 wait 300
 expect pin 4
@@ -205,11 +205,12 @@ expect playing 1
 key w2 up
 wait 100
 expect pin 0
-# 7.4 tap FX: the layer closes
+# 7.4 tap FX: the layer closes, the keys set steps again
 tap FX
 wait 50
 expect latched 0
 said CLOSED
+expect stepmode 1
 # ---- 8 PATTERN: a second pattern, the beat without the keys
 # 8.1 press PLAY to stop: on pattern A1
 tap PLAY
@@ -246,13 +247,21 @@ said CLEAR
 expect trig6 0
 expect trig14 0
 # ---- 9 SONG: A1 then A2
-# 9.1 press GLO
+# 9.1 press GLO: the GLO page, on its first bank, TRACK
 tap GLO
 wait 50
 expect page 4
-# 9.2 turn SELECT right until the page says CHAIN
-spin SELECT 15
-wait 100
+expect pagebank 0
+# 9.2 press GLO three more times: TEMPO, MASTER 1, then CHAIN (a section a press)
+tap GLO
+wait 50
+expect pagebank 3
+tap GLO
+wait 50
+expect pagebank 8
+tap GLO
+wait 50
+expect pagebank 15
 expect chain_n 0
 # 9.3 turn PRESETS one click left, then KNOB2 one click right: CHAIN ADD A1
 spin PRESET -1
@@ -315,10 +324,11 @@ expect mode 1
 # (the messages last 1.3 s: the site's pictures wait them out)
 wait 1400
 shot site_save.png
-# 10.4 press HOME: the list closes, nothing saved again
+# 10.4 press HOME: the list closes, nothing saved again (and that press is not the MIXER's tap)
 tap HOME
 wait 50
 expect mode 0
+expect page 4
 expect prj_used 1
 # next time it starts, the project loads
 reboot

@@ -28,7 +28,7 @@ The proof is from the 0.2.7 device bench (`build/device_bench_0.2.7.txt`, `cache
   the other core: x0.93-1.00 for voices, the master chain with a SAMPLER, and the reverb.
 - **The serial mix after the cores join.** 0.2.5's CPU MODE POWER runs the sends and master one block behind on
   core 2 (+5.8 ms). It moved the cost to core 2 and gave no gain on the device; r10 heard no change. LOW LAT is the
-  default again since 0.2.6. POWER is still selectable (GLO, CLICK bank, K4).
+  default again since 0.2.6. POWER is still selectable (GLO, DEVICE bank, K1).
 - **Live-only effects** (the split, timing, MIDI). The 0.2.7 `song` row plays the RAM project silently on one core
   and reproduces the live per-track costs (STRINGS 305 vs 300 live, CHOIR 255 vs 285, KEYS 136 vs 150, BASS 79 vs
   ~95, FLUTE 81 vs ~95, TEXTURE 81 vs ~90).
@@ -155,7 +155,7 @@ voices themselves are rounds B-D. Nothing heard changes (the load-test songs ren
 Measure next (stopped, LOFI in slot 3; about 25 s each):
 
     tools/device_bench.sh --load 3 --only live,livex --out build/device_bench_0.2.9_live_lowlat.txt
-    (GLO, CLICK bank, K4: POWER)
+    (GLO, DEVICE bank, K1: POWER)
     tools/device_bench.sh --only live,livex --out build/device_bench_0.2.9_live_power.txt
     tools/device_bench.sh --only live,livex,song,cache,mix,mixcp --out build/device_bench_0.2.9_part.txt
 

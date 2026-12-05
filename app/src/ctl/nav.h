@@ -23,10 +23,12 @@
  *                tracks, the selected track's four (1-4, 5-8, 9-12: ALGORITHM moves them). Held steps + the selected
  *                track's knob: a p-lock (the other three: LOCK / TRACK n ONLY); SAVE + that knob clears it; REC lit
  *                while playing: each knob writes on its own track. A track whose OUT is MIDI has no strip to mix
- *   HOME held    white 1-12 mute tracks 1-12 (OCT-: the SOLO page, white 1-12 solo them; OCT+ back); black 1 TAP,
+ *   HOME held    (on the screen once used or held NAV_HOME_SHOW_MS, so a tap does not flash it) white 1-12 mute
+ *                tracks 1-12 (OCT-: the SOLO page, white 1-12 solo them; OCT+ back); black 1 TAP,
  *                2 COPY (a held step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK,
- *                8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE (the track, or its held steps, to the grid), 11 RESET ALL (asked
- *                once: black 11 again does it; the playing pattern and every sound, mixer and FX as new); white 13-16
+ *                8 FILL, 9 CLEAR PATTERN, 10 QUANTIZE (the track, or its held steps, to the grid), 11 RESET ALL (stopped
+ *                only: STOP FIRST; asked once: black 11 again does it; the pattern on PRESETS and every sound, mixer
+ *                and FX as new); white 13-16
  *                the pattern's bank A B C D, its number kept (as a PRESETS turn: queued while playing);
  *                K1 BPM K2 SWING K3 LEN K4 RESET (0.3.2: PATTERN is PRESETS'; LEN, RESET and DOUBLE act on the
  *                selected track, or on every track with GLO's SCOPE ALL); OCT+ the SOUNDS page (OCT- or letting HOME go: back): the kit's
@@ -35,7 +37,8 @@
  *                A mute or solo lands at GLO's MUTE AT (NOW, NEXT BAR, PATTERN: the pattern's start); hold SEQ too
  *                for the opposite on that tap (NOW: the pattern's start; the others: now); a waiting one blinks,
  *                tapped again it is cancelled
- *   PLAY REC SEQ SAVE (a tap: save the project, stopped only); PLAY from stopped with REC: the count-in first.
+ *   PLAY REC SEQ SAVE (a tap: save the project; while playing SAVES AT STOP: it waits for the stop, a second tap
+ *                cancels); PLAY from stopped with REC: the count-in first.
  *                REC armed turns the keys into play keys (REC ON / PLAY KEYS; off: the mode before, unless SEQ was
  *                pressed meanwhile). REC lit while playing, a parameter's knob: a lock on each step with a trig the
  *                turn passes (REC LOCK and its name, once a turn; never a new trig)
@@ -44,30 +47,35 @@
  *   SEL page     the engine's banks, then TUNE (PITCH FINE). A KIT: DRUM 1-4, DRUM 5-8, MIX, KIT (NAV_KIT_BANKS)
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *                (CLEAR destroys saved work: the first SAVE asks, "CLEAR 03?" / "SAVE = YES", the second does it;
- *                a knob, a key or any other button takes the question back)
- *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; back past the first:
- *                ENGINE..., the ENGINE list. Other tracks: the ENGINE list (browse, then confirm: below)
+ *                LOAD and NEW over unsaved changes ask the same way, "UNSAVED" / "SAVE = LOAD 02"; a knob, a key or
+ *                any other button takes the question back). Playing: STOP FIRST, the list stays. The keys do nothing
+ *                under the list or the naming
+ *   SEL + PRESETS  a KIT track: browse the kits (factory, then user), each turn loads one; before the first: EDITED,
+ *                the kit as it stood when the browse began (KIT_KEEP), then ENGINE..., the ENGINE list. Other tracks: the ENGINE list (browse, then confirm: below)
  *   SEL + white 1-12   that track, on its SOUND page (no trig, no note; SEL's own bank step undone)
  *   SEL + SAVE   a KIT track: save the kit as a user preset (NM_NAME; others: NO PRESETS): K1 the letter's place, K2 the
  *                letter, K3 or PRESETS the user slot, SAVE does it. A page button or HOME leaves either mode
  *   FX held      the punch-in layer: the 16 white keys are the punch-ins (held: engaged; REC on and playing: into
- *                the step-FX lane), OCT+ / OCT- their page (1: STUTTER .. ROLL, 2: SCRATCH .. DOUBLE TIME), K1-K4
- *                the values of the one held or touched last (saved with the project), ALGORITHM the target
- *                (MASTER, track 1-12), black 7 clears the step-FX lane. SEQ: the lane editor for the punch-in
+ *                the step-FX lane), OCT+ / OCT- their page (1: STUTTER .. ROLL, 2: SCRATCH .. DOUBLE), K1-K4
+ *                the values of the one held or touched last (saved with the project; closed up over an empty slot:
+ *                pin_slot), ALGORITHM the target (MASTER, track 1-12; from MASTER the first click right is the
+ *                selected track), black 7 clears the step-FX lane. SEQ: the lane editor for the punch-in
  *                touched last (white keys: its steps; a tap places / removes it, a held step + a later one a span,
  *                held steps + K1-K4 their values; OCT- / OCT+ the pages; SEQ again or the layer closing: back). Held over 2 s (NAV_LATCH_MS): the layer
  *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
  *                held), a tap of FX closes it. A tap of FX (not latched): the FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), DELAY (2 banks), REVERB (2): 8 banks (the track's
  *                sends are the MIXER's rows since 0.3.11)
- *   ARP page     CHORD (NOTE 1-4), ARP (ARP RATE): the held or selected step's; LIVE CHORD (CHORD VOICING INVERT
- *                ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's, for play mode's keys
+ *   ARP page     LIVE CHORD (CHORD VOICING INVERT ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's,
+ *                for play mode's keys (a step's own chord and arp are stored and played, not edited here)
  *   GLO page     its sections and banks: NAV_GLO_BANKS below. KEYS SCALE plays the project's scale in order on a
  *                melodic track's white keys; KEY VEL is one knob: PLAYED, then 1-127 (every key at that velocity).
  *                A list of more than 3 choices shows as a picklist while turned (NAV_PICK_MS after the last
  *                detent). The big changes, the track's ENGINE and an insert's TYPE (grouped), browse, then confirm
  *                (nav_t.br): a turn moves the list's cursor only; SEL, the page's button or a white key confirms;
- *                another knob, another button or NAV_BROWSE_MS untouched cancels (nothing changed) */
+ *                another knob, another button or NAV_BROWSE_MS untouched cancels (nothing changed). A kit sound's
+ *                MODEL is such a list chosen by ear: the model under the cursor plays; a cancel puts back the old
+ *                model and its 8 values (nav_t.br_keep) */
 #pragma once
 #include <stdint.h>
 #include "../core/core.h"

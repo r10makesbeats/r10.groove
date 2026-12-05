@@ -401,7 +401,7 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
  * doubled (0: none was 32 or fewer) */
 uint32_t core_double(core_t *c, uint32_t track);
 void core_clear_track(core_t *c, uint32_t track);
-/* RESET ALL (HOME + black 11, asked once; 0.3.11): the playing pattern as one never used (steps, locks, step FX, the
+/* RESET ALL (HOME + black 11, stopped only, asked once; 0.3.11): the pattern in hand as one never used (steps, locks, step FX, the
  * tracks' LEN RESET SPEED and swings, 4/4, its own mutes), every mute and solo off, and every track's engine, sound,
  * mixer strip, inserts and LFOs, the live chords and arps, the DELAY, the REVERB, the master chain, the punch-ins'
  * values and target and the lo-fi rates as a new project has them. Kept: the other patterns (their locks follow the

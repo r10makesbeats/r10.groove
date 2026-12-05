@@ -293,7 +293,7 @@ typedef enum {                        /* stored in step-FX lanes and projects: a
     /* page 2 (FX + OCT+: white 1-16 again) */
     FXP_SCRATCH,                      /* RATE, DEPTH, STYLE (BABY CHIRP TRANS), MIX: back and forth over the last audio */
     FXP_BACKSPIN,                     /* TIME, SPEED, CURVE, MIX: the last audio spun back to a stop */
-    FXP_SPINUP,                       /* TIME, MODE (ENGAGE RELEAS), DARK, MIX: from a stop up to speed */
+    FXP_SPINUP,                       /* TIME, MODE (ENGAGE RELEASE), DARK, MIX: from a stop up to speed */
     FXP_THROW,                        /* SEND, FDBK, TONE, TIME: DUB THROW, the target into the DELAY */
     FXP_WASH,                         /* SEND, DECAY, DAMP, DRY: the target into the REVERB */
     FXP_ECHOOUT,                      /* TAIL, THROW, SPACE, CUT: the dry cut, only the tails ring */

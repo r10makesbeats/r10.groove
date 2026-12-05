@@ -246,7 +246,7 @@ void bass_control(void *vv, const engine_note_t *n)
     hz = n->getf ? params_physf(&BASS_PARAMS[BASS_TONE], n->getf(n->ctx, PID_ENGINE + BASS_TONE))
                  : bp(n, BASS_TONE);
     L->tct = dsp_lp1(hz, L->sr);
-    if (L->gate) {                    /* BRIGHT, MUTE, DECAY and RELEAS follow a held string too (the render ramps
+    if (L->gate) {                    /* BRIGHT, MUTE, DECAY and RELEASE follow a held string too (the render ramps
                                        * the loop filter and eases the loop gain: no click); a moved one costs a pow,
                                        * a low-pass and an exp */
         float br = bpf(n, BASS_BRIGHT), mu = bpf(n, BASS_MUTE), dk = bpf(n, BASS_DECAY);

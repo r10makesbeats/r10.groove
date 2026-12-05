@@ -769,7 +769,19 @@ static void test_nav_reset_all(void)
     CHECK(!N.reset_ask && F_prj.trk[2].engine == ENG_FM2 && F_prj.bpm == 98u && (p->mel[1][2].flags & SF_TRIG));
     tapb(B_OCTUP);
     F_prj.bpm = 97;
-    /* asked, and black 11 again: done */
+    /* playing: STOP FIRST, no question, nothing changed (stopped only: the bank is walked with the render held off) */
+    F_core.seq.tp.playing = 1;
+    tapk(BK[HK_RESET]);
+    CHECK(!N.reset_ask && streq(N.msg[0], "STOP FIRST") && streq(N.msg[1], "TO RESET ALL"));
+    tapk(BK[HK_RESET]);
+    CHECK(!N.reset_ask && F_prj.trk[2].engine == ENG_FM2 && (p->mel[1][2].flags & SF_TRIG));
+    F_core.seq.tp.playing = 0;
+    tapk(BK[HK_RESET]);               /* (asked while stopped, PLAY, the second press: STOP FIRST too) */
+    F_core.seq.tp.playing = 1;
+    tapk(BK[HK_RESET]);
+    CHECK(!N.reset_ask && F_prj.trk[2].engine == ENG_FM2 && streq(N.msg[0], "STOP FIRST"));
+    F_core.seq.tp.playing = 0;
+    /* stopped: asked, and black 11 again: done */
     tapk(BK[HK_RESET]);
     tapk(BK[HK_RESET]);
     release(B_HOME);

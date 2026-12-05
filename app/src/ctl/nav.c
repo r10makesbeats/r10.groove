@@ -2343,6 +2343,12 @@ static void home_key(nav_t *n, int w, int bk, uint32_t ms)
                                        * it (any other control took the question back: nav_key, nav_turn, nav_buttons) */
         uint32_t t;
         int r;
+        if (c->seq.tp.playing) {      /* stopped only (every engine and insert it changes walks the bank with the
+                                       * render held off: nothing for a song under way): no question, nothing changed */
+            n->reset_ask = 0;
+            say(n, "STOP FIRST", "TO RESET ALL");
+            break;
+        }
         if (!n->reset_ask) {
             n->reset_ask = 1;
             say(n, "RESET ALL?", "BLACK 11 = YES");

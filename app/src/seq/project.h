@@ -63,7 +63,7 @@ enum { ROUTE_INT, ROUTE_MIDI, ROUTE_COUNT };
 /* SCOPE (0.3.2, GLO's TRACK bank): what LEN, RESET, SPEED (0.3.8) and DOUBLE act on: the selected track, or every
  * track at once */
 enum { SCOPE_TRACK, SCOPE_ALL, SCOPE_COUNT };   /* a track plays its engine, or sends MIDI out (USB + BLE) */
-/* MUTES (0.3.9, GLO's MUTE bank, docs/DESIGN.md § Mutes): one set of track mutes and kit sound mutes for the whole
+/* MUTES (0.3.9, GLO's PERFORM bank, docs/DESIGN.md § Mutes): one set of track mutes and kit sound mutes for the whole
  * project, or each pattern its own (seq/pattern.h pattern_t.mute / kmute). The solos are the project's in both */
 enum { MM_PROJECT, MM_PATTERN, MM_COUNT };
 enum { CLOCK_INT, CLOCK_EXT };                 /* the tempo: our own, or MIDI clock in */

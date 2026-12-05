@@ -44,7 +44,17 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
-**0.3.9 (mutes per pattern: MUTES on GLO's new MUTE bank, § Mutes)**, measured by `./build.sh --release 0.3.9`:
+**0.3.11 (the control map reworked: the MIXER, GLO in sections, REC's play keys, RESET ALL: § Controls)**, measured
+by `./build.sh --release 0.3.11`: image **689,428 B** (+7,292: 47,784 B left in the app slot; 0.3.9: 682,136); SRAM
+**465,612 B of 491,264 used, 25,652 B free** (+368: RAM code 24,084 B and the pool 346,364 B as they were, .data +
+.bss 95,152 B (+368): the kit kept for a browse, `nav.c` `KIT_KEEP`, 360 B, and 8 B beside it; `nav.c` is a unit of
+its own, so the unity build has no new static and `tools/check_size_pass.sh` passes). The control map's new state
+(the MIXER's row and way back, the HOME tap, REC's sweep, a browse's kept model, the two questions, the save that
+waits) is in `nav_t`, in `PLAT_SPARE`: 116 B of it left. The render and the file formats are 0.3.9's
+(PATTERN_VERSION 10, PROJECT_VERSION 17: 0.3.9 opens a 0.3.11 save): `tools/target_budget.sh`'s 38 rows within their
+bounds, `tools/check_size_pass_host.sh`'s seven load tests the same bytes.
+
+**0.3.9 (mutes per pattern: MUTES on GLO's MUTE bank, PERFORM since 0.3.11, § Mutes)**, measured by `./build.sh --release 0.3.9`:
 image **682,136 B** (+2,400: 55,076 B left in the app slot; 0.3.8: 679,736); SRAM **465,244 B of 491,264 used,
 26,020 B free** (+16: RAM code 24,084 B and .data + .bss 94,784 B as they were, pool 346,364 B (+16): each of the
 two unpacked patterns' own mutes 4 B, the seq's `mleft`, `mtake` and `mseen` 8 B; `core_t.undo_whole` sits in
@@ -707,11 +717,11 @@ Slice 7 (two cores, `crash_history`) measured by `./build.sh --release 0.1.0`: i
   internal engine on a track whose engine was MIDI sets OUT = INT (0.2.4: OUT stayed MIDI, so the default MIDI tracks
   8 and 12 stayed silent after a pick; `project_set_engine`; an internal engine's OUT = MIDI stays as set, and a load
   changes nothing). A MIDI track sends its notes and velocities,
-  and for a p-locked parameter with a CC in its definition (VOL 7, PAN 10, SEND A 91, SEND B 93, TONE 74, ...) the CC
+  and for a p-locked parameter with a CC in its definition (LEVEL 7, PAN 10, DLY SEND 91, REV SEND 93, TONE 74, ...) the CC
   just before the note. A KIT on MIDI sends each sound's General MIDI percussion note (its model's).
 - A MIDI track's tuning (2026-11-30): PITCH's base or lock, rounded, transposes its notes (each note-off goes to the
   note its note-on went out as, whatever PITCH does meanwhile); the rest (PITCH's fraction, the LFOs' moves on PITCH
-  or FINE, FINE) goes out as pitch bend on its channel over BEND RANGE (GLO's MIDI bank, 1-24 semitones, default 2:
+  or FINE, FINE) goes out as pitch bend on its channel over BEND RANGE (GLO's ENGINE bank, K4 BEND RNG, 1-24 semitones, default 2:
   the common receivers' default; set it to the receiver's), just before a note when it moved and every 2 blocks
   (11.6 ms) while it moves (changes of 2 steps of 16384 and up). A KIT on MIDI keeps its drums' notes unmoved, no
   bend. A KIT of SIZE 22 sends all 22 sounds' General MIDI notes (each its model's).
@@ -744,13 +754,13 @@ and the knobs name parameters by id only, so the sequencer never knows what one 
 | 16-23, 24-31, 32-39 | FILTER, FILTER ENV, AMP ENV | one table each |
 | 40-47, 48-55, 56-63 | LFO 1, 2, 3 | one table each |
 | 64-71, 72-79 | INSERT 1, 2 | the slot's FX type (its first id) |
-| 80-87 | MIXER: VOL PAN SEND A SEND B (+4 spare) | one table |
+| 80-87 | MIXER: LEVEL PAN DLY SEND REV SEND (+4 spare; VOL, SEND A, SEND B on the screen until 0.3.11: the ids are `PID_VOL` .. `PID_SEND_B` still) | one table |
 | 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), NOTE (92), the rest spare for later per-track parameters | one table |
 | 112-119 | DRUM: a kit sound's model parameters (8) | the sound's drum model |
-| 120-127 | KIT: MODEL LEVEL PAN SEND A SEND B (+3 spare) | one table |
+| 120-127 | KIT: MODEL LEVEL PAN DLY SEND REV SEND (+3 spare) | one table |
 
 TRACK's PITCH (-24..+24 semitones, 0) and FINE (-100..+100 cents, 0) tune every engine on top of its own tuning
-(2026-11-30: SEL's last bank, TUNE; lockable, LFO-able): the pool hands their sum to the engine as
+(2026-11-30: SEL's last bank, TUNE; a KIT's are on its KIT bank since 0.3.11; lockable, LFO-able): the pool hands their sum to the engine as
 `engine_note_t.pitch` (§ Engines), a KIT's sounds all together on top of each one's TUNE, a MIDI track as transposition
 and bend (§ Tracks). An LFO on PITCH moves it unrounded (DEPTH 1: +-0.48 semitones, a wide vibrato); on FINE, DEPTH 10
 is +-20 cents. No CC (a MIDI track bends instead).
@@ -805,7 +815,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   doubled every track, and HOME's LEN knob never named a track, so a DOUBLE then a LEN turn read as "every track
   changes" (the 0.3.1 report; the lengths themselves were always per track).
 - **SPEED (0.3.8): a track's own step rate** (`ptrack_t.speed`, per pattern per track like LEN, RESET and SWING;
-  GLO's TIME bank K1). Seven values, in the knob's order 1/8x 1/4x 1/2x 3/4x 1x 3/2x 2x; 1x is the default and every
+  GLO's TRACK bank K3 since 0.3.11, beside LEN and RESET; the TIME bank's K1 before). Seven values, in the knob's order 1/8x 1/4x 1/2x 3/4x 1x 3/2x 2x; 1x is the default and every
   older pattern's. A 2x track plays 32nd-note steps, 1/2x 8ths, 3/2x triplet 16ths, 3/4x dotted 16ths. The stored
   ids are 0 = 1x, then 1/8x 1/4x 1/2x 3/4x 3/2x 2x (`SPD_*`, append only).
   - **The model.** Pattern time counts in ticks of 1/24 of a 16th from the pattern's start (`seq_t.pnext` x 24). A
@@ -838,7 +848,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   - **A change while playing**: the track is where it would be at the new speed, no restart; the notes sounding
     keep their note-offs (already queued), so nothing hangs.
   - **SCOPE ALL**: a SPEED turn sets every track to the selected track's new speed (the label says ALL SPD).
-- **Time signature (0.3.8), per pattern** (`pattern_t.beats`, `pattern_t.unit`; GLO's TIME bank K2 BEATS 1-16, K3
+- **Time signature (0.3.8), per pattern** (`pattern_t.beats`, `pattern_t.unit`; GLO's KEY+TIME bank since 0.3.11, the TIME bank's K2 and K3 before: K3 BEATS 1-16, K4
   UNIT 4 8 16; 4/4 the default and every older pattern's). A step stays a 16th; a bar is BEATS x 16 / UNIT steps
   (`pattern_bar`, 64 at most: 16/4), a beat 16 / UNIT steps (`pattern_beat`: /4 every 4 steps, /8 every 2, /16 every
   step). Bars count from the pattern's start. The bar drives:
@@ -891,13 +901,13 @@ A new project takes every registered default (`project_defaults`); a new engine 
     clock's start is the render's: PLAY has set the first entry, and a start that comes without PLAY joins at the
     pattern selected. An edit while it runs re-arms from the list as it is (`core_chain_changed`). An empty
     chain that is on does nothing.
-  - Editing (GLO's last bank, CHAIN: § Controls): K1 CHAIN, K2 LENGTH (a detent right: the pattern on PRESETS
-    joins the end; left: the last entry goes; a quick turn left empties it), K3 STEP (an entry), K4 PATTERN (that
+  - Editing (GLO's CHAIN bank, a section of its own before DEVICE: § Controls): K1 CHAIN, K2 LENGTH (a detent right: the pattern on PRESETS
+    joins the end; left: the last entry goes; a quick turn left empties it), K3 ENTRY (an entry; STEP until 0.3.11), K4 PATTERN (that
     entry's pattern). Each edit is a toast and a line for the screen reader (CHAIN ON / OFF, CHAIN ADD A2, CHAIN
     REMOVE A4, CHAIN EMPTY, CHAIN FULL).
   - Not in the export: the renderer makes a folder a pattern (it turns the chain off as it loads). The chain as
     one song would be a new pass (its own length rule, MIDI file and stems across hand-overs): not done.
-- **Program change (0.2.21)**, PRG CHG on GLO's REC bank (K4): OFF (default), IN, OUT, BOTH; the device's
+- **Program change (0.2.21)**, PRG CHG on GLO's MIDI bank (K4; the REC bank's K4 until 0.3.11): OFF (default), IN, OUT, BOTH; the device's
   (`settings_t.prg`), not the project's. IN: a program change 0-63 on any channel (the FM-1 has no receive
   channel: notes in are any channel too) picks pattern A1-D16 as PRESETS does, queued while playing, at once
   while stopped; above 63 it is ignored. The render takes it (`core_midi_in`), the main loop picks
@@ -933,7 +943,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Per step: accent (+20 velocity on MIDI, louder on the voices), velocity, note length (1/8 step to 16 steps).
 - P-locks apply from their trig until the lane's next trig. On a KIT track a lock lives on the sound's lane, so a
   lock of a track parameter (VOL, a filter) acts on that sound's voices only.
-- **NOTE locks** (0.2.22, melodic and MIDI tracks; SEL's TUNE bank K3): a lock of NOTE (id 92) plays the trig on
+- **NOTE locks** (0.2.22, melodic and MIDI tracks; EDIT's first knob since 0.3.11, SEL's TUNE bank K3 before: § Controls): a lock of NOTE (id 92) plays the trig on
   that note. A chord step (live record, a recorded arp: up to 4 notes) moves whole: its lowest note becomes the
   lock's and the others keep their intervals, each clamped into 0..127 (`notes_move`, `seq.c` `fire`); its arp and
   ratchets play the moved chord. The step's stored notes stay as they are (SAVE + turn gives them back). It is the
@@ -943,7 +953,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   have PITCH).
 - Live record (REC, § Live record below): a played note lands where it was played in the track's loop, moved toward
   the QUANT grid by STRENGTH; notes on the same step in one pass build a chord; the note's held time is its length.
-  Knob moves on a parameter page while recording are written as p-locks on the step playing. MIDI notes in record
+  Knob moves on a parameter page while recording are written as p-locks on the steps with a trig the turn passes
+  (0.3.11, § Live record: never on a step without one, never a new trig). MIDI notes in record
   the same way.
 - Tap tempo; copy / paste of a step, a page (all of a track's lanes) or a pattern; one level of undo (the last edit
   gesture of the pattern: a tap, a knob turn while steps are held, a paste, a double, a clear of a track or of the
@@ -952,7 +963,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - In-key mode for melodic tracks: a scale (MAJOR MINOR DORIAN PHRYGIAN MIXOLYDIAN HARMONIC MINOR, minor and major
   pentatonic, BLUES) and a root per project. The keys snap to the scale (a key between two scale notes plays the
   lower); NOTE (a step's NOTE lock, the track's note) moves along the scale. MIDI in is not snapped.
-- **KEYS** (GLO's PERFORM bank, K3 (K4 before 0.3.9), `project_perf_t.keys`, project-wide, 2026-12-01): PIANO (the keys as above) or
+- **KEYS** (GLO's PERFORM bank, K4, `project_perf_t.keys`, project-wide, 2026-12-01): PIANO (the keys as above) or
   SCALE: on a melodic track in play mode the 16 white keys play the project's scale in order (`live.c`
   `live_scale_key`): white 1 the root in octave 3 (the lowest root at or above C3, MIDI 48), each next key the next
   degree (a 7-note scale: 2 octaves + 2 notes; a pentatonic: 3 octaves + 1); with SCALE OFF (chromatic) the major
@@ -1018,7 +1029,16 @@ A new project takes every registered default (`project_defaults`); a new engine 
   output after the master chain and its meter: no FX, no limiter. Fixed state in `mix_t`, nothing allocated; it runs
   only while sounding (tens of ms a beat), so its cost is not benched.
 - **The settings** live in the project (saved with the song, beside QUANT): `project_t.quant` (QG_*) and
-  `project_rec_t` (STRENGTH, COUNT-IN, CLICK, LEVEL), GLO's REC and CLICK banks.
+  `project_rec_t` (STRENGTH, COUNT-IN, CLICK, LEVEL), GLO's TEMPO bank (CLICK, LEVEL, COUNT-IN) and GROOVE bank (QUANT,
+  STRENGTH) since 0.3.11; the REC and CLICK banks before.
+- **REC and the keys** (0.3.11). Arming REC turns the keys into play keys (REC ON / PLAY KEYS): what REC records is what
+  the hands play, with no SEQ press first. REC off puts back the mode it took them from, unless SEQ was pressed
+  while it was armed (`nav_t.rec_flip`). A key held over the change ends there (`live_off`), as over SEQ's press.
+- **REC's locks** (0.3.11; § Controls): REC lit while playing, a parameter's knob writes a lock on each step with a
+  trig the turn passes (`nav.c` `turn_rec`). Never on a step without a trig, and never a new trig: `fire` reads a
+  step's locks only when its trig plays, for every parameter (the track's mix and inserts included), so such a lock
+  could not be heard. One turn is one sweep (it continues from the value it reached); REC LOCK and the name once a
+  turn; NO NOTES / NOTHING TO LOCK on a lane with no trig.
 
 ### Mutes
 
@@ -1031,7 +1051,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   no condition judged; its ringing notes ring out, and since it fires nothing it chokes nothing. The keys still play
   it (play mode, step entry's audition) and MIDI in too, so a muted sound can be edited; live record of a muted sound
   records it (the steps go in, silent until unmuted: the lane's own playback is what the mute stops).
-- **MUTE AT** (GLO's MUTE bank, K1 (PERFORM's K1 before 0.3.9), `project_perf_t.mute_tm`): NOW, NEXT BAR (pattern step % the bar's steps ==
+- **MUTE AT** (GLO's PERFORM bank, K1, `project_perf_t.mute_tm`): NOW, NEXT BAR (pattern step % the bar's steps ==
   0, `pattern_bar`: 16 in 4/4; bars count from the pattern's step 0, so after a pattern change from its start), PATTERN (pattern step % the master length ==
   0: the longest track looping, the step a queued pattern takes over on). It covers all of them: tracks' and sounds',
   mutes and solos. Hold SEQ with HOME while tapping: the opposite for that tap (NOW: waits for the pattern's start;
@@ -1040,7 +1060,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   at once. A change waiting blinks its key (8 frames lit, 8 dark: `nav_t.tick`, the LEDs have no blink of their own);
   the HOME and SOUNDS pages outline it in glow and say AT NEXT BAR / AT PATTERN (glow while one waits). Tapped again
   before it lands, it is cancelled.
-- **MUTES** (0.3.9, r10's ask; GLO's MUTE bank, K2, `project_t.mutes`: `MM_PROJECT` / `MM_PATTERN`): PROJECT, the
+- **MUTES** (0.3.9, r10's ask; GLO's PERFORM bank, K2 (0.3.9 and 0.3.10: a MUTE bank's), `project_t.mutes`: `MM_PROJECT` / `MM_PATTERN`): PROJECT, the
   default and what every project from before loads as: one set of mutes for the whole project, as above. PATTERN:
   each pattern has its own track mutes and its own kit sounds' mutes (`pattern_t.mute`, `kmute[2]`, by kit slot);
   the playing pattern's are the ones that play. The solos (the tracks' and the kit sounds') are the project's in
@@ -1088,8 +1108,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   pattern's), as before. MUTES (0.3.9) is `project_t.mutes`, the byte that was spare after SCOPE (the project's size
   stays); a pattern's own mutes are in its pack, only when it has any (§ The pattern pack: 5 to 9 bytes). With
   MUTES PATTERN the project's words hold the set on at the save, and a load plays the playing pattern's.
-- **KEY VEL** (PERFORM K1, ON / FIXED) and **LEVEL** (K2, 1-127, default 127; K3 is KEYS, § Sequencer; K2-K4 before 0.3.9, when MUTE AT was K1 here): FIXED plays the FM-1's own keys at
-  LEVEL: live play, live record, a kit's audition (`nav_key`). MIDI in keeps its velocity; step entry's taps stay at
+- **KEY VEL** (PERFORM K3; one knob since 0.3.11: PLAYED, the keys' own touch, then 1-127; ON / FIXED and a LEVEL knob beside it before, the two stored fields still under it): a number plays the FM-1's own keys at
+  that velocity: live play, live record, a kit's audition (`nav_key`). MIDI in keeps its velocity; step entry's taps stay at
   127.
 
 ### Live chords and arp
@@ -1115,7 +1135,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   (`core_live_arp`: the live ring with `SEQ_LIVE_ARP`, a note held or let go).
 - **The arp** runs in the render (seq.c `arp_run`, after the block's steps, before its events are handed out), so its
   notes are queued events at exact frames like the sequencer's. Its list (`seq_arp_t`, 8 notes at most, in the order
-  played, each with a count of keys holding it and the velocity it was played at: KEY VEL FIXED gives LEVEL) plays in
+  played, each with a count of keys holding it and the velocity it was played at: a fixed KEY VEL gives its velocity) plays in
   MODE's order (`live_arp_pick`, the step arp's own: UP DOWN sorted, UPDOWN without repeating its ends, ORDER as
   played, RANDOM from its own xorshift so a pattern's dice still repeat), the list again an octave up for each of
   OCTAVES. A run starts when a key goes down with none held: the first note at once, then the next on the grid; a key
@@ -1153,8 +1173,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - One engine type is KIT. A kit holds 11 sounds, one per black key. At most 2 tracks are KITs (`GROOVE_KIT_SLOTS`):
   each pattern holds 2 x 11 kit lanes, and a third kit's lanes would cost 5.6 KB per unpacked pattern. A track that
   becomes a KIT takes a free kit slot (else KIT SLOTS FULL); its sounds and lanes stay with the slot.
-- **SIZE 11 / 22** (2026-12-01, r10's call): a KIT is one 11-sound kit or one 22-sound kit; SIZE is SEL's SOUND bank's
-  K4 (MODEL LEVEL PAN SIZE: the kit's own bank; `track_t.kit22`). SIZE 22 takes the other kit slot too (refused with
+- **SIZE 11 / 22** (2026-12-01, r10's call): a KIT is one 11-sound kit or one 22-sound kit; SIZE is K4 of SEL's KIT bank
+  (MODEL PITCH FINE SIZE since 0.3.11: the kit's own bank; `track_t.kit22`). SIZE 22 takes the other kit slot too (refused with
   KIT SLOTS FULL while another KIT holds it; and while a 22 exists no second KIT can be made, the same message):
   sounds 1-11 are section A (its own slot's), 12-22 section B (the other slot's 11 sounds and lanes, as that slot had
   them). Sound i's lane is `GROOVE_TRACKS + (slot x 11 + i) % 22` (`project_track_lane`): a section's 11 lanes are in
@@ -1185,7 +1205,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 | MODAL (40-45) | SKIN (two head modes stretched at the strike), SHELL (head modes over two tube modes), TAUT (head modes, RING's longer mode, wires), SEEDS (seeds ringing in a shell band), EDGE (rim modes over a head mode, a crack), BRONZE (ten partials struck afresh, GRAB) | kit_modal.c: three loops, sound-alike from the same MIT project's notes |
 
 - Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 always DECAY), plus the sound's own MODEL, LEVEL,
-  PAN, SEND A, SEND B. The registry keys a table per model (`PARAM_KEYS` 48: 46 models).
+  PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 48: 46 models).
 - Wide ranges: every knob is audible across its whole range, and its ends reach odd territory; only instability or
   runaway level is blocked. Each newer model's note-on divides its parts' worst-case peaks into about 0.9, so any
   knob mix stays under full scale; saturation (CLIP, DRIVE, DIRT, the waveshaper) is a mix-in, clean at 0.
@@ -1810,7 +1830,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   its note-off noise is heard. A change of engine moves a named value from the old engine's start to the new
   one's only while it still sits on the old start: a value the user has turned is kept. Nothing is applied on a
   load: a saved project plays as saved. Looked at for the other struck and plucked engines: MALLETS' DAMP
-  (default 1 s) and KEYS' RELEAS (157 ms) are also cut by the 152 ms REL, so both would gain from a start of
+  (default 1 s) and KEYS' RELEASE (157 ms) are also cut by the 152 ms REL, so both would gain from a start of
   their own; not given one here, because it changes how every new KEYS and MALLETS track sounds and how long
   their voices live (the starter's chords would hold more voices): the owner's call. BASS's mute (70 ms) fits
   under it; a KIT's envelope is one-shot.
@@ -1824,7 +1844,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   letting a note go. Read at the note-on: a REL turned under a held note counts from the next one. Nothing else
   had a release of its own: VA, SUB, WAVETABLE, ENSEMBLE, ORGAN and TEXTURE sound until the chain ends them; FM2's
   own envelope is its modulation index (the tone, not the level). The struck and plucked engines keep their
-  damper, a knob of their own (BASS RELEAS, KEYS RELEAS, MALLETS DAMP, plucked STRINGS): on them REL shapes the
+  damper, a knob of their own (BASS RELEASE, KEYS RELEASE, MALLETS DAMP, plucked STRINGS): on them REL shapes the
   fade up to the damper's time, as a hand on a ringing string would. ATK, DEC and SUS are the chain's alone
   everywhere (an engine's breath or bow onset is slower than a fast ATK: the instrument's nature).
 - A kit voice's amp envelope is one-shot: the note-off does not release it (drum models end themselves); A, D and S
@@ -1877,7 +1897,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | CHOIR | (id 13) a small section of formant voices: VOWEL (OO OH AH EH EE MM), GENDER (bass .. soprano formants), SIZE 1-4 singers with SPREAD (detune, entry), BREATH, VIB / V RATE, SOFT (the onset), TONE |
 | WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE (to +-80 cents), SUB |
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
-| PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, RELEAS (the damper), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
+| PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, RELEASE (the damper), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
 
 **VA's GLIDE (0.2.18, `engines/va.c`, `voice/pool.c`).** At 0 the engine is the four-voice poly synth it was, bit
 for bit (the renders null against 0.2.17's). Above 0 the track plays one voice (`cap_of`) that slides to each new
@@ -1897,7 +1917,7 @@ knob's place u is moved from its default's ud by k e^3 / s^2 (e = u - ud, s the 
 default it barely changes and each end goes k times its room further. This is the engine's own mapping: the screen
 shows the knob as before (a % or a +/- value). The PF_MS / PF_HZ knobs were widened by their lo / hi instead, the
 default's ms / Hz kept, so the screen shows the real value: SUB C TONE 40 Hz-17.7 kHz and TONE 25 Hz-12.2 kHz,
-BASS TONE 60 Hz-32 kHz (held under the voice's Nyquist) and RELEAS 4 ms-1.75 s, KEYS RELEAS 3 ms-11.4 s and T RATE
+BASS TONE 60 Hz-32 kHz (held under the voice's Nyquist) and RELEASE 4 ms-1.75 s, KEYS RELEASE 3 ms-11.4 s and T RATE
 0.1-24.5 Hz, MALLETS DAMP 3 ms-11.6 s and T RATE 0.3-26.7 Hz. Re-curved: VA DETUNE (+-3 semitones at the ends) and
 SHAPE (the saw's second saw half a cycle on at the ends: an octave up), FM2 KEY (+-3 octaves of index per 2
 octaves), WAVETABLE DETUNE (+-80 cents), SUB CLICK (rings to 320 ms; a lower C TONE rings longer), BASS NOISE (x5,
@@ -1908,7 +1928,7 @@ softer each), TONE (+-4 octaves) and MOTION (x8 faster, +-3 octaves of colour). 
 are blocked: every engine's unit test still holds every knob's ends and random mixes under full scale, and
 test_rate.c (`test_wide_edges`) renders every engine and drum knob at both ends under the track's PITCH at +-25
 semitones, a low and a high note, at 44 / 22 / 11 kHz (finite, no denormal, no blow-up, a drum under full scale).
-`tools/knob_reach.sh` measures them; the release knobs (BASS RELEAS, KEYS RELEAS, MALLETS DAMP) are heard only
+`tools/knob_reach.sh` measures them; the release knobs (BASS RELEASE, KEYS RELEASE, MALLETS DAMP) are heard only
 under an amp REL longer than theirs (the registry's 152 ms cuts them).
 
 **Wide knobs, the modelled instruments (0.2.23).** STRINGS: BRIGHT (bow pressure) reaches down to a feather-light,
@@ -2002,7 +2022,7 @@ string wanted RAM the machine does not have, and a harmonic recurrence reads as 
   default against -16 to -24; there is no eighth partial; no room, no sympathetic strings.
 - The knobs. FELT (default 70 %): the practice felt: the corner down, the onset rounder, the ring shorter. TONE
   (50 %): the strike tilted -11 .. +11 dB an octave. DECAY (50 %): every ring x0.16 .. x6.3 (the first partial's
-  T60 at least 40 ms). RELEAS (151 ms; 25 ms .. 8.65 s): the damper at note-off, its T60 in the middle; up to 2.7 x in the bass (longer, heavier strings), an
+  T60 at least 40 ms). RELEASE (151 ms; 25 ms .. 8.65 s): the damper at note-off, its T60 in the middle; up to 2.7 x in the bass (longer, heavier strings), an
   upper partial sooner (1 / sqrt of its number), never slower than the note was dying; above G6 there are no
   dampers, as on the instrument. AGE (25 %): the twins louder and further off (to a honky-tonk upright at the top), and each key up to
   9.6 cents out by a hash of its number: the same key always off the same way. HAMMER (50 %): the case's knock and 25 ms of the
@@ -2010,15 +2030,15 @@ string wanted RAM the machine does not have, and a harmonic recurrence reads as 
   and the key coming back; noise only: there is no sustain pedal. VEL (70 %): how much velocity opens the felt
   (timbre only: the chain sets the level). OCT. HAMMER and PEDAL are mix-ins, silent at 0 (unit `piano`). No
   width: a voice is mono, the track has a widener.
-  0.2.23 widened TONE, DECAY, RELEAS and AGE (r10: "odd but musical"): each knob is re-curved about its default
+  0.2.23 widened TONE, DECAY, RELEASE and AGE (r10: "odd but musical"): each knob is re-curved about its default
   (a quadratic that keeps the default's slope), so the default sounds to the bit as before; PEDAL and HAMMER kept
   their ranges (a louder thud breaks the DC bound of the note-off's noise; a stronger knock leaves the strings no
   headroom).
-- With the chain's envelope. The amp envelope is the chain's (§ Per-track voice chain): RELEAS and PEDAL's noise
+- With the chain's envelope. The amp envelope is the chain's (§ Per-track voice chain): RELEASE and PEDAL's noise
   live under REL, as BASS's, KEYS' and MALLETS' dampers do, so the shorter of the two is heard. At REL's default
   (152 ms) a note is gone about 60 ms after the key, the damper's time is not heard and PEDAL is a tick: a PIANO
   track wants REL at 400 ms or more (FIRST-PLAY says so; the listening set is at 517 ms). Everything else is the
-  strike's (read at the note-on); RELEAS and PEDAL are read as the key goes up; the track's PITCH / FINE turn the
+  strike's (read at the note-on); RELEASE and PEDAL are read as the key goes up; the track's PITCH / FINE turn the
   string modes under a held note (`piano_control`: their rotations again from one sine and cosine, ring and phase
   kept).
 - Cost. The render turns the modes two at a time: the chip has 16 registers for everything, and a pass of two
@@ -2142,8 +2162,8 @@ The slice-2 engines (2026-11-29), in detail:
   test_rate.c holds every engine to it (+7.37 at the note-on, -5.5 moved under the note) at 44 / 22 / 11 kHz. CPU:
   nothing while it is still; while an LFO moves it the hook runs every tick (host bench: KEYS tine +31 %, MALLETS
   vibes +36 %, BASS +14 % a voice).
-- Parameters followed under a held note (2026-11-30, the audit): BASS's BRIGHT, MUTE, DECAY and RELEAS, KEYS' DECAY
-  (the note's own ring; the strike's partials keep theirs) and RELEAS, STRINGS' plucked DECAY, MALLETS' DECAY and
+- Parameters followed under a held note (2026-11-30, the audit): BASS's BRIGHT, MUTE, DECAY and RELEASE, KEYS' DECAY
+  (the note's own ring; the strike's partials keep theirs) and RELEASE, STRINGS' plucked DECAY, MALLETS' DECAY and
   DAMP were the note-on's only (an LFO or a lock on them did nothing to a held note); now the hook takes them.
   Still the note-on's (the strike's, a choice, or costly): STYLE PLUCK PICKUP NOISE GLIDE VELO (BASS), MODEL HAMMER
   BELL KEYTRK VEL (KEYS), MODE ONSET V DLY and plucked POS ENSEM NOISE (STRINGS), INSTR MUTE ATTACK SCOOP V DLY
@@ -2495,7 +2515,8 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     was thrown in. On the target itself they only cut.
   - **No DRIVE, GAIN or boost knob on a punch-in, from now on.** LP FILTER's and HP FILTER's DRIVE and LOFI RADIO's
     DRIVE are gone (0.3.8): they were the knobs that made a punch-in louder, and a knob whose job the guard takes
-    back is a dead knob. Their slot is left empty ("--": the other knobs keep their places, a turn does nothing),
+    back is a dead knob. Their slot is left empty (the stored values keep their places; since 0.3.11 the knobs close
+    up over it: CUTOFF RESO MIX and BAND NOISE MIX on K1-K3, `nav.c` `pin_slot`, the UI's map only),
     the drive inside is fixed at the old default (the filters clean, LOFI RADIO 40 %), and a value an older project
     or a recorded step-FX entry holds in that slot is ignored: it stays in the file as stored (`project_clamp` and
     the pattern's unpack leave an empty slot's byte alone) and `fxp_values` plays it as the slot's 0. Nothing to
@@ -2509,6 +2530,13 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   coefficients move every 16 frames; a loop's choice (RATE, SIZE, PATTRN, START, SPEED) turned while it plays starts
   it over (fade out, a fresh capture). `fxp_engage(p, id, bytes)` / `fxp_release` set request bits from the main
   loop; `fxp_set` changes a value live; the render applies them.
+
+On the FM-1 each punch-in has one spelling, 7 letters at most (0.3.11, `fx.h` `FXP_NAMES`: the overlay, the lane
+editor, the step strip, the messages and the guide all say it; the lane editor had the longer names of the tables
+below until then). Page 1: STUTTER TAPSTOP LOWPASS HIPASS, CRUSH BRAKE CHOP DROP, FREEZE REVERSE RADIO PUMP, OCT DN
+WOBBLE HALF ROLL. Page 2: SCRATCH BK SPIN SPIN-UP THROW, WASH ECH OUT RISER KILL L, KILL M KILL H JET VOWEL, RING
+GRAIN OCT UP DOUBLE. The tables keep the long names and each value's stored slot (K1-K4 as stored: the knobs close up
+over an empty one).
 
 | # | Page 1 | K1 | K2 | K3 | K4 |
 | --- | --- | --- | --- | --- | --- |
@@ -2533,7 +2561,7 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | --- | --- | --- | --- | --- | --- |
 | 1 | SCRATCH (turntable: back and forth over the last audio, in time) | RATE 1/4 1/8 1/8T 1/16 | DEPTH (how far back) | STYLE BABY, CHIRP (forward stroke only), TRANS (8 cuts) | MIX |
 | 2 | BACKSPIN (the last audio spun back to a stop) | TIME 1/8 .. 1 BAR | SPEED 1-8 x | CURVE | MIX |
-| 3 | SPIN-UP (from a stop to speed; up to speed it plays half the TIME late: in time) | TIME | MODE ENGAGE (stops, spins up), RELEAS (held: stopped; let go: spins up, then back to live) | DARK | MIX |
+| 3 | SPIN-UP (from a stop to speed; up to speed it plays half the TIME late: in time) | TIME | MODE ENGAGE (stops, spins up), RELEASE (held: stopped; let go: spins up, then back to live) | DARK | MIX |
 | 4 | DUB THROW (into the DELAY, its feedback up while held; the tail rings) | SEND | FDBK (capped 95 % by the delay) | TONE (the delay's LP) | TIME SAME 1/16 .. 1/2 (the delay glides there) |
 | 5 | WASH (into the REVERB, DECAY up) | SEND | DECAY | DAMP | DRY |
 | 6 | ECHO OUT (the moment thrown in, then the dry and the buses' input cut: only the tails) | TAIL (feedback / decay) | THROW 1/16 1/8 1/4 | SPACE (delay .. reverb) | CUT |
@@ -2588,9 +2616,12 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
   overlay, FX's LED at the middle level); the keys stay hold-to-play, so a hand is free for the knobs; a press of FX
   under 2 s closes it (and opens nothing). A quick tap of FX without the latch is the FX page, as before. **Knobs**:
   K1-K4 edit the punch-in held or touched last (`nav_t.pin_sel`; the overlay underlines its key and name, the knob
-  strip shows its 4 values): `core_pin_value` writes the project's value and sets it live. While the layer is open
-  ALGORITHM picks the target (MASTER, TRACK 1-12; saved in the project, `project_fx_t.pin_target`), the lit white keys
-  are the page's punch-ins sounding, and black 7 clears the playing pattern's step-FX lane. A key engage applies at
+  strip shows its values, closed up over an empty slot): `core_pin_value` writes the project's value and sets it live. While the layer is open
+  ALGORITHM picks the target (MASTER, TRACK 1-12; saved in the project, `project_fx_t.pin_target`; 0.3.11: from
+  MASTER the first click right is the selected track, the one in hand, then on by one; left walks down to TRACK 1,
+  then MASTER; the overlay shows it in large type with ALGORITHM = TARGET), the lit white keys
+  are the page's punch-ins sounding, and black 7 clears the playing pattern's step-FX lane (the overlay's hint rows
+  say so: BLK 7 CLEAR STEP FX, SEQ STEPS, OCT+ PAGE 2, and FX CLOSE while latched). A key engage applies at
   the next block (5.8 ms), not quantised.
 - **The lane editor** (2026-12-01): in the layer, touch a punch-in's key (it engages while held, as always), then SEQ:
   the white keys are steps 1-16 of the step-FX lane for that punch-in (`nav_t.sfx_edit`; OCT- / OCT+ page through
@@ -2645,11 +2676,11 @@ Slice 5B, `app/src/core/mix.c` (`core_render` calls `mix_begin`, the voices, `mi
 
 ```
 voices ─> track t's mono buffer (a kit track's stereo pair once a panned sound plays; a kit sound's own
-          SEND A / B go from the voice to the buses, after its LEVEL and PAN)
+          DLY SEND / REV SEND go from the voice to the buses, after its LEVEL and PAN)
 track t ─> INSERT 1 ─> INSERT 2 (mono; from a slot that widens, CHORUS, stereo) ─> [punch-ins, target track t]
-        ─> VOL x PAN ─┬─> master sum
-                      ├─> x SEND A ─> DELAY bus ─> fxd_process (100 % wet) ─> master sum
-                      └─> x SEND B ─> REVERB bus ─> fxr_process (100 % wet) ─> master sum
+        ─> LEVEL x PAN ─┬─> master sum
+                        ├─> x DLY SEND ─> DELAY bus ─> fxd_process (100 % wet) ─> master sum
+                        └─> x REV SEND ─> REVERB bus ─> fxr_process (100 % wet) ─> master sum
 master sum ─> [punch-ins, target MASTER] ─> master INSERT 1 ─> INSERT 2 ─> EQ ─> glue COMP ─> LIMITER
            ─> (app.c) MASTER volume ─> 24 bits
 ```
@@ -2670,12 +2701,13 @@ no lag to take out. `fx/fx_send.c` has the DSP, `core/mix.h` the buffers, `tests
 alone, its echoes are on their old frames to the bit; the REVERB with PRE 0 is exactly a block late, with PRE 10 ms a
 frame late (the rest 65 dB under it: its lines' slow wobble updates every 16 samples, 5 off).
 
-- The track's values (inserts, VOL PAN SEND A SEND B) are read once a block: the base or the track lane's lock plus
+- The track's values (inserts, LEVEL PAN DLY SEND REV SEND: the MIXER page's four rows; VOL, SEND A and SEND B until
+  0.3.11) are read once a block: the base or the track lane's lock plus
   the LFOs (`vpool_value`), so p-locks and LFOs reach them; a KIT track takes the lock from the first of its
-  sounds' lanes with that parameter locked now. The gains ramp across the block. VOL 100 is unity (127: +2 dB); pan
+  sounds' lanes with that parameter locked now. The gains ramp across the block. LEVEL 100 is unity (127: +2 dB); pan
   is constant power (a stereo track: the balance); sends are post-fader, linear (SEND 127 = unity).
 - A kit sound's LEVEL and PAN stay per voice, scaled so a centred sound is 1 a side: with the track's pan the result
-  is the old single-stage law. Kit sounds' SEND A / B are per voice (pre-insert).
+  is the old single-stage law. Kit sounds' DLY SEND / REV SEND are per voice (pre-insert).
 - MASTER is applied after the LIMITER: the chain sees the same mix whatever the pot, and the output never passes the
   ceiling (default -1 dBFS).
 - Free when idle: a track with no voice and no insert awake is skipped (an insert sleeps after 0.25 s under -90 dBFS in
@@ -2729,56 +2761,103 @@ panel.
   Until 0.2.17 the release only sent the note-off in play mode with HOME up and the punch-in layer closed: a key
   held over a SEQ tap, or let go with HOME or FX held, sounded for good.
 - SEQ toggles the keys between step entry and playing notes (in the punch-in layer it opens the step-FX lane editor
-  instead, § Punch-in and step FX). In play mode OCT- / OCT+ shift the octave (+-3), a melodic track's 27 keys are
+  instead, § Punch-in and step FX); arming REC turns them into play keys too (below). In play mode OCT- / OCT+ shift the octave (+-3; it says OCTAVE +1, 0.3.11), a melodic track's 27 keys are
   notes from F3 (KEYS SCALE: the 16 white keys the scale in order, the black ones silent, § Sequencer), and a KIT's
   black keys (and white keys 1-11) play its sounds.
 - On KIT tracks the black keys select the sound and play it at the key's velocity (in step entry an audition,
   playing or stopped, never recorded, even with REC on while playing).
 - ALGORITHM = track 1-12, PRESETS = pattern A1-D16 (queued while playing), SELECT = the page's bank of 4 values. K1-K4 edit the
-  4 values shown in the bottom strip. A page button again steps to its next bank.
-- Pages (banks of 4): SEL = the engine's parameters (a KIT: the selected sound's 8 model parameters, then MODEL
-  LEVEL PAN SIZE, then SEND A B), then on every engine TUNE (the track's PITCH FINE NOTE, K4 "--"; a KIT's PITCH
-  FINE, K3 K4 "--": since 0.2.22 NOTE, no step held, sets the track's note, the one a newly tapped step gets; with
-  steps held it locks their note, starting from each one's own lowest note, along the scale in in-key mode, and while
-  stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the next value ends
-  the last one first; silent while playing); REC + turn while playing records NOTE locks on the step playing); ENV = FILTER, FILTER ENV, AMP ENV (6 banks); LFO = LFO 1-3 (6); FX = INSERT 1-2 (4:
-  TYPE + 3 values, then 4, per slot), the track's SEND A B, DELAY (2), REVERB (2) (9 banks);
-  GLO = MIX (VOL PAN SEND A SEND B), TRACK (LEN RESET SWING SCOPE since 0.3.2: each track's LEN as a bar on 64
-  steps, its RESET a rule across it; SCOPE ALL frames every strip), TIME (0.3.8, right after TRACK: K1 SPEED, the
-  selected track's, 7 choices: a picklist; K2 BEATS 1-16, a number; K3 UNIT 4 8 16, 3 choices: no picklist; K4 free.
-  Its view: the signature, the bar in steps, each track's speed; with SCOPE ALL K1 says ALL SPD and sets every
-  track), ENGINE (ENGINE OUT, 0.3.2: TRACK's two moved), LO-FI (RATE GRIT: the track's, lockable; GLB RATE
-  GLB GRIT: the project's; § Lo-fi rate), MIDI (CHAN CLOCK CLK OUT, and since 0.2.14 CLK OFS: the device's, § Sequencer), GLOBAL (BPM
-  SWING SCALE ROOT), REC (QUANT, a picklist; STRENGTH; COUNT-IN; K4 PRG CHG since 0.2.21: OFF IN OUT BOTH, the
-  device's, here because the MIDI bank is full and this knob was free), CLICK (CLICK, LEVEL, BEND RNG: a MIDI track's
-  pitch bend range, 1-24 semitones, here since 0.2.14; K4 CPU MODE), MUTE (0.3.9, just before PERFORM: K1 MUTE AT:
-  NOW NEXT BAR PATTERN, PERFORM's K1 before; K2 MUTES: PROJECT PATTERN, § Mutes; 3 and 2 choices: no picklist; K3
-  and K4 free), PERFORM (K1 KEY VEL: ON FIXED; K2 LEVEL: § Mutes; K3 KEYS: PIANO SCALE, § Sequencer; K4 free:
-  re-packed when MUTE AT left, so no knob between them is dead), then the
-  master's 7, then CHAIN (0.2.21, the last (19th since 0.3.9, 18th at 0.3.8): SELECT turned right to the end;
-  CHAIN LENGTH STEP PATTERN, § Sequencer). Its view: CHAIN ON / OFF / PAUSED, what LENGTH would add (the pattern
-  on PRESETS), the length of 16, and the 16 places in two rows of eight: an entry is its pattern's name in a box,
-  the entry playing filled with glow, STEP's outlined in the page's colour, a free place a dash;
-  EDIT = step options (VEL LEN MICRO PROB, COND RATCH RAMP ACCENT); ARP = the track's LIVE CHORD (melodic tracks;
+  4 values shown in the bottom strip.
+- **A page's button again goes to its next section's first bank, and wraps; SELECT walks every bank** (0.3.11, one
+  rule on every page; until then the button stepped one bank). The sections (`nav_page_sections`): SEL: the engine's
+  banks > TUNE (a KIT: DRUM > MIX > KIT); ENV: FILTER > F ENV > AMP ENV; LFO: LFO 1 > 2 > 3; FX: INSERT 1 > INSERT 2
+  > DELAY > REVERB; GLO: TRACK > SONG > MASTER > CHAIN > DEVICE; EDIT and ARP: each bank its own. The title's bank
+  dots stand in those groups (§ UI).
+- Pages (banks of 4):
+  - **SEL** = the engine's parameters (up to 4 banks), then TUNE: the track's PITCH and FINE and two blank places.
+    A KIT has four banks (0.3.11, `NAV_KIT_BANKS`), named beside the dots: DRUM 1-4 and DRUM 5-8 (the selected
+    sound's model's 8), MIX (the selected sound's LEVEL PAN DLY SEND REV SEND), KIT (MODEL, the kit's PITCH and FINE:
+    every sound's on top, SIZE 11 / 22). MODEL is a list chosen by ear (below).
+  - **ENV** = FILTER, FILTER ENV, AMP ENV (6 banks); **LFO** = LFO 1-3 (6).
+  - **FX** = INSERT 1-2 (4: TYPE + 3 values, then 4, per slot), DELAY (2), REVERB (2): 8 banks. The track's sends
+    into the two buses are the MIXER's rows (0.3.11: the SENDS bank went).
+  - **GLO**, 17 banks in five sections (0.3.11; `NAV_GLO_*`). No bank holds a dead knob: a value the settings beside
+    it switch off is dimmed (CHAN and BEND RNG on a track that plays inside, OUT on the MIDI engine, RATE and GRIT on
+    a MIDI track, the click's LEVEL with CLICK OFF, STRENGTH with QUANT OFF, ENTRY and PATTERN on an empty chain).
+    - TRACK (the selected track's, with ALGORITHM): **TRACK** = LEN RESET SPEED SCOPE (each track's LEN as a bar on
+      64 steps, its RESET a rule across it, its SPEED under it; SCOPE ALL lights every strip and the knobs say ALL
+      LEN / ALL RST / ALL SPD; SPEED: 7 choices, a picklist); **ENGINE** = ENGINE (browse, then confirm) OUT CHAN
+      BEND RNG (a MIDI track's channel and the MIDI tracks' bend range, 1-24 semitones); **LO-FI** = RATE GRIT (the
+      track's, lockable) GLB RATE GLB GRIT (the project's; § Lo-fi rate).
+    - SONG: **TEMPO** = BPM CLICK LEVEL COUNT-IN (LEVEL: the click's); **GROOVE** = SWING TRK SWING QUANT STRENGTH
+      (the project's swing, the selected track's own (GLB: the project's), live record's grid: a picklist, and how
+      far a note moves to it); **KEY+TIME** = SCALE ROOT BEATS UNIT (the pattern's time signature: BEATS 1-16 over
+      UNIT 4 8 16); **PERFORM** = MUTE AT (NOW NEXT BAR PATTERN) MUTES (PROJECT PATTERN, § Mutes) KEY VEL KEYS (PIANO
+      SCALE, § Sequencer). KEY VEL is one knob (0.3.11): PLAYED, the keys' own touch, then 1-127: every key at that
+      velocity (`project_perf_t.key_vel` and `key_lvl` under it, as stored before; PLAYED keeps the level it left);
+      **MIDI** = CLOCK CLK OUT CLK OFS PRG CHG (the last two the device's, § Sequencer).
+    - MASTER: **MASTER 1** (2 banks: the master's insert 1, TYPE + 7), **MASTER 2** (2), **EQ** (LOW MID MFREQ
+      HIGH), **COMP** (THRESH RATIO ATTACK RELEASE), **COMP + LIMIT** (MAKEUP GLUE CEIL LIM REL).
+    - **CHAIN** = CHAIN LENGTH ENTRY PATTERN (§ Sequencer; ENTRY was STEP until 0.3.11). Its view: CHAIN ON / OFF /
+      PAUSED, what LENGTH would add (the pattern on PRESETS), the length of 16, and the 16 places in two rows of
+      eight: an entry is its pattern's name in a box, the entry playing filled with glow, ENTRY's outlined in the
+      page's colour, a free place a dash.
+    - **DEVICE** = CPU MODE alone (the device's own, § Render); the other three places are blank, not knobs (CLK OFS
+      and PRG CHG are the device's too and stay beside the clock, on MIDI: one knob a value).
+    Until 0.3.11 GLO was 19 banks in the order they had been added (MIX TRACK TIME ENGINE LO-FI MIDI GLOBAL REC CLICK
+    MUTE PERFORM, the master's 7, CHAIN), with free knobs given to whatever came next (PRG CHG on REC, BEND RNG and
+    CPU MODE on CLICK).
+  - **EDIT** = the step's options, the held steps', else the selected step's (the last one touched): NOTE VEL NOTE
+    LEN MICRO, then PROB COND RATCH RAMP (0.3.11; before: VEL LEN MICRO PROB, COND RATCH RAMP ACCENT). On a KIT K1 is
+    ACCENT (its sounds have no note); a melodic track's stored accents still play, without a knob. RAMP is dimmed and
+    turns nothing while RATCH is x1. NOTE is the step's note as a NOTE lock (§ Sequencer; SEL's TUNE bank K3 until
+    0.3.11): with steps held it locks their note, starting from each one's own lowest note, along the scale in in-key
+    mode; with none held it locks the selected step's, makes no trig for it, and is the note the next tapped step
+    gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
+    next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
+    not.
+  - **ARP** = the track's LIVE CHORD (melodic tracks;
   CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT;
   VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE: a picklist UP DOWN UPDN RAND
   ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4; GATE 5-100 % in 5s):
   the track's, for play mode's keys (§ Live chords and arp). Decision (2026-11-30, r10): the ARP page is those two
   banks only; a step's own chord and arp (NOTE 1-4, ARP RATE: what live record writes, a chord or a run faster than
-  a step) are stored and played as before, not edited there (0.2.22: SEL TUNE's NOTE lock moves a step's chord). EDIT acts on the held steps, else on the selected step
-  (the last one touched).
-  A slot with nothing registered shows "--".
+  a step) are stored and played as before, not edited there (EDIT's NOTE lock moves a step's chord).
+  A place with nothing on it is blank (0.3.11: "--" boxes until then), on every page.
+- **The MIXER** (0.3.11): a tap of HOME (down and up within 350 ms, `NAV_HOME_TAP_MS`, with no key, knob or other
+  button used, and not the press that closed the project list, the naming or a browse, nor with the punch-in layer
+  open) opens it from anywhere; a second tap goes back to the page and bank it was opened from; a page's button
+  leaves it like any page (HOME lit while it is on). It is the one place for a track's level, pan and sends: GLO's
+  MIX bank and FX's SENDS bank went. All 12 tracks stand on it with their meters (§ UI). SELECT picks the row: LEVEL,
+  PAN, DLY SEND, REV SEND (the names say where a send goes: SEND A and SEND B until 0.3.11, and the level was VOL;
+  labels only, the ids are as stored); K1-K4 are that row's value of four tracks, the selected track's four (1-4,
+  5-8, 9-12: ALGORITHM moves them), each knob named by its track ("5 BAS"). The row is kept between visits. Held
+  steps + the selected track's knob = a p-lock as on any parameter page; the other three refuse while a step is held
+  (LOCK / TRACK 5 ONLY: the steps on the keys are not theirs); SAVE held + that knob clears the lock. REC lit while
+  playing, each knob writes on its own track. A track whose OUT is MIDI has no strip (its knob reads MIDI, dimmed; a
+  turn says MIDI TRACK / LOCKS SEND CC: only a lock of it means something, the CC before the note).
 - Hold a step (or several) + turn a knob on a parameter page = p-lock (the step gets a trig if it had none; the knob
   strip shows the lock in glow). Hold SAVE + turn = clear that lock (on the held steps; without a held step, on the
-  whole lane). A tap of SAVE (no turn) saves the project, stopped only; HOME + SAVE the project picker, SEL + PRESETS
-  browses kits and SEL + SAVE saves one on a KIT track (SEL + SAVE on other tracks: NO PRESETS, § Storage); on a
-  melodic or MIDI track SEL + PRESETS is the ENGINE picker (below).
+  whole lane); SAVE held for any turn, whatever it turned, saves nothing on its release (0.3.11: a step value, an ARP
+  or GLO knob turned under SAVE was followed by a save).
+- **REC lit while playing, a parameter's knob = motion recorded as locks** (0.3.11). A lock is read with its step's
+  trig and no other way (`seq.c` `fire`: the mix's and the inserts' values too), so one on a step without a trig
+  would never be heard: the turn writes on each step with a trig it passes and never makes a trig (the owner's
+  report: until 0.3.11 a turned knob left notes behind). One turn (detents within 700 ms, `NAV_RECLOCK_MS`) is one
+  sweep: it goes on from the value it has reached, not from each step's own; it says REC LOCK and the parameter's
+  name once, and the strip shows its value in glow meanwhile. A lane with no trig at all: NO NOTES / NOTHING TO LOCK,
+  nothing written.
+- A tap of SAVE (no turn) saves the project; while playing it says SAVES AT STOP and the save happens when PLAY stops
+  (SAVE blinks until then; SAVE again: SAVE / CANCELLED. 0.3.11; STOP FIRST and nothing saved until then). HOME +
+  SAVE the project picker, SEL + PRESETS browses kits and SEL + SAVE saves one on a KIT track (SEL + SAVE on other
+  tracks: NO PRESETS, § Storage; neither leaves SEL's own bank step behind); on a melodic or MIDI track SEL + PRESETS
+  is the ENGINE picker (below). **SEL + white 1-12** = that track, on its SOUND page (0.3.11: no trig, no note, the
+  key's release nothing; it says TRACK 6 / STRINGS).
 - Hold FX = punch-in FX on the keys (§ Punch-in and step FX); a tap (FX released with no key or turn) is the FX
-  page, or its next bank. In the layer, SEQ = the step-FX lane editor for the punch-in touched last (white keys its
-  steps: tap on / off, hold + tap a span, hold + K1-K4 that entry's values; OCT- / OCT+ its pages; SEQ again: back). GLO's banks after GLOBAL: the master's INSERT 1 (2 banks), INSERT 2 (2), EQ (LOW MID MFREQ
-  HIGH), COMP (THRESH RATIO ATTACK RELEAS), MAKEUP GLUE CEIL LIM RL (11 banks).
+  page, or its next section. In the layer, SEQ = the step-FX lane editor for the punch-in touched last (white keys its
+  steps: tap on / off, hold + tap a span, hold + K1-K4 that entry's values; OCT- / OCT+ its pages; SEQ again: back).
 - A list of more than 3 choices shows as a picklist in the main box. The small ones (QUANT, an LFO's DEST, CHORD,
-  MODE, RATE, a punch-in's choices, a kit sound's MODEL ...) stay live: each detent applies, and the list stays up
+  MODE, RATE, a punch-in's choices ...) stay live: each detent applies, and the list stays up
   1.5 s after the last one (`NAV_PICK_MS`, by the clock: 0.2.2 counted it in input polls, which run between frames
   too, and the list vanished in under 0.2 s).
 - Browse, then confirm (2026-12-01, r10): the big changes, the track's ENGINE and an insert's TYPE (the track's on the
@@ -2786,24 +2865,36 @@ panel.
   Turning opens the list (cursor on the value in place, moved by the turn) and moves the cursor; the title row says
   SEL/KEY = OK. Confirm: SEL, the current page's button (GLO, FX) or a white key (the press does only that: no bank
   step, no trig, no note); the list closes and a toast names the new engine or type. Cancel, nothing changed: a turn
-  of another knob (which then does its own), any other button (which then does its own) or 4 s untouched
-  (`NAV_BROWSE_MS`). The black keys still play meanwhile. A refused ENGINE (a third kit slot, § Kit track) says KIT
-  SLOTS FULL on the confirm and changes nothing. A new type takes its own defaults (`project_set_insert`).
+  of another knob (which then does its own), any other button (which then does its own) or 8 s untouched
+  (`NAV_BROWSE_MS`; 4 s until 0.3.11: too short to listen). The black keys still play meanwhile. A refused ENGINE (a
+  third kit slot, § Kit track) says KIT SLOTS FULL on the confirm and changes nothing. A new type takes its own
+  defaults (`project_set_insert`).
+  - **A kit sound's MODEL is such a list too, chosen by ear** (0.3.11; until then each detent swapped the drum and
+    reset its 8 knobs, with no way back): the model under the cursor is the one that plays, on the sound's key and in
+    the pattern, with its own 8 values (the sound's mix kept); a confirm keeps it; a cancel, another sound's black key
+    or the time-out put back the old model and its 8 values exactly as they were (`nav_t.br_keep`).
   - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
     CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: PIANO KEYS ORGAN MALLETS;
     SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
-  - The ENGINE picker has two doors: GLO's ENGINE bank, K1 (TRACK's K3 before 0.3.2); and SEL + PRESETS on the track itself (a melodic or MIDI
-    track: the list at once; a KIT track: the kits as before, and turning back past the first kit reaches the top
-    entry ENGINE..., which opens the list with its cursor on KIT, the kit loaded last kept). Once open, PRESETS moves
-    the cursor with or without SEL: letting SEL go does not cancel (the list waits for a confirm or a cancel), and SEL
-    pressed again confirms.
-- Hold HOME = the shift layer: white 1-12 mute tracks 1-12 (13-16 dark, nothing), HOME + OCT- the SOLO page (white
-  1-12 solo them; OCT+ or HOME let go: back); black 1 TAP tempo, 2 COPY (a held
-  step, else the page), 3 COPY PATTERN, 4 PASTE, 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK, 8 FILL (latch), 9 CLEAR PATTERN
+  - The ENGINE picker has two doors: GLO's ENGINE bank, K1; and SEL + PRESETS on the track itself (a melodic or MIDI
+    track: the list at once; a KIT track: the kits as before, and turning back past the first kit and EDITED reaches
+    the top entry ENGINE..., which opens the list with its cursor on KIT, the kit on the track kept). Once open,
+    PRESETS moves the cursor with or without SEL: letting SEL go does not cancel (the list waits for a confirm or a
+    cancel), and SEL pressed again confirms.
+  - **EDITED** (0.3.11): SEL + PRESETS puts each kit it turns to on the track. The kit as it stood when the browse
+    began is kept for that browse as the list's entry before the first kit (unless it is a preset exactly as loaded):
+    turning back to it puts it on the track again (KIT / EDITED). The browse begins on it, so the first click right
+    is the first kit. One kit's worth, 360 B (`nav.c` `KIT_KEEP`).
+- Hold HOME = the shift layer (on the screen once it is used or held 200 ms, `NAV_HOME_SHOW_MS`, so a tap, the MIXER,
+  does not flash it; the keys, the knobs and the lights are the layer's from the press): white 1-12 mute tracks 1-12,
+  **white 13-16 the pattern's bank A B C D, its number kept (A5 -> C5), as a PRESETS turn: at once stopped, queued
+  while playing** (0.3.11); HOME + OCT- the SOLO page (white
+  1-12 solo them; OCT+ or HOME let go: back); black 1 TAP tempo (it says the tempo the taps made: TAP / 92), 2 COPY (a held
+  step, else the page), 3 COPY PATTERN, 4 PASTE (PASTE / STEP, PAGE or PATTERN: what went in), 5 UNDO, 6 DOUBLE, 7 CLEAR TRACK (CLEAR / TRACK 3), 8 FILL (latch), 9 CLEAR PATTERN
   (every lane's steps and p-locks, the kit's 11 lanes too, and the step-FX lane; the sounds, mixer, FX, the tracks'
   lengths and swings stay; UNDO brings it back), 10 QUANTIZE (the track's trigs, or the held steps, to the QUANT
-  grid by STRENGTH: § Live record); K1 BPM, K2 SWING, K3 LEN, K4 RESET (0.3.2: the selected track's, or every
+  grid by STRENGTH: § Live record), **11 RESET ALL** (below); K1 BPM, K2 SWING, K3 LEN, K4 RESET (0.3.2: the selected track's, or every
   track's with SCOPE ALL, § Sequencer; PATTERN left HOME's K3 for it: PRESETS picks the pattern). DOUBLE doubles the
   selected track (SCOPE ALL: every track of 32 steps or fewer); OVER 32 when it cannot. HOME + OCT+ flips the layer
   to the SOUNDS page (the selected track's kit, else the first KIT track's; no KIT: it says NO KIT and the keys do
@@ -2811,13 +2902,29 @@ panel.
   (sounds 12-22), OCT- back to A; OCT- on A or HOME let go goes back (the next HOME starts on the tracks). The pages
   in a row along OCT- / OCT+: SOLO < HOME > SOUNDS A > SOUNDS B; OCT- / OCT+ lit where there is one. HOME + SEQ + a mute or solo: the opposite MUTE AT for that tap (§ Mutes). HOME + OCT- / OCT+
   no longer page the steps.
+  - **RESET ALL** (HOME + black 11, 0.3.11, the owner's pick: "the pattern and every track's sound, mixer and FX back
+    to default"; `core_reset_all`). The pattern on PRESETS becomes one never used (steps, locks, step FX, every
+    track's LEN RESET SPEED and swing, 4/4, its own mutes), every mute and solo goes off, and every track's engine,
+    sound, mixer strip, inserts and LFOs, the live chords and arps, both kits, the DELAY, the REVERB, the master
+    chain, the punch-ins' values and target and the lo-fi rates are a new project's. Kept: the other patterns (their
+    locks follow the engines and inserts through `core_set_engine` / `core_set_insert`, as with any change of
+    those), the chain, the tempo, the scale and its root, the rest of what the project sets for playing and
+    recording (swing, QUANT, the click, KEY VEL, the clock), and the device's settings. The sounds' part has no
+    UNDO (the snapshot and the clipboard held the old engines' ids: both are emptied), so it asks once, in the
+    picker's CLEAR's form: RESET ALL? / BLACK 11 = YES on the screen (black 11 and its name in glow) and to the
+    reader; black 11 again does it (RESET ALL); any other key, knob or button, or HOME let go, takes the question
+    back. Stopped only: while playing black 11 says STOP FIRST / TO RESET ALL and asks nothing (every engine and
+    insert it changes walks the bank with the render held off). No room in the bank for another pattern's locks
+    under the new ids: MEMORY FULL / RESET IN PART (the pattern emptied, the engines changed up to there). HOME +
+    black 9 CLEAR PATTERN stays as it was.
 - LEDs (three levels: bright, the middle one, dim): in step entry the playhead and held steps bright, the page's
   trigs at the middle level (with p-locks too, since 2026-11-30: the screen's step grid marks the locks), steps past
-  the length dark; the selected kit sound bright and the sounds with trigs on the page dim; the page's button;
+  the length dark; the selected kit sound bright and the sounds with trigs on the page dim; the page's button (the
+  MIXER: HOME);
   OCT- / OCT+ when there is a page or an octave that way;
   PLAY green while playing, red while playing with REC armed; REC, SEQ, HOME while held, SAVE while the project has
-  unsaved changes. In the HOME layer: unmuted tracks bright, muted dim (the SOLO page: solos bright), white 13-16
-  dark, the function keys dim, FILL bright when on, OCT- / OCT+ lit toward the SOLO and SOUNDS pages; on the SOUNDS page the playing sounds' black keys bright, muted dim,
+  unsaved changes (blinking while a save waits for the stop). In the HOME layer: unmuted tracks bright, muted dim (the SOLO page: solos bright), white 13-16
+  the pattern's bank (the one in use bright, the others dim), the function keys black 1-11 dim, FILL bright when on, black 11 blinking while RESET ALL? stands, OCT- / OCT+ lit toward the SOLO and SOUNDS pages; on the SOUNDS page the playing sounds' black keys bright, muted dim,
   solos' white keys bright, OCT- lit; a mute or solo waiting for its boundary blinks. While anything is soloed
   (a track; on the SOUNDS page a sound of that kit) the mute keys show what is heard: only the soloed ones bright
   (a soloed one muted dim), every other one dark, muted or not (2026-11-30). While FX is held: the
@@ -2826,7 +2933,12 @@ panel.
   12, a multiple of the key probe's 3-frame cycle, and on about one boot in 3 it locked onto the probe frame and the
   top row (key ids 34..40: white keys 13-16, the top C#, D#, F#) never showed it (0.1.7; § Upstream notes).
 - PLAY starts and stops (EXT clock: the clock does). REC arms live record; PLAY from stopped with REC armed counts
-  in first (§ Live record); REC while playing punches in at once.
+  in first (§ Live record); REC while playing punches in at once. **Arming REC turns the keys into play keys**
+  (0.3.11: REC ON / PLAY KEYS, SEQ's light out, what the keys sound ended as SEQ's press ends it): what REC records
+  is what the hands play. REC off puts back the mode it took them from (REC OFF / STEP ENTRY), unless SEQ was pressed
+  while it was armed: that is the player's own choice and stays.
+- Under the project list and the naming the keys do nothing (0.3.11: they still set steps and played); a key still
+  takes a question back.
 
 ## UI
 
@@ -2851,7 +2963,7 @@ panel.
     | ENV | sky blue | `TH_VOICE2` |
     | LFO | violet | `TH_VOICE3` |
     | FX, the punch-ins and their lane editor | teal | `TH_VOICE4` |
-    | GLO (every bank) | lemon | `TH_LEMON` |
+    | GLO (every bank), the MIXER | lemon | `TH_LEMON` |
     | EDIT | tan | `TH_TAN` |
     | ARP | slate blue | `TH_SKY` |
     | HOME, SOUNDS, the project picker, the name editor | text white | `TH_TEXT` |
@@ -2898,7 +3010,10 @@ panel.
       hand-over: no tag and no preset, and an engine's name of 7 letters by its three. The preset's whole name is
       on the KIT's page. The fullest header is the goldens' `head_full.png` and `head_full_usb.png`.
   - MAIN (24-143): a menu box with the page's name on its chip, its bank's name and a dot per bank, and the page's visual
-    editor or an overlay. LIVE: what of it moves with the sound, pushed alone at most every 40 ms (§ Motion below:
+    editor or an overlay. The dots stand in the page's sections (0.3.11, `nav_page_sections`: 2 px more between two
+    sections; the bank on the knobs in the page's colour, the rest of its section lighter than the other sections'),
+    so the eye sees where the page's button will jump. A KIT's bank is also named beside its dots (DRUM 1-4, DRUM
+    5-8, MIX, KIT), right of the sound's name. LIVE: what of it moves with the sound, pushed alone at most every 40 ms (§ Motion below:
     the pixels that changed, not a rectangle of the page, since 0.2.16).
     TOAST: a message for 1.3 s over the box's top (warnings such as STOP FIRST, SAFE START, MEMORY FULL or a
     FAILED in the warning colour with a hot outline).
@@ -2915,8 +3030,11 @@ panel.
     dropped its gliding lane above the steps (rows 158-161 are plain background now), which read off the beat
     (render-ahead latency and the screen's pace). Steps past the track's length are left out. The title
     row: STEP nn, a SIZE 22 kit's section, a kit sound's name, the page's boxes.
-  - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow), a 12-block LED bar for numbers, lit in
-    the page's colour; the strip's rule in it too. A number with a unit ("235ms", "45%", "18.0k"): the number in
+  - KNOBS (192-239): K1-K4 left to right, label and value (a lock in glow, and the value REC is writing as locks
+    while its turn lasts), a 12-block LED bar for numbers, lit in
+    the page's colour; the strip's rule in it too. A place with nothing on it is blank (0.3.11; "--" until then); a
+    value the settings beside it switch off is dimmed. A name of 9 letters (TRK SWING) is drawn 2 px further left,
+    clear of the next cell's rule. A number with a unit ("235ms", "45%", "18.0k"): the number in
     the big font, the unit small beside it in the label colour.
 - The battery (0.3.8; `core/batt.c`, `app.c` `grv_batt_read`, `screen.c` `grv_batt`). At the header's right end on
   every page: a cell standing up (8 x 16 px on the 2 px grid: a cap, a 2 px wall, five blocks lit from the bottom)
@@ -2993,12 +3111,12 @@ panel.
   - The playhead: a step change pushes the two steps it left and reached (2 x 12 x 18 px), not the strip, never
     paced. At 120 bpm that is ~3,500 pixels a second (5 ms of SPI) where the whole strip a step cost 92,000 (123 ms)
     until 0.2.15 (0.2.16-0.2.23 also pushed a gliding block's lane, ~1,500 more: dropped in 0.2.24).
-  - The mixer's meters (GLO's MIX, TRACK and MIDI banks, in place of the "sounding" lamps): beside each fader a
-    6 x 44 px column, -48 .. 0 dB, the level now as a glow bar (up at once, down 20 dB a second: the render keeps
+  - The MIXER's meters (0.3.11: its 12 strips; GLO's 8-strip mixer picture and its meters went with the MIX bank):
+    beside each well a 4 x 44 px column (6 px until 0.3.11), -48 .. 0 dB, the level now as a glow bar (up at once, down 20 dB a second: the render keeps
     it, `mix_t.trk_lvl`, a block's peak after the fader, so no peak is lost between two frames) and a peak tick that
     holds 0.6 s, then falls about twice as fast (white; hot above -1.5 dB). A MIDI track has none. 30 pushes a
     second, each column only the rows its bar's end or its tick crossed: under 1,000 pixels a second for a beat on
-    three tracks (~1 ms), ~10,000 (13 ms) if all eight moved every frame.
+    three tracks (~1 ms), ~10,000 (13 ms) if all twelve moved every frame.
   - The live parts of a page (25 pushes a second at most): the keys whose sounding turned (ARP, and SOUND for an
     engine without a picture: 10 px wide each; a picture, the KIT's with its pads too, is pushed by its tiles: §
     The sound pictures), an envelope's stage dot and the LFO's dot (the
@@ -3123,32 +3241,48 @@ panel.
   in the page's colour with its handles and a dark fill under it, a glow dot where the track's newest voice is in
   each. LFO: the destination's name,
   the shape at full depth (dimmed) and at DEPTH (the page's colour), the live glow dot at the LFO's real phase and output; S&H and
-  SMOOTH draw the real output over the last cycle. FX: the track's chain (INSERT 1 > 2 > OUT, the sends' levels),
-  DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail. GLO: on LO-FI each track's rate as three cells (44 22 11, the one it plays filled: voice 2, the page's colour on the selected
-  track, voice 3 for GRIT; a MIDI track dim) and CLN / GRT under; the mixer
-  (each strip: the track's number on a chip of its colour (red while soloed, hollow while muted or out by a solo),
-  its engine, VOL as a fader in a black well filled in the track's colour (the selected track's framed in white),
-  its meter beside it (§ Motion), PAN as a handle on a rail whose gap is the centre; LO-FI and the mixer show 8 strips of the 12: tracks 1-8 while the
-  selected track is one of them, else 5-12, so the 3-letter engine names stay legible at the 28 px strip), the scale on an octave (root glow), the master chain with the EQ's
-  curve and the COMP's transfer with the ceiling in hot. EDIT: the step on a steady 48 px-a-step axis (micro
-  offset, velocity, ratchet hits with the ramp, the note's length). ARP: the chord on the keyboard and the arp's
+  SMOOTH draw the real output over the last cycle. FX: the track's chain (INSERT 1 > 2 > OUT; DELAY and REVERB,
+  each bus's box showing the track's send into it), DELAY's taps on 2 bars (fading by FDBK, PING alternating), REVERB's pre-delay and tail.
+  The MIXER (0.3.11): the 12 tracks, 18 px a strip: the track's number on a chip of its colour (red while soloed,
+  hollow while muted or out by a solo); K1 .. K4 in the page's colour under the four on the knobs; the row's value
+  as a bar in a black well (LEVEL in the track's colour; DLY SEND and REV SEND in voice 2 and voice 3; on the PAN row
+  the level stays, dimmed, and the pan rails light), the selected track's well framed in white; its meter beside the
+  well (§ Motion); PAN as a handle on a rail whose gap is the centre. A track out over MIDI has an empty well. (At
+  18 px the engines' three letters do not fit: they are on the knob strip, "5 BAS".)
+  GLO, a picture a bank (0.3.11): TRACK: eight of the tracks (1-8 while the selected track is one of them, else
+  5-12; 28 px a strip), each one's LEN as a number and a bar on 64 steps, its RESET a rule across the bar and a number
+  under it, its SPEED at the foot; ENGINE: each track's engine, INT or MIDI (in the page's colour) and a MIDI track's
+  channel, the bend range under them; LO-FI: each track's rate as three cells (44 22 11, the one it plays filled:
+  voice 2, the page's colour on the selected track, voice 3 for GRIT; a MIDI track dim) and CLN / GRT under; TEMPO:
+  the bar's beats as the click plays them (the first taller and in the page's colour; outlined with CLICK OFF), the
+  click's level as a bar, the tempo, the count-in; GROOVE: 16 steps as the selected track swings them (every other
+  one late by its swing: 6 px at 75), the record grid's points filled, the grid, its strength as a bar, the two
+  swings; KEY+TIME: the scale on an octave (root in the page's colour), the bar's beats, the signature and the bar in
+  steps; PERFORM: MUTE AT as three cells and MUTES as two (the chosen one in the page's colour), KEY VEL and KEYS,
+  and a key's touch -> the velocity played (the diagonal in voice 2 when PLAYED, a flat line in the page's colour at
+  the level when fixed); MIDI: who leads the clock and whether it goes out as two nodes, CLK OFS as a mark on a rule
+  of +-50 ms (a tick every 10), PRG CHG; the master chain with the EQ's
+  curve and the COMP's transfer with the ceiling in hot; CHAIN (§ Controls); DEVICE: CPU MODE's two cells and what
+  the chosen one means. EDIT: the step on a steady 48 px-a-step axis (micro
+  offset, velocity, ratchet hits with the ramp, the note's length), a melodic step's note beside its number (0.3.11). ARP: the chord on the keyboard and the arp's
   order over one step; on the LIVE banks the live chord played last (or the arp's notes) on the keyboard with their
   names (the first in glow), LATCH's lamp (lit while it holds the arp with no key down), and the arp's cycle as it
   plays: a bar a note by pitch (26 px at most: under the names' row and LATCH's lamp), its width GATE's share, the one sounding in glow (16 of a longer cycle, around it;
   RANDOM: the list); ARP OFF dim when off. The keyboard, the names and the cycle are its live parts (rows 48-129,
   pushed whole only when the notes held change).
 - The overlays: the picklist (a browse: SEL/KEY = OK in glow at the title row's right; CPU HIGH in the warning colour
-  when the choice under the cursor would put a core's fixed cost over ~70 %: § CPU budget); HOME (the keys: white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
-  SOLO 1-12), 13-16 dim outlines, black 1-8 the functions, the tracks sounding; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW: `grv_when`; while MUTES is PATTERN the MUTE page's title names the playing pattern, A1 MUTE 1-12); SOUNDS
+  when the choice under the cursor would put a core's fixed cost over ~70 %: § CPU budget); HOME (0.3.11: every key of the layer is on it. The black keys 1-11 as boxes over the keys and by name under them: 1 TAP .. 10 QUANT, 11 RESET (RESET ALL: its box and name in glow and the title RESET ALL? BLK 11 = YES while its question stands); white 1-12 the mutes, or the solos on the SOLO page (title MUTE 1-12 /
+  SOLO 1-12), 13-16 the pattern's bank A B C D (the one in use black on white), the tracks sounding under their keys; a hint row: OCT- SOLO, OCT+ SOUNDS, SAVE PROJECTS; a waiting mute outlined in glow, AT NEXT BAR / AT PATTERN at the title's right unless MUTE AT is NOW: `grv_when`; while MUTES is PATTERN the MUTE page's title names the playing pattern, A1 MUTE 1-12); SOUNDS
   (HOME + OCT+: the kit's 11 sounds as its black keys (a SIZE 22 kit: the section's, numbered 12-22 in B, TRACK n A / B
   in the title), filled voice 2 while playing, outlined voice 2 when out by a
   solo, dim when muted; white 1-11 the solos, filled in the lamp colour; a bar under a sound while it sounds; the 11
-  names under them, dim when out, glow when soloed; while MUTES is PATTERN the playing pattern's name before TRACK n); GLO's MUTE
-  bank (0.3.9: MUTE AT as three cells, the chosen one in the page's colour; MUTES as two, PROJECT / PATTERN; the
-  twelve tracks as cells, filled while playing, hollow when muted: the set that plays now) and its PERFORM bank
-  (KEY VEL, LEVEL and KEYS; a key's touch -> the velocity played: the diagonal in voice 2 when ON, a flat glow line at
-  LEVEL when FIXED); punch-in while FX is held (the 16 white keys and their FX names, the ones sounding in glow, the
-  target, a REC lamp while writing); the project picker (4 slots, used / empty, NOW); the name editor (8 letters,
+  names under them, dim when out, glow when soloed; while MUTES is PATTERN the playing pattern's name before TRACK n);
+  punch-in while FX is held or latched (0.3.11: the target in large type, TARGET MASTER / TARGET TRACK 3, with
+  ALGORITHM = TARGET beside it; the page's 16 punch-ins by key number and name in four columns, the ones sounding in
+  glow, the one K1-K4 edit underlined; two hint rows: BLK 7 CLEAR STEP FX, SEQ STEPS, OCT+ PAGE 2, and FX CLOSE
+  while latched; a REC lamp while writing. The row of 16 key boxes went for them); the project picker (4 slots, used
+  / empty, NOW; a question in the title, CLEAR 03? SAVE = YES or LOAD 02? SAVE = YES, the latter over UNSAVED
+  CHANGES WILL BE LOST in the warning colour); the name editor (8 letters,
   the cursor, the user slots).
 - Tests: `tests/host/ui_pages.txt` shoots every page and overlay; `tools/golden.py` compares them with
   `tests/golden/` (a pixel differs past 24 a channel, a shot fails past 0.3 %); `--bless` after a look.
@@ -3159,8 +3293,9 @@ panel.
 Slice 6A: projects, sound presets per engine, kit presets, and factory sounds and kits (`app/src/store/`). The sound
 presets (factory and user) went on 2026-12-01 (r10's call): projects and kits stay.
 
-- Save only while stopped: a flash erase silences the audio for 8-17 ms. SAVE (and LOAD, NEW, CLEAR, a preset save)
-  while playing says STOP FIRST. Never write flash below 0x4000; keep the update entry and safe mode intact.
+- Save only while stopped: a flash erase silences the audio for 8-17 ms. LOAD, NEW, CLEAR, the picker's SAVE and a
+  preset save while playing say STOP FIRST; a plain tap of SAVE while playing waits for the stop (0.3.11: SAVES AT
+  STOP, § The gestures). Never write flash below 0x4000; keep the update entry and safe mode intact.
 - Saving is explicit: SAVE writes the project, nothing saves on its own (no autosave on stop: a stop would then cost
   up to ~0.2 s of flash work and silence, and a quick idea would overwrite the saved project). SAVE is lit while
   the project has unsaved changes (`nav.dirty`: set by any edit, a knob turn, a step, a record, a preset, a mute;
@@ -3563,7 +3698,8 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 
 ### The gestures (docs § Controls)
 
-- SAVE tap: save the project to its slot. HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
+- SAVE tap: save the project to its slot; while playing it waits for the stop (0.3.11: SAVES AT STOP, SAVE blinking;
+  SAVE again: SAVE / CANCELLED; `nav_t.save_wait`. Until then: STOP FIRST, and nothing saved). HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
   NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
   HOME cancels). Projects are empty (0.2.14), so NEW and CLEAR differ only in the saved slot: NEW starts an empty
   project in that slot and leaves its saved copy until a SAVE ("NEW PROJECT 03" / "NOT SAVED YET"); CLEAR empties
@@ -3572,13 +3708,18 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
   saved copy ("SLOT 03 EMPTY" / "PLAYING IS KEPT"). CLEAR asks once: the first SAVE shows and says "CLEAR 03?" / "SAVE = YES" (the
   title strip keeps the question), the second does it; a knob, a key or any other button takes it back
   (`nav_t.prj_ask`).
-  LOAD drops unsaved changes without asking (SAVE's light warns).
-- Hold SEL + turn PRESETS on a KIT track: browse the kits, each detent loads one; back past the first kit, ENGINE...:
+  LOAD and NEW over unsaved work (SAVE lit) ask the same way (0.3.11; LOAD dropped it without a word before): the
+  first SAVE says UNSAVED / SAVE = LOAD 02 and the list's title LOAD 02? SAVE = YES over UNSAVED CHANGES WILL BE
+  LOST; the second does it. While playing every action says STOP FIRST and the list stays open with its choice
+  (0.3.11: it closed and the choice had to be made again). The keys do nothing under the list.
+- Hold SEL + turn PRESETS on a KIT track: browse the kits, each detent loads one; before the first kit EDITED, the
+  kit as it stood when the browse began (0.3.11, § Controls: an edited kit was gone at the first detent before);
+  back past that, ENGINE...:
   the ENGINE picker. The press of SEL still selects the SOUND page; its bank step is undone by the browse. Another
   track: the ENGINE picker (browse, then confirm: § Controls).
 - Hold SEL + tap SAVE on a KIT track: name and save the kit as a user preset (another track: NO PRESETS): K1 the letter's place, K2 the
   letter, K3 or PRESETS the user slot (the main box shows the name's letters and the slots, filled when used); SAVE
-  stores it (overwriting that slot).
+  stores it (overwriting that slot). SEL's bank step is undone here too (0.3.11).
 - The screen: the main box shows the picker or the name editor, the knob strip the values the knobs turn, the header
   a KIT track's last kit name after its engine.
 

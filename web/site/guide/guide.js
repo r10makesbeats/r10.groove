@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.2.24): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.3.11): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -11,7 +11,7 @@
  * margin outside the device, joined to its outline by a thin leader (callouts(): discs on the nearest free side,
  * leaders kept off other labels and each other). Nothing is drawn over a target. Round magenta is a colour and a shape
  * nothing on the FM-1's screen uses (its track badges are square, in the four voice colours).
- * Captures: "fw/NAME" is tests/golden/NAME.png (the host's 0.2.24 screens), copied by tools/make_pages.sh to
+ * Captures: "fw/NAME" is tests/golden/NAME.png (the host's screens, as tools/test.sh checks them), copied by tools/make_pages.sh to
  * img/fw/NAME.png; "qs/NAME" is web/site/guide/shots/NAME.png (the quick start's, shot by tests/host/quickstart.txt),
  * copied to img/qs/NAME.png: write every capture as such a literal, so the build finds it.
  * Sources: docs/FIRST-PLAY.md, docs/DESIGN.md and app/src (the control map ctl/nav.c, the engines' tables). */
@@ -78,48 +78,46 @@ const STEPS = [
   { t: "RECORD", sub: "Record a keys part by playing it.", shot: "qs/record", alt: "Track 3, KEYS, recording: the record lamp red in the header, the notes played on the step strip",
     acts: [["Turn the [ALGORITHM] knob one more click right.", { p: ["ALGORITHM"] },
             "The top-left corner says 3 KEYS: track 3, an electric piano."],
-           ["Press [SEQ].", { p: ["SEQ"] },
-            "SEQ goes dark and the screen says PLAY KEYS: the keys now play notes instead of setting steps. Try a few."],
-           ["Press [REC] (bottom row, last button).", { p: ["REC"] },
-            "REC lights up and PLAY turns red. The pattern is playing, so recording starts at once."],
-           ["Play a few white keys in time with the beat.", { p: ["W1"], lit: ["W3", "W5"] },
+           ["Press [REC] (bottom row, last button).", { p: ["REC"], s: [117, 3, 26, 18] },
+            "REC lights up, PLAY turns red and SEQ goes dark. The screen says REC ON, PLAY KEYS: the keys now play notes instead of setting steps. The pattern is playing, so recording starts at once."],
+           ["Play a few white keys in time with the beat.", { p: ["W1"], lit: ["W3", "W5"], s: [2, 150, 236, 48] },
             "Each note is recorded onto the nearest step and plays back the next time the pattern comes round."],
            ["Press [REC] again.", { p: ["REC"] },
-            "Recording stops and the pattern plays on with your notes. (From a stop, REC then PLAY first counts in one bar of clicks.)"]] },
+            "The screen says REC OFF, STEP ENTRY. Recording stops, SEQ lights up again and the keys set steps as before. The pattern plays on with your notes. (From a stop, REC then PLAY first counts in one bar of clicks.)"]] },
   { t: "MUTE", sub: "Mute a track and change the tempo.", shot: "qs/mute", alt: "HOME held: tracks 1-12 on the white keys, the tools of the black keys listed below, BPM on the first knob",
     acts: [["Hold the {HOME} button (bottom row, first button).", { p: ["HOME"], s: [5, 30, 38, 17] },
             "While HOME is held, white keys 1-12 stand for tracks 1-12. A brightly lit key is a track you hear; a dim one is muted. The black keys light up too: they hold tools, used in step 8."],
-           ["Still holding HOME, tap white key 1.", { p: ["W1"], s: [5, 61, 180, 32] },
+           ["Still holding HOME, tap white key 1.", { p: ["W1"], s: [5, 58, 170, 18] },
             "Key 1 dims and the drums stop: track 1 is muted."],
            ["Tap white key 1 again.", { p: ["W1"] },
             "The key lights up brightly again and the drums come back."],
            ["Still holding HOME, turn [KNOB1].", { p: ["K1"], s: [1, 202, 58, 37] },
             "KNOB1 sets the tempo, shown as BPM on the bottom row. Let go of HOME when you are done."]] },
-  { t: "PUNCH IN", sub: "Play effects over the beat.", shot: "qs/punch", alt: "The punch-in effects, latched: 16 effects on the white keys, LP FILTER held, its values on the knobs",
+  { t: "PUNCH IN", sub: "Play effects over the beat.", shot: "qs/punch", alt: "The punch-in effects, latched: the 16 effects of the white keys by name, LOWPASS held, its values on the knobs",
     acts: [["Hold the {FX} button (top row, first button) for 2 seconds, then let go.", { p: ["FX"], s: [143, 30, 54, 17] },
             "The screen says PUNCH-IN LATCHED. The white keys are now 16 punch-ins: effects that play only while you hold their key."],
-           ["Hold white key 3.", { p: ["W3"], s: [33, 51, 16, 22] },
-            "LP FILTER: the beat sounds muffled while you hold the key, and opens up again when you let go."],
+           ["Hold white key 3.", { p: ["W3"], s: [124, 61, 56, 13] },
+            "3 LOWPASS, a low-pass filter: the beat sounds muffled while you hold the key, and opens up again when you let go."],
            ["Keep holding it and turn [KNOB1].", { p: ["K1"], s: [1, 202, 58, 37] },
-            "KNOB1 is the filter's CUTOFF: turn it left for a darker sound. The four knobs set the effect you are holding."],
+            "KNOB1 is the filter's CUTOFF: turn it left for a darker sound. The knobs set the effect you are holding."],
            ["Let go of the key and tap [FX].", { p: ["FX"] },
-            "The screen says PUNCH-IN CLOSED, and the keys play notes again."]] },
+            "The screen says PUNCH-IN CLOSED, and the keys set steps again."]] },
   { t: "PATTERN", sub: "Copy the beat to a second pattern, without the keys part.", shot: "qs/pattern", alt: "HOME held on pattern A2: the tools of the black keys listed, 3 CP PAT (copy pattern), 4 PASTE, 7 CLEAR",
     acts: [["Press [PLAY] to stop.", { p: ["PLAY"], s: [80, 3, 16, 16] },
             "The pattern stops. The top of the screen shows A1: the pattern you have built so far."],
-           ["Hold {HOME} and press black key 3.", { p: ["HOME", "B3"], s: [118, 98, 52, 12] },
+           ["Hold {HOME} and press black key 3.", { p: ["HOME", "B3"], s: [116, 84, 50, 12] },
             "The screen says COPY PATTERN: every track of A1 is copied. While HOME is held, the screen lists the tool on each black key."],
            ["Turn the [PRESETS] knob (below MASTER) one click right.", { p: ["PRESETS"] },
             "The top of the screen shows A2: a second pattern, still empty."],
-           ["Hold {HOME} and press black key 4.", { p: ["HOME", "B4"], s: [176, 98, 50, 12] },
+           ["Hold {HOME} and press black key 4.", { p: ["HOME", "B4"], s: [172, 84, 46, 12] },
             "The screen says PASTE: A2 now holds the same beat as A1."],
-           ["Hold {HOME} and press black key 7.", { p: ["HOME", "B7"], s: [118, 110, 48, 12] },
+           ["Hold {HOME} and press black key 7.", { p: ["HOME", "B7"], s: [116, 96, 46, 12] },
             "The screen says CLEAR TRACK: the track you are on, 3 KEYS, is cleared in A2 only. A1 keeps its keys part."]] },
   { t: "SONG", sub: "Play A1 and A2 one after the other.", shot: "qs/song", alt: "GLO's CHAIN page playing: CHAIN ON, the chain A1 then A2, A1 highlighted as it plays",
     acts: [["Press [GLO] (top row, last button).", { p: ["GLO"], s: [5, 30, 30, 17] },
-            "The GLO page opens: settings for the whole project."],
-           ["Turn the [SELECT] knob right until the page says CHAIN.", { p: ["SELECT"], s: [37, 30, 48, 17] },
-            "The chain is the list of patterns your song plays, in order. It is empty for now."],
+            "The GLO page opens on TRACK, the first of its sections: settings for the tracks, the song, the master effects and the chain."],
+           ["Press [GLO] three more times, until the page says CHAIN.", { p: ["GLO"], s: [37, 30, 48, 17] },
+            "Each press goes to GLO's next section: TEMPO, MASTER 1, then CHAIN. The chain is the list of patterns your song plays, in order. It is empty for now."],
            ["Turn [PRESETS] one click left, then [KNOB2] one click right.", { p: ["PRESETS", "K2"], s: [59, 202, 61, 37] },
             "PRESETS goes back to A1, and KNOB2 adds it to the chain: the screen says CHAIN ADD A1."],
            ["Turn [PRESETS] one click right, then [KNOB2] one click right.", { p: ["PRESETS", "K2"], s: [9, 63, 112, 24] },
@@ -130,7 +128,7 @@ const STEPS = [
             "A1 plays, then A2, then A1 again, round and round. The pattern playing is highlighted in the list."]] },
   { t: "SAVE", sub: "Save your project.", shot: "qs/save", alt: "The project list: four slots, 01 marked NOW and USED, DO SAVE on KNOB2",
     acts: [["Press [PLAY] to stop.", { p: ["PLAY"] },
-            "The FM-1 saves only while stopped. The SAVE button is lit: there are changes to keep."],
+            "The FM-1 saves while it is stopped. The SAVE button is lit: there are changes to keep."],
            ["Press [SAVE] (bottom row, second button).", { p: ["SAVE"] },
             "The screen says SAVED PROJECT 01 and the SAVE light goes out. The next time you switch on, this project loads."],
            ["Hold {HOME} and press [SAVE].", { p: ["HOME", "SAVE"], s: [8, 48, 56, 38] },
@@ -141,22 +139,25 @@ const STEPS = [
 /* the screen's anatomy on fw/step: [name, text, box] */
 const ANAT = [["HEADER", "The selected track's number and engine, the pattern, the tempo, the play and record lamps, the CPU load, and after the thin line the battery with its charge in %.", [0, 0, 240, 22]],
   ["PAGE", "The page you are on. It is drawn live and moves with the sound.", [2, 26, 236, 120]],
-  ["STEPS", "The 16 steps on the white keys, with the playhead moving over them.", [2, 150, 236, 48]],
-  ["KNOBS", "What KNOB1-KNOB4 change, left to right, with their values. A locked value glows.", [0, 200, 240, 40]]];
+  ["STEPS", "The 16 steps on the white keys. The step that is playing lights up.", [2, 150, 236, 48]],
+  ["KNOBS", "What KNOB1-KNOB4 change, left to right, with their values. A locked value glows. An empty place has no knob; a dim value is switched off by a setting beside it.", [0, 200, 240, 40]]];
 
 /* ------------------------------------------------------------------ CONTROLS: the panel's layers */
 const KIT = ["KICK", "SNARE", "CLAP", "C HAT", "O HAT", "LO TOM", "MD TOM", "HI TOM", "RIM", "COWBEL", "SHAKER"];
 const WN = ["F3", "G3", "A3", "B3", "C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5", "D5", "E5", "F5", "G5"];
 const BN = ["F#3", "G#3", "A#3", "C#4", "D#4", "F#4", "G#4", "A#4", "C#5", "D#5", "F#5"];
-const PUNCH1 = ["STUTTER", "TAPE STOP", "LP FILTER", "HP FILTER", "BITCRUSH", "VINYL BRAKE", "GATE CHOP", "PITCH DROP", "ECHO FREEZE", "REVERSE", "LOFI RADIO", "SC PUMP", "OCT DOWN", "WOBBLE", "HALF TIME", "ROLL"];
-const PUNCH2 = ["SCRATCH", "BACKSPIN", "SPIN-UP", "DUB THROW", "WASH", "ECHO OUT", "RISER", "KILL LOW", "KILL MID", "KILL HIGH", "JET", "VOWEL", "RING", "GRAIN", "OCT UP", "DOUBLE TIME"];
+/* the punch-ins' names as the FM-1 spells them everywhere (app/src/fx/fx.h FXP_NAMES) */
+const PUNCH1 = ["STUTTER", "TAPSTOP", "LOWPASS", "HIPASS", "CRUSH", "BRAKE", "CHOP", "DROP", "FREEZE", "REVERSE", "RADIO", "PUMP", "OCT DN", "WOBBLE", "HALF", "ROLL"];
+const PUNCH2 = ["SCRATCH", "BK SPIN", "SPIN-UP", "THROW", "WASH", "ECH OUT", "RISER", "KILL L", "KILL M", "KILL H", "JET", "VOWEL", "RING", "GRAIN", "OCT UP", "DOUBLE"];
 const nums = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 /* a layer: hold = controls held first; b = buttons {NAME: text}; k = knobs {NAME: [label, text]};
  * w / bl = white / black keys [label, text] (null: unused); quiet = legend only for keys with a text */
 const LAYERS = [
   { id: "panel", grp: "KEYS", tab: "The panel", how: "Nothing held", shot: "fw/step",
     intro: "The four knobs on the left choose what you work on. The four knobs KNOB1-KNOB4 change the values on the screen. The keys enter steps or play notes.",
-    k: { MASTER: ["VOLUME", "Sets the output volume."], SELECT: ["BANK", "Steps through the page's banks (its sets of four values)."],
+    notes: ["A page's banks stand in sections. [SELECT] walks every bank; the page's button, pressed again, jumps to the next section and comes round to the first. The dots beside the page's name show the banks, grouped by section.",
+            "An empty place at the bottom of the screen has no knob. A value shown dim is switched off by a setting beside it: its knob does nothing until that setting changes."],
+    k: { MASTER: ["VOLUME", "Sets the output volume."], SELECT: ["BANK", "Steps through every bank of the page (its sets of four values)."],
          PRESETS: ["PATTERN", "Picks the pattern, A1 to D16. While playing, the new pattern starts when the current one ends."],
          ALGORITHM: ["TRACK", "Picks the track, 1 to 12."], KNOB1: ["VALUE", "Change the four values shown at the bottom of the screen."],
          KNOB2: ["VALUE", ""], KNOB3: ["VALUE", ""], KNOB4: ["VALUE", ""] },
@@ -164,13 +165,13 @@ const LAYERS = [
          SEL: "Opens the SEL page, the track's sound. Hold it and turn PRESETS to change the kit or the engine.",
          ENV: "Opens the ENV page: the filter, and the envelopes that shape the filter and the volume of each note.",
          LFO: "Opens the LFO page: three LFOs, slow waves that move a value up and down.",
-         EDIT: "Opens the EDIT page: the step's own velocity, length, timing, chance, ratchets and accent.",
-         GLO: "Opens the GLO page: the mixer, track and MIDI settings, recording, the master effects and the song chain.",
-         HOME: "Hold it for mutes, copy and paste, undo and tempo.",
-         SAVE: "Tap while stopped to save the project. It lights up while there are unsaved changes.",
+         EDIT: "Opens the EDIT page: the step's own note, velocity, length, timing, chance and ratchets.",
+         GLO: "Opens the GLO page: the track's settings, the song's (tempo, groove, key, MIDI), the master effects and the song chain. Press again for its next section.",
+         HOME: "Tap it for the MIXER. Hold it for mutes, pattern banks, copy and paste, undo and tempo.",
+         SAVE: "Tap to save the project. While playing, it waits and saves when you stop. It lights up while there are unsaved changes.",
          ARP: "Opens the ARP page: a chord or an arpeggio from one key when you play notes.",
          SEQ: "Switches the white keys between step entry (SEQ lights up) and playing notes.",
-         PLAY: "Starts and stops the pattern.", REC: "Arms live recording. REC lights up while it is armed.",
+         PLAY: "Starts and stops the pattern.", REC: "Arms live recording and makes the keys play notes. REC lights up while it is armed.",
          "OCT-": "In step entry, shows the previous 16 steps. When playing notes, moves the keys down an octave.",
          "OCT+": "In step entry, shows the next 16 steps. When playing notes, moves the keys up an octave." } },
   { id: "step", grp: "KEYS", tab: "Step entry", how: "SEQ lights up (how the FM-1 starts)", shot: "fw/kit",
@@ -182,46 +183,55 @@ const LAYERS = [
     bl: KIT.map((s, i) => [s, i === 0 ? "On a KIT track, picks the sound whose steps the keys show, and plays it so you hear it. It is never recorded." : ""]),
     notes: ["A 22-sound kit: press [OCT-] and [OCT+] together to switch the black keys between sounds 1-11 and 12-22.",
             "For a softer hit, hold the step and lower VEL on the [EDIT] page."] },
-  { id: "play", grp: "KEYS", tab: "Play keys", how: "SEQ off", shot: "fw/sound",
+  { id: "play", grp: "KEYS", tab: "Play keys", how: "SEQ off (pressing REC does it for you)", shot: "fw/sound",
     intro: "The 27 keys play notes from F3 upward, one semitone a key, like a small keyboard. With REC on while the pattern plays, what you play is recorded.",
-    b: { SEQ: "While it is off, the keys play notes.", "OCT-": "Moves the keys down an octave.", "OCT+": "Moves the keys up an octave.",
-         REC: "Arms recording: notes you play while the pattern runs go onto the steps.",
+    b: { SEQ: "While it is off, the keys play notes.", "OCT-": "Moves the keys down an octave. The screen says the octave: OCTAVE -1.", "OCT+": "Moves the keys up an octave.",
+         REC: "Arms recording, and turns SEQ off for you: notes you play while the pattern runs go onto the steps. REC off puts the keys back as they were.",
          ARP: "Opens the ARP page: a chord or an arpeggio from one key.",
-         GLO: "On the PERFORM bank, KNOB3 KEYS switches the white keys between PIANO and SCALE." },
+         GLO: "On the PERFORM bank, KNOB4 KEYS switches the white keys between PIANO and SCALE. KNOB3 KEY VEL: PLAYED, or one fixed velocity for every key." },
     k: { ALGORITHM: ["TRACK", "Picks the track you play."] },
     w: WN.map((n, i) => [n, i === 0 ? "Notes from F3 upward, white and black keys like a keyboard." : ""]), bl: BN.map(n => [n, ""]),
     notes: ["On a KIT track the black keys and white keys 1-11 play the kit's sounds. On a 22-sound kit [OCT-] and [OCT+] switch between sounds 1-11 and 12-22.",
-            "With a SCALE set on GLO's GLOBAL bank, a key outside the scale plays the nearest note in it.",
+            "With a SCALE set on GLO's KEY+TIME bank, a key outside the scale plays the nearest note in it.",
+            "KEY VEL (GLO's PERFORM bank, KNOB3) on PLAYED plays as hard as you hit. Turned right, 1 to 127, every key plays at that velocity.",
+            "To enter steps while REC is on, press [SEQ]: the keys then stay as you set them when REC goes off.",
             "Notes coming in over MIDI, on any channel, play and record on the selected track the same way."] },
-  { id: "scale", grp: "KEYS", tab: "Scale keys", how: "GLO's PERFORM bank, KNOB3 KEYS set to SCALE", shot: "fw/glo_perform",
+  { id: "scale", grp: "KEYS", tab: "Scale keys", how: "GLO's PERFORM bank, KNOB4 KEYS set to SCALE", shot: "fw/glo_perform",
     intro: "On a melodic track the 16 white keys play the project's scale in order, starting from its root. Every key is in the scale. The black keys are silent.",
-    b: { GLO: "The GLOBAL bank sets SCALE and ROOT. The PERFORM bank's KNOB3 KEYS turns this mode on.", SEQ: "Must be off, so the keys play notes.",
+    b: { GLO: "Press GLO until the title says TEMPO, then turn SELECT right: the KEY+TIME bank sets SCALE and ROOT, and the PERFORM bank's KNOB4 KEYS turns this mode on.", SEQ: "Must be off, so the keys play notes.",
          "OCT-": "Moves the scale down an octave.", "OCT+": "Moves the scale up an octave." },
-    k: { KNOB3: ["KEYS", "On the PERFORM bank: PIANO plays every semitone, SCALE plays only the scale's notes."] },
+    k: { SELECT: ["BANK", "From TEMPO, two clicks right is KEY+TIME and three is PERFORM."],
+         KNOB4: ["KEYS", "On the PERFORM bank: PIANO plays every semitone, SCALE plays only the scale's notes."] },
     w: nums(16, i => ["NOTE " + (i + 1), i === 0 ? "The scale's notes in order, the root first, from octave 3." : ""]),
-    notes: ["With SCALE OFF on the GLOBAL bank, the keys play a major scale on the root.", "Chords, the arpeggio and recording follow the note you hear."] },
+    notes: ["With SCALE OFF on the KEY+TIME bank, the keys play a major scale on the root.", "Chords, the arpeggio and recording follow the note you hear."] },
   { id: "lock", grp: "EDIT", tab: "P-locks", how: "Hold steps, then turn a knob", hold: ["W0", "W4"], shot: "fw/edit",
     intro: "A p-lock is a value locked to one step. Hold one or more steps and turn KNOB1-KNOB4: the new value plays on those steps only.",
     b: { SAVE: "Hold SAVE and turn a knob to clear that knob's locks: on the held steps, or on every step when none are held.",
-         EDIT: "With steps held, the EDIT page sets their own velocity, length, timing, chance, condition, ratchets, ramp and accent.",
-         SEL: "The last bank, TUNE, has PITCH, FINE and NOTE to lock on a step.",
+         EDIT: "With steps held, the EDIT page sets their own note, velocity, length, timing, chance, condition, ratchets and ramp.",
+         SEL: "The last bank, TUNE, has PITCH and FINE to lock on a step.",
          GLO: "The LO-FI bank's RATE can lower the sample rate of one step's note." },
     k: { KNOB1: ["LOCK", "Turn while steps are held to lock the value on them. A step with no trig gets one."], KNOB2: ["LOCK", ""], KNOB3: ["LOCK", ""], KNOB4: ["LOCK", ""] },
     w: nums(16, i => (i === 0 || i === 4) ? ["HELD", i === 0 ? "The held steps take the lock." : ""] : null),
-    notes: ["NOTE (SEL's TUNE bank, KNOB3) gives the step its own note. Stopped, you hear it as you turn. Not on a KIT track.",
+    notes: ["NOTE (the EDIT page, KNOB1) gives the step its own note. Stopped, you hear it as you turn. With no step held it sets the last step you touched, and the next step you tap takes that note. On a KIT track KNOB1 is ACCENT instead.",
+            "The MIXER's values lock too: hold steps and turn the selected track's knob.",
             "A locked value glows in the knob strip, and the step gets a violet dot under it.", "A few values cannot be locked: the screen says NO LOCK."] },
-  { id: "rec", grp: "EDIT", tab: "Record", how: "Stopped: REC, then PLAY", shot: "fw/glo_rec_prg",
+  { id: "rec", grp: "EDIT", tab: "Record", how: "Stopped: REC, then PLAY", shot: "fw/glo_tempo",
     intro: "REC, then PLAY: a one-bar count-in (by default), then the pattern records what you play from step 1. REC while the pattern plays starts recording at once.",
-    b: { REC: "Arms or disarms live recording.", PLAY: "With REC armed and the pattern stopped, plays the count-in, then records.",
-         SEQ: "Must be off, so the keys play notes.",
-         GLO: "The REC bank sets QUANT, STRENGTH and COUNT-IN. The CLICK bank sets the click and its LEVEL.",
+    b: { REC: "Arms or disarms live recording. Armed, it turns SEQ off: the keys play notes (REC ON, PLAY KEYS). Disarmed, the keys are steps again (REC OFF, STEP ENTRY).",
+         PLAY: "With REC armed and the pattern stopped, plays the count-in, then records.",
+         SEQ: "Goes dark when you press REC. Press it while REC is on to enter steps instead.",
+         GLO: "The TEMPO bank (shown here) sets BPM, the CLICK, its LEVEL and COUNT-IN. The next bank, GROOVE, sets QUANT and STRENGTH.",
          HOME: "Hold HOME for UNDO (black 5) and QUANT (black 10)." },
-    k: { ALGORITHM: ["TRACK", "Picks the track you record onto."] },
+    k: { ALGORITHM: ["TRACK", "Picks the track you record onto."],
+         KNOB2: ["CLICK", "On the TEMPO bank: OFF, REC ONLY or ALWAYS."], KNOB3: ["LEVEL", "The click's level. Dim while CLICK is OFF."],
+         KNOB4: ["COUNT-IN", "OFF, 1 BAR or 2 BARS of clicks before recording starts."] },
     bl: [null, null, null, null, ["UNDO", "With HOME held, takes back the last take or edit."], null, null, null, null,
          ["QUANT", "With HOME held, moves the track's notes toward the QUANT grid."], null],
     notes: ["A hit in the last half step before the count-in ends lands on step 1.",
             "Following MIDI clock in (CLOCK EXT) there is no count-in: the clock starts the pattern.",
-            "Turning a knob while recording locks that value on the step that is playing."] },
+            "QUANT (GLO's GROOVE bank, KNOB3) is the grid your notes snap to: OFF, 1/16, 1/8 or 1/4. STRENGTH (KNOB4) is how far they move to it.",
+            "Record a knob: while recording, turn a knob of the sound, an envelope, an LFO, an insert or the MIXER. The screen says REC LOCK and the knob's name, and the move is written as locks on the steps it passes.",
+            "Only steps that have a note take a lock, and the turn never adds notes. On a track with no notes the screen says NO NOTES, NOTHING TO LOCK."] },
   { id: "live", grp: "EDIT", tab: "Live chord + arp", how: "SEQ off, then ARP (press again for LIVE ARP)", shot: "fw/arp_live_arp", quiet: true,
     intro: "On a melodic track one key plays a whole chord, or runs an arpeggio (the notes played one after another). Each track keeps its own settings.",
     b: { ARP: "Opens the LIVE CHORD bank. Press again for LIVE ARP.", SEQ: "Must be off, so the keys play notes.",
@@ -235,9 +245,23 @@ const LAYERS = [
     w: WN.map((n, i) => [n, i === 0 ? "One key plays its chord. With ARP on, the arpeggio plays the held notes." : ""]), bl: BN.map(n => [n, ""]),
     notes: ["LATCH keeps the arpeggio running after you let go. The next keys you play replace its notes.",
             "A KIT track ignores the chord and the arp. A MIDI track sends them out as MIDI notes."] },
+  { id: "mixer", grp: "MIX", tab: "Mixer", how: "Tap HOME (press and let go, touching nothing else)", shot: "fw/mixer",
+    intro: "The MIXER shows all 12 tracks side by side, each with a level meter. It is the one place for a track's level, pan and sends. It opens from any page.",
+    b: { HOME: "Tap it to open the MIXER; HOME lights up. Tap it again to go back to the page you came from. Any page's button leaves the MIXER too.",
+         SAVE: "Hold SAVE and turn the selected track's knob to clear its locks.",
+         REC: "With REC on while playing, a knob you turn is recorded as locks on its own track's notes." },
+    k: { SELECT: ["ROW", "Picks the row the knobs set: LEVEL, PAN, DLY SEND (into the delay) or REV SEND (into the reverb). The FM-1 remembers the row."],
+         ALGORITHM: ["TRACK", "Picks the track. The four knobs follow it: tracks 1-4, 5-8 or 9-12."],
+         KNOB1: ["TRACK", "KNOB1-KNOB4 set the row's value for four tracks at once. The bottom of the screen names each knob's track: 1 KIT, 2 BAS, 3 KEY, 4 VA."],
+         KNOB2: ["TRACK", ""], KNOB3: ["TRACK", ""], KNOB4: ["TRACK", ""] },
+    notes: ["Each strip has the track's number in its colour: red while soloed, hollow while muted. K1 to K4 mark the four strips on the knobs; the selected track's is framed in white.",
+            "To lock a value on steps, hold the steps and turn the selected track's knob. The other three knobs say LOCK, TRACK 2 ONLY: the steps on the keys belong to the selected track.",
+            "A track that plays over MIDI has no strip, and its knob says MIDI.",
+            "A kit's single sounds have their own LEVEL, PAN, DLY SEND and REV SEND on the SEL page's MIX bank.",
+            "Before 0.3.11 these were VOL, PAN, SEND A and SEND B, on GLO's MIX bank and FX's SENDS bank. Both banks are gone."] },
   { id: "home", grp: "HOLD", tab: "Hold HOME", how: "Hold HOME, then press a key or turn a knob", hold: ["HOME"], shot: "fw/home",
-    intro: "While HOME is held, white keys 1-12 mute tracks 1-12 and the black keys are tools.",
-    b: { HOME: "Hold it to open this layer.", SAVE: "Opens the project picker.",
+    intro: "While HOME is held, white keys 1-12 mute tracks 1-12, white keys 13-16 pick the pattern's bank, and the black keys are tools.",
+    b: { HOME: "Hold it to open this layer. (A tap opens the MIXER instead.)", SAVE: "Opens the project picker.",
          "OCT-": "Opens the SOLO page: white keys 1-12 solo tracks 1-12. OCT+ goes back.",
          "OCT+": "Opens the kit's SOUNDS page, to mute and solo drum sounds.",
          SEQ: "Hold SEQ as well while you tap a mute: that tap uses the opposite MUTE AT timing." },
@@ -245,17 +269,23 @@ const LAYERS = [
          KNOB3: ["LEN", "Sets the selected track's length, 1 to 64 steps. With SCOPE ALL, every track's."],
          KNOB4: ["RESET", "Sets when the selected track starts over at step 1: OFF, or every 1 to 64 steps. With SCOPE ALL, every track's."],
          PRESETS: ["PATTERN", "Picks the pattern, as always."] },
-    w: nums(16, i => i < 12 ? ["MUTE " + (i + 1), i === 0 ? "A key that lights up is a track playing, a dim one is muted. A blinking key is a change waiting to land." : ""] : null),
+    w: nums(16, i => i < 12 ? ["MUTE " + (i + 1), i === 0 ? "A key that lights up is a track playing, a dim one is muted. A blinking key is a change waiting to land." : ""]
+      : ["BANK " + "ABCD"[i - 12], i === 12 ? "White keys 13-16 pick the pattern's bank, A to D. The number stays: A5 becomes C5. While playing, the new pattern starts when the current one ends." : ""]),
     bl: [["TAP", "TAP sets the tempo as you tap it in time."], ["COPY", "COPY copies the held step, or else the 16 steps on show."],
          ["CP PAT", "CP PAT copies the whole pattern."],
          ["PASTE", "PASTE puts back what you copied: a step onto the held step, a page onto the page on show, a pattern over this one."],
          ["UNDO", "UNDO takes back the last edit."], ["DOUBLE", "DOUBLE doubles the selected track, if it has 32 steps or fewer: twice the length, its steps repeated. With SCOPE ALL, every such track."],
          ["CLEAR", "CLEAR clears the selected track's steps."], ["FILL", "FILL switches fill on or off, for steps with the FILL or !FILL condition."],
          ["CLR PAT", "CLR PAT clears every track's steps in this pattern; the sounds and the mix stay."],
-         ["QUANT", "QUANT moves the selected track's notes toward the QUANT grid."], null],
-    notes: ["MUTE AT (GLO's MUTE bank, KNOB1) sets when a mute or solo lands: NOW, NEXT BAR or PATTERN. While stopped, every change is at once.",
+         ["QUANT", "QUANT moves the selected track's notes toward the QUANT grid."],
+         ["RESET", "RESET ALL: a clean start. Stop first. It asks RESET ALL?; press black 11 again to do it."]],
+    notes: ["RESET ALL (black 11): stop first. While the pattern plays, the screen says STOP FIRST, TO RESET ALL and nothing changes. Stopped, it asks RESET ALL? BLACK 11 = YES. Press black 11 again to do it; press anything else, or let go of HOME, to take the question back.",
+            "RESET ALL resets the pattern you are on, every mute and solo, and every track's engine, sound, MIXER strip, inserts and LFOs, with the delay, the reverb and the master effects. The other patterns, the chain, the tempo and the scale stay. UNDO does not bring the sounds back; nothing is saved until you press SAVE.",
+            "The screen shows this layer a fifth of a second after HOME goes down, so a tap for the MIXER does not flash it. The keys and knobs are the layer's at once.",
+            "TAP says the tempo your taps made. PASTE says what it put back: STEP, PAGE or PATTERN.",
+            "MUTE AT (GLO's PERFORM bank, KNOB1) sets when a mute or solo lands: NOW, NEXT BAR or PATTERN. While stopped, every change is at once.",
             "Tap a blinking key again to cancel its change.",
-            "MUTES (GLO's MUTE bank, KNOB2) set to PATTERN gives each pattern its own mutes. The title then names the pattern playing: A1 MUTE 1-12. See Mutes per pattern.",
+            "MUTES (GLO's PERFORM bank, KNOB2) set to PATTERN gives each pattern its own mutes. The title then names the pattern playing: A1 MUTE 1-12. See Mutes per pattern.",
             "LEN, RESET and DOUBLE act on the selected track (its number is top left). GLO's SCOPE set to ALL makes them act on every track; the knobs then read ALL LEN and ALL RST."] },
   { id: "sounds", grp: "HOLD", tab: "Kit sounds", how: "Hold HOME, press OCT+", hold: ["HOME"], shot: "fw/sounds", quiet: true,
     intro: "Mute and solo the kit's drum sounds. OCT-, or letting go of HOME, goes back to the tracks.",
@@ -263,22 +293,23 @@ const LAYERS = [
     w: nums(16, i => i < 11 ? [KIT[i], i === 0 ? "White keys 1-11 solo a sound. Tap again to clear the solo." : ""] : null),
     bl: KIT.map((s, i) => [s, i === 0 ? "Black keys 1-11 mute a sound. A key that lights up is a sound playing, a dim one is muted." : ""]),
     notes: ["It shows the selected track's kit, or else the first KIT track's.", "A muted sound still plays from its key, so you can still edit and record it.",
-            "With MUTES set to PATTERN (GLO's MUTE bank), the sound mutes belong to the pattern that is playing, and the title names it: A1 TRACK 1. The solos belong to the project."] },
-  { id: "sel", grp: "HOLD", tab: "Hold SEL", how: "Hold SEL, then turn PRESETS", hold: ["SEL"], shot: "fw/browse",
-    intro: "On a KIT track this browses the kits. On other tracks it opens the engine list, where turning only moves the cursor until you confirm.",
+            "With MUTES set to PATTERN (GLO's PERFORM bank), the sound mutes belong to the pattern that is playing, and the title names it: A1 TRACK 1. The solos belong to the project."] },
+  { id: "sel", grp: "HOLD", tab: "Hold SEL", how: "Hold SEL, then turn PRESETS or press a white key", hold: ["SEL"], shot: "fw/browse",
+    intro: "Hold SEL and press white key 1-12 to jump to that track. Hold SEL and turn PRESETS to browse: the kits on a KIT track, the engine list on other tracks, where turning only moves the cursor until you confirm.",
     b: { SEL: "Hold it to browse. With the engine list open, press SEL again to confirm.", SAVE: "On a KIT track, hold SEL and tap SAVE to name and save the kit." },
-    k: { PRESETS: ["BROWSE", "On a KIT track, each turn loads the next kit; back past the first is ENGINE..., the engine list. On other tracks, it moves the engine list's cursor."],
+    k: { PRESETS: ["BROWSE", "On a KIT track, each turn loads the next kit. Before the first kit is EDITED, your kit as it was when you started turning; before that, ENGINE..., the engine list. On other tracks, it moves the engine list's cursor."],
          KNOB1: ["PLACE", "When naming a kit: which letter to change."], KNOB2: ["LETTER", "When naming a kit: the letter (A-Z, 0-9, - or a space)."],
          KNOB3: ["SLOT", "When naming a kit: the user slot, 01 to 10. Tap SAVE to store it."] },
-    w: nums(16, i => i === 0 ? ["OK", "Any white key confirms the engine list."] : null),
-    notes: ["Turning another knob, pressing another button or waiting 4 s cancels the engine list. Nothing changes.", "The 8 factory kits come first, then your own."] },
+    w: nums(16, i => i < 12 ? ["TRACK " + (i + 1), i === 0 ? "With SEL held, white keys 1-12 pick tracks 1-12 and open the track's sound; the screen says TRACK 6, STRINGS. No step is set and no note plays. While the engine list is open, any white key confirms it instead." : ""] : null),
+    notes: ["Turning another knob, pressing another button or waiting 8 s cancels the engine list. Nothing changes.", "The 8 factory kits come first, then your own.",
+            "EDITED keeps your kit safe while you browse: turn back to it and the kit is as you left it. It is there for that browse only."] },
   { id: "fx", grp: "HOLD", tab: "Hold FX: page 1", how: "Hold FX, then hold white keys (hold FX over 2 s to latch)", hold: ["FX"], shot: "fw/punch_latched",
     intro: "Punch-ins are effects that play only while you hold their key. Holding FX turns the white keys into 16 of them. Hold FX for over 2 s and the layer stays open after you let go.",
     b: { FX: "Hold it for this layer. Held over 2 s it latches open (LATCHED). A tap of FX then closes it.", "OCT+": "Switches the keys to page 2.",
          REC: "With REC on while playing, the punch-ins you play are recorded into the pattern's step-FX lane (punch-ins placed on steps).",
          SEQ: "Touch a punch-in's key, then press SEQ to place it on steps." },
-    k: { ALGORITHM: ["TARGET", "Where the punch-ins play: MASTER or one of tracks 1-12."],
-         KNOB1: ["CUTOFF", "KNOB1-KNOB4 set the values of the punch-in held or touched last. Here they are LP FILTER's."], KNOB2: ["RESO", ""], KNOB3: ["--", "Empty on LP FILTER: turning it does nothing."], KNOB4: ["MIX", ""] },
+    k: { ALGORITHM: ["TARGET", "Where the punch-ins play, shown in large type: MASTER or one of tracks 1-12. From MASTER, the first click right is the track you are on."],
+         KNOB1: ["CUTOFF", "The knobs set the values of the punch-in held or touched last. Here they are LOWPASS's three; a punch-in with fewer than four values leaves the last places empty."], KNOB2: ["RESO", ""], KNOB3: ["MIX", ""] },
     w: PUNCH1.map((p, i) => [p, i === 0 ? "Hold a key: its effect plays until you let go." : ""]),
     bl: [null, null, null, null, null, null, ["CLR SFX", "Clears the pattern's step-FX lane."], null, null, null, null] },
   { id: "fx2", grp: "HOLD", tab: "Hold FX: page 2", how: "Hold FX, press OCT+", hold: ["FX"], shot: "fw/punch_page2", quiet: true,
@@ -286,7 +317,7 @@ const LAYERS = [
     b: { FX: "Hold it, or latch it.", "OCT-": "Goes back to page 1.", "OCT+": "Opens this page.", REC: "With REC on while playing, the punch-ins you play are recorded into the step-FX lane." },
     k: { ALGORITHM: ["TARGET", "Where the punch-ins play: MASTER or one of tracks 1-12."],
          KNOB1: ["RATE", "KNOB1-KNOB4 set the values of the punch-in held or touched last. Here they are SCRATCH's."], KNOB2: ["DEPTH", ""], KNOB3: ["STYLE", ""], KNOB4: ["MIX", ""] },
-    w: PUNCH2.map((p, i) => [p, i === 0 ? "SCRATCH and BACKSPIN work on what just played, so open the layer a moment before." : ""]),
+    w: PUNCH2.map((p, i) => [p, i === 0 ? "SCRATCH and BK SPIN (a backspin) work on what just played, so open the layer a moment before." : ""]),
     bl: [null, null, null, null, null, null, ["CLR SFX", "Clears the pattern's step-FX lane."], null, null, null, null] },
   { id: "lane", grp: "HOLD", tab: "Step FX", how: "FX held, touch a punch-in, then SEQ", hold: ["FX"], shot: "fw/punch",
     intro: "Place a punch-in on steps. The white keys become the steps of the step-FX lane for the punch-in you touched last.",
@@ -295,40 +326,42 @@ const LAYERS = [
          HOME: "Once the layer is closed, HOME + black 5 (UNDO) takes the last lane edit back." },
     k: { KNOB1: ["VALUE", "Hold steps and turn to give those entries their own values."], KNOB2: ["VALUE", ""], KNOB3: ["VALUE", ""], KNOB4: ["VALUE", ""] },
     w: nums(16, i => ["STEP " + (i + 1), i === 0 ? "Tap to place the punch-in on a step, or to take it off." : i === 1 ? "Hold a step and tap a later one for one long entry over both." : ""]) },
-  { id: "length", grp: "SONG", tab: "Length + reset", how: "GLO, then SELECT one click right (or hold HOME: KNOB3, KNOB4)", shot: "fw/glo_track",
-    intro: "Each track has a LEN and a RESET. LEN is how many steps it plays before it goes round. RESET is when it starts over at step 1, counted in the pattern's steps from the start, whatever its length.",
-    b: { GLO: "Opens the GLO page. The TRACK bank is one click of SELECT right of MIX.", HOME: "Hold it for the same LEN and RESET on KNOB3 and KNOB4." },
+  { id: "length", grp: "SONG", tab: "Length, reset + speed", how: "GLO: its first bank, TRACK (or hold HOME: KNOB3, KNOB4)", shot: "fw/glo_track",
+    intro: "Each track has a LEN, a RESET and a SPEED. LEN is how many steps it plays before it goes round. RESET is when it starts over at step 1, counted in the pattern's steps from the start, whatever its length. SPEED is how fast its steps go by.",
+    b: { GLO: "Opens the GLO page. TRACK is its first bank: if the title says something else, press GLO until it says TRACK.", HOME: "Hold it for the same LEN and RESET on KNOB3 and KNOB4." },
     k: { ALGORITHM: ["TRACK", "Picks the track to set."],
          KNOB1: ["LEN", "The track's length, 1 to 64 steps. The screen draws it as a bar."],
          KNOB2: ["RESET", "OFF, or 1 to 64: the track goes back to step 1 every that many steps. The screen draws it as a line across the bar."],
-         KNOB3: ["SWING", "The track's swing, or GLB for the project's."],
-         KNOB4: ["SCOPE", "TRACK: LEN, RESET and DOUBLE act on the selected track. ALL: on every track at once."] },
+         KNOB3: ["SPEED", "Picks the track's speed from a list: 1/8x, 1/4x, 1/2x, 3/4x, 1x, 3/2x or 2x. At 2x its steps go by twice as fast. The screen shows it under the bar."],
+         KNOB4: ["SCOPE", "TRACK: LEN, RESET, SPEED and DOUBLE act on the selected track. ALL: on every track at once."] },
     notes: ["RESET OFF: a 3-step track against a 16-step beat drifts. Its step 1 lands somewhere new every bar, and comes back in line after 3 bars.",
             "LEN 3, RESET 16: the track plays 1 2 3 1 2 3 1 2 3 1 2 3 1 2 3 1, then starts at 1 again with the next bar. The same figure, in line with every bar.",
             "LEN 16, RESET 6: only steps 1 to 6 play, over and over.",
             "Conditions count every start at step 1 as a new pass, a reset's too. FIRST plays on the pattern's first pass only.",
-            "SCOPE is saved with the project. A new project starts on TRACK."] },
-  { id: "time", grp: "SONG", tab: "Speed + time", how: "GLO, then SELECT two clicks right", shot: "fw/glo_time_78",
-    intro: "Each track has a SPEED, and each pattern has a time signature. SPEED is how fast the track's steps go by. The time signature is how many beats make a bar.",
-    b: { GLO: "Opens the GLO page. The TIME bank is two clicks of SELECT right of MIX.", HOME: "HOME + black 5 (UNDO) takes a change of BEATS or UNIT back, with the lengths it changed." },
-    k: { ALGORITHM: ["TRACK", "Picks the track whose SPEED you set."],
-         KNOB1: ["SPEED", "Picks the track's speed from a list: 1/8x, 1/4x, 1/2x, 3/4x, 1x, 3/2x or 2x. At 2x its steps go by twice as fast. With SCOPE ALL, every track's."],
-         KNOB2: ["BEATS", "Sets the beats in a bar, 1 to 16."],
-         KNOB3: ["UNIT", "Sets the note that counts as one beat: 4, 8 or 16."] },
-    notes: ["A new track plays at 1x: one step is a 16th note. At 2x a step is a 32nd note, at 1/2x an 8th note, at 3/2x a 16th-note triplet, at 3/4x a dotted 16th note.",
+            "A new track plays at 1x: one step is a 16th note. At 2x a step is a 32nd note, at 1/2x an 8th note, at 3/2x a 16th-note triplet, at 3/4x a dotted 16th note.",
             "A step's length, its nudge (MICRO), its ratchets and its arp all go with the track's speed. Swing delays every second step of the track.",
             "The pattern ends when its longest track has played through. A 16-step track at 1/2x takes as long as 32 steps at 1x.",
-            "A pattern starts in 4/4: 4 beats of 4 steps, a bar of 16 steps. In 3/4 a bar is 12 steps. In 7/8 it is 14 steps, with a beat every 2 steps.",
+            "The track's own swing is TRK SWING on GLO's GROOVE bank (KNOB2); GLB follows the project's.",
+            "SCOPE is saved with the project. A new project starts on TRACK."] },
+  { id: "time", grp: "SONG", tab: "Key + time signature", how: "GLO until the title says TEMPO, then SELECT two clicks right: KEY+TIME", shot: "fw/glo_time_78",
+    intro: "Each pattern has a time signature: how many beats make a bar. It sits beside the project's scale and root, on GLO's KEY+TIME bank.",
+    b: { GLO: "Opens the GLO page. Press it again until the title says TEMPO (the SONG section).", HOME: "HOME + black 5 (UNDO) takes a change of BEATS or UNIT back, with the lengths it changed." },
+    k: { SELECT: ["BANK", "From TEMPO, two clicks right: KEY+TIME."],
+         KNOB1: ["SCALE", "The project's scale, or OFF."], KNOB2: ["ROOT", "The scale's root note."],
+         KNOB3: ["BEATS", "Sets the beats in a bar, 1 to 16."],
+         KNOB4: ["UNIT", "Sets the note that counts as one beat: 4, 8 or 16."] },
+    notes: ["A pattern starts in 4/4: 4 beats of 4 steps, a bar of 16 steps. In 3/4 a bar is 12 steps. In 7/8 it is 14 steps, with a beat every 2 steps.",
             "When you change BEATS or UNIT, a track whose LEN was a whole number of bars keeps that many bars: from 4/4 to 3/4, LEN 16 becomes 12 and LEN 32 becomes 24. Any other LEN stays. Steps past the new length keep what you put on them.",
             "The click, the count-in and MUTE AT NEXT BAR follow the bar. So do the rates named in bars: an LFO's 1 BAR, the delay's 1 BAR, a punch-in's 1 BAR.",
             "The step strip marks every beat with a brighter line, and the start of a bar with a taller one. A page still shows 16 steps.",
             "An empty pattern takes the time signature of the pattern you came from. It is saved with the pattern once the pattern has steps."] },
-  { id: "mutes", grp: "SONG", tab: "Mutes per pattern", how: "GLO, then SELECT nine clicks right: the MUTE bank", shot: "fw/glo_mute_pat",
+  { id: "mutes", grp: "SONG", tab: "Mutes per pattern", how: "GLO until the title says TEMPO, then SELECT three clicks right: PERFORM", shot: "fw/glo_mute_pat",
     intro: "MUTES sets whose the mutes are. PROJECT keeps one set of mutes for the whole project. PATTERN gives each pattern its own.",
-    b: { GLO: "Opens the GLO page. The MUTE bank is nine clicks of SELECT right of MIX, just before PERFORM.",
+    b: { GLO: "Opens the GLO page. Press it again until the title says TEMPO (the SONG section). PERFORM is three clicks of SELECT right of it.",
          HOME: "Hold it and tap white keys 1-12 to mute tracks, as always. With MUTES on PATTERN the title names the pattern playing: A1 MUTE 1-12." },
     k: { KNOB1: ["MUTE AT", "Sets when a mute or solo lands: NOW, NEXT BAR or PATTERN."],
          KNOB2: ["MUTES", "PROJECT: one set of mutes for every pattern. PATTERN: each pattern has its own."],
+         SELECT: ["BANK", "From TEMPO, three clicks right: PERFORM."],
          PRESETS: ["PATTERN", "Picks the pattern. On PATTERN, its own mutes come with it."] },
     notes: ["On PATTERN, each pattern remembers which tracks are muted and which sounds of a kit are muted. Solos always belong to the project.",
             "Mute as usual. A tap changes the pattern that is playing, and only that one.",
@@ -337,54 +370,67 @@ const LAYERS = [
             "An empty pattern starts with nothing muted. A pattern with no steps does not keep its mutes when you leave it.",
             "CP PAT and PASTE copy a pattern with its mutes. CLR PAT clears them. UNDO right after brings them back.",
             "Turn MUTES to PATTERN and the mutes that are on become the playing pattern's. Turn it back to PROJECT and the mutes that are on stay, for every pattern. Each pattern's own mutes are kept for the next time you choose PATTERN.",
-            "The screen shows the twelve tracks as they play now: a filled box plays, a hollow one is muted.",
+            "The screen shows MUTE AT and MUTES as boxes, the choice in use filled.",
             "MUTES is saved with the project. A new project, and every project from before 0.3.9, starts on PROJECT."] },
-  { id: "chain", grp: "SONG", tab: "Chain", how: "GLO, then SELECT to the last bank", shot: "fw/chain",
+  { id: "chain", grp: "SONG", tab: "Chain", how: "Press GLO until the title says CHAIN", shot: "fw/chain",
     intro: "A chain plays patterns in a row, to make a song. It holds up to 16 entries and is saved with the project.",
-    b: { GLO: "Opens the GLO page. Turn SELECT to its last bank, CHAIN.", PLAY: "With CHAIN ON, starts the chain at its first entry. It repeats from the top." },
+    b: { GLO: "Opens the GLO page. Press it again until the title says CHAIN: each press goes to GLO's next section (TRACK, TEMPO, MASTER 1, CHAIN, DEVICE).", PLAY: "With CHAIN ON, starts the chain at its first entry. It repeats from the top." },
     k: { PRESETS: ["PATTERN", "Picks a pattern. Turn KNOB2 right to add it to the end."], KNOB1: ["CHAIN", "ON: PLAY runs the chain. OFF: PLAY plays the pattern on PRESETS."],
          KNOB2: ["LENGTH", "One click right adds the pattern on PRESETS. One click left removes the last entry."],
-         KNOB3: ["STEP", "Picks an entry to change."], KNOB4: ["PATTERN", "Changes the selected entry's pattern."] },
+         KNOB3: ["ENTRY", "Picks an entry to change. Dim while the chain is empty."], KNOB4: ["PATTERN", "Changes the selected entry's pattern."] },
     notes: ["While the chain plays, PRESETS picks the next pattern and the chain carries on from it.",
             "A pattern that is not in the chain stops it moving on, and the screen says CHAIN PAUSED. Pick one that is in it to carry on."] },
-  { id: "save", grp: "SONG", tab: "Save", how: "Stop first. Nothing saves by itself.", shot: "fw/project",
-    intro: "SAVE lights up while there are unsaved changes. Saving works only while stopped: while playing, the screen says STOP FIRST.",
-    b: { SAVE: "Tap to save the project to its slot. In the picker, tap to carry out the action.", HOME: "Hold HOME and tap SAVE to open the project picker, with SAVE chosen." },
+  { id: "save", grp: "SONG", tab: "Save", how: "Tap SAVE. Nothing saves by itself.", shot: "fw/project",
+    intro: "SAVE lights up while there are unsaved changes. A save happens while stopped. Tap SAVE while playing and the screen says SAVES AT STOP: SAVE blinks, and the project is saved the moment you stop.",
+    b: { SAVE: "Tap to save the project to its slot. While it blinks (a save waiting for the stop), tap again to cancel. In the picker, tap to carry out the action.", HOME: "Hold HOME and tap SAVE to open the project picker, with SAVE chosen.",
+         PLAY: "Stop, and a waiting save happens at once." },
     k: { PRESETS: ["SLOT", "Also picks the slot."], KNOB1: ["SLOT", "Picks the slot, 01 to 04."], KNOB2: ["DO", "Picks the action: LOAD, SAVE, NEW or CLEAR."] },
     notes: ["CLEAR asks first: tap [SAVE] again to confirm. Anything else takes the question back.",
-            "NEW starts an empty project. The slot's saved copy stays until you SAVE.", "A page button or HOME leaves the picker."] },
+            "LOAD and NEW ask first when you have unsaved changes: the screen says UNSAVED, and the list says UNSAVED CHANGES WILL BE LOST. Tap [SAVE] again to go on, anything else to take the question back.",
+            "In the picker while playing, the screen says STOP FIRST and the list stays open: stop, then tap [SAVE] again.",
+            "NEW starts an empty project. The slot's saved copy stays until you SAVE.", "A page button or HOME leaves the picker. The keys do nothing while it is open."] },
 ];
 
 /* ------------------------------------------------------------------ SCREEN: the pages */
 const PAGECARDS = [
   ["fw/sound", "SEL: SOUND", "The track's sound. Engines with a picture show their instrument, moving as it plays.", "BANKS 1-4 · TUNE",
    "The SEL page on the BASS track: a bass guitar, with STYLE, OCT, DECAY and BRIGHT on the knobs"],
-  ["fw/kit", "SEL ON A KIT", "The 11 sound pads, the selected drum, and the curves its knobs make.", "DRUM 1-4 · DRUM 5-8 · SOUND · SENDS · TUNE",
+  ["fw/kit", "SEL ON A KIT", "The 11 sound pads, the selected drum, and the curves its knobs make. The bank's name stands beside the dots.", "DRUM 1-4 · DRUM 5-8 | MIX | KIT",
    "The SEL page on a KIT track: a row of 11 pads, the kick drum, and its decay and pitch curves"],
-  ["fw/env", "ENV", "The filter's curve, then the two envelopes. The dot shows where the last note is.", "FILTER · F ENV · AMP ENV",
+  ["fw/env", "ENV", "The filter's curve, then the two envelopes. The dot shows where the last note is.", "FILTER | F ENV | AMP ENV",
    "The ENV page on its F ENV bank: the filter envelope above the amp envelope, ATK DEC SUS REL on the knobs"],
-  ["fw/lfo", "LFO", "The LFO's shape at its depth, and what it moves. The dot shows where it is now.", "LFO 1 · LFO 2 · LFO 3",
+  ["fw/lfo", "LFO", "The LFO's shape at its depth, and what it moves. The dot shows where it is now.", "LFO 1 | LFO 2 | LFO 3",
    "The LFO page: LFO 1, a sine wave moving CUTOFF"],
-  ["fw/fx", "FX", "The track's two insert effects, and its sends to the shared delay and reverb.", "INSERT 1 · INSERT 2 · SENDS · DELAY · REVERB",
-   "The FX page: two empty insert slots, then the delay and reverb sends"],
-  ["fw/glo", "GLO", "Settings for the whole project. The MIX bank shows 8 of the 12 tracks, each with a fader and a level meter.",
-   "MIX · TRACK · TIME · ENGINE · LO-FI · MIDI · GLOBAL · REC · CLICK · MUTE · PERFORM · M INS 1 · M INS 2 · EQ · COMP · LIMITER · CHAIN",
-   "The GLO page's MIX bank: faders and meters for tracks 1-8"],
-  ["fw/edit_ratchet", "EDIT", "The selected step on a time line: its hits, its length and its nudge.", "VEL LEN MICRO PROB · COND RATCH RAMP ACCENT",
-   "The EDIT page: step 01 with three ratchets, each quieter than the last"],
+  ["fw/fx", "FX", "The track's two insert effects, then the shared delay and reverb.", "INSERT 1 | INSERT 2 | DELAY | REVERB",
+   "The FX page: two empty insert slots, the delay and the reverb"],
+  ["fw/mixer", "MIXER", "Tap HOME. All 12 tracks with their meters; SELECT picks the row, the four knobs set it for four tracks.", "LEVEL · PAN · DLY SEND · REV SEND",
+   "The MIXER on its LEVEL row: twelve strips with meters, tracks 1-4 on the knobs, track 2 selected"],
+  ["fw/glo_tempo", "GLO", "Settings in five sections; every bank draws its own values. Press GLO again for the next section.",
+   "TRACK · ENGINE · LO-FI | TEMPO · GROOVE · KEY+TIME · PERFORM · MIDI | MASTER 1 · MASTER 2 · EQ · COMP · COMP + LIMIT | CHAIN | DEVICE",
+   "GLO's TEMPO bank: the bar's four beats as the click plays them, CLICK REC ONLY, BPM 120, COUNT-IN 1 BAR"],
+  ["fw/edit_ratchet", "EDIT", "The selected step on a time line: its note, its hits, its length and its nudge.", "NOTE VEL NOTE LEN MICRO · PROB COND RATCH RAMP",
+   "The EDIT page: step 01, the note C2, with three ratchets, each quieter than the last"],
   ["fw/arp_live_arp", "ARP", "The live chord on a keyboard, and the arpeggio's notes in the order they play.", "LIVE CHORD · LIVE ARP",
    "The ARP page on LIVE ARP: a keyboard waiting for a key, MODE RATE OCTAVES GATE on the knobs"],
-  ["fw/glo_track", "GLO: TRACK BANK", "Each track's LEN as a bar, its RESET as a line across it, both as numbers.", "LEN · RESET · SWING · SCOPE",
-   "GLO's TRACK bank: track 3 at LEN 3 with RESET 16, track 5 at LEN 32 with RESET 12, the others at 16"],
-  ["fw/glo_time_78", "GLO: TIME BANK", "Each track's SPEED, the beats of a bar, and the bar's length in steps.", "SPEED · BEATS · UNIT",
-   "GLO's TIME bank: track 3 at 2x, the pattern in 7/8, a bar of 14 steps"],
-  ["fw/glo_rec_prg", "GLO: REC BANK", "How live recording snaps to the grid, the count-in, and program change.", "QUANT · STRENGTH · COUNT-IN · PRG CHG",
-   "GLO's REC bank: GRID 1/16, COUNT-IN 1 BAR, PRG CHG BOTH"],
-  ["fw/chain", "GLO: CHAIN BANK", "The song's chain of patterns. While it plays, the playing entry lights up.", "CHAIN · LENGTH · STEP · PATTERN",
+  ["fw/glo_track", "GLO: TRACK BANK", "Each track's LEN as a bar, its RESET as a line across it, its SPEED under it.", "LEN · RESET · SPEED · SCOPE",
+   "GLO's TRACK bank: track 3 at LEN 3 with RESET 16, track 5 at LEN 32 with RESET 12, the others at 16, every track at 1x"],
+  ["fw/glo_engine", "GLO: ENGINE BANK", "Each track's engine and where it plays: inside (INT) or over MIDI, with its channel.", "ENGINE · OUT · CHAN · BEND RNG",
+   "GLO's ENGINE bank: tracks 5-12 with their engines, tracks 8 and 12 on MIDI channels 8 and 12, CHAN and BEND RNG dim on a track that plays inside"],
+  ["fw/glo_groove", "GLO: GROOVE BANK", "The swing, and the grid live recording snaps to.", "SWING · TRK SWING · QUANT · STRENGTH",
+   "GLO's GROOVE bank: 16 steps, GRID 1/16, SWING 50, the track's swing on GLB"],
+  ["fw/glo_time_78", "GLO: KEY+TIME BANK", "The scale on an octave of keys, the beats of a bar, and the bar's length in steps.", "SCALE · ROOT · BEATS · UNIT",
+   "GLO's KEY+TIME bank: the root C, the pattern in 7/8, a bar of 14 steps"],
+  ["fw/glo_perform", "GLO: PERFORM BANK", "When a mute lands, whose the mutes are, and how the keys play.", "MUTE AT · MUTES · KEY VEL · KEYS",
+   "GLO's PERFORM bank: MUTE AT NEXT BAR, MUTES PROJECT, KEY VEL 73, KEYS PIANO"],
+  ["fw/glo_midi", "GLO: MIDI BANK", "The clock in and out, the sync trim, and program change.", "CLOCK · CLK OUT · CLK OFS · PRG CHG",
+   "GLO's MIDI bank: CLOCK INT, CLK OUT ON, CLK OFS 0 ms, PRG CHG BOTH"],
+  ["fw/chain", "GLO: CHAIN BANK", "The song's chain of patterns. While it plays, the playing entry lights up.", "CHAIN · LENGTH · ENTRY · PATTERN",
    "GLO's CHAIN bank: CHAIN ON, entries A1 A2 A2 A4, entry 3 selected"],
-  ["fw/home", "HOME", "Shown while HOME is held: the mute keys and the names of the tools.", "BPM · SWING · LEN · RESET",
-   "HOME held: mute keys 1-12 and the black keys' tool names"],
-  ["fw/punch_page2", "PUNCH-IN", "Shown while FX is held: 16 punch-in effects on the white keys, on two pages.", "KNOB1-KNOB4: THE PUNCH-IN'S VALUES",
+  ["fw/glo_device", "GLO: DEVICE BANK", "The FM-1's own setting, the same for every project. One knob; the other places are empty.", "CPU MODE",
+   "GLO's DEVICE bank: CPU MODE LOW LAT, the sound leaves at once"],
+  ["fw/home", "HOME", "Shown while HOME is held: the mute keys, the pattern's bank A to D, and the names of the tools.", "BPM · SWING · LEN · RESET",
+   "HOME held: mute keys 1-12, bank keys A to D, and the black keys' tool names"],
+  ["fw/punch_page2", "PUNCH-IN", "Shown while FX is held: the 16 punch-in effects of the white keys by name, on two pages, and where they play.", "KNOB1-KNOB4: THE PUNCH-IN'S VALUES",
    "The punch-in layer, latched, on page 2: SCRATCH to DOUBLE, with SCRATCH's values on the knobs"],
   ["fw/project", "PROJECTS", "Shown after HOME + SAVE: the 4 project slots, used or empty.", "SLOT · DO: LOAD SAVE NEW CLEAR",
    "The project picker: slot 01 is the current one (NOW), all four slots empty"],
@@ -396,8 +442,12 @@ const ENGINES = [
     what: "A drum kit of 11 sounds, one on each black key, each with its own steps.",
     banks: [[["TUNE", "the drum's pitch"], ["DECAY", "how long it rings"], ["PITCH", "sweep depth"], ["PTIME", "sweep time"]],
             [["CLICK", "beater click"], ["TONE", "click brightness"], ["PUNCH", "full-level hold"], ["KNOCK", "mid knock"]],
-            [["MODEL", "46 drum models"], "LEVEL", "PAN", ["SIZE", "11 or 22 sounds"]], [["SEND A", "to the delay"], ["SEND B", "to the reverb"]]],
+            [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]],
+            [["MODEL", "46 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
+    bn: ["DRUM 1-4", "DRUM 5-8", "MIX", "KIT"],
     tips: ["The first two banks hold the eight knobs of the selected sound's model; KICK's are shown here. Every model starts with TUNE and DECAY.",
+           "Press SEL again to jump from the DRUM banks to MIX, then to KIT. The bank's name stands beside the dots.",
+           "MODEL is chosen by ear: turn it and a list opens; the drum under the cursor is the one you hear. Press SEL or a white key to keep it. Anything else, or 8 s, puts the old drum back with its knobs as they were.",
            "SIZE 22 gives the kit 22 sounds and takes both kit slots, so no other KIT track fits.",
            "A closed hi-hat cuts off a ringing open hi-hat in the same kit.",
            "A project holds at most two KIT tracks."] },
@@ -405,7 +455,7 @@ const ENGINES = [
     what: "A modelled electric bass, played with the fingers or a pick, or slapped.",
     banks: [[["STYLE", "FINGER PICK SLAP"], ["OCT", "-2 to +2 octaves"], ["DECAY", "0.3 to 12 s"], ["BRIGHT", "dark to bright"]],
             [["PLUCK", "bridge to mid-string"], ["PICKUP", "neck to bridge"], ["TONE", "pickup tone"], ["MUTE", "palm mute"]],
-            [["NOISE", "fret noise"], ["GLIDE", "slide, 0-250 ms"], ["RELEAS", "stop at key up"], ["VELO", "harder is brighter"]]],
+            [["NOISE", "fret noise"], ["GLIDE", "slide, 0-250 ms"], ["RELEASE", "stop at key up"], ["VELO", "harder is brighter"]]],
     tips: ["With GLIDE above 0, a note played while another is held slides to its pitch.",
            "MUTE up gives short, thumpy notes."] },
   { id: "sub", nm: "SUB", grp: "BASS", voices: "1 (POLY 4)", cpu: "4.2", img: ["fw/sel_sub", "The SEL page on SUB: its picture and its first four values"],
@@ -419,16 +469,16 @@ const ENGINES = [
            "HARM adds harmonics so the bass is heard on small speakers."] },
   { id: "piano", nm: "PIANO", grp: "KEYS", voices: "6", cpu: "~5.7", img: ["fw/pic_piano", "The SEL page on PIANO: its picture and its first four values"],
     what: "A modelled upright piano with felt over the hammers: soft and close, for lo-fi chords.",
-    banks: [[["FELT", "darker, rounder"], ["TONE", "dark to open"], ["DECAY", "ring length"], ["RELEAS", "damper at key up"]],
+    banks: [[["FELT", "darker, rounder"], ["TONE", "dark to open"], ["DECAY", "ring length"], ["RELEASE", "damper at key up"]],
             [["AGE", "detune, beating"], ["HAMMER", "action knock"], ["PEDAL", "damper thud"], ["VEL", "velocity to tone"]],
             [["OCT", "-2 to +2 octaves"]]],
     tips: ["HAMMER and PEDAL are silent at 0.",
            "The top keys have no dampers, so they ring on after you let go.",
-           "A track switched to PIANO gets a 517 ms amp release (REL on the ENV page), so RELEAS and PEDAL can be heard."] },
+           "A track switched to PIANO gets a 517 ms amp release (REL on the ENV page), so RELEASE and PEDAL can be heard."] },
   { id: "keys", nm: "KEYS", grp: "KEYS", voices: "6", cpu: "4.6",
     what: "Four modelled keyboards: a tine electric piano, a reed electric piano, a clav and toy metal bars.",
     banks: [[["MODEL", "TINE REED CLAV TOY"], ["TONE", "mellow to bright"], ["BARK", "growl"], ["HAMMER", "strike hardness"]],
-            [["BELL", "bell ping"], ["DECAY", "ring length"], ["RELEAS", "damper at key up"], ["TREM", "tremolo depth"]],
+            [["BELL", "bell ping"], ["DECAY", "ring length"], ["RELEASE", "damper at key up"], ["TREM", "tremolo depth"]],
             [["T RATE", "tremolo speed"], ["KEYTRK", "brightness by key"], ["VEL", "velocity to tone"], ["OCT", "-2 to +2 octaves"]]],
     tips: ["BARK is the growl a hard hit adds.",
            "On CLAV, TONE blends its two pickups and BELL sets the snap."] },
@@ -511,7 +561,7 @@ const ENGINES = [
     what: "No sound of its own: the track plays other instruments over MIDI.",
     banks: [],
     tips: ["Notes go out on the track's CHAN (GLO's MIDI bank), over USB and wireless MIDI.",
-           "On the TUNE bank, PITCH transposes in whole semitones; the rest goes out as pitch bend over BEND RNG (GLO's CLICK bank).",
+           "On the TUNE bank, PITCH transposes in whole semitones; the rest goes out as pitch bend over BEND RNG (GLO's ENGINE bank, KNOB4).",
            "In a new project, tracks 8 and 12 are MIDI tracks."] },
 ];
 const EGROUPS = ["DRUMS", "BASS", "KEYS", "SYNTH", "ORCH", "OTHER"];
@@ -1051,8 +1101,8 @@ const INSERTS = [
              ["CLIP", "A clipper that flattens the peaks at CEIL. MODE SMOOTH keeps it clean, GRIT keeps the aliasing.", "DRIVE CEIL KNEE MODE MIX"],
              ["CRUSH", "Lowers the bit depth and the sample rate for an aliased crunch. RATE goes down to 300 Hz.", "BITS RATE MIX"],
              ["FUZZ", "A fuzz, an octave-up rectifier or a wavefolder, picked with MODE. GATE makes dying notes sputter.", "MODE DRIVE SHAPE TONE GATE MIX LEVEL"]]],
-  ["DYNAMICS", [["COMP", "A compressor that evens out the level. MODE picks PEAK, RMS or PUNCH; MIX under 100 blends in the dry sound.", "THRESH RATIO ATTACK RELEAS MAKEUP MIX MODE"],
-                ["DUCK", "Lowers the track when another track or a kit sound plays. SOURCE picks what it listens to; it starts on kit 1's kick.", "SOURCE DEPTH ATTACK HOLD RELEAS CURVE MODE"],
+  ["DYNAMICS", [["COMP", "A compressor that evens out the level. MODE picks PEAK, RMS or PUNCH; MIX under 100 blends in the dry sound.", "THRESH RATIO ATTACK RELEASE MAKEUP MIX MODE"],
+                ["DUCK", "Lowers the track when another track or a kit sound plays. SOURCE picks what it listens to; it starts on kit 1's kick.", "SOURCE DEPTH ATTACK HOLD RELEASE CURVE MODE"],
                 ["TRANSIENT", "Makes hits snappier or softer and tails longer or shorter. ATTACK and SUSTN boost above 0 and cut below.", "ATTACK SUSTN SPEED CLIP MIX OUT"]]],
   ["TONE", [["EQ3", "A three-band EQ: a low shelf, a mid peak and a high shelf, each up to 15 dB up or down.", "LOW LFREQ MID MFREQ MID Q HIGH HFREQ"],
             ["DJ FILTER", "A one-knob DJ filter. FILTER left of centre is a low-pass, right of centre a high-pass; the centre leaves the sound as it is.", "FILTER RESO"]]],
@@ -1064,102 +1114,122 @@ const INSERTS = [
              ["VINYL", "Record noise: crackle, pops and rumble. WEAR narrows and dulls the sound.", "CRACKL POPS WEAR RUMBLE HISS"],
              ["SAMPLER", "The colour of an old sampler: fewer bits and a lower rate, filtered dark rather than aliased. SPEED darkens it further and keeps the pitch.", "BITS RATE SPEED DRIVE NOISE MIX"]]],
 ];
+/* the names as the FM-1 spells them (fx.h FXP_NAMES); the values in the order the knobs show them (closed up: a
+ * punch-in with three values has them on KNOB1-KNOB3) */
 const PINS = [
   ["PAGE 1", [["STUTTER", "Repeats a short slice of the sound in time. RATE sets the slice length; PITCH shifts each repeat.", "RATE DECAY PITCH MIX"],
-    ["TAPE STOP", "Slows the sound to a stop like a tape machine losing power. TIME sets how long it takes.", "TIME CURVE DARK MIX"],
-    ["LP FILTER", "A DJ low-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO -- MIX"],
-    ["HP FILTER", "A DJ high-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO -- MIX"],
-    ["BITCRUSH", "Lowers the bit depth and the sample rate for a crunchy, aliased sound. JITTER makes the rate unsteady.", "BITS RATE JITTER MIX"],
-    ["VINYL BRAKE", "Slows the sound to a stop like a turntable's platter. WOW makes the platter wobble as it slows.", "TIME DARK WOW MIX"],
-    ["GATE CHOP", "Chops the sound on and off in time. RATE sets the speed, DUTY how long each chop stays open.", "RATE DUTY EDGE DEPTH"],
-    ["PITCH DROP", "Dives the pitch down. DROP sets how far, 1 to 24 semitones.", "TIME DROP CURVE MIX"],
-    ["ECHO FREEZE", "Catches a slice of the sound and loops it while you hold. DARKEN makes each pass duller.", "SIZE LEVEL DARKEN DRY"],
+    ["TAPSTOP", "A tape stop: slows the sound to a stop like a tape machine losing power. TIME sets how long it takes.", "TIME CURVE DARK MIX"],
+    ["LOWPASS", "A DJ low-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO MIX"],
+    ["HIPASS", "A DJ high-pass filter that glides in to CUTOFF when you press it. Turn CUTOFF while holding to sweep.", "CUTOFF RESO MIX"],
+    ["CRUSH", "A bitcrusher: lowers the bit depth and the sample rate for a crunchy, aliased sound. JITTER makes the rate unsteady.", "BITS RATE JITTER MIX"],
+    ["BRAKE", "Slows the sound to a stop like a turntable's platter. WOW makes the platter wobble as it slows.", "TIME DARK WOW MIX"],
+    ["CHOP", "A gate: chops the sound on and off in time. RATE sets the speed, DUTY how long each chop stays open.", "RATE DUTY EDGE DEPTH"],
+    ["DROP", "Dives the pitch down. DROP sets how far, 1 to 24 semitones.", "TIME DROP CURVE MIX"],
+    ["FREEZE", "An echo that holds: catches a slice of the sound and loops it while you hold. DARKEN makes each pass duller.", "SIZE LEVEL DARKEN DRY"],
     ["REVERSE", "Plays the sound backwards, one slice at a time. SWELL makes each slice rise in.", "SIZE SWELL TONE MIX"],
-    ["LOFI RADIO", "Squeezes the sound into a small, distorted radio band. BAND moves the band; NOISE adds static.", "BAND -- NOISE MIX"],
-    ["SIDECHAIN PUMP", "Dips the volume in time, like a kick pushing a compressor. OFFSET moves the dip within the beat.", "RATE SHAPE OFFSET DEPTH"],
-    ["OCTAVE DOWN", "Adds a copy one or two octaves below. LEVEL sets the copy, DRY the original.", "LEVEL TONE OCT DRY"],
+    ["RADIO", "Squeezes the sound into a small, distorted radio band. BAND moves the band; NOISE adds static.", "BAND NOISE MIX"],
+    ["PUMP", "Dips the volume in time, like a kick pushing a compressor. OFFSET moves the dip within the beat.", "RATE SHAPE OFFSET DEPTH"],
+    ["OCT DN", "Adds a copy one or two octaves below. LEVEL sets the copy, DRY the original.", "LEVEL TONE OCT DRY"],
     ["WOBBLE", "Bends the pitch up and down in time, like a warped record. SHAPE picks SINE, TRI or RANDOM.", "RATE DEPTH SHAPE MIX"],
-    ["HALF TIME", "Slows the sound down an 8th note at a time, starting on each beat. SPEED picks 1/2, 1/3 or 1/4 of the speed.", "SPEED TONE MIX"],
+    ["HALF", "Half time: slows the sound down an 8th note at a time, starting on each beat. SPEED picks 1/2, 1/3 or 1/4 of the speed.", "SPEED TONE MIX"],
     ["ROLL", "Repeats the sound as a drum roll that can speed up. PATTRN picks the roll; RISE pitches it up over a bar.", "PATTRN START RISE FADE"]]],
   ["PAGE 2", [["SCRATCH", "Scratches what just played back and forth, in time. STYLE picks BABY, CHIRP or TRANS.", "RATE DEPTH STYLE MIX"],
-    ["BACKSPIN", "Spins what just played backwards to a stop, like a record pulled back. SPEED sets how fast.", "TIME SPEED CURVE MIX"],
-    ["SPIN-UP", "Brings the sound up from a stop to full speed. MODE RELEAS holds it stopped until you let go.", "TIME MODE DARK MIX"],
-    ["DUB THROW", "Throws the sound into the delay with its feedback up; the echoes ring on after you let go.", "SEND FDBK TONE TIME"],
+    ["BK SPIN", "A backspin: spins what just played backwards to a stop, like a record pulled back. SPEED sets how fast.", "TIME SPEED CURVE MIX"],
+    ["SPIN-UP", "Brings the sound up from a stop to full speed. MODE RELEASE holds it stopped until you let go.", "TIME MODE DARK MIX"],
+    ["THROW", "Throws the sound into the delay with its feedback up; the echoes ring on after you let go.", "SEND FDBK TONE TIME"],
     ["WASH", "Throws the sound into the reverb with a longer decay; the tail rings on after you let go.", "SEND DECAY DAMP DRY"],
-    ["ECHO OUT", "Throws the moment into the echoes and cuts the dry sound, so only the tails go on. SPACE picks delay or reverb.", "TAIL THROW SPACE CUT"],
+    ["ECH OUT", "An echo out: throws the moment into the echoes and cuts the dry sound, so only the tails go on. SPACE picks delay or reverb.", "TAIL THROW SPACE CUT"],
     ["RISER", "A build-up: a rising noise band while the sound pitches up and thins out. TIME sets its length.", "TIME NOISE PITCH FILTER"],
-    ["KILL LOW", "Cuts the lows below FREQ, like a DJ mixer's isolator.", "FREQ DEPTH RESO"],
-    ["KILL MID", "Cuts the mids between LOW and HIGH, like a DJ mixer's isolator.", "LOW HIGH DEPTH"],
-    ["KILL HIGH", "Cuts the highs above FREQ, like a DJ mixer's isolator.", "FREQ DEPTH RESO"],
+    ["KILL L", "Cuts the lows below FREQ, like a DJ mixer's isolator.", "FREQ DEPTH RESO"],
+    ["KILL M", "Cuts the mids between LOW and HIGH, like a DJ mixer's isolator.", "LOW HIGH DEPTH"],
+    ["KILL H", "Cuts the highs above FREQ, like a DJ mixer's isolator.", "FREQ DEPTH RESO"],
     ["JET", "A flanger: a sweeping, jet-like whoosh in time with the song.", "RATE DEPTH FDBK MIX"],
     ["VOWEL", "Shapes the sound into a vowel, A E I O U, by hand. SHIFT changes the size of the throat.", "VOWEL RESO SHIFT MIX"],
     ["RING", "Ring modulation for metallic tones. SWEEP moves the frequency over a bar.", "FREQ SWEEP SHAPE MIX"],
     ["GRAIN", "Breaks the sound into small grains and smears them. PITCH jitters each grain's pitch.", "SIZE SPREAD PITCH MIX"],
-    ["OCTAVE UP", "Adds a copy one or two octaves above. LEVEL sets the copy, DRY the original.", "LEVEL TONE OCT DRY"],
-    ["DOUBLE TIME", "Plays each 8th note twice at double speed, an octave up, in time with the song.", "TONE MIX"]]],
+    ["OCT UP", "Adds a copy one or two octaves above. LEVEL sets the copy, DRY the original.", "LEVEL TONE OCT DRY"],
+    ["DOUBLE", "Double time: plays each 8th note twice at double speed, an octave up, in time with the song.", "TONE MIX"]]],
 ];
 
 /* ------------------------------------------------------------------ COMBOS */
 const COMBOS = [
   ["MOVE AROUND", [["[ALGORITHM]", "Picks the track, 1 to 12."], ["[PRESETS]", "Picks the pattern, A1 to D16. While playing, it starts when the current pattern ends."],
-    ["[SELECT]", "Steps through the page's banks of four values."], ["[KNOB1-KNOB4]", "Change the four values shown at the bottom of the screen."],
-    ["[SEL] [ENV] [LFO] [GLO] [EDIT] [ARP]", "Opens that page. Pressed again on its own page, moves to its next bank."],
-    ["[FX] (tap)", "Opens the FX page. Tapped again there, moves to its next bank."], ["[MASTER]", "Sets the output volume."]]],
-  ["PLAY", [["[PLAY]", "Starts and stops the pattern. Following MIDI clock in, the clock starts it instead."], ["[REC]", "Arms live recording."],
+    ["[SELECT]", "Steps through every bank of the page, four values a bank."], ["[KNOB1-KNOB4]", "Change the four values shown at the bottom of the screen."],
+    ["[SEL] [ENV] [LFO] [GLO] [EDIT] [ARP]", "Opens that page. Pressed again on its own page, jumps to its next section's first bank, and comes round to the first."],
+    ["[FX] (tap)", "Opens the FX page. Tapped again there, jumps to its next section: INSERT 1, INSERT 2, DELAY, REVERB."],
+    ["[HOME] (tap)", "Opens the MIXER from any page. Tapped again, goes back to the page you came from."],
+    ["{SEL} + [white 1-12]", "Goes to that track, on its SEL page. No step is set and no note plays."],
+    ["{HOME} + [white 13-16]", "Picks the pattern's bank, A to D. The number stays: A5 becomes C5."],
+    ["[MASTER]", "Sets the output volume."]]],
+  ["MIXER", [["[HOME] (tap)", "Opens the MIXER: all 12 tracks with their meters."], ["[SELECT] (MIXER)", "Picks the row: LEVEL, PAN, DLY SEND or REV SEND."],
+    ["[KNOB1-KNOB4] (MIXER)", "Set the row's value for four tracks: 1-4, 5-8 or 9-12, the four that hold the selected track."],
+    ["[ALGORITHM] (MIXER)", "Picks the track, and with it the four tracks on the knobs."],
+    ["{Step} + [knob] (MIXER)", "Locks the value on the held steps, with the selected track's knob. The other three say LOCK, TRACK 2 ONLY."]]],
+  ["PLAY", [["[PLAY]", "Starts and stops the pattern. Following MIDI clock in, the clock starts it instead."], ["[REC]", "Arms live recording, and makes the keys play notes (REC ON, PLAY KEYS). Pressed again, the keys are steps again."],
     ["[SEQ]", "Switches the white keys between step entry and playing notes."],
-    ["[OCT-] / [OCT+]", "In step entry, the previous or next 16 steps. When playing notes, an octave down or up."],
+    ["[SEQ] with [REC] on", "Back to step entry while REC stays on. The keys then stay as you set them."],
+    ["[OCT-] / [OCT+]", "In step entry, the previous or next 16 steps. When playing notes, an octave down or up; the screen says the octave."],
     ["[OCT-] / [OCT+] (22-sound kit, playing notes)", "Switches the keys between sounds 1-11 and 12-22."]]],
   ["STEPS + LOCKS", [["[White key] (step entry)", "A tap switches the step on or off, at full velocity."], ["[Black key] (KIT)", "Picks the sound to edit and plays it."],
     ["[OCT-] + [OCT+] (22-sound kit, step entry)", "Switches the black keys between sounds 1-11 and 12-22."],
     ["{Step} + [KNOB1-KNOB4]", "Locks the value on the held steps (a p-lock). A step with no trig gets one."],
     ["{SAVE} + [knob]", "Clears that knob's locks: on the held steps, or on every step when none are held."],
-    ["{Step} + [NOTE]", "On SEL's TUNE bank (KNOB3): gives the step its own note. Not on a KIT track."],
+    ["{Step} + [NOTE]", "On the EDIT page (KNOB1): gives the held steps their own note. Stopped, you hear it. On a KIT track KNOB1 is ACCENT."],
+    ["[NOTE], no step held", "On the EDIT page (KNOB1): sets the note of the last step you touched, and of the next step you tap."],
     ["{Step} + [RATE]", "On GLO's LO-FI bank (KNOB1): plays that one note at 22 or 11 kHz."],
-    ["[EDIT] + [KNOB1-KNOB4]", "Sets the held steps', or else the last touched step's, VEL LEN MICRO PROB, then COND RATCH RAMP ACCENT."],
-    ["[REC] on, playing + [knob]", "Records a lock onto the step that is playing."]]],
-  ["SOUND", [["{SEL} + [PRESETS]", "On a KIT track, loads the kits one by one; back past the first is the engine list. On other tracks, opens the engine list."],
-    ["[SEL], the page's button or a [white key]", "Confirms the engine or insert type under the cursor."],
-    ["Another knob or button, or 4 s", "Cancels the engine or insert type list. Nothing changes."],
+    ["[EDIT] + [KNOB1-KNOB4]", "Sets the held steps', or else the last touched step's, NOTE VEL NOTE LEN MICRO, then PROB COND RATCH RAMP."],
+    ["[REC] on, playing + [knob]", "Records the knob's move as locks on the steps that have a note (REC LOCK). It never adds notes: with none, NO NOTES."]]],
+  ["SOUND", [["{SEL} + [PRESETS]", "On a KIT track, loads the kits one by one; before the first is EDITED (your kit as it was), then the engine list. On other tracks, opens the engine list."],
+    ["[SEL], the page's button or a [white key]", "Confirms the engine, the insert type or the drum model under the cursor."],
+    ["Another knob or button, or 8 s", "Cancels the engine, insert type or drum model list. Nothing changes: the old drum model is back with its knobs as they were."],
     ["[GLO] ENGINE bank, [KNOB1]", "Opens the engine list for the selected track."],
     ["{SEL} + [SAVE] (KIT)", "Names the kit and saves it in one of 10 user slots."],
-    ["[SEL] last bank", "TUNE: PITCH (-24 to +24 semitones), FINE (-100 to +100 cents) and, except on a KIT, NOTE."],
-    ["[SEL] bank 3 (KIT)", "The selected sound's MODEL, LEVEL and PAN, and the kit's SIZE (11 or 22 sounds)."],
-    ["[SEL] bank 4 (KIT)", "The selected sound's SEND A (delay) and SEND B (reverb)."],
-    ["[FX] bank 1 or 3, [KNOB1]", "Picks the TYPE of INSERT 1 or INSERT 2 from a list."]]],
+    ["[SEL] again", "Jumps to TUNE, the last bank: PITCH (-24 to +24 semitones) and FINE (-100 to +100 cents). On a KIT: DRUM, MIX, then KIT."],
+    ["[SEL] KIT bank (KIT)", "The selected sound's MODEL (a list, chosen by ear), the whole kit's PITCH and FINE, and its SIZE (11 or 22 sounds)."],
+    ["[SEL] MIX bank (KIT)", "The selected sound's LEVEL, PAN, DLY SEND (delay) and REV SEND (reverb)."],
+    ["[FX] INSERT 1 or INSERT 2, [KNOB1]", "Picks the insert's TYPE from a list."]]],
   ["RECORD", [["[REC], then [PLAY] (stopped)", "Plays the count-in, then records from step 1."], ["[REC] (playing)", "Starts recording at once, with no count-in."],
-    ["[GLO] TIME bank", "The selected track's SPEED (1/8x to 2x), and the pattern's BEATS and UNIT (its time signature)."],
-    ["[GLO] REC bank", "QUANT, STRENGTH, COUNT-IN and PRG CHG."], ["[GLO] CLICK bank", "CLICK, LEVEL, BEND RNG and CPU MODE."],
+    ["[GLO] TEMPO bank", "BPM, the CLICK, its LEVEL and COUNT-IN."], ["[GLO] GROOVE bank", "SWING, the track's TRK SWING, QUANT and STRENGTH."],
     ["{HOME} + [black 10]", "Moves the selected track's notes toward the QUANT grid."]]],
   ["LIVE CHORD + ARP", [["[ARP]", "The LIVE CHORD bank: CHORD, VOICING, INVERT, and ARP (OFF, ON or LATCH)."],
     ["[ARP] again", "The LIVE ARP bank: MODE, RATE, OCTAVES and GATE."]]],
   ["HOLD HOME", [["{HOME} + [white 1-12]", "Mutes or unmutes tracks 1-12."], ["{HOME} + [OCT-]", "The SOLO page: white keys 1-12 solo the tracks."],
     ["{HOME} + [OCT+]", "The kit's SOUNDS page: black keys 1-11 mute its sounds, white keys 1-11 solo them."],
-    ["{HOME} + [black 1]", "Tap tempo."], ["{HOME} + [black 2]", "Copies the held step, or else the 16 steps on show."],
+    ["{HOME} + [white 13-16]", "The pattern's bank, A to D, its number kept. While playing, it starts when the current pattern ends."],
+    ["{HOME} + [black 1]", "Tap tempo. The screen says the tempo your taps made."], ["{HOME} + [black 2]", "Copies the held step, or else the 16 steps on show."],
     ["{HOME} + [black 3]", "Copies the whole pattern."], ["{HOME} + [black 4]", "Pastes what you copied."], ["{HOME} + [black 5]", "Takes back the last edit."],
     ["{HOME} + [black 6]", "Doubles the selected track (SCOPE ALL: every track) of 32 steps or fewer: twice the length, its steps repeated."],
     ["{HOME} + [black 7]", "Clears the selected track's steps."], ["{HOME} + [black 8]", "Switches fill on or off."],
     ["{HOME} + [black 9]", "Clears every track's steps in the pattern. The sounds and the mix stay."],
     ["{HOME} + [black 10]", "Quantises the selected track, or only its held steps."],
+    ["{HOME} + [black 11]", "RESET ALL. Stop first. It asks once: black 11 again resets the pattern you are on and every track's sound, mixer and FX."],
     ["{HOME} + [KNOB1-KNOB4]", "BPM, SWING, and the selected track's LEN and RESET (SCOPE ALL: every track's)."],
     ["{HOME} + {SEQ} + a mute", "Uses the opposite MUTE AT timing for that tap."], ["{HOME} + [SAVE]", "Opens the project picker."]]],
   ["PUNCH-INS", [["{FX} + {white 1-16}", "Plays that effect while the key is held."], ["{FX} over 2 s", "Latches the layer open. A tap of [FX] closes it."],
-    ["{FX} + [OCT+] / [OCT-]", "Page 2 or page 1 of the punch-ins."], ["{FX} + [ALGORITHM]", "Where the punch-ins play: MASTER or one of tracks 1-12."],
+    ["{FX} + [OCT+] / [OCT-]", "Page 2 or page 1 of the punch-ins."], ["{FX} + [ALGORITHM]", "Where the punch-ins play: MASTER or one of tracks 1-12. From MASTER, the first click right is the track you are on."],
     ["{FX} + [KNOB1-KNOB4]", "The values of the punch-in held or touched last."],
     ["{FX} with [REC] on, playing", "Records the punch-ins you play into the pattern's step-FX lane."],
     ["{FX} + [black 7]", "Clears the step-FX lane."], ["{FX}, a punch-in, then [SEQ]", "Shows its step-FX lane on the white keys. [SEQ] again goes back."]]],
-  ["SONG", [["[GLO], [SELECT] to the last bank", "The CHAIN bank: CHAIN, LENGTH, STEP and PATTERN."],
+  ["SONG", [["[GLO] until the title says CHAIN", "The CHAIN bank: CHAIN, LENGTH, ENTRY and PATTERN."],
     ["[PRESETS], then [KNOB2] right", "Adds the pattern on PRESETS to the end of the chain."], ["[KNOB2] left", "Removes the chain's last entry."],
     ["[KNOB1] ON, then [PLAY]", "Plays the chain from its first entry, round and round."]]],
-  ["PROJECTS", [["[SAVE] (stopped)", "Saves the project to its slot. While playing, the screen says STOP FIRST."],
+  ["PROJECTS", [["[SAVE] (stopped)", "Saves the project to its slot."],
+    ["[SAVE] (playing)", "The screen says SAVES AT STOP and SAVE blinks: the project is saved the moment you stop. [SAVE] again cancels."],
     ["{HOME} + [SAVE]", "Opens the project picker, with SAVE chosen."],
     ["[PRESETS] or [KNOB1] (picker)", "Picks the slot, 01 to 04."], ["[KNOB2] (picker)", "Picks LOAD, SAVE, NEW or CLEAR."],
-    ["[SAVE] (picker)", "Carries out the action. CLEAR asks first: [SAVE] again confirms it."]]],
-  ["GLO", [["[GLO] MIX bank", "VOL, PAN, SEND A and SEND B for the selected track."], ["[GLO] TRACK bank", "The track's LEN, RESET and SWING, then SCOPE: TRACK or ALL."],
-    ["[GLO] ENGINE bank", "The track's ENGINE and OUT (INT or MIDI)."],
+    ["[SAVE] (picker)", "Carries out the action. CLEAR asks first, and so do LOAD and NEW when you have unsaved changes: [SAVE] again confirms it."]]],
+  ["GLO", [["[GLO] again", "The next section's first bank: TRACK, TEMPO, MASTER 1, CHAIN, DEVICE, then TRACK again. [SELECT] walks every bank."],
+    ["[GLO] TRACK bank", "The track's LEN, RESET and SPEED, then SCOPE: TRACK or ALL."],
+    ["[GLO] ENGINE bank", "The track's ENGINE and OUT (INT or MIDI), a MIDI track's CHAN, and BEND RNG."],
     ["[GLO] LO-FI bank", "The track's RATE and GRIT, then the project's GLB RATE and GLB GRIT."],
-    ["[GLO] MIDI bank", "The track's CHAN, then CLOCK, CLK OUT and CLK OFS."], ["[GLO] GLOBAL bank", "BPM, SWING, SCALE and ROOT."],
-    ["[GLO] MUTE bank", "MUTE AT (when a mute lands), and MUTES: PROJECT, or PATTERN for mutes of its own in every pattern."],
-    ["[GLO] PERFORM bank", "KEY VEL, LEVEL and KEYS."]]],
+    ["[GLO] TEMPO bank", "BPM, CLICK, the click's LEVEL and COUNT-IN."],
+    ["[GLO] GROOVE bank", "SWING, TRK SWING (the track's own), QUANT and STRENGTH."],
+    ["[GLO] KEY+TIME bank", "SCALE and ROOT, then the pattern's BEATS and UNIT (its time signature)."],
+    ["[GLO] PERFORM bank", "MUTE AT (when a mute lands), MUTES (PROJECT, or PATTERN for mutes of its own in every pattern), KEY VEL (PLAYED, or 1-127 for every key) and KEYS."],
+    ["[GLO] MIDI bank", "CLOCK, CLK OUT, CLK OFS and PRG CHG."],
+    ["[GLO] MASTER 1 to COMP + LIMIT", "The master's two inserts, its EQ, its compressor and its limiter: seven banks."],
+    ["[GLO] CHAIN bank", "CHAIN, LENGTH, ENTRY and PATTERN: the song's chain."],
+    ["[GLO] DEVICE bank", "CPU MODE, the FM-1's own setting."]]],
 ];
 
 
@@ -1434,7 +1504,7 @@ export function mountGuide(el, { section } = {}) {
       <div class="g-ecols">
         <div class="g-stack">
           ${e.banks.length ? `<span class="lab">SEL banks · K1-K4</span>` : `<span class="lab">SEL · TUNE only</span>`}
-          <div class="g-bks">${e.banks.map((b, i) => bank("B" + (i + 1), b)).join("")}${bank("TUNE", [["PITCH", "±24 st"], ["FINE", "±100 ct"], e.id === "kit" ? null : ["NOTE", "a step's note"], null], "g-tune")}</div>
+          <div class="g-bks">${e.banks.map((b, i) => bank(e.bn ? e.bn[i] : "B" + (i + 1), b)).join("")}${e.id === "kit" ? "" : bank("TUNE", [["PITCH", "±24 st"], ["FINE", "±100 ct"], null, null], "g-tune")}</div>
           ${notes(e.tips)}
         </div>
         ${e.img ? `<div class="g-eimg">${img(e.img[0], e.img[1])}</div>` : ""}
@@ -1453,7 +1523,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.2.24</div>
+      <div class="lcd g-fw">FW 0.3.11</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -1490,7 +1560,7 @@ export function mountGuide(el, { section } = {}) {
         </div>
         <div class="g-facts">
           ${fact("Steps", "A step with a note is a blue bar; its height is how hard it plays. A white cap on top marks an accent. A checker pattern means the step plays only sometimes. Black lines across it are ratchets (repeats within the step). A violet dot under it means it has values locked to it. The step playing right now turns white.")}
-          ${fact("Colours", "Each page has its own colour, on the line under the header: SEL green, ENV sky blue, LFO violet, FX teal, GLO lemon, EDIT tan, ARP slate blue.")}
+          ${fact("Colours", "Each page has its own colour, on the line under the header: SEL green, ENV sky blue, LFO violet, FX teal, GLO and the MIXER lemon, EDIT tan, ARP slate blue.")}
           ${fact("CPU %", "The figure after CPU: the load of the busier of the two processor cores. It turns orange once the audio has run late since power-on, and flashes while the FM-1 makes room by ending the oldest notes.")}
           ${fact("Battery", "The cell at the top right, after the thin line, and the % beside it are the battery's charge, in steps of 5. On the battery the number only goes down. At 15% and under it turns orange, and at 10% the message LOW BATTERY appears once while the music plays on. Plugged into a computer, a small plug appears left of the cell: the number then reads high while the battery charges, and shows 100% on a full one. Unplug and the battery's own number is back in two seconds. A wall charger or a power bank shows no plug, and the number reads high there too while it charges: unplug, then switch the FM-1 off and on for a fresh number. The number is an estimate.")}
           ${fact("Messages", "Messages appear for a moment over the page; a warning has an orange frame. SAFE START at power-on means the last start failed: an empty project plays, and your saved project is untouched.")}
@@ -1498,7 +1568,7 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("screen", "pages", `<div class="plate g-stack">
         <h2>The pages</h2>
-        <p>Each button in the top row, plus ARP, opens a page. A page holds its settings in banks of four; press the page's button again, or turn SELECT, for its next bank. The four knobs KNOB1-KNOB4 change the four values shown at the bottom of the screen.</p>
+        <p>Each button in the top row, plus ARP, opens a page; a tap of HOME opens the MIXER. A page holds its settings in banks of four, and its banks stand in sections. Turn SELECT to walk every bank; press the page's button again to jump to the next section. The dots beside the page's name show the banks, grouped by section. The four knobs KNOB1-KNOB4 change the four values shown at the bottom of the screen. Under each card: the page's banks, with a bar between sections.</p>
         <div class="g-cards">${PAGECARDS.map(([im, nm, line, banks, alt]) => `<div class="g-card">${img(im, alt)}<span class="g-cn">${esc(nm)}</span><span>${esc(line)}</span><span class="g-cb">${esc(banks)}</span></div>`).join("")}</div>
       </div>`)}
     </section>
@@ -1513,13 +1583,13 @@ export function mountGuide(el, { section } = {}) {
       ${item("engines", "tune", `<div class="g-two">
         <div class="plate g-stack">
           <h2>Tune</h2>
-          <p>The SEL page's last bank, on every engine, tunes the whole track.</p>
-          <div class="g-bks">${bank("TUNE", [["PITCH", "-24 to +24 semitones"], ["FINE", "-100 to +100 cents"], ["NOTE", "a held step's note"], null])}</div>
-          ${notes(["NOTE changes the note of the steps you hold. A KIT has no NOTE.", "For a vibrato, set an LFO on the LFO page to DEST FINE, DEPTH about 10 and RATE about 5 Hz."])}
+          <p>The SEL page's last bank tunes the whole track. Press ${fmt("[SEL]")} again to jump to it.</p>
+          <div class="g-bks">${bank("TUNE", [["PITCH", "-24 to +24 semitones"], ["FINE", "-100 to +100 cents"], null, null])}</div>
+          ${notes(["On a KIT track the same two knobs are KNOB2 and KNOB3 of the SEL page's KIT bank: they move every drum together.", "A step's own note is NOTE on the EDIT page (KNOB1).", "For a vibrato, set an LFO on the LFO page to DEST FINE, DEPTH about 10 and RATE about 5 Hz."])}
         </div>
         <div class="plate g-stack">
           <h2>Lo-fi rate</h2>
-          <p>GLO's LO-FI bank plays a track at a lower sample rate, for an older, grainier sound.</p>
+          <p>GLO's LO-FI bank plays a track at a lower sample rate, for an older, grainier sound. It is the third bank of GLO's first section: from TRACK, two clicks of SELECT right.</p>
           <div class="g-bks">${bank("LO-FI", [["RATE", "GLB, 44K, 22K or 11K"], ["GRIT", "GLB, CLEAN or GRIT"], ["GLB RATE", "limit for all tracks"], ["GLB GRIT", "for all tracks"]])}</div>
           ${notes(["GLB follows the project setting on KNOB3 and KNOB4. CLEAN only sounds darker; GRIT keeps the aliased crunch of an old sampler.", "A lower rate also uses less CPU: about two thirds at 22K, half at 11K."])}
         </div>
@@ -1538,8 +1608,9 @@ export function mountGuide(el, { section } = {}) {
             <div class="g-tablebox"><table class="g-ktab"><thead><tr><th>Key</th><th>Sound</th></tr></thead><tbody>${KIT_KEYS.map((k, i) => `<tr><td>Black ${i + 1}</td><td>${esc(k)}</td></tr>`).join("")}</tbody></table></div>
           </div>
         </div>
-        <div class="g-bks">${bank("SEL 1-2", [["8 KNOBS", "the model's own"], null, null, null])}${bank("SOUND", [["MODEL", "46 models"], ["LEVEL", "the sound's level"], ["PAN", "left to right"], ["SIZE", "11 or 22 sounds"]])}${bank("SENDS", [["SEND A", "to the delay"], ["SEND B", "to the reverb"], null, null])}${bank("TUNE", [["PITCH", "the whole kit"], ["FINE", "the whole kit"], null, null])}</div>
-        ${notes(["To change the selected sound's model, open the SEL page's third bank (SOUND) and turn [KNOB1] (MODEL): a list grouped by family. The first two banks then hold that model's eight knobs.",
+        <div class="g-bks">${bank("DRUM", [["8 KNOBS", "the model's own, on two banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "46 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
+        ${notes(["The SEL page of a KIT has four banks in three sections: DRUM 1-4 and DRUM 5-8, MIX, and KIT. The bank's name stands beside the dots. Turn [SELECT] to walk them, or press [SEL] again to jump to the next section.",
+          "To change the selected sound's model, open the KIT bank and turn [KNOB1] (MODEL): a list grouped by family opens. You choose by ear: the drum under the cursor is the one that plays, on its key and in the pattern. Press [SEL] or a white key to keep it. Turn another knob, press another button or wait 8 s, and the old drum is back with its eight knobs exactly as they were.",
           "The models come in four families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation) and MODAL (physical drums, modelled as ringing tones).",
           "SIZE 22 doubles the kit: sounds 12-22 sit on the same black keys as a second section, and start as the same eleven. In play mode OCT- and OCT+ switch sections; in step entry press OCT- and OCT+ together. A 22-sound kit takes both kit slots, so the project can have no other KIT track.",
           "To mute single drums, hold HOME and press OCT+: the black keys mute the kit's sounds and white keys 1-11 solo them."])}
@@ -1547,7 +1618,8 @@ export function mountGuide(el, { section } = {}) {
       ${item("kit", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
         <p>A kit is the whole set of a KIT track's sounds: each sound's model and its knobs, level, pan and sends. Kits are the only presets on r10.groove: every other sound lives in its project. Loading a kit changes the sounds, never the steps.</p>
-        ${notes(["Browse: on a KIT track, hold [SEL] and turn [PRESETS]. Each click loads the next kit at once: the 8 factory kits, then your own. Turning back past the first one opens ENGINE..., the engine list.",
+        ${notes(["Browse: on a KIT track, hold [SEL] and turn [PRESETS]. Each click loads the next kit at once: the 8 factory kits, then your own.",
+          "EDITED: your kit as it was when you started turning is kept as the entry before the first kit, unless it is a kit exactly as loaded. Turn back to it and the screen says KIT EDITED: nothing is lost by browsing. Before EDITED is ENGINE..., the engine list.",
           "Save your own: on a KIT track, hold [SEL] and press [SAVE]. Name it (8 characters): [KNOB1] picks the letter's place, [KNOB2] the letter (A-Z, 0-9, - or a space), [KNOB3] or [PRESETS] the slot, 01 to 10. Press [SAVE] to store it; HOME or a page button cancels.",
           "On any other track, SEL + SAVE says NO PRESETS, KITS ONLY."])}
         <span class="lab">The 8 factory kits</span>
@@ -1565,12 +1637,12 @@ export function mountGuide(el, { section } = {}) {
     <section class="g-sec" data-sec="fx" id="${sid("fx")}" aria-labelledby="${sid("h-fx")}">
       ${item("fx", "chain", `<div class="plate g-stack">
         <h2 id="${sid("h-fx")}">FX</h2>
-        <p>Each track runs through two insert effects, then its volume and pan, then into the master. Two sends feed a shared delay and reverb. The master has two inserts of its own, an EQ, a compressor and a limiter.</p>
-        <div class="lcd g-chain">TRACK › INSERT 1 › INSERT 2 › VOL PAN › MASTER<br><span class="g-dim">SEND A › DELAY · SEND B › REVERB</span><br>MASTER › INS 1 › INS 2 › EQ › COMP › LIMITER</div>
+        <p>Each track runs through two insert effects, then its level and pan, then into the master. Two sends feed a shared delay and reverb. The master has two inserts of its own, an EQ, a compressor and a limiter.</p>
+        <div class="lcd g-chain">TRACK › INSERT 1 › INSERT 2 › LEVEL PAN › MASTER<br><span class="g-dim">DLY SEND › DELAY · REV SEND › REVERB</span><br>MASTER › INS 1 › INS 2 › EQ › COMP › LIMITER</div>
       </div>`)}
       ${item("fx", "inserts", `<div class="plate g-stack">
         <h2>Inserts</h2>
-        <p>An insert is an effect on one track. On the FX page, bank 1 sets INSERT 1 and bank 3 INSERT 2. ${fmt("[KNOB1]")} (TYPE) opens a list of types; confirm with ${fmt("[FX]")}, ${fmt("[SEL]")} or a white key. The other knobs, and the next bank, set its values. The types:</p>
+        <p>An insert is an effect on one track. On the FX page INSERT 1 is the first section; press ${fmt("[FX]")} again for INSERT 2. ${fmt("[KNOB1]")} (TYPE) opens a list of types; confirm with ${fmt("[FX]")}, ${fmt("[SEL]")} or a white key. The other knobs, and the next bank, set its values. The types:</p>
         ${INSERTS.map(([g, l]) => `<h3 class="g-grp">${esc(g)}</h3><div class="g-mgrid">${l.map(([n, w, v]) => card("fx", "ins-" + slug(n), n, "", w, v.split(" ").reduce((a, x) => { if (x === "Q" && a.length) a[a.length - 1] += " Q"; else a.push(x); return a; }, []))).join("")}</div>`).join("")}
       </div>`)}
       ${item("fx", "sends", `<div class="plate g-stack">
@@ -1578,27 +1650,28 @@ export function mountGuide(el, { section } = {}) {
         <div class="g-bks">
           ${bank("DLY 1", ["TIME", "MS", ["FDBK", "to 95 %"], "HP"])}${bank("DLY 2", ["LP", ["MODE", "MONO PING WIDE"], "MOD", ["LOFI", "gritty repeats"]])}
           ${bank("REV 1", ["SIZE", "DECAY", "PRE", "DAMP"])}${bank("REV 2", ["WIDTH", ["TYPE", "ROOM PLATE HALL"], "LOCUT", null])}
-          ${bank("EQ", ["LOW", "MID", "MFREQ", "HIGH"])}${bank("COMP", ["THRESH", "RATIO", "ATTACK", "RELEAS"])}${bank("OUT", ["MAKEUP", ["GLUE", "comp mix"], ["CEIL", "the limit"], "LIM RL"])}
+          ${bank("EQ", ["LOW", "MID", "MFREQ", "HIGH"])}${bank("COMP", ["THRESH", "RATIO", "ATTACK", "RELEASE"])}${bank("LIMIT", ["MAKEUP", ["GLUE", "comp mix"], ["CEIL", "the limit"], "LIM REL"])}
         </div>
-        ${notes(["Each track's SEND A feeds the delay and SEND B the reverb. Their settings are on the FX page, after the SENDS bank. The master's inserts, EQ, COMP and LIMITER are on the GLO page, after PERFORM.", "The delay's FDBK stops at 95 %, so the repeats never run away. The limiter is last: the output never goes above CEIL."])}
+        ${notes(["Each track's DLY SEND feeds the delay and its REV SEND the reverb: both are rows of the MIXER (tap HOME). The delay's and the reverb's own settings are on the FX page, after the inserts: press FX until the title says DELAY or REVERB. The master's inserts, EQ, COMP and limiter are GLO's MASTER section: press GLO until the title says MASTER 1.", "The delay's FDBK stops at 95 %, so the repeats never run away. The limiter is last: the output never goes above CEIL."])}
       </div>`)}
       ${item("fx", "punch", `<div class="plate g-stack">
         <h2>Punch-ins</h2>
-        <p>A punch-in is an effect that plays only while you hold its key. Hold ${fmt("{FX}")} and the 16 white keys become punch-ins; ${fmt("[OCT+]")} switches to 16 more, ${fmt("[OCT-]")} back. Hold FX for more than 2 seconds and the keys stay as punch-ins after you let go (LATCHED); tap FX to close. The four knobs set the values of the punch-in you hold or touched last. FX with ${fmt("[ALGORITHM]")} picks what they play on: the master or one track.</p>
-        <div class="g-pair">${img("fw/punch_latched", "The punch-in layer, latched, page 1: LP FILTER touched, its values on the knobs")}${img("fw/punch_page2", "The punch-in layer, page 2: SCRATCH touched, its values on the knobs")}</div>
+        <p>A punch-in is an effect that plays only while you hold its key. Hold ${fmt("{FX}")} and the 16 white keys become punch-ins; ${fmt("[OCT+]")} switches to 16 more, ${fmt("[OCT-]")} back. Hold FX for more than 2 seconds and the keys stay as punch-ins after you let go (LATCHED); tap FX to close. The four knobs set the values of the punch-in you hold or touched last. FX with ${fmt("[ALGORITHM]")} picks what they play on, shown in large type as the TARGET: the master or one track. Each punch-in has one name everywhere on the FM-1, the one written here.</p>
+        <div class="g-pair">${img("fw/punch_latched", "The punch-in layer, latched, page 1: LOWPASS touched, its values on the knobs")}${img("fw/punch_page2", "The punch-in layer, page 2: SCRATCH touched, its values on the knobs")}</div>
         ${PINS.map(([pg, l]) => `<h3 class="g-grp">${esc(pg)}</h3><div class="g-mgrid">${l.map(([n, w, v], i) => card("fx", "pin-" + slug(n), n, "W" + (i + 1), w, v.split(" "))).join("")}</div>`).join("")}
         ${notes(["With REC on while playing, the punch-ins you play are recorded into the pattern, with their values.", "To place one on steps instead: touch its key, then press [SEQ]. The white keys become the steps of that punch-in; tap a step to put it there. SEQ again goes back.",
                  "A punch-in never makes the sound louder. While you hold one, the FM-1 keeps its output at or under the level of the sound it plays on. A filter or a band that takes sound away is quieter.",
-                 "A knob that shows -- is empty: turning it does nothing. LP FILTER, HP FILTER and LOFI RADIO had a DRIVE knob there before 0.3.8. No punch-in has a DRIVE or a volume boost."])}
+                 "A punch-in with fewer than four values shows them side by side from KNOB1; the places after them are empty. LOWPASS, HIPASS and RADIO had a DRIVE knob before 0.3.8. No punch-in has a DRIVE or a volume boost.",
+                 "From MASTER, the first click of ALGORITHM right picks the track you are on; further clicks go on by one, and left goes down to track 1, then MASTER."])}
       </div>`)}
     </section>
 
     <section class="g-sec" data-sec="projects" id="${sid("projects")}" aria-labelledby="${sid("h-projects")}">
       ${item("projects", "saving", `<div class="plate g-stack">
         <h2 id="${sid("h-projects")}">Projects</h2>
-        <div class="g-bks"><p>A project is everything you make: all 64 patterns, the sounds, the mix and the chain. Press ${fmt("[SAVE]")} while stopped to save it to its slot.</p>
-        ${bank("SAVE", [["STOP", "first"], ["SAVE", "press it"], ["SAVE lit", "unsaved changes"], null])}</div>
-        ${notes(["Nothing saves by itself: the SAVE button stays lit while there are changes to keep.", "The FM-1 starts on the project you saved last."])}
+        <div class="g-bks"><p>A project is everything you make: all 64 patterns, the sounds, the mix and the chain. Press ${fmt("[SAVE]")} to save it to its slot.</p>
+        ${bank("SAVE", [["SAVE", "press it"], ["PLAYING", "it saves at the stop"], ["SAVE lit", "unsaved changes"], ["SAVE blinks", "a save is waiting"]])}</div>
+        ${notes(["Nothing saves by itself: the SAVE button stays lit while there are changes to keep.", "A save takes the sound away for a moment, so it happens while stopped. Press SAVE while playing and the screen says SAVES AT STOP: the project is saved the moment you stop. Press SAVE again to cancel.", "The FM-1 starts on the project you saved last."])}
       </div>`)}
       ${item("projects", "picker", `<div class="plate g-stack">
         <h2>Slots + picker</h2>
@@ -1607,7 +1680,9 @@ export function mountGuide(el, { section } = {}) {
           <div class="g-stack">
             <p>The FM-1 keeps 4 projects, one per slot. Hold ${fmt("{HOME}")} and press ${fmt("[SAVE]")} to open the project list. Press HOME or a page button to close it.</p>
             <div class="g-bks">${bank("PICK", [["KNOB1", "the slot, 01-04"], ["KNOB2", "LOAD, SAVE, NEW or CLEAR"], ["SAVE", "does it"], null])}</div>
-            ${notes(["NEW starts an empty project in the chosen slot. The slot keeps its saved copy until you save.", "CLEAR empties the saved slot at once. It asks first: press SAVE again to confirm."])}
+            ${notes(["NEW starts an empty project in the chosen slot. The slot keeps its saved copy until you save.", "CLEAR empties the saved slot at once. It asks first: press SAVE again to confirm.",
+              "LOAD and NEW ask first when you have unsaved changes: the screen says UNSAVED and the list says UNSAVED CHANGES WILL BE LOST. Press SAVE again to go on, anything else to take the question back.",
+              "Stop first: while playing, the picker says STOP FIRST and stays open."])}
           </div>
         </div>
       </div>`)}
@@ -1621,7 +1696,8 @@ export function mountGuide(el, { section } = {}) {
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
-                 "0.3.9 adds MUTES and each pattern's own mutes to a save. A project saved by 0.3.8 or older loads as it was, with MUTES on PROJECT. After you save it with 0.3.9, firmware older than 0.3.9 cannot open it."])}
+                 "0.3.9 adds MUTES and each pattern's own mutes to a save. A project saved by 0.3.8 or older loads as it was, with MUTES on PROJECT. After you save it with 0.3.9, firmware older than 0.3.9 cannot open it.",
+                 "0.3.11 changes nothing in a save: a project from 0.3.9 opens as it was, and 0.3.9 can open one saved by 0.3.11."])}
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
@@ -1631,7 +1707,7 @@ export function mountGuide(el, { section } = {}) {
       ${item("projects", "own", `<div class="plate g-stack">
         <h2>The FM-1's own</h2>
         <p>Three settings belong to the FM-1 itself, not to a project. They are kept for every project and when you switch off.</p>
-        <div class="g-bks">${bank("GLO", [["CPU MODE", "CLICK bank, KNOB4"], ["CLK OFS", "MIDI bank, KNOB4"], ["PRG CHG", "REC bank, KNOB4"], null])}</div>
+        <div class="g-bks">${bank("GLO", [["CPU MODE", "DEVICE bank, KNOB1"], ["CLK OFS", "MIDI bank, KNOB3"], ["PRG CHG", "MIDI bank, KNOB4"], null])}</div>
         ${notes(["CPU MODE: LOW LAT (the default) plays with no added delay. POWER moves the effects to the second core and plays 5.8 ms later; it is an experiment.", "CLK OFS moves MIDI sync earlier or later, -50 to +50 ms. When the FM-1 follows another clock, -15 lines it up.", "PRG CHG: IN lets a program change 0-63 pick patterns A1-D16; OUT sends one on channel 16 when the pattern changes; BOTH does both."])}
       </div>`)}
       ${item("projects", "backup", `<div class="plate g-stack">

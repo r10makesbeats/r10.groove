@@ -6,7 +6,7 @@
  * (0.3.9): a pattern taking over lands its own mutes on its first step's frame, a tap edits only the playing
  * pattern, a waiting tap lands on top of the new pattern's, the kit sounds' mutes follow and the solos do not,
  * both switches of the mode, a pick while stopped, an empty pattern, paste / CLEAR PATTERN / UNDO, a chain, a save
- * and a load, the MUTE bank's knobs. */
+ * and a load, MUTE AT's and MUTES' knobs (GLO's PERFORM bank). */
 #include <stddef.h>
 #include <string.h>
 #include "t.h"
