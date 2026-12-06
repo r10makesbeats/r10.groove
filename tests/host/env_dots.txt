@@ -315,4 +315,64 @@ wait 100
 expect envdot2 0
 key w5 up
 wait 2500
+# The LFO's dot (0.4.0: the same rule; expect envdot5): on its shape's line wherever its phase is, a square's
+# edges too, and on the scope's column being written for a random shape. Track 4, LFO 1, DEPTH 60
+tap LFO
+spin SELECT -1
+expect pagebank 0
+spin K3 60
+wait 300
+expect envdot5 0
+wait 113
+expect envdot5 0
+wait 167
+expect envdot5 0
+wait 131
+expect envdot5 0
+wait 97
+expect envdot5 0
+wait 211
+expect envdot5 0
+wait 53
+expect envdot5 0
+wait 189
+expect envdot5 0
+# SQUARE (its picklist closes first)
+spin K1 3
+wait 2000
+expect pick 0
+expect envdot5 0
+wait 113
+expect envdot5 0
+wait 167
+expect envdot5 0
+wait 131
+expect envdot5 0
+wait 97
+expect envdot5 0
+wait 211
+expect envdot5 0
+wait 53
+expect envdot5 0
+wait 189
+expect envdot5 0
+wait 71
+expect envdot5 0
+wait 149
+expect envdot5 0
+# S&H: what it really put out
+spin K1 1
+wait 2600
+expect pick 0
+expect envdot5 0
+wait 113
+expect envdot5 0
+wait 167
+expect envdot5 0
+wait 131
+expect envdot5 0
+wait 97
+expect envdot5 0
+wait 211
+expect envdot5 0
 expect bad_blocks 0

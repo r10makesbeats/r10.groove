@@ -558,4 +558,10 @@ static int kit_render(void *vv, float *out, uint32_t n)
     return 0;
 }
 
+float kit_fall(const void *voice)
+{
+    const kit_voice_t *v = (const kit_voice_t *)voice;
+    return v->model >= DRUM_FX0 ? v->k : -1.0f;
+}
+
 const engine_ops_t KIT_OPS = {"KIT", kit_on, kit_off, kit_render};

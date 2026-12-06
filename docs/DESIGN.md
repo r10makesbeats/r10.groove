@@ -3392,7 +3392,8 @@ panel.
     the title, and its picture: its instrument (below), whose size is TUNE and whose struck part lights with each
     hit as far as the level left, beside the curves its knobs make on a steady 1.5 s axis: the level (DECAY as a
     T60) and, for a model with a sweep (a TUNE in Hz with PITCH and PTIME: the kick's own formula), the pitch; the
-    hit sounding is a dot on each, the level's where the level really is against the hit's own peak. A model
+    hit sounding is a dot on each, always on its line (`pic_kit_dot`): the pitch's at the hit's age, the level's where
+    the curve has the hit's level now (an FX model's own envelope, `kit_fall`; a drum's by its own DECAY, a lock in). A model
     without those knob names has the instrument and the curves it has. PIANO (0.2.20): the upright from the
     player's side, 14 white keys in a window that follows the keys that are down (`pic_piano_win`, two keys a
     frame at most; app.c keeps it in the picture's own bytes), each key the string it sounds (OCT in). A key is

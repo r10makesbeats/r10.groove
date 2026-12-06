@@ -997,11 +997,21 @@ static void grv_page_env(const scr_main_t *m, const scr_live_t *l)
     grv_env_graph(10, 88, 220, 42, m->u.env.ae, m->bank >= 4u, l->stage[1], l->t[1], l->lvl[1], "AMP");
 }
 
-/* the LFO graph's live dot: its 6 x 6 px corner (the phase along, the output at DEPTH up) */
+/* the LFO graph's live dot: its 6 x 6 px corner (the phase along, the output at DEPTH up). As the envelopes'
+ * (grv_dot_at): in the column whose run covers its phase, and on a drawn shape never off that run (the output is
+ * read a tick before the phase and to 1 in 127: the dot sat a pixel or a column beside its line) */
 static void grv_lfo_dot(const scr_main_t *m, const scr_live_t *l, int32_t *p)
 {
-    p[0] = (12 + (int32_t)l->ph * 216 / 255 - 3) & ~1;
-    p[1] = (95 - (int32_t)((float)l->out * (1.0f / 127.0f) * (float)m->u.lfo.depth * 0.01f * 32.0f) - 3) & ~1;
+    float xf = (float)l->ph * (216.0f / 255.0f), dep = (float)m->u.lfo.depth * 0.01f;
+    int32_t yy = 95 - (int32_t)((float)l->out * (1.0f / 127.0f) * dep * 32.0f), i = (int32_t)(xf + 1.999f) & ~1, a, b;
+    if (m->u.lfo.random) {                             /* (the scope's column being written: its middle) */
+        xf = (float)(l->ph * 54u / 256u * 4u + 2u);
+    } else {
+        b = 95 - (int32_t)(lfo_shape(m->u.lfo.shape, (float)i / 216.0f, 0.0f, 0.0f) * dep * 32.0f);
+        a = i ? 95 - (int32_t)(lfo_shape(m->u.lfo.shape, (float)(i - 2) / 216.0f, 0.0f, 0.0f) * dep * 32.0f) : b;
+        yy = grv_max(grv_min(yy, grv_max(a, b)), grv_min(a, b));
+    }
+    grv_dot_at(12, xf, yy, p);
 }
 
 static void grv_page_lfo(const scr_main_t *m, const scr_live_t *l)
@@ -2233,7 +2243,8 @@ static void grv_met_move(const scr_met_t *a, const scr_met_t *b, uint32_t i)
 }
 
 #ifdef PLAT_HOST
-/* The host's check of an envelope's live dot (expect envdotK: 0 FILTER, 1 AMP, 2 PITCH), on the panel's own pixels:
+/* The host's check of an envelope's live dot (expect envdotK: 0 FILTER, 1 AMP, 2 PITCH; a KIT's SEL page: 3 the
+ * selected sound's level, 4 its pitch), on the panel's own pixels:
  * -1 no dot; 0 the dot's middle (2 x 2 px) is on lit pixels of the curve as drawn without it; 1 within 1 px of
  * them; 8 the panel has no dot where it should be; 9 the dot is off the line */
 static int grv_envdot_check(int k)
@@ -2244,9 +2255,18 @@ static int grv_envdot_check(int k)
     int32_t p[2], i, j;
     uint16_t line, px;
     int best = 9;
-    if (m->kind != GRV_MK_ENV || m->bank < 2u)
+    if (m->kind == GRV_MK_KIT) {
+        if (k < 3 || k > 4 || !pic_kit_dot(m, &v->live.u.pic, k - 3, p))
+            return -1;
+        line = k == 3 ? GP : GC(V3);
+    } else if (m->kind == GRV_MK_LFO) {
+        if (k != 5)
+            return -1;
+        grv_lfo_dot(m, &v->live, p);
+        line = GP;
+    } else if (m->kind != GRV_MK_ENV || m->bank < 2u || k > 2) {
         return -1;
-    if (m->bank >= NAV_ENV_PITCH) {
+    } else if (m->bank >= NAV_ENV_PITCH) {
         if (k != 2 || !v->live.stage[0])
             return -1;
         grv_penv_dot(m, v->live.t[0], p);
@@ -2262,13 +2282,19 @@ static int grv_envdot_check(int k)
         return 8;
     c = *v;
     c.live.stage[0] = c.live.stage[1] = 0;
+    if (k == 5)                                        /* (an LFO's is always there: half a cycle away) */
+        c.live.ph = (uint8_t)(c.live.ph + 128u), c.live.out = 0;
+    else if (k > 2)                                    /* (a kit's: neither dot) */
+        c.live.u.pic.x = c.live.u.pic.y = c.live.u.pic.rsv = 0xFF;
     grv_region(&c, p[0] - 2, p[1] - 2, 10, 10);       /* the picture there without its dots .. */
     for (j = 1; j < 5; j++)
         for (i = 1; i < 5; i++) {
             px = fb[(p[1] + j) * 240 + p[0] + i];
             px = (uint16_t)(px >> 8 | px << 8);
             /* (a handle sits on the line; PITCH: the note's rule is the line where the envelope has landed) */
-            if (px == line || px == GC(TEXT) || (k == 2 && j >= 2 && j <= 3 && px == GC(BEVHI))) {
+            /* (a kit's level under its pitch's line where the two cross: lit all the same) */
+            if (px == line || px == GC(TEXT) || (k == 2 && j >= 2 && j <= 3 && px == GC(BEVHI))
+                || (k == 3 && px == GC(V3))) {
                 int d = i >= 2 && i <= 3 && j >= 2 && j <= 3 ? 0 : 1;
                 best = d < best ? d : best;
             }

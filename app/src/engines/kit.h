@@ -45,6 +45,10 @@ int kit_decay_beats(uint32_t model);
 uint32_t kit_len_steps(int32_t raw, uint32_t bar);
 /* a model the note holds (FX's SIREN and AIRHORN): it sounds until the note-off, then for its RELEASE */
 int kit_held(uint32_t model);
+/* what the screen's picture puts a sounding hit's dot by (app.c grv_view_pic; voice: the pool's state of a kit
+ * voice): an FX model's level envelope now, 1 at full down to 0 (held, a length running, a swell before the hit:
+ * 1); -1: a drum, which falls from its hit by its DECAY */
+float kit_fall(const void *voice);
 /* ROLL: a random sound for an FX model, each of its parameters drawn from the model's recipe range (out: kit_params
  * raw values, PID_DRUM_N at most; rng: the dice, moved on). The count written, 0: not an FX model */
 uint32_t kit_roll(uint32_t model, uint32_t *rng, int16_t *out);

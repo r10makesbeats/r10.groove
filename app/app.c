@@ -797,7 +797,8 @@ static union {
     int8_t scope[54];                 /* LFO: a random shape's last output per 4 px */
     struct {                          /* SOUND, KIT: the picture's (grv_view_pic) */
         uint32_t stamp;               /* the newest voice seen (its age stamp) .. */
-        uint16_t at, bow;             /* .. when (ms, 16 bits); the bow's place along itself, 0..65535 */
+        uint16_t at, bow;             /* .. when (ms, 16 bits); the bow's place along itself, 0..65535 (KIT: the
+                                       * hit's own DECAY, ms, as it was when the hit began: a locked step's) */
         uint8_t alt, up, hand, peak;  /* turned over a note; the bow's direction; the note whose level rose last;
                                        * the selected kit sound's peak since its hit (lv's units) */
         uint8_t lv[GROOVE_VOICES];    /* each voice's level now: 0 off, 1..255 over 64 dB, up at once, down 60 dB a
@@ -893,12 +894,19 @@ static void grv_page_own(uint32_t who)   /* the page's memory: cleared when anot
 /* What a SOUND page's picture moves with (ui/pics.c scr_pic_t), from the render's voices of track t (lane >= 0: a
  * kit's selected sound only). A voice's level is read off its own output: the last sample it put out (vc_voice_t.ol,
  * orr: the render's, read as they are), held up at once and let fall 60 dB a second, so a few frames' samples give
- * its envelope whatever the engine's own decay does. dt: ms since the last frame */
+ * its envelope whatever the engine's own decay does. dt: ms since the last frame; dec: a kit sound's DECAY as the
+ * render has it now (ms; a lock in)
+ * A kit sound's hit has two dots on its picture's curves (ui/pics.c pic_kit_dot): the pitch's at the hit's age, the
+ * level's at the place where the drawn curve has the level the hit has now. An FX model says its level itself
+ * (kit_fall: its envelope, so a held one rests at the top until it is let go and then goes down its RELEASE, one
+ * with a length in beats rests there for the length, an IMPACT through its SWELL and its PUNCH); a drum's is what
+ * its own DECAY makes of its age, so a locked step's hit is where the track's curve has its level (the level heard,
+ * on the line, as the envelopes' dots), a longer one slower along it, a shorter one faster */
 #define PIC_REF 2.0f                  /* full level: a voice peaking at 0.25 of full scale (2^-2) or more */
-static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt)
+static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt, uint32_t dec)
 {
     scr_pic_t *pc = &v->live.u.pic;
-    uint32_t i, k, last = 0xFFFFFFFFu, eng = prj.trk[t].engine, now = plat_ms();
+    uint32_t i, k, last = 0xFFFFFFFFu, eng = prj.trk[t].engine, now = plat_ms(), first = 0;
     int32_t fall = (int32_t)(dt > 200u ? 200u : dt) / 4;
     grv_page_own(0x8000u | t << 8 | (uint32_t)(lane + 1));
     for (i = 0; i < GROOVE_VOICES; i++) {
@@ -935,7 +943,10 @@ static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt
                 grv_page.pic.alt ^= 1u;
                 grv_page.pic.up ^= 1u;
                 grv_page.pic.peak = 0;
+                if (lane >= 0)
+                    grv_page.pic.bow = (uint16_t)dec;
             }
+            first = best;
             if (grv_page.pic.lv[best] > grv_page.pic.peak)
                 grv_page.pic.peak = grv_page.pic.lv[best];
             if (lane >= 0) {          /* a drum: its level against this hit's own peak (2.4 dB a step) */
@@ -948,8 +959,20 @@ static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt
     pc->alt = grv_page.pic.alt;
     k = (uint16_t)(now - grv_page.pic.at);
     pc->hit = pc->n && k < 100u;
-    if (lane >= 0) {                  /* the hit's age on the curves' axis (1.5 s) */
-        pc->x = (uint8_t)(!pc->n ? 0u : k > 1500u ? 75u : k / 20u);
+    if (lane >= 0) {                  /* the hit's places on the curves' axis (ms; pics.c pic_kit_dot's 12 bits) */
+        uint32_t at = PIC_KIT_NONE;
+        if (pc->n) {
+            float lv = kit_fall(core.vp.v[first].st), d = (float)v->main.u.kit.dec;
+            float ms = lv < 0.0f ? (float)k * d / (float)(grv_page.pic.bow ? grv_page.pic.bow : 1u)
+                     : lv > 1e-6f ? grv_log2f(lv) * d * (-1.0f / 9.966f) : 4000.0f;
+            at = ms < 4000.0f ? (uint32_t)ms : PIC_KIT_NONE;
+        } else {
+            k = PIC_KIT_NONE;
+        }
+        k = k > PIC_KIT_NONE ? PIC_KIT_NONE : k;
+        pc->x = (uint8_t)at;
+        pc->y = (uint8_t)(at >> 8 | k << 4);
+        pc->rsv = (uint8_t)(k >> 4);
     } else if (eng == ENG_STRINGS) {
         if (pc->n && (pc->lvl[0] & PIC_HELD)) {  /* the bow travels while the newest note is held, faster the louder */
             int32_t b = (int32_t)grv_page.pic.bow + (grv_page.pic.up ? 1 : -1) * (int32_t)((pc->lvl[0] & 15u) * dt * 2u);
@@ -1136,6 +1159,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                         break;
                     }
             m->u.kit.tune = 128;
+            k = 0;                      /* (the DECAY sounding: with the lock of the step that plays, grv_view_pic) */
             for (i = 0; i < PID_DRUM_N; i++) {   /* the picture's curves: what the model's knobs of these names say */
                 const param_def_t *d = params_def(&ksel, pid_drum(i));
                 int32_t val = d ? grv_pval(pid_drum(i)) : 0;
@@ -1151,6 +1175,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                                                          ? (float)kit_len_steps(val, seq_bar(&core.seq)) * seq_spp(&core.seq)
                                                                * (1000.0f / GROOVE_SR)
                                                          : params_phys(d, val), 60000.0f);
+                    if (d->fmt != PF_ENUM)
+                        k = (uint32_t)fm_minf(params_physf(d, vpool_value(&core.vp, t, sl, pid_drum(i))), 60000.0f);
                 } else if (grv_same(d->name, "PITCH") && d->fmt == PF_ST) {
                     m->u.kit.pst = (int8_t)val;
                 } else if (grv_same(d->name, "PTIME")) {
@@ -1163,7 +1189,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                 m->u.kit.pst = 0;
             for (i = 0; i < 4u; i++)
                 l->notes[i] = 0;
-            grv_view_pic(v, t, (int32_t)sl, dt);
+            grv_view_pic(v, t, (int32_t)sl, dt, k);
         } else {
             param_sel_t sel = project_sel(&prj, t, 0);
             copy10(m->u.snd.eng, ENG[prj.trk[t].engine % ENG_COUNT]);
@@ -1176,7 +1202,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                 for (i = 0; i < 4u; i++)
                     l->notes[i] = 0;
                 l->hits = 0;
-                grv_view_pic(v, t, -1, dt);
+                grv_view_pic(v, t, -1, dt, 0);
                 break;
             }
             for (i = 0; i < 16u; i++) {
@@ -2218,8 +2244,10 @@ int app_expect(const char *what, int *got)
         *got = grv_scr.shown.live.u.pic.lvl[0] & 15;
     else if (!strcmp(what, "picnote"))       /* .. and its note */
         *got = grv_scr.shown.live.u.pic.note[0];
-    else if (!strcmp(what, "picx"))          /* .. the picture's own byte (the bow's place, POS, a hit's age) */
+    else if (!strcmp(what, "picx"))          /* .. the picture's own byte (the bow's place, POS, a kit's dot's) */
         *got = grv_scr.shown.live.u.pic.x;
+    else if (!strcmp(what, "picat"))         /* .. a KIT's hit: its level dot's place on the time axis, ms (4095: none) */
+        *got = grv_scr.shown.live.u.pic.x | (grv_scr.shown.live.u.pic.y & 15) << 8;
     else if (!strcmp(what, "picraw")) {      /* .. the loudest voice's level as read (1..255, 4 a dB) */
         uint32_t i;
         *got = 0;

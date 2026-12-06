@@ -567,7 +567,8 @@ static void pic_organ(const scr_main_t *m, const scr_pic_t *l)
  * that is struck lit with each hit as far as the level left), beside the curves its knobs make on a steady time
  * axis (0 .. 1.5 s): the level (DECAY: its T60) and, for a model with a sweep, the pitch (PITCH above TUNE, falling
  * with PTIME: 20 Hz .. 8 kHz).
- * The hit sounding is a dot on each, at its age, the level's at the level it really has (against its own peak) */
+ * The hit sounding is a dot on each, always on its line (pic_kit_dot): the pitch's at the hit's age, the level's at
+ * the place where the curve has the level the hit has now (app.c grv_view_pic works both out) */
 /* The selected sound's instrument (0.2.19): one picture a KIND of instrument, every model of the kind sharing it
  * (PIC_DRUM: each of the 53 models' kind, by what the model is: its General MIDI note says the same, but for SNAP,
  * which General MIDI has no note for). A kind is three shape lists around the picture's middle (50, 94), drawn at
@@ -789,11 +790,30 @@ static int32_t pic_kit_ly(const scr_main_t *m, float ms)   /* the level at ms, a
     return 124 - PS((int32_t)(grv_exp2f(-9.966f * ms / (float)(m->u.kit.dec ? m->u.kit.dec : 1u)) * 60.0f));
 }
 
+/* The hit's two dots. Their places on the time axis come as 12 bits each in the picture's own bytes (x and y's low
+ * half: the level's; y's high half and rsv: the pitch's; ms, PIC_KIT_NONE: no dot). At first a dot's place was the
+ * hit's age and the level's height the voice's level as measured, each on its own: off the line whenever the sound
+ * was not the drawn decay (a held model, a length in beats, a locked step, a swell) and a column to the side. Now a
+ * place is all a dot has, and its height is read off the function its curve is drawn from, in the column whose run
+ * covers the place (grv_dot_at, as the envelopes'). The 6 x 6 px corner into p; 0: none */
+#define PIC_KIT_NONE 0xFFFu
+static void grv_dot_at(int32_t x0, float xf, int32_t yy, int32_t *p);
+
+static int pic_kit_dot(const scr_main_t *m, const scr_pic_t *l, int pitch, int32_t *p)
+{
+    uint32_t ms = pitch ? (uint32_t)(l->y >> 4) | (uint32_t)l->rsv << 4 : l->x | (uint32_t)(l->y & 15u) << 8;
+    if (!l->n || ms > 1500u || !m->u.kit.dec || (pitch && !(m->u.kit.pt && m->u.kit.hz)))
+        return 0;
+    grv_dot_at(100, 124.0f * grv_sqrtf((float)ms * (1.0f / 1500.0f)),
+               pitch ? pic_kit_fy(m, (float)ms) : pic_kit_ly(m, (float)ms), p);
+    return 1;
+}
+
 static __attribute__((noinline)) void pic_kit(const scr_main_t *m, const scr_live_t *live)
 {
     const scr_pic_t *l = &live->u.pic;
-    int32_t i, x, py = 0;
-    int32_t q = l->n ? PIC_LVL(l, 0) : 0, age = (int32_t)l->x * 20;
+    int32_t i, x, py = 0, d[2];
+    int32_t q = l->n ? PIC_LVL(l, 0) : 0;
     int sweep = m->u.kit.pt && m->u.kit.hz;
     for (i = 0; i < 11; i++) {
         int sel = i == m->u.kit.sel, hit = live->hits >> i & 1u;
@@ -821,12 +841,9 @@ static __attribute__((noinline)) void pic_kit(const scr_main_t *m, const scr_liv
     }
     if (m->u.kit.dec)                                 /* DECAY's: where the level is gone */
         grv_rect(pic_kit_tx(m->u.kit.dec) - 2, 124, 4, 4, GC(TEXT));
-    if (q && age < 1500) {                            /* the hit sounding, on both curves */
-        x = pic_kit_tx(age) - 2;
-        if (sweep)
-            grv_rect(x, pic_kit_fy(m, (float)age) - 2, 6, 6, GC(GLOW));
-        grv_rect(x, 122 - PS((int32_t)(grv_exp2f((float)(q - 15) * 0.4f) * 60.0f)), 6, 6, GC(GLOW));
-    }
+    for (i = 1; i >= 0; i--)                          /* the hit sounding, on both curves (the level's on top) */
+        if (pic_kit_dot(m, l, i, d))
+            grv_rect(d[0], d[1], 6, 6, GC(GLOW));
 }
 
 /* ------------------------------------------------------------------- PIANO --- */

@@ -1,0 +1,581 @@
+# A kit sound's live dots stay on its picture's curves (r10's bug report, 2026-12-06: the drum pictures were left out
+# of the envelopes' fix, env_dots). expect envdot3 (the level's dot; envdot4 the pitch's; screen.c grv_envdot_check)
+# reads the panel's pixels: 0 = the dot's middle is on lit pixels of the curve drawn without it, -1 = no dot.
+# picx: the level dot's place along the time axis (ms, its low byte): 0 = at the curve's start.
+demo
+wait 600
+expect track 0
+tap SEL
+wait 1500
+tapkey b0
+wait 40
+spin SELECT -3
+expect pagebank 0
+expect base113 71
+tap SEQ
+wait 100
+expect stepmode 0
+# (the PLAY KEYS toast lies over the picture: let it go)
+wait 1500
+expect envdot3 -1
+expect envdot4 -1
+# KICK, DECAY as it comes: down the level's curve and the pitch's, then gone with the voice
+key b0 down
+wait 60
+expect envdot3 0
+expect envdot4 0
+wait 50
+expect envdot3 0
+expect envdot4 0
+wait 80
+expect envdot3 0
+expect envdot4 0
+wait 120
+expect envdot3 0
+expect envdot4 0
+wait 200
+expect envdot3 0
+expect envdot4 0
+key b0 up
+wait 1500
+expect envdot3 -1
+expect envdot4 -1
+# a retrigger starts over, from the curve's start
+key b0 down
+wait 300
+key b0 up
+expect picat >200
+wait 40
+key b0 down
+wait 120
+expect envdot3 0
+expect picat <130
+wait 80
+expect envdot3 0
+key b0 up
+wait 1500
+# DECAY short (the knobs' redraw first: the dot is read off the panel)
+spin K2 -45
+expect base113 26
+wait 200
+key b0 down
+wait 50
+expect envdot3 0
+expect envdot4 0
+wait 30
+expect envdot3 0
+expect envdot4 0
+wait 30
+expect envdot3 0
+expect envdot4 0
+key b0 up
+wait 600
+expect envdot3 -1
+# DECAY long
+spin K2 85
+expect base113 111
+wait 200
+key b0 down
+wait 60
+expect envdot3 0
+expect envdot4 0
+wait 150
+expect envdot3 0
+expect envdot4 0
+wait 300
+expect envdot3 0
+expect envdot4 0
+wait 400
+expect envdot3 0
+expect envdot4 0
+wait 400
+expect envdot3 0
+expect envdot4 0
+key b0 up
+wait 2500
+spin K2 -40
+expect base113 71
+wait 200
+tap SEQ
+wait 100
+expect stepmode 1
+tapkey b1
+wait 40
+tap SEQ
+wait 1600
+key b1 down
+wait 60
+expect envdot3 0
+wait 60
+expect envdot3 0
+wait 100
+expect envdot3 0
+key b1 up
+wait 1200
+tap SEQ
+wait 100
+tapkey b3
+wait 40
+tap SEQ
+wait 1600
+key b3 down
+wait 50
+expect envdot3 0
+wait 40
+expect envdot3 0
+wait 40
+expect envdot3 0
+key b3 up
+wait 800
+expect envdot3 -1
+# a locked step: the kick's first step holds its own DECAY, far shorter, then one far longer; the picture keeps the
+# track's curve and the hit is where that curve has its level. Every dot shown while the beat plays is on the line
+# (envok3: no dot between two hits is fine, a dot off its line is not; envseen: ten dots or more were checked)
+tap SEQ
+wait 100
+expect stepmode 1
+tapkey b0
+wait 40
+expect trig1 1
+key w0 down 100
+wait 40
+spin K2 -50
+wait 40
+key w0 up
+wait 40
+expect trig1 1
+expect locks1 1
+tap PLAY
+wait 200
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+expect envseen 10
+tap PLAY
+wait 1500
+key w0 down 100
+wait 40
+spin K2 90
+wait 40
+key w0 up
+wait 40
+expect trig1 1
+expect locks1 1
+tap PLAY
+wait 100
+# (the long one's dot is slower along the track's curve than a hit of the track's own DECAY: 100 ms in, not yet
+# where 60 ms is)
+wait 100
+expect envdot3 0
+expect picat <60
+wait 200
+expect envdot3 0
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+wait 50
+expect envok3 1
+tap PLAY
+wait 2500
+# The FX family, on the low tom's slot. LASER (DECAY a time): as it comes, short, long
+tapkey b5
+wait 40
+spin SELECT 3
+expect pagebank 3
+spin K1 40
+wait 40
+tap SEL
+wait 40
+expect base130 46
+expect pagebank 4
+spin SELECT -4
+expect pagebank 0
+expect base113 55
+tap SEQ
+wait 100
+expect stepmode 0
+wait 1600
+key b5 down
+wait 60
+expect envdot3 0
+wait 80
+expect envdot3 0
+wait 160
+expect envdot3 0
+key b5 up
+wait 1500
+expect envdot3 -1
+spin K2 -35
+expect base113 20
+wait 200
+key b5 down
+wait 60
+expect envdot3 0
+key b5 up
+wait 600
+expect envdot3 -1
+spin K2 80
+expect base113 100
+wait 200
+key b5 down
+wait 60
+expect envdot3 0
+wait 200
+expect envdot3 0
+wait 400
+expect envdot3 0
+wait 400
+expect envdot3 0
+key b5 up
+wait 2500
+spin K2 -45
+wait 200
+# SIREN, held by the note: its picture is its RELEASE. While the key is down the dot rests at the curve's start
+# (the level it holds); let go, it goes down the curve with the level; gone with the voice
+spin SELECT 4
+spin K1 1
+wait 40
+tap SEL
+wait 40
+expect base130 47
+spin SELECT -3
+expect pagebank 1
+expect base119 72
+wait 1700
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+wait 300
+expect envdot3 0
+expect picat 0
+wait 600
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 80
+expect envdot3 0
+wait 80
+expect envdot3 0
+expect picat >0
+wait 160
+expect envdot3 0
+expect picat >0
+wait 3000
+expect envdot3 -1
+# .. a retrigger in the release: at the start again
+key b5 down
+wait 300
+key b5 up
+wait 250
+expect picat >0
+key b5 down
+wait 160
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 3000
+# RELEASE short, then long
+spin K4 -40
+expect base119 32
+wait 200
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+wait 200
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 80
+expect envdot3 0
+wait 800
+expect envdot3 -1
+spin K4 70
+expect base119 102
+wait 200
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+wait 400
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 100
+expect envdot3 0
+wait 300
+expect envdot3 0
+expect picat >0
+wait 400
+expect envdot3 0
+expect picat >0
+wait 500
+expect envdot3 0
+expect picat >0
+wait 6000
+expect envdot3 -1
+# AIRHORN, held too (its RELEASE is on DRUM 9-12)
+spin SELECT 3
+expect pagebank 4
+spin K1 1
+wait 40
+tap SEL
+wait 40
+expect base130 48
+spin SELECT -2
+expect pagebank 2
+expect base120 50
+wait 1700
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+wait 400
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 80
+expect envdot3 0
+wait 80
+expect envdot3 0
+expect picat >0
+wait 1500
+expect envdot3 -1
+spin K1 60
+expect base120 110
+wait 200
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+wait 300
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 100
+expect envdot3 0
+wait 200
+expect envdot3 0
+expect picat >0
+wait 300
+expect envdot3 0
+expect picat >0
+wait 4000
+expect envdot3 -1
+# RISER, DECAY a length in beats (1 BAR: 2 s at 120 BPM): its level does not fall until its length is over, and
+# the dot rests at the curve's start for as long; then down the curve with the short fall, and gone
+spin SELECT 2
+expect pagebank 4
+spin K1 1
+wait 40
+tap SEL
+wait 40
+expect base130 49
+spin SELECT -4
+expect pagebank 0
+expect base113 6
+wait 1700
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 600
+expect envdot3 0
+expect picat 0
+wait 1000
+expect envdot3 0
+expect picat 0
+wait 280
+expect envok3 1
+wait 40
+expect envok3 1
+wait 40
+expect envok3 1
+wait 600
+expect envdot3 -1
+# .. 1/8
+spin K2 -5
+expect base113 1
+# (its picklist closes first)
+wait 1800
+expect pick 0
+key b5 down
+wait 150
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 600
+expect envdot3 -1
+# IMPACT: DECAY as it comes and short; then with a SWELL, the noise rising before the hit: the dot waits at the
+# curve's start for the hit, then goes down with it
+spin SELECT 4
+expect pagebank 4
+spin K1 3
+wait 40
+tap SEL
+wait 40
+expect base130 52
+spin SELECT -4
+expect pagebank 0
+expect base113 94
+wait 1700
+key b5 down
+wait 80
+expect envdot3 0
+wait 160
+expect envdot3 0
+wait 320
+expect envdot3 0
+wait 400
+expect envdot3 0
+key b5 up
+wait 5000
+spin K2 -94
+expect base113 0
+wait 200
+key b5 down
+wait 80
+expect envdot3 0
+wait 80
+expect envdot3 0
+key b5 up
+wait 1500
+expect envdot3 -1
+spin K2 60
+spin SELECT 1
+expect pagebank 1
+spin K4 100
+expect base119 100
+wait 200
+key b5 down
+wait 100
+expect envdot3 0
+expect picat 0
+key b5 up
+wait 300
+expect envdot3 0
+expect picat 0
+wait 500
+expect envdot3 0
+expect picat >0
+wait 300
+expect envdot3 0
+wait 300
+expect envdot3 0
+wait 4000
+expect envdot3 -1
+expect bad_blocks 0
