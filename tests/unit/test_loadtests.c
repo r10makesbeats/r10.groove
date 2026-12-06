@@ -85,6 +85,7 @@ void test_loadtests(void)
     uint32_t w;
     for (w = 0; w < LT_COUNT; w++) {
         uint32_t n, np, locks, sfx, conds;
+        const uint8_t *b;   /* (taken before its length is read: the order of a call's arguments is the compiler's) */
         fx_reset();
         CHECK(lt_build(&F_core, w) == 0);
         n = projfile_len(&F_prj);
@@ -122,7 +123,8 @@ void test_loadtests(void)
             break;
         case LT_SOUL:
             CHECK(np == 3 && back.bpm == 92 && back.scale == SCALE_MAJOR && back.root == 3);
-            CHECK(pattern_unpack(&pt, sset_bank_pattern(&back, 0, &n), n) == 0 && pattern_master_len(&pt) == 64u);
+            b = sset_bank_pattern(&back, 0, &n);
+            CHECK(pattern_unpack(&pt, b, n) == 0 && pattern_master_len(&pt) == 64u);
             song_checks(&back, locks);
             break;
         default: {
@@ -131,7 +133,8 @@ void test_loadtests(void)
             uint32_t t, k, on12 = 0;
             CHECK(np == 1 && back.bpm == 170);
             CHECK(conds == COND_COUNT);   /* none, and every condition */
-            CHECK(pattern_unpack(&pt, sset_bank_pattern(&back, 0, &n), n) == 0);
+            b = sset_bank_pattern(&back, 0, &n);
+            CHECK(pattern_unpack(&pt, b, n) == 0);
             for (t = 0; t < GROOVE_TRACKS; t++)
                 CHECK(pt.trk[t].len == LEN[t]);
             /* it plays: MIDI notes out on channel 12 */

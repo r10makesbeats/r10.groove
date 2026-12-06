@@ -17,9 +17,9 @@
 #include "fx/fx.h"
 #include "v17_project.h"
 
-static uint32_t HD[2][(SSET_HEAD + 3u) / 4u];
-#define W ((project_t *)(void *)HD[0])
-#define D ((project_t *)(void *)HD[1])
+static project_t HD[2];   /* whole projects: only their heads (SSET_HEAD) are used */
+#define W (&HD[0])
+#define D (&HD[1])
 static uint8_t pk[8192], junk[GROOVE_BANK_BYTES];
 static project_t KEEP;
 static uint32_t rs = 0x1234567u;
@@ -145,6 +145,14 @@ static void t_pack(void)
             CHECK(e.plen <= len && e.slen <= len - e.plen && e.kind <= SSK_BAD);
         }
         free(b);
+    }
+    /* a head is all a set's calls may touch (the core's two are SSET_HEAD bytes): nothing above wrote past one */
+    for (t = 0; t < 2u; t++) {
+        const uint8_t *h = (const uint8_t *)&HD[t];
+        uint32_t k;
+        for (k = SSET_HEAD; k < (uint32_t)sizeof HD[t] && !h[k]; k++)
+            ;
+        CHECK(k == (uint32_t)sizeof HD[t]);
     }
 }
 

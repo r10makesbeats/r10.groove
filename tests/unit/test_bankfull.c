@@ -97,6 +97,7 @@ static uint32_t midi_locks(void)
 static void t_remap(void)
 {
     uint32_t before, e;
+    const uint8_t *b;
     /* 0.4.0: an engine is the playing pattern's own. The pattern in the bank keeps its sounds and its locks under
      * the ids they have, to the byte, and the change needs no room: a full bank does not refuse it (until 0.4.0 the
      * engine was the project's, every pattern's locks moved to the new ids, and a full bank said MEMORY FULL) */
@@ -106,7 +107,8 @@ static void t_remap(void)
     CHECK(core_set_engine(&F_core, 1, ENG_BASS) == 0 && F_prj.trk[1].engine == ENG_BASS && !core_take_full(&F_core));
     CHECK(before > 0u && F_prj.bank_len[1] == before && project_bank_used(&F_prj) == GROOVE_BANK_BYTES);
     CHECK(!memcmp(project_bank_get(&F_prj, 1, &e), project_bank_get(&prj0, 1, &e), before));
-    CHECK(pattern_unpack(&got, sset_bank_pattern(&F_prj, 1, &e), e) == 0 && got.nlock == 48u);
+    b = sset_bank_pattern(&F_prj, 1, &e);   /* (before its length is read: the order of a call's arguments is the compiler's) */
+    CHECK(pattern_unpack(&got, b, e) == 0 && got.nlock == 48u);
     /* the selectors the check works from are the ones the change leaves, for every engine from every engine */
     for (e = 0; e < ENG_COUNT; e++) {
         uint32_t to;
