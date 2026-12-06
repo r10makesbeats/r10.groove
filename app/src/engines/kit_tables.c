@@ -76,7 +76,7 @@ const param_def_t *const KIT_TABLES[DRUM_COUNT] = {
     KAN_TABLES[7], KAN_TABLES[8], KAN_TABLES[9], KAN_TABLES[10], KAN_TABLES[11], KAN_TABLES[12],
     KFM_TABLES[0], KFM_TABLES[1], KFM_TABLES[2], KFM_TABLES[3], KFM_TABLES[4], KFM_TABLES[5],
     KMD_TABLES[0], KMD_TABLES[1], KMD_TABLES[2], KMD_TABLES[3], KMD_TABLES[4], KMD_TABLES[5],
-    KFX_TABLES[0], KFX_TABLES[1], KFX_TABLES[2], KFX_TABLES[3], KFX_TABLES[4], KFX_TABLES[5], KFX_TABLES[6],
+    KFX_LASER, KFX_SIREN, KFX_AIRHORN, KFX_RISER, KFX_ARCADE, KFX_ALARM, KFX_IMPACT,
 };
 typedef char grv_kit_tables[DRUM_COUNT - DRUM_FX0 == 7 && DRUM_FX0 - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
                             ? 1 : -1];
@@ -92,7 +92,7 @@ float kit_tune(const param_def_t *d, float x, float st)
 
 float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i)
 {
-    float x = params_phys(&KIT_TABLES[m][i], n->get(n->ctx, PID_DRUM + i));
+    float x = params_phys(&KIT_TABLES[m][i], kit_raw(n, i));
     return i == 0u && n->pitch != 0.0f ? kit_tune(&KIT_TABLES[m][0], x, n->pitch) : x;   /* the track's tuning */
 }
 
@@ -103,7 +103,7 @@ float kit_kp(const engine_note_t *n, uint32_t m, uint32_t i)
 float kit_kw(const engine_note_t *n, uint32_t m, uint32_t i, float lo, float hi)
 {
     const param_def_t *d = &KIT_TABLES[m][i];
-    int32_t raw = n->get(n->ctx, PID_DRUM + i);
+    int32_t raw = kit_raw(n, i);
     float span = (float)(d->max - d->min), u, ud, t;
     if (raw == d->def || span <= 0.0f)
         return kit_kp(n, m, i);
@@ -132,9 +132,14 @@ float kit_rsqrt(float x) { return fm_rsqrtf(x); }
 void kit_bp_set(dsp_bp_t *f, float hz, float q, float sr) { dsp_bp_set(f, hz, q, sr); }
 float kit_bp_gain(float hz, float q, float sr) { return dsp_bp_noise_gain(hz, q, sr); }
 
+uint32_t kit_params(uint32_t model)
+{
+    return model >= DRUM_COUNT ? 0u : model < DRUM_FX0 ? KIT_PARAMS : KFX_N[model - DRUM_FX0];
+}
+
 void kit_register(void)
 {
     uint32_t m;
     for (m = 0; m < DRUM_COUNT; m++)
-        params_register(PG_DRUM, m, KIT_TABLES[m], KIT_PARAMS);
+        params_register(PG_DRUM, m, KIT_TABLES[m], kit_params(m));
 }

@@ -94,7 +94,7 @@ float kit_tune(const param_def_t *d, float x, float st);
 /* a widened knob's value (kit_tables.c): the default exactly as kit_kp, the ends lo / hi of the range further out
  * (fractions of the registered range; 0: that end as registered). Note-on only */
 float kit_kw(const engine_note_t *n, uint32_t m, uint32_t i, float lo, float hi);
-static inline int32_t kit_raw(const engine_note_t *n, uint32_t i) { return n->get(n->ctx, PID_DRUM + i); }
+static inline int32_t kit_raw(const engine_note_t *n, uint32_t i) { return n->get(n->ctx, pid_drum(i)); }
 
 /* a per-hit humanise factor around 1 (amt: its full spread) */
 static inline float kit_vary(uint32_t *r, float amt) { return 1.0f + amt * (dsp_rand01(r) - 0.5f); }
@@ -121,8 +121,12 @@ void kmd_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float h
 int kmd_run(kit_voice_t *v, float *out, uint32_t n);
 void kfx_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv);
 int kfx_run(kit_voice_t *v, float *out, uint32_t n);
+void kfx_off(kit_voice_t *v);         /* the note let go (a held model's release; nothing on the others) */
 /* their parameter tables (kit_tables.c joins them into KIT_TABLES) */
 extern const param_def_t KAN_TABLES[DRUM_FM0 - DRUM_ANALOG0][KIT_PARAMS];
 extern const param_def_t KFM_TABLES[DRUM_MODAL0 - DRUM_FM0][KIT_PARAMS];
 extern const param_def_t KMD_TABLES[DRUM_FX0 - DRUM_MODAL0][KIT_PARAMS];
-extern const param_def_t KFX_TABLES[DRUM_COUNT - DRUM_FX0][KIT_PARAMS];
+/* (the FX family's, each model its own count: KFX_N) */
+extern const param_def_t KFX_LASER[12], KFX_SIREN[12], KFX_AIRHORN[11], KFX_RISER[10], KFX_ARCADE[12], KFX_ALARM[10],
+    KFX_IMPACT[10];
+extern const uint8_t KFX_N[DRUM_COUNT - DRUM_FX0];

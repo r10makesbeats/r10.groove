@@ -566,7 +566,7 @@ wait 1800
 tap GLO
 spin SELECT -20
 spin SELECT 1
-spin K1 -1
+spin K1 -2
 tap GLO
 wait 1620
 expect engine 14
@@ -599,7 +599,7 @@ shot waveoff1.png
 redraw
 shot waveoff1_full.png
 tap GLO
-spin K1 5
+spin K1 6
 tap GLO
 wait 1620
 expect engine 13
@@ -632,7 +632,7 @@ shot choiroff1.png
 redraw
 shot choiroff1_full.png
 tap GLO
-spin K1 -9
+spin K1 -10
 tap GLO
 wait 1620
 expect engine 9
@@ -665,7 +665,7 @@ shot organoff1.png
 redraw
 shot organoff1_full.png
 tap GLO
-spin K1 5
+spin K1 6
 tap GLO
 wait 1620
 expect engine 4
@@ -721,7 +721,7 @@ expect track 5
 tap GLO
 spin SELECT -20
 spin SELECT 1
-spin K1 -7
+spin K1 -8
 tap GLO
 wait 1620
 expect engine 16
@@ -828,7 +828,7 @@ wait 400
 spin K1 46
 tap SEL
 wait 1720
-expect base120 46
+expect base130 46
 tapkey b0
 wait 61
 shot kitray0.png
@@ -842,7 +842,7 @@ wait 900
 spin K1 2
 tap SEL
 wait 1720
-expect base120 48
+expect base130 48
 tapkey b0
 wait 61
 shot kithorn0.png
@@ -856,7 +856,7 @@ wait 900
 spin K1 2
 tap SEL
 wait 1720
-expect base120 50
+expect base130 50
 tapkey b0
 wait 61
 shot kitblip0.png
@@ -901,4 +901,42 @@ wait 600
 shot penv4.png
 redraw
 shot penv4_full.png
+expect cv_cuts 0
+# the HORN engine's picture (0.4.0): track 6's engine changed on GLO, two keys held (the mouths light up with the
+# level), then let go (they go dark with the release)
+spin ALGO -12
+spin ALGO 5
+wait 40
+expect track 5
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 -40
+spin K1 10
+tap GLO
+wait 1620
+expect engine 17
+tap SEL
+wait 100
+expect stepmode 0
+key 7 down
+key 11 down
+wait 43
+shot hornon0.png
+redraw
+shot hornon0_full.png
+wait 211
+shot hornon1.png
+redraw
+shot hornon1_full.png
+key 7 up
+key 11 up
+wait 61
+shot hornoff0.png
+redraw
+shot hornoff0_full.png
+wait 313
+shot hornoff1.png
+redraw
+shot hornoff1_full.png
 expect cv_cuts 0

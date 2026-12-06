@@ -77,7 +77,7 @@ param_sel_t project_sel(const project_t *p, uint32_t track, uint32_t sound)
     const track_t *t = &p->trk[GROOVE_TRK(track)];
     const ksound_t *k = ks_of(p, track, sound);
     s.engine = t->engine;
-    s.drum = k ? (uint8_t)k->p[KP_MODEL - PID_DRUM] : 0u;
+    s.drum = k ? (uint8_t)ks_model(k->p) : 0u;
     s.ins[0] = (uint8_t)t->p[PID_INS1];
     s.ins[1] = (uint8_t)t->p[PID_INS2];
     return s;
@@ -90,8 +90,8 @@ int32_t project_base(const project_t *p, uint32_t track, uint32_t sound, uint32_
         return p->trk[GROOVE_TRK(track)].note;
     if (pid < PID_TRACK_COUNT)
         return p->trk[GROOVE_TRK(track)].p[pid];
-    k = pid < PID_COUNT ? ks_of(p, track, sound) : 0;
-    return k ? k->p[pid - PID_DRUM] : 0;
+    k = pid <= KP_MODEL ? ks_of(p, track, sound) : 0;
+    return !k ? 0 : pid == KP_MODEL ? (int32_t)ks_model(k->p) : ks_get(k->p, pid);
 }
 
 int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uint32_t pid)
@@ -101,8 +101,8 @@ int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uin
         return p->trk[GROOVE_TRK(track)].note;
     if (pid < PID_TRACK_COUNT)
         return p->trk[GROOVE_TRK(track)].p[pid];
-    k = pid < PID_COUNT ? project_lane_ks(p, lane) : 0;
-    return k ? k->p[pid - PID_DRUM] : 0;
+    k = pid <= KP_MODEL ? project_lane_ks(p, lane) : 0;
+    return !k ? 0 : pid == KP_MODEL ? (int32_t)ks_model(k->p) : ks_get(k->p, pid);
 }
 
 void project_set_base(project_t *p, uint32_t track, uint32_t sound, uint32_t pid, int32_t v)
@@ -112,8 +112,10 @@ void project_set_base(project_t *p, uint32_t track, uint32_t sound, uint32_t pid
         p->trk[GROOVE_TRK(track)].note = (uint8_t)(v < 0 ? 0 : v > 127 ? 127 : v);
     else if (pid < PID_TRACK_COUNT)
         p->trk[GROOVE_TRK(track)].p[pid] = (int16_t)v;
+    else if (pid == KP_MODEL && (k = ks_of(p, track, sound)) != 0)
+        ks_set_model(k->p, (uint32_t)v);
     else if (pid < PID_COUNT && (k = ks_of(p, track, sound)) != 0)
-        k->p[pid - PID_DRUM] = (int16_t)v;
+        ks_set(k->p, pid, v);
 }
 
 int project_is_kit(const project_t *p, uint32_t track) { return p->trk[GROOVE_TRK(track)].kit < GROOVE_KIT_SLOTS; }
@@ -209,9 +211,9 @@ void project_reset_sound(project_t *p, uint32_t slot, uint32_t sound, uint32_t m
     sel.drum = (uint8_t)(model < DRUM_COUNT ? model : 0u);
     for (id = PID_DRUM; id < PID_COUNT; id++) {
         const param_def_t *d = params_def(&sel, id);
-        p->ks[slot][sound].p[id - PID_DRUM] = (int16_t)(d ? d->def : 0);
+        ks_set(p->ks[slot][sound].p, id, d ? d->def : 0);
     }
-    p->ks[slot][sound].p[KP_MODEL - PID_DRUM] = (int16_t)sel.drum;
+    ks_set_model(p->ks[slot][sound].p, sel.drum);
 }
 
 void project_set_insert(project_t *p, uint32_t track, uint32_t slot, uint32_t type)
@@ -306,7 +308,7 @@ param_sel_t project_sel_engine(const project_t *p, uint32_t track, uint32_t engi
     param_sel_t s = project_sel(p, track, 0);
     uint32_t slot = engine == ENG_KIT ? kit_slot_for(p, &p->trk[GROOVE_TRK(track)]) : GROOVE_KIT_SLOTS;
     s.engine = (uint8_t)engine;
-    s.drum = slot < GROOVE_KIT_SLOTS ? (uint8_t)p->ks[slot][0].p[KP_MODEL - PID_DRUM] : 0u;
+    s.drum = slot < GROOVE_KIT_SLOTS ? (uint8_t)ks_model(p->ks[slot][0].p) : 0u;
     return s;
 }
 
@@ -399,6 +401,22 @@ void project_reset_sounds(project_t *p)
     project_pin_defaults(p);
     p->lofi.rate = LR_44;
     p->lofi.grit = LG_CLEAN;
+}
+
+void project_fx_sounds_old(project_t *p)
+{
+    uint32_t i, k;
+    for (i = 0; i < GROOVE_KIT_MAX; i++) {
+        int16_t *v = (&p->ks[0][0])[i].p;
+        param_sel_t sel = {0, 0, {0, 0}};
+        sel.drum = (uint8_t)ks_model(v);
+        if (sel.drum < DRUM_FX0 || sel.drum >= DRUM_COUNT)
+            continue;
+        for (k = 0; k < PID_DRUM_N; k++) {
+            const param_def_t *d = params_def(&sel, pid_drum(k));
+            ks_set(v, pid_drum(k), d ? d->def : 0);
+        }
+    }
 }
 
 void project_defaults(project_t *p)
@@ -667,13 +685,12 @@ void project_clamp(project_t *p)
         for (t = 0; t < GROOVE_KIT_SOUNDS; t++) {
             ksound_t *k = &p->ks[s][t];
             param_sel_t sel = {0, 0, {0, 0}};
-            int32_t m = k->p[KP_MODEL - PID_DRUM];
-            sel.drum = (uint8_t)(m >= 0 && m < DRUM_COUNT ? m : 0);
-            k->p[KP_MODEL - PID_DRUM] = sel.drum;
+            uint32_t m = ks_model(k->p);
+            sel.drum = (uint8_t)(m < DRUM_COUNT ? m : 0u);
+            ks_set_model(k->p, sel.drum);
             for (id = PID_DRUM; id < PID_COUNT; id++) {
                 const param_def_t *d = params_def(&sel, id);
-                if (id != KP_MODEL)
-                    k->p[id - PID_DRUM] = (int16_t)(d ? params_clamp(d, k->p[id - PID_DRUM]) : 0);
+                ks_set(k->p, id, d ? params_clamp(d, ks_get(k->p, id)) : 0);
             }
         }
 }

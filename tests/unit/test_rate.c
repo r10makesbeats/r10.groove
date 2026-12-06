@@ -24,6 +24,7 @@
 #include "engines/flute.h"
 #include "engines/choir.h"
 #include "engines/piano.h"
+#include "engines/horn.h"
 #include "engines/wavetable.h"
 #include "engines/texture.h"
 
@@ -177,6 +178,7 @@ static void test_tune(void)
         {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_HAMMER, 0}, {-1, 0}, {-1, 0}}, 3.0, "PIANO"},
         {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_FELT, 0}, {-1, 0}, {-1, 0}}, 3.0,
          "PIANO bare"},
+        {ENG_HORN, HORN_PARAMS, HORN_NPARAMS, 57, {{HORN_VOICES, 1}, {HORN_BLOOM, 0}, {-1, 0}, {-1, 0}}, 3.0, "HORN"},
     };
     uint32_t i, r, k;
     rctx_t c;
@@ -240,7 +242,7 @@ static void test_tune(void)
     {   /* KIT: a low tom's mode (after its pitch drop) the same at every rate */
         double f[ENGINE_RATES], ft = (double)params_phys(&KIT_TABLES[DRUM_LTOM][0], KIT_TABLES[DRUM_LTOM][0].def);
         rdefaults(&c, KIT_TABLES[DRUM_LTOM], KIT_PARAMS, PID_DRUM);
-        c.p[KP_MODEL] = DRUM_LTOM;
+        c.p[KP_MODEL & 127u] = DRUM_LTOM;
         c.p[PID_DRUM + 1] = 127;      /* the longest DECAY: a held mode to measure */
         c.p[PID_DRUM + 7] = 0;        /* no VARY: every hit the same */
         for (r = 0; r < ENGINE_RATES; r++)
@@ -274,7 +276,7 @@ static void test_tune(void)
         for (k = 0; k < sizeof K / sizeof K[0]; k++) {
             double f[ENGINE_RATES], ft = (double)params_phys(&KIT_TABLES[K[k].m][0], KIT_TABLES[K[k].m][0].def);
             rdefaults(&c, KIT_TABLES[K[k].m], KIT_PARAMS, PID_DRUM);
-            c.p[KP_MODEL] = (int32_t)K[k].m;
+            c.p[KP_MODEL & 127u] = (int32_t)K[k].m;
             c.p[PID_DRUM + 1] = 127;
             for (j = 0; j < 3u; j++)
                 c.p[PID_DRUM + (uint32_t)K[k].set[j][0]] = K[k].set[j][1];
@@ -527,7 +529,7 @@ static void test_wide_edges(void)
                 for (r = 0; r < ENGINE_RATES; r++) {
                     uint32_t tot;
                     rdefaults(&c, KIT_TABLES[e], KIT_PARAMS, PID_DRUM);
-                    c.p[KP_MODEL] = (int16_t)e;
+                    c.p[KP_MODEL & 127u] = (int16_t)e;
                     if (i >= KIT_PARAMS)
                         c.p[PID_DRUM] = (int16_t)(i >= 2u * KIT_PARAMS ? KIT_TABLES[e][0].min : KIT_TABLES[e][0].max);
                     c.p[PID_DRUM + i % KIT_PARAMS] = (int16_t)(k ? KIT_TABLES[e][i % KIT_PARAMS].max

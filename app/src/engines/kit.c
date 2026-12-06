@@ -518,7 +518,14 @@ static void kit_on(void *vv, const engine_note_t *n)
     }
 }
 
-static void kit_off(void *vv) { (void)vv; }   /* one-shots: a drum plays out its decay */
+/* one-shots: a drum plays out its decay. But the FX family's held models (SIREN, AIRHORN: 0.4.0), which sound until
+ * the note is let go: their release begins here */
+static void kit_off(void *vv)
+{
+    kit_voice_t *v = (kit_voice_t *)vv;
+    if (v->model >= DRUM_FX0)
+        kfx_off(v);
+}
 
 /* CLASSIC's loops run from RAM (groove.h GRV_RAM); the newer families' from flash (their first device bench
  * decides whether any earns RAM: docs/DESIGN.md § CPU budget) */

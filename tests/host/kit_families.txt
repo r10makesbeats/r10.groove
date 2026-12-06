@@ -1,7 +1,7 @@
 # A kit mixing the newer drum families (docs/DESIGN.md § Kit track): track 1's kick becomes ANALOG's THUMP, its
 # snare MODAL's TAUT, its closed hat FM DRUM's CHIP and its open hat ANALOG's LOOSE (one hi-hat: they choke each
 # other), its toms FX's LASER, RISER and SIREN; p-locks on THUMP's TUNE and RAMP, on CHIP's DECAY, on the LASER's
-# DIVE and the SIREN's DECAY (a length in beats); the starter's beat plays them, with the estimate's placeholders
+# DIVE and the SIREN's RATE; the starter's beat plays them, with the estimate's placeholders
 # (voice/cost_tables.h) and no underrun
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
 demo
@@ -22,7 +22,7 @@ spin SELECT 3
 spin K1 3
 wait 40
 expect browse 3
-expect base120 3
+expect base130 3
 expect base112 0
 tapkey b0
 wait 100
@@ -30,14 +30,14 @@ expect browse 3
 tap ENV
 wait 40
 expect browse 0
-expect base120 0
+expect base130 0
 expect base112 54
 # .. and untouched for 8 s: the same
 tap SEL
 spin K1 3
 wait 8200
 expect browse 0
-expect base120 0
+expect base130 0
 expect base112 54
 spin SELECT -3
 spin K1 -7
@@ -47,29 +47,29 @@ spin SELECT 3
 spin K1 21
 wait 40
 expect browse 3
-expect base120 21
+expect base130 21
 tap SEL
 wait 40
 expect browse 0
-expect base120 21
+expect base130 21
 tapkey b1
 wait 40
 spin K1 41
 tap SEL
 wait 40
-expect base120 42
+expect base130 42
 tapkey b3
 wait 40
 spin K1 34
 tap SEL
 wait 40
-expect base120 37
+expect base130 37
 tapkey b4
 wait 40
 spin K1 28
 tap SEL
 wait 40
-expect base120 32
+expect base130 32
 # the FX family (0.3.12): the low tom becomes a LASER, the mid tom a RISER, the high tom a SIREN (the list's last
 # group, past MODAL's six)
 tapkey b5
@@ -77,21 +77,24 @@ wait 40
 spin K1 40
 tap SEL
 wait 40
-expect base120 46
+expect base130 46
 tapkey b6
 wait 40
 spin K1 42
 tap SEL
 wait 40
-expect base120 49
+expect base130 49
 tapkey b7
 wait 40
 spin K1 39
 tap SEL
 wait 40
-expect base120 47
-# (a long model's DECAY is a length in beats: SIREN's starts at 1/2, choice 4)
-expect base113 4
+expect base130 47
+# (0.4.0: the SIREN is held by the note and has no DECAY: its second knob is RATE; an FX model has a fifth bank,
+# DRUM 9-12, third on SEL)
+expect base113 64
+expect banks 5
+expect pagebank 4
 # the kick (its lane: steps 1, 8, 11): step 8 locked lower and swept harder (bank 1: TUNE DECAY RAMP RTIME)
 spin SELECT -3
 tapkey b0
@@ -118,7 +121,7 @@ wait 40
 expect locks3 1
 expect trig3 1
 # the LASER on step 5, its DIVE locked lower; the RISER from step 1 (its top a bar on); the SIREN on step 9, its
-# DECAY locked from 1/2 to 1/8
+# RATE locked slower
 tapkey b5
 wait 40
 key w4 down 100

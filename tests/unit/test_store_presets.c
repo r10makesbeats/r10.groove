@@ -127,7 +127,7 @@ static void test_user_bank(void)
     preset_apply_kit(&F_prj, 0, &kp);
     CHECK(project_base(&F_prj, 0, 2, KP_MODEL) == DRUM_SNAP);
     CHECK(preset_get_kit(&UB, KIT_FACTORY, &kb) == 0);
-    kb.p[3][KP_MODEL - PID_DRUM] = 200;   /* a model past the list: the first model */
+    ks_set_model(kb.p[3], 200);   /* a model past the list: the first model */
     kb.p[2][KP_LEVEL - PID_DRUM] = 30000; /* a wild value: clamped */
     preset_apply_kit(&F_prj, 0, &kb);
     CHECK(project_base(&F_prj, 0, 2, KP_LEVEL) == 127 && project_base(&F_prj, 0, 2, KP_MODEL) == DRUM_CLAP

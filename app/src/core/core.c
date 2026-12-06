@@ -314,7 +314,7 @@ static int32_t remap_id(void *ctx, uint32_t id, int32_t *v)
     uint32_t g = params_group(id), k;
     const param_def_t *d, *e;
     /* (the TRACK group up to NOTE: PITCH ENV's ATTACK, DECAY and CURVE are no namesakes of an engine's) */
-    static const uint8_t SPAN[4][2] = {{PID_ENGINE, 16}, {PID_DRUM, 8}, {PID_TRACK, CH_PE_AMT}, {PID_MIX, 8}};
+    static const uint8_t SPAN[4][2] = {{PID_ENGINE, 16}, {PID_DRUM, 16}, {PID_TRACK, CH_PE_AMT}, {PID_MIX, 8}};
     if (x->ins ? g != PG_INS1 + x->ins - 1u : g != PG_ENGINE && g != PG_DRUM && g != PG_KIT)
         return (int32_t)id;           /* (not a table the change swapped) */
     d = x->ins ? params_def(&x->o, id) : rdef(&x->o, x->okit, 0, id);
@@ -748,8 +748,8 @@ static uint32_t midi_note(const core_t *c, const seq_ev_t *e)
 {
     const project_t *p = c->prj;
     if (e->lane >= GROOVE_TRACKS && project_is_kit(p, e->track)) {   /* (any of a SIZE 22 kit's sounds) */
-        int32_t m = project_lane_ks(p, e->lane)->p[KP_MODEL - PID_DRUM];
-        return DRUM_GM_NOTE[m >= 0 && m < DRUM_COUNT ? m : 0];
+        uint32_t m = ks_model(project_lane_ks(p, e->lane)->p);
+        return DRUM_GM_NOTE[m < DRUM_COUNT ? m : 0u];
     }
     return e->note;
 }

@@ -5,7 +5,7 @@
   "author": "r10makesbeats",
   "license": "GPL-3.0-only",
   "tagline": "a hip-hop groovebox for the FM-1",
-  "description": "An open-source hip-hop groovebox firmware: 12 tracks and 64 patterns with p-locks, swing, ratchets, chords and arps; 16 engines (drum kits of up to 22 sounds, modelled bass, keys, strings, brass, flutes and choir, synths, organ, mallets, textures and MIDI out); 16 insert types, sends and a master chain; 32 punch-in FX with a step-FX lane; stems and MIDI export.",
+  "description": "An open-source hip-hop groovebox firmware: 12 tracks and 64 patterns with p-locks, swing, ratchets, chords and arps; 18 engines (drum kits of up to 22 sounds with sound effects, modelled bass, piano, keys, strings, brass, flutes and choir, synths, a horn section, organ, mallets, textures and MIDI out); 16 insert types, sends and a master chain; 32 punch-in FX with a step-FX lane; stems and MIDI export.",
   "tags": ["groovebox", "drum-machine", "sequencer", "synth"],
   "install": "https://r10makesbeats.github.io/r10.groove/",
   "site": "https://r10makesbeats.github.io/r10.groove/",

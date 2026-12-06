@@ -243,7 +243,7 @@ static void kit22(void)
         release(B_SEL);
         CHECK(preset_get_kit(0, 0, &k) == 0 && !memcmp(a, F_prj.ks[0], sizeof a));
         for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
-            CHECK(F_prj.ks[1][s].p[KP_MODEL - PID_DRUM] == k.p[s][KP_MODEL - PID_DRUM]);
+            CHECK(ks_model(F_prj.ks[1][s].p) == ks_model(k.p[s]));
     }
     /* MIDI out: every sound's General MIDI note (sound 20's from slot 2's ninth) */
     F_prj.trk[0].route = ROUTE_MIDI;
@@ -255,7 +255,7 @@ static void kit22(void)
         core_render(&F_core, l, r, GROOVE_BLOCK);
     }
     {
-        int32_t m = F_prj.ks[1][8].p[KP_MODEL - PID_DRUM];
+        int32_t m = (int32_t)ks_model(F_prj.ks[1][8].p);
         uint32_t want = DRUM_GM_NOTE[m >= 0 && m < DRUM_COUNT ? m : 0], got = 0;
         for (i = 0; i < F_nmidi; i++)
             if ((F_midi[i] >> 8 & 0xF0u) == 0x90u && (F_midi[i] >> 16 & 127u) == want)

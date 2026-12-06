@@ -207,7 +207,7 @@ void test_bench(void)
     CHECK(rows == total + GROOVE_TRACKS + 2u * BENCH_LIVE_MEAN && bad == 0u && loud == 0u);
     CHECK(live_rows[0] == BENCH_LIVE_MEAN + 1u && live_rows[1] == live_rows[0] && live_head == 8u && live_st == 12u);
     CHECK(live_an == 2u * (2u + BENCH_LIVE_GROUPS + 1u));
-    CHECK(seen_no == 13u && seen_x == 13u && seen_part == 13u * NP_N && seen_span == 1u);
+    CHECK(seen_no == 14u && seen_x == 14u && seen_part == 14u * NP_N && seen_span == 1u);
     CHECK(live_fed > 2u * BENCH_LIVE_BLOCKS - 8u && live_on2 > 200u && out_calls >= 2u * BENCH_LIVE_BLOCKS);
     CHECK(seen_song == 1 + GROOVE_TRACKS && seen_mixd == 4 && seen_cache == BC_COUNT);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms && seen_cont == 2);
@@ -276,7 +276,7 @@ void test_bench(void)
               && without > with_on);
         CHECK(on1 + on2 > 0.01f && on1 + on2 < 4.0f && of1 >= 0.0f && of2 >= 0.0f && sp1 >= 1.0f && sp2 >= 1.0f);
         B.done = 0;
-        CHECK(bench_items(1u << BK_NOTEON) == 13u * (2u + NP_N) + 1u);
+        CHECK(bench_items(1u << BK_NOTEON) == 14u * (2u + NP_N) + 1u);
         CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_NOTEON) == BENCH_OK);
         for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
             bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
@@ -286,7 +286,7 @@ void test_bench(void)
                 n++;
             }
         }
-        CHECK(!B.active && no == 13u * (2u + NP_N) + 1u && calls < 6000u);
+        CHECK(!B.active && no == 14u * (2u + NP_N) + 1u && calls < 6000u);
         CHECK(!memcmp(before, &F_prj, sizeof before) && vpool_voices(&F_core.vp) == 0u && !vpool_prof);
     }
     {   /* (0.2.13) the debt valve armed, on the slow clock (every block late, whatever is stolen: this clock counts

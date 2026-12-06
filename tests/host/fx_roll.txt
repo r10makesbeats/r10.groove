@@ -1,0 +1,108 @@
+# 0.4.0 (docs/DESIGN.md § Kit track, § Controls): a KIT sound whose model is one of the FX family has twelve knobs:
+# a fifth bank on SEL, DRUM 9-12, third, that an ordinary drum does not have; SEL + OCT+ rolls a new sound of its
+# model (ROLL), SEL + OCT- takes it back; the SIREN and the AIRHORN are held by the note: a key held, a step's NOTE
+# LEN on EDIT.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+listen
+expect track 0
+tap SEL
+wait 100
+# the low tom (black 6): four banks; its MODEL (the KIT bank, K1) to LASER (the FX group's first): five
+tapkey b5
+wait 40
+expect banks 4
+spin SELECT 3
+expect pagebank 3
+spin K1 40
+tap SEL
+wait 40
+expect base130 46
+expect banks 5
+expect pagebank 4
+# DRUM 9-12 is third: REPEAT FLUTTR TICK CRUSH (ids 120, 125, 126, 127)
+spin SELECT -2
+expect pagebank 2
+expect base120 0
+expect base126 20
+spin K1 12
+spin K4 30
+expect base120 12
+expect base127 30
+shot drum912.png
+# the kick has no such bank (DRUM 5-8 shows in its place); the LASER again: DRUM 9-12 as it was left
+tapkey b0
+wait 40
+expect banks 4
+expect pagebank 1
+tapkey b5
+wait 40
+expect banks 5
+expect pagebank 2
+# SEL held: its hints name ROLL (shot); SEL + OCT+ rolls, SEL + OCT- brings the sound before it back, again the roll
+press SEL
+wait 700
+shot hint_roll.png
+press OCT+
+release OCT+
+said ROLL LASER
+expect dirty 1
+press OCT-
+release OCT-
+said ROLL BACK LASER
+expect base120 12
+expect base127 30
+press OCT+
+release OCT+
+said ROLL LASER
+release SEL
+expect base130 46
+expect banks 5
+expect pagebank 2
+wait 1700
+# the mid tom (black 7) an AIRHORN (two on in the FX group): held by the note. In play mode it sounds while its key
+# is down and ends a moment after the key's up
+tapkey b6
+wait 40
+spin SELECT 2
+spin K1 41
+tap SEL
+wait 40
+expect base130 48
+tap SEQ
+wait 100
+expect stepmode 0
+key b6 down 100
+wait 2500
+expect voices 1
+key b6 up
+wait 900
+expect voices 0
+# .. and in a pattern for the step's NOTE LEN (EDIT, K3): step 1 at 4 steps (32 eighths of a step: 500 ms at 120
+# BPM). 350 ms into the bar its voice still sounds (at the default length it would be gone: 94 ms and the release)
+tap SEQ
+wait 100
+expect stepmode 1
+tapkey w0
+wait 40
+expect trig1 1
+tap EDIT
+wait 40
+key w0 down 100
+wait 40
+spin K3 26
+wait 400
+key w0 up
+wait 40
+expect trig1 1
+tap SEL
+wait 100
+tap PLAY
+wait 350
+expect picn 1
+wait 500
+expect picn 0
+tap PLAY
+wait 200
+expect cv_cuts 0

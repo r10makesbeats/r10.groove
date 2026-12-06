@@ -488,7 +488,7 @@ static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t acti
                 off = cap0 + capn;
             if (project_is_kit(&prj, t)) {
                 const ksound_t *ks = project_lane_ks(&prj, a->e.lane);   /* (a SIZE 22 kit's too) */
-                note = drum_note((uint32_t)ks->p[KP_MODEL - PID_DRUM]);
+                note = drum_note(ks_model(ks->p));
             } else {
                 note = a->e.note & 127u;
             }

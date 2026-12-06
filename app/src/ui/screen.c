@@ -763,12 +763,13 @@ static void grv_page_sound(const scr_main_t *m, const scr_live_t *l)
 
 static void grv_page_kit(const scr_main_t *m, const scr_live_t *l)
 {
-    /* the sound on the knobs; which of its banks (DRUM 1-4, DRUM 5-8, MIX, KIT) beside the banks' dots (the four
-     * dots and the gaps of its three sections: from 202) */
-    const char *bn = GRV_KIT_BANKS[m->bank < NAV_KIT_BANKS ? m->bank : 0u];
+    /* the sound on the knobs; which of its banks (DRUM 1-4, DRUM 5-8, MIX, KIT; an FX model's DRUM 9-12 third)
+     * beside the banks' dots (the four dots and the gaps of its three sections: from 202; five: from 196) */
+    const int wide = m->nbanks > NAV_KIT_BANKS;   /* (DRUM 9-12 is there, third: an FX model's) */
+    const char *bn = wide && m->bank == 2 ? "DRUM 9-12" : GRV_KIT_BANKS[(m->bank - (wide && m->bank > 2)) % NAV_KIT_BANKS];
     grv_title(m->u.kit.sec ? (m->u.kit.sec == 'B' ? "KIT B" : "KIT A") : "KIT", m->u.kit.name, m->bank, m->nbanks,
-              nav_page_sections(PAGE_SOUND, 1));
-    grv_text(196 - text_w(&FONT_XS, bn), 32, &FONT_XS, bn, GC(MUTED));
+              nav_page_sections(PAGE_SOUND, 1 + wide));
+    grv_text(196 - 6 * wide - text_w(&FONT_XS, bn), 32, &FONT_XS, bn, GC(MUTED));   /* (a fifth dot: 6 px sooner) */
     if (grv_hit(8, 44, 224, 86)) {
         grv_scr.clip = 1;
         pic_kit(m, l);
@@ -1687,7 +1688,7 @@ static void grv_page_hint(const scr_main_t *m)
     static const char *const H[NI_COUNT][2] = {
         {"", ""}, {"PRESETS", "BROWSE KITS"}, {"PRESETS", "PICK ENGINE"}, {"WHITE 1-12", "GO TO TRACK"},
         {"SAVE", "NAME + SAVE KIT"}, {"K1-K4", "CLEAR A LOCK"}, {"LET GO", "SAVE PROJECT"},
-        {"LET GO", "SAVE AT STOP"}, {"LET GO", "CANCEL THE SAVE"}};
+        {"LET GO", "SAVE AT STOP"}, {"LET GO", "CANCEL THE SAVE"}, {"OCT+  OCT-", "ROLL / BACK"}};
     uint32_t i;
     grv_title(m->u.hint.which == NAV_HINT_SEL ? "SEL" : "SAVE", "HELD +", 0, 0, 0u);
     for (i = 0; i < NAV_HINTS && m->u.hint.ids[i] && m->u.hint.ids[i] < NI_COUNT; i++) {

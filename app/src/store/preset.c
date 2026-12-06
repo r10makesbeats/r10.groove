@@ -84,9 +84,9 @@ static void drum_defaults(int16_t *p, uint32_t model)
     sel.drum = (uint8_t)(model < DRUM_COUNT ? model : 0u);
     for (id = PID_DRUM; id < PID_COUNT; id++) {
         const param_def_t *d = params_def(&sel, id);
-        p[id - PID_DRUM] = (int16_t)(d ? d->def : 0);
+        ks_set(p, id, d ? d->def : 0);
     }
-    p[KP_MODEL - PID_DRUM] = sel.drum;
+    ks_set_model(p, sel.drum);
 }
 
 void preset_factory_kit(const factory_kit_t *f, kit_preset_t *out)
@@ -97,8 +97,8 @@ void preset_factory_kit(const factory_kit_t *f, kit_preset_t *out)
         const factory_drum_t *d = &f->s[s];
         drum_defaults(out->p[s], d->model);
         for (i = 0; i < 8u && d->pv[i].id1; i++)
-            if (d->pv[i].id1 > PID_DRUM && d->pv[i].id1 <= PID_COUNT && d->pv[i].id1 != KP_MODEL + 1u)
-                out->p[s][d->pv[i].id1 - 1u - PID_DRUM] = d->pv[i].v;
+            if (d->pv[i].id1 > PID_DRUM && d->pv[i].id1 <= PID_COUNT)
+                ks_set(out->p[s], d->pv[i].id1 - 1u, d->pv[i].v);
     }
 }
 
@@ -123,14 +123,14 @@ void preset_apply_kit(project_t *p, uint32_t slot, const kit_preset_t *k)
         return;
     for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
         int16_t *d = p->ks[slot][s].p;
-        int32_t m = k->p[s][KP_MODEL - PID_DRUM];
+        uint32_t m = ks_model(k->p[s]);
         param_sel_t sel = {0, 0, {0, 0}};
-        sel.drum = (uint8_t)(m >= 0 && m < DRUM_COUNT ? m : 0);
+        sel.drum = (uint8_t)(m < DRUM_COUNT ? m : 0u);
         for (id = PID_DRUM; id < PID_COUNT; id++) {
             const param_def_t *pd = params_def(&sel, id);
-            d[id - PID_DRUM] = (int16_t)(pd ? params_clamp(pd, k->p[s][id - PID_DRUM]) : 0);
+            ks_set(d, id, pd ? params_clamp(pd, ks_get(k->p[s], id)) : 0);
         }
-        d[KP_MODEL - PID_DRUM] = sel.drum;
+        ks_set_model(d, sel.drum);
     }
 }
 

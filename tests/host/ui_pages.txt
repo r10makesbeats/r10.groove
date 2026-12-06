@@ -174,7 +174,7 @@ spin ALGO 4
 wait 40
 expect track 6
 spin SELECT -1
-spin K1 -10
+spin K1 -11
 wait 60
 expect pick 6
 expect browse 1
@@ -215,14 +215,14 @@ tap SEL
 wait 100
 shot sel_mallets.png
 tap GLO
-spin K1 5
+spin K1 6
 tap GLO
 wait 1620
 tap SEL
 wait 100
 shot sel_ensemble.png
 tap GLO
-spin K1 -2
+spin K1 -3
 tap GLO
 wait 1620
 tap SEL
@@ -243,7 +243,7 @@ key 14 up
 tap SEQ
 wait 1400
 tap GLO
-spin K1 4
+spin K1 5
 tap GLO
 wait 1620
 tap SEL
@@ -552,7 +552,7 @@ wait 1800
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
 spin SELECT -5
-spin K1 -7
+spin K1 -8
 wait 60
 expect browse 1
 shot pick_piano.png
@@ -1171,12 +1171,12 @@ spin SELECT 3
 spin K1 -60
 tap SEL
 wait 400
-expect base120 0
+expect base130 0
 spin K1 46
 tap SEL
 wait 1720
 expect pick 0
-expect base120 46
+expect base130 46
 key b0 down
 wait 40
 expect picn 1
@@ -1187,7 +1187,7 @@ spin K1 2
 tap SEL
 wait 1720
 expect pick 0
-expect base120 48
+expect base130 48
 key b0 down
 wait 40
 expect picn 1
@@ -1198,7 +1198,7 @@ spin K1 2
 tap SEL
 wait 1720
 expect pick 0
-expect base120 50
+expect base130 50
 key b0 down
 wait 40
 expect picn 1
@@ -1239,3 +1239,43 @@ spin K1 1
 release SAVE
 wait 100
 expect savewait 0
+# 0.4.0. A KIT sound whose model has parameters 9-12 (the FX family: track 1's first sound is the ARCADE) has a fifth
+# bank on SEL, DRUM 9-12, third: its dot with DRUM's, its knobs JUMP J TIME SWEEP CRUSH (a kick has four banks: the
+# kit shots above)
+tap SEL
+wait 100
+spin SELECT -5
+spin SELECT 2
+wait 1800
+expect banks 5
+expect pagebank 2
+shot kit_drum912.png
+# the HORN engine (0.4.0, id 17): track 6's engine changed on GLO (the list's top, then 10 on: SYNTH's last), its
+# picture with two keys down: a horn a reed (VOICES 3), the note's in the middle, the mouths lit by the level
+spin ALGO 5
+wait 40
+expect track 5
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 -40
+spin K1 10
+wait 60
+expect browse 1
+shot pick_horn.png
+tap GLO
+wait 1620
+expect engine 17
+tap SEL
+spin SELECT -5
+wait 100
+expect stepmode 0
+key 7 down
+key 11 down
+wait 300
+expect picn >0
+shot pic_horn.png
+key 7 up
+key 11 up
+wait 700
+expect cv_cuts 0

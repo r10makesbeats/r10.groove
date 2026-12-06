@@ -21,9 +21,9 @@ static void kdefaults(kctx_t *c, uint32_t m)
     uint32_t i;
     for (i = 0; i < 128u; i++)
         c->p[i] = 0;
-    c->p[KP_MODEL] = (int32_t)m;
-    for (i = 0; i < KIT_PARAMS; i++)
-        c->p[PID_DRUM + i] = KIT_TABLES[m][i].def;
+    c->p[KP_MODEL & 127u] = (int32_t)m;
+    for (i = 0; i < kit_params(m); i++)
+        c->p[pid_drum(i)] = KIT_TABLES[m][i].def;
 }
 
 typedef struct {
@@ -56,6 +56,8 @@ static kstat_t krun(const kctx_t *c, uint8_t vel, uint8_t accent)
     while (f < KMAX_FRAMES) {
         int alive;
         float bp = 0.0f;
+        if (f == 22016u && kit_held((uint32_t)c->p[KP_MODEL & 127u]))   /* (a model the note holds: let go at 0.5 s) */
+            KIT_OPS.note_off(st);
         for (i = 0; i < GROOVE_CTL; i++)
             b[i] = 0.0f;
         alive = KIT_OPS.render(st, b, GROOVE_CTL);
@@ -114,10 +116,11 @@ void test_kit(void)
     uint32_t rng = 12345u;
 
     kit_seed_reset();                 /* the same hits whatever ran before (the seed runs on across hits) */
-    /* the contract: the voice fits, every model has a table, TUNE and DECAY come first */
+    /* the contract: the voice fits, every model has a table, TUNE and DECAY come first (a model the note holds has
+     * no DECAY: its length is the note's) */
     for (m = 0; m < DRUM_COUNT; m++) {
         CHECK(KIT_TABLES[m] != 0);
-        CHECK(KIT_TABLES[m][0].name[0] == 'T' && KIT_TABLES[m][1].name[0] == 'D');
+        CHECK(KIT_TABLES[m][0].name[0] == 'T' && (KIT_TABLES[m][1].name[0] == 'D' || kit_held(m)));
         for (i = 0; i < KIT_PARAMS; i++)
             CHECK(KIT_TABLES[m][i].def >= KIT_TABLES[m][i].min && KIT_TABLES[m][i].def <= KIT_TABLES[m][i].max);
     }
@@ -215,14 +218,17 @@ void test_kit(void)
             printf("  kit: kick TUNE %u wants %.1f Hz, plays %.1f Hz\n", (unsigned)k, (double)want, (double)got);
     }
 
-    /* DECAY lengthens every model's decay (to -40 dB) */
+    /* DECAY lengthens every model's decay (to -40 dB); a model the note holds: its RELEASE */
     for (m = 0; m < DRUM_COUNT; m++) {
         kstat_t a, b;
+        uint32_t at = m == DRUM_SIREN ? PID_DRUM + 7u : m == DRUM_HORN ? pid_drum(8) : PID_DRUM + 1u;
         kdefaults(&c, m);
-        /* (a DECAY in beats, the FX family's long models: its shortest and its longest choice) */
-        c.p[PID_DRUM + 1] = KIT_TABLES[m][1].fmt == PF_ENUM ? KIT_TABLES[m][1].min : 15;
+        if (m == DRUM_ALARM)
+            c.p[PID_DRUM + 6] = 100;  /* (DUTY full: no gap between its turns to take for its end) */
+        /* (a DECAY in beats, the FX family's RISER and ALARM: its shortest and its longest choice) */
+        c.p[at] = kit_decay_beats(m) ? KIT_TABLES[m][1].min : 15;
         a = krun(&c, 127, 1);
-        c.p[PID_DRUM + 1] = KIT_TABLES[m][1].fmt == PF_ENUM ? KIT_TABLES[m][1].max : 110;
+        c.p[at] = kit_decay_beats(m) ? KIT_TABLES[m][1].max : 110;
         b = krun(&c, 127, 1);
         CHECK(b.t40 > a.t40 + a.t40 / 2u);
         if (b.t40 <= a.t40 + a.t40 / 2u)

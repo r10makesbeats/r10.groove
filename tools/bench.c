@@ -16,6 +16,7 @@
 #include "engines/brass.h"
 #include "engines/choir.h"
 #include "engines/piano.h"
+#include "engines/horn.h"
 #include "engines/keys.h"
 #include "engines/sub.h"
 #include "engines/organ.h"
@@ -296,8 +297,8 @@ static void km_hits(void)
 static int32_t ke_get(const void *c, uint32_t id)
 {
     (void)c;
-    return id == KP_MODEL ? (int32_t)kit_model : id >= PID_DRUM && id < PID_DRUM + KIT_PARAMS
-                                                     ? KIT_TABLES[kit_model][id - PID_DRUM].def : 0;
+    return id == KP_MODEL ? (int32_t)kit_model : pid_drum_k(id) >= 0 && (uint32_t)pid_drum_k(id) < kit_params(kit_model)
+                                                     ? KIT_TABLES[kit_model][pid_drum_k(id)].def : 0;
 }
 static float ke_sink;
 static void run_kit_engine(void)
@@ -585,6 +586,12 @@ static void s_piano_bare(void)
     set(3, PID_ENGINE + PNO_AGE, 100);
     hold(3, 4);
 }
+/* HORN (0.4.0): four held, three reeds each (the default) */
+static void s_horn(void)
+{
+    eng3(ENG_HORN);
+    hold(3, 4);
+}
 static uint32_t tx_model;
 static void s_texture(void)
 {
@@ -731,6 +738,7 @@ int main(void)
         {"PIANO, 4 struck every 186 ms", s_piano, a_t3},
         {"PIANO bare (FELT 0, mix-ins up), 4 struck", s_piano_bare, a_t3},
         {"PIANO, 4 held", s_piano, 0},
+        {"HORN three reeds, 4 held", s_horn, 0},
         {"CHOIR one singer, 4 held", s_choir1, 0},
         {"CHOIR four singers, 4 held", s_choir4, 0},
         {"WAVETABLE default, 4 held", s_wt, 0},
@@ -847,6 +855,7 @@ int main(void)
             {"WAVETABLE worst", s_wt_worst, 0},
             {"TEXTURE rain", s_rain, 0},
             {"PIANO", s_piano, a_t3},
+            {"HORN", s_horn, 0},
         };
         double sum[3] = {0.0, 0.0, 0.0};
         printf("the post hooks, a track (engines/engine.h engine_post_t): ORGAN scanner C3 %.2f %%, ENSEMBLE depth 100 "

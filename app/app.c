@@ -981,7 +981,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
     int kit = project_is_kit(&prj, t);
     const vc_voice_t *vn;
     m->page = nav.page;
-    m->bank = nav.bank[nav.page];
+    m->bank = (uint8_t)nav_bank(&nav);
     m->nbanks = (uint8_t)nav_banks(&nav);
     nav_pick(&nav, &m->u.pick);
     if (m->u.pick.n) {
@@ -1078,7 +1078,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             k = (l0 - GROOVE_TRACKS) / GROOVE_KIT_SOUNDS;
             m->u.sounds.sec = (uint8_t)(big ? 'A' + sec : 0u);
             for (i = 0; i < GROOVE_KIT_SOUNDS; i++) {
-                int32_t md = project_lane_ks(&prj, l0 + i)->p[KP_MODEL - PID_DRUM];
+                int32_t md = (int32_t)ks_model(project_lane_ks(&prj, l0 + i)->p);
                 copy8(m->u.sounds.names[i], DRUM_NAMES[md >= 0 && md < DRUM_COUNT ? md : 0]);
             }
             m->u.sounds.xsolo = (uint8_t)(big && core_mute_view(&core, SM_KSOLO + (k ^ 1u)) != 0u);
@@ -1120,7 +1120,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             uint32_t sec = nav_section(&nav), l0 = project_track_lane(&prj, t, sec * GROOVE_KIT_SOUNDS);
             param_sel_t ksel = project_sel(&prj, t, nav.sound[t]);
             uint32_t sl = l0 + nav.sound[t] % GROOVE_KIT_SOUNDS;
-            int32_t md = project_lane_ks(&prj, sl)->p[KP_MODEL - PID_DRUM], pt = 0, hz = 0;
+            int32_t md = (int32_t)ks_model(project_lane_ks(&prj, sl)->p), pt = 0, hz = 0;
             m->kind = GRV_MK_KIT;
             m->u.kit.sel = (uint8_t)(nav.sound[t] % GROOVE_KIT_SOUNDS);
             m->u.kit.sec = (uint8_t)(project_lanes(&prj, t) > GROOVE_KIT_SOUNDS ? 'A' + sec : 0u);
@@ -1133,16 +1133,17 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                         break;
                     }
             m->u.kit.tune = 128;
-            for (i = 0; i < 8u; i++) {  /* the picture's curves: what the model's knobs of these names say */
-                const param_def_t *d = params_def(&ksel, PID_DRUM + i);
-                int32_t val = d ? grv_pval(PID_DRUM + i) : 0;
+            for (i = 0; i < PID_DRUM_N; i++) {   /* the picture's curves: what the model's knobs of these names say */
+                const param_def_t *d = params_def(&ksel, pid_drum(i));
+                int32_t val = d ? grv_pval(pid_drum(i)) : 0;
                 if (!d)
                     continue;
                 if (grv_same(d->name, "TUNE")) {
                     m->u.kit.tune = grv_q8(params_unit(d, val));
                     hz = d->fmt == PF_HZ ? (int32_t)params_phys(d, val) : 0;
-                } else if (grv_same(d->name, "DECAY")) {
-                    /* (a length in beats, the FX family's long models: its time at the tempo, engines/kit.h) */
+                } else if (grv_same(d->name, "DECAY") || grv_same(d->name, "RELEASE")) {
+                    /* (a length in beats, the FX family's RISER and ALARM: its time at the tempo, engines/kit.h; a
+                     * model the note holds has no DECAY: the curve is its RELEASE, the fall once it is let go) */
                     m->u.kit.dec = (uint16_t)fm_minf(d->fmt == PF_ENUM
                                                          ? (float)kit_len_steps(val, seq_bar(&core.seq)) * seq_spp(&core.seq)
                                                                * (1000.0f / GROOVE_SR)
@@ -1475,7 +1476,7 @@ static void view(screen_view_t *v, uint32_t dt)
         v->steps.held = nav.sfx_held;
         copy8(v->steps.lane, PN[nav.pin_sel % FXP_COUNT]);
     } else if (project_is_kit(&prj, nav.track)) {
-        int32_t m = project_lane_ks(&prj, lane)->p[KP_MODEL - PID_DRUM];
+        int32_t m = (int32_t)ks_model(project_lane_ks(&prj, lane)->p);
         copy8(v->steps.lane, DRUM_NAMES[m >= 0 && m < DRUM_COUNT ? m : 0]);
         if (project_lanes(&prj, nav.track) > GROOVE_KIT_SOUNDS)
             v->steps.sec = (uint8_t)('A' + nav_section(&nav));
@@ -2125,7 +2126,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "oct"))           /* the play keys' octave, -3 .. +3 */
         *got = nav.oct;
     else if (!strcmp(what, "pagebank"))      /* the bank of the page on show */
-        *got = nav.bank[nav.page];
+        *got = (int32_t)nav_bank(&nav);
     else if (!strcmp(what, "banks"))         /* .. and how many banks the page has for the track on show */
         *got = (int)nav_banks(&nav);
     else if (!strcmp(what, "lnote"))         /* the note the last melodic key played (its live chord's lowest) */

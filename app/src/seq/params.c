@@ -32,7 +32,7 @@ void params_reset(void)
 
 int params_register(uint32_t group, uint32_t key, const param_def_t *defs, uint32_t n)
 {
-    if (group >= PG_COUNT || n > GROUP[group].n || (n && !defs))
+    if (group >= PG_COUNT || n > (group == PG_DRUM ? PID_DRUM_N : GROUP[group].n) || (n && !defs))
         return -1;
     if (GROUP[group].key == PK_NONE) {
         plain[group] = defs;
@@ -49,6 +49,8 @@ int params_register(uint32_t group, uint32_t key, const param_def_t *defs, uint3
 uint32_t params_group(uint32_t id)
 {
     uint32_t g;
+    if (pid_drum_k(id) >= 8)          /* (a drum model's 9-12, among the KIT group's ids) */
+        return PG_DRUM;
     for (g = PG_COUNT; g-- > 0;)
         if (id >= GROUP[g].first)
             return g;
@@ -61,10 +63,12 @@ uint32_t params_size(uint32_t group) { return group < PG_COUNT ? GROUP[group].n 
 const param_def_t *params_def(const param_sel_t *sel, uint32_t id)
 {
     uint32_t g, i, key = 0;
+    if (id == KP_MODEL)               /* (a kit sound's MODEL: the KIT table's first entry, no id of its own) */
+        return plain_n[PG_KIT] ? &plain[PG_KIT][0] : 0;
     if (id >= PID_COUNT)
         return 0;
     g = params_group(id);
-    i = id - GROUP[g].first;
+    i = g == PG_DRUM ? (uint32_t)pid_drum_k(id) : id - GROUP[g].first;
     if (GROUP[g].key == PK_NONE)
         return i < plain_n[g] ? &plain[g][i] : 0;
     if (!sel)

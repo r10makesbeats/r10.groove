@@ -23,6 +23,7 @@
 #include "engines/strings.h"
 #include "engines/choir.h"
 #include "engines/piano.h"
+#include "engines/horn.h"
 #include "engines/wavetable.h"
 
 #define PIC_VOICES 6u
@@ -693,7 +694,7 @@ static const int8_t PD_GUIRO[] = {DE(WOOD, 0, 6, 36, 12),  DE(WOODDK, 0, 6, 34, 
                                   DR(WOODLT, 20, 0, 2, 12), DEND};
 static const int8_t PD_SCRAPER[] = {DL(SKIN1, 0, 0, 6, -26), DL(SKIN1, 2, 0, 6, -26), DEND};
 /* the FX family (0.3.12). RAY: an emitter and its grip, the beam it throws lit by the level (LASER, RISER); HORN: a
- * tube opening into a bell mouth, the mouth and the air before it lit (SIREN, HORN, ALARM); BLIP: a small game
+ * tube opening into a bell mouth, the mouth and the air before it lit (SIREN, AIRHORN, ALARM; the HORN engine); BLIP: a small game
  * screen with its pad and buttons, three blocks climbing on it lit (ARCADE) */
 static const int8_t PD_RAY[] = {DR(MUTED, -30, -8, 26, 14), DR(CAP, -28, -6, 22, 10), DR(MUTED, -26, 6, 8, 16),
                                 DR(TAN, -4, -5, 6, 8),      DE(TAN, -16, -10, 6, 3),  DEND};
@@ -924,8 +925,25 @@ static void pic_piano(const scr_main_t *m, const scr_pic_t *l)
     }
 }
 
+/* -------------------------------------------------------------------- HORN --- */
+/* The HORN engine (0.4.0): the KIT's horn (PD_HORN), one a reed (VOICES): the note's in the middle, the second up
+ * and to the right, the third down and to the left, as far apart as SPREAD; each mouth lit by the level sounding */
+static void pic_horn(const scr_main_t *m, const scr_pic_t *l)
+{
+    const int16_t *p = m->u.snd.x.p;
+    int32_t nv = p[HORN_VOICES] < 1 ? 1 : p[HORN_VOICES] > 3 ? 3 : p[HORN_VOICES], i, k, lev = 0;
+    int32_t d = PS(44 + p[HORN_SPREAD] * 28 / 100);
+    for (k = 0; k < (int32_t)l->n; k++)
+        lev = grv_max(lev, PIC_LVL(l, k));
+    for (i = nv; i-- > 0;) {
+        int32_t x = 116 + (i == 1 ? d : i == 2 ? -d : 0), y = 88 + (i == 1 ? -14 : i == 2 ? 14 : 0), sz = i ? 12 : 16;
+        pic_dshapes(PD_HORN, sz, x, y, 0, 4);
+        pic_dshapes(PD_HORN_LIT, sz, x, y, GC(TEXT), (lev + 3) / 4);
+    }
+}
+
 /* each engine's picture (0: none yet: its page shows its banks' map and the keyboard) */
 typedef void (*pic_fn)(const scr_main_t *m, const scr_pic_t *l);
 static const pic_fn PIC_FN[ENG_COUNT] = {[ENG_BASS] = pic_bass, [ENG_STRINGS] = pic_strings, [ENG_CHOIR] = pic_choir,
                                          [ENG_ORGAN] = pic_organ, [ENG_WAVETABLE] = pic_wavetable,
-                                         [ENG_PIANO] = pic_piano};
+                                         [ENG_PIANO] = pic_piano, [ENG_HORN] = pic_horn};

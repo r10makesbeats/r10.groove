@@ -73,13 +73,19 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
     CLICK the snap), SPARK snare, CHIP and GLASS hats, the SHEEN cymbal.
   - **MODAL:** struck physical drums: SKIN kick (TENS stretches it at the hit), SHELL tom, TAUT snare with its
     WIRES, SEEDS shaker, EDGE rim, the BRONZE cymbal (GRAB chokes it by hand).
-  - **FX** (0.3.12): sound effects as kit sounds, with steps, locks, LEVEL, PAN and sends like any drum: LASER (a
-    zap diving to TUNE), SIREN (a dub siren: RATE, DEPTH, SHAPE), HORN (an air horn chord: SPREAD, VOICES), RISER
-    (a build-up that arrives at TUNE at its end), ARCADE (game blips: PATTRN COIN, JUMP, POWER, FALL, RANDOM), ALARM
-    (two tones taking turns) and IMPACT (a deep hit with a long tail). A drum ignores its step's length, so the
-    long ones (SIREN, HORN, RISER, ALARM) set theirs with DECAY in beats: 1/16 to 2 BAR, at the tempo and the
-    pattern's time signature. Put a RISER's step its DECAY before a downbeat and its top lands on it. The factory
-    kit SFX holds all seven over a kick, a snare, a hat and a clap.
+  - **FX** (0.3.12; reworked in 0.4.0 with up to twelve knobs a model): sound effects as kit sounds, with steps,
+    locks, LEVEL, PAN and sends like any drum: LASER (a zap: DIVE is where the pitch goes, P ATK and P DEC how it
+    gets there and back, REPEAT a stutter), SIREN (a dub siren: RATE, DEPTH, SHAPE, SKEW from a yelp to a wail, SLIDE
+    speeding it up while held), AIRHORN (a hand-held air horn: CHORD, DETUNE, BLAT, a pitch that scoops up and droops
+    as it stops), RISER (a build-up that arrives at TUNE at its end; REPEAT cuts it into steps), ARCADE (game blips:
+    PATTRN COIN, JUMP, POWER, FALL, RANDOM; JUMP and J TIME), ALARM (two tones taking turns) and IMPACT (a deep hit
+    with a long tail; PUNCH). Knobs 9-12 are on a third bank, DRUM 9-12, that only these sounds have: turn SELECT.
+    A drum ignores its step's length, so RISER and ALARM set theirs with DECAY in beats: 1/16 to 2 BAR, at the tempo
+    and the pattern's time signature. Put a RISER's step its DECAY before a downbeat and its top lands on it.
+    **SIREN and AIRHORN are held by the note**: in play keys they sound while the black key is down; in a pattern
+    they last the step's NOTE LEN (hold the step, EDIT, K3), then their RELEASE. **ROLL**: select one of the seven,
+    hold SEL and press OCT+ for a new random sound of that model (ROLL / LASER on the screen); SEL + OCT- brings the
+    one before it back. The factory kit SFX holds all seven over a kick, a snare, a hat and a clap.
   Every family's closed hat chokes every open hat in the same kit (one hi-hat).
 
 - **The step grid:** a step with a trig is a blue bar, as tall as its velocity (a white cap split off its top: an
@@ -559,7 +565,8 @@ ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the genera
 ## More engines
 
 **Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's ENGINE bank, K1 ENGINE). A grouped
-list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE; ORCH: STRINGS,
+list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE, HORN (0.4.0: one to
+three reeds through a horn's body, SPREAD from a unison to a chord); ORCH: STRINGS,
 ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
 let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn
 another knob, press another button or wait 8 s to **cancel**. On a KIT track SEL + PRESETS browses the kits: turn back

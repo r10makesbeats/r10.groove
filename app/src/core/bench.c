@@ -25,7 +25,7 @@ typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 
 /* ---------------------------------------------------------------- the items --- */
 /* each engine's variants whose cost differs (bench.h), by engine id; MIDI has no voice */
 static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1,
-                                        1, 2, 2, TX_MODELS, 1};
+                                        1, 2, 2, TX_MODELS, 1, 1};
 static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
 static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",   "SAT",    "CLIP",  "COMP",    "CHORUS",
                                                      "EQ3",    "DJFILT", "CRUSH", "TAPE",    "VINYL",
@@ -63,7 +63,7 @@ static const char *const CJ_WORD[CP_N - CP_CORE1] = {"c2hand", "c2voices", "c2tr
 /* the noteon rows' engines (bench.h BK_NOTEON): what LOFI plays, and the heavy ones */
 static const uint8_t NO_ENG[] = {ENG_KIT,    ENG_BASS,  ENG_KEYS,    ENG_SUB,     ENG_FM2, ENG_STRINGS,
                                  ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,  ENG_WAVETABLE,
-                                 ENG_PIANO};
+                                 ENG_PIANO,  ENG_HORN};
 #define NO_N (sizeof NO_ENG / sizeof NO_ENG[0])
 static const char *const NP_NAME[NP_N] = {"scan", "zero", "cost", "lfo", "eng", "lane", "ctl"};
 /* the cache rows' 8 engines (each its variant 0) and inserts (bench.h BK_CACHE) */

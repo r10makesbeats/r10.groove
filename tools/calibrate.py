@@ -34,7 +34,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO"]
+           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"]
 # PLACEHOLDERS: an engine no device bench has timed yet (PIANO, 0.2.20) costs an estimate (% of a core a voice, then
 # its 22 and 11 kHz cost as % of that) x HOST_ENG_X, until a device bench holds its rows ("eng PIANO m0 r44 v1 / v4",
 # and r22, r11); measured rows always win. PIANO's is not the host bench's figure (tools/bench.sh "PIANO, 4 struck":
@@ -45,8 +45,10 @@ ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB"
 # twelve-mode PIANO frame is 102 instructions, 34 per mille on that line. Its lowered rates: those two engines'
 # factors. x 1.5 keeps the governor on the safe side until the bench says. Its note-on has no row either: the
 # dearest measured one's, as for every engine without
+# HORN (0.4.0): the host bench's own figures (tools/bench.sh "HORN three reeds, 4 held": 6.63 % a voice, x0.69 and
+# x0.48 at 22 and 11 kHz): three polyBLEP reeds, a biquad and a one-pole, plain loops the host and the device run alike
 HOST_ENG_X = 1.5
-HOST_ENG = {"PIANO": (3.4, 66, 44)}
+HOST_ENG = {"PIANO": (3.4, 66, 44), "HORN": (6.63, 69, 48)}
 FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK", "PHASER", "GATE",
       "FUZZ", "SAMPLER", "TRANSIENT", "RING"]
 # PLACEHOLDERS: the insert types no device bench has timed yet (2026-11-30: PHASER .. RING) cost their host bench
@@ -85,7 +87,7 @@ HOST_KIT_X = 2.5
 HOST_KIT = {21: 4.05, 22: 3.38, 23: 3.43, 24: 3.71, 25: 3.64, 26: 2.52, 27: 3.45, 28: 3.41, 29: 2.87, 30: 3.66,
             31: 3.70, 32: 3.71, 33: 3.72, 34: 3.49, 35: 4.20, 36: 3.68, 37: 2.47, 38: 4.26, 39: 4.80, 40: 3.19,
             41: 4.22, 42: 3.83, 43: 3.63, 44: 3.50, 45: 3.00,
-            46: 4.22, 47: 4.01, 48: 6.45, 49: 4.49, 50: 4.36, 51: 4.04, 52: 5.00}
+            46: 4.94, 47: 5.02, 48: 6.98, 49: 4.90, 50: 4.67, 51: 4.24, 52: 5.11}   # (46-52: 0.4.0's rework)
 # WAVETABLE's terms (pool.c: BASE + UNISON x (OSC, or MIRROR when warped) + SUB) have two bench rows (the default,
 # the dearest) for four unknowns: their split is the host bench's (tools/bench.sh 2026-11-29: default 3.18, UNISON 3
 # 6.78, MIRROR 60 5.05, the dearest 13.29 %), the default row scaling BASE and OSC, the dearest MIRROR and SUB

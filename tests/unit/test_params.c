@@ -101,7 +101,8 @@ void test_params(void)
     CHECK(params_def(&sel, PID_INS1) != &E[0] && params_def(&sel, PID_INS2) == &E[0]);   /* (slot 1: NONE's TYPE) */
 
     /* groups, ids */
-    CHECK(params_group(0) == PG_ENGINE && params_group(PID_LFO2 + 3) == PG_LFO2 && params_group(127) == PG_KIT);
+    CHECK(params_group(0) == PG_ENGINE && params_group(PID_LFO2 + 3) == PG_LFO2 && params_group(KP_LEVEL) == PG_KIT
+          && params_group(127) == PG_DRUM && params_group(PID_KIT) == PG_DRUM);   /* (a model's 9-12: 120, 125-127) */
     CHECK(params_group(PID_DRUM) == PG_DRUM && params_first(PG_MIX) == PID_MIX && params_size(PG_TRACK) == 24u);
 
     /* values: clamp, step, unit, phys, cc, text */

@@ -74,6 +74,7 @@
 #include "engines/brass.h"
 #include "engines/choir.h"
 #include "engines/piano.h"
+#include "engines/horn.h"
 
 #pragma GCC diagnostic ignored "-Wdouble-promotion"
 
@@ -118,7 +119,7 @@ static const uint8_t ENOTE[ENG_COUNT] = {[ENG_BASS] = 36, [ENG_VA] = 48, [ENG_FM
                                          [ENG_BRASS] = 60, [ENG_KEYS] = 60, [ENG_SUB] = 36, [ENG_ORGAN] = 60,
                                          [ENG_MALLETS] = 72, [ENG_ENSEMBLE] = 60, [ENG_FLUTE] = 72,
                                          [ENG_CHOIR] = 60, [ENG_WAVETABLE] = 48, [ENG_TEXTURE] = 60,
-                                         [ENG_PIANO] = 60};
+                                         [ENG_PIANO] = 60, [ENG_HORN] = 60};
 static int note_override = -1;
 
 static void scan(const float *x, uint32_t n, rstat_t *s)
@@ -198,7 +199,6 @@ static rstat_t render_drum(uint32_t model, const ctx_t *c, float *out, uint32_t 
     engine_note_t n;
     rstat_t s = {0.0f, 0, 0};
     int alive = 1;
-    (void)model;
     fresh();
     n.note = 60, n.vel = 100, n.accent = 0, n.kit = 1, n.lane = 0, n.legato = ENGINE_LEGATO_NONE;
     n.rsv[0] = 1, n.rsv[1] = 0;
@@ -211,6 +211,8 @@ static rstat_t render_drum(uint32_t model, const ctx_t *c, float *out, uint32_t 
     for (f = 0; f < drum_len; f += GROOVE_CTL) {
         for (i = 0; i < GROOVE_CTL; i++)
             out[f + i] = 0.0f;
+        if (f == drum_len / 3u / GROOVE_CTL * GROOVE_CTL && kit_held(model))
+            KIT_OPS.note_off(st);     /* (a model the note holds: let go a third of the way in) */
         if (alive)
             alive = KIT_OPS.render(st, out + f, GROOVE_CTL);
     }
@@ -494,7 +496,7 @@ static void measure(int kit, uint32_t key, const char *name, const ctx_t *base, 
         const param_def_t *d = params_def(&sel, id);
         row_t *w;
         int wav;
-        if (!d || nrows >= MAXROWS)
+        if (!d || nrows >= MAXROWS || (kit && pid_drum_k(id) < 0))
             continue;
         w = &rows[nrows++];
         memset(w, 0, sizeof *w);
@@ -612,7 +614,7 @@ static void base_ctx(int kit, uint32_t key, ctx_t *c)
         c->p[id] = d ? d->def : 0;
     }
     if (kit)
-        c->p[KP_MODEL] = (int32_t)key;
+        c->p[KP_MODEL & 127u] = (int32_t)key;
     for (i = 0; i < nset; i++)
         c->p[set_id[i] & 127u] = set_val[i];
 }
@@ -765,7 +767,7 @@ int main(int argc, char **argv)
             continue;
         fresh();
         base_ctx(1, m, &c);
-        measure(1, m, DRUM_NAMES[m], &c, PID_DRUM, KIT_PARAMS);
+        measure(1, m, DRUM_NAMES[m], &c, PID_DRUM, PID_KIT_N);   /* (its model's: measure skips the mix's ids) */
         nmeas++;
     }
     if (!nmeas) {

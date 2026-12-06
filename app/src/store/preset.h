@@ -3,7 +3,8 @@
 /* Kit presets (docs/DESIGN.md § Storage). Sound presets (factory and user, per engine) were dropped on 2026-12-01
  * (r10's call: a new track or engine starts from its registered defaults); the kits stay as they were.
  *
- * A kit preset is all 11 kit sounds (ids 112..127 each: the model, its 8 parameters, LEVEL PAN SENDS). Names are 8
+ * A kit preset is all 11 kit sounds (a ksound_t's 16 words each: the model, its parameters, LEVEL PAN SENDS; 0.4.0:
+ * up to 12 parameters in the same words, seq/project.h ks_get, so a kit saved by any older firmware loads as it is). Names are 8
  * characters. A KIT track browses the factory kits (const tables, store/factory.c) then its user bank: KIT_USER kits,
  * saved whole into the kit store (store/flash_map.h FMAP_KIT_*; 0.2.2 and before kept it as bank 0 of the preset
  * store, which preset_migrate moves once). A user bank read from the flash is checked (preset_bank_valid) and every
@@ -23,7 +24,7 @@
 
 typedef struct {
     char name[PRESET_NAME];           /* upper case, unused bytes 0; name[0] == 0: an empty slot */
-    int16_t p[GROOVE_KIT_SOUNDS][PID_KIT_N];   /* ids 112..127 of each sound */
+    int16_t p[GROOVE_KIT_SOUNDS][PID_KIT_N];   /* each sound's words (ksound_t.p: ks_model, ks_get) */
 } kit_preset_t;
 
 typedef struct {

@@ -4,6 +4,7 @@
 #include "plat.h"                     /* (the panel's enums and key layout only) */
 #include "../voice/chain.h"
 #include "../seq/live.h"
+#include "../engines/kit.h"                /* (kit_params, kit_roll: ROLL) */
 
 static const uint8_t WHITE[16] = PLAT_WHITE_KEYS, BLACK[11] = PLAT_BLACK_KEYS;
 static const char *const ENG_NAMES[ENG_COUNT] = ENGINE_NAMES;
@@ -181,13 +182,36 @@ void nav_loaded(nav_t *n)
 /* PITCH ENV (ENV's last bank): a melodic track's voices here; not a KIT's, not a track out over MIDI */
 static int env_pitch(const nav_t *n) { return !is_kit(n) && !nav_track_midi(n, n->track); }
 
+static const param_def_t *pdef(const nav_t *n, uint32_t id);
+static int32_t roll_model(const nav_t *n);
+
+/* A KIT's SEL banks (0.4.0): DRUM 1-4, DRUM 5-8, then DRUM 9-12 where the selected sound's model has a ninth
+ * parameter (the FX family: kit_wide), MIX, KIT. nav_t.bank[PAGE_SOUND] keeps 0..3 for the four every drum has, as
+ * before, and NAV_KIT_WIDE for DRUM 9-12, wherever it is shown: so MIX is MIX whichever drum is picked next, and a
+ * sound without the bank shows DRUM 5-8 in its place. kit_pos: the stored bank's place among the banks on show;
+ * kit_at: the bank stored for a place */
+static int kit_wide(const nav_t *n) { return pdef(n, pid_drum(8)) != 0; }
+static uint32_t kit_pos(const nav_t *n)
+{
+    uint32_t b = n->bank[PAGE_SOUND];
+    if (!kit_wide(n))
+        return b >= NAV_KIT_BANKS ? 1u : b;
+    return b >= NAV_KIT_BANKS ? 2u : b >= 2u ? b + 1u : b;
+}
+static uint32_t kit_at(const nav_t *n, uint32_t pos)
+{
+    return !kit_wide(n) ? pos : pos == 2u ? NAV_KIT_WIDE : pos > 2u ? pos - 1u : pos;
+}
+
+uint32_t nav_bank(const nav_t *n) { return n->page == PAGE_SOUND && is_kit(n) ? kit_pos(n) : n->bank[n->page]; }
+
 uint32_t nav_banks(const nav_t *n)
 {
     static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, NAV_ENV_PITCH + 1u, 6, 8, NAV_GLO_BANKS, 2,
                                               NAV_ARP_BANKS, NAV_MIX_ROWS};
     if (n->page == PAGE_ENV && !env_pitch(n))
         return NAV_ENV_PITCH;         /* (no PITCH ENV: a KIT's drums and a MIDI track's notes have none) */
-    return n->page == PAGE_SOUND && is_kit(n) ? NAV_KIT_BANKS : BANKS[n->page];
+    return n->page == PAGE_SOUND && is_kit(n) ? NAV_KIT_BANKS + (uint32_t)kit_wide(n) : BANKS[n->page];
 }
 
 const char *nav_page_name(const nav_t *n) { return PAGE_NAMES[n->page]; }
@@ -202,8 +226,8 @@ uint32_t nav_page_sections(uint32_t page, int kit)
                                              1u | 1u << NAV_GLO_TEMPO | 1u << NAV_GLO_MASTER0 | 1u << NAV_GLO_CHAIN
                                                  | 1u << NAV_GLO_DEVICE,
                                              3u, 3u, 0xFu};
-    if (page == PAGE_SOUND && kit)
-        return 1u | 1u << 2 | 1u << 3;
+    if (page == PAGE_SOUND && kit)    /* (2: with DRUM 9-12 in the DRUM section) */
+        return kit > 1 ? 1u | 1u << 3 | 1u << 4 : 1u | 1u << 2 | 1u << 3;
     return SEC[page < PAGE_COUNT ? page : 0u];
 }
 
@@ -211,9 +235,9 @@ uint32_t nav_page_sections(uint32_t page, int kit)
  * track on show or its engine */
 static void fit_sound(nav_t *n)
 {
-    uint32_t max = is_kit(n) ? NAV_KIT_BANKS : NAV_SND_TUNE + 1u;
+    uint32_t max = is_kit(n) ? NAV_KIT_BANKS + (uint32_t)kit_wide(n) : NAV_SND_TUNE + 1u;
     if (n->bank[PAGE_SOUND] >= max)
-        n->bank[PAGE_SOUND] = (uint8_t)(max - 1u);
+        n->bank[PAGE_SOUND] = (uint8_t)(is_kit(n) ? NAV_KIT_BANKS - 1u : max - 1u);
     if (n->bank[PAGE_ENV] >= NAV_ENV_PITCH && !env_pitch(n))   /* (and ENV's: no PITCH ENV on this track) */
         n->bank[PAGE_ENV] = (uint8_t)(NAV_ENV_PITCH - 1u);
 }
@@ -221,22 +245,26 @@ static void fit_sound(nav_t *n)
 /* a page's button pressed again: the next section's first bank, the first one after the last */
 static void next_section(nav_t *n)
 {
-    uint32_t sec = nav_page_sections(n->page, is_kit(n)), b;
-    for (b = n->bank[n->page] + 1u; b < nav_banks(n) && !(sec >> b & 1u); b++)
+    int kit = n->page == PAGE_SOUND && is_kit(n);
+    uint32_t sec = nav_page_sections(n->page, is_kit(n) ? 1 + kit_wide(n) : 0), b;
+    for (b = nav_bank(n) + 1u; b < nav_banks(n) && !(sec >> b & 1u); b++)
         ;
-    n->bank[n->page] = (uint8_t)(b < nav_banks(n) ? b : 0u);
+    b = b < nav_banks(n) ? b : 0u;
+    n->bank[n->page] = (uint8_t)(kit ? kit_at(n, b) : b);
 }
 
 /* the value on knob k; home: HOME's four instead (nav_slot: while it is held; the knob strip: while it shows) */
 static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
 {
     /* a KIT's SEL banks: the selected sound's model's 8; MIX, its own strip; KIT: its MODEL (browse, then confirm),
-     * the track's PITCH and FINE (every sound's on top), the kit's SIZE */
-    static const nav_slot_t KIT_SOUND[NAV_KIT_BANKS][4] = {
+     * the track's PITCH and FINE (every sound's on top), the kit's SIZE; last (NAV_KIT_WIDE), shown after DRUM 5-8:
+     * the model's 9-12 */
+    static const nav_slot_t KIT_SOUND[NAV_KIT_WIDE + 1u][4] = {
         {SLOT(NV_PARAM, PID_DRUM), SLOT(NV_PARAM, PID_DRUM + 1), SLOT(NV_PARAM, PID_DRUM + 2), SLOT(NV_PARAM, PID_DRUM + 3)},
         {SLOT(NV_PARAM, PID_DRUM + 4), SLOT(NV_PARAM, PID_DRUM + 5), SLOT(NV_PARAM, PID_DRUM + 6), SLOT(NV_PARAM, PID_DRUM + 7)},
         {SLOT(NV_PARAM, KP_LEVEL), SLOT(NV_PARAM, KP_PAN), SLOT(NV_PARAM, KP_SEND_A), SLOT(NV_PARAM, KP_SEND_B)},
-        {SLOT(NV_PARAM, KP_MODEL), SLOT(NV_PARAM, PID_PITCH), SLOT(NV_PARAM, PID_FINE), SLOT(NV_TRACK, TV_KSIZE)}};
+        {SLOT(NV_PARAM, KP_MODEL), SLOT(NV_PARAM, PID_PITCH), SLOT(NV_PARAM, PID_FINE), SLOT(NV_TRACK, TV_KSIZE)},
+        {SLOT(NV_PARAM, PID_KIT), SLOT(NV_PARAM, PID_KIT + 5), SLOT(NV_PARAM, PID_KIT + 6), SLOT(NV_PARAM, PID_KIT + 7)}};
 #define G_(g, i) SLOT(NV_FXG, FXG(g, i))
     static const nav_slot_t GLO[NAV_GLO_BANKS][4] = {
         /* ---- TRACK: the selected track's. Its timing: LEN and RESET side by side, SPEED, and SCOPE: what the three
@@ -303,7 +331,7 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
     switch (n->page) {
     case PAGE_SOUND:
         if (is_kit(n))
-            return KIT_SOUND[b < NAV_KIT_BANKS ? b : NAV_KIT_BANKS - 1u][k];
+            return KIT_SOUND[b < NAV_KIT_BANKS ? b : kit_wide(n) ? NAV_KIT_WIDE : 1u][k];
         if (b == NAV_SND_TUNE) {      /* TUNE: the track's PITCH and FINE; the other two places blank */
             s.kind = k < 2u ? NV_PARAM : NV_NONE;
             s.id = (uint8_t)(k == 0u ? PID_PITCH : k == 1u ? PID_FINE : 0u);
@@ -385,11 +413,11 @@ uint32_t nav_fx_order(uint32_t type)
 
 /* the grouped list of the engines (ids are stored: this order is the UI's only) */
 static const uint8_t ENG_ORDER[ENG_COUNT] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_PIANO, ENG_KEYS, ENG_ORGAN, ENG_MALLETS,
-                                             ENG_VA, ENG_FM2, ENG_WAVETABLE, ENG_STRINGS, ENG_ENSEMBLE, ENG_BRASS,
-                                             ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
+                                             ENG_VA, ENG_FM2, ENG_WAVETABLE, ENG_HORN, ENG_STRINGS, ENG_ENSEMBLE,
+                                             ENG_BRASS, ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
 static const char *const ENG_GROUPS[ENG_COUNT] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH",
-                                                  "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH", "ORCH",
-                                                  "OTHER", "OTHER"};
+                                                  "SYNTH", "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH",
+                                                  "ORCH", "OTHER", "OTHER"};
 
 uint32_t nav_eng_at(uint32_t pos) { return ENG_ORDER[pos < ENG_COUNT ? pos : 0u]; }
 uint32_t nav_eng_order(uint32_t engine)
@@ -477,7 +505,7 @@ static int32_t br_now(const nav_t *n)   /* the value in place */
     if (n->br == NB_ENGINE)
         return P->trk[n->br_track].engine;
     if (n->br == NB_MODEL)            /* (the model the list found: what plays meanwhile is the one under the cursor) */
-        return n->br_keep[8];
+        return n->br_keep[PID_DRUM_N];
     if (n->br_track >= GROOVE_TRACKS)
         return P->fx.mins[n->br_slot][0];
     return base_of(n, n->br_slot ? PID_INS2 : PID_INS1);   /* (br_track is the selected track: ALGO cancels) */
@@ -500,7 +528,8 @@ static const param_def_t *br_def(const nav_t *n)
     return pdef(n, n->br_slot ? PID_INS2 : PID_INS1);
 }
 
-/* a kit sound takes a model: its own 8 values (vals: these 8 instead, a browse put back), the sound's mix kept */
+/* a kit sound takes a model: its own values (vals: these PID_DRUM_N instead, a browse put back), the sound's mix
+ * kept */
 static void model_put(nav_t *n, uint32_t t, uint32_t sound, int32_t model, const int16_t *vals)
 {
     core_t *c = n->c;
@@ -515,8 +544,8 @@ static void model_put(nav_t *n, uint32_t t, uint32_t sound, int32_t model, const
     project_reset_sound(c->prj, kl / GROOVE_KIT_SOUNDS, kl % GROOVE_KIT_SOUNDS, (uint32_t)model);
     for (k = 0; k < 4u; k++)
         ks->p[KP_LEVEL - PID_DRUM + k] = keep[k];
-    for (k = 0; vals && k < 8u; k++)
-        ks->p[k] = vals[k];
+    for (k = 0; vals && k < PID_DRUM_N; k++)
+        ks_set(ks->p, pid_drum(k), vals[k]);
     core_unlock(c, f);
 }
 
@@ -525,7 +554,7 @@ static void model_put(nav_t *n, uint32_t t, uint32_t sound, int32_t model, const
 static void br_close(nav_t *n)
 {
     if (n->br == NB_MODEL)
-        model_put(n, n->br_track, n->br_slot, n->br_keep[8], n->br_keep);
+        model_put(n, n->br_track, n->br_slot, n->br_keep[PID_DRUM_N], n->br_keep);
     n->br = NB_NONE;
     n->br_hot = 0;
     n->pick_on = 0;
@@ -549,7 +578,7 @@ static void br_turn(nav_t *n, int32_t det)
                           && core_cpu_high(n->c, n->br_track, n->br == NB_ENGINE ? -1 : (int32_t)n->br_slot, br_at(n)));
     pick_show(n, d, br_at(n), n->br == NB_ENGINE ? NAV_PICK_ENGINE : n->br == NB_MODEL ? NAV_PICK_DRUM : NAV_PICK_FX);
     if (n->br == NB_MODEL && br_at(n) != project_base(n->c->prj, n->br_track, n->br_slot, KP_MODEL))
-        model_put(n, n->br_track, n->br_slot, br_at(n), br_at(n) == n->br_keep[8] ? n->br_keep : 0);   /* heard now */
+        model_put(n, n->br_track, n->br_slot, br_at(n), br_at(n) == n->br_keep[PID_DRUM_N] ? n->br_keep : 0);   /* heard now */
 }
 
 /* a browse of kind (NB_*) on the track's (GROOVE_TRACKS: the master's) slot, its cursor at the value in place, moved
@@ -560,10 +589,12 @@ static void br_open(nav_t *n, uint32_t kind, uint32_t enc, uint32_t track, uint3
     n->br_enc = (uint8_t)enc;
     n->br_track = (uint8_t)track;
     n->br_slot = (uint8_t)slot;
-    if (kind == NB_MODEL) {           /* (what a cancel puts back: the sound's 8 values and its model) */
+    if (kind == NB_MODEL) {           /* (what a cancel puts back: the sound's values and its model) */
         uint32_t k;
-        for (k = 0; k < 9u; k++)
-            n->br_keep[k] = (int16_t)project_base(n->c->prj, track, slot, PID_DRUM + k);
+        for (k = 0; k < PID_DRUM_N; k++)
+            n->br_keep[k] = (int16_t)project_base(n->c->prj, track, slot, pid_drum(k));
+        n->br_keep[PID_DRUM_N] = (int16_t)project_base(n->c->prj, track, slot, KP_MODEL);
+        n->roll = 0;                  /* (the keep is the list's now: no ROLL to take back) */
     }
     n->br_pos = (int16_t)(kind == NB_ENGINE ? nav_eng_order((uint32_t)br_now(n))
                           : kind == NB_MODEL ? (uint32_t)br_now(n) : nav_fx_order((uint32_t)br_now(n)));
@@ -913,6 +944,8 @@ uint32_t nav_hint(const nav_t *n, uint8_t ids[NAV_HINTS])
         ids[k++] = NI_TRACK;
         if (preset_user_slots(eng))   /* (SEL + SAVE names a kit: a KIT track only) */
             ids[k++] = NI_KITSAVE;
+        if (roll_model(n) >= 0)       /* (SEL + OCT+ rolls an FX sound, OCT- takes it back) */
+            ids[k++] = NI_ROLL;
         return NAV_HINT_SEL;
     }
     if (n->save_used)
@@ -1424,7 +1457,8 @@ static void note_aud_off(nav_t *n)
 {
     if (n->aud_note > 127u)
         return;
-    core_live(n->c, n->aud_track, 0, n->aud_note, 0);
+    /* (a KIT's: ROLL's audition, the sound its note) */
+    core_live(n->c, n->aud_track, project_is_kit(n->c->prj, n->aud_track) ? n->aud_note : 0u, n->aud_note, 0);
     n->aud_note = 0xFF;
 }
 
@@ -1434,7 +1468,50 @@ static void note_audition(nav_t *n, uint32_t note, uint32_t vel)
     n->aud_track = n->track;
     n->aud_note = (uint8_t)note;
     n->aud_ms = n->ms;
-    core_live(n->c, n->track, 0, note, vel ? vel : 1u);
+    core_live(n->c, n->track, is_kit(n) ? note : 0u, note, vel ? vel : 1u);
+}
+
+/* ROLL (0.4.0): SEL + OCT+ on a KIT sound whose model is one of the FX family's: a random sound of that model, each
+ * of its parameters drawn from the model's recipe (engines/kit_fx.c kit_roll); LEVEL, PAN, the sends and the MODEL
+ * stay. The values it replaced are kept (br_keep: the MODEL list's room, so a list opened since drops them):
+ * SEL + OCT- puts them back, and again brings the roll back. No UNDO mark: UNDO is the pattern's. Heard at once
+ * while stopped (playing, the pattern plays it). The dice: the clock at the press and a count of rolls, so no two
+ * are alike on the device and a scripted run repeats */
+static int32_t roll_model(const nav_t *n)
+{
+    int32_t m = is_kit(n) ? base_of(n, KP_MODEL) : -1;
+    return m >= (int32_t)DRUM_FX0 && m < (int32_t)DRUM_COUNT ? m : -1;
+}
+
+static void roll(nav_t *n, int fresh)
+{
+    core_t *c = n->c;
+    int32_t m = roll_model(n);
+    uint32_t t = n->track, s = n->sound[t], lane = nav_lane(n) + 1u, k, cnt = kit_params((uint32_t)m), f;
+    int16_t v[PID_DRUM_N];
+    if (!n->sel_browsed && n->page == PAGE_SOUND)
+        n->bank[PAGE_SOUND] = n->sel_bank0;   /* (SEL's press stepped the bank: put back, as a browse does) */
+    n->sel_browsed = 1;
+    if (fresh) {
+        uint32_t r = (n->ms + 1u) * 2654435761u + c->prj->seed + ++n->rolls * 40503u;
+        (void)kit_roll((uint32_t)m, &r, v);
+    } else if (n->roll != lane || n->br_keep[PID_DRUM_N] != m) {
+        say(n, "NO ROLL", "TO TAKE BACK");
+        return;
+    }
+    f = core_lock(c);
+    for (k = 0; k < cnt; k++) {       /* (taken back: the two sets change places) */
+        int16_t was = (int16_t)project_base(c->prj, t, s, pid_drum(k));
+        project_set_base(c->prj, t, s, pid_drum(k), fresh ? v[k] : n->br_keep[k]);
+        n->br_keep[k] = was;
+    }
+    core_unlock(c, f);
+    n->br_keep[PID_DRUM_N] = (int16_t)m;
+    n->roll = (uint8_t)lane;
+    n->dirty = 1;
+    if (!c->seq.tp.playing)
+        note_audition(n, s, 100);
+    say(n, fresh ? "ROLL" : "ROLL BACK", DRUM_NAMES[m]);
 }
 
 static int lane_trigs(const pattern_t *p, uint32_t lane)   /* the lane has a trig somewhere */
@@ -2006,7 +2083,8 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         pick_pattern(n, det);
         return;
     case EN_SELECT:
-        n->bank[n->page] = (uint8_t)clampi(n->bank[n->page] + det, 0, (int32_t)nav_banks(n) - 1);
+        det = clampi((int32_t)nav_bank(n) + det, 0, (int32_t)nav_banks(n) - 1);
+        n->bank[n->page] = (uint8_t)(n->page == PAGE_SOUND && is_kit(n) ? kit_at(n, (uint32_t)det) : (uint32_t)det);
         return;
     default:
         break;
@@ -2159,6 +2237,10 @@ void nav_buttons(nav_t *n, uint32_t held)
             case B_OCTUP: {
                 int32_t d = b == B_OCTUP ? 1 : -1;
                 int both = (held >> B_OCTDN & 1u) && (held >> B_OCTUP & 1u);
+                if ((held >> B_SEL & 1u) && !nav_home(n) && !nav_pin_layer(n) && !n->mode && roll_model(n) >= 0) {
+                    roll(n, b == B_OCTUP);   /* SEL + OCT+: ROLL; SEL + OCT-: the sound before it */
+                    break;
+                }
                 if (nav_pin_layer(n) && n->sfx_edit) {   /* the lane editor: its pages */
                     n->sfx_page = (uint8_t)clampi(n->sfx_page + d, 0, (int32_t)sfx_pages(n) - 1);
                     n->sfx_held = 0;

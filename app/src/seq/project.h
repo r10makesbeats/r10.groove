@@ -24,7 +24,12 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 17u           /* 17 (0.3.9): MUTES (project_t.mutes, the old spare byte: the same size; a 16
+#define PROJECT_VERSION 18u           /* 18 (0.4.0): a kit sound's twelve model parameters (ksound_t: the same bytes;
+                                       * MODEL in the low byte of its old word, parameter 9 in the high byte,
+                                       * 10-12 in the three spare words: a 14 to 17 loads as it is, its FX-family
+                                       * sounds, never released, at the reworked models' defaults; older firmware
+                                       * refuses an 18 rather than read a model out of that word);
+                                       * 17 (0.3.9): MUTES (project_t.mutes, the old spare byte: the same size; a 16
                                        * loads with MUTES PROJECT) and the bank's patterns in PATTERN_VERSION 10 (a
                                        * pattern's own mutes; the same layout: a 14 to 16 loads as it is and its
                                        * bank is repacked, the same bytes or fewer; older firmware refuses a 17
@@ -52,7 +57,7 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14 to 16; 28,572 at 11, 12 and 13;
+#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14 to 17; 28,572 at 11, 12 and 13;
                                        * 28,552 at 10, 27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
@@ -86,7 +91,29 @@ typedef struct {
     int16_t p[PID_TRACK_COUNT];       /* base values, ids 0..111 */
 } track_t;
 
-typedef struct { int16_t p[PID_KIT_N]; } ksound_t;   /* a kit sound's base values, ids 112..127 */
+/* A kit sound's base values: p[id - 112] for ids 112..127, but p[8] (id 120's word, MODEL's until 0.4.0): its low
+ * byte is the sound's MODEL, its high byte the model's parameter 9 (id 120; every registered range fits a byte:
+ * param_def_t). So the struct, the project and a kit preset are the bytes they always were, and a file from before
+ * reads as a sound with parameter 9 at 0. Read and write through ks_model / ks_get / ks_set (rows of a kit preset
+ * too: kit_preset_t.p[s] is the same 16 words) */
+typedef struct { int16_t p[PID_KIT_N]; } ksound_t;
+#define KS_MODEL_AT 8u
+static inline uint32_t ks_model(const int16_t *p) { return (uint32_t)p[KS_MODEL_AT] & 0xFFu; }
+static inline void ks_set_model(int16_t *p, uint32_t m)
+{
+    p[KS_MODEL_AT] = (int16_t)(((uint32_t)p[KS_MODEL_AT] & 0xFF00u) | (m & 0xFFu));
+}
+static inline int32_t ks_get(const int16_t *p, uint32_t id)   /* id 112..127 */
+{
+    return id == PID_KIT ? (int8_t)((uint32_t)(uint16_t)p[KS_MODEL_AT] >> 8) : p[id - PID_DRUM];
+}
+static inline void ks_set(int16_t *p, uint32_t id, int32_t v)
+{
+    if (id == PID_KIT)
+        p[KS_MODEL_AT] = (int16_t)(((uint32_t)p[KS_MODEL_AT] & 0xFFu) | ((uint32_t)v & 0xFFu) << 8);
+    else
+        p[id - PID_DRUM] = (int16_t)v;
+}
 
 /* the FX that are not a track's parameters (fx/fx.h's tables; core/mix.c checks the counts): the send buses'
  * settings, the master's two slots (TYPE, then 7 values, like a track's) and its fixed chain, the punch-in target.
@@ -225,7 +252,7 @@ uint32_t project_kit_used(const project_t *p);   /* the kit slots taken: a bit e
 /* the track's selectors (sound 1's) as project_set_engine would leave them with this engine, nothing changed: what
  * a change of engine is checked against before it is made (core.c: the bank's room for the locks under new ids) */
 param_sel_t project_sel_engine(const project_t *p, uint32_t track, uint32_t engine);
-/* a lane's kit sound (ids 112..127), NULL: not a kit lane */
+/* a lane's kit sound (ids 112..127: ks_get; its model: ks_model), NULL: not a kit lane */
 static inline const ksound_t *project_lane_ks(const project_t *p, uint32_t lane)
 {
     return lane >= GROOVE_TRACKS && lane < GROOVE_LANES ? &p->ks[0][0] + (lane - GROOVE_TRACKS) : 0;
@@ -235,6 +262,10 @@ int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uin
 /* a KIT's SIZE (11 or 22): 22 takes the other kit slot too (-1: it is taken, nothing changed), 11 lets it go (its
  * sounds and lanes stay with the slot, as a KIT's do) */
 int project_set_kit_size(project_t *p, uint32_t track, uint32_t sounds);
+
+/* a project from before version 18: its FX-family sounds (models 46-52, reworked in 0.4.0 and never released) get
+ * their model's twelve parameters at the new defaults; LEVEL, PAN and the sends stay (store/projfile.c) */
+void project_fx_sounds_old(project_t *p);
 
 /* defaults (after the engines registered their parameters) */
 void project_defaults(project_t *p);

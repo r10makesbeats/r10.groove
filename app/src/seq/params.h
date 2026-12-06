@@ -12,9 +12,11 @@
  *   80..87   MIXER      LEVEL PAN DLY SEND REV SEND (+4 spare; the ids PID_VOL .. PID_SEND_B)
  *   88..111  TRACK      RATE GRIT PITCH FINE NOTE, PITCH ENV's AMOUNT ATTACK DECAY CURVE (93..96, 0.3.13:
  *                       voice/chain.h); 97..111 spare for later per-track parameters
- *   112..119 DRUM       a kit sound's model parameters (a table per drum model)
- *   120..127 KIT        a kit sound's own: MODEL LEVEL PAN DLY SEND REV SEND (+3 spare)
- * Ids 0..111 are the track's (track_t.p), 112..127 a kit sound's (ksound_t.p, index id - 112).
+ *   112..119 DRUM       a kit sound's model parameters 1-8 (a table per drum model)
+ *   120..127 KIT        a kit sound's own LEVEL PAN DLY SEND REV SEND at 121..124; 120 and 125..127 are the model's
+ *                       parameters 9-12 (0.4.0: pid_drum; the FX family's models register them). Until 0.4.0 id 120
+ *                       was MODEL, never lockable: no lock moved, and MODEL is no parameter id any more (KP_MODEL)
+ * Ids 0..111 are the track's (track_t.p), 112..127 a kit sound's (ksound_t, seq/project.h ks_get).
  *
  * A slice adds its parameters by registering a table for its group (and key: an engine, FX or drum-model id) at
  * boot: params_register(PG_FILTER, 0, FILTER_PARAMS, 6). Nothing else changes: the knobs show it, p-locks reach it.
@@ -37,9 +39,24 @@ enum { PID_VOL = PID_MIX, PID_PAN, PID_SEND_A, PID_SEND_B };
  * so its lowest note is the lock's). Its base is the track's note (track_t.note, what a new step gets: project_base
  * reads and writes that, there is no second copy in track_t.p). Named here because the sequencer plays it */
 enum { PID_NOTE = PID_TRACK + 4 };
-enum { KP_MODEL = PID_KIT, KP_LEVEL, KP_PAN, KP_SEND_A, KP_SEND_B };
+enum { KP_LEVEL = PID_KIT + 1, KP_PAN, KP_SEND_A, KP_SEND_B };
+/* a kit sound's MODEL (0.4.0): a field of the sound, not a parameter (it was id 120, PF_NOLOCK). Past the registry's
+ * 128 ids so no lock or LFO can name it; project_base, project_set_base, seq_value and params_def still answer it */
+#define KP_MODEL 130u                 /* (128 and 129 are the note-on's questions: engines/engine.h ENGINE_Q_*) */
 #define PID_KIT_N 16u                 /* a kit sound's ids: 112..127 */
 #define PID_IS_KIT(id) ((id) >= PID_DRUM)
+#define PID_DRUM_N 12u                /* a drum model's parameters at most: 1-8 every model's, 9-12 where it has them */
+/* a drum model's parameter k (0..11) as an id: 112..119, then 120, 125, 126, 127 (LEVEL PAN and the sends kept their
+ * ids between); and an id's k, -1: not a model's parameter */
+static inline uint32_t pid_drum(uint32_t k)
+{
+    return k < 8u ? PID_DRUM + k : k == 8u ? (uint32_t)PID_KIT : (uint32_t)PID_KIT + k - 4u;
+}
+static inline int32_t pid_drum_k(uint32_t id)
+{
+    return id < PID_DRUM || id >= PID_COUNT ? -1 : id < PID_KIT ? (int32_t)(id - PID_DRUM)
+           : id == PID_KIT ? 8 : id > KP_SEND_B ? (int32_t)(id - PID_KIT + 4u) : -1;
+}
 
 /* the groups, and what keys each one's table */
 enum { PG_ENGINE, PG_FILTER, PG_FENV, PG_AENV, PG_LFO1, PG_LFO2, PG_LFO3, PG_INS1, PG_INS2, PG_MIX, PG_TRACK,
@@ -77,9 +94,10 @@ typedef struct { uint8_t engine, drum, ins[2]; } param_sel_t;   /* the keys of a
 void params_reset(void);              /* forget every registration (boot, tests) */
 /* register a table for a group: ids first .. first + n - 1 of the group; key: the engine / FX / drum id the table
  * belongs to (ignored by unkeyed groups). 0 = ok, -1 a bad group, key or count (more than the group holds) */
-int params_register(uint32_t group, uint32_t key, const param_def_t *defs, uint32_t n);
-const param_def_t *params_def(const param_sel_t *sel, uint32_t id);   /* NULL: nothing registered there */
-uint32_t params_group(uint32_t id);   /* PG_* of an id */
+int params_register(uint32_t group, uint32_t key, const param_def_t *defs, uint32_t n);   /* (PG_DRUM: up to PID_DRUM_N) */
+const param_def_t *params_def(const param_sel_t *sel, uint32_t id);   /* NULL: nothing registered there (KP_MODEL:
+                                                                       * the MODEL list's definition) */
+uint32_t params_group(uint32_t id);   /* PG_* of an id (a model's 9-12: PG_DRUM) */
 uint32_t params_first(uint32_t group);
 uint32_t params_size(uint32_t group);
 int32_t params_clamp(const param_def_t *d, int32_t v);

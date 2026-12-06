@@ -44,6 +44,14 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.4.0, slice 1 (twelve knobs a drum sound, the FX family reworked, ROLL, the HORN engine: § Kit track, § Engines)**,
+measured by `./build.sh --release 0.4.0`: image **716,104 B** (+8,964: 21,108 B left in the app slot; 0.3.13:
+707,140): the HORN engine and its picture, the AIRHORN's loop, the tone loop's retrigger, jump, width sweep, noise
+and crush, the seven tables' 77 entries (1,848 B; 1,344 before) and the ROLL recipes (168 B), DRUM 9-12 and
+ROLL in the control map. SRAM **466,220 B of 491,264 used, 25,044 B free** (+16: the pool's and the bench's per-engine tables for an eighteenth engine; a voice is `ENGINE_VOICE_BYTES` as before, no new static in the render). `nav_t` is 8 B bigger (the
+MODEL list's keep holds twelve values, ROLL's two bytes sit in bytes the layout left): `PLAT_SPARE` has 108 B
+left. Projects are version 18 (the same bytes: § Projects).
+
 **0.3.13 (PITCH ENV, RESET to 128, a step's tap and hold, the fixes and hints of § Controls)**, measured by
 `./build.sh --release 0.3.13`: image **707,140 B** (+8,032: 30,072 B left in the app slot; 0.3.12: 699,108): the
 pitch envelope and its bank's picture, the hints' overlay and its list, the duplicate, `core_set_route`, the new
@@ -424,7 +432,7 @@ they were, no format or flash layout change. What moved:
   rows: 780 B), the lowered sets' histories at the length each rate reads (16 floats at 22 kHz, 22 at 11 kHz: 528
   B), a lane cache's engine change key in bytes (`vc_lane_t.eraw`, 244 -> 228 B a lane: 544 B). A set whose track
   left the KIT while its right or sends still flushed now ends mono (it read a slot that was no longer there).
-- `nav` (764 B) and the screen's state `grv_scr` (696 B), main-loop only, in `PLAT_SPARE`: 13,644 B of that room
+- `nav` (772 B since 0.4.0) and the screen's state `grv_scr` (696 B), main-loop only, in `PLAT_SPARE`: 13,644 B of that room
   used, 180 B left.
 - The tests' insert meter (`mix_t.ins_gmin`, the host's `expect insgainN`) is not in the device build
   (`MIX_INS_METER`, core/mix.h): 48 B, `peak1_ram` (36 B of RAM code), and two to four peak passes a block on every
@@ -645,7 +653,7 @@ each (the step-FX lane).
 | BRASS slots (`GROOVE_BRASS_SLOTS` x `brass_slot_t`, 256 B) | 1,536 B | pool | slice 4 |
 | PIANO slots (`GROOVE_PIANO_SLOTS` x `piano_slot_t`, 200 B: twelve modes) | 1,200 B | pool | 0.2.20 |
 | The engines' sine table (`OSC_SINE`, 1025 floats, filled at boot) | 4 KB | .bss | slice 3 |
-| Nav (`nav_t`, 764 B), the render's two float buffers | 0.7 KB + 2 KB | `PLAT_SPARE` (0.3.3), .bss | |
+| Nav (`nav_t`, 772 B), the render's two float buffers | 0.7 KB + 2 KB | `PLAT_SPARE` (0.3.3), .bss | |
 | FX: DELAY line (`FXD_MEM_BYTES`: 27,304 12-bit samples at half rate, 1.24 s, mono line, stereo taps) | 40,956 B | pool | slice 5A, `app/src/fx/` |
 | FX: REVERB (`FXR_MEM_BYTES`: 100 ms pre-delay, 2 diffusers, 8 lines, 16-bit at a third of the rate) | 14,868 B | pool | slice 5A |
 | FX: punch-in capture (`FXP_MEM_BYTES`: 8,192 frames of 12-bit stereo; also REVERSE's and ECHO FREEZE's) | 24,576 B | pool | slice 5A |
@@ -772,8 +780,9 @@ and the knobs name parameters by id only, so the sequencer never knows what one 
 | 64-71, 72-79 | INSERT 1, 2 | the slot's FX type (its first id) |
 | 80-87 | MIXER: LEVEL PAN DLY SEND REV SEND (+4 spare; VOL, SEND A, SEND B on the screen until 0.3.11: the ids are `PID_VOL` .. `PID_SEND_B` still) | one table |
 | 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), NOTE (92), PITCH ENV's AMOUNT ATTACK DECAY CURVE (93-96, 0.3.13: § Per-track voice chain), the rest spare for later per-track parameters | one table |
-| 112-119 | DRUM: a kit sound's model parameters (8) | the sound's drum model |
-| 120-127 | KIT: MODEL LEVEL PAN DLY SEND REV SEND (+3 spare) | one table |
+| 112-119 | DRUM: a kit sound's model parameters 1-8 | the sound's drum model |
+| 120, 125-127 | DRUM: its parameters 9-12 (0.4.0: `pid_drum`; the FX family's models register them, nothing there for the others) | the sound's drum model |
+| 121-124 | KIT: LEVEL PAN DLY SEND REV SEND | one table |
 
 TRACK's PITCH (-24..+24 semitones, 0) and FINE (-100..+100 cents, 0) tune every engine on top of its own tuning
 (2026-11-30: SEL's last bank, TUNE; a KIT's are on its KIT bank since 0.3.11; lockable, LFO-able): the pool hands their sum to the engine as
@@ -789,7 +798,15 @@ LFO destination: `core_dest_ok`; PITCH is the one to modulate) and `PF_INKEY` (a
 project's scale, chromatic with SCALE OFF: `scale_move`). No CC. The one special case outside the registry: a held
 step's knob starts from that step's own lowest note, not the base (`core_lock_base`).
 
-Ids 0-111 are a track's (`track_t.p`), 112-127 each kit sound's own (`ksound_t.p`). A definition (`param_def_t`)
+**A kit sound's MODEL is not a parameter (0.4.0).** Until 0.4.0 it was id 120, never lockable (`PF_NOLOCK`). A
+lock keeps 7 bits of id and only 125-127 were spare, so to give a model twelve parameters MODEL left the id space:
+it is a field of the sound (`ks_model`), named `KP_MODEL` (130, past the registry's 128 and the note-on's two
+questions) where the old calls still ask for it (`project_base`, `project_set_base`, `seq_value`, the voice's `get`,
+`params_def` for the MODEL list's definition): no lock and no LFO can name it. Parameters 9-12 took 120 and the three
+spare ids; LEVEL, PAN and the sends kept 121-124, so **no lock and no LFO destination moved** and nothing is remapped
+on load. `params_group` answers DRUM for 120 and 125-127.
+
+Ids 0-111 are a track's (`track_t.p`), 112-127 each kit sound's own (`ksound_t`: `ks_get` / `ks_set`). A definition (`param_def_t`)
 holds the name (6 characters), the raw range and default (within -4096..4095: a lock keeps 13 bits since 2026-12-01,
 14 before, the lane took the bit for 12 tracks' 34 lanes; every registered range is -100..127 today, `test_tracks12.c`
 checks them all), how it shows
@@ -1223,30 +1240,78 @@ A new project takes every registered default (`project_defaults`); a new engine 
 | ANALOG (21-33) | THUMP (sine kick: a fixed thump, RAMP's sweep, a click, NOISE, HARM, CLIP), BOOM (long kick: swell, HOLD, TICK, DIRT, DRIVE), KNOCK (second kick: downward click, damped sine, HPF), SMACK (body sine, ring-modulated wires, held SNAP), HANDS (hands' band, narrow ROOM), TOCK (pitch-led tone, held saw rim), THUD (KNOCK's model as a tom), CLANG (pulse beating a sine, a line), CLACK (sine, DUAL strike, opposite-phase SECOND), RATTLE (gated grains), TIGHT / LOOSE (six squares over noise, hold then GAP), WASH (the squares as a cymbal, a TOP band) | kit_analog.c: eight loops, sound-alike from an MIT project's published fit notes (NOTICE) |
 | FM DRUM (34-39) | ZAP (FM kick, waveshaper), BEND (FM tom, low-pass), SPARK (tone + resonant-band noise snare), CHIP / GLASS (carrier modulated by a sine and by noise, resonant high-pass), SHEEN (three-operator cymbal) | kit_fm.c: a modified GPL-3.0-only port (NOTICE), sampled transients replaced by a procedural click |
 | MODAL (40-45) | SKIN (two head modes stretched at the strike), SHELL (head modes over two tube modes), TAUT (head modes, RING's longer mode, wires), SEEDS (seeds ringing in a shell band), EDGE (rim modes over a head mode, a crack), BRONZE (ten partials struck afresh, GRAB) | kit_modal.c: three loops, sound-alike from the same MIT project's notes |
-| FX (46-52, 0.3.12) | LASER (a tone diving to TUNE: DIVE, SPEED, CURVE, FLUTTR, a TICK), SIREN (a tone swept by its own LFO: RATE, DEPTH, SHAPE RISE / FALL / TRI / 2TONE, DRIFT, FADE), HORN (1-3 saw-to-pulse reeds SPREAD from a unison to a chord, through a band: BRIGHT, REED, DROOP, BLOOM), RISER (a noise band and a tone sweeping RANGE to TUNE, a tremolo speeding up, SWELL), ARCADE (a run of pulse notes: PATTRN COIN / JUMP / POWER / FALL / RANDOM, SPEED, WIDTH, STEP, VIB, BLIP), ALARM (two tones taking turns: INTERV, RATE, DUTY, BUZZ's ring, CHIRP), IMPACT (a sub falling DROP under low-passed noise: COLOR, SLAM, RUMBLE, a pre-SWELL) | kit_fx.c: three loops (TONE, REEDS, NOISE) in passes over 16-frame segments, written new |
+| FX (46-52, 0.3.12; reworked 0.4.0) | the seven sound effects, 10 to 12 knobs each: the table below | kit_fx.c: three loops (TONE, REEDS, NOISE) in passes over 16-frame segments, written new |
 
-- Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 always DECAY), plus the sound's own MODEL, LEVEL,
-  PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 56: 53 models).
-- **Lengths in beats (FX, 0.3.12).** A kit voice is a one-shot: it ignores the note's length. So the long FX models
-  (SIREN, HORN, RISER, ALARM) take their length from DECAY as a choice of beats (`PF_ENUM`: 1/16 1/8 1/4 3/8 1/2 3/4
+- Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 DECAY but on the two models the note holds), the FX
+  family's up to 12 (0.4.0: 9-12 are ids 120, 125, 126, 127; `kit_params`, § Parameters), plus the sound's own MODEL
+  (a field, not a parameter), LEVEL, PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 56: 53
+  models).
+- **The FX family (0.4.0).** The owner's verdict on 0.3.12's: TONE was a low-value knob on every model, and the
+  palette should be wider. The rework takes the parameter set of the classic retro game sound-effect generators (its
+  design, none of their code): a pitch path with its own attack and decay, a pitch jump after a time, a retrigger
+  that restarts the pitch path but not the level, a pulse's width and its sweep, a noise mix, a fast vibrato, a
+  punch, a sample-rate crush. Never released before, so the knob slots were reassigned freely: a project or a kit
+  from 0.3.12 / 0.3.13 gets the new defaults (§ Projects) or its values clamped (a user kit).
+
+  | Model | Knobs 1-4 | 5-8 | 9-12 |
+  | --- | --- | --- | --- |
+  | LASER | TUNE, DECAY (time), DIVE (-48..+48 st: where the pitch goes), P DEC (its way back to TUNE) | P ATK (its way out: at its lowest it starts at DIVE), CURVE, WIDTH (a sine under 15 %, then a pulse from square to 5 %), SWEEP (the width's move along the fall) | REPEAT (the pitch path restarts every 500..15 ms: a stutter), FLUTTR, TICK, CRUSH |
+  | SIREN (held) | TUNE, RATE (0.1-40 Hz), DEPTH (0-48 st about TUNE), SHAPE (RISE FALL TRI 2TONE RANDOM) | SKEW (a ramp's bend, the triangle's lean, the steps' glide: a yelp at 0, a charging-curve wail at the top), WAVE (as WIDTH), ATTACK, RELEASE | SLIDE (the rate speeds up or slows while held, +-1.5 octaves a second: the dub siren's move), DRIFT (the pitch's way a second), CRUSH, NOISE (pitched noise) |
+  | AIRHORN (held; id 48, HORN until 0.4.0) | TUNE, CHORD (UNISON ROUGH THIRD FIFTH CHIME), DETUNE, BLAT (how hard the bell clips) | SCOOP (it starts that flat: 30 ms and 20 more a semitone to come up), DROOP (the pitch falls as it is let go), BRIGHT (the bell's resonance, 0.7-3.2 kHz), AIR (breath: most at the start and the end) | RELEASE, WOBBLE (an unsteady pitch, to +-50 cents), REED (saw to pulse), blank |
+  | RISER | TUNE, DECAY (beats), RANGE, RES | NOISE (noise against tone), TREM, TRATE, SWELL | REPEAT (the sweep in up to 16 restarts, each falling back a fifth of the way and ending a step higher), CRUSH, blank, blank |
+  | ARCADE | TUNE, DECAY (time), PATTRN, SPEED | WIDTH, STEP, VIB, BLIP | JUMP (-24..+24 st, the whole run), J TIME (when), SWEEP, CRUSH |
+  | ALARM | TUNE, DECAY (beats), INTERV, RATE | WAVE, BUZZ, DUTY, CHIRP | SWEEP (the width across each turn), CRUSH, blank, blank |
+  | IMPACT | TUNE, DECAY (time), DROP, COLOR | NOISE, SLAM, RUMBLE, SWELL | PUNCH (the hit held at full level up to 0.3 s before it falls), CRUSH, blank, blank |
+
+  The AIRHORN is a hand-held air horn reasoned from horn acoustics: two reeds 5-60 cents apart (ROUGH: about a
+  semitone; THIRD: a truck's pair; FIFTH: a quieter third reed a fifth over; CHIME: three), their onsets 9 ms apart,
+  a 12 ms attack, the bell's resonance (a band at BRIGHT, Q 3, 3.5 times over the reeds) and a 250 Hz high-pass
+  **before** an asymmetric soft clip (`u / (1 + |u|)` pushed off centre by BLAT, its offset and DC taken out after):
+  the blat (BLAT 0 is nearly clean reeds; it gets louder as it clips). Band-passed breath noise (2-4 kHz) at up to
+  16 %, 2.5 times that in the first 50 ms and doubled in the release. The pitch scoops up, wobbles (a 5.3 Hz sine and a slow random part) and droops through the release, all
+  the way by -24 dB. The clip is bounded, so no setting can raise the peak. The horn it replaced is the HORN engine
+  (§ Engines).
+  Every pitch is held between 16 Hz and 0.4 of the voice's rate (10 kHz for the tone loop). CRUSH holds samples
+  (down to one new sample in 90, 490 Hz, whatever the voice's rate) and so cannot raise a peak. SIREN and ALARM sit
+  2 dB under the short tone models: a sustained tone's loudest 100 ms stays within 3 dB of a kick's at the same LEVEL
+  (`tools/listen_fx.sh` prints each clip's against the kick).
+- **Held by the note (0.4.0: SIREN, AIRHORN; `kit_held`).** They sound until the note-off and then for their
+  RELEASE: a key in play mode or a MIDI note for as long as it is down, a step for its NOTE LEN (EDIT, K3; a new
+  step's 6 eighths is 0.75 of a step: set NOTE LEN for a longer one). The seq already sent `EV_NOTE_OFF` for kit
+  lanes at the step's length; `vpool_note_off` calls the engine's `note_off`, and `kit_off` now starts the release of
+  a held model (`kfx_off`: the hold's end becomes now; nothing on a one-shot). A note-off that never comes ends at
+  `KX_CAP_S` (30 s). **A kit sound struck again takes the last hit's note-off with it** (`seq.c` `offs_to`): a
+  note-off still to come on the lane moves up to the new hit, just before it, so the hit that takes over lets the
+  old one go and the next note-off to arrive is its own (a long step's end never cuts the step struck over it: two
+  short stabs and a long one work). One-shots hear no difference; a kit out over MIDI gets the same note-offs, the
+  cut one's at the new note. Unit `kit fx` (held 0.1, 0.5 and 2 s at the three rates, the cap), `nav`
+  (`test_nav_040`: a key, a pattern's three steps); scenario `fx_roll`.
+- **ROLL (0.4.0, `kit_roll`).** A new random sound for an FX model: each of its knobs drawn from the model's recipe
+  range (`KFX_ROLL`: the musical part of each range, as the generators' category buttons do; a list: every choice),
+  LEVEL, PAN, the sends and MODEL untouched. The gesture, its way back and its dice: § Controls. 200 rolls a model
+  render finite, under full scale, heard and ending (unit `kit fx`).
+- **Lengths in beats (FX, 0.3.12; 0.4.0: RISER and ALARM only, SIREN and the AIRHORN are held by the note).** A kit
+  one-shot ignores the note's length. So the long one-shots
+  (RISER, ALARM) take their length from DECAY as a choice of beats (`PF_ENUM`: 1/16 1/8 1/4 3/8 1/2 3/4
   1 BAR 2 BAR; `kit_len_steps`: 1 BAR and 2 BAR are the playing pattern's bar, `pattern_bar`, the others 16ths); the
   short ones (LASER, ARCADE, IMPACT) keep DECAY as a time. The note-on asks the tempo and the bar through the note's
   own `get` / `getf` with two ids past the registry's 128 (`ENGINE_Q_STEP`: `seq_spp`, frames a 16th, the project's
   tempo while stopped and the clock's on EXT; `ENGINE_Q_BAR`: `seq_bar`; engines/engine.h, answered in pool.c
   `ctx_getf`): `engine_note_t` is unchanged and the render's timing untouched. The length is fixed at the hit (a
   tempo change moves the next hit's); swing is not in it. A caller that knows no tempo (a test's bare note) gets
-  120 BPM in 4/4. The voice counts its frames: a sound is full to its length's last frame, then lets go in 40-60 ms
-  (HORN: longer with DROOP). A RISER's sweep and SWELL reach their top on that last frame and its tremolo ends on a
+  120 BPM in 4/4. The voice counts its frames: a sound is full to its length's last frame, then lets go in 40-50 ms.
+  A RISER's sweep and SWELL reach their top on that last frame and its tremolo ends on a
   peak, so a RISER whose step is its length before a downbeat lands on it. IMPACT's SWELL is the other way: the
   noise rises first and the hit comes up to 0.6 s after its step. The SEL picture's level curve shows a beat
-  length as its time at the tempo (app.c, `kit_len_steps`). Unit `kit fx` (test_kit_families.c): every choice at 90
+  length as its time at the tempo (app.c, `kit_len_steps`; a held model's: its RELEASE). Unit `kit fx` (test_kit_families.c): every choice at 90
   and 140 BPM and in 3/4 at the three rates lasts what it says, a RISER is loudest in its last 12 ms.
 - FX's loops work in passes over segments of 16 frames (the chip's 16 registers): what makes a model (the pitch's
-  path, the gate, the sweep, the filter's corner) is worked out once a segment (`kt_ctl`, `kh_ctl`, `kn_ctl`: the
+  path, the gate, the sweep, the filter's corner) is worked out once a segment (`kt_ctl`, `ka_ctl`, `kn_ctl`: the
   pitch and the filter step there, phase continuous; the level ramps a frame), the oscillators are polyBLEP
   (`osc_blep`), pitches are held under 0.4 of the voice's rate and 10 kHz (14 kHz for the noise's corner). No
-  saturation in the family. Their costs are host placeholders (`tools/calibrate.py` `HOST_KIT` 46-52, x 2.5: 11-18 %
-  of a core a voice in the estimate, about 4-6.5 % on the host bench) until a device bench times them. An older
+  saturation in the family but the AIRHORN's bounded clip (0.4.0: what makes it a horn). Their costs are host
+  placeholders (`tools/calibrate.py` `HOST_KIT` 46-52, x 2.5: 12-19 % of a core a voice in the estimate, about
+  4.2-7 % on the host bench at 0.4.0) until a device bench times them. An older
   firmware has no table for ids 46-52: `project_clamp` loads such a sound as KICK (model 0, its values clamped to
   KICK's ranges), so a 0.3.12 project opened and saved on 0.3.11 loses its FX sounds; nothing else changes.
 - Wide ranges: every knob is audible across its whole range, and its ends reach odd territory; only instability or
@@ -1300,7 +1365,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   chain's are on top, as for CLASSIC). Note-on maths runs out of line (`kit_t60`, `kit_pow` ...: flash, not speed).
 - Factory kits (store/factory.c): BOOM DUSTY CRISP LATIN (CLASSIC), CIRCUIT (ANALOG), FM BITS (FM DRUM), MODAL,
   MIXTAPE (ANALOG, FM DRUM and MODAL mixed) and SFX (0.3.12: FX's seven at their defaults over a CLASSIC kick, snare,
-  closed hat and clap; appended, so the kits before it keep their places).
+  closed hat and clap; appended, so the kits before it keep their places; 0.4.0: the reworked models' defaults, the
+  format's 8 changed values a sound unchanged).
 
 ## Voices
 
@@ -1966,6 +2032,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE (to +-80 cents), SUB |
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
 | PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, RELEASE (the damper), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
+| HORN | (id 17, 0.4.0) a horn section as a synth, the KIT's old horn sound effect pitched from the note: one to three polyBLEP reeds (VOICES; each a saw to a narrow pulse: REED) SPREAD from a unison to a chord (a fifth over, a fourth under) and DETUNEd against each other, a band two octaves or so over the note mixed over them (BODY: the honk), a low-pass (BRIGHT); BLOOM starts the pitch under the note while the tone opens, DROOP lets it fall and close through the chain's release. 8 parameters, 124 B a voice, no slot, 4 voices |
 
 **VA's GLIDE (0.2.18, `engines/va.c`, `voice/pool.c`).** At 0 the engine is the four-voice poly synth it was, bit
 for bit (the renders null against 0.2.17's). Above 0 the track plays one voice (`cap_of`) that slides to each new
@@ -2027,6 +2094,17 @@ bytes a voice the limit does not have and a fifth more work a frame, so the five
 are the ones kept. Modes over 0.43 of the voice's rate are dropped as on every model; each partial is where its
 ratio says inside 5 cents at 44, 22 and 11 kHz (unit `mallets`, which also tells every model's spectrum from every
 other's and finds every knob audible on the new two).
+
+Id 17 is HORN (0.4.0, `engines/horn.c`): what 0.3.12's drum model 48 was (three saw-to-pulse reeds through a band
+and a low-pass), with its beats length gone: the note's pitch (in tune inside 0.4 cents at 44, 22 and 11 kHz, C1 to
+C7: units `rate`, `horn`), the chain's amp envelope, filter, velocity and pan. SPREAD, DETUNE, REED, VOICES, BLOOM
+and DROOP are the note's; BRIGHT, BODY and the track's tuning are read in the control hook and ramped a frame (the
+pitch steps once a 16-frame pass, phase continuous). The level is normalised by the reeds' count and the band's
+share: every knob's ends and 200 random mixes stay under 0.95. Named HORN on the screen (short: HRN), in the ENGINE
+list's SYNTH group after WAVETABLE; BRASS, the modelled trumpet / horn / trombone, is another engine. Its picture:
+the KIT's horn kind, one a reed (§ UI). No factory presets (presets are kits only). Its cost is a host placeholder
+(`HOST_ENG`: 6.6 % of a core a voice with three reeds, x 1.5) until a device bench times it; the on-device bench has
+its `eng HORN` and `noteon HORN` rows (the bench's end frame is `11 29` now).
 
 Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE). Id 16 is PIANO (0.2.20): `ENGINE_IDS` went from 16 to
 32 for it (the ENGINE group is keyed per engine, `PARAM_KEYS` 48 then, 56 since 0.3.12; the core keeps a bit an engine in a 32-bit word;
@@ -2374,6 +2452,7 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | WAVETABLE dearest (its reads halve with the rate) | 13.3 / 7.3 / 4.2 | 0.55 / 0.32 |
 | TEXTURE rain (a lone voice: the set dominates) | 4.6 / 3.9 / 3.3 | 0.85 / 0.72 |
 | PIANO (0.2.20; not in the sum below) | 6.2 / 3.4 / 2.3 | 0.55 / 0.37 |
+| HORN three reeds (0.4.0; not in the sum below) | 6.7 / 4.6 / 3.2 | 0.69 / 0.48 |
 | all of them, summed | | 0.69 / 0.50 |
 
 ## FX
@@ -2854,6 +2933,13 @@ panel.
     A KIT has four banks (0.3.11, `NAV_KIT_BANKS`), named beside the dots: DRUM 1-4 and DRUM 5-8 (the selected
     sound's model's 8), MIX (the selected sound's LEVEL PAN DLY SEND REV SEND), KIT (MODEL, the kit's PITCH and FINE:
     every sound's on top, SIZE 11 / 22). MODEL is a list chosen by ear (below).
+    **DRUM 9-12 (0.4.0)**: a fifth bank, third on show, only for a sound whose model has those parameters (the FX
+    family: `kit_wide`); an ordinary drum has four banks and four dots as before (no dead knobs), and a model with
+    fewer than twelve leaves the last places blank. `nav_t.bank[PAGE_SOUND]` keeps 0..3 for the four every drum has
+    and `NAV_KIT_WIDE` (4) for DRUM 9-12 wherever it is shown, so MIX stays MIX whichever drum is picked next and a
+    sound without the bank shows DRUM 5-8 in its place; `nav_bank` is the place on show (the title's dot, SELECT's
+    walk, the host's `pagebank`), `nav_page_sections(PAGE_SOUND, 2)` the sections with it (DRUM's three, MIX, KIT).
+    Scenario `fx_roll`, unit `nav` (`test_nav_040`), golden `kit_drum912`.
   - **ENV** = FILTER, FILTER ENV, AMP ENV (6 banks), then PITCH ENV (0.3.13, `NAV_ENV_PITCH`: AMOUNT ATTACK DECAY
     CURVE, a seventh bank and a section of its own) on a melodic track that plays inside. A KIT and a track out over
     MIDI have the six: the bank is not there (no dead knobs), and the bank on show steps back to AMP ENV's second
@@ -2958,7 +3044,7 @@ panel.
     or the time-out put back the old model and its 8 values exactly as they were (`nav_t.br_keep`).
   - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
     CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: PIANO KEYS ORGAN MALLETS;
-    SYNTH: VA FM2 WAVETABLE; ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
+    SYNTH: VA FM2 WAVETABLE HORN (0.4.0); ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
   - The ENGINE picker has two doors: GLO's ENGINE bank, K1; and SEL + PRESETS on the track itself (a melodic or MIDI
     track: the list at once; a KIT track: the kits as before, and turning back past the first kit and EDITED reaches
@@ -3000,13 +3086,24 @@ panel.
     stopped, at the playing pattern's end while playing. It says A2 = COPY OF / A1. No empty pattern: NO EMPTY /
     PATTERN; no room in the bank: MEMORY FULL; nothing changed either way. A pattern change drops UNDO's snapshot
     (as every pick does), so the duplicate is not undone by UNDO: CLEAR PATTERN on it is the way back.
+  - **ROLL (0.4.0): SEL + OCT+** on a KIT sound whose model is one of the FX family's rolls a new sound of that model
+    (§ Kit track: `kit_roll`), says ROLL / LASER and, while stopped, plays it. The gesture was free: with SEL held
+    OCT- / OCT+ did their plain work (a page of steps, the octave), and HOME's eleven black keys are all taken.
+    **SEL + OCT-** puts back the values the roll replaced (ROLL BACK / LASER), and again brings the roll back: the two
+    sets change places. There is no UNDO mark (UNDO is the pattern's; a kit sound's values never were in it): the
+    values before the last roll are kept in the MODEL list's keep (`nav_t.br_keep`, `nav_t.roll` the sound), so a
+    MODEL list opened since, or another sound rolled, drops them (NO ROLL / TO TAKE BACK). On any other sound the two
+    buttons do what they did. SEL's bank step is undone as a browse does. The dice: the clock at the press, the
+    project's seed and a count of rolls (no two alike on the device; a scripted run repeats). It is on SEL's hints
+    (below) when it applies: OCT+ OCT- / ROLL / BACK.
   - **Hints while SEL or SAVE is held** (`nav_hint`, `NAV_HINT_MS` 500, `GRV_MK_HINT`): the button held alone, with
     nothing used since its press (a key or a knob starts the wait again; no other button, no list, no punch-in
     layer), puts a list in the main box of what the other controls do meanwhile, only what works on the track and
     page on show. SEL: PRESETS BROWSE KITS (a KIT) or PICK ENGINE (any other track), WHITE 1-12 GO TO TRACK, and on
     a KIT SAVE NAME + SAVE KIT. SAVE: K1-K4 CLEAR A LOCK (where a knob on show is a lockable value), and what
     letting go does: SAVE PROJECT, SAVE AT STOP while playing, CANCEL THE SAVE while one waits. The time is kept in
-    `home_ms` (HOME's own only while HOME is down): no new state. Goldens `hint_sel`, `hint_save`.
+    `home_ms` (HOME's own only while HOME is down): no new state. Goldens `hint_sel` (0.4.0: on an FX sound, with
+    ROLL's line), `hint_save`.
 - Hold HOME = the shift layer (on the screen once it is used or held 200 ms, `NAV_HOME_SHOW_MS`, so a tap, the MIXER,
   does not flash it; the keys, the knobs and the lights are the layer's from the press): white 1-12 mute tracks 1-12,
   **white 13-16 the pattern's bank A B C D, its number kept (A5 -> C5), as a PRESETS turn: at once stopped, queued
@@ -3337,7 +3434,7 @@ panel.
     | guiro | a ridged gourd, the scraper along it as far as its level | GUIRO |
     | triangle | its three sides ringing white, a beater inside | TRIANG |
     | ray (0.3.12) | an emitter and its grip, the beam it throws lit by the level | LASER, RISER (a size smaller) |
-    | horn (0.3.12) | a tube opening into a bell mouth, the mouth and the air before it lit | HORN, SIREN (a size smaller), ALARM (two) |
+    | horn (0.3.12) | a tube opening into a bell mouth, the mouth and the air before it lit | AIRHORN (HORN until 0.4.0), SIREN (a size smaller), ALARM (two); the HORN engine's picture draws the same shapes, one a reed (`pic_horn`: the note's in the middle, the second up and right, the third down and left, as far apart as SPREAD, the mouths lit by the level sounding; golden `pic_horn`) |
     | blip (0.3.12) | a small game screen with its pad and buttons, three blocks climbing on it lit | ARCADE |
   - Contrast: an instrument's body is a rim that reads on the box (wood, or voice 4 for the electric) around a
     darker face that its strings, hands and fittings read on; fingerboards are black with edge lines. The mockups'
@@ -3714,6 +3811,18 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 18 (0.4.0): a kit sound's twelve model parameters in `ksound_t`'s sixteen words as they were. The
+  word that held MODEL (index 8, id 120's) now holds MODEL in its low byte and the model's parameter 9 in its high
+  byte (every registered range fits a byte: `param_def_t`); parameters 10-12 are the three words that were spare.
+  Read and written through `ks_model` / `ks_get` / `ks_set` (seq/project.h; a kit preset's rows too). So the layout
+  and size are 14's to 17's (43,996 B), and **a 14 to 17 loads as it is**: an ordinary sound's sixteen words are
+  byte for byte what was saved (parameter 9's byte and 10-12's words held 0, and its model registers nothing
+  there), every lock where it was (no id moved: § Parameters). Its FX-family sounds (0.3.12 / 0.3.13, never
+  released) get the reworked model's twelve defaults, LEVEL PAN and the sends kept (`project_fx_sounds_old`). Older
+  firmware refuses an 18 rather than read a model out of that word. The pattern pack is PATTERN_VERSION 10 still.
+  tests/unit/v17_project.h is a project and a user kit bank as 0.3.13 itself wrote them (`test_projfile_v17`: the
+  bytes, the locks, the events it plays, frame for frame); tests/unit/pack_v10.c is 0.3.13's packer, frozen for
+  the formats to come. Version 18 is not released: the next slice goes on extending it.
 - PROJECT_VERSION 17 (0.3.9): MUTES (`project_t.mutes`, PROJECT / PATTERN: § Mutes) in the byte that was spare
   after SCOPE, and the bank's patterns in PATTERN_VERSION 10 (a pattern's own mutes: § The pattern pack); the
   layout and size of 14 to 16 (43,996 B). A version 16 project loads as it is with MUTES PROJECT whatever the
@@ -3813,7 +3922,9 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
   nothing; SEL + PRESETS there is the ENGINE picker (2026-12-01, § Controls). Flash: the factory sounds' tables and the sound preset code, about 12 KB; the 15
   sound banks' sectors (§ Flash budget). 0.2.2's saved sound presets are not carried over (a sound in a saved project
   stays).
-- A kit preset: all 11 kit sounds (ids 112..127 each). 8-character names (A-Z 0-9 space -).
+- A kit preset: all 11 kit sounds (a `ksound_t`'s sixteen words each; 0.4.0: the same words hold twelve model
+  parameters, § Projects, so the bank is the bytes it was and a kit saved by any older firmware loads as it is, an FX
+  sound's old values clamped into the reworked ranges). 8-character names (A-Z 0-9 space -).
 - One user bank for the KIT, saved whole into the kit store: 10 kits (360 B each); 3,612 B (the same bytes as 0.2.2's
   bank, which loads as it is). Browsing lists the factory kits, then the bank's filled slots. Banks are read
   in place from the flash; every value applied is clamped to its parameter's range.

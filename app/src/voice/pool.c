@@ -20,7 +20,7 @@
  * BASS has a string each; SUB 4 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
  * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
-                                      4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1, GROOVE_PIANO_SLOTS};
+                                      4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1, GROOVE_PIANO_SLOTS, 4};
 const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest model (voice/cost_tables.h, measured on
                                                 * the FM-1: tools/calibrate.py): STRINGS plucked, KEYS reed, ORGAN with
                                                 * a drawbar above 2' out, SUB with all on re-struck (a lone voice: its
@@ -166,8 +166,10 @@ GRV_INLINE int32_t live_value(const seq_t *s, uint32_t t, uint32_t lane, uint32_
     T = &P->trk[GROOVE_TRK(t)];
     if (pid < PID_TRACK_COUNT)
         return T->p[pid];
-    if (pid < PID_COUNT && T->kit < GROOVE_KIT_SLOTS && lane >= GROOVE_TRACKS && lane < GROOVE_LANES)
-        return (&P->ks[0][0])[lane - GROOVE_TRACKS].p[pid - PID_DRUM];   /* (the lane's own sound: flat) */
+    /* (the lane's own sound: flat. Its model's parameter 9, id 120, shares a word with MODEL, seq/project.h ks_get:
+     * with the rest below) */
+    if (pid < PID_COUNT && pid != PID_KIT && T->kit < GROOVE_KIT_SLOTS && lane >= GROOVE_TRACKS && lane < GROOVE_LANES)
+        return (&P->ks[0][0])[lane - GROOVE_TRACKS].p[pid - PID_DRUM];
     return seq_value(s, t, lane, pid);   /* (the rest: as seq_value has it) */
 }
 
@@ -190,8 +192,10 @@ float vpool_value(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t pid) { r
 static float ctx_getf(const void *ctx, uint32_t pid)
 {
     const vc_ctx_t *x = (const vc_ctx_t *)ctx;
-    if (pid >= PID_COUNT)             /* (not a parameter: the tempo and the bar, engine.h ENGINE_Q_*) */
-        return pid == ENGINE_Q_STEP ? seq_spp(x->p->seq) : pid == ENGINE_Q_BAR ? (float)seq_bar(x->p->seq) : 0.0f;
+    if (pid >= PID_COUNT)             /* (not a parameter: the tempo and the bar, engine.h ENGINE_Q_*; a kit
+                                       * sound's MODEL) */
+        return pid == ENGINE_Q_STEP ? seq_spp(x->p->seq) : pid == ENGINE_Q_BAR ? (float)seq_bar(x->p->seq)
+               : pid == KP_MODEL ? (float)seq_value(x->p->seq, x->track, x->lane, KP_MODEL) : 0.0f;
     return value_of(x->p, x->track, x->lane, pid);
 }
 
@@ -926,7 +930,7 @@ void vpool_note_off(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note)
             env_release(&v->aenv);
             env_release(&v->fenv);
         }
-        engine_ops(v->engine)->note_off(v->st);
+        engine_ops(v->engine)->note_off(v->st);   /* (the KIT: a sound the note holds lets go: kit.c kit_off) */
     }
 }
 
@@ -1649,7 +1653,7 @@ void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
 
 /* engines whose voices share state across tracks (a class bit each): such tracks render in one group */
 static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u,
-                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u, 128u};   /* (MALLETS: its tremolo
+                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u, 128u, 0u};   /* (MALLETS: its tremolo
                                                                                      * motor's phase; CHOIR, PIANO:
                                                                                      * their slots. The byte is full:
                                                                                      * the next class widens it) */

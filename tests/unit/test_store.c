@@ -16,10 +16,12 @@
 #include "store/settings.h"
 #include "store/preset.h"
 #include "engines/engine.h"
+#include "engines/kit.h"
 #include "core/xfer.h"
 #include "core/remote.h"
 #include "voice/chain.h"
 #include "v13_region.h"
+#include "v17_project.h"
 
 #define FL_BASE FMAP_PRJ_BASE
 #define FL_END FMAP_KIT_END
@@ -703,6 +705,106 @@ static void busy_project(void)
     core_store_mutes(&F_core);
 }
 
+/* version 17 (0.3.9 to 0.3.13: v17_project.h, what 0.3.13 itself wrote; pack_v10.c is its packer, frozen for the
+ * formats to come). It loads as this version: the same size and the same bytes but the version and the two FX
+ * sounds it holds (LASER and the old HORN, never released: their model's twelve parameters at 0.4.0's defaults,
+ * their LEVEL, PAN and sends kept); every other sound's sixteen words as saved (MODEL is the low byte of its old
+ * word, parameter 9 its high byte: 0), every lock on a kit sound's LEVEL, PAN, sends and DECAY where it was (no id
+ * moved), and it plays the events 0.3.13 played. The user kit bank beside it loads as it is too */
+static void test_projfile_v17(void)
+{
+    static project_t Q;
+    static pattern_t x;
+    static preset_bank_t UB;
+    static kit_preset_t k;
+    uint32_t i, s, h = 2166136261u, l, kl, diff = 0;
+    const uint8_t *b;
+    memset(&Q, 0, sizeof Q);
+    memcpy(&Q, V17_PROJECT, V17_PROJECT_BYTES);
+    CHECK(V17_PROJECT[4] == 17u && !V17_PROJECT[5] && projfile_check(V17_PROJECT, V17_PROJECT_BYTES) == 0);
+    fx_reset();
+    memset(&P2, 0x5A, sizeof P2);
+    CHECK(projfile_read(&P2, V17_PROJECT, V17_PROJECT_BYTES) == 0 && P2.version == PROJECT_VERSION);
+    CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V17_PROJECT_BYTES && project_valid(&P2));
+    for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
+        const int16_t *was = Q.ks[V17_KIT_SLOT][s].p, *now = P2.ks[V17_KIT_SLOT][s].p;
+        uint32_t m = (uint32_t)was[8];
+        CHECK(ks_model(now) == m && m < DRUM_COUNT);
+        for (i = KP_LEVEL; i <= KP_SEND_B; i++)
+            CHECK(ks_get(now, i) == was[i - PID_DRUM]);
+        if (s == 9u || s == 10u) {    /* LASER, the old HORN (now the AIRHORN): the reworked model's defaults */
+            CHECK(m == (s == 9u ? DRUM_LASER : DRUM_HORN) && kit_params(m) > 8u);
+            for (i = 0; i < PID_DRUM_N; i++)
+                CHECK(ks_get(now, pid_drum(i)) == (i < kit_params(m) ? KIT_TABLES[m][i].def : 0));
+        } else {                      /* every other sound: its sixteen words as saved */
+            CHECK(m < DRUM_FX0 && !memcmp(was, now, sizeof(ksound_t)) && !ks_get(now, PID_KIT));
+        }
+    }
+    CHECK(ks_get(P2.ks[V17_KIT_SLOT][0].p, KP_LEVEL) == 101 && ks_get(P2.ks[V17_KIT_SLOT][1].p, KP_PAN) == -17);
+    CHECK(ks_get(P2.ks[V17_KIT_SLOT][3].p, PID_DRUM + 1) == 40);
+    for (i = 0; i < V17_PROJECT_BYTES; i++)   /* (the version, and the two FX sounds' words) */
+        diff += ((const uint8_t *)&P2)[i] != V17_PROJECT[i];
+    CHECK(diff >= 1u && diff <= 1u + 2u * (uint32_t)sizeof(ksound_t));
+    CHECK(!memcmp(&P2.trk, &Q.trk, sizeof Q.trk) && !memcmp(&P2.fx, &Q.fx, sizeof Q.fx)
+          && !memcmp(P2.bank_len, Q.bank_len, sizeof Q.bank_len));
+    /* its bank: PATTERN_VERSION 10's bytes, the frozen packer's very bytes for the pattern they unpack to; the locks
+     * under the ids they had */
+    kl = GROOVE_TRACKS + V17_KIT_SLOT * GROOVE_KIT_SOUNDS;
+    for (i = 1; i < 3u; i++) {
+        static uint8_t pk[GROOVE_UNDO_BYTES];
+        b = project_bank_get(&P2, i, &l);
+        CHECK(l > 0u && b[2] == 10u && pattern_unpack(&x, b, l) == 0);
+        CHECK(fx_pattern_v10(&x, pk, sizeof pk) == l && !memcmp(pk, b, l));
+        CHECK(pattern_lock_find(&x, kl, 0, KP_LEVEL) >= 0 && pattern_lock_find(&x, kl, 4, KP_PAN) >= 0);
+        CHECK(pattern_lock_find(&x, kl + 3u, 2, KP_SEND_A) >= 0 && pattern_lock_find(&x, kl + 3u, 6, KP_SEND_B) >= 0);
+        CHECK(pattern_lock_find(&x, kl + 3u, 2, PID_DRUM + 1) >= 0 && pattern_lock_find(&x, kl, 0, PID_KIT) < 0);
+    }
+    /* it plays what 0.3.13 played: pattern 2's events, frame for frame */
+    memcpy(&F_prj, &P2, sizeof P2);
+    core_reload(&F_core);
+    CHECK(fx_bank_old(&F_prj) == 0u);
+    core_pick_pattern(&F_core, 1);
+    fx_play();
+    for (i = 0; i < 400u; i++) {
+        fx_run(256, 256);
+        core_poll(&F_core);
+    }
+    for (i = 0; i < F_nev; i++) {
+        const fx_ev_t *e = &F_ev[i];
+        uint32_t w[5] = {e->t, e->e.type, e->e.lane, e->e.note, e->e.vel};
+        for (s = 0; s < 5u; s++)
+            h = (h ^ w[s]) * 16777619u;
+    }
+    CHECK(F_nev == V17_EVENTS && h == V17_EVHASH);
+    fx_play();
+    fx_run(512, 256);
+    /* a file of this version at 17's number is a 17 (the same layout); the next version: refused */
+    Q.version = PROJECT_VERSION + 1u;
+    CHECK(projfile_check((const uint8_t *)&Q, V17_PROJECT_BYTES) == -2);
+    /* the user kit bank 0.3.13 saved: valid as it is (the same size, the same version), its kit in the list, applied
+     * with every ordinary sound's values as saved and the FX sounds' inside their new ranges */
+    CHECK(V17_KITBANK_BYTES == sizeof UB && sizeof UB == PBANK_BYTES);
+    memcpy(&UB, V17_KITBANK, sizeof UB);
+    CHECK(preset_bank_valid(&UB, ENG_KIT) && preset_count(ENG_KIT, &UB) == KIT_FACTORY + 1u);
+    CHECK(preset_user_name(&UB, ENG_KIT, 2) && !strncmp(preset_user_name(&UB, ENG_KIT, 2), "OLDKIT", 8));
+    CHECK(preset_get_kit(&UB, KIT_FACTORY, &k) == 0);
+    fx_reset();
+    preset_apply_kit(&F_prj, 0, &k);
+    for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
+        const int16_t *was = UB.u.kit[2].p[s], *now = F_prj.ks[0][s].p;
+        param_sel_t sel = {0, 0, {0, 0}};
+        sel.drum = (uint8_t)ks_model(now);
+        CHECK(ks_model(now) == (uint32_t)was[8]);
+        if (sel.drum < DRUM_FX0)
+            CHECK(!memcmp(was, now, sizeof(ksound_t)));
+        for (i = PID_DRUM; i < PID_COUNT; i++) {
+            const param_def_t *d = params_def(&sel, i);
+            CHECK(d ? ks_get(now, i) >= d->min && ks_get(now, i) <= d->max : !ks_get(now, i));
+        }
+    }
+    CHECK(ks_model(F_prj.ks[0][9].p) == DRUM_LASER && ks_model(F_prj.ks[0][10].p) == DRUM_HORN);
+}
+
 /* versions 2 to 9 (8 tracks, 16 patterns): a busy project as version 9's blob (fixture.c fx_project_v9: its patterns
  * in PATTERN_VERSION 4's bytes) and, cut down, as each older version's; each loads as this version's: tracks 1-8 and
  * patterns 1-16 as they were (the kit lanes and a kit lane's lock moved up 4, DUCK's kit SOURCE too), tracks 9-12 new
@@ -1087,7 +1189,7 @@ static void test_projfile_v16(void)
             n++;
     for (i = 0, l2 = 0; i < GROOVE_PATTERNS; i++)
         l2 += F_prj.bank_len[i] != 0u;
-    CHECK(n == 2u + l2 && F_prj.version == 17u && F_prj.mutes == MM_PROJECT);
+    CHECK(n == 2u + l2 && F_prj.version == PROJECT_VERSION && F_prj.mutes == MM_PROJECT);
     Q.version = 16u, Q.size = (uint16_t)(sizeof Q - 1u);   /* (a 16 of another size: refused) */
     CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
     Q.version = PROJECT_VERSION + 1u, Q.size = (uint16_t)sizeof Q;   /* (a later version: refused, as 0.3.8 refuses
@@ -1104,7 +1206,7 @@ static void test_projfile(void)
     const pattern_t *p;
     /* the layout of PROJECT_VERSION 17 (14's to 16's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
      * byte, 17: MUTES in the one after it): bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 17u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    CHECK(PROJECT_VERSION == 18u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, mutes) == 23u);   /* (13: SCOPE; 17: MUTES) */
@@ -1206,6 +1308,7 @@ static void test_projfile(void)
     test_projfile_v12();
     test_projfile_v15();
     test_projfile_v16();
+    test_projfile_v17();
     test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);

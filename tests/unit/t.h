@@ -48,6 +48,7 @@ void test_choir(void);
 void test_wavetable(void);
 void test_texture(void);
 void test_piano(void);
+void test_horn(void);
 void test_chain(void);
 void test_store(void);
 void test_store_presets(void);

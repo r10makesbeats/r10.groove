@@ -73,6 +73,9 @@ REPORT = [
     # only a strike's first 25 ms and a note-off's 90 run. pn_render itself is not followed: its calls are in no loop
     ("engine", "PIANO, a voice (eight modes in passes of two, the odd one, the noise burst)",
      ["pn_modes", "pn_noise"], 0, 0),
+    # (0.4.0: three reeds' passes and the band's; the outer loop is the 16-frame segments', as KIT FX's)
+    ("engine", "HORN, a voice (its reeds' pass and the band's; the outer loop is the 16-frame segments')",
+     ["horn_render"], 1, 1),
     ("fx", "engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)", ["organ_post_run", "ens_post_run"], 0, 1),
     ("fx", "insert, stereo (every type's loops summed: the bound of all)", ["fxi_process"], 0, 1),
     ("fx", "insert, mono (every type's loops summed)", ["fxi_process_mono"], 0, 1),

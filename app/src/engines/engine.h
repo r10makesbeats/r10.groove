@@ -48,6 +48,7 @@ typedef enum {
     ENG_WAVETABLE,                   /* 14: morphing mip-mapped wavetables (position, warp, unison, sub) */
     ENG_TEXTURE,                     /* 15: a played lo-fi bed (vinyl, tape, rain, room, radio, fire) */
     ENG_PIANO,                       /* 16: a felt upright (a modal bank: partials, twins, the hammer's thump) */
+    ENG_HORN,                        /* 17: a horn section as a synth (one to three reeds through a band: 0.4.0) */
     ENG_COUNT
 } engine_id_t;
 
@@ -58,15 +59,16 @@ typedef enum {
 typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
 
 #define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
-                      "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO"}
+                      "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"}
 /* .. by three letters: the mixer's strips and knobs, the header when the room is short */
 #define ENGINE_SHORT {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG", "MAL", "ENS", "FLU", "CHO", \
-                      "WAV", "TEX", "PNO"}
+                      "WAV", "TEX", "PNO", "HRN"}
 
 /* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Five families (the MODEL picklist's
  * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM
  * DRUM (34-39, engines/kit_fm.c), MODAL (40-45, physical modal drums, engines/kit_modal.c) and FX (46-52, sound
- * effects, engines/kit_fx.c: 0.3.12) */
+ * effects, engines/kit_fx.c: 0.3.12; reworked in 0.4.0: DRUM_HORN, id 48, is the AIRHORN, and the horn it was is
+ * the HORN engine) */
 typedef enum {
     DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_SHAKER, DRUM_LTOM, DRUM_MTOM, DRUM_HTOM, DRUM_CONGA,
     DRUM_BONGO, DRUM_COWBELL, DRUM_CLAVE, DRUM_RIM, DRUM_TAMB, DRUM_TIMBALE, DRUM_GUIRO, DRUM_CABASA, DRUM_TRIANGLE,

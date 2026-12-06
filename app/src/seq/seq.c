@@ -72,6 +72,25 @@ static void push(seq_t *s, float at, uint32_t type, uint32_t track, uint32_t lan
     s->nq++;
 }
 
+/* A kit sound struck again while its last hit's note-off is still to come (a step longer than the gap to the next):
+ * that note-off moves up to this hit, just before it (0.4.0). A sound the note holds (the KIT's SIREN and AIRHORN) is
+ * then let go by the hit that takes over, and the new hit's own note-off is the next one to arrive: a long step's
+ * end never cuts the step struck over it. One-shots hear no difference; a kit out over MIDI gets the same note-offs,
+ * the cut one's at the new note */
+static void offs_to(seq_t *s, uint32_t lane, float at)
+{
+    int32_t t = at < 0.0f ? 0 : (int32_t)at;
+    uint32_t i, j;
+    for (i = 0; i < s->nq; i++)
+        if (s->q[i].type == EV_NOTE_OFF && s->q[i].lane == lane && s->q[i].at > t) {
+            seq_ev_t e = s->q[i];
+            e.at = t;
+            for (j = i; j > 0 && s->q[j - 1u].at > t; j--)
+                s->q[j] = s->q[j - 1u];
+            s->q[j] = e;
+        }
+}
+
 /* ------------------------------------------------------------------ steps --- */
 static int cond_pass(seq_t *s, const step_t *st, uint32_t lane, uint32_t loop)
 {
@@ -159,6 +178,8 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
         return;
     acc = (st->flags & SF_ACCENT) != 0u;
     len = (float)st->len * spp * (1.0f / (float)STEP_LEN_UNIT);
+    if (lane >= GROOVE_TRACKS)        /* (a kit sound struck again: the hit before lets go here) */
+        offs_to(s, lane, at);
     if (ARP_MODE(st->arp) != ARP_OFF && lane < GROOVE_TRACKS) {
         uint32_t mode = ARP_MODE(st->arp), cnt;
         float iv = spp * arp_rate_iv(ARP_RATE(st->arp));

@@ -859,6 +859,224 @@ static void test_nav_penv_hold(void)
     CHECK(core_sfx_find(&F_core, N.pin_sel, 3) < 0);
 }
 
+/* 0.4.0: a KIT sound's DRUM 9-12 bank (an FX model's alone), ROLL and its way back, the models the note holds */
+static uint32_t lane_voices(uint32_t lane, int held)   /* voices on a lane (held: with their note still down) */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < GROOVE_VOICES; i++) {
+        const vc_voice_t *v = &F_core.vp.v[i];
+        n += v->on && !v->choke && v->lane == lane && (!held || v->gate);
+    }
+    return n;
+}
+
+static float run_blocks(uint32_t blocks)   /* render them; the last block's peak */
+{
+    static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+    float pk = 0.0f;
+    uint32_t i;
+    while (blocks--) {
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+        for (pk = 0.0f, i = 0; i < GROOVE_BLOCK; i++)
+            pk = L[i] > pk ? L[i] : -L[i] > pk ? -L[i] : pk;
+    }
+    return pk;
+}
+
+static void test_nav_040(void)
+{
+    uint8_t ids[NAV_HINTS];
+    nav_cell_t c[4];
+    int16_t a[PID_DRUM_N], b[PID_DRUM_N];
+    uint32_t i, k, kl, moved, has;
+    pattern_t *p;
+    /* 1. the banks. A kick has four: DRUM 1-4, DRUM 5-8, MIX, KIT */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    N.page = PAGE_SOUND;
+    CHECK(nav_banks(&N) == NAV_KIT_BANKS && nav_bank(&N) == 0u);
+    nav_turn(&N, EN_SELECT, 2);
+    CHECK(nav_bank(&N) == 2u && nav_slot(&N, 0).id == KP_LEVEL);
+    nav_turn(&N, EN_SELECT, 5);
+    CHECK(nav_bank(&N) == 3u && nav_slot(&N, 0).id == KP_MODEL);
+    nav_turn(&N, EN_SELECT, -1);
+    /* sound 2 a LASER: five, DRUM 9-12 third; the bank on show stays MIX (now the fourth) */
+    project_reset_sound(&F_prj, F_prj.trk[0].kit, 1, DRUM_LASER);
+    tapk(BK[1]);
+    CHECK(nav_banks(&N) == NAV_KIT_BANKS + 1u && nav_bank(&N) == 3u && nav_slot(&N, 0).id == KP_LEVEL);
+    nav_turn(&N, EN_SELECT, -1);
+    CHECK(nav_bank(&N) == 2u && N.bank[PAGE_SOUND] == NAV_KIT_WIDE);
+    CHECK(nav_slot(&N, 0).id == 120u && nav_slot(&N, 1).id == 125u && nav_slot(&N, 3).id == 127u);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "REPEAT") && streq(c[1].label, "FLUTTR") && streq(c[3].label, "CRUSH") && c[3].used);
+    nav_turn(&N, EN_K1, 7);           /* its knobs edit the model's 9-12; a held step takes a lock of one */
+    nav_turn(&N, EN_K4, 9);
+    CHECK(project_base(&F_prj, 0, 1, pid_drum(8)) == 7 && project_base(&F_prj, 0, 1, pid_drum(11)) == 9);
+    CHECK(project_base(&F_prj, 0, 1, KP_MODEL) == DRUM_LASER && project_base(&F_prj, 0, 1, KP_LEVEL) == 100);
+    kl = nav_lane(&N);
+    nav_key(&N, W[3], 1, 100, ms += 10);
+    nav_turn(&N, EN_K2, 4);
+    nav_key(&N, W[3], 0, 0, ms += 10);
+    CHECK(pattern_lock_find(fx_pat(), kl, 3, 125) >= 0 && project_base(&F_prj, 0, 1, 125) == 0);
+    nav_turn(&N, EN_SELECT, -1);
+    CHECK(nav_bank(&N) == 1u && nav_slot(&N, 0).id == PID_DRUM + 4u);
+    nav_turn(&N, EN_SELECT, 1);
+    /* the kick again: no such bank, DRUM 5-8 in its place, its dot gone; the LASER again: DRUM 9-12 as it was */
+    tapk(BK[0]);
+    CHECK(nav_banks(&N) == NAV_KIT_BANKS && nav_bank(&N) == 1u && nav_slot(&N, 0).id == PID_DRUM + 4u);
+    nav_turn(&N, EN_SELECT, 1);
+    CHECK(nav_bank(&N) == 2u && nav_slot(&N, 0).id == KP_LEVEL);
+    N.bank[PAGE_SOUND] = NAV_KIT_WIDE;
+    tapk(BK[1]);
+    CHECK(nav_bank(&N) == 2u && nav_slot(&N, 0).id == 120u);
+    /* SEL again walks the sections: DRUM (its three banks), MIX, KIT */
+    N.bank[PAGE_SOUND] = 0;
+    tapb(B_SEL);
+    CHECK(nav_bank(&N) == 3u && nav_slot(&N, 0).id == KP_LEVEL);
+    tapb(B_SEL);
+    CHECK(nav_bank(&N) == 4u && nav_slot(&N, 0).id == KP_MODEL);
+    tapb(B_SEL);
+    CHECK(nav_bank(&N) == 0u);
+    CHECK(nav_page_sections(PAGE_SOUND, 2) == (1u | 1u << 3 | 1u << 4));
+    CHECK(nav_page_sections(PAGE_SOUND, 1) == (1u | 1u << 2 | 1u << 3));
+    /* the MODEL list from a LASER to a kick and back out: the twelve values and the model as the list found them */
+    N.bank[PAGE_SOUND] = NAV_KIT_BANKS - 1u;
+    nav_turn(&N, EN_K1, -40);
+    CHECK(N.br == NB_MODEL && project_base(&F_prj, 0, 1, KP_MODEL) < DRUM_LASER);
+    CHECK(nav_banks(&N) == NAV_KIT_BANKS && nav_slot(&N, 0).id == KP_MODEL);   /* (the list's knob stays MODEL) */
+    nav_turn(&N, EN_K2, 1);           /* another knob: cancelled */
+    CHECK(!N.br && project_base(&F_prj, 0, 1, KP_MODEL) == DRUM_LASER && project_base(&F_prj, 0, 1, pid_drum(8)) == 7
+          && project_base(&F_prj, 0, 1, pid_drum(11)) == 9 && nav_banks(&N) == NAV_KIT_BANKS + 1u);
+    /* an AIRHORN has eleven: DRUM 9-12's fourth place is blank */
+    project_reset_sound(&F_prj, F_prj.trk[0].kit, 2, DRUM_HORN);
+    tapk(BK[2]);
+    N.bank[PAGE_SOUND] = NAV_KIT_WIDE;
+    nav_cells(&N, c);
+    CHECK(nav_banks(&N) == NAV_KIT_BANKS + 1u && streq(c[0].label, "RELEASE") && c[2].used && !c[3].used);
+    /* 2. ROLL. SEL held: the hint names it on an FX sound, not on a kick */
+    tapk(BK[1]);
+    N.bank[PAGE_SOUND] = 1;
+    nav_time(&N, ms += 10);
+    press(B_SEL);
+    nav_time(&N, ms += NAV_HINT_MS + 10u);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_SEL);
+    for (i = 0, has = 0; i < NAV_HINTS; i++)
+        has += ids[i] == NI_ROLL;
+    CHECK(has == 1u);
+    for (k = 0; k < PID_DRUM_N; k++)
+        a[k] = (int16_t)project_base(&F_prj, 0, 1, pid_drum(k));
+    project_set_base(&F_prj, 0, 1, KP_PAN, -9);
+    N.dirty = 0;
+    press(B_OCTUP);                   /* SEL + OCT+: a new sound of the model, every value inside its range */
+    release(B_OCTUP);
+    CHECK(streq(N.msg[0], "ROLL") && streq(N.msg[1], "LASER") && N.dirty && N.roll);
+    for (k = 0, moved = 0; k < PID_DRUM_N; k++) {
+        b[k] = (int16_t)project_base(&F_prj, 0, 1, pid_drum(k));
+        moved += b[k] != a[k];
+        CHECK(b[k] >= KIT_TABLES[DRUM_LASER][k].min && b[k] <= KIT_TABLES[DRUM_LASER][k].max);
+    }
+    CHECK(moved > 6u && project_base(&F_prj, 0, 1, KP_MODEL) == DRUM_LASER && project_base(&F_prj, 0, 1, KP_PAN) == -9
+          && project_base(&F_prj, 0, 1, KP_LEVEL) == 100 && N.bank[PAGE_SOUND] == 1u);
+    CHECK(pattern_lock_find(fx_pat(), kl, 3, 125) >= 0);   /* (the pattern's locks are not the sound's values) */
+    press(B_OCTDN);                   /* SEL + OCT-: the sound before it */
+    release(B_OCTDN);
+    for (k = 0, moved = 0; k < PID_DRUM_N; k++)
+        moved += project_base(&F_prj, 0, 1, pid_drum(k)) != a[k];
+    CHECK(!moved && streq(N.msg[0], "ROLL BACK"));
+    press(B_OCTDN);                   /* .. and again: the roll */
+    release(B_OCTDN);
+    for (k = 0, moved = 0; k < PID_DRUM_N; k++)
+        moved += project_base(&F_prj, 0, 1, pid_drum(k)) != b[k];
+    CHECK(!moved);
+    press(B_OCTUP);                   /* another roll: another sound; back: the one before it */
+    release(B_OCTUP);
+    for (k = 0, moved = 0; k < PID_DRUM_N; k++)
+        moved += project_base(&F_prj, 0, 1, pid_drum(k)) != b[k];
+    CHECK(moved > 4u);
+    press(B_OCTDN);
+    release(B_OCTDN);
+    for (k = 0, moved = 0; k < PID_DRUM_N; k++)
+        moved += project_base(&F_prj, 0, 1, pid_drum(k)) != b[k];
+    CHECK(!moved);
+    release(B_SEL);
+    CHECK(N.page == PAGE_SOUND && N.bank[PAGE_SOUND] == 1u && !N.br);
+    /* a MODEL list opened since: its keep is the list's, nothing to take back */
+    N.bank[PAGE_SOUND] = NAV_KIT_BANKS - 1u;
+    nav_turn(&N, EN_K1, 1);
+    nav_turn(&N, EN_K2, 1);
+    press(B_SEL);
+    press(B_OCTDN);
+    release(B_OCTDN);
+    CHECK(streq(N.msg[0], "NO ROLL") && project_base(&F_prj, 0, 1, pid_drum(0)) == b[0]);
+    release(B_SEL);
+    /* a kick: SEL + OCT+ is no roll (the hint has no line for it, its values stay) */
+    tapk(BK[0]);
+    for (k = 0; k < 8u; k++)
+        a[k] = (int16_t)project_base(&F_prj, 0, 0, pid_drum(k));
+    nav_time(&N, ms += 10);
+    press(B_SEL);
+    nav_time(&N, ms += NAV_HINT_MS + 10u);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_SEL);
+    for (i = 0, has = 0; i < NAV_HINTS; i++)
+        has += ids[i] == NI_ROLL;
+    press(B_OCTUP);
+    release(B_OCTUP);
+    release(B_SEL);
+    for (k = 0, moved = 0; k < 8u; k++)
+        moved += project_base(&F_prj, 0, 0, pid_drum(k)) != a[k];
+    CHECK(!has && !moved);
+    /* 3. held by the note. A SIREN on a key in play mode: it sounds while the key is down, however long, and ends
+     * after the key's up (its RELEASE); a LASER is a one-shot: its key's up changes nothing */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    project_reset_sound(&F_prj, F_prj.trk[0].kit, 4, DRUM_SIREN);
+    project_reset_sound(&F_prj, F_prj.trk[0].kit, 5, DRUM_LASER);
+    project_reset_sound(&F_prj, F_prj.trk[0].kit, 6, DRUM_HORN);
+    project_set_base(&F_prj, 0, 4, PID_DRUM + 7, 30);   /* RELEASE 41 ms */
+    project_set_base(&F_prj, 0, 4, PID_DRUM + 6, 0);
+    project_set_base(&F_prj, 0, 5, PID_DRUM + 1, 127);  /* a LASER 3 s long */
+    tapb(B_SEQ);
+    CHECK(!N.stepmode);
+    kl = core_lane(&F_core, 0, 4);
+    nav_key(&N, BK[4], 1, 100, ms += 10);
+    CHECK(run_blocks(8) > 0.05f && lane_voices(kl, 1) == 1u);
+    CHECK(run_blocks(700) > 0.05f && lane_voices(kl, 1) == 1u);   /* 4 s on: still there */
+    nav_key(&N, BK[4], 0, 0, ms += 10);
+    CHECK(run_blocks(4) > 0.0f && lane_voices(kl, 1) == 0u);
+    CHECK(run_blocks(120) == 0.0f && lane_voices(kl, 0) == 0u);
+    nav_key(&N, BK[5], 1, 100, ms += 10);
+    (void)run_blocks(4);
+    nav_key(&N, BK[5], 0, 0, ms += 10);
+    CHECK(run_blocks(170) > 0.001f && lane_voices(kl + 1u, 0) == 1u);   /* 1 s after its key's up: playing out */
+    (void)run_blocks(600);
+    /* in a pattern it sounds for the step's NOTE LEN: two steps, and eight; a step struck again over a long one is
+     * not cut by that one's note-off (the AIRHORN's two short stabs and a long) */
+    p = fx_pat();
+    kl = core_lane(&F_core, 0, 6);
+    fx_trig(kl, 0, 100), fx_trig(kl, 2, 100), fx_trig(kl, 4, 100);
+    pattern_step(p, kl, 0)->len = 32;     /* (4 steps: its note-off lands inside the third hit) */
+    pattern_step(p, kl, 2)->len = 4;
+    pattern_step(p, kl, 4)->len = 64;     /* (8 steps) */
+    project_set_base(&F_prj, 0, 6, pid_drum(8), 20);   /* RELEASE 55 ms */
+    core_play(&F_core);
+    (void)run_blocks(22);             /* step 1: the first, held */
+    CHECK(lane_voices(kl, 1) == 1u);
+    (void)run_blocks(28);             /* step 2.3: the second took over (the first let go and choked) */
+    CHECK(lane_voices(kl, 1) == 1u);
+    (void)run_blocks(15);             /* step 3: the short one let go at 2.5, gone or going */
+    CHECK(lane_voices(kl, 1) == 0u);
+    (void)run_blocks(43);             /* step 5: the long one, past where the first one's length ran out (step 4) */
+    CHECK(lane_voices(kl, 1) == 1u && run_blocks(1) > 0.05f);
+    (void)run_blocks(128);            /* step 11: still held */
+    CHECK(lane_voices(kl, 1) == 1u);
+    (void)run_blocks(43);             /* step 13: let go at 12 */
+    CHECK(lane_voices(kl, 1) == 0u);
+    core_play(&F_core);
+    (void)run_blocks(40);
+}
+
 /* 0.3.13's fixes and small things (docs/DESIGN.md § Controls): the kit a browse goes over is kept whichever way the
  * SEL hold began; OUT flipped under a note ends it where it began; a step let go under FX is let go; steps held into
  * HOME are its targets; a kit's name survives SAVE while playing; the step page follows a shorter track; PASTE with
@@ -1555,8 +1773,9 @@ void test_nav(void)
     CHECK(N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
     nav_turn(&N, EN_ALGO, 4);
     CHECK(N.track == 4u && F_core.sel_track == 4u);
-    nav_turn(&N, EN_K1, 3);                            /* the grouped list's order: FM2 -> WAVETABLE -> STRINGS ->
-                                                        * ENSEMBLE, under the cursor only (browse, then confirm) */
+    nav_turn(&N, EN_K1, 4);                            /* the grouped list's order: FM2 -> WAVETABLE -> HORN ->
+                                                        * STRINGS -> ENSEMBLE, under the cursor only (browse, then
+                                                        * confirm) */
     CHECK(F_prj.trk[4].engine == ENG_FM2 && N.br == NB_ENGINE);
     {
         nav_pick_t pk;
@@ -1567,7 +1786,7 @@ void test_nav(void)
             heads += pk.group[i][0] != 0;
         CHECK(heads >= 2u);                            /* (SYNTH, ORCH: headings over their engines) */
     }
-    nav_turn(&N, EN_K1, -5);                           /* ENSEMBLE -> STRINGS WAVETABLE FM2 VA MALLETS */
+    nav_turn(&N, EN_K1, -6);                           /* ENSEMBLE -> STRINGS HORN WAVETABLE FM2 VA MALLETS */
     CHECK(F_prj.trk[4].engine == ENG_FM2);
     tapb(B_GLO);                                       /* the page's button confirms (its bank stays) */
     CHECK(F_prj.trk[4].engine == ENG_MALLETS && !N.br && N.page == PAGE_GLO && N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
@@ -1731,4 +1950,5 @@ void test_nav(void)
     test_nav_reset_all();
     test_nav_penv_hold();
     test_nav_0313();
+    test_nav_040();
 }

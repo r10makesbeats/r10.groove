@@ -136,7 +136,9 @@ enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
 #define NAV_HINT_MS 500u              /* SEL or SAVE held alone and unused this long: its hints (nav_hint) */
 /* what the other controls do while SEL or SAVE is held (0.3.13): only what works on the track and page on show */
 enum { NAV_HINT_NONE, NAV_HINT_SEL, NAV_HINT_SAVE };
-enum { NI_END, NI_KITS, NI_ENGINE, NI_TRACK, NI_KITSAVE, NI_UNLOCK, NI_SAVE, NI_SAVEWAIT, NI_SAVENOT, NI_COUNT };
+enum { NI_END, NI_KITS, NI_ENGINE, NI_TRACK, NI_KITSAVE, NI_UNLOCK, NI_SAVE, NI_SAVEWAIT, NI_SAVENOT,
+       NI_ROLL,                       /* SEL + OCT+ / OCT-: ROLL an FX sound, take it back (0.4.0) */
+       NI_COUNT };
 #define NAV_HINTS 4u
 #define NAV_ENV_PITCH 6u              /* ENV's seventh bank, PITCH ENV (0.3.13): only on a melodic track that plays
                                        * inside (a KIT or a track out over MIDI has ENV's six: nav_banks) */
@@ -170,6 +172,9 @@ enum { NAV_PICK_PLAIN, NAV_PICK_FX, NAV_PICK_ENGINE, NAV_PICK_CHORD, NAV_PICK_DR
 #define NAV_KIT_BANKS 4u              /* a KIT's SEL banks (0.3.11): DRUM 1-4, DRUM 5-8 (the selected sound's model's 8),
                                        * MIX (its LEVEL PAN DLY SEND REV SEND), KIT (its MODEL: a list heard as it is
                                        * browsed, then confirmed; the track's PITCH FINE; SIZE) */
+#define NAV_KIT_WIDE 4u               /* .. and a fifth, DRUM 9-12, shown third, only for a sound whose model has
+                                       * those parameters (0.4.0: the FX family). nav_t.bank[PAGE_SOUND] holds this
+                                       * for it and 0..3 for the others as before; nav_bank is its place on show */
 #define NAV_SND_TUNE 4u               /* the SEL page's last bank on the other engines: the track's TUNE (PITCH FINE;
                                        * a step's NOTE is EDIT's first knob since 0.3.11),
                                        * every engine's */
@@ -286,15 +291,20 @@ typedef struct {
     uint8_t br, br_enc;               /* NB_*; the knob that moves the cursor */
     uint8_t br_track, br_slot;        /* the track (GROOVE_TRACKS: the master), the insert slot */
     uint8_t br_hot;                   /* the choice under the cursor: CPU HIGH (core_cpu_high) */
+    uint8_t roll;                     /* ROLL (0.4.0): the lane + 1 of the kit sound whose values before its last
+                                       * roll br_keep holds (0: none). In the byte the layout left here */
     int16_t br_pos;                   /* the cursor: a place in the grouped list */
     uint32_t br_ms;                   /* its last touch */
-    int16_t br_keep[9];               /* a MODEL list: the sound's 8 values and its model as the list found them */
+    int16_t br_keep[PID_DRUM_N + 1u]; /* a MODEL list: the sound's values and its model as the list found them (or a
+                                       * ROLL: the values and the model before it) */
     uint8_t turn_enc;                 /* the knob turning now (a browse remembers it) */
     uint8_t chain_cur;                /* the CHAIN bank's ENTRY: the entry PATTERN edits */
     uint8_t chain_was;                /* the chain's place last frame (core_t.chain_pos): a pause is said once */
+    uint8_t rolls;                    /* ROLLs so far (the dice's count) */
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 
+uint32_t nav_bank(const nav_t *n);    /* the page's bank as shown (a KIT's SEL: its place among the banks on show) */
 uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's ENTRY inside the chain as it is (0: an empty one) */
 /* a page's sections: a bit per bank that is a section's first (kit: the SOUND page of a KIT track). The page's button
  * pressed again goes to the next one; the title's bank dots stand in these groups */

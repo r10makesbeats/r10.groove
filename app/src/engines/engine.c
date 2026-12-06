@@ -17,6 +17,7 @@
 #include "flute.h"
 #include "choir.h"
 #include "piano.h"
+#include "horn.h"
 #include "wavetable.h"
 #include "texture.h"
 
@@ -27,7 +28,7 @@ const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O
                                             "CLACK", "RATTLE", "TIGHT", "LOOSE", "WASH",
                                             "ZAP", "BEND", "SPARK", "CHIP", "GLASS", "SHEEN",
                                             "SKIN", "SHELL", "TAUT", "SEEDS", "EDGE", "BRONZE",
-                                            "LASER", "SIREN", "HORN", "RISER", "ARCADE", "ALARM", "IMPACT"};
+                                            "LASER", "SIREN", "AIRHORN", "RISER", "ARCADE", "ALARM", "IMPACT"};
 const char *const DRUM_GROUP_NAMES[DRUM_GROUPS] = {"CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX"};
 const uint8_t DRUM_GM_NOTE[DRUM_COUNT] = {36, 38, 39, 42, 46, 70, 45, 47, 50, 63, 60, 56, 75, 37, 54, 65, 73, 69, 81,
                                           76, 39,
@@ -87,6 +88,8 @@ const engine_ops_t *engine_ops(uint32_t engine)
         return &TEXTURE_OPS;
     case ENG_PIANO:
         return &PIANO_OPS;
+    case ENG_HORN:
+        return &HORN_OPS;
     default:
         return &TESTVOICE_OPS;
     }
@@ -125,6 +128,8 @@ engine_control_fn engine_control(uint32_t engine)
         return texture_control;
     case ENG_PIANO:
         return piano_control;
+    case ENG_HORN:
+        return horn_control;
     default:
         return 0;
     }
@@ -169,4 +174,5 @@ void engine_register_params(void)
     wavetable_register();
     texture_register();
     piano_register();
+    horn_register();
 }

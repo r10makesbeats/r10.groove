@@ -7,7 +7,7 @@
 #include "../engines/engine.h"
 
 #define P(id, v) {(uint8_t)((id) + 1u), (int16_t)(v)}
-#define D(i, v) P(PID_DRUM + (i), v)
+#define D(i, v) P((i) < 8 ? PID_DRUM + (i) : (i) == 8 ? PID_KIT : PID_KIT + (i) - 4, v)   /* (seq/params.h pid_drum) */
 #define LV(v) P(KP_LEVEL, v)
 #define PN(v) P(KP_PAN, v)
 
@@ -133,10 +133,12 @@ const factory_kit_t FACTORY_KITS[KIT_FACTORY] = {
         {DRUM_ZAP, {D(0, 80), D(1, 25), D(5, 12), PN(-15), LV(80)}},
         {DRUM_BRONZE, {D(2, 70), D(6, 40), LV(75)}},
     }},
-    /* FX (engines/kit_fx.c): LASER TUNE DECAY DIVE SPEED CURVE TONE FLUTTR TICK, SIREN TUNE DECAY RATE DEPTH SHAPE
-     * TONE DRIFT FADE, HORN TUNE DECAY SPREAD BRIGHT REED DROOP BLOOM VOICES, RISER TUNE DECAY RANGE RES TONE TREM
-     * TRATE SWELL, ARCADE TUNE DECAY PATTRN SPEED WIDTH STEP VIB BLIP, ALARM TUNE DECAY INTERV RATE TONE BUZZ DUTY
-     * CHIRP, IMPACT TUNE DECAY DROP COLOR NOISE SLAM RUMBLE SWELL (the long ones' DECAY: 0 1/16 .. 7 2 BAR) */
+    /* FX (engines/kit_fx.c; 0.4.0: up to twelve parameters, D(8) .. D(11) the last four): LASER TUNE DECAY DIVE P DEC
+     * P ATK CURVE WIDTH SWEEP REPEAT FLUTTR TICK CRUSH, SIREN TUNE RATE DEPTH SHAPE SKEW WAVE ATTACK RELEASE SLIDE
+     * DRIFT CRUSH NOISE, AIRHORN (DRUM_HORN) TUNE CHORD DETUNE BLAT SCOOP DROOP BRIGHT AIR RELEASE WOBBLE REED, RISER
+     * TUNE DECAY RANGE RES NOISE TREM TRATE SWELL REPEAT CRUSH, ARCADE TUNE DECAY PATTRN SPEED WIDTH STEP VIB BLIP
+     * JUMP J TIME SWEEP CRUSH, ALARM TUNE DECAY INTERV RATE WAVE BUZZ DUTY CHIRP SWEEP CRUSH, IMPACT TUNE DECAY DROP
+     * COLOR NOISE SLAM RUMBLE SWELL PUNCH CRUSH (RISER's and ALARM's DECAY: 0 1/16 .. 7 2 BAR) */
     {"SFX", {      /* the seven sound effects at their defaults, under a kick, a snare, a hat and a clap */
         {DRUM_KICK, {D(0, 40), D(1, 80), LV(112)}},
         {DRUM_SNARE, {D(1, 56), D(7, 55)}},

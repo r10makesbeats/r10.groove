@@ -68,7 +68,7 @@ def bench_request(core2=False, mask=0, pattern=0):
     return [1] if core2 else []
 
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO"]
+           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"]
 FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR, FLAG_LOWLAT = 1, 2, 4, 8   # LOWLAT: CPU MODE LOW LAT (0.2.5; clear: POWER)
 
 

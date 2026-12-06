@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.3.13): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.4.0): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -300,14 +300,17 @@ const LAYERS = [
             "With MUTES set to PATTERN (GLO's PERFORM bank), the sound mutes belong to the pattern that is playing, and the title names it: A1 TRACK 1. The solos belong to the project."] },
   { id: "sel", grp: "HOLD", tab: "Hold SEL", how: "Hold SEL, then turn PRESETS or press a white key", hold: ["SEL"], shot: "fw/browse",
     intro: "Hold SEL and press white key 1-12 to jump to that track. Hold SEL and turn PRESETS to browse: the kits on a KIT track, the engine list on other tracks, where turning only moves the cursor until you confirm.",
-    b: { SEL: "Hold it to browse. With the engine list open, press SEL again to confirm.", SAVE: "On a KIT track, hold SEL and tap SAVE to name and save the kit." },
+    b: { SEL: "Hold it to browse. With the engine list open, press SEL again to confirm.", SAVE: "On a KIT track, hold SEL and tap SAVE to name and save the kit.",
+         "OCT+": "ROLL. On a KIT track with a sound effect selected (the FX models), hold SEL and press OCT+: the sound gets new random settings, and the screen says ROLL and its name.",
+         "OCT-": "ROLL BACK. Hold SEL and press OCT-: the sound you had before the last ROLL is back. Press it again for the rolled one." },
     k: { PRESETS: ["BROWSE", "On a KIT track, each turn loads the next kit. Before the first kit is EDITED, your kit as it was when you started turning; before that, ENGINE..., the engine list. On other tracks, it moves the engine list's cursor."],
          KNOB1: ["PLACE", "When naming a kit: which letter to change."], KNOB2: ["LETTER", "When naming a kit: the letter (A-Z, 0-9, - or a space)."],
          KNOB3: ["SLOT", "When naming a kit: the user slot, 01 to 10. Tap SAVE to store it."] },
     w: nums(16, i => i < 12 ? ["TRACK " + (i + 1), i === 0 ? "With SEL held, white keys 1-12 pick tracks 1-12 and open the track's sound; the screen says TRACK 6, STRINGS. No step is set and no note plays. While the engine list is open, any white key confirms it instead." : ""] : null),
     notes: ["Turning another knob, pressing another button or waiting 8 s cancels the engine list. Nothing changes.", "The 9 factory kits come first, then your own.",
             "EDITED keeps your kit safe while you browse: turn back to it and the kit is as you left it. It is there for that browse only.",
-            "Hold SEL for half a second without touching anything else: the screen lists what PRESETS, the white keys and SAVE do while SEL is held, for the track you are on. Let go, or use one of them, and the list is gone."] },
+            "Hold SEL for half a second without touching anything else: the screen lists what PRESETS, the white keys, SAVE and (on a sound effect) OCT+ and OCT- do while SEL is held, for the track you are on. Let go, or use one of them, and the list is gone.",
+            "ROLL changes only the selected sound's own knobs. Its MODEL, LEVEL, PAN and sends stay. While the FM-1 is stopped you hear the new sound at once."] },
   { id: "fx", grp: "HOLD", tab: "Hold FX: page 1", how: "Hold FX, then hold white keys (hold FX over 2 s to latch)", hold: ["FX"], shot: "fw/punch_latched",
     intro: "Punch-ins are effects that play only while you hold their key. Holding FX turns the white keys into 16 of them. Hold FX for over 2 s and the layer stays open after you let go.",
     b: { FX: "Hold it for this layer. Held over 2 s it latches open (LATCHED). A tap of FX then closes it.", "OCT+": "Switches the keys to page 2.",
@@ -405,6 +408,8 @@ const PAGECARDS = [
    "The SEL page on the BASS track: a bass guitar, with STYLE, OCT, DECAY and BRIGHT on the knobs"],
   ["fw/kit", "SEL ON A KIT", "The 11 sound pads, the selected drum, and the curves its knobs make. The bank's name stands beside the dots.", "DRUM 1-4 · DRUM 5-8 | MIX | KIT",
    "The SEL page on a KIT track: a row of 11 pads, the kick drum, and its decay and pitch curves"],
+  ["fw/kit_drum912", "SEL ON A KIT: DRUM 9-12", "Select a sound effect (the FX models) and turn SELECT to the third bank. The title says DRUM 9-12 and a fifth dot appears: four more knobs for that sound. Other drums have no such bank.", "DRUM 1-4 · DRUM 5-8 · DRUM 9-12 | MIX | KIT",
+   "The SEL page on a KIT track with an ARCADE selected, on its DRUM 9-12 bank: JUMP, J TIME, SWEEP and CRUSH on the knobs"],
   ["fw/env", "ENV", "The filter's curve, then the two envelopes. The dot shows where the last note is.", "FILTER | F ENV | AMP ENV | PITCH ENV",
    "The ENV page on its F ENV bank: the filter envelope above the amp envelope, ATK DEC SUS REL on the knobs"],
   ["fw/env_pitch", "ENV: PITCH ENV", "Press ENV until the title says PITCH ENV. Turn KNOB1 (AMOUNT) to +12 and play a key: the note starts an octave up and falls onto its pitch. KNOB3 (DECAY) sets how long the fall takes, KNOB4 (CURVE) how it bends, KNOB2 (ATTACK) makes the pitch travel to AMOUNT first. At AMOUNT 0 it is off. Melodic tracks only: a KIT and a track that plays over MIDI have no such bank.", "AMOUNT · ATTACK · DECAY · CURVE",
@@ -455,7 +460,8 @@ const ENGINES = [
             [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]],
             [["MODEL", "53 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
     bn: ["DRUM 1-4", "DRUM 5-8", "MIX", "KIT"],
-    tips: ["The first two banks hold the eight knobs of the selected sound's model; KICK's are shown here. Every model starts with TUNE and DECAY.",
+    tips: ["The first two banks hold the eight knobs of the selected sound's model; KICK's are shown here. Nearly every model starts with TUNE and DECAY.",
+           "A sound effect (the FX models) has up to twelve knobs: turn SELECT one bank further and the title says DRUM 9-12.",
            "Press SEL again to jump from the DRUM banks to MIX, then to KIT. The bank's name stands beside the dots.",
            "MODEL is chosen by ear: turn it and a list opens; the drum under the cursor is the one you hear. Press SEL or a white key to keep it. Anything else, or 8 s, puts the old drum back with its knobs as they were.",
            "SIZE 22 gives the kit 22 sounds and takes both kit slots, so no other KIT track fits.",
@@ -530,6 +536,14 @@ const ENGINES = [
             [["W MODE", "BEND SYNC MIRROR"], ["UNISON", "1-3 oscillators"], ["DETUNE", "unison spread"], ["SUB", "octave-down sine"]]],
     tips: ["Put an LFO on POS for movement.",
            "UNISON 3 with MIRROR and SUB is the most CPU any single voice uses."] },
+  { id: "horn", nm: "HORN", grp: "SYNTH", voices: "4", cpu: "~11", img: ["fw/pic_horn", "The SEL page on HORN: three horns, one for each reed, their mouths lit by the notes held"],
+    what: "A horn section as a synth: one to three reedy voices through a horn's body, for stabs, chords and leads.",
+    banks: [[["SPREAD", "unison to a chord"], ["BRIGHT", "dark to bright"], ["REED", "smooth to nasal"], ["VOICES", "1 to 3 reeds"]],
+            [["BLOOM", "swells up to pitch"], ["DROOP", "sags at key up"], ["BODY", "the horn's honk"], ["DETUNE", "beating"]]],
+    tips: ["Turn SPREAD up and each key plays a chord: a second reed up to a fifth above the note and a third up to a fourth below.",
+           "Turn DROOP up and lengthen REL on the ENV page: the note sags in pitch and darkens as it fades.",
+           "Three reeds is the most CPU; set VOICES to 1 for a single thin voice.",
+           "For a real air horn blast, use the AIRHORN drum model on a KIT track instead."] },
   { id: "strings", nm: "STRINGS", grp: "ORCH", voices: "4", cpu: "9.0", img: ["fw/pic_bowed", "The SEL page on STRINGS: its picture and its first four values"],
     what: "Modelled strings, bowed or plucked: a bowed section, pizzicato, nylon and steel guitars, a clean electric guitar, harp and koto.",
     banks: [[["MODE", "7 instruments"], ["OCT", "-2 to +2 octaves"], ["SIZE", "body size"], ["ONSET", "bow or pluck attack"]],
@@ -580,7 +594,7 @@ const DEFAULT_TRACKS = ["KIT", "BASS", "KEYS", "VA", "FM2", "STRINGS", "BRASS", 
 /* ------------------------------------------------------------------ DRUM KIT, by component
  * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 53 drum models in
  * the MODEL picker's order (by family), each on its own: name, family, a picture (its kind's capture, or its family's),
- * what it is, and its eight knobs [name as on the screen, what it does on this model, range as the screen shows it
+ * what it is, and its knobs (eight; an FX model's ten to twelve) [name as on the screen, what it does on this model, range as the screen shows it
  * (plain-number knobs with their real range after)]: generated from the parameter tables (engines/kit_tables.c,
  * kit_analog.c, kit_fm.c, kit_modal.c, kit_fx.c, through params_format) and their comments.
  * FKITS: the factory kits (store/factory.c), in the order PRESETS browses them. */
@@ -1093,73 +1107,92 @@ const DMODELS = [
       ["GRAB", "A hand grabbing the cymbal 40 to 300 ms after the hit: cuts it short. 0: it rings out.", "0-100 %"],
       ["STRIKE", "The stick's attack.", "0-100 %"]] },
   { n: "LASER", fam: "FX", pic: ["fw/pic_kit_ray", "The KIT page with a LASER selected: its emitter, the beam lit by the hit, and its curves"],
-    what: "A laser zap: a tone that dives to TUNE, from a short pew to a long sweep.",
+    what: "A laser zap: a tone whose pitch jumps away from TUNE and comes back, from a short pew to a long sweep. Twelve knobs.",
     knobs: [
-      ["TUNE", "The pitch the dive ends on.", "60 Hz to 2.4 kHz"],
+      ["TUNE", "The pitch the zap ends on.", "60 Hz to 2.4 kHz"],
       ["DECAY", "How long the zap lasts.", "30 ms to 3 s"],
-      ["DIVE", "How far above TUNE the zap starts. Under 0 it starts below and rises.", "-24 to +72 semitones"],
-      ["SPEED", "How soon the dive is over: low takes the whole zap, high is done at once.", "0-100 %"],
-      ["CURVE", "The dive's shape: 50 % is a straight fall, lower holds then plunges, higher falls fast first.", "0-100 %"],
-      ["TONE", "From a pure sine to a brighter pulse.", "0-100 %"],
+      ["DIVE", "How far from TUNE the pitch goes: above 0 it starts high and falls, under 0 it starts low and rises.", "-48 to +48 semitones"],
+      ["P DEC", "How long the pitch takes to come back to TUNE.", "5 ms to 2 s"],
+      ["P ATK", "How long the pitch takes to go out to DIVE first. At its lowest the zap starts at DIVE.", "1 ms to 500 ms"],
+      ["CURVE", "The fall's shape: 50 % is a straight fall, lower holds then plunges, higher falls fast first.", "0-100 %"],
+      ["WIDTH", "The wave: a sine at 0, a square from 15 %, then a thinner and buzzier pulse.", "0-100 %"],
+      ["SWEEP", "Moves the pulse's width while the pitch falls. Heard with WIDTH above 15 %.", "-100 to +100"],
+      ["REPEAT", "Restarts the pitch's fall again and again while the zap fades: a stutter, faster as it goes up. 0: off.", "0-100 %"],
       ["FLUTTR", "A fast wobble of the pitch: deeper and faster as it goes up.", "0-100 %"],
-      ["TICK", "A tick of noise at the start.", "0-100 %"]] },
-  { n: "SIREN", fam: "FX", pic: ["fw/pic_kit_horn", "The FX family's horn picture, here with a HORN selected: SIREN shows the same horn, a size smaller"],
-    what: "A dub siren: a tone swept up and down by its own slow wave, for as many beats as DECAY says.",
+      ["TICK", "A tick of noise at the start.", "0-100 %"],
+      ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"]] },
+  { n: "SIREN", fam: "FX", pic: ["fw/pic_kit_horn", "The FX family's horn picture, here with an AIRHORN selected: SIREN shows the same horn, a size smaller"],
+    what: "A dub siren: a tone swept up and down by its own slow wave. It sounds for as long as you hold its key, or for the step's NOTE LEN. Twelve knobs.",
     knobs: [
       ["TUNE", "The pitch the sweep moves around.", "100 Hz to 2 kHz"],
-      ["DECAY", "How long the siren sounds, in beats at the tempo. A step holds no length: this knob is the length.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
-      ["RATE", "How fast the sweep repeats.", "0.2 Hz to 40 Hz"],
-      ["DEPTH", "How far the sweep moves the pitch. 0 is a steady tone.", "0 to +36 semitones"],
-      ["SHAPE", "The sweep's shape: RISE climbs and jumps back, FALL drops, TRI goes up and down, 2TONE switches between two notes.", "RISE, FALL, TRI, 2TONE"],
-      ["TONE", "From a soft sine to a bright square.", "0-100 %"],
-      ["DRIFT", "Moves the whole siren up or down over its length.", "-24 to +24 semitones"],
-      ["FADE", "How much the level falls by the end. 0 holds it full, 100 fades to silence.", "0-100 %"]] },
-  { n: "HORN", fam: "FX", pic: ["fw/pic_kit_horn", "The KIT page with a HORN selected: its tube and bell mouth, the mouth lit by the hit, and its curves"],
-    what: "An air horn stab: up to three reed voices in a chord, for as many beats as DECAY says.",
+      ["RATE", "How fast the sweep repeats.", "0.1 Hz to 40 Hz"],
+      ["DEPTH", "How far the sweep moves the pitch. 0 is a steady tone.", "0 to +48 semitones"],
+      ["SHAPE", "The sweep's shape: RISE climbs and jumps back, FALL drops, TRI goes up and down, 2TONE switches between two notes, RANDOM picks a new pitch each time.", "RISE, FALL, TRI, 2TONE, RANDOM"],
+      ["SKEW", "Bends the sweep: RISE and FALL curve, TRI leans, and 2TONE and RANDOM glide between their notes. At 0 they jump (a yelp); at 100 they slide slowly (a wail).", "0-100 %"],
+      ["WAVE", "The wave: a sine at 0, a square from 15 %, then a thinner and buzzier pulse.", "0-100 %"],
+      ["ATTACK", "How long the siren takes to fade in.", "1 ms to 2 s"],
+      ["RELEASE", "How long it rings after the key or the step lets go.", "10 ms to 4 s"],
+      ["SLIDE", "Speeds the sweep up (above 0) or slows it down (under 0) for as long as the siren is held.", "-100 to +100"],
+      ["DRIFT", "Moves the whole siren up or down every second it is held.", "-24 to +24 semitones"],
+      ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"],
+      ["NOISE", "Mixes in a pitched, rough noise.", "0-100 %"]] },
+  { n: "AIRHORN", fam: "FX", pic: ["fw/pic_kit_horn", "The KIT page with an AIRHORN selected: its tube and bell mouth, the mouth lit by the hit, and its curves"],
+    what: "A hand-held air horn. It blasts for as long as you hold its key, or for the step's NOTE LEN, and its pitch sags as it stops. Eleven knobs.",
     knobs: [
-      ["TUNE", "The pitch of the horn's main voice.", "80 Hz to 800 Hz"],
-      ["DECAY", "How long the horn sounds, in beats at the tempo.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
-      ["SPREAD", "How far apart the voices are: 0 is one thick note, higher opens a chord (up to a fifth above and a fourth below).", "0-100 %"],
-      ["BRIGHT", "The horn's brightness.", "0-100 %"],
-      ["REED", "From a smooth buzz to a thin, nasal honk.", "0-100 %"],
-      ["DROOP", "The pitch sags over the second half and the horn lets go slower, as the air runs out.", "0-100 %"],
-      ["BLOOM", "A slower start: the horn swells in from just under its pitch.", "0-100 %"],
-      ["VOICES", "How many voices play.", "1 to 3"]] },
+      ["TUNE", "The horn's pitch.", "150 Hz to 900 Hz"],
+      ["CHORD", "The horns that sound: UNISON is two close together, ROUGH two about a semitone apart, THIRD a truck's pair, FIFTH a pair with a third horn above, CHIME three horns.", "UNISON, ROUGH, THIRD, FIFTH, CHIME"],
+      ["DETUNE", "How far apart the horns are tuned: more is a rougher beat.", "0-100 %"],
+      ["BLAT", "How hard the horn overblows: from clean reeds to a harsh blast.", "0-100 %"],
+      ["SCOOP", "How flat the horn starts before it comes up to pitch.", "0 to +7 semitones"],
+      ["DROOP", "How far the pitch sags as the horn stops.", "0 to +12 semitones"],
+      ["BRIGHT", "The tone of the horn's bell.", "700 Hz to 3.2 kHz"],
+      ["AIR", "Breath noise, strongest at the start and the end.", "0-100 %"],
+      ["RELEASE", "How long the horn takes to stop after the key or the step lets go.", "30 ms to 1.5 s"],
+      ["WOBBLE", "An unsteady pitch, like a hand on the can.", "0-100 %"],
+      ["REED", "From a smooth buzz to a thin, nasal honk.", "0-100 %"]] },
   { n: "RISER", fam: "FX", pic: ["fw/pic_kit_ray", "The FX family's ray picture, here with a LASER selected: RISER shows the same emitter, a size smaller"],
-    what: "A build-up: noise and a tone sweep up to TUNE and arrive exactly at the end of DECAY's beats.",
+    what: "A build-up: noise and a tone sweep up to TUNE and arrive exactly at the end of DECAY's beats. Ten knobs.",
     knobs: [
       ["TUNE", "The pitch the sweep arrives at.", "300 Hz to 8 kHz"],
       ["DECAY", "How long the rise takes, in beats at the tempo. Put its step that long before a downbeat and the top lands on it.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
       ["RANGE", "How far below TUNE the sweep starts. Under 0 it starts above and falls.", "-48 to +48 semitones"],
       ["RES", "How narrow and whistling the band of noise is.", "0-100 %"],
-      ["TONE", "The balance: 0 is all noise, 100 all tone.", "0-100 %"],
+      ["NOISE", "The balance: 100 is all noise, 0 all tone.", "0-100 %"],
       ["TREM", "A stutter in the level that gets faster toward the end.", "0-100 %"],
       ["TRATE", "The stutter's speed at the end. It starts at an eighth of this.", "1 Hz to 48 Hz"],
-      ["SWELL", "How much the level grows to the end. 0 is the same level all along.", "0-100 %"]] },
+      ["SWELL", "How much the level grows to the end. 0 is the same level all along.", "0-100 %"],
+      ["REPEAT", "Cuts the rise into that many short sweeps, each starting a step higher. OFF: one smooth rise.", "OFF, 1 to 16"],
+      ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"]] },
   { n: "ARCADE", fam: "FX", pic: ["fw/pic_kit_blip", "The KIT page with an ARCADE selected: a game screen, its blocks lit by the hit, and its curves"],
-    what: "Game blips: a short run of square-wave notes, from a coin to a power-up.",
+    what: "Game blips: a short run of pulse-wave notes, from a coin to a power-up. Twelve knobs.",
     knobs: [
       ["TUNE", "The pitch of the first note.", "100 Hz to 2 kHz"],
       ["DECAY", "How long the run lasts.", "40 ms to 3 s"],
       ["PATTRN", "The run: COIN plays two notes, JUMP slides up, POWER climbs in arpeggios, FALL steps down, RANDOM picks notes by chance.", "COIN, JUMP, POWER, FALL, RANDOM"],
       ["SPEED", "How many notes a second.", "2 Hz to 60 Hz"],
-      ["WIDTH", "The square wave's width: 0 is hollow, higher is thinner and buzzier.", "0-100 %"],
+      ["WIDTH", "The wave: a sine at 0, a square from 15 %, then a thinner and buzzier pulse.", "0-100 %"],
       ["STEP", "How far apart the notes are.", "+1 to +12 semitones"],
       ["VIB", "A vibrato: deeper and faster as it goes up.", "0-100 %"],
-      ["BLIP", "Makes each note die away inside its own slot: short blips.", "0-100 %"]] },
-  { n: "ALARM", fam: "FX", pic: ["fw/pic_kit_horn", "The FX family's horn picture, here with a HORN selected: ALARM shows the same horn, two sizes smaller"],
-    what: "An alarm or a ring: two tones taking turns, for as many beats as DECAY says.",
+      ["BLIP", "Makes each note die away inside its own slot: short blips.", "0-100 %"],
+      ["JUMP", "Moves the whole run up or down once, after J TIME. 0: no jump.", "-24 to +24 semitones"],
+      ["J TIME", "When the JUMP comes.", "10 ms to 1 s"],
+      ["SWEEP", "Moves the pulse's width while the run fades. Heard with WIDTH above 15 %.", "-100 to +100"],
+      ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"]] },
+  { n: "ALARM", fam: "FX", pic: ["fw/pic_kit_horn", "The FX family's horn picture, here with an AIRHORN selected: ALARM shows the same horn, two sizes smaller"],
+    what: "An alarm or a ring: two tones taking turns, for as many beats as DECAY says. Ten knobs.",
     knobs: [
       ["TUNE", "The pitch of the first tone.", "200 Hz to 3 kHz"],
       ["DECAY", "How long the alarm sounds, in beats at the tempo.", "1/16, 1/8, 1/4, 3/8, 1/2, 3/4, 1 BAR, 2 BAR"],
       ["INTERV", "How far the second tone is from the first. 0 repeats one tone.", "-12 to +12 semitones"],
       ["RATE", "How many turns a second.", "1 Hz to 40 Hz"],
-      ["TONE", "From a soft sine to a bright square.", "0-100 %"],
+      ["WAVE", "The wave: a sine at 0, a square from 15 %, then a thinner and buzzier pulse.", "0-100 %"],
       ["BUZZ", "Mixes in a rough, metallic buzz.", "0-100 %"],
       ["DUTY", "How much of each turn sounds. 100 is no gap, lower leaves short beeps.", "0-100 %"],
-      ["CHIRP", "Slides each turn up or down.", "-12 to +12 semitones"]] },
+      ["CHIRP", "Slides each turn up or down.", "-12 to +12 semitones"],
+      ["SWEEP", "Moves the pulse's width across each turn. Heard with WAVE above 15 %.", "-100 to +100"],
+      ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"]] },
   { n: "IMPACT", fam: "FX", pic: ["fw/pic_kit_kick", "The KIT page with a kick selected: IMPACT shows the same big drum"],
-    what: "A cinematic hit: a deep thud under a burst of noise with a long tail.",
+    what: "A cinematic hit: a deep thud under a burst of noise with a long tail. Ten knobs.",
     knobs: [
       ["TUNE", "The pitch of the thud.", "22 Hz to 220 Hz"],
       ["DECAY", "How long the tail rings.", "200 ms to 6 s"],
@@ -1168,7 +1201,9 @@ const DMODELS = [
       ["NOISE", "The balance between the thud and the noise.", "0-100 %"],
       ["SLAM", "A bright crack at the hit.", "0-100 %"],
       ["RUMBLE", "The tail gets darker and shakes as it dies.", "0-100 %"],
-      ["SWELL", "Noise rises before the hit, which then comes up to 0.6 s after its step. 0: the hit is on its step.", "0-100 %"]] },
+      ["SWELL", "Noise rises before the hit, which then comes up to 0.6 s after its step. 0: the hit is on its step.", "0-100 %"],
+      ["PUNCH", "Holds the hit at full level for up to 0.3 s before it fades.", "0-100 %"],
+      ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"]] },
 ];
 const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX"];
 
@@ -1180,7 +1215,7 @@ const FKITS = [["BOOM", "A long, deep kick with a slow sweep, a fat snare and a 
   ["FM BITS", "FM DRUM models: a zapping kick, a bright snare, glassy hats, toms and a ringing cymbal."],
   ["MODAL", "MODAL models: a two-tone kick, a wired snare, shell toms, a rim, seeds and a bronze cymbal."],
   ["MIXTAPE", "The families mixed: an ANALOG kick and open hat, a MODAL snare and an FM DRUM closed hat, which choke each other as one hi-hat."],
-  ["SFX", "The seven FX models (a laser, a siren, a horn, a riser, game blips, an alarm and an impact) over a kick, a snare, a hat and a clap."]];
+  ["SFX", "The seven FX models (a laser, a siren, an air horn, a riser, game blips, an alarm and an impact) over a kick, a snare, a hat and a clap."]];
 const KITS = FKITS.map(([n]) => n);
 
 /* ------------------------------------------------------------------ FX (app/src/fx) */
@@ -1272,7 +1307,10 @@ const COMBOS = [
     ["Another knob or button, or 8 s", "Cancels the engine, insert type or drum model list. Nothing changes: the old drum model is back with its knobs as they were."],
     ["[GLO] ENGINE bank, [KNOB1]", "Opens the engine list for the selected track."],
     ["{SEL} + [SAVE] (KIT)", "Names the kit and saves it in one of 10 user slots."],
+    ["{SEL} + [OCT+] (KIT, an FX sound)", "ROLL: gives the selected sound effect new random settings. The screen says ROLL and the sound's name."],
+    ["{SEL} + [OCT-] (KIT, an FX sound)", "ROLL BACK: brings back the sound from before the last ROLL. Again: the rolled one."],
     ["[SEL] again", "Jumps to TUNE, the last bank: PITCH (-24 to +24 semitones) and FINE (-100 to +100 cents). On a KIT: DRUM, MIX, then KIT."],
+    ["[SELECT] to DRUM 9-12 (KIT, an FX sound)", "Four more knobs of a sound effect, on a third DRUM bank. Other drums do not have it."],
     ["[SEL] KIT bank (KIT)", "The selected sound's MODEL (a list, chosen by ear), the whole kit's PITCH and FINE, and its SIZE (11 or 22 sounds)."],
     ["[SEL] MIX bank (KIT)", "The selected sound's LEVEL, PAN, DLY SEND (delay) and REV SEND (reverb)."],
     ["[FX] INSERT 1 or INSERT 2, [KNOB1]", "Picks the insert's TYPE from a list."]]],
@@ -1611,7 +1649,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.3.13</div>
+      <div class="lcd g-fw">FW 0.4.0</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -1620,7 +1658,7 @@ export function mountGuide(el, { section } = {}) {
           <h2 id="${sid("h-start")}">Quick start</h2>
           <p>Ten steps from a fresh start to a small saved song: drums, a bass line, a recorded keys part, two patterns in a row. Each step builds on the one before. Not installed yet? Press ${fmt("[UPDATE]")} on this page first.</p>
         </div>
-        <div class="chips">${["12 TRACKS", "17 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
+        <div class="chips">${["12 TRACKS", "18 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
       </div>
       ${STEPS.map((s, i) => item("start", String(i + 1), `<article class="plate g-step" data-step="${i + 1}" aria-labelledby="${sid("st" + (i + 1))}">
         <header class="g-stephead">${num(i + 1, "g-n-big")}<div><h3 id="${sid("st" + (i + 1))}">${esc(s.t)}</h3><p class="g-sub">${esc(s.sub)}</p></div></header>
@@ -1696,11 +1734,14 @@ export function mountGuide(el, { section } = {}) {
             <div class="g-tablebox"><table class="g-ktab"><thead><tr><th>Key</th><th>Sound</th></tr></thead><tbody>${KIT_KEYS.map((k, i) => `<tr><td>Black ${i + 1}</td><td>${esc(k)}</td></tr>`).join("")}</tbody></table></div>
           </div>
         </div>
-        <div class="g-bks">${bank("DRUM", [["8 KNOBS", "the model's own, on two banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "53 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
+        <div class="g-bks">${bank("DRUM", [["8-12 KNOBS", "the model's own, on two or three banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "53 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
         ${notes(["The SEL page of a KIT has four banks in three sections: DRUM 1-4 and DRUM 5-8, MIX, and KIT. The bank's name stands beside the dots. Turn [SELECT] to walk them, or press [SEL] again to jump to the next section.",
-          "To change the selected sound's model, open the KIT bank and turn [KNOB1] (MODEL): a list grouped by family opens. You choose by ear: the drum under the cursor is the one that plays, on its key and in the pattern. Press [SEL] or a white key to keep it. Turn another knob, press another button or wait 8 s, and the old drum is back with its eight knobs exactly as they were.",
+          "A sound effect (the FX models: LASER, SIREN, AIRHORN, RISER, ARCADE, ALARM, IMPACT) has up to twelve knobs. Select it and turn [SELECT] to the third bank: the title says DRUM 9-12 and a fifth dot appears. Select another drum and the bank is gone.",
+          "To roll a new sound effect, select it, hold {SEL} and press [OCT+]: the screen says ROLL and its name, and every knob of that sound has a new setting. Do it again for another one. Hold {SEL} and press [OCT-] and the sound from before the last roll is back.",
+          "To change the selected sound's model, open the KIT bank and turn [KNOB1] (MODEL): a list grouped by family opens. You choose by ear: the drum under the cursor is the one that plays, on its key and in the pattern. Press [SEL] or a white key to keep it. Turn another knob, press another button or wait 8 s, and the old drum is back with its knobs exactly as they were.",
           "The models come in five families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation), MODAL (physical drums, modelled as ringing tones) and FX (sound effects).",
-          "A drum plays out its own length: a step's length changes nothing. So the long FX models (SIREN, HORN, RISER, ALARM) set their length with DECAY, in beats: 1/16 to 2 BAR at the project's tempo and the pattern's time signature.",
+          "A drum plays out its own length: a step's length changes nothing. RISER and ALARM set their length with DECAY, in beats: 1/16 to 2 BAR at the project's tempo and the pattern's time signature.",
+          "SIREN and AIRHORN are different: they sound for as long as they are held. Switch to play keys with [SEQ] and hold the sound's black key: it sounds until you let go. In a pattern, hold the step, press [EDIT] and turn [KNOB3] (NOTE LEN): the sound lasts that long, then fades over its RELEASE. A new step is short (three quarters of a step): for two short blasts and a long one, lengthen only the last step.",
           "SIZE 22 doubles the kit: sounds 12-22 sit on the same black keys as a second section, and start as the same eleven. In play mode OCT- and OCT+ switch sections; in step entry press OCT- and OCT+ together. A 22-sound kit takes both kit slots, so the project can have no other KIT track.",
           "To mute single drums, hold HOME and press OCT+: the black keys mute the kit's sounds and white keys 1-11 solo them."])}
       </div>`)}
@@ -1787,6 +1828,7 @@ export function mountGuide(el, { section } = {}) {
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
                  "0.3.9 adds MUTES and each pattern's own mutes to a save. A project saved by 0.3.8 or older loads as it was, with MUTES on PROJECT. After you save it with 0.3.9, firmware older than 0.3.9 cannot open it.",
                  "0.3.11 changes nothing in a save: a project from 0.3.9 opens as it was, and 0.3.9 can open one saved by 0.3.11.",
+                 "0.4.0 changes how a drum sound is saved, to make room for twelve knobs. A project saved by any older version opens and sounds as it was; only the sound effects of 0.3.12 and 0.3.13 (the FX models) start from their new defaults. Your own kits load as they were. After you save a project with 0.4.0, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.13 keeps the same save. A project from 0.3.9 to 0.3.12 opens and sounds as it was: PITCH ENV is off (AMOUNT 0) and its CURVE reads 0, a straight line (a new track starts at +50). Older firmware opens a 0.3.13 save, ignores PITCH ENV, and shows a pattern that uses a RESET above 64 as empty."])}
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">

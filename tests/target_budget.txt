@@ -7,7 +7,7 @@
 3580	KIT ANALOG (its eight loops summed), a voice
 13128	KIT FM DRUM (its four loops summed), a voice
 462	KIT MODAL (its three loops summed), a voice
-540	KIT FX (its three loops' passes summed; the outer loop is the 16-frame segments'), a voice
+711	KIT FX (its three loops' passes summed; the outer loop is the 16-frame segments'), a voice
 323	BASS, a voice
 5982	VA, a voice
 138	FM2, a voice
@@ -24,6 +24,7 @@
 3616	WAVETABLE, a voice (every warp's loop summed, one oscillator)
 267	TEXTURE, a voice
 133	PIANO, a voice (eight modes in passes of two, the odd one, the noise burst)
+209	HORN, a voice (its reeds' pass and the band's; the outer loop is the 16-frame segments')
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
 48746	insert, stereo (every type's loops summed: the bound of all)
 62969	insert, mono (every type's loops summed)
