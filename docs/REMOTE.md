@@ -11,8 +11,9 @@ debug stats, with a live CPU readout. From firmware 0.1.4: device telemetry, the
     NO_OPEN=1 tools/remote_web.sh  # serve only; PORT=NNNN picks the port; Ctrl-C stops it
 
 Plug the FM-1 in by USB (a data cable, no hub), switch it on, press **CONNECT** and allow MIDI with SysEx when Chrome
-asks (once: after that the page connects by itself). Nothing leaves the computer. The script copies `web/remote/` and
-fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port search) into `build/remote_web/`.
+asks (once: after that the page connects by itself). Nothing leaves the computer. The script copies `web/remote/`,
+`web/site/remote/frames.js` (the frame code, one copy shared with the site's REMOTE pad) and fm1-base's
+`web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port search) into `build/remote_web/`.
 
 ## Using it
 
@@ -66,9 +67,61 @@ fm1-base's `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port
   the one playing, or a saved slot) as a `.r10g`; **RESTORE** writes a picked `.r10g` into the slot chosen beside it
   (stopped only). The stems and MIDI come from `tools/export_project.sh --file BACKUP.r10g`.
 
+## The site's REMOTE pad
+
+The public site (`web/site/`, docs/RELEASING.md) has the same thing for players, without the developer panes: the
+**REMOTE** pad shows the FM-1's screen live inside a drawing of its panel and plays its 14 buttons, 27 keys and 7
+encoders. It needs an FM-1 running r10.groove, linked with the site's LINK (`web/site/device.js`), in a browser with
+Web MIDI; without one the pad says in one line what is missing. The FM-1 does all the work: the page draws what the
+mirror sends and sends what is pressed.
+
+- **Files.** `web/site/remote/remote.js` (the drawing, the pointer and keyboard), `core.js` (what is held, the frames
+  and their timing; no DOM), `frames.js` (the bytes: this is the one copy, `tools/remote_web.sh` copies it for the
+  local page), `remote.css`. The panel is fm1-base's `lib/fm1panel.js`, as in the guide.
+- **Mirror.** Opening the pad sends the mirror's refresh (on, the whole screen), then a keep-alive every 2 s. A gap
+  in the frames' count asks for a refresh (once per 500 ms at most). No hello within 2.5 s: the pad says the FM-1 did
+  not send its screen (input still goes). The input reports' lit and dim buttons and keys show on the drawing; PLAY
+  lit red shows red.
+- **Input** goes as fm1-base's remote frames (`F0 7D 4C 43`: 1 the buttons' mask, 2 the keys' mask, 3 a turn), which
+  reach the app as the panel does. The mirror's own remote (cmd `54`) is not used. Frames leave 30 ms apart or more,
+  a press stands 60 ms; presses made while a frame waits go out in one frame (a chord), a press and its release
+  always stay two frames. A drag's or wheel's detents add up for 25 ms into one turn frame.
+- **Holding.** Shift-click, or a click with **HOLD** on, keeps a button or key down until it is clicked again (drawn
+  blue with a white edge, and named in the pad's LCD): hold HOME, then click a key. **RELEASE ALL** (or Esc) lets
+  everything go.
+- **Letting go.** These frames are not tied to the mirror: nothing on the FM-1 lets a held button go by itself. The
+  pad sends both masks as zero when the window loses the focus (only if something was down), when the tab hides or
+  the page closes (at once, and once more through the queue; then the mirror off), and when the pad is left. A
+  browser that dies with a button held leaves it held until the FM-1 is switched off and on, or a page sends zero.
+- **Keyboard.** The keys as in the table above; `Space` PLAY, `Enter` REC, `1` HOME (not Tab: the site keeps Tab for
+  moving between controls), `` ` `` FX, `0` SEQ, `-` / `=` OCT- / OCT+. A focused drawn button takes Enter or the
+  space bar as a tap (with Shift: held), a focused knob the arrow keys.
+- **MASTER** is not played from the site (the frame `04` would leave the volume off the pot if the page died): it is
+  drawn dimmed.
+
+## The site's DEFAULTS pad
+
+The **DEFAULTS** pad (firmware 0.4.1 on) sets what a new project and a pattern never used start from on the player's
+own FM-1 (docs/DESIGN.md § Player defaults). The shell (`web/site/main.js` `LAZY`) loads `defaults/defaults.js` when
+the pad is opened and calls its `mountDefaults(host, { device, support })`.
+
+- **Files.** `web/site/defaults/codec.js` (the record, its field table and the frames; no DOM),
+  `defaults.js` (the form), `defaults.css`. The frames' packing and CRC are `projects/dump.js`'s.
+- **The form.** KEY VEL (PLAYED / FIXED) and its LEVEL, KEYS; BPM, SWING, SCALE, ROOT; a pattern's LEN, BEATS and
+  UNIT; GLB RATE and GLB GRIT; COUNT-IN, CLICK and its level, QUANT and its STRENGTH; MUTE AT, MUTES; the engine on
+  each of the 12 tracks (the firmware's ENGINE list and groups; with two kits chosen no third track can pick KIT).
+  More than three choices: a picklist; fewer: a row of pads; a number: - / +, a value to type into or drag.
+- **Reading.** When the pad opens with an FM-1 linked, and when one is linked later, it sends the read (`07 01`) and
+  fills the form from the answer: the player's own defaults, or the factory ones when none are stored. No answer in
+  2 s, or a version under 0.4.1: one line says to update. No Web MIDI or no FM-1: one line says what is missing, and
+  SEND and FACTORY are off.
+- **SEND** sends the write (`07 00`) and shows the FM-1's answer in words ("stop first": press PLAY on the FM-1 to
+  stop, then SEND again). **FACTORY** asks for a second press, then sends the clear (`07 02`) and shows the factory
+  values. Nothing is sent by itself after the read.
+
 ## The frames it uses
 
-All fm1-base's (read there, never changed here); `web/remote/frames.js` builds and reads them, and
+All fm1-base's (read there, never changed here); `web/site/remote/frames.js` builds and reads them, and
 `tests/web/test_frames.mjs` checks its bytes against `fm1-base/tools/fm1_remote.py` command by command.
 
 | Frame | What |
@@ -156,6 +209,8 @@ another FM-1: charge it fully, leave the cable in 20 s or more after a start or 
 | `04` | FM-1 -> host | the dump: `04 00 src len5 crc5`, then `04 01 off5 packed` pieces, then `04 02 crc5` (§ Backup and restore) |
 | `05` | host -> FM-1 | RESTORE (0.1.6): `05 00 slot len5 crc5` begin, `05 01 off5 packed` pieces, `05 02` commit, `05 03` abandon; each answered with one line "restore: ..." and its end |
 | `06` | host -> FM-1 | LOAD (0.2.9): `F0 7D 52 47 06 slot F7`, slot 0..3: that saved slot into the machine, exactly as the panel's LOAD (the project in RAM is replaced, unsaved changes and all; the slot becomes the one SAVE writes and the FM-1 starts with); stopped only. Answered with one line and its end: "load: done slot N", "load: stop first", "load: busy" (a bench, a dump or a restore under way), "load: no slot N", "load: empty slot N", "load: other version in slot N" (nothing changed), "load: bad project in slot N" (the factory project plays, as the panel's) |
+| `07` | host -> FM-1 | DEFAULTS (0.4.1): `07 00 packed` write, `07 01` read, `07 02` clear (§ Defaults); a write and a clear answered with one line "defaults: ..." and its end |
+| `07` | FM-1 -> host | the read's answer: `F0 7D 52 47 07 01 on packed F7` |
 | `10` | FM-1 -> host | a text line: `F0 7D 52 47 10 <ASCII> F7` (the bench's rows, its refusals), 60 characters at most |
 | `11` | FM-1 -> host | the end of an answer: `F0 7D 52 47 11 n F7` (n lines sent, 7 bits of the count) |
 
@@ -442,7 +497,7 @@ default to `~/fm1-venv/bin/python` when it exists (0.2.9), else `python3`.
 
 ### Backup and restore (`04`, `05`, firmware 0.1.6)
 
-`app/src/core/xfer.h` has the design, `tools/export_project.py` and `web/remote/frames.js` speak it (the export:
+`app/src/core/xfer.h` has the design, `tools/export_project.py` and `web/site/remote/frames.js` speak it (the export:
 docs/DESIGN.md § Export). A project travels as the bytes a save writes (`.r10g`). Its bytes are 7-bit packed in groups
 of 7: a byte of the group's top bits (bit i: byte i's), then the 7 bytes' low 7 bits (n bytes take n + ceil(n / 7)).
 Numbers (offsets, lengths, CRC-32s: the usual CRC-32, `jstore_crc32`) go as 5 bytes of 7 bits, lowest first.
@@ -468,10 +523,58 @@ Numbers (offsets, lengths, CRC-32s: the usual CRC-32, `jstore_crc32`) go as 5 by
   the next. After a restore into the slot the FM-1 is playing from, SAVE lights (what plays is not that slot's now);
   LOAD plays the restored one. No RAM buffer: a piece is unpacked into 448 bytes and written.
 
+### Defaults (`07`, firmware 0.4.1)
+
+The player's own defaults (docs/DESIGN.md § Player defaults; `app/src/seq/udefs.h`, `core/xfer.h`): a record of 36
+bytes kept with the FM-1's settings, outside any project.
+
+- **Write** `F0 7D 52 47 07 00 packed F7`: packed is the record and then its CRC-32 (4 bytes, low first), 7-bit
+  packed as a dump's piece (46 bytes: a 53-byte frame). Stopped only (it writes the settings to the flash). The
+  answers, one line and its end: "defaults: saved" (with " clamped N" when N fields were out of range and held to
+  their nearest end), "defaults: stop first", "defaults: busy" (a bench, a dump or a restore under way),
+  "defaults: bad frame" (not 46 packed bytes), "defaults: bad crc", "defaults: unknown version N" (the record's
+  first byte is not this firmware's: nothing stored), "defaults: flash failed". The FM-1's screen says DEFAULTS /
+  SAVED. The project in RAM is not changed.
+- **Read** `F0 7D 52 47 07 01 F7`, also while playing: answered `F0 7D 52 47 07 01 on packed F7` with the record in
+  use and its CRC-32. on 1: the player's own are stored; on 0: none are, and the record is the stock defaults.
+  ("defaults: busy" when the SysEx ring has no room.)
+- **Clear** `F0 7D 52 47 07 02 F7`: the stock defaults again. Stopped only. "defaults: cleared"; the screen says
+  DEFAULTS / FACTORY.
+
+The record, version 1 (a byte a field, the tempo two; `UDEFS_FIELDS` in `app/src/seq/udefs.c` is the table the
+firmware clamps by and `web/site/defaults/codec.js` mirrors):
+
+| Byte | Field | Range | Stock |
+| --- | --- | --- | --- |
+| 0 | version | 1 | |
+| 1 | KEY VEL | 0 PLAYED, 1 FIXED | 0 |
+| 2 | its LEVEL | 1..127 | 127 |
+| 3 | GLB RATE | 0 44 kHz, 1 22, 2 11 | 0 |
+| 4 | GLB GRIT | 0 CLEAN, 1 GRIT | 0 |
+| 5, 6 | BPM (low, high) | 30..300 | 120 |
+| 7 | SWING | 50..75 | 50 |
+| 8 | SCALE | 0 OFF .. 9 BLUES | 0 |
+| 9 | ROOT | 0 C .. 11 B | 0 |
+| 10 | a pattern's LEN (every track) | 1..64 | 16 |
+| 11 | BEATS | 1..16 | 4 |
+| 12 | UNIT | 0 a 4th, 1 an 8th, 2 a 16th | 0 |
+| 13 | COUNT-IN | 0 OFF, 1 a bar, 2 two | 1 |
+| 14 | CLICK | 0 OFF, 1 REC, 2 ALWAYS | 1 |
+| 15 | CLICK LEVEL | 0..100 | 60 |
+| 16 | MUTE AT | 0 NOW, 1 NEXT BAR, 2 PATTERN | 0 |
+| 17 | QUANT | 0 OFF, 1 1/16, 2 1/8, 3 1/4 | 1 |
+| 18 | its STRENGTH | 0..100 | 100 |
+| 19 | MUTES | 0 PROJECT, 1 PATTERN | 0 |
+| 20 | KEYS | 0 PIANO, 1 SCALE | 0 |
+| 21..32 | tracks 1-12: the engine id | 0..17, two KITs (0) at most: a third becomes the track's stock engine | KIT BASS KEYS VA FM2 STRINGS BRASS MIDI ORGAN MALLETS TEXTURE MIDI |
+| 33..35 | spare | 0 | |
+
 ## Tests
 
+    node tests/web/defaults/test_defaults.mjs   # the DEFAULTS pad's record and frames against the firmware's table
     tests/web/test_page.sh        # both below; writes only build/remote_web/
     node tests/web/test_frames.mjs
+    node tests/web/test_remote_pad.mjs   # the site's REMOTE pad (core.js) on a clock of its own
 
 `test_frames.mjs` compares `frames.js` with `fm1_remote.py` (35 command lines, byte for byte: python's `FM1` class run
 with a stand-in port, `tests/web/remote_frames.py`), then the parsers (the log lines, telemetry, the bench's rows) and
@@ -483,8 +586,16 @@ frame, run BENCH (its rows in the table, COPY), and hold BENCH back while the te
 download the stand-in's project whole and RESTORE send begin, pieces and commit, each after its answer, and be held
 back while playing. `test_frames.mjs` also checks the restore's frames byte for byte against
 `tools/export_project.py`. Neither needs a
-device. The firmware side: `tests/unit/test_remote.c`, `test_bench.c` (0.2.9: the live rows' fields, a masked run),
+device. `test_remote_pad.mjs` feeds mirror frames made there to the site pad's `core.js` (the picture, the lights, a
+refresh after a lost frame) and checks the frames it sends for a press, a chord, a hold, a turn, a blur and leaving,
+byte for byte and never closer than 30 ms; `web/site/tests/page_check.mjs` plays the built pad in headless Chrome
+against a stand-in FM-1 that answers the mirror (`web/site/tests/fake_midi.js`). The firmware side: `tests/unit/test_remote.c`, `test_bench.c` (0.2.9: the live rows' fields, a masked run),
 `test_store.c` (the packing, a dump read back, restores cut off and whole on a RAM flash) and the host scenarios
 `tests/host/remote.txt` (0.2.9: a bench of the mix rows only, of the live rows only, then whole), `backup.txt`,
 `save_load.txt` (0.2.9: the LOAD frame);
 `tests/export/test_export.sh` dumps the host's project, renders it and restores it into the host.
+The defaults: `tests/unit/test_udefs.c` (the table, the clamps, the frames, the layer in the core and the format
+untouched), `tests/host/defaults.txt` (the frames answered by the simulator, NEW, an empty pattern, RESET ALL, a
+restart, a clear), `tests/web/defaults/test_defaults.mjs` (the site's table read against `udefs.c`, its names against
+the firmware's lists, its frames against that scenario's) and `page_check.mjs` (the pad against the stand-in FM-1:
+the read, SEND, the refusal while playing, FACTORY, older firmware).

@@ -3,7 +3,7 @@
 # Copyright (C) 2026 r10makesbeats
 """The bytes fm1-base's tools/fm1_remote.py sends for each command line given (one argument a line, its words
 fm1_remote's commands), as JSON: {line: [[F0 .. F7], ...]}. No MIDI port and no wait: its FM1 class runs with a stand-in
-output and its sleeps and answer reads skipped. tests/web/test_frames.mjs compares web/remote/frames.js with this.
+output and its sleeps and answer reads skipped. tests/web/test_frames.mjs compares web/site/remote/frames.js with this.
 fm1-base is only read."""
 import contextlib
 import json

@@ -79,7 +79,18 @@ uint32_t nav_kit_slot(const nav_t *n)
 /* the kit sound on the keys' place k (0..10) in the selected section */
 static uint32_t sec_sound(const nav_t *n, uint32_t k) { return nav_section(n) * GROOVE_KIT_SOUNDS + k; }
 
-int nav_home(const nav_t *n) { return (n->btn >> B_HOME & 1u) != 0u; }
+/* HOME's layer is open: HOME is down, or it was held past NAV_LATCH_MS and stays open with HOME up (0.4.1) */
+int nav_home(const nav_t *n) { return (n->btn >> B_HOME & 1u) != 0u || (n->home_latched & 1u); }
+
+/* the latched HOME layer closes: the next HOME starts on the tracks, RESET ALL's question goes with the layer (what
+ * HOME's release does when it was only held) */
+static void home_unlatch(nav_t *n)
+{
+    n->home_latched = 0;
+    n->home_page = NH_HOME;
+    n->home_sec = 0;
+    n->reset_ask = 0;
+}
 
 /* HOME's layer on the screen and in the knob strip: once HOME is used or held a moment, so a tap (the MIXER) does not
  * flash it. The keys, the knobs and the lights are the layer's from the press on (nav_home) */
@@ -162,6 +173,9 @@ void nav_loaded(nav_t *n)
     n->br = NB_NONE;                  /* (a browse open: cancelled) */
     n->pick_on = 0;
     n->reset_ask = n->save_wait = n->kit_keep = 0;
+    home_unlatch(n);                  /* (a project loaded or begun: both latches open, the panel as at a start;
+                                       * a button still down keeps its layer while it is held) */
+    n->fx_latched = n->fx_was_latched = 0;
     sfx_close(n);
     n->dirty = 0;
     for (i = 0; i < GROOVE_TRACKS; i++) {
@@ -935,7 +949,7 @@ uint32_t nav_hint(const nav_t *n, uint8_t ids[NAV_HINTS])
     int sel = n->btn == 1u << B_SEL, save = n->btn == 1u << B_SAVE;
     for (i = 0; i < NAV_HINTS; i++)
         ids[i] = NI_END;
-    if ((!sel && !save) || n->mode || n->br || nav_pin_layer(n) || n->ms - n->home_ms < NAV_HINT_MS)
+    if ((!sel && !save) || n->mode || n->br || nav_pin_layer(n) || nav_home(n) || n->ms - n->home_ms < NAV_HINT_MS)
         return NAV_HINT_NONE;
     if (sel) {
         if (n->sel_browsed)
@@ -1009,6 +1023,7 @@ static void save_tap(nav_t *n)
         n->want_slot = n->name_slot;
         n->mode = NM_NONE;
     } else if (nav_home(n)) {
+        home_unlatch(n);              /* (the picker is a mode of its own: a latched HOME ends with it) */
         n->mode = NM_PROJECT;
         n->prj_slot = n->prj_cur;
         n->prj_action = PA_SAVE;
@@ -2128,6 +2143,7 @@ void nav_buttons(nav_t *n, uint32_t held)
     n->btn = held;
     for (b = 0; b < NB; b++) {
         int closed = 0;               /* this press cancelled a browse */
+        int unl = 0;                  /* .. or closed a latched layer over the page it opens */
         if ((up >> b & 1u) && (n->eat_btn >> b & 1u)) {   /* its press confirmed a browse: nothing else */
             n->eat_btn &= ~(1u << b);
             continue;
@@ -2146,7 +2162,23 @@ void nav_buttons(nav_t *n, uint32_t held)
             n->reset_ask = 0;         /* (any button takes RESET ALL's question back) */
             /* HOME: a tap of it is the MIXER, unless this press closes something (the picker, the naming, a browse),
              * the punch-in layer is open or another button is in the chord; anything used while it is down: a hold */
-            if (b == B_HOME) {
+            /* a latch ends with a page's button (which then opens its page) and with the other layer's button: HOME
+             * closes a latched punch-in layer and is then HOME as ever, FX a latched HOME layer (0.4.1). A button
+             * still held keeps its own layer */
+            if ((n->home_latched & 1u) && (PAGE_OF[b] || b == B_FX)) {
+                home_unlatch(n);
+                unl = PAGE_OF[b] != 0u;
+            }
+            if (n->fx_latched && !n->fx_held && (PAGE_OF[b] || b == B_HOME)) {
+                n->fx_latched = 0;
+                sfx_close(n);
+                unl = PAGE_OF[b] != 0u;
+            }
+            if (b == B_HOME && (n->home_latched & 1u)) {   /* latched: this press may be the tap that closes it */
+                n->home_latched |= 2u;
+                n->home_ms = n->ms;
+                n->home_tap = 0;
+            } else if (b == B_HOME) {
                 n->home_ms = n->ms;
                 n->home_tap = (uint8_t)(!n->mode && !closed && !nav_pin_layer(n) && !(held & ~(1u << B_HOME)));
             } else if (nav_home(n)) {
@@ -2178,7 +2210,9 @@ void nav_buttons(nav_t *n, uint32_t held)
             }
             if (PAGE_OF[b]) {
                 uint32_t pg = PAGE_OF[b] - 1u;
-                if (n->page == pg)    /* again: the next section's first bank (SELECT walks every bank) */
+                if (unl)              /* (the layer hid the page: its button shows it as it was left) */
+                    n->page = (uint8_t)pg;
+                else if (n->page == pg)   /* again: the next section's first bank (SELECT walks every bank) */
                     next_section(n);
                 else
                     n->page = (uint8_t)pg;
@@ -2307,7 +2341,18 @@ void nav_buttons(nav_t *n, uint32_t held)
                 break;
             }
         }
-        if ((up >> b & 1u) && b == B_HOME) {
+        if ((up >> b & 1u) && b == B_HOME && n->home_latched) {
+            /* latched: the layer stays with HOME up; a press that began latched and was no long hold closes it
+             * (and opens nothing: the MIXER is the next tap's), as FX's does */
+            if (n->home_latched & 2u) {
+                n->home_latched = 1u;
+                if (n->ms - n->home_ms <= NAV_LATCH_MS) {
+                    home_unlatch(n);
+                    say(n, "HOME", "CLOSED");
+                }
+            }
+            n->home_tap = 0;
+        } else if ((up >> b & 1u) && b == B_HOME) {
             n->home_page = NH_HOME;   /* (the next HOME starts on the tracks) */
             n->home_sec = 0;
             n->reset_ask = 0;         /* (.. and RESET ALL's question goes with the layer) */
@@ -2882,6 +2927,14 @@ void nav_frame(nav_t *n)
         n->fx_latched = 1;            /* (shown as soon as it latches, FX still down) */
         say(n, "PUNCH-IN", "LATCHED");
     }
+    /* HOME the same (0.4.1; home_ms is its press while it is down): whatever was used meanwhile. Not under the
+     * picker or the naming, nor while the punch-in layer is open (one layer at a time) */
+    if ((n->btn >> B_HOME & 1u) && !n->home_latched && !n->mode && !nav_pin_layer(n)
+        && n->ms - n->home_ms > NAV_LATCH_MS) {
+        n->home_latched = 1u;
+        n->home_tap = 0;
+        say(n, "HOME", "LATCHED");
+    }
     if (n->aud_note <= 127u && n->ms - n->aud_ms >= NAV_AUD_MS)
         note_aud_off(n);              /* (a NOTE audition's end) */
     if (n->steppage >= pages_of(n)) { /* the pattern or the length changed under a later page (a pick, UNDO, PASTE, a
@@ -2994,8 +3047,12 @@ void nav_leds(const nav_t *n, nav_leds_t *o)
         o->btn |= 1u << B_FX;
     else if (n->fx_latched)
         o->mid_btn |= 1u << B_FX;    /* latched: the middle level */
-    if (nav_home(n))
+    if (n->btn >> B_HOME & 1u) {
         o->btn |= 1u << B_HOME;
+    } else if (n->home_latched) {     /* latched: the middle level, as FX (over the MIXER's own light too) */
+        o->btn &= ~(1u << B_HOME);
+        o->mid_btn |= 1u << B_HOME;
+    }
     if (nav_home(n)) {                /* HOME: SOLO < HOME > SOUNDS (> its section B): where there is a page */
         int t = nav_sounds_track(n);
         int big = t >= 0 && project_lanes(c->prj, (uint32_t)t) > GROOVE_KIT_SOUNDS;

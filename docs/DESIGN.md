@@ -44,6 +44,14 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.4.1 (HOME's latch, the player's defaults: § Controls, § Player defaults)**, measured by `./build.sh --release
+0.4.1`: image **725,072 B** (+2,300: 12,140 B left in the app slot; 0.4.0 as flashed: 722,772): `seq/udefs.c` and
+its table, the layer in `core.c`, the DEFAULTS frames, the latch in the control map and its badge. SRAM **474,656 B
+of 491,264 used, 16,608 B free** (-720: the defaults' record and its packed sound set, `core.c` `grv_ud`, 680 B;
+the settings record's 36 more bytes; no third sound-set head). `nav_t` is no bigger (the latch's byte sits in one
+its layout left): `PLAT_SPARE` has 108 B left as before. The file formats are 0.4.0's (`PROJECT_VERSION` 18,
+`PATTERN_VERSION` 11); the settings record is 48 B (12 before).
+
 **0.4.0, slice 1 (twelve knobs a drum sound, the FX family reworked, ROLL, the HORN engine: § Kit track, § Engines)**,
 measured by `./build.sh --release 0.4.0`: image **716,104 B** (+8,964: 21,108 B left in the app slot; 0.3.13:
 707,140): the HORN engine and its picture, the AIRHORN's loop, the tone loop's retrigger, jump, width sweep, noise
@@ -2761,7 +2769,10 @@ over an empty one).
   for it, let go = released (each key releases the punch-in it engaged, FX up, page flipped or not). **Latch**: FX held
   over 2 s (`NAV_LATCH_MS`; shown when it passes, FX still down) keeps the layer open after FX goes up (LATCHED on the
   overlay, FX's LED at the middle level); the keys stay hold-to-play, so a hand is free for the knobs; a press of FX
-  under 2 s closes it (and opens nothing). A quick tap of FX without the latch is the FX page, as before. **Knobs**:
+  under 2 s closes it (and opens nothing). Since 0.4.1 a page's button closes it too (SEL ENV LFO EDIT GLO ARP: the
+  latch ends and that page opens, as it was left) and so does HOME, which is then HOME as ever (a tap the MIXER, a
+  hold its layer); SEQ still opens the lane editor and OCT+ page 2. A project loaded or begun ends it. A quick tap
+  of FX without the latch is the FX page, as before. **Knobs**:
   K1-K4 edit the punch-in held or touched last (`nav_t.pin_sel`; the overlay underlines its key and name, the knob
   strip shows its values, closed up over an empty slot): `core_pin_value` writes the project's value and sets it live. While the layer is open
   ALGORITHM picks the target (MASTER, TRACK 1-12; saved in the project, `project_fx_t.pin_target`; 0.3.11: from
@@ -3120,6 +3131,19 @@ panel.
   (sounds 12-22), OCT- back to A; OCT- on A or HOME let go goes back (the next HOME starts on the tracks). The pages
   in a row along OCT- / OCT+: SOLO < HOME > SOUNDS A > SOUNDS B; OCT- / OCT+ lit where there is one. HOME + SEQ + a mute or solo: the opposite MUTE AT for that tap (§ Mutes). HOME + OCT- / OCT+
   no longer page the steps.
+  - **HOME's latch** (0.4.1, the owner's pick: "like the FX latch"; `nav_t.home_latched`). HOME held over 2 s
+    (`NAV_LATCH_MS`, the punch-in latch's time; whatever keys and knobs were used meanwhile; said HOME / LATCHED as
+    it passes, HOME still down) keeps the layer open with HOME up: a LATCHED badge at the end of the layer's title
+    row (HOME, SOLO and SOUNDS alike; MUTE AT's text stands left of it, without its AT where the row is short) and
+    HOME's LED at the middle level, as FX's. Latched is held in every way: K1-K4 BPM SWING LEN RESET, the keys'
+    mutes, solos and functions, OCT- / OCT+ along SOLO < HOME > SOUNDS (the page kept), SEQ for the opposite MUTE AT,
+    SAVE for the picker (`nav_home` is held or latched). It ends with a press of HOME under 2 s (HOME / CLOSED;
+    that press opens no MIXER, the next tap does), with a page's button or FX, which then does its own (a page's
+    button opens its page as it was left, with no step to the next section; FX is the FX page or the punch-in
+    layer), with the picker opening and with a project loaded or begun (`nav_loaded`: RESET ALL too). The layer's
+    page goes back to the tracks when the latch ends, as it did when HOME was let go. One layer at a time: HOME
+    does not latch while the punch-in layer is open, and its press closes a latched punch-in layer. Host expect key
+    `homelatched`; scenario `home_latch`, unit `test_nav_home_latch`; golden `home_latched`.
   - **RESET ALL** (HOME + black 11, 0.3.11, the owner's pick: "the pattern and every track's sound, mixer and FX back
     to default"; `core_reset_all`). The pattern on PRESETS becomes one never used (steps, locks, step FX, every
     track's LEN RESET SPEED and swing, 4/4, its own mutes), every mute and solo goes off, and every track's engine,
@@ -4266,13 +4290,56 @@ then one: finite, the limiter under its ceiling, the governor shedding on one co
 A computer talks to the FM-1 over USB-MIDI SysEx beside fm1-base's own frames (docs/REMOTE.md has the bytes): the page
 (`tools/remote_web.sh`, web/remote/) and `tools/device_telemetry.sh` / `tools/device_bench.sh`. r10.groove's frames are
 `F0 7D 52 47` cmd (`core/remote.h`): 01 telemetry on a lease (stops by itself 5 s after the last request or at a new
-connection), 03 the bench (stopped only), 04 DUMP and 05 RESTORE (0.1.6, `core/xfer.h`, § Export), 10 text lines and
-11 an answer's end back. Rules: everything goes out from
+connection), 03 the bench (stopped only), 04 DUMP and 05 RESTORE (0.1.6, `core/xfer.h`, § Export), 06 LOAD, 07
+DEFAULTS (0.4.1: the player's defaults written, read and cleared, § Player defaults), 10 text lines and 11 an
+answer's end back. Rules: everything goes out from
 `app_loop` (main loop), only into the room the SysEx ring has (`plat_sysex_room`): a telemetry frame without room is
 skipped, the bench's rows wait for room (and the bench waits for its rows: a ring of 16 results); nothing waits for
 the computer. The bench owns the machine while it runs (the render runs it instead of the sequencer, MIDI in dropped,
 the panel ignored, saves impossible: nothing reaches them) and puts the project and the FX back after. The screen
 mirror is fm1-base's (`mirror = true`, `APP_REDRAW`).
+
+## Player defaults
+
+0.4.1 (the owner's decisions: "set my own defaults from the site"; the fields, and that such patterns may take more
+bank space). A player fills the site's DEFAULTS pad and presses SEND; the FM-1 keeps the values, and from then on
+NEW, CLEAR, an empty slot at a start, RESET ALL and every pattern never used start from them. FACTORY on the pad
+removes them.
+
+- **The stock defaults never change.** `project_set_defaults` and `pattern_clear` are part of the project format
+  (`SSET_BASE`, `SSET_DEFAULT_CHECK`: patterns are stored as what differs from that set) and stay as they are;
+  `PROJECT_VERSION` and `PATTERN_VERSION` too. The player's defaults are a layer put on top where a default is taken.
+- **The record** (`seq/udefs.h`, 36 bytes, version 1; docs/REMOTE.md § Defaults has the bytes): KEY VEL and LEVEL,
+  KEYS, GLB RATE and GLB GRIT, BPM, SWING, SCALE and ROOT, a pattern's LEN and its time signature, COUNT-IN, CLICK
+  and its level, QUANT and its strength, MUTE AT, MUTES, and each track's engine. `udefs_fix` holds every field to
+  its range (`UDEFS_FIELDS`), allows two KITs (a third becomes the track's stock engine) and refuses a version it
+  does not know.
+- **Where it is kept.** With the device's settings (`settings_t.ud`: the record grew from 12 to 48 bytes by length,
+  as it did for CLK OFS; a record of 12 has none; an older firmware reads the first 12 and drops the rest when it
+  saves). Device-global: no project holds it. Written only while stopped.
+- **In RAM** (`core.c` `grv_ud`, 680 B): the record and its sound set packed against the stock set exactly as a
+  pattern's is (`sset_pack`; at most 640 B, a few hundred with every engine changed), built once when the record
+  arrives or the FM-1 starts, in the staging head while nothing is queued. No third unpacked set: it is unpacked
+  onto a head where it is needed (`sset_unpack`) and compared packed (`sset_same`).
+- **Where it applies.** `core_udefs_new` after `project_defaults` (`grv_empty`: NEW, CLEAR on the slot in use, an
+  empty or bad slot at a start): what the project keeps for all patterns (KEY VEL, KEYS, the click, the count-in,
+  QUANT, MUTE AT, MUTES), the first pattern's sounds, its LEN and time signature. `set_of` for a pattern never used
+  (a bank entry of no bytes): the sounds; the pick gives it the LEN, and the time signature of the pattern it was
+  picked from, as before. `core_reset_all`: the engines (through `core_set_engine`, so the bank's locks follow), the
+  sounds, LEN and time signature. A project in RAM is never changed by a write or a clear.
+- **What is stored.** Under a player's defaults a bank entry of no bytes means "never used: starts from them", so
+  `commit_from` writes one only for a pattern with no steps, their LEN and their sounds. Any other pattern stores
+  what it really holds against the stock set: its sounds written out (or named, when another pattern holds the same:
+  a byte), and the stock set itself as its one byte `SSET_T_DEFAULT`, even with no steps before it. So a project
+  made under them loads on a device with other defaults, or none, and every pattern that holds anything sounds the
+  same; only its patterns never used follow the device they are on. The cost the owner accepted: a pattern with
+  steps stores its sounds as bytes (once a project: the others name it) where the stock set cost one byte. A full
+  bank refuses the pick, as for any pattern that does not fit (MEMORY FULL; nothing lost).
+- **The frames** `F0 7D 52 47 07`: write (CRC-32 checked, clamped, answered), read (the record in use, or the
+  stock one), clear. Stopped only for the two that write the flash; "defaults: stop first" otherwise.
+- **The site** `web/site/defaults/` (docs/REMOTE.md § The site's DEFAULTS pad). Its field table is checked against
+  `udefs.c` by `tests/web/defaults/test_defaults.mjs`.
+- Tests: unit `udefs`, `settings`; host `defaults`; expect keys `udefs`, `udefs_saved`.
 
 ## Export
 

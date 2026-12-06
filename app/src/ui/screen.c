@@ -114,11 +114,11 @@ typedef struct {                      /* the main box (what does not move by its
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
         struct { uint16_t mute, solo, wmute, wsolo; uint8_t fill, tm, solo_page, pat,
-                 bank, ask; } home;   /* bank: the pattern's (0 A .. 3 D: white 13-16); ask: RESET ALL? asked; w*: waiting; tm:
+                 bank, ask, latched, rsv; } home;   /* bank: the pattern's (0 A .. 3 D: white 13-16); ask: RESET ALL? asked; w*: waiting; tm:
                                                                  * MUTE AT; pat: MUTES is PATTERN: the playing
                                                                  * pattern + 1, whose own the mutes shown are (0:
                                                                  * PROJECT) */
-        struct { char names[11][8]; uint16_t mute, solo, wmute, wsolo; uint8_t track, tm, sec, xsolo, pat, rsv; } sounds;
+        struct { char names[11][8]; uint16_t mute, solo, wmute, wsolo; uint8_t track, tm, sec, xsolo, pat, latched; } sounds;
                                       /* sec: 0, 'A' / 'B' (SIZE 22); xsolo: a solo in its other section */
         struct { char target[10]; uint8_t rec, writing, page, latched, sel, cur, edit, s0, len; int8_t ph;
                  uint16_t mine, other, held; } punch;   /* sel: on this page; edit: the lane editor (s0 its page's
@@ -662,13 +662,15 @@ static int32_t grv_chip(const char *title)
 /* the box's title row: what the page is, which bank, and the banks as dots in their sections (sec: a bit per bank that
  * is a section's first, nav_page_sections): 2 px more between two sections, the bank on the knobs in the page's
  * colour, the rest of its section lighter than the other sections' */
-static void grv_title(const char *title, const char *sub, int32_t bank, int32_t nbanks, uint32_t sec)
+static int32_t grv_title(const char *title, const char *sub, int32_t bank, int32_t nbanks, uint32_t sec)
 {
     int32_t x = grv_chip(title), i, cur = 0, g = 0, dx = 230 - nbanks * 6;
-    if (sub && sub[0])
+    if (sub && sub[0]) {
         grv_text(x, 32, &FONT_XS, sub, GC(TEXT));
+        x += text_w(&FONT_XS, sub) + 4;
+    }
     if (nbanks < 2)
-        return;
+        return x;                     /* (where the row is free from: grv_when) */
     for (i = 1; i < nbanks; i++) {
         dx -= (int32_t)(sec >> i & 1u) * 2;
         cur += i <= bank && (sec >> i & 1u);
@@ -678,6 +680,7 @@ static void grv_title(const char *title, const char *sub, int32_t bank, int32_t 
             dx += 2, g++;
         grv_rect(dx, 36, 4, 4, i == bank ? GP : g == cur ? GC(MUTED) : GC(CAP));
     }
+    return x;
 }
 
 /* a fixed 3-octave keyboard from lo (a C): sounding notes bright, the chosen notes (mark) in voice 2, glow for the
@@ -1592,11 +1595,25 @@ static void grv_page_pick(const nav_pick_t *p)
 static const uint8_t GRV_BLACK_AT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};   /* the white key left of each */
 
 /* the title row's right end: when a mute lands (MUTE AT), shown unless NOW; glow while one waits */
-static void grv_when(uint32_t tm, int waiting)
+/* .. and, the layer latched open (HOME held over 2 s, 0.4.1), the LATCHED badge at the row's end as the punch-in
+ * layer's: MUTE AT stands left of it, without its AT where the title (from x0 on the row is free) leaves no room,
+ * and gives way where even that does not fit; a title that reaches the badge's place (RESET ALL?) goes without */
+static void grv_when(uint32_t tm, int waiting, int32_t x0, int latched)
 {
     static const char *const W[3] = {"", "AT NEXT BAR", "AT PATTERN"};
-    if (tm % 3u)
-        grv_text(230 - text_w(&FONT_XS, W[tm % 3u]), 32, &FONT_XS, W[tm % 3u], waiting ? GC(GLOW) : GC(MUTED));
+    const char *w = W[tm % 3u];
+    int32_t r = 230;
+    if (latched && x0 <= 182) {
+        grv_rect(182, 31, 48, 14, GC(GLOW));
+        grv_text_c(182, 48, 32, &FONT_XS, "LATCHED", GC(BLACK));
+        r = 178;
+    }
+    if (!w[0])
+        return;
+    if (r - text_w(&FONT_XS, w) < x0)
+        w += 3;
+    if (r - text_w(&FONT_XS, w) >= x0)
+        grv_text(r - text_w(&FONT_XS, w), 32, &FONT_XS, w, waiting ? GC(GLOW) : GC(MUTED));
 }
 
 /* a mute page's title text while MUTES is PATTERN (pat: the playing pattern + 1; 0: PROJECT, the text as it is):
@@ -1622,7 +1639,7 @@ static void grv_page_sounds(const scr_main_t *m, const scr_live_t *l)
     char t[10], tt[16];
     int32_t i;
     if (m->u.sounds.track >= GROOVE_TRACKS) {
-        grv_title("SOUNDS", "NO KIT", 0, 0, 0u);
+        grv_when(0u, 0, grv_title("SOUNDS", "NO KIT", 0, 0, 0u), m->u.sounds.latched);
         grv_text(12, 60, &FONT_XS, "NO KIT: PICK ONE ON GLO > ENGINE", GC(DIM));
         return;
     }
@@ -1633,8 +1650,8 @@ static void grv_page_sounds(const scr_main_t *m, const scr_live_t *l)
             ;
         t[i] = ' ', t[i + 1] = (char)m->u.sounds.sec, t[i + 2] = 0;
     }
-    grv_title("SOUNDS", grv_pat_title(tt, m->u.sounds.pat, t), 0, 0, 0u);   /* (MUTES PATTERN: "A1 TRACK 1") */
-    grv_when(m->u.sounds.tm, (m->u.sounds.wmute | m->u.sounds.wsolo) != 0u);
+    i = grv_title("SOUNDS", grv_pat_title(tt, m->u.sounds.pat, t), 0, 0, 0u);   /* (MUTES PATTERN: "A1 TRACK 1") */
+    grv_when(m->u.sounds.tm, (m->u.sounds.wmute | m->u.sounds.wsolo) != 0u, i, m->u.sounds.latched);
     for (i = 0; i < 11; i++) {                        /* the black keys: mute (filled: playing) */
         int32_t x = 8 + GRV_BLACK_AT[i] * 14 + 7;   /* (12 wide: two digits fit) */
         int anyso = m->u.sounds.solo || m->u.sounds.xsolo;
@@ -1716,10 +1733,10 @@ static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
     static const char *const FN[11] = {"TAP", "COPY", "CP PAT", "PASTE", "UNDO", "DOUBLE", "CLEAR", "FILL",
                                        "CLR PAT", "QUANT", "RESET"};
     char t[4], tt[16];
-    int32_t i, x;
+    int32_t i, x, x0;
     int sp = m->u.home.solo_page != 0u;               /* the SOLO page (HOME + OCT-): the white keys solo */
     /* (MUTES PATTERN: "A1 MUTE 1-12", the pattern whose own they are; never the solos: the project's) */
-    grv_title("HOME", m->u.home.ask ? "RESET ALL? BLK 11 = YES" : sp ? "SOLO 1-12"
+    x0 = grv_title("HOME", m->u.home.ask ? "RESET ALL? BLK 11 = YES" : sp ? "SOLO 1-12"
                                                                     : grv_pat_title(tt, m->u.home.pat, "MUTE 1-12"),
               0, 0, 0u);
     for (i = 0; i < 11; i++) {                        /* the black keys: the functions */
@@ -1732,8 +1749,7 @@ static void grv_page_home(const scr_main_t *m, const scr_live_t *l)
             grv_outline(x, 46, 12, 12, GC(CAP));
         grv_text_c(x, 12, 46, &FONT_XS, t, lit ? GC(BLACK) : GC(TEXT));
     }
-    if (!m->u.home.ask)
-        grv_when(m->u.home.tm, (m->u.home.wmute | m->u.home.wsolo) != 0u);
+    grv_when(m->u.home.ask ? 0u : m->u.home.tm, (m->u.home.wmute | m->u.home.wsolo) != 0u, x0, m->u.home.latched);
     for (i = 0; i < 16; i++) {                        /* the white keys: 1-12 the tracks' mutes (or solos) */
         int32_t tr = i;
         int on = sp ? (m->u.home.solo >> tr & 1u) : !(m->u.home.mute >> tr & 1u);

@@ -322,6 +322,9 @@ int pattern_packed_size(const pattern_t *p);
 /* 1: the pattern holds nothing but, perhaps, a time signature or mutes (which alone do not make a pattern written:
  * the bank keeps no bytes for it, core.c commit_from) */
 int pattern_blank(const pattern_t *p);
+/* .. the same of a pattern whose tracks are all len long, len not 16 (a pattern never used under a player's default
+ * LEN, seq/udefs.h): 1 when it holds nothing else */
+int pattern_blank_len(const pattern_t *p, uint32_t len);
 /* 0 ok, -1 refused (p left cleared); len 0: an empty pattern (a bank entry never written: 0 bytes, ok). Reads every
  * version from 2 (an older one's bytes stay as they are until packed again: project_bank_repack) */
 int pattern_unpack(pattern_t *p, const uint8_t *in, uint32_t len);

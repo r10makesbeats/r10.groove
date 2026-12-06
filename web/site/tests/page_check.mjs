@@ -3,7 +3,9 @@
 // The built site in headless Chrome over the DevTools protocol (no packages: Node's own WebSocket):
 //   node web/site/tests/page_check.mjs URL SHOTS_DIR [PROJECT.r10g]
 // (with a real .r10g the fake FM-1 answers DUMP with it, and the PROJECTS panel is checked with it too)
-// Checks: no page errors or console errors; each pad opens its panel; every guide section's images load; the UPDATE
+// Checks: no page errors or console errors; each pad opens its panel (REMOTE against the fake FM-1's mirror: its
+// screen drawn, its lights, a held button, a knob, everything let go on blur and on leaving; DEFAULTS mounts, or says
+// it didn't load when its module is not there); every guide section's images load; the UPDATE
 // panel lists the releases; no sideways overflow at phone width; Safari-like (no Web MIDI) shows the one line; and an
 // install against tests/fake_midi.js's stand-in FM-1 runs FIND BACKUP WRITE RESTART CHECK to OK, the backup downloaded first.
 // Screenshots (desktop and phone) go to SHOTS_DIR. Exits non-zero on a failure.
@@ -11,6 +13,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mirrorRequest } from "../remote/frames.js";
 
 const [URL0, SHOTS, R10G] = process.argv.slice(2);
 const PROJ = R10G ? `window.__fakeProject = ${JSON.stringify(readFileSync(R10G).toString("base64"))};` : "";
@@ -117,6 +120,27 @@ try {
   check(await p.until("document.querySelector('#view').children.length && !document.querySelector('#view').textContent.includes('LOADING')", 5000), "PROJECTS opens");
   await sleep(600);
   await p.shot("desk-projects");
+  check(await p.ev("[...document.querySelectorAll('.modes [data-m]')].map(b => b.dataset.m).join(' ')") === "update projects remote defaults guide", "the deck's pads: UPDATE PROJECTS REMOTE DEFAULTS GUIDE");
+  await p.ev("document.querySelector('[data-m=remote]').click()");
+  check(await p.until("document.querySelector('#view .r10r svg .ctl') !== null", 5000), "REMOTE opens");
+  check(await p.ev("(r => r.querySelectorAll('svg [role=button]').length === 41 && r.querySelectorAll('svg [role=slider]').length === 7)(document.querySelector('#view .r10r'))"), "REMOTE: 14 buttons, 27 keys, 7 knobs");
+  check(await p.ev("document.querySelector('#view .r10r-msg').textContent.includes('press LINK') && document.querySelector('#view .r10r').classList.contains('r10r-off')"), "REMOTE without an FM-1: one line says what is needed");
+  await sleep(400);
+  await p.shot("desk-remote-nolink");
+  const hasDefaults = await p.ev("fetch('defaults/defaults.js', { method: 'HEAD' }).then(r => r.ok, () => false)");
+  p.errors.length = 0;                                     // (that HEAD, when the module is not there)
+  await p.ev("document.querySelector('[data-m=defaults]').click()");
+  check(await p.until(hasDefaults ? "document.querySelector('#view > div') && document.querySelector('#view > div').children.length > 0 && !document.querySelector('#view').textContent.includes(\"didn't load\")"
+                                  : "document.querySelector('#view').textContent.includes(\"The DEFAULTS panel didn't load\")", 5000),
+        hasDefaults ? "DEFAULTS opens" : "DEFAULTS: no module in this build, the pad says it didn't load");
+  if (!hasDefaults) p.errors.splice(0, p.errors.length, ...p.errors.filter((e) => !/defaults\/defaults\.js|Failed to load resource|ERR_ABORTED/.test(e)));
+  if (hasDefaults) {
+    check(await p.ev("(r => r && r.querySelectorAll('.r10d-trk select').length === 12 && r.querySelectorAll('.r10d-num input').length === 7 && r.querySelectorAll('.r10d-seg').length === 9 && r.querySelectorAll('.r10d-grid select').length === 3)(document.querySelector('#view .r10d'))"), "DEFAULTS: 12 track picklists, 7 numbers, 9 rows of pads, 3 picklists");
+    check(await p.ev("document.querySelector('#view .r10d-msg').textContent.includes('press LINK') && document.querySelector('#view [data-act=send]').disabled && document.querySelector('#view [data-act=factory]').disabled"), "DEFAULTS without an FM-1: one line says what is needed, SEND and FACTORY are off");
+    check(await p.ev("document.querySelector('#view input[data-f=bpm]').value === '120' && document.querySelector('#view select[data-f=engine_1]').value === '0' && document.querySelector('#view [data-row=key_lvl] input').disabled"), "DEFAULTS: the form starts at the factory values, LEVEL off under KEY VEL PLAYED");
+    check(await p.ev("getComputedStyle(document.querySelector('#view .r10d-grid')).display === 'grid'"), "DEFAULTS: its own sheet is loaded");
+  }
+  await p.shot("desk-defaults");
   await p.ev("document.querySelector('[data-m=guide]').click()");
   check(await p.until("document.querySelector('#view .guide') !== null", 5000), "GUIDE opens");
   // one long page: every section and its images there at once
@@ -186,6 +210,12 @@ try {
   await q.ev("location.hash = 'projects'"); await sleep(1200);
   check(!(await q.ev(overflow)), "phone PROJECTS: no sideways overflow");
   await q.shot("phone-projects");
+  await q.ev("location.hash = 'remote'"); await sleep(1200);
+  check(!(await q.ev(overflow)), "phone REMOTE: no sideways overflow");
+  await q.shot("phone-remote");
+  await q.ev("location.hash = 'defaults'"); await sleep(1200);
+  check(!(await q.ev(overflow)), "phone DEFAULTS: no sideways overflow");
+  await q.shot("phone-defaults");
   await q.ev("location.hash = 'guide'"); await sleep(1200);
   check(!(await q.ev(overflow)), "phone guide: no sideways overflow");
   await q.ev(buildAll); await sleep(800);
@@ -212,6 +242,10 @@ try {
   check(await r.until("document.querySelector('#view').textContent.includes('This browser has no Web MIDI')", 4000), "no Web MIDI: UPDATE shows the one line");
   await r.ev("document.querySelector('[data-m=projects]').click()"); await sleep(400);
   check(await r.ev("document.querySelector('#view').textContent.includes('This browser has no Web MIDI')"), "no Web MIDI: PROJECTS shows the one line");
+  await r.ev("document.querySelector('[data-m=remote]').click()"); await sleep(400);
+  check(await r.ev("document.querySelector('#view').textContent.includes('This browser has no Web MIDI') && !document.querySelector('#view .r10r')"), "no Web MIDI: REMOTE shows the one line");
+  await r.ev("document.querySelector('[data-m=defaults]').click()"); await sleep(600);
+  check(await r.ev("(m => !m || m.textContent.includes('This browser has no Web MIDI'))(document.querySelector('#view .r10d-msg'))"), "no Web MIDI: DEFAULTS shows the one line");
   check(r.errors.length === 0, `no Web MIDI: no page errors${r.errors.length ? ": " + r.errors.join(" | ") : ""}`);
   await r.close();
 
@@ -256,6 +290,92 @@ try {
     await g.shot(`${tag}-projects-pulled`);
     check(g.errors.length === 0, `${tag} PROJECTS: no page errors${g.errors.length ? ": " + g.errors.join(" | ") : ""}`);
     await g.close();
+  }
+  // ---- REMOTE on the real device.js against the fake FM-1's mirror: the screen, the lights, input, letting go
+  {
+    const m = await page({ w: 1280, h: 900 });
+    await m.go(URL0 + "#remote");
+    await m.ev("document.querySelector('#link').click()");
+    await m.until("document.querySelector('#devTxt').textContent.includes('r10.groove')", 6000);
+    const sent = (h) => `window.__fake.log.includes(${JSON.stringify(h)})`;
+    const hex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join(" ");
+    const ctl = (name) => `[...document.querySelectorAll('#view .r10r svg [role=button]')].find(g => g.getAttribute('aria-label') === ${JSON.stringify(name)})`;
+    const ptr = (name, type, shift = false) => `${ctl(name)}.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, shiftKey: ${shift} }))`;
+    check(await m.until(sent(hex(mirrorRequest(2))), 4000), "REMOTE: linked, it asks the FM-1 for its whole screen");
+    check(await m.until("(c => { const d = c.getContext('2d').getImageData(60, 70, 1, 1).data; return d[0] > 100 && d[1] > 200; })(document.querySelector('#view .r10r canvas'))", 4000), "REMOTE: the mirrored screen is drawn");
+    check(await m.until(`${ctl("SEQ")}.classList.contains('lit') && ${ctl("PLAY STOP")}.classList.contains('red') && ${ctl("HOME")}.classList.contains('dim') && ${ctl("White key 1")}.classList.contains('lit')`, 3000), "REMOTE: the FM-1's lights show on the drawn buttons and keys");
+    check(await m.ev("!document.querySelector('#view .r10r').classList.contains('r10r-off') && document.querySelector('#view .r10r-msg').textContent.startsWith('Click a button')"), "REMOTE: live, the line says how to play it");
+    await m.shot("desk-remote");
+    await m.ev(ptr("HOME", "pointerdown", true)); await m.ev(ptr("HOME", "pointerup", true)); await sleep(200);
+    check(await m.ev(`${sent("f0 7d 4c 43 01 40 00 f7")} && ${ctl("HOME")}.classList.contains('held') && document.querySelector('#view .r10r-held').textContent.includes('HOME')`), "REMOTE: shift-click holds HOME (sent, shown, named)");
+    await m.ev(ptr("Black key 11", "pointerdown")); await sleep(120); await m.ev(ptr("Black key 11", "pointerup")); await sleep(200);
+    check(await m.ev(`${sent("f0 7d 4c 43 02 00 00 00 10 f7")} && ${sent("f0 7d 4c 43 02 00 00 00 00 f7")} && ${ctl("HOME")}.classList.contains('held')`), "REMOTE: a key clicked under the held HOME goes down and up");
+    await m.shot("desk-remote-held");
+    await m.ev("document.querySelector('#view .r10r svg [role=slider][aria-label^=KNOB1]').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }))"); await sleep(200);
+    check(await m.ev(sent("f0 7d 4c 43 03 03 41 f7")), "REMOTE: a wheel notch on KNOB1 turns it one click");
+    await m.ev("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space', bubbles: true }))"); await sleep(300);
+    check(await m.ev(sent("f0 7d 4c 43 01 40 08 f7")), "REMOTE: the space bar presses PLAY (HOME still held)");
+    await m.ev("window.__fake.log.length = 0; window.dispatchEvent(new Event('blur'))"); await sleep(300);
+    check(await m.ev(`${sent("f0 7d 4c 43 01 00 00 f7")} && !document.querySelector('#view .r10r svg .held') && document.querySelector('#view .r10r-held').textContent === ''`), "REMOTE: the window loses the focus, every held control is let go");
+    await m.ev("document.querySelector('#view [data-act=hold]').click()");
+    await m.ev(ptr("FX", "pointerdown")); await m.ev(ptr("FX", "pointerup")); await sleep(200);
+    check(await m.ev(`${sent("f0 7d 4c 43 01 01 00 f7")} && ${ctl("FX")}.classList.contains('held')`), "REMOTE: with HOLD on, a click holds FX");
+    await m.ev("window.__fake.log.length = 0; document.querySelector('[data-m=guide]').click()"); await sleep(600);
+    check(await m.ev(`${sent("f0 7d 4c 43 01 00 00 f7")} && ${sent("f0 7d 4c 43 02 00 00 00 00 f7")} && ${sent(hex(mirrorRequest(0)))}`), "REMOTE: leaving the pad lets everything go and turns the mirror off");
+    await m.ev("window.__fake.log.length = 0"); await sleep(2600);
+    check(await m.ev("window.__fake.log.length === 0"), "REMOTE: left, nothing more is sent (no keep-alive)");
+    check(m.errors.length === 0, `REMOTE: no page errors${m.errors.length ? ": " + m.errors.join(" | ") : ""}`);
+    await m.close();
+  }
+  // ---- DEFAULTS on the real device.js against the fake FM-1: read on link, SEND, the refusal while playing, FACTORY
+  if (await (async () => { const t = await page({ fake: false }); await t.go(URL0); const h = await t.ev("fetch('defaults/defaults.js', { method: 'HEAD' }).then(r => r.ok, () => false)"); await t.close(); return h; })()) {
+    const d = await page({ w: 1280, h: 900, init: "window.__fakeFrom = '0.4.1';" });
+    await d.go(URL0 + "#defaults");
+    await d.until("document.querySelector('#view .r10d') !== null", 5000);
+    await d.ev("document.querySelector('#link').click()");
+    await d.until("document.querySelector('#devTxt').textContent.includes('r10.groove')", 6000);
+    const sent = (h) => `window.__fake.log.some(l => l.startsWith(${JSON.stringify(h)}))`;
+    const msgHas = (t) => `document.querySelector('#view .r10d-msg').textContent.includes(${JSON.stringify(t)})`;
+    check(await d.until(`${sent("f0 7d 52 47 07 01 f7")} && ${msgHas("factory defaults")}`, 4000), "DEFAULTS: linked, it reads the FM-1 (none stored: the factory defaults)");
+    check(await d.ev("!document.querySelector('#view [data-act=send]').disabled"), "DEFAULTS: linked, SEND is live");
+    // KEY VEL FIXED, BPM typed (held to 300), LEN stepped, a picklist, an engine; two kits at most
+    await d.ev("document.querySelector('#view .r10d-seg[data-f=key_vel] [data-v=\"1\"]').click()");
+    check(await d.ev("!document.querySelector('#view [data-row=key_lvl] input').disabled && document.querySelector('#view .r10d-seg[data-f=key_vel] [data-v=\"1\"]').getAttribute('aria-checked') === 'true'"), "DEFAULTS: KEY VEL FIXED turns LEVEL on");
+    await d.ev("(i => { i.value = '999'; i.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#view input[data-f=bpm]'))");
+    check(await d.ev("document.querySelector('#view input[data-f=bpm]').value === '300'"), "DEFAULTS: a typed tempo is held to its range");
+    await d.ev("(i => { i.value = '90'; i.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#view input[data-f=bpm]'))");
+    await d.ev("document.querySelector('#view [data-for=len][data-step=\"1\"]').click()");
+    check(await d.ev("document.querySelector('#view input[data-f=len]').value === '17'"), "DEFAULTS: + steps a number");
+    await d.ev("(s => { s.value = '2'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#view select[data-f=scale]'))");
+    await d.ev("(s => { s.value = '0'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#view select[data-f=engine_3]'))");
+    check(await d.ev("document.querySelector('#view select[data-f=engine_5] option[value=\"0\"]').disabled && !document.querySelector('#view select[data-f=engine_1] option[value=\"0\"]').disabled"), "DEFAULTS: with two kits chosen, no third track can pick KIT");
+    check(await d.ev(msgHas("Press SEND")), "DEFAULTS: changed, the line says to press SEND");
+    await d.ev("window.__fakePlaying = true; document.querySelector('#view [data-act=send]').click()");
+    check(await d.until(msgHas("Press PLAY on it to stop"), 3000), "DEFAULTS: the FM-1 playing, SEND says to stop it first");
+    await d.ev("window.__fakePlaying = false; document.querySelector('#view [data-act=send]').click()");
+    check(await d.until(`${msgHas("Saved on the FM-1")} && ${sent("f0 7d 52 47 07 00")}`, 3000), "DEFAULTS: SEND stores the form on the FM-1");
+    check(await d.ev("(r => r && r[0] === 1 && r[1] === 1 && r[5] === 90 && r[8] === 2 && r[10] === 17 && r[23] === 0)(window.__fake.defs)"), "DEFAULTS: the FM-1 holds what the form showed");
+    await d.shot("desk-defaults-saved");
+    // opened again: the form is what the FM-1 holds
+    await d.ev("document.querySelector('[data-m=update]').click()"); await sleep(400);
+    await d.ev("document.querySelector('[data-m=defaults]').click()");
+    check(await d.until(`document.querySelector('#view .r10d') && ${msgHas("your defaults on the FM-1")} && document.querySelector('#view input[data-f=bpm]').value === '90' && document.querySelector('#view select[data-f=engine_3]').value === '0'`, 4000), "DEFAULTS: opened again, it shows what the FM-1 holds");
+    // FACTORY: asked once, the second press removes them
+    await d.ev("document.querySelector('#view [data-act=factory]').click()");
+    check(await d.ev(`${msgHas("Press FACTORY again")} && window.__fake.defs !== null`), "DEFAULTS: FACTORY asks before it removes anything");
+    await d.ev("document.querySelector('#view [data-act=factory]').click()");
+    check(await d.until(`${msgHas("factory defaults again")} && window.__fake.defs === null && document.querySelector('#view input[data-f=bpm]').value === '120'`, 3000), "DEFAULTS: FACTORY again removes them, the form is the factory values");
+    check(!(await d.ev(overflow)), "DEFAULTS: no sideways overflow");
+    check(d.errors.length === 0, `DEFAULTS: no page errors${d.errors.length ? ": " + d.errors.join(" | ") : ""}`);
+    await d.close();
+    // an FM-1 on older firmware: one line, nothing sent
+    const o = await page({ w: 1280, h: 900, init: "window.__fakeFrom = '0.4.0';" });
+    await o.go(URL0 + "#defaults");
+    await o.until("document.querySelector('#view .r10d') !== null", 5000);
+    await o.ev("document.querySelector('#link').click()");
+    check(await o.until("document.querySelector('#view .r10d-msg').textContent.includes('needs r10.groove 0.4.1 or newer')", 6000), "DEFAULTS: older firmware, the line says to update");
+    check(await o.ev("document.querySelector('#view [data-act=send]').disabled && !window.__fake.log.some(l => l.startsWith('f0 7d 52 47 07'))"), "DEFAULTS: older firmware, nothing is sent");
+    await o.close();
   }
 } catch (e) {
   check(false, `driver: ${e.stack || e}`);

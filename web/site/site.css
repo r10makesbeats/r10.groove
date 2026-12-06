@@ -78,11 +78,12 @@ a { color: var(--cool); }
 .devlcd { flex: 1 1 300px; display: grid; gap: 4px; padding: 8px 12px; }
 .devlcd .l1 { display: flex; gap: 10px; align-items: center; font-size: 24px; }
 .devlcd .l2 { font-size: 18px; min-height: 18px; white-space: nowrap; overflow: hidden; }
-.modes { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
-.modes .pad { padding: 16px 22px; font-size: 12px; min-width: 150px; }
+.modes { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.modes .pad { padding: 16px 18px; font-size: 12px; min-width: 150px; }   /* (five pads in one row at the deck's width) */
 /* the guide is a long read: the deck widens for it (a contents column beside the text) */
 body[data-mode="guide"] .app { max-width: 1320px; }
 body[data-mode="guide"] .deck { max-width: 1280px; }
+body[data-mode="guide"] .modes { gap: 18px; }
 .view { display: grid; gap: 14px; min-width: 0; outline: none; }
 .view.inserting { animation: ins 240ms steps(4); }
 @keyframes ins { from { transform: translateY(-14px); opacity: 0.2; } to { transform: none; opacity: 1; } }

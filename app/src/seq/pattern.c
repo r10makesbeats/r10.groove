@@ -1313,6 +1313,13 @@ int pattern_blank(const pattern_t *p)
     return !c.h && !c.tm && !(c.x & XT_SPD);   /* (a signature, mutes: not content) */
 }
 
+int pattern_blank_len(const pattern_t *p, uint32_t len)
+{
+    pscan_t c;
+    scan(p, &c);
+    return !c.h && c.tm == PT_BASE && c.base == len && !(c.x & XT_SPD);
+}
+
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack8(p, out, max) : -1; }
 
 uint32_t pattern_pack_empty(uint8_t *out)

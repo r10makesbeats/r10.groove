@@ -1,20 +1,23 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-only
      Copyright (C) 2026 r10makesbeats
-     r10.groove's site: one groovebox deck with three pads, each opening its panel in place: UPDATE (the firmware over
-     Web MIDI, update.js), PROJECTS (stems from a project, projects/projects.js), GUIDE (guide/guide.js). Assembled by
+     r10.groove's site: one groovebox deck with five pads, each opening its panel in place: UPDATE (the firmware over
+     Web MIDI, update.js), PROJECTS (stems from a project, projects/projects.js), REMOTE (the FM-1's screen and panel,
+     live, remote/remote.js), DEFAULTS (defaults/defaults.js), GUIDE (guide/guide.js). Assembled by
      tools/make_pages.sh; every path is relative (served under /r10.groove/). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>r10.groove</title>
-<meta name="description" content="r10.groove is a free, open-source hip-hop groovebox firmware for the FM-1. Install or update it, turn projects into audio files and learn to play it, all in the browser.">
+<meta name="description" content="r10.groove is a free, open-source hip-hop groovebox firmware for the FM-1. Install or update it, turn projects into audio files, play it from the browser and learn it, all on one page.">
 <meta name="theme-color" content="#080808">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="guide/guide.css">
 <link rel="stylesheet" href="projects/projects.css">
+<link rel="stylesheet" href="remote/remote.css">
+<link rel="stylesheet" href="defaults/defaults.css" data-r10d="1">
 <link rel="modulepreload" href="main.js">
 </head>
 <body>
@@ -36,6 +39,8 @@
     <nav class="plate modes" aria-label="Deck">
       <div class="ledpad"><span class="led" data-led="update"></span><button type="button" class="pad" data-m="update" aria-controls="view" data-tip="Install the newest firmware, or an older one.">Update</button></div>
       <div class="ledpad"><span class="led" data-led="projects"></span><button type="button" class="pad" data-m="projects" aria-controls="view" data-tip="Turn a project into WAV files, one per track.">Projects</button></div>
+      <div class="ledpad"><span class="led" data-led="remote"></span><button type="button" class="pad" data-m="remote" aria-controls="view" data-tip="See the FM-1's screen here and play its buttons, keys and knobs.">Remote</button></div>
+      <div class="ledpad"><span class="led" data-led="defaults"></span><button type="button" class="pad" data-m="defaults" aria-controls="view" data-tip="Set what a new project and an empty pattern start from on your FM-1.">Defaults</button></div>
       <div class="ledpad"><span class="led" data-led="guide"></span><button type="button" class="pad" data-m="guide" aria-controls="view" data-tip="Learn to play r10.groove.">Guide</button></div>
     </nav>
     <section id="view" class="view" tabindex="-1" aria-live="off"></section>

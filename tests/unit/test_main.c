@@ -19,7 +19,7 @@ int main(int argc, char **argv)
         {"store", test_store},
         {"store_presets", test_store_presets}, {"fx", test_fx}, {"mix", test_mix}, {"cpu2", test_cpu2}, {"rate", test_rate}, {"amprel", test_amprel}, {"pitch", test_pitch},
         {"mutes", test_mutes}, {"live", test_live}, {"remote", test_remote}, {"bench", test_bench}, {"valve", test_valve}, {"midihold", test_midihold}, {"tracks12", test_tracks12}, {"chain", test_chain}, {"bankfull", test_bankfull}, {"speed", test_speed},
-        {"loadtests", test_loadtests}, {"notelock", test_notelock}, {"batt", test_batt}, {"sset", test_sset}};
+        {"loadtests", test_loadtests}, {"notelock", test_notelock}, {"batt", test_batt}, {"sset", test_sset}, {"udefs", test_udefs}};
     unsigned i;
     for (i = 0; i < sizeof SUITES / sizeof SUITES[0]; i++) {
         int before = t_fail, k, run = argc < 2;

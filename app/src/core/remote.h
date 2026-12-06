@@ -13,10 +13,12 @@
  *                     pattern to pick first, 1..64 (A1 .. D16), as the panel picks one while stopped (0, absent: as
  *                     it is)
  *        04 src, 05 ..  DUMP and RESTORE of a project (core/xfer.h, 0.1.6)
+ *        07 ..        DEFAULTS (0.4.1): the player's defaults written, read and cleared (core/xfer.h)
  *        06 slot      LOAD (0.2.9): the saved slot (0..3) into the machine, as the panel's LOAD does; only while
  *                     stopped; answered with one line ("load: done slot N", "load: stop first", ..)
  *   out  01 body      a telemetry frame (RG_TEL_BYTES, below)
  *        04 ..        a dump's head, pieces and end (core/xfer.h)
+ *        07 01 ..     the defaults in use (core/xfer.h)
  *        10 ascii     a text line (the bench's rows, its refusals, the dump's and restore's answers)
  *        11 n         the end of an answer: n lines were sent (7 bits) */
 #pragma once

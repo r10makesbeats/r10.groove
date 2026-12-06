@@ -67,8 +67,43 @@
         frames.forEach((f, i) => say(f, 5 + i * 3));
         return;
       }
+      if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x52 && d[3] === 0x47 && d[4] === 0x07) {   // DEFAULTS (0.4.1)
+        // read: the record stored, else the stock one (on 0); write: kept when its CRC holds; clear: none stored.
+        // window.__fakePlaying: a write or a clear is refused as while the FM-1 plays
+        const STOCK = [1, 0, 127, 0, 0, 120, 0, 50, 0, 0, 16, 4, 0, 1, 1, 60, 0, 1, 100, 0, 0, 0, 1, 6, 2, 3, 4, 5, 7, 9, 10, 15, 7, 0, 0, 0];
+        const line = (t) => { say([0xF0, 0x7D, 0x52, 0x47, 0x10, ...[...t].map((c) => c.charCodeAt(0)), 0xF7]); say([0xF0, 0x7D, 0x52, 0x47, 0x11, 1, 0xF7], 8); };
+        const un7 = (s) => { const out = []; for (let i = 0; i < s.length;) { const top = s[i++], n = Math.min(7, s.length - i); for (let j = 0; j < n; j++) out.push((s[i + j] & 0x7F) | (((top >> j) & 1) << 7)); i += n; } return out; };
+        const le = (c) => [c & 255, (c >>> 8) & 255, (c >>> 16) & 255, (c >>> 24) & 255];
+        if (st.ver.split(".").map(Number).reduce((a, x) => a * 100 + x, 0) < 401) return;   // (older firmware: no answer)
+        if (d[5] === 1) { const r = st.defs || STOCK; say([0xF0, 0x7D, 0x52, 0x47, 0x07, 1, st.defs ? 1 : 0, ...xp7([...r, ...le(crc32(r))]), 0xF7]); return; }
+        if (window.__fakePlaying) { line("defaults: stop first"); return; }
+        if (d[5] === 2) { st.defs = null; line("defaults: cleared"); return; }
+        const b = un7(d.slice(6, -1)), rec = b.slice(0, 36);
+        if (b.length !== 40 || le(crc32(rec)).some((x, i) => x !== b[36 + i])) { line("defaults: bad crc"); return; }
+        st.defs = rec; line("defaults: saved");
+        return;
+      }
       // an answer to a read request (cmd 0x30): the next request, or the end of a stage
       const u = d[0] === 0xF0 ? unpack7(d.slice(1, -1)) : [];
+      // the screen mirror's request (cmd 0x50: 0 off, 1 on, 2 the whole screen): a hello, and for 2 a small picture
+      // (fills, one coded rect) and an input report with SEQ and PLAY lit, PLAY red, three keys lit, HOME dim
+      if (u[0] === 0 && u[1] === 0x59 && u[2] === 0x50 && st.mode === "app") {
+        const mr = (cmd, body) => [0xF0, ...pack7([0, 0x59, cmd, body.length & 255, body.length >> 8, 0, ...body, ~body.reduce((a, b) => a + b, 0) & 0xFF]), 0xF7];
+        const op = u[6];
+        st.mirror = op !== 0;
+        say(mr(0x50, [5, op ? 1 : 0, 239, 239]), 3);
+        if (op === 2) {
+          let seq = st.mseq || 0;
+          const fill = (x, y, w, h, c) => mr(0x52, [x, y, w, h, seq++ & 255, c >> 8, c & 255]);
+          const frames = [fill(0, 0, 240, 240, 0x0841), fill(0, 0, 240, 26, 0x2965), fill(12, 44, 216, 60, 0xB7E7), fill(12, 120, 100, 100, 0x7EBF),
+                          fill(128, 120, 100, 100, 0xFB86), mr(0x51, [8, 8, 64, 2, seq++ & 255, 0xC0 | 63, 0xFF, 0xFF, 63])];
+          st.mseq = seq;
+          frames.forEach((f, i) => say(f, 8 + i * 3));
+          const lit = (1 << 9) | (1 << 10) | 0x8000, keys = 1 | (1 << 4) | (1 << 7), dim = 1 << 6;
+          say(mr(0x53, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, lit & 255, lit >> 8, keys & 255, 0, 0, 0, dim, 0, 0, 0, 0, 0]), 40);
+        }
+        return;
+      }
       if (u[0] === 0 && u[1] === 0x59 && u[2] === 0x30) {
         const addr = (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0;
         if (addr === 0xE0000000) { st.mode = "gone"; setTimeout(() => { st.mode = "ota"; }, 1500); return; }

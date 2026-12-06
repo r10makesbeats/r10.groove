@@ -13,7 +13,11 @@
  *
  * CLK OFS (0.2.14) had no byte left, so the record grew from 8 to 12 bytes (the store's object holds any length:
  * the flash layout is as it was). A record of the old 8 is still valid and reads CLK OFS 0 (settings_take); a
- * firmware from before 0.2.14 reads the first 8 of a new one as it always did. */
+ * firmware from before 0.2.14 reads the first 8 of a new one as it always did.
+ *
+ * The player's defaults (0.4.1, seq/udefs.h) ride behind it the same way: the record is 48 bytes, its last 36 the
+ * defaults' own record (ud[0] 0: none set). A record of 12 is still valid and has none; a firmware from before
+ * reads the first 12 of a new one, and the defaults go when it saves its settings. */
 #pragma once
 #include <stdint.h>
 #include "jstore.h"
@@ -21,6 +25,7 @@
 #define SETTINGS_MAGIC 0x32475231u   /* "1RG2" little-endian: r10.groove settings, version 2 */
 #define SETTINGS_OLD_SLOTS 8u        /* the project slots a record from before 0.1.6 may name */
 
+#define SETTINGS_UD 36u              /* (seq/udefs.h UDEFS_BYTES: app.c checks they agree) */
 typedef struct {
     uint32_t magic;
     uint8_t slot;                    /* the project slot that loads at boot, 0 .. FMAP_PRJ_SLOTS - 1 */
@@ -31,8 +36,12 @@ typedef struct {
     uint8_t prg;                     /* PRG CHG (0.2.21; core.h CORE_PRG_*): 0 OFF, 1 IN, 2 OUT, 3 BOTH. The byte was
                                       * a reserved 0: a record from before reads OFF */
     uint8_t rsv[2];                  /* 0 */
+    uint8_t ud[SETTINGS_UD];         /* the player's defaults (seq/udefs.h: its record as it is; ud[0] 0: none).
+                                      * Checked where it is used (udefs_fix), not here: a later version's record
+                                      * this firmware cannot read costs no settings */
 } settings_t;
 #define SETTINGS_BYTES_V1 8          /* the record before 0.2.14: up to cpu */
+#define SETTINGS_BYTES_V2 12         /* .. and before 0.4.1: up to rsv */
 #define SETTINGS_CLK_OFS 50
 
 /* settings_t.cpu: a reserved 0 before 0.2.5; 0.2.5 wrote 0 for POWER (its default) and 1 for LOW LAT. 0.2.6 makes LOW
@@ -42,7 +51,8 @@ enum { SETTINGS_CPU_OLD = 0, SETTINGS_CPU_LOWLAT = 1, SETTINGS_CPU_POWER = 2 };
 
 void settings_defaults(settings_t *s);   /* (layout 0: a first start checks the project area) */
 int settings_valid(const settings_t *s, int len);   /* len: the bytes loaded (plat_store_load): a whole record */
-/* what was loaded made whole: a record of SETTINGS_BYTES_V1 gets what came later at its defaults (CLK OFS 0), then
+/* what was loaded made whole: a record of SETTINGS_BYTES_V1 gets what came later at its defaults (CLK OFS 0), one
+ * of SETTINGS_BYTES_V2 no player's defaults, then
  * settings_valid. 1: use it; 0: take the defaults */
 int settings_take(settings_t *s, int len);
 /* boot, stopped, before the audio: the first start of this flash layout (layout != FMAP_LAYOUT). When the project

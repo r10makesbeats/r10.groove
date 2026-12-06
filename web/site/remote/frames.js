@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-// The remote page's SysEx, as bytes: what goes to the FM-1 and how its answers read. No DOM and no Web MIDI here, so
+// The remote's SysEx, as bytes: what goes to the FM-1 and how its answers read. No DOM and no Web MIDI here, so
 // tests/web/test_frames.mjs runs it in Node against fm1-base's tools/fm1_remote.py (the same commands, the same bytes).
+// One copy for both pages: the site's REMOTE pad (remote.js beside this file) and the local remote page
+// (web/remote/, which tools/remote_web.sh builds with this file copied beside it).
 //
 // The frames are fm1-base's own (read there, never changed here):
 //   F0 7D 4C 43 op ... F7   the remote (device/main_fm1.c remote_frame): 1 buttons, 2 keys, 3 a turn, 4 MASTER
@@ -333,7 +335,7 @@ export function createMirror(on = {}) {
       const u32 = (o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
       const lit = b[15] | (b[16] << 8);
       on.input?.({ buttons: b[0] | (b[1] << 8), keys: u32(2), master: b[13] | (b[14] << 8), litButtons: lit & 0x7FFF,
-                   litKeys: u32(17), dimButtons: n >= 27 ? b[21] | (b[22] << 8) : 0, dimKeys: n >= 27 ? u32(23) : 0 });
+                   playRed: !!(lit & 0x8000), litKeys: u32(17), dimButtons: n >= 27 ? b[21] | (b[22] << 8) : 0, dimKeys: n >= 27 ? u32(23) : 0 });
     } else if (cmd === MR_REQ && n >= 4) {
       on.hello?.({ version: b[0], on: !!b[1], w: b[2] + 1, h: b[3] + 1 });
     }

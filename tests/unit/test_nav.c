@@ -1419,6 +1419,147 @@ static void test_nav_reset_all(void)
     nav_turn(&N, EN_PRESET, -1);
 }
 
+/* HOME's latch (0.4.1): held over NAV_LATCH_MS the layer stays open with HOME up, whatever was used meanwhile, and is
+ * HOME held in every way (the keys, K1-K4, OCT, SEQ, SAVE); a tap of HOME closes it and opens no MIXER; a page's
+ * button or FX closes it and does its own. The punch-in latch ends the same ways: a page's button, HOME */
+static void hold_home(uint32_t for_ms)
+{
+    nav_time(&N, ms += 10);
+    press(B_HOME);
+    nav_time(&N, ms += for_ms);
+    nav_frame(&N);
+    release(B_HOME);
+}
+
+static void test_nav_home_latch(void)
+{
+    nav_cell_t c[4];
+    nav_leds_t l;
+    uint8_t ids[NAV_HINTS];
+    fx_reset();
+    nav_init(&N, &F_core);
+    N.page = PAGE_LFO, N.bank[PAGE_LFO] = 2;
+    hold_home(NAV_LATCH_MS - 100u);   /* a hold, not yet a latch: the layer goes with HOME */
+    CHECK(!N.home_latched && !nav_home(&N) && N.page == PAGE_LFO);
+    hold_home(NAV_LATCH_MS + 100u);
+    CHECK(N.home_latched == 1u && nav_home(&N) && nav_home_shown(&N) && !(N.btn >> B_HOME & 1u)
+          && N.page == PAGE_LFO && streq(N.msg[1], "LATCHED"));
+    nav_leds(&N, &l);                 /* HOME at the middle level, the layer's own lights */
+    CHECK((l.mid_btn >> B_HOME & 1u) && !(l.btn >> B_HOME & 1u) && (l.btn >> B_OCTUP & 1u));
+    /* as held: K1 the tempo, white 2 a mute, OCT- the SOLO page (kept: no release resets it), black 11 asks */
+    nav_turn(&N, EN_K1, 3);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "BPM") && F_prj.bpm == 123u && streq(c[3].label, "RESET"));
+    F_prj.bpm = 120;
+    tapk(W[1]);
+    CHECK(core_mute_view(&F_core, SM_MUTE) == 2u);
+    tapk(W[1]);
+    CHECK(core_mute_view(&F_core, SM_MUTE) == 0u);
+    tapb(B_OCTDN);
+    CHECK(N.home_page == NH_SOLO && N.home_latched);
+    tapb(B_OCTUP);
+    CHECK(N.home_page == NH_HOME);
+    tapb(B_SEQ);                      /* (SEQ is the mute timing's, never the step mode's, in the layer) */
+    CHECK(N.home_latched && !N.seq_flip);
+    nav_time(&N, ms += 10);           /* SAVE held alone: no hints under the layer */
+    press(B_SAVE);
+    nav_time(&N, ms += NAV_HINT_MS + 100u);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_NONE);
+    N.save_used = 1;                  /* (not the picker here: below) */
+    release(B_SAVE);
+    CHECK(N.home_latched && N.mode == NM_NONE);
+    /* a long press while latched keeps it; a tap closes it: no MIXER, the next HOME on the tracks */
+    hold_home(NAV_LATCH_MS + 500u);
+    CHECK(N.home_latched == 1u);
+    tapb(B_OCTUP);
+    CHECK(N.home_page == NH_SOUNDS);
+    hold_home(100u);
+    CHECK(!N.home_latched && !nav_home(&N) && N.page == PAGE_LFO && N.home_page == NH_HOME
+          && streq(N.msg[1], "CLOSED"));
+    nav_leds(&N, &l);
+    CHECK(!(l.mid_btn >> B_HOME & 1u));
+    hold_home(100u);                  /* .. and the tap after it is the MIXER's again */
+    CHECK(N.page == PAGE_MIX);
+    /* latched over the MIXER: HOME's light is the latch's (the middle level), not the page's */
+    hold_home(NAV_LATCH_MS + 100u);
+    nav_leds(&N, &l);
+    CHECK(N.home_latched && (l.mid_btn >> B_HOME & 1u) && !(l.btn >> B_HOME & 1u));
+    hold_home(100u);
+    CHECK(!N.home_latched && N.page == PAGE_MIX);
+    hold_home(100u);
+    CHECK(N.page == PAGE_LFO);
+    /* latched even though keys and knobs were used meanwhile */
+    nav_time(&N, ms += 10);
+    press(B_HOME);
+    nav_time(&N, ms += 800u);
+    tapk(W[2]);
+    nav_turn(&N, EN_K1, 1);
+    nav_time(&N, ms += NAV_LATCH_MS);
+    nav_frame(&N);
+    CHECK(N.home_latched == 1u);      /* (shown as it latches, HOME still down) */
+    release(B_HOME);
+    CHECK(N.home_latched == 1u && core_mute_view(&F_core, SM_MUTE) == 4u);
+    tapk(W[2]);
+    F_prj.bpm = 120;
+    /* a page's button closes it and opens its page as it was left (its own page: no step to the next section) */
+    tapb(B_LFO);
+    CHECK(!N.home_latched && N.page == PAGE_LFO && N.bank[PAGE_LFO] == 2u);
+    hold_home(NAV_LATCH_MS + 100u);
+    tapb(B_OCTDN);
+    tapb(B_ENV);
+    CHECK(!N.home_latched && N.page == PAGE_ENV && N.home_page == NH_HOME);
+    /* FX closes it and is FX: a tap the FX page, a hold the punch-in layer */
+    hold_home(NAV_LATCH_MS + 100u);
+    hold_fx(100u);
+    CHECK(!N.home_latched && !nav_home(&N) && N.page == PAGE_FX && !N.fx_latched);
+    /* HOME + SAVE from the latch: the picker, and the latch is over */
+    N.page = PAGE_LFO;
+    hold_home(NAV_LATCH_MS + 100u);
+    tapb(B_SAVE);
+    CHECK(N.mode == NM_PROJECT && !N.home_latched);
+    tapb(B_LFO);
+    CHECK(N.mode == NM_NONE);
+    /* a project loaded: both latches open */
+    hold_home(NAV_LATCH_MS + 100u);
+    nav_loaded(&N);
+    CHECK(!N.home_latched && !nav_home(&N));
+    /* the punch-in latch: a page's button closes it and opens the page; HOME closes it and is HOME (a tap: the MIXER) */
+    N.page = PAGE_SOUND;
+    hold_fx(NAV_LATCH_MS + 100u);
+    CHECK(N.fx_latched);
+    tapb(B_SEQ);                      /* (SEQ: the lane editor, the latch stays; OCT+ its page) */
+    CHECK(N.fx_latched && N.sfx_edit);
+    tapb(B_SEQ);
+    tapb(B_OCTUP);
+    CHECK(N.fx_latched && N.pin_page == 1u);
+    tapb(B_OCTDN);
+    N.bank[PAGE_ENV] = 1;
+    tapb(B_ENV);
+    CHECK(!N.fx_latched && !nav_pin_layer(&N) && N.page == PAGE_ENV && N.bank[PAGE_ENV] == 1u);
+    hold_fx(NAV_LATCH_MS + 100u);
+    tapb(B_SEQ);
+    hold_home(100u);
+    CHECK(!N.fx_latched && !N.sfx_edit && N.page == PAGE_MIX);
+    hold_home(100u);
+    CHECK(N.page == PAGE_ENV);
+    hold_fx(NAV_LATCH_MS + 100u);
+    hold_home(NAV_LATCH_MS + 100u);   /* .. a hold: its layer, and latched in its turn */
+    CHECK(!N.fx_latched && N.home_latched == 1u);
+    hold_home(100u);
+    /* FX held and HOME held together: one layer at a time, HOME does not latch over it */
+    nav_time(&N, ms += 10);
+    press(B_FX);
+    press(B_HOME);
+    nav_time(&N, ms += NAV_LATCH_MS + 100u);
+    nav_frame(&N);
+    CHECK(!N.home_latched);
+    release(B_HOME);
+    release(B_FX);
+    hold_fx(100u);
+    CHECK(!N.fx_latched);
+    N.bank[PAGE_ENV] = 0;
+}
+
 void test_nav(void)
 {
     pattern_t *p;
@@ -1945,6 +2086,7 @@ void test_nav(void)
     test_nav_browse();
     test_nav_cpu_high();
     test_nav_mixer();
+    test_nav_home_latch();
     test_nav_rec();
     test_nav_model();
     test_nav_shortcuts();

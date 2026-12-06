@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The REMOTE pad (remote.js): every rule under .r10r; the plates, LCDs, pads, LEDs and chips are the deck's own
+ * (site.css). The FM-1 is fm1-base's drawing (lib/fm1panel.js); its lights take the deck's lime, PLAY its red.
+ * Contrast (WCAG AA): the labels #e8e8ea on the buttons' #2e3135 12:1 and on a dim button's #3f5a1c 6.3:1; black on a
+ * lit or held button 12:1 or better; the computer keys' letters #101214 on every key colour 9:1 or better; a held
+ * control's blue against the tray around it 9:1 (its white edge more). */
+@font-face { font-family: "Barlow Semi Condensed"; font-style: normal; font-weight: 600; font-display: swap; src: url(../lib/fonts/BarlowSemiCondensed-600.woff2) format("woff2"); }
+
+.r10r { display: grid; gap: 14px; min-width: 0;
+  --panel-lit: #b5ff3a; --panel-lit-ink: #000; --panel-lit-white: #b5ff3a; --panel-lit-black: #b5ff3a;
+  --panel-dim: #3f5a1c; --panel-dim-white: #a9c47a; --panel-dim-black: #8fae5c; --r-held: #7bd6ff; }
+.r10r-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: center; }
+.r10r-lcd { flex: 1 1 320px; display: grid; gap: 4px; padding: 8px 12px; font-size: 22px; line-height: 1.1; min-height: 62px; align-content: center; }
+.r10r-msg.hot { color: var(--hot); }
+.r10r-held { color: var(--cool); }
+.r10r-held:empty { display: none; }
+.r10r-top .pad { min-width: 132px; }
+
+.r10r-dev { padding: 10px; }
+.r10r-stage { position: relative; max-width: 940px; margin: 0 auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.r10r-stage svg { display: block; width: 100%; height: auto; }
+.r10r-stage canvas { position: absolute; display: block; image-rendering: pixelated; image-rendering: crisp-edges; background: #000; border-radius: 3%; pointer-events: none; }
+.r10r-stage .ctl { cursor: pointer; touch-action: none; outline-offset: 3px; }
+.r10r-stage .knob { cursor: ns-resize; }
+.r10r-stage .r10r-pot { opacity: 0.4; cursor: default; pointer-events: none; }
+.r10r-stage .red.lit .btnface { fill: #ff7331; }
+.r10r-stage .held .btnface, .r10r-stage .held .keyface.white, .r10r-stage .held .keyface.black { fill: var(--r-held); stroke: #fff; stroke-width: 3; }
+.r10r-stage .held text.btn { fill: #000; }
+.r10r-stage text.r10r-cap { fill: #101214; letter-spacing: 0; }
+.r10r-off .r10r-stage { opacity: 0.5; }
+.r10r-off .r10r-stage .ctl { cursor: not-allowed; }
+
+.r10r-keys { display: grid; gap: 10px; padding: 12px 14px; }
+.r10r-caps { display: flex; flex-wrap: wrap; gap: 8px 18px; font: 20px/1.1 var(--f-lcd); color: var(--text); }
+.r10r-capline { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.r10r-caps kbd.chip { font: 8px/1 var(--f-px); color: var(--text); }
+
+@media (max-width: 640px) {
+  .r10r-dev { padding: 6px; overflow-x: auto; }
+  .r10r-stage { min-width: 620px; }                       /* (keys a finger can hit: the panel scrolls sideways) */
+  .r10r-top .pad { min-width: 0; flex: 1 1 120px; }
+  .r10r-lcd { font-size: 20px; flex-basis: 100%; }
+}
+@media (hover: none) and (pointer: coarse) { .r10r-keys { display: none; } .r10r-stage text.r10r-cap { display: none; } }

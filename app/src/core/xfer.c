@@ -46,6 +46,41 @@ uint32_t xf_get35(const uint8_t *p)
     return (uint32_t)p[0] | (uint32_t)p[1] << 7 | (uint32_t)p[2] << 14 | (uint32_t)p[3] << 21 | (uint32_t)p[4] << 28;
 }
 
+/* -------------------------------------------------------------- defaults --- */
+uint32_t xf_defs_frame(uint8_t *out, int on, const uint8_t *rec, uint32_t n)
+{
+    uint8_t b[XD_REC_MAX + 4u];
+    uint32_t i, k = 0, crc;
+    if (n > XD_REC_MAX)
+        n = XD_REC_MAX;
+    for (i = 0; i < n; i++)
+        b[i] = rec[i];
+    crc = jstore_crc32(0, b, n);
+    for (i = 0; i < 4u; i++)
+        b[n + i] = (uint8_t)(crc >> 8u * i);
+    out[k++] = 0xF0, out[k++] = RG_ID0, out[k++] = RG_ID1, out[k++] = RG_ID2;
+    out[k++] = RG_DEFAULTS, out[k++] = XD_READ, out[k++] = (uint8_t)(on != 0);
+    k += xf_pack7(b, n + 4u, out + k);
+    out[k++] = 0xF7;
+    return k;
+}
+
+int xf_defs_take(const uint8_t *p, uint32_t n, uint8_t *rec, uint32_t n_rec)
+{
+    uint8_t b[XD_REC_MAX + 4u];
+    uint32_t i, crc;
+    if (n_rec > XD_REC_MAX || n < 5u || n - 5u != xf_packed_len(n_rec + 4u)
+        || xf_unpack7(p + 5, n - 5u, b, n_rec + 4u) != (int)(n_rec + 4u))
+        return -1;
+    crc = (uint32_t)b[n_rec] | (uint32_t)b[n_rec + 1u] << 8 | (uint32_t)b[n_rec + 2u] << 16
+          | (uint32_t)b[n_rec + 3u] << 24;
+    if (jstore_crc32(0, b, n_rec) != crc)
+        return -2;
+    for (i = 0; i < n_rec; i++)
+        rec[i] = b[i];
+    return 0;
+}
+
 /* ------------------------------------------------------------------ dump --- */
 void xf_dump_start(xf_dump_t *d, const uint8_t *src, uint32_t len, uint32_t from)
 {

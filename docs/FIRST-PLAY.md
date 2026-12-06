@@ -183,6 +183,10 @@ are the layer's from the moment HOME goes down.
   mix stay; UNDO brings it back), 10 QUANTIZE (see Record live), 11 RESET ALL (below).
 - K1 BPM, K2 SWING, K3 LEN and K4 RESET: the selected track's (see Length and reset). PRESETS picks the pattern.
 - Try it now: with a few tracks playing, hold HOME and tap white 1 to mute the kit; tap it again to bring it back.
+- **Latch** (0.4.1): hold HOME for more than 2 seconds and the layer stays open after you let go (the screen says
+  LATCHED, the HOME button glows at half brightness), even if you used keys or knobs meanwhile. Everything works as
+  with HOME held. A tap of HOME closes it (that tap does not open the MIXER); so does SEL, ENV, LFO, EDIT, GLO, ARP
+  or FX, which then does its own job.
 
 **Sounds per pattern (0.4.0):** every pattern has its own sounds: each track's engine and every value of it, both
 kits, the MIXER, the inserts, the delay, the reverb, the master effects, the punch-in settings, the tempo, the swing
@@ -386,7 +390,8 @@ points to the other page. Each has one name everywhere on the FM-1 (0.3.11): the
 
 - **Latch**: hold FX for more than 2 seconds and the layer stays open after you let go (the screen says LATCHED, the FX
   button glows at half brightness). The keys still play only while held, so one hand plays them and the other turns
-  the knobs. A tap of FX closes it. A quick tap of FX without the latch still opens the FX page.
+  the knobs. A tap of FX closes it; so does a page's button (SEL, ENV, LFO, EDIT, GLO, ARP: its page opens) and
+  HOME (0.4.1). A quick tap of FX without the latch still opens the FX page.
 - **Knobs**: K1-K4 set the values of the punch-in held, or the one touched last (its keys' bar and its name are
   underlined; the knob strip shows its 4 values). Turn them while it plays: it follows smoothly. The values are kept
   per effect and saved with the project. Choices of more than 3 (STUTTER's RATE, ROLL's PATTRN ...) show a list.
@@ -507,6 +512,15 @@ across projects.
 - **SEL + SAVE** on a KIT track: name and save the kit as a preset: K1 the letter's place, K2 the letter, K3 or
   PRESETS the slot (10 of them); SAVE stores it. Kits saved under 0.2.2 or older come along at the first start; sound presets saved
   there do not (a sound in a saved project stays: the project keeps every track's values).
+
+## Your own defaults (0.4.1)
+
+On the site, the DEFAULTS pad sets what a new project and an empty pattern start from on your FM-1: KEY VEL and its
+LEVEL, the tempo, swing, scale and root, a pattern's LEN and time signature, GLB RATE and GLB GRIT, the click and
+count-in, QUANT, MUTE AT, MUTES, KEYS, and the engine on each track. Plug the FM-1 in, press LINK, open DEFAULTS, set
+the values and press SEND while the FM-1 is stopped: the screen says DEFAULTS, SAVED. From then on NEW, CLEAR, RESET
+ALL and every empty pattern start from them. FACTORY (pressed twice) removes them. The project you are playing is
+never changed, and a project made with your defaults plays the same on any FM-1.
 
 ## Export and backup
 

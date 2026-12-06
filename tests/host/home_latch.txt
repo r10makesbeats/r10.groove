@@ -1,0 +1,99 @@
+# HOME's latch (0.4.1; docs/DESIGN.md § Controls): HOME held over 2 s keeps its layer open with HOME up, and it is
+# HOME held in every way; a tap of HOME closes it (no MIXER), a page's button or FX closes it and does its own. The
+# punch-in latch ends the same ways: a page's button opens its page, HOME is HOME again.
+demo
+wait 600
+tap LFO
+press HOME
+wait 1900
+expect homelatched 0
+wait 300
+expect homelatched 1
+release HOME
+wait 50
+expect homelatched 1
+expect page 2
+wait 2000
+shot home_latched.png
+# as held: white 2 mutes track 2, K1 the tempo, OCT+ the SOUNDS page (kept with HOME up), OCT- back
+tapkey w1
+expect mute 122
+tapkey w1
+expect mute 120
+spin K1 2
+expect bpm 122
+tap OCT+
+wait 50
+expect homepage 1
+wait 2000
+shot sounds_latched.png
+tap OCT-
+expect homepage 0
+# a long press of HOME keeps the latch; a tap closes it and opens no MIXER; the next tap is the MIXER's
+press HOME
+wait 2200
+release HOME
+wait 30
+expect homelatched 1
+tap HOME
+wait 50
+expect homelatched 0
+expect page 2
+tap HOME
+wait 50
+expect page 7
+tap HOME
+wait 50
+expect page 2
+# latched with keys used meanwhile; ENV closes it and opens ENV
+press HOME
+wait 500
+tapkey w3
+wait 1700
+expect homelatched 1
+release HOME
+tapkey w3
+expect mute 120
+tap ENV
+wait 30
+expect homelatched 0
+expect page 1
+# FX closes it: a tap of FX is the FX page
+press HOME
+wait 2100
+release HOME
+expect homelatched 1
+tap FX
+wait 30
+expect homelatched 0
+expect latched 0
+expect page 3
+# the punch-in latch: SEQ and OCT+ are still its own; a page's button closes it and opens the page
+press FX
+wait 2100
+release FX
+expect latched 1
+tap OCT+
+expect pinpage 1
+expect latched 1
+tap SEQ
+expect sfxedit 1
+expect latched 1
+tap SEQ
+tap GLO
+wait 30
+expect latched 0
+expect sfxedit 0
+expect page 4
+# .. and HOME closes it and is HOME: a tap the MIXER
+press FX
+wait 2100
+release FX
+expect latched 1
+tap HOME
+wait 50
+expect latched 0
+expect page 7
+tap HOME
+wait 50
+expect page 4

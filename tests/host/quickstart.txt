@@ -182,6 +182,13 @@ wait 60
 expect bpm 110
 release HOME
 wait 50
+# (0.4.1: HOME was held over 2 s through 6.1 to 6.4, as a first-timer holds it: LATCHED, and the text says to tap
+# HOME once to close it)
+expect homelatched 1
+tap HOME
+wait 50
+expect homelatched 0
+expect page 0
 # ---- 7 PUNCH IN: effects over the beat
 # 7.1 hold FX for 2 seconds, then let go: LATCHED
 press FX

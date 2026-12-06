@@ -1,0 +1,146 @@
+# The player's defaults (0.4.1; docs/DESIGN.md § Player defaults, docs/REMOTE.md § Defaults): the site's DEFAULTS pad
+# writes a record over SysEx (F0 7D 52 47 07 ..: the frames below are what web/site/defaults/codec.js builds, checked
+# by tests/web/defaults/test_defaults.mjs); the FM-1 keeps it with its settings. From then on NEW, CLEAR, RESET ALL
+# and every pattern never used start from it; a clear puts the stock defaults back.
+# The record here: KEY VEL FIXED 127, RATE 22 kHz GRIT, 90 BPM, SWING 58, A MINOR, LEN 32 in 3/4, COUNT-IN 2 BARS,
+# CLICK ALWAYS, MUTE AT NEXT BAR, track 1 BASS, track 2 KIT (the rest as stock).
+wait 600
+expect udefs 0
+expect bpm 120
+# read: none stored, the answer is the stock record (on 0)
+sysex_out
+sysex F0 7D 52 47 07 01 F7
+wait 50
+expect_sysex F0 7D 52 47 07 01 00 00 01 00 7F 00 00 78 00 00 32 00 00 10 04 00 01 00 01 3C 00 01 64 00 00 00 00 01 06 02 03 04 05 00 07 09 0A 0F 07 00 00 0A 00 43 07 46 27 F7
+# a wrong CRC, a version this firmware does not know, a frame cut short: refused, nothing stored
+sysex_out
+sysex F0 7D 52 47 07 00 00 01 01 7F 01 01 5A 00 00 3A 02 09 20 03 00 02 00 02 3C 01 01 64 00 00 00 01 00 06 02 03 04 05 00 07 09 0A 0F 07 00 00 10 00 07 38 53 51 F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 62 61 64 20 63 72 63 F7
+expect udefs 0
+sysex_out
+sysex F0 7D 52 47 07 00 00 02 01 7F 01 01 5A 00 00 3A 02 09 20 03 00 02 00 02 3C 01 01 64 00 00 00 01 00 06 02 03 04 05 00 07 09 0A 0F 07 00 00 1A 00 78 43 33 35 F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 75 6E 6B 6E 6F 77 6E 20 76 65 72 73 69 6F 6E 20 32 F7
+sysex_out
+sysex F0 7D 52 47 07 00 00 01 01 F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 62 61 64 20 66 72 61 6D 65 F7
+expect udefs 0
+# playing: stop first (the settings' flash write)
+tap PLAY
+wait 100
+sysex_out
+sysex F0 7D 52 47 07 00 00 01 01 7F 01 01 5A 00 00 3A 02 09 20 03 00 02 00 02 3C 01 01 64 00 00 00 01 00 06 02 03 04 05 00 07 09 0A 0F 07 00 00 10 00 06 38 53 51 F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 73 74 6F 70 20 66 69 72 73 74 F7
+expect udefs 0
+tap PLAY
+wait 100
+# stopped: saved. The project in the machine is as it was
+sysex_out
+listen
+sysex F0 7D 52 47 07 00 00 01 01 7F 01 01 5A 00 00 3A 02 09 20 03 00 02 00 02 3C 01 01 64 00 00 00 01 00 06 02 03 04 05 00 07 09 0A 0F 07 00 00 10 00 06 38 53 51 F7
+wait 100
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 73 61 76 65 64 F7
+expect_sysex F0 7D 52 47 11 01 F7
+said DEFAULTS SAVED
+expect udefs 1
+expect udefs_saved 1
+expect bpm 120
+expect len 16
+expect engine 0
+expect keyvel 0
+# read: theirs (on 1)
+sysex_out
+sysex F0 7D 52 47 07 01 F7
+wait 50
+expect_sysex F0 7D 52 47 07 01 01 00 01 01 7F 01 01 5A 00 00 3A 02 09 20 03 00 02 00 02 3C 01 01 64 00 00 00 01 00 06 02 03 04 05 00 07 09 0A 0F 07 00 00 10 00 06 38 53 51 F7
+# a pattern never used starts from them (its time signature the one it was picked from, as ever: 4/4)
+spin PRESET 1
+wait 100
+expect bpm 90
+expect len 32
+expect engine 1
+expect beats 4
+spin ALGO 1
+wait 50
+expect engine 0
+spin ALGO -1
+# .. and left untouched it costs the bank nothing (the one byte is A1's: a pattern with no steps and the stock
+# sounds is marked so, since an entry of none now reads as theirs)
+expect bank 1
+spin PRESET -1
+wait 100
+expect bpm 120
+expect len 16
+expect bank 1
+# NEW (HOME + SAVE, K2 to NEW, SAVE): theirs, the time signature too. Not saved
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+tap SAVE
+wait 300
+expect mode 0
+expect dirty 1
+expect bpm 90
+expect len 32
+expect beats 3
+expect unit 4
+expect engine 1
+expect keyvel 127
+shot new_project.png
+# RESET ALL (HOME + black 11, twice) after changes: theirs again
+spin PRESET 2
+press HOME
+spin K1 30
+spin K3 -20
+release HOME
+expect bpm 120
+expect len 12
+press HOME
+tapkey b10
+tapkey b10
+release HOME
+wait 100
+expect bpm 90
+expect len 32
+expect beats 3
+# a restart: the defaults are the device's, kept with its settings; nothing saved in the slot: an empty project, theirs
+reboot
+wait 600
+expect udefs 1
+expect bpm 90
+expect len 32
+expect beats 3
+expect engine 1
+# out of range values are held to their ends and the answer says how many (999 BPM, LEN 200)
+sysex_out
+sysex F0 7D 52 47 07 00 20 01 01 7F 01 01 67 03 08 3A 02 09 48 03 00 02 00 02 3C 01 01 64 00 00 00 01 00 06 02 03 04 05 00 07 09 0A 0F 07 00 00 0E 00 5F 42 14 6C F7
+wait 100
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 73 61 76 65 64 20 63 6C 61 6D 70 65 64 20 32 F7
+spin PRESET 5
+wait 100
+expect bpm 300
+expect len 64
+spin PRESET -5
+# clear (the pad's FACTORY): the stock defaults again, for the next pattern never used and the next NEW
+sysex_out
+listen
+sysex F0 7D 52 47 07 02 F7
+wait 100
+expect_sysex F0 7D 52 47 10 64 65 66 61 75 6C 74 73 3A 20 63 6C 65 61 72 65 64 F7
+said DEFAULTS FACTORY
+expect udefs 0
+expect udefs_saved 0
+spin PRESET 3
+wait 100
+expect bpm 120
+expect len 16
+expect engine 0
+reboot
+wait 600
+expect udefs 0
+expect bpm 120
+expect len 16

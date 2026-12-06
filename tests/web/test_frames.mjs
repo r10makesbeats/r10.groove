@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-// The remote page's frames (web/remote/frames.js) against fm1-base's tools/fm1_remote.py: the same commands must
+// The remote page's frames (web/site/remote/frames.js: the local page and the site's REMOTE pad share it) against fm1-base's tools/fm1_remote.py: the same commands must
 // give the same bytes. Also the answers' parsers and the screen mirror's decoder, on frames made here.
 //   node tests/web/test_frames.mjs        (needs python3; fm1-base is only read)
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import * as F from "../../web/remote/frames.js";
+import * as F from "../../web/site/remote/frames.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 let fails = 0, checks = 0;

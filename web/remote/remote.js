@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
 // The remote page (docs/REMOTE.md): finds the FM-1 on Web MIDI, plays its panel from the mouse and the computer's
-// keyboard, and prints what it answers. The bytes are frames.js's; the panel drawing and the port search are
-// fm1-base's web/fm1panel.js and web/fm1ports.js, which tools/remote_web.sh copies beside this file.
+// keyboard, and prints what it answers. The bytes are frames.js's (web/site/remote/frames.js, shared with the site's
+// REMOTE pad); the panel drawing and the port search are fm1-base's web/fm1panel.js and web/fm1ports.js.
+// tools/remote_web.sh copies all three beside this file.
 import * as F from "./frames.js";
 import { fm1Panel } from "./fm1panel.js";
 import { pairs, usualName, askAll, PORT_NAMES } from "./fm1ports.js";

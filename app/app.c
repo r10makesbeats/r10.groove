@@ -30,6 +30,7 @@
 #include "store/preset.h"
 #include "core/remote.h"
 #include "core/xfer.h"
+#include "seq/udefs.h"
 #include "core/bench.h"
 #include "core/batt.h"
 #include "ui/screen.c"
@@ -48,6 +49,7 @@ typedef char grv_tail_room[FMAP_PRJ_ROOM == FMAP_PRJ_REGION - JSTORE_HEAD
                                             + FMAP_TAIL_REGION / FMAP_SECTOR * JSTORE_TAIL_SEC ? 1 : -1];
 /* (projfile_check reads a saved project's bytes before the bank in place: the first extent holds them) */
 typedef char grv_head_fits[PROJFILE_HEAD_BYTES <= FMAP_PRJ_REGION - JSTORE_HEAD ? 1 : -1];
+typedef char grv_ud_fits[SETTINGS_UD == UDEFS_BYTES && UDEFS_BYTES <= XD_REC_MAX ? 1 : -1];   /* (the player's defaults' record) */
 
 static settings_t set;
 static uint8_t grv_set_saved;                /* the settings record in the flash matches set */
@@ -190,6 +192,7 @@ static void grv_empty(void)
 {
     project_defaults(&prj);
     core_reload(&core);
+    core_udefs_new(&core);            /* (0.4.1: the player's own defaults over them, when the device holds any) */
 }
 
 /* a slot's project into the machine (stopped): 0 loaded; -1 empty slot; -2 another firmware version's (nothing
@@ -323,6 +326,9 @@ void app_init(void)
     grv_cores = plat_cpu2_set(1) == 0 ? 2u : 1u;
     project_defaults(&prj);
     core_init(&core, &prj, &pats[0], &pats[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
+    /* the player's defaults (0.4.1, seq/udefs.h), before the project loads or starts empty: the settings' record
+     * (none, or a version this firmware does not know: the stock defaults, the record left as it is) */
+    (void)core_udefs_put(&core, set.ud[0] ? set.ud : 0);
     core.cpu_mode = grv_cpu_mode();   /* (the device's) */
     core.clk_ofs = set.clk_ofs;       /* (the device's: CLK OFS, ms) */
     core.prg = set.prg;               /* (the device's: PRG CHG) */
@@ -1092,6 +1098,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->kind = GRV_MK_SOUNDS;
         m->u.sounds.tm = prj.perf.mute_tm;
         m->u.sounds.pat = (uint8_t)(prj.mutes == MM_PATTERN ? core.pat_cur + 1u : 0u);
+        m->u.sounds.latched = nav.home_latched & 1u;
         l->hits = 0;
         if (kt < 0) {
             m->u.sounds.track = 0xFF;
@@ -1136,6 +1143,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.home.pat = (uint8_t)(prj.mutes == MM_PATTERN ? core.pat_cur + 1u : 0u);
         m->u.home.bank = (uint8_t)(core_picked(&core) / 16u);
         m->u.home.ask = nav.reset_ask;
+        m->u.home.latched = nav.home_latched & 1u;
+        m->u.home.rsv = 0;
         return;
     }
     m->kind = KIND[m->page];
@@ -1704,6 +1713,53 @@ int app_sysex(const uint8_t *p, uint32_t n)
                 app_say("RESTORED", w);
             }
         }
+    } else if (cmd == RG_DEFAULTS) {  /* the player's defaults (0.4.1, seq/udefs.h; docs/REMOTE.md § Defaults) */
+        uint8_t rec[UDEFS_BYTES];
+        t[0] = 0;
+        if (arg == XD_READ) {         /* what a new project starts from now: theirs, else the stock ones */
+            uint8_t f[XD_FRAME_MAX];
+            const uint8_t *u = core_udefs();
+            if (!u)
+                udefs_stock(rec);
+            r = (int)xf_defs_frame(f, u != 0, u ? u : rec, UDEFS_BYTES);
+            if (grv_room((uint32_t)r))
+                (void)plat_sysex_send(f, (uint32_t)r);
+            else
+                grv_answer("defaults: busy");
+            return 1;
+        }
+        if (arg != XD_WRITE && arg != XD_CLEAR) {
+            rg_cat(t, &k, sizeof t, "defaults: bad frame");
+        } else if (core.seq.tp.playing || core.seq.tp.req_play) {   /* (the settings' flash write) */
+            rg_cat(t, &k, sizeof t, "defaults: stop first");
+        } else if (grv_bench.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+            rg_cat(t, &k, sizeof t, "defaults: busy");
+        } else if (arg == XD_WRITE && (r = xf_defs_take(p, n, rec, UDEFS_BYTES)) != 0) {
+            rg_cat(t, &k, sizeof t, r == -2 ? "defaults: bad crc" : "defaults: bad frame");
+        } else if (arg == XD_WRITE && (r = udefs_fix(rec)) < 0) {
+            rg_cat(t, &k, sizeof t, "defaults: unknown version ");
+            rg_cat_int(t, &k, sizeof t, rec[UD_VER]);
+        } else if (core_udefs_put(&core, arg == XD_WRITE ? rec : 0)) {
+            rg_cat(t, &k, sizeof t, "defaults: busy");
+        } else {
+            uint32_t i;
+            for (i = 0; i < UDEFS_BYTES; i++)
+                set.ud[i] = arg == XD_WRITE ? rec[i] : 0u;
+            grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
+            if (!grv_set_saved) {
+                rg_cat(t, &k, sizeof t, "defaults: flash failed");
+            } else if (arg == XD_CLEAR) {
+                rg_cat(t, &k, sizeof t, "defaults: cleared");
+            } else {
+                rg_cat(t, &k, sizeof t, "defaults: saved");
+                if (r) {              /* (fields out of range were held to their ends) */
+                    rg_cat(t, &k, sizeof t, " clamped ");
+                    rg_cat_int(t, &k, sizeof t, r);
+                }
+            }
+            app_say("DEFAULTS", arg == XD_CLEAR ? "FACTORY" : "SAVED");
+        }
+        grv_answer(t);
     } else if (cmd == RG_LOAD) {      /* a saved slot into the machine (0.2.9: the bench's --load), as the panel's
                                        * LOAD: stopped only, the slot becomes the one SAVE writes and boot loads */
         t[0] = 0;
@@ -2127,6 +2183,13 @@ int app_expect(const char *what, int *got)
         *got = (int)pattern_sfx_count(p);
     else if (!strcmp(what, "latched"))       /* the punch-in layer is latched open */
         *got = nav.fx_latched;
+    else if (!strcmp(what, "udefs"))         /* the player's defaults are in use (0.4.1); udefs_saved: as the
+                                              * settings hold them */
+        *got = core_udefs() != 0;
+    else if (!strcmp(what, "udefs_saved"))
+        *got = grv_set_saved && set.ud[0] != 0u;
+    else if (!strcmp(what, "homelatched"))   /* HOME's layer is latched open (0.4.1) */
+        *got = nav.home_latched & 1u;
     else if (!strcmp(what, "pinpage"))       /* the punch-ins' page on the white keys (0, 1) */
         *got = nav.pin_page;
     else if (!strncmp(what, "pinval", 6) && what[6] >= '1' && what[6] <= '4')   /* pinvalN: value N (K1-K4) of the

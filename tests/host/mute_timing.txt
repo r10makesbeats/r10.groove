@@ -61,6 +61,11 @@ tapkey w3
 wait 2100
 expect ksolo 10
 release HOME
+# (0.4.1: HOME was down over 2 s, so its layer latched and stays with HOME up; a tap of HOME closes it)
+expect homelatched 1
+expect homepage 1
+tap HOME
+expect homelatched 0
 expect homepage 0
 # the next HOME starts on the tracks: white 1 mutes track 1 (the kit), now and then back
 press HOME

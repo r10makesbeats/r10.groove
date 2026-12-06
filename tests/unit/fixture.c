@@ -46,6 +46,7 @@ void fx_reset(void)
     project_defaults(&F_prj);
     core_init(&F_core, &F_prj, &F_pat[0], &F_pat[1], (uint8_t *)undo_buf, (uint8_t *)clip_buf, &HK);
     core_attach(&F_core, fx_mem, sizeof fx_mem, &fx_bufs);
+    core_udefs_put(&F_core, 0);       /* (no player's defaults: a suite that sets them is not the next one's) */
     F_nmidi = F_nev = now = 0;
 }
 

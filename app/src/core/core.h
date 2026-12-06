@@ -433,6 +433,14 @@ void core_clear_track(core_t *c, uint32_t track);
  * engines' ids). 0; -2: no room in the bank for another pattern's locks under the new ids (the pattern is emptied,
  * the engines changed up to there) */
 int core_reset_all(core_t *c);
+/* the player's defaults (0.4.1, seq/udefs.h; docs/DESIGN.md § Player defaults), the device's: one set a process, kept
+ * over a load. put: rec the record (UDEFS_BYTES; fixed here: udefs_fix), NULL none (the stock defaults again). 0;
+ * -1 a queued pattern's sounds are waiting (stopped, nothing queued: never); -2 a version this firmware does not
+ * know. From then on a pattern never used, RESET ALL and core_udefs_new start from them */
+int core_udefs_put(core_t *c, const uint8_t *rec);
+const uint8_t *core_udefs(void);      /* the record in use, NULL: none */
+void core_udefs_new(core_t *c);       /* a new project (project_defaults, then core_reload): the player's defaults on
+                                       * it: what the project keeps, the first pattern's sounds, its LEN and time */
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane, the pattern's own mutes;
                                        * lengths, swings and the pattern's sounds kept */
 /* the sound set of a pattern in the bank, for the tools and the tests: its kind (seq/sset.h SSK_*), in *bytes (NULL:

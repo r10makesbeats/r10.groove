@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-// The deck: the device LCD and LINK, the three pads (UPDATE / PROJECTS / GUIDE) each opening its panel in #view, the
-// MOTION pad, the hover / tap hints on the LCD's second line. The panel is in the address (#update, #projects,
-// #guide, #guide/engines) so a link or reload opens it again.
+// The deck: the device LCD and LINK, the five pads (UPDATE / PROJECTS / REMOTE / DEFAULTS / GUIDE) each opening its
+// panel in #view, the MOTION pad, the hover / tap hints on the LCD's second line. The panel is in the address
+// (#update, #projects, #remote, #defaults, #guide, #guide/engines) so a link or reload opens it again.
 import { device } from "./device.js";
 import { startScreensaver } from "./screensaver.js";
 import { mountUpdate } from "./update.js";
 import { midiSupport } from "./releases.js";
 
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const MODES = ["update", "projects", "guide"];
+const MODES = ["update", "projects", "remote", "defaults", "guide"];
+// the pads whose panel is a module of its own, loaded when first opened: [file, its mount function, needs Web MIDI].
+// Each mounts into a host element with { device } and returns { unmount() } (or nothing).
+const LAZY = { projects: ["./projects/projects.js", "mountProjects", true], remote: ["./remote/remote.js", "mountRemote", true],
+               defaults: ["./defaults/defaults.js", "mountDefaults", false] };
 const support = midiSupport(navigator);
 const view = $("#view");
 
@@ -88,19 +92,22 @@ async function open(m, sub = "", focus = false) {
   view.innerHTML = "";
   view.classList.remove("inserting"); void view.offsetWidth; view.classList.add("inserting");
   if (m === "update") panel = mountUpdate(view);
-  else if (m === "projects") {
-    if (support === "none") { view.innerHTML = line("This browser has no Web MIDI, so it can't reach the FM-1. Open this page on a computer, in a browser that supports Web MIDI."); }
+  else if (LAZY[m]) {
+    const [file, fn, needsMidi] = LAZY[m], NAME = m.toUpperCase();
+    if (needsMidi && support === "none") { view.innerHTML = line("This browser has no Web MIDI, so it can't reach the FM-1. Open this page on a computer, in a browser that supports Web MIDI."); }
     else {
       const host = document.createElement("div");
       view.append(host);
-      if (support === "firefox") host.insertAdjacentHTML("beforebegin", `<div class="plate note"><div class="lcd one">This browser asks you to add a site-permission add-on before it allows MIDI. Allow it when it asks.</div></div>`);
+      if (needsMidi && support === "firefox") host.insertAdjacentHTML("beforebegin", `<div class="plate note"><div class="lcd one">This browser asks you to add a site-permission add-on before it allows MIDI. Allow it when it asks.</div></div>`);
       try {
-        const mod = await import("./projects/projects.js");
-        if (mode !== "projects") return;
-        panel = mod.mountProjects(host, { device }) || null;
+        const mod = await import(file);
+        if (mode !== m || !host.isConnected) return;       // (another pad since, or this one opened again)
+        const mount = mod[fn] || mod.mount || mod.default;
+        if (typeof mount !== "function") throw new Error(`${file} has no ${fn}`);
+        panel = mount(host, { device, support }) || null;
       } catch (e) {
-        console.warn("projects panel:", e);
-        if (mode === "projects") host.innerHTML = `<div class="plate"><div class="lcd one"><span class="dim">The PROJECTS panel didn't load. Reload the page to try again.</span></div></div>`;
+        console.warn(`${m} panel:`, e);
+        if (mode === m) host.innerHTML = `<div class="plate"><div class="lcd one"><span class="dim">The ${NAME} panel didn't load. Reload the page to try again.</span></div></div>`;
       }
     }
   } else {

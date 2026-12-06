@@ -15,9 +15,16 @@
  *                                and only then its head written: until then the slot's old copy stays current (a
  *                                restore cut off anywhere leaves it as it was)
  *        05 03                   .. abandon (nothing to undo)
+ *        07 00 packed            DEFAULTS write (0.4.1): the player's defaults (seq/udefs.h: its record of
+ *                                UDEFS_BYTES, then the record's CRC-32, 4 bytes low first; 7-bit packed like a
+ *                                piece). Stopped only (the settings' flash write). Answered with a line
+ *        07 01                   DEFAULTS read: answered with the frame below
+ *        07 02                   DEFAULTS clear: the stock defaults again (stopped only). Answered with a line
  *   out  04 00 src len5 crc5     a dump's head
  *        04 01 off5 packed       a piece (XF_CHUNK bytes at most)
  *        04 02 crc5              its end
+ *        07 01 on packed         the defaults in use, as a write sends them (the record, its CRC-32); on 1: the
+ *                                player's own are stored, 0: none are, and the record is the stock defaults
  *        10 text, 11 n           every refusal and every restore step's answer: "dump: ...", "restore: ..."
  *
  * Pure C (the slot store comes in as a jstore_t, the platform's flash behind it): the unit tests run a whole restore
@@ -26,7 +33,10 @@
 #include <stdint.h>
 #include "../store/jstore.h"
 
-enum { RG_DUMP = 0x04, RG_RESTORE = 0x05 };
+enum { RG_DUMP = 0x04, RG_RESTORE = 0x05, RG_DEFAULTS = 0x07 };
+enum { XD_WRITE = 0, XD_READ = 1, XD_CLEAR = 2 };   /* the second byte of 07 */
+#define XD_REC_MAX 60u                /* a defaults record's bytes at most (this firmware's: seq/udefs.h UDEFS_BYTES) */
+#define XD_FRAME_MAX (5u + 2u + (XD_REC_MAX + 4u + 6u) / 7u * 8u + 1u)
 enum { XF_HEAD = 0, XF_DATA = 1, XF_END = 2, XF_ABORT = 3 };   /* the second byte of 04 out / 05 in */
 #define XF_CURRENT 0x7Fu              /* DUMP's src: the project in RAM */
 #define XF_CHUNK 196u                 /* a dump piece's bytes: 28 groups, 224 packed, a 236-byte frame (79 packets) */
@@ -39,6 +49,12 @@ uint32_t xf_pack7(const uint8_t *in, uint32_t n, uint8_t *out);   /* the bytes w
 int xf_unpack7(const uint8_t *in, uint32_t n, uint8_t *out, uint32_t max);
 void xf_put35(uint8_t *o, uint32_t v);
 uint32_t xf_get35(const uint8_t *p);
+
+/* the DEFAULTS read's answer, F0 .. F7: rec[0..n) and its CRC-32 packed behind 07 01 on. Its length */
+uint32_t xf_defs_frame(uint8_t *out, int on, const uint8_t *rec, uint32_t n);
+/* a DEFAULTS write (p: the bytes between F0 and F7, n of them): its record into rec. 0; -1 not a frame of n_rec
+ * bytes and a CRC (short, long, the packing does not hold); -2 the CRC does not match */
+int xf_defs_take(const uint8_t *p, uint32_t n, uint8_t *rec, uint32_t n_rec);
 
 /* a dump under way: its frames in turn (head, pieces, end) as the SysEx ring has room */
 typedef struct {

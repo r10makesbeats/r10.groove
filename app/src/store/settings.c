@@ -3,6 +3,13 @@
 #include "settings.h"
 #include "flash_map.h"
 
+static void no_ud(settings_t *s)
+{
+    uint32_t i;
+    for (i = 0; i < SETTINGS_UD; i++)
+        s->ud[i] = 0;
+}
+
 void settings_defaults(settings_t *s)
 {
     s->magic = SETTINGS_MAGIC;
@@ -12,6 +19,7 @@ void settings_defaults(settings_t *s)
     s->cpu = SETTINGS_CPU_LOWLAT;
     s->clk_ofs = 0;
     s->prg = s->rsv[0] = s->rsv[1] = 0;
+    no_ud(s);
 }
 
 int settings_valid(const settings_t *s, int len)
@@ -26,6 +34,10 @@ int settings_take(settings_t *s, int len)
     if (len == SETTINGS_BYTES_V1) {  /* from before 0.2.14: the rest as it would have been */
         s->clk_ofs = 0;
         s->prg = s->rsv[0] = s->rsv[1] = 0;
+        len = SETTINGS_BYTES_V2;
+    }
+    if (len == SETTINGS_BYTES_V2) {  /* from before 0.4.1: no player's defaults */
+        no_ud(s);
         len = (int)sizeof *s;
     }
     return settings_valid(s, len);

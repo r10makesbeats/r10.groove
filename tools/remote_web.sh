@@ -5,8 +5,8 @@
 #
 #   tools/remote_web.sh [--build-only]
 #
-# Puts web/remote/ and fm1-base's panel drawing and port search (web/fm1panel.js, web/fm1ports.js: copied, fm1-base
-# is not changed) into build/remote_web/, serves it on 127.0.0.1 and opens it in Chrome (else Edge, else the default
+# Puts web/remote/, the frames it shares with the site's REMOTE pad (web/site/remote/frames.js) and fm1-base's panel
+# drawing and port search (web/fm1panel.js, web/fm1ports.js: copied, fm1-base is not changed) into build/remote_web/, serves it on 127.0.0.1 and opens it in Chrome (else Edge, else the default
 # browser). Plug the FM-1 in by USB and press CONNECT. Ctrl-C stops the server. Nothing leaves this computer.
 #
 # PORT=NNNN picks the port (default 8770, or the next free one). NO_OPEN=1 serves without opening a browser.
@@ -27,6 +27,7 @@ OUT="$ROOT/build/remote_web"
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cp "$ROOT"/web/remote/* "$OUT"/
+cp "$ROOT/web/site/remote/frames.js" "$OUT/frames.js"      # (one copy of the frame code: the site's)
 for f in fm1panel.js fm1ports.js; do
   [[ -f "$ROOT/fm1-base/web/$f" ]] || { echo "No fm1-base/web/$f: git submodule update --init --recursive" >&2; exit 1; }
   cp "$ROOT/fm1-base/web/$f" "$OUT/$f"

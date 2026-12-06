@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.4.0): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.4.1): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -92,7 +92,7 @@ const STEPS = [
            ["Tap white key 1 again.", { p: ["W1"] },
             "The key lights up brightly again and the drums come back."],
            ["Still holding HOME, turn [KNOB1].", { p: ["K1"], s: [1, 202, 58, 37] },
-            "KNOB1 sets the tempo, shown as BPM on the bottom row. Let go of HOME when you are done."]] },
+            "KNOB1 sets the tempo, shown as BPM on the bottom row. Let go of HOME when you are done. If you held HOME for over 2 s, the screen says LATCHED and the layer stays open: tap HOME once to close it."]] },
   { t: "PUNCH IN", sub: "Play effects over the beat.", shot: "qs/punch", alt: "The punch-in effects, latched: the 16 effects of the white keys by name, LOWPASS held, its values on the knobs",
     acts: [["Hold the {FX} button (top row, first button) for 2 seconds, then let go.", { p: ["FX"], s: [143, 30, 54, 17] },
             "The screen says PUNCH-IN LATCHED. The white keys are now 16 punch-ins: effects that play only while you hold their key."],
@@ -167,7 +167,7 @@ const LAYERS = [
          LFO: "Opens the LFO page: three LFOs, slow waves that move a value up and down.",
          EDIT: "Opens the EDIT page: the step's own note, velocity, length, timing, chance and ratchets.",
          GLO: "Opens the GLO page: the track's settings, the song's (tempo, groove, key, MIDI), the master effects and the song chain. Press again for its next section.",
-         HOME: "Tap it for the MIXER. Hold it for mutes, pattern banks, copy and paste, undo and tempo.",
+         HOME: "Tap it for the MIXER. Hold it for mutes, pattern banks, copy and paste, undo and tempo. Hold it over 2 s and that layer stays open.",
          SAVE: "Tap to save the project. While playing, it waits and saves when you stop. It lights up while there are unsaved changes.",
          ARP: "Opens the ARP page: a chord or an arpeggio from one key when you play notes.",
          SEQ: "Switches the white keys between step entry (SEQ lights up) and playing notes.",
@@ -261,9 +261,9 @@ const LAYERS = [
             "A track that plays over MIDI has no strip, and its knob says MIDI.",
             "A kit's single sounds have their own LEVEL, PAN, DLY SEND and REV SEND on the SEL page's MIX bank.",
             "Before 0.3.11 these were VOL, PAN, SEND A and SEND B, on GLO's MIX bank and FX's SENDS bank. Both banks are gone."] },
-  { id: "home", grp: "HOLD", tab: "Hold HOME", how: "Hold HOME, then press a key or turn a knob", hold: ["HOME"], shot: "fw/home",
+  { id: "home", grp: "HOLD", tab: "Hold HOME", how: "Hold HOME, then press a key or turn a knob (hold HOME over 2 s to latch)", hold: ["HOME"], shot: "fw/home",
     intro: "While HOME is held, white keys 1-12 mute tracks 1-12, white keys 13-16 pick the pattern's bank, and the black keys are tools.",
-    b: { HOME: "Hold it to open this layer. (A tap opens the MIXER instead.)", SAVE: "Opens the project picker.",
+    b: { HOME: "Hold it to open this layer. (A tap opens the MIXER instead.) Held over 2 s it latches open (LATCHED). A tap of HOME then closes it.", SAVE: "Opens the project picker.",
          "OCT-": "Opens the SOLO page: white keys 1-12 solo tracks 1-12. OCT+ goes back.",
          "OCT+": "Opens the kit's SOUNDS page, to mute and solo drum sounds.",
          SEQ: "Hold SEQ as well while you tap a mute: that tap uses the opposite MUTE AT timing." },
@@ -284,9 +284,13 @@ const LAYERS = [
     notes: ["RESET ALL (black 11): stop first. While the pattern plays, the screen says STOP FIRST, TO RESET ALL and nothing changes. Stopped, it asks RESET ALL? BLACK 11 = YES. Press black 11 again to do it; press anything else, or let go of HOME, to take the question back.",
             "RESET ALL resets the pattern you are on, every mute and solo, and every track's engine, sound, MIXER strip, inserts and LFOs, with the delay, the reverb and the master effects. The tempo, the swing and the key are the pattern's too, so they go back to 120, 50 % and SCALE OFF. The other patterns keep their own steps and sounds, and the chain stays. UNDO does not bring the sounds back; nothing is saved until you press SAVE.",
             "The screen shows this layer a fifth of a second after HOME goes down, so a tap for the MIXER does not flash it. The keys and knobs are the layer's at once.",
+            "Latch the layer: hold HOME for over 2 s, then let go. The screen says HOME, LATCHED, the title row shows LATCHED and HOME lights up at half brightness: the layer stays open with both hands free. It latches even if you pressed keys or turned knobs meanwhile.",
+            "While latched, everything works as with HOME held: the keys, KNOB1 to KNOB4, OCT-, OCT+, SEQ and SAVE.",
+            "Close the latch: tap HOME. The screen says HOME, CLOSED and the page you were on is back; that tap does not open the MIXER. Pressing SEL, ENV, LFO, EDIT, GLO, ARP or FX closes it as well, and the button then does its own job.",
             "TAP says the tempo your taps made. PASTE says what it put back: STEP, PAGE or PATTERN.",
             "Duplicate a pattern: hold HOME and press black 3 twice in a row. The first press says COPY PATTERN. The second puts the copy into the next empty pattern and picks it: the screen says A2 = COPY OF A1. While playing, the copy starts when the current pattern ends. Touch anything else between the two presses and the second press only copies again. With no empty pattern left the screen says NO EMPTY PATTERN and nothing changes.",
             "Turn PRESETS to an empty pattern and the screen says so: PATTERN A2, EMPTY.",
+            "An empty pattern starts from the factory defaults, or from your own if you set them with the DEFAULTS pad on this page (see Your defaults).",
             "Every pattern has its own sounds: each track's engine and every one of its values, both kits, the MIXER, the inserts, the delay, the reverb, the master effects and the punch-in settings, with the tempo, the swing and the key. Turn PRESETS to an empty pattern: every track shows its default engine and the tempo reads 120. Turn PRESETS back: your sounds and your tempo are there again.",
             "Carry your sounds to a new pattern: hold HOME and press black 3 twice. The screen says A2 = COPY OF A1: the new pattern has the steps and the sounds of the one you came from. To keep only the sounds, hold HOME and press black 9 (CLR PAT): the steps go, the sounds stay.",
             "Copy a pattern over another: hold HOME and press black 3 (COPY PATTERN), turn PRESETS to the other pattern, hold HOME and press black 4 (PASTE). The screen says PASTE PATTERN: its steps and sounds are replaced. HOME and black 5 (UNDO) straight after brings back both.",
@@ -299,7 +303,7 @@ const LAYERS = [
             "LEN, RESET and DOUBLE act on the selected track (its number is top left). GLO's SCOPE set to ALL makes them act on every track; the knobs then read ALL LEN and ALL RST."] },
   { id: "sounds", grp: "HOLD", tab: "Kit sounds", how: "Hold HOME, press OCT+", hold: ["HOME"], shot: "fw/sounds", quiet: true,
     intro: "Mute and solo the kit's drum sounds. OCT-, or letting go of HOME, goes back to the tracks.",
-    b: { HOME: "Keep it held.", "OCT+": "Opens this page. On a 22-sound kit, press again for sounds 12-22.", "OCT-": "Goes back: to sounds 1-11, then to the tracks." },
+    b: { HOME: "Keep it held, or latched.", "OCT+": "Opens this page. On a 22-sound kit, press again for sounds 12-22.", "OCT-": "Goes back: to sounds 1-11, then to the tracks." },
     w: nums(16, i => i < 11 ? [KIT[i], i === 0 ? "White keys 1-11 solo a sound. Tap again to clear the solo." : ""] : null),
     bl: KIT.map((s, i) => [s, i === 0 ? "Black keys 1-11 mute a sound. A key that lights up is a sound playing, a dim one is muted." : ""]),
     notes: ["It shows the selected track's kit, or else the first KIT track's.", "A muted sound still plays from its key, so you can still edit and record it.",
@@ -320,6 +324,8 @@ const LAYERS = [
   { id: "fx", grp: "HOLD", tab: "Hold FX: page 1", how: "Hold FX, then hold white keys (hold FX over 2 s to latch)", hold: ["FX"], shot: "fw/punch_latched",
     intro: "Punch-ins are effects that play only while you hold their key. Holding FX turns the white keys into 16 of them. Hold FX for over 2 s and the layer stays open after you let go.",
     b: { FX: "Hold it for this layer. Held over 2 s it latches open (LATCHED). A tap of FX then closes it.", "OCT+": "Switches the keys to page 2.",
+         HOME: "Closes a latched layer. HOME then works as always: tap it for the MIXER, hold it for its own layer.",
+         SEL: "While latched: closes the layer and opens the SEL page. ENV, LFO, EDIT, GLO and ARP do the same for their pages.",
          REC: "With REC on while playing, the punch-ins you play are recorded into the pattern's step-FX lane (punch-ins placed on steps).",
          SEQ: "Touch a punch-in's key, then press SEQ to place it on steps." },
     k: { ALGORITHM: ["TARGET", "Where the punch-ins play, shown in large type: MASTER or one of tracks 1-12. From MASTER, the first click right is the track you are on."],
@@ -1610,7 +1616,7 @@ export function mountGuide(el, { section } = {}) {
     engines: [...ENGINES.map(e => [e.id, e.nm]), ["tune", "Tune + lo-fi"]],
     kit: [["layout", "The kit"], ["kits", "Kits"], ...DFAMS.flatMap(f => [[null, f], ...DMODELS.filter(m => m.fam === f).map(m => [slug(m.n), m.n])])],
     fx: [["chain", "The chain"], ["inserts", "Inserts"], ["sends", "Sends + master"], ["punch", "Punch-ins"]],
-    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["backup", "Backup + stems"]],
+    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Backup + stems"], ["remote", "Remote"]],
     combos: COMBOS.map(([g]) => [slug(g), g]),
   };
   const toc = SECTIONS.map(([g, l]) => `<li class="g-tocg"><span class="lab">${esc(g)}</span><ul>${l.map(([id, n]) => `<li class="g-tocs" data-sec="${id}">
@@ -1655,7 +1661,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.4.0</div>
+      <div class="lcd g-fw">FW 0.4.1</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -1834,6 +1840,7 @@ export function mountGuide(el, { section } = {}) {
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
                  "0.3.9 adds MUTES and each pattern's own mutes to a save. A project saved by 0.3.8 or older loads as it was, with MUTES on PROJECT. After you save it with 0.3.9, firmware older than 0.3.9 cannot open it.",
                  "0.3.11 changes nothing in a save: a project from 0.3.9 opens as it was, and 0.3.9 can open one saved by 0.3.11.",
+                 "0.4.1 adds the HOME latch (hold HOME over 2 s) and your own defaults (the DEFAULTS pad on this page). Projects are saved the same way as in 0.4.0: either version opens the other's.",
                  "0.4.0 gives every pattern its own sounds, tempo and key. A project saved by any older version opens and plays as it did: every pattern that holds notes gets the project's sounds, and the empty ones start from the defaults.",
                  "0.4.0 changes how a drum sound is saved, to make room for twelve knobs. A project saved by any older version opens and sounds as it was; only the sound effects of 0.3.12 and 0.3.13 (the FX models) start from their new defaults. Your own kits load as they were. After you save a project with 0.4.0, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.13 keeps the same save. A project from 0.3.9 to 0.3.12 opens and sounds as it was: PITCH ENV is off (AMOUNT 0) and its CURVE reads 0, a straight line (a new track starts at +50). Older firmware opens a 0.3.13 save, ignores PITCH ENV, and shows a pattern that uses a RESET above 64 as empty."])}
@@ -1849,10 +1856,29 @@ export function mountGuide(el, { section } = {}) {
         <div class="g-bks">${bank("GLO", [["CPU MODE", "DEVICE bank, KNOB1"], ["CLK OFS", "MIDI bank, KNOB3"], ["PRG CHG", "MIDI bank, KNOB4"], null])}</div>
         ${notes(["CPU MODE: LOW LAT (the default) plays with no added delay. POWER moves the effects to the second core and plays 5.8 ms later; it is an experiment.", "CLK OFS moves MIDI sync earlier or later, -50 to +50 ms. When the FM-1 follows another clock, -15 lines it up.", "PRG CHG: IN lets a program change 0-63 pick patterns A1-D16; OUT sends one on channel 16 when the pattern changes; BOTH does both."])}
       </div>`)}
+      ${item("projects", "defaults", `<div class="plate g-stack">
+        <h2>Your defaults</h2>
+        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[DEFAULTS]")} pad on this page. Set what you want a new project to start with, then press ${fmt("[SEND]")}. The FM-1's screen says DEFAULTS, SAVED.</p>
+        ${notes(["From then on NEW, CLEAR, RESET ALL and every empty pattern start from your values instead of the factory ones. The project you are playing does not change.",
+                 "You can set: KEY VEL and its LEVEL, KEYS, the tempo, the swing, the scale and its root, a pattern's LEN and time signature, GLB RATE and GLB GRIT, COUNT-IN, CLICK and its level, QUANT and its strength, MUTE AT, MUTES, and the engine on each of the 12 tracks (two kits at most).",
+                 "The FM-1 must be stopped. While it plays, the pad says to press PLAY first.",
+                 "Your defaults belong to the FM-1, not to a project. They stay when you switch off and when you update.",
+                 "A project made with your defaults holds its real values. It plays the same on an FM-1 that has other defaults, or none.",
+                 "Go back to the factory defaults: press FACTORY on the pad twice. The FM-1's screen says DEFAULTS, FACTORY.",
+                 "This needs r10.groove 0.4.1 or newer on the FM-1."])}
+      </div>`)}
       ${item("projects", "backup", `<div class="plate g-stack">
         <h2>Backup + stems</h2>
         <p>The ${fmt("[PROJECTS]")} pad on this page copies a project off the FM-1 over USB and renders each pattern as audio files: the full mix and each track alone. ${fmt("[UPDATE]")} backs up your projects before it installs, when the FM-1 runs r10.groove 0.1.6 or newer.</p>
         ${notes(["A backup is a .r10g file on your computer.", "The audio is rendered with the firmware's own code, so it sounds as the FM-1 plays it."])}
+      </div>`)}
+      ${item("projects", "remote", `<div class="plate g-stack">
+        <h2>Remote</h2>
+        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[REMOTE]")} pad on this page. The FM-1's screen appears in a drawing of its panel, live, with its lights on the drawn buttons and keys.</p>
+        ${notes(["Click a button or key to press it. Drag a knob up or down, or scroll on it, to turn it. The FM-1 does what you click, as if you pressed it by hand.",
+                 "Shift-click a button to keep it held, then click a key: that is how to play HOME + a key with one mouse. Click the held button again to let it go.",
+                 "Everything you hold is let go when you leave the pad or switch to another window.",
+                 "MASTER stays on the FM-1: turn its own knob for the volume."])}
       </div>`)}
     </section>
 

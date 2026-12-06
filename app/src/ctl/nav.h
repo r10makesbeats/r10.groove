@@ -36,7 +36,11 @@
  *                a SIZE 22 kit: OCT+ again its section B, sounds 12-22; OCT- back to A).
  *                A mute or solo lands at GLO's MUTE AT (NOW, NEXT BAR, PATTERN: the pattern's start); hold SEQ too
  *                for the opposite on that tap (NOW: the pattern's start; the others: now); a waiting one blinks,
- *                tapped again it is cancelled
+ *                tapped again it is cancelled.
+ *                Held over 2 s (NAV_LATCH_MS, whatever was used meanwhile): the layer stays open with HOME up
+ *                (LATCHED, HOME lit at the middle level), everything above as while held. A tap of HOME closes it
+ *                (and opens no MIXER); so does a page's button or FX, which then does its own. Opening the picker
+ *                or loading a project closes it too
  *   PLAY REC SEQ SAVE (a tap: save the project; while playing SAVES AT STOP: it waits for the stop, a second tap
  *                cancels); PLAY from stopped with REC: the count-in first.
  *                REC armed turns the keys into play keys (REC ON / PLAY KEYS; off: the mode before, unless SEQ was
@@ -63,7 +67,9 @@
  *                touched last (white keys: its steps; a tap, under NAV_STEP_TAP_MS, places / removes it, a held step + a later one a span,
  *                held steps + K1-K4 their values; OCT- / OCT+ the pages; SEQ again or the layer closing: back). Held over 2 s (NAV_LATCH_MS): the layer
  *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
- *                held), a tap of FX closes it. A tap of FX (not latched): the FX page
+ *                held), a tap of FX closes it; so does a page's button (SEL ENV LFO EDIT GLO ARP: its page opens)
+ *                and HOME (then HOME as ever: a tap the MIXER, a hold its layer). A tap of FX (not latched): the
+ *                FX page
  *   FX page      INSERT 1 (TYPE + 3, then 4), INSERT 2 (the same), DELAY (2 banks), REVERB (2): 8 banks (the track's
  *                sends are the MIXER's rows since 0.3.11)
  *   ARP page     LIVE CHORD (CHORD VOICING INVERT ARP: OFF ON LATCH), LIVE ARP (MODE RATE OCTAVES GATE): the track's,
@@ -302,6 +308,9 @@ typedef struct {
     uint8_t chain_was;                /* the chain's place last frame (core_t.chain_pos): a pause is said once */
     uint8_t rolls;                    /* ROLLs so far (the dice's count) */
     uint8_t set_gen;                  /* core_t.set_gen as last followed (0.4.0: nav_frame) */
+    uint8_t home_latched;             /* bit 0: HOME's layer stays open with HOME up (held over NAV_LATCH_MS, 0.4.1);
+                                       * bit 1: HOME went down while latched (a short press closes it). In the byte
+                                       * the layout left here: nav_t is no bigger */
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 
@@ -311,7 +320,7 @@ uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's ENTRY inside the c
  * pressed again goes to the next one; the title's bank dots stand in these groups */
 uint32_t nav_page_sections(uint32_t page, int kit);
 
-#define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer */
+#define NAV_LATCH_MS 2000u            /* FX held longer than this latches the punch-in layer, HOME its own (0.4.1) */
 uint32_t nav_sfx_len(const nav_t *n); /* the lane editor's steps: the playing pattern's master length */
 
 void nav_init(nav_t *n, core_t *c);
@@ -330,7 +339,7 @@ uint32_t nav_banks(const nav_t *n);
 uint32_t nav_lane(const nav_t *n);    /* the lane on the keys: the track's, or its selected sound's */
 uint32_t nav_section(const nav_t *n); /* a KIT's section on the keys: the selected sound's (0 A, 1 B: SIZE 22) */
 uint32_t nav_kit_slot(const nav_t *n);   /* the kit slot of that section (a kit preset loads into it), else 0 */
-int nav_home(const nav_t *n);         /* HOME is held */
+int nav_home(const nav_t *n);         /* HOME's layer is open (HOME held, or latched) */
 int nav_home_shown(const nav_t *n);   /* .. and its layer is on the screen (used, or held NAV_HOME_SHOW_MS) */
 uint32_t nav_mix_track(const nav_t *n, uint32_t k);   /* the MIXER: the track on knob k (the selected track's four) */
 int nav_track_midi(const nav_t *n, uint32_t t);       /* track t plays out over MIDI (nothing of it in the mix) */

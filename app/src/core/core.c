@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
 #include "core.h"
+#include "../seq/udefs.h"
 #include "fastmath.h"
 #include "../voice/chain.h"
 #include "../seq/live.h"
@@ -47,6 +48,70 @@ void core_unlock(core_t *c, uint32_t f) { U(c, f); }
 /* the staging head and the default set: one machine a process (the app's, a tool's, the tests' fixture) */
 static uint32_t grv_sets[2][(SSET_HEAD + 3u) / 4u];
 
+/* the player's defaults (0.4.1, seq/udefs.h; docs/DESIGN.md § Player defaults): the device's, not a project's, so
+ * beside the default set and not in core_t (a load builds the core again). rec: the record as fixed; set: its sound
+ * set packed against the default set, as a pattern's (slen 0: the default set itself), made once when the record
+ * arrives and put on a head where a pattern never used takes its sounds: no third head */
+#define UD_SET_MAX 640u
+static struct {
+    uint8_t on, rec[UDEFS_BYTES];
+    uint16_t slen;
+    uint8_t set[UD_SET_MAX];
+} grv_ud;
+
+static void ud_set(const core_t *c, project_t *w)
+{
+    sset_unpack(w, c->defs, grv_ud.set, grv_ud.slen, 0);
+}
+
+static int ud_is(const core_t *c, const project_t *w)
+{
+    return grv_ud.slen ? sset_same(w, c->defs, grv_ud.set, grv_ud.slen) : sset_equal(w, c->defs);
+}
+
+/* a pattern never used, as it starts (after pattern_clear): the player's LEN, and their time signature where the
+ * stock 4/4 stood before (sig) */
+static void ud_pat(pattern_t *p, int sig)
+{
+    if (grv_ud.on)
+        udefs_pattern(grv_ud.rec, p, sig);
+}
+
+/* 1: the pattern holds nothing: no steps, and its tracks as long as a pattern never used has them */
+static int ud_blank(const pattern_t *p)
+{
+    return grv_ud.on && grv_ud.rec[UD_LEN] != 16u ? pattern_blank_len(p, grv_ud.rec[UD_LEN]) : pattern_blank(p);
+}
+
+const uint8_t *core_udefs(void) { return grv_ud.on ? grv_ud.rec : 0; }
+
+int core_udefs_put(core_t *c, const uint8_t *rec)
+{
+    uint32_t i;
+    int n;
+    if (!rec) {
+        grv_ud.on = 0;
+        grv_ud.slen = 0;
+        return 0;
+    }
+    if (c->stage_on || c->pat_queued != CORE_NONE)
+        return -1;                    /* (the stage holds a queued pattern's sounds) */
+    for (i = 0; i < UDEFS_BYTES; i++)
+        grv_ud.rec[i] = rec[i];
+    grv_ud.on = 0;
+    grv_ud.slen = 0;
+    if (udefs_fix(grv_ud.rec) < 0)
+        return -2;
+    sset_copy(c->stage, c->defs);     /* (the stage: nothing is queued, the render leaves it alone) */
+    udefs_set(grv_ud.rec, c->stage);
+    n = sset_pack(c->stage, c->defs, grv_ud.set, UD_SET_MAX);
+    if (n < 0)
+        return -2;                    /* (never: twelve engines changed pack to less: tests/unit/test_udefs.c) */
+    grv_ud.slen = (uint16_t)n;
+    grv_ud.on = 1;
+    return 0;
+}
+
 static const uint8_t *entry(const core_t *c, uint32_t idx, sentry_t *e)
 {
     uint32_t len;
@@ -71,6 +136,7 @@ static int set_of(const core_t *c, uint32_t idx, project_t *w)
 {
     sentry_t e;
     const uint8_t *b = entry(c, idx, &e);
+    int never = !c->prj->bank_len[idx];
     if (e.kind == SSK_NONE)
         return 0;
     if (e.kind == SSK_REF) {
@@ -80,6 +146,9 @@ static int set_of(const core_t *c, uint32_t idx, project_t *w)
     }
     if (e.kind == SSK_LIT)
         sset_unpack(w, c->defs, b + e.plen, e.slen, 1);
+    else if (never && grv_ud.on)      /* (0.4.1) a pattern never used: the player's defaults. One that holds steps
+                                       * and names the default set means the stock one, on any device */
+        ud_set(c, w);
     else
         sset_copy(w, c->defs);
     return 1;
@@ -436,6 +505,25 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
     c->cpu_mode = c->pmode = CORE_CPU_LOWLAT;   /* (the app sets the device's setting: POWER unless chosen) */
     if (unpack_into(c, a, c->pat_cur))
         pattern_clear(a);
+    if (!prj->bank_len[c->pat_cur] && grv_ud.on && ud_is(c, prj))
+        ud_pat(a, 1);                 /* (a pattern never used, saved with the player's sounds: their LEN and time
+                                       * signature too. A new project gets them from core_udefs_new) */
+}
+
+void core_udefs_new(core_t *c)
+{
+    set_was_t w;
+    uint32_t f;
+    if (!grv_ud.on)
+        return;
+    f = L(c);
+    udefs_project(grv_ud.rec, c->prj);
+    set_before(c, &w);
+    ud_set(c, c->prj);
+    set_after(c, &w);
+    ud_pat(core_pat(c), 1);
+    U(c, f);
+    c->set_gen = (uint8_t)(c->set_gen + 1u);
 }
 
 /* a phrase step of the starter: the step, its length in steps, velocity, up to 4 notes (0: none) */
@@ -2105,6 +2193,15 @@ static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx, const proj
     uint32_t slen = 0, tail = 0, ref = GROOVE_PATTERNS, own = 0;
     sentry_t e;
     const uint8_t *b;
+    /* (0.4.1) under a player's defaults an entry of no bytes is a pattern never used, which starts from them: only
+     * a pattern that holds no steps, their LEN and their sounds is written so. Any other is written as what it
+     * holds against the stock defaults (the stock set itself: its one byte, even with no steps before it), and reads
+     * the same on a device without them */
+    int ud = grv_ud.on && !c->legacy && w;
+    if (ud && ud_blank(pat) && ud_is(c, w)) {
+        set_hand_on(c, idx);
+        return project_bank_resize(c->prj, idx, 0, &at) ? -1 : 0;
+    }
     if (c->legacy || !w) {
         if (project_bank_resize(c->prj, idx, n, &at))
             return -1;
@@ -2121,13 +2218,13 @@ static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx, const proj
     }
     if (e.kind == SSK_LIT && !own)
         set_hand_on(c, idx);
-    tail = !slen ? (n ? 1u : 0u) : ref < GROOVE_PATTERNS ? 1u : slen + 3u;
+    tail = !slen ? (n || ud ? 1u : 0u) : ref < GROOVE_PATTERNS ? 1u : slen + 3u;
     if (project_bank_resize(c->prj, idx, n + tail, &at))
         return -1;
     if (n)
         pattern_pack(pat, at, n);     /* (the size is exact) */
     if (!slen) {
-        if (n)
+        if (tail)
             at[n] = SSET_T_DEFAULT;
     } else if (ref < GROOVE_PATTERNS) {
         at[n] = (uint8_t)ref;
@@ -2197,6 +2294,8 @@ static int queue_pattern(core_t *c, uint32_t idx)
     blob = entry(c, idx, &e);
     if (pattern_unpack(spare, blob, e.plen))
         pattern_clear(spare);
+    if (!c->prj->bank_len[idx])
+        ud_pat(spare, 0);
     sig_inherit(spare, c->prj->bank_len[idx], pattern_beats(core_pat(c)), core_pat(c)->unit);
     c->q_set = (uint8_t)set_of(c, idx, c->stage);   /* its sounds wait with it: the render takes both at the end */
     c->stage_on = c->q_set;
@@ -2364,6 +2463,8 @@ int core_pick_pattern(core_t *c, uint32_t idx)
             uint32_t beats = pattern_beats(core_pat(c)), unit = core_pat(c)->unit;
             if (unpack_into(c, core_pat(c), idx))
                 pattern_clear(core_pat(c));
+            if (!c->prj->bank_len[idx])
+                ud_pat(core_pat(c), 0);
             sig_inherit(core_pat(c), c->prj->bank_len[idx], beats, unit);
         }
         if (set_of(c, idx, c->stage)) {   /* its own sounds, at once (the stage: nothing is queued) */
@@ -2769,6 +2870,7 @@ int core_reset_all(core_t *c)
     sets_sync(c);
     f = L(c);
     pattern_clear(core_pat(c));
+    ud_pat(core_pat(c), 1);
     for (k = 0; k < SM_N; k++)
         c->seq.want[k] = c->seq.at_bar[k] = c->seq.at_pat[k] = 0;
     U(c, f);
@@ -2780,7 +2882,7 @@ int core_reset_all(core_t *c)
             core_set_kit_size(c, t, GROOVE_KIT_SOUNDS);
     for (pass = 0; pass < 2u; pass++)   /* (the tracks that stop being a KIT first: a slot free for the one that is) */
         for (t = 0; t < GROOVE_TRACKS; t++) {
-            uint32_t e = project_default_engine(t);
+            uint32_t e = grv_ud.on ? grv_ud.rec[UD_ENG + t] : project_default_engine(t);   /* (0.4.1) */
             if ((e == ENG_KIT) == (pass != 0u) && (r = core_set_engine(c, t, e)) != 0)
                 return r;
         }
@@ -2793,7 +2895,10 @@ int core_reset_all(core_t *c)
     {   /* (0.4.0: the tempo, swing and key are the pattern's too: the whole default set, as a pattern never used) */
         set_was_t w;
         set_before(c, &w);
-        sset_copy(c->prj, c->defs);
+        if (grv_ud.on)
+            ud_set(c, c->prj);        /* (0.4.1: .. which under a player's defaults starts from those) */
+        else
+            sset_copy(c->prj, c->defs);
         set_after(c, &w);
     }
     U(c, f);
@@ -2872,7 +2977,8 @@ int core_pattern_empty(const core_t *c, uint32_t idx)
 {
     sentry_t e;
     if (idx == c->pat_cur)
-        return pattern_blank(c->slot[c->seq.cur & 1u]) && (c->legacy || sset_equal(c->prj, c->defs));
+        return ud_blank(c->slot[c->seq.cur & 1u])
+               && (c->legacy || (grv_ud.on ? ud_is(c, c->prj) : sset_equal(c->prj, c->defs)));
     entry(c, idx, &e);
     return e.plen <= PATTERN_PACK_EMPTY && (e.kind == SSK_DEFAULT || e.kind == SSK_NONE);
 }

@@ -296,7 +296,14 @@ wait 100
 press HOME
 tap OCT+
 tapkey b5
-wait 2000
+# (0.4.1: HOME down over 2 s latches its layer and the title row shows LATCHED. This picture is the guide's Kit
+# sounds, held and not latched: HOME let go and pressed again inside the wait, the page opened again, the times kept)
+wait 1700
+release HOME
+press HOME
+tap OCT+
+wait 216
+expect homelatched 0
 tapkey b2
 tapkey w1
 wait 1400
@@ -1280,3 +1287,14 @@ key 7 up
 key 11 up
 wait 700
 expect cv_cuts 0
+# HOME's layer latched (0.4.1): HOME held over 2 s, let go; the badge in the title row. A tap of HOME closes it
+tap ARP
+press HOME
+wait 2200
+release HOME
+wait 2000
+expect homelatched 1
+shot home_latched.png
+tap HOME
+wait 50
+expect homelatched 0
