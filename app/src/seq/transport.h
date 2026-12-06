@@ -26,6 +26,9 @@ int32_t transport_clamp_bpm(int32_t bpm);
 float transport_samples_per_step(float bpm);
 /* main loop */
 void transport_req_bpm(transport_t *t, int32_t bpm);
+/* the render's (or with it held off): the tempo now, the step in progress stretched or shrunk as a request's is; a
+ * request still waiting is dropped (0.4.0: a pattern took over with its own tempo) */
+void transport_set_bpm(transport_t *t, int32_t bpm);
 void transport_req_toggle(transport_t *t);
 /* render: apply the requests (tempo, play / stop): TRANSPORT_STARTED / _STOPPED when the state changed, else 0 */
 #define TRANSPORT_STARTED 1u

@@ -22,7 +22,7 @@ static uint32_t patterns_ok(const project_t *p, uint32_t *locks, uint32_t *sfx, 
     *locks = *sfx = *conds = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len;
-        const uint8_t *b = project_bank_get(p, i, &len);
+        const uint8_t *b = sset_bank_pattern(p, i, &len);
         uint8_t seen[COND_COUNT];
         if (!len)
             continue;
@@ -58,7 +58,7 @@ static uint32_t song_tracks_played(const project_t *p)
     uint32_t i, t, s, k, used = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len;
-        const uint8_t *b = project_bank_get(p, i, &len);
+        const uint8_t *b = sset_bank_pattern(p, i, &len);
         if (!len || pattern_unpack(&pt, b, len))
             continue;
         for (t = 0; t < GROOVE_TRACKS; t++)
@@ -122,7 +122,7 @@ void test_loadtests(void)
             break;
         case LT_SOUL:
             CHECK(np == 3 && back.bpm == 92 && back.scale == SCALE_MAJOR && back.root == 3);
-            CHECK(pattern_unpack(&pt, back.bank, back.bank_len[0]) == 0 && pattern_master_len(&pt) == 64u);
+            CHECK(pattern_unpack(&pt, sset_bank_pattern(&back, 0, &n), n) == 0 && pattern_master_len(&pt) == 64u);
             song_checks(&back, locks);
             break;
         default: {
@@ -131,7 +131,7 @@ void test_loadtests(void)
             uint32_t t, k, on12 = 0;
             CHECK(np == 1 && back.bpm == 170);
             CHECK(conds == COND_COUNT);   /* none, and every condition */
-            CHECK(pattern_unpack(&pt, back.bank, back.bank_len[0]) == 0);
+            CHECK(pattern_unpack(&pt, sset_bank_pattern(&back, 0, &n), n) == 0);
             for (t = 0; t < GROOVE_TRACKS; t++)
                 CHECK(pt.trk[t].len == LEN[t]);
             /* it plays: MIDI notes out on channel 12 */

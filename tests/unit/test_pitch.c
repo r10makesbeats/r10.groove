@@ -388,15 +388,18 @@ static void remaps(void)
     CHECK(lock_at(p, 1, 4, PID_ENGINE + KEYS_OCT) == -1 && lock_at(p, 1, 4, PID_FILTER + CH_CUTOFF) == 40);
     CHECK(pattern_lock_count(p, 1, 4) == 2u && (pattern_step(p, 1, 0)->flags & SF_LOCKS));
     CHECK(F_core.undo_len == 0u);     /* (UNDO would bring the BASS ids back) */
-    /* the bank's pattern 3: TONE moved, GLIDE (KEYS has none) dropped */
+    /* the bank's pattern 3 (0.4.0): it has its own sounds, the BASS still, and its locks where they were (until
+     * 0.4.0 the engine was the project's and its locks moved to KEYS' ids too) */
     {
         static pattern_t tmp;
-        const uint8_t *b = project_bank_get(&F_prj, 2, &len);
+        const uint8_t *b = sset_bank_pattern(&F_prj, 2, &len);
         CHECK(pattern_unpack(&tmp, b, len) == 0);
         q = &tmp;
-        vtone = lock_at(q, 1, 7, PID_ENGINE + KEYS_TONE);
-        CHECK(vtone == 0 && lock_at(q, 1, 8, PID_ENGINE + BASS_GLIDE) == -9999 && pattern_lock_count(q, 1, -1) == 1u);
-        CHECK(!(pattern_step_c(q, 1, 8)->flags & SF_LOCKS) && (pattern_step_c(q, 1, 7)->flags & SF_LOCKS));
+        vtone = lock_at(q, 1, 7, PID_ENGINE + BASS_TONE);
+        CHECK(vtone == 0 && lock_at(q, 1, 8, PID_ENGINE + BASS_GLIDE) == 50 && pattern_lock_count(q, 1, -1) == 2u);
+        CHECK((pattern_step_c(q, 1, 8)->flags & SF_LOCKS) && (pattern_step_c(q, 1, 7)->flags & SF_LOCKS));
+        CHECK(core_pick_pattern(&F_core, 2) == 0 && F_prj.trk[1].engine == ENG_BASS);
+        CHECK(core_pick_pattern(&F_core, 0) == 0 && F_prj.trk[1].engine == ENG_KEYS);
     }
     /* KEYS -> VA: TONE has no namesake (dropped), OCT -> OCT, DECAY's DEST -> OFF; VA -> FM2: FINE -> FINE */
     pset(1, PID_LFO2 + CH_DEST, PID_ENGINE + KEYS_OCT);

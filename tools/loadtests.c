@@ -153,11 +153,25 @@ static step_t *note1(uint32_t t, uint32_t step, uint32_t vel, uint32_t len8, uin
     return mtrig(t, step, vel, len8, n);
 }
 
+/* A song here is one set of sounds played by every pattern. Since 0.4.0 each pattern has its own sounds and one
+ * never used starts from the defaults, so a pattern picked for the first time takes the sounds of the one left, as
+ * DUPLICATE gives a player (its steps are written by the builder) */
 static void pick(uint32_t idx)
 {
+    static uint32_t head[(SSET_HEAD + 3u) / 4u];
+    uint8_t out[GROOVE_TRACKS];
+    uint32_t t;
+    int fresh = idx != C->pat_cur && core_pattern_empty(C, idx);
+    sset_copy((project_t *)(void *)head, C->prj);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        out[t] = C->prj->trk[t].route;
     if (core_pick_pattern(C, idx)) {
         fprintf(stderr, "loadtests: pattern %u refused (MEMORY FULL)\n", idx + 1u);
         E++;
+    } else if (fresh) {
+        sset_copy(C->prj, (const project_t *)(const void *)head);
+        for (t = 0; t < GROOVE_TRACKS; t++)   /* (OUT followed the empty pattern's MIDI tracks: back) */
+            C->prj->trk[t].route = out[t];
     }
 }
 

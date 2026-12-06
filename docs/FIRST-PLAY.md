@@ -184,6 +184,23 @@ are the layer's from the moment HOME goes down.
 - K1 BPM, K2 SWING, K3 LEN and K4 RESET: the selected track's (see Length and reset). PRESETS picks the pattern.
 - Try it now: with a few tracks playing, hold HOME and tap white 1 to mute the kit; tap it again to bring it back.
 
+**Sounds per pattern (0.4.0):** every pattern has its own sounds: each track's engine and every value of it, both
+kits, the MIXER, the inserts, the delay, the reverb, the master effects, the punch-in settings, the tempo, the swing
+and the key. OUT and CHAN, the clock, the record settings and the chain stay the project's.
+
+- Turn PRESETS to an empty pattern. The screen says PATTERN A2, EMPTY: every track has its default engine and the
+  tempo reads 120.
+- Turn PRESETS back to A1. Your sounds and your tempo are there again.
+- Hold HOME and press black 3 twice to take your sounds along. The screen says A2 = COPY OF A1: A2 has A1's steps
+  and sounds. Hold HOME and press black 9 (CLEAR PATTERN) to empty the steps and keep the sounds.
+- Hold HOME and press black 3, turn PRESETS to another pattern, hold HOME and press black 4. The screen says PASTE
+  PATTERN: that pattern now has the copied steps and sounds. HOME + black 5 (UNDO) straight after brings back both.
+- While playing, a pattern you picked brings its sounds and its tempo on its first step.
+- A project from older firmware had one set of sounds: after loading, every pattern that holds notes has it and
+  plays as before; empty patterns start from the defaults.
+- The screen says MEMORY FULL when the project has no room left for a pattern's sounds: nothing is lost, the pattern
+  stays on the keys. Clear a pattern you do not need (CLEAR PATTERN, then RESET ALL on it) and try again.
+
 **RESET ALL (HOME + black 11, 0.3.11):** a clean start without leaving the project. Stop first: while it plays the
 FM-1 says STOP FIRST, TO RESET ALL and changes nothing. Stopped, it asks RESET ALL? BLACK 11 = YES; press black 11
 again to do it, anything else (or let go of HOME) to take the question back.
@@ -191,7 +208,8 @@ again to do it, anything else (or let go of HOME) to take the question back.
 - Reset: the pattern you are on (its steps, locks, lengths, time signature), every mute and solo, and every
   track's engine, sound, MIXER strip, inserts and LFOs, both kits, the delay, the reverb, the master chain and the
   punch-ins' values.
-- Kept: the other patterns, the chain, the tempo, the scale, the click and record settings, and the FM-1's own
+- Also reset (0.4.0): the tempo, the swing and the key, which are the pattern's own: 120, 50 %, SCALE OFF.
+- Kept: the other patterns with their own sounds, the chain, the click and record settings, and the FM-1's own
   settings.
 - UNDO does not bring the sounds back. Nothing is saved until you press SAVE, so the project picker's LOAD still
   brings back what you saved last.

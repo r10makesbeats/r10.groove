@@ -961,15 +961,16 @@ battery 4180
 supply 0
 wait 2500
 expect batt 100
+# (0.4.0: a pattern has its own sounds, so D15 first, then its kit)
+spin PRESET 61
+wait 100
+expect pattern 62
 tap SEL
 press SEL
 spin PRESET 8
 release SEL
 wait 1700
 expect preset 7
-spin PRESET 61
-wait 100
-expect pattern 62
 tap PLAY
 wait 300
 spin PRESET 1

@@ -419,26 +419,15 @@ void project_fx_sounds_old(project_t *p)
     }
 }
 
-void project_defaults(project_t *p)
+void project_set_defaults(project_t *p)
 {
     uint32_t i, t, s;
-    uint8_t *b = (uint8_t *)p;
-    for (i = 0; i < (uint32_t)sizeof *p; i++)
-        b[i] = 0;
-    p->magic = PROJECT_MAGIC;
-    p->version = PROJECT_VERSION;
-    p->size = (uint16_t)(sizeof *p & 0xFFFFu);
     p->bpm = GROOVE_BPM_DEFAULT;
     p->swing = 50;
     p->scale = SCALE_OFF;
-    p->clock = CLOCK_INT;
-    p->clock_out = 1;
-    p->bend = PROJECT_BEND_DEFAULT;
-    project_rec_defaults(p);
-    project_perf_defaults(p);
+    p->root = 0;
     project_live_defaults(p);
     project_pin_defaults(p);
-    p->seed = 0x2F6B1D35u;
     for (t = 0; t < GROOVE_TRACKS; t++)   /* no kit slot taken before any engine is set */
         p->trk[t].kit = KIT_NONE;
     project_new_tracks(p, 0);
@@ -446,7 +435,28 @@ void project_defaults(project_t *p)
         for (i = 0; i < GROOVE_KIT_SOUNDS; i++)
             project_reset_sound(p, s, i, KIT_DEFAULT_MODELS[i]);
     project_fx_defaults(p);
-    /* every bank entry: an empty pattern (0 bytes: pattern_unpack's empty one) */
+    p->lofi.rate = LR_44;
+    p->lofi.grit = LG_CLEAN;
+    p->lofi.rsv[0] = p->lofi.rsv[1] = 0;
+}
+
+void project_defaults(project_t *p)
+{
+    uint32_t i;
+    uint8_t *b = (uint8_t *)p;
+    for (i = 0; i < (uint32_t)sizeof *p; i++)
+        b[i] = 0;
+    p->magic = PROJECT_MAGIC;
+    p->version = PROJECT_VERSION;
+    p->size = (uint16_t)(sizeof *p & 0xFFFFu);
+    p->clock = CLOCK_INT;
+    p->clock_out = 1;
+    p->bend = PROJECT_BEND_DEFAULT;
+    project_rec_defaults(p);
+    project_perf_defaults(p);
+    p->seed = 0x2F6B1D35u;
+    project_set_defaults(p);
+    /* every bank entry: an empty pattern (0 bytes: pattern_unpack's empty one, the default sounds) */
 }
 
 void project_rec_defaults(project_t *p)
@@ -494,14 +504,39 @@ void project_live_defaults(project_t *p)
     }
 }
 
-int project_valid(const project_t *p)
+int project_set_valid(const project_t *p)
 {
     uint32_t t, used = 0;
-    if (p->magic != PROJECT_MAGIC || p->version != PROJECT_VERSION || p->bpm < GROOVE_BPM_MIN
-        || p->bpm > GROOVE_BPM_MAX || p->swing < 50u || p->swing > 75u || p->scale >= SCALE_COUNT || p->root > 11u
+    if (p->bpm < GROOVE_BPM_MIN || p->bpm > GROOVE_BPM_MAX || p->swing < 50u || p->swing > 75u
+        || p->scale >= SCALE_COUNT || p->root > 11u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT)
+        return 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        const project_live_t *l = &p->live[t];
+        const track_t *k = &p->trk[t];
+        if (l->chord >= CHD_COUNT || l->voicing >= CV_COUNT || l->invert < -LIVE_INV_MAX || l->invert > LIVE_INV_MAX
+            || l->arp >= LA_COUNT || l->mode < ARP_UP || l->mode > ARP_ORDER || l->rate >= AR_COUNT || l->oct < 1u
+            || l->oct > LIVE_OCT_MAX || l->gate < LIVE_GATE_MIN || l->gate > 100u)
+            return 0;
+        if (k->engine >= ENG_COUNT || (k->engine == ENG_KIT) != (k->kit < GROOVE_KIT_SLOTS) || k->kit22 > 1u
+            || (k->kit22 && k->kit >= GROOVE_KIT_SLOTS))
+            return 0;
+        if (k->kit < GROOVE_KIT_SLOTS) {
+            uint32_t m = k->kit22 ? (1u << GROOVE_KIT_SLOTS) - 1u : 1u << k->kit;
+            if (used & m)
+                return 0;
+            used |= m;
+        }
+    }
+    return 1;
+}
+
+int project_valid(const project_t *p)
+{
+    uint32_t t;
+    if (p->magic != PROJECT_MAGIC || p->version != PROJECT_VERSION || !project_set_valid(p)
         || p->clock > CLOCK_EXT || p->pattern >= GROOVE_PATTERNS || project_bank_used(p) > GROOVE_BANK_BYTES
         || p->quant >= QG_COUNT || p->rec.qstr > 100u || p->rec.count_in >= CI_COUNT || p->rec.click >= CK_COUNT
-        || p->rec.click_lvl > 100u || p->lofi.rate >= LR_COUNT || p->lofi.grit >= LG_COUNT
+        || p->rec.click_lvl > 100u
         || p->perf.mute_tm >= MT_COUNT || p->perf.key_vel >= KV_COUNT || p->perf.key_lvl < 1u
         || p->perf.key_lvl > 127u || p->perf.keys >= KK_COUNT || p->bend < PROJECT_BEND_MIN || p->bend > PROJECT_BEND_MAX
         || (p->mute | p->solo) >> GROOVE_TRACKS || p->chain.n > PRJ_CHAIN || p->chain.on > 1u
@@ -514,25 +549,9 @@ int project_valid(const project_t *p)
         if ((p->perf.kmute[t] | p->perf.ksolo[t]) >> GROOVE_KIT_SOUNDS)
             return 0;
     for (t = 0; t < GROOVE_TRACKS; t++) {
-        const project_live_t *l = &p->live[t];
-        if (l->chord >= CHD_COUNT || l->voicing >= CV_COUNT || l->invert < -LIVE_INV_MAX || l->invert > LIVE_INV_MAX
-            || l->arp >= LA_COUNT || l->mode < ARP_UP || l->mode > ARP_ORDER || l->rate >= AR_COUNT || l->oct < 1u
-            || l->oct > LIVE_OCT_MAX || l->gate < LIVE_GATE_MIN || l->gate > 100u)
-            return 0;
-    }
-    for (t = 0; t < GROOVE_TRACKS; t++) {
         const track_t *k = &p->trk[t];
-        if (k->engine >= ENG_COUNT || k->route >= ROUTE_COUNT || k->chan > 15u || k->note > 127u)
+        if (k->route >= ROUTE_COUNT || k->chan > 15u || k->note > 127u)
             return 0;
-        if ((k->engine == ENG_KIT) != (k->kit < GROOVE_KIT_SLOTS) || k->kit22 > 1u
-            || (k->kit22 && k->kit >= GROOVE_KIT_SLOTS))
-            return 0;
-        if (k->kit < GROOVE_KIT_SLOTS) {
-            uint32_t m = k->kit22 ? (1u << GROOVE_KIT_SLOTS) - 1u : 1u << k->kit;
-            if (used & m)
-                return 0;
-            used |= m;
-        }
     }
     return 1;
 }
@@ -589,11 +608,22 @@ int project_bank_resize(project_t *p, uint32_t idx, uint32_t len, uint8_t **at)
     return 0;
 }
 
+/* What the repack writes (0.4.0): the pattern's bytes under the last version that had no sounds behind them (10: an
+ * 11's bytes but for the number), since an older project's patterns have none of their own yet. An entry of that
+ * version or of this one stays as it is */
+#define BANK_OLD 10u
+#define BANK_STALE(b, len) ((len) >= 3u && (b)[0] == 'G' && (b)[1] == 'P' && (b)[2] < BANK_OLD)
+
 /* an older entry's pattern (in scratch) as this version's bytes at `at`, sz of them (bank_size's): 0 done. An empty
  * pattern is no bytes and nothing to write (the packer is not asked for 0 bytes: it writes a header or refuses) */
 static int bank_write(const pattern_t *scratch, uint8_t *at, int sz)
 {
-    return !sz || pattern_pack(scratch, at, (uint32_t)sz) == sz ? 0 : -1;
+    if (!sz)
+        return 0;
+    if (pattern_pack(scratch, at, (uint32_t)sz) != sz)
+        return -1;
+    at[2] = BANK_OLD;                 /* (no sounds behind it: the core gives it the project's, core.c sets_migrate) */
+    return 0;
 }
 
 /* the bytes a pattern takes in the bank: its packed size, none when it is empty */
@@ -614,7 +644,7 @@ uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         if (from + p->bank_len[i] > GROOVE_BANK_BYTES)
             return 0;                 /* (not a valid bank: project_valid refuses it) */
-        any |= p->bank_len[i] >= 3u && p->bank[from + 2u] != PATTERN_VERSION;
+        any |= BANK_STALE(p->bank + from, p->bank_len[i]);
         from += p->bank_len[i];
     }
     if (!any)
@@ -623,7 +653,7 @@ uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
         uint32_t len = p->bank_len[i];
         const uint8_t *src = p->bank + from;
         int sz = -1;
-        if (len >= 3u && src[2] != PATTERN_VERSION && !pattern_unpack(scratch, src, len))
+        if (BANK_STALE(src, len) && !pattern_unpack(scratch, src, len))
             sz = bank_size(scratch);
         if (sz >= 0 && (uint32_t)sz <= len && !bank_write(scratch, p->bank + to, sz)) {
             p->bank_len[i] = (uint16_t)sz;
@@ -643,7 +673,7 @@ uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
         const uint8_t *src = project_bank_get(p, i, &len);
         uint8_t *at;
         int sz;
-        if (len < 3u || src[2] == PATTERN_VERSION || pattern_unpack(scratch, src, len))
+        if (!BANK_STALE(src, len) || pattern_unpack(scratch, src, len))
             continue;
         sz = bank_size(scratch);
         if (sz >= 0 && !project_bank_resize(p, i, (uint32_t)sz, &at) && !bank_write(scratch, at, sz))

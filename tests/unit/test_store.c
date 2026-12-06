@@ -636,7 +636,7 @@ static void test_v13(void)
     core_reload(&F_core);
     CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     CHECK(project_valid(&F_prj) && core_pick_pattern(&F_core, 1) == 0 && core_commit(&F_core) == 0);
-    CHECK(projfile_len(&F_prj) < n && F_prj.bank[2] == PATTERN_VERSION);   /* (the load packed them again) */
+    CHECK(F_prj.bank[2] == PATTERN_VERSION && !F_core.legacy);   /* (the load packed them again, and gave each its sounds) */
     fx_reset();
 }
 
@@ -659,7 +659,9 @@ static void big_project(uint32_t want)
             }
             pt->trk[t].len = 64;
         }
-        n = pattern_pack(pt, pk, sizeof pk);
+        n = pattern_pack(pt, pk, sizeof pk - 1u);
+        if (n > 0)
+            pk[n++] = SSET_T_DEFAULT; /* (0.4.0: a bank entry ends with the pattern's sounds: the default set) */
         if (n <= 0 || project_bank_put(&F_prj, i, pk, (uint32_t)n))
             break;
     }
@@ -668,6 +670,17 @@ static void big_project(uint32_t want)
 }
 
 /* (busy_project) */
+/* the bank's bytes that are patterns (0.4.0: without the sounds behind each) */
+static uint32_t plain_used(const project_t *p)
+{
+    uint32_t i, l, n = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        sset_bank_pattern(p, i, &l);
+        n += l;
+    }
+    return n;
+}
+
 static void busy_project(void)
 {
     pattern_t *pt = &F_pat[1];       /* the spare slot as scratch */
@@ -697,7 +710,9 @@ static void busy_project(void)
         for (s = 0; s < 8u; s++)
             pattern_lock_set(pt, i, s, PID_FILTER, (int32_t)(s * 10u + i));
         pt->trk[i].len = (uint8_t)(16u + i * 4u);
-        n = pattern_pack(pt, pk, sizeof pk);
+        n = pattern_pack(pt, pk, sizeof pk - 1u);
+        if (n > 0)
+            pk[n++] = SSET_T_DEFAULT; /* (0.4.0: a bank entry ends with the pattern's sounds: the default set) */
         CHECK(n > 0 && project_bank_put(&F_prj, i, pk, (uint32_t)n) == 0);
     }
     pattern_clear(pt);
@@ -842,7 +857,7 @@ static void test_projfile_old(uint32_t len10)
     CHECK(project_valid(&P2) && P2.trk[2].p[PID_INS2 + 1 + DUCK_SOURCE] == DUCK_SRC_KIT + 1);
     for (i = 0; i < 16u; i++) {       /* every pattern as it was (its version 4 bytes unpacked) */
         uint32_t l1, l2, l, st;
-        const uint8_t *a = project_bank_get(&SRC, i, &l1), *b = project_bank_get(&P2, i, &l2);
+        const uint8_t *a = sset_bank_pattern(&SRC, i, &l1), *b = project_bank_get(&P2, i, &l2);
         static pattern_t x, y;
         CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b, l2) == 0 && (!l1 || b[2] == 4u));
         CHECK(x.nlock == y.nlock && !memcmp(x.lock, y.lock, sizeof x.lock) && !memcmp(x.trk, y.trk, sizeof x.trk));
@@ -964,7 +979,7 @@ static void test_projfile_v11(void)
     for (i = 0; i < GROOVE_BANK_BYTES; i++)
         Q.bank[i] = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {   /* (every pattern as version 5's bytes) */
-        const uint8_t *b = project_bank_get(&SRC, i, &l1);
+        const uint8_t *b = sset_bank_pattern(&SRC, i, &l1);
         if (!l1)
             continue;
         CHECK(pattern_unpack(&x, b, l1) == 0);
@@ -982,9 +997,9 @@ static void test_projfile_v11(void)
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
     CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
-    CHECK(project_bank_used(&F_prj) == project_bank_used(&SRC) && project_bank_used(&F_prj) < used5);
+    CHECK(project_bank_used(&F_prj) < used5 && !F_core.legacy);   /* (0.4.0: the project's one set behind them) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        const uint8_t *a = project_bank_get(&SRC, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        const uint8_t *a = sset_bank_pattern(&SRC, i, &l1), *b = sset_bank_pattern(&F_prj, i, &l2);
         CHECK(l1 == l2 && (!l1 || (b[2] == PATTERN_VERSION && !memcmp(a, b, l1))));
         if (l1) {
             CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b5, fx_pattern_v5(&x, b5, sizeof b5)) == 0);
@@ -1011,7 +1026,7 @@ static void test_projfile_v12(void)
     Q = F_prj;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t l;
-        const uint8_t *b = project_bank_get(&SRC, i, &l);
+        const uint8_t *b = sset_bank_pattern(&SRC, i, &l);
         if (l) {
             CHECK(pattern_unpack(&x, b, l) == 0);
             for (l2 = 0; l2 < GROOVE_TRACKS; l2++)
@@ -1033,12 +1048,12 @@ static void test_projfile_v12(void)
     core_reload(&F_core);
     CHECK(fx_bank_old(&F_prj) == 0u);   /* (a load leaves no pattern in an older version) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = sset_bank_pattern(&F_prj, i, &l2);
         CHECK(l2 <= l1 && (!l1) == (!l2));
         if (l1)
             CHECK(a[2] == 6u && b[2] == PATTERN_VERSION && pattern_unpack(&x, a, l1) == 0
                   && pattern_unpack(&y, b, l2) == 0 && !memcmp(&x, &y, sizeof x));
-        a = project_bank_get(&SRC, i, &l1);   /* (.. which is what this version packed in the first place) */
+        a = sset_bank_pattern(&SRC, i, &l1);   /* (.. which is what this version packed in the first place) */
         CHECK(l1 == l2 && !memcmp(a, b, l1));
     }
     Q.version = 13u, Q.scope = SCOPE_COUNT;   /* (13 on: SCOPE is read; out of range: refused) */
@@ -1071,7 +1086,7 @@ static void test_projfile_v15(void)
     Q = F_prj;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t l;
-        const uint8_t *b = project_bank_get(&SRC, i, &l);
+        const uint8_t *b = sset_bank_pattern(&SRC, i, &l);
         if (l) {
             CHECK(pattern_unpack(&x, b, l) == 0);
             l = fx_pattern_v8(&x, v8, sizeof v8);
@@ -1086,9 +1101,9 @@ static void test_projfile_v15(void)
     CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
-    CHECK(fx_bank_old(&F_prj) == 0u && project_bank_used(&F_prj) == project_bank_used(&Q));
+    CHECK(fx_bank_old(&F_prj) == 0u && plain_used(&F_prj) == project_bank_used(&Q) && !F_core.legacy);
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = sset_bank_pattern(&F_prj, i, &l2);
         CHECK(l1 == l2);
         if (!l1)
             continue;
@@ -1133,7 +1148,7 @@ static void test_projfile_v16(void)
     Q = F_prj;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t l;
-        const uint8_t *b = project_bank_get(&SRC, i, &l);
+        const uint8_t *b = sset_bank_pattern(&SRC, i, &l);
         if (l) {
             CHECK(pattern_unpack(&x, b, l) == 0 && !x.mute && !x.kmute[0] && !x.kmute[1]);
             l = fx_pattern_v9(&x, v9, sizeof v9);
@@ -1144,13 +1159,15 @@ static void test_projfile_v16(void)
     Q.version = 16u;
     Q.mutes = 1;                                  /* (the spare byte, with something in it) */
     len = projfile_len(&Q);
-    CHECK(n > 1u && len == projfile_len(&SRC) && SRC.mute == 0x22u && SRC.mutes == MM_PROJECT);
+    CHECK(n > 1u && len < projfile_len(&SRC) && SRC.mute == 0x22u && SRC.mutes == MM_PROJECT);   /* (0.4.0: this
+                                       * version's has each pattern's sounds behind it) */
     for (pass = 0, nref = 0; pass < 2u; pass++) { /* the project itself, then its version 16 file */
         fx_reset();
         memset(&P2, 0x5A, sizeof P2);
         if (pass)
             CHECK(projfile_check((const uint8_t *)&Q, len) == 0);
-        CHECK(projfile_read(&P2, (const uint8_t *)(pass ? &Q : &SRC), len) == 0 && P2.version == PROJECT_VERSION);
+        CHECK(projfile_read(&P2, (const uint8_t *)(pass ? &Q : &SRC), pass ? len : projfile_len(&SRC)) == 0
+              && P2.version == PROJECT_VERSION);
         CHECK(P2.mutes == MM_PROJECT);
         memcpy(&F_prj, &P2, sizeof P2);
         core_reload(&F_core);
@@ -1170,9 +1187,9 @@ static void test_projfile_v16(void)
         fx_play();
         fx_run(512, 256);
     }
-    CHECK(fx_bank_old(&F_prj) == 0u && project_bank_used(&F_prj) == project_bank_used(&Q));
+    CHECK(fx_bank_old(&F_prj) == 0u && plain_used(&F_prj) == project_bank_used(&Q) && !F_core.legacy);
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        const uint8_t *a = project_bank_get(&Q, i, &l1), *b = sset_bank_pattern(&F_prj, i, &l2);
         CHECK(l1 == l2);
         if (!l1)
             continue;
@@ -1183,13 +1200,8 @@ static void test_projfile_v16(void)
     /* saved again: 0.3.8's bytes but for the version (the project's, each pattern's) and the spare byte it ignored */
     CHECK(core_commit(&F_core) == 0);
     core_store_mutes(&F_core);
-    CHECK(projfile_len(&F_prj) == len);
-    for (i = 0, n = 0; i < len; i++)
-        if (((const uint8_t *)&F_prj)[i] != ((const uint8_t *)&Q)[i])
-            n++;
-    for (i = 0, l2 = 0; i < GROOVE_PATTERNS; i++)
-        l2 += F_prj.bank_len[i] != 0u;
-    CHECK(n == 2u + l2 && F_prj.version == PROJECT_VERSION && F_prj.mutes == MM_PROJECT);
+    /* (0.4.0: each pattern's bytes are still those, as checked above; behind them now its sounds) */
+    CHECK(plain_used(&F_prj) == project_bank_used(&Q) && F_prj.version == PROJECT_VERSION && F_prj.mutes == MM_PROJECT);
     Q.version = 16u, Q.size = (uint16_t)(sizeof Q - 1u);   /* (a 16 of another size: refused) */
     CHECK(projfile_check((const uint8_t *)&Q, len) == -2);
     Q.version = PROJECT_VERSION + 1u, Q.size = (uint16_t)sizeof Q;   /* (a later version: refused, as 0.3.8 refuses
@@ -1263,9 +1275,11 @@ static void test_projfile(void)
     p = fx_pat();
     CHECK(p->trk[3].len == 28u && (pattern_step_c(p, 3, 3)->flags & SF_TRIG)
           && pattern_lock_find(p, 3, 5, PID_FILTER) >= 0);
+    /* (0.4.0: pattern 4 has its own sounds, the defaults; back on the first, the project is the bytes it was) */
+    CHECK(F_prj.bpm == GROOVE_BPM_DEFAULT && project_base(&F_prj, 1, 0, PID_ENGINE + 3) != 77);
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && F_prj.bpm == 93 && project_base(&F_prj, 1, 0, PID_ENGINE + 3) == 77);
     CHECK(core_commit(&F_core) == 0 && projfile_len(&F_prj) == len);
     memcpy(blob2, &F_prj, len);
-    blob2[offsetof(project_t, pattern)] = blob[offsetof(project_t, pattern)];   /* (only the pattern playing moved) */
     CHECK(!memcmp(blob, blob2, len));
 
     /* refused: another version, another size, a wrong length, not a project; out of range loads nothing usable */

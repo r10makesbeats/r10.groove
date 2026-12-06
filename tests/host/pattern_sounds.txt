@@ -1,0 +1,175 @@
+# Every pattern has its own sounds (0.4.0; docs/DESIGN.md § The pattern's sounds): the engines, the kits, every track
+# value, the FX and the master, the tempo and the key. A pattern never used starts from a new project's; DUPLICATE
+# (HOME + black 3 twice) and COPY / PASTE of a pattern carry the sounds with the steps; UNDO of a pasted pattern
+# brings back the sounds it replaced; CLEAR PATTERN keeps them; while playing they change with the queued pattern's
+# first step, not when it is picked; a save and a start bring every pattern back with its own.
+demo
+wait 600
+listen
+# A1 worked on (as reset_all.txt): the bass's level and delay send, CRUSH on its insert 1, the keys as a VA, 97 bpm
+spin ALGO 1
+tap HOME
+spin K2 -40
+spin SELECT 2
+spin K2 66
+tap HOME
+expect base80 45
+expect base82 66
+tap FX
+spin SELECT -9
+spin K1 3
+tap FX
+wait 40
+expect base64 7
+spin ALGO 1
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 3
+tap GLO
+wait 100
+expect engine 2
+spin ALGO -1
+spin SELECT -1
+spin K1 -4
+spin SELECT 3
+spin K1 -23
+expect bpm 97
+# A2, never used: said, and every sound a new project's (the level, the send, the insert, the engine, the tempo)
+spin PRESET 1
+wait 100
+said PATTERN A2 EMPTY
+expect pattern 1
+expect bpm 120
+expect base80 100
+expect base82 0
+expect base64 0
+spin ALGO 1
+expect engine 6
+spin ALGO -1
+shot a2_new.png
+# .. and A1 as it was left
+spin PRESET -1
+wait 100
+expect pattern 0
+expect bpm 97
+expect base80 45
+expect base82 66
+expect base64 7
+spin ALGO 1
+expect engine 2
+spin ALGO -1
+# DUPLICATE: A2 is a copy of A1, its sounds too
+press HOME
+tapkey b2
+tapkey b2
+wait 50
+said A2 = COPY OF A1
+release HOME
+expect pattern 1
+expect bpm 97
+expect base80 45
+expect base64 7
+spin ALGO 1
+expect engine 2
+spin ALGO -1
+# A2 made its own (the tempo): A1 keeps 97
+spin K1 10
+wait 50
+expect bpm 107
+spin PRESET -1
+wait 100
+expect bpm 97
+spin PRESET 1
+wait 100
+expect bpm 107
+# COPY PATTERN on A2, PASTE into A3 (never used: 120): the steps and the sounds; UNDO: the sounds it replaced
+press HOME
+tapkey b2
+release HOME
+spin K1 1
+spin K1 -1
+spin PRESET 1
+wait 100
+expect pattern 2
+expect bpm 120
+expect base80 100
+press HOME
+tapkey b3
+wait 50
+said PATTERN
+release HOME
+expect bpm 107
+expect base80 45
+expect base64 7
+press HOME
+tapkey b4
+wait 50
+release HOME
+expect bpm 120
+expect base80 100
+expect base64 0
+# CLEAR PATTERN on A2: the steps go, the sounds stay
+spin PRESET -1
+wait 100
+expect pattern 1
+press HOME
+tapkey b8
+wait 50
+release HOME
+expect bpm 107
+expect base80 45
+expect base64 7
+# playing A1: A3 (the defaults) picked. Its sounds wait for its first step: still A1's until the hand-over
+spin PRESET -1
+wait 100
+expect pattern 0
+tap PLAY
+wait 300
+spin PRESET 2
+wait 100
+expect queued 2
+expect pattern 0
+expect bpm 97
+expect base80 45
+wait 2600
+expect pattern 2
+expect queued -1
+expect bpm 120
+expect base80 100
+expect base64 0
+# .. and back the same way: A1's own again on its first step
+spin PRESET -2
+wait 100
+expect queued 0
+expect bpm 120
+wait 2400
+expect pattern 0
+expect bpm 97
+expect base80 45
+expect base64 7
+tap PLAY
+wait 200
+expect playing 0
+# saved, and a start: each pattern with its own sounds
+tap SAVE
+wait 400
+expect dirty 0
+reboot
+wait 600
+spin ALGO 1
+expect pattern 0
+expect bpm 97
+expect base80 45
+spin PRESET 1
+wait 100
+expect bpm 107
+expect base80 45
+spin PRESET 1
+wait 100
+expect bpm 120
+expect base80 100
+spin PRESET -2
+wait 100
+expect bpm 97
+shot a1_back.png

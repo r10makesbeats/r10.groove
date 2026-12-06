@@ -301,6 +301,7 @@ typedef struct {
     uint8_t chain_cur;                /* the CHAIN bank's ENTRY: the entry PATTERN edits */
     uint8_t chain_was;                /* the chain's place last frame (core_t.chain_pos): a pause is said once */
     uint8_t rolls;                    /* ROLLs so far (the dice's count) */
+    uint8_t set_gen;                  /* core_t.set_gen as last followed (0.4.0: nav_frame) */
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 

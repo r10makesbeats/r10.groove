@@ -2904,6 +2904,26 @@ void nav_frame(nav_t *n)
     core_poll(c);
     if (core_take_full(c))            /* (a hand-over or the chain found no room in the bank: nothing was dropped) */
         say(n, "MEMORY FULL", "");
+    if (c->set_gen != n->set_gen) {   /* 0.4.0: another pattern's sounds are the ones playing now (a hand-over, a
+                                       * pick, a pattern pasted or its paste undone, RESET ALL). What was kept of
+                                       * the sounds before is not this pattern's: a list open on an engine, a type
+                                       * or a model closes with nothing put back, the EDITED kit and ROLL's values
+                                       * go, a kit's name too; the page fits the track's kind as after a load */
+        uint32_t i;
+        n->set_gen = c->set_gen;
+        n->br = NB_NONE;
+        n->kit_keep = n->kit_edit = 0;
+        n->roll = 0;
+        for (i = 0; i < GROOVE_TRACKS; i++) {
+            n->preset_idx[i] = 0xFF;
+            n->preset_name[i][0] = 0;
+            if (n->sound[i] >= project_lanes(c->prj, i))
+                n->sound[i] = 0;
+        }
+        fit_sound(n);
+        n->rl_pid = 0xFF;
+        c->sel_sound = n->sound[n->track];
+    }
     if (c->chain_pos != n->chain_was) {   /* the chain left for a pattern it does not hold: said once */
         if (c->chain_pos == CORE_CHAIN_PAUSED)
             say(n, "CHAIN PAUSED", "");

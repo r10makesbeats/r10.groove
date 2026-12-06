@@ -111,7 +111,8 @@ expect trig9 0
 expect base80 100
 expect base82 0
 expect base64 0
-expect bpm 97
+# (0.4.0: the tempo is the pattern's too: a pattern never used has 120)
+expect bpm 120
 expect dirty 1
 expect mute 0
 spin ALGO 1

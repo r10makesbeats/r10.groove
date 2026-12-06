@@ -368,7 +368,7 @@ static uint32_t bank_mutes(uint32_t idx, uint32_t k)
 {
     static pattern_t x;
     uint32_t len;
-    const uint8_t *b = project_bank_get(&F_prj, idx, &len);
+    const uint8_t *b = sset_bank_pattern(&F_prj, idx, &len);
     if (pattern_unpack(&x, b, len))
         return 0xFFFFu;
     return k ? x.kmute[k - 1u] : x.mute;

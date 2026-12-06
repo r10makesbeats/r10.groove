@@ -16,7 +16,10 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 10u           /* 10 (0.3.9): the pattern's own mutes (pattern_t.mute / kmute, MUTES
+#define PATTERN_VERSION 11u           /* 11 (0.4.0): the pattern's bytes as 10's; in the bank its sounds follow them
+                                       * (seq/sset.h: every pattern has its own sound set). A 10 in the bank is a
+                                       * pattern from before, with no sounds of its own;
+                                       * 10 (0.3.9): the pattern's own mutes (pattern_t.mute / kmute, MUTES
                                        * PATTERN: docs/DESIGN.md § Mutes; packed only when one is set, under a bit
                                        * of the time part 9 refused. A 9 is a 10 without them);
                                        * 9 (0.3.8): the tracks' SPEEDs and the time signature (ptrack_t.speed,

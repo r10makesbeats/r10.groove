@@ -28,6 +28,17 @@ void transport_init(transport_t *t, int32_t bpm)
 
 void transport_req_bpm(transport_t *t, int32_t bpm) { t->req_bpm = transport_clamp_bpm(bpm); }
 
+void transport_set_bpm(transport_t *t, int32_t bpm)
+{
+    float spp;
+    bpm = transport_clamp_bpm(bpm);
+    spp = transport_samples_per_step((float)bpm);
+    t->to_next *= spp / t->samples_per_step;
+    t->bpm = (float)bpm;
+    t->samples_per_step = spp;
+    t->req_bpm = 0;
+}
+
 void transport_req_toggle(transport_t *t)
 {
     uint8_t pending = t->req_play;

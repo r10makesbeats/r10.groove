@@ -24,7 +24,10 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 18u           /* 18 (0.4.0): a kit sound's twelve model parameters (ksound_t: the same bytes;
+#define PROJECT_VERSION 18u           /* 18 (0.4.0): each pattern's own sound set behind its bytes in the bank
+                                       * (seq/sset.h, PATTERN_VERSION 11; the layout as it was: the sound fields
+                                       * below are the playing pattern's set; an older project's patterns each get
+                                       * its one set when it loads, core.c sets_migrate); a kit sound's twelve model parameters (ksound_t: the same bytes;
                                        * MODEL in the low byte of its old word, parameter 9 in the high byte,
                                        * 10-12 in the three spare words: a 14 to 17 loads as it is, its FX-family
                                        * sounds, never released, at the reworked models' defaults; older firmware
@@ -269,6 +272,11 @@ void project_fx_sounds_old(project_t *p);
 
 /* defaults (after the engines registered their parameters) */
 void project_defaults(project_t *p);
+/* .. its sound set alone (0.4.0, seq/sset.h: what every pattern has of its own), as a new project has it: the tempo,
+ * swing and key, the tracks' engines and values, both kits, the FX and the master, the punch-ins, the lo-fi rates,
+ * the live chords and arps. Writes nothing past the punch-ins' values: p may be a head (SSET_HEAD bytes), zeroed */
+void project_set_defaults(project_t *p);
+int project_set_valid(const project_t *p);   /* a sound set's ranges (a head will do): project_valid's part */
 /* tracks from .. 11 as a new project has them: 9 ORGAN, 10 MALLETS, 11 TEXTURE, 12 MIDI (channel 12), the mix's
  * headroom; no steps (a version 9 project's migration: store/projfile.c) */
 void project_new_tracks(project_t *p, uint32_t from);

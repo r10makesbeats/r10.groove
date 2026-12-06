@@ -68,7 +68,7 @@ static void grow(uint32_t lane, uint32_t n)
 static int bank_is(uint32_t idx, const pattern_t *p)
 {
     uint32_t len;
-    const uint8_t *b = project_bank_get(&F_prj, idx, &len);
+    const uint8_t *b = sset_bank_pattern(&F_prj, idx, &len);
     return !pattern_unpack(&got, b, len) && !memcmp(&got, p, sizeof got);
 }
 
@@ -96,28 +96,17 @@ static uint32_t midi_locks(void)
 
 static void t_remap(void)
 {
-    uint32_t before, after, more, e;
-    /* with room: the pattern in the bank is remapped, and takes more bytes than it did */
+    uint32_t before, e;
+    /* 0.4.0: an engine is the playing pattern's own. The pattern in the bank keeps its sounds and its locks under
+     * the ids they have, to the byte, and the change needs no room: a full bank does not refuse it (until 0.4.0 the
+     * engine was the project's, every pattern's locks moved to the new ids, and a full bank said MEMORY FULL) */
     before = midi_locks();
-    CHECK(core_set_engine(&F_core, 1, ENG_BASS) == 0);
-    after = F_prj.bank_len[1];
-    CHECK(before > 0u && after > before);
-    more = after - before;
-    CHECK(pattern_unpack(&got, project_bank_get(&F_prj, 1, &e), F_prj.bank_len[1]) == 0 && got.nlock == 48u);
-    printf("  bankfull: MIDI -> BASS, a pattern's 48 locks under the new ids: %u -> %u B in the bank\n", before, after);
-    /* one byte short of that: refused whole. The engine, the track, the bank and the pattern playing as they were */
-    CHECK(midi_locks() == before);
-    fill(more - 1u);
     memcpy(&prj0, &F_prj, sizeof prj0);
-    memcpy(&keep, core_pat(&F_core), sizeof keep);
-    CHECK(core_set_engine(&F_core, 1, ENG_BASS) == -2);
-    CHECK(F_prj.trk[1].engine == ENG_MIDI && !memcmp(&prj0, &F_prj, sizeof prj0));
-    CHECK(!memcmp(&keep, core_pat(&F_core), sizeof keep));
-    /* .. and with exactly that room it goes through */
-    CHECK(midi_locks() == before);
-    fill(more);
-    CHECK(core_set_engine(&F_core, 1, ENG_BASS) == 0 && F_prj.trk[1].engine == ENG_BASS);
-    CHECK(F_prj.bank_len[1] == after && project_bank_used(&F_prj) == GROOVE_BANK_BYTES);
+    fill(0);
+    CHECK(core_set_engine(&F_core, 1, ENG_BASS) == 0 && F_prj.trk[1].engine == ENG_BASS && !core_take_full(&F_core));
+    CHECK(before > 0u && F_prj.bank_len[1] == before && project_bank_used(&F_prj) == GROOVE_BANK_BYTES);
+    CHECK(!memcmp(project_bank_get(&F_prj, 1, &e), project_bank_get(&prj0, 1, &e), before));
+    CHECK(pattern_unpack(&got, sset_bank_pattern(&F_prj, 1, &e), e) == 0 && got.nlock == 48u);
     /* the selectors the check works from are the ones the change leaves, for every engine from every engine */
     for (e = 0; e < ENG_COUNT; e++) {
         uint32_t to;
@@ -291,6 +280,7 @@ static void t_empty(void)
 
 void test_bankfull(void)
 {
+    memset(junk, 0xEE, sizeof junk);  /* (no pattern's bytes, and no pattern's sounds behind them: seq/sset.h) */
     t_remap();
     t_handover();
     t_empty();

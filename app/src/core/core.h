@@ -14,6 +14,7 @@
 #include <stdint.h>
 #include "../groove.h"
 #include "../seq/seq.h"
+#include "../seq/sset.h"
 #include "../engines/engine.h"
 #include "../voice/pool.h"
 #include "mix.h"
@@ -207,6 +208,23 @@ typedef struct core {
     uint32_t rec_gstep;
     uint8_t arec_on, arec_track, arec_step;   /* live record of a fast arp: the step its run went on */
     uint8_t mem;                      /* the bank's room (0.3.6; CORE_MEM_*: core_poll, core_take_full) */
+    /* the patterns' sound sets (0.4.0, seq/sset.h; docs/DESIGN.md § The pattern's sounds). prj's sound fields are
+     * the playing pattern's set. stage: a head with the queued pattern's set; at the hand-over the render exchanges
+     * the two (stage_on 1 -> 0) and the stage then holds the set of the pattern left, for core_poll to put in the
+     * bank. defs: the default set (an empty pattern's) */
+    project_t *stage, *defs;
+    volatile uint8_t stage_on;        /* main loop 1: the stage's set takes over with the queued pattern; render 0 */
+    uint8_t q_set;                    /* the pattern queued has a set of its own (the stage's): stage_on as queued */
+    uint8_t legacy;                   /* the bank holds patterns from before 0.4.0 it had no room to give sounds:
+                                       * they play with the sounds at hand and are written as that firmware's */
+    volatile uint8_t set_gen;         /* times the working set was replaced whole (wraps): the UI follows it */
+    uint8_t undo_set;                 /* the undo's snapshot has the sounds behind it (a pattern's paste) */
+    volatile uint8_t set_hold;        /* main loop 1: a knob's turn is being worked out from the working set's values
+                                       * (read, stepped, written back): the render's hand-over of the sounds waits
+                                       * for the next block, so no value read from one pattern's set is written into
+                                       * another's (the app sets it round nav_turn; the hold is the turn's few
+                                       * microseconds, the wait a block at most a turn) */
+    uint16_t undo_slen, clip_slen;    /* .. their bytes; the clipboard's pattern's sounds' (0: the default set) */
     int32_t arec_tick0;               /* .. and that run's first note (1/24 steps in the track's loop) */
     /* the render's view of the main loop's choices */
     volatile uint8_t sel_track;       /* MIDI in plays it */
@@ -320,6 +338,9 @@ void core_render(core_t *c, float *l, float *r, uint32_t n);
  * first core's group and the second's, then note-offs likewise (one core: all in the first) */
 void core_block_events(const core_t *c, uint8_t n[4]);
 void core_midi_in(core_t *c, uint32_t pkt);
+/* the render's, after each block of the sequencer: a queued pattern's sounds take over on its first step (core_render
+ * does it itself; a harness that runs seq_block alone calls it after each) */
+void core_sets_take(core_t *c);
 
 /* main loop */
 pattern_t *core_pat(core_t *c);       /* the pattern being played and edited */
@@ -335,7 +356,7 @@ void core_chain_changed(core_t *c);   /* prj->chain was edited: a running chain 
 uint32_t core_picked(const core_t *c);   /* the pattern PRESETS stands on: one queued by hand, else the one playing
                                           * (a running chain's own queued next is not a pick) */
 int core_take_pc(core_t *c);          /* a program change in: the pattern it asks for (-1: none); it stays quiet out */
-int core_commit(core_t *c);           /* the playing pattern into the bank (and one waiting in the spare slot for
+int core_commit(core_t *c);           /* the playing pattern and its sounds into the bank (and one waiting in the spare slot for
                                        * room, CORE_MEM_OWED): 0, -1 no room */
 void core_play(core_t *c);            /* toggle; from stopped with REC armed (core_set_rec): the count-in first */
 void core_set_rec(core_t *c, int on); /* REC armed: the count-in and CK_REC's click follow it */
@@ -356,8 +377,10 @@ uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound);
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);   /* vel 0: off */
 /* a note held into (vel 0: let go from) the track's live arp, which the render plays (docs § Live chords and arp) */
 void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
-/* -1: no kit slot left; -2 (0.3.6): the bank has no room for its other patterns' locks under the new engine's ids
- * (MEMORY FULL; checked before anything changes: nothing did). A new engine (or an insert's new type,
+/* -1: no kit slot left. 0.4.0: the engine is the playing pattern's own (seq/sset.h), so only that pattern's locks
+ * move and no other pattern is touched. -2 only in a bank of patterns from before 0.4.0 that could not be given
+ * sounds yet (core_t.legacy: they all play with this one set, as 0.3.6 had it): no room for their locks under the
+ * new engine's ids (MEMORY FULL; checked before anything changes: nothing did). A new engine (or an insert's new type,
  * core_set_insert) remaps the track's LFO DESTs and its
  * locks by name (core.c remap_id; docs/DESIGN.md § Per-track voice chain); UNDO's snapshot goes when locks moved */
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine);
@@ -404,14 +427,17 @@ void core_clear_track(core_t *c, uint32_t track);
 /* RESET ALL (HOME + black 11, stopped only, asked once; 0.3.11): the pattern in hand as one never used (steps, locks, step FX, the
  * tracks' LEN RESET SPEED and swings, 4/4, its own mutes), every mute and solo off, and every track's engine, sound,
  * mixer strip, inserts and LFOs, the live chords and arps, the DELAY, the REVERB, the master chain, the punch-ins'
- * values and target and the lo-fi rates as a new project has them. Kept: the other patterns (their locks follow the
- * engines and inserts as with any change of those), the chain, the tempo, the scale and the rest of what the project
- * sets for playing and recording, the device's settings. No UNDO after it and nothing to PASTE (both held the old
+ * values and target and the lo-fi rates as a new project has them, and (0.4.0: the pattern's own too) the tempo, the
+ * swing and the key: a pattern never used, no bytes in the bank. Kept: the other patterns with their own sounds, the
+ * chain and the rest of what the project sets for playing and recording, the device's settings. No UNDO after it and nothing to PASTE (both held the old
  * engines' ids). 0; -2: no room in the bank for another pattern's locks under the new ids (the pattern is emptied,
  * the engines changed up to there) */
 int core_reset_all(core_t *c);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane, the pattern's own mutes;
-                                       * lengths, swings kept */
+                                       * lengths, swings and the pattern's sounds kept */
+/* the sound set of a pattern in the bank, for the tools and the tests: its kind (seq/sset.h SSK_*), in *bytes (NULL:
+ * not wanted) the bytes its sounds take there, in *ref the pattern an SSK_REF names */
+uint32_t core_set_kind(const core_t *c, uint32_t idx, uint32_t *bytes, uint32_t *ref);
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
 void core_set_reset(core_t *c, uint32_t track, uint32_t reset);   /* RESET: 0 OFF, 1..128 (PTRACK_RESET_MAX) */
 void core_set_route(core_t *c, uint32_t track, uint32_t route);   /* OUT: ROUTE_*; the notes sounding end first */

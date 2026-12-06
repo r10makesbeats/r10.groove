@@ -241,10 +241,13 @@ static void t_prg(void)
     until_change();
     run(24);
     CHECK(F_core.chain_pos == 1u && pcs(&last) == 1u);   /* 0 again: quiet */
-    until_change();                   /* the main loop knows the hand-over a step before it sounds: nothing yet */
-    CHECK(F_core.pat_cur == 1u && pcs(&last) == 1u);
+    for (i = 0; i < 400u && !(F_core.seq.queue_on && F_core.seq.queue_done == F_core.seq.queue_gen); i++)
+        run(1);                       /* the render took the pattern over half a step before it sounds: nothing yet */
+    CHECK(F_core.pat_cur == 0u && pcs(&last) == 1u);   /* (0.4.0: the main loop follows with the first step, when the
+                                                         * pattern's sounds take over) */
     for (i = 0; i < 40u && pcs(&last) == 1u; i++)
         run(1);
+    CHECK(F_core.pat_cur == 1u);
     CHECK(pcs(&last) == 2u && last == 1u && F_core.seq.tp.step == 8u);   /* .. then with its first step, step 8 */
     until_change();
     run(24);

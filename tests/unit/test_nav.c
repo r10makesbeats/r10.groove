@@ -1409,8 +1409,9 @@ static void test_nav_reset_all(void)
     CHECK(!memcmp(&F_prj.fx, &ref.fx, sizeof ref.fx) && !memcmp(F_prj.live, ref.live, sizeof ref.live)
           && !memcmp(F_prj.pin, ref.pin, sizeof ref.pin) && !memcmp(&F_prj.lofi, &ref.lofi, sizeof ref.lofi));
     CHECK(project_lanes(&F_prj, 0) == GROOVE_KIT_SOUNDS && project_kit_used(&F_prj) == 1u && project_valid(&F_prj));
-    /* kept: the tempo, the scale, the chain, and the other patterns (A2's trig and its lock on the bass's CUTOFF) */
-    CHECK(F_prj.bpm == 97u && F_prj.scale == SCALE_MINOR && F_prj.root == 9u && F_prj.chain.n == 2u);
+    /* (0.4.0) the tempo and the key are the pattern's too: a pattern never used has the defaults. Kept: the chain,
+     * and the other patterns (A2's trig and its lock on the bass's CUTOFF, with A2's own sounds) */
+    CHECK(F_prj.bpm == GROOVE_BPM_DEFAULT && F_prj.scale == SCALE_OFF && F_prj.root == 0u && F_prj.chain.n == 2u);
     nav_turn(&N, EN_PRESET, 1);
     p = fx_pat();
     CHECK((p->mel[1][6].flags & SF_TRIG) && pattern_lock_find(p, 1, 6, cut) >= 0

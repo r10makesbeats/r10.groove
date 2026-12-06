@@ -100,7 +100,7 @@ static uint32_t locks_total(const project_t *p, uint32_t *npat)
     *npat = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len;
-        const uint8_t *b = project_bank_get(p, i, &len);
+        const uint8_t *b = sset_bank_pattern(p, i, &len);
         if (len && !pattern_unpack(&scratch, b, len)) {
             n += scratch.nlock;
             (*npat)++;
@@ -180,7 +180,7 @@ static int check(const char *file, uint32_t loops)
     for (i = 0; conv && i < GROOVE_PATTERNS; i++) {
         static pattern_t was;
         uint32_t l0, l1;
-        const uint8_t *b0 = project_bank_get(&orig, i, &l0), *b1 = project_bank_get(&prj, i, &l1);
+        const uint8_t *b0 = sset_bank_pattern(&orig, i, &l0), *b1 = sset_bank_pattern(&prj, i, &l1);
         if (pattern_unpack(&was, b0, l0) || pattern_unpack(&scratch, b1, l1) || memcmp(&was, &scratch, sizeof was)) {
             printf("FAIL pattern %u is not the same after the repack\n", i + 1u);
             bad++;
@@ -191,7 +191,7 @@ static int check(const char *file, uint32_t loops)
                conv == 1u ? "" : "s", used0, project_bank_used(&prj));
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len;
-        const uint8_t *b = project_bank_get(&prj, i, &len);
+        const uint8_t *b = sset_bank_pattern(&prj, i, &len);   /* (0.4.0: the pattern's bytes; its sounds follow) */
         int n;
         if (!len)
             continue;
@@ -200,13 +200,14 @@ static int check(const char *file, uint32_t loops)
             bad++;
             continue;
         }
-        if (b[2] != PATTERN_VERSION) {   /* (the load's repack leaves none: a pattern with nothing in it is 0 bytes) */
+        if (b[2] != PATTERN_VERSION && b[2] != PATTERN_LEGACY) {   /* (the load's repack leaves none older; 10: one
+                                       * the bank had no room to give sounds: seq/sset.h) */
             printf("FAIL pattern %u is still in pattern version %u after the load (%u B)\n", i + 1u, b[2], len);
             bad++;
             continue;
         }
         n = pattern_pack(&scratch, pk, sizeof pk);
-        if (n != (int)len || memcmp(pk, b, len)) {
+        if (n != (int)len || memcmp(pk, b, 2) || memcmp(pk + 3, b + 3, len - 3u)) {
             printf("FAIL pattern %u packs back to other bytes\n", i + 1u);
             bad++;
         }
@@ -228,12 +229,21 @@ static int check(const char *file, uint32_t loops)
                    GROOVE_BANK_BYTES / l1);
         else
             printf("  %-3s %4u B in the bank (%u of it fit)\n", nm, l1, GROOVE_BANK_BYTES / l1);
+        {   /* (0.4.0) of those, its sounds: written out, or the pattern that holds the same set */
+            static const char *const K[5] = {"none of its own (a pattern from before 0.4.0)", "the default set",
+                                             "the same as", "written out", "unreadable"};
+            uint32_t sb, ref, kd = core_set_kind(&core, i, &sb, &ref);
+            char rn[4];
+            project_pattern_name(ref, rn);
+            printf("      sounds: %s%s%s, %u B\n", K[kd < 5u ? kd : 4u], kd == SSK_REF ? " " : "", kd == SSK_REF ? rn : "",
+                   sb);
+        }
     }
     locks_total(&prj, &all);
     /* play each pattern from a fresh machine (a LOAD with it playing) */
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len, blocks, k, shed0, nover = 0, mx[2] = {0, 0}, ml, mv = 0, pmx = 0;
-        const uint8_t *b = project_bank_get(&prj, i, &len);
+        const uint8_t *b = sset_bank_pattern(&prj, i, &len);
         double sum[2] = {0, 0}, peak = 0.0, spp, tail = 0.0, psum = 0.0, leg[3] = {0, 0, 0}, stepmax = 0.0, pl = 0.0, pr = 0.0;
         uint32_t chmax = 0;
         float l[GROOVE_BLOCK], rr[GROOVE_BLOCK];
@@ -241,9 +251,13 @@ static int check(const char *file, uint32_t loops)
         if (!len || pattern_unpack(&scratch, b, len))
             continue;
         ml = pattern_master_len(&scratch);
-        prj.pattern = (uint8_t)i;
         prj.chain.on = 0;             /* (each pattern on its own: with CHAIN on PLAY would go to its first entry) */
         core_reload(&core);
+        if (core_pick_pattern(&core, i)) {   /* (0.4.0: picked, so that it plays with its own sounds and tempo) */
+            printf("FAIL pattern %u cannot be picked (MEMORY FULL)\n", i + 1u);
+            bad++;
+            continue;
+        }
         gov_init(&core.gov);
         core.gov.ratio[GOV_C1] = g_ratio[0];   /* (--ratio: the device's measured correction, which the split weighs
                                                  * by) */

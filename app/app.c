@@ -707,8 +707,11 @@ static void input(void)
             nav_key(&nav, k, (int)(keys >> k & 1u), touch_vel(k), plat_ms());
     ui.keys = keys;
     for (k = 0; k < NE; k++)
-        if ((e = plat_enc((int)k)) != 0)
-            nav_turn(&nav, k, e);
+        if ((e = plat_enc((int)k)) != 0) {
+                core.set_hold = 1;    /* (core.h: the sounds' hand-over waits out a knob's read and write) */
+                nav_turn(&nav, k, e);
+                core.set_hold = 0;
+            }
     nav_frame(&nav);
     if (nav.want_save) {
         nav.want_save = 0;

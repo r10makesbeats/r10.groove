@@ -59,6 +59,7 @@ void fx_run(uint32_t frames, uint32_t blk)
     while (frames) {
         uint32_t n = frames < blk ? frames : blk, got, i;
         got = seq_block(&F_core.seq, n, blk_ev, SEQ_QUEUE);
+        core_sets_take(&F_core);      /* (core_render's: a pattern's sounds on its first step) */
         for (i = 0; i < got && F_nev < FX_EVS; i++) {
             F_ev[F_nev].t = now + (uint32_t)blk_ev[i].at;
             F_ev[F_nev++].e = blk_ev[i];
@@ -174,7 +175,9 @@ uint32_t fx_bank_old(const project_t *p)
     uint32_t i, len, n = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         const uint8_t *b = project_bank_get(p, i, &len);
-        n += len && (len < 3u || b[2] != PATTERN_VERSION);
+        /* (0.4.0: older than the last version with no sounds behind the pattern: what a load's repack takes; an
+         * entry may be only its pattern's sounds) */
+        n += len >= 3u && b[0] == 'G' && b[1] == 'P' && b[2] < PATTERN_LEGACY;
     }
     return n;
 }
@@ -250,7 +253,7 @@ uint32_t fx_project_v9(const project_t *p, uint8_t *out)
     memcpy(q->pin, p->pin, sizeof q->pin);
     for (i = 0; i < 16u; i++) {       /* the patterns in their version 4 bytes */
         uint32_t len;
-        const uint8_t *b = project_bank_get(p, i, &len);
+        const uint8_t *b = sset_bank_pattern(p, i, &len);   /* (the pattern alone: that version had no sounds behind it) */
         uint32_t n = len ? fx_pattern_v4(b, len, q->bank + used) : 0u;
         q->bank_len[i] = (uint16_t)n;
         used += n;

@@ -443,8 +443,8 @@ static void test_played(void)
 static void test_v8_bytes(void)
 {
     /* the tracks' base length: every track 32 long in 3 bytes (version 7: the word and 12 bytes) */
-    static const uint8_t BASE9[7] = {'G', 'P', 10, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
-    static const uint8_t BASE19[9] = {'G', 'P', 10, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
+    static const uint8_t BASE9[7] = {'G', 'P', 11, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
+    static const uint8_t BASE19[9] = {'G', 'P', 11, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
     static const uint8_t BASE[7] = {'G', 'P', 8, 0x01, 0x00, 0x80, 32};
     /* .. and one track listed beside it: track 2, 12 steps with swing 60 */
     static const uint8_t BASE1[9] = {'G', 'P', 8, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
@@ -607,12 +607,14 @@ static void test_repack_empty(void)
         for (i = 0; i < 8u; i++)
             CHECK(P.bank_len[EMPTY[i][0]] == 0u);
         for (i = 0, n = 0; i < GROOVE_PATTERNS; i++) {   /* (every entry: this version's, the bytes it packs to) */
-            const uint8_t *b = project_bank_get(&P, i, &len);
+            /* (0.4.0: the repack alone leaves the last version with no sounds behind the pattern, 10, this one's
+             * bytes but for the number; a load then gives each its sounds and makes it this version's) */
+            const uint8_t *b = sset_bank_pattern(&P, i, &len);
             if (!len)
                 continue;
             n++;
-            CHECK(b[2] == PATTERN_VERSION && pattern_unpack(&x, b, len) == 0);
-            CHECK(pattern_pack(&x, pk, sizeof pk) == (int)len && !memcmp(pk, b, len));
+            CHECK(b[2] == (way ? PATTERN_VERSION : PATTERN_LEGACY) && pattern_unpack(&x, b, len) == 0);
+            CHECK(pattern_pack(&x, pk, sizeof pk) == (int)len && !memcmp(pk, b, 2) && !memcmp(pk + 3, b + 3, len - 3u));
             for (k = 0; k < 3u; k++)
                 if (i == FULL[k])
                     CHECK(!memcmp(&x, &pat[k], sizeof x));
@@ -637,7 +639,7 @@ static void test_repack_empty(void)
         memset(pk2, 0, sizeof pk2);   /* (bytes no pattern has: kept) */
         CHECK(project_bank_put(&P, 9, pk2, GROOVE_BANK_BYTES - n - (pass ? 21u : 20u)) == 0);
         CHECK(project_bank_repack(&P, &B) == pass);
-        CHECK(P.bank_len[3] == (pass ? 215u : 194u) && fx_bank_old(&P) == 2u - pass);
+        CHECK(P.bank_len[3] == (pass ? 215u : 194u) && fx_bank_old(&P) == 1u - pass);
         {   /* (the entry first, then its length read: in one argument list the order is the compiler's choice, and
              * gcc on x86-64 read the length before the call that sets it) */
             const uint8_t *b = project_bank_get(&P, 3, &len);
@@ -654,7 +656,7 @@ static void test_v14(void)
 {
     static project_t P, Q;
     static pattern_t x, y;
-    uint32_t i, used7, l1, l2, n = 0;
+    uint32_t i, used7, l1, l2, n = 0, pl[3] = {0, 0, 0}, sets = 0;
     CHECK(V14_PROJECT[4] == 14u && !V14_PROJECT[5] && projfile_check(V14_PROJECT, V14_PROJECT_BYTES) == 0);
     CHECK(projfile_read(&P, V14_PROJECT, V14_PROJECT_BYTES) == 0 && P.version == PROJECT_VERSION);
     CHECK(P.size == sizeof P && projfile_len(&P) == V14_PROJECT_BYTES);   /* (the bank as it was: the load repacks) */
@@ -663,19 +665,27 @@ static void test_v14(void)
     fx_reset();
     memcpy(&F_prj, &P, sizeof P);
     core_reload(&F_core);
-    CHECK(project_bank_used(&F_prj) < used7 && project_valid(&F_prj) && fx_bank_old(&F_prj) == 0u);
+    CHECK(project_valid(&F_prj) && fx_bank_old(&F_prj) == 0u && !F_core.legacy);
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        const uint8_t *a = project_bank_get(&P, i, &l1), *b = project_bank_get(&F_prj, i, &l2);
+        /* (0.4.0: the pattern's bytes; behind them its sounds, the project's one set: the first pattern holds it
+         * written out, the others name that pattern) */
+        const uint8_t *a = project_bank_get(&P, i, &l1), *b = sset_bank_pattern(&F_prj, i, &l2);
+        uint32_t sb, ref, kind = core_set_kind(&F_core, i, &sb, &ref);
         CHECK(l2 <= l1 && (!l1) == (!l2));
         if (!l1)
             continue;
+        pl[n < 3u ? n : 2u] = l2;
         CHECK(a[2] == 7u && b[2] == PATTERN_VERSION);
         CHECK(pattern_unpack(&x, a, l1) == 0 && pattern_unpack(&y, b, l2) == 0 && !memcmp(&x, &y, sizeof x));
+        CHECK(n ? kind == SSK_REF && ref == 0u && sb == 1u : kind == SSK_LIT && sb > 100u);
+        if (!n)
+            sets = sb;
         n++;
     }
-    CHECK(n == 3u && F_prj.bank_len[0] < 725u && F_prj.bank_len[1] < 793u && F_prj.bank_len[2] < 397u);
+    CHECK(n == 3u && pl[0] < 725u && pl[1] < 793u && pl[2] < 397u);
     printf("  pack: a project 0.3.5 saved (SOUL): bank %u B, repacked %u B (its patterns 725, 793, 397 -> %u, %u, "
-           "%u)\n", used7, project_bank_used(&F_prj), F_prj.bank_len[0], F_prj.bank_len[1], F_prj.bank_len[2]);
+           "%u; its one sound set written out once, %u B, and named twice, 1 B each)\n", used7,
+           project_bank_used(&F_prj), pl[0], pl[1], pl[2], sets);
     /* saved again it is this version's, which reads back the same; with the version one more (a later firmware's
      * file, as this one's is to 0.3.5) it is refused as another version's: -2, "OLD PROJECT", nothing loaded */
     l1 = projfile_len(&F_prj);
@@ -772,12 +782,12 @@ static void test_v9(void)
 static void test_v10(void)
 {
     /* track 3 muted alone: the zero track word, x = XT_MUT, the word */
-    static const uint8_t TRK[9] = {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x04, 0x00};
+    static const uint8_t TRK[9] = {'G', 'P', 11, 0x01, 0, 0, 0x08, 0x04, 0x00};
     /* 7/8; tracks 1 and 12 muted; kit slot 1's sounds 1 and 11, slot 2's sound 3 (the word's bits 12 and 13) */
-    static const uint8_t ALL[14] = {'G', 'P', 10, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
+    static const uint8_t ALL[14] = {'G', 'P', 11, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
     /* kit slot 2's sound 1 alone (no track muted: the word is its bit 13), and a track word after it: track 2 is
      * 12 steps long */
-    static const uint8_t KIT2[14] = {'G', 'P', 10, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
+    static const uint8_t KIT2[14] = {'G', 'P', 11, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
     static const uint8_t BAD[][12] = {
         {'G', 'P', 9, 0x01, 0, 0, 0x08, 0x04, 0x00},              /* the mutes in a version 9 pack */
         {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x00},             /* a word of nothing */
@@ -946,7 +956,7 @@ static void test_repack(void)
     CHECK(project_bank_repack(&P, &B) == 5u && project_bank_used(&P) < used0);
     for (i = 0; i < 6u; i++) {
         const uint8_t *b = project_bank_get(&P, i * 9u, &len);
-        CHECK(b[2] == (i == 5u ? 5u : PATTERN_VERSION));
+        CHECK(b[2] == (i == 5u ? 5u : PATTERN_LEGACY));   /* (0.4.0: the repack's version, no sounds behind it) */
         if (i < 5u)
             CHECK(pattern_unpack(&B, b, len) == 0 && !memcmp(&B, &pat[i], sizeof B));
     }
@@ -964,7 +974,7 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 10u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 11u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();

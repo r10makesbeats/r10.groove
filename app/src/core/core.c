@@ -43,15 +43,286 @@ pattern_t *core_pat(core_t *c) { return c->slot[c->seq.cur & 1u]; }
 uint32_t core_lock(core_t *c) { return L(c); }
 void core_unlock(core_t *c, uint32_t f) { U(c, f); }
 
+/* ---- the patterns' sound sets (0.4.0, seq/sset.h; docs/DESIGN.md § The pattern's sounds) ---- */
+/* the staging head and the default set: one machine a process (the app's, a tool's, the tests' fixture) */
+static uint32_t grv_sets[2][(SSET_HEAD + 3u) / 4u];
+
+static const uint8_t *entry(const core_t *c, uint32_t idx, sentry_t *e)
+{
+    uint32_t len;
+    return sset_bank_entry(c->prj, idx, &len, e);
+}
+
 static int unpack_into(core_t *c, pattern_t *p, uint32_t idx)
 {
-    uint32_t len, f;
-    const uint8_t *b = project_bank_get(c->prj, idx, &len);
+    sentry_t e;
+    const uint8_t *b = entry(c, idx, &e);
+    uint32_t f;
     int r;
     f = L(c);
-    r = pattern_unpack(p, b, len);
+    r = pattern_unpack(p, b, e.plen);
     U(c, f);
     return r;
+}
+
+/* entry idx's sounds into the head w: 1; 0: it has none of its own (a pattern from before 0.4.0: w untouched). A
+ * reference to a pattern that holds no set, or a set that does not read: the default set */
+static int set_of(const core_t *c, uint32_t idx, project_t *w)
+{
+    sentry_t e;
+    const uint8_t *b = entry(c, idx, &e);
+    if (e.kind == SSK_NONE)
+        return 0;
+    if (e.kind == SSK_REF) {
+        b = entry(c, e.ref, &e);
+        if (e.kind != SSK_LIT)
+            e.kind = SSK_DEFAULT;
+    }
+    if (e.kind == SSK_LIT)
+        sset_unpack(w, c->defs, b + e.plen, e.slen, 1);
+    else
+        sset_copy(w, c->defs);
+    return 1;
+}
+
+uint32_t core_set_kind(const core_t *c, uint32_t idx, uint32_t *bytes, uint32_t *ref)
+{
+    sentry_t e;
+    uint32_t len;
+    project_bank_get(c->prj, idx, &len);
+    entry(c, idx, &e);
+    if (bytes)
+        *bytes = len - e.plen;
+    if (ref)
+        *ref = e.ref;
+    return e.kind;
+}
+
+static int midi_track(const core_t *c, uint32_t t);
+__attribute__((noinline)) static void notes_end(core_t *c, uint32_t t, int midi);
+
+/* The working set replaced whole (the render's, or with it held off): set_before, the change, set_after. OUT is the
+ * project's, but it follows a track that became a MIDI engine or stopped being one, as a change of engine by hand
+ * does (project_set_engine); the notes sounding on the side a track left end there (core_set_route); the pattern's
+ * tempo is the transport's from here */
+typedef struct { uint16_t mt, me; } set_was_t;
+
+__attribute__((noinline)) static void set_before(const core_t *c, set_was_t *w)
+{
+    uint32_t t;
+    w->mt = w->me = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        w->mt = (uint16_t)(w->mt | (uint32_t)midi_track(c, t) << t);
+        w->me = (uint16_t)(w->me | (uint32_t)(c->prj->trk[t].engine == ENG_MIDI) << t);
+    }
+}
+
+__attribute__((noinline)) static void set_after(core_t *c, const set_was_t *w)
+{
+    project_t *P = c->prj;
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        uint32_t me = P->trk[t].engine == ENG_MIDI;
+        if (me != (w->me >> t & 1u))
+            P->trk[t].route = (uint8_t)(me ? ROUTE_MIDI : ROUTE_INT);
+        if ((uint32_t)midi_track(c, t) != (w->mt >> t & 1u))
+            notes_end(c, t, (int)(w->mt >> t & 1u));
+    }
+    transport_set_bpm(&c->seq.tp, P->bpm);
+}
+
+/* the staged set and the working one change places */
+/* (out of line: the render's hand-over and the main loop's calls share it; inlined, the size pass would build
+ * the two differently: tools/check_size_pass.sh) */
+__attribute__((noinline)) static void sets_land(core_t *c)
+{
+    set_was_t w;
+    set_before(c, &w);
+    sset_swap(c->prj, c->stage);
+    set_after(c, &w);
+    c->stage_on = 0;
+}
+
+static int sets_took(const core_t *c)
+{
+    return c->stage_on && c->seq.queue_on && c->seq.queue_done == c->seq.queue_gen;
+}
+
+/* render, each block after the sequencer: the queued pattern took over (seq.c process_step, half a 16th ahead of its
+ * first step) and that step sounds in this block, or the transport stopped meanwhile: its sounds now. Before the
+ * split and the second core's job: nothing renders while the set changes */
+__attribute__((noinline)) static void sets_take(core_t *c)
+{
+    if (sets_took(c) && !c->set_hold && !(c->seq.tp.playing && c->seq.now_slot != c->seq.cur))
+        sets_land(c);
+}
+
+void core_sets_take(core_t *c) { sets_take(c); }
+
+/* main loop, before anything that works on the pattern and its sounds as one (a pick, a copy, a paste, a change of
+ * engine): a pattern that took over and waits for its first step to bring its sounds gets them now */
+static void sets_sync(core_t *c)
+{
+    uint32_t f;
+    if (!sets_took(c))
+        return;
+    f = L(c);
+    if (sets_took(c))
+        sets_land(c);
+    U(c, f);
+}
+
+/* bytes in[0..len) (a clipboard's or an undo's set; none: the default set) as the working set, the render held off */
+static void set_put(core_t *c, const uint8_t *in, uint32_t len)
+{
+    set_was_t w;
+    set_before(c, &w);
+    sset_unpack(c->prj, c->defs, in, len, 0);
+    set_after(c, &w);
+    c->set_gen = (uint8_t)(c->set_gen + 1u);
+}
+
+static void bank_rev(uint8_t *b, uint32_t i, uint32_t j)
+{
+    for (; i + 1u < j; i++, j--) {
+        uint8_t t = b[i];
+        b[i] = b[j - 1u];
+        b[j - 1u] = t;
+    }
+}
+
+/* the bank's bytes [a, m) and [m, z) change places, in place */
+static void bank_rot(uint8_t *b, uint32_t a, uint32_t m, uint32_t z)
+{
+    bank_rev(b, a, m);
+    bank_rev(b, m, z);
+    bank_rev(b, a, z);
+}
+
+/* Entry idx holds its set written out and that set is about to change or go: the first pattern that names it takes
+ * the bytes over (moved inside the bank: no room needed, not a byte more or fewer), idx and every other pattern that
+ * named it now name that one. Every pattern keeps the sounds it had */
+static void set_hand_on(core_t *c, uint32_t idx)
+{
+    project_t *P = c->prj;
+    sentry_t e, o;
+    const uint8_t *bi = entry(c, idx, &e), *br = 0;
+    uint32_t r, j, oi, orr, li, lr, x;
+    if (e.kind != SSK_LIT)
+        return;
+    for (r = 0; r < GROOVE_PATTERNS; r++) {
+        br = entry(c, r, &o);
+        if (r != idx && o.kind == SSK_REF && o.ref == idx)
+            break;
+    }
+    if (r == GROOVE_PATTERNS)
+        return;
+    oi = (uint32_t)(bi - P->bank), orr = (uint32_t)(br - P->bank);
+    li = P->bank_len[idx], lr = P->bank_len[r];
+    x = e.slen + 3u;                  /* the set and the three bytes behind it */
+    if (orr > oi) {
+        bank_rot(P->bank, oi + e.plen, oi + li, orr + lr - 1u);      /* the set to just before r's last byte */
+        bank_rot(P->bank, oi + e.plen, orr + lr - 1u, orr + lr);     /* .. and that byte back to idx's end */
+        P->bank[oi + e.plen] = (uint8_t)r;
+    } else {
+        bank_rot(P->bank, orr + lr - 1u, oi + e.plen, oi + li);      /* the set to where r's last byte was */
+        bank_rot(P->bank, orr + lr - 1u + x, orr + lr + x, oi + li); /* .. and that byte on to idx's end */
+        P->bank[oi + li - 1u] = (uint8_t)r;
+    }
+    P->bank_len[idx] = (uint16_t)(e.plen + 1u);
+    P->bank_len[r] = (uint16_t)(lr - 1u + x);
+    for (j = 0; j < GROOVE_PATTERNS; j++) {
+        const uint8_t *b = entry(c, j, &o);
+        if (j != r && j != idx && o.kind == SSK_REF && o.ref == idx)
+            P->bank[(uint32_t)(b - P->bank) + P->bank_len[j] - 1u] = (uint8_t)r;
+    }
+}
+
+/* another pattern that holds, written out, the set these slen bytes are (w NULL: the bytes at lit; else w packed):
+ * its index, GROOVE_PATTERNS none */
+static uint32_t set_find(const core_t *c, uint32_t but, const project_t *w, const uint8_t *lit, uint32_t slen)
+{
+    uint32_t j, k;
+    for (j = 0; j < GROOVE_PATTERNS; j++) {
+        sentry_t o;
+        const uint8_t *b = entry(c, j, &o);
+        if (j == but || o.kind != SSK_LIT || o.slen != slen)
+            continue;
+        if (w) {
+            if (sset_same(w, c->defs, b + o.plen, slen))
+                return j;
+            continue;
+        }
+        for (k = 0; k < slen && b[o.plen + k] == lit[k]; k++)
+            ;
+        if (k == slen)
+            return j;
+    }
+    return GROOVE_PATTERNS;
+}
+
+static void set_tail(uint8_t *at, uint32_t slen)
+{
+    at[0] = (uint8_t)(slen & 0xFFu);
+    at[1] = (uint8_t)(slen >> 8);
+    at[2] = SSET_T_LIT;
+}
+
+/* A project from before 0.4.0 had one sound set, and its bank's patterns (SSK_NONE) none of their own: each gets
+ * that set, which the working one still is: the first holds it written out, the others name that pattern (a byte
+ * each), so the song plays as it did and each pattern's sounds are its own from here. All or none: 0 done; -1 the
+ * bank has no room (a bank filled to its end by an older firmware). They then stay as they are, play with the sounds
+ * at hand as they always did, and are written as that firmware's until there is room (c->legacy) */
+static int sets_migrate(core_t *c)
+{
+    project_t *P = c->prj;
+    uint32_t i, n = 0, slen, first = GROOVE_PATTERNS;
+    sentry_t e;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *b = entry(c, i, &e);
+        n += e.kind == SSK_NONE && b[2] == PATTERN_LEGACY;
+    }
+    c->legacy = (uint8_t)(n != 0u);
+    if (!n)
+        return 0;
+    slen = (uint32_t)sset_size(P, c->defs);
+    if (n + (slen ? slen + 2u : 0u) > GROOVE_BANK_BYTES - project_bank_used(P))
+        return -1;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        const uint8_t *b = entry(c, i, &e);
+        uint32_t len = P->bank_len[i];
+        uint8_t *at;
+        if (e.kind != SSK_NONE || b[2] != PATTERN_LEGACY)
+            continue;
+        if (len <= PATTERN_PACK_EMPTY) {   /* (an empty pattern some old path kept bytes for: an empty one) */
+            project_bank_resize(P, i, 0, &at);
+        } else if (slen && first == GROOVE_PATTERNS) {
+            if (project_bank_resize(P, i, len + slen + 3u, &at))
+                break;                /* (never: counted above) */
+            sset_pack(P, c->defs, at + len, slen);
+            set_tail(at + len + slen, slen);
+            at[2] = (uint8_t)PATTERN_VERSION;
+            first = i;
+        } else {
+            if (project_bank_resize(P, i, len + 1u, &at))
+                break;
+            at[len] = (uint8_t)(slen ? first : SSET_T_DEFAULT);
+            at[2] = (uint8_t)PATTERN_VERSION;
+        }
+    }
+    c->legacy = 0;
+    return 0;
+}
+
+/* before pattern idx is picked or queued: 0 go on; -1 the bank still holds patterns from before 0.4.0 with no room
+ * to give them sounds, and idx is not one of them (its own sounds would replace the one set they all play with) */
+static int sets_ready(core_t *c, uint32_t idx)
+{
+    sentry_t e;
+    if (!c->legacy || !sets_migrate(c))
+        return 0;
+    entry(c, idx, &e);
+    return e.kind == SSK_NONE ? 0 : -1;
 }
 
 /* ---- MUTES PATTERN (docs/DESIGN.md § Mutes): the playing pattern's own mutes are what is wanted ---- */
@@ -145,6 +416,18 @@ void core_init(core_t *c, project_t *prj, pattern_t *a, pattern_t *b, uint8_t *u
         c->mchan[i] = 0xFF;
     }
     pattern_clear(b);
+    c->stage = (project_t *)(void *)grv_sets[0];
+    c->defs = (project_t *)(void *)grv_sets[1];
+    for (i = 0; i < SSET_HEAD; i++)
+        ((uint8_t *)c->stage)[i] = ((uint8_t *)c->defs)[i] = 0;
+    project_set_defaults(c->defs);
+    {
+        sentry_t e;
+        for (i = 0; i < GROOVE_PATTERNS; i++) {
+            const uint8_t *bk = entry(c, i, &e);
+            c->legacy |= (uint8_t)(e.kind == SSK_NONE && bk[2] == PATTERN_LEGACY);
+        }
+    }
     c->pat_cur = prj->pattern < GROOVE_PATTERNS ? prj->pattern : 0u;
     c->pat_queued = CORE_NONE;
     c->chain_pos = c->chain_to = CORE_NONE;
@@ -209,6 +492,7 @@ void core_reload(core_t *c)
     c->clk_ofs = ofs;
     c->prg = prg;
     core_attach(c, fxmem, fxbytes, bufs);
+    sets_migrate(c);                  /* (a project from before 0.4.0: its one sound set to each of its patterns) */
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
         uint16_t m[SM_N];
@@ -347,7 +631,7 @@ static int32_t remap_id(void *ctx, uint32_t id, int32_t *v)
     return -1;
 }
 
-static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx);
+static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx, const project_t *w);
 
 /* the track's DESTs and its melodic lane's locks in the playing pattern and the queued one (the render held off) */
 static void remap_track(core_t *c, uint32_t t, remap_t *x)
@@ -364,7 +648,8 @@ static void remap_track(core_t *c, uint32_t t, remap_t *x)
     }
     if (pattern_lock_map(core_pat(c), t, remap_id, x))
         c->undo_len = 0;              /* (UNDO would bring the old ids back) */
-    if (c->pat_queued != CORE_NONE)
+    if (c->legacy && c->pat_queued != CORE_NONE)   /* (0.4.0: the queued pattern has its own engines, but one from
+                                                    * before, which plays with these) */
         pattern_lock_map(c->slot[(c->seq.cur ^ 1u) & 1u], t, remap_id, x);
 }
 
@@ -381,18 +666,23 @@ static int remap_bank(core_t *c, uint32_t t, remap_t *x, int dry)
     pattern_t *sp = c->slot[(c->seq.cur ^ 1u) & 1u];
     uint32_t i, room = GROOVE_BANK_BYTES - project_bank_used(P);
     int r = 0;
-    if (c->pat_queued != CORE_NONE)
+    /* (0.4.0: an engine or insert is the playing pattern's own, and no other pattern's locks move. Only a bank of
+     * patterns from before, which all play with this one set, is walked as it always was) */
+    if (!c->legacy || c->pat_queued != CORE_NONE)
         return 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len, n;
         const uint8_t *b;
+        sentry_t e;
         if (i == c->pat_cur)
             continue;
-        b = project_bank_get(P, i, &len);
-        if (len <= PATTERN_PACK_EMPTY || pattern_unpack(sp, b, len) || !pattern_lock_map(sp, t, remap_id, x))
+        b = entry(c, i, &e);
+        len = P->bank_len[i];
+        if (e.kind != SSK_NONE || len <= PATTERN_PACK_EMPTY || pattern_unpack(sp, b, len)
+            || !pattern_lock_map(sp, t, remap_id, x))
             continue;
         if (!dry) {
-            r |= commit_from(c, sp, i);
+            r |= commit_from(c, sp, i, 0);
             continue;
         }
         n = (uint32_t)pattern_packed_size(sp);
@@ -427,8 +717,10 @@ static void remap_end(core_t *c, uint32_t t, remap_t *x)
 
 int core_set_insert(core_t *c, uint32_t track, uint32_t slot, uint32_t type)
 {
-    uint32_t f, was = track < GROOVE_TRACKS ? (uint32_t)c->prj->trk[track].p[slot ? PID_INS2 : PID_INS1] : type;
+    uint32_t f, was;
     remap_t x;
+    sets_sync(c);
+    was = track < GROOVE_TRACKS ? (uint32_t)c->prj->trk[track].p[slot ? PID_INS2 : PID_INS1] : type;
     if (track < GROOVE_TRACKS && type != was) {   /* (the bank's room first: project_set_insert's type) */
         remap_begin(c, track, &x, (slot & 1u) + 1u);
         x.n = x.o;
@@ -1405,6 +1697,7 @@ static void mute_block(core_t *c, uint32_t n)
 {
     uint32_t got = seq_block_view(&c->seq, n, &c->ev), i;
     c->blk_n = n;
+    sets_take(c);
     for (i = 0; i < got; i++) {
         const seq_ev_t *e = &c->ev[i];
         if (!voice_event(c, e) && e->type != EV_STEP && e->type != EV_CLICK)
@@ -1537,6 +1830,7 @@ void core_render(core_t *c, float *l, float *r, uint32_t n)
     pb[CP_SEQ] = tv - ts;
     c->blk_n = n;
     c->blk_ev = got;
+    sets_take(c);                     /* (a pattern's sounds on its first step: before anything reads them) */
     mix_keys(c);
     c->split = (uint8_t)core_split(c);
     ts = CORE_T(c);
@@ -1799,19 +2093,53 @@ static void sig_inherit(pattern_t *p, uint32_t blen, uint32_t beats, uint32_t un
     }
 }
 
-static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx)
+/* A pattern and its sounds into the bank (w: the head that holds them). The sounds: nothing for the default set, a
+ * byte naming another pattern that holds the very same set written out, else written out here; a set other patterns
+ * name is handed on to one of them before it changes (set_hand_on). 0; -1 no room: the pattern's entry holds what it
+ * held. w NULL, or a bank of patterns from before 0.4.0 (c->legacy): the pattern alone, as that firmware wrote it */
+static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx, const project_t *w)
 {
     uint8_t *at;
-    int n = pattern_blank(pat) ? 0 : pattern_packed_size(pat);   /* (an empty pattern: no bytes, as one never
-                                                                  * written; a time signature alone is not content) */
-    if (project_bank_resize(c->prj, idx, (uint32_t)n, &at))
-        return -1;
-    if (!n || pattern_pack(pat, at, (uint32_t)n) == n)
+    uint32_t n = pattern_blank(pat) ? 0u : (uint32_t)pattern_packed_size(pat);   /* (an empty pattern: no bytes, as
+                                                    * one never written; a time signature alone is not content) */
+    uint32_t slen = 0, tail = 0, ref = GROOVE_PATTERNS, own = 0;
+    sentry_t e;
+    const uint8_t *b;
+    if (c->legacy || !w) {
+        if (project_bank_resize(c->prj, idx, n, &at))
+            return -1;
+        if (n && pattern_pack(pat, at, n) == (int)n)
+            at[2] = PATTERN_LEGACY;
         return 0;
-    project_bank_resize(c->prj, idx, PATTERN_PACK_EMPTY, &at);   /* (never: the size is exact) a valid entry */
-    pattern_pack_empty(at);
-    return -1;
+    }
+    b = entry(c, idx, &e);
+    if (!sset_equal(w, c->defs)) {
+        slen = (uint32_t)sset_size(w, c->defs);
+        own = e.kind == SSK_LIT && e.slen == slen && sset_same(w, c->defs, b + e.plen, slen);
+        if (!own)
+            ref = set_find(c, idx, w, 0, slen);
+    }
+    if (e.kind == SSK_LIT && !own)
+        set_hand_on(c, idx);
+    tail = !slen ? (n ? 1u : 0u) : ref < GROOVE_PATTERNS ? 1u : slen + 3u;
+    if (project_bank_resize(c->prj, idx, n + tail, &at))
+        return -1;
+    if (n)
+        pattern_pack(pat, at, n);     /* (the size is exact) */
+    if (!slen) {
+        if (n)
+            at[n] = SSET_T_DEFAULT;
+    } else if (ref < GROOVE_PATTERNS) {
+        at[n] = (uint8_t)ref;
+    } else {
+        sset_pack(w, c->defs, at + n, slen);
+        set_tail(at + n + slen, slen);
+    }
+    return 0;
 }
+
+/* the head that holds the queued pattern's sounds: the stage's, or (a pattern from before 0.4.0) the working set */
+static const project_t *queued_set(const core_t *c) { return c->q_set ? c->stage : c->prj; }
 
 /* the pattern waiting in the spare slot with edits the bank had no room for (CORE_MEM_OWED: core_poll) into the bank
  * now: 0 done, or none waits; -1 still no room (it stays there, queued) */
@@ -1819,13 +2147,17 @@ static int settle(core_t *c)
 {
     if (!(c->mem & CORE_MEM_OWED))
         return 0;
-    if (c->pat_queued != CORE_NONE && commit_from(c, c->slot[(c->seq.cur ^ 1u) & 1u], c->pat_queued))
+    if (c->pat_queued != CORE_NONE && commit_from(c, c->slot[(c->seq.cur ^ 1u) & 1u], c->pat_queued, queued_set(c)))
         return -1;
     c->mem = (uint8_t)(c->mem & ~CORE_MEM_OWED);
     return 0;
 }
 
-int core_commit(core_t *c) { return settle(c) ? -1 : commit_from(c, core_pat(c), c->pat_cur); }
+int core_commit(core_t *c)
+{
+    sets_sync(c);
+    return settle(c) ? -1 : commit_from(c, core_pat(c), c->pat_cur, c->prj);
+}
 
 int core_take_full(core_t *c)
 {
@@ -1841,7 +2173,7 @@ int core_take_full(core_t *c)
 static int queue_pattern(core_t *c, uint32_t idx)
 {
     pattern_t *spare;
-    uint32_t blen;
+    sentry_t e;
     const uint8_t *blob;
     if (c->mem & CORE_MEM_OWED) {     /* (the spare holds the only copy of the pattern queued: it stays) */
         if (idx == c->pat_queued)
@@ -1849,20 +2181,25 @@ static int queue_pattern(core_t *c, uint32_t idx)
         if (settle(c))
             return -1;
     }
+    if (idx != c->pat_cur && sets_ready(c, idx))
+        return -1;
     seq_req_unqueue(&c->seq);         /* the render will not take the spare over while it is rewritten */
-    if (idx != c->pat_cur && commit_from(c, core_pat(c), c->pat_cur)) {
+    if (idx != c->pat_cur && commit_from(c, core_pat(c), c->pat_cur, c->prj)) {
         if (c->pat_queued != CORE_NONE && c->seq.queue_gen != c->seq.queue_done)
-            seq_req_queue(&c->seq);   /* (the one that waited: still to come) */
+            seq_req_queue(&c->seq);   /* (the one that waited: still to come, its sounds still staged) */
         return -1;
     }
+    c->stage_on = c->q_set = 0;       /* (nothing is queued now: the stage is the main loop's) */
     c->pat_queued = CORE_NONE;
     if (idx == c->pat_cur)
         return 0;
     spare = c->slot[(c->seq.cur ^ 1u) & 1u];
-    blob = project_bank_get(c->prj, idx, &blen);
-    if (pattern_unpack(spare, blob, blen))
+    blob = entry(c, idx, &e);
+    if (pattern_unpack(spare, blob, e.plen))
         pattern_clear(spare);
-    sig_inherit(spare, blen, pattern_beats(core_pat(c)), core_pat(c)->unit);
+    sig_inherit(spare, c->prj->bank_len[idx], pattern_beats(core_pat(c)), core_pat(c)->unit);
+    c->q_set = (uint8_t)set_of(c, idx, c->stage);   /* its sounds wait with it: the render takes both at the end */
+    c->stage_on = c->q_set;
     c->pat_queued = (uint8_t)idx;
     c->pc_pat[(c->seq.cur ^ 1u) & 1u] = (uint8_t)idx;
     seq_req_queue(&c->seq);
@@ -1890,8 +2227,14 @@ void core_chain_changed(core_t *c)
 {
     if (c->chain_pos == CORE_NONE)
         return;
-    if (c->chain_to != CORE_NONE) {   /* (the chain's own hand-over, armed for the list as it was: off) */
+    sets_sync(c);
+    core_poll(c);                     /* (a hand-over that happened is taken in first) */
+    if (c->chain_pos == CORE_NONE)
+        return;
+    if (c->chain_to != CORE_NONE && c->pat_queued != CORE_NONE) {   /* (the chain's own hand-over, armed for the list
+                                                                     * as it was: off) */
         seq_req_unqueue(&c->seq);
+        c->stage_on = c->q_set = 0;
         c->pat_queued = CORE_NONE;
     }
     /* running: from the pattern playing's place in the list as it is now; core_poll arms what follows */
@@ -1904,8 +2247,9 @@ void core_poll(core_t *c)
     const project_chain_t *h = &c->prj->chain;
     int took = 0;
     mutes_sync(c);                    /* (before the pattern left is committed, before another is queued) */
-    if (c->pat_queued != CORE_NONE && !seq_queued(&c->seq)) {
-        /* the queued pattern took over: the old slot (now the spare) goes back to the bank */
+    if (c->pat_queued != CORE_NONE && !seq_queued(&c->seq) && !c->stage_on) {
+        /* the queued pattern took over, and its sounds with its first step (stage_on: the render's sets_take): the
+         * old slot (now the spare) goes back to the bank with the sounds it left (now the stage's) */
         const pattern_t *old = c->slot[(c->seq.cur ^ 1u) & 1u];
         uint8_t was = c->pat_cur;
         mutes_sync(c);                /* (it took over since the look above: the pattern left's mutes first) */
@@ -1916,7 +2260,9 @@ void core_poll(core_t *c)
         c->seq.queue_on = 0;
         c->undo_len = 0;
         took = 1;
-        if (commit_from(c, old, was)) {
+        if (c->q_set)
+            c->set_gen = (uint8_t)(c->set_gen + 1u);
+        if (commit_from(c, old, was, queued_set(c))) {
             /* no room for it as its last edits left it (they came after it was queued: queue_pattern put it in
              * the bank then). It stays in the spare slot as it is, queued to come back at the end of this one,
              * and MEMORY FULL is said: nothing is dropped, and nothing else gets the slot until the bank has
@@ -1925,14 +2271,18 @@ void core_poll(core_t *c)
             c->pc_pat[(c->seq.cur ^ 1u) & 1u] = was;
             c->chain_to = CORE_NONE;  /* (not the chain's own hand-over) */
             c->mem |= CORE_MEM_OWED | CORE_MEM_SAY;
+            c->stage_on = c->q_set;   /* (its sounds wait in the stage, to come back with it) */
             seq_req_queue(&c->seq);
+        } else {
+            c->q_set = 0;
         }
     }
     if (!h->on || !h->n || !(c->seq.tp.playing || c->seq.tp.req_play)) {
         /* stopped, or CHAIN off: not followed, and its own armed hand-over is off (the pattern playing stays; one
          * picked by hand stays queued, as without a chain) */
-        if (c->chain_to != CORE_NONE && c->pat_queued != CORE_NONE) {
+        if (c->chain_to != CORE_NONE && c->pat_queued != CORE_NONE && !sets_took(c)) {
             seq_req_unqueue(&c->seq);
+            c->stage_on = c->q_set = 0;
             c->pat_queued = CORE_NONE;
         }
         c->chain_pos = c->chain_to = CORE_NONE;
@@ -1977,19 +2327,26 @@ int core_pick_pattern(core_t *c, uint32_t idx)
 {
     if (idx >= GROOVE_PATTERNS)
         return -1;
+    sets_sync(c);
     core_poll(c);
     if (!c->seq.tp.playing && !c->seq.tp.req_play) {
+        uint32_t f;
         if (idx == c->pat_cur)
             return 0;
         if ((c->mem & CORE_MEM_OWED) && idx == c->pat_queued) {
-            /* the pattern waiting in the spare slot for room: that copy is the one to go to (the bank's is older) */
-            uint32_t f;
-            if (commit_from(c, core_pat(c), c->pat_cur))
+            /* the pattern waiting in the spare slot for room: that copy is the one to go to (the bank's is older),
+             * and its sounds, which wait in the stage */
+            if (commit_from(c, core_pat(c), c->pat_cur, c->prj))
                 return -1;
             seq_req_unqueue(&c->seq);
             f = L(c);
             *core_pat(c) = *c->slot[(c->seq.cur ^ 1u) & 1u];
+            if (c->q_set)
+                sets_land(c);
             U(c, f);
+            if (c->q_set)
+                c->set_gen = (uint8_t)(c->set_gen + 1u);
+            c->stage_on = c->q_set = 0;
             c->mem = (uint8_t)(c->mem & ~CORE_MEM_OWED);
             c->pat_queued = CORE_NONE;
             c->pat_cur = (uint8_t)idx;
@@ -1998,16 +2355,22 @@ int core_pick_pattern(core_t *c, uint32_t idx)
             mutes_from_pat(c);
             return 0;
         }
-        if (core_commit(c))
+        if (sets_ready(c, idx) || core_commit(c))
             return -1;
         c->pat_queued = CORE_NONE;
         seq_req_unqueue(&c->seq);
+        c->stage_on = c->q_set = 0;
         {
-            uint32_t beats = pattern_beats(core_pat(c)), unit = core_pat(c)->unit, blen;
+            uint32_t beats = pattern_beats(core_pat(c)), unit = core_pat(c)->unit;
             if (unpack_into(c, core_pat(c), idx))
                 pattern_clear(core_pat(c));
-            project_bank_get(c->prj, idx, &blen);
-            sig_inherit(core_pat(c), blen, beats, unit);
+            sig_inherit(core_pat(c), c->prj->bank_len[idx], beats, unit);
+        }
+        if (set_of(c, idx, c->stage)) {   /* its own sounds, at once (the stage: nothing is queued) */
+            f = L(c);
+            sets_land(c);
+            U(c, f);
+            c->set_gen = (uint8_t)(c->set_gen + 1u);
         }
         c->pat_cur = (uint8_t)idx;
         c->prj->pattern = (uint8_t)idx;
@@ -2134,9 +2497,11 @@ void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel)
 
 int core_set_engine(core_t *c, uint32_t track, uint32_t engine)
 {
-    uint32_t f, t = GROOVE_TRK(track), was = c->prj->trk[t].engine;
+    uint32_t f, t = GROOVE_TRK(track), was;
     remap_t x;
     int r;
+    sets_sync(c);                     /* (a pattern that just took over: the engine changed is its own) */
+    was = c->prj->trk[t].engine;
     /* the bank's room first, against the selectors the change will leave (a KIT with no slot left: refused below as
      * that) */
     if (engine != was && engine < ENG_COUNT
@@ -2173,6 +2538,7 @@ void core_undo_mark(core_t *c)
     int n = pattern_pack(core_pat(c), c->undo, GROOVE_UNDO_BYTES);
     c->undo_len = (uint16_t)(n > 0 ? n : 0);   /* too big to keep: no undo for this edit */
     c->undo_whole = 0;
+    c->undo_set = 0;
 }
 
 int core_undo(core_t *c)
@@ -2184,10 +2550,14 @@ int core_undo(core_t *c)
     if (!c->undo_len)
         return -1;
     mutes_sync(c);
+    sets_sync(c);
+    p = core_pat(c);
     for (k = 0; k < SM_PAT_N; k++)
         keep[k] = *pat_mutes(p, k);
     f = L(c);
     r = pattern_unpack(p, c->undo, c->undo_len);
+    if (c->undo_whole && c->undo_set) /* (a pattern's paste undone: the sounds it replaced come back with the steps) */
+        set_put(c, c->undo + c->undo_len, c->undo_slen);
     if (!c->undo_whole)               /* the mutes are not an edit's to undo: as they are now. But an UNDO that
                                        * puts a whole pattern back (CLEAR PATTERN, a pattern's paste) brings its */
         for (k = 0; k < SM_PAT_N; k++)
@@ -2196,7 +2566,7 @@ int core_undo(core_t *c)
     c->undo_len = 0;
     if (c->undo_whole)
         mutes_from_pat(c);
-    c->undo_whole = 0;
+    c->undo_whole = c->undo_set = 0;
     return r;
 }
 
@@ -2267,14 +2637,21 @@ void core_copy_page(core_t *c, uint32_t track, uint32_t lane, uint32_t page)
     c->clip_track = (uint8_t)track;
 }
 
+/* the pattern and, behind its bytes, its sounds written out (0.4.0: a copy carries them; nothing for the default
+ * set): -1 when both do not fit the clipboard */
 int core_copy_pattern(core_t *c)
 {
-    int n = pattern_pack(core_pat(c), c->clip, GROOVE_UNDO_BYTES);
-    if (n < 0) {
+    int n, sl = -1;
+    sets_sync(c);
+    n = pattern_pack(core_pat(c), c->clip, GROOVE_UNDO_BYTES);
+    if (n >= 0)
+        sl = sset_pack(c->prj, c->defs, c->clip + n, GROOVE_UNDO_BYTES - (uint32_t)n);
+    if (n < 0 || sl < 0) {
         c->clip_kind = CLIP_NONE;
         return -1;
     }
     c->clip_len = (uint16_t)n;
+    c->clip_slen = (uint16_t)sl;
     c->clip_kind = CLIP_PATTERN;
     return 0;
 }
@@ -2307,8 +2684,22 @@ int core_paste(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t
     }
     case CLIP_PATTERN:
         mutes_sync(c);
+        sets_sync(c);
+        if (c->legacy && sets_migrate(c)) {   /* (patterns from before 0.4.0 play with the set this would replace) */
+            c->mem |= CORE_MEM_SAY;
+            return -1;
+        }
+        c->undo_set = 0;
+        if (c->undo_len) {            /* UNDO brings the sounds back with the steps: the set, behind the snapshot */
+            int sl = sset_pack(c->prj, c->defs, c->undo + c->undo_len, GROOVE_UNDO_BYTES - c->undo_len);
+            if (sl < 0)
+                c->undo_len = 0;      /* (no room for both: no undo of this paste) */
+            c->undo_slen = (uint16_t)(sl > 0 ? sl : 0);
+            c->undo_set = 1;
+        }
         f = L(c);
         r = pattern_unpack(core_pat(c), c->clip, c->clip_len);
+        set_put(c, c->clip + c->clip_len, c->clip_slen);
         U(c, f);
         c->undo_whole = 1;
         mutes_from_pat(c);            /* (the pattern copied brings its own mutes: MUTES PATTERN plays them) */
@@ -2349,10 +2740,13 @@ void core_clear_track(core_t *c, uint32_t track)
 
 void core_clear_pattern(core_t *c)
 {
-    pattern_t *p = core_pat(c);
+    pattern_t *p;
     ptrack_t keep[GROOVE_TRACKS];
-    uint32_t t, f, beats = p->beats, unit = p->unit;
+    uint32_t t, f, beats, unit;
     mutes_sync(c);
+    sets_sync(c);
+    p = core_pat(c);
+    beats = p->beats, unit = p->unit;
     f = L(c);
     for (t = 0; t < GROOVE_TRACKS; t++)
         keep[t] = p->trk[t];
@@ -2372,6 +2766,7 @@ int core_reset_all(core_t *c)
     uint32_t t, k, f, pass;
     int r;
     mutes_sync(c);
+    sets_sync(c);
     f = L(c);
     pattern_clear(core_pat(c));
     for (k = 0; k < SM_N; k++)
@@ -2395,7 +2790,14 @@ int core_reset_all(core_t *c)
                 return r;
     f = L(c);
     project_reset_sounds(c->prj);
+    {   /* (0.4.0: the tempo, swing and key are the pattern's too: the whole default set, as a pattern never used) */
+        set_was_t w;
+        set_before(c, &w);
+        sset_copy(c->prj, c->defs);
+        set_after(c, &w);
+    }
     U(c, f);
+    c->set_gen = (uint8_t)(c->set_gen + 1u);
     return 0;
 }
 
@@ -2432,15 +2834,11 @@ void core_set_reset(core_t *c, uint32_t track, uint32_t reset)
 /* OUT (0.3.13): the render sends each note event where the track plays at that moment (dispatch), so a note sounding
  * when OUT flips got its note-off on the other side and hung. Under the lock: the track's voices let go (their
  * release), or the notes it has out over MIDI ended on the channel they went out on, then the byte */
-void core_set_route(core_t *c, uint32_t track, uint32_t route)
+__attribute__((noinline)) static void notes_end(core_t *c, uint32_t t, int midi)
 {
-    uint32_t t = GROOVE_TRK(track), f, i;
-    track_t *k = &c->prj->trk[t];
-    route = route == ROUTE_MIDI ? ROUTE_MIDI : ROUTE_INT;
-    if (k->route == route)
-        return;
-    f = L(c);
-    if (midi_track(c, t)) {
+    const track_t *k = &c->prj->trk[t];
+    uint32_t i;
+    if (midi) {
         for (i = 0; i < CORE_MNOTES; i++)
             if (c->mnote[t][i][0] != 0xFFu) {
                 midi3(c, 0x80u | (c->mchan[t] != 0xFFu ? c->mchan[t] : k->chan), c->mnote[t][i][1], 0, 0);
@@ -2453,27 +2851,41 @@ void core_set_route(core_t *c, uint32_t track, uint32_t route)
                 vpool_note_off(&c->vp, t, v->lane, v->note);
         }
     }
+}
+
+void core_set_route(core_t *c, uint32_t track, uint32_t route)
+{
+    uint32_t t = GROOVE_TRK(track), f;
+    track_t *k = &c->prj->trk[t];
+    route = route == ROUTE_MIDI ? ROUTE_MIDI : ROUTE_INT;
+    if (k->route == route)
+        return;
+    f = L(c);
+    notes_end(c, t, midi_track(c, t));
     k->route = (uint8_t)route;
     U(c, f);
 }
 
-/* a pattern that holds nothing (the one playing: as it is in RAM; another: its bank entry) */
+/* a pattern that holds nothing: no steps and the default sounds (the one playing: as it is in RAM; another: its
+ * bank entry; one from before 0.4.0 has no sounds of its own to count) */
 int core_pattern_empty(const core_t *c, uint32_t idx)
 {
-    uint32_t len;
+    sentry_t e;
     if (idx == c->pat_cur)
-        return pattern_blank(c->slot[c->seq.cur & 1u]);
-    project_bank_get(c->prj, idx, &len);
-    return len <= PATTERN_PACK_EMPTY;
+        return pattern_blank(c->slot[c->seq.cur & 1u]) && (c->legacy || sset_equal(c->prj, c->defs));
+    entry(c, idx, &e);
+    return e.plen <= PATTERN_PACK_EMPTY && (e.kind == SSK_DEFAULT || e.kind == SSK_NONE);
 }
 
 /* the clipboard's pattern (core_copy_pattern) into the next empty pattern after the one playing, wrapping over all 64
- * (not the one PRESETS stands on: it may wait in the spare slot). The pattern written; -1: none is empty; -2: the
- * bank has no room (nothing changed) */
+ * (not the one PRESETS stands on: it may wait in the spare slot), with its sounds: named, when another pattern
+ * holds the very same set written out, else written out. The pattern written; -1: none is empty; -2: the bank has
+ * no room (nothing changed) */
 int core_dup_pattern(core_t *c)
 {
-    uint32_t k, idx, f;
-    int r;
+    uint32_t k, idx, f, n, sl, i, ref;
+    uint8_t *at;
+    const uint8_t *src = (const uint8_t *)c->clip;
     if (c->clip_kind != CLIP_PATTERN)
         return -1;
     for (k = 1; k < GROOVE_PATTERNS; k++) {
@@ -2483,10 +2895,30 @@ int core_dup_pattern(core_t *c)
     }
     if (k == GROOVE_PATTERNS)
         return -1;
+    if (c->legacy && sets_migrate(c))
+        return -2;
+    n = c->clip_len > PATTERN_PACK_EMPTY ? c->clip_len : 0u;   /* (no steps: no pattern bytes) */
+    sl = c->clip_slen;
+    ref = sl ? set_find(c, idx, 0, src + c->clip_len, sl) : GROOVE_PATTERNS;
     f = L(c);
-    r = project_bank_put(c->prj, idx, (const uint8_t *)c->clip, c->clip_len);
+    if (project_bank_resize(c->prj, idx, n + (!sl ? (n ? 1u : 0u) : ref < GROOVE_PATTERNS ? 1u : sl + 3u), &at)) {
+        U(c, f);
+        return -2;
+    }
+    for (i = 0; i < n; i++)
+        at[i] = src[i];
+    if (!sl) {
+        if (n)
+            at[n] = SSET_T_DEFAULT;
+    } else if (ref < GROOVE_PATTERNS) {
+        at[n] = (uint8_t)ref;
+    } else {
+        for (i = 0; i < sl; i++)
+            at[n + i] = src[c->clip_len + i];
+        set_tail(at + n + sl, sl);
+    }
     U(c, f);
-    return r ? -2 : (int)idx;
+    return (int)idx;
 }
 
 void core_set_speed(core_t *c, uint32_t track, uint32_t speed)

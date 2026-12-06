@@ -3652,7 +3652,87 @@ tails, 0xF9000 left free). `jstore_tail` tells the store; a store without tails 
   commit`): the head is written last, after the whole region reads back against the CRC and checks as a project of
   this firmware, so a restore cut off anywhere leaves the slot's old copy current.
 
-### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 10, 0.3.9; 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
+### The pattern's sounds (0.4.0: `seq/sset.c`, `core/core.c`; PATTERN_VERSION 11)
+
+Every pattern carries its own complete sound set, and a pattern never touched starts from the defaults (the owner's
+call, 2026-12-06: "each pattern should by default be empty and have synth engines and whatnot set to the defaults.
+Even the global params shouldn't carry over"). Until 0.4.0 the project had one set and only the steps were a
+pattern's.
+
+| A pattern's own (its sound set) | The project's | The device's |
+| --- | --- | --- |
+| Each track's engine, kit slot and SIZE, values 0..111 (engine, filter, envelopes, PITCH ENV, LFOs, inserts, LEVEL PAN and the sends); both kits' sounds; DELAY, REVERB, the master chain and its two inserts; the punch-ins' values and target; the lo-fi globals; the live chords and arps; tempo, swing, scale and root. And as before: steps, locks, LEN RESET SPEED, the time signature, the step-FX lane, its own mutes | Each track's OUT and MIDI channel, the note a new step gets, BEND RANGE, clock and clock out, quantise, count-in and click, MUTE AT, KEY VEL, KEYS, MUTES, the solos, SCOPE, the chain, the seed | `settings_t`, unchanged |
+
+- **The working copy.** `project_t` keeps its layout and size (PROJECT_VERSION 18, 43,996 B). Its sound fields are
+  the playing pattern's set: the render reads them as it always did (`seq_value`, `mix.c`), so the audio path did
+  not change. `sset_is` names the bytes (3,773 of the 3,848 before `bank_len`: a "head"). `core.c` holds two heads
+  in RAM (7,696 B): the default set (`core_t.defs`, `project_set_defaults`: what NEW and RESET ALL give) and the
+  stage (`core_t.stage`: the queued pattern's set).
+- **OUT is the project's, with one exception**: when a pattern's set makes a track a MIDI engine, or stops it being
+  one, OUT follows as it does for a change of engine by hand (`set_after`), and the notes sounding on the side the
+  track left end there. Without it a pattern with an instrument on a track that is MIDI elsewhere would be silent.
+- **Packed** (`sset_pack`): what differs from the default set: a byte `SSET_BASE` (1), then runs: a skip from the
+  end of the run before (one byte below 128, else two), a count 1-255, the bytes; positions are offsets in
+  `project_t`, a run lies wholly in the set, and a run goes on over up to two unchanged bytes (a value's high byte).
+  The default set packs to nothing; one knob is 5 B; the largest possible is 3,860 B. The reader (`sset_unpack`)
+  refuses anything that does not parse or leaves the set's bytes, and, for bytes from a file, checks the ranges
+  (`project_set_valid`) and clamps every value (`project_clamp`): refused, the pattern has the default set. The
+  default set's bytes are therefore part of the format: `SSET_DEFAULT_CHECK` pins them in the unit suite, and a
+  firmware that changes a default takes the next `SSET_BASE` and reads base 1 against the old bytes.
+- **In the bank** an entry is the pattern's pack (PATTERN_VERSION 11: 10's bytes but for the number; none when the
+  pattern has no steps) and then its sounds, read from the entry's end: a last byte 0..63 names the pattern that
+  holds the very same set written out (1 B; never a chain: the named one always holds it); 0x40 is the default set;
+  0x80 has the set's length before it (16 bits) and the set's bytes before that. No bytes at all: an empty pattern
+  with the default set. `commit_from` picks the form: nothing for the default set, a name when another pattern holds
+  the same bytes (the packer is exact: same set, same bytes), else written out. Copy-on-write follows: two patterns
+  share a set until one is edited, and then that one is written out.
+- **A set others name** is handed on before it changes or goes (`set_hand_on`): its bytes are moved inside the bank
+  to the first pattern that named it (three reversals: no room needed, not a byte more), and the others name that
+  one. So clearing, pasting over or editing a pattern never changes another pattern's sounds.
+- **When the working set goes to the bank**: when the pattern is left (a pick while stopped; the pick or the
+  chain's next while playing, before it is queued; again at the hand-over, with the edits made since), at SAVE and
+  at a dump (`core_commit`). Never on a knob turn. No room: the same refusals as for steps (§ The bank at its end):
+  the pick, the chain's next, SAVE and DUPLICATE say MEMORY FULL and nothing changes; a set that outgrew the bank
+  between the pick and the hand-over waits in the stage with its pattern in the spare slot (`CORE_MEM_OWED`).
+- **The hand-over while playing.** `queue_pattern` unpacks the queued pattern's set into the stage
+  (`core_t.stage_on`). The sequencer takes the pattern over half a 16th before its first step (`process_step`);
+  the sounds follow on the block that holds that step (`sets_take`, in `core_render` right after the sequencer
+  and before the split and the second core's job: nothing renders while the set changes): the two heads change
+  places (`sset_swap`, 943 words), OUT follows the MIDI engines, the transport takes the pattern's tempo
+  (`transport_set_bpm`: the step in progress keeps its phase). The stage then holds the set of the pattern left,
+  which `core_poll` commits with it once `stage_on` is 0 (so `pat_cur` now changes with the first step, not half a
+  step before it). Voices are not cut: a voice of an engine its track has left rings out (`split_units` already
+  handled that for a change of engine by hand), inserts whose type changed reset as for a change by hand. Cost: the
+  exchange is 0.16 us on the host; on the device about 10,000 cycles, 28 us, 0.5 % of a block (an estimate: not
+  timed on a device yet). A main-loop call that treats the pattern and its sounds as one (a pick, a copy, a paste,
+  an engine change) in the half step between the two lands the sounds first (`sets_sync`).
+- **Copy, paste, duplicate, CLEAR, RESET ALL, UNDO.** The clipboard holds the pattern's pack and its set written
+  out; PASTE replaces both (the render held off) and DUPLICATE writes both into the next empty pattern (named, when
+  another pattern holds the same set). CLEAR PATTERN empties the steps and keeps the sounds. RESET ALL (stopped
+  only, asked once) makes the pattern one never used: steps, sounds, tempo, swing and key; left, it is 0 bytes.
+  UNDO stays the steps'; the UNDO of a pattern's paste also brings back the sounds it replaced (kept behind the
+  snapshot: `core_t.undo_set`). An engine or insert change moves only the playing pattern's locks: no other
+  pattern is touched, and it can no longer say MEMORY FULL.
+- **Projects from before** (versions 2 to 17, and an 18 of 0.4.0's first slice) have patterns with no sounds
+  behind them (version byte up to 10: `SSK_NONE`). `core_reload` gives each the project's one set
+  (`sets_migrate`): the first holds it written out, the others name it (1 B each), so every old song plays as it
+  did (unit `sset`: 0.3.13's own file, every pattern's events) and each pattern's sounds are its own from then on.
+  An empty pattern is a pattern never used: the defaults. The repack of older pattern versions now writes version
+  10 (`project_bank_repack`), which the migration then makes 11. All or none: a bank with no room for the set (an
+  older firmware's, filled to its end) keeps its patterns as they are (`core_t.legacy`): they play with the sounds
+  at hand as they always did and are written as that firmware's; picking an empty pattern, PASTE of a pattern and
+  DUPLICATE say MEMORY FULL until there is room, and then every pattern gets the set.
+- **Measured** (host): the sound set of 0.3.13's fixture project 299 B, SOUL as 0.3.5 saved it 728 B; the load-test
+  songs' one set: 64 PATTERNS 48 B, SEQ TORTURE 320, DENSE BEAT 589, TRAP 676, SOUL 689, LOFI 705, CPU MAX 1,368
+  (two inserts on every track, a SIZE 22 kit); tempo + swing + key 8 B; eleven tracks' engines changed 216 B; a
+  kit of eleven FX sounds on top 447 B. So a song of patterns that share sounds costs its set once and a byte a
+  pattern; with a different 700-byte set and 500 B of steps in every pattern the 40,000-byte bank holds about 33
+  patterns, and all 64 when the sets are near the defaults.
+- The export renders a pattern a folder and picks each pattern first, so each plays with its own sounds and tempo
+  (`tools/render.c on_pattern`); `r10.groove_mkload --check` prints each pattern's sound bytes and plays each
+  picked. The `.r10g` file is the project's bytes as before.
+
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 11, 0.4.0: 10's bytes, § The pattern's sounds; 10 since 0.3.9, 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
 
 A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
 its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
@@ -3819,7 +3899,9 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
   byte for byte what was saved (parameter 9's byte and 10-12's words held 0, and its model registers nothing
   there), every lock where it was (no id moved: § Parameters). Its FX-family sounds (0.3.12 / 0.3.13, never
   released) get the reworked model's twelve defaults, LEVEL PAN and the sends kept (`project_fx_sounds_old`). Older
-  firmware refuses an 18 rather than read a model out of that word. The pattern pack is PATTERN_VERSION 10 still.
+  firmware refuses an 18 rather than read a model out of that word. The pattern pack was PATTERN_VERSION 10 still
+  in that slice; the second slice made it 11 with each pattern's sounds behind it (§ The pattern's sounds), the
+  project's layout and version unchanged.
   tests/unit/v17_project.h is a project and a user kit bank as 0.3.13 itself wrote them (`test_projfile_v17`: the
   bytes, the locks, the events it plays, frame for frame); tests/unit/pack_v10.c is 0.3.13's packer, frozen for
   the formats to come. Version 18 is not released: the next slice goes on extending it.

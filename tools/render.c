@@ -243,6 +243,7 @@ typedef struct {
                                        * steps: the capture; pre: the pre-roll */
     uint32_t bar, beats, unit;        /* the pattern's bar in steps and its time signature (unit: 4, 8, 16) */
     uint32_t mute;                    /* the pattern's own track mutes (what its export plays with MUTES PATTERN) */
+    uint32_t bpm, swing, scale, root; /* 0.4.0: the pattern's own tempo, swing and key */
 } pat_t;
 
 static uint32_t gcd(uint32_t a, uint32_t b)
@@ -288,12 +289,22 @@ static void pattern_lengths(const pattern_t *p, uint32_t active, uint32_t loops,
     o->pre = o->cycle ? o->cycle : lmax;
 }
 
+/* 0.4.0: every pattern has its own sounds (engines, kits, tempo: docs/DESIGN.md § The pattern's sounds). Whatever
+ * reads the project for a pattern (its lanes, its tempo, its tracks' kinds) picks that pattern first: stopped, the
+ * machine has its sounds at once, as the FM-1 does */
+static void on_pattern(uint32_t idx)
+{
+    if (core_pick_pattern(&core, idx) < 0)
+        die("a pattern does not unpack", 0);
+}
+
 static int pattern_scan(uint32_t idx, uint32_t loops, pat_t *o)
 {
     uint32_t blen, t, l, s, active = 0;
-    const uint8_t *b = project_bank_get(&prj, idx, &blen);
+    const uint8_t *b = sset_bank_pattern(&prj, idx, &blen);   /* (0.4.0: the pattern's bytes; its sounds follow them) */
     if (!b || !blen || pattern_unpack(&scratch, b, blen))
         return 0;
+    on_pattern(idx);                  /* (its own kits and tracks: which lanes are whose) */
     for (t = 0; t < GROOVE_TRACKS; t++) {
         uint32_t nl = project_lanes(&prj, t);   /* (a SIZE 22 kit: both sections) */
         uint32_t len = scratch.trk[t].len ? scratch.trk[t].len : 16u;
@@ -307,6 +318,7 @@ static int pattern_scan(uint32_t idx, uint32_t loops, pat_t *o)
     o->idx = idx;
     o->active = active;
     o->mute = scratch.mute;
+    o->bpm = prj.bpm, o->swing = prj.swing, o->scale = prj.scale, o->root = prj.root;
     pattern_lengths(&scratch, active, loops, o);
     return 1;
 }
@@ -565,6 +577,7 @@ static void run_pass(const pass_t *ps, const pat_t *pt, const opts_t *o, const c
     geom_t g;
     float *l, *r, *ol, *orr;
     long clip;
+    on_pattern(pt->idx);              /* (its tempo, for the lengths) */
     geometry(pt, o, &g);
     l = malloc(g.frames * sizeof *l);
     r = malloc(g.frames * sizeof *r);
@@ -674,9 +687,13 @@ static int project_load(const uint8_t *blob, size_t blen)
 static uint32_t scan_patterns(uint64_t want, uint32_t loops, pat_t *pt)
 {
     uint32_t i, np = 0;
-    for (i = 0; i < GROOVE_PATTERNS; i++)
-        if ((want >> i & 1u) && pattern_scan(i, loops, &pt[np]))
-            np++;
+    {
+        uint32_t home = prj.pattern;
+        for (i = 0; i < GROOVE_PATTERNS; i++)
+            if ((want >> i & 1u) && pattern_scan(i, loops, &pt[np]))
+                np++;
+        on_pattern(home);             /* (the project as it was loaded: the README's tempo and tracks are its) */
+    }
     return np;
 }
 
@@ -688,15 +705,23 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
     static const char *const ROOT[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     char path[4096];
     FILE *rd;
-    uint32_t i, t;
+    uint32_t i, t, own = 0;
     snprintf(path, sizeof path, "%s/README.txt", out);
     rd = fopen(path, "w");
     if (!rd)
         die("cannot write ", path);
     fprintf(rd, "r10.groove export%s%s\n\n", *source ? ": " : "", source);
-    fprintf(rd, "Tempo %u BPM, swing %u %%, scale %s%s%s\n", prj.bpm, prj.swing,
-            prj.scale == SCALE_OFF ? "off (chromatic)" : ROOT[prj.root % 12u], prj.scale == SCALE_OFF ? "" : " ",
-            prj.scale == SCALE_OFF ? "" : SCALE[prj.scale % SCALE_COUNT]);
+    /* 0.4.0: the tempo, the swing and the key are each pattern's own. One line when the patterns exported agree (the
+     * README as it always was), else each pattern's on its line below */
+    for (i = 1; i < np; i++)
+        own |= pt[i].bpm != pt[0].bpm || pt[i].swing != pt[0].swing || pt[i].scale != pt[0].scale
+               || pt[i].root != pt[0].root;
+    if (own || !np)
+        fprintf(rd, "Tempo, swing and scale: each pattern's own (below)\n");
+    else
+        fprintf(rd, "Tempo %u BPM, swing %u %%, scale %s%s%s\n", pt[0].bpm, pt[0].swing,
+                pt[0].scale == SCALE_OFF ? "off (chromatic)" : ROOT[pt[0].root % 12u], pt[0].scale == SCALE_OFF ? "" : " ",
+                pt[0].scale == SCALE_OFF ? "" : SCALE[pt[0].scale % SCALE_COUNT]);
     fprintf(rd, "Rendered at the FM-1's rate (44,117.6 Hz) and resampled to %u Hz, 24-bit WAV; stems %s the master "
                 "chain%s.\n\n", o->rate, o->master_on ? "through" : "before",
             o->master_on ? "" : " (they sum to the mix before it)");
@@ -726,6 +751,10 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
         project_pattern_name(pt[i].idx, pn);
         fprintf(rd, "  P%02u (%s)  %g bars (%u steps), longest track %u steps", pt[i].idx + 1u, pn, bars, pt[i].steps,
                 pt[i].loop);
+        if (own)
+            fprintf(rd, ", %u BPM, swing %u %%, scale %s%s%s", pt[i].bpm, pt[i].swing,
+                    pt[i].scale == SCALE_OFF ? "off (chromatic)" : ROOT[pt[i].root % 12u],
+                    pt[i].scale == SCALE_OFF ? "" : " ", pt[i].scale == SCALE_OFF ? "" : SCALE[pt[i].scale % SCALE_COUNT]);
         if (pt[i].bar != 16u || pt[i].unit != 4u)   /* (not 4/4: say so) */
             fprintf(rd, ", %u/%u", pt[i].beats, pt[i].unit);
         if (pt[i].cycle && pt[i].cycle != pt[i].loop)
@@ -740,10 +769,10 @@ static void write_readme(const char *out, const opts_t *o, const char *source, c
         }
         fprintf(rd, "\n");
     }
-    fprintf(rd, "\npattern.mid: SMF type 1 at %u BPM; kit sounds on channel 10 (kick 36, snare 38, clap 39, closed hat "
+    fprintf(rd, own ? "\npattern.mid: SMF type 1 at its pattern's tempo%.0u; kit sounds" : "\npattern.mid: SMF type 1 at %u BPM; kit sounds on channel 10 (kick 36, snare 38, clap 39, closed hat "
                 "42, open hat 46, toms 41 / 45 / 48), the other tracks on channels 1-9 and 11-13 (track N on channel N, tracks "
                 "10-12 one up: channel 10 is the drums').\n",
-            prj.bpm);
+            own ? 0u : np ? pt[0].bpm : prj.bpm);
     fclose(rd);
 }
 
@@ -956,7 +985,9 @@ int main(int argc, char **argv)
         if (!o.stems)
             continue;
         {
-            uint32_t k, ns = stem_passes(pdir, tracks, lanes, stems);
+            uint32_t k, ns;
+            on_pattern(pt[i].idx);    /* (this pattern's tracks and kits: its stems) */
+            ns = stem_passes(pdir, tracks, lanes, stems);
             for (k = 0; k < ns; k++)
                 spawn(&stems[k], &pt[i], &o, pdir);
         }
