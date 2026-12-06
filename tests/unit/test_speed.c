@@ -69,6 +69,41 @@ static void helpers(void)
     CHECK(ptrack_next(&t, 65) == 72u && ptrack_next(&t, 73) == 104u && ptrack_at(&t, 71, &loop, &in) == 2u && in == 7u);
     CHECK(ptrack_span(&t) == 3u && ptrack_loop_ticks(&t) == 72u && ptrack_at(&t, 72, &loop, 0) == 0u && loop == 1u);
     CHECK(ptrack_early(&t) == 4u);
+    /* RESET up to 128 (0.3.13; 64 before): at every speed and length the placement is the walk it describes (a
+     * step every d ticks, step 1 again and a new pass at each length's end and at each window's start), over four
+     * windows; the span never past LEN, the loop the shorter of the length and the window */
+    {
+        static const uint8_t RS[5] = {65, 96, 100, 127, 128}, LN[5] = {1, 5, 48, 63, 64};
+        uint32_t a, b, sp;
+        for (a = 0; a < 5u; a++)
+            for (b = 0; b < 5u; b++)
+                for (sp = 0; sp < SPD_COUNT; sp++) {
+                    uint32_t d, r = RS[a] * PTICKS, pt, step = 0, pass = 0, at = 0, bad = 0, nx;
+                    t.reset = RS[a], t.len = LN[b], t.speed = (uint8_t)sp;
+                    d = ptrack_ticks(&t);
+                    for (pt = 0; pt < 4u * r; pt++) {
+                        if (pt && pt % r == 0u)
+                            step = 0, at = 0, pass++;          /* the window's start */
+                        else if (pt && at == d) {
+                            at = 0;
+                            if (++step == LN[b])
+                                step = 0, pass++;              /* the length's end */
+                        }
+                        bad += ptrack_at(&t, pt, &loop, &in) != step || loop != pass || in != at;
+                        nx = ptrack_next(&t, pt);
+                        bad += at == 0u ? nx != pt : nx != (pt + d - at < (pt / r + 1u) * r ? pt + d - at : (pt / r + 1u) * r);
+                        if (pt % PTICKS == 0u) {
+                            uint32_t l2;
+                            bad += ptrack_step(&t, pt / PTICKS, &l2) != step || l2 != pass;
+                        }
+                        at++;
+                    }
+                    CHECK(!bad);
+                    CHECK(ptrack_span(&t) == ((r + d - 1u) / d < LN[b] ? (r + d - 1u) / d : LN[b]) && ptrack_span(&t) <= 64u);
+                    CHECK(ptrack_loop_ticks(&t) == (r < LN[b] * d ? r : LN[b] * d));
+                }
+        t.len = 16, t.reset = 3, t.speed = SPD_3_4;
+    }
     t.speed = SPD_1_8;
     CHECK(ptrack_early(&t) == 84u && ptrack_ticks(&t) == 192u);
     t.speed = SPD_2;
@@ -108,11 +143,16 @@ static void helpers(void)
     CHECK(sig_convert(16, 16, 12) == 12u && sig_convert(32, 16, 12) == 24u && sig_convert(64, 16, 12) == 48u);
     CHECK(sig_convert(64, 16, 20) == 60u && sig_convert(10, 16, 12) == 10u && sig_convert(0, 16, 12) == 0u);
     CHECK(sig_convert(12, 12, 64) == 64u && sig_convert(24, 12, 64) == 64u && sig_convert(48, 12, 14) == 56u);
-    p->trk[1].len = 32, p->trk[2].len = 10, p->trk[3].reset = 16, p->trk[4].reset = 5;
+    /* a RESET's whole bars go to 128 (0.3.13), a LEN's to 64 as before */
+    CHECK(sig_convert_max(64, 16, 20, PTRACK_RESET_MAX) == 80u && sig_convert_max(128, 16, 12, PTRACK_RESET_MAX) == 96u
+          && sig_convert_max(96, 12, 16, PTRACK_RESET_MAX) == 128u && sig_convert_max(120, 12, 16, PTRACK_RESET_MAX) == 128u
+          && sig_convert_max(100, 16, 12, PTRACK_RESET_MAX) == 100u && sig_convert(64, 16, 20) == 60u);
+    p->trk[1].len = 32, p->trk[2].len = 10, p->trk[3].reset = 16, p->trk[4].reset = 5, p->trk[5].reset = 128;
     fx_trig(1, 30, 100);
     pattern_set_sig(p, 3, SIG_4);
     CHECK(pattern_bar(p) == 12u && pattern_beat(p) == 4u && p->trk[0].len == 12u && p->trk[1].len == 24u
-          && p->trk[2].len == 10u && p->trk[3].reset == 12u && p->trk[4].reset == 5u);
+          && p->trk[2].len == 10u && p->trk[3].reset == 12u && p->trk[4].reset == 5u && p->trk[5].reset == 96u);
+    p->trk[5].reset = 0;
     CHECK(p->mel[1][30].flags & SF_TRIG);              /* (past the new length: kept) */
     pattern_set_sig(p, 7, SIG_8);
     CHECK(pattern_bar(p) == 14u && pattern_beat(p) == 2u && p->trk[0].len == 14u && p->trk[1].len == 28u);

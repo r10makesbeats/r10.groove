@@ -331,6 +331,55 @@ static void lfo_tick(vpool_t *p, uint32_t gi)
 }
 
 /* -------------------------------------------------------------- voices --- */
+/* The pitch envelope (0.3.13, chain.h CH_PE_*): a note's own, set at its note-on from the lane's values (the trig's
+ * locks in: the note keeps them past its step) and added to the tuning the engine is handed (engine_note), at the
+ * note-on and on every control tick while it runs (1.45 ms: the engine eases between, as it does a vibrato). A kit
+ * voice has none; AMOUNT 0: pe_amt stays 0 and nothing below runs */
+static void penv_start(const vpool_t *p, vc_voice_t *v)
+{
+    const seq_t *s = p->seq;
+    int32_t amt, atk;
+    v->pe_amt = 0.0f;
+    if (v->kit || (amt = live_value(s, v->track, v->lane, PID_TRACK + CH_PE_AMT)) == 0)
+        return;
+    atk = live_value(s, v->track, v->lane, PID_TRACK + CH_PE_ATK);
+    v->pe_amt = fm_clampf((float)amt, -(float)CH_PE_ST, (float)CH_PE_ST);
+    /* ATTACK at its minimum: none, the note starts AMOUNT away (the drop or the rise into the note) */
+    v->pe_ra = atk <= CH_TRACK[CH_PE_ATK].min ? 0.0f
+                                              : 1000.0f / (params_phys(&CH_TRACK[CH_PE_ATK], atk) * GROOVE_SR);
+    v->pe_rd = 1000.0f / (params_phys(&CH_TRACK[CH_PE_DEC], live_value(s, v->track, v->lane, PID_TRACK + CH_PE_DEC))
+                          * GROOVE_SR);
+    v->pe_k = env_k((float)live_value(s, v->track, v->lane, PID_TRACK + CH_PE_CRV));
+    v->pe_x = v->pe_ra > 0.0f ? 0.0f : 1.0f;
+}
+
+/* its offset now, semitones (env.h's bend: the rise 1 - bend(1 - t), the way back bend(1 - t)) */
+GRV_INLINE float penv_at(const vc_voice_t *v)
+{
+    float x = v->pe_x, u = x < 1.0f ? 1.0f - x : 2.0f - x, b;
+    if (u <= 0.0f)
+        return 0.0f;
+    b = u / (u + v->pe_k * (1.0f - u));
+    return v->pe_amt * (x < 1.0f ? 1.0f - b : b);
+}
+
+/* .. `frames` on (the attack's rest carried into the decay); past its end it is off */
+GRV_INLINE void penv_step(vc_voice_t *v, float frames)
+{
+    if (v->pe_x < 1.0f) {
+        float left = (1.0f - v->pe_x) / v->pe_ra;
+        if (frames < left) {
+            v->pe_x += frames * v->pe_ra;
+            return;
+        }
+        frames -= left;
+        v->pe_x = 1.0f;
+    }
+    v->pe_x += frames * v->pe_rd;
+    if (v->pe_x >= 2.0f)
+        v->pe_amt = 0.0f;
+}
+
 static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpool_t *p)
 {
     x->p = p;
@@ -349,6 +398,11 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     engine_note_rate(n, v->rsh);
     /* the track's tuning: PITCH + FINE, the lane's lock and the LFOs in (engines/engine.h) */
     n->pitch = value_of(p, v->track, v->lane, PID_PITCH) + 0.01f * value_of(p, v->track, v->lane, PID_FINE);
+    if (v->pe_amt != 0.0f) {          /* the pitch envelope on top, inside the notes a PITCH of +-24 could already
+                                       * reach from the keys (no engine is handed a pitch it never saw) */
+        float at = (float)v->note + n->pitch;
+        n->pitch += fm_clampf(at + penv_at(v), fm_minf(at, -24.0f), fm_maxf(at, 151.0f)) - at;
+    }
     /* the amp REL in ms, the trig's lock in (the lane's chain values are read after the engine's note-on: its own
      * mapping here): engine.h ENGINE_REL_MS */
     n->rel = params_physf(&CH_AENV[CH_REL], value_of(p, v->track, v->lane, PID_AENV + CH_REL));
@@ -402,6 +456,9 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, c
     uint32_t sh = v->rsh, vs = (GROOVE_CTL >> sh) - ((GROOVE_CTL - frames) >> sh);   /* its frames to the tick's end */
     float fr = (float)frames, inv = 1.0f / (float)(vs ? vs : 1u), a, fe, oct, vg;
     svf_coef_t c;
+    int pe = v->pe_amt != 0.0f;       /* the pitch envelope runs: the hook is handed its pitch, whatever the skip */
+    if (pe && !first)
+        penv_step(v, fr);             /* (to the tick's end, as the envelopes below) */
     a = env_run(&v->aenv, &L->aenv, fr);
     fe = env_run(&v->fenv, &L->fenv, fr);
     vg = 1.0f - L->velsens * (1.0f - (float)v->vel * (1.0f / 127.0f));
@@ -457,7 +514,7 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, c
         uint32_t gen = eng_gen(p, tick, v->track, v->lane, v->engine);
         if (first) {                  /* (a note-on: the note it just built, 0.2.13) */
             ctl(v->st, first);
-        } else if (!gen || gen != v->cgen) {   /* (the same values as when it last ran: the same targets) */
+        } else if (!gen || gen != v->cgen || pe) {   /* (the same values as when it last ran: the same targets) */
             engine_note_t n;
             vc_ctx_t x;
             engine_note(v, &n, &x, p);
@@ -465,6 +522,8 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, c
         }
         v->cgen = gen;
     }
+    if (pe && first)
+        penv_step(v, fr);             /* (the note began at the envelope's start: these frames of it are behind) */
 }
 
 /* a tick's count of the group's voices (the busy mask, those sounding, their estimate, the lowered sets counted) */
@@ -744,6 +803,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
             env_start(&v->fenv);
             lfo_retrig(p, t);
             lane_again(p, G->tick, lane);
+            penv_start(p, v);         /* (and the pitch envelope with them; a SLIDE lets all three run on) */
         }
         engine_note(v, &en, &x, p);
         en.legato = (uint8_t)how;
@@ -833,6 +893,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     pt = PROF_T();
     env_start(&v->aenv);
     env_start(&v->fenv);
+    penv_start(p, v);
     engine_note(v, &en, &x, p);
     en.legato = (uint8_t)leg;
     engine_ops(engine)->note_on(v->st, &en);

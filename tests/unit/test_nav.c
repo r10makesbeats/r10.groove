@@ -574,7 +574,7 @@ static void test_nav_shortcuts(void)
     press(B_HOME);
     tapk(W[14]);
     nav_leds(&N, &l);
-    CHECK(F_core.pat_cur == 36u && streq(N.msg[0], "PATTERN") && streq(N.msg[1], "C5")
+    CHECK(F_core.pat_cur == 36u && streq(N.msg[0], "PATTERN C5") && streq(N.msg[1], "EMPTY")   /* (0.3.13: it says so) */
           && (l.keys >> W[14] & 1u) && (l.dim_keys >> W[12] & 1u));
     tapk(W[14]);                      /* (the bank it is in: nothing) */
     tapk(W[12]);
@@ -712,6 +712,401 @@ static void test_nav_shortcuts(void)
  * is as one never used and every track's engine, sound, mixer strip, inserts, LFOs, live chord and arp, the kits, the
  * DELAY, REVERB, master chain, the punch-ins' values and target are a new project's. Kept: the other patterns, the
  * chain, the tempo, the scale and its root */
+/* 0.3.13. ENV's PITCH ENV bank: a seventh bank on a melodic track that plays inside (its own section: ENV again
+ * reaches it), AMOUNT ATTACK DECAY CURVE on ids 93..96, lockable from a held step; a KIT and a track out over MIDI
+ * have ENV's six, and the bank on show follows the track. A step key: a tap (under NAV_STEP_TAP_MS) turns its trig
+ * on / off; held longer and let go it changes nothing, on or off; hold + knob locks as before */
+static void test_nav_penv_hold(void)
+{
+    pattern_t *p;
+    nav_cell_t c[4];
+    uint32_t k;
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    p = fx_pat();
+    /* track 1, the KIT: ENV has six banks, SELECT stops at AMP ENV's second */
+    tapb(B_ENV);
+    CHECK(N.page == PAGE_ENV && nav_banks(&N) == 6u);
+    nav_turn(&N, EN_SELECT, 20);
+    CHECK(N.bank[PAGE_ENV] == 5u);
+    /* track 3 (KEYS): seven, the last PITCH ENV */
+    nav_turn(&N, EN_ALGO, 2);
+    CHECK(nav_banks(&N) == 7u && N.bank[PAGE_ENV] == 5u);
+    nav_turn(&N, EN_SELECT, 20);
+    CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
+    for (k = 0; k < 4u; k++) {
+        nav_slot_t s = nav_slot(&N, k);
+        CHECK(s.kind == NV_PARAM && s.id == PID_PENV + k);
+    }
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "AMOUNT") && streq(c[1].label, "ATTACK") && streq(c[2].label, "DECAY")
+          && streq(c[3].label, "CURVE") && c[0].used && c[3].used);
+    CHECK(streq(c[0].value, "0") && streq(c[3].value, "+50"));
+    nav_turn(&N, EN_K1, 12);
+    CHECK(F_prj.trk[2].p[PID_PENV] == 12);
+    nav_turn(&N, EN_K1, 100);
+    CHECK(F_prj.trk[2].p[PID_PENV] == 48);
+    nav_turn(&N, EN_K1, -200);
+    CHECK(F_prj.trk[2].p[PID_PENV] == -48);
+    /* ENV again and again: FILTER, F ENV, AMP ENV, PITCH ENV, each a section */
+    tapb(B_ENV);
+    CHECK(N.bank[PAGE_ENV] == 0u);
+    tapb(B_ENV), tapb(B_ENV), tapb(B_ENV);
+    CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
+    /* back on the KIT: no such bank, AMP ENV's second on show; the MIDI track (8) the same; a track sent out over
+     * MIDI loses it at once */
+    nav_turn(&N, EN_ALGO, -2);
+    CHECK(nav_banks(&N) == 6u && N.bank[PAGE_ENV] == 5u);
+    nav_turn(&N, EN_ALGO, 2);
+    nav_turn(&N, EN_SELECT, 20);
+    CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
+    nav_turn(&N, EN_ALGO, 5);
+    CHECK(F_prj.trk[7].engine == ENG_MIDI && nav_banks(&N) == 6u && N.bank[PAGE_ENV] == 5u);
+    nav_turn(&N, EN_ALGO, -5);
+    nav_turn(&N, EN_SELECT, 20);
+    CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
+    F_prj.trk[2].route = ROUTE_MIDI;
+    CHECK(nav_banks(&N) == 6u && nav_slot(&N, 0).kind == NV_NONE);   /* (set behind nav's back: blank places) */
+    F_prj.trk[2].route = ROUTE_INT;
+    tapb(B_GLO);
+    nav_turn(&N, EN_SELECT, -20);
+    nav_turn(&N, EN_SELECT, (int32_t)NAV_GLO_ENGINE);
+    nav_turn(&N, EN_K2, 1);           /* OUT: MIDI */
+    CHECK(F_prj.trk[2].route == ROUTE_MIDI && N.bank[PAGE_ENV] == 5u);
+    nav_turn(&N, EN_K2, -1);
+    tapb(B_ENV);
+    nav_turn(&N, EN_SELECT, 20);
+    CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
+
+    /* the step keys (step mode, the KEYS track). A tap: on, then off */
+    CHECK(N.stepmode && nav_lane(&N) == 2u);
+    for (k = 0; k < GROOVE_MAX_STEPS; k++)
+        p->mel[2][k].flags = 0;
+    tapk(W[4]);
+    CHECK(p->mel[2][4].flags & SF_TRIG);
+    tapk(W[4]);
+    CHECK(!(p->mel[2][4].flags & SF_TRIG));
+    /* held past the tap time and let go, nothing turned: an off step stays off .. */
+    nav_key(&N, W[4], 1, 100, ms += 50);
+    nav_time(&N, ms += NAV_STEP_TAP_MS + 50u);
+    nav_frame(&N);
+    nav_key(&N, W[4], 0, 0, ms += 10);
+    CHECK(!(p->mel[2][4].flags & SF_TRIG) && !N.held);
+    /* .. and an on step on (with no frame between: the release's own clock says so too) */
+    tapk(W[4]);
+    CHECK(p->mel[2][4].flags & SF_TRIG);
+    nav_key(&N, W[4], 1, 100, ms += 50);
+    nav_key(&N, W[4], 0, 0, ms += NAV_STEP_TAP_MS + 1u);
+    CHECK(p->mel[2][4].flags & SF_TRIG);
+    nav_key(&N, W[4], 1, 100, ms += 50);   /* (right at the time: still a tap) */
+    nav_key(&N, W[4], 0, 0, ms += NAV_STEP_TAP_MS);
+    CHECK(!(p->mel[2][4].flags & SF_TRIG));
+    /* a long hold of over a minute (the stamp's 16 bits go round: nav_frame marked it long before) */
+    nav_key(&N, W[4], 1, 100, ms += 50);
+    nav_time(&N, ms += 1000u);
+    nav_frame(&N);
+    nav_key(&N, W[4], 0, 0, ms += 65536u - 1000u + 100u);
+    CHECK(!(p->mel[2][4].flags & SF_TRIG));
+    /* one step held long, another tapped meanwhile: the tap toggles its own step, the held one stays */
+    nav_key(&N, W[6], 1, 100, ms += 50);
+    nav_time(&N, ms += 600u);
+    nav_frame(&N);
+    nav_key(&N, W[7], 1, 100, ms += 10);
+    nav_key(&N, W[7], 0, 0, ms += 60);
+    nav_key(&N, W[6], 0, 0, ms += 60);
+    CHECK((p->mel[2][7].flags & SF_TRIG) && !(p->mel[2][6].flags & SF_TRIG));
+    /* hold + a knob: the lock, and the trig it needs on an empty step, quick or long; the release toggles nothing */
+    nav_key(&N, W[9], 1, 100, ms += 50);
+    nav_turn(&N, EN_K1, 7);           /* (PITCH ENV's AMOUNT, from the track's -48) */
+    nav_key(&N, W[9], 0, 0, ms += 50);
+    CHECK((p->mel[2][9].flags & SF_TRIG) && pattern_lock_find(p, 2, 9, PID_PENV) >= 0
+          && lock_value(p->lock[pattern_lock_find(p, 2, 9, PID_PENV)]) == -41 && F_prj.trk[2].p[PID_PENV] == -48);
+    nav_key(&N, W[9], 1, 100, ms += 50);
+    nav_time(&N, ms += 900u);
+    nav_frame(&N);
+    nav_turn(&N, EN_K3, -3);
+    nav_key(&N, W[9], 0, 0, ms += 50);
+    CHECK((p->mel[2][9].flags & SF_TRIG) && pattern_lock_find(p, 2, 9, PID_PENV + 2) >= 0);
+    /* a kit lane's steps: the same keys, the same rule */
+    nav_turn(&N, EN_ALGO, -2);
+    CHECK(nav_lane(&N) >= GROOVE_TRACKS);
+    k = (p->kit[0][N.sound[0]][11].flags & SF_TRIG) != 0u;
+    nav_key(&N, W[11], 1, 100, ms += 50);
+    nav_time(&N, ms += 500u);
+    nav_frame(&N);
+    nav_key(&N, W[11], 0, 0, ms += 10);
+    CHECK(((p->kit[0][N.sound[0]][11].flags & SF_TRIG) != 0u) == k);
+    tapk(W[11]);
+    CHECK(((p->kit[0][N.sound[0]][11].flags & SF_TRIG) != 0u) == !k);
+    /* the lane editor's steps (FX latched, SEQ): a tap places and removes, a long hold neither */
+    hold_fx(NAV_LATCH_MS + 100u);
+    tapb(B_SEQ);
+    CHECK(N.sfx_edit);
+    tapk(W[3]);
+    CHECK(core_sfx_find(&F_core, N.pin_sel, 3) >= 0);
+    nav_key(&N, W[3], 1, 100, ms += 50);
+    nav_time(&N, ms += 500u);
+    nav_frame(&N);
+    nav_key(&N, W[3], 0, 0, ms += 10);
+    CHECK(core_sfx_find(&F_core, N.pin_sel, 3) >= 0);
+    nav_key(&N, W[5], 1, 100, ms += 50);
+    nav_time(&N, ms += 500u);
+    nav_frame(&N);
+    nav_key(&N, W[5], 0, 0, ms += 10);
+    CHECK(core_sfx_find(&F_core, N.pin_sel, 5) < 0);
+    tapk(W[3]);
+    CHECK(core_sfx_find(&F_core, N.pin_sel, 3) < 0);
+}
+
+/* 0.3.13's fixes and small things (docs/DESIGN.md § Controls): the kit a browse goes over is kept whichever way the
+ * SEL hold began; OUT flipped under a note ends it where it began; a step let go under FX is let go; steps held into
+ * HOME are its targets; a kit's name survives SAVE while playing; the step page follows a shorter track; PASTE with
+ * nothing keeps UNDO; DOUBLE says what it did; a take is one UNDO; black 3 twice duplicates; SEL's and SAVE's hints */
+static void test_nav_0313(void)
+{
+    static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
+    pattern_t *p;
+    uint8_t ids[NAV_HINTS];
+    uint32_t i, n0;
+    int16_t was;
+    /* 1. the KIT track: a sound edited, SEL + white 1 (the hold's first use), then PRESETS: the first kit goes on,
+     * and one detent back is EDITED, the edit as it was */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    project_set_base(&F_prj, 0, 0, PID_DRUM, 77);
+    project_set_base(&F_prj, 0, 0, PID_DRUM + 1, 11);
+    press(B_SEL);
+    tapk(W[0]);
+    nav_turn(&N, EN_PRESET, 1);
+    CHECK(N.preset_idx[0] == 0u && N.kit_keep == 1u && !N.kit_edit);
+    nav_turn(&N, EN_PRESET, 1);
+    nav_turn(&N, EN_PRESET, -2);
+    CHECK(N.kit_edit && streq(N.msg[1], "EDITED") && project_base(&F_prj, 0, 0, PID_DRUM) == 77
+          && project_base(&F_prj, 0, 0, PID_DRUM + 1) == 11);
+    nav_turn(&N, EN_PRESET, 2);       /* (left on the second kit) */
+    release(B_SEL);
+    /* .. a new hold never brings that old kit back: the kit as loaded is a preset, there is no EDITED entry, and
+     * one detent before the first kit is the ENGINE list */
+    was = (int16_t)project_base(&F_prj, 0, 0, PID_DRUM);
+    press(B_SEL);
+    CHECK(!N.kit_keep);
+    nav_turn(&N, EN_PRESET, -1);
+    CHECK(N.preset_idx[0] == 0u && !N.kit_edit && !N.br);
+    nav_turn(&N, EN_PRESET, -1);
+    CHECK(N.br == NB_ENGINE && project_base(&F_prj, 0, 0, PID_DRUM) != 77);
+    release(B_SEL);
+    nav_time(&N, ms += NAV_BROWSE_MS + 100u);
+    nav_frame(&N);
+    (void)was;
+    /* 2. OUT flipped under a held note (track 4, VA): its voice is let go; flipped back under a MIDI note: its
+     * note-off goes out on the channel it began on, nothing left in the track's list */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    nav_turn(&N, EN_ALGO, 3);
+    seq_live(&F_core.seq, 3, 3, 62, 100);
+    core_render(&F_core, L, R, GROOVE_BLOCK);
+    for (i = 0, n0 = 0; i < GROOVE_VOICES; i++)
+        n0 += F_core.vp.v[i].on && F_core.vp.v[i].gate && F_core.vp.v[i].track == 3u;
+    CHECK(n0 == 1u);
+    tapb(B_GLO);
+    nav_turn(&N, EN_SELECT, -20);
+    nav_turn(&N, EN_SELECT, (int32_t)NAV_GLO_ENGINE);
+    nav_turn(&N, EN_K2, 1);
+    for (i = 0, n0 = 0; i < GROOVE_VOICES; i++)
+        n0 += F_core.vp.v[i].on && F_core.vp.v[i].gate && F_core.vp.v[i].track == 3u;
+    CHECK(F_prj.trk[3].route == ROUTE_MIDI && n0 == 0u);
+    seq_live(&F_core.seq, 3, 3, 62, 0);   /* (the key's up: nothing left to end) */
+    seq_live(&F_core.seq, 3, 3, 64, 100);
+    core_render(&F_core, L, R, GROOVE_BLOCK);
+    for (i = 0, n0 = 0; i < CORE_MNOTES; i++)
+        n0 += F_core.mnote[3][i][0] != 0xFFu;
+    CHECK(n0 == 1u);
+    F_nmidi = 0;
+    nav_turn(&N, EN_K2, -1);
+    for (i = 0; i < 4u; i++)
+        core_render(&F_core, L, R, GROOVE_BLOCK);
+    for (i = 0, n0 = 0; i < CORE_MNOTES; i++)
+        n0 += F_core.mnote[3][i][0] != 0xFFu;
+    CHECK(F_prj.trk[3].route == ROUTE_INT && n0 == 0u);
+    for (i = 0, n0 = 0; i < F_nmidi; i++)   /* (a note-off of 64 on the track's channel) */
+        n0 += (F_midi[i] >> 8 & 0xF0u) == 0x80u && (F_midi[i] >> 16 & 127u) == 64u
+              && (F_midi[i] >> 8 & 15u) == F_prj.trk[3].chan;
+    CHECK(n0 == 1u);
+    seq_live(&F_core.seq, 3, 3, 64, 0);
+    core_render(&F_core, L, R, GROOVE_BLOCK);
+    /* 3. a step held, FX down, the step let go under it: no longer held, nothing toggled */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    p = fx_pat();
+    nav_turn(&N, EN_ALGO, 8);         /* track 9 (ORGAN): empty */
+    nav_key(&N, W[5], 1, 100, ms += 10);
+    CHECK(N.held == 1u << 5);
+    press(B_FX);
+    nav_key(&N, W[5], 0, 0, ms += 10);
+    release(B_FX);
+    CHECK(!N.held && !(p->mel[8][5].flags & SF_TRIG));
+    N.page = PAGE_SOUND;
+    /* 4. a step held, HOME + black 2 (COPY: the step), HOME let go first, then the step: copied, not toggled */
+    tapk(W[6]);
+    CHECK(p->mel[8][6].flags & SF_TRIG);
+    nav_key(&N, W[6], 1, 100, ms += 10);
+    press(B_HOME);
+    tapk(BK[HK_COPY]);
+    CHECK(streq(N.msg[0], "COPY") && streq(N.msg[1], "STEP"));
+    release(B_HOME);
+    nav_key(&N, W[6], 0, 0, ms += 10);
+    CHECK((p->mel[8][6].flags & SF_TRIG) && N.page != PAGE_MIX);
+    /* 7. PASTE with nothing on the clipboard keeps what UNDO holds: the tap before it is still undone */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    p = fx_pat();
+    nav_turn(&N, EN_ALGO, 8);
+    tapk(W[3]);
+    CHECK((p->mel[8][3].flags & SF_TRIG) && F_core.clip_kind == CLIP_NONE);
+    press(B_HOME);
+    tapk(BK[HK_PASTE]);
+    CHECK(streq(N.msg[0], "NOTHING") && (p->mel[8][3].flags & SF_TRIG));
+    tapk(BK[HK_UNDO]);
+    CHECK(streq(N.msg[0], "UNDO") && !(p->mel[8][3].flags & SF_TRIG));
+    /* 8. DOUBLE with SCOPE ALL says what it did: every track, the ones of 32 steps or fewer, or none */
+    F_prj.scope = SCOPE_ALL;
+    tapk(BK[HK_DOUBLE]);
+    CHECK(streq(N.msg[0], "DOUBLE") && streq(N.msg[1], "ALL") && p->trk[0].len == 32u);
+    p->trk[4].len = 40, p->trk[5].len = 33;
+    tapk(BK[HK_DOUBLE]);
+    CHECK(streq(N.msg[0], "DOUBLE") && streq(N.msg[1], "10 TRACKS") && p->trk[0].len == 64u && p->trk[4].len == 40u);
+    tapk(BK[HK_DOUBLE]);
+    CHECK(streq(N.msg[0], "OVER 32") && streq(N.msg[1], "ALL"));
+    F_prj.scope = SCOPE_TRACK;
+    release(B_HOME);
+    /* 6. the third step page, then the track made 16 steps under it (an UNDO, a paste, another pattern): the next
+     * frame is back on its last page with nothing held */
+    press(B_OCTUP), release(B_OCTUP);
+    press(B_OCTUP), release(B_OCTUP);
+    CHECK(N.steppage == 2u);
+    nav_key(&N, W[1], 1, 100, ms += 10);
+    p->trk[8].len = 16;
+    nav_frame(&N);
+    CHECK(N.steppage == 0u && !N.held);
+    nav_key(&N, W[1], 0, 0, ms += 10);
+    /* 5. a kit's name typed (SEL + SAVE), SAVE while playing: STOP FIRST, the name still there; stopped: it saves */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    press(B_SEL);
+    tapb(B_SAVE);
+    release(B_SEL);
+    CHECK(N.mode == NM_NAME);
+    nav_turn(&N, EN_K2, 3);
+    tapb(B_PLAY);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+    CHECK(F_core.seq.tp.playing);
+    tapb(B_SAVE);
+    CHECK(N.mode == NM_NAME && N.want == NW_NONE && streq(N.msg[0], "STOP FIRST") && streq(N.msg[1], "TO SAVE"));
+    tapb(B_PLAY);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+    CHECK(!F_core.seq.tp.playing);
+    tapb(B_SAVE);
+    CHECK(N.mode == NM_NONE && N.want == NW_PRESET_SAVE);
+    N.want = NW_NONE;
+    /* A. a take is one UNDO: REC lit and playing, three notes on the keys (each its own press), then UNDO: all gone */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    p = fx_pat();
+    nav_turn(&N, EN_ALGO, 8);
+    tapk(W[12]);                      /* (an edit before the take: it stays) */
+    tapb(B_PLAY);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+    tapb(B_REC);                      /* (playing: a punch-in at once, no count-in) */
+    for (i = 0; i < 3u; i++) {
+        uint32_t b;
+        for (b = 0; b < 40u; b++)
+            seq_block_view(&F_core.seq, 256, &F_core.ev);
+        nav_frame(&N);
+        nav_key(&N, 7 + i, 1, 100, ms += 10);
+        nav_key(&N, 7 + i, 0, 0, ms += 10);
+    }
+    for (i = 0, n0 = 0; i < 16u; i++)
+        n0 += (p->mel[8][i].flags & SF_TRIG) != 0u;
+    CHECK(F_core.seq.tp.playing && N.rec && N.take && n0 == 4u);
+    press(B_HOME);
+    tapk(BK[HK_UNDO]);
+    release(B_HOME);
+    for (i = 0, n0 = 0; i < 16u; i++)
+        n0 += (p->mel[8][i].flags & SF_TRIG) != 0u;
+    CHECK(n0 == 1u && (p->mel[8][12].flags & SF_TRIG));
+    tapb(B_REC);
+    nav_frame(&N);
+    CHECK(!N.take);
+    tapb(B_PLAY);
+    seq_block_view(&F_core.seq, 256, &F_core.ev);
+    /* C. HOME + black 3: COPY PATTERN; again at once: the next empty pattern is a copy and is picked (stopped: at
+     * once); anything between the two presses and the second only copies again */
+    fx_reset();
+    nav_init(&N, &F_core);
+    nav_time(&N, ms += 10);
+    fx_trig(3, 9, 101);
+    press(B_HOME);
+    tapk(BK[HK_COPY_PAT]);
+    CHECK(streq(N.msg[0], "COPY") && streq(N.msg[1], "PATTERN") && N.dup_pat == 1u);
+    tapk(BK[HK_FILL]);
+    tapk(BK[HK_FILL]);
+    CHECK(!N.dup_pat);
+    tapk(BK[HK_COPY_PAT]);
+    CHECK(streq(N.msg[0], "COPY") && F_core.pat_cur == 0u);
+    tapk(BK[HK_COPY_PAT]);
+    CHECK(F_core.pat_cur == 1u && streq(N.msg[0], "A2 = COPY OF") && streq(N.msg[1], "A1") && N.dirty
+          && (fx_pat()->mel[3][9].flags & SF_TRIG) && fx_pat()->mel[3][9].vel == 101u);
+    tapk(BK[HK_COPY_PAT]);            /* (A2 copied: it is not "again", the pattern is another) */
+    CHECK(streq(N.msg[0], "COPY") && F_core.pat_cur == 1u);
+    tapk(BK[HK_COPY_PAT]);            /* .. and again: A3, the next empty one */
+    CHECK(F_core.pat_cur == 2u && streq(N.msg[0], "A3 = COPY OF") && streq(N.msg[1], "A2"));
+    release(B_HOME);
+    nav_turn(&N, EN_PRESET, -2);      /* A1 again: as it was; and an empty pattern says so */
+    CHECK(F_core.pat_cur == 0u && (fx_pat()->mel[3][9].flags & SF_TRIG) && streq(N.msg[0], "PATTERN") && streq(N.msg[1], "A1"));
+    nav_turn(&N, EN_PRESET, 3);
+    CHECK(F_core.pat_cur == 3u && streq(N.msg[0], "PATTERN A4") && streq(N.msg[1], "EMPTY"));
+    nav_turn(&N, EN_PRESET, -3);
+    /* D. SEL held alone for NAV_HINT_MS: its hints, what works on this track; used: gone. SAVE the same */
+    press(B_SEL);
+    nav_time(&N, ms += NAV_HINT_MS - 100u);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_NONE);
+    nav_time(&N, ms += 100u);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_SEL && ids[0] == NI_KITS && ids[1] == NI_TRACK && ids[2] == NI_KITSAVE
+          && ids[3] == NI_END);
+    tapk(W[2]);                       /* SEL + white 3: the KEYS track; used: no hints */
+    CHECK(N.track == 2u && nav_hint(&N, ids) == NAV_HINT_NONE);
+    release(B_SEL);
+    press(B_SEL);
+    nav_time(&N, ms += NAV_HINT_MS);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_SEL && ids[0] == NI_ENGINE && ids[1] == NI_TRACK && ids[2] == NI_END);
+    press(B_HOME);                    /* (another button with it: none) */
+    CHECK(nav_hint(&N, ids) == NAV_HINT_NONE);
+    release(B_HOME);
+    release(B_SEL);
+    N.page = PAGE_ENV, N.bank[PAGE_ENV] = 0;
+    press(B_SAVE);
+    nav_time(&N, ms += NAV_HINT_MS);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_SAVE && ids[0] == NI_UNLOCK && ids[1] == NI_SAVE && ids[2] == NI_END);
+    nav_turn(&N, EN_K1, 1);           /* (used: SAVE + a knob; no hints, and its release saves nothing) */
+    CHECK(nav_hint(&N, ids) == NAV_HINT_NONE);
+    release(B_SAVE);
+    CHECK(!N.want_save);
+    N.page = PAGE_GLO, N.bank[PAGE_GLO] = NAV_GLO_TEMPO;
+    press(B_SAVE);
+    nav_time(&N, ms += NAV_HINT_MS);
+    CHECK(nav_hint(&N, ids) == NAV_HINT_SAVE && ids[0] == NI_SAVE && ids[1] == NI_END);   /* (no lockable knob here) */
+    nav_turn(&N, EN_K1, 1);
+    release(B_SAVE);
+    N.dirty = 0;
+}
+
 static void test_nav_reset_all(void)
 {
     static project_t ref;
@@ -1244,7 +1639,7 @@ void test_nav(void)
     CHECK(N.bank[PAGE_GLO] == NAV_GLO_DEVICE && NAV_GLO_DEVICE == NAV_GLO_BANKS - 1u);
     tapb(B_GLO);
     CHECK(N.bank[PAGE_GLO] == NAV_GLO_TRACK);
-    CHECK(nav_page_sections(PAGE_ENV, 0) == 0x15u && nav_page_sections(PAGE_FX, 0) == 0x55u
+    CHECK(nav_page_sections(PAGE_ENV, 0) == 0x55u && nav_page_sections(PAGE_FX, 0) == 0x55u   /* (ENV: + PITCH ENV) */
           && nav_page_sections(PAGE_SOUND, 0) == (1u | 1u << NAV_SND_TUNE));
     /* GROOVE: SWING, TRK SWING, QUANT (a picklist: 4 choices), STRENGTH (dimmed while QUANT is OFF) */
     nav_turn(&N, EN_SELECT, (int32_t)NAV_GLO_GROOVE);
@@ -1334,4 +1729,6 @@ void test_nav(void)
     test_nav_model();
     test_nav_shortcuts();
     test_nav_reset_all();
+    test_nav_penv_hold();
+    test_nav_0313();
 }

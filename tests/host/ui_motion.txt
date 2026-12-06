@@ -867,3 +867,38 @@ shot kitblip1.png
 redraw
 shot kitblip1_full.png
 expect cv_cuts 0
+# PITCH ENV's dot (0.3.13): track 4 (VA), AMOUNT +24 with an ATTACK and a long DECAY, a key held: the dot rides the
+# curve up and back down, pushed alone
+spin ALGO -12
+spin ALGO 3
+tap ENV
+spin SELECT 20
+spin K1 24
+spin K2 70
+spin K3 20
+wait 100
+expect pagebank 6
+expect stepmode 0
+key w5 down
+wait 61
+shot penv0.png
+redraw
+shot penv0_full.png
+wait 97
+shot penv1.png
+redraw
+shot penv1_full.png
+wait 211
+shot penv2.png
+redraw
+shot penv2_full.png
+wait 307
+shot penv3.png
+redraw
+shot penv3_full.png
+key w5 up
+wait 600
+shot penv4.png
+redraw
+shot penv4_full.png
+expect cv_cuts 0

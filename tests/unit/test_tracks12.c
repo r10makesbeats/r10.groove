@@ -93,10 +93,10 @@ static void patterns64(void)
     nav_init(&N, &F_core);
     for (i = 0; i < 70u; i++)
         nav_turn(&N, EN_PRESET, 1);   /* (stopped: each at once) */
-    CHECK(F_core.pat_cur == 63u && F_prj.pattern == 63u && !strcmp(N.msg[1], "D16"));
+    CHECK(F_core.pat_cur == 63u && F_prj.pattern == 63u && !strcmp(N.msg[0], "PATTERN D16") && !strcmp(N.msg[1], "EMPTY"));
     fx_trig(3, 5, 99);
     nav_turn(&N, EN_PRESET, -23);
-    CHECK(F_core.pat_cur == 40u && !strcmp(N.msg[1], "C9") && !(fx_pat()->mel[3][5].flags & SF_TRIG));
+    CHECK(F_core.pat_cur == 40u && !strcmp(N.msg[0], "PATTERN C9") && !strcmp(N.msg[1], "EMPTY") && !(fx_pat()->mel[3][5].flags & SF_TRIG));
     nav_turn(&N, EN_PRESET, 23);
     CHECK(F_core.pat_cur == 63u && (fx_pat()->mel[3][5].flags & SF_TRIG));
     CHECK(core_copy_pattern(&F_core) == 0);

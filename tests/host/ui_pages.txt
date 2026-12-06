@@ -1208,3 +1208,34 @@ wait 900
 tap SEQ
 wait 100
 expect cv_cuts 0
+# ENV's PITCH ENV bank (0.3.13), track 2 (BASS): the note's pitch a rule across, AMOUNT +12 up from it, an ATTACK and
+# a longer DECAY; the seventh dot, its own section (the wait: PLAY KEYS' message gone)
+wait 1800
+spin ALGO 1
+tap ENV
+spin SELECT 20
+spin K1 12
+spin K2 40
+spin K3 10
+wait 300
+expect track 1
+expect page 1
+expect pagebank 6
+expect banks 7
+shot env_pitch.png
+# SEL held half a second, alone and unused (0.3.13): what the other controls do meanwhile, here on the KIT track;
+# SAVE the same on ENV (a knob with SAVE held clears a lock: its release then saves nothing)
+spin ALGO -12
+expect track 0
+press SEL
+wait 700
+shot hint_sel.png
+release SEL
+tap ENV
+press SAVE
+wait 700
+shot hint_save.png
+spin K1 1
+release SAVE
+wait 100
+expect savewait 0

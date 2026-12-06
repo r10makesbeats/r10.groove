@@ -58,7 +58,14 @@ const param_def_t CH_TRACK[CH_TRACK_N] = {
     /* a trig's note (SEL TUNE K3, melodic and MIDI tracks): locked on a step it moves the step's chord; unlocked it is
      * the track's note (project_base: track_t.note); the scale's notes in in-key mode */
     {"NOTE", 0, 127, 60, PF_NOTE, PC_LIN, 0, PF_NOMOD | PF_INKEY, 0, 0.0f, 127.0f},
+    /* PITCH ENV (chain.h): the times on the other envelopes' maps (ATK's, DEC's), DECAY's raw range moved so that
+     * a stored 0 is its default */
+    {"AMOUNT", -CH_PE_ST, CH_PE_ST, 0, PF_ST, PC_LIN, 0, PF_NOMOD, 0, -(float)CH_PE_ST, (float)CH_PE_ST},
+    {"ATTACK", 0, 127, 0, PF_MS, PC_EXP, 0, PF_NOMOD, 0, 0.5f, 10000.0f},
+    {"DECAY", -64, 63, 0, PF_MS, PC_EXP, 0, PF_NOMOD, 0, 1.0f, 20000.0f},
+    {"CURVE", -100, 100, 50, PF_BIP, PC_LIN, 0, PF_NOMOD, 0, -100.0f, 100.0f},
 };
+typedef char ch_penv_id[PID_PENV == 93 && CH_TRACK_N == 9 ? 1 : -1];   /* (stored ids: 93 AMOUNT .. 96 CURVE) */
 typedef char ch_note_id[PID_TRACK + CH_NOTE == PID_NOTE ? 1 : -1];   /* (params.h names it for the sequencer) */
 
 void chain_register(void)

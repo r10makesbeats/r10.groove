@@ -413,7 +413,10 @@ int core_reset_all(core_t *c);
 void core_clear_pattern(core_t *c);   /* every lane's steps, locks and the step-FX lane, the pattern's own mutes;
                                        * lengths, swings kept */
 void core_set_len(core_t *c, uint32_t track, uint32_t len);
-void core_set_reset(core_t *c, uint32_t track, uint32_t reset);   /* RESET: 0 OFF, 1..64 */
+void core_set_reset(core_t *c, uint32_t track, uint32_t reset);   /* RESET: 0 OFF, 1..128 (PTRACK_RESET_MAX) */
+void core_set_route(core_t *c, uint32_t track, uint32_t route);   /* OUT: ROUTE_*; the notes sounding end first */
+int core_pattern_empty(const core_t *c, uint32_t idx);
+int core_dup_pattern(core_t *c);      /* the clipboard's pattern into the next empty one: its index; -1 none, -2 full */
 void core_set_speed(core_t *c, uint32_t track, uint32_t speed);   /* SPEED: SPD_* (seq/pattern.h) */
 /* the pattern's time signature (BEATS 1..16, UNIT SIG_*): the tracks' LENs and RESETs of whole bars keep their bar
  * count (pattern_set_sig). The caller marks the undo first */

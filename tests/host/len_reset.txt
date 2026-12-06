@@ -192,3 +192,65 @@ wait 2990
 tap PLAY
 wait 100
 expect midi_notes 6
+# RESET up to 128 (0.3.13; 64 before), LEN still 64 at most. Track 4 (VA): HOME's K4 goes to 128 and stops, K3 at 64
+tap SEQ
+spin ALGO -12
+spin ALGO 3
+expect track 3
+press HOME
+wait 20
+spin K3 80
+spin K4 200
+release HOME
+expect len4 64
+expect rst4 128
+# LEN 48, RESET 80: steps 1-48, then 1-32, then from the top again on the 81st pattern step; track 5 (LEN 48, RESET
+# OFF) runs free beside it
+press HOME
+spin K3 -16
+spin K4 -48
+release HOME
+expect len4 48
+expect rst4 80
+spin ALGO 1
+press HOME
+spin K3 32
+release HOME
+expect len5 48
+expect rst5 0
+spin ALGO -1
+tap PLAY
+wait 6337
+expect playing 1
+expect tstep4 3
+expect tstep5 3
+wait 4000
+expect tstep4 3
+expect tstep5 35
+tap PLAY
+wait 200
+# GLO's TRACK bank shows it, the pattern's own bytes keep it through a save and a start
+tap GLO
+spin SELECT -20
+shot reset_80.png
+tap SAVE
+wait 500
+reboot
+wait 600
+expect len4 48
+expect rst4 80
+# 4/4 to 3/4: a RESET of whole bars keeps its bar count (5 bars: 80 -> 60); back to 4/4 and up to 8 bars: 128
+spin ALGO 3
+tap GLO
+spin SELECT -20
+spin SELECT 5
+spin K3 -1
+expect beats 3
+expect rst4 60
+spin K3 1
+expect rst4 80
+spin SELECT -5
+spin K2 48
+expect rst4 128
+spin K2 5
+expect rst4 128

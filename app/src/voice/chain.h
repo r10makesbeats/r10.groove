@@ -17,9 +17,16 @@ enum { CH_SHAPE, CH_RATE, CH_DEPTH, CH_DEST, CH_SYNC, CH_MODE, CH_PHASE, CH_LFO_
  * (-24..+24 semitones) and FINE (-100..+100 cents), every engine's tuning on top of its own: the pool hands their
  * sum, locks and LFOs in, to the engine as engine_note_t.pitch (semitones) at the note-on and every control tick */
 /* NOTE (0.2.22, seq/params.h PID_NOTE): a trig's note as a p-lock, not an LFO destination; its base is track_t.note */
-enum { CH_VRATE, CH_GRIT, CH_PITCH, CH_FINE, CH_NOTE, CH_TRACK_N };
+/* PITCH ENV (0.3.13, ids 93..96; voice/pool.c penv_*): a melodic voice's pitch starts on the note, goes AMOUNT
+ * semitones away over ATTACK (at its minimum: the note starts there) and comes back over DECAY, CURVE bending both
+ * as an envelope's curve does (env_k). Read at the note-on and kept for the note (a lock is that note's, like RATE);
+ * AMOUNT 0 is off and costs nothing. Not LFO destinations. A project from before holds 0 in all four (the ids were
+ * spare, project_clamp kept them 0): AMOUNT 0 off, ATTACK 0 its minimum, DECAY 0 the default (its raw range is
+ * -64..63 for that: the amp DEC's 1 ms .. 20 s, 147 ms at 0), CURVE 0 straight (a new track's: +50) */
+enum { CH_VRATE, CH_GRIT, CH_PITCH, CH_FINE, CH_NOTE, CH_PE_AMT, CH_PE_ATK, CH_PE_DEC, CH_PE_CRV, CH_TRACK_N };
 enum { PID_RATE = PID_TRACK + CH_VRATE, PID_GRIT = PID_TRACK + CH_GRIT, PID_PITCH = PID_TRACK + CH_PITCH,
-       PID_FINE = PID_TRACK + CH_FINE };
+       PID_FINE = PID_TRACK + CH_FINE, PID_PENV = PID_TRACK + CH_PE_AMT };
+#define CH_PE_ST 48                   /* AMOUNT's reach, semitones either way */
 enum { TRATE_GLOBAL, TRATE_44, TRATE_22, TRATE_11, TRATE_N };
 enum { TGRIT_GLOBAL, TGRIT_CLEAN, TGRIT_GRIT, TGRIT_N };
 

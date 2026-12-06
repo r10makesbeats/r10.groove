@@ -38,6 +38,8 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
 
 - In step entry the 16 white keys are steps 1-16 of the page: a tap puts a trig on (at full velocity, however hard
   you tap) or takes it off. Set softer hits and ghost notes afterwards with VEL on EDIT or with a p-lock.
+  Only a quick tap does that (0.3.13): hold a step longer than a third of a second and let it go, and it stays as
+  it was, on or off. So you can hold a step to read it on EDIT without switching its note off.
   OCT- / OCT+ page through steps 1-64 of the track's length.
 - **Kit sounds:** on the KIT track the 11 black keys pick the sound whose steps you see and edit, and play it at the
   key's velocity so you hear what you picked (never recorded; the default kit: kick, snare, clap, closed hat, open
@@ -104,12 +106,13 @@ never adds notes. On a track with no notes yet it says NO NOTES, NOTHING TO LOCK
 
 A page's banks stand in sections: the dots beside the page's name are grouped the same way. One rule on every page
 (0.3.11): **SELECT walks every bank; the page's button, pressed again, jumps to the next section** and comes round
-to the first.
+to the first. **Hold SEL or SAVE for half a second** (0.3.13) and the screen lists what PRESETS, the white keys, the
+knobs and SAVE do while it is held, for the track and page you are on.
 
 | Button | Its sections and banks (K1-K4 in order) |
 | --- | --- |
 | **SEL** | the sound: the engine's banks, then TUNE (PITCH, FINE). A KIT: DRUM 1-4 and DRUM 5-8 (the selected sound's 8), then MIX (LEVEL PAN DLY SEND REV SEND), then KIT (MODEL PITCH FINE SIZE) |
-| **ENV** | FILTER, then FILTER ENV, then AMP ENV (two banks each) |
+| **ENV** | FILTER, then FILTER ENV, then AMP ENV (two banks each), then PITCH ENV (0.3.13: AMOUNT ATTACK DECAY CURVE; not on a KIT or a track out over MIDI) |
 | **LFO** | LFO 1, then 2, then 3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1, then INSERT 2 (TYPE from a grouped list, then its values), then DELAY, then REVERB |
 | **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), KEY+TIME (SCALE ROOT BEATS UNIT), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
@@ -168,7 +171,8 @@ are the layer's from the moment HOME goes down.
 - White 13-16 pick the pattern's **bank**, A B C D (0.3.11): the number stays (A5 becomes C5). Like a turn of
   PRESETS: at once while stopped, at the end of the pattern while playing. The bank in use is the bright key.
 - Black keys: 1 TAP tempo (the screen says the tempo your taps made), 2 COPY (a held step, else the page), 3 COPY
-  PATTERN, 4 PASTE (it says what went in: STEP, PAGE or PATTERN), 5 UNDO, 6 DOUBLE (the selected track: twice the
+  PATTERN (press it again straight away to duplicate: the copy lands in the next empty pattern and that pattern is
+  picked; the screen says A2 = COPY OF A1), 4 PASTE (it says what went in: STEP, PAGE or PATTERN), 5 UNDO, 6 DOUBLE (the selected track: twice the
   length, its steps repeated), 7 CLEAR TRACK, 8 FILL (latches), 9 CLEAR PATTERN (every track's steps, the sounds and
   mix stay; UNDO brings it back), 10 QUANTIZE (see Record live), 11 RESET ALL (below).
 - K1 BPM, K2 SWING, K3 LEN and K4 RESET: the selected track's (see Length and reset). PRESETS picks the pattern.
@@ -222,7 +226,7 @@ Chords, the arp and recording follow the note you hear.
 
 ## Length and reset
 
-Each track has its own **LEN** (1-64 steps) and **RESET** (OFF, or 1-64), set on HOME (K3, K4) or GLO's TRACK bank
+Each track has its own **LEN** (1-64 steps) and **RESET** (OFF, or 1-128 since 0.3.13), set on HOME (K3, K4) or GLO's TRACK bank
 (K1, K2), side by side. LEN is how many steps the track plays before it goes round. RESET is when it starts over at
 step 1, counted in the pattern's steps from the start, whatever its length.
 
@@ -231,6 +235,7 @@ step 1, counted in the pattern's steps from the start, whatever its length.
 - LEN 3, RESET 16: the track plays 1 2 3 1 2 3 1 2 3 1 2 3 1 2 3 1, then starts again at 1 with the bar. The same
   3-step figure, in line with every bar.
 - LEN 16, RESET 6: only steps 1-6 play, over and over.
+- LEN 48, RESET 80: steps 1-48, then 1-32, then from the top: a long phrase that comes round every 5 bars.
 
 **SCOPE** (GLO's TRACK bank, K4) says what LEN, RESET and DOUBLE act on: TRACK (the default) the selected track,
 ALL every track at once (the knobs then say ALL LEN and ALL RST; DOUBLE doubles every track of 32 steps or fewer).
@@ -267,6 +272,8 @@ Each track's **SPEED** is on GLO's TRACK bank (K3, beside LEN and RESET). The pa
   you play (REC puts the keys in PLAY KEYS mode by itself; MIDI in records too). A hit in the last half step before the downbeat is early, not lost: it lands
   on step 1. With MIDI clock in (CLOCK EXT) there is no count-in: the clock starts the pattern.
 - **REC while playing** punches in at once, no count-in. PLAY without REC plays as always.
+- **One UNDO takes back a whole take** (0.3.13): everything recorded from REC on (or PLAY with REC lit) until REC
+  goes off or the pattern stops, notes and knob moves alike. Hold HOME and press black 5.
 - **The click** (GLO's TEMPO bank, K2 and K3): CLICK OFF, REC ONLY (the default: during the count-in and while recording) or
   ALWAYS, and its LEVEL. The first beat of each bar is higher. It goes straight to the output: not into the FX, the
   pattern or MIDI out. With CLICK OFF the count-in is silent (the screen still counts).
@@ -598,6 +605,15 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
   played over MIDI; at 0 the notes start together. STRINGS plays four notes at once.
 - **TEXTURE:** a lo-fi bed to hold under a loop: vinyl crackle, tape hiss and hum, rain, room tone, radio static,
   fire; hold a note to keep it running (one bed a track), DENSITY for more crackle, MOTION for drift.
+
+## Pitch envelope (0.3.13)
+
+Press **ENV** until the title says PITCH ENV (melodic tracks; a KIT and a track out over MIDI have none). Turn K1
+**AMOUNT** to +12 and play a key: the note starts an octave up and falls onto its pitch. K3 **DECAY** is how long the
+fall takes, K4 **CURVE** how it bends (to the right: fast, then slow), K2 **ATTACK** makes it travel to AMOUNT first
+and then come back. AMOUNT goes from -48 to +48 semitones; at 0 the envelope is off. Hold a step and turn AMOUNT to
+give only that note a drop. In a project made before 0.3.13 CURVE starts at 0 (a straight line): turn it to +50 for
+the usual shape.
 
 ## Tune and vibrato
 

@@ -86,11 +86,14 @@ extern const char *const SPD_NAMES[SPD_COUNT];   /* in the knob's order */
 extern const float SPD_MULT[SPD_COUNT];       /* a step's length in 16ths (1x: exactly 1) */
 uint32_t spd_place(uint32_t speed);           /* an id's place in the knob's order */
 
+#define PTRACK_RESET_MAX 128u         /* a RESET's longest window in 16ths (a LEN stays GROOVE_MAX_STEPS): past LEN x
+                                       * its step's length it only means more whole passes before the restart */
 typedef struct {
     uint8_t len;                      /* 1..64 */
     uint8_t swing;                    /* 0: the project's, else 50..75 % */
-    uint8_t reset;                    /* RESET (0.3.2): 0 OFF (free polymeter), else 1..64: the track starts over at
-                                       * its step 1 every this many pattern steps, counted from the pattern's start */
+    uint8_t reset;                    /* RESET (0.3.2): 0 OFF (free polymeter), else 1..PTRACK_RESET_MAX (128 since
+                                       * 0.3.13, 64 before: the byte and its pack as they were): the track starts over
+                                       * at its step 1 every this many pattern steps, counted from the pattern's start */
     uint8_t speed;                    /* SPEED (0.3.8): SPD_* (0: 1x; the spare byte before) */
 } ptrack_t;
 
@@ -234,9 +237,11 @@ static inline uint32_t pattern_beat(const pattern_t *p) { return 4u >> (p->unit 
 static inline uint32_t pattern_beats(const pattern_t *p) { return p->beats && p->beats <= SIG_BEATS_MAX ? p->beats : 4u; }
 static inline uint32_t pattern_bar(const pattern_t *p) { return pattern_beats(p) * pattern_beat(p); }
 static inline int pattern_sig_plain(const pattern_t *p) { return pattern_beats(p) == 4u && pattern_beat(p) == 4u; }
-/* a length (a LEN, a RESET) of whole bars of `was` steps as that many bars of `bar` steps (past 64: the most whole
- * bars that fit, one at least when a bar fits); any other length as it is */
-uint32_t sig_convert(uint32_t len, uint32_t was, uint32_t bar);
+/* a length (a LEN, a RESET) of whole bars of `was` steps as that many bars of `bar` steps (past max, 64 for a LEN
+ * and PTRACK_RESET_MAX for a RESET: the most whole bars that fit, one at least when a bar fits); any other length
+ * as it is */
+uint32_t sig_convert_max(uint32_t len, uint32_t was, uint32_t bar, uint32_t max);
+uint32_t sig_convert(uint32_t len, uint32_t was, uint32_t bar);   /* (a LEN's: max 64) */
 /* a new signature: every track's LEN and RESET that were whole bars keep their bar count (sig_convert); the steps
  * past a new length keep their data. Several bytes move: under the lock hook */
 void pattern_set_sig(pattern_t *p, uint32_t beats, uint32_t unit);

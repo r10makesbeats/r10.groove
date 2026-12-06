@@ -1,0 +1,101 @@
+# 0.3.13's small things (docs/DESIGN.md § Controls). An empty pattern picked says so (PATTERN A2 / EMPTY). HOME +
+# black 3 twice in a row: the pattern copied, then duplicated into the next empty pattern, which is picked as PRESETS
+# would (at once stopped, at the pattern's end while playing). DOUBLE with SCOPE ALL says what it did. A kit's name
+# typed with SEL + SAVE is not lost when SAVE is pressed while playing (STOP FIRST, the name stays).
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+listen
+# an empty pattern: said; a pattern with notes: its name alone
+spin PRESET 1
+said PATTERN A2 EMPTY
+expect pattern 1
+spin PRESET -1
+said PATTERN A1
+unsaid EMPTY
+# HOME + black 3: COPY PATTERN; again: A2 is a copy of A1 and is on the keys
+press HOME
+tapkey b2
+said COPY PATTERN
+expect pattern 0
+tapkey b2
+wait 50
+said A2 = COPY OF A1
+expect pattern 1
+expect dirty 1
+release HOME
+expect trig1 1
+shot dup_a2.png
+# .. playing: black 3 twice copies A2 into A3, queued to A2's end as a PRESETS turn
+tap PLAY
+wait 300
+press HOME
+tapkey b2
+said COPY PATTERN
+tapkey b2
+wait 50
+said A3 = COPY OF A2
+expect pattern 1
+expect queued 2
+release HOME
+wait 2100
+expect pattern 2
+tap PLAY
+wait 100
+expect trig1 1
+# anything between the two presses (a knob): the second press only copies again
+press HOME
+tapkey b2
+spin K1 1
+spin K1 -1
+tapkey b2
+said COPY PATTERN
+expect pattern 2
+release HOME
+# A4 is still empty
+spin PRESET 1
+said PATTERN A4 EMPTY
+spin PRESET -1
+# DOUBLE with SCOPE ALL (GLO's TRACK bank, K4): every track; then track 2 over 32 steps: the other eleven; then none
+tap GLO
+spin SELECT -20
+spin K4 1
+expect scope 1
+press HOME
+tapkey b5
+said DOUBLE ALL
+release HOME
+spin ALGO 1
+spin K4 -1
+spin K1 8
+expect len2 40
+spin K4 1
+press HOME
+tapkey b5
+said DOUBLE 11 TRACKS
+expect len1 64
+expect len2 40
+tapkey b5
+said OVER 32 ALL
+release HOME
+spin K4 -1
+# a kit's name (track 1: SEL + SAVE), SAVE while playing: STOP FIRST, the naming still open; stopped: it saves
+spin ALGO -12
+press SEL
+tap SAVE
+release SEL
+wait 50
+expect mode 2
+tap PLAY
+wait 300
+tap SAVE
+wait 50
+said STOP FIRST TO SAVE
+expect mode 2
+expect pre_used 0
+tap PLAY
+wait 200
+tap SAVE
+wait 600
+expect mode 0
+expect pre_used 1

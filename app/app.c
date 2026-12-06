@@ -1090,6 +1090,14 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         }
         return;
     }
+    if ((m->u.hint.which = (uint8_t)nav_hint(&nav, m->u.hint.ids)) != 0u) {   /* SEL or SAVE held: its hints */
+        m->kind = GRV_MK_HINT;
+        l->hits = 0;
+        for (i = 0; i < 4u; i++)
+            l->notes[i] = 0;
+        return;
+    }
+    m->u.hint.which = 0;
     if (nav_home_shown(&nav)) {       /* (HOME used or held a moment: a tap of it, the MIXER, never flashes this) */
         m->kind = GRV_MK_HOME;
         m->u.home.mute = (uint16_t)core_mute_view(&core, SM_MUTE);
@@ -1189,10 +1197,15 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.env.fe[i] = (int16_t)grv_pval(PID_FENV + i);
             m->u.env.ae[i] = (int16_t)grv_pval(PID_AENV + i);
         }
+        for (i = 0; i < 4u; i++)      /* (PITCH ENV: AMOUNT ATTACK DECAY CURVE, raw) */
+            m->u.env.pe[i] = (int16_t)grv_pval(PID_PENV + i);
         l->hits = 0;
         for (i = 0; i < 4u; i++)
             l->notes[i] = 0;
-        if (m->bank >= 2u && vn) {
+        if (m->bank >= NAV_ENV_PITCH) {   /* PITCH ENV: the newest voice's place in it (0..255 over attack + decay) */
+            if (vn && vn->pe_amt != 0.0f)
+                l->stage[0] = 1, l->t[0] = grv_q8(vn->pe_x * 0.5f);
+        } else if (m->bank >= 2u && vn) {
             l->stage[0] = vn->fenv.stage, l->t[0] = grv_q8(vn->fenv.t), l->lvl[0] = grv_q8(vn->fenv.lvl);
             l->stage[1] = vn->aenv.stage, l->t[1] = grv_q8(vn->aenv.t), l->lvl[1] = grv_q8(vn->aenv.lvl);
         }
@@ -2113,6 +2126,8 @@ int app_expect(const char *what, int *got)
         *got = nav.oct;
     else if (!strcmp(what, "pagebank"))      /* the bank of the page on show */
         *got = nav.bank[nav.page];
+    else if (!strcmp(what, "banks"))         /* .. and how many banks the page has for the track on show */
+        *got = (int)nav_banks(&nav);
     else if (!strcmp(what, "lnote"))         /* the note the last melodic key played (its live chord's lowest) */
         *got = nav.live_chord[0] == GROOVE_NOTE_NONE ? -1 : nav.live_chord[0];
     else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '9') {   /* noteN: step N's first note */

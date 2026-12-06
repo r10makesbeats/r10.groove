@@ -60,7 +60,7 @@
  *                the values of the one held or touched last (saved with the project; closed up over an empty slot:
  *                pin_slot), ALGORITHM the target (MASTER, track 1-12; from MASTER the first click right is the
  *                selected track), black 7 clears the step-FX lane. SEQ: the lane editor for the punch-in
- *                touched last (white keys: its steps; a tap places / removes it, a held step + a later one a span,
+ *                touched last (white keys: its steps; a tap, under NAV_STEP_TAP_MS, places / removes it, a held step + a later one a span,
  *                held steps + K1-K4 their values; OCT- / OCT+ the pages; SEQ again or the layer closing: back). Held over 2 s (NAV_LATCH_MS): the layer
  *                stays open after FX goes up (LATCHED, FX lit at the middle level; the keys still play while
  *                held), a tap of FX closes it. A tap of FX (not latched): the FX page
@@ -91,7 +91,7 @@ enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE,   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
-       TV_RESET,                      /* RESET (0.3.2): OFF, 1..64 pattern steps (seq/pattern.h ptrack_t.reset) */
+       TV_RESET,                      /* RESET (0.3.2): OFF, 1..128 pattern steps (PTRACK_RESET_MAX; 64 until 0.3.13) (seq/pattern.h ptrack_t.reset) */
        TV_SPEED };                    /* SPEED (0.3.8): 1/8x .. 2x (seq/pattern.h ptrack_t.speed, SPD_ORDER) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM,
@@ -130,6 +130,16 @@ enum { NAV_GLO_TRACK, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_TEMPO, NAV_GLO_GROOV
 /* the MIXER page's rows (its banks, SELECT): each a track value (seq/params.h PID_VOL ..) */
 enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
 #define NAV_HOME_TAP_MS 350u          /* HOME down and up within this, nothing else touched: a tap (the MIXER) */
+#define NAV_STEP_TAP_MS 350u          /* a step key (a lane's, the lane editor's) down and up within this, no knob
+                                       * turned: a tap, its trig on / off. Held longer it was held to look at or to
+                                       * lock: letting it go changes nothing (0.3.13) */
+#define NAV_HINT_MS 500u              /* SEL or SAVE held alone and unused this long: its hints (nav_hint) */
+/* what the other controls do while SEL or SAVE is held (0.3.13): only what works on the track and page on show */
+enum { NAV_HINT_NONE, NAV_HINT_SEL, NAV_HINT_SAVE };
+enum { NI_END, NI_KITS, NI_ENGINE, NI_TRACK, NI_KITSAVE, NI_UNLOCK, NI_SAVE, NI_SAVEWAIT, NI_SAVENOT, NI_COUNT };
+#define NAV_HINTS 4u
+#define NAV_ENV_PITCH 6u              /* ENV's seventh bank, PITCH ENV (0.3.13): only on a melodic track that plays
+                                       * inside (a KIT or a track out over MIDI has ENV's six: nav_banks) */
 #define NAV_HOME_SHOW_MS 200u         /* HOME's layer shows once it is used or held this long (a tap: no flash of it) */
 /* HOME's black keys */
 enum { HK_TAP, HK_COPY, HK_COPY_PAT, HK_PASTE, HK_UNDO, HK_DOUBLE, HK_CLEAR, HK_FILL, HK_CLEAR_PAT, HK_QUANT,
@@ -200,6 +210,9 @@ typedef struct {
     uint32_t home_ms;                 /* when HOME went down (nav_time's clock) */
     uint8_t oct_page0;                /* step entry: the page before an OCT press (OCT- + OCT+ undoes its move) */
     uint8_t seq_flip;                 /* SEQ's press flipped the step mode (a mute tap with SEQ held puts it back) */
+    uint16_t step_ms;                 /* when the newest step key went down (nav_time's clock, its low 16 bits:
+                                       * NAV_STEP_TAP_MS; nav_frame turns a longer hold into held_long before they
+                                       * wrap). In the two bytes the layout left here: nav_t is no bigger */
     uint32_t tick;                    /* frames (a waiting mute's blink) */
     int8_t oct;
     uint8_t sel_step;                 /* the step the EDIT / ARP pages show without one held */
@@ -208,13 +221,19 @@ typedef struct {
     uint32_t btn, keys;
     uint32_t tap[4];
     uint8_t ntap;
+    uint8_t dup_pat;                  /* HOME + black 3 just copied this pattern (its index + 1; 0: something else
+                                       * came since): black 3 again duplicates it (0.3.13; a byte the layout left) */
     uint8_t key_vel[27], key_note[27], key_sound[27], key_track[27], key_rec[27], key_lane[27];
     uint32_t key_on[27];              /* the seq's frame count at the press (a recorded note's length) */
     uint8_t key_chord[27][4];         /* play mode: the notes a key sounds (its live chord; GROOVE_NOTE_NONE) */
     uint8_t key_arp[27];              /* .. into the track's live arp, not as notes */
     uint8_t live_chord[4];            /* the live chord played last (the ARP page's keyboard) */
+    uint8_t take;                     /* REC lit and playing, the take's UNDO snapshot taken: one UNDO removes the
+                                       * whole take (0.3.13; nav_frame ends it with REC or the transport) */
     uint32_t aud_keys;                /* step entry: the black keys sounding a kit audition (let go: its off) */
     uint8_t aud_note, aud_track;      /* step entry: a held step's NOTE heard (0xFF none), on that track, since aud_ms */
+    uint16_t held_long;               /* the step keys (a bit per white key: held's or sfx_held's) held past
+                                       * NAV_STEP_TAP_MS: their release is no tap (two spare bytes here too) */
     uint32_t aud_ms;
     uint32_t live_keys;               /* play mode: the keys sounding a note, a chord or holding the arp's (0.2.18).
                                        * Their release ends what they began (key_track / key_note / key_chord, as
@@ -304,6 +323,7 @@ int nav_home(const nav_t *n);         /* HOME is held */
 int nav_home_shown(const nav_t *n);   /* .. and its layer is on the screen (used, or held NAV_HOME_SHOW_MS) */
 uint32_t nav_mix_track(const nav_t *n, uint32_t k);   /* the MIXER: the track on knob k (the selected track's four) */
 int nav_track_midi(const nav_t *n, uint32_t t);       /* track t plays out over MIDI (nothing of it in the mix) */
+uint32_t nav_hint(const nav_t *n, uint8_t ids[NAV_HINTS]);   /* NAV_HINT_*, its entries (NI_*, NI_END after the last) */
 int nav_sounds_track(const nav_t *n); /* the SOUNDS page's kit track: the selected one if a KIT, else the first; -1 */
 void nav_loaded(nav_t *n);            /* after a project load (or a new one): nothing held, the presets forgotten */
 int nav_mode_text(const nav_t *n, char *a, char *b);   /* a mode's two header lines (23 characters): 1 in a mode */

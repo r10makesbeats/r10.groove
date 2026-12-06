@@ -40,7 +40,8 @@
                                        * playhead by steps, the meters 7 a second) */
 
 enum { GRV_MK_SOUND, GRV_MK_KIT, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT, GRV_MK_ARP,
-       GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME, GRV_MK_COUNT, GRV_MK_SOUNDS, GRV_MK_MIX };
+       GRV_MK_PICK, GRV_MK_HOME, GRV_MK_PUNCH, GRV_MK_PROJECT, GRV_MK_NAME, GRV_MK_COUNT, GRV_MK_SOUNDS, GRV_MK_MIX,
+       GRV_MK_HINT };                 /* (HINT, 0.3.13: SEL or SAVE held: what the other controls do) */
 
 typedef struct {                      /* the header strip */
     int16_t track, pattern, queued, bpm, cpu;
@@ -84,7 +85,7 @@ typedef struct {                      /* the main box (what does not move by its
          * sweep) */
         struct { char name[8]; uint8_t sec, kind; uint8_t sel, tune; int8_t pst; uint8_t rsv2; uint16_t trigs, dec, hz,
                  pt; } kit;
-        struct { int16_t fc, reso, type, envamt, fe[6], ae[6]; } env;
+        struct { int16_t fc, reso, type, envamt, fe[6], ae[6], pe[4]; } env;   /* (pe: PITCH ENV, raw) */
         struct { uint8_t idx, shape, random, rsv; int16_t depth, phase; char dest[10]; } lfo;
         struct { int16_t ins[2], snd[2], tap8, fdbk, dmode, rdecay, rpre, rsize; } fx;
         /* GLO, what its banks' pictures show (0.3.11: regrouped; nav.h NAV_GLO_*). TRACK: each track's LEN, RESET (0:
@@ -124,6 +125,7 @@ typedef struct {                      /* the main box (what does not move by its
                                                            * first step, ph the playhead there, -1 none) */
         struct { uint8_t slot, action, cur, ask; uint32_t used; } prj;   /* ask: its CLEAR waits for a second SAVE */
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
+        struct { uint8_t which, ids[NAV_HINTS]; } hint;   /* NAV_HINT_*, its entries (NI_*) */
         struct { uint8_t left, beats, bar, rsv; } count;   /* the count-in: beats left (1: the last), of beats; a
                                                             * bar's beats (its first is drawn taller) */
     } u;
@@ -621,7 +623,7 @@ static void grv_steps(const scr_steps_t *s)
 /* ------------------------------------------------------------ main pages --- */
 static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"1", "2", "3", "4"},
-    {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV"},
+    {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV", "PITCH ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
     {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1", "MASTER 2",
@@ -640,7 +642,7 @@ static uint8_t grv_pc(const scr_main_t *m)
     static const uint8_t PC[PAGE_COUNT] = {GRV_CO_GLOW, GRV_CO_V2, GRV_CO_V3, GRV_CO_V4, GRV_CO_LEMON, GRV_CO_TAN,
                                            GRV_CO_SKY, GRV_CO_LEMON};   /* (the MIXER: GLO's, where the mix was) */
     switch (m->kind) {
-    case GRV_MK_HOME: case GRV_MK_SOUNDS: case GRV_MK_PROJECT: case GRV_MK_NAME: return GRV_CO_TEXT;
+    case GRV_MK_HOME: case GRV_MK_SOUNDS: case GRV_MK_PROJECT: case GRV_MK_NAME: case GRV_MK_HINT: return GRV_CO_TEXT;
     case GRV_MK_PUNCH: return GRV_CO_V4;
     case GRV_MK_COUNT: return GRV_CO_LAMPON;
     default: return PC[m->page % PAGE_COUNT];
@@ -869,11 +871,77 @@ static void grv_filter_graph(const scr_main_t *m)
     grv_rect((hx - 3) & ~1, (hy - 3) & ~1, 6, 6, GC(TEXT));
 }
 
+/* PITCH ENV (0.3.13) on a steady axis: the note's pitch a rule across the middle, AMOUNT up or down from it (36 px
+ * at 48 semitones, by its square root: an octave is half of that, a semitone still shows), ATTACK 0 (none) or
+ * 2..52 px and DECAY 4..104 px by their raw values. AMOUNT's height in px, signed */
+static float grv_penv_h(const int16_t *e)
+{
+    float a = (float)(e[0] < 0 ? -e[0] : e[0]) * (1.0f / 48.0f);
+    return (e[0] < 0 ? -36.0f : 36.0f) * grv_sqrtf(a);
+}
+
+/* .. the share of AMOUNT at px i along (0..1), and the widths */
+static float grv_penv_at(const int16_t *e, int32_t i, int32_t *wa, int32_t *wd)
+{
+    float k = grv_exp2f((float)e[3] * 0.05f), u;
+    *wa = e[1] > 0 ? 2 + (e[1] * 50 / 127 & ~1) : 0;
+    *wd = 4 + ((e[2] + 64) * 100 / 127 & ~1);
+    if (i < *wa)
+        return 1.0f - grv_bend(1.0f - (float)i / (float)*wa, k);
+    u = 1.0f - (float)(i - *wa) / (float)*wd;
+    return u <= 0.0f ? 0.0f : grv_bend(u, k);
+}
+
+/* its live dot's 6 x 6 px corner into p (t8: the newest note's place, 0..127 the attack, 128..255 the decay) */
+static void grv_penv_dot(const scr_main_t *m, uint32_t t8, int32_t *p)
+{
+    const int16_t *e = m->u.env.pe;
+    int32_t wa, wd, i;
+    (void)grv_penv_at(e, 0, &wa, &wd);
+    i = t8 < 128u ? wa * (int32_t)t8 / 128 : wa + wd * ((int32_t)t8 - 128) / 127;
+    p[0] = (12 + i - 3) & ~1;
+    p[1] = (88 - (int32_t)(grv_penv_at(e, i, &wa, &wd) * grv_penv_h(e)) - 3) & ~1;
+}
+
+static void grv_penv_graph(const scr_main_t *m, const scr_live_t *l)
+{
+    const int16_t *e = m->u.env.pe;
+    const int32_t x0 = 12, cy = 88;
+    int32_t wa, wd, i, py = cy, yy = cy, dot[2];
+    float h = grv_penv_h(e);
+    grv_text(230 - text_w(&FONT_XS, "PITCH") - 2, 44, &FONT_XS, "PITCH", GC(MUTED));
+    if (!e[0])                                         /* AMOUNT 0: off, the note as played */
+        grv_text(x0, 44, &FONT_XS, "OFF", GC(DIM));
+    (void)grv_penv_at(e, 0, &wa, &wd);
+    for (i = 0; i <= wa + wd; i += 2) {
+        yy = cy - (int32_t)(grv_penv_at(e, i, &wa, &wd) * h);
+        if (yy < cy)                                   /* filled between the curve and the note's pitch */
+            grv_rect(x0 + i, yy & ~1, 2, cy - (yy & ~1), GC(FILL));
+        else if (yy > cy)
+            grv_rect(x0 + i, cy, 2, (yy + 2 & ~1) - cy, GC(FILL));
+        grv_vrun(x0 + i, i ? py : yy, yy, GP);
+        py = yy;
+    }
+    grv_rect(x0, cy, 216, 2, GC(BEVHI));               /* the note's pitch */
+    if (e[0]) {                                        /* the handles the knobs move: the peak, the landing */
+        grv_rect(x0 + wa - 1 & ~1, (cy - (int32_t)h & ~1) - 1, 4, 4, GC(TEXT));
+        grv_rect(x0 + wa + wd - 1 & ~1, cy - 1, 4, 4, GC(TEXT));
+    }
+    if (l->stage[0]) {                                 /* the last note: where its pitch is now */
+        grv_penv_dot(m, l->t[0], dot);
+        grv_rect(dot[0], dot[1], 6, 6, GC(GLOW));
+    }
+}
+
 static void grv_page_env(const scr_main_t *m, const scr_live_t *l)
 {
-    grv_title("ENV", GRV_BANKS[PAGE_ENV][m->bank % 6u], m->bank, m->nbanks, nav_page_sections(PAGE_ENV, 0));
+    grv_title("ENV", GRV_BANKS[PAGE_ENV][m->bank % 7u], m->bank, m->nbanks, nav_page_sections(PAGE_ENV, 0));
     if (m->bank < 2u) {
         grv_filter_graph(m);
+        return;
+    }
+    if (m->bank >= NAV_ENV_PITCH) {
+        grv_penv_graph(m, l);
         return;
     }
     grv_env_graph(10, 44, 220, 42, m->u.env.fe, m->bank < 4u, l->stage[0], l->t[0], l->lvl[0], "FILTER");
@@ -1564,6 +1632,22 @@ static int32_t grv_hint(int32_t x, int32_t y, const char *key, const char *what)
     return grv_text(x + 6, y, &FONT_XS, what, GC(TEXT)) + 10;
 }
 
+/* SEL or SAVE held a moment (0.3.13, nav_hint): what the other controls do while it is held, a line each, the
+ * control in the label colour and what it does in text, as HOME's row of hints */
+static void grv_page_hint(const scr_main_t *m)
+{
+    static const char *const H[NI_COUNT][2] = {
+        {"", ""}, {"PRESETS", "BROWSE KITS"}, {"PRESETS", "PICK ENGINE"}, {"WHITE 1-12", "GO TO TRACK"},
+        {"SAVE", "NAME + SAVE KIT"}, {"K1-K4", "CLEAR A LOCK"}, {"LET GO", "SAVE PROJECT"},
+        {"LET GO", "SAVE AT STOP"}, {"LET GO", "CANCEL THE SAVE"}};
+    uint32_t i;
+    grv_title(m->u.hint.which == NAV_HINT_SEL ? "SEL" : "SAVE", "HELD +", 0, 0, 0u);
+    for (i = 0; i < NAV_HINTS && m->u.hint.ids[i] && m->u.hint.ids[i] < NI_COUNT; i++) {
+        grv_text(10, 50 + (int32_t)i * 18, &FONT_XS, H[m->u.hint.ids[i]][0], GC(MUTED));
+        grv_text(84, 50 + (int32_t)i * 18, &FONT_XS, H[m->u.hint.ids[i]][1], GC(TEXT));
+    }
+}
+
 /* HOME held (0.3.11: every key of the layer is on it). The black keys' functions as boxes over the keys and by name
  * under them (1 TAP .. 10 QUANT, 11 RESET: RESET ALL, glowing while its question stands); white 1-12 the tracks'
  * mutes (the SOLO page: solos), 13-16 the pattern's bank A B C D (the one in use filled); a row of where OCT-, OCT+
@@ -1874,6 +1958,7 @@ static void grv_main(const screen_view_t *v)
     case GRV_MK_ARP: grv_page_arp(m, l); break;
     case GRV_MK_PICK: grv_page_pick(&m->u.pick); break;
     case GRV_MK_HOME: grv_page_home(m, l); break;
+    case GRV_MK_HINT: grv_page_hint(m); break;
     case GRV_MK_PUNCH: grv_page_punch(m, l); break;
     case GRV_MK_PROJECT: grv_page_project(m); break;
     case GRV_MK_COUNT: grv_page_count(m); break;
@@ -2014,6 +2099,12 @@ static void grv_live_push(const screen_view_t *v, const screen_view_t *s)
         grv_keys_move(v, 118, 12, m->u.snd.lo, a->notes, b->notes);
         return;
     case GRV_MK_ENV:                  /* the two envelopes' stage dots */
+        if (m->bank >= NAV_ENV_PITCH) {   /* (PITCH ENV: its one dot) */
+            grv_penv_dot(m, a->t[0], p);
+            grv_penv_dot(m, b->t[0], q);
+            grv_dot_move(v, a->stage[0] ? p : 0, b->stage[0] ? q : 0);
+            return;
+        }
         for (k = 0; k < 2 && m->bank >= 2u; k++) {
             const int16_t *e = k ? m->u.env.ae : m->u.env.fe;
             int o = grv_env_dot(10, 44 + k * 44, 42, e, a->stage[k], a->t[k], a->lvl[k], p);

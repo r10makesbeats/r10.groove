@@ -330,6 +330,10 @@ static void test_busy(void)
         A.trk[5].reset = 64;
         CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2 + 4);
         round_trip(&A, 0, 0);
+        A.trk[7].reset = 128;         /* (0.3.13: up to 128, the same byte: no bigger, and version 7's own bytes) */
+        A.trk[9].reset = 97;
+        CHECK(pattern_packed_size(&A) == (int)PATTERN_PACK_EMPTY + 2 + 2 + 2 + 1 + 2 + 4 + 2 + 6);
+        round_trip(&A, 0, 0);
     }
 }
 
@@ -870,15 +874,20 @@ static void test_refusals(void)
     CHECK(pattern_unpack(&B, pk2, 4) == -1);
     pk2[2] = PATTERN_VERSION + 1u, pk2[3] = 0;   /* (a later version: refused) */
     CHECK(pattern_unpack(&B, pk2, 4) == -1);
-    {   /* RESET's part: a mask with no track, a track past 12, a RESET of 0 or 65: refused */
+    {   /* RESET's part: a mask with no track, a track past 12, a RESET of 0 or 129: refused (65 until 0.3.13: a
+         * RESET goes to 128 now, in the same byte) */
         static const uint8_t BAD[4][7] = {{'G', 'P', 7, 0x80, 0, 0, 0}, {'G', 'P', 7, 0x80, 0, 0x10, 5},
-                                          {'G', 'P', 7, 0x80, 1, 0, 0}, {'G', 'P', 7, 0x80, 1, 0, 65}};
+                                          {'G', 'P', 7, 0x80, 1, 0, 0}, {'G', 'P', 7, 0x80, 1, 0, 129}};
         static const uint8_t OK[6] = {'G', 'P', 7, 0x80, 2, 0};
         uint8_t ok[7];
         for (i = 0; i < 4u; i++)
             CHECK(pattern_unpack(&B, BAD[i], i ? 7u : 6u) == -1);
         memcpy(ok, OK, 6), ok[6] = 3;
         CHECK(pattern_unpack(&B, ok, 7) == 0 && B.trk[1].reset == 3u && B.trk[0].reset == 0u && B.trk[1].len == 16u);
+        ok[6] = 65;                   /* (past a LEN's 64: a RESET since 0.3.13) */
+        CHECK(pattern_unpack(&B, ok, 7) == 0 && B.trk[1].reset == 65u);
+        ok[6] = 128;
+        CHECK(pattern_unpack(&B, ok, 7) == 0 && B.trk[1].reset == 128u && PTRACK_RESET_MAX == 128u);
         ok[2] = 6;
         CHECK(pattern_unpack(&B, ok, 7) == -1);   /* (version 6 has no RESET part) */
     }

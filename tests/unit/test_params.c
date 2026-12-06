@@ -65,7 +65,25 @@ void test_params(void)
     CHECK(params_def(&sel, PID_PITCH) && streq(params_def(&sel, PID_PITCH)->name, "PITCH"));   /* the tuning */
     CHECK(params_def(&sel, PID_FINE) && streq(params_def(&sel, PID_FINE)->name, "FINE"));
     CHECK(params_def(&sel, PID_NOTE) && streq(params_def(&sel, PID_NOTE)->name, "NOTE"));   /* 0.2.22's note lock */
-    CHECK(!params_def(&sel, PID_TRACK + 5));           /* nothing there until a later slice registers it */
+    /* PITCH ENV (0.3.13): ids 93..96, a stored 0 inside every range (a project from before holds 0 there, and
+     * project_clamp must leave it), 0 DECAY's default; no LFO destinations, lockable */
+    {
+        static const char *const PE[4] = {"AMOUNT", "ATTACK", "DECAY", "CURVE"};
+        uint32_t k;
+        CHECK(PID_PENV == 93u);
+        for (k = 0; k < 4u; k++) {
+            const param_def_t *d = params_def(&sel, PID_PENV + k);
+            CHECK(d && streq(d->name, PE[k]) && d->min <= 0 && d->max >= 0 && (d->flags & PF_NOMOD)
+                  && !(d->flags & PF_NOLOCK));
+        }
+        CHECK(CH_TRACK[CH_PE_AMT].def == 0 && CH_TRACK[CH_PE_ATK].def == 0 && CH_TRACK[CH_PE_DEC].def == 0
+              && CH_TRACK[CH_PE_CRV].def == 50 && CH_TRACK[CH_PE_AMT].min == -48 && CH_TRACK[CH_PE_AMT].max == 48);
+        /* DECAY on the amp DEC's map (1 ms .. 20 s over 127 steps), its 0 where DEC's 64 is: about 150 ms */
+        CHECK(params_phys(&CH_TRACK[CH_PE_DEC], 0) == params_phys(&CH_AENV[CH_DEC], 64)
+              && params_phys(&CH_TRACK[CH_PE_DEC], 0) > 140.0f && params_phys(&CH_TRACK[CH_PE_DEC], 0) < 160.0f
+              && params_phys(&CH_TRACK[CH_PE_DEC], -64) == 1.0f);
+    }
+    CHECK(!params_def(&sel, PID_TRACK + 9));           /* nothing there until a later slice registers it */
     sel.engine = ENG_KIT;
     CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
 

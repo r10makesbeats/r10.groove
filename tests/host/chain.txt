@@ -55,7 +55,7 @@ expect pattern 0
 expect chain_pos 0
 # a pattern picked by hand (A3) plays next; the chain goes on from its place (the third entry), then round
 spin PRESET 2
-said NEXT PATTERN A3
+said NEXT A3 EMPTY
 wait 2000
 expect pattern 2
 expect chain_pos 2

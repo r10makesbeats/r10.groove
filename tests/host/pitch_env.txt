@@ -1,0 +1,112 @@
+# PITCH ENV (0.3.13; docs/DESIGN.md § Per-track voice chain): ENV's seventh bank on a melodic track that plays inside:
+# AMOUNT, ATTACK, DECAY, CURVE (parameter ids 93..96). A KIT and a track out over MIDI have ENV's six banks. AMOUNT 0
+# is off; the values go with the project through a save. A held step locks them like any parameter.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+# track 1, the KIT: ENV has six banks, SELECT ends on AMP ENV's second
+tap ENV
+expect page 1
+expect banks 6
+spin SELECT 20
+expect pagebank 5
+# track 4 (VA): seven, the last PITCH ENV, at its defaults (AMOUNT 0 off, ATTACK its minimum, DECAY 147 ms, CURVE +50)
+spin ALGO 3
+expect track 3
+expect banks 7
+spin SELECT 20
+expect pagebank 6
+expect base93 0
+expect base94 0
+expect base95 0
+expect base96 50
+shot penv_off.png
+# ENV again and again: FILTER, F ENV, AMP ENV, PITCH ENV (each its own section)
+tap ENV
+expect pagebank 0
+tap ENV
+tap ENV
+tap ENV
+expect pagebank 6
+# K1 AMOUNT to +12, K2 ATTACK up, K3 DECAY longer, K4 CURVE straight
+spin K1 12
+expect base93 12
+spin K2 40
+expect base94 40
+spin K3 10
+expect base95 10
+spin K4 -50
+expect base96 0
+expect dirty 1
+shot penv_up.png
+spin K1 -36
+expect base93 -24
+spin K1 -99
+expect base93 -48
+spin K1 60
+expect base93 12
+shot penv.png
+# a note on the play keys falls onto its pitch (no bad block, a voice sounding)
+spin K2 -40
+tap SEQ
+expect stepmode 0
+key w5 down
+wait 40
+expect voices 1
+wait 200
+key w5 up
+wait 600
+expect bad_blocks 0
+tap SEQ
+expect stepmode 1
+# a held step + K1: AMOUNT as that step's lock (and the trig it needs), the track's own value as it was
+expect locks11 0
+key w10 down
+wait 60
+spin K1 -5
+key w10 up
+wait 20
+expect trig11 1
+expect locks11 1
+expect base93 12
+# back on the KIT: no PITCH ENV, the bank on show is AMP ENV's second; the MIDI track (8) the same
+spin ALGO -3
+expect banks 6
+expect pagebank 5
+shot penv_kit.png
+spin ALGO 3
+spin SELECT 20
+expect pagebank 6
+spin ALGO 4
+expect engine 7
+expect banks 6
+expect pagebank 5
+# a melodic track sent out over MIDI (GLO's ENGINE bank, K2 OUT) loses the bank; back INT it has it again
+spin ALGO -4
+tap ENV
+spin SELECT 20
+expect pagebank 6
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K2 1
+expect out 1
+tap ENV
+expect banks 6
+expect pagebank 5
+tap GLO
+spin K2 -1
+expect out 0
+tap ENV
+expect banks 7
+# saved and loaded again: the four values kept
+tap SAVE
+wait 500
+reboot
+wait 600
+spin ALGO 3
+expect track 3
+expect base93 12
+expect base94 0
+expect base95 10
+expect base96 0

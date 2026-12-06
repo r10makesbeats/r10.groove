@@ -155,6 +155,12 @@ static void edits(void)
     CHECK(!(p->mel[1][0].flags & SF_TRIG) && pattern_lock_count(p, 1, -1) == 0u);
     CHECK(core_paste(&F_core, 1, 1, 0, 0) == 0 && (p->mel[1][0].flags & SF_TRIG) && pattern_lock_count(p, 1, -1) == 4u);
     /* double (0.3.2): one track (SCOPE TRACK), the others as they were; then every track up to 32 (SCOPE ALL) */
+    core_set_reset(&F_core, 2, 128);  /* (a RESET goes to 128 since 0.3.13, a LEN to 64) */
+    CHECK(p->trk[2].reset == 128u);
+    core_set_reset(&F_core, 2, 200);
+    core_set_len(&F_core, 3, 200);
+    CHECK(p->trk[2].reset == 128u && p->trk[3].len == 64u);
+    core_set_len(&F_core, 3, 16);
     p->trk[2].reset = 12;
     CHECK(core_double(&F_core, 2) == 1u && p->trk[2].len == 32u && p->trk[2].reset == 12u && p->trk[1].len == 32u
           && p->trk[3].len == 16u);

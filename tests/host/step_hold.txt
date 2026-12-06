@@ -1,0 +1,130 @@
+# A step key: tap or hold (0.3.13; docs/DESIGN.md § Controls). A quick tap of a white key turns its step's trig on or
+# off. A key held longer than 350 ms (NAV_STEP_TAP_MS) and let go with no knob turned changes nothing: an on step
+# stays on, an off step stays off (until 0.3.13 any release without a knob toggled it, so holding a step to read its
+# values on EDIT switched its note off). Held + a knob: a lock, and the trig it needs on an empty step, as before.
+# The same for a KIT's lanes and for the step-FX lane editor's steps.
+# the starter beat (the host's "demo": projects start empty since 0.2.14)
+demo
+wait 600
+# track 9 (ORGAN: no notes in the starter), step entry
+spin ALGO 8
+expect track 8
+expect stepmode 1
+expect trig3 0
+# a tap: on; a tap again: off; on once more
+tapkey w2
+expect trig3 1
+tapkey w2
+expect trig3 0
+tapkey w2
+expect trig3 1
+# held 600 ms and let go, nothing turned: the on step stays on
+key w2 down
+wait 600
+key w2 up
+wait 20
+expect trig3 1
+expect dirty 1
+# .. and an off step stays off
+expect trig6 0
+key w5 down
+wait 600
+key w5 up
+wait 20
+expect trig6 0
+# just under the time (300 ms): still a tap
+key w5 down
+wait 300
+key w5 up
+wait 20
+expect trig6 1
+# a long hold shows the step on EDIT without switching it off
+tap EDIT
+key w2 down
+wait 1500
+shot hold_edit.png
+key w2 up
+wait 20
+expect trig3 1
+# held + a knob (EDIT's VEL, K2): the value changes, the release toggles nothing, quick or long
+key w2 down
+wait 60
+spin K2 -20
+key w2 up
+wait 20
+expect trig3 1
+expect vel3 107
+key w2 down
+wait 700
+spin K2 -7
+wait 700
+key w2 up
+wait 20
+expect trig3 1
+expect vel3 100
+# held + a parameter's knob on an empty step: its trig and the lock, as before (ENV's first bank, K1 CUTOFF)
+tap ENV
+spin SELECT -20
+expect trig9 0
+expect locks9 0
+key w8 down
+wait 600
+spin K1 -10
+key w8 up
+wait 20
+expect trig9 1
+expect locks9 1
+# one step held long, another tapped meanwhile: the tap is the other step's, the held one stays as it was
+expect trig12 0
+expect trig13 0
+key w11 down
+wait 600
+tapkey w12
+wait 20
+key w11 up
+wait 20
+expect trig12 0
+expect trig13 1
+# a KIT's lanes (track 1, the kick): the same
+spin ALGO -12
+expect track 0
+expect trig1 1
+key w0 down
+wait 600
+key w0 up
+wait 20
+expect trig1 1
+expect trig2 0
+key w1 down
+wait 600
+key w1 up
+wait 20
+expect trig2 0
+tapkey w1
+expect trig2 1
+tapkey w0
+expect trig1 0
+# the step-FX lane editor (FX held past 2 s: latched; SEQ: the editor): a tap places and removes, a long hold neither
+press FX
+wait 2300
+release FX
+wait 50
+expect latched 1
+tap SEQ
+wait 50
+expect sfxedit 1
+expect sfx 0
+tapkey w4
+expect sfx 1
+key w4 down
+wait 600
+key w4 up
+wait 20
+expect sfx 1
+key w6 down
+wait 600
+key w6 up
+wait 20
+expect sfx 1
+tapkey w4
+expect sfx 0

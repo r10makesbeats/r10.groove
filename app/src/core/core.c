@@ -313,8 +313,8 @@ static int32_t remap_id(void *ctx, uint32_t id, int32_t *v)
     const remap_t *x = (const remap_t *)ctx;
     uint32_t g = params_group(id), k;
     const param_def_t *d, *e;
-    static const uint8_t SPAN[4][2] = {{PID_ENGINE, 16}, {PID_DRUM, 8}, {PID_TRACK, PID_TRACK_COUNT - PID_TRACK},
-                                       {PID_MIX, 8}};
+    /* (the TRACK group up to NOTE: PITCH ENV's ATTACK, DECAY and CURVE are no namesakes of an engine's) */
+    static const uint8_t SPAN[4][2] = {{PID_ENGINE, 16}, {PID_DRUM, 8}, {PID_TRACK, CH_PE_AMT}, {PID_MIX, 8}};
     if (x->ins ? g != PG_INS1 + x->ins - 1u : g != PG_ENGINE && g != PG_DRUM && g != PG_KIT)
         return (int32_t)id;           /* (not a table the change swapped) */
     d = x->ins ? params_def(&x->o, id) : rdef(&x->o, x->okit, 0, id);
@@ -2426,7 +2426,67 @@ void core_set_len(core_t *c, uint32_t track, uint32_t len)
 
 void core_set_reset(core_t *c, uint32_t track, uint32_t reset)
 {
-    core_pat(c)->trk[GROOVE_TRK(track)].reset = (uint8_t)(reset > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : reset);
+    core_pat(c)->trk[GROOVE_TRK(track)].reset = (uint8_t)(reset > PTRACK_RESET_MAX ? PTRACK_RESET_MAX : reset);
+}
+
+/* OUT (0.3.13): the render sends each note event where the track plays at that moment (dispatch), so a note sounding
+ * when OUT flips got its note-off on the other side and hung. Under the lock: the track's voices let go (their
+ * release), or the notes it has out over MIDI ended on the channel they went out on, then the byte */
+void core_set_route(core_t *c, uint32_t track, uint32_t route)
+{
+    uint32_t t = GROOVE_TRK(track), f, i;
+    track_t *k = &c->prj->trk[t];
+    route = route == ROUTE_MIDI ? ROUTE_MIDI : ROUTE_INT;
+    if (k->route == route)
+        return;
+    f = L(c);
+    if (midi_track(c, t)) {
+        for (i = 0; i < CORE_MNOTES; i++)
+            if (c->mnote[t][i][0] != 0xFFu) {
+                midi3(c, 0x80u | (c->mchan[t] != 0xFFu ? c->mchan[t] : k->chan), c->mnote[t][i][1], 0, 0);
+                c->mnote[t][i][0] = c->mnote[t][i][1] = 0xFF;
+            }
+    } else {
+        for (i = 0; i < GROOVE_VOICES; i++) {
+            const vc_voice_t *v = &c->vp.v[i];
+            if (v->on && v->gate && v->track == t)
+                vpool_note_off(&c->vp, t, v->lane, v->note);
+        }
+    }
+    k->route = (uint8_t)route;
+    U(c, f);
+}
+
+/* a pattern that holds nothing (the one playing: as it is in RAM; another: its bank entry) */
+int core_pattern_empty(const core_t *c, uint32_t idx)
+{
+    uint32_t len;
+    if (idx == c->pat_cur)
+        return pattern_blank(c->slot[c->seq.cur & 1u]);
+    project_bank_get(c->prj, idx, &len);
+    return len <= PATTERN_PACK_EMPTY;
+}
+
+/* the clipboard's pattern (core_copy_pattern) into the next empty pattern after the one playing, wrapping over all 64
+ * (not the one PRESETS stands on: it may wait in the spare slot). The pattern written; -1: none is empty; -2: the
+ * bank has no room (nothing changed) */
+int core_dup_pattern(core_t *c)
+{
+    uint32_t k, idx, f;
+    int r;
+    if (c->clip_kind != CLIP_PATTERN)
+        return -1;
+    for (k = 1; k < GROOVE_PATTERNS; k++) {
+        idx = (c->pat_cur + k) % GROOVE_PATTERNS;
+        if (idx != core_picked(c) && core_pattern_empty(c, idx))
+            break;
+    }
+    if (k == GROOVE_PATTERNS)
+        return -1;
+    f = L(c);
+    r = project_bank_put(c->prj, idx, (const uint8_t *)c->clip, c->clip_len);
+    U(c, f);
+    return r ? -2 : (int)idx;
 }
 
 void core_set_speed(core_t *c, uint32_t track, uint32_t speed)

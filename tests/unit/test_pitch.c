@@ -15,6 +15,7 @@
 #include "voice/chain.h"
 #include "engines/bass.h"
 #include "engines/keys.h"
+#include "engines/kit.h"
 #include "engines/va.h"
 #include "engines/mallets.h"
 #include "engines/strings.h"
@@ -166,6 +167,156 @@ static void kit_to_keys(void)
     pset(0, PID_LFO1 + CH_DEST, PID_DRUM + 2);
     held_swing(0, 57, f0, &lo, &hi, &mean);
     CHECK(hi - lo < 0.02 && !F_core.vp.mod[0][0].on);
+}
+
+/* PITCH ENV (0.3.13, chain.h CH_PE_*; pool.c penv_*): AMOUNT 0 is off to the bit whatever the other three say; +12
+ * with no ATTACK starts the note an octave up and lands on its pitch after DECAY; an ATTACK rises to AMOUNT first; a
+ * kit voice has none; a lock is the note's; a remap never lands an engine's DECAY on it; old projects' zeros stay */
+static void penv_take(uint32_t t, uint32_t note, uint32_t blocks, float *out)
+{
+    uint32_t pos = 0;
+    seq_live(&F_core.seq, t, t, note, 110);
+    prun(t, blocks, &pos);
+    seq_live(&F_core.seq, t, t, note, 0);
+    memcpy(out, grv_pb, pos * sizeof (float));
+}
+
+static double penv_semis(uint32_t at, uint32_t w, double f0, double guess)
+{
+    double p0 = (double)GROOVE_SR / (f0 * pow(2.0, guess / 12.0));
+    return semis((double)GROOVE_SR / pperiod(at, w + (uint32_t)p0, p0), f0);
+}
+
+static void pitch_env(void)
+{
+    static float ref[PCAP], got[PCAP];
+    static const uint8_t ENGS[5] = {ENG_KEYS, ENG_VA, ENG_BASS, ENG_FM2, ENG_STRINGS};
+    double f0 = 440.0 * pow(2.0, (57.0 - 69.0) / 12.0), a, b, c;
+    uint32_t e, i, pos, same;
+    /* AMOUNT 0: the same samples as with every PITCH ENV value 0 (what a project from before 0.3.13 holds), on
+     * five engines, the other three knobs anywhere */
+    for (e = 0; e < 5u; e++) {
+        fx_reset();
+        CHECK(core_set_engine(&F_core, 2, ENGS[e]) == 0);
+        for (i = 0; i < 4u; i++)
+            pset(2, PID_PENV + i, 0);
+        penv_take(2, 57, 60, ref);
+        fx_reset();
+        CHECK(core_set_engine(&F_core, 2, ENGS[e]) == 0);
+        CHECK(F_prj.trk[2].p[PID_PENV] == 0 && F_prj.trk[2].p[PID_PENV + 1] == 0
+              && F_prj.trk[2].p[PID_PENV + 2] == 0 && F_prj.trk[2].p[PID_PENV + 3] == 50);   /* (a new track's) */
+        pset(2, PID_PENV + 1, 90), pset(2, PID_PENV + 2, 40), pset(2, PID_PENV + 3, -77);
+        penv_take(2, 57, 60, got);
+        for (same = 1, i = 0; i < 60u * GROOVE_BLOCK; i++)
+            same &= memcmp(&ref[i], &got[i], sizeof (float)) == 0;
+        CHECK(same);
+        for (i = 0; i < GROOVE_VOICES; i++)
+            CHECK(F_core.vp.v[i].pe_amt == 0.0f);
+    }
+    /* +12, no ATTACK, DECAY 700 ms straight (CURVE 0) on KEYS: an octave up at the start, half way down half way
+     * through, on the note after it */
+    fx_reset();
+    pset(2, PID_ENGINE + KEYS_TREM, 0);
+    pset(2, PID_PENV, 12), pset(2, PID_PENV + 1, 0), pset(2, PID_PENV + 2, 20), pset(2, PID_PENV + 3, 0);
+    CHECK(params_phys(&CH_TRACK[CH_PE_DEC], 20) > 690.0f && params_phys(&CH_TRACK[CH_PE_DEC], 20) < 720.0f);
+    pos = 0;
+    seq_live(&F_core.seq, 2, 2, 57, 110);
+    prun(2, 180, &pos);               /* 1.04 s */
+    seq_live(&F_core.seq, 2, 2, 57, 0);
+    a = penv_semis(441u, 441u, f0, 11.7);              /* 10..20 ms: 12 x (1 - 15 / 703) = 11.74 */
+    b = penv_semis(15000u, 882u, f0, 6.0);             /* 340..360 ms: 12 x (1 - 350 / 703) = 6.03 */
+    c = penv_semis(36000u, 4000u, f0, 0.0);            /* past its end */
+    printf("  pitch: PITCH ENV +12, DECAY 703 ms straight on KEYS: %+.2f at 15 ms, %+.2f at 350 ms, %+.3f after\n", a, b, c);
+    CHECK(a > 11.3 && a < 12.01 && b > 5.6 && b < 6.5 && fabs(c) < 0.02);
+    for (i = 0; i < GROOVE_VOICES; i++)
+        CHECK(F_core.vp.v[i].pe_amt == 0.0f);          /* (over: off again, the hook's skip back) */
+    /* the default DECAY (147 ms) and CURVE (+50: fast, then slow): most of the way down in a third of the time */
+    fx_reset();
+    pset(2, PID_ENGINE + KEYS_TREM, 0);
+    pset(2, PID_PENV, 12);
+    pos = 0;
+    seq_live(&F_core.seq, 2, 2, 57, 110);
+    prun(2, 100, &pos);
+    seq_live(&F_core.seq, 2, 2, 57, 0);
+    b = penv_semis(1764u, 882u, f0, 1.2);              /* 40..60 ms */
+    c = penv_semis(13230u, 4000u, f0, 0.0);            /* from 300 ms */
+    printf("  pitch: PITCH ENV +12 at its defaults: %+.2f at 50 ms, %+.3f after 300 ms\n", b, c);
+    CHECK(b > 0.3 && b < 3.0 && fabs(c) < 0.02);
+    /* -12 with an ATTACK (raw 76: 186 ms) and a straight curve on VA: on the note at first, an octave down at the
+     * attack's end, back after the decay */
+    fx_reset();
+    pset(3, PID_PENV, -12), pset(3, PID_PENV + 1, 76), pset(3, PID_PENV + 2, 0), pset(3, PID_PENV + 3, 0);
+    pos = 0;
+    seq_live(&F_core.seq, 3, 3, 57, 110);
+    prun(3, 140, &pos);
+    seq_live(&F_core.seq, 3, 3, 57, 0);
+    a = penv_semis(220u, 441u, f0, -0.5);              /* 5..15 ms of 186: -0.65 */
+    b = penv_semis((uint32_t)(0.186f * GROOVE_SR) - 220u, 441u, f0, -12.0);
+    c = penv_semis(22000u, 4000u, f0, 0.0);
+    printf("  pitch: PITCH ENV -12, ATTACK %.0f ms on VA: %+.2f at 10 ms, %+.2f at its end, %+.3f after\n",
+           params_phys(&CH_TRACK[CH_PE_ATK], 76), a, b, c);
+    CHECK(a < -0.2 && a > -1.3 && b < -11.0 && b > -12.01 && fabs(c) < 0.02);
+    /* a KIT's voices have none: the same hit with AMOUNT left at 24 on the track (an engine change leaves it) */
+    fx_reset();
+    kit_seed_reset();
+    pos = 0;
+    seq_live(&F_core.seq, 0, GROOVE_TRACKS, 0, 110);
+    prun(0, 30, &pos);
+    memcpy(ref, grv_pb, sizeof ref);
+    fx_reset();
+    kit_seed_reset();
+    pset(0, PID_PENV, 24);
+    pos = 0;
+    seq_live(&F_core.seq, 0, GROOVE_TRACKS, 0, 110);
+    prun(0, 30, &pos);
+    for (same = 1, a = 0.0, i = 0; i < 30u * GROOVE_BLOCK; i++) {
+        same &= memcmp(&ref[i], &grv_pb[i], sizeof (float)) == 0;
+        a += fabs(ref[i]);
+    }
+    CHECK(same && a > 1.0);
+    /* a lock is the note's: step 1 of the KEYS track with AMOUNT locked to +12 keeps its fall past the step */
+    fx_reset();
+    pset(2, PID_ENGINE + KEYS_TREM, 0);
+    pset(2, PID_PENV + 2, 20), pset(2, PID_PENV + 3, 0);
+    fx_trig(2, 0, 110);
+    fx_pat()->note[2][0][0] = 57;
+    pattern_step(fx_pat(), 2, 0)->len = 60;
+    CHECK(core_lock_set(&F_core, 2, 0, PID_PENV, 12) == 0);
+    fx_play();
+    pos = 0;
+    prun(2, 110, &pos);
+    b = penv_semis(15000u, 882u, f0, 6.0);             /* 345 ms in, the pattern on its third step */
+    printf("  pitch: PITCH ENV AMOUNT locked +12 on step 1: %+.2f at 350 ms (step 3 playing)\n", b);
+    CHECK(b > 5.5 && b < 6.6 && F_prj.trk[2].p[PID_PENV] == 0);
+    fx_play();
+    /* an engine change never lands a namesake's lock on PITCH ENV: BASS's DECAY, locked, goes with the engine to
+     * FM2 (no DECAY) */
+    fx_reset();
+    {
+        param_sel_t sel = project_sel(&F_prj, 1, 0);
+        uint32_t id;
+        for (id = PID_ENGINE; id < PID_ENGINE + 16u; id++)
+            if (params_def(&sel, id) && !strcmp(params_def(&sel, id)->name, "DECAY"))
+                break;
+        CHECK(id < PID_ENGINE + 16u);
+        fx_trig(1, 2, 100);
+        CHECK(core_lock_set(&F_core, 1, 2, id, 50) == 0);
+        CHECK(core_set_engine(&F_core, 1, ENG_FM2) == 0);
+        CHECK(lock_at(fx_pat(), 1, 2, PID_PENV + 2) == -9999 && pattern_lock_count(fx_pat(), 1, -1) == 0u);
+    }
+    /* a project from before: its four zeros stay zeros through the load's clamp (nothing rewritten), and RESET ALL's
+     * values are the defaults */
+    fx_reset();
+    for (i = 0; i < 4u; i++)
+        F_prj.trk[3].p[PID_PENV + i] = 0;
+    project_clamp(&F_prj);
+    CHECK(!F_prj.trk[3].p[PID_PENV] && !F_prj.trk[3].p[PID_PENV + 1] && !F_prj.trk[3].p[PID_PENV + 2]
+          && !F_prj.trk[3].p[PID_PENV + 3]);
+    F_prj.trk[3].p[PID_PENV] = 99, F_prj.trk[3].p[PID_PENV + 2] = -100;
+    project_clamp(&F_prj);
+    CHECK(F_prj.trk[3].p[PID_PENV] == 48 && F_prj.trk[3].p[PID_PENV + 2] == -64);
+    project_reset_sounds(&F_prj);
+    CHECK(F_prj.trk[3].p[PID_PENV] == 0 && F_prj.trk[3].p[PID_PENV + 2] == 0 && F_prj.trk[3].p[PID_PENV + 3] == 50);
 }
 
 static void dest_lists(void)
@@ -470,6 +621,7 @@ void test_pitch(void)
     live_decays();
     knobs();
     tuning();
+    pitch_env();
     kit_to_keys();
     dest_lists();
     remaps();

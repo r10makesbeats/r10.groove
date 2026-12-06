@@ -75,6 +75,10 @@ typedef struct {
     float ol, orr;                    /* the last frame out (left, right): a steal fades it */
     float tl, tr;                     /* a stolen voice's fading tail */
     uint32_t cgen;                    /* the lane's engine values its control hook last ran on (0: run it) */
+    /* the pitch envelope (0.3.13, chain.h CH_PE_*), the note's own: pe_amt its AMOUNT in semitones (0: off or over,
+     * nothing runs), pe_x its place (0..1 the attack, 1..2 the decay), pe_ra / pe_rd a frame's share of each (pe_ra
+     * 0: no attack), pe_k the curve's bend */
+    float pe_amt, pe_x, pe_ra, pe_rd, pe_k;
     uint32_t st[ENGINE_VOICE_BYTES / 4u];
 } vc_voice_t;
 

@@ -66,16 +66,17 @@ uint32_t spd_place(uint32_t speed)
     return 4u;                        /* (1x) */
 }
 
-uint32_t sig_convert(uint32_t len, uint32_t was, uint32_t bar)
+uint32_t sig_convert_max(uint32_t len, uint32_t was, uint32_t bar, uint32_t max)
 {
     uint32_t n;
     if (!len || !was || !bar || len % was)
         return len;
     n = len / was;
-    if (n * bar > GROOVE_MAX_STEPS)
-        n = GROOVE_MAX_STEPS / bar;
+    if (n * bar > max)
+        n = max / bar;
     return n ? n * bar : len;
 }
+uint32_t sig_convert(uint32_t len, uint32_t was, uint32_t bar) { return sig_convert_max(len, was, bar, GROOVE_MAX_STEPS); }
 
 void pattern_set_sig(pattern_t *p, uint32_t beats, uint32_t unit)
 {
@@ -87,7 +88,7 @@ void pattern_set_sig(pattern_t *p, uint32_t beats, uint32_t unit)
         return;
     for (t = 0; t < GROOVE_TRACKS; t++) {
         p->trk[t].len = (uint8_t)sig_convert(p->trk[t].len, was, bar);
-        p->trk[t].reset = (uint8_t)sig_convert(p->trk[t].reset, was, bar);
+        p->trk[t].reset = (uint8_t)sig_convert_max(p->trk[t].reset, was, bar, PTRACK_RESET_MAX);
     }
 }
 
@@ -1477,7 +1478,7 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
             return -1;
         for (t = 0; t < GROOVE_TRACKS; t++)
             if (rm >> t & 1u) {
-                if (pos >= len || in[pos] < 1u || in[pos] > GROOVE_MAX_STEPS)
+                if (pos >= len || in[pos] < 1u || in[pos] > PTRACK_RESET_MAX)   /* (64 until 0.3.13) */
                     return -1;
                 p->trk[t].reset = in[pos++];
             }
