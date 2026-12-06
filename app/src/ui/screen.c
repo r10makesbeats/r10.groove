@@ -148,7 +148,8 @@ typedef struct {
 typedef struct {                      /* the live part of the main box */
     uint32_t notes[4];                /* the track's notes sounding (a bit per MIDI note) */
     uint16_t hits;                    /* kit: sounds sounding; GLO, HOME: tracks sounding; punch-in: FX sounding */
-    uint8_t stage[2], t[2], lvl[2];   /* ENV: the newest voice's filter / amp envelope: stage, place 0..255, level */
+    uint8_t stage[2], t[2], lvl[2];   /* ENV: the newest voice's filter / amp envelope: stage, its time 0..255, the
+                                       * level its attack or release began from (env_t.from) */
     uint8_t ph, rsv;                  /* LFO: phase 0..255 */
     int8_t out;                       /* LFO: output -127..127 (before DEPTH) */
     union {
@@ -777,46 +778,92 @@ static void grv_page_kit(const scr_main_t *m, const scr_live_t *l)
 
 static float grv_bend(float x, float k) { return x / (x + k * (1.0f - x) + 1e-9f); }
 
-/* an envelope graph's live dot (grv_env_graph's x, y, h): its 6 x 6 px corner into p; 0: no note sounding */
-static int grv_env_dot(int32_t x, int32_t y, int32_t h, const int16_t *e, uint32_t stage, uint32_t t8, uint32_t lvl8,
+/* An envelope on a steady time axis: each of A, D, R gets 2..54 px by its raw value, S a fixed 28. Its picture's
+ * measures, and its level (0..1) at i px along: the one function the curve is drawn from and its live dot is put on */
+typedef struct {
+    int32_t wa, wd, ws, wr;
+    float s, ka, kd;
+} grv_envg_t;
+
+static void grv_env_geo(const int16_t *e, grv_envg_t *g)
+{
+    g->wa = 2 + (e[0] * 26 / 127) * 2, g->wd = 2 + (e[1] * 26 / 127) * 2, g->ws = 28, g->wr = 2 + (e[3] * 26 / 127) * 2;
+    g->s = (float)e[2] * 0.01f, g->ka = grv_exp2f((float)e[4] * 0.05f), g->kd = grv_exp2f((float)e[5] * 0.05f);
+}
+
+static float grv_env_at(const grv_envg_t *g, float i)
+{
+    float u;
+    if (i <= (float)g->wa)
+        return 1.0f - grv_bend(1.0f - i / (float)g->wa, g->ka);
+    if ((i -= (float)g->wa) <= (float)g->wd)
+        return g->s + (1.0f - g->s) * grv_bend(1.0f - i / (float)g->wd, g->kd);
+    if ((i -= (float)g->wd) <= (float)g->ws)
+        return g->s;
+    u = (i - (float)g->ws) / (float)g->wr;
+    return u >= 1.0f ? 0.0f : g->s * grv_bend(1.0f - u, g->kd);
+}
+
+/* a live dot's 6 x 6 px corner into p: a place xf px along a curve drawn a column every 2 px from x0, at the height
+ * yy the curve has there. The column is the one whose run reaches back over xf (grv_vrun: from the last column's
+ * height to its own), so the dot's middle is on lit pixels of the line wherever the note is, a steep stage too */
+static void grv_dot_at(int32_t x0, float xf, int32_t yy, int32_t *p)
+{
+    p[0] = x0 + ((int32_t)(xf + 1.999f) & ~1) - 2;
+    p[1] = (yy - 2) & ~1;
+}
+
+/* an envelope graph's live dot (grv_env_graph's x, y, h); 0: no note sounding. At first its height was the
+ * voice's level and its place the stage's time, each on its own: off the line whenever the two disagreed with the
+ * picture (a note let go before its sustain, a retrigger's attack from where it was, a locked step's values). Now the
+ * place is where the picture has the voice's level (t8: the stage's time 0..255; f8: the level the attack or the
+ * release began from) and the height is read off the picture there:
+ *   attack    from 0 its own time; a retrigger starts up the rise, where its level is
+ *   decay     its time; sustain: held still, the middle of the flat
+ *   release   from the sustain its own time; let go early: down the decay's slope while it is above the sustain,
+ *             then down the release's, always at the level heard */
+static int grv_env_dot(int32_t x, int32_t y, int32_t h, const int16_t *e, uint32_t stage, uint32_t t8, uint32_t f8,
                        int32_t *p)
 {
-    int32_t wa = 2 + (e[0] * 26 / 127) * 2, wd = 2 + (e[1] * 26 / 127) * 2, ws = 28, wr = 2 + (e[3] * 26 / 127) * 2;
-    float tt = (float)t8 * (1.0f / 255.0f);
-    int32_t dx = stage == ENV_ATTACK ? (int32_t)(tt * (float)wa)
-               : stage == ENV_DECAY ? wa + (int32_t)(tt * (float)wd)
-               : stage == ENV_SUSTAIN ? wa + wd + ws / 2 : wa + wd + ws + (int32_t)(tt * (float)wr);
-    p[0] = (x + 2 + dx - 3) & ~1;
-    p[1] = (y + h - 4 - (int32_t)lvl8 * (h - 8) / 255 - 3) & ~1;
+    grv_envg_t g;
+    float t = (float)t8 * (1.0f / 255.0f), f = (float)f8 * (1.0f / 255.0f), xf, lv, d;
+    grv_env_geo(e, &g);
+    if (stage == ENV_ATTACK) {
+        lv = f + (1.0f - f) * (1.0f - grv_bend(1.0f - t, g.ka));
+        xf = (float)g.wa * (f8 ? 1.0f - grv_bend(1.0f - lv, 1.0f / g.ka) : t);
+    } else if (stage == ENV_DECAY) {
+        xf = (float)g.wa + t * (float)g.wd;
+    } else if (stage == ENV_SUSTAIN) {
+        xf = (float)(g.wa + g.wd + g.ws / 2);
+    } else {
+        lv = f * grv_bend(1.0f - t, g.kd);
+        d = (float)f8 - g.s * 255.0f;
+        if (d > -1.5f && d < 1.5f)                     /* (from the sustain, to the telemetry's step) */
+            xf = (float)(g.wa + g.wd + g.ws) + t * (float)g.wr;
+        else if (lv > g.s)
+            xf = (float)g.wa + (float)g.wd * (1.0f - grv_bend((lv - g.s) / (1.0f - g.s), 1.0f / g.kd));
+        else
+            xf = (float)(g.wa + g.wd + g.ws)
+                 + (float)g.wr * (g.s > 0.0f ? 1.0f - grv_bend(lv / g.s, 1.0f / g.kd) : 1.0f);
+    }
+    grv_dot_at(x + 2, xf, y + h - 4 - (int32_t)(grv_env_at(&g, xf) * (float)(h - 8) + 0.5f), p);
     return stage != ENV_IDLE;
 }
 
-/* an envelope on a steady time axis: each of A, D, R gets 2..54 px by its raw value, S a fixed 28 */
 static void grv_env_graph(int32_t x, int32_t y, int32_t w, int32_t h, const int16_t *e, int on, uint32_t stage,
                           uint32_t t8, uint32_t lvl8, const char *label)
 {
-    int32_t wa = 2 + (e[0] * 26 / 127) * 2, wd = 2 + (e[1] * 26 / 127) * 2, ws = 28, wr = 2 + (e[3] * 26 / 127) * 2;
+    grv_envg_t g;
+    int32_t wa, wd, ws, wr;
     int32_t x0 = x + 2, top = y + 4, span = h - 8, bot = top + span, i, py = bot, dot[2];
-    float s = (float)e[2] * 0.01f, ka = grv_exp2f((float)e[4] * 0.05f), kd = grv_exp2f((float)e[5] * 0.05f);
+    float s;
     uint16_t c = on ? GP : GC(DIM);
+    grv_env_geo(e, &g);
+    wa = g.wa, wd = g.wd, ws = g.ws, wr = g.wr, s = g.s;
     grv_rect(x, bot + 2, w, 2, GC(CAP));
     grv_text(x + w - text_w(&FONT_XS, label) - 2, y, &FONT_XS, label, on ? GC(MUTED) : GC(DIM));
     for (i = 0; i <= wa + wd + ws + wr; i += 2) {
-        float v, u;
-        int32_t yy;
-        if (i <= wa) {
-            u = (float)i / (float)wa;
-            v = 1.0f - grv_bend(1.0f - u, ka);
-        } else if (i <= wa + wd) {
-            u = (float)(i - wa) / (float)wd;
-            v = s + (1.0f - s) * grv_bend(1.0f - u, kd);
-        } else if (i <= wa + wd + ws) {
-            v = s;
-        } else {
-            u = (float)(i - wa - wd - ws) / (float)wr;
-            v = s * grv_bend(1.0f - u, kd);
-        }
-        yy = bot - (int32_t)(v * (float)span + 0.5f);
+        int32_t yy = bot - (int32_t)(grv_env_at(&g, (float)i) * (float)span + 0.5f);
         if (on)                                        /* the one on the knobs: filled under its curve */
             grv_rect(x0 + i, yy & ~1, 2, bot + 2 - (yy & ~1), GC(FILL));
         grv_vrun(x0 + i, i ? py : yy, yy, c);
@@ -880,27 +927,28 @@ static float grv_penv_h(const int16_t *e)
     return (e[0] < 0 ? -36.0f : 36.0f) * grv_sqrtf(a);
 }
 
-/* .. the share of AMOUNT at px i along (0..1), and the widths */
-static float grv_penv_at(const int16_t *e, int32_t i, int32_t *wa, int32_t *wd)
+/* .. the share of AMOUNT at i px along (0..1), and the widths: the curve's and its dot's one function */
+static float grv_penv_at(const int16_t *e, float i, int32_t *wa, int32_t *wd)
 {
     float k = grv_exp2f((float)e[3] * 0.05f), u;
     *wa = e[1] > 0 ? 2 + (e[1] * 50 / 127 & ~1) : 0;
     *wd = 4 + ((e[2] + 64) * 100 / 127 & ~1);
-    if (i < *wa)
-        return 1.0f - grv_bend(1.0f - (float)i / (float)*wa, k);
-    u = 1.0f - (float)(i - *wa) / (float)*wd;
+    if (i < (float)*wa)
+        return 1.0f - grv_bend(1.0f - i / (float)*wa, k);
+    u = 1.0f - (i - (float)*wa) / (float)*wd;
     return u <= 0.0f ? 0.0f : grv_bend(u, k);
 }
 
-/* its live dot's 6 x 6 px corner into p (t8: the newest note's place, 0..127 the attack, 128..255 the decay) */
+/* its live dot's 6 x 6 px corner into p (t8: the newest note's place, 0..127 the attack, 128..255 the decay): on
+ * the line, as the envelopes' (grv_dot_at) */
 static void grv_penv_dot(const scr_main_t *m, uint32_t t8, int32_t *p)
 {
     const int16_t *e = m->u.env.pe;
-    int32_t wa, wd, i;
-    (void)grv_penv_at(e, 0, &wa, &wd);
-    i = t8 < 128u ? wa * (int32_t)t8 / 128 : wa + wd * ((int32_t)t8 - 128) / 127;
-    p[0] = (12 + i - 3) & ~1;
-    p[1] = (88 - (int32_t)(grv_penv_at(e, i, &wa, &wd) * grv_penv_h(e)) - 3) & ~1;
+    int32_t wa, wd;
+    float xf;
+    (void)grv_penv_at(e, 0.0f, &wa, &wd);
+    xf = t8 < 128u ? (float)wa * (float)t8 * (1.0f / 128.0f) : (float)wa + (float)wd * (float)(t8 - 128u) * (1.0f / 127.0f);
+    grv_dot_at(12, xf, 88 - (int32_t)(grv_penv_at(e, xf, &wa, &wd) * grv_penv_h(e)), p);
 }
 
 static void grv_penv_graph(const scr_main_t *m, const scr_live_t *l)
@@ -912,9 +960,9 @@ static void grv_penv_graph(const scr_main_t *m, const scr_live_t *l)
     grv_text(230 - text_w(&FONT_XS, "PITCH") - 2, 44, &FONT_XS, "PITCH", GC(MUTED));
     if (!e[0])                                         /* AMOUNT 0: off, the note as played */
         grv_text(x0, 44, &FONT_XS, "OFF", GC(DIM));
-    (void)grv_penv_at(e, 0, &wa, &wd);
+    (void)grv_penv_at(e, 0.0f, &wa, &wd);
     for (i = 0; i <= wa + wd; i += 2) {
-        yy = cy - (int32_t)(grv_penv_at(e, i, &wa, &wd) * h);
+        yy = cy - (int32_t)(grv_penv_at(e, (float)i, &wa, &wd) * h);
         if (yy < cy)                                   /* filled between the curve and the note's pitch */
             grv_rect(x0 + i, yy & ~1, 2, cy - (yy & ~1), GC(FILL));
         else if (yy > cy)
@@ -2182,6 +2230,52 @@ static void grv_met_move(const scr_met_t *a, const scr_met_t *b, uint32_t i)
     }
     grv_met_span(b, i, lo, hi);
 }
+
+#ifdef PLAT_HOST
+/* The host's check of an envelope's live dot (expect envdotK: 0 FILTER, 1 AMP, 2 PITCH), on the panel's own pixels:
+ * -1 no dot; 0 the dot's middle (2 x 2 px) is on lit pixels of the curve as drawn without it; 1 within 1 px of
+ * them; 8 the panel has no dot where it should be; 9 the dot is off the line */
+static int grv_envdot_check(int k)
+{
+    static screen_view_t c;
+    const screen_view_t *v = &grv_scr.shown;
+    const scr_main_t *m = &v->main;
+    int32_t p[2], i, j;
+    uint16_t line, px;
+    int best = 9;
+    if (m->kind != GRV_MK_ENV || m->bank < 2u)
+        return -1;
+    if (m->bank >= NAV_ENV_PITCH) {
+        if (k != 2 || !v->live.stage[0])
+            return -1;
+        grv_penv_dot(m, v->live.t[0], p);
+        line = GP;
+    } else {
+        if (k < 0 || k > 1 || !grv_env_dot(10, 44 + k * 44, 42, k ? m->u.env.ae : m->u.env.fe, v->live.stage[k],
+                                           v->live.t[k], v->live.lvl[k], p))
+            return -1;
+        line = (k ? m->bank >= 4u : m->bank < 4u) ? GP : GC(DIM);
+    }
+    px = fb[(p[1] + 2) * 240 + p[0] + 2];
+    if ((uint16_t)(px >> 8 | px << 8) != GC(GLOW))
+        return 8;
+    c = *v;
+    c.live.stage[0] = c.live.stage[1] = 0;
+    grv_region(&c, p[0] - 2, p[1] - 2, 10, 10);       /* the picture there without its dots .. */
+    for (j = 1; j < 5; j++)
+        for (i = 1; i < 5; i++) {
+            px = fb[(p[1] + j) * 240 + p[0] + i];
+            px = (uint16_t)(px >> 8 | px << 8);
+            /* (a handle sits on the line; PITCH: the note's rule is the line where the envelope has landed) */
+            if (px == line || px == GC(TEXT) || (k == 2 && j >= 2 && j <= 3 && px == GC(BEVHI))) {
+                int d = i >= 2 && i <= 3 && j >= 2 && j <= 3 ? 0 : 1;
+                best = d < best ? d : best;
+            }
+        }
+    grv_region(v, p[0] - 2, p[1] - 2, 10, 10);        /* .. and as it was */
+    return best;
+}
+#endif
 
 /* draw what changed (force: everything); now: ms, for the paces */
 static void screen_draw(const screen_view_t *v, int force, uint32_t now)

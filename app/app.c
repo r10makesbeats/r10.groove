@@ -1206,8 +1206,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             if (vn && vn->pe_amt != 0.0f)
                 l->stage[0] = 1, l->t[0] = grv_q8(vn->pe_x * 0.5f);
         } else if (m->bank >= 2u && vn) {
-            l->stage[0] = vn->fenv.stage, l->t[0] = grv_q8(vn->fenv.t), l->lvl[0] = grv_q8(vn->fenv.lvl);
-            l->stage[1] = vn->aenv.stage, l->t[1] = grv_q8(vn->aenv.t), l->lvl[1] = grv_q8(vn->aenv.lvl);
+            l->stage[0] = vn->fenv.stage, l->t[0] = grv_q8(vn->fenv.t), l->lvl[0] = grv_q8(vn->fenv.from);
+            l->stage[1] = vn->aenv.stage, l->t[1] = grv_q8(vn->aenv.t), l->lvl[1] = grv_q8(vn->aenv.from);
         }
         break;
     }
@@ -2182,6 +2182,16 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "cv_cuts"))       /* canvases asked taller than the canvas (gfx.c): must stay 0 */
         *got = (int)cv_cuts;
 #ifdef PLAT_HOST
+    else if (!strncmp(what, "envdot", 6))    /* an envelope's live dot against its curve (screen.c grv_envdot_check) */
+        *got = grv_envdot_check(what[6] - '0');
+    else if (!strncmp(what, "envok", 5) || !strcmp(what, "envseen")) {
+        /* envokK: 1 unless a dot is off its line (none: 1 too), for a pattern playing; envseen: the dots those
+         * checks saw, 10 at most (so "expect envseen 10" is ten or more) */
+        static int seen;
+        int r = what[3] == 'o' ? grv_envdot_check(what[5] - '0') : -1;
+        seen += r >= 0 && seen < 10;
+        *got = what[3] == 'o' ? r <= 1 : seen;
+    }
     else if (!strcmp(what, "pxreset")) {     /* (always 0) the screen's pushed-pixel counts start over */
         uint32_t i;
         for (i = 0; i < GRV_PX_N; i++)
