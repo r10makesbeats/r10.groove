@@ -11,11 +11,21 @@ static const char *const ENG_NAMES[ENG_COUNT] = ENGINE_NAMES;
 static const char *const ENG_SHORT[ENG_COUNT] = ENGINE_SHORT;
 static const char *const PAGE_NAMES[PAGE_COUNT] = {"SOUND", "ENV", "LFO", "FX", "GLOBAL", "EDIT", "ARP", "MIXER"};
 /* the live chord and arp (docs/DESIGN.md § Live chords and arp) */
-static const char *const CHORD_NAMES[CHD_COUNT] = {"OFF", "TRIAD", "7TH", "9TH", "MAJ", "MIN", "MAJ7", "MIN7",
-                                                   "DOM7", "MIN9", "SUS2", "SUS4", "POWER", "OCT"};
-static const char *const CHORD_GROUPS[CHD_COUNT] = {"", "IN KEY", "IN KEY", "IN KEY", "SHAPES", "SHAPES", "SHAPES",
-                                                    "SHAPES", "SHAPES", "SHAPES", "SHAPES", "SHAPES", "SHAPES",
-                                                    "SHAPES"};
+static const char *const CHORD_NAMES[CHD_COUNT] = {
+    "OFF", "TRIAD", "7TH", "9TH", "MAJ", "MIN", "MAJ7", "MIN7", "DOM7", "MIN9", "SUS2", "SUS4", "POWER", "OCT",
+    "11TH", "13TH", "ADD9", "MIN ADD9", "6", "MIN6", "MAJ9", "DOM9", "DOM11", "MIN11", "MAJ13", "DOM13", "MIN13"};
+/* the CHORD list's order and its headings, a place each (the ids are stored: this order is the UI's only, and the
+ * knob's) */
+static const uint8_t CHORD_ORDER[CHD_COUNT] = {
+    CHD_OFF, CHD_TRIAD, CHD_7TH, CHD_9TH, CHD_11TH, CHD_13TH,
+    CHD_MAJ, CHD_MIN, CHD_SUS2, CHD_SUS4, CHD_POWER, CHD_OCT,
+    CHD_6, CHD_MIN6, CHD_MAJ7, CHD_MIN7, CHD_DOM7,
+    CHD_ADD9, CHD_MADD9, CHD_MAJ9, CHD_MIN9, CHD_DOM9,
+    CHD_DOM11, CHD_MIN11, CHD_MAJ13, CHD_DOM13, CHD_MIN13};
+static const char CHG_KEY[] = "IN KEY", CHG_TRI[] = "TRIADS", CHG_7[] = "6 + 7", CHG_9[] = "9THS", CHG_11[] = "11 + 13";
+static const char *const CHORD_GROUPS[CHD_COUNT] = {
+    "", CHG_KEY, CHG_KEY, CHG_KEY, CHG_KEY, CHG_KEY, CHG_TRI, CHG_TRI, CHG_TRI, CHG_TRI, CHG_TRI, CHG_TRI,
+    CHG_7, CHG_7, CHG_7, CHG_7, CHG_7, CHG_9, CHG_9, CHG_9, CHG_9, CHG_9, CHG_11, CHG_11, CHG_11, CHG_11, CHG_11};
 static const char *const VOICING_NAMES[CV_COUNT] = {"CLOSE", "SPREAD", "DROP"};
 static const char *const LARP_NAMES[LA_COUNT] = {"OFF", "ON", "LATCH"};
 static const char *const LMODE_NAMES[ARP_ORDER] = {"UP", "DOWN", "UPDN", "RAND", "ORDER"};
@@ -153,7 +163,7 @@ void nav_init(nav_t *n, core_t *c)
         n->key_rec[i] = 0xFF;
         n->key_chord[i][0] = GROOVE_NOTE_NONE;
     }
-    for (i = 0; i < 4u; i++)
+    for (i = 0; i < LIVE_CHORD_MAX; i++)
         n->live_chord[i] = GROOVE_NOTE_NONE;
     for (i = 0; i < GROOVE_TRACKS; i++)
         n->preset_idx[i] = 0xFF;
@@ -239,7 +249,7 @@ uint32_t nav_page_sections(uint32_t page, int kit)
     static const uint32_t SEC[PAGE_COUNT] = {1u | 1u << NAV_SND_TUNE, 0x15u | 1u << NAV_ENV_PITCH, 0x15u, 0x55u,
                                              1u | 1u << NAV_GLO_TEMPO | 1u << NAV_GLO_MASTER0 | 1u << NAV_GLO_CHAIN
                                                  | 1u << NAV_GLO_DEVICE,
-                                             3u, 3u, 0xFu};
+                                             3u, 0xFu, 0xFu};
     if (page == PAGE_SOUND && kit)    /* (2: with DRUM 9-12 in the DRUM section) */
         return kit > 1 ? 1u | 1u << 3 | 1u << 4 : 1u | 1u << 2 | 1u << 3;
     return SEC[page < PAGE_COUNT ? page : 0u];
@@ -323,9 +333,14 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
     static const nav_slot_t EDIT[2][4] = {
         {SLOT(NV_STEP, SV_ACCENT), SLOT(NV_STEP, SV_VEL), SLOT(NV_STEP, SV_LEN), SLOT(NV_STEP, SV_MICRO)},
         {SLOT(NV_STEP, SV_PROB), SLOT(NV_STEP, SV_COND), SLOT(NV_STEP, SV_RATCH), SLOT(NV_STEP, SV_RAMP)}};
-    static const nav_slot_t ARP[NAV_ARP_BANKS][4] = {   /* the track's chord and arp for play mode's keys */
-        {SLOT(NV_LIVE, LV_CHORD), SLOT(NV_LIVE, LV_VOICING), SLOT(NV_LIVE, LV_INVERT), SLOT(NV_LIVE, LV_ARP)},
-        {SLOT(NV_LIVE, LV_MODE), SLOT(NV_LIVE, LV_RATE), SLOT(NV_LIVE, LV_OCT), SLOT(NV_LIVE, LV_GATE)}};
+    /* ARP (0.4.2): CHORD, what a key makes; STRUM, the track's (parameters: a held step locks that chord's); ARP;
+     * and the fourth knob each of the last two has, GATE the arp's and TAPER the strum's */
+    static const nav_slot_t ARP[NAV_ARP_BANKS][4] = {
+        {SLOT(NV_LIVE, LV_CHORD), SLOT(NV_LIVE, LV_NOTES), SLOT(NV_LIVE, LV_VOICING), SLOT(NV_LIVE, LV_INVERT)},
+        {SLOT(NV_PARAM, PID_STRUM + ST_TIME), SLOT(NV_PARAM, PID_STRUM + ST_MODE), SLOT(NV_PARAM, PID_STRUM + ST_SHAPE),
+         SLOT(NV_PARAM, PID_STRUM + ST_HUMAN)},
+        {SLOT(NV_LIVE, LV_ARP), SLOT(NV_LIVE, LV_MODE), SLOT(NV_LIVE, LV_RATE), SLOT(NV_LIVE, LV_OCT)},
+        {SLOT(NV_LIVE, LV_GATE), SLOT(NV_PARAM, PID_STRUM + ST_TAPER), NONE_, NONE_}};
     static const uint8_t FIRST[PAGE_COUNT] = {PID_ENGINE, PID_FILTER, PID_LFO1, PID_INS1, 0, 0, 0, 0};
     nav_slot_t s = NONE_;
     uint32_t b = n->bank[n->page];
@@ -393,6 +408,15 @@ static uint32_t target_steps(const nav_t *n, uint8_t *out)
     return k;
 }
 
+/* a STRUM knob the track's other values leave nothing to do: SHAPE with TIME 0 (no gaps to shape), MODE with TIME
+ * and TAPER 0 (no order to hear). Shown dimmed */
+static int strum_idle(const nav_t *n, uint32_t id)
+{
+    const int16_t *p = n->c->prj->trk[n->track].p;
+    return (id == PID_STRUM + ST_SHAPE && !p[PID_STRUM + ST_TIME])
+           || (id == PID_STRUM + ST_MODE && !p[PID_STRUM + ST_TIME] && !p[PID_STRUM + ST_TAPER]);
+}
+
 static const param_def_t *pdef(const nav_t *n, uint32_t id)
 {
     param_sel_t sel = project_sel(n->c->prj, n->track, n->sound[n->track]);
@@ -432,6 +456,16 @@ static const uint8_t ENG_ORDER[ENG_COUNT] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_PIA
 static const char *const ENG_GROUPS[ENG_COUNT] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH",
                                                   "SYNTH", "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH",
                                                   "ORCH", "OTHER", "OTHER"};
+
+uint32_t nav_chord_at(uint32_t pos) { return CHORD_ORDER[pos < CHD_COUNT ? pos : 0u]; }
+uint32_t nav_chord_order(uint32_t chord)
+{
+    uint32_t i;
+    for (i = 0; i < CHD_COUNT; i++)
+        if (CHORD_ORDER[i] == chord)
+            return i;
+    return 0;
+}
 
 uint32_t nav_eng_at(uint32_t pos) { return ENG_ORDER[pos < ENG_COUNT ? pos : 0u]; }
 uint32_t nav_eng_order(uint32_t engine)
@@ -1189,10 +1223,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 c->locked = 2;
             }
             pformat(n, d, x, v);
-            /* (a track out over MIDI has no voices to lower: its RATE and GRIT are dimmed) */
+            /* (a track out over MIDI has no voices to lower: its RATE and GRIT are dimmed; STRUM's MODE and SHAPE
+             * with nothing for them to act on: strum_idle) */
             {
                 int glow = c->locked;     /* (cell() clears it) */
-                cell(c, d->name, v, !((s.id == PID_RATE || s.id == PID_GRIT) && nav_track_midi(n, n->track)));
+                cell(c, d->name, v, !((s.id == PID_RATE || s.id == PID_GRIT) && nav_track_midi(n, n->track))
+                                        && !strum_idle(n, s.id));
                 c->locked = (uint8_t)(glow != 0);
             }
             c->unit = unit_of(d, x);
@@ -1334,11 +1370,12 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             break;
         case NV_LIVE: {
             static const char *const LIVE_LABEL[] = {"CHORD", "VOICING", "INVERT", "ARP", "MODE", "RATE", "OCTAVES",
-                                                     "GATE"};
+                                                     "GATE", "NOTES"};
             const project_live_t *L = &P->live[n->track];
             switch (s.id) {
             case LV_CHORD: copy_txt(v, CHORD_NAMES[L->chord < CHD_COUNT ? L->chord : 0], 10); break;
-            case LV_VOICING: copy_txt(v, VOICING_NAMES[L->voicing < CV_COUNT ? L->voicing : 0], 10); break;
+            case LV_NOTES: params_int_text((int32_t)live_notes(L), v); break;
+            case LV_VOICING: copy_txt(v, VOICING_NAMES[live_voicing(L) < CV_COUNT ? live_voicing(L) : 0], 10); break;
             case LV_INVERT:
                 if (L->invert > 0)
                     v[0] = '+', params_int_text(L->invert, v + 1);
@@ -1354,7 +1391,14 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 copy_txt(v + (L->gate >= 100u ? 3 : L->gate >= 10u ? 2 : 1), "%", 2);
                 break;
             }
-            cell(c, LIVE_LABEL[s.id], v, 1);
+            /* (dimmed: what the knob beside it switches off. NOTES, VOICING and INVERT with CHORD OFF; MODE, RATE,
+             * OCTAVES and GATE with ARP OFF) */
+            cell(c, LIVE_LABEL[s.id], v,
+                 s.id == LV_CHORD || s.id == LV_ARP
+                     || (s.id == LV_NOTES || s.id == LV_VOICING || s.id == LV_INVERT ? L->chord != CHD_OFF
+                                                                                    : L->arp != LA_OFF));
+            if (s.id == LV_NOTES)
+                c->unit = (int16_t)((live_notes(L) - 1u) * 256u / (LIVE_NOTES_MAX - 1u));
             if (s.id == LV_OCT)
                 c->unit = (int16_t)((L->oct - 1) * 256 / (LIVE_OCT_MAX - 1u));
             else if (s.id == LV_GATE)
@@ -1844,11 +1888,12 @@ static void turn_live(nav_t *n, uint32_t id, int32_t det)   /* the track's live 
 {
     project_live_t *L = &n->c->prj->live[n->track];
     switch (id) {                     /* (single bytes the render reads as they are) */
-    case LV_CHORD:
-        L->chord = (uint8_t)clampi(L->chord + det, 0, CHD_COUNT - 1);
+    case LV_CHORD:                    /* (the list's order, not the ids') */
+        L->chord = (uint8_t)nav_chord_at((uint32_t)clampi((int32_t)nav_chord_order(L->chord) + det, 0, CHD_COUNT - 1));
         pick_show(n, &CHORD_DEF, L->chord, NAV_PICK_CHORD);
         break;
-    case LV_VOICING: L->voicing = (uint8_t)clampi(L->voicing + det, 0, CV_COUNT - 1); break;
+    case LV_NOTES: live_set_notes(L, (uint32_t)clampi((int32_t)live_notes(L) + det, 1, LIVE_NOTES_MAX)); break;
+    case LV_VOICING: live_set_voicing(L, (uint32_t)clampi((int32_t)live_voicing(L) + det, 0, CV_COUNT - 1)); break;
     case LV_INVERT: L->invert = (int8_t)clampi(L->invert + det, -LIVE_INV_MAX, LIVE_INV_MAX); break;
     case LV_ARP: L->arp = (uint8_t)clampi(L->arp + det, 0, LA_COUNT - 1); break;
     case LV_MODE:
@@ -2681,14 +2726,14 @@ static void play_live(nav_t *n, uint32_t key, uint32_t root, uint32_t vel)
     n->key_rec[key] = 0xFF;
     n->key_arp[key] = (uint8_t)arp;
     n->live_keys |= 1u << key;
-    for (i = 0; i < 4u; i++)
+    for (i = 0; i < LIVE_CHORD_MAX; i++)
         n->key_chord[key][i] = n->live_chord[i] = i < cnt ? ch[i] : (uint8_t)GROOVE_NOTE_NONE;
     P->trk[n->track].note = (uint8_t)root;
     for (i = 0; i < cnt; i++) {
         if (arp)
             core_live_arp(c, n->track, ch[i], vel);
-        else
-            core_live(c, n->track, 0, ch[i], vel);
+        else                          /* (its place in the chord: the track's STRUM spreads them, seq.c) */
+            core_live_chord(c, n->track, ch[i], vel, i, cnt);
     }
     if (!arp && n->rec && c->seq.tp.playing) {
         int st = -1, r;
@@ -2720,7 +2765,7 @@ static void live_off(nav_t *n, uint32_t key)
     if (n->key_chord[key][0] == GROOVE_NOTE_NONE) {
         core_live(c, n->key_track[key], n->key_sound[key], n->key_note[key], 0);
     } else {                          /* a live chord's notes, or the arp's */
-        for (i = 0; i < 4u && n->key_chord[key][i] != GROOVE_NOTE_NONE; i++) {
+        for (i = 0; i < LIVE_CHORD_MAX && n->key_chord[key][i] != GROOVE_NOTE_NONE; i++) {
             if (n->key_arp[key])
                 core_live_arp(c, n->key_track[key], n->key_chord[key][i], 0);
             else
@@ -3250,6 +3295,7 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
     cnt = d->max - d->min + 1;
     sel = n->pick_grouped == NAV_PICK_FX       ? (int32_t)nav_fx_order((uint32_t)n->pick_val)
           : n->pick_grouped == NAV_PICK_ENGINE ? (int32_t)nav_eng_order((uint32_t)n->pick_val)
+          : n->pick_grouped == NAV_PICK_CHORD  ? (int32_t)nav_chord_order((uint32_t)n->pick_val)
                                                : n->pick_val - d->min;
     first = sel - (int32_t)NAV_PICK_ROWS / 2;
     first = first > cnt - (int32_t)NAV_PICK_ROWS ? cnt - (int32_t)NAV_PICK_ROWS : first;
@@ -3264,7 +3310,8 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
             v = (int32_t)nav_eng_at((uint32_t)at);
             grp = ENG_GROUPS;
         } else if (n->pick_grouped == NAV_PICK_CHORD) {
-            grp = CHORD_GROUPS;       /* (in id order: OFF, IN KEY, SHAPES) */
+            v = (int32_t)nav_chord_at((uint32_t)at);
+            grp = CHORD_GROUPS;       /* (OFF, IN KEY, TRIADS, 6 + 7, 9THS, 11 + 13) */
         }
         copy_txt(o->item[i], d->labels[v - d->min], sizeof o->item[i]);
         o->group[i][0] = 0;

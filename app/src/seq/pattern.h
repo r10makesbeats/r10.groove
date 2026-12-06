@@ -3,8 +3,8 @@
 /* The pattern: plain POD, no pointers, so it copies by assignment and packs to bytes (pattern_pack: the bank, undo,
  * the clipboard, slice 6's storage).
  *
- * A pattern holds GROOVE_LANES lanes of 64 steps: lane t (0..11) is track t's melodic row, with up to 4 chord notes a
- * step; lanes 12.. are the kit slots' sounds (12 + slot * 11 + sound), without notes (a kit sound's note is its
+ * A pattern holds GROOVE_LANES lanes of 64 steps: lane t (0..11) is track t's melodic row, with up to 6 chord notes a
+ * step (4 until 0.4.2); lanes 12.. are the kit slots' sounds (12 + slot * 11 + sound), without notes (a kit sound's note is its
  * model). A track's lanes share its length (ptrack_t.len, 1..64) and swing. P-locks live in one sparse pool per
  * pattern: packed 32-bit entries (lane, step, param id, value) kept sorted, so a step's locks sit together and a
  * lookup is a binary search; a step with any lock has SF_LOCKS set, so the render only searches those.
@@ -16,7 +16,12 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 11u           /* 11 (0.4.0): the pattern's bytes as 10's; in the bank its sounds follow them
+#define PATTERN_VERSION 12u           /* 12 (0.4.2): a step holds 6 notes (GROOVE_CHORD; 4 before): a list runs to 6
+                                       * and the raw form has a second shape for a fifth or sixth note (pattern.c
+                                       * PN_MASK). Every byte of an 11 means what it did, so an 11 is a 12 but for
+                                       * its number (project_bank_repack writes it), and its steps' places 5 and 6
+                                       * are empty; older firmware refuses a 12;
+                                       * 11 (0.4.0): the pattern's bytes as 10's; in the bank its sounds follow them
                                        * (seq/sset.h: every pattern has its own sound set). A 10 in the bank is a
                                        * pattern from before, with no sounds of its own;
                                        * 10 (0.3.9): the pattern's own mutes (pattern_t.mute / kmute, MUTES
@@ -313,7 +318,7 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);
 
-/* packing (version 10, pattern.c): only what differs from an empty pattern, each step only its fields that differ
+/* packing (version 12, pattern.c): only what differs from an empty pattern, each step only its fields that differ
  * from the pattern's commonest (or one byte when a step before it has the same), the locks a byte or two each, the
  * step-FX entries, the speeds and the signature only when not 1x / 4/4, the mutes only when one is set; never more
  * bytes than version 8's, 7's or 5's for what those could hold. Bytes written, -1 when over max (out NULL: -1) */

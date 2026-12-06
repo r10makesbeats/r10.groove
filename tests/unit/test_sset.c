@@ -545,7 +545,7 @@ static void t_migrate(void)
     /* a version-18 file of 0.4.0's first slice (patterns in version 10, no sounds behind them): the same */
     memcpy(&F_prj, &P, sizeof P);
     core_reload(&F_core);
-    CHECK(F_prj.version == 18u && core_commit(&F_core) == 0);
+    CHECK(F_prj.version == PROJECT_VERSION && core_commit(&F_core) == 0);
     for (i = 0; i < GROOVE_PATTERNS; i++) {   /* (its bank as that slice wrote it) */
         uint32_t l;
         const uint8_t *b = sset_bank_pattern(&F_prj, i, &l);

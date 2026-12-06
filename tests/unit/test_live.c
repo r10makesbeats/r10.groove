@@ -26,8 +26,8 @@ static int chord_is(uint32_t root, const uint8_t *want, uint32_t wn)
     uint8_t o[LIVE_CHORD_MAX];
     uint32_t n = live_chord(&F_prj, 2, (int32_t)root, o);
     if (!notes_are(o, n, want, wn))
-        printf("  chord of %u: %u notes %u %u %u %u\n", root, n, o[0], n > 1 ? o[1] : 0, n > 2 ? o[2] : 0,
-               n > 3 ? o[3] : 0);
+        printf("  chord of %u: %u notes %u %u %u %u %u %u\n", root, n, o[0], n > 1 ? o[1] : 0, n > 2 ? o[2] : 0,
+               n > 3 ? o[3] : 0, n > 4 ? o[4] : 0, n > 5 ? o[5] : 0);
     return notes_are(o, n, want, wn);
 }
 
@@ -38,12 +38,12 @@ static void chords(void)
     /* OFF: the note alone; a KIT ignores CHORD */
     {
         static const uint8_t ONE[] = {60};
-        uint8_t o[4];
+        uint8_t o[LIVE_CHORD_MAX];
         CHECK(chord_is(60, ONE, 1));
         F_prj.live[0].chord = CHD_MAJ7;
         CHECK(live_chord(&F_prj, 0, 60, o) == 1 && o[0] == 60);
     }
-    /* IN KEY: stacked thirds of the scale. C major: C, Dm, G7, C9 (no 5th) */
+    /* IN KEY: stacked thirds of the scale. C major: C, Dm, G7, Cmaj9 (0.4.2: with its 5th) */
     F_prj.scale = SCALE_MAJOR, F_prj.root = 0;
     L->chord = CHD_TRIAD;
     {
@@ -57,8 +57,23 @@ static void chords(void)
     }
     L->chord = CHD_9TH;
     {
-        static const uint8_t C9[] = {60, 64, 71, 74}, D9[] = {62, 65, 72, 76};
-        CHECK(chord_is(60, C9, 4) && chord_is(62, D9, 4));
+        static const uint8_t C9[] = {60, 64, 67, 71, 74}, D9[] = {62, 65, 69, 72, 76};
+        CHECK(chord_is(60, C9, 5) && chord_is(62, D9, 5));
+    }
+    /* 11TH (0.4.2): the six stacked thirds; on a major third under a perfect 11th (I, V) the third is left out
+     * (Dm11 whole; F's 11th is the scale's B, a sharp 11: whole) */
+    L->chord = CHD_11TH;
+    {
+        static const uint8_t C11[] = {60, 67, 71, 74, 77}, D11[] = {62, 65, 69, 72, 76, 79};
+        static const uint8_t F11[] = {65, 69, 72, 76, 79, 83}, G11[] = {67, 74, 77, 81, 84};
+        CHECK(chord_is(60, C11, 5) && chord_is(62, D11, 6) && chord_is(65, F11, 6) && chord_is(67, G11, 5));
+    }
+    /* 13TH: root 3rd 5th 7th 9th 13th (the 11th left out) */
+    L->chord = CHD_13TH;
+    {
+        static const uint8_t C13[] = {60, 64, 67, 71, 74, 81}, G13[] = {67, 71, 74, 77, 81, 88};
+        static const uint8_t D13[] = {62, 65, 69, 72, 76, 83};
+        CHECK(chord_is(60, C13, 6) && chord_is(67, G13, 6) && chord_is(62, D13, 6));
     }
     /* A minor: Am, Bm7b5, and E minor's on G: G B D */
     F_prj.scale = SCALE_MINOR, F_prj.root = 9;
@@ -82,29 +97,80 @@ static void chords(void)
     /* no scale: the major family on every key */
     F_prj.scale = SCALE_OFF;
     {
-        static const uint8_t DB[] = {61, 65, 68}, DB7[] = {61, 65, 68, 72}, DB9[] = {61, 65, 72, 75};
+        static const uint8_t DB[] = {61, 65, 68}, DB7[] = {61, 65, 68, 72}, DB9[] = {61, 65, 68, 72, 75};
+        static const uint8_t DB11[] = {61, 68, 72, 75, 78}, DB13[] = {61, 65, 68, 72, 75, 82};
         CHECK(chord_is(61, DB, 3));
         L->chord = CHD_7TH;
         CHECK(chord_is(61, DB7, 4));
         L->chord = CHD_9TH;
-        CHECK(chord_is(61, DB9, 4));
+        CHECK(chord_is(61, DB9, 5));
+        L->chord = CHD_11TH;
+        CHECK(chord_is(61, DB11, 5));
+        L->chord = CHD_13TH;
+        CHECK(chord_is(61, DB13, 6));
     }
     /* SHAPES: the same on any key, whatever the scale */
     F_prj.scale = SCALE_DORIAN, F_prj.root = 2;
     {
-        static const struct { uint8_t type, n, notes[4]; } S[] = {
+        static const struct { uint8_t type, n, notes[LIVE_CHORD_MAX]; } S[] = {
             {CHD_MAJ, 3, {60, 64, 67}},      {CHD_MIN, 3, {60, 63, 67}},      {CHD_MAJ7, 4, {60, 64, 67, 71}},
-            {CHD_MIN7, 4, {60, 63, 67, 70}}, {CHD_DOM7, 4, {60, 64, 67, 70}}, {CHD_MIN9, 4, {60, 63, 70, 74}},
+            {CHD_MIN7, 4, {60, 63, 67, 70}}, {CHD_DOM7, 4, {60, 64, 67, 70}}, {CHD_MIN9, 5, {60, 63, 67, 70, 74}},
             {CHD_SUS2, 3, {60, 62, 67}},     {CHD_SUS4, 3, {60, 65, 67}},     {CHD_POWER, 3, {60, 67, 72}},
-            {CHD_OCT, 2, {60, 72}}};
-        uint32_t i;
+            {CHD_OCT, 2, {60, 72}},
+            /* 0.4.2 */
+            {CHD_ADD9, 4, {60, 64, 67, 74}},          {CHD_MADD9, 4, {60, 63, 67, 74}},
+            {CHD_6, 4, {60, 64, 67, 69}},             {CHD_MIN6, 4, {60, 63, 67, 69}},
+            {CHD_MAJ9, 5, {60, 64, 67, 71, 74}},      {CHD_DOM9, 5, {60, 64, 67, 70, 74}},
+            {CHD_DOM11, 5, {60, 67, 70, 74, 77}},     {CHD_MIN11, 6, {60, 63, 67, 70, 74, 77}},
+            {CHD_MAJ13, 6, {60, 64, 67, 71, 74, 81}}, {CHD_DOM13, 6, {60, 64, 67, 70, 74, 81}},
+            {CHD_MIN13, 6, {60, 63, 67, 70, 74, 81}}};
+        uint32_t i, k, seen = 1u << CHD_OFF | 1u << CHD_TRIAD | 1u << CHD_7TH | 1u << CHD_9TH | 1u << CHD_11TH
+                              | 1u << CHD_13TH;
         for (i = 0; i < sizeof S / sizeof S[0]; i++) {
+            uint8_t up[LIVE_CHORD_MAX];
+            for (k = 0; k < LIVE_CHORD_MAX; k++)
+                up[k] = (uint8_t)(S[i].notes[k] + 1);
             L->chord = S[i].type;
+            seen |= 1u << S[i].type;
             CHECK(chord_is(60, S[i].notes, S[i].n));
-            CHECK(chord_is(61, (const uint8_t[]){(uint8_t)(S[i].notes[0] + 1), (uint8_t)(S[i].notes[1] + 1),
-                                                 (uint8_t)(S[i].notes[2] + 1), (uint8_t)(S[i].notes[3] + 1)},
-                           S[i].n));
+            CHECK(chord_is(61, up, S[i].n));
+            /* NOTES 1..6: the first of them from the root up; past the chord's own count: all of it */
+            for (k = 1; k <= LIVE_NOTES_MAX; k++) {
+                live_set_notes(L, k);
+                CHECK(live_notes(L) == k && live_voicing(L) == CV_CLOSE);
+                CHECK(chord_is(60, S[i].notes, k < S[i].n ? k : S[i].n));
+            }
         }
+        CHECK(seen == (1u << CHD_COUNT) - 1u && CHD_COUNT == 27u);   /* (every chord has its row here or above) */
+        /* the stored ids up to 0.4.1 mean what they did */
+        CHECK(CHD_TRIAD == 1 && CHD_9TH == 3 && CHD_MAJ == 4 && CHD_MIN9 == 9 && CHD_OCT == 13 && CHD_11TH == 14);
+    }
+    /* NOTES comes before INVERT and VOICING: the first three of Cm11 (C Eb G), then turned; NOTES 1 is the root,
+     * the bass note, whatever the chord; in key too. NOTES sits in VOICING's byte without touching it */
+    {
+        static const uint8_t I1[] = {63, 67, 72}, SP[] = {60, 67, 75}, ROOT[] = {60}, G3[] = {67, 71, 74};
+        static const uint8_t SP6[] = {60, 67, 74, 75, 82, 89};   /* C Eb G Bb D F: the 2nd, 4th and 6th up */
+        L->chord = CHD_MIN11;
+        live_set_notes(L, 3);
+        L->invert = 1;
+        CHECK(chord_is(60, I1, 3));
+        L->invert = 0;
+        live_set_voicing(L, CV_SPREAD);
+        CHECK(chord_is(60, SP, 3) && live_notes(L) == 3u && live_voicing(L) == CV_SPREAD);
+        live_set_notes(L, 6);
+        CHECK(chord_is(60, SP6, 6) && L->voicing == CV_SPREAD);   /* (all six: the byte as it always was) */
+        live_set_voicing(L, CV_CLOSE);
+        live_set_notes(L, 1);
+        CHECK(chord_is(60, ROOT, 1) && project_valid(&F_prj));
+        L->chord = CHD_13TH, F_prj.scale = SCALE_MAJOR, F_prj.root = 0;
+        live_set_notes(L, 3);
+        CHECK(chord_is(67, G3, 3));
+        live_set_notes(L, 6);
+        CHECK(L->voicing == 0u);
+        L->voicing = 0x60;            /* (seven notes left out: no such NOTES) */
+        CHECK(!project_valid(&F_prj));
+        L->voicing = 0;
+        F_prj.scale = SCALE_DORIAN, F_prj.root = 2;
     }
     /* INVERT: + the lowest up an octave per step, - the highest down; an inverted OCT folds onto itself */
     L->chord = CHD_MAJ;
@@ -439,15 +505,15 @@ static void keys(void)
     nav_buttons(N, 1u << B_SEQ);
     nav_buttons(N, 0);
     CHECK(!N->stepmode);
-    /* CHORD MIN7 from the ARP page's LIVE CHORD bank (its first): K1 */
+    /* CHORD MIN7 from the ARP page's CHORD bank (its first): K1, in the list's order */
     nav_buttons(N, 1u << B_ARP);
     nav_buttons(N, 0);
     {
         nav_cell_t c[4];
         nav_cells(N, c);
-        CHECK(c[0].label[0] == 'C' && c[1].label[0] == 'V' && c[2].label[0] == 'I' && c[3].label[0] == 'A');
+        CHECK(c[0].label[0] == 'C' && c[1].label[0] == 'N' && c[2].label[0] == 'V' && c[3].label[0] == 'I');
     }
-    nav_turn(N, EN_K1, CHD_MIN7);
+    nav_turn(N, EN_K1, (int32_t)nav_chord_order(CHD_MIN7));
     CHECK(F_prj.live[2].chord == CHD_MIN7 && N->pick_on);
     /* a key sounds the chord (4 live notes), its let-go all four off */
     {
@@ -469,8 +535,9 @@ static void keys(void)
     nav_key(N, 7, 0, 0, ms += 10);
     CHECK((p->mel[2][5].flags & SF_TRIG) && p->note[2][5][0] == 60 && p->note[2][5][1] == 63
           && p->note[2][5][2] == 67 && p->note[2][5][3] == 70);
-    /* ARP on (LIVE CHORD's K4): the key's chord goes into the arp, not out as notes; nav_frame records its notes */
-    nav_turn(N, EN_K4, 1);
+    /* ARP on (the ARP bank's K1): the key's chord goes into the arp, not out as notes; nav_frame records its notes */
+    nav_turn(N, EN_SELECT, 2);
+    nav_turn(N, EN_K1, 1);
     CHECK(F_prj.live[2].arp == LA_ON);
     F_prj.perf.key_vel = KV_FIXED, F_prj.perf.key_lvl = 70;
     nav_key(N, 7, 1, 90, ms += 10);
@@ -484,11 +551,11 @@ static void keys(void)
     for (i = 0; i < 3u; i++)          /* (one by one onto the steps, at LEVEL) */
         CHECK(p->mel[2][i + 7u].flags & SF_TRIG && p->note[2][i + 7u][1] == GROOVE_NOTE_NONE
               && p->mel[2][i + 7u].vel == 70u);
-    /* LIVE ARP (the next bank): MODE RATE OCTAVES GATE; a KIT track shows none of them */
+    /* the ARP bank's MODE RATE OCTAVES, GATE in the next; a KIT track shows none of them */
+    nav_turn(N, EN_K3, 1);
+    nav_turn(N, EN_K4, 2);
     nav_turn(N, EN_SELECT, 1);
-    nav_turn(N, EN_K2, 1);
-    nav_turn(N, EN_K3, 2);
-    nav_turn(N, EN_K4, -3);
+    nav_turn(N, EN_K1, -3);
     CHECK(F_prj.live[2].rate == AR_16T && F_prj.live[2].oct == 3u && F_prj.live[2].gate == 35u);
     nav_turn(N, EN_ALGO, -2);
     CHECK(nav_slot(N, 0).kind == NV_NONE);
@@ -584,44 +651,46 @@ static void scale_keys(void)
     fx_reset();
 }
 
-/* STRINGS' STRUM through the machine (0.2.15, engines/strings.c): the chord's voices are the pool's at once (the
- * same voices and steals as with no strum: what the governor, the split and the export see), and their starts
- * spread: a chord of the keys (live notes), a chord over MIDI in, a step's chord */
-typedef struct { float early, all; uint32_t voices, steals; } strum_take_t;
-static strum_take_t strum_take(uint32_t how, int32_t strum)
+/* STRUM through the machine (0.4.2, seq.c; docs/DESIGN.md § Strum): each note of the chord reaches the pool at its
+ * own frame (what the governor and the split count is what sounds), on any engine: a chord of the keys (live notes)
+ * and a step's chord. how 0: the keys, 1: a step */
+typedef struct { float early, all; uint32_t first, voices, steals; } strum_take_t;
+static strum_take_t strum_take(uint32_t track, uint32_t how, int32_t time, uint32_t n)
 {
-    static const uint8_t CH[4] = {45, 52, 57, 60};
+    static const uint8_t CH[6] = {45, 52, 57, 60, 64, 67};
     static float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
-    strum_take_t t = {0.0f, 0.0f, 0, 0};
+    strum_take_t t = {0.0f, 0.0f, 0, 0, 0};
     uint32_t b, i, at = 0;
     fx_reset();
-    project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_MODE, STR_NYLON);
-    project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_ENSEM, 0);
-    project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_STRUM, strum);
-    F_core.sel_track = 5;
-    if (how == 0u) {                  /* the keys: four live notes in one block */
-        for (i = 0; i < 4u; i++)
-            core_live(&F_core, 5, 0, CH[i], 100);
-    } else if (how == 1u) {           /* MIDI in: four note-ons in one block (any channel plays the selected track) */
-        for (i = 0; i < 4u; i++)
-            core_midi_in(&F_core, 0x09u | 0x90u << 8 | (uint32_t)CH[i] << 16 | 100u << 24);
+    if (track == 5u) {
+        project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_MODE, STR_NYLON);
+        project_set_base(&F_prj, 5, 0, PID_ENGINE + STR_ENSEM, 0);
+    }
+    project_set_base(&F_prj, track, 0, PID_STRUM + ST_TIME, time);
+    F_core.sel_track = (uint8_t)track;
+    if (how == 0u) {                  /* the keys: the chord's live notes in one block */
+        for (i = 0; i < n; i++)
+            core_live_chord(&F_core, track, CH[i], 100, i, n);
     } else {                          /* a step's chord, playing */
-        uint8_t *nt = pattern_notes(fx_pat(), 5, 0);
-        fx_trig(5, 0, 100);
-        for (i = 0; i < 4u; i++)
+        uint8_t *nt = pattern_notes(fx_pat(), track, 0);
+        fx_trig(track, 0, 100);
+        pattern_step(fx_pat(), track, 0)->len = 32;
+        for (i = 0; i < n; i++)
             nt[i] = CH[i];
         fx_play();
     }
     for (b = 0; b < 32u; b++) {
         core_render(&F_core, l, r, GROOVE_BLOCK);
-        if (b == 0u) {
+        if (b == 0u)
+            t.first = vpool_voices(&F_core.vp);
+        if (b == 15u) {               /* (a 60 ms strum is over: 2647 frames) */
             t.voices = vpool_voices(&F_core.vp);
             t.steals = F_core.vp.steals;
         }
         for (i = 0; i < GROOVE_BLOCK; i++, at++) {
             float e = l[i] * l[i] + r[i] * r[i];
             t.all += e;
-            if (at < 600u)            /* (before the second string of a 60 ms strum: 882 frames) */
+            if (at < 600u)            /* (before the second note of a 60 ms strum of four: 882 frames) */
                 t.early += e;
         }
     }
@@ -630,12 +699,52 @@ static strum_take_t strum_take(uint32_t how, int32_t strum)
 
 static void strum(void)
 {
-    uint32_t how;
-    for (how = 0; how < 3u; how++) {
-        strum_take_t a = strum_take(how, 0), b = strum_take(how, 60);
-        CHECK(a.voices == 4u && b.voices == 4u && a.steals == b.steals);   /* the pool: the same either way */
-        CHECK(a.early > 0.0f && b.early > 0.0f && b.early < a.early * 0.5f);   /* one string at first, not four */
-        CHECK(b.all > a.all * 0.6f && b.all < a.all * 1.3f);               /* the whole chord sounds */
+    uint32_t how, e;
+    for (e = 0; e < 2u; e++) {        /* STRINGS (track 6) and VA (track 4): every engine's */
+        uint32_t track = e ? 3u : 5u;
+        for (how = 0; how < 2u; how++) {
+            strum_take_t a = strum_take(track, how, 0, 4), b = strum_take(track, how, 30, 4);
+            CHECK(a.first == 4u && a.voices == 4u);                  /* together: four voices in the first block */
+            CHECK(b.first == 1u && b.voices == 4u && !b.steals);     /* strummed: one, then the rest as they start */
+            CHECK(a.early > 0.0f && b.early > 0.0f && b.early < a.early * 0.6f);
+            CHECK(b.all > a.all * 0.5f && b.all < a.all * 1.3f);     /* the whole chord sounds */
+        }
+    }
+    /* a six-note chord sounds in full on the engines that held four until 0.4.2 (STRINGS: its slots) */
+    {
+        static const uint8_t SIX[] = {ENG_VA, ENG_FM2, ENG_SUB, ENG_FLUTE, ENG_WAVETABLE, ENG_HORN, ENG_KEYS};
+        strum_take_t a = strum_take(3, 0, 0, 6);
+        CHECK(a.first == 6u && !a.steals);
+        for (e = 0; e < sizeof SIX; e++)
+            CHECK(VPOOL_CAP[SIX[e]] == 6u);
+        CHECK(VPOOL_CAP[ENG_BASS] == 2u && VPOOL_CAP[ENG_STRINGS] == GROOVE_STRINGS_SLOTS);
+        a = strum_take(5, 0, 0, 6);
+        CHECK(a.first == GROOVE_STRINGS_SLOTS && a.steals == 6u - GROOVE_STRINGS_SLOTS);
+    }
+    /* STRINGS' own STRUM and DIR (ids 12, 13 until 0.4.1) carry to the track's: the same ms, low string first is
+     * UP and high first DOWN, the engine's softening as TAPER; once (the old values go), and only a STRINGS track's */
+    {
+        int16_t *p;
+        fx_reset();
+        p = F_prj.trk[5].p;
+        CHECK(F_prj.trk[5].engine == ENG_STRINGS && F_prj.trk[3].engine == ENG_VA);
+        p[PID_ENGINE + 12] = 60, p[PID_ENGINE + 13] = 1;
+        F_prj.trk[3].p[PID_ENGINE + 12] = 1;
+        project_clamp(&F_prj);
+        CHECK(p[PID_STRUM + ST_TIME] == 30 && p[PID_STRUM + ST_MODE] == STM_DOWN && p[PID_STRUM + ST_TAPER] == -35);
+        CHECK(!p[PID_ENGINE + 12] && !p[PID_ENGINE + 13] && !p[PID_STRUM + ST_SHAPE] && !p[PID_STRUM + ST_HUMAN]);
+        CHECK(!F_prj.trk[3].p[PID_STRUM + ST_TIME] && !F_prj.trk[3].p[PID_STRUM + ST_TAPER]);
+        p[PID_STRUM + ST_TAPER] = 10;
+        project_clamp(&F_prj);        /* (again: nothing left to carry, the player's own TAPER stays) */
+        CHECK(p[PID_STRUM + ST_TIME] == 30 && p[PID_STRUM + ST_TAPER] == 10);
+        fx_reset();
+        p[PID_ENGINE + 12] = 80, p[PID_ENGINE + 13] = 2;
+        project_clamp(&F_prj);
+        CHECK(p[PID_STRUM + ST_TIME] == 40 && p[PID_STRUM + ST_MODE] == STM_ALT);
+        fx_reset();
+        p[PID_ENGINE + 13] = 2;       /* (a DIR with no STRUM never sounded: nothing to carry) */
+        project_clamp(&F_prj);
+        CHECK(!p[PID_STRUM + ST_TIME] && !p[PID_STRUM + ST_MODE] && !p[PID_STRUM + ST_TAPER] && !p[PID_ENGINE + 13]);
     }
     fx_reset();
 }

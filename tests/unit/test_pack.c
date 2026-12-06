@@ -27,7 +27,7 @@
                                         * double too, and locks are packed as before); x1.92 at version 7 */
 static pattern_t A, B;
 static uint8_t pk[GROOVE_BANK_BYTES], pk5[GROOVE_BANK_BYTES], pk2[GROOVE_BANK_BYTES], pk7[GROOVE_BANK_BYTES];
-static uint8_t pk8[GROOVE_BANK_BYTES], pk9[GROOVE_BANK_BYTES];
+static uint8_t pk8[GROOVE_BANK_BYTES], pk9[GROOVE_BANK_BYTES], pk11[GROOVE_BANK_BYTES];
 
 /* n bytes of this version's pack against a reference written with another version's byte: the same but that byte */
 static int same_but_version(const uint8_t *now, const uint8_t *ref, uint32_t n)
@@ -113,6 +113,9 @@ static void rnd_step(step_t *st, int dense)
         st->arp = ARP_MAKE(rnd(ARP_MODES), rnd(ARP_RATES));
 }
 
+/* a step's notes: in its first `places` places (4: what a step held until 0.4.1, and what the older versions'
+ * packers here know; 6: this version's), the rest NONE */
+static uint32_t note_places = 4u;
 static void rnd_notes(uint8_t *n, const uint8_t *prev, int dense)
 {
     uint32_t k, c = dense ? 9u : rnd(10);
@@ -125,10 +128,10 @@ static void rnd_notes(uint8_t *n, const uint8_t *prev, int dense)
             n[k] = prev[k];
     } else if (c == 2u) {             /* none at all */
     } else if (c == 3u) {             /* a gap in the chord */
-        for (k = 0; k < GROOVE_CHORD; k++)
+        for (k = 0; k < note_places; k++)
             n[k] = rnd(2) ? (uint8_t)rnd(128) : GROOVE_NOTE_NONE;
-    } else {                          /* a list of 1..4 */
-        uint32_t m = dense ? GROOVE_CHORD : 1u + rnd(GROOVE_CHORD);
+    } else {                          /* a list of 1..4 (1..6) */
+        uint32_t m = dense ? note_places : 1u + rnd(note_places);
         for (k = 0; k < m; k++)
             n[k] = (uint8_t)rnd(128);
     }
@@ -226,6 +229,12 @@ static int round_trip(const pattern_t *p, int *v5, int *v7)
         uint32_t n9 = fx_pattern_v9(p, pk9, sizeof pk9);
         CHECK(n9 == (uint32_t)n && pk9[2] == 9u && same_but_version(pk, pk9, n9));
         CHECK(pattern_unpack(&B, pk9, n9) == 0 && !memcmp(&B, p, sizeof B));
+    }
+    {   /* (no fifth or sixth note, as every pattern here: version 11's very bytes, 0.4.1's, which read back as
+         * the same pattern: pack_v11.c) */
+        uint32_t n11 = fx_pattern_v11(p, pk11, sizeof pk11);
+        CHECK(n11 == (uint32_t)n && pk11[2] == 11u && same_but_version(pk, pk11, n11));
+        CHECK(pattern_unpack(&B, pk11, n11) == 0 && !memcmp(&B, p, sizeof B));
     }
     m = pattern_pack(&B, pk2, sizeof pk2);
     CHECK(m == n && !memcmp(pk, pk2, (size_t)n));
@@ -443,8 +452,8 @@ static void test_played(void)
 static void test_v8_bytes(void)
 {
     /* the tracks' base length: every track 32 long in 3 bytes (version 7: the word and 12 bytes) */
-    static const uint8_t BASE9[7] = {'G', 'P', 11, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
-    static const uint8_t BASE19[9] = {'G', 'P', 11, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
+    static const uint8_t BASE9[7] = {'G', 'P', 12, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
+    static const uint8_t BASE19[9] = {'G', 'P', 12, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
     static const uint8_t BASE[7] = {'G', 'P', 8, 0x01, 0x00, 0x80, 32};
     /* .. and one track listed beside it: track 2, 12 steps with swing 60 */
     static const uint8_t BASE1[9] = {'G', 'P', 8, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
@@ -782,12 +791,12 @@ static void test_v9(void)
 static void test_v10(void)
 {
     /* track 3 muted alone: the zero track word, x = XT_MUT, the word */
-    static const uint8_t TRK[9] = {'G', 'P', 11, 0x01, 0, 0, 0x08, 0x04, 0x00};
+    static const uint8_t TRK[9] = {'G', 'P', 12, 0x01, 0, 0, 0x08, 0x04, 0x00};
     /* 7/8; tracks 1 and 12 muted; kit slot 1's sounds 1 and 11, slot 2's sound 3 (the word's bits 12 and 13) */
-    static const uint8_t ALL[14] = {'G', 'P', 11, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
+    static const uint8_t ALL[14] = {'G', 'P', 12, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
     /* kit slot 2's sound 1 alone (no track muted: the word is its bit 13), and a track word after it: track 2 is
      * 12 steps long */
-    static const uint8_t KIT2[14] = {'G', 'P', 11, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
+    static const uint8_t KIT2[14] = {'G', 'P', 12, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
     static const uint8_t BAD[][12] = {
         {'G', 'P', 9, 0x01, 0, 0, 0x08, 0x04, 0x00},              /* the mutes in a version 9 pack */
         {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x00},             /* a word of nothing */
@@ -867,6 +876,109 @@ static void test_v10(void)
 }
 
 /* cut short, a step past the lanes, broken bytes: refused (and the pattern left empty), never read past the end */
+/* version 12 (0.4.2): a step's six notes. By hand: a list runs to 6, a gap in places 1..4 is the 4 raw bytes it
+ * always was, a gap with a fifth or sixth note the mask byte and its notes; what is refused; then a fuzz of patterns
+ * with up to six notes a step (the patterns of four are round_trip's, against version 11's bytes), and a version 11
+ * pattern as 0.4.1 packed it read as this one: the same pattern, its fifth and sixth places empty */
+static uint32_t notes_bytes(const uint8_t *six, uint8_t *out)
+{
+    int n;
+    uint32_t k;
+    pattern_clear(&A);
+    A.mel[2][0].flags = SF_TRIG;
+    memcpy(A.note[2][0], six, GROOVE_CHORD);
+    n = pattern_pack(&A, pk, sizeof pk);
+    CHECK(n >= 9 && pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&A, &B, sizeof A));
+    /* 'G' 'P' 12 H, the lane word, the map's 2 bytes, the step's presence byte, then its notes */
+    for (k = 9; k < (uint32_t)n; k++)
+        out[k - 9u] = pk[k];
+    return (uint32_t)n - 9u;
+}
+
+static void test_v12(void)
+{
+    static const uint8_t NN = GROOVE_NOTE_NONE;
+    static const struct { uint8_t six[6], n, b[6]; } H[] = {
+        {{48, 55, 60, 64, 67, NN}, 5, {48, 55, 60, 64, 67 | 0x80}},            /* a list of five */
+        {{48, 55, 60, 64, 67, 72}, 6, {48, 55, 60, 64, 67, 72 | 0x80}},        /* .. of six */
+        {{48, NN, 60, NN, NN, NN}, 4, {48, NN, 60, NN}},                       /* a gap: raw, as version 11 */
+        {{NN, NN, NN, NN, NN, NN}, 4, {NN, NN, NN, NN}},                       /* none at all: raw too */
+        {{48, NN, 60, NN, 67, NN}, 4, {0x80 | 0x15, 48, 60, 67}},              /* a gap and a fifth note: the mask */
+        {{48, 55, 60, 64, NN, 72}, 6, {0x80 | 0x2F, 48, 55, 60, 64, 72}},      /* five with the gap at the fifth */
+        {{NN, NN, NN, NN, NN, 72}, 2, {0x80 | 0x20, 72}}};
+    uint8_t got[16];
+    uint32_t i, it, k, sum = 0, six = 0;
+    int n;
+    CHECK(GROOVE_CHORD == 6u && PATTERN_VERSION == 12u && sizeof A.note[0][0] == 6u);
+    for (i = 0; i < sizeof H / sizeof H[0]; i++) {
+        k = notes_bytes(H[i].six, got);
+        CHECK(k == H[i].n && !memcmp(got, H[i].b, k));
+    }
+    /* refused: a mask that names no fifth or sixth place (the 4 raw bytes say that), a note past 127 under it, a
+     * mask cut short, a list of seven */
+    {
+        static const uint8_t BAD[4][8] = {{0x80 | 0x05, 48, 60}, {0x80 | 0x15, 48, 60, 200}, {0x80 | 0x15, 48, 60},
+                                          {1, 2, 3, 4, 5, 6, 7 | 0x80}};
+        static const uint8_t BN[4] = {3, 4, 3, 7}, CODE[4] = {3, 3, 3, 1};
+        notes_bytes(H[4].six, got);
+        for (i = 0; i < 4u; i++) {
+            memcpy(pk2, pk, 9);
+            pk2[8] = (uint8_t)((pk[8] & 0x3Fu) | CODE[i] << 6);
+            memcpy(pk2 + 9, BAD[i], BN[i]);
+            CHECK(pattern_unpack(&B, pk2, 9u + BN[i]) == -1);
+        }
+        memcpy(pk2 + 9, H[4].b, 4);   /* (.. and the good one in the same frame: read) */
+        pk2[8] = pk[8];
+        CHECK(pattern_unpack(&B, pk2, 13) == 0 && B.note[2][0][4] == 67 && B.note[2][0][1] == NN);
+    }
+    /* the fuzz, six places a step */
+    note_places = GROOVE_CHORD;
+    for (it = 0; it < 600u; it++) {
+        uint32_t l, s;
+        rnd_pattern(&A, 1u + rnd(100), it % 50u == 7u);
+        for (l = 0; l < GROOVE_TRACKS; l++)
+            for (s = 0; s < GROOVE_MAX_STEPS; s++)
+                six += A.note[l][s][4] != NN || A.note[l][s][5] != NN;
+        n = pattern_pack(&A, pk, sizeof pk);
+        CHECK(n > 0 && n == pattern_packed_size(&A) && pk[2] == 12u);
+        CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, &A, sizeof B));
+        CHECK(pattern_pack(&B, pk2, sizeof pk2) == n && !memcmp(pk, pk2, (size_t)n));
+        CHECK(pattern_pack(&A, pk2, (uint32_t)n) == n && pattern_pack(&A, pk2, (uint32_t)n - 1u) == -1);
+        for (k = 0; k < 6u && n > 8; k++)      /* (cut anywhere: refused, never read past) */
+            CHECK(pattern_unpack(&B, pk, 4u + rnd((uint32_t)n - 4u)) == -1);
+        sum += (uint32_t)n;
+        /* what 0.4.1 would have held of it (the first four places): its bytes read as that pattern, and this
+         * version packs that pattern to those bytes but for the number */
+        B = A;
+        for (l = 0; l < GROOVE_TRACKS; l++)
+            for (s = 0; s < GROOVE_MAX_STEPS; s++)
+                B.note[l][s][4] = B.note[l][s][5] = NN;
+        k = fx_pattern_v11(&B, pk11, sizeof pk11);
+        CHECK(k > 0u && pk11[2] == 11u && pattern_unpack(&A, pk11, k) == 0 && !memcmp(&A, &B, sizeof A));
+        CHECK(pattern_pack(&B, pk2, sizeof pk2) == (int)k && same_but_version(pk2, pk11, k));
+    }
+    note_places = 4u;
+    CHECK(six > 2000u);
+    printf("  pack: 600 random patterns with up to six notes a step: %u B (%u steps with a fifth or sixth note)\n", sum,
+           six);
+    /* a bank entry of version 11 becomes this version by its number alone (project_bank_repack), the sounds behind
+     * it where they were */
+    {
+        static project_t P;
+        uint32_t len;
+        const uint8_t *b;
+        project_defaults(&P);
+        busy(&A, 1);
+        k = fx_pattern_v11(&A, pk11, sizeof pk11);
+        pk11[k] = 0x40;               /* (its sounds: the default set, seq/sset.h) */
+        CHECK(project_bank_put(&P, 3, pk11, k + 1u) == 0);
+        CHECK(project_bank_repack(&P, &B) == 1u && project_bank_repack(&P, &B) == 0u);
+        b = project_bank_get(&P, 3, &len);
+        CHECK(len == k + 1u && b[2] == 12u && b[k] == 0x40 && !memcmp(b + 3, pk11 + 3, k - 3u));
+        CHECK(pattern_unpack(&B, b, k) == 0 && !memcmp(&A, &B, sizeof A));
+    }
+}
+
 static void test_refusals(void)
 {
     uint32_t k, i, ok = 0;
@@ -974,7 +1086,7 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 11u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 12u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();
@@ -983,6 +1095,7 @@ void test_pack(void)
     test_v8_bytes();
     test_v9();
     test_v10();
+    test_v12();
     test_refusals();
     test_old();
     test_repack();

@@ -124,7 +124,7 @@ static float speriod(uint32_t a, uint32_t len, float expect)
 static float scents(float ratio) { return 1200.0f * fm_log2f(ratio); }
 
 /* a chord: n notes (at most 4, a voice each) struck in the order given, then rendered tick by tick for 4096 frames.
- * one: all on track 1, else the first two on track 1 and the rest on track 2. late: (index | frames << 8) one note
+ * one: unused since 0.4.2 (the engine no longer tells tracks apart: STRUM is the sequencer's). late: (index | frames << 8) one note
  * struck that many frames after the others (0xFFFFFFFF: none). on[i]: note i's first frame above a whisper; pk[i]:
  * its peak; sum: the first 512 frames of the four together (NULL: not wanted) */
 static void schord(const sctx_t *c, const uint8_t *notes, uint32_t n, int one, uint32_t late, uint32_t *on, float *pk,
@@ -134,11 +134,11 @@ static void schord(const sctx_t *c, const uint8_t *notes, uint32_t n, int one, u
     uint32_t i, k, f, li = late == 0xFFFFFFFFu ? 99u : late & 255u, lf = late == 0xFFFFFFFFu ? 0u : late >> 8;
     float b[GROOVE_CTL];
     engine_note_t nn[4];
+    (void)one;
     for (i = 0; i < n; i++) {
         for (k = 0; k < ENGINE_VOICE_BYTES / 4u; k++)
             st[i][k] = 0;
         nn[i] = snote(c, notes[i], 100);
-        ENGINE_NOTE_TRACK(&nn[i]) = (uint8_t)(one || i < 2u ? 1u : 2u);
         on[i] = 0xFFFFFFFFu;
         pk[i] = 0.0f;
         if (i != li)
@@ -505,89 +505,34 @@ void test_strings(void)
         }
     }
 
-    /* STRUM (0.2.15): a chord's notes start one after another: a third of STRUM a string, DOWN from the lowest note
-     * up whatever order they arrive in, UP from the highest down, ALT a chord each way; later strings a touch
-     * softer; a note that straggles in a few ms late takes its place; two tracks' chords do not mix; at 0 nothing
-     * waits and the samples are the same whatever DIR says */
+    /* STRUM left the engine in 0.4.2 (the track's, in the sequencer: tests/unit/test_seq.c, test_live.c): a chord's
+     * notes struck together start together, in any order, plucked or bowed; a note a few ms late is that late */
     {
-        static const uint8_t CH[4] = {60, 48, 64, 55};       /* (arrival order: not by pitch) */
-        static const uint8_t RANK_DOWN[4] = {2, 0, 3, 1};    /* each one's place low to high */
-        uint32_t on[4], step = (uint32_t)(60.0f * (GROOVE_SR / 3000.0f)), g;
-        float pk[4], ref[512], first[512];
-        for (k = 0; k < 4u; k++) {    /* 0: DOWN, 1: UP, 2: ALT (its first chord: down), 3: ALT's second (up) */
-            sdefaults(&c, STR_NYLON);
+        static const uint8_t CH[4] = {60, 48, 64, 55};
+        uint32_t on[4];
+        float pk[4];
+        for (k = 0; k < 2u; k++) {
+            strings_attach(grv_ts_slots, sizeof grv_ts_slots);
+            sdefaults(&c, k ? STR_BOWED : STR_NYLON);
             c.p[STR_VIB] = 0;
             c.p[STR_ENSEM] = 0;
-            c.p[STR_STRUM] = 60;
-            c.p[STR_DIR] = k == 0u ? STR_DIR_DOWN : k == 1u ? STR_DIR_UP : STR_DIR_ALT;
-            if (k != 3u)
-                strings_attach(grv_ts_slots, sizeof grv_ts_slots);   /* (a fresh machine: ALT starts down) */
+            c.p[STR_ONSET] = 0;
             schord(&c, CH, 4, 1, 0xFFFFFFFFu, on, pk, 0);
-            for (i = 0; i < 4u; i++) {
-                uint32_t r = k == 0u || k == 2u ? RANK_DOWN[i] : 3u - RANK_DOWN[i];
-                CHECK(on[i] >= r * step && on[i] <= r * step + 8u);
-            }
-            if (k < 2u)
-                printf("  strings: STRUM 60 ms, %s: C3 %u, G3 %u, C4 %u, E4 %u frames (%u a string)\n", k ? "UP" : "DOWN",
-                       (unsigned)on[1], (unsigned)on[3], (unsigned)on[0], (unsigned)on[2], (unsigned)step);
+            for (i = 0; i < 4u; i++)
+                CHECK(on[i] <= (k ? 40u : 8u));
         }
-        /* the taper: one note four times (their places: the order they came in), each a touch softer */
-        {
-            static const uint8_t SAME[4] = {57, 57, 57, 57};
-            strings_attach(grv_ts_slots, sizeof grv_ts_slots);
-            c.p[STR_DIR] = STR_DIR_DOWN;
-            schord(&c, SAME, 4, 1, 0xFFFFFFFFu, on, pk, 0);
-            for (i = 1; i < 4u; i++) {
-                CHECK(on[i] >= i * step && on[i] <= i * step + 8u);
-                CHECK(pk[i] < pk[i - 1u] * 0.97f && pk[i] > pk[0] * (1.0f - 0.075f * (float)i));
-            }
-        }
-        /* a straggler: the chord's top note 10 ms (441 frames) after the rest: still the fourth string */
         strings_attach(grv_ts_slots, sizeof grv_ts_slots);
-        {
-            static const uint8_t LATE[4] = {48, 55, 60, 64};
-            schord(&c, LATE, 4, 1, 3u | 441u << 8, on, pk, 0);
-            CHECK(on[0] <= 8u && on[1] >= step && on[1] <= step + 8u && on[2] >= 2u * step && on[2] <= 2u * step + 8u);
-            CHECK(on[3] >= 3u * step && on[3] <= 3u * step + 64u + 8u);   /* (it joins on a tick's edge) */
-            /* .. and a low note that late goes first, at once (the others not yet sounding wait a string more) */
-            strings_attach(grv_ts_slots, sizeof grv_ts_slots);
-            {
-                static const uint8_t LOW[4] = {55, 60, 64, 43};
-                schord(&c, LOW, 4, 1, 3u | 441u << 8, on, pk, 0);
-                CHECK(on[0] <= 8u && on[3] >= 384u && on[3] <= 441u + 8u);   /* (it arrives on its tick's edge) */
-                CHECK(on[1] >= 2u * step && on[1] <= 2u * step + 8u && on[2] >= 3u * step && on[2] <= 3u * step + 8u);
-            }
-        }
-        /* two tracks at once: each its own chord (the engine tells them apart by the note's track) */
-        strings_attach(grv_ts_slots, sizeof grv_ts_slots);
-        {
-            static const uint8_t TWO[4] = {48, 60, 50, 62};
-            schord(&c, TWO, 4, 0, 0xFFFFFFFFu, on, pk, 0);   /* (tracks 1 1 2 2) */
-            CHECK(on[0] <= 8u && on[2] <= 8u && on[1] >= step && on[1] <= step + 8u && on[3] >= step && on[3] <= step + 8u);
-        }
-        /* bowed: a rolled chord, the same places */
-        strings_attach(grv_ts_slots, sizeof grv_ts_slots);
-        sdefaults(&c, STR_BOWED);
-        c.p[STR_ONSET] = 0;
-        c.p[STR_STRUM] = 60;
-        schord(&c, CH, 4, 1, 0xFFFFFFFFu, on, pk, 0);
-        for (i = 0; i < 4u; i++)
-            CHECK(on[i] >= RANK_DOWN[i] * step && on[i] <= RANK_DOWN[i] * step + 40u);
-        /* STRUM 0: nothing waits, and DIR changes nothing: the same samples */
-        for (g = 0; g < 2u; g++) {
-            strings_attach(grv_ts_slots, sizeof grv_ts_slots);
-            sdefaults(&c, STR_NYLON);
-            c.p[STR_STRUM] = 0;
-            c.p[STR_DIR] = g ? STR_DIR_ALT : STR_DIR_DOWN;
-            schord(&c, CH, 4, 1, 0xFFFFFFFFu, on, pk, g ? first : ref);
-            CHECK(on[0] <= 8u && on[1] <= 8u && on[2] <= 8u && on[3] <= 8u);
-        }
-        for (i = 0, g = 0; i < 512u; i++)
-            g += ref[i] != first[i];
-        CHECK(g == 0u);
+        sdefaults(&c, STR_NYLON);
+        schord(&c, CH, 4, 1, 3u | 441u << 8, on, pk, 0);
+        CHECK(on[0] <= 8u && on[1] <= 8u && on[2] <= 8u && on[3] >= 384u && on[3] <= 441u + 8u);
         strings_attach(grv_ts_slots, sizeof grv_ts_slots);
     }
 
+    strings_register();
+    {                                 /* (ids 12 and 13, its STRUM and DIR until 0.4.1: nothing there now) */
+        param_sel_t sel = {ENG_STRINGS, 0, {0, 0}};
+        CHECK(STR_NPARAMS == 12u && !params_def(&sel, PID_ENGINE + 12u) && !params_def(&sel, PID_ENGINE + 13u));
+    }
     strings_register();
     {
         param_sel_t sel = {ENG_STRINGS, 0, {0, 0}};

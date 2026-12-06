@@ -7,6 +7,10 @@
 #include "fixture.h"
 #include "seq/pattern.h"
 
+/* (0.4.2: a step's notes became 6, GROOVE_CHORD. This version knows 4: its counts are spelled PV_CHORD here, the one
+ * change since it was frozen; a row of the pattern's notes keeps the pattern's own width) */
+#define PV_CHORD 4u
+
 #pragma GCC diagnostic ignored "-Wunused-function"   /* (the reader's helpers that sit among the packer's) */
 
 /* Version 10 (docs/DESIGN.md § Storage, The pattern pack): only what differs from an empty pattern, each part as small
@@ -82,7 +86,7 @@ typedef char grv_pat_mut[GROOVE_TRACKS <= 12u && GROOVE_KIT_SLOTS == 2u && GROOV
 #define PM_RAMP 0x08u
 #define PM_ARP 0x10u
 #define PM_ALL 0x1Fu
-#define PS_MAX (8u + GROOVE_CHORD)    /* a step's most bytes: the dense form and 4 notes (version 5's 12) */
+#define PS_MAX (8u + PV_CHORD)    /* a step's most bytes: the dense form and 4 notes (version 5's 12) */
 /* the notes: the default (60 alone, none after it), a list (the first 1..4 notes, none after them; bit 7 on the
  * last byte), the same 4 as the lane's step before it in the pack (a held chord, a repeated bass note; after a
  * back-reference: as the step it names), the 4 bytes as they are */
@@ -175,7 +179,7 @@ static uint32_t notes_code(const uint8_t *nt, uint32_t *k)
        | (nt[3] == GROOVE_NOTE_NONE) << 3;
     c = (hi >> 7 & 1u) | (hi >> 14 & 2u) | (hi >> 21 & 4u) | (hi >> 28 & 8u);
     c = c == nn ? LIST[nn] : 16u;
-    *k = c > 4u ? GROOVE_CHORD : c;
+    *k = c > 4u ? PV_CHORD : c;
     return c > 4u ? PN_RAW : PN_LIST;
 }
 
@@ -353,24 +357,24 @@ static uint32_t notes_dec(uint8_t *nt, const uint8_t *prev, uint32_t nc, const u
     if (nc == PN_SAME) {
         if (!prev || notes_are_default(prev))
             return 0;
-        for (k = 0; k < GROOVE_CHORD; k++)
+        for (k = 0; k < PV_CHORD; k++)
             nt[k] = prev[k];
         return n;
     }
-    for (k = 0; k < GROOVE_CHORD; k++)
+    for (k = 0; k < PV_CHORD; k++)
         nt[k] = GROOVE_NOTE_NONE;
     if (nc == PN_LIST) {
         for (k = 0;; k++) {
-            if (k == GROOVE_CHORD || n >= avail)
+            if (k == PV_CHORD || n >= avail)
                 return 0;
             nt[k] = in[n] & 127u;
             if (in[n++] & 0x80u)
                 break;
         }
     } else {
-        if (n + GROOVE_CHORD > avail)
+        if (n + PV_CHORD > avail)
             return 0;
-        for (k = 0; k < GROOVE_CHORD; k++, n++) {
+        for (k = 0; k < PV_CHORD; k++, n++) {
             if (in[n] > 127u && in[n] != GROOVE_NOTE_NONE)
                 return 0;
             nt[k] = in[n];

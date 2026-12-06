@@ -8,6 +8,10 @@
 #include "fixture.h"
 #include "seq/pattern.h"
 
+/* (0.4.2: a step's notes became 6, GROOVE_CHORD. This version knows 4: its counts are spelled PV_CHORD here, the one
+ * change since it was frozen; a row of the pattern's notes keeps the pattern's own width) */
+#define PV_CHORD 4u
+
 #define PV6_HDR 4u
 #define PH_TRK 0x01u
 #define PH_MEL 0x02u
@@ -26,7 +30,7 @@
 #define PM_COND 0x04u
 #define PM_RAMP 0x08u
 #define PM_ARP 0x10u
-#define PS_MAX (8u + GROOVE_CHORD)
+#define PS_MAX (8u + PV_CHORD)
 enum { PN_DEF, PN_LIST, PN_SAME, PN_RAW };
 enum { PL_STEP, PL_NEXT, PL_FAR, PL_LANE };
 #define PL_PID 0x04u
@@ -70,7 +74,7 @@ static uint32_t notes_code(const uint8_t *nt, const uint8_t *prev, uint32_t *k)
        | (nt[3] == GROOVE_NOTE_NONE) << 3;
     c = (hi >> 7 & 1u) | (hi >> 14 & 2u) | (hi >> 21 & 4u) | (hi >> 28 & 8u);
     c = c == nn ? LIST[nn] : 16u;
-    *k = c > 4u ? GROOVE_CHORD : c;
+    *k = c > 4u ? PV_CHORD : c;
     return c > 4u ? PN_RAW : PN_LIST;
 }
 

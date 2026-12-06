@@ -16,11 +16,12 @@
 #include "fastmath.h"
 #include "cost_tables.h"
 
-/* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: VA and FM2 hold a 4-note chord;
- * BASS has a string each; SUB 4 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
+/* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: every chord engine holds a six-note
+ * chord (0.4.2: VA, FM2, SUB, FLUTE, WAVETABLE and HORN went from 4 to 6) but STRINGS, a slot each: 4, groove.h;
+ * BASS has a string each; SUB 6 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
  * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
-const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 4, 4, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
-                                      4, 8, 6, 6, 4, GROOVE_CHOIR_SLOTS, 4, 1, GROOVE_PIANO_SLOTS, 4};
+const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 6, 6, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
+                                      6, 8, 6, 6, 6, GROOVE_CHOIR_SLOTS, 6, 1, GROOVE_PIANO_SLOTS, 6};
 const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest model (voice/cost_tables.h, measured on
                                                 * the FM-1: tools/calibrate.py): STRINGS plucked, KEYS reed, ORGAN with
                                                 * a drawbar above 2' out, SUB with all on re-struck (a lone voice: its
@@ -394,8 +395,7 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     n->accent = v->accent;
     n->kit = v->kit;
     n->lane = (uint8_t)(v->kit ? (v->lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS : 0u);
-    n->legato = ENGINE_LEGATO_NONE, n->rsv[1] = 0;
-    ENGINE_NOTE_TRACK(n) = (uint8_t)(GROOVE_TRK(v->track) + 1u);
+    n->legato = ENGINE_LEGATO_NONE, n->rsv[0] = n->rsv[1] = 0;
     n->get = ctx_get;
     n->getf = ctx_getf;
     n->ctx = x;
@@ -667,7 +667,7 @@ static uint32_t cap_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t eng
     if (engine == ENG_FLUTE && seq_value(p->seq, t, lane, PID_ENGINE + FL_MODE) != FL_POLY)
         return 1u;
     if (engine == ENG_VA && seq_value(p->seq, t, lane, PID_ENGINE + VA_GLIDE) > 0)
-        return 1u;                    /* (VA with GLIDE up: one voice, sliding; at 0 its four) */
+        return 1u;                    /* (VA with GLIDE up: one voice, sliding; at 0 its six) */
     return VPOOL_CAP[engine < ENG_COUNT ? engine : 0];
 }
 

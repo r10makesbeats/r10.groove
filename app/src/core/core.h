@@ -376,6 +376,9 @@ uint32_t core_mute_waiting(const core_t *c, uint32_t word);   /* the bits whose 
 uint32_t core_lane(const core_t *c, uint32_t track, uint32_t sound);
 void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);   /* vel 0: off */
 /* a note held into (vel 0: let go from) the track's live arp, which the render plays (docs § Live chords and arp) */
+/* .. note k (0: the lowest) of a live chord of n notes on a melodic track, sent in a row from k = 0: the track's
+ * STRUM places each (seq.h seq_live_chord). Its note-offs: core_live */
+void core_live_chord(core_t *c, uint32_t track, uint32_t note, uint32_t vel, uint32_t k, uint32_t n);
 void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel);
 /* -1: no kit slot left. 0.4.0: the engine is the playing pattern's own (seq/sset.h), so only that pattern's locks
  * move and no other pattern is touched. -2 only in a bank of patterns from before 0.4.0 that could not be given

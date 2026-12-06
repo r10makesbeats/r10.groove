@@ -1560,6 +1560,131 @@ static void test_nav_home_latch(void)
     N.bank[PAGE_ENV] = 0;
 }
 
+/* the ARP page (0.4.2): the CHORD list in its own order under its headings, NOTES, what is dimmed, STRUM's knobs as
+ * the track's parameters (a held step: that chord's lock), and a key's chord sent with each note's place in it */
+static void test_nav_arp(void)
+{
+    nav_cell_t c[4];
+    nav_pick_t pk;
+    project_live_t *L;
+    uint32_t i;
+    fx_reset();
+    nav_init(&N, &F_core);
+    press(B_SEL);
+    tapk(W[2]);                       /* track 3: KEYS */
+    release(B_SEL);
+    L = &F_prj.live[2];
+    CHECK(N.track == 2u);
+    tapb(B_ARP);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "CHORD") && streq(c[0].value, "OFF") && streq(c[1].label, "NOTES")
+          && streq(c[1].value, "6") && streq(c[2].label, "VOICING") && streq(c[3].label, "INVERT"));
+    CHECK(c[0].used && !c[1].used && !c[2].used && !c[3].used);   /* (CHORD OFF: the three it switches off dimmed) */
+    /* the knob walks the list's order, not the ids': OFF, IN KEY's five, then MAJ */
+    nav_turn(&N, EN_K1, 1);
+    CHECK(L->chord == CHD_TRIAD);
+    nav_turn(&N, EN_K1, 4);
+    CHECK(L->chord == CHD_13TH);
+    nav_pick(&N, &pk);
+    CHECK(pk.n == NAV_PICK_ROWS && streq(pk.item[pk.sel], "13TH") && streq(pk.item[pk.sel + 1u], "MAJ")
+          && streq(pk.group[pk.sel + 1u], "TRIADS") && !pk.group[pk.sel][0] && streq(pk.item[pk.sel - 1u], "11TH"));
+    nav_turn(&N, EN_K1, 1);
+    CHECK(L->chord == CHD_MAJ);
+    nav_turn(&N, EN_K1, 100);
+    CHECK(L->chord == CHD_MIN13);
+    nav_pick(&N, &pk);
+    CHECK(streq(pk.item[pk.sel], "MIN13") && pk.sel == NAV_PICK_ROWS - 1u && streq(pk.group[pk.sel - 4u], "11 + 13"));
+    {   /* every chord once in the list, each heading's chords together */
+        uint32_t seen = 0, heads = 0;
+        for (i = 0; i < CHD_COUNT; i++) {
+            seen |= 1u << nav_chord_at(i);
+            CHECK(nav_chord_order(nav_chord_at(i)) == i);
+        }
+        CHECK(seen == (1u << CHD_COUNT) - 1u && nav_chord_at(0) == CHD_OFF);
+        for (i = 0; i + NAV_PICK_ROWS <= CHD_COUNT; i += NAV_PICK_ROWS) {
+            uint32_t k;
+            L->chord = (uint8_t)nav_chord_at(i + NAV_PICK_ROWS / 2u);
+            N.pick_val = L->chord;
+            nav_pick(&N, &pk);
+            for (k = 0; k < pk.n; k++)
+                heads += pk.group[k][0] != 0;
+        }
+        CHECK(heads == 6u);           /* (IN KEY; TRIADS; 6 + 7, 9THS; 9THS, 11 + 13: a window's first row names its own) */
+    }
+    L->chord = CHD_MIN11;
+    nav_cells(&N, c);
+    CHECK(streq(c[0].value, "MIN11") && c[1].used && c[2].used && c[3].used);
+    nav_turn(&N, EN_K2, -2);
+    nav_cells(&N, c);
+    CHECK(live_notes(L) == 4u && streq(c[1].value, "4") && live_voicing(L) == CV_CLOSE);
+    nav_turn(&N, EN_K3, 1);
+    CHECK(live_voicing(L) == CV_SPREAD && live_notes(L) == 4u);
+    nav_turn(&N, EN_K2, -9);
+    CHECK(live_notes(L) == 1u);
+    nav_turn(&N, EN_K2, 9);
+    nav_turn(&N, EN_K3, -1);
+    CHECK(live_notes(L) == 6u && L->voicing == 0u);
+    /* STRUM: the track's parameters; SHAPE dimmed until there is a TIME, MODE until a TIME or a TAPER */
+    tapb(B_ARP);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "TIME") && streq(c[1].label, "MODE") && streq(c[2].label, "SHAPE")
+          && streq(c[3].label, "HUMAN"));
+    CHECK(c[0].used && !c[1].used && !c[2].used && c[3].used && streq(c[1].value, "UP"));
+    nav_turn(&N, EN_K1, 3);
+    nav_turn(&N, EN_K2, 1);
+    nav_cells(&N, c);
+    CHECK(F_prj.trk[2].p[PID_STRUM + ST_TIME] > 0 && F_prj.trk[2].p[PID_STRUM + ST_MODE] == STM_DOWN);
+    CHECK(c[1].used && c[2].used && streq(c[1].value, "DOWN"));
+    /* a held step: the knob locks that chord's strum, the base stays */
+    {
+        int32_t base = F_prj.trk[2].p[PID_STRUM + ST_TIME];
+        tapk(W[0]);
+        nav_key(&N, W[0], 1, 100, ms += 50);
+        nav_turn(&N, EN_K1, 4);
+        nav_cells(&N, c);
+        CHECK(c[0].locked);
+        nav_key(&N, W[0], 0, 0, ms += 50);
+        i = (uint32_t)pattern_lock_find(fx_pat(), 2, 0, PID_STRUM + ST_TIME);
+        CHECK((int32_t)i >= 0 && lock_value(fx_pat()->lock[i]) > base && F_prj.trk[2].p[PID_STRUM + ST_TIME] == base);
+        CHECK(fx_pat()->mel[2][0].flags & SF_TRIG);
+    }
+    /* ARP: its four with ARP OFF dimmed; GATE+TAPER: GATE dimmed with it, TAPER live, two blank places */
+    tapb(B_ARP);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "ARP") && c[0].used && !c[1].used && !c[2].used && !c[3].used);
+    nav_turn(&N, EN_K1, 1);
+    nav_cells(&N, c);
+    CHECK(L->arp == LA_ON && c[1].used && c[2].used && c[3].used);
+    tapb(B_ARP);
+    nav_cells(&N, c);
+    CHECK(streq(c[0].label, "GATE") && c[0].used && streq(c[1].label, "TAPER") && c[1].used && !c[2].label[0]
+          && !c[2].used && !c[3].label[0]);
+    nav_turn(&N, EN_K1, -200);
+    nav_turn(&N, EN_K2, -200);
+    CHECK(L->gate == LIVE_GATE_MIN && F_prj.trk[2].p[PID_STRUM + ST_TAPER] == -100);
+    L->arp = LA_OFF;
+    nav_cells(&N, c);
+    CHECK(!c[0].used && c[1].used);
+    /* play mode: a key's chord goes to the render with each note's place in it (seq.h seq_live_chord) */
+    {
+        uint8_t w0;
+        tapb(B_SEQ);
+        CHECK(!N.stepmode);
+        w0 = F_core.seq.live_w;
+        nav_key(&N, W[0], 1, 100, ms += 50);
+        CHECK(F_core.seq.live_w == (uint8_t)(w0 + 6u));
+        for (i = 0; i < 6u; i++) {
+            uint32_t e = F_core.seq.live[(uint8_t)(w0 + i) % SEQ_LIVE];
+            CHECK((e >> 31) && (e >> 28 & 7u) == i && (e >> 4 & 7u) == 5u && (e & 15u) == 2u && (e >> 22 & 63u) == 2u);
+        }
+        nav_key(&N, W[0], 0, 0, ms += 50);
+        CHECK(F_core.seq.live_w == (uint8_t)(w0 + 12u) && !(F_core.seq.live[(uint8_t)(w0 + 11u) % SEQ_LIVE] >> 31));
+        tapb(B_SEQ);
+    }
+    fx_reset();
+    nav_init(&N, &F_core);
+}
+
 void test_nav(void)
 {
     pattern_t *p;
@@ -1972,15 +2097,26 @@ void test_nav(void)
     nav_key(&N, 7, 1, 90, ms += 10);
     nav_key(&N, 7, 0, 0, ms += 10);
     CHECK((fx_pat()->mel[2][0].flags & SF_TRIG) && fx_pat()->note[2][0][0] == 72u);
-    /* ARP page on the melodic track: the track's LIVE CHORD, then LIVE ARP (a step's own chord and arp come from
-     * live record, and play back; the page edits neither) */
+    /* ARP page on the melodic track (0.4.2: four banks, each a section): CHORD, STRUM (the track's parameters),
+     * ARP, GATE+TAPER (a step's own chord and arp come from live record, and play back; the page edits neither) */
     tapb(B_ARP);
-    CHECK(nav_banks(&N) == NAV_ARP_BANKS && nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_CHORD);
-    CHECK(nav_slot(&N, 3).id == LV_ARP);
+    CHECK(nav_banks(&N) == NAV_ARP_BANKS && NAV_ARP_BANKS == 4u && nav_slot(&N, 0).kind == NV_LIVE);
+    CHECK(nav_slot(&N, 0).id == LV_CHORD && nav_slot(&N, 1).id == LV_NOTES && nav_slot(&N, 2).id == LV_VOICING
+          && nav_slot(&N, 3).id == LV_INVERT);
     tapb(B_ARP);
-    CHECK(nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_MODE && nav_slot(&N, 3).id == LV_GATE);
-    nav_turn(&N, EN_K2, 2);
+    for (i = 0; i < 4u; i++)
+        CHECK(nav_slot(&N, i).kind == NV_PARAM && nav_slot(&N, i).id == PID_STRUM + i);
+    tapb(B_ARP);
+    CHECK(nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_ARP && nav_slot(&N, 1).id == LV_MODE
+          && nav_slot(&N, 2).id == LV_RATE && nav_slot(&N, 3).id == LV_OCT);
+    nav_turn(&N, EN_K3, 2);
     CHECK(fx_pat()->note[2][0][1] == GROOVE_NOTE_NONE && F_prj.live[2].rate == AR_32);
+    tapb(B_ARP);
+    CHECK(nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_GATE && nav_slot(&N, 1).kind == NV_PARAM
+          && nav_slot(&N, 1).id == PID_STRUM + ST_TAPER && nav_slot(&N, 2).kind == NV_NONE
+          && nav_slot(&N, 3).kind == NV_NONE);
+    tapb(B_ARP);
+    CHECK(nav_bank(&N) == 0u);
     /* REC + playing + a knob on a param page: a lock on the step playing */
     tapb(B_SEL);
     nav_turn(&N, EN_K1, 2);
@@ -2094,4 +2230,5 @@ void test_nav(void)
     test_nav_penv_hold();
     test_nav_0313();
     test_nav_040();
+    test_nav_arp();
 }

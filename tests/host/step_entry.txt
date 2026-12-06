@@ -55,3 +55,24 @@ expect peak_db_min -30
 expect clicks 4
 expect drops 0
 expect cv_cuts 0
+# 0.4.2: a step held and STRUM's TIME on ARP's second bank: that step's own lock (the track's TIME stays 0); a single
+# note has nothing to strum, and the four trigs play once each as before
+tap ARP
+spin SELECT -9
+spin SELECT 1
+expect pagebank 1
+key w0 down
+wait 40
+spin K1 20
+wait 40
+key w0 up
+wait 400
+expect locks1 1
+expect base97 0
+expect trig1 1
+tap PLAY
+wait 1900
+tap PLAY
+wait 50
+expect clicks 8
+expect drops 0

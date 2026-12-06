@@ -117,10 +117,12 @@ enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QS
         * pattern) */
        GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT };
 enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by side; PATTERN was K3) */
-/* the ARP page's banks (the track's project_live_t): LIVE CHORD, LIVE ARP. A step's own chord and arp (recorded
- * chords, fast arps) are played and stored, not edited here */
-enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE };
-#define NAV_ARP_BANKS 2u              /* LIVE CHORD, LIVE ARP */
+/* the ARP page's banks (0.4.2): LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN: the track's
+ * parameters, seq/params.h PID_STRUM: step chords too), LIVE ARP (ARP MODE RATE OCTAVES), GATE+TAPER (the arp's
+ * GATE, the strum's TAPER). The LV_* are the track's project_live_t (what the keys make: "LIVE"). A step's own chord and arp (recorded chords, fast arps) are played and
+ * stored, not edited here */
+enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE, LV_NOTES };
+#define NAV_ARP_BANKS 4u
 /* GLO's banks (0.3.11: regrouped into sections, SELECT walks them all, GLO again jumps to the next section's first):
  *   TRACK (the selected track's)   TRACK: LEN RESET SPEED SCOPE; ENGINE: ENGINE OUT CHAN BEND RNG; LO-FI: RATE GRIT GLB
  *                                  RATE GLB GRIT
@@ -236,9 +238,9 @@ typedef struct {
                                        * came since): black 3 again duplicates it (0.3.13; a byte the layout left) */
     uint8_t key_vel[27], key_note[27], key_sound[27], key_track[27], key_rec[27], key_lane[27];
     uint32_t key_on[27];              /* the seq's frame count at the press (a recorded note's length) */
-    uint8_t key_chord[27][4];         /* play mode: the notes a key sounds (its live chord; GROOVE_NOTE_NONE) */
+    uint8_t key_chord[27][GROOVE_CHORD];   /* play mode: the notes a key sounds (its live chord; GROOVE_NOTE_NONE) */
     uint8_t key_arp[27];              /* .. into the track's live arp, not as notes */
-    uint8_t live_chord[4];            /* the live chord played last (the ARP page's keyboard) */
+    uint8_t live_chord[GROOVE_CHORD]; /* the live chord played last (the ARP page's keyboard) */
     uint8_t take;                     /* REC lit and playing, the take's UNDO snapshot taken: one UNDO removes the
                                        * whole take (0.3.13; nav_frame ends it with REC or the transport) */
     uint32_t aud_keys;                /* step entry: the black keys sounding a kit audition (let go: its off) */
@@ -354,3 +356,5 @@ uint32_t nav_fx_order(uint32_t type);
 uint32_t nav_fx_at(uint32_t pos);
 uint32_t nav_eng_order(uint32_t engine);   /* the ENGINE picklist's order (the ids are stored, not this) */
 uint32_t nav_eng_at(uint32_t pos);
+uint32_t nav_chord_order(uint32_t chord);   /* the CHORD picklist's order (the ids are stored, not this) */
+uint32_t nav_chord_at(uint32_t pos);

@@ -33,9 +33,8 @@
 
 enum { STR_MODE, STR_OCT, STR_SIZE, STR_ONSET, STR_BRIGHT, STR_POS, STR_VIB, STR_VRATE, STR_VDELAY, STR_ENSEM,
        STR_NOISE, STR_DECAY,
-       STR_STRUM, STR_DIR,            /* 0.2.15: a chord's notes spread in time, and which way (strings.c strum) */
-       STR_NPARAMS };
-enum { STR_DIR_DOWN, STR_DIR_UP, STR_DIR_ALT };   /* low string first; high first; down and up in turn, a chord each */
+       STR_NPARAMS };                 /* (ids 12 and 13 were its own STRUM and DIR, 0.2.15 to 0.4.1: the track's
+                                       * STRUM now, every engine's; seq/project.h project_strum_old carries them) */
 /* MODE (stored: appended only). STR_PLUCKED is the orchestral pizzicato ("PIZZ"), as it always was; 0.2.15 adds the
  * plucked instruments on the same string model (strings.c PL): a nylon-string guitar, a steel-string acoustic, a
  * clean electric, a harp, a koto */
@@ -46,8 +45,8 @@ typedef struct {
     uint8_t busy, mode, gate, rsh;    /* rsh: the voice's rate (engine.h), sr in Hz */
     float sr;
     uint32_t w;                       /* write index */
-    uint16_t t, wait;                 /* samples since the pluck (it stops at the pluck's end); frames still to
-                                       * wait before the note starts (STRUM: its place in the chord) */
+    uint16_t t, rsv;                  /* samples since the pluck (it stops at the pluck's end); spare (the old
+                                       * STRUM's wait: the slot's size is pinned) */
     uint32_t quiet, rng, vt;          /* silent samples, noise, since note-on */
     float f0, vel;                    /* the note's pitch (Hz), velocity 0..1 */
     float br, tbr, pos, tpos, vib, tvib, vr, tvr, ens, tens, nz, tnz, size, tsize;   /* live values, targets */

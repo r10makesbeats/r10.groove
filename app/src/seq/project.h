@@ -24,7 +24,14 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 18u           /* 18 (0.4.0): each pattern's own sound set behind its bytes in the bank
+#define PROJECT_VERSION 19u           /* 19 (0.4.2): the bank's patterns in PATTERN_VERSION 12 (a step's 6 notes),
+                                       * NOTES in the high bits of project_live_t.voicing, the tracks' STRUM in the
+                                       * TRACK ids 97..101 (all 0 in an 18: every note, no strum) and STRINGS
+                                       * without its own STRUM and DIR (ids 12, 13: an 18 that had them set
+                                       * carries them to the track's, project_strum_old). The same layout and
+                                       * size: a 14 to 18 loads as it is; older firmware refuses a 19 rather than
+                                       * drop a chord's fifth and sixth notes;
+                                       * 18 (0.4.0): each pattern's own sound set behind its bytes in the bank
                                        * (seq/sset.h, PATTERN_VERSION 11; the layout as it was: the sound fields
                                        * below are the playing pattern's set; an older project's patterns each get
                                        * its one set when it loads, core.c sets_migrate); a kit sound's twelve model parameters (ksound_t: the same bytes;
@@ -60,7 +67,7 @@
                                        * mutes and solos, MUTE TIMING, KEY VEL (project_perf_t); 4: the lo-fi rate's
                                        * globals (project_lofi_t); 3: live record's settings (project_rec_t); 2: the
                                        * FX state, the step-FX lane */
-#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14 to 17; 28,572 at 11, 12 and 13;
+#define PROJECT_BYTES 43996u          /* sizeof (project_t) at PROJECT_VERSION (and at 14 to 18; 28,572 at 11, 12 and 13;
                                        * 28,552 at 10, 27,492 at 9) */
 #define KIT_NONE 0xFFu
 #define PROJECT_BEND_MIN 1u           /* BEND RANGE: semitones (the common receivers' default: 2) */
@@ -171,8 +178,13 @@ typedef struct {
  * makes (seq/live.h live_chord) and the arp the held notes run (seq.c, in the render's event timing). A KIT ignores
  * them. CHORD: OFF; IN KEY (stacked in the project's scale: TRIAD, 7TH, 9TH); SHAPES (the same on any key) */
 enum { CHD_OFF, CHD_TRIAD, CHD_7TH, CHD_9TH, CHD_MAJ, CHD_MIN, CHD_MAJ7, CHD_MIN7, CHD_DOM7, CHD_MIN9, CHD_SUS2,
-       CHD_SUS4, CHD_POWER, CHD_OCT, CHD_COUNT };
+       CHD_SUS4, CHD_POWER, CHD_OCT,
+       /* 0.4.2 (stored: appended; the list's order is nav.c's CHORD_ORDER): IN KEY's 11TH and 13TH, then shapes */
+       CHD_11TH, CHD_13TH, CHD_ADD9, CHD_MADD9, CHD_6, CHD_MIN6, CHD_MAJ9, CHD_DOM9, CHD_DOM11, CHD_MIN11, CHD_MAJ13,
+       CHD_DOM13, CHD_MIN13, CHD_COUNT };
+#define CHD_IN_KEY(c) ((c) == CHD_TRIAD || (c) == CHD_7TH || (c) == CHD_9TH || (c) == CHD_11TH || (c) == CHD_13TH)
 enum { CV_CLOSE, CV_SPREAD, CV_DROP, CV_COUNT };   /* VOICING: as stacked; the 2nd and 4th up an octave; drop-2 */
+#define LIVE_NOTES_MAX GROOVE_CHORD   /* NOTES 1..6 (0.4.2): the chord's first notes from the root up that play */
 enum { LA_OFF, LA_ON, LA_LATCH, LA_COUNT };         /* ARP: off, while keys are held, held on after they go */
 enum { AR_4, AR_8, AR_8T, AR_16, AR_16T, AR_32, AR_COUNT };   /* the arp's RATE: 1/4 .. 1/32 (a 1/16 is a step) */
 #define LIVE_INV_MAX 3                /* INVERT -3..+3: + the lowest note up an octave per step, - the highest down */
@@ -181,7 +193,9 @@ enum { AR_4, AR_8, AR_8T, AR_16, AR_16T, AR_32, AR_COUNT };   /* the arp's RATE:
 #define LIVE_GATE_DEFAULT 50u
 typedef struct {
     uint8_t chord;                    /* CHD_* */
-    uint8_t voicing;                  /* CV_* */
+    uint8_t voicing;                  /* bits 0..3: CV_*; bits 4..6 (0.4.2): NOTES as the notes left out, 0..5
+                                       * (0: all six, what every project from before holds): live_voicing,
+                                       * live_notes */
     int8_t invert;                    /* -LIVE_INV_MAX..LIVE_INV_MAX */
     uint8_t arp;                      /* LA_* */
     uint8_t mode;                     /* ARP_UP..ARP_ORDER (seq/pattern.h: the step arp's) */
@@ -189,6 +203,18 @@ typedef struct {
     uint8_t oct;                      /* 1..LIVE_OCT_MAX */
     uint8_t gate;                     /* LIVE_GATE_MIN..100 % */
 } project_live_t;
+static inline uint32_t live_voicing(const project_live_t *l) { return l->voicing & 15u; }
+static inline uint32_t live_notes(const project_live_t *l)
+{
+    uint32_t d = l->voicing >> 4;
+    return d < LIVE_NOTES_MAX ? LIVE_NOTES_MAX - d : 1u;
+}
+static inline void live_set_voicing(project_live_t *l, uint32_t v) { l->voicing = (uint8_t)((l->voicing & 0xF0u) | (v & 15u)); }
+static inline void live_set_notes(project_live_t *l, uint32_t n)
+{
+    n = n < 1u ? 1u : n > LIVE_NOTES_MAX ? LIVE_NOTES_MAX : n;
+    l->voicing = (uint8_t)((l->voicing & 15u) | (LIVE_NOTES_MAX - n) << 4);
+}
 
 /* the pattern chain (0.2.21, docs/DESIGN.md § Sequencer): the patterns PLAY runs through in order while CHAIN is
  * on, looping at the end; the same pattern twice in a row is that pattern played twice */
@@ -266,6 +292,12 @@ int32_t project_lane_base(const project_t *p, uint32_t track, uint32_t lane, uin
  * sounds and lanes stay with the slot, as a KIT's do) */
 int project_set_kit_size(project_t *p, uint32_t track, uint32_t sounds);
 
+/* STRINGS' own STRUM and DIR (engine ids 12 and 13 until 0.4.2) as the track's STRUM (seq/params.h PID_STRUM): a
+ * STRINGS track that still holds a STRUM there gets TIME from it (the same ms: first string to last), MODE from DIR
+ * (low string first is UP, high first DOWN, ALT ALT) and the engine's old softening along the hand as TAPER; the
+ * two old values go (nothing is registered there: project_clamp). A project of this version holds 0 in both, so
+ * project_clamp runs it on every load and on every sound set read from the bank */
+void project_strum_old(project_t *p);
 /* a project from before version 18: its FX-family sounds (models 46-52, reworked in 0.4.0 and never released) get
  * their model's twelve parameters at the new defaults; LEVEL, PAN and the sends stay (store/projfile.c) */
 void project_fx_sounds_old(project_t *p);

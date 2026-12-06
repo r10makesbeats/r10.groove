@@ -330,9 +330,9 @@ expect track 2
 tap ARP
 wait 100
 expect page 6
-spin K4 2
-spin SELECT 1
-spin K3 1
+spin SELECT 2
+spin K1 2
+spin K4 1
 tap SEQ
 key 7 down
 key 11 down
@@ -420,8 +420,8 @@ redraw
 shot glo1_full.png
 tap SEQ
 tap ARP
-spin SELECT -1
-spin K4 -2
+spin K1 -2
+spin SELECT -2
 wait 100
 # The SOUND pictures (0.2.17, ui/pics.c): only the tiles whose pixels changed are pushed (screen.c grv_pic_push).
 # STRINGS, track 6, in play mode: BOWED with two notes held (the bow travelling), let go (the ring falling); then

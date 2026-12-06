@@ -44,6 +44,19 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.4.2 (six-note chords, NOTES, STRUM for every track: § Live chords and arp, § Strum)**, measured by `./build.sh
+--release 0.4.2`: image **727,376 B** (+2,304: 9,836 B left in the app slot; 0.4.1: 725,072): the chord table and
+its eleven new names, the list's order, the strum in `seq.c` and `live.c`, its five parameters, the ARP page's two
+more banks; STRINGS' own strum (its chord tracking, two parameters, the wait in its render) came out. SRAM
+**477,640 B of 491,264 used, 13,624 B free** (-2,984: 5,432 above the 8 KB spare): the pool +3,072 (the two
+unpacked patterns' notes, 12 x 64 x 2 B each), .data + .bss -88 (STRINGS' two chords gone, 8 B of strum state in
+`seq_t`). The voice caps of VA, FM2, SUB, FLUTE, WAVETABLE and HORN went from 4 to 6 at no RAM (their voices are
+the pool's). **STRINGS stays at 4 slots**: two more are 8,872 B (`strings_slot_t` 4,436 B each), which would leave
+4,752 B free, 3,440 B into the spare the build keeps; one more (5 slots) would leave 996 B above it and still cut
+a six-note chord. `nav_t` is 56 B bigger (a key's chord is six notes, 27 keys): `PLAT_SPARE` has **52 B** left (108
+before). The file formats are `PROJECT_VERSION` 19 (18's layout and size) and `PATTERN_VERSION` 12 (§ The pattern
+pack): one way from 0.4.1.
+
 **0.4.1 (HOME's latch, the player's defaults: § Controls, § Player defaults)**, measured by `./build.sh --release
 0.4.1`: image **725,072 B** (+2,300: 12,140 B left in the app slot; 0.4.0 as flashed: 722,772): `seq/udefs.c` and
 its table, the layer in `core.c`, the DEFAULTS frames, the latch in the control map and its badge. SRAM **474,656 B
@@ -787,7 +800,7 @@ and the knobs name parameters by id only, so the sequencer never knows what one 
 | 40-47, 48-55, 56-63 | LFO 1, 2, 3 | one table each |
 | 64-71, 72-79 | INSERT 1, 2 | the slot's FX type (its first id) |
 | 80-87 | MIXER: LEVEL PAN DLY SEND REV SEND (+4 spare; VOL, SEND A, SEND B on the screen until 0.3.11: the ids are `PID_VOL` .. `PID_SEND_B` still) | one table |
-| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), NOTE (92), PITCH ENV's AMOUNT ATTACK DECAY CURVE (93-96, 0.3.13: § Per-track voice chain), the rest spare for later per-track parameters | one table |
+| 88-111 | TRACK: RATE GRIT (§ Lo-fi rate), PITCH FINE (90, 91), NOTE (92), PITCH ENV's AMOUNT ATTACK DECAY CURVE (93-96, 0.3.13: § Per-track voice chain), STRUM's TIME MODE SHAPE HUMAN TAPER (97-101, 0.4.2: § Strum), 102-111 spare for later per-track parameters | one table |
 | 112-119 | DRUM: a kit sound's model parameters 1-8 | the sound's drum model |
 | 120, 125-127 | DRUM: its parameters 9-12 (0.4.0: `pid_drum`; the FX family's models register them, nothing there for the others) | the sound's drum model |
 | 121-124 | KIT: LEVEL PAN DLY SEND REV SEND | one table |
@@ -981,7 +994,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   project at every start, so a run repeats exactly. FILL is a latch (HOME + black 8).
 - Ratchets 1-8 per step, evenly in the step, with a velocity ramp (-100..+100 %: the last hit's velocity relative to
   the first; each hit 3/4 of its slot at most).
-- A chord per step (up to 4 notes) and an arp per step (mode UP DOWN UPDOWN RANDOM ORDER, rate 1 1.5 2 3 4 6 8 notes
+- A chord per step (up to 6 notes since 0.4.2, `GROOVE_CHORD`; 4 before) and an arp per step (mode UP DOWN UPDOWN RANDOM ORDER, rate 1 1.5 2 3 4 6 8 notes
   a step: 1.5 is 3 notes in 2 steps, a live 1/16T recorded; stored as index 6, the knob's order puts it second) that
   plays the chord's notes in turn for the step's length (a note that starts inside the length plays: a default 0.75
   step at x4 is 3 notes; before 2026-11-29 a float rounding dropped the third). An arp step ignores the ratchet.
@@ -989,7 +1002,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - P-locks apply from their trig until the lane's next trig. On a KIT track a lock lives on the sound's lane, so a
   lock of a track parameter (VOL, a filter) acts on that sound's voices only.
 - **NOTE locks** (0.2.22, melodic and MIDI tracks; EDIT's first knob since 0.3.11, SEL's TUNE bank K3 before: § Controls): a lock of NOTE (id 92) plays the trig on
-  that note. A chord step (live record, a recorded arp: up to 4 notes) moves whole: its lowest note becomes the
+  that note. A chord step (live record, a recorded arp: up to 6 notes) moves whole: its lowest note becomes the
   lock's and the others keep their intervals, each clamped into 0..127 (`notes_move`, `seq.c` `fire`); its arp and
   ratchets play the moved chord. The step's stored notes stay as they are (SAVE + turn gives them back). It is the
   trig's only: the render moves the notes and holds no lock for it (not an `EV_LOCK`). A PITCH lock stacks on top
@@ -1160,23 +1173,45 @@ A new project takes every registered default (`project_defaults`); a new engine 
 ### Live chords and arp
 
 - **What.** Play mode's keys on a melodic track (SEQ off) play the track's live chord and run its live arp. Per track,
-  in the project (`project_live_t`, `seq/project.h`): CHORD, VOICING, INVERT, ARP (OFF ON LATCH), MODE, RATE, OCTAVES,
-  GATE; the ARP page's two banks, LIVE CHORD and LIVE ARP (§ Controls). A KIT ignores them; MIDI in plays single
+  in the project (`project_live_t`, `seq/project.h`): CHORD, NOTES, VOICING, INVERT, ARP (OFF ON LATCH), MODE, RATE,
+  OCTAVES, GATE; the ARP page's LIVE CHORD and LIVE ARP banks (§ Controls). A KIT ignores them; MIDI in plays single
   notes as before (no chord, no arp: a later slice could route it through the same path).
 - **The chord** (`seq/live.c` `live_chord`, the main loop's): OFF the note; IN KEY stacks the project's scale in thirds
-  from the key (TRIAD 1 3 5, 7TH 1 3 5 7, 9TH 1 3 7 9: scale degrees, so every key of the scale gives its diatonic
-  chord); a pentatonic or BLUES stacks in its seven-note parent (minor pentatonic and blues: the minor scale; major
-  pentatonic: the major), so a key still makes a triad; with no scale (OFF, chromatic) IN KEY plays the major family
-  on every key (TRIAD major, 7TH major 7th, 9TH major 9th). SHAPES are semitones over the key (MAJ MIN MAJ7 MIN7 DOM7
-  MIN9 SUS2 SUS4, POWER 1 5 8, OCT 1 8). A chord is 4 notes at most (`LIVE_CHORD_MAX`): the 9ths leave out their 5th,
-  live as well as recorded, so what is recorded is what was heard (and a 4-voice engine plays it whole). INVERT +n
-  moves the lowest note up an octave n times, -n the highest down; VOICING then: SPREAD the 2nd and 4th from the bottom
-  up an octave (open), DROP the second from the top down an octave (drop-2). Notes past MIDI's range fold by octaves;
-  repeats go (an inverted OCT is one note). Several keys: each its own chord; the engine's voice cap is the limit
-  (a 4-voice engine's second chord takes the first's oldest voices: the pool's usual stealing).
+  from the key (scale degrees, so every key of the scale gives its diatonic chord); a pentatonic or BLUES stacks in
+  its seven-note parent (minor pentatonic and blues: the minor scale; major pentatonic: the major), so a key still
+  makes a triad; with no scale (OFF, chromatic) IN KEY stacks the major scale on the key itself (the major family on
+  every key). SHAPES are semitones over the key. **A chord is 6 notes at most** (0.4.2: `LIVE_CHORD_MAX` =
+  `GROOVE_CHORD`, what a step holds; 4 until 0.4.1, when the 9ths left out their 5th), built from the root up:
+  root, 3rd, 5th, 7th, 9th, then the 11th or the 13th. The table (`SHAPE`; the ids are stored, so the chords of
+  0.4.2 are appended after OCT and the list's order is the control map's, § Controls):
+
+  | CHORD | notes over the key | |
+  |---|---|---|
+  | IN KEY: TRIAD, 7TH, 9TH | degrees 1 3 5, + 7, + 9 | 9TH has its 5th since 0.4.2 (five notes) |
+  | IN KEY: 11TH | 1 3 5 7 9 11 | where the third is major and the 11th perfect (they rub a minor ninth apart: the scale's I and V) the 3rd is left out: 1 5 7 9 11 |
+  | IN KEY: 13TH | 1 3 5 7 9 13 | the 11th left out |
+  | MAJ, MIN, SUS2, SUS4, POWER, OCT | 0 4 7; 0 3 7; 0 2 7; 0 5 7; 0 7 12; 0 12 | as before |
+  | 6, MIN6 | 0 4 7 9; 0 3 7 9 | new |
+  | MAJ7, MIN7, DOM7 | 0 4 7 11; 0 3 7 10; 0 4 7 10 | as before |
+  | ADD9, MIN ADD9 | 0 4 7 14; 0 3 7 14 | new (no 7th) |
+  | MAJ9, MIN9, DOM9 | 0 4 7 11 14; 0 3 7 10 14; 0 4 7 10 14 | MIN9 has its 5th since 0.4.2; MAJ9 and DOM9 new |
+  | DOM11 | 0 7 10 14 17 | no 3rd (the usual voicing: the 11th would rub against it) |
+  | MIN11 | 0 3 7 10 14 17 | all six: the minor third sits well under the 11th |
+  | MAJ13, DOM13, MIN13 | 0 4 7 11 14 21; 0 4 7 10 14 21; 0 3 7 10 14 21 | no 11th (the usual voicing) |
+
+  **NOTES** 1-6 (0.4.2; default 6, all) keeps the chord's first notes in that order, before it is turned: NOTES 3 of
+  any chord is its triad, NOTES 1 the root (a bass line on a chord track). It lives in the high bits of
+  `project_live_t.voicing` as the notes left out (0: all six, what every older project holds; `live_notes`), so the
+  struct and the default sound set are the bytes they were. Then INVERT +n moves the lowest note up an octave n
+  times, -n the highest down; then VOICING: SPREAD the 2nd, 4th and 6th from the bottom up an octave (open), DROP the
+  second from the top down an octave (drop-2). Notes past MIDI's range fold by octaves; repeats go (an inverted OCT
+  is one note). What is recorded is what was heard: a step holds the six. Several keys: each its own chord; the
+  engine's voice cap is the limit (§ Voices: six on every chord engine but STRINGS' four and BASS' two; past it a
+  chord takes its own oldest voices, the pool's usual stealing).
 - **The keys** (nav.c `play_live`): a key's chord is worked out at its press and kept per key (`key_chord`, with
   whether it went to the arp), so its release lets go of exactly those notes whatever changed meanwhile. Without ARP
-  they go out as live notes (`core_live`, the render's next block, as before); with ARP they go into the track's arp
+  they go out as live notes, each with its place in the chord (`core_live_chord`: the render's next block, where the
+  track's STRUM spreads them, § Strum); with ARP they go into the track's arp
   (`core_live_arp`: the live ring with `SEQ_LIVE_ARP`, a note held or let go).
 - **The arp** runs in the render (seq.c `arp_run`, after the block's steps, before its events are handed out), so its
   notes are queued events at exact frames like the sequencer's. Its list (`seq_arp_t`, 8 notes at most, in the order
@@ -1199,19 +1234,70 @@ A new project takes every registered default (`project_defaults`); a new engine 
   starts over. ARP turned OFF stops the arp at once (its notes' note-offs are queued); LATCH turned off drops what it
   kept. A MIDI track sends the arp's notes as MIDI (dispatch, as any note).
 - **Live record** (REC, playing): a chord's notes go through `core_record` as played notes (the first replaces the
-  step's notes, the rest build its chord; 4 at most). The arp's notes do not: the render puts each one it plays into a
+  step's notes, the rest build its chord; 6 at most). The arp's notes do not: the render puts each one it plays into a
   ring (`seq_arec_t`: its place in the pattern in 1/24 steps, from its grid point (before the swing), or the frame for
   a run's first note; the note, its velocity, whether it started a run or the held notes changed), and the main loop
   (`nav_frame` -> `core_record_arps`) writes them: at 1/16 or slower each note onto its step through the live record
   maths (QUANT, STRENGTH, the count-in's last half step), length GATE's share of its slot, the step's own arp and
   ratchet cleared (playback matches); faster than a step (1/16T, 1/32) a run is one step's own arp: the run's first
-  note's step (quantised) gets the held notes as its chord (4 at most, in the order played; OCTAVES fill the room left
+  note's step (quantised) gets the held notes as its chord (6 at most, in the order played; OCTAVES fill the room left
   an octave up), MODE, rate x1.5 or x2, its length growing with the run (a new step when the run restarts, the loop
-  comes round or it passes 16 steps or the track's length). The step arp restarts its order at the step and holds 4
+  comes round or it passes 16 steps or the track's length). The step arp restarts its order at the step and holds 6
   notes: a run with more notes or octaves than that plays back shorter.
-- Unit-tested (`test_live.c`): every chord type in several scales, voicings and inversions, the arp's order in every
-  mode with octaves, gate, the rates, swing on the grid, latch, OFF, a KIT; record (1/16 note by note, 1/32 and 1/16T
-  as a step's arp, played back); the keys through the control map. Host: `tests/host/live_arp.txt`.
+- Unit-tested (`test_live.c`): every chord type's notes (each of the 27 ids has its row), NOTES 1-6 on each, in
+  several scales, voicings and inversions, the arp's order in every mode with octaves, gate, the rates, swing on the
+  grid, latch, OFF, a KIT; record (1/16 note by note, 1/32 and 1/16T as a step's arp, played back); the keys through
+  the control map. Host: `tests/host/live_arp.txt`, `chord_strum.txt`.
+
+### Strum
+
+0.4.2. **A track setting for every engine and for a MIDI track**: a chord's notes start one after another. Five
+parameters in the TRACK group (ids 97-101, `seq/params.h` `PID_STRUM`, `voice/chain.c`; lockable, not LFO
+destinations), on the ARP page's STRUM bank and TAPER on its last (§ Controls). All five are 0 in every project
+from before (the ids were spare and `project_clamp` kept them 0): no strum, the chord as it always played.
+
+| | range | |
+|---|---|---|
+| TIME | 0-250 ms in 2 ms steps (raw 0-125: a parameter's range is a byte) | the whole chord's spread, first note to last, whatever its size; 0: together |
+| MODE | UP, DOWN, ALT, RANDOM | UP low note first, DOWN high first (by pitch, whatever order the step holds them in); ALT a chord each way in turn, low first after every start; RANDOM a new order each chord |
+| SHAPE | -100..+100 | 0 the gaps even; + they close up along the chord (a note's place u, 0 first to 1 last, bent toward 1 - (1 - u)^3: a rake that speeds up), - they open out (toward u^3); the first and last notes stay |
+| HUMAN | 0-100 % | each note up to 10 ms off its place (never before the chord's start) and up to a quarter softer, its own two throws; works with TIME 0 (a block chord loosened) |
+| TAPER | -100..+100 | - later notes softer (the last at 40 % of the chord's velocity at -100), + the first ones softer; never over the chord's velocity. MODE says which note is "later", with TIME 0 too |
+
+- **Where** (`seq/seq.c`, the maths in `seq/live.c` `live_strum`): in the sequencer, as each note's own start frame
+  and velocity, so the pool, the governor's admission, the two cores' split and a MIDI track's receiver get every
+  note when it sounds. (Until 0.4.1 STRINGS alone strummed, as a wait inside the engine with every voice taken at
+  the chord's frame; that reached no other engine and no MIDI track.) Output latency is unchanged: a chord's first
+  note is where the chord was.
+- **Step chords** (`fire`): the track's five values with the trig's own locks on top, read where the chord is queued
+  (a lock is that chord's strum, not the lane's from then on). RANDOM and HUMAN take the project's dice (the
+  generator probability uses), and only when one of them is on: a run repeats, and a pattern with no strum throws
+  what it always threw.
+- **Live chords**: a key's chord arrives as live entries that carry each note's place and the chord's size
+  (`seq_live_chord`, three bits each in the live word); the drain (`seq_block_view`) gives each its frame from the
+  track's live values. ALT alternates between live chords and step chords alike (a bit a track). Single notes, a
+  chord played as several keys and notes over MIDI in are each their own note: not strummed (until 0.4.1 STRINGS
+  joined notes that landed within 30 ms of each other).
+- **A note-off never overtakes its note.** A step's notes all end at the step's length, but a note whose start
+  comes later than that sounds for 30 ms at least (`SEQ_STRUM_HOLD`; a step shorter than that: its own length). A
+  key let go inside its strum: the notes already sounding end at once, each note still waiting in the queue ends 30
+  ms after it starts (`live_off_at`; a live strum's queued note-ons are marked, so a step's note of the same pitch
+  queued ahead is not mistaken for the key's).
+- **Ratchets**: every hit is strummed, its spread kept inside the first half of the hit (TIME as set when it is
+  shorter), every note off before the next hit's same note; ALT turns with every hit (x4 with ALT is down-up-down-up).
+- **Arps are not strummed**: a step's own arp and the live arp play one note at a time already. A KIT's sounds and a
+  single note have nothing to strum.
+- **STRINGS' own STRUM and DIR** (engine ids 12 and 13, 0.2.15 to 0.4.1) are gone: one control a parameter. A project
+  that had a STRUM there carries it when it loads, and so does every pattern's own sound set as it is read from the
+  bank (`project_strum_old`, from `project_clamp`): TIME the same ms (first string to last), MODE from DIR (its DOWN,
+  low string first, is UP; its UP is DOWN; ALT is ALT), TAPER -35 (the engine softened each later string 7 %: 21 %
+  at the fourth, what TAPER -35 gives the last note). A DIR with STRUM 0 never sounded and carries nothing; locks
+  on the two old ids are left where they are and do nothing. The engine lost its chord tracking (`strum_join`, two
+  statics, the wait in its render, `ENGINE_NOTE_TRACK`).
+- Unit-tested (`test_seq.c` `strum_events`: the offsets of every MODE, SHAPE's two ends and half way, TAPER, HUMAN,
+  the note-off hold on a short and a long step, ratchets, a step's lock, an arp left alone, live chords and their
+  early release; `test_live.c`: through the pool on STRINGS and VA, the carry-over; `test_store.c`
+  `test_projfile_v18`: a 0.4.1 file's STRINGS strum in the events). Host: `tests/host/chord_strum.txt`.
 
 ## Kit track
 
@@ -1466,8 +1552,8 @@ family (CLASSIC 686, ANALOG 3,580, FM DRUM 13,128 (its 16-frame envelope segment
 load), MODAL 462).
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
-2 (`GROOVE_BASS_LINES`: one string each), VA 4 and FM2 4 (a 4-note chord: below that a chord would steal its own
-notes), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`), BRASS 6 (`GROOVE_BRASS_SLOTS`), PIANO 6 (`GROOVE_PIANO_SLOTS`, 0.2.20). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
+2 (`GROOVE_BASS_LINES`: one string each), VA, FM2, SUB (POLY), FLUTE (POLY), WAVETABLE and HORN 6 (0.4.2: a six-note chord
+whole; 4 until then: their voices are in the pool's own state, so the cap costs no RAM), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`: a slot is 4,436 B, and two more would not fit above the 8 KB kept spare, § RAM and flash: a chord's fifth and sixth notes take its oldest voices there; the cost of a held six-note chord is six voices' estimates like any others, 43 % of a core on VA and 77 % on WAVETABLE at its dearest, and the governor's admission and shed treat them as before: no table is by cap), BRASS 6 (`GROOVE_BRASS_SLOTS`), PIANO 6 (`GROOVE_PIANO_SLOTS`, 0.2.20). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). The slice-2 engines (2026-11-29): SUB 4 in POLY, one voice in LEGATO
@@ -2027,7 +2113,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | BASS | a string bass model built from scratch that can sound like a bass guitar: finger / pick / slap, pluck position, pickup tone, palm mute, fret noise (subtle at its default, a long scrape at 100 %) |
 | VA | 2 oscillators (SAW PULSE TRI SINE, polyBLEP), one SHAPE knob every wave answers (pulse width, a second saw slid against the first, the triangle's skew, the sine's phase bend), OSC 2 octave / semitone / detune and hard sync (band-limited restart), a sub square (-1 or -2 oct), noise; OCT and FINE for the whole voice. GLIDE (0.2.18, id 13; 0 - 1 s, 0 off) and G MODE (id 14: LEGATO, RETRIG; the pool's, not lockable): below |
 | FM2 | 2-operator FM: modulator SINE / HALF / ABS at ratio 0.25-16 + fine, carrier ratio 0.5-12, INDEX + its own index envelope (ATK DEC SUS), feedback, velocity and key scaling of the index; the index is held under Nyquist folding |
-| STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PIZZ (the plucked mode until 0.2.14, unchanged): a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body; 0.2.15: NYLON, STEEL, ELECTRIC, HARP, KOTO on the same string, each with its own pluck, losses and body; STRUM spreads a chord's notes (below) |
+| STRINGS | BOWED: a section or a solo of up to three polyBLEP saws with a bow-position comb, a bow-following low-pass, bow-hair noise and a body that SIZE slides from violin to double bass; PIZZ (the plucked mode until 0.2.14, unchanged): a Karplus-Strong string (16-bit float lines: in tune within 5 cents) through the same body; 0.2.15: NYLON, STEEL, ELECTRIC, HARP, KOTO on the same string, each with its own pluck, losses and body (its own STRUM until 0.4.1: § Strum) |
 | BRASS | trumpet, horn, trombone, tuba, a sax-like reed; solo or a section of saws through a breath-ridden low-pass, a lip-attack overshoot, a scoop, a bell formant, mutes (straight, cup, harmon) |
 | KEYS | four instruments, told apart by the numbers (`tools/keys_timbre.py`, test_keys.c): TINE a tine electric piano (a round near-sine with a strong 2nd harmonic from an asymmetric pickup, a bell ping at a stretched 7th and a strike tick, a bark of upper harmonics on a hard hit that fades as the note does, T60 6.5 s at C4); REED a reed electric piano (odd-rich, square-ish and nasal even when soft, a growl that lifts harmonics 7 and 9 by 10 dB and more on a hard hit, a clank, a quick first decay, T60 2.8 s); TOY struck metal bars (no harmonics: bar modes x2.756 and x5.404 and a twin a few cents sharp, bright, T60 1.1 s, almost no body); CLAV a plucked keys through two pickups. Modal: the fundamental as a unit phasor, the pickup's harmonics from it by the sine recurrence at per-model table weights (soft / full bark, ramped per block, fading as a^p), up to three strike partials as damped phasors; harmonic k is capped at 2 / k of the fundamental (no harsh state). Amplitude tremolo (the contract is mono: LFO 3 on PAN for a pan tremolo) |
 | MIDI | no sound: the track's notes go out over USB and BLE MIDI on its channel |
@@ -2379,19 +2465,10 @@ is the plucked string's (no new per-frame work); the slots did not grow (a compi
 tune over its range and at 44 / 22 / 11 kHz, a held string only dies away, no DC, the six plucked spectra apart
 (the closest pair 6.5 dB in a band), the koto's bend, the register's decay.
 
-*STRUM* (two parameters: STRUM 0-80 ms, DIR DOWN / UP / ALT). A chord's notes start one after another, as a hand
-crosses the strings: a third of STRUM a string (80 ms: first string to fourth), DOWN from the lowest note up
-whatever order they arrive in, UP from the highest down, ALT a chord each way; each later string 7 % softer; in
-BOWED a rolled chord. It lives in the engine as a wait before a note starts (`strings_slot_t.wait`): the pool
-gives every voice at the note-on as always, so note-offs, steals, the governor's admission and the two cores'
-split see the same notes at the same frames as without it, and every pass of the export makes the same ones; a
-waiting voice renders silence. (The sequencer's chord expansion would reach step chords only; holding note-ons
-back in the pool would let note-offs overtake their notes and hide notes from the admission.) Which notes are one
-chord: the ones on one track (`ENGINE_NOTE_TRACK`: the pool tells an engine the note's track since 0.2.15) while
-the chord's first note still waits or within 30 ms of the last to join: a step's chord, a chord of the keys and
-one over MIDI in arrive in one frame; a straggler a block or two late still takes its place. Two chords at once
-(STRINGS has four voices). The state is the engine's (its tracks already render on one core: `ENG_CLASS`). STRUM
-0: none of it runs, the samples are the same.
+*STRUM* was the engine's own from 0.2.15 to 0.4.1 (STRUM 0-80 ms, DIR: a wait inside the engine before a note
+started). Since 0.4.2 it is the track's, for every engine, played by the sequencer (§ Strum), and the engine's two
+parameters, its chord tracking and the note's track in `engine_note_t` are gone; an older project's values carry
+over when it loads.
 
 *The bowed frames in passes* (§ CPU budget: the device's dearest voice, 72 per mille in the engine alone). One loop
 did a frame's whole chain with some fifty values live on a chip with sixteen registers: 487 instructions a frame
@@ -2996,13 +3073,20 @@ panel.
     gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
     next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
     not.
-  - **ARP** = the track's LIVE CHORD (melodic tracks;
-  CHORD: a grouped picklist OFF; IN KEY TRIAD 7TH 9TH; SHAPES MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT;
-  VOICING CLOSE SPREAD DROP; INVERT -3..+3; ARP OFF ON LATCH) and LIVE ARP (MODE: a picklist UP DOWN UPDN RAND
-  ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4; GATE 5-100 % in 5s):
-  the track's, for play mode's keys (§ Live chords and arp). Decision (2026-11-30, r10): the ARP page is those two
-  banks only; a step's own chord and arp (NOTE 1-4, ARP RATE: what live record writes, a chord or a run faster than
-  a step) are stored and played as before, not edited there (EDIT's NOTE lock moves a step's chord).
+  - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, each its own section, the page's button walks them): **LIVE
+  CHORD** (CHORD: a grouped picklist, the knob in the list's order: OFF; IN KEY TRIAD 7TH 9TH 11TH 13TH; TRIADS MAJ
+  MIN SUS2 SUS4 POWER OCT; 6 + 7: 6 MIN6 MAJ7 MIN7 DOM7; 9THS ADD9 MIN ADD9 MAJ9 MIN9 DOM9; 11 + 13: DOM11 MIN11
+  MAJ13 DOM13 MIN13. NOTES 1-6; VOICING CLOSE SPREAD DROP; INVERT -3..+3), **STRUM** (TIME 0-250 ms; MODE: a
+  picklist UP DOWN ALT RANDOM; SHAPE -100..+100; HUMAN 0-100 %: the track's parameters, § Strum, so a held step
+  locks that chord's and REC + a turn writes locks), **LIVE ARP** (ARP OFF ON LATCH; MODE: a picklist UP DOWN UPDN
+  RAND ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4) and **GATE+TAPER** (the arp's GATE 5-100 %
+  in 5s, the strum's TAPER -100..+100, two blank places). LIVE is what the keys make (§ Live chords and arp); STRUM
+  is the track's, step chords too. A knob the knobs beside it leave nothing to do is dimmed, never shown live:
+  NOTES, VOICING and INVERT with CHORD OFF; MODE, RATE, OCTAVES and GATE with ARP OFF; STRUM's SHAPE with TIME 0,
+  its MODE with TIME and TAPER 0. Until 0.4.1 the page was two banks (LIVE CHORD with ARP as its fourth knob, LIVE
+  ARP with GATE). Decision (2026-11-30, r10): a step's own chord and arp (its notes, ARP RATE: what live record
+  writes, a chord or a run faster than a step) are stored and played, not edited here (EDIT's NOTE lock moves a
+  step's chord).
   A place with nothing on it is blank (0.3.11: "--" boxes until then), on every page.
 - **The MIXER** (0.3.11): a tap of HOME (down and up within 350 ms, `NAV_HOME_TAP_MS`, with no key, knob or other
   button used, and not the press that closed the project list, the naming or a browse, nor with the punch-in layer
@@ -3757,12 +3841,24 @@ pattern's.
   (`tools/render.c on_pattern`); `r10.groove_mkload --check` prints each pattern's sound bytes and plays each
   picked. The `.r10g` file is the project's bytes as before.
 
-### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 11, 0.4.0: 10's bytes, § The pattern's sounds; 10 since 0.3.9, 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 12, 0.4.2: a step's six notes; 11, 0.4.0: 10's bytes, § The pattern's sounds; 10 since 0.3.9, 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
 
 A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
 its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
-write version 10; `pattern_unpack` reads 2 to 10, and 6 to 10 with one reader: a 6 or a 7 is an 8 that uses none of
-8's parts, an 8 is a 9 without the time part, a 9 is a 10 without the mutes.
+write version 12; `pattern_unpack` reads 2 to 12, and 6 to 12 with one reader: a 6 or a 7 is an 8 that uses none of
+8's parts, an 8 is a 9 without the time part, a 9 is a 10 without the mutes, an 11 is a 10 with its sounds behind
+it in the bank, and a 12 is an 11 whose steps may hold a fifth and a sixth note.
+
+- **Version 12's six notes (0.4.2: § Live chords and arp)**. `pattern_t.note` is 12 x 64 x 6 bytes (4 before: +1,536
+  B a pattern in RAM). In the pack a list runs to six notes (bit 7 still ends it), and the raw form has a second
+  shape for a step with a gap and a note in its fifth or sixth place: a byte of 0x80 | a bit per place that holds a
+  note (never a raw note's byte, which is 0..127 or 0xFF), then those notes. A gap in places 1-4 with nothing after
+  them is the 4 raw bytes it always was. So **every byte of an 11 means what it did**: an older pattern unpacks into
+  the six places with the last two empty, the bank's version 11 entries become 12 by their number alone
+  (`project_bank_repack`: no byte moves, the sounds behind them untouched), and a pattern with no fifth or sixth
+  note packs to version 11's very bytes but for the number (unit `pack`: 1,500 random and 600 played patterns
+  against `tests/unit/pack_v11.c`, 0.4.1's packer; 600 more with up to six notes a step round trip). One way:
+  0.4.1 and older refuse a 12 (and the project that holds it, PROJECT_VERSION 19) rather than drop notes.
 
 - **Version 10's mutes (0.3.9, MUTES PATTERN: § Mutes)**, only when a pattern has any: a pattern with nothing
   muted packs to version 9's very bytes but for the version byte (unit `pack`: 600 played and 1,500 random
@@ -3800,10 +3896,10 @@ write version 10; `pattern_unpack` reads 2 to 10, and 6 to 10 with one reader: a
   used (the pattern does not know which track plays the slot), in the slot's 16-bit word with its 11 lane bits.
 - Field-sparse steps: a presence byte (the flags as 0 / TRIG / TRIG + ACCENT / a byte, then VEL, LEN, and a byte for
   MICRO PROB COND RAMP ARP when any of them differs), then only those fields. A melodic step's notes in the top two
-  bits: the default (60 alone), a list of 1-4 notes (bit 7 on the last), the same as the lane's step before (a held
-  chord, a repeated note), or the 4 bytes. A plain trig is 1 byte, a single-note step 2, a repeated chord 1. A step
+  bits: the default (60 alone), a list of 1-6 notes (bit 7 on the last; 1-4 until version 12), the same as the lane's
+  step before (a held chord, a repeated note), or raw (the 4 bytes; 12: or the mask and its notes, above). A plain trig is 1 byte, a single-note step 2, a repeated chord 1. A step
   whose fields would take more than 7 bytes takes the dense form (every field bit-packed in 7), so a step is never
-  more than version 5's 8 (12 with notes). SF_LOCKS is never stored: the locks set it.
+  more than version 5's 8 (12 with four notes; 14 with six). SF_LOCKS is never stored: the locks set it.
 - Version 8's five parts (0.3.6). A pattern played by hand has a velocity on every step and micro-timing on most:
   in the owner's busiest pattern 108 of version 7's 573 bytes said "velocity 127" and 107 more only announced a
   micro byte. The four of them that are the pattern's are flagged in `tm`'s free bits and follow it in this order,
@@ -3916,6 +4012,17 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 19 (0.4.2): the same layout and size (43,996 B); **a 14 to 18 loads as it is**. What changed is
+  inside: the bank's patterns are PATTERN_VERSION 12 (§ The pattern pack: an 11's bytes with a new number), NOTES is
+  in the high bits of each track's `project_live_t.voicing` (0 in an 18: all six), STRUM in TRACK ids 97-101 (0 in an
+  18: none), and STRINGS' ids 12 and 13 hold nothing (an 18's STRUM and DIR carry to the track's, § Strum; in each
+  pattern's own sounds too, as they are read). The default sound set's bytes are the same (`SSET_BASE` 1,
+  `SSET_DEFAULT_CHECK` unchanged: every new value's default is 0), so an older set unpacks against the same
+  defaults. The stored CHORD ids keep their meaning (new chords appended after OCT). Proven by `tests/unit/
+  v18_project.h`, a file 0.4.1's own code wrote: it loads with seven bytes changed (the version and the STRINGS
+  track's carried strum), its bank byte for byte but the patterns' numbers, every step's four notes where they were,
+  and plays the note events 0.4.1 played on every lane but STRINGS', whose strum is now in the events. One way:
+  0.4.1 and older refuse a 19 (OLD PROJECT) rather than drop a chord's fifth and sixth notes.
 - PROJECT_VERSION 18 (0.4.0): a kit sound's twelve model parameters in `ksound_t`'s sixteen words as they were. The
   word that held MODEL (index 8, id 120's) now holds MODEL in its low byte and the model's parameter 9 in its high
   byte (every registered range fits a byte: `param_def_t`); parameters 10-12 are the three words that were spare.

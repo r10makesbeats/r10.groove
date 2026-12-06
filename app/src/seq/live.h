@@ -8,10 +8,27 @@
 #include <stdint.h>
 #include "project.h"
 
-#define LIVE_CHORD_MAX 4u             /* notes a chord makes (a step holds 4: a 9th leaves out its 5th) */
+#define LIVE_CHORD_MAX GROOVE_CHORD   /* notes a chord makes: 6, what a step holds (4 until 0.4.2) */
 
-/* the chord the key note root makes on the track (CHORD OFF: the note alone), low to high, no repeats: the count */
+/* the chord the key note root makes on the track (CHORD OFF: the note alone), low to high, no repeats: the count.
+ * NOTES (project.h live_notes) keeps the chord's first notes from the root up, before INVERT and VOICING turn it:
+ * NOTES 1 is the root alone */
 uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t out[LIVE_CHORD_MAX]);
+/* STRUM (0.4.2, docs/DESIGN.md § Strum; seq/params.h PID_STRUM): where a chord's note starts and how loud it is.
+ * time: the chord's spread from its first note to its last, frames; shape, taper -1..1; human 0..1; mode STM_* */
+typedef struct {
+    float time, shape, human, taper;
+    uint8_t mode;
+} live_strum_t;
+#define LIVE_TAPER 0.6f               /* TAPER at an end: the far note at 40 % of the chord's velocity */
+#define LIVE_HUMAN_FRAMES 441.0f      /* HUMAN 100 %: a note up to 10 ms early or late (never before the chord) */
+#define LIVE_HUMAN_LVL 0.25f          /* .. and up to a quarter softer */
+/* note `rank` (0: the lowest) of a chord of n notes: *off its start, frames after the chord's (0 or more), *lvl its
+ * level, 0..1 of the chord's velocity (never over it). down: the chord goes high note first (the caller's: DOWN,
+ * or ALT's turn); RANDOM takes the chord's order from seed, HUMAN the note's throws (the same seed for every note of
+ * one chord). The place along the chord u (0 first .. 1 last) is bent by SHAPE (+: u to 1 - (1 - u)^3, the gaps
+ * closing up; -: to u^3, the gaps opening out), the level falls with u (TAPER -) or rises to it (TAPER +) */
+void live_strum(const live_strum_t *p, uint32_t rank, uint32_t n, int down, uint32_t seed, float *off, float *lvl);
 float live_rate_steps(uint32_t rate);   /* steps between the arp's notes (AR_*): 4 2 4/3 1 2/3 1/2 */
 /* the step arp's rate (seq/pattern.h) that plays a rate faster than a step (1/16T, 1/32) back; 0xFF: a slower one,
  * recorded note by note */

@@ -1,0 +1,157 @@
+# Six-note chords, NOTES and STRUM (0.4.2; docs/DESIGN.md § Live chords and arp, § Strum). Track 4 (VA, six voices
+# since 0.4.2) in an empty project, 120 BPM: CHORD MIN13 from the list's end (C Eb G Bb D A on C4), NOTES 3 and 1
+# (the root), the track's STRUM on ARP's second bank spreading a key's chord in time, a key let go inside its strum,
+# the chord recorded as the step's six notes and played back strummed, a held step's own STRUM lock, and the same
+# chord out of a MIDI track note by note.
+wait 600
+expect bpm 120
+spin ALGO 3
+wait 40
+expect track 3
+expect engine 2
+tap ARP
+spin SELECT -9
+expect pagebank 0
+expect banks 4
+# CHORD: the list's last place, MIN13
+spin K1 26
+wait 60
+expect pick 6
+shot pick_min13.png
+wait 1800
+expect pick 0
+tap SEQ
+expect stepmode 0
+# a key: six voices at once
+key 7 down
+wait 60
+expect voices 6
+expect steals 0
+key 7 up
+wait 2500
+expect voices 0
+# NOTES 3 (K2): root, 3rd, 5th
+spin K2 -3
+key 7 down
+wait 60
+expect voices 3
+key 7 up
+wait 2500
+# NOTES 1: the root alone
+spin K2 -2
+key 7 down
+wait 60
+expect voices 1
+expect lnote 60
+key 7 up
+wait 2500
+spin K2 9
+# STRUM (the next bank): TIME 250 ms (K1), MODE UP: a note every 50 ms, a voice as each starts
+spin SELECT 1
+expect pagebank 1
+spin K1 125
+wait 40
+expect base97 125
+shot strum_time.png
+key 7 down
+wait 30
+expect voices 1
+wait 100
+expect voices 3
+wait 160
+expect voices 6
+key 7 up
+wait 2500
+expect voices 0
+# the key let go after 40 ms, inside the strum: the notes still to come sound (30 ms each) and none hangs
+key 7 down
+wait 40
+key 7 up
+wait 85
+expect voices >1
+wait 2800
+expect voices 0
+expect steals 0
+# MODE DOWN (K2), SHAPE (K3), HUMAN (K4), TAPER (the last bank's K2): the track's parameters
+spin K2 1
+spin K3 -40
+spin K4 30
+spin SELECT 2
+expect pagebank 3
+spin K2 -60
+wait 40
+expect base98 1
+expect base99 -40
+expect base100 30
+expect base101 -60
+shot strum_taper.png
+# recording: the chord onto step 4 as its six notes (what was heard); TIME stays the track's
+spin SELECT -2
+spin K1 -95
+spin K4 -30
+wait 40
+expect base97 30
+tap PLAY
+tap REC
+wait 190
+key 7 down
+wait 60
+key 7 up
+expect trig4 1
+expect notes4 6
+expect sarp4 0
+tap REC
+tap PLAY
+wait 2500
+expect voices 0
+# played back from the top: nothing before step 4 (375 ms in), then its six notes, strummed over 60 ms (the
+# offsets themselves: tests/unit/test_seq.c)
+tap PLAY
+wait 250
+expect voices 0
+wait 250
+expect voices 6
+expect steals 0
+tap PLAY
+wait 2500
+expect voices 0
+# a held step and TIME's knob: that chord's own strum, a lock (the base stays)
+tap SEQ
+expect stepmode 1
+key w3 down
+wait 40
+spin K1 40
+wait 40
+key w3 up
+wait 400
+expect locks4 1
+expect base97 30
+expect trig4 1
+# a MIDI track (8): its key's chord goes out note by note, 12 ms apart (TIME 60 ms over six notes)
+spin ALGO 4
+wait 40
+expect track 7
+expect out 1
+tap ARP
+spin SELECT -9
+spin K1 26
+spin SELECT 1
+spin K1 30
+wait 1800
+tap SEQ
+expect stepmode 0
+out
+key 7 down
+wait 30
+expect midi_notes <4
+wait 80
+expect midi_notes 6
+key 7 up
+wait 200
+expect_out USB 97 3C 64
+expect_out USB 97 51 64
+expect_out USB 87 3C 00
+expect_out USB 87 51 00
+expect drops 0
+expect cv_cuts 0
+expect bad_blocks 0

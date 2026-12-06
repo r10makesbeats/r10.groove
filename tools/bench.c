@@ -346,9 +346,9 @@ static void busy_notes(void)
     seq_init(&core.seq, &prj, &pats[0], &pats[1]);   /* (the scenario's own holds out: these replace them) */
     kit_hits();
     bass_hits();
-    for (i = 0; i < VPOOL_CAP[ENG_VA]; i++)
+    for (i = 0; i < 4u; i++)          /* (4-note chords, the scenario as it always was: the caps are 6 since 0.4.2) */
         seq_live(&core.seq, 3, 3, 50u + 4u * i, 100);
-    for (i = 0; i < VPOOL_CAP[ENG_FM2]; i++)
+    for (i = 0; i < 4u; i++)
         seq_live(&core.seq, 4, 4, 52u + 3u * i, 100);
 }
 static void s_busy(void)

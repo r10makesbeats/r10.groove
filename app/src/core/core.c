@@ -526,7 +526,7 @@ void core_udefs_new(core_t *c)
     c->set_gen = (uint8_t)(c->set_gen + 1u);
 }
 
-/* a phrase step of the starter: the step, its length in steps, velocity, up to 4 notes (0: none) */
+/* a phrase step of the starter: the step, its length in steps, velocity, up to 6 notes (0: none) */
 typedef struct { uint8_t step, len, vel, n[GROOVE_CHORD]; } demo_step_t;
 
 static void demo_phrase(core_t *c, uint32_t t, uint32_t engine, const demo_step_t *d, uint32_t n)
@@ -2590,6 +2590,12 @@ void core_live(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_
     seq_live(&c->seq, track, core_lane(c, track, sound), kit ? sound : note, vel);
 }
 
+void core_live_chord(core_t *c, uint32_t track, uint32_t note, uint32_t vel, uint32_t k, uint32_t n)
+{
+    if (!project_is_kit(c->prj, track))
+        seq_live_chord(&c->seq, track, core_lane(c, track, 0), note, vel, k, n);
+}
+
 void core_live_arp(core_t *c, uint32_t track, uint32_t note, uint32_t vel)
 {
     if (!project_is_kit(c->prj, track))
@@ -3111,7 +3117,7 @@ static uint32_t rec_put(core_t *c, uint32_t track, uint32_t sound, uint32_t note
     st = pattern_step(p, lane, step);
     if (lane < GROOVE_TRACKS) {
         uint8_t *n = pattern_notes(p, lane, step);
-        /* a second note on the same step in the same pass: the chord grows (up to 4) */
+        /* a second note on the same step in the same pass: the chord grows (up to 6) */
         if (c->rec_lane == lane && c->rec_step == step && c->seq.tp.step - c->rec_gstep <= 1u
             && (st->flags & SF_TRIG)) {
             for (k = 0; k < GROOVE_CHORD && n[k] != GROOVE_NOTE_NONE && n[k] != note; k++)
@@ -3120,7 +3126,8 @@ static uint32_t rec_put(core_t *c, uint32_t track, uint32_t sound, uint32_t note
                 n[k] = (uint8_t)note;
         } else {
             n[0] = (uint8_t)note;
-            n[1] = n[2] = n[3] = GROOVE_NOTE_NONE;
+            for (k = 1; k < GROOVE_CHORD; k++)
+                n[k] = GROOVE_NOTE_NONE;
         }
         c->prj->trk[GROOVE_TRK(track)].note = (uint8_t)note;
     }
@@ -3148,7 +3155,7 @@ static uint8_t len8(float steps)      /* a length in steps as step_t.len (1/8 st
     return (uint8_t)(v < 1 ? 1 : v > (int32_t)STEP_LEN_MAX ? (int32_t)STEP_LEN_MAX : v);
 }
 
-/* a fast arp's step: its chord from the arp's notes as played (up to 4; with OCTAVES, the room left filled an
+/* a fast arp's step: its chord from the arp's notes as played (up to 6; with OCTAVES, the room left filled an
  * octave up), its mode and rate */
 static void arec_chord(core_t *c, uint32_t track, uint32_t step, const project_live_t *L)
 {

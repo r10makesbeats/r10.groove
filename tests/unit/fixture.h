@@ -51,3 +51,6 @@ uint32_t fx_pattern_v9(const pattern_t *p, uint8_t *out, uint32_t max);
 /* a pattern as PATTERN_VERSION 10's bytes (pack_v10.c: the packer of 0.3.9 to 0.3.13 as it was, a PROJECT_VERSION 17
  * bank's). The bytes written, 0 over max */
 uint32_t fx_pattern_v10(const pattern_t *p, uint8_t *out, uint32_t max);
+/* a pattern as PATTERN_VERSION 11's bytes (pack_v11.c: the packer of 0.4.0 and 0.4.1, version 10's with its number;
+ * a step's fifth and sixth notes are not in it) */
+uint32_t fx_pattern_v11(const pattern_t *p, uint8_t *out, uint32_t max);

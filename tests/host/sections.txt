@@ -69,6 +69,12 @@ tap ARP
 tap ARP
 expect page 6
 expect pagebank 1
+tap ARP
+expect pagebank 2
+tap ARP
+expect pagebank 3
+tap ARP
+expect pagebank 0
 # GLO: TRACK (0) > SONG (TEMPO, 3) > MASTER (8) > CHAIN (15) > DEVICE (16) > TRACK; SELECT stops at every bank
 tap GLO
 expect page 4

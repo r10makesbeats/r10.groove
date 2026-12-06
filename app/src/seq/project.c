@@ -513,7 +513,8 @@ int project_set_valid(const project_t *p)
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const project_live_t *l = &p->live[t];
         const track_t *k = &p->trk[t];
-        if (l->chord >= CHD_COUNT || l->voicing >= CV_COUNT || l->invert < -LIVE_INV_MAX || l->invert > LIVE_INV_MAX
+        if (l->chord >= CHD_COUNT || live_voicing(l) >= CV_COUNT || (l->voicing >> 4) >= LIVE_NOTES_MAX
+            || l->invert < -LIVE_INV_MAX || l->invert > LIVE_INV_MAX
             || l->arp >= LA_COUNT || l->mode < ARP_UP || l->mode > ARP_ORDER || l->rate >= AR_COUNT || l->oct < 1u
             || l->oct > LIVE_OCT_MAX || l->gate < LIVE_GATE_MIN || l->gate > 100u)
             return 0;
@@ -647,8 +648,18 @@ uint32_t project_bank_repack(project_t *p, pattern_t *scratch)
         any |= BANK_STALE(p->bank + from, p->bank_len[i]);
         from += p->bank_len[i];
     }
+    /* (0.4.2) an entry of a version that has its sounds behind it and is not this one (11): this one's bytes but
+     * for the number (seq/pattern.h) */
+    for (i = 0, to = 0; i < GROOVE_PATTERNS; to += p->bank_len[i++]) {
+        uint8_t *b = p->bank + to;
+        if (p->bank_len[i] >= 3u && b[0] == 'G' && b[1] == 'P' && b[2] > BANK_OLD && b[2] < PATTERN_VERSION) {
+            b[2] = (uint8_t)PATTERN_VERSION;
+            n++;
+        }
+    }
+    to = 0;
     if (!any)
-        return 0;
+        return n;
     for (i = 0, from = 0; i < GROOVE_PATTERNS; i++) {
         uint32_t len = p->bank_len[i];
         const uint8_t *src = p->bank + from;
@@ -694,9 +705,27 @@ int project_bank_put(project_t *p, uint32_t idx, const uint8_t *data, uint32_t l
     return 0;
 }
 
+#define STR_OLD_STRUM (PID_ENGINE + 12u)   /* STRINGS' STRUM (0..80 ms) and DIR (0 low first, 1 high first, 2 ALT) */
+#define STR_OLD_DIR (PID_ENGINE + 13u)
+#define STR_OLD_TAPER (-35)           /* 7 % a string softer over four: TAPER's 21 % at the chord's last note */
+void project_strum_old(project_t *p)
+{
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        int16_t *v = p->trk[t].p;
+        if (p->trk[t].engine != ENG_STRINGS || v[STR_OLD_STRUM] <= 0)
+            continue;
+        v[PID_STRUM + ST_TIME] = (int16_t)(((v[STR_OLD_STRUM] > 80 ? 80 : v[STR_OLD_STRUM]) + 1) / ST_TIME_MS);
+        v[PID_STRUM + ST_MODE] = (int16_t)(v[STR_OLD_DIR] == 1 ? STM_DOWN : v[STR_OLD_DIR] == 2 ? STM_ALT : STM_UP);
+        v[PID_STRUM + ST_TAPER] = STR_OLD_TAPER;
+        v[STR_OLD_STRUM] = v[STR_OLD_DIR] = 0;
+    }
+}
+
 void project_clamp(project_t *p)
 {
     uint32_t t, s, id;
+    project_strum_old(p);
     clamp_fx(p);
     for (t = 0; t < PRJ_PINS; t++)    /* a punch-in value past its range: its default (an empty slot's, a DRIVE
                                        * before 0.3.8, stays as stored: nothing reads it) */

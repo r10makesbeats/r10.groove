@@ -134,6 +134,53 @@ static uint32_t arp_pick(seq_t *s, uint32_t mode, uint32_t i, uint32_t n)
     return live_arp_pick(&s->rng, mode, i, n);   /* (the live arp's orders: one meaning for both) */
 }
 
+/* ------------------------------------------------------------------ strum --- */
+/* STRUM (docs/DESIGN.md § Strum; seq/params.h PID_STRUM, seq/live.h live_strum): a chord's notes each at their own
+ * frame, so the pool, the governor's admission and a MIDI track's receiver get every note when it sounds. Step
+ * chords (fire) and live chords (seq_block_view's drain); never an arp's notes, which are one at a time already.
+ * v: the five values as stored. 0: no strum at all (TIME 0, HUMAN 0, TAPER 0: the chord as it always played) */
+static int strum_of(const int32_t v[ST_N], live_strum_t *p)
+{
+    if (v[ST_TIME] <= 0 && v[ST_HUMAN] <= 0 && !v[ST_TAPER])
+        return 0;
+    p->time = (float)(v[ST_TIME] > 0 ? v[ST_TIME] : 0) * ((float)ST_TIME_MS * 0.001f * GROOVE_SR);
+    p->mode = (uint8_t)(v[ST_MODE] > 0 && v[ST_MODE] < (int32_t)STM_COUNT ? v[ST_MODE] : STM_UP);
+    p->shape = (float)v[ST_SHAPE] * 0.01f;
+    p->human = (float)(v[ST_HUMAN] > 0 ? v[ST_HUMAN] : 0) * 0.01f;
+    p->taper = (float)v[ST_TAPER] * 0.01f;
+    return 1;
+}
+
+/* this chord's way on track t: DOWN, or ALT's turn (a bit a track: it flips with every chord) */
+static int strum_down(seq_t *s, uint32_t t, const live_strum_t *p)
+{
+    int down = p->mode == STM_DOWN;
+    if (p->mode == STM_ALT) {
+        down = s->salt >> t & 1u;
+        s->salt = (uint16_t)(s->salt ^ 1u << t);
+    }
+    return down;
+}
+
+static uint32_t strum_vel(uint32_t vel, float lvl)
+{
+    int32_t v = (int32_t)((float)vel * lvl + 0.5f);
+    return (uint32_t)(v < 1 ? 1 : v > 127 ? 127 : v);
+}
+
+/* A live note-off (the key let go) while the note's own start still waits in the queue (its place in a strum): it
+ * lands a short hold after that start, never before it. 0: nothing waits, the note ends now. Only a live strum's
+ * note-ons are marked (value SEQ_LIVE_HELD): a step's note of the same pitch queued ahead is not this key's */
+static float live_off_at(const seq_t *s, uint32_t lane, uint32_t note)
+{
+    uint32_t i;
+    for (i = s->nq; i-- > 0;)
+        if (s->q[i].type == EV_NOTE_ON && s->q[i].value == SEQ_LIVE_HELD && s->q[i].lane == lane
+            && s->q[i].note == note)
+            return (float)s->q[i].at + SEQ_STRUM_HOLD;
+    return 0.0f;
+}
+
 static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint32_t sound, uint32_t st_i,
                  uint32_t loop, float t0, float spp)
 {
@@ -141,9 +188,13 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     uint8_t notes[GROOVE_CHORD];
     uint32_t n = 0, i, k, acc;
     int32_t nlock = -1;               /* a NOTE lock: the trig's lowest note (its chord moves with it) */
+    int32_t sv[ST_N] = {0, 0, 0, 0, 0};   /* the track's STRUM, this trig's locks on top */
     float at, len;
     if (!(st->flags & SF_TRIG) || !cond_pass(s, st, lane, loop))
         return;
+    if (lane < GROOVE_TRACKS)
+        for (i = 0; i < ST_N; i++)
+            sv[i] = s->prj->trk[t].p[PID_STRUM + i];
     at = t0 + (float)st->micro * spp * (1.0f / 24.0f);
     if (at < 0.0f)
         at = 0.0f;
@@ -158,6 +209,8 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
                 nlock = lock_value(e);
             else
                 push(s, at, EV_LOCK, t, lane, 0, 0, LOCK_PID(e), lock_value(e));
+            if (LOCK_PID(e) >= PID_STRUM && LOCK_PID(e) < PID_STRUM + ST_N && lane < GROOVE_TRACKS)
+                sv[LOCK_PID(e) - PID_STRUM] = lock_value(e);   /* (.. and this chord's strum: read here, not live) */
         }
         s->had_locks[lane] = 1;
     } else if (s->had_locks[lane]) {
@@ -200,14 +253,47 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     } else {
         uint32_t r = step_ratchet(st);
         float iv = spp / (float)r, hl = r > 1u && len > iv * 0.75f ? iv * 0.75f : len;
+        live_strum_t sp;
+        uint8_t rank[GROOVE_CHORD];
+        int strum = n > 1u && strum_of(sv, &sp);
+        if (strum) {
+            /* each note's place by pitch (the chord is stored as entered); a ratchet's every hit is strummed, its
+             * spread inside the first half of the hit so the next hit never meets it (ALT: a hit each way) */
+            for (k = 0; k < n; k++) {
+                rank[k] = 0;
+                for (i = 0; i < n; i++)
+                    rank[k] = (uint8_t)(rank[k] + (notes[i] < notes[k] || (notes[i] == notes[k] && i < k)));
+            }
+            if (r > 1u && sp.time > iv * 0.5f)
+                sp.time = iv * 0.5f;
+        }
         for (i = 0; i < r; i++) {
             int32_t v = st->vel;
+            float h0 = at + (float)i * iv, hold = hl < SEQ_STRUM_HOLD ? hl : SEQ_STRUM_HOLD;
+            uint32_t seed = 0;
+            int down = 0;
             if (r > 1u && st->ramp)   /* the ramp: from the step's velocity to (1 + ramp) times it, last hit */
                 v += (int32_t)st->vel * st->ramp * (int32_t)i / (100 * (int32_t)(r - 1u));
             v = v < 1 ? 1 : v > 127 ? 127 : v;
+            if (strum) {
+                down = strum_down(s, t, &sp);
+                if (sp.mode == STM_RANDOM || sp.human > 0.0f)   /* (the dice only where the strum throws them) */
+                    seed = rnd(s);
+            }
             for (k = 0; k < n && room(s, 2); k++) {
-                push(s, at + (float)i * iv, EV_NOTE_ON, t, lane, notes[k], (uint32_t)v, acc, 0);
-                push(s, at + (float)i * iv + hl, EV_NOTE_OFF, t, lane, notes[k], 0, 0, 0);
+                float on = h0, off = h0 + hl, lv = 1.0f;
+                if (strum) {
+                    live_strum(&sp, rank[k], n, down, seed, &on, &lv);
+                    if (r > 1u && on > iv * 0.5f)
+                        on = iv * 0.5f;
+                    on += h0;
+                    if (off < on + hold)   /* a note-off never overtakes its note: a short hold at least */
+                        off = on + hold;
+                    if (i + 1u < r && off > h0 + iv - 1.0f)   /* (.. and is out before the next hit's same note) */
+                        off = h0 + iv - 1.0f;
+                }
+                push(s, on, EV_NOTE_ON, t, lane, notes[k], strum ? strum_vel((uint32_t)v, lv) : (uint32_t)v, acc, 0);
+                push(s, off, EV_NOTE_OFF, t, lane, notes[k], 0, 0, 0);
             }
         }
     }
@@ -554,6 +640,7 @@ static void start(seq_t *s)
     s->gnext = s->pnext = 0;
     s->rng = s->prj->seed | 1u;
     s->edge = 0;
+    s->salt = 0;                      /* (STRUM ALT: a run starts low note first) */
     for (l = 0; l < GROOVE_LANES; l++)
         s->pre[l] = s->had_locks[l] = s->nact[l] = 0;
     for (l = 0; l < GROOVE_TRACKS; l++)
@@ -644,11 +731,33 @@ uint32_t seq_block_view(seq_t *s, uint32_t n, const seq_ev_t **out)
     }
     while (s->live_r != s->live_w) {  /* the main loop's live notes, on the first frame */
         uint32_t e = s->live[s->live_r++ % SEQ_LIVE];
-        if (e & SEQ_LIVE_ARP)
-            arp_key(s, GROOVE_TRK(e & 15u), e >> 15 & 127u, e >> 8 & 127u);
-        else if (room(s, 1))
-            push(s, 0.0f, e >> 31 ? EV_NOTE_ON : EV_NOTE_OFF, GROOVE_TRK(e & 15u), e >> 22 & 63u, e >> 15 & 127u,
-                 e >> 8 & 127u, 0, 0);
+        uint32_t t = GROOVE_TRK(e & 15u), lane = e >> 22 & 63u, note = e >> 15 & 127u, vel = e >> 8 & 127u;
+        if (e & SEQ_LIVE_ARP) {
+            arp_key(s, t, note, vel);
+        } else if (!room(s, 1)) {
+            continue;                 /* (a full queue: dropped, as it always was) */
+        } else if (!(e >> 31)) {      /* (let go inside its strum: after its start, live_off_at) */
+            push(s, live_off_at(s, lane, note), EV_NOTE_OFF, t, lane, note, vel, 0, 0);
+        } else {
+            uint32_t cn = (e >> 4 & 7u) + 1u, ck = e >> 28 & 7u;
+            int32_t sv[ST_N];
+            live_strum_t sp;
+            float on = 0.0f, lv = 1.0f;
+            for (i = 0; i < ST_N; i++)
+                sv[i] = cn > 1u ? seq_value(s, t, lane, PID_STRUM + i) : 0;
+            if (cn > 1u && strum_of(sv, &sp)) {   /* a live chord's note k of cn, low to high: its place */
+                if (!ck) {            /* (the chord's first entry: its way and its dice, kept for the rest) */
+                    s->lst_down = (uint8_t)strum_down(s, t, &sp);
+                    s->arng = s->arng ? s->arng : 1u;
+                    s->arng ^= s->arng << 13, s->arng ^= s->arng >> 17, s->arng ^= s->arng << 5;
+                    s->lst_seed = s->arng;
+                }
+                live_strum(&sp, ck, cn, s->lst_down, s->lst_seed, &on, &lv);
+                push(s, on, EV_NOTE_ON, t, lane, note, strum_vel(vel, lv), 0, on >= 1.0f ? SEQ_LIVE_HELD : 0);
+            } else {
+                push(s, 0.0f, EV_NOTE_ON, t, lane, note, vel, 0, 0);
+            }
+        }
     }
     spp = seq_spp(s);
     if (s->tp.playing) {
@@ -797,14 +906,20 @@ int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid)
 }
 
 /* ------------------------------------------------------------- main loop --- */
-void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
+void seq_live_chord(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t k, uint32_t n)
 {
     uint8_t w = s->live_w;
     if ((uint8_t)(w - s->live_r) >= SEQ_LIVE)
         return;                       /* (a full ring: the render is not running) */
-    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (lane & 63u) << 22 | (note & 127u) << 15 | (vel & 127u) << 8
-        | GROOVE_TRK(track);
+    n = n < 1u ? 1u : n > GROOVE_CHORD ? GROOVE_CHORD : n;
+    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (k < n ? k : 0u) << 28 | (lane & 63u) << 22 | (note & 127u) << 15
+        | (vel & 127u) << 8 | (n - 1u) << 4 | GROOVE_TRK(track);
     s->live_w = (uint8_t)(w + 1u);
+}
+
+void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
+{
+    seq_live_chord(s, track, lane, note, vel, 0, 1);
 }
 
 void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel)

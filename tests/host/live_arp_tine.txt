@@ -22,8 +22,9 @@ shot tine.png
 tap SEQ
 expect stepmode 0
 tap ARP
-spin SELECT -1
-spin K4 1
+spin SELECT -9
+spin SELECT 2
+spin K1 1
 tap PLAY
 wait 2500
 expect mute 123

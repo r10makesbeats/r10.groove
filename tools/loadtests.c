@@ -140,7 +140,7 @@ static step_t *mtrig(uint32_t t, uint32_t step, uint32_t vel, uint32_t len8, con
     uint32_t k;
     for (k = 0; k < GROOVE_CHORD; k++)
         n[k] = GROOVE_NOTE_NONE;
-    for (k = 0; k < GROOVE_CHORD && notes[k]; k++)
+    for (k = 0; k < 4u && notes[k]; k++)   /* (the songs' chords: four notes at most, 0 ends a shorter one) */
         n[k] = notes[k];
     s->len = (uint8_t)(len8 < 1u ? 1u : len8 > STEP_LEN_MAX ? STEP_LEN_MAX : len8);
     return s;
@@ -758,7 +758,7 @@ static void build_seq_torture(void)
     /* live chords and arps set on every melodic track (they run when keys are held) */
     for (t = 1; t < GROOVE_TRACKS; t++) {
         project_live_t *l = &P->live[t];
-        l->chord = (uint8_t)(CHD_TRIAD + t % (CHD_COUNT - 1u));
+        l->chord = (uint8_t)(CHD_TRIAD + t % 13u);   /* (the thirteen chords up to 0.4.1: the load as it was) */
         l->voicing = (uint8_t)(t % CV_COUNT);
         l->invert = (int8_t)((int32_t)(t % 7u) - 3);
         l->arp = t % 3u == 0u ? LA_LATCH : LA_ON;

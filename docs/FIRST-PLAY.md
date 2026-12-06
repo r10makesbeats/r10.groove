@@ -123,7 +123,7 @@ knobs and SAVE do while it is held, for the track and page you are on.
 | **FX** (tap) | INSERT 1, then INSERT 2 (TYPE from a grouped list, then its values), then DELAY, then REVERB |
 | **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), KEY+TIME (SCALE ROOT BEATS UNIT), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
 | **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP |
-| **ARP** | chords and arps for the keys in play mode on melodic tracks: the track's LIVE CHORD (CHORD VOICING INVERT ARP), then LIVE ARP (MODE RATE OCTAVES GATE) (see Live chords and arp) |
+| **ARP** | chords, strum and arps on melodic tracks: the track's LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN), LIVE ARP (ARP MODE RATE OCTAVES), then GATE+TAPER (see Live chords, strum and arp) |
 | **HOME** (tap) | the MIXER: every track's LEVEL, PAN, DLY SEND and REV SEND (see The mixer) |
 
 So GLO pressed again and again goes TRACK, TEMPO, the master, CHAIN, DEVICE and round; from TEMPO two clicks of
@@ -333,28 +333,45 @@ Each track's **SPEED** is on GLO's TRACK bank (K3, beside LEN and RESET). The pa
   KIT, with their p-locks), or to the held steps only. Again pulls them closer; HOME + black 5 (UNDO) reverts it.
   Two notes on one step: the louder stays. With QUANT OFF it says QUANT OFF and does nothing.
 
-## Live chords and arp
+## Live chords, strum and arp
 
 In PLAY KEYS mode (SEQ off) a melodic track's keys can play a whole chord, or run an arp, from one key. The settings
-are the track's own (saved with the project), on the ARP page's two banks (ARP opens on LIVE CHORD; press it again
-for LIVE ARP):
+are the track's own (saved with the project, and with each pattern's sounds), on the ARP page's four banks (ARP opens
+on LIVE CHORD; press it again for STRUM, LIVE ARP, then GATE+TAPER):
 
-- **LIVE CHORD:** K1 **CHORD** (a picklist: OFF; IN KEY: TRIAD, 7TH, 9TH, built from GLO's SCALE and ROOT, so every key
-  gives its chord in the key; SHAPES: MAJ MIN MAJ7 MIN7 DOM7 MIN9 SUS2 SUS4 POWER OCT, the same shape on any key).
-  K2 **VOICING** (CLOSE, SPREAD: wide and open, DROP: the second note from the top an octave down), K3 **INVERT**
-  (-3..+3: each + moves the lowest note up an octave, each - the highest down), K4 **ARP** (OFF, ON while you hold
-  keys, LATCH: it keeps running after you let go; the next keys you play replace its notes).
-- **LIVE ARP:** K1 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played), K2 **RATE** (1/4 1/8 1/8T 1/16 1/16T 1/32),
-  K3 **OCTAVES** (1-4), K4 **GATE** (5 % short and staccato .. 100 % legato).
+- **LIVE CHORD:** K1 **CHORD**, a picklist (0.4.2: chords of up to six notes): OFF; IN KEY: TRIAD, 7TH, 9TH, 11TH,
+  13TH, built from GLO's SCALE and ROOT, so every key gives its chord in the key; TRIADS: MAJ MIN SUS2 SUS4 POWER
+  OCT; 6 + 7: 6 MIN6 MAJ7 MIN7 DOM7; 9THS: ADD9 MIN ADD9 MAJ9 MIN9 DOM9; 11 + 13: DOM11 MIN11 MAJ13 DOM13 MIN13 (the
+  same shape on any key). The big chords are voiced the way they are usually played: DOM11 has no third, the 13
+  chords no 11th, and IN KEY's 11TH drops its third where the two would clash. K2 **NOTES** (1-6): how many of the
+  chord's notes play, counted from the root up (1: the root alone, a bass line on a chord track). K3 **VOICING**
+  (CLOSE, SPREAD: wide and open, DROP: the second note from the top an octave down), K4 **INVERT** (-3..+3: each +
+  moves the lowest note up an octave, each - the highest down).
+- **STRUM** (0.4.2: every engine and MIDI tracks, the chords you play and the chords in steps): K1 **TIME** (0-250
+  ms for the whole chord; 0: together), K2 **MODE** (UP low note first, DOWN, ALT a chord each way, RANDOM), K3
+  **SHAPE** (0 even; right: the gaps close up toward the end; left: they open out), K4 **HUMAN** (small random
+  differences in timing and level). They are parameters like a sound's: hold a step and turn one to give that
+  step's chord its own strum. A ratchet strums every hit (ALT: up, down, up, down); an arp is not strummed.
+- **LIVE ARP:** K1 **ARP** (OFF, ON while you hold keys, LATCH: it keeps running after you let go; the next keys
+  you play replace its notes), K2 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played), K3 **RATE** (1/4 1/8 1/8T 1/16
+  1/16T 1/32), K4 **OCTAVES** (1-4).
+- **GATE+TAPER:** K1 **GATE**, the arp's (5 % short and staccato .. 100 % legato); K2 **TAPER**, the strum's (left:
+  each later note softer; right: the first ones).
+- A knob the others switch off is dimmed: NOTES, VOICING and INVERT with CHORD OFF; MODE, RATE, OCTAVES and GATE
+  with ARP OFF; STRUM's SHAPE with TIME 0.
 - One key plays its chord; several keys each play theirs. With ARP on the arp plays the held notes (or their
   chords): the first note at once, then in time with the pattern and with the track's swing, each note struck
   again (one key's note too, repeated at RATE). Stopped, it runs on its own at the tempo, so you can try it out.
-- **Recording** (REC) takes what you hear: a chord lands on its step as a chord (a 9th leaves out its 5th: a step
-  holds 4 notes, and the 9th chords always play without it), the arp's notes land one by one on their steps (QUANT
-  and STRENGTH as for played notes). An arp faster than a step (1/16T, 1/32) becomes that step's own arp instead:
-  its chord the notes you held, the same mode, as long as you held them.
-- A KIT ignores CHORD and ARP. On a MIDI track the chord and the arp go out as MIDI notes. A fixed KEY VEL plays
-  the arp at that velocity too.
+- **Recording** (REC) takes what you hear: a chord lands on its step with all its notes (a step holds six since
+  0.4.2), the arp's notes land one by one on their steps (QUANT and STRENGTH as for played notes). An arp faster
+  than a step (1/16T, 1/32) becomes that step's own arp instead: its chord the notes you held, the same mode, as
+  long as you held them.
+- Every engine plays six notes at once but STRINGS (four) and BASS (two): there a bigger chord's last notes take
+  over from its first; NOTES picks which ones play.
+- A KIT ignores CHORD and ARP. On a MIDI track the chord, its strum and the arp go out as MIDI notes. A fixed KEY
+  VEL plays the arp at that velocity too.
+- Saves: a project from 0.4.1 or older opens and plays as it was (a STRINGS track's own STRUM becomes the track's).
+  Once saved by 0.4.2, older firmware cannot open it (OLD PROJECT).
 
 The ARP page shows the chord on the keyboard with its notes' names, and the arp's notes in the order they play (the
 one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds the arp with no key down.
@@ -639,9 +656,8 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
   on after you let go) and a **KOTO** (a hard pluck bends the note; VIB is its wide vibrato). The knobs mean the
   same on all of them: SIZE the body (ELECTRIC: the pickup, bridge to neck), ONSET the pluck (nail or pick .. the
   finger's pad), BRIGHT, POS where the string is plucked, ENSEM a second string beside it, NOISE the finger, DECAY
-  the ring. **STRUM** (the fourth bank, 0-80 ms) spreads a chord's notes like a hand across the strings, with
-  **DIR** DOWN (low string first), UP or ALT (down, up, down ..); it works on step chords, live chords and chords
-  played over MIDI; at 0 the notes start together. STRINGS plays four notes at once.
+  the ring. To strum a chord use the track's **STRUM** (ARP's second bank, 0.4.2: every engine has it; STRINGS' own
+  STRUM and DIR are gone, and a project that used them keeps its strum there). STRINGS plays four notes at once.
 - **TEXTURE:** a lo-fi bed to hold under a loop: vinyl crackle, tape hiss and hum, rain, room tone, radio static,
   fire; hold a note to keep it running (one bed a track), DENSITY for more crackle, MOTION for drift.
 

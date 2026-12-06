@@ -22,6 +22,8 @@
 #include "voice/chain.h"
 #include "v13_region.h"
 #include "v17_project.h"
+#include "v18_project.h"
+#include "seq/live.h"
 
 #define FL_BASE FMAP_PRJ_BASE
 #define FL_END FMAP_KIT_END
@@ -820,6 +822,115 @@ static void test_projfile_v17(void)
     CHECK(ks_model(F_prj.ks[0][9].p) == DRUM_LASER && ks_model(F_prj.ks[0][10].p) == DRUM_HORN);
 }
 
+/* version 18 (0.4.0, 0.4.1: v18_project.h, what 0.4.1 itself wrote; pack_v11.c is its packer). It loads as this
+ * version: the same size and the same bytes but the version and the STRINGS track's five words (its own STRUM and
+ * DIR, engine ids 12 and 13, carried to the track's STRUM TIME, MODE and TAPER); the bank byte for byte until the
+ * machine takes it, which changes each pattern's version number and nothing else; every step the four notes it
+ * had, its fifth and sixth places empty; every stored CHORD the chord it named; and it plays the events 0.4.1
+ * played, STRINGS' own now strummed in the events themselves */
+static void test_projfile_v18(void)
+{
+    static project_t Q;
+    static pattern_t x, y;
+    static uint8_t pk[GROOVE_UNDO_BYTES];
+    uint32_t i, s, t, k, h = 2166136261u, n = 0, l, l2, diff = 0, on5 = 0;
+    const uint8_t *b, *a;
+    const int16_t *sp;
+    memset(&Q, 0, sizeof Q);
+    memcpy(&Q, V18_PROJECT, V18_PROJECT_BYTES);
+    CHECK(V18_PROJECT[4] == 18u && !V18_PROJECT[5] && projfile_check(V18_PROJECT, V18_PROJECT_BYTES) == 0);
+    fx_reset();
+    memset(&P2, 0x5A, sizeof P2);
+    CHECK(projfile_read(&P2, V18_PROJECT, V18_PROJECT_BYTES) == 0 && P2.version == PROJECT_VERSION);
+    CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V18_PROJECT_BYTES && project_valid(&P2));
+    for (i = 0; i < V18_PROJECT_BYTES; i++)
+        diff += ((const uint8_t *)&P2)[i] != V18_PROJECT[i];
+    CHECK(diff == 1u + 6u);           /* (the version; STRUM 60 and DIR 1 to 0, TIME 30, MODE DOWN, TAPER -35's two bytes) */
+    sp = P2.trk[5].p;
+    CHECK(Q.trk[5].engine == ENG_STRINGS && Q.trk[5].p[PID_ENGINE + 12] == 60 && Q.trk[5].p[PID_ENGINE + 13] == 1);
+    CHECK(!sp[PID_ENGINE + 12] && !sp[PID_ENGINE + 13] && sp[PID_STRUM + ST_TIME] == 30
+          && sp[PID_STRUM + ST_MODE] == STM_DOWN && sp[PID_STRUM + ST_TAPER] == -35 && !sp[PID_STRUM + ST_SHAPE]
+          && !sp[PID_STRUM + ST_HUMAN]);
+    for (t = 0; t < GROOVE_TRACKS; t++)   /* (no other track has a strum; every NOTES is all six) */
+        CHECK(t == 5u || (!P2.trk[t].p[PID_STRUM + ST_TIME] && !P2.trk[t].p[PID_STRUM + ST_TAPER]));
+    CHECK(!memcmp(P2.live, Q.live, sizeof Q.live) && !memcmp(P2.bank, Q.bank, sizeof Q.bank)
+          && !memcmp(P2.bank_len, Q.bank_len, sizeof Q.bank_len) && !memcmp(P2.ks, Q.ks, sizeof Q.ks));
+    /* the stored chords: the ids mean what they did (MIN9 is now the full five notes: NOTES 6 plays them all) */
+    CHECK(P2.live[2].chord == CHD_MIN9 && live_voicing(&P2.live[2]) == CV_SPREAD && live_notes(&P2.live[2]) == 6u
+          && P2.live[2].invert == 1 && P2.live[3].chord == CHD_9TH && P2.live[3].arp == LA_LATCH
+          && P2.live[5].chord == CHD_OCT && live_voicing(&P2.live[5]) == CV_DROP);
+    /* the machine takes it: each pattern's bytes as they were but for the number, its sounds behind them untouched */
+    memcpy(&F_prj, &P2, sizeof P2);
+    core_reload(&F_core);
+    CHECK(!F_core.legacy && fx_bank_old(&F_prj) == 0u);
+    for (i = 0; i < 3u; i++) {
+        a = project_bank_get(&Q, i, &l);
+        b = project_bank_get(&F_prj, i, &l2);
+        CHECK(l == l2 && l > 4u && a[2] == 11u && b[2] == PATTERN_VERSION && !memcmp(a, b, 2)
+              && !memcmp(a + 3, b + 3, l - 3u));
+        b = sset_bank_pattern(&F_prj, i, &l2);
+        CHECK(pattern_unpack(&x, b, l2) == 0 && pattern_unpack(&y, a, l2) == 0 && !memcmp(&x, &y, sizeof x));
+        CHECK(fx_pattern_v11(&x, pk, sizeof pk) == l2 && !memcmp(pk, a, l2));   /* (0.4.1's packer's very bytes) */
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            for (s = 0; s < GROOVE_MAX_STEPS; s++)
+                CHECK(x.note[t][s][4] == GROOVE_NOTE_NONE && x.note[t][s][5] == GROOVE_NOTE_NONE);
+        if (!i) {                     /* (the steps as entered: a four, a gap, a single note) */
+            static const uint8_t FOUR[6] = {60, 64, 67, 71, 0xFF, 0xFF}, GAP[6] = {57, 0xFF, 64, 0xFF, 0xFF, 0xFF};
+            static const uint8_t ONE[6] = {62, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+            CHECK(!memcmp(x.note[2][0], FOUR, 6) && !memcmp(x.note[2][6], GAP, 6) && !memcmp(x.note[2][8], ONE, 6));
+            CHECK(step_ratchet(&x.mel[2][10]) == 3u && x.mel[2][12].arp == ARP_MAKE(ARP_UPDOWN, 3));
+            CHECK(pattern_lock_find(&x, 3, 8, PID_FILTER) >= 0 && pattern_lock_find(&x, 3, 8, PID_PITCH) >= 0);
+        }
+    }
+    /* it plays what 0.4.1 played: A1's notes on every lane but STRINGS', frame for frame; STRINGS' chords now leave
+     * the sequencer strummed, high note first, 60 ms from the first to the fourth */
+    fx_play();
+    for (i = 0; i < 400u; i++) {
+        fx_run(256, 256);
+        core_poll(&F_core);
+    }
+    for (i = 0; i < F_nev; i++) {
+        const fx_ev_t *e = &F_ev[i];
+        uint32_t w[5] = {e->t, e->e.type, e->e.lane, e->e.note, e->e.vel};
+        if (e->e.type != EV_NOTE_ON && e->e.type != EV_NOTE_OFF)
+            continue;
+        if (e->e.lane == 5u) {
+            static const uint8_t HI[4] = {60, 57, 52, 45};
+            static const uint8_t VEL[4] = {100, 93, 86, 79};   /* (TAPER -35: 7 % a string, as the engine had it) */
+            if (e->e.type == EV_NOTE_ON && on5 < 4u) {
+                CHECK(e->e.note == HI[on5] && e->e.vel == VEL[on5]);
+                CHECK_NEAR((int32_t)e->t, (int32_t)on5 * 2647 / 3, 2);
+                on5++;
+            }
+            continue;
+        }
+        for (k = 0; k < 5u; k++)
+            h = (h ^ w[k]) * 16777619u;
+        n++;
+    }
+    CHECK(n == V18_EVENTS && h == V18_EVHASH && on5 == 4u);
+    fx_play();
+    fx_run(512, 256);
+    /* A2's own sounds carry their own STRUM when the pattern is taken (30 ms ALT), A3's none (a DIR with no STRUM
+     * never sounded); then back on A1, its 60 ms */
+    CHECK(core_pick_pattern(&F_core, 1) == 0 && F_prj.bpm == 96u);
+    sp = F_prj.trk[5].p;
+    CHECK(sp[PID_STRUM + ST_TIME] == 15 && sp[PID_STRUM + ST_MODE] == STM_ALT && sp[PID_STRUM + ST_TAPER] == -35
+          && !sp[PID_ENGINE + 12] && !sp[PID_ENGINE + 13]);
+    CHECK(core_pick_pattern(&F_core, 2) == 0 && F_prj.bpm == 120u);
+    CHECK(!sp[PID_STRUM + ST_TIME] && !sp[PID_STRUM + ST_MODE] && !sp[PID_STRUM + ST_TAPER] && !sp[PID_ENGINE + 12]
+          && !sp[PID_ENGINE + 13]);
+    CHECK(core_pick_pattern(&F_core, 0) == 0 && sp[PID_STRUM + ST_TIME] == 30 && sp[PID_STRUM + ST_MODE] == STM_DOWN);
+    /* saved again it is this version's, which reads back the same; older firmware refuses it, as this one a later */
+    CHECK(core_commit(&F_core) == 0);
+    l = projfile_len(&F_prj);
+    CHECK(((const uint8_t *)&F_prj)[4] == PROJECT_VERSION && projfile_read(&Q, (const uint8_t *)&F_prj, l) == 0);
+    CHECK(!memcmp(&Q, &F_prj, l));
+    Q.version = PROJECT_VERSION + 1u;
+    CHECK(projfile_check((const uint8_t *)&Q, l) == -2);
+    fx_reset();
+}
+
 /* versions 2 to 9 (8 tracks, 16 patterns): a busy project as version 9's blob (fixture.c fx_project_v9: its patterns
  * in PATTERN_VERSION 4's bytes) and, cut down, as each older version's; each loads as this version's: tracks 1-8 and
  * patterns 1-16 as they were (the kit lanes and a kit lane's lock moved up 4, DUCK's kit SOURCE too), tracks 9-12 new
@@ -1218,7 +1329,7 @@ static void test_projfile(void)
     const pattern_t *p;
     /* the layout of PROJECT_VERSION 17 (14's to 16's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
      * byte, 17: MUTES in the one after it): bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 18u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    CHECK(PROJECT_VERSION == 19u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, mutes) == 23u);   /* (13: SCOPE; 17: MUTES) */
@@ -1323,6 +1434,7 @@ static void test_projfile(void)
     test_projfile_v15();
     test_projfile_v16();
     test_projfile_v17();
+    test_projfile_v18();
     test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
     memcpy(blob2, blob, len);

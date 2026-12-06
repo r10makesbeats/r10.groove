@@ -2,15 +2,23 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "live.h"
 
-/* the SHAPES, semitones over the key (-1: none). MIN9 leaves out the 5th (a step holds 4 notes) */
-static const int8_t SHAPE[CHD_COUNT - CHD_MAJ][4] = {
-    {0, 4, 7, -1}, {0, 3, 7, -1}, {0, 4, 7, 11}, {0, 3, 7, 10}, {0, 4, 7, 10},   /* MAJ MIN MAJ7 MIN7 DOM7 */
-    {0, 3, 10, 14}, {0, 2, 7, -1}, {0, 5, 7, -1}, {0, 7, 12, -1}, {0, 12, -1, -1}};   /* MIN9 SUS2 SUS4 POWER OCT */
-/* IN KEY: scale degrees over the key, stacked thirds of the scale (the 9th without its 5th) */
-static const int8_t DEGREE[3][4] = {{0, 2, 4, -1}, {0, 2, 4, 6}, {0, 2, 6, 8}};
-/* IN KEY with no scale (chromatic): the major family on every key (TRIAD a major triad, 7TH a major 7th, 9TH a
- * major 9th without its 5th) */
-static const int8_t CHROMA[3][4] = {{0, 4, 7, -1}, {0, 4, 7, 11}, {0, 4, 11, 14}};
+/* A chord's notes from the root up, at most six (-1: none): root, 3rd, 5th, 7th, 9th, then the 11th or the 13th.
+ * NOTES keeps the first of them. SHAPES: semitones over the key. IN KEY: degrees of the scale over the key, stacked
+ * thirds. The big chords are the playable voicings, not the whole stack: an 11th on a major third leaves the third
+ * out (the two rub a minor ninth apart), a 13th leaves the 11th out (docs/DESIGN.md § Live chords and arp) */
+static const int8_t SHAPE[CHD_COUNT][LIVE_CHORD_MAX] = {
+    {0, -1, -1, -1, -1, -1},                                     /* OFF */
+    {0, 2, 4, -1, -1, -1}, {0, 2, 4, 6, -1, -1}, {0, 2, 4, 6, 8, -1},   /* IN KEY: TRIAD 7TH 9TH */
+    {0, 4, 7, -1, -1, -1}, {0, 3, 7, -1, -1, -1},                /* MAJ MIN */
+    {0, 4, 7, 11, -1, -1}, {0, 3, 7, 10, -1, -1}, {0, 4, 7, 10, -1, -1},   /* MAJ7 MIN7 DOM7 */
+    {0, 3, 7, 10, 14, -1},                                       /* MIN9 (0.4.2: its 5th back) */
+    {0, 2, 7, -1, -1, -1}, {0, 5, 7, -1, -1, -1}, {0, 7, 12, -1, -1, -1}, {0, 12, -1, -1, -1, -1},   /* SUS2 SUS4 POWER OCT */
+    {0, 2, 4, 6, 8, 10}, {0, 2, 4, 6, 8, 12},                    /* IN KEY: 11TH, 13TH (no 11th) */
+    {0, 4, 7, 14, -1, -1}, {0, 3, 7, 14, -1, -1},                /* ADD9, MIN ADD9 */
+    {0, 4, 7, 9, -1, -1}, {0, 3, 7, 9, -1, -1},                  /* 6, MIN6 */
+    {0, 4, 7, 11, 14, -1}, {0, 4, 7, 10, 14, -1},                /* MAJ9, DOM9 */
+    {0, 7, 10, 14, 17, -1}, {0, 3, 7, 10, 14, 17},               /* DOM11 (no 3rd), MIN11 */
+    {0, 4, 7, 11, 14, 21}, {0, 4, 7, 10, 14, 21}, {0, 3, 7, 10, 14, 21}};   /* MAJ13, DOM13, MIN13 (no 11th) */
 
 static void sort_notes(int32_t *n, uint32_t c)
 {
@@ -24,7 +32,8 @@ static void sort_notes(int32_t *n, uint32_t c)
 }
 
 /* the scale the IN KEY chords stack in: a pentatonic or the blues stack in their seven-note parent (the minor or
- * the major scale), so every key still makes a triad */
+ * the major scale), so every key still makes a triad; no scale (chromatic): the major scale on the key itself (a
+ * major triad, a major 7th, 9th, 11th, 13th on every key) */
 static uint32_t chord_scale(uint32_t scale)
 {
     switch (scale) {
@@ -42,27 +51,31 @@ uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t ou
 {
     const project_live_t *l = &p->live[GROOVE_TRK(track)];
     int32_t n[LIVE_CHORD_MAX], inv;
-    uint32_t c = 0, i, k;
+    uint32_t c = 0, i, k, keep = live_notes(l), voi = live_voicing(l);
     root = root < 0 ? 0 : root > 127 ? 127 : root;
     if (l->chord == CHD_OFF || l->chord >= CHD_COUNT || project_is_kit(p, track)) {
         out[0] = (uint8_t)root;
         return 1;
     }
-    if (l->chord >= CHD_MAJ) {
-        for (i = 0; i < 4u; i++)
-            if (SHAPE[l->chord - CHD_MAJ][i] >= 0)
-                n[c++] = root + SHAPE[l->chord - CHD_MAJ][i];
+    if (!CHD_IN_KEY(l->chord)) {
+        for (i = 0; i < LIVE_CHORD_MAX; i++)
+            if (SHAPE[l->chord][i] >= 0)
+                n[c++] = root + SHAPE[l->chord][i];
     } else {
-        uint32_t sc = chord_scale(p->scale), d = l->chord - CHD_TRIAD;
-        for (i = 0; i < 4u; i++) {
-            if (sc == SCALE_OFF) {
-                if (CHROMA[d][i] >= 0)
-                    n[c++] = root + CHROMA[d][i];
-            } else if (DEGREE[d][i] >= 0) {
-                n[c++] = i ? scale_move(sc, p->root, root, DEGREE[d][i]) : root;
-            }
+        uint32_t sc = chord_scale(p->scale), sr = p->root;
+        if (sc == SCALE_OFF)
+            sc = SCALE_MAJOR, sr = (uint32_t)root % 12u;
+        for (i = 0; i < LIVE_CHORD_MAX; i++)
+            if (SHAPE[l->chord][i] >= 0)
+                n[c++] = i ? scale_move(sc, sr, root, SHAPE[l->chord][i]) : root;
+        if (l->chord == CHD_11TH && n[1] - n[0] == 4 && n[5] - n[0] == 17) {   /* a major third under a perfect 11th */
+            for (i = 1; i + 1u < c; i++)
+                n[i] = n[i + 1u];
+            c--;
         }
     }
+    if (c > keep)                     /* NOTES: the first of them, from the root up, before they are turned */
+        c = keep;
     sort_notes(n, c);
     /* INVERT: + the lowest note up an octave per step, - the highest down */
     for (inv = l->invert; inv > 0; inv--) {
@@ -73,10 +86,10 @@ uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t ou
         n[c - 1u] -= 12;
         sort_notes(n, c);
     }
-    if (l->voicing == CV_SPREAD) {    /* open: the 2nd and 4th from the bottom up an octave */
+    if (voi == CV_SPREAD) {           /* open: the 2nd, 4th and 6th from the bottom up an octave */
         for (i = 1; i < c; i += 2u)
             n[i] += 12;
-    } else if (l->voicing == CV_DROP && c >= 2u) {   /* drop-2: the second from the top down an octave */
+    } else if (voi == CV_DROP && c >= 2u) {   /* drop-2: the second from the top down an octave */
         n[c - 2u] -= 12;
     }
     for (i = 0; i < c; i++) {         /* into MIDI's range by octaves */
@@ -90,6 +103,50 @@ uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t ou
         if (!k || n[i] != (int32_t)out[k - 1u])
             out[k++] = (uint8_t)n[i];
     return k;
+}
+
+/* ------------------------------------------------------------------ strum --- */
+static uint32_t xs32(uint32_t x)
+{
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
+}
+
+void live_strum(const live_strum_t *p, uint32_t rank, uint32_t n, int down, uint32_t seed, float *off, float *lvl)
+{
+    uint32_t pos = rank, x = seed | 1u, i;
+    float u, f, a, o, g;
+    n = n > LIVE_CHORD_MAX ? LIVE_CHORD_MAX : n;
+    rank = rank < n ? rank : 0u;
+    if (p->mode == STM_RANDOM && n > 1u) {   /* the chord's order from its seed: every note asks with the same one */
+        uint8_t ord[LIVE_CHORD_MAX];
+        for (i = 0; i < n; i++)
+            ord[i] = (uint8_t)i;
+        for (i = n - 1u; i > 0; i--) {
+            uint32_t j;
+            uint8_t t;
+            x = xs32(x);
+            j = (x >> 8) % (i + 1u);
+            t = ord[i], ord[i] = ord[j], ord[j] = t;
+        }
+        pos = ord[rank];
+    } else if (down) {
+        pos = n - 1u - rank;
+    }
+    u = n > 1u ? (float)pos / (float)(n - 1u) : 0.0f;
+    a = p->shape < 0.0f ? -p->shape : p->shape;
+    f = p->shape > 0.0f ? 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u) : u * u * u;
+    o = p->time * (u + a * (f - u));
+    g = p->taper < 0.0f ? 1.0f + p->taper * LIVE_TAPER * u : 1.0f - p->taper * LIVE_TAPER * (1.0f - u);
+    if (p->human > 0.0f) {            /* the note's own two throws: a little late or early, a little softer */
+        x = xs32(xs32((seed ^ (rank + 1u) * 0x9E3779B9u) | 1u));
+        o += p->human * LIVE_HUMAN_FRAMES * ((float)(x & 0xFFFFu) * (2.0f / 65535.0f) - 1.0f);
+        g *= 1.0f - p->human * LIVE_HUMAN_LVL * (float)(x >> 16) * (1.0f / 65535.0f);
+    }
+    *off = o > 0.0f ? o : 0.0f;
+    *lvl = g;
 }
 
 float live_rate_steps(uint32_t rate)

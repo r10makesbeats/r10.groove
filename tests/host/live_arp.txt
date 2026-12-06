@@ -1,5 +1,5 @@
 # Live chords and the live arp (docs/DESIGN.md § Live chords and arp) in play mode (SEQ off) on track 3 (KEYS):
-# CHORD MIN7 from the ARP page's LIVE CHORD bank, a key sounding the chord; recording it (PLAY, then REC: a punch-in
+# CHORD MIN7 from the ARP page's CHORD bank (the knob walks the list's order: 15 places), a key sounding the chord; recording it (PLAY, then REC: a punch-in
 # at once), then the arp's notes one by one (1/16) and a 1/32 run as one step's own arp; LATCH while stopped; the
 # arp on a MIDI track (its notes go out as played). 120 BPM: a step is 125 ms
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
@@ -15,7 +15,7 @@ tapkey b6
 release HOME
 tap ARP
 spin SELECT -1
-spin K1 7
+spin K1 15
 wait 60
 expect pick 6
 wait 1700
@@ -37,9 +37,11 @@ key 7 up
 expect trig4 1
 expect notes4 4
 expect sarp4 0
-# ARP ON (K4): a key held from step 7 to past step 10: the arp's notes, one a step, each onto its own step
-spin K4 1
-wait 300
+# ARP ON (the ARP bank's K1): a key held from step 7 to past step 10: the arp's notes, one a step, each onto its
+# own step
+spin SELECT 2
+spin K1 1
+wait 299
 key 7 down
 wait 400
 key 7 up
@@ -51,10 +53,9 @@ expect trig10 1
 expect notes7 1
 expect notes8 1
 expect sarp7 0
-# LIVE ARP (the next bank), RATE 1/32 (K2): a run from step 13 is that step's own arp (UP x2: 9), the chord its notes
-spin SELECT 1
-spin K2 2
-wait 320
+# RATE 1/32 (K3): a run from step 13 is that step's own arp (UP x2: 9), the chord its notes
+spin K3 2
+wait 321
 key 7 down
 wait 380
 key 7 up
@@ -71,26 +72,41 @@ wait 2000
 expect int_notes >40
 tap PLAY
 wait 300
-# stopped: LATCH (LIVE CHORD's K4) keeps it running on its own clock after the key goes
-spin SELECT -1
-spin K4 1
+# stopped: LATCH (ARP's K1) keeps it running on its own clock after the key goes
+spin K1 1
 key 7 down
 wait 100
 key 7 up
 wait 600
 expect arpn 4
 expect voices >0
-spin K4 -2
+spin K1 -2
 wait 300
 expect arpn 0
 # a MIDI track (8): the arp's notes go out as MIDI
 spin ALGO 5
 wait 40
 expect track 7
-spin K4 1
+spin K1 1
 key 7 down
 wait 300
 key 7 up
 wait 30
 expect midi_notes >1
+expect bad_blocks 0
+# 0.4.2: NOTES (LIVE CHORD's K2) keeps the chord's first notes from the root up, for the arp too: MIN7 at NOTES 2
+# on track 3 is two notes held
+spin ALGO -5
+wait 40
+expect track 2
+spin SELECT -9
+spin K2 -4
+spin SELECT 2
+spin K1 1
+key 7 down
+wait 100
+expect arpn 2
+key 7 up
+wait 300
+expect arpn 0
 expect bad_blocks 0

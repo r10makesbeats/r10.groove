@@ -149,7 +149,7 @@ uint32_t fx_pattern_v5(const pattern_t *p, uint8_t *out, uint32_t max)
             out[pos++] = st->flags, out[pos++] = st->vel, out[pos++] = st->len, out[pos++] = (uint8_t)st->micro;
             out[pos++] = st->prob, out[pos++] = st->cond, out[pos++] = (uint8_t)st->ramp, out[pos++] = st->arp;
             if (l < GROOVE_TRACKS)
-                for (k = 0; k < GROOVE_CHORD; k++)
+                for (k = 0; k < 4u; k++)   /* (version 5's 4 notes a step) */
                     out[pos++] = p->note[l][s][k];
         }
     }

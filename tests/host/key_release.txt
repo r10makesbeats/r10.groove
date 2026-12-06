@@ -123,7 +123,9 @@ spin ALGO -5
 wait 100
 expect track 2
 tap ARP
-spin K4 1
+spin SELECT -9
+spin SELECT 2
+spin K1 1
 wait 100
 key 7 down
 wait 400

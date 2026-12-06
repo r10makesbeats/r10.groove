@@ -52,8 +52,13 @@
 #define SEQ_ACT_VMAX 255
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
 #define SEQ_LIVE_ARP 0x80u            /* a live entry for the track's arp (a key held / let go), not a note. An
-                                       * entry: bit 31 on, 22..27 the lane, 15..21 the note, 8..14 the velocity,
-                                       * 0..3 the track */
+                                       * entry: bit 31 on, 28..30 the note's place in its chord (0.4.2: low to
+                                       * high), 22..27 the lane, 15..21 the note, 8..14 the velocity, 4..6 the
+                                       * chord's notes - 1, 0..3 the track */
+#define SEQ_LIVE_HELD 0x4C56          /* a queued note-on's value: a live chord's note waiting its place in a strum
+                                       * (its key's note-off lands after it: seq.c live_off_at) */
+#define SEQ_STRUM_HOLD 1323.0f        /* frames (30 ms) a strummed note sounds at least, when its step's length or
+                                       * its key's release would end it sooner (a shorter step: that length) */
 #define SEQ_ARP_NOTES 8u              /* notes a live arp holds (keys, or their chords) */
 #define SEQ_AREC 16u                  /* arp notes played while recording, waiting for the main loop */
 enum { ARF_START = 1, ARF_CHG = 2 };  /* an arp note: the first of a run; the held notes changed before it */
@@ -131,7 +136,9 @@ typedef struct {
     uint16_t mleft[SM_PAT_N];         /* MUTES PATTERN: the mutes the pattern left ended with (set with mtake) */
     volatile uint8_t mtake;           /* .. patterns that took over with their own mutes (wraps): the main loop's
                                        * want is the pattern before's until mseen says it has followed */
-    uint8_t rsv_m;
+    uint8_t lst_down;                 /* STRUM, the live chord being drained: its way, and its dice */
+    uint16_t salt;                    /* STRUM ALT: a bit a track, the next chord's way (1: high note first) */
+    uint32_t lst_seed;
     seq_arp_t arp[GROOVE_TRACKS];     /* the live arps (render-owned; the screen and live record read them) */
     uint32_t arng;                    /* the live arps' RANDOM (not the dice: a run still repeats) */
     seq_arec_t arec[SEQ_AREC];
@@ -177,6 +184,9 @@ float seq_spp(const seq_t *s);        /* frames a step now */
 
 /* main loop */
 void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel);   /* vel 0: off */
+/* .. note k (0: the lowest) of a live chord of n notes, its entries sent in a row from k = 0: the track's STRUM gives
+ * each its start and level (docs/DESIGN.md § Strum). A note-off needs no place: seq_live */
+void seq_live_chord(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t k, uint32_t n);
 void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel);   /* a note into the arp; vel 0: let go */
 int seq_take_arec(seq_t *s, seq_arec_t *e);   /* an arp note heard while recording: 1 */
 void seq_req_queue(seq_t *s);         /* the spare slot takes over at the end of the pattern */

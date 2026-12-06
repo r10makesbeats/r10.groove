@@ -1,6 +1,6 @@
-# STRINGS' MODE and STRUM (0.2.15): the plucked instruments are choices of MODE (BOWED PIZZ NYLON STEEL ELECTRIC HARP
-# KOTO: more than three, so a picklist while it turns); STRUM and DIR are the engine's fourth bank; a key sounds
-# the instrument picked. An empty project: track 6 is STRINGS
+# STRINGS' MODE (0.2.15): the plucked instruments are choices of MODE (BOWED PIZZ NYLON STEEL ELECTRIC HARP KOTO: more
+# than three, so a picklist while it turns); a key sounds the instrument picked. Its own STRUM and DIR are gone
+# (0.4.2): STRUM is every track's, on the ARP page's second bank. An empty project: track 6 is STRINGS
 wait 600
 spin ALGO 5
 wait 40
@@ -18,16 +18,42 @@ wait 100
 expect base0 6
 wait 1700
 expect pick 0
-# the fourth bank: STRUM (ms from the first string to the fourth) and DIR
+# the engine's fourth bank holds nothing now (ids 12 and 13 were STRUM and DIR)
 spin SELECT 3
 wait 200
 spin K1 60
 spin K2 2
 wait 200
-expect base12 60
-expect base13 2
+expect base12 0
+expect base13 0
+# the track's STRUM: ARP's second bank, TIME (2 ms a detent: 60 ms) and MODE (ALT)
+tap ARP
+spin SELECT -9
+spin SELECT 1
+expect pagebank 1
+spin K1 30
+spin K2 2
+wait 200
+expect base97 30
+expect base98 2
 shot strings_strum.png
-# a chord over MIDI in plays the koto, strummed: four voices at once (the pool's), and it sounds
+# its live chord (CHORD MAJ7, a key in play mode): the four notes one after another, a voice as each starts
+spin SELECT -1
+spin K1 14
+wait 1800
+tap SEQ
+expect stepmode 0
+peakreset
+key 7 down
+wait 12
+expect voices 1
+wait 100
+expect voices 4
+key 7 up
+wait 400
+expect peak_db_min -40
+tap SEQ
+# a chord over MIDI in (four keys, not one key's CHORD) plays the koto together: four voices at once, and it sounds
 peakreset
 midi 90 39 64
 midi 90 3C 64

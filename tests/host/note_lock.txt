@@ -143,3 +143,50 @@ wait 40
 expect nlock 1
 expect base92 36
 shot kit.png
+# 0.4.2: a six-note chord (CHORD MIN11 on one key: F3 Ab3 C4 Eb4 G4 Bb4, live record on the MIDI track), then
+# locked: all six move with their shape, and all six go out
+spin ALGO 7
+wait 40
+expect track 7
+tap ARP
+spin SELECT -9
+spin K1 23
+wait 1800
+tap SEQ
+expect stepmode 0
+tap PLAY
+tap REC
+wait 770
+key 0 down
+wait 60
+key 0 up
+wait 40
+tap REC
+tap PLAY
+wait 100
+tap SEQ
+expect stepmode 1
+expect trig8 1
+expect notes8 6
+expect note8 53
+tap EDIT
+spin SELECT -9
+key w7 down
+wait 40
+spin K1 1
+wait 40
+key w7 up
+wait 400
+expect nlk8 55
+out
+tap PLAY
+wait 1300
+tap PLAY
+wait 100
+expect_out USB 97 37 64
+expect_out USB 97 3A 64
+expect_out USB 97 3E 64
+expect_out USB 97 41 64
+expect_out USB 97 45 64
+expect_out USB 97 48 64
+expect_out USB 87 48 00

@@ -159,7 +159,7 @@ typedef struct {                      /* the live part of the main box */
     /* ARP: the track's live arp (its notes in play order: sorted, or as played for ORDER), the place
      * in its cycle of the note playing, the list place last played, LATCH holding it with no key; the live chord */
     uint8_t an, acur, alast, alatch;
-    uint8_t anote[8], chord[4];
+    uint8_t anote[8], chord[GROOVE_CHORD];
 } scr_live_t;
 
 typedef struct { char msg[2][24]; uint8_t warn, rsv[3]; } scr_toast_t;
@@ -630,7 +630,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1", "MASTER 2",
      "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
     {"STEP", "STEP"},
-    {"LIVE CHORD", "LIVE ARP"},
+    {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};   /* (the MIXER's rows) */
 static const char *const GRV_KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};   /* (a KIT's SEL) */
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
@@ -1505,7 +1505,7 @@ static void grv_page_edit(const scr_main_t *m)
     }
 }
 
-/* the ARP page (LIVE CHORD, LIVE ARP): the keyboard with the live chord (or the arp's notes), their names, LATCH's
+/* the ARP page (LIVE CHORD, STRUM, LIVE ARP, GATE+TAPER): the keyboard with the live chord (or the arp's notes), their names, LATCH's
  * lamp, and the arp's cycle as it plays (a bar a note by pitch, its width GATE's share, the one sounding in glow) */
 static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
 {
@@ -1514,7 +1514,7 @@ static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
     int32_t x = 10, lim = m->u.arp.larp == LA_LATCH ? 150 : 228;
     char t[6];
     const uint8_t *src = l->an ? l->anote : l->chord;
-    uint32_t ns = l->an ? l->an : 4u;
+    uint32_t ns = l->an ? l->an : GROOVE_CHORD;
     for (k = 0; k < ns && nm < 8u; k++)
         if (src[k] <= 127u)
             mark[nm++] = src[k];
@@ -1563,7 +1563,7 @@ static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
 
 static void grv_page_arp(const scr_main_t *m, const scr_live_t *l)
 {
-    grv_title("ARP", GRV_BANKS[PAGE_ARP][m->bank % NAV_ARP_BANKS], m->bank, m->nbanks, 3u);
+    grv_title("ARP", GRV_BANKS[PAGE_ARP][m->bank % NAV_ARP_BANKS], m->bank, m->nbanks, 0xFu);
     if (m->u.arp.kit) {
         grv_text(10, 60, &FONT_XS, "CHORDS AND ARPS", GC(DIM));
         grv_text(10, 74, &FONT_XS, "ARE FOR MELODIC TRACKS", GC(DIM));

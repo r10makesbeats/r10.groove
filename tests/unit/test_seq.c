@@ -468,7 +468,7 @@ static void clock_in_out(void)
     CHECK(!F_core.seq.tp.playing);
 }
 
-static void live_notes(void)
+static void live_note_events(void)
 {
     fx_reset();
     seq_live(&F_core.seq, 3, 3, 62, 90);
@@ -490,6 +490,305 @@ static void live_notes(void)
     CHECK(F_core.seq.drops == 0u);
 }
 
+/* STRUM (0.4.2, docs/DESIGN.md § Strum; seq.c fire and the live drain): the track's TIME MODE SHAPE HUMAN TAPER give
+ * each note of a chord its own start and level */
+#define ST_T60 2647                   /* TIME 30: 60 ms in frames */
+static const uint8_t ST_CH[4] = {60, 48, 64, 55};   /* (as entered: not by pitch) */
+static const uint8_t ST_UP[4] = {48, 55, 60, 64};
+
+static void strum_set(int32_t time, int32_t mode, int32_t shape, int32_t human, int32_t taper)
+{
+    int16_t *p = F_prj.trk[2].p;
+    p[PID_STRUM + ST_TIME] = (int16_t)time, p[PID_STRUM + ST_MODE] = (int16_t)mode;
+    p[PID_STRUM + ST_SHAPE] = (int16_t)shape, p[PID_STRUM + ST_HUMAN] = (int16_t)human;
+    p[PID_STRUM + ST_TAPER] = (int16_t)taper;
+}
+
+static step_t *strum_chord(uint32_t step)
+{
+    uint8_t *nt = pattern_notes(fx_pat(), 2, step);
+    uint32_t i;
+    fx_trig(2, step, 100);
+    for (i = 0; i < 4u; i++)
+        nt[i] = ST_CH[i];
+    return pattern_step(fx_pat(), 2, step);
+}
+
+/* the k-th event of a type for a note on lane 2: its frame, -1 none; *vel its velocity */
+static int32_t note_at(uint32_t type, uint32_t note, uint32_t k, uint32_t *vel)
+{
+    uint32_t i;
+    for (i = 0; i < F_nev; i++)
+        if (F_ev[i].e.type == type && F_ev[i].e.lane == 2 && F_ev[i].e.note == note && !k--) {
+            if (vel)
+                *vel = F_ev[i].e.vel;
+            return (int32_t)F_ev[i].t;
+        }
+    return -1;
+}
+
+static void strum_events(void)
+{
+    uint32_t i, k, v;
+    int32_t a[4], b[4];
+    step_t *s;
+    /* UP: low note first whatever order the chord was entered in, a third of TIME a note; DOWN: high first */
+    for (k = 0; k < 2u; k++) {
+        fx_reset();
+        strum_set(30, k ? STM_DOWN : STM_UP, 0, 0, 0);
+        strum_chord(0);
+        start();
+        fx_run((uint32_t)(0.95f * spp), 256);
+        CHECK(fx_count(ON, 2) == 4u && fx_count(OFF, 2) == 4u);
+        for (i = 0; i < 4u; i++) {
+            CHECK_NEAR(note_at(ON, ST_UP[k ? 3u - i : i], 0, &v), (int32_t)i * ST_T60 / 3, 2);
+            CHECK(v == 100u);
+        }
+    }
+    /* TIME 0, HUMAN 0, TAPER 0: together, whatever MODE and SHAPE say (what every older project holds) */
+    fx_reset();
+    strum_set(0, STM_DOWN, 80, 0, 0);
+    strum_chord(0);
+    start();
+    fx_run(1000, 256);
+    CHECK(fx_count(ON, 2) == 4u && on_at(2, 3) == 0 && fx_nth(ON, 2, 0)->e.note == 60);
+    /* ALT: a chord each way in turn, from low first at every start */
+    for (k = 0; k < 2u; k++) {
+        if (!k) {
+            fx_reset();
+            strum_set(30, STM_ALT, 0, 0, 0);
+            strum_chord(0);
+            strum_chord(2);
+            strum_chord(4);
+        } else {                      /* (stopped and started again: the same) */
+            fx_play();
+            fx_run(256, 256);
+            F_nev = 0;
+        }
+        start();
+        fx_run((uint32_t)(5.9f * spp), 256);
+        CHECK(fx_count(ON, 2) == 12u);
+        for (i = 0; i < 3u; i++) {
+            int32_t lo = note_at(ON, 48, i, 0), hi = note_at(ON, 64, i, 0), t0 = F_ev[0].t + (int32_t)(spp * 2.0f * (float)i);
+            CHECK_NEAR(i == 1u ? hi : lo, t0, 2);
+            CHECK_NEAR(i == 1u ? lo : hi, t0 + ST_T60, 2);
+        }
+    }
+    /* RANDOM: every note has one of the four places, each place once; a new order the next chord; and the run
+     * repeats (the project's dice) */
+    for (k = 0; k < 2u; k++) {
+        uint32_t seen[2] = {0, 0}, same = 0, j;
+        fx_reset();
+        strum_set(30, STM_RANDOM, 0, 0, 0);
+        for (i = 0; i < 8u; i++)
+            strum_chord(i * 2u);
+        start();
+        fx_run((uint32_t)(15.9f * spp), 256);
+        CHECK(fx_count(ON, 2) == 32u);
+        for (j = 0; j < 8u; j++) {
+            uint32_t ord = 0;
+            for (i = 0; i < 4u; i++) {
+                int32_t d = note_at(ON, ST_UP[i], j, 0) - (int32_t)(spp * 2.0f * (float)j);
+                uint32_t pl = (uint32_t)((d + 300) / (ST_T60 / 3));
+                CHECK(pl < 4u);
+                CHECK_NEAR(d, (int32_t)pl * ST_T60 / 3, 3);
+                ord = ord << 2 | (pl & 3u);
+                if (j < 2u)
+                    seen[j] |= 1u << pl;
+            }
+            same += ord == 0x1Bu;     /* (0 1 2 3: UP's) */
+            if (!j)
+                a[k] = (int32_t)ord;
+        }
+        CHECK(seen[0] == 15u && seen[1] == 15u && same < 4u);
+    }
+    CHECK(a[0] == a[1]);
+    /* SHAPE: + the gaps close up along the chord (1 - (1 - u)^3), - they open out (u^3); the ends stay */
+    for (k = 0; k < 2u; k++) {
+        static const float U[2][4] = {{0.0f, 0.70370f, 0.96296f, 1.0f}, {0.0f, 0.03704f, 0.29630f, 1.0f}};
+        fx_reset();
+        strum_set(30, STM_UP, k ? -100 : 100, 0, 0);
+        strum_chord(0);
+        start();
+        fx_run((uint32_t)(0.95f * spp), 256);
+        for (i = 0; i < 4u; i++)
+            CHECK_NEAR(note_at(ON, ST_UP[i], 0, 0), (int32_t)((float)ST_T60 * U[k][i]), 3);
+        a[0] = note_at(ON, 55, 0, 0) - note_at(ON, 48, 0, 0), a[1] = note_at(ON, 64, 0, 0) - note_at(ON, 60, 0, 0);
+        CHECK(k ? a[0] < a[1] : a[0] > a[1]);
+    }
+    /* half way: half the bend */
+    fx_reset();
+    strum_set(30, STM_UP, 50, 0, 0);
+    strum_chord(0);
+    start();
+    fx_run((uint32_t)(0.95f * spp), 256);
+    CHECK_NEAR(note_at(ON, 55, 0, 0), (int32_t)((float)ST_T60 * (0.33333f + 0.5f * (0.70370f - 0.33333f))), 3);
+    /* TAPER: - the later notes softer (the last at 40 %), + the first ones; never over the step's velocity; with
+     * TIME 0 too (MODE says which note is "later") */
+    for (k = 0; k < 4u; k++) {
+        static const uint8_t V[2][4] = {{100, 80, 60, 40}, {40, 60, 80, 100}};
+        fx_reset();
+        strum_set(k < 2u ? 30 : 0, k == 3u ? STM_DOWN : STM_UP, 0, 0, k & 1u ? 100 : -100);
+        strum_chord(0);
+        start();
+        fx_run((uint32_t)(0.95f * spp), 256);
+        for (i = 0; i < 4u; i++) {
+            note_at(ON, ST_UP[k == 3u ? 3u - i : i], 0, &v);
+            CHECK(v == V[k & 1u][i]);
+            if (k >= 2u)
+                CHECK(note_at(ON, ST_UP[i], 0, 0) == 0);
+        }
+    }
+    /* HUMAN: each note up to 10 ms off its place (never before the chord) and up to a quarter softer; not all
+     * alike; the run repeats */
+    for (k = 0; k < 2u; k++) {
+        uint32_t moved = 0, soft = 0;
+        fx_reset();
+        strum_set(0, STM_UP, 0, 100, 0);
+        strum_chord(0);
+        strum_chord(2);
+        start();
+        fx_run((uint32_t)(2.95f * spp), 256);
+        CHECK(fx_count(ON, 2) == 8u);
+        for (i = 0; i < 4u; i++) {
+            int32_t d = note_at(ON, ST_UP[i], 0, &v), d2 = note_at(ON, ST_UP[i], 1, 0) - (int32_t)(spp * 2.0f);
+            CHECK(d >= 0 && d <= 442 && v >= 75u && v <= 100u && d2 >= -1 && d2 <= 442);
+            moved += (d > 0) + (d2 > 0), soft += v < 100u;
+            b[i] = d + 1000 * (int32_t)v;
+            if (k)
+                CHECK(b[i] == a[i]);
+            else
+                a[i] = b[i];
+        }
+        CHECK(moved >= 2u && soft >= 2u);
+    }
+    /* a note-off never overtakes its note: a step shorter than the strum holds every note its own length (LEN
+     * 1/8 step: 689 frames), a longer one 30 ms at least; the notes the step's end comes after end on it */
+    for (k = 0; k < 2u; k++) {
+        int32_t hl = (int32_t)(spp * (k ? 1.0f : 0.125f)), hold = k ? 1323 : hl;
+        fx_reset();
+        strum_set(125, STM_UP, 0, 0, 0);               /* 250 ms: 11029 frames */
+        strum_chord(0)->len = (uint8_t)(k ? 8 : 1);
+        start();
+        fx_run((uint32_t)(3.5f * spp), 256);
+        CHECK(fx_count(ON, 2) == 4u && fx_count(OFF, 2) == 4u);
+        for (i = 0; i < 4u; i++) {
+            int32_t on = note_at(ON, ST_UP[i], 0, 0), off = note_at(OFF, ST_UP[i], 0, 0);
+            CHECK_NEAR(on, (int32_t)i * 11029 / 3, 2);
+            CHECK_NEAR(off, on + hold > hl ? on + hold : hl, 2);
+            CHECK(off > on);
+        }
+    }
+    /* a ratchet: every hit strummed, its spread inside the first half of the hit, each note out before the next
+     * hit's; ALT: a hit each way */
+    fx_reset();
+    strum_set(125, STM_ALT, 0, 0, 0);
+    s = strum_chord(0);
+    step_set_ratchet(s, 4);
+    start();
+    fx_run((uint32_t)(1.5f * spp), 256);
+    CHECK(fx_count(ON, 2) == 16u && fx_count(OFF, 2) == 16u);
+    for (k = 0; k < 4u; k++) {
+        int32_t h0 = (int32_t)(spp * 0.25f * (float)k), half = (int32_t)(spp * 0.125f);
+        for (i = 0; i < 4u; i++) {
+            uint32_t nt = ST_UP[k & 1u ? 3u - i : i];
+            int32_t on = note_at(ON, nt, k, 0), off = note_at(OFF, nt, k, 0);
+            CHECK_NEAR(on, h0 + (int32_t)i * half / 3, 2);
+            CHECK(off > on && (k == 3u || off < note_at(ON, nt, k + 1u, 0)));
+        }
+    }
+    /* .. and a short strum under a ratchet keeps its own time; the ramp still scales each hit */
+    fx_reset();
+    strum_set(5, STM_UP, 0, 0, 0);                     /* 10 ms: 441 frames */
+    s = strum_chord(0);
+    step_set_ratchet(s, 2);
+    s->ramp = -50;
+    start();
+    fx_run((uint32_t)(1.5f * spp), 256);
+    CHECK_NEAR(note_at(ON, 64, 0, &v), 441, 2);
+    CHECK(v == 100u);
+    CHECK_NEAR(note_at(ON, 64, 1, &v), (int32_t)(spp * 0.5f) + 441, 2);
+    CHECK(v == 50u);
+    /* a step's lock is that chord's strum: TIME locked on step 1 only, read where the chord is queued */
+    fx_reset();
+    strum_chord(0);
+    strum_chord(4);
+    CHECK(core_lock_set(&F_core, 2, 0, PID_STRUM + ST_TIME, 30) == 0);
+    CHECK(core_lock_set(&F_core, 2, 0, PID_STRUM + ST_MODE, STM_DOWN) == 0);
+    start();
+    fx_run((uint32_t)(4.9f * spp), 256);
+    CHECK_NEAR(note_at(ON, 48, 0, 0), ST_T60, 2);
+    CHECK(note_at(ON, 64, 0, 0) == 0);
+    CHECK_NEAR(note_at(ON, 48, 1, 0), (int32_t)(spp * 4.0f), 1);
+    CHECK_NEAR(note_at(ON, 64, 1, 0), (int32_t)(spp * 4.0f), 1);
+    /* a step's arp is not strummed: its notes in turn, as ever; nor a single note; nor a kit's sounds */
+    fx_reset();
+    strum_set(30, STM_DOWN, 0, 100, -100);
+    s = strum_chord(0);
+    s->len = 8;
+    s->arp = ARP_MAKE(ARP_UP, 3);
+    fx_trig(2, 4, 90);
+    F_prj.trk[0].p[PID_STRUM + ST_TIME] = 30;
+    fx_trig(GROOVE_TRACKS, 0, 100);
+    fx_trig(GROOVE_TRACKS + 1u, 0, 100);
+    start();
+    fx_run((uint32_t)(4.9f * spp), 256);
+    CHECK(fx_count(ON, 2) == 5u);
+    for (i = 0; i < 4u; i++) {
+        CHECK(fx_nth(ON, 2, i)->e.note == ST_UP[i] && fx_nth(ON, 2, i)->e.vel == 100);
+        CHECK_NEAR(on_at(2, i), (int32_t)(spp * 0.25f * (float)i), 1);
+    }
+    CHECK_NEAR(on_at(2, 4), (int32_t)(spp * 4.0f), 1);
+    CHECK(fx_nth(ON, 2, 4)->e.vel == 90);
+    CHECK(on_at((int)GROOVE_TRACKS, 0) == 0 && on_at((int)GROOVE_TRACKS + 1, 0) == 0);
+    /* a live chord (the keys): note k of n in a row, low to high; the same places from the block it arrives in */
+    fx_reset();
+    strum_set(30, STM_DOWN, 0, 0, -100);
+    fx_run(512, 256);
+    for (i = 0; i < 4u; i++)
+        seq_live_chord(&F_core.seq, 2, 2, ST_UP[i], 100, i, 4);
+    fx_run(256, 256);
+    CHECK(fx_count(ON, 2) == 1u && fx_nth(ON, 2, 0)->e.note == 64 && fx_nth(ON, 2, 0)->t == 512u);
+    /* .. the keys let go inside the strum: the note that sounds ends now, the three still to come 30 ms after
+     * they start, never before */
+    for (i = 0; i < 4u; i++)
+        seq_live(&F_core.seq, 2, 2, ST_UP[i], 0);
+    fx_run(8192, 256);
+    CHECK(fx_count(ON, 2) == 4u && fx_count(OFF, 2) == 4u);
+    for (i = 0; i < 4u; i++) {
+        int32_t on = note_at(ON, ST_UP[3u - i], 0, &v), off = note_at(OFF, ST_UP[3u - i], 0, 0);
+        CHECK_NEAR(on, 512 + (int32_t)i * ST_T60 / 3, 2);
+        CHECK(v == 100u - 20u * i);
+        CHECK(i ? off == on + 1323 || off == on + 1322 : off == 768);
+    }
+    /* .. a single live note, and a chord with no strum set, play at once as ever; ALT alternates live chords too */
+    fx_reset();
+    strum_set(30, STM_ALT, 0, 0, 0);
+    seq_live(&F_core.seq, 2, 2, 50, 99);
+    fx_run(256, 256);
+    CHECK(fx_count(ON, 2) == 1u && fx_nth(ON, 2, 0)->t == 0u && fx_nth(ON, 2, 0)->e.vel == 99);
+    for (k = 0; k < 2u; k++) {
+        for (i = 0; i < 4u; i++)
+            seq_live_chord(&F_core.seq, 2, 2, ST_UP[i], 100, i, 4);
+        fx_run(4096, 256);
+        CHECK_NEAR(note_at(ON, ST_UP[k ? 3 : 0], k, 0), 256 + 4096 * (int32_t)k, 1);
+        CHECK_NEAR(note_at(ON, ST_UP[k ? 0 : 3], k, 0), 256 + 4096 * (int32_t)k + ST_T60, 2);
+    }
+    /* a step's note of the same pitch queued ahead is not a key's: the key's note-off lands now */
+    fx_reset();
+    strum_set(0, 0, 0, 0, 0);
+    fx_trig(2, 1, 100);
+    start();
+    fx_run((uint32_t)(0.6f * spp), 256);               /* (step 2's note-on waits in the queue) */
+    seq_live(&F_core.seq, 2, 2, 60, 100);
+    fx_run(256, 256);
+    seq_live(&F_core.seq, 2, 2, 60, 0);
+    k = F_nev;
+    fx_run(256, 256);
+    CHECK(F_nev > k && F_ev[k].e.type == OFF && F_ev[k].e.note == 60 && fx_count(ON, 2) == 1u);
+    CHECK(F_core.seq.drops == 0u);
+}
+
 void test_seq(void)
 {
     swing_micro();
@@ -503,5 +802,6 @@ void test_seq(void)
     chaining();
     mutes_solo();
     clock_in_out();
-    live_notes();
+    live_note_events();
+    strum_events();
 }

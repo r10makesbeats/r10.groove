@@ -45,7 +45,6 @@ static inline float uq(int16_t v)
 static const float STR_SHELF[ENGINE_RATES] = {7.0f, 3.52f, 1.78f};
 #define STR_COMB 0.75f                /* how deep the bow-position notches go (a real bow does not null them) */
 
-static const char *const DIRS[] = {"DOWN", "UP", "ALT"};
 static const char *const MODES[STR_MODES] = {"BOWED", "PIZZ", "NYLON", "STEEL", "ELECTRIC", "HARP", "KOTO"};
 
 const param_def_t STRINGS_PARAMS[STR_NPARAMS] = {
@@ -61,10 +60,6 @@ const param_def_t STRINGS_PARAMS[STR_NPARAMS] = {
     {"ENSEM", 0, 100, 65, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* solo .. a section of three, +-27 cents */
     {"NOISE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* bow hair; the finger on the string */
     {"DECAY", 0, 127, 80, PF_MS, PC_EXP, 0, 0, 0, 150.0f, 12000.0f},   /* plucked T60; bowed: the ring after the lift */
-    /* a chord's notes one after another, as a hand crosses the strings: the time from the first string to the
-     * fourth (0: together); bowed: a rolled chord */
-    {"STRUM", 0, 80, 0, PF_MS, PC_LIN, 0, 0, 0, 0.0f, 80.0f},
-    {"DIR", 0, 2, 0, PF_ENUM, PC_LIN, 0, 0, DIRS, 0.0f, 2.0f},
 };
 
 typedef struct {                      /* the voice: a handle on its slot */
@@ -162,20 +157,6 @@ static const pl_model_t PL[STR_MODES - 1u] = {
 #define PL_PICK(S) ((S)->pg)
 #define str_body(S) (&BODY[(S)->mode == STR_BOWED ? SB_VIOLS : PLM(S)->body])
 
-/* STRUM's chords (below: strum_join) */
-#define STRUM_NOTES 4u
-#define STRUM_GROUPS 2u
-typedef struct {
-    uint32_t now, last;               /* frames since its first note (44 kHz), and when the last one joined */
-    uint32_t gen[STRUM_NOTES];        /* the members' slots' tickets */
-    uint8_t slot[STRUM_NOTES], note[STRUM_NOTES], rank[STRUM_NOTES];
-    uint8_t n, track, up;             /* members; its track + 1; this chord's way (1: high string first) */
-    uint8_t fresh;                    /* a bit a member: joined since the chord's clock last moved (not rendered yet) */
-} strum_t;
-static strum_t grv_strum[STRUM_GROUPS];
-static uint16_t grv_strum_alt;        /* ALT: a bit a track, the next chord's way */
-#define STRUM_TAPER 0.07f
-
 void strings_attach(void *mem, uint32_t bytes)
 {
     uint32_t i;
@@ -184,9 +165,6 @@ void strings_attach(void *mem, uint32_t bytes)
     if (grv_str_n > STR_MAX_SLOTS)
         grv_str_n = STR_MAX_SLOTS;
     grv_str_clock = grv_str_gen = 0;        /* a fresh machine: the same notes sound the same */
-    grv_strum_alt = 0;
-    for (i = 0; i < STRUM_GROUPS; i++)
-        grv_strum[i].n = 0;
     for (i = 0; i < grv_str_n; i++) {
         grv_str_slot[i].gen = 0;
         grv_str_slot[i].busy = 0;
@@ -341,83 +319,6 @@ static void pluck_decay(strings_slot_t *S, float f0, float decay)
     S->rel = fm_minf(t60 * M->rel, M->relmax);
 }
 
-/* ---- STRUM (0.2.15) ----
- * A chord's notes start one after another, a hand crossing the strings: DOWN from the lowest note up, UP from the
- * highest down, ALT a chord each way in turn; STRUM is the time from the first string to the fourth (a third of it
- * a string), later strings a touch softer (7 % a string). It lives here, in the engine, as a wait before a note
- * starts: the pool gives the voice at the note-on as it always did, so note-offs, steals, the governor's admission
- * and the two cores' split see the same notes at the same frames as without it, and so does every pass of the
- * export; a waiting voice renders silence. (In the sequencer it would reach step chords only; delaying note-ons in
- * the pool would mean note-offs that overtake their notes and an admission that counts notes it cannot see yet.)
- * The notes of one chord are the ones that arrive on one track (ENGINE_NOTE_TRACK) while the chord's first note
- * still waits or within 30 ms of the last one to join (a step's chord and a live chord come in one frame; a chord
- * over MIDI in may straggle over a block or two): each newcomer is ranked by pitch among them and every note still
- * waiting takes its new place. Time is counted by the chord's first note as it renders (grv_strum.now, 44 kHz
- * frames). STRUM 0: none of this runs. The state is the engine's (two chords at once: STRINGS has four voices):
- * its tracks render on one core (voice/pool.c ENG_CLASS, as its slots already need) */
-
-static int strum_alive(const strum_t *g)   /* its first note still holds its slot */
-{
-    return g->n && g->slot[0] < grv_str_n && grv_str_slot[g->slot[0]].busy && grv_str_slot[g->slot[0]].gen == g->gen[0];
-}
-
-/* a note joins its track's chord (or starts one): its place by pitch, the waits of all that still wait. step: the
- * frames (44 kHz) a string */
-static void strum_join(strings_slot_t *S, uint32_t slot, const engine_note_t *n, uint32_t step, uint32_t dir)
-{
-    uint32_t tr = ENGINE_NOTE_TRACK(n), i, k, me;
-    strum_t *g = 0;
-    for (i = 0; i < STRUM_GROUPS; i++)
-        if (grv_strum[i].track == tr && strum_alive(&grv_strum[i]) && grv_strum[i].n < STRUM_NOTES
-            && (grv_strum[i].now - grv_strum[i].last <= 1323u || grv_str_slot[grv_strum[i].slot[0]].wait))
-            g = &grv_strum[i];
-    if (!g) {                         /* a new chord: the group whose chord is over, else the older one */
-        g = &grv_strum[0];
-        for (i = 0; i < STRUM_GROUPS; i++)
-            if (!strum_alive(&grv_strum[i])) {
-                g = &grv_strum[i];
-                break;
-            } else if (grv_strum[i].now > g->now) {
-                g = &grv_strum[i];
-            }
-        g->n = 0;
-        g->fresh = 0;
-        g->now = g->last = 0;
-        g->track = (uint8_t)tr;
-        g->up = (uint8_t)(dir == STR_DIR_UP || (dir == STR_DIR_ALT && (grv_strum_alt >> (tr & 15u) & 1u)));
-        if (dir == STR_DIR_ALT)
-            grv_strum_alt ^= (uint16_t)(1u << (tr & 15u));
-    }
-    me = g->n++;
-    g->slot[me] = (uint8_t)slot;
-    g->gen[me] = S->gen;
-    g->note[me] = n->note;
-    g->rank[me] = 0xFF;               /* (no place yet: no taper on it) */
-    g->fresh |= (uint8_t)(1u << me);
-    g->last = g->now;
-    for (i = 0; i < g->n; i++) {      /* each member's place: the notes before it on the hand's way */
-        strings_slot_t *M = &grv_str_slot[g->slot[i]];
-        uint32_t r = 0, at;
-        float was, is;
-        for (k = 0; k < g->n; k++)
-            if (k != i && (g->note[k] != g->note[i] ? (g->note[k] < g->note[i]) != (g->up != 0) : k < i))
-                r++;
-        if (M->gen != g->gen[i] || (!M->wait && !(g->fresh >> i & 1u))) {   /* gone, or already sounding: as it is */
-            g->rank[i] = g->rank[i] == 0xFF ? (uint8_t)r : g->rank[i];
-            continue;
-        }
-        at = r * step;                /* its start, from the chord's first note */
-        M->wait = (uint16_t)((at > g->now ? at - g->now : 0u) >> M->rsh);
-        was = g->rank[i] == 0xFF ? 1.0f : 1.0f - STRUM_TAPER * (float)g->rank[i];
-        is = 1.0f - STRUM_TAPER * (float)r;
-        if (M->mode == STR_BOWED)     /* a touch softer along the strum (its level: the pluck's, the bow's) */
-            M->og *= is / was;
-        else
-            M->amp *= is / was;
-        g->rank[i] = (uint8_t)r;
-    }
-}
-
 static void str_start(void *vv, const engine_note_t *n)
 {
     strings_voice_t *v = (strings_voice_t *)vv;
@@ -453,7 +354,6 @@ static void str_start(void *vv, const engine_note_t *n)
     S->vt = 0;
     S->w = 0;
     S->t = 0;
-    S->wait = 0;
     S->quiet = 0;
     S->rng = 0x9E3779B9u ^ (grv_str_gen * 2654435761u);
     for (k = 0; k < 2u; k++)
@@ -513,20 +413,6 @@ static void str_start(void *vv, const engine_note_t *n)
                            + M->rtrim * fm_clampf((hz - 250.0f) * (1.0f / 750.0f), 0.0f, 1.5f)));
         S->ens = S->ens > 0.01f ? S->ens : 0.0f;   /* the second string is decided at the pluck */
     }
-}
-
-static void str_on(void *vv, const engine_note_t *n)
-{
-    strings_voice_t *v = (strings_voice_t *)vv;
-    strings_slot_t *S;
-    uint32_t strum;
-    str_start(vv, n);
-    S = slot_of(v);
-    strum = (uint32_t)params_clamp(&STRINGS_PARAMS[STR_STRUM], n->get(n->ctx, PID_ENGINE + STR_STRUM));
-    if (S && strum)                   /* (STRUM 0: the note as it always started) */
-        /* (a string's time in full-rate frames: the chord's clock counts those whatever each voice's rate) */
-        strum_join(S, v->slot, n, (uint32_t)((float)strum * n->sr * (float)(1u << n->rsh) * (1.0f / 3000.0f)),
-                   (uint32_t)params_clamp(&STRINGS_PARAMS[STR_DIR], n->get(n->ctx, PID_ENGINE + STR_DIR)));
 }
 
 void strings_control(void *vv, const engine_note_t *n)
@@ -1046,22 +932,6 @@ static int str_render(void *vv, float *out, uint32_t n)
         return 0;
     }
     S->stamp = ++grv_str_clock;
-    {   /* STRUM: a chord's clock runs on its first note's frames; a note waits its place out in silence */
-        uint32_t g;
-        for (g = 0; g < STRUM_GROUPS; g++)
-            if (grv_strum[g].n && grv_strum[g].slot[0] == v->slot && grv_strum[g].gen[0] == S->gen) {
-                grv_strum[g].now += n << S->rsh;
-                grv_strum[g].fresh = 0;
-            }
-        if (S->wait) {
-            uint32_t k = S->wait < n ? S->wait : n;
-            S->wait = (uint16_t)(S->wait - k);
-            out += k;
-            n -= k;
-            if (!n)
-                return 1;
-        }
-    }
     alive = S->mode == STR_BOWED ? bowed_render(S, out, n) : plucked_render(S, out, n);
     if (!alive) {
         S->busy = 0;
@@ -1070,4 +940,4 @@ static int str_render(void *vv, float *out, uint32_t n)
     return alive;
 }
 
-const engine_ops_t STRINGS_OPS = {"STRINGS", str_on, str_off, str_render};
+const engine_ops_t STRINGS_OPS = {"STRINGS", str_start, str_off, str_render};

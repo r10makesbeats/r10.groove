@@ -42,7 +42,7 @@ static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
 #define GROOVE_KIT_SLOTS 2u           /* KIT tracks per project, at most (docs/DESIGN.md § Kit track: RAM); a 22-sound
                                        * kit takes both */
 #define GROOVE_KIT_MAX (GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)   /* a KIT track's sounds at most (SIZE 22) */
-#define GROOVE_CHORD 4u               /* notes per step, at most */
+#define GROOVE_CHORD 6u               /* notes per step, at most (4 until 0.4.2: PATTERN_VERSION 12) */
 /* lanes: one per track (its melodic steps), then GROOVE_KIT_SOUNDS per kit slot. A lane is one row of steps (34: a
  * p-lock keeps 6 bits of lane, seq/pattern.h) */
 #define GROOVE_LANES (GROOVE_TRACKS + GROOVE_KIT_SLOTS * GROOVE_KIT_SOUNDS)
@@ -53,7 +53,10 @@ static inline __attribute__((always_inline)) void *grv_far_ptr(void *fn)
 #define GROOVE_NOTE_NONE 0xFFu        /* an unused chord note */
 #define GROOVE_VOICES 24u             /* the shared voice pool (voice/pool.h) */
 #define GROOVE_BASS_LINES 2u          /* BASS strings in the pool (engines/bass.h: ~8.4 KB each); its voice cap */
-#define GROOVE_STRINGS_SLOTS 4u       /* STRINGS voices (engines/strings.h: ~4.4 KB a slot, 16-bit lines); its cap */
+#define GROOVE_STRINGS_SLOTS 4u       /* STRINGS voices (engines/strings.h: ~4.4 KB a slot, 16-bit lines); its cap.
+                                       * Still 4 at 0.4.2, when the other chord engines went to 6: two more slots
+                                       * are 8,872 B, more than the SRAM left above the 8 KB kept spare (docs/DESIGN.md
+                                       * § RAM and flash); a chord's fifth and sixth notes take its oldest voices */
 #define GROOVE_CHOIR_SLOTS 6u         /* CHOIR voices (engines/choir.h: a section a slot); its cap */
 #define GROOVE_BRASS_SLOTS 6u         /* BRASS voices (engines/brass.h: 256 B a slot); its cap */
 #define GROOVE_PIANO_SLOTS 6u         /* PIANO voices (engines/piano.h: 200 B a slot, its twelve modes); its cap */

@@ -106,8 +106,10 @@ void step_default(step_t *s)
 
 static void notes_default(uint8_t *n)
 {
+    uint32_t k;
     n[0] = 60;
-    n[1] = n[2] = n[3] = GROOVE_NOTE_NONE;
+    for (k = 1; k < GROOVE_CHORD; k++)
+        n[k] = GROOVE_NOTE_NONE;
 }
 
 void pattern_clear(pattern_t *p)
@@ -625,11 +627,18 @@ typedef char grv_pat_mut[GROOVE_TRACKS <= 12u && GROOVE_KIT_SLOTS == 2u && GROOV
 #define PM_RAMP 0x08u
 #define PM_ARP 0x10u
 #define PM_ALL 0x1Fu
-#define PS_MAX (8u + GROOVE_CHORD)    /* a step's most bytes: the dense form and 4 notes (version 5's 12) */
-/* the notes: the default (60 alone, none after it), a list (the first 1..4 notes, none after them; bit 7 on the
- * last byte), the same 4 as the lane's step before it in the pack (a held chord, a repeated bass note; after a
- * back-reference: as the step it names), the 4 bytes as they are */
+#define PS_MAX (8u + GROOVE_CHORD)    /* a step's most bytes: the dense form and 6 notes (a list of 6, or the mask
+                                       * and 5) */
+/* the notes: the default (60 alone, none after it), a list (the first 1..6 notes, none after them; bit 7 on the
+ * last byte; 1..4 until version 12), the same as the lane's step before it in the pack (a held chord, a repeated
+ * bass note; after a back-reference: as the step it names), raw: the first 4 bytes as they are, none after them
+ * (version 11's and older's only form), or (12) a byte of 0x80 | a bit per place that holds a note (never a raw
+ * note's byte: those are 0..127 or 0xFF), then those notes in order. So every version 6 to 11 pack reads as a 12
+ * with the same meaning, and a pattern with no fifth or sixth note packs to version 11's very bytes */
 enum { PN_DEF, PN_LIST, PN_SAME, PN_RAW };
+#define PN_MASK 0x80u
+#define PN_RAW4 4u                    /* the raw form's bytes: places 0..3 */
+typedef char grv_pat_notes[GROOVE_CHORD == 6u ? 1 : -1];
 /* a lock's tag: bits 0-1 where it is (PL_STEP the step before's lane and step, bits 4..7 its id's rise over the lock
  * before; PL_NEXT the same lane, bits 4..7 the step's rise - 1; PL_FAR the same lane, a step byte follows; PL_LANE a
  * new lane, its bits 0..3 in bits 4..7, then a byte of its bits 4-5 | step << 2), PL_PID its id's byte follows (else
@@ -674,7 +683,8 @@ static uint32_t get32(const uint8_t *i) { return get16(i) | get16(i + 2) << 16; 
 
 static int notes_are_default(const uint8_t *n)
 {
-    return n[0] == 60u && n[1] == GROOVE_NOTE_NONE && n[2] == GROOVE_NOTE_NONE && n[3] == GROOVE_NOTE_NONE;
+    return n[0] == 60u && n[1] == GROOVE_NOTE_NONE && n[2] == GROOVE_NOTE_NONE && n[3] == GROOVE_NOTE_NONE
+           && n[4] == GROOVE_NOTE_NONE && n[5] == GROOVE_NOTE_NONE;
 }
 
 /* 32 steps of a lane that differ from the defaults (SF_LOCKS aside: the locks set it), a bit each; nt their notes
@@ -689,37 +699,70 @@ static uint32_t used32(const step_t *st, const uint8_t (*nt)[GROOVE_CHORD])
           | (uint8_t)st->ramp | st->arp;
         if (nt)
             x |= ((uint32_t)nt[s][0] ^ 60u) | ((uint32_t)nt[s][1] ^ GROOVE_NOTE_NONE)
-               | ((uint32_t)nt[s][2] ^ GROOVE_NOTE_NONE) | ((uint32_t)nt[s][3] ^ GROOVE_NOTE_NONE);
+               | ((uint32_t)nt[s][2] ^ GROOVE_NOTE_NONE) | ((uint32_t)nt[s][3] ^ GROOVE_NOTE_NONE)
+               | ((uint32_t)nt[s][4] ^ GROOVE_NOTE_NONE) | ((uint32_t)nt[s][5] ^ GROOVE_NOTE_NONE);
         w |= ((x | (0u - x)) >> 31) << s;   /* (no branch: 1 when x is not 0) */
     }
     return w;
 }
 
-/* a melodic step's 4 notes as one word (what two steps' notes are compared by) */
+/* a melodic step's first 4 notes as one word, and its last 2 as another (what two steps' notes are compared by) */
 #define NOTES_DEF (60u | 0xFFFFFF00u)
+#define NOTES_DEF2 0xFFFFu
 static uint32_t notes_word(const uint8_t *nt)
 {
     return (uint32_t)nt[0] | (uint32_t)nt[1] << 8 | (uint32_t)nt[2] << 16 | (uint32_t)nt[3] << 24;
 }
+static uint32_t notes_word2(const uint8_t *nt) { return (uint32_t)nt[4] | (uint32_t)nt[5] << 8; }
 
 /* a melodic step's notes written out: their code (PN_DEF, PN_LIST or PN_RAW) and *k the bytes they take; the same
  * as the step the pack compares them with: PN_SAME, no bytes (the caller's: it has both words) */
 static uint32_t notes_code(const uint8_t *nt, uint32_t *k)
 {
-    /* by the bytes that are NONE (a bit each) when no other byte is over 127: the notes before the first NONE and
-     * only NONEs after them are a list (16: the 4 bytes as they are) */
-    static const uint8_t LIST[16] = {4, 16, 16, 16, 16, 16, 16, 16, 3, 16, 16, 16, 2, 16, 1, 16};
-    uint32_t w = notes_word(nt), hi, nn, c;
+    /* by the places that are NONE (a bit each) when no other byte is over 127: the notes before the first NONE and
+     * only NONEs after them are a list. Else raw: 4 bytes while places 4 and 5 are NONE, the mask and its notes
+     * when one of them holds a note */
+    uint32_t i, nn = 0, hi = 0, c;
     *k = 0;
-    if (w == NOTES_DEF)
+    if (notes_word(nt) == NOTES_DEF && notes_word2(nt) == NOTES_DEF2)
         return PN_DEF;
-    hi = w & 0x80808080u;
-    nn = (nt[0] == GROOVE_NOTE_NONE) | (nt[1] == GROOVE_NOTE_NONE) << 1 | (nt[2] == GROOVE_NOTE_NONE) << 2
-       | (nt[3] == GROOVE_NOTE_NONE) << 3;
-    c = (hi >> 7 & 1u) | (hi >> 14 & 2u) | (hi >> 21 & 4u) | (hi >> 28 & 8u);
-    c = c == nn ? LIST[nn] : 16u;
-    *k = c > 4u ? GROOVE_CHORD : c;
-    return c > 4u ? PN_RAW : PN_LIST;
+    for (i = 0; i < GROOVE_CHORD; i++) {
+        nn |= (uint32_t)(nt[i] == GROOVE_NOTE_NONE) << i;
+        hi |= (uint32_t)(nt[i] >> 7) << i;
+    }
+    for (c = 0; c < GROOVE_CHORD && !(nn >> c & 1u); c++)
+        ;
+    if (c && hi == nn && nn == (0x3Fu >> c << c)) {
+        *k = c;
+        return PN_LIST;
+    }
+    if ((nn & 0x30u) == 0x30u) {
+        *k = PN_RAW4;
+        return PN_RAW;
+    }
+    for (i = 0, c = 1u; i < GROOVE_CHORD; i++)
+        c += !(nn >> i & 1u);
+    *k = c;                           /* (a place free: 6 at most) */
+    return PN_RAW;
+}
+
+/* a step's notes' bytes (k of them, by their code) into b */
+static void notes_enc(const uint8_t *nt, uint32_t nc, uint32_t k, uint8_t *b)
+{
+    uint32_t i, n = 1;
+    if (nc == PN_RAW && (nt[4] != GROOVE_NOTE_NONE || nt[5] != GROOVE_NOTE_NONE)) {
+        b[0] = PN_MASK;
+        for (i = 0; i < GROOVE_CHORD; i++)
+            if (nt[i] != GROOVE_NOTE_NONE) {
+                b[0] |= (uint8_t)(1u << i);
+                b[n++] = nt[i];
+            }
+        return;
+    }
+    for (i = 0; i < k; i++)
+        b[i] = nt[i];
+    if (nc == PN_LIST)
+        b[k - 1u] |= 0x80u;
 }
 
 /* the fields of a step that are not their defaults, as PM_* */
@@ -805,19 +848,22 @@ typedef struct {
 static int lane_put(const step_t *st, const uint8_t (*nt)[GROOVE_CHORD], const uint32_t *um, uint32_t nsteps,
                     const popt_t *o, uint8_t *out, uint32_t pos, uint32_t max, pstat_t *ct)
 {
-    uint8_t rec[PS_REF + 1u], b[PS_MAX];   /* (the last 32 steps stored: a ring) */
+    uint8_t rec[PS_REF + 1u], b[PS_MAX + 1u];   /* (the last 32 steps stored: a ring) */
     uint32_t nrec = 0, s, bl = nt ? o->bl : STEP_LEN_DEFAULT;
     for (s = 0; s < nsteps; s++) {
         const step_t *x = st + s;
-        uint32_t w = NOTES_DEF, k0 = 0, c0 = PN_DEF, nc, nk, lit, rb = 0xFFu, bk = 0, bc = PN_DEF, k, n = 1u, i;
+        uint32_t w = NOTES_DEF, w2 = NOTES_DEF2, k0 = 0, c0 = PN_DEF, nc, nk, lit, rb = 0xFFu, bk = 0, bc = PN_DEF, k;
+        uint32_t n = 1u, i;
         if (!(um[s >> 5] >> (s & 31u) & 1u))
             continue;
         if (nt) {
             w = notes_word(nt[s]);
+            w2 = notes_word2(nt[s]);
             c0 = notes_code(nt[s], &k0);
         }
         nc = c0, nk = k0;
-        if (c0 != PN_DEF && nrec && w == notes_word(nt[rec[(nrec - 1u) & PS_REF]]))
+        if (c0 != PN_DEF && nrec && w == notes_word(nt[rec[(nrec - 1u) & PS_REF]])
+            && w2 == notes_word2(nt[rec[(nrec - 1u) & PS_REF]]))
             nc = PN_SAME, nk = 0;
         lit = fields_size(x, o, bl) + nk;
         if (lit > 1u || ct) {         /* (one byte written out: nothing is smaller) */
@@ -826,7 +872,7 @@ static int lane_put(const step_t *st, const uint8_t (*nt)[GROOVE_CHORD], const u
                 uint32_t j = rec[(nrec - k) & PS_REF];
                 if (step_lo(st + j) != lo || step_hi(st + j) != hi)
                     continue;
-                n = c0 == PN_DEF || w == notes_word(nt[j]) ? 1u : 1u + k0;
+                n = c0 == PN_DEF || (w == notes_word(nt[j]) && w2 == notes_word2(nt[j])) ? 1u : 1u + k0;
                 if (n < rb)
                     rb = n, bk = k, bc = c0 == PN_DEF ? (uint32_t)PN_DEF : n == 1u ? (uint32_t)PN_SAME : c0;
                 if (n == 1u)
@@ -851,10 +897,8 @@ static int lane_put(const step_t *st, const uint8_t (*nt)[GROOVE_CHORD], const u
             if (pos + lit > max)
                 return -1;
             b[0] |= (uint8_t)(nc << PS_NOTES_SH);
-            for (i = 0; i < nk; i++)
-                b[n + i] = nt[s][i];
-            if (nc == PN_LIST)
-                b[n + nk - 1u] |= 0x80u;
+            if (nk)
+                notes_enc(nt[s], nc, nk, b + n);
             for (i = 0; i < lit; i++)
                 out[pos + i] = b[i];
         }
@@ -890,7 +934,7 @@ static uint32_t notes_dec(uint8_t *nt, const uint8_t *prev, uint32_t nc, const u
     if (!nt)
         return nc ? 0u : n;
     if (nc == PN_DEF) {               /* (a back-reference's step may be one that had notes) */
-        nt[0] = 60u, nt[1] = nt[2] = nt[3] = GROOVE_NOTE_NONE;
+        notes_default(nt);
         return n;
     }
     if (nc == PN_SAME) {
@@ -910,10 +954,20 @@ static uint32_t notes_dec(uint8_t *nt, const uint8_t *prev, uint32_t nc, const u
             if (in[n++] & 0x80u)
                 break;
         }
+    } else if (n < avail && in[n] >= PN_MASK && in[n] < (PN_MASK | 1u << GROOVE_CHORD)) {
+        uint32_t m = in[n++];         /* (12) a bit per place that holds a note, then those notes */
+        if (!(m & 0x30u))
+            return 0;                 /* (places 0..3 only: the 4 bytes say that) */
+        for (k = 0; k < GROOVE_CHORD; k++)
+            if (m >> k & 1u) {
+                if (n >= avail || in[n] > 127u)
+                    return 0;
+                nt[k] = in[n++];
+            }
     } else {
-        if (n + GROOVE_CHORD > avail)
+        if (n + PN_RAW4 > avail)
             return 0;
-        for (k = 0; k < GROOVE_CHORD; k++, n++) {
+        for (k = 0; k < PN_RAW4; k++, n++) {
             if (in[n] > 127u && in[n] != GROOVE_NOTE_NONE)
                 return 0;
             nt[k] = in[n];
@@ -1717,7 +1771,7 @@ static int unpack_old(pattern_t *p, const uint8_t *in, uint32_t len)
             step_t *st;
             if (!(mask[s >> 3] >> (s & 7u) & 1u))
                 continue;
-            if (pos + (l < GROOVE_TRACKS ? 12u : 8u) > len)
+            if (pos + (l < GROOVE_TRACKS ? 8u + PN_RAW4 : 8u) > len)
                 goto bad;
             st = pattern_step(p, l, s);
             st->flags = in[pos], st->vel = in[pos + 1], st->len = in[pos + 2], st->micro = (int8_t)in[pos + 3];
@@ -1729,7 +1783,7 @@ static int unpack_old(pattern_t *p, const uint8_t *in, uint32_t len)
                 goto bad;
             st->flags = (uint8_t)(st->flags & ~SF_LOCKS);
             if (l < GROOVE_TRACKS)
-                for (k = 0; k < GROOVE_CHORD; k++, pos++) {
+                for (k = 0; k < PN_RAW4; k++, pos++) {   /* (4 notes a step then; places 4 and 5 stay NONE) */
                     if (in[pos] > 127u && in[pos] != GROOVE_NOTE_NONE)
                         goto bad;
                     p->note[l][s][k] = in[pos];

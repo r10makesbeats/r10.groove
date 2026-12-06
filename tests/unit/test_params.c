@@ -83,7 +83,20 @@ void test_params(void)
               && params_phys(&CH_TRACK[CH_PE_DEC], 0) > 140.0f && params_phys(&CH_TRACK[CH_PE_DEC], 0) < 160.0f
               && params_phys(&CH_TRACK[CH_PE_DEC], -64) == 1.0f);
     }
-    CHECK(!params_def(&sel, PID_TRACK + 9));           /* nothing there until a later slice registers it */
+    {   /* STRUM (0.4.2): ids 97..101, every default 0 (an older project's spare 0s: no strum), TIME's 125 steps
+         * of 2 ms, MODE's four; none an LFO destination, all lockable */
+        uint32_t k;
+        CHECK(PID_STRUM == 97u && ST_N == 5u);
+        for (k = 0; k < ST_N; k++) {
+            const param_def_t *d = params_def(&sel, PID_STRUM + k);
+            CHECK(d == &CH_TRACK[CH_ST_TIME + k] && d->def == 0 && (d->flags & PF_NOMOD) && !(d->flags & PF_NOLOCK));
+        }
+        CHECK(CH_TRACK[CH_ST_TIME].max == 125 && params_phys(&CH_TRACK[CH_ST_TIME], 30) == 60.0f
+              && params_phys(&CH_TRACK[CH_ST_TIME], 125) == 250.0f && CH_TRACK[CH_ST_MODE].max == STM_COUNT - 1
+              && CH_TRACK[CH_ST_SHAPE].min == -100 && CH_TRACK[CH_ST_TAPER].min == -100
+              && CH_TRACK[CH_ST_HUMAN].max == 100);
+    }
+    CHECK(!params_def(&sel, PID_TRACK + 14));          /* nothing there until a later slice registers it */
     sel.engine = ENG_KIT;
     CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
 

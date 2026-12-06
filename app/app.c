@@ -1394,7 +1394,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                 l->alast = a->last;
                 l->alatch = (uint8_t)(L->arp == LA_LATCH && !a->held);
             }
-            for (i = 0; i < 4u; i++)
+            for (i = 0; i < GROOVE_CHORD; i++)
                 l->chord[i] = nav.live_chord[i];
         }
         l->hits = 0;
@@ -2025,7 +2025,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
                 m->flags |= SF_TRIG;
                 m->vel = 100;
                 m->len = STEP_LEN_UNIT;
-                for (k = 0; k < GROOVE_CHORD; k++)
+                for (k = 0; k < 4u; k++)   /* (four of a step's six places: the load this scenario always was) */
                     nt[k] = (uint8_t)(55u + 3u * st % 12u + 4u * k);
             }
         }

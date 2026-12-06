@@ -354,7 +354,9 @@ static void test_layer(void)
     CHECK(is_stock(&F_prj) && !core_udefs());
 }
 
-/* Both ways across 0.4.0 (PROJECT_VERSION 18, PATTERN_VERSION 11, unchanged). With no defaults set every branch of
+/* Both ways across a firmware without the layer (0.4.1 brought it with PROJECT_VERSION 18 and PATTERN_VERSION 11
+ * unchanged from 0.4.0; 0.4.2's 19 and 12 are another matter, the six-note steps: an 0.4.0 device no longer reads
+ * these files, a device of this version with no defaults set does, the same way). With no defaults set every branch of
  * the layer is 0.4.0's own code path (the entry reader, seq/sset.c sentry_parse, and the pattern reader are not
  * touched), so "read with none set" is how a 0.4.0 device reads the bytes; checked once against 6e865e4's sources
  * built beside these (the same eight lines from both).
@@ -403,7 +405,7 @@ static void test_compat(void)
     b = project_bank_get(&F_prj, 4, &len);
     CHECK(len == 1u && b[0] == SSET_T_DEFAULT);                      /* the mark */
     CHECK(F_prj.bank_len[5] == 0u && F_prj.bank_len[6] == 0u && F_prj.bank_len[7] == 0u);
-    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 18u && PATTERN_VERSION == 11u);
+    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 19u && PATTERN_VERSION == 12u);
     {   /* every entry is one the unchanged reader knows: no bytes, the stock set's byte, a name, a set written out */
         sentry_t e;
         for (t = 0; t < GROOVE_PATTERNS; t++) {

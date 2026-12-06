@@ -11,7 +11,8 @@
  *   64..79   INSERT 1, 2 (8 each: a table per FX id, the slot's type in its first)
  *   80..87   MIXER      LEVEL PAN DLY SEND REV SEND (+4 spare; the ids PID_VOL .. PID_SEND_B)
  *   88..111  TRACK      RATE GRIT PITCH FINE NOTE, PITCH ENV's AMOUNT ATTACK DECAY CURVE (93..96, 0.3.13:
- *                       voice/chain.h); 97..111 spare for later per-track parameters
+ *                       voice/chain.h), STRUM's TIME MODE SHAPE HUMAN TAPER (97..101, 0.4.2: PID_STRUM); 102..111
+ *                       spare for later per-track parameters
  *   112..119 DRUM       a kit sound's model parameters 1-8 (a table per drum model)
  *   120..127 KIT        a kit sound's own LEVEL PAN DLY SEND REV SEND at 121..124; 120 and 125..127 are the model's
  *                       parameters 9-12 (0.4.0: pid_drum; the FX family's models register them). Until 0.4.0 id 120
@@ -39,6 +40,15 @@ enum { PID_VOL = PID_MIX, PID_PAN, PID_SEND_A, PID_SEND_B };
  * so its lowest note is the lock's). Its base is the track's note (track_t.note, what a new step gets: project_base
  * reads and writes that, there is no second copy in track_t.p). Named here because the sequencer plays it */
 enum { PID_NOTE = PID_TRACK + 4 };
+/* the TRACK group's STRUM (0.4.2, voice/chain.h CH_ST_*; docs/DESIGN.md § Strum): a chord's notes one after another,
+ * every engine and a MIDI track, live chords and step chords. Named here because the sequencer plays it (seq.c): it
+ * gives each note its own start. All five 0 (what every project from before holds: the ids were spare): no strum.
+ * TIME is the whole chord's spread in steps of 2 ms (0..125: 0..250 ms; a parameter's range is a byte) */
+enum { PID_STRUM = PID_TRACK + 9 };
+enum { ST_TIME, ST_MODE, ST_SHAPE, ST_HUMAN, ST_TAPER, ST_N };
+enum { STM_UP, STM_DOWN, STM_ALT, STM_RANDOM, STM_COUNT };   /* low note first; high first; a chord each way in turn;
+                                                              * a new order each chord */
+#define ST_TIME_MS 2                  /* TIME's unit, ms */
 enum { KP_LEVEL = PID_KIT + 1, KP_PAN, KP_SEND_A, KP_SEND_B };
 /* a kit sound's MODEL (0.4.0): a field of the sound, not a parameter (it was id 120, PF_NOLOCK). Past the registry's
  * 128 ids so no lock or LFO can name it; project_base, project_set_base, seq_value and params_def still answer it */

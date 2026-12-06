@@ -107,7 +107,7 @@ static void t_track(void)
         core_live(&F_core, 3, 0, 48u + 4u * i, 100);
     for (b = 0; b < 8u; b++)
         core_render(&F_core, L, R, GROOVE_BLOCK);
-    CHECK(vpool_voices(&F_core.vp) == VPOOL_CAP[ENG_HORN] && VPOOL_CAP[ENG_HORN] == 4u);
+    CHECK(vpool_voices(&F_core.vp) == VPOOL_CAP[ENG_HORN] && VPOOL_CAP[ENG_HORN] == 6u);
     CHECK(ENG_HORN == 17 && ENG_COUNT == 18);         /* (stored ids: appended) */
 }
 
