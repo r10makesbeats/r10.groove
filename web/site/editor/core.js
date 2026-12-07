@@ -322,6 +322,9 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   E.hover = null; E.lastClick = null;
   const playing = (x) => !!(x && x.step >= 0 && E.stepAt(x.t, x.s, x.step)?.on);
   E.deleteKey = () => {
+    if (E.view === "grid" && E.sfxPicks.size) return E.sfxDeletePicks();          // (the FX lane's picked blocks)
+    if (E.view === "grid" && E.sfxSel !== null && entryAt(E.sfxSel)) return E.sfxDelete(E.sfxSel);
+    if (E.view === "grid" && E.hover && E.hover.sfx !== undefined && entryAt(E.hover.sfx)) return E.sfxDelete(E.hover.sfx);
     if (E.view === "roll" && E.npicks.size) return E.npickDelete();
     if (E.picks.size) return E.pickDelete();
     const h = E.hover;
@@ -969,7 +972,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   };
   E.sfxEntry = entryAt;
   E.sfxPick = (step) => { E.sfxSel = step === null || entryAt(step) ? step : null; if (E.sfxSel !== null) { E.hold = null; E.picks.clear(); E.npicks.clear(); } emit("all"); };
-  function pruneSfx() { if (E.sfxSel !== null && !entryAt(E.sfxSel)) E.sfxSel = null; }
+  function pruneSfx() { if (E.sfxSel !== null && !entryAt(E.sfxSel)) E.sfxSel = null; for (const st of [...E.sfxPicks]) if (!entryAt(st)) E.sfxPicks.delete(st); }
   // the FM-1's rule: one entry a step (pattern_t.sfx[64]): one punch-in can start on a step, others may overlap after it
   const startsWhy = (step, there) => `Step ${step + 1} already starts ${there.name}: one punch-in can start on a step (they may overlap after it).`;
   const spanText = (a, n) => (n > 1 ? `steps ${a + 1}-${a + n}` : `step ${a + 1}`);
@@ -1028,6 +1031,23 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     if (inside) { say(`It would run over the ${inside.name} on step ${inside.step + 1}.`); return Promise.resolve({ code: -1 }); }
     say(`Step ${step + 1}: ${e.name} to ${pname(id)}.`, "cool");
     return run(session.sfxSet(step, step, id, e.len, { mark: 1 }));
+  };
+  // a click on a block (no drag): on its first step it goes (a toggle, as a GRID step); further in, it is selected
+  E.sfxClick = (step, at) => (at === step ? E.sfxDelete(step) : (E.sfxPick(step), Promise.resolve({ code: 0 })));
+  // picked blocks (Cmd / Ctrl-click, or the grid's Cmd-drag rectangle): Delete takes them all (one UNDO)
+  E.sfxPicks = new Set();
+  E.sfxPickToggle = (step) => { if (E.sfxPicks.has(step)) E.sfxPicks.delete(step); else if (entryAt(step)) E.sfxPicks.add(step); emit("all"); };
+  E.sfxDeletePicks = async () => {
+    fresh();
+    const list = [...E.sfxPicks].filter((st) => entryAt(st)).sort((a, b) => a - b), mk = marker();
+    E.sfxPicks.clear();
+    if (!list.length) return { code: 0 };
+    if (list.includes(E.sfxSel)) E.sfxSel = null;
+    const names = list.map((st) => entryAt(st).name);
+    const rs = await Promise.all(list.map((st) => run(session.sfxDel(st, { mark: mk() }))));
+    say(`${list.length > 1 ? `${list.length} step FX` : names[0]} deleted.`, "cool");
+    emit("all");
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
   };
   E.sfxDelete = (step) => {
     fresh();
@@ -1115,9 +1135,10 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     }
     // picked steps: Shift + Left / Right moves them a step, Alt + Left / Right their MICRO, Delete / Backspace takes
     // them off; in ROLL Up / Down their notes a semitone (Shift: an octave)
-    if (E.sfxSel !== null && !mod && E.status === "ready" && E.view === "grid") {   // (the FX lane's block selected)
-      if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.altKey && !ev.shiftKey) { E.sfxDelete(E.sfxSel); return true; }
-      if (ev.code === "Escape") { E.sfxPick(null); return true; }
+    // the FX lane: Delete / Backspace its picked blocks, the selected one, or the one under the pointer; Esc lets go
+    if (!mod && E.status === "ready" && E.view === "grid" && (E.sfxSel !== null || E.sfxPicks.size || (E.hover && E.hover.sfx !== undefined))) {
+      if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.altKey && !ev.shiftKey) { E.deleteKey(); return true; }
+      if (ev.code === "Escape" && (E.sfxSel !== null || E.sfxPicks.size)) { E.sfxPicks.clear(); E.sfxPick(null); return true; }
     }
     if (E.npicks.size && !mod && E.status === "ready" && E.view === "roll") {   // (ROLL's picked notes)
       const lr = ev.code === "ArrowLeft" ? -1 : ev.code === "ArrowRight" ? 1 : 0, ud = ev.code === "ArrowUp" ? 1 : ev.code === "ArrowDown" ? -1 : 0;

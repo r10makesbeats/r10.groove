@@ -38,7 +38,7 @@
 
 @media (max-width: 640px) {
   .r10r-dev { padding: 6px; overflow-x: auto; }
-  .r10r-stage { min-width: 620px; }                       /* (keys a finger can hit: the panel scrolls sideways) */
+  .r10r-stage { min-width: 0; width: 100%; }              /* (the whole panel in the width: it scales) */
   .r10r-top .pad { min-width: 0; flex: 1 1 120px; }
   .r10r-lcd { font-size: 20px; flex-basis: 100%; }
 }

@@ -809,6 +809,34 @@ async function up(o = {}) {
   ok("Esc lets the block go", E.sfxSel === null);
   await r.drive(E.sfxDelete(4)); await r.settle();
   ok("delete (the menu's)", D._ew_dev_sfx(4, 0) === 0);
+  // taking entries off the way a hand does, each read back from the stand-in FM-1's own bytes: a click on a block's
+  // first step (a toggle, as a GRID step); a click further in selects it, then Delete; Backspace over a block with
+  // none selected; the menu's Delete; picked blocks together (one UNDO)
+  const off = (st) => D._ew_dev_sfx(st, 0) === 0;
+  await r.drive(E.sfxAdd(12, 13, 0)); await r.settle();
+  ok("added: the FM-1 has STUTTER at 13", D._ew_dev_sfx(12, 0) === 1 && D._ew_dev_sfx(12, 1) === 8);
+  await r.drive(E.sfxClick(12, 12)); await r.settle();
+  ok("a click on its first step: gone on the FM-1 (id 0)", off(12) && !E.sfxEntry(12));
+  await r.drive(E.sfxAdd(12, 13, 0)); await r.settle();
+  await r.drive(E.sfxClick(12, 13)); await r.settle();
+  ok("a click further in: selected, kept", E.sfxSel === 12 && D._ew_dev_sfx(12, 0) === 1);
+  E.key({ code: "Delete" }); await r.settle();
+  ok("Delete: gone on the FM-1", off(12));
+  await r.drive(E.sfxAdd(12, 13, 0)); await r.settle();
+  E.sfxPick(null); E.hover = { sfx: 12 };
+  E.key({ code: "Backspace" }); await r.settle();
+  ok("Backspace over it (none selected): gone on the FM-1", off(12));
+  E.hover = null;
+  await r.drive(E.sfxAdd(12, 13, 0)); await r.settle();
+  await r.drive(E.sfxDelete(12)); await r.settle();
+  ok("the menu's Delete: gone on the FM-1", off(12));
+  await r.drive(E.sfxAdd(12, 12, 0)); await r.drive(E.sfxAdd(14, 14, 3)); await r.settle();
+  E.sfxPickToggle(12); E.sfxPickToggle(14);
+  E.key({ code: "Delete" }); await r.settle();
+  ok("picked blocks: both gone on the FM-1", off(12) && off(14) && !E.sfxPicks.size);
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO: both back", D._ew_dev_sfx(12, 0) === 1 && D._ew_dev_sfx(14, 0) === 4);
+  await r.drive(E.sfxDelete(12)); await r.drive(E.sfxDelete(14)); await r.settle();
   // open: a row a punch-in with entries (firmware order), + ADD's rows; one start a step (the FM-1's rule) said
   await r.drive(E.sfxAdd(4, 7, 4)); await r.settle();
   eq("the open lane's rows: STUTTER, CRUSH, WASH (in the firmware's order)", E.fxRows(), [0, 4, 20]);

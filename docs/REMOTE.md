@@ -221,6 +221,19 @@ and the grid scrolls sideways.
   after it; a start on a step another one starts on is refused, said so. Opening or closing keeps the grid box's height
   (its rows scroll inside): nothing below moves. There is no mute of the lane or of a punch-in in it (the firmware has
   none).
+- **One frame for every view** (the UI audit, 2026-12-07): no side list; every view starts with the track band
+  (twelve chips, the selected one lit; in ROLL a KIT dimmed), the GRID and ROLL boxes are one height (52 % of the
+  window) and the dock under them one fixed height (640 px: the header, the step strip, the page's banks scrolling
+  inside), so switching views, tabs or tracks moves nothing. The **step strip**: a held step's fields (VEL NOTE LEN
+  MICRO PROB COND RATCH RAMP, a KIT's ACCENT, the notes) or the FX lane's block, in a place of their own above the
+  banks; empty, it says how to fill it. Header fields keep their places: the page bar's four places (a page the
+  pattern lacks: empty), ROLL's ghost readout a fixed field, the pattern box 230 px, a value 60 px (its type-in as
+  wide). Steps past LEN and a shorter track's repeats are dimmed by colour (a dashed cap-grey outline, the fill at 80 %
+  of the track colour), not opacity (WCAG AA). Space is PLAY / STOP whatever has the focus (outside a text field); a
+  focused control takes Enter; a picklist lets the focus go after a choice; a knob clicked takes the focus. Menus close
+  with Esc (one of only disabled items too), a scroll, a view switch; a picklist's right-click or Alt-click is Reset to
+  default. A double-click on a GRID step is one click (one toggle); in ROLL a double-click deletes the note. The
+  notice line shows its whole text on hover.
 - **The dock's header** (and PAGES'): the track (chip, number, name: a fixed 300 px block, cut short) and the six
   page tabs SOUND ENV LFO FX ARP TRACK in fixed places, a page the track lacks (ARP on a KIT) keeping its place
   empty; the dock grows to its tallest and keeps it, its rows packed to the top, so switching tracks or tabs never
@@ -240,7 +253,10 @@ and the grid scrolls sideways.
   MAX` and a hot right edge); the picked notes and their chord mates stretch together (the FM-1 keeps one LEN a step,
   said once); one UNDO. The left end and the body move the note, never its length. In GRID a step that plays shows the
   same white mark at its right end when pointed at (a sideways drag is its LEN).
-- **PUNCH** (tab, key F): the 32 punch-ins as pads, PAGE 1 / PAGE 2 in the FM-1's order and names, each its family's
+- **Keys for the views**: G R P X T F D in the editor's views; Alt + the same letter everywhere, PANEL and PUNCH
+  included (their plain letters are the keys': the PANEL's piano, PUNCH's pads).
+- **PUNCH** (tab, key F; its pads on the keys: Q W E R T Y U I pads 1-8, Z X C V B N M , pads 9-16, Shift for page 2,
+  printed on each pad, held while the key is): the 32 punch-ins as pads, PAGE 1 / PAGE 2 in the FM-1's order and names, each its family's
   colour. A pad held with the mouse (or focused and Space / Enter held) plays its punch-in until the hand lets go, as a
   key held in the FM-1's punch-in layer; several at once. LATCH on: a click keeps a pad playing until it is clicked
   again (off: what it kept lets go). K1-K4 under the pads are the values of the pad played last (the project's, saved

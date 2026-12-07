@@ -1,0 +1,40 @@
+# The editor's FX lane on the firmware (0.5.0; docs/REMOTE.md § The editor UI): an entry put, taken out, put again and
+# moved, each as the one POKE the browser's copy builds (tools/edit_wasm.c ew_sfx_set / ew_sfx_del: the entries from
+# the first that changed to the last), stopped and playing. A taken-out entry is id 0 with its other bytes left as
+# they were (core_sfx_del): the FM-1 takes it and the lane no longer plays it.
+demo
+wait 300
+sysex F0 7D 52 47 08 00 F7
+wait 20
+sysex F0 7D 52 47 08 02 00 F7
+sysex F0 7D 52 47 08 02 01 F7
+wait 1000
+expect sfx 0
+# STUTTER on steps 3-6 (len 16 quarter steps)
+sysex_out
+sysex F0 7D 52 47 08 03 21 01 01 00 01 48 2C 01 00 01 10 02 00 0C 64 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 21 00 01 00 F7
+expect sfx 1
+expect sfxid3 1
+expect sfxlen3 16
+# taken out (its id 0)
+sysex_out
+sysex F0 7D 52 47 08 03 22 01 01 00 01 48 2C 01 00 00 10 02 00 0C 64 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 22 00 01 00 F7
+expect sfx 0
+expect sfxid3 0
+# playing: put, the lane plays it, taken out
+tap PLAY
+wait 300
+sysex F0 7D 52 47 08 03 23 01 01 00 01 48 2C 01 00 01 10 02 00 0C 64 F7
+wait 2200
+expect sfx 1
+expect lane_hits >0
+sysex F0 7D 52 47 08 03 24 01 01 00 01 48 2C 01 00 00 10 02 00 0C 64 F7
+wait 20
+expect sfx 0
+expect sfxid3 0
+tap PLAY
+wait 50

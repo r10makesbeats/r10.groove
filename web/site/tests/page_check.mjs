@@ -87,7 +87,17 @@ async function page({ w = 1280, h = 900, mobile = false, init = "", fake = true 
       await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: n }, s);
     }
   };
-  return { ev, go, until, shot, close, click, dblclick, errors, downloads };
+  // a real drag (the browser's own pointer events, modifiers: 1 Alt, 8 Shift) and a real key (with its modifiers)
+  const rdrag = async (x, y, dx, dy = 0, modifiers = 0) => {
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers }, s);
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1, modifiers }, s);
+    for (const k of [0.2, 0.4, 0.6, 0.8, 1]) await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: Math.round(x + dx * k), y: Math.round(y + dy * k), button: "left", buttons: 1, modifiers }, s);
+  };
+  const rup = async (x, y, modifiers = 0) => cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1, modifiers }, s);
+  const rkey = async (code, key, vk, modifiers = 0) => {
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp("Input.dispatchKeyEvent", { type, code, key, windowsVirtualKeyCode: vk, modifiers }, s);
+  };
+  return { ev, go, until, shot, close, click, dblclick, rdrag, rup, rkey, errors, downloads };
 }
 
 // every numbered list beside a device picture: its numbers 1..n are the discs on the picture, no disc without its line
@@ -748,6 +758,35 @@ try {
             check(await e.ev("document.querySelector('#view [data-fxrow=\"0\"]') !== null"), "EDITOR: FX lane open: + ADD gives STUTTER a row");
             await e.ev("document.querySelector('#view .r10e-gridbox').scrollTop = 1e4; document.querySelector('#view .r10e-ghead').scrollIntoView()"); await sleep(300);
             await eshot("fxlane-open");
+            // taking blocks off with the hand (the owner's FM-1: added, never gone): a real click on a block's first step,
+            // Backspace over a block, Cmd-click two then Delete (one UNDO), each read back from the FM-1's own bytes
+            {
+              const fb = (st) => `document.querySelector('#view .sfb[data-sfx="${st}"]')`;
+              const pos = async (st, dx) => e.ev(`(b => { const r = b.getBoundingClientRect(); return [Math.round(r.x + ${dx}), Math.round(r.y + r.height / 2)]; })(${fb(st)})`);
+              let p = await pos(12, 10);
+              await e.click(p[0], p[1]);
+              check(await e.until(`${D}._ew_dev_sfx(12, 0) === 0 && !${fb(12)}`, 3000), "EDITOR: FX lane: a click on a block's first step takes it off, on the FM-1");
+              p = await pos(2, 80);
+              await e.click(p[0], p[1]); await sleep(300);
+              check(await e.ev(`${D}._ew_dev_sfx(2, 0) === 5 && ${fb(2)}.classList.contains('sel')`), "EDITOR: FX lane: a click further in selects it (it stays)");
+              await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Backspace', key: 'Backspace', bubbles: true }))");
+              check(await e.until(`${D}._ew_dev_sfx(2, 0) === 0`, 3000), "EDITOR: FX lane: Backspace takes the selected block off");
+              await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+              await e.until(`${D}._ew_dev_sfx(2, 0) === 5`, 3000); await sleep(400);
+              p = await pos(9, 6);
+              await e.ev(`(b => { const r = b.getBoundingClientRect(); b.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.x + 6, clientY: r.y + r.height / 2 })); })(${fb(9)})`);
+              await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Delete', key: 'Delete', bubbles: true }))");
+              check(await e.until(`${D}._ew_dev_sfx(9, 0) === 0`, 3000), "EDITOR: FX lane: Delete over a block (none selected) takes it off");
+              await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+              await e.until(`${D}._ew_dev_sfx(9, 0) === 21`, 3000); await sleep(400);
+              for (const st of [2, 9]) { p = await pos(st, 30); await e.click(p[0], p[1], 4); await sleep(200); }
+              check(await e.ev(`${fb(2)}.classList.contains('pk') && ${fb(9)}.classList.contains('pk')`), "EDITOR: FX lane: Cmd-click picks two blocks");
+              await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Delete', key: 'Delete', bubbles: true }))");
+              check(await e.until(`${D}._ew_dev_sfx(2, 0) === 0 && ${D}._ew_dev_sfx(9, 0) === 0`, 3000), "EDITOR: FX lane: Delete takes the picked blocks off together");
+              await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+              check(await e.until(`${D}._ew_dev_sfx(2, 0) === 5 && ${D}._ew_dev_sfx(9, 0) === 21`, 3000), "EDITOR: FX lane: one UNDO brings both back");
+              await sleep(300);
+            }
             await e.ev("document.querySelector('#view [data-fxopen]').click()"); await sleep(300);
           }
           // a real double-click types a number wherever LEN or BEATS shows: a track row's LEN, the kit's group row, the LEN
@@ -801,6 +840,49 @@ try {
             check(await e.ev(`window.__fakeEd.grid().tracks[1].lanes[0].steps[${s0}][2] === ${len0}`), "EDITOR: ROLL: one UNDO takes the stretch back");
             await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(400);
           }
+          // MICRO, with the browser's own input (the owner's report: micro-timing gone, drums and synths): an Alt-drag on a
+          // drum step and on a synth step (the readout as it moves, the FM-1's value, the bar drawn off the line), Alt +
+          // Right on the cursor's step, the held drum step's MICRO in the dock, an Alt-drag on a note in ROLL
+          {
+            await e.ev("document.querySelector('#view .r10e-gridbox').scrollTop = 0; document.querySelector('#view .r10e-pg[data-page=\"0\"]').click()"); await sleep(300);
+            const micro = async (t, s, label) => {
+              const i = await e.ev(`[...Array(16).keys()].find(i => ${D}._ew_dev_trig(${t}, ${s}, i) && ${D}._ew_dev_micro(${t}, ${s}, i) === 0)`);
+              const q = `document.querySelector('#view .r10e-lane[data-t="${t}"][data-s="${s}"] .st[data-i="${i}"]')`;
+              const p = await e.ev(`(q => { q.scrollIntoView({ block: 'center' }); const r = q.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })(${q})`);
+              await sleep(150);
+              await e.rdrag(p[0], p[1], 40, 0, 1);
+              const ro = await e.ev(`${q}.dataset.v || ''`);
+              await e.rup(p[0] + 40, p[1], 1);
+              const ok1 = await e.until(`${D}._ew_dev_micro(${t}, ${s}, ${i}) > 0 && /left:/.test(${q}.querySelector('b').getAttribute('style'))`, 3000);
+              check(/^MICRO \+\d+$/.test(ro) && ok1, `EDITOR: MICRO: a real Alt-drag on a ${label} step: ${ro}, later on the FM-1, its bar off the line`);
+              return { i, q, p };
+            };
+            const kick = await micro(0, 0, "drum");
+            await micro(1, 0, "synth");
+            // Alt + Right on the cursor's step (the drum step: the arrows put the cursor there first)
+            kick.p = await e.ev(`(q => { q.scrollIntoView({ block: 'center' }); const r = q.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })(${kick.q})`);   // (the page moved since)
+            for (const k of [0, 1]) { await e.click(kick.p[0], kick.p[1]); await sleep(500); }   // (off and on again: the cursor there)
+            const m0 = await e.ev(`${D}._ew_dev_micro(0, 0, ${kick.i})`);
+            await e.ev("document.activeElement && document.activeElement.blur && document.activeElement.blur()");
+            await e.rkey("ArrowRight", "ArrowRight", 39, 1);
+            check(await e.until(`${D}._ew_dev_micro(0, 0, ${kick.i}) === ${Math.min(12, m0 + 1)} && document.querySelector('#view .r10e-msg').textContent.includes('MICRO')`, 3000), `EDITOR: MICRO: Alt + Right on the cursor's drum step: one unit later (${m0} to ${m0 + 1}), said`);
+            // the held drum step: its MICRO in the dock
+            await e.click(kick.p[0], kick.p[1], 8); await sleep(400);
+            check(await e.ev("[...document.querySelectorAll('#view .r10e-grp.held .r10e-cell .lab')].some(x => x.textContent === 'MICRO')"), "EDITOR: MICRO: a held drum step shows MICRO in the dock");
+            await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))"); await sleep(200);
+            // ROLL: an Alt-drag on a note
+            await e.ev("document.querySelector('#view .r10e-lane[data-t=\"1\"] [data-sel]').click()"); await sleep(200);
+            await e.ev("document.querySelector('#view [data-view=roll]').click()"); await sleep(500);
+            const nb = "[...document.querySelectorAll('#view .r10e-rarea .rn')].find(b => b.getBoundingClientRect().width > 30)";
+            const np = await e.ev(`(b => { b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return [Math.round(r.x + 8), Math.round(r.y + r.height / 2), +b.dataset.step]; })(${nb})`);
+            await sleep(150);
+            const nm0 = await e.ev(`${D}._ew_dev_micro(1, 0, ${np[2]})`);
+            await e.rdrag(np[0], np[1], 40, 0, 1);
+            const nro = await e.ev(`(b => b ? b.dataset.v || '' : '')(document.querySelector('#view .rn[data-step="${np[2]}"][data-v]'))`);
+            await e.rup(np[0] + 40, np[1], 1);
+            check(await e.until(`${D}._ew_dev_micro(1, 0, ${np[2]}) > ${nm0}`, 3000) && /^MICRO /.test(nro), `EDITOR: MICRO: a real Alt-drag on a note in ROLL: ${nro}, later on the FM-1`);
+            await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(400);
+          }
           // the dock's header never moves: a synth, the kit (a sound selected) and a MIDI track, every page tab: the
           // header, each tab and the first bank at the same place, no layout shift (a first pass lets the dock reach
           // its tallest; the second is measured)
@@ -825,6 +907,98 @@ try {
             check(seen.size === 1, `EDITOR: the dock's header, its six tab places and the first bank stay put over 3 tracks and every tab${bad.length ? " (" + bad.join(" | ") + ")" : ""}`);
             check(ls2 < 0.001, `EDITOR: no layout shift switching tracks and tabs (${ls2.toFixed(4)})`);
             await e.ev("document.querySelector('#view [data-dock=SOUND]').click()"); await sleep(200);
+          }
+          // the UI audit's findings, each with the browser's own input
+          {
+            const rect = (sel) => e.ev(`(q => q ? (r => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)])(q.getBoundingClientRect()) : null)(document.querySelector(${JSON.stringify(sel)}))`);
+            const center = async (sel) => { await e.ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`); await sleep(150); const r = await rect(sel); return [r[0] + r[2] / 2, r[1] + r[3] / 2]; };
+            const prect = (sel) => e.ev(`(q => q ? (r => [Math.round(r.x), Math.round(r.y + scrollY), Math.round(r.width), Math.round(r.height)])(q.getBoundingClientRect()) : null)(document.querySelector(${JSON.stringify(sel)}))`);
+            await e.ev("document.querySelector('#view .r10e-lane [data-sel=\"1:0\"]').click()"); await sleep(300);
+            await e.ev("document.querySelector('#view [data-dock=SOUND]').click()"); await sleep(300);
+            // 1: a held step's fields have their own strip: the banks never move
+            const k0 = await rect("#view .r10e-dbody .r10e-knob");
+            const hs = await e.ev(`[...Array(16).keys()].find(i => ${D}._ew_dev_trig(1, 0, i))`);
+            const sp = await e.ev(`(q => { q.scrollIntoView({ block: 'center' }); const r = q.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })(document.querySelector('#view .r10e-lane[data-t="1"]:not(.kithead) .st[data-i="${hs}"]'))`);
+            const k0b = await rect("#view .r10e-dbody .r10e-knob");
+            await e.click(sp[0], sp[1], 8); await sleep(400);
+            const k1 = await rect("#view .r10e-dbody .r10e-knob");
+            const mic = await e.ev("[...document.querySelectorAll('#view .r10e-sstrip .r10e-cell .lab')].some(x => x.textContent === 'MICRO')");
+            await e.rkey("Escape", "Escape", 27); await sleep(300);
+            const k2 = await rect("#view .r10e-dbody .r10e-knob");
+            check(JSON.stringify(k0b) === JSON.stringify(k1) && JSON.stringify(k1) === JSON.stringify(k2) && mic && k0, `AUDIT 1: a held step's fields (MICRO among them) in the dock's step strip; the banks stay put (${JSON.stringify([k0b, k1, k2])})`);
+            // 16 + 2: a knob clicked takes the focus (the arrows turn it); space still plays, whatever has the focus
+            const kc = await center("#view .r10e-dbody .r10e-cell:not(.off) .r10e-knob");
+            await e.click(kc[0], kc[1]); await sleep(200);
+            check(await e.ev("document.activeElement && document.activeElement.classList.contains('r10e-knob')"), "AUDIT 16: a knob clicked has the focus");
+            const tc = await center("#view [data-dock=ENV]");
+            await e.click(tc[0], tc[1]); await sleep(300);
+            const pl0 = await e.ev(`${D}._ew_dev_playing()`);
+            await e.rkey("Space", " ", 32); await sleep(500);
+            check(await e.until(`${D}._ew_dev_playing() === ${pl0 ? 0 : 1}`, 2000) && await e.ev("document.querySelector('#view [data-dock=ENV]').classList.contains('on')"), "AUDIT 2: space plays with a tab just clicked (the tab not pressed again)");
+            await e.rkey("Space", " ", 32);
+            await e.until(`${D}._ew_dev_playing() === ${pl0}`, 2000);
+            // 6: a type-in as wide as its value
+            const vsel = "#view .r10e-dbody .r10e-cell.num:not(.off) .r10e-v";
+            const vw = (await rect(vsel))[2], vc = await center(vsel);
+            await e.dblclick(vc[0], vc[1]); await sleep(300);
+            const iw = await e.ev("(i => i ? Math.round(i.getBoundingClientRect().width) : -1)(document.querySelector('#view .r10e-in'))");
+            await e.rkey("Escape", "Escape", 27); await sleep(200);
+            check(Math.abs(iw - vw) <= 1, `AUDIT 6: the type-in is as wide as the value (${iw} / ${vw})`);
+            // 8: a picklist's right-click: Reset to default (SPEED's own, not the track's menu)
+            await e.ev("document.querySelector('#view .r10e-lane[data-t=\"1\"] .r10e-spd select').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))");
+            check(await e.until("[...document.querySelectorAll('.r10e-menu button')].map(b => b.textContent).join('|') === 'Reset to default'", 2000), "AUDIT 8: right-click on SPEED: Reset to default");
+            await e.rkey("Escape", "Escape", 27);
+            // 7: a menu of only disabled items closes with Esc
+            const off = await e.ev(`[...Array(16).keys()].find(i => !${D}._ew_dev_trig(9, 0, i))`);
+            await e.ev(`document.querySelector('#view .r10e-lane[data-t="9"] .st[data-i="${off}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`);
+            const allOff = await e.until("document.querySelector('.r10e-menu') && [...document.querySelectorAll('.r10e-menu button')].every(b => b.disabled)", 2000);
+            await e.rkey("Escape", "Escape", 27); await sleep(200);
+            check(allOff && await e.ev("!document.querySelector('.r10e-menu')"), "AUDIT 7: a menu of only disabled items closes with Esc");
+            // 11: a double-click on a GRID step is one click (one toggle)
+            const dst = `document.querySelector('#view .r10e-lane[data-t="9"] .st[data-i="${off}"]')`;
+            const dp = await e.ev(`(q => { q.scrollIntoView({ block: 'center' }); const r = q.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })(${dst})`);
+            await e.dblclick(dp[0], dp[1]); await sleep(700);
+            check(await e.ev(`${D}._ew_dev_trig(9, 0, ${off}) === 1`), "AUDIT 11: a double-click on a GRID step turns it on once");
+            await e.click(dp[0], dp[1]); await sleep(500);
+            // 18: the FX lane on the grid box's bottom edge
+            await e.ev("document.querySelector('#view .r10e-gridbox').scrollTop = 0"); await sleep(200);
+            const gb = await rect("#view .r10e-gridbox"), fl = await rect("#view .r10e-fxlane.kithead");
+            check(Math.abs((gb[1] + gb[3]) - (fl[1] + fl[3])) <= 1, `AUDIT 18: the FX lane sits on the grid box's bottom (no strip under it: ${gb[1] + gb[3]} / ${fl[1] + fl[3]})`);
+            // 3 + 15: the same frame in every view: the band, the grid and roll boxes, the dock; the main area's edge
+            const frame = async () => JSON.stringify([(await prect("#view .r10e-main")).slice(0, 3), await prect("#view .r10e-rtabs")]);   // (the main area's edge and width: its height is the view's
+            const fGrid = await frame(), dGrid = await prect("#view .r10e-main > .r10e-dock");
+            const frames = [];
+            for (const v of ["roll", "pages", "mixer", "patterns", "punch", "grid"]) {
+              await e.ev(`document.querySelector('#view [data-view=${v}]').click()`); await sleep(500);
+              frames.push([v, await frame(), v === "roll" ? await prect("#view .r10e-main > .r10e-dock") : null]);
+            }
+            const badF = frames.filter(([v, f, d]) => f.split("],[")[0] !== fGrid.split("],[")[0] || (v !== "x" && JSON.parse(f)[1].join() !== JSON.parse(fGrid)[1].join()) || (d && (d[1] !== dGrid[1] || d[3] !== dGrid[3])));
+            check(!badF.length, `AUDIT 3/15: every view the same edge and track band; ROLL's dock where GRID's is, the same height${badF.length ? " (" + badF.map((x) => x[0] + " " + x[1]).join(" ") + " vs " + fGrid + ")" : ""}`);
+            // 4: the page bar keeps four places; ROLL's ghost readout a fixed field
+            check(await e.ev("document.querySelectorAll('#view .r10e-pbar .r10e-pg:not(.follow)').length === 4"), "AUDIT 4: the page bar keeps 4 places");
+            await e.ev("document.querySelector('#view [data-view=roll]').click()"); await sleep(500);
+            const gw0 = await rect("#view .r10e-ghosts"), lk0 = await rect("#view .r10e-ghead .r10e-locks");
+            await e.ev("document.querySelector('#view [data-r=ghostread]').textContent = 'TRACK NAME · C#4 — click to edit TRACK NAME'"); await sleep(100);
+            check(JSON.stringify(gw0) === JSON.stringify(await rect("#view .r10e-ghosts")) && JSON.stringify(lk0) === JSON.stringify(await rect("#view .r10e-ghead .r10e-locks")), "AUDIT 4: a ghost note's readout moves nothing in ROLL's header");
+            // 10: PANEL left with Alt + G
+            await e.ev("document.querySelector('#view [data-view=panel]').click()"); await sleep(800);
+            await e.rkey("KeyG", "g", 71, 1);
+            check(await e.until("document.querySelector('#view [data-view=grid]').classList.contains('on')", 2000), "AUDIT 10: Alt + G leaves PANEL for GRID");
+            await sleep(500);
+            // 12: PUNCH's pads on the keys (Q: pad 1, held while the key is)
+            await e.ev("document.querySelector('#view [data-view=punch]').click()"); await sleep(500);
+            await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ', key: 'q', bubbles: true }))");
+            const q1 = await e.until(`${D}._ew_dev_keyon() === 1`, 2000);
+            await e.ev("document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyQ', key: 'q', bubbles: true }))");
+            check(q1 && await e.until(`${D}._ew_dev_keyon() === 0`, 2000) && await e.ev("document.querySelector('#view [data-pin=\"0\"] kbd').textContent === 'Q'"), "AUDIT 12: in PUNCH, Q plays pad 1 while held (its key printed on it)");
+            // 13: the MIXER's M on one line, names in full (cut with a tooltip)
+            await e.ev("document.querySelector('#view [data-view=mixer]').click()"); await sleep(500);
+            check(await e.ev("new Set([...document.querySelectorAll('#view .r10e-strips .r10e-strip > .r10e-msrow')].map(m => Math.round(m.getBoundingClientRect().top))).size === 1 && [...document.querySelectorAll('#view .r10e-strip .r10e-tn')].every(n => n.title.length > 0)"), "AUDIT 13: the MIXER's M / S on one line, every name with its full name on hover");
+            // 14: dimmed steps by colour, not opacity
+            await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(500);
+            check(await e.ev("[...document.querySelectorAll('#view .st.out, #view .st.rep')].every(q => getComputedStyle(q).opacity === '1')"), "AUDIT 14: steps past LEN and repeats dimmed by colour (opacity 1)");
+            // 5: the pattern box a fixed width
+            check(await e.ev("getComputedStyle(document.querySelector('#view .r10e-pat')).width === '230px'"), "AUDIT 5: the pattern box a fixed width");
           }
           // a KIT selected: ROLL off (the tab, the key); in ROLL, selecting a KIT goes back to GRID, said
           {
