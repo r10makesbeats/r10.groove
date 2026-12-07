@@ -371,14 +371,14 @@ export function benchRequest(core2 = false, only = null, pattern = 0) {
 export const RG_LOAD = 0x06;                                        // 0.2.9: a saved slot (0..3) into the stopped FM-1
 export const loadRequest = (slot) => rgFrame(RG_LOAD, slot & 3);
 const u14 = (b, o) => (b[o] | (b[o + 1] << 7));
-// a telemetry body (docs/REMOTE.md § Telemetry): version 4 or 3 (0.2.7, 0.2.6: version 2's bytes, then the render's stage profile,
+// a telemetry body (docs/REMOTE.md § Telemetry): version 5, 4 or 3 (0.2.7, 0.2.6: version 2's bytes, then the render's stage profile,
 // which tools/device_remote.py --prof reads; not shown here), 2 (12 tracks, 55 bytes) or 1 (8 tracks, 43): cpu % core 1,
 // core 2 (its job), est % core 1, core 2, xruns (u14: two 7-bit bytes, low first), cores running, voices per track,
 // engine id per track, peak per track (dB below full scale 0..126, 127 silent), master out peak, send A and B input
 // peaks (the same scale), sheds (u14), the governor's correction per core (u14 each, x 100), flags (1 playing, 2
 // bench, 4 mirror built), the bench's progress % (127: none)
 export function parseTelemetry(b) {
-  const n = b[0] >= 2 && b[0] <= 4 ? 12 : b[0] === 1 ? 8 : 0;
+  const n = b[0] >= 2 ? 12 : b[0] === 1 ? 8 : 0;   // (5, 0.5.0: version 4's, then the editor's block: editor/protocol.js)
   if (!n || b.length < 8 + 3 * n + 11) return null;
   const tr = (o) => b.slice(o, o + n), o = 8 + 3 * n;
   return { cpu: [b[1], b[2]], est: [b[3], b[4]], xruns: u14(b, 5), cores: b[7], voices: tr(8), engines: tr(8 + n),

@@ -70,3 +70,4 @@ void test_notelock(void);
 void test_batt(void);
 void test_sset(void);
 void test_udefs(void);
+void test_edit(void);

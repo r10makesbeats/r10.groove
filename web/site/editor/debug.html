@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     Copyright (C) 2026 r10makesbeats -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>r10.groove editor link (test page)</title>
+  <style>
+    body { background: #14121c; color: #e8e4f0; font: 13px/1.4 ui-monospace, Menlo, monospace; margin: 16px; }
+    button { background: #2a2638; color: #e8e4f0; border: 1px solid #5a5470; padding: 3px 8px; font: inherit; cursor: pointer; }
+    button:hover { border-color: #c5ff4a; }
+    .on { background: #c5ff4a; color: #14121c; }
+    .row { display: flex; gap: 6px; align-items: center; margin: 2px 0; flex-wrap: wrap; }
+    .trk { width: 9em; }
+    .st { width: 14px; height: 14px; padding: 0; border: 1px solid #5a5470; background: #221f2e; }
+    .st.t { background: #ff8fb1; }
+    .st.ph { outline: 2px solid #c5ff4a; }
+    .st:nth-child(4n+2) { margin-left: 3px; }
+    #log { white-space: pre-wrap; max-height: 14em; overflow: auto; border: 1px solid #3a3650; padding: 6px; }
+    .dim { color: #9a94b0; }
+    .pat { width: 3.2em; }
+    .pat.used { border-color: #ff8fb1; }
+  </style>
+</head>
+<body>
+  <h1>Editor link: test page</h1>
+  <p class="dim">The editor's protocol and copy of the machine, without the editor's UI: link an FM-1 running r10.groove
+    0.5.0, then toggle steps, turn a track's LEVEL and pick a pattern. Edits made on the FM-1 show up here.</p>
+  <div class="row"><button id="link">Link</button><span id="status">Not linked.</span></div>
+  <div class="row dim" id="fp"></div>
+  <div class="row"><span>Pattern</span><span id="pats"></span></div>
+  <div class="row"><button id="play">Play / stop</button><button id="undo">Undo</button>
+    <span>Selected track LEVEL</span><button id="lvdn">-</button><span id="lv">-</span><button id="lvup">+</button></div>
+  <div id="grid"></div>
+  <h2>Events</h2>
+  <div id="log"></div>
+  <script type="module" src="./debug.js"></script>
+</body>
+</html>

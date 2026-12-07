@@ -358,3 +358,16 @@ uint32_t nav_eng_order(uint32_t engine);   /* the ENGINE picklist's order (the i
 uint32_t nav_eng_at(uint32_t pos);
 uint32_t nav_chord_order(uint32_t chord);   /* the CHORD picklist's order (the ids are stored, not this) */
 uint32_t nav_chord_at(uint32_t pos);
+
+/* the editor's (0.5.0, core/edit.h): what an edit made on a computer does to the panel's own state */
+void nav_select(nav_t *n, uint32_t track, uint32_t sound);   /* that track on show (as ALGORITHM), its kit sound */
+int nav_set_engine(nav_t *n, uint32_t track, uint32_t engine);   /* as the ENGINE list's confirm: 0; -1 KIT SLOTS
+                                                                  * FULL, -2 MEMORY FULL (nothing changed) */
+void nav_set_model(nav_t *n, uint32_t track, uint32_t sound, uint32_t model);   /* a kit sound's MODEL, its mix kept */
+void nav_fit(nav_t *n);               /* after an edit from elsewhere: the sounds, the banks, the step page in range */
+#ifdef GRV_EDIT_VIEW
+/* the browser's copy only (tools/edit_wasm.c): the lists the knobs step along, for its picklists */
+const char *nav_list_name(uint32_t list, uint32_t i);    /* NAV_PICK_ENGINE / FX / CHORD: item i in list order, 0 */
+const char *nav_list_group(uint32_t list, uint32_t i);
+const param_def_t *nav_def(uint32_t which);              /* QUANT, CHORD, MODE, RATE, SPEED, ENGINE's lending defs */
+#endif

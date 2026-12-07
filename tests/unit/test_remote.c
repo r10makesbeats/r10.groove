@@ -55,11 +55,14 @@ static void frames(void)
     for (i = 0; i < RG_TEL_TRACKS; i++)
         t.tavg[i] = (uint16_t)(5u * i), t.tmax[i] = (uint16_t)(300u + i), t.tv10[i] = (uint16_t)(15u + i),
         t.tvmax[i] = (uint8_t)(i + 1u);
+    for (i = 0; i < RG_TEL_ED_BYTES; i++)
+        t.ed[i] = (uint8_t)(i | 0x80u);   /* (the editor's block: 7 bits a byte as it goes) */
     n = rg_tel_frame(tf, &t);
-    /* version 4: version 2's 55 bytes (12 tracks; version 1: 8, 43), the profile (6 + 4 a stage: version 3), then the
-     * tracks' voices (1 + 7 a track) */
-    CHECK(n == RG_TEL_FRAME && n == 61u + 6u + 4u * RG_TEL_STAGES + 1u + 7u * RG_TEL_TRACKS && tf[4] == RG_TELEMETRY
-          && tf[n - 1u] == 0xF7);
+    /* version 5: version 2's 55 bytes (12 tracks; version 1: 8, 43), the profile (6 + 4 a stage: version 3), the
+     * tracks' voices (1 + 7 a track: version 4), then the editor's block (core/edit.h ed_tel) */
+    CHECK(n == RG_TEL_FRAME && n == 61u + 6u + 4u * RG_TEL_STAGES + 1u + 7u * RG_TEL_TRACKS + RG_TEL_ED_BYTES
+          && tf[4] == RG_TELEMETRY && tf[n - 1u] == 0xF7);
+    CHECK(tf[5 + RG_TEL_V4_BYTES] == 0u && tf[5 + RG_TEL_V4_BYTES + 49u] == 49u);
     {
         const uint8_t *q = tf + 5 + RG_TEL_V3_BYTES;   /* (the tracks' part) */
         CHECK(q[0] == RG_TEL_TRACKS && (q[1] | q[2] << 7) == 0 && (q[3] | q[4] << 7) == 300 && q[5] == 15u
@@ -72,7 +75,7 @@ static void frames(void)
     CHECK(tf[60] == 2u && tf[61] == 43u && (tf[63] | tf[64] << 7) == 16383 && tf[65] == RG_TEL_STAGES);
     CHECK((tf[66] | tf[67] << 7) == 0 && (tf[68] | tf[69] << 7) == 1000);
     CHECK((tf[66 + 4 * 18] | tf[67 + 4 * 18] << 7) == 180 && (tf[68 + 4 * 18] | tf[69 + 4 * 18] << 7) == 1018);
-    CHECK(tf[5] == 4u && tf[6] == 57u && tf[7] == 127u && tf[8] == 28u && tf[9] == 9u);
+    CHECK(tf[5] == 5u && tf[6] == 57u && tf[7] == 127u && tf[8] == 28u && tf[9] == 9u);
     CHECK((tf[10] | tf[11] << 7) == 300 && tf[12] == 2u);
     CHECK(tf[13] == 0u && tf[24] == 11u && tf[25] == 1u && tf[36] == 12u);   /* voices, engines: 12 each */
     CHECK(tf[37] == 0u && tf[38] == 6u && tf[39] == 0u && tf[40] == 127u);   /* 0 dB, -6 dB, clipped, silent */

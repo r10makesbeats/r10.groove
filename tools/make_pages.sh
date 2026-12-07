@@ -8,7 +8,7 @@
 # OUT_DIR gets: the deck (web/site/ but projects/ and tests/), lib/ (fm1-base's fm1ports.js, fm1pkg.js, fm1ota.js, fm1panel.js
 # and the panel's Barlow face, MPL-2.0 / OFL, copied unmodified), img/fw/ (the guide's screen captures from tests/golden/), firmware/ (the .fwsc files and
 # releases.json, newest first) and projects/ (web/site/projects/ plus, unless --no-wasm, tools/build_wasm.sh's
-# render.js + render.wasm beside projects.js).
+# render.js + render.wasm beside projects.js); editor/ gets the editor's edit.js + edit.wasm (build_wasm.sh --edit).
 #
 # --fwsc-dir DIR      the r10.groove-X.Y.Z.fwsc files (and any r10.groove-X.Y.Z-res.bin); default: dist/
 # --releases FILE     the CI's release list: [{tag, version, name, date, prerelease, notes, file, sha256, size,
@@ -213,6 +213,10 @@ if [[ -d "$SITE/projects" ]]; then
   if [[ "$WASM" == 1 ]]; then
     "$ROOT/tools/build_wasm.sh" "$OUT/projects"
   fi
+fi
+# the editor (0.5.0): its copy of the machine in WebAssembly beside its modules (web/site/editor/, copied with the deck)
+if [[ -d "$SITE/editor" && "$WASM" == 1 ]]; then
+  "$ROOT/tools/build_wasm.sh" --edit "$OUT/editor"
 fi
 
 # the guard: nothing private, nothing outside the allowlist

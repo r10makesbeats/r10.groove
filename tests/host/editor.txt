@@ -1,0 +1,90 @@
+# The editor's link (0.5.0; app/src/core/edit.h, docs/REMOTE.md § The editor): a browser keeps a copy of the
+# machine and edits the pattern the FM-1 is on over SysEx F0 7D 52 47 08 ... The frames below are what the browser's
+# copy builds (tools/edit_wasm.c, web/site/editor/; tests/web/editor/test_editor.mjs drives the same protocol against
+# the same C). Every edit names the generation and the pattern it was made against: another one, and it is refused.
+demo
+wait 300
+# HELLO: the fingerprint (its bytes: tests/unit/test_edit.c), the lease. Nothing else goes out until a pull
+sysex_out
+sysex F0 7D 52 47 08 00 F7
+wait 20
+expect edon 1
+expect edgen 1
+# a pull of both regions: every chunk sent, then SYNC (gen 1, pattern A1)
+sysex F0 7D 52 47 08 02 00 F7
+sysex F0 7D 52 47 08 02 01 F7
+expect edforce >200
+wait 1000
+expect edforce 0
+expect_sysex F0 7D 52 47 08 11 01 00 F7
+# SELECT: track 4 on the FM-1's screen (linked both ways: the telemetry carries the selection back)
+sysex_out
+sysex F0 7D 52 47 08 05 01 00 01 00 0E 03 00 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 01 00 01 00 F7
+expect track 3
+# a step: track 4's step 5 on at 110 (the gesture's first frame: UNDO's mark)
+expect trig5 0
+expect dirty 0
+sysex F0 7D 52 47 08 03 02 01 01 00 01 5C 0C 00 00 01 6E 06 00 64 00 00 00 00 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 02 00 01 00 F7
+expect trig5 1
+expect vel5 110
+expect dirty 1
+# a parameter: its LEVEL 64
+sysex F0 7D 52 47 08 03 03 00 01 00 00 7C 06 00 00 40 00 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 03 00 01 00 F7
+expect base80 64
+# the same frame again (its ACK lost): answered again, done once
+sysex_out
+sysex F0 7D 52 47 08 03 02 01 01 00 01 5C 0C 00 00 01 6E 06 00 64 00 00 00 00 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 02 00 01 00 F7
+expect trig5 1
+# a pick while stopped: pattern A3 at once, the generation moves
+sysex_out
+sysex F0 7D 52 47 08 05 04 00 01 00 0A 02 F7
+wait 20
+expect pattern 2
+expect edgen 2
+expect_sysex F0 7D 52 47 08 0F 04 00 02 02 F7
+wait 1000
+expect_sysex F0 7D 52 47 08 11 02 02 F7
+# an edit made against A1: refused, nothing changed
+sysex_out
+sysex F0 7D 52 47 08 03 05 00 01 00 00 7C 06 00 00 1E 00 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 05 02 02 02 F7
+expect base80 100
+# PLAY, then a pick while playing: queued, it takes over at the pattern's end
+sysex F0 7D 52 47 08 05 06 00 02 00 0D 01 F7
+wait 100
+expect playing 1
+sysex F0 7D 52 47 08 05 07 00 02 02 0A 01 F7
+wait 20
+expect queued 1
+expect pattern 2
+wait 2400
+expect pattern 1
+expect queued -1
+expect edgen 4
+# a lock from the computer on pattern A2 while it plays: track 1's first sound, step 3, its DRUM 1 at 5
+sysex_out
+sysex F0 7D 52 47 08 04 09 00 04 01 01 0C 02 70 05 00 F7
+wait 20
+expect_sysex F0 7D 52 47 08 0F 09 00 04 01 F7
+expect nlock 1
+# the panel's edit reaches the computer: the chunk it is in goes out (and SYNC after it)
+sysex_out
+tapkey w9
+wait 100
+expect_sysex F0 7D 52 47 08 11 04 01 F7
+# STOP
+sysex F0 7D 52 47 08 05 08 00 04 01 0D 00 F7
+wait 100
+expect playing 0
+# the lease ends 5 s after the last frame
+wait 5100
+expect edon 0

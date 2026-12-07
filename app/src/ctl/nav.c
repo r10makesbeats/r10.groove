@@ -3048,6 +3048,94 @@ void nav_frame(nav_t *n)
         }
 }
 
+/* ---- the editor's (0.5.0, core/edit.h): an edit made on a computer, the panel kept as its own edits keep it ---- */
+void nav_fit(nav_t *n)
+{
+    uint32_t i;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        if (n->sound[i] >= project_lanes(n->c->prj, i))
+            n->sound[i] = 0;
+    fit_sound(n);
+    if (n->steppage >= pages_of(n))
+        n->steppage = (uint8_t)(pages_of(n) - 1u);
+    n->c->sel_sound = n->sound[n->track];
+}
+
+void nav_select(nav_t *n, uint32_t track, uint32_t sound)
+{
+    if (track >= GROOVE_TRACKS)
+        return;
+    if (track != n->track) {          /* (another track, as ALGORITHM: nothing held, no kit browse kept) */
+        n->kit_keep = 0;
+        n->held = 0;
+    }
+    n->track = (uint8_t)track;
+    n->sound[track] = (uint8_t)(sound < project_lanes(n->c->prj, track) ? sound : 0u);
+    n->c->sel_track = n->track;
+    nav_fit(n);
+}
+
+int nav_set_engine(nav_t *n, uint32_t track, uint32_t engine)
+{
+    int r;
+    if (track >= GROOVE_TRACKS || engine >= ENG_COUNT)
+        return -1;
+    if (engine == n->c->prj->trk[track].engine)
+        return 0;
+    if (n->br)
+        br_close(n);                  /* (a list open on the panel: it was for the engine as it was) */
+    r = core_set_engine(n->c, track, engine);
+    if (r)
+        return r;
+    n->preset_idx[track] = 0xFF;
+    n->preset_name[track][0] = 0;
+    n->sound[track] = 0;
+    n->dirty = 1;
+    nav_fit(n);
+    return 0;
+}
+
+void nav_set_model(nav_t *n, uint32_t track, uint32_t sound, uint32_t model)
+{
+    if (n->br)
+        br_close(n);
+    model_put(n, track, sound, (int32_t)model, 0);
+    n->roll = 0;
+    n->dirty = 1;
+    nav_fit(n);
+}
+
+#ifdef GRV_EDIT_VIEW
+static const char *const FX_LIST_NAMES[FX_INSERT_COUNT] = FX_INSERT_NAMES;
+const char *nav_list_name(uint32_t list, uint32_t i)
+{
+    if (list == NAV_PICK_ENGINE)
+        return i < ENG_COUNT ? ENG_NAMES[ENG_ORDER[i]] : 0;
+    if (list == NAV_PICK_FX)
+        return i < FX_INSERT_COUNT ? FX_LIST_NAMES[FX_ORDER[i]] : 0;
+    if (list == NAV_PICK_CHORD)
+        return i < CHD_COUNT ? CHORD_NAMES[CHORD_ORDER[i]] : 0;
+    return 0;
+}
+
+const char *nav_list_group(uint32_t list, uint32_t i)
+{
+    if (list == NAV_PICK_ENGINE)
+        return i < ENG_COUNT ? ENG_GROUPS[i] : 0;
+    if (list == NAV_PICK_FX)
+        return i < FX_INSERT_COUNT ? FX_GROUPS[i] : 0;
+    if (list == NAV_PICK_CHORD)
+        return i < CHD_COUNT ? CHORD_GROUPS[i] : 0;
+    return 0;
+}
+
+const param_def_t *nav_def(uint32_t which)
+{
+    static const param_def_t *const D[] = {&QUANT_DEF, &CHORD_DEF, &LMODE_DEF, &LRATE_DEF, &SPEED_DEF, &ENGINE_DEF};
+    return which < sizeof D / sizeof D[0] ? D[which] : 0;
+}
+#endif
+
 /* ------------------------------------------------------------------- LEDs --- */
 /* the keys of one mute / solo word: a mute's key lit while it plays, dim muted; a solo's lit soloed, else dark;
  * a change waiting for its boundary blinks (lit, dark) */

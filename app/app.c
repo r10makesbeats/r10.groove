@@ -30,6 +30,7 @@
 #include "store/preset.h"
 #include "core/remote.h"
 #include "core/xfer.h"
+#include "core/edit.h"
 #include "seq/udefs.h"
 #include "dev/bench.h"
 #include "core/batt.h"
@@ -66,6 +67,8 @@ static union {
 static xf_dump_t grv_dump;                   /* a project going out to the computer (core/xfer.h) */
 static xf_rx_t grv_rx;                       /* .. or coming in from it, into a slot */
 static int grv_wiped;                        /* (tests) the sectors the layout's first start erased */
+static ed_t grv_ed PLAT_POOL;                /* the editor's link (core/edit.h, 0.5.0: a browser's copy of the machine;
+                                              * main loop only; in the pool, out of the unity's ordinary statics) */
 static void grv_answer_later(const char *t);  /* (the remote's: below) */
 static volatile uint8_t grv_hold;            /* the render outputs silence: the main loop is swapping the project */
 
@@ -284,6 +287,23 @@ static uint8_t grv_cpu_mode(void) { return set.cpu == SETTINGS_CPU_POWER ? CORE_
 
 static uint32_t grv_ticks(void) { return plat_ticks24(); }
 
+/* the editor's link (core/edit.h): the ring's room and the send are the remote's (below) */
+static int grv_room(uint32_t n);
+static int grv_ed_room(uint32_t n) { return plat_usb_session() && grv_room(n); }
+static void grv_ed_send(const uint8_t *f, uint32_t n) { (void)plat_sysex_send(f, n); }
+static uint32_t grv_ed_ms(void) { return plat_ms(); }
+static uint32_t grv_ed_sess(void) { return plat_usb_session(); }
+static int grv_ed_busy(void) { return bench_io.active; }
+static void grv_ed_init(void)
+{
+    static const ed_io_t IO = {grv_ed_room, grv_ed_send, grv_ed_ms, grv_ed_sess, grv_ed_busy};
+#ifdef APP_VERSION
+    ed_init(&grv_ed, &core, &nav, &IO, APP_VERSION);
+#else
+    ed_init(&grv_ed, &core, &nav, &IO, "DEV");
+#endif
+}
+
 void app_init(void)
 {
     static const core_hooks_t HK = {plat_lock,        plat_unlock,   midi_out, plat_cpu2_on,
@@ -348,6 +368,7 @@ void app_init(void)
     nav_init(&nav, &core);
     nav.user = grv_bank;
     grv_store_refresh();
+    grv_ed_init();
     if (r == -2 || r == -3)
         app_say(r == -2 ? "OLD PROJECT" : "BAD PROJECT", "STARTED EMPTY");
     else if (r == -4)
@@ -631,6 +652,7 @@ static void grv_project(uint32_t want, uint32_t slot)
             grv_empty();
             grv_hold = 0;
             nav_loaded(&nav);                /* (nothing to save: an empty project over an empty slot) */
+            ed_loaded(&grv_ed);
             slot_word(w, "CLEARED", slot);   /* "CLEARED 01" / "SLOT AND PROJECT EMPTY" */
             app_say(w, "SLOT AND PROJECT EMPTY");
         } else {
@@ -645,6 +667,7 @@ static void grv_project(uint32_t want, uint32_t slot)
         grv_empty();
         grv_hold = 0;
         nav_loaded(&nav);
+        ed_loaded(&grv_ed);
         grv_settings_slot(slot);
         nav.dirty = 1;
         slot_word(w, "NEW PROJECT", slot);   /* "NEW PROJECT 03" / "NOT SAVED YET" */
@@ -657,6 +680,7 @@ static void grv_project(uint32_t want, uint32_t slot)
             app_say("OLD PROJECT", "NOT LOADED");
         else {
             nav_loaded(&nav);
+            ed_loaded(&grv_ed);
             grv_settings_slot(slot);
             app_say(r ? "BAD PROJECT" : "LOADED", r ? "STARTED EMPTY" : t);
         }
@@ -1695,6 +1719,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
         return 0;
     if (cmd == RG_TELEMETRY) {
         rg_lease(&grv_tel, arg, plat_ms(), plat_usb_session());
+    } else if (cmd == RG_EDIT) {      /* the editor (0.5.0, core/edit.h): its answers go out from app_loop */
+        ed_sysex(&grv_ed, p, n);
     } else if (cmd == RG_DUMP) {
         grv_dump_start(arg);
     } else if (cmd == RG_RESTORE) {
@@ -1777,6 +1803,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         } else {
             char w[16];
             nav_loaded(&nav);
+            ed_loaded(&grv_ed);
             grv_settings_slot(arg);
             slot_word(w, "PROJECT", arg);
             app_say(r ? "BAD PROJECT" : "LOADED", r ? "STARTED EMPTY" : w);
@@ -1880,6 +1907,7 @@ static void grv_tel_send(uint32_t sess)
     }
     t.bench_done = bench_io.active ? bench_io.item : 0u;
     t.bench_total = bench_io.active ? bench_io.total : 0u;
+    ed_tel(&grv_ed, t.ed);            /* (version 5: what the FM-1 shows and plays, for an editor to follow) */
     n = rg_tel_frame(f, &t);
     if (sess && plat_sysex_send(f, n) == 0)
         grv_tel.sent++;
@@ -1940,6 +1968,8 @@ void app_loop(void)
     }
     if (rg_due(&grv_tel, plat_ms(), sess) && grv_room(RG_TEL_FRAME))
         grv_tel_send(sess);          /* (no room now: this one skipped, the next on time) */
+    if (grv_out_r == grv_out_w && !grv_end_due)
+        ed_loop(&grv_ed);            /* the editor's answers and the changes it has not seen, in the room left */
 }
 
 #ifdef PLAT_HOST
@@ -1996,6 +2026,7 @@ int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, c
         core_demo(&core);
         grv_hold = 0;
         nav_loaded(&nav);
+        ed_loaded(&grv_ed);
         return 1;
     }
     if (strcmp(cmd, "stress"))
@@ -2147,7 +2178,16 @@ int app_expect(const char *what, int *got)
         *got = (int)pattern_bar(p);
     else if (!strcmp(what, "plen"))
         *got = (int)pattern_master_len(p);
-    else if (!strcmp(what, "pstep"))           /* the pattern's 16th sounding (from its start), -1 stopped */
+    else if (!strcmp(what, "edon"))            /* the editor's lease holds (core/edit.h) */
+        *got = ed_on(&grv_ed);
+    else if (!strcmp(what, "edgen"))           /* .. its generation */
+        *got = (int)ed_epoch(&grv_ed);
+    else if (!strcmp(what, "edforce")) {       /* .. chunks still to send whatever their hash (a pull's) */
+        uint32_t i;
+        *got = 0;
+        for (i = 0; i < ED_NCHUNK; i++)
+            *got += (int)(grv_ed.force[i >> 5] >> (i & 31u) & 1u);
+    } else if (!strcmp(what, "pstep"))           /* the pattern's 16th sounding (from its start), -1 stopped */
         *got = core.seq.tp.playing ? (int)core.seq.now_pstep : -1;
     else if (!strcmp(what, "nlock"))
         *got = p->nlock;

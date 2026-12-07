@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 r10makesbeats
+// The copy of the machine (firmware 0.5.0): the firmware's own C in WebAssembly (tools/edit_wasm.c, built by
+// tools/build_wasm.sh --edit into edit.js + edit.wasm beside this file). It holds what the FM-1 sends (its regions),
+// answers what a view shows, and turns an edit into the frames that make it on the FM-1.
+//   const m = await loadModel();                    // (or loadModel({ factory, role: 1 }): the tests' stand-in FM-1)
+//   m.write(region, off, bytes); m.sync(pattern)    // what the FM-1 sent
+//   m.tracks(), m.grid(), m.pages(t, s, step), m.mixer(), m.patterns(), m.song(), m.locks(t, s, step)
+//   m.toggle(t, s, step, vel, mark) ...             // -> { code, frames }: code < 0 refused (-A.*), else the frames
+// No DOM, no Web MIDI.
+
+export const J = { TRACKS: 0, GRID: 1, PAGES: 2, MIXER: 3, PATTERNS: 4, SONG: 5, LOCKS: 6, PAGE: 7 };
+// the kinds of value a knob shows (ctl/nav.h NV_*) and their ids the views name
+export const NV = { NONE: 0, PARAM: 1, STEP: 2, TRACK: 3, GLOBAL: 4, HOME: 5, FXG: 6, LIVE: 7, MIX: 8 };
+export const SV = { VEL: 0, LEN: 1, MICRO: 2, PROB: 3, COND: 4, RATCH: 5, RAMP: 6, ACCENT: 7 };
+export const TV = { LEN: 0, SWING: 1, ENGINE: 2, ROUTE: 3, CHAN: 4, KSIZE: 5, RESET: 6, SPEED: 7 };
+export const PID = { VOL: 80, PAN: 81, SEND_A: 82, SEND_B: 83, NOTE: 92, DRUM: 112, MODEL: 130 };
+export const PAGE = { SOUND: 0, ENV: 1, LFO: 2, FX: 3, GLO: 4, EDIT: 5, ARP: 6, MIX: 7 };
+// the step's fields as the grid's JSON gives them: [flags, vel, len, micro, prob, cond, ramp, arp, locks, notes?]
+export const SF = { TRIG: 1, ACCENT: 2, LOCKS: 4 };
+
+const here = typeof import.meta !== "undefined" ? import.meta.url : "";
+
+export async function loadModel({ factory, url, role = 0, wasmBinary } = {}) {
+  const create = factory || (await import(url || new URL("./edit.js", here).href)).default;
+  const mod = await create(wasmBinary ? { wasmBinary } : {});
+  return new Model(mod, role);
+}
+
+export class Model {
+  constructor(mod, role = 0) {
+    this.m = mod;
+    this.role = role;
+    mod._ew_init(role);
+    this.len = [0, 1, 2].map((r) => mod._ew_region_len(r));
+  }
+  heap() { return this.m.HEAPU8; }
+  // ---- the regions (core/edit.h ED_R_*: the head, the playing pattern, the bank)
+  write(r, off, bytes) {
+    if (off < 0 || off + bytes.length > this.len[r]) return false;
+    this.heap().set(bytes, this.m._ew_region(r) + off);
+    return true;
+  }
+  read(r, off = 0, len = this.len[r]) { const p = this.m._ew_region(r) + off; return this.heap().slice(p, p + len); }
+  hash(r, n = 0) { return this.m._ew_hash(r, n) >>> 0; }
+  bankUsed() { return this.m._ew_bank_used(); }
+  sync(pat) { this.m._ew_sync(pat); }
+  get pattern() { return this.m._ew_pat(); }
+  fingerprint() { const n = this.m._ew_fp_len(), p = this.m._ew_fp(); return this.heap().slice(p, p + n); }
+  // ---- views
+  json(kind, a = 0, b = 0, c = -1) { return JSON.parse(this.m.UTF8ToString(this.m._ew_json(kind, a, b, c))); }
+  tracks() { return this.json(J.TRACKS); }
+  grid() { return this.json(J.GRID); }
+  pages(t, s = 0, step = -1) { return this.json(J.PAGES, t, s, step); }
+  page(p, t, step = -1) { return this.json(J.PAGE, p, t, step); }
+  mixer() { return this.json(J.MIXER); }
+  patterns() { return this.json(J.PATTERNS); }
+  song() { return this.json(J.SONG); }
+  locks(t, s, step) { return this.json(J.LOCKS, t, s, step); }
+  fits() { return this.m._ew_fits(); }
+  nlock() { return this.m._ew_nlock(); }
+  // ---- edits on the copy: { code, frames } (code < 0: refused, -A.*: nothing changed)
+  frames() {
+    const out = [], n = this.m._ew_frames();
+    for (let i = 0; i < n; i++) { const p = this.m._ew_frame(i), l = this.m._ew_frame_len(i); out.push(this.heap().slice(p, p + l)); }
+    this.m._ew_frames_clear();
+    return out;
+  }
+  done(code) { return { code, frames: code >= 0 ? this.frames() : (this.m._ew_frames_clear(), []) }; }
+  set(kind, id, t, s, step, v, mark = 0) { return this.done(this.m._ew_set(kind, id, t, s, step, v, mark ? 1 : 0)); }
+  param(t, s, pid, step, v, mark = 0) { return this.done(this.m._ew_param(t, s, pid, step, v, mark ? 1 : 0)); }
+  step(t, s, step, field, v, mark = 0) { return this.done(this.m._ew_step(t, s, step, field, v, mark ? 1 : 0)); }
+  toggle(t, s, step, vel = 100, mark = 1) { return this.done(this.m._ew_toggle(t, s, step, vel, mark ? 1 : 0)); }
+  note(t, step, k, note, mark = 0) { return this.done(this.m._ew_note(t, step, k, note, mark ? 1 : 0)); }
+  unlock(t, s, step, pid, mark = 0) { return this.done(this.m._ew_unlock(t, s, step, pid, mark ? 1 : 0)); }
+  verb(v, args = []) {
+    this.heap().set(Uint8Array.from(args, (x) => x & 0x7F), this.m._ew_vargs());
+    return this.done(this.m._ew_verb(v, args.length));
+  }
+  // ---- the stand-in FM-1 (role 1: the tests')
+  devIn(bytes) { this.heap().set(bytes, this.m._ew_dev_inbuf()); this.m._ew_dev_in(bytes.length); }
+  devRun(ms) { this.m._ew_dev_run(ms); return this.frames(); }
+  devTel() { const p = this.m._ew_dev_tel(); return this.heap().slice(p, p + this.m._ew_dev_tel_len()); }
+}

@@ -126,7 +126,10 @@ uint32_t rg_tel_frame(uint8_t out[RG_TEL_FRAME], const rg_tel_t *t)
         u14(b + 5u + 7u * i, t->tv10[i]);
         b[7u + 7u * i] = (uint8_t)rg_u7(t->tvmax[i]);
     }
-    b[1u + 7u * RG_TEL_TRACKS] = 0xF7u;
+    b += 1u + 7u * RG_TEL_TRACKS;     /* version 5: the editor's block */
+    for (i = 0; i < RG_TEL_ED_BYTES; i++)
+        b[i] = (uint8_t)(t->ed[i] & 127u);
+    b[RG_TEL_ED_BYTES] = 0xF7u;
     return RG_TEL_FRAME;
 }
 

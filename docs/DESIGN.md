@@ -4479,8 +4479,8 @@ A computer talks to the FM-1 over USB-MIDI SysEx beside fm1-base's own frames (d
 (`tools/remote_web.sh`, web/remote/) and `tools/device_telemetry.sh` / `tools/device_bench.sh`. r10.groove's frames are
 `F0 7D 52 47` cmd (`core/remote.h`): 01 telemetry on a lease (stops by itself 5 s after the last request or at a new
 connection), 03 the bench (stopped only), 04 DUMP and 05 RESTORE (0.1.6, `core/xfer.h`, § Export), 06 LOAD, 07
-DEFAULTS (0.4.1: the player's defaults written, read and cleared, § Player defaults), 10 text lines and 11 an
-answer's end back. Rules: everything goes out from
+DEFAULTS (0.4.1: the player's defaults written, read and cleared, § Player defaults), 08 the editor (0.5.0, § The
+editor), 10 text lines and 11 an answer's end back. Rules: everything goes out from
 `app_loop` (main loop), only into the room the SysEx ring has (`plat_sysex_room`): a telemetry frame without room is
 skipped, the bench's rows wait for room (and the bench waits for its rows: a ring of 16 results); nothing waits for
 the computer. The bench owns the machine while it runs (the render runs it instead of the sequencer, MIDI in dropped,
@@ -4528,6 +4528,60 @@ removes them.
 - **The site** `web/site/defaults/` (docs/REMOTE.md § The site's DEFAULTS pad). Its field table is checked against
   `udefs.c` by `tests/web/defaults/test_defaults.mjs`.
 - Tests: unit `udefs`, `settings`; host `defaults`; expect keys `udefs`, `udefs_saved`.
+
+## The editor
+
+0.5.0 (the owner's decisions: "look and feel more like a DAW-type setup and less like a clone of the device;
+navigation much easier"). A DAW-style editor in a browser edits the pattern the FM-1 is on: a step grid of the 12
+tracks (a kit opens into its sounds), the selected track's pages laid out at once with the FM-1's own names and
+values, a mixer of 12 strips, the pattern list with the transport. Picking a pattern there switches the FM-1 (queued
+while playing); the selected track and sound are linked both ways; the look is the FM-1's own CANDY-32 screen.
+Part 1 (this release) is everything under that UI: the device's protocol, the copy of the machine in WebAssembly,
+the site's modules and a test page (`web/site/editor/debug.html`). Part 2 builds the UI on them.
+
+- **One model, run twice.** The browser keeps a copy of the machine built from the firmware's own C
+  (`tools/edit_wasm.c`, `tools/build_wasm.sh --edit`: 413 KB, no render, `-Os`): views come from `nav.c` stepped
+  through on the copy (`nav_slot`, `nav_cells`, `nav_banks`, `nav_page_sections`, `nav_pick` a window at a time for
+  the lists), so a label, a value's text, its LED 0..256, a dimmed knob and a picklist's groups are what the FM-1
+  shows. An edit runs the very `core_*` / `project_*` call on the copy; what changed goes as bytes, or the call
+  itself goes when it must stay a call.
+- **Three regions** (`core/edit.h`): HEAD, `project_t` before the bank (the playing pattern's sound set, the tracks,
+  the bank's lengths, the chain: 3,996 B); PAT, the playing pattern as it is in RAM (`pattern_t`, 23,996 B); BANK,
+  the packed patterns (read only: a pick, a hand-over or a save writes it; the copy uses it to tell MEMORY FULL
+  ahead). `PROJECT_VERSION` and `PATTERN_VERSION` are unchanged: the protocol reads and writes the existing layout.
+- **Pull, then follow.** On connect the browser asks for each region; afterwards a change scan in `app_loop` hashes
+  HEAD and PAT 128 B at a time (220 chunks, a sweep at most every 20 ms, 8 chunks a pass, only while an editor holds
+  the lease) and sends a chunk whose hash moved since it was last sent: the panel's edits, MIDI's, a recording's and a
+  verb's all reach the browser without a hook in any setter. A POKE that lands as sent updates the chunk's hash, so an
+  edit is not echoed back. SYNC marks a sweep that found nothing more to send; CHECK compares each region's hash.
+- **Writes.** POKE: HEAD bytes are checked as a load checks a project (`project_valid`) and held into range as a load
+  holds it (`project_clamp`), with the render held off; the bytes a verb owns (an engine, OUT, a kit slot and SIZE,
+  an insert's or master slot's TYPE, a kit sound's MODEL, the mutes, the bank's lengths, the chain) may come along
+  unchanged and never changed. PAT: whole fields (a track's LEN SWING RESET SPEED, a step, a note, a step-FX entry),
+  each held into range; SF_LOCKS stays the pool's; the header and the lock pool are not POKE's. LOCKS: lock entries
+  set or cleared in one frame, checked (a lane of a track, a parameter registered and lockable, its range) and
+  applied all or none under the lock hook, the pool sorted and the steps' SF_LOCKS kept by `pattern_lock_set`.
+  VERB: the calls that must stay calls (an engine, an insert's TYPE, a kit's SIZE, a sound's MODEL, OUT, the time
+  signature, BPM, a mute or solo tap, MUTES, a pick, the chain, UNDO, PLAY / STOP, the selection). Every write
+  frame carries the generation and the pattern it was made against and is refused when either moved (a hand-over,
+  a pick, a set taken over, a load); the first frame of a gesture calls `core_undo_mark`; a write sets `nav.dirty`
+  (SAVE lit) like a knob's turn and keeps `core_t.set_hold` round HEAD's bytes. A repeated frame (its ACK lost) is
+  answered again, not done twice. Saving stays the FM-1's, stopped only.
+- **Version skew.** HELLO answers a fingerprint: the protocol, `PROJECT_VERSION`, `PATTERN_VERSION`, the sizes of
+  `project_t`, `pattern_t`, the head and a sound set, `SSET_DEFAULT_CHECK`, a hash of the parameter registry and the
+  FX tables (names, ranges, units, curves, lists) and of the layout. The browser edits only when its copy's matches;
+  otherwise (or no answer: older firmware) it is read-only and says to UPDATE.
+- **Following the device.** Telemetry version 5 adds the editor's block: the track and sound on show, the page and
+  bank, the pattern playing, queued and picked, the generation, flags (editor linked, unsaved, REC, step entry,
+  count-in, HOME), the step page, the chain's place, the pattern's 16th and each track's step sounding, the mutes
+  and solos as they play and those waiting.
+- **Pacing.** Main loop only, between audio blocks; one frame in a pass (at most 640 B), answers only into the room
+  the SysEx ring has. The browser sends a frame at a time, 30 ms apart or more, and waits for each edit's ACK (again
+  after 400 ms, four tries). On the host's USB model (48 B a ms) a full pull of HEAD and PAT takes about 0.75 s.
+- **Cost.** About 6.8 KB of the app slot (the image 698,148 B at 0.5.0) and 568 B of SRAM (`ed_t`, in the pool:
+  each chunk's hash, the force bits, the lease); telemetry frames 50 B longer.
+- Tests: unit `edit`; host `editor`; `tests/web/editor/test_editor.sh` (the site's session against a stand-in FM-1 made
+  of the same WebAssembly); expect keys `edon`, `edgen`, `edforce`.
 
 ## Export
 

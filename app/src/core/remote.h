@@ -14,6 +14,7 @@
  *                     it is)
  *        04 src, 05 ..  DUMP and RESTORE of a project (core/xfer.h, 0.1.6)
  *        07 ..        DEFAULTS (0.4.1): the player's defaults written, read and cleared (core/xfer.h)
+ *        08 ..        the editor (0.5.0): a browser's copy of the machine kept and its edits made (core/edit.h)
  *        06 slot      LOAD (0.2.9): the saved slot (0..3) into the machine, as the panel's LOAD does; only while
  *                     stopped; answered with one line ("load: done slot N", "load: stop first", ..)
  *   out  01 body      a telemetry frame (RG_TEL_BYTES, below)
@@ -33,17 +34,23 @@ enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_LOAD = 0x06, RG_TEXT = 0x10, RG_
 #define RG_TEXT_MAX 60u               /* a text line's characters at most */
 #define RG_FRAME_MAX (6u + RG_TEXT_MAX + 1u)
 
-/* the telemetry body, version 4 (0.2.7, docs/REMOTE.md § Telemetry): version 2's 55 bytes (12 tracks; version 1 had
+/* the telemetry body, version 5 (0.5.0: version 4's, then the editor's block below), version 4 (0.2.7, docs/REMOTE.md § Telemetry): version 2's 55 bytes (12 tracks; version 1 had
  * 8: 43), then the stage profile of the last quarter-second window (core/core.h CP_*): its number, blocks, underruns,
  * the stage count, each stage's average and worst block in per mille of a block (14 bits each) (version 3 ends here);
  * then the track count and each track's voices: their average and worst block (per mille, 14 bits each), the voices
  * sounding on average x 10 (14 bits) and at most (7 bits) */
-#define RG_TEL_VERSION 4u
+#define RG_TEL_VERSION 5u
 #define RG_TEL_TRACKS 12u             /* (GROOVE_TRACKS: app.c checks) */
 #define RG_TEL_STAGES 19u             /* (CP_N: app.c checks) */
 #define RG_TEL_V2_BYTES (8u + 3u * RG_TEL_TRACKS + 11u)
 #define RG_TEL_V3_BYTES (RG_TEL_V2_BYTES + 6u + 4u * RG_TEL_STAGES)
-#define RG_TEL_BYTES (RG_TEL_V3_BYTES + 1u + 7u * RG_TEL_TRACKS)
+#define RG_TEL_V4_BYTES (RG_TEL_V3_BYTES + 1u + 7u * RG_TEL_TRACKS)
+/* version 5 (0.5.0): the editor's block (core/edit.h ed_tel): its length, then what the FM-1 shows and plays (the
+ * track and sound on show, the page and bank, the pattern playing, queued and picked, the editor's generation, flags,
+ * the step page, the chain's place, the pattern's 16th, each track's step sounding, the mutes and solos as they play
+ * and those waiting): a browser follows the device by it */
+#define RG_TEL_ED_BYTES 50u
+#define RG_TEL_BYTES (RG_TEL_V4_BYTES + RG_TEL_ED_BYTES)
 #define RG_TEL_FRAME (5u + RG_TEL_BYTES + 1u)   /* F0 7D 52 47 01 body F7 */
 /* the flags byte (LOWLAT: CPU MODE LOW LAT, clear: POWER; DEV, 0.4.3: the bench is built in, a dev build: a release
  * answers 03 with "bench: not in this build") */
@@ -64,6 +71,7 @@ typedef struct {
     uint16_t tavg[RG_TEL_TRACKS], tmax[RG_TEL_TRACKS];   /* per track, its voices: the same */
     uint16_t tv10[RG_TEL_TRACKS];     /* .. its voices sounding on average, x 10 */
     uint8_t tvmax[RG_TEL_TRACKS];     /* .. and at most */
+    uint8_t ed[RG_TEL_ED_BYTES];      /* version 5: the editor's block, 7-bit bytes as they go */
 } rg_tel_t;
 
 /* the telemetry lease (main loop) */

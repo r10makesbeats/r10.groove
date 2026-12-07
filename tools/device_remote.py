@@ -109,10 +109,10 @@ STAGES2 = ["hand", "voices", "tracks", "tail", "total"]
 
 
 def parse_tel(b):
-    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 4, version 3's and each track's voice time;
+    """a telemetry body (core/remote.h, docs/REMOTE.md § Telemetry: version 5, 4's and the editor's block; version 4, version 3's and each track's voice time;
     version 3, version 2's 55 bytes and the stage profile; version 2, 12 tracks, 55 bytes; version 1, 8 tracks, 43)
     -> dict, or None"""
-    n = 12 if b and b[0] in (2, 3, 4) else 8 if b and b[0] == 1 else 0
+    n = 12 if b and b[0] >= 2 else 8 if b and b[0] == 1 else 0   # (5, 0.5.0: version 4's and the editor's block)
     if not n or len(b) < 8 + 3 * n + 11:
         return None
     o = 8 + 3 * n

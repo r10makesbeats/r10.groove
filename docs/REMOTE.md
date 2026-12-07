@@ -211,6 +211,7 @@ another FM-1: charge it fully, leave the cable in 20 s or more after a start or 
 | `06` | host -> FM-1 | LOAD (0.2.9): `F0 7D 52 47 06 slot F7`, slot 0..3: that saved slot into the machine, exactly as the panel's LOAD (the project in RAM is replaced, unsaved changes and all; the slot becomes the one SAVE writes and the FM-1 starts with); stopped only. Answered with one line and its end: "load: done slot N", "load: stop first", "load: busy" (a bench, a dump or a restore under way), "load: no slot N", "load: empty slot N", "load: other version in slot N" (nothing changed), "load: bad project in slot N" (the factory project plays, as the panel's) |
 | `07` | host -> FM-1 | DEFAULTS (0.4.1): `07 00 packed` write, `07 01` read, `07 02` clear (§ Defaults); a write and a clear answered with one line "defaults: ..." and its end |
 | `07` | FM-1 -> host | the read's answer: `F0 7D 52 47 07 01 on packed F7` |
+| `08` | both ways | the editor (0.5.0): HELLO, KEEP, PULL, POKE, LOCKS, VERB, CHECK in; the fingerprint, DATA, SYNC, BANKEND, ACK out (§ The editor) |
 | `10` | FM-1 -> host | a text line: `F0 7D 52 47 10 <ASCII> F7` (the bench's rows, its refusals), 60 characters at most |
 | `11` | FM-1 -> host | the end of an answer: `F0 7D 52 47 11 n F7` (n lines sent, 7 bits of the count) |
 
@@ -219,10 +220,10 @@ strips: not needed, fm1-base's mirror fits).
 
 ### Telemetry (`01`)
 
-A 222-byte body (version 4, 0.2.7: version 3's 137 bytes, then each track's voice time; version 3, 0.2.6: version 2's
+A 272-byte body (version 5, 0.5.0: version 4's 222 bytes, then the editor's block of 50, below; version 4, 0.2.7: version 3's 137 bytes, then each track's voice time; version 3, 0.2.6: version 2's
 55 bytes and the render's stage profile; version 2, 2026-12-01 to 0.2.5: 55 bytes, 12 tracks; version 1, firmware
-0.1.4 to 0.2.x, 43 bytes with 8: the page and `tools/device_remote.py` read all four), every value 7-bit, made in the
-main loop from what the app keeps; 228 bytes on the wire (76 USB-MIDI packets), 2.3 KB/s at 10 a second:
+0.1.4 to 0.2.x, 43 bytes with 8: the page and `tools/device_remote.py` read all five), every value 7-bit, made in the
+main loop from what the app keeps; 278 bytes on the wire (93 USB-MIDI packets), 2.8 KB/s at 10 a second:
 
 | Byte | Value | From |
 | --- | --- | --- |
@@ -247,6 +248,8 @@ main loop from what the app keeps; 228 bytes on the wire (76 USB-MIDI packets), 
 | 61 .. 136 | per stage, 4 bytes: its average over the window's blocks, then its worst block, per mille of a block (5.8 ms), 14 bits each | the render's clock reads (below) |
 | 137 | the track count T (12; version 4) | |
 | 138 .. | per track, 7 bytes: its voices' time on average and in the worst block (per mille, 14 bits each), the voices sounding on average x 10 (14 bits), the most at once (7 bits) | `vpool_t.trk_tk` (a clock read after each voice rendered a chunk, on the core that renders it), the pool's voices counted a block |
+
+| 222 .. 271 | version 5 (0.5.0): the editor's block (`core/edit.h` `ed_tel`): 222 its length after it (49); 223 the track on show (0-11), 224 its sound (a KIT's, else 0), 225 the page (`ctl/nav.h` `PAGE_*`), 226 its bank as shown, 227 the pattern playing (0-63), 228 the one queued (127 none), 229 the one PRESETS stands on, 230 the editor's generation, 231 flags (1 an editor holds the lease, 2 unsaved changes (SAVE lit), 4 REC armed, 8 step entry, 16 a count-in runs, 32 HOME's layer open), 232 the step page, 233 the chain's place (127 none, 126 paused), 234-235 the pattern's 16th sounding (14 bits; 16383 stopped), 236-247 each track's step sounding (127 stopped), 248-259 the six mute and solo words as they play (`seq/seq.h` `SM_*`, 14 bits each), 260-271 the same words' changes waiting for their boundary | `nav_t`, `core_t`, `core_mute_view`, `core_mute_waiting` |
 
 Version 1's bytes 32-42 are version 2's 44-54 (the per-track runs 8 long).
 
@@ -595,6 +598,65 @@ firmware clamps by and `web/site/defaults/codec.js` mirrors):
 | 21..32 | tracks 1-12: the engine id | 0..17, two KITs (0) at most: a third becomes the track's stock engine | KIT BASS KEYS VA FM2 STRINGS BRASS MIDI ORGAN MALLETS TEXTURE MIDI |
 | 33..35 | spare | 0 | |
 
+### The editor (`08`, firmware 0.5.0)
+
+A DAW-style editor in a browser (docs/DESIGN.md § The editor) keeps a copy of the machine and edits the pattern the
+FM-1 is on. `app/src/core/edit.h` has the design; `web/site/editor/protocol.js` speaks it; `tools/edit_wasm.c` makes
+the frames an edit needs from the firmware's own C. Every byte is 7-bit; numbers of up to 21 bits go as three bytes
+of 7, lowest first (`off3`, `len3`, `used3`), hashes and sizes as five (`h5`, `u35`).
+
+| Frame | What |
+| --- | --- |
+| `08 00` | HELLO: begins the editor's lease (5 s after the last `08` frame, and over at a new USB connection) and asks for the fingerprint |
+| `08 00 fp` (out) | the fingerprint: `ED_PROTO` (1), `PROJECT_VERSION`, `PATTERN_VERSION`, then u35 each: sizeof `project_t`, sizeof `pattern_t`, the head's bytes, `SSET_HEAD`, `SSET_DEFAULT_CHECK`, the parameter registry's and FX tables' hash, the layout's hash (these 38 bytes must match the browser's copy); a flags byte (1: a dev build) and the version text |
+| `08 01` | KEEP: the lease again (the browser sends one every 2 s) |
+| `08 02 r [off3 len3]` | PULL region r (0 HEAD, 1 PAT, 2 BANK) or a range of it. HEAD and PAT: every chunk in it is sent again by the change scan, then SYNC. BANK: its used bytes in pieces, then BANKEND. Nothing is sent under a lease before the first pull |
+| `08 03 seq fl gen pat r off3 packed` | POKE bytes into HEAD or PAT (at most 554 unpacked bytes: a frame under 640) |
+| `08 04 seq fl gen pat n {e}*n` | LOCKS: n entries (96 at most) of 5 bytes: lane (bit 6: clear), step, parameter id, the value's 14 bits (low 7, high 7, signed) |
+| `08 05 seq fl gen pat verb args` | VERB (below) |
+| `08 06` | CHECK: asks for each region's hash |
+| `08 06 gen pat h5 h5 h5 used3` (out) | CHECK's answer: `ed_hash` of HEAD, PAT and the bank's used bytes, and how many those are |
+| `08 0F seq code gen pat` (out) | the ACK of a POKE, LOCKS or VERB; a frame with the same seq again gets the same ACK and is not done twice |
+| `08 10 gen pat r off3 packed` (out) | DATA: a 128-byte chunk of HEAD or PAT the scan found changed (or a pull asked for), or a 196-byte piece of the bank |
+| `08 11 gen pat` (out) | SYNC: a whole sweep found nothing more to send, after a pull or a change |
+| `08 12 gen pat used3 h5` (out) | BANKEND: a bank stream's end, the bank's hash taken then (a commit meanwhile shows as a mismatch: ask again) |
+
+`seq` is the browser's (7 bits); `fl` bit 0 marks a gesture's first frame (`core_undo_mark` first: one UNDO takes
+the gesture back); `gen` and `pat` are the generation and the pattern the edit was made against. The generation (7
+bits, also in each DATA, SYNC, ACK and the telemetry) moves when the regions change what they mean: another pattern
+plays (the slot the render plays flips, `core_t.pat_cur` follows), another pattern's sounds took over
+(`core_t.set_gen`), a project was loaded, begun or cleared.
+
+The ACK's code: 0 done, 1 done with a value held into its range (the scan then sends what was written), 2 STALE (the
+generation or the pattern moved: nothing done), 3 a bad frame, 4 DENIED (a byte a verb owns changed, a value no
+load would take, a lock on a parameter that takes none), 5 LOCKS FULL, 6 MEMORY FULL, 7 KIT SLOTS FULL, 8 busy (the
+bench runs), 9 nothing to UNDO, 10 a verb this firmware does not know.
+
+The verbs (their arguments 7-bit bytes; t a track 0-11): 1 ENGINE t e; 2 INSERT t slot type (t 12: the master's
+slot); 3 KITSIZE t 11|22; 4 MODEL t sound model (the model's values, its LEVEL, PAN and sends kept); 5 ROUTE t
+0|1 (OUT INT / MIDI: the notes sounding end first); 6 SIG beats unit (an UNDO mark first, whole bars of LEN and
+RESET follow); 7 BPM lo hi; 8 MUTE word bit (a tap as HOME's, at MUTE AT: `seq/seq.h` `SM_*`); 9 MUTES 0|1; 10
+PICK pattern (as PRESETS: at once while stopped, queued while playing); 11 CHAIN on n pattern*n; 12 UNDO; 13 PLAY
+0|1 (stop, play; nothing when it already is; refused with the clock EXT); 14 SELECT t sound (the FM-1 shows that
+track and sound: the selection is linked both ways). BPM, MUTE, MUTES, PICK, CHAIN, PLAY and SELECT are taken
+whatever the generation (a tempo or a pick is not of one pattern's bytes).
+
+What the FM-1 does with a POKE: HEAD's bytes are checked as a load checks a project (`project_valid`: refused
+whole when they make one it would not load) and held into range as a load holds it (`project_clamp`), the render
+held off meanwhile and the sounds' hand-over too (`core_t.set_hold`); the bytes a verb or the machine owns (the
+file's own fields, the pattern playing, the mutes and solos and MUTES, the seed, a track's engine, OUT, kit slot and
+SIZE, an insert's and the master slots' TYPE, a kit sound's MODEL byte, the kit sounds' mutes, the bank's lengths,
+the chain) may come along unchanged, never changed. PAT: whole fields only (a track's 4 bytes, a step's 8, a note,
+a step-FX entry's 6), each held into range; a step's SF_LOCKS stays as the lock pool has it; the header and the pool
+are refused. A POKE that lands as sent leaves the chunks it is in as the browser has them (no echo).
+
+Pacing and cost: the FM-1 takes one frame a main-loop pass and answers only into the room its ring has (an ACK, the
+fingerprint, CHECK's answer first, then the bank's pieces, then the scan's chunks: a sweep at most every 20 ms, 8
+chunks hashed a pass, and only while the lease holds). The browser sends a frame at a time 30 ms apart or more and
+waits for an edit's ACK before the next (again after 400 ms, four tries). On the host simulator's USB (48 B a ms) a
+full pull of HEAD and PAT (220 chunks, about 35 KB on the wire) takes about 0.75 s, an edit's ACK one main-loop pass.
+A DUMP under way while the editor writes fails its CRC, as with a panel edit: the computer asks again.
+
 ## Tests
 
     node tests/web/defaults/test_defaults.mjs   # the DEFAULTS pad's record and frames against the firmware's table
@@ -620,6 +682,14 @@ against a stand-in FM-1 that answers the mirror (`web/site/tests/fake_midi.js`).
 `tests/host/remote.txt` (0.2.9: a bench of the mix rows only, of the live rows only, then whole), `backup.txt`,
 `save_load.txt` (0.2.9: the LOAD frame);
 `tests/export/test_export.sh` dumps the host's project, renders it and restores it into the host.
+The editor (0.5.0): `tests/unit/test_edit.c` (the fields a POKE writes and how each is held, the generation and the
+pattern, the LOCKS frame all or nothing, the verbs, the link: HELLO, a pull rebuilding the regions byte for byte, a
+panel edit sent as its one chunk, no echo, an ACK once, the lease, the bank, no room), `tests/host/editor.txt` (a
+SELECT, a step, a value, a repeated frame, a pick stopped and one queued while playing, a stale edit refused, a lock
+while playing, a panel edit reaching the computer, the lease's end), `tests/web/editor/test_editor.sh` (the site's
+session, protocol and copy against a stand-in FM-1 built from the same WebAssembly: connect and pull, each kind of
+edit landing once, the device's own edits arriving, a lost ACK, a stale edit, a copy out of step pulled again,
+older firmware and another layout read-only, the telemetry followed, the pacing, LOCKS FULL told before sending).
 The defaults: `tests/unit/test_udefs.c` (the table, the clamps, the frames, the layer in the core and the format
 untouched), `tests/host/defaults.txt` (the frames answered by the simulator, NEW, an empty pattern, RESET ALL, a
 restart, a clear), `tests/web/defaults/test_defaults.mjs` (the site's table read against `udefs.c`, its names against
