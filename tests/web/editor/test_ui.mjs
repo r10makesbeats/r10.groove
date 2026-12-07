@@ -837,6 +837,25 @@ async function up(o = {}) {
   await r.drive(E.undo()); await r.settle();
   ok("one UNDO: both back", D._ew_dev_sfx(12, 0) === 1 && D._ew_dev_sfx(14, 0) === 4);
   await r.drive(E.sfxDelete(12)); await r.drive(E.sfxDelete(14)); await r.settle();
+  // a held melodic step's NOTE (its NOTE lock, EDIT's K1): in the step's fields, set, read back on the FM-1; a KIT's
+  // step has none
+  {
+    await r.drive(E.select(1, 0));
+    const hs = [...Array(16).keys()].find((i) => D._ew_dev_trig(1, 0, i));
+    E.holdStep(1, 0, hs, true);
+    const nc = E.stepBanks().flatMap((g) => g.cells).find((c) => c.id === PID.NOTE);
+    ok(`a held synth step shows NOTE (${nc && nc.text})`, !!nc && /^[A-G]#?-?\d$/.test(nc.text));
+    const l0 = D._ew_dev_locks(1, -1);
+    await r.drive(E.setCell(nc, nc.v + 2, E.gesture())); await r.settle();
+    ok("NOTE + 2: a NOTE lock on that step on the FM-1, the grid's label its note", D._ew_dev_locks(1, -1) === l0 + 1 && E.grid().tracks[1].lanes[0].steps[hs][10] === nc.v + 2);
+    await r.drive(E.resetCell(E.stepBanks().flatMap((g) => g.cells).find((c) => c.id === PID.NOTE))); await r.settle();
+    ok("its Remove lock: the lock off", D._ew_dev_locks(1, -1) === l0 && E.grid().tracks[1].lanes[0].steps[hs][10] === -1);
+    E.release();
+    const ks = [...Array(16).keys()].find((i) => D._ew_dev_trig(0, 0, i));
+    E.holdStep(0, 0, ks, true);
+    ok("a held drum step: no NOTE", !E.stepBanks().flatMap((g) => g.cells).some((c) => c.id === PID.NOTE));
+    E.release();
+  }
   // open: a row a punch-in with entries (firmware order), + ADD's rows; one start a step (the FM-1's rule) said
   await r.drive(E.sfxAdd(4, 7, 4)); await r.settle();
   eq("the open lane's rows: STUTTER, CRUSH, WASH (in the firmware's order)", E.fxRows(), [0, 4, 20]);

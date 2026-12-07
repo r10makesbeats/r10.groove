@@ -7,6 +7,9 @@ A free, open-source hip-hop groovebox firmware for the FM-1 pocket synth.
 12 tracks, 64 patterns, p-locks, swing, ratchets, chords and arps; drum kits, bass, keys, strings, brass, flutes,
 choir, synths, organ, mallets, textures and MIDI out; inserts, sends, a master chain and 32 punch-in FX.
 
+On a computer, the site's REMOTE pad edits the pattern the FM-1 plays, live over USB: a step grid, a piano roll,
+every knob, the mixer, the patterns and the punch-ins (r10.groove 0.5.0 or newer, a browser with Web MIDI).
+
 ## Learn it: the guide
 
 **[Open the guide](https://r10makesbeats.github.io/r10.groove/#guide/start)**: ten steps from a fresh start to a small
@@ -20,6 +23,7 @@ saved song, each shown on the FM-1 with numbered callouts, then every control, i
 | [Controls](https://r10makesbeats.github.io/r10.groove/#guide/controls) | [Drum kit: every model and its knobs](https://r10makesbeats.github.io/r10.groove/#guide/kit) |
 | [The screen](https://r10makesbeats.github.io/r10.groove/#guide/screen) | [FX](https://r10makesbeats.github.io/r10.groove/#guide/fx) |
 | [Projects and export](https://r10makesbeats.github.io/r10.groove/#guide/projects) | [Every button combo](https://r10makesbeats.github.io/r10.groove/#guide/combos) |
+| [Edit in your browser](https://r10makesbeats.github.io/r10.groove/#guide/editor) | |
 
 ## Install
 

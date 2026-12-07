@@ -174,10 +174,11 @@ try {
   check(await p.until("document.querySelector('#view .guide') !== null", 5000), "GUIDE opens");
   // one long page: every section and its images there at once
   const secs = await p.ev("[...document.querySelectorAll('#view .g-sec')].map(s => s.dataset.sec)");
-  check(["start", "controls", "screen", "engines", "fx", "projects", "combos"].every((x) => secs.includes(x)), `guide: one page holds every section (${secs.join(" ")})`);
+  check(["start", "controls", "screen", "engines", "fx", "projects", "editor", "combos"].every((x) => secs.includes(x)), `guide: one page holds every section (${secs.join(" ")})`);
   check(await p.ev("!document.querySelector('#view .g-secsel') && !document.querySelector('#view details')"), "guide: no section dropdown, no folds");
   check(await p.ev("!document.querySelector('#view .guide select')"), "guide: no dropdowns left");
   check(await p.ev("document.querySelectorAll('#view .g-layer').length") === 21, "guide: every Controls layer on the page (21 since 0.4.2: Live chord, Strum, Live arp)");
+  check(await p.ev("document.querySelectorAll('#view .g-item[data-sec=editor]').length === 12 && document.querySelectorAll('#view .g-item[data-sec=editor] img.g-wide').length === 8"), "guide: Edit in your browser (0.5.0): what you need, open it, a view a part, the keyboard; 8 editor captures");
   await p.ev(buildAll); await sleep(800);
   const bad = await p.ev(imgsOk);
   check(bad.length === 0, `guide: every image loads${bad.length ? " (" + bad.join(", ") + ")" : ""}`);
@@ -219,6 +220,8 @@ try {
       return sub ? !!document.querySelector('#view .g-item[data-sec="' + sec + '"][data-item="' + sub + '"]') : !!document.querySelector('#view .g-sec[data-sec="' + sec + '"]'); })`), "every Go deeper link's target is on the page");
   await p.ev("document.querySelector('#view .g-step[data-step=\"1\"] .g-go a[data-go=kit]').click()"); await sleep(1500);
   check(await p.ev("location.hash === '#guide/kit' && Math.abs(document.querySelector('#view .g-sec[data-sec=kit]').getBoundingClientRect().top) < 120"), "step 1's Kit sounds link scrolls to the Drum kit");
+  await p.ev("location.hash = 'guide/projects/editor'"); await sleep(1500);
+  check(await p.ev("Math.abs(document.querySelector('#view .g-sec[data-sec=editor]').getBoundingClientRect().top) < 120"), "old deep link #guide/projects/editor finds Edit in your browser");
   await p.ev("location.hash = 'guide/fx/SAT'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-item=ins-sat]').getBoundingClientRect().top) < 140"), "deep link #guide/fx/SAT finds the insert");
   await p.ev("location.hash = 'guide/screen'"); await sleep(1500);
@@ -594,7 +597,7 @@ try {
         check(await e.until("document.querySelector('#view .r10e-grp.held') !== null && document.querySelector('#view .r10e-notes') !== null", 2000), "EDITOR: Shift-click holds a step: its fields and its notes");
         await sleep(400);
         await eshot("held");
-        await e.ev("document.querySelector('#view .r10e-grp.held .r10e-v').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))");
+        await e.ev("[...document.querySelectorAll('#view .r10e-grp.held .r10e-cell')].find(c => c.querySelector('.lab').textContent === 'VEL').querySelector('.r10e-v').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))");
         await e.until("document.querySelector('#view .r10e-in') !== null", 2000);
         await e.ev("(i => { i.value = '90'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(document.querySelector('#view .r10e-in'))");
         check(await e.until("window.__fakeEd.grid().tracks[2].lanes[0].steps[0][1] === 90", 3000), "EDITOR: a double-click on the held step's VEL types it (90)");
@@ -608,7 +611,8 @@ try {
         check(await e.ev(`!${bar_} && !document.querySelector('#view .r10e-grp.held')`), "EDITOR: a click on the bar ends the hold");
         await e.ev(ptr(2, 0, "pointerdown", ", shiftKey: true")); await e.ev(ptr(2, 0, "pointerup")); await sleep(300);
         await e.ev("(b => { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); b.click(); })(document.querySelector('#view [data-dock=ENV]'))"); await sleep(300);
-        check(await e.ev(`!${bar_}`), "EDITOR: a dock tab ends the hold");
+        check(await e.ev(`!!${bar_}`), "EDITOR: a dock tab keeps the hold (its page's knobs then lock the step)");
+        await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))"); await sleep(300);
         await e.ev(ptr(2, 0, "pointerdown", ", shiftKey: true")); await e.ev(ptr(2, 0, "pointerup")); await sleep(300);
         await e.ev(ptr(5, 0, "pointerdown", ", altKey: true")); await e.ev(ptr(5, 0, "pointerup", ", altKey: true")); await sleep(300);
         check(await e.ev(`!${bar_}`), "EDITOR: a click on another track's step ends the hold");
@@ -911,7 +915,7 @@ try {
           // the UI audit's findings, each with the browser's own input
           {
             const rect = (sel) => e.ev(`(q => q ? (r => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)])(q.getBoundingClientRect()) : null)(document.querySelector(${JSON.stringify(sel)}))`);
-            const center = async (sel) => { await e.ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`); await sleep(150); const r = await rect(sel); return [r[0] + r[2] / 2, r[1] + r[3] / 2]; };
+            const center = async (sel) => { if (!(await e.ev(`!!document.querySelector(${JSON.stringify(sel)})`))) throw new Error(`no ${sel} (held: ${await e.ev("!!document.querySelector('#view .r10e-lockbar')")})`); await e.ev(`document.querySelector(${JSON.stringify(sel)}).scrollIntoView({ block: 'center' })`); await sleep(150); const r = await rect(sel); return [r[0] + r[2] / 2, r[1] + r[3] / 2]; };
             const prect = (sel) => e.ev(`(q => q ? (r => [Math.round(r.x), Math.round(r.y + scrollY), Math.round(r.width), Math.round(r.height)])(q.getBoundingClientRect()) : null)(document.querySelector(${JSON.stringify(sel)}))`);
             await e.ev("document.querySelector('#view .r10e-lane [data-sel=\"1:0\"]').click()"); await sleep(300);
             await e.ev("document.querySelector('#view [data-dock=SOUND]').click()"); await sleep(300);
@@ -926,7 +930,56 @@ try {
             await e.rkey("Escape", "Escape", 27); await sleep(300);
             const k2 = await rect("#view .r10e-dbody .r10e-knob");
             check(JSON.stringify(k0b) === JSON.stringify(k1) && JSON.stringify(k1) === JSON.stringify(k2) && mic && k0, `AUDIT 1: a held step's fields (MICRO among them) in the dock's step strip; the banks stay put (${JSON.stringify([k0b, k1, k2])})`);
-            // 16 + 2: a knob clicked takes the focus (the arrows turn it); space still plays, whatever has the focus
+            // a sticky hold survives every dock control (the owner: a click into the dock ended it, the note unlit): a knob
+            // clicked and dragged, a value typed, a tab, a picklist; the held step's NOTE typed; Esc ends it
+            {
+              const hs2 = await e.ev(`[...Array(16).keys()].find(i => ${D}._ew_dev_trig(1, 0, i))`);
+              const stq = `#view .r10e-lane[data-t="1"]:not(.kithead) .st[data-i="${hs2}"]`;
+              const sp2 = await center(stq);
+              await e.click(sp2[0], sp2[1], 8); await sleep(400);
+              const held = () => e.ev(`!!document.querySelector('${stq}.held') && !!document.querySelector('#view .r10e-lockbar') && !!document.querySelector('#view .r10e-sstrip .r10e-grp.held')`);
+              const L0 = await e.ev(`${D}._ew_dev_locks(1, -1)`);
+              const kq = "#view .r10e-dbody .r10e-cell:not(.off) .r10e-knob";
+              const kp = await center(kq);
+              await e.click(kp[0], kp[1]); await sleep(300);
+              const h1 = await held();
+              await e.rdrag(kp[0], kp[1], 0, -40); await e.rup(kp[0], kp[1] - 40); await sleep(600);
+              const h2 = await held(), L1 = await e.ev(`${D}._ew_dev_locks(1, -1)`);
+              const vq = "#view .r10e-dbody .r10e-cell.num:not(.off) .r10e-v";
+              const vp = await center(vq);
+              await e.dblclick(vp[0], vp[1]); await sleep(300);
+              const typing = await e.ev("document.querySelector('#view .r10e-in') !== null");
+              await e.ev("(i => { i.value = '50'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(document.querySelector('#view .r10e-in'))"); await sleep(600);
+              const h3 = await held();
+              const lfo = await center("#view [data-dock=LFO]");
+              await e.click(lfo[0], lfo[1]); await sleep(400);
+              const h4 = await held();
+              const sq = "#view .r10e-sstrip .r10e-cell.list:not(.off) select";   // (COND: a list a held step takes)
+              let h5 = false;
+              if (h4) {
+                const selp = await center(sq);
+                // (a press on the picklist: the hold stays; its choice made as the browser's list makes it)
+                await e.ev(`(s => { const r = s.getBoundingClientRect(); s.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.x + 5, clientY: r.y + 5 })); s.focus(); s.value = s.options[Math.min(2, s.options.length - 1)].value; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('${sq}'))`); await sleep(600);
+                void selp;
+                h5 = await held();
+              }
+              check(h1 && h2 && typing && h3 && h4 && h5 && L1 > L0, `HOLD: Shift-click, then a knob clicked and dragged, a value typed, a tab, a picklist: the hold, its frame and its fields stay; the lock lands on the step (${[h1, h2, typing, h3, h4, h5, L0, L1].join(" ")})`);
+              // the held synth step's NOTE in the step strip, typed as a note name: its NOTE lock on the FM-1
+              if (!(await held())) { const sp3 = await center(stq); await e.click(sp3[0], sp3[1], 8); await sleep(400); }
+              const nq = await e.ev("(c => c ? '#view .r10e-sstrip .r10e-cell:nth-child(' + ([...c.parentElement.children].indexOf(c) + 1) + ') .r10e-v' : '')([...document.querySelectorAll('#view .r10e-sstrip .r10e-cell')].find(c => c.querySelector('.lab').textContent.startsWith('NOTE')))");
+              let nOk = false;
+              if (nq) {
+                const np2 = await center(nq);
+                await e.dblclick(np2[0], np2[1]); await sleep(300);
+                await e.ev("(i => { i.value = 'D#3'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(document.querySelector('#view .r10e-in'))");
+                nOk = await e.until(`window.__fakeEd.grid().tracks[1].lanes[0].steps[${hs2}][10] === 51 && document.querySelector('${stq} em.nl') !== null`, 3000);
+              }
+              check(!!nq && nOk && await held(), "HOLD: the held synth step's NOTE in the step strip; D#3 typed: its NOTE lock on the FM-1, the grid's label shows it, the hold stays");
+              await e.rkey("Escape", "Escape", 27); await sleep(300);
+              check(await e.ev(`!document.querySelector('${stq}.held') && !document.querySelector('#view .r10e-lockbar')`), "HOLD: Esc ends it");
+              const dk = await center("#view [data-dock=SOUND]"); await e.click(dk[0], dk[1]); await sleep(300);
+            }
+            // 16 + 2: a knob clicked takes the focus            // 16 + 2: a knob clicked takes the focus (the arrows turn it); space still plays, whatever has the focus
             const kc = await center("#view .r10e-dbody .r10e-cell:not(.off) .r10e-knob");
             await e.click(kc[0], kc[1]); await sleep(200);
             check(await e.ev("document.activeElement && document.activeElement.classList.contains('r10e-knob')"), "AUDIT 16: a knob clicked has the focus");

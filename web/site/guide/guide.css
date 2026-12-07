@@ -25,6 +25,7 @@
 .guide .g-h { color: var(--cool); font-weight: 400; white-space: nowrap; }
 .guide .lcd .g-dim { color: var(--lcd-dim); }
 .guide .g-img { display: block; width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated; image-rendering: crisp-edges; background: #000; box-shadow: 0 0 0 1px #000, 0 0 0 3px #2c3434; color: var(--muted); font-size: 16px; }
+.guide .g-wide { image-rendering: auto; }
 
 /* ---- the page: contents + body */
 .guide .g-wrap { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 32px; align-items: start; }

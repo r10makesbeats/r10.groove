@@ -146,6 +146,7 @@ body[data-mode="remote"] .head .tag { display: none; }
 .st em { position: absolute; left: 3px; top: 2px; font: 16px/1 var(--f-lcd); font-style: normal; color: #000; background: var(--tc); padding: 0 2px; pointer-events: none; white-space: nowrap; }
 .st em small { font-size: 14px; }
 .st em.oo { box-shadow: inset 0 -3px 0 #000; text-decoration: underline dotted; }   /* a note out of the pattern's key */
+.st em.nl { box-shadow: inset 0 0 0 2px #b58c52; }   /* the note a NOTE lock plays (tan: a lock) */
 .st i.lk { position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; background: #b58c52; box-shadow: 0 0 0 1px #000; pointer-events: none; }
 .st u.acc { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: #fff; pointer-events: none; }
 .st.held { z-index: 1; }
@@ -168,7 +169,9 @@ body[data-mode="remote"] .head .tag { display: none; }
 .r10e-rect { position: fixed; z-index: 40; box-shadow: inset 0 0 0 1px var(--e-text); background: color-mix(in srgb, var(--e-glow) 14%, transparent); pointer-events: none; }
 /* a held step: the dock says so the whole time (its knobs write locks); a click on the bar lets go */
 /* (laid over the dock's tab row: a hold coming or going moves nothing) */
-.r10e-lockbar { position: absolute; left: 10px; right: 10px; top: 8px; z-index: 5; min-height: 34px; display: flex; align-items: center; width: auto; text-align: left; font: 20px/1 var(--f-lcd); padding: 8px 12px; background: #b58c52; color: #000; box-shadow: 0 0 0 1px #000, inset 0 -3px 0 rgba(0,0,0,0.3); }
+/* the hold's bar: over the dock's header right of the six tabs (the track block and the tabs stay clickable: a tab
+   keeps the hold) */
+.r10e-lockbar { position: absolute; left: 866px; right: 10px; top: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; z-index: 5; min-height: 34px; display: block; line-height: 18px; box-sizing: border-box; width: auto; text-align: left; font: 20px/1 var(--f-lcd); padding: 8px 12px; background: #b58c52; color: #000; box-shadow: 0 0 0 1px #000, inset 0 -3px 0 rgba(0,0,0,0.3); }
 button.r10e-lockbar { cursor: pointer; }
 button.r10e-lockbar:hover, button.r10e-lockbar:focus-visible { background: #d0a66a; outline: none; }
 .st.ph, .sn.ph { box-shadow: inset 0 -4px 0 var(--e-glow), inset 0 0 0 1px var(--e-glow); }
@@ -466,6 +469,7 @@ button.r10e-lockbar.sfx:hover, button.r10e-lockbar.sfx:focus-visible { backgroun
   .r10e-strips { grid-template-columns: repeat(6, minmax(96px, 1fr)); }
 }
 @media (max-width: 760px) {
+  .r10e-lockbar { left: 10px; }
   .r10e-tabs { flex-wrap: nowrap; overflow-x: auto; }
   .r10e-tabs .pad { flex: 0 0 auto; }
   .r10e-ms, .r10e-x2, .r10e-nb, .r10e-pg { min-width: 32px; min-height: 32px; }

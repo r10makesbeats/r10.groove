@@ -92,6 +92,13 @@ for n in $(grep -oE '"qs/[a-z0-9_]+"' "$SITE/guide/guide.js" | tr -d '"' | sed '
   [[ -f "$SITE/guide/shots/$n.png" ]] || { echo "make_pages.sh: the guide names qs/$n, but web/site/guide/shots/$n.png is missing" >&2; exit 1; }
   cp "$SITE/guide/shots/$n.png" "$OUT/img/qs/$n.png"
 done
+# the editor's captures: each "ed/NAME" the guide names is web/site/guide/shots/editor/NAME.png (the REMOTE pad
+# against page_check.mjs's stand-in FM-1 at 1440 x 900, cut to the editor; committed)
+mkdir -p "$OUT/img/ed"
+for n in $(grep -oE '"ed/[a-z0-9_]+"' "$SITE/guide/guide.js" | tr -d '"' | sed 's#^ed/##' | sort -u); do
+  [[ -f "$SITE/guide/shots/editor/$n.png" ]] || { echo "make_pages.sh: the guide names ed/$n, but web/site/guide/shots/editor/$n.png is missing" >&2; exit 1; }
+  cp "$SITE/guide/shots/editor/$n.png" "$OUT/img/ed/$n.png"
+done
 
 # the firmware and its list
 python3 - "$ROOT" "$FWSC" "$OUT/firmware" "$RELEASES" <<'PY'

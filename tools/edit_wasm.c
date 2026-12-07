@@ -1179,9 +1179,10 @@ static void jlane(const pattern_t *p, uint32_t lane, uint32_t t, int32_t s)
         if (lane < GROOVE_TRACKS) {
             const uint8_t *n = p->note[lane][st];
             jc(",[");
+            int li = pattern_lock_find(p, lane, st, PID_NOTE);   /* (its NOTE lock: the note it plays, -1 none) */
             for (k = 0; k < GROOVE_CHORD && n[k] != GROOVE_NOTE_NONE; k++)
                 jf("%s%u", k ? "," : "", n[k]);
-            jc("]");
+            jf("],%d", li >= 0 ? (int)lock_value(p->lock[li]) : -1);
         }
         jc("]");
     }

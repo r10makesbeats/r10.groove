@@ -288,17 +288,20 @@ and the grid scrolls sideways.
   (in eighths of a step). A press held still 500 ms holds the step only while the button stays down (the FM-1's
   press-and-hold; a press that only lingered, under 0.9 s with nothing edited, is still a click; a press that moves is
   a drag, never a hold). A Shift-click (or H) holds it until Esc, a click on the dock's bar, a click anywhere but the
-  dock's controls (the grid, a tab, another track), another view or another track. A hold of either kind puts a bar
+  dock's controls (empty grid space, another step: it is clicked as ever), another view or another track; every dock
+  control keeps it (its tabs, knobs, values typed, picklists, the step strip, their menus). A hold of either kind puts a bar
   across the dock (LOCKING STEP 5 · BASS); no hold is ever on without it. Held (a tan frame): the dock shows the
-  step's own fields (VEL, NOTE LEN, MICRO, PROB, COND, RATCH, RAMP; a KIT's ACCENT) and, on a melodic track, its notes
-  (− / + / typed, × removes one, `+ NOTE` adds one); every knob then reads and sets that step's lock (marked L), an
+  step's own fields (a melodic step's NOTE first: its NOTE lock as the FM-1's EDIT K1, the note it plays, a chord moved
+  whole, typed as a name like `D#3`, Remove lock on the right-click; then VEL, NOTE LEN, MICRO, PROB, COND, RATCH,
+  RAMP; a KIT's ACCENT, no NOTE) and, for a chord, its notes (− / + / typed, × removes one, `+ NOTE` adds one); a
+  NOTE lock shows in the grid as the step's note name in a tan frame; every knob then reads and sets that step's lock (marked L), an
   Alt-click or the menu's Remove lock takes a lock off, a parameter that takes no lock and the project's settings are off.
 - **Delete / Backspace** (GRID and ROLL; never while typing; Alt + Backspace stays the locks'): the picked steps (or
   ROLL's picked notes); else the step or note under the pointer (outlined on hover); else the step cursor's step, once
   the arrow keys have moved it; else the step clicked last if it still plays. A step goes off as a click turns it off
   (its fields and locks stay in the pattern, as the panel's tap); a note as ROLL's Delete. One UNDO a press.
 - **No jumps.** A redraw keeps the window's place, each scroll box's and the focus (`keepPlace`, `overflow-anchor:
-  none`); the notice line keeps its 40 px when empty and never wraps, the hold's bar lies over the dock's tab row, and
+  none`); the notice line keeps its 40 px when empty and never wraps, the hold's bar lies over the dock's header right of its tabs (a tab keeps the hold), and
   the dock never shrinks under the hand (its tallest height so far as its minimum). page_check clicks 40 times around
   a playing editor and wants the window and every scroll box exactly put and no layout shift.
 - **Picked steps.** A Cmd / Ctrl-drag rectangle picks the steps that play under it (any tracks), a Cmd / Ctrl-click

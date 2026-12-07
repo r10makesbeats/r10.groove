@@ -540,6 +540,16 @@ the values and press SEND while the FM-1 is stopped: the screen says DEFAULTS, S
 ALL and every empty pattern start from them. FACTORY (pressed twice) removes them. The project you are playing is
 never changed, and a project made with your defaults plays the same on any FM-1.
 
+## Edit in your browser (0.5.0)
+
+On the site, the REMOTE pad is an editor for the pattern the FM-1 plays (a browser with Web MIDI; r10.groove 0.5.0 or
+newer, else it shows only the PANEL). Plug the FM-1 in, press LINK, open REMOTE. Its views: GRID (every track's steps,
+16 a page, LEN and SPEED in each row, the STEP FX lane last, the selected track's pages below), ROLL (a melodic track's
+notes as a piano roll), PAGES, MIXER (a kit opens into its drums), PATTERNS (the 64 patterns, the chain, the song),
+PUNCH (the 32 punch-ins as pads, played live) and PANEL (the FM-1's screen and panel, to press by hand). An edit there
+happens on the FM-1 at once, and UNDO is the FM-1's; saving stays on the FM-1 (SAVE). The guide's Edit in your browser
+section has every gesture and key.
+
 ## Export and backup
 
 On a Mac with the FM-1 on USB (r10.groove 0.1.6 or later; the FM-1 can keep playing for a backup or an export of

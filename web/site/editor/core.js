@@ -250,9 +250,9 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     if (tg.length) out.push({ name: "TRACK", colour: PAGE_COLOUR.TRACK, groups: tg });
     return out;
   });
-  // a held step's own fields (EDIT): VEL LEN MICRO PROB COND RATCH RAMP (a KIT's ACCENT); null with none held
-  // (a melodic step's NOTE lock is left out: its notes are edited as notes, one control for the step's pitch)
-  E.stepBanks = () => (E.hold ? memo("step", () => groups(page("EDIT").banks, (c) => !(c.k === NV.PARAM && c.id === PID.NOTE))) : null);
+  // a held step's own fields (EDIT): a melodic step's NOTE (its NOTE lock, as the FM-1's EDIT K1: the note it plays,
+  // a chord moved whole), VEL LEN MICRO PROB COND RATCH RAMP (a KIT's ACCENT, no NOTE); null with none held
+  E.stepBanks = () => (E.hold ? memo("step", () => groups(page("EDIT").banks)) : null);
   // the project's settings (PATTERNS): TEMPO GROOVE PERFORM MIDI and the global LO-FI; BPM SWING KEY and SCALE are the
   // transport's, BEATS and UNIT the grid's, the chain its own editor
   E.songBanks = () => memo("song.b", () => {

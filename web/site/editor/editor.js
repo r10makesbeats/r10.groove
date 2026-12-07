@@ -475,7 +475,11 @@ export function mountEditor(el, { device } = {}) {
       let inner = "";
       if (on) {
         inner = `<b style="${microBox(st[3])}height:${Math.round((st[1] / 127) * 100)}%"></b>`;
-        if (notes && notes.length) { const sg = E.song(), oo = sg.scale && notes.some((x) => !inScale(sg.scale, sg.root, x)); inner += `<em${oo ? ' class="oo"' : ""}>${noteName(notes[0])}${notes.length > 1 ? `<small>+${notes.length - 1}</small>` : ""}</em>`; }
+        if (notes && notes.length) {                        // (a NOTE lock: the note it plays, marked as a lock)
+          const nl = st[10] >= 0 ? st[10] : -1, low = nl >= 0 ? nl : notes[0], sg = E.song();
+          const oo = sg.scale && (nl >= 0 ? !inScale(sg.scale, sg.root, nl) : notes.some((x) => !inScale(sg.scale, sg.root, x)));
+          inner += `<em class="${oo ? "oo" : ""}${nl >= 0 ? " nl" : ""}">${noteName(low)}${notes.length > 1 ? `<small>+${notes.length - 1}</small>` : ""}</em>`;
+        }
         if (st[0] & 2) inner += `<u class="acc" aria-hidden="true"></u>`;
         if (melodic && st[2] !== 8 && !rep) bars += `<span class="len" style="left:calc(var(--sw) * ${(j + st[3] / 24).toFixed(3)});width:calc(var(--sw) * ${(st[2] / 8).toFixed(3)})"></span>`;
       }
@@ -539,7 +543,7 @@ export function mountEditor(el, { device } = {}) {
     let h = `<section class="r10e-grp held" style="--pc:${C.TAN}"><h3 class="r10e-gt">${many.length > 1 ? `Steps ${many.map((x) => x + 1).join(" ")}` : `Step ${step + 1}`}</h3><div class="r10e-cells">`;
     for (const g of groups) h += g.cells.map((c) => cellHtml(c, C.TAN)).join("");
     h += `</div>`;
-    if (!tr.kit && st && st[9]) {
+    if (!tr.kit && st && st[9] && st[9].length > 1) {   // (a chord: its notes; one note: the NOTE cell is its pitch)
       const notes = st[9];
       h += `<div class="r10e-notes" aria-label="The step's notes"><span class="lab">Notes</span>${notes.map((nn, k) => {
         const c = { k: -1, id: k, label: `NOTE ${k + 1}`, text: noteName(nn), v: nn, lo: 0, hi: 127, used: 1, note: k };
@@ -805,7 +809,7 @@ export function mountEditor(el, { device } = {}) {
     const rn = e.target.closest(".rn"), rv = e.target.closest(".rv"), ra = e.target.closest(".r10e-rarea");
     const rp = e.target.closest(".st[data-rep]");
     // a sticky hold ends with a press anywhere but the dock's controls and its own bar (a Shift-click on a step: below)
-    if (E.hold && E.hold.sticky && !e.target.closest(".r10e-dbody, .r10e-menu, [data-unhold]") && !(e.shiftKey && (st || rn))) E.release();
+    if (E.hold && E.hold.sticky && !e.target.closest(".r10e-dock, .r10e-menu, .r10e-pages, [data-unhold]") && !(e.shiftKey && (st || rn))) E.release();   // (the dock's every control keeps it: its strip, tabs, knobs, picklists)
     const mod = e.metaKey || e.ctrlKey;
     const fb0 = e.target.closest(".sfb[data-sfx]");
     if (mod && !e.altKey && fb0) { e.preventDefault(); E.sfxPickToggle(+fb0.dataset.sfx); return; }   // (an FX block picked)

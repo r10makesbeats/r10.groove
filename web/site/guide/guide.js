@@ -13,7 +13,9 @@
  * nothing on the FM-1's screen uses (its track badges are square, in the four voice colours).
  * Captures: "fw/NAME" is tests/golden/NAME.png (the host's screens, as tools/test.sh checks them), copied by tools/make_pages.sh to
  * img/fw/NAME.png; "qs/NAME" is web/site/guide/shots/NAME.png (the quick start's, shot by tests/host/quickstart.txt),
- * copied to img/qs/NAME.png: write every capture as such a literal, so the build finds it.
+ * copied to img/qs/NAME.png; "ed/NAME" is web/site/guide/shots/editor/NAME.png (the editor against page_check.mjs's
+ * stand-in FM-1 at 1440 x 900, cut to the editor), copied to img/ed/NAME.png: write every capture as such a literal,
+ * so the build finds it.
  * Sources: docs/FIRST-PLAY.md, docs/DESIGN.md and app/src (the control map ctl/nav.c, the engines' tables). */
 import { fm1Panel, PANEL_BTN, PANEL_WHITE_K, PANEL_BLACK_K } from "../lib/fm1panel.js";
 
@@ -21,6 +23,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 /* escaped text with two marks: [X] a key you press or turn (glow), {X} a key you hold (sky) */
 const fmt = s => esc(s).replace(/\[([^\]]+)\]/g, '<b class="g-k">$1</b>').replace(/\{([^}]+)\}/g, '<b class="g-h">$1</b>');
 const IMG = n => `img/${n}.png`;
+/* a wide capture of the editor ("ed/NAME", its size in pixels in ED_SIZE) */
+const ED_SIZE = { grid: 900, roll: 900, fxlane_open: 538, pages: 900, mixer: 900, patterns: 798, punch: 700, panel: 900 };
+const wimg = (n, alt, h = ED_SIZE[n.slice(3)] || 900) => `<img class="g-img g-wide" src="${IMG(n)}" alt="${esc(alt)}" width="1408" height="${h}" style="aspect-ratio: 1408 / ${h}" loading="lazy" decoding="async">`;
 const img = (n, alt, cls = "g-img") => `<img class="${cls}" src="${IMG(n)}" alt="${esc(alt)}" width="240" height="240" loading="lazy" decoding="async">`;
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 let MOUNTS = 0;
@@ -30,7 +35,7 @@ const SECTIONS = [
   ["START", [["start", "Quick start"]]],
   ["LEARN", [["controls", "Controls"], ["screen", "The screen"]]],
   ["SOUND", [["engines", "Engines"], ["kit", "Drum kit"], ["fx", "FX"]]],
-  ["MORE", [["projects", "Projects"], ["combos", "Every combo"]]],
+  ["MORE", [["projects", "Projects"], ["editor", "Edit in your browser"], ["combos", "Every combo"]]],
 ];
 const SECTION_IDS = SECTIONS.flatMap(([, l]) => l.map(([id]) => id));
 const SECTION_NAME = Object.fromEntries(SECTIONS.flatMap(([, l]) => l));
@@ -455,8 +460,8 @@ const PAGECARDS = [
    "The SEL page on a KIT track: a row of 11 pads, the kick drum, and its decay and pitch curves"],
   ["fw/kit_drum912", "SEL ON A KIT: DRUM 9-12", "Select a sound effect (the FX models) and turn SELECT to the third bank. The title says DRUM 9-12 and a fifth dot appears: four more knobs for that sound. Other drums have no such bank.", "DRUM 1-4 · DRUM 5-8 · DRUM 9-12 | MIX | KIT",
    "The SEL page on a KIT track with an ARCADE selected, on its DRUM 9-12 bank: JUMP, J TIME, SWEEP and CRUSH on the knobs"],
-  ["fw/env", "ENV", "The filter's curve, then the two envelopes. The dot shows where the last note is. REL is how long every melodic engine rings after you let go. On BASS, KEYS, PIANO, MALLETS and plucked STRINGS the notes fade by themselves, so SUS is grey. A track that plays over MIDI has only FILTER's and AMP ENV's first banks: their CUTOFF, RESO, ATK, DEC and REL locks go out as CC.", "FILTER | F ENV | AMP ENV | PITCH ENV",
-   "The ENV page on its F ENV bank: the filter envelope above the amp envelope, ATK DEC SUS REL on the knobs"],
+  ["fw/env_amp", "ENV", "The filter's curve, then the two envelopes. The dot shows where the last note is. AMP ENV's REL is the release on every engine: how long a note rings after you let go. On the struck and plucked ones (BASS, KEYS, PIANO, MALLETS and plucked STRINGS) REL is the damper, and SUS is dimmed: their notes fade by themselves. A track that plays over MIDI has only FILTER's and AMP ENV's first banks: their CUTOFF, RESO, ATK, DEC and REL locks go out as CC.", "FILTER | F ENV | AMP ENV | PITCH ENV",
+   "The ENV page on BASS, its AMP ENV bank: the amp envelope under the filter's, ATK DEC SUS REL on the knobs, SUS dimmed"],
   ["fw/env_pitch", "ENV: PITCH ENV", "Press ENV until the title says PITCH ENV. Turn KNOB1 (AMOUNT) to +12 and play a key: the note starts an octave up and falls onto its pitch. KNOB3 (DECAY) sets how long the fall takes, KNOB4 (CURVE) how it bends, KNOB2 (ATTACK) makes the pitch travel to AMOUNT first. At AMOUNT 0 it is off. Melodic tracks only: a KIT and a track that plays over MIDI have no such bank.", "AMOUNT · ATTACK · DECAY · CURVE",
    "The ENV page on its PITCH ENV bank: a line for the note's pitch, a curve rising above it and falling back, AMOUNT ATTACK DECAY CURVE on the knobs"],
   ["fw/lfo", "LFO", "The LFO's shape at its depth, and what it moves. The dot shows where it is now.", "LFO 1 | LFO 2 | LFO 3",
@@ -1408,6 +1413,96 @@ const COMBOS = [
     ["[GLO] DEVICE bank", "CPU MODE, the FM-1's own setting."]]],
 ];
 
+/* ------------------------------------------------------------------ EDIT IN YOUR BROWSER (the REMOTE pad, web/site/editor)
+ * ED_OPEN: how to open it; ED_VIEWS: one entry a view, [view, its tab's letter, what it shows, a capture "ed/NAME"
+ * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
+const ED_OPEN = [
+  ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.0."],
+  ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
+  ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
+];
+const ED_VIEWS = [
+  ["ANY VIEW", "", "The top bar (PLAY, the pattern, BPM, SWING, KEY, SCALE, UNDO), the row of track chips under the view tabs and every knob work the same in each view.", null, "",
+    [["Click [PLAY], or press the space bar.", "The FM-1 plays or stops. In GRID and ROLL the step playing lights up in each row."],
+     ["Click a track chip (1 to 12) under the view tabs.", "The FM-1 selects that track too, and the pages below show its sound."],
+     ["Drag a knob up or down, or click its − or +.", "The value changes on the FM-1 as you move. Hold Shift while dragging for fine steps."],
+     ["Double-click a value, type a new one (2.5k, 120ms, C3, 45%), then press Enter.", "The value is set as typed. Esc leaves it as it was."],
+     ["Alt-click a knob or its name (Alt is Option on some keyboards), or right-click it and choose Reset to default.", "It goes back to its default."],
+     ["Pick KEY and SCALE in the top bar.", "The pattern's key and scale change on the FM-1, as on GLO's KEY+TIME bank."],
+     ["Click [UNDO], or press Cmd + Z (Ctrl + Z).", "The FM-1 takes back the last edit. A whole drag is one edit."]]],
+  ["GRID", "G", "Every track of the pattern the FM-1 plays, one row each, 16 steps a page. The selected track's pages sit below.", "ed/grid", "GRID: the twelve tracks as rows of steps, LEN and SPEED in each row, the STEP FX row last; BASS's step 1 held: the LOCKING STEP bar, and the strip below with its NOTE, VEL, NOTE LEN, MICRO and the rest",
+    [["Click a step.", "It turns on or off, on the FM-1 too."],
+     ["Drag a step that plays up or down.", "Its velocity follows: the readout says VEL and the number."],
+     ["Drag a step that plays sideways.", "Its note gets longer or shorter: the readout says LEN."],
+     ["Alt-drag a step sideways.", "It moves off the beat: the readout says MICRO, and its bar shifts in its cell."],
+     ["Press and hold a step, and turn a knob below while you hold it.", "The knob sets a lock on that step only. Let go and the hold ends."],
+     ["Shift-click a step.", "It stays held: a bar says LOCKING STEP, and the strip above the knobs shows the step's own values: NOTE, VEL, NOTE LEN, MICRO, PROB, COND, RATCH and RAMP. Esc, or a click on the grid away from it, lets it go."],
+     ["While a step is held, turn knobs, type values, pick from lists or switch the page tabs below.", "The step stays held and each change is a lock on that step only."],
+     ["Double-click NOTE in the strip of a held step, type a note such as D#3, then press Enter.", "The step plays that note (a NOTE lock; a chord moves as a whole), and its name in the grid gets a tan frame."],
+     ["Cmd-drag across steps (Ctrl-drag), or Cmd-click them one by one.", "They are picked: drag one to move them all, up or down for their VEL, Delete takes them off."],
+     ["Point at a step and press Delete (Backspace).", "The step turns off."],
+     ["Click − or + beside a track's LEN, or drag the bar after its last step.", "The track gets shorter or longer. Past 16 steps, the PAGE buttons 1 to 4 show the rest; FOLLOW turns them with the playhead."],
+     ["Click ½ or ×2 beside LEN.", "½ plays half the steps (the rest are kept for later); ×2 plays the steps twice, up to 64."],
+     ["Pick a SPEED in a track's row.", "The track's steps go by faster or slower, 1/8x to 2x."],
+     ["Click the triangle beside a kit's name.", "Its sounds fold into one row, or open into a row each."],
+     ["Right-click a step or a track's name.", "A menu clears its locks, turns the step off, or halves or doubles the track."]]],
+  ["STEP FX", "G", "The last row of GRID: the pattern's step-FX lane, punch-ins placed on steps. Each one is a block, coloured by its family.", "ed/fxlane_open", "GRID's STEP FX lane opened: a row for each punch-in in the pattern, their blocks over the steps, + ADD under them",
+    [["Drag across steps in the STEP FX row, then pick a punch-in from the list.", "A block with its name sits over those steps: it plays there, on the FM-1 too."],
+     ["Click inside a block, past its first step.", "It is selected: its K1 to K4 and the TARGET show above the knobs."],
+     ["Drag a selected block, or one of its edges.", "It moves, or gets longer or shorter. Red means the FM-1 cannot take it there."],
+     ["Click a block on its first step, or point at it and press Delete.", "The block is gone."],
+     ["Right-click a block and choose Change punch-in.", "The block plays the one you pick instead."],
+     ["Click the triangle beside STEP FX.", "Each punch-in gets a row of its own; drag across a row to place that one. + ADD gives another punch-in a row."]]],
+  ["ROLL", "R", "The selected track's notes as a piano roll: a row a pitch, a column a step. A KIT track has no roll: its drums are edited in GRID.", "ed/roll", "ROLL: a keys track's notes as bars on a piano roll, the rows in key lighter, the VEL lane under it",
+    [["Click [ROLL], or double-click a track's name in GRID.", "The selected track's notes show as bars, as long as they play."],
+     ["Click an empty place.", "A note goes there, on that step and pitch."],
+     ["Drag a note up or down, or sideways.", "It changes pitch (the readout names the note) or moves to another step. A chord's notes move one by one."],
+     ["Drag a note's right end, the white mark.", "The note gets longer or shorter. A chord's notes share one length."],
+     ["Double-click a note.", "The note is gone."],
+     ["Scroll down to the VEL lane under the notes, and drag a bar up or down.", "That step's notes play softer or harder."],
+     ["Click [GHOSTS].", "The other tracks' notes show faintly behind. Click a ghost note to edit its track."],
+     ["Click another track chip, or press Cmd + Up or Down (Ctrl).", "The roll shows that track's notes."],
+     ["Turn the mouse wheel over the roll.", "It scrolls through the pitches. Shift + wheel scrolls through the steps."]]],
+  ["PAGES", "P", "Every page of the selected track at once: SOUND, ENV, LFO, FX and ARP, with the same knobs as on the FM-1.", "ed/pages", "PAGES: the selected track's SOUND, ENV, LFO, FX and ARP pages side by side",
+    [["Click [PAGES].", "Every page of the selected track shows, one after another."],
+     ["Click a page's name at the top.", "The view scrolls to that page."],
+     ["Turn any knob.", "The FM-1 changes that value, whatever page it shows."]]],
+  ["MIXER", "X", "Twelve strips side by side, then the delay and reverb returns and the master.", "ed/mixer", "MIXER: twelve strips with faders, PAN, DLY and REV knobs, M and S, the returns and the master beside them",
+    [["Click [MIXER].", "Each track has a LEVEL fader with its meter, PAN, DLY and REV sends, and M and S."],
+     ["Drag a fader or a knob.", "The track's level, pan or send changes on the FM-1."],
+     ["Click M or S.", "The track mutes or solos, on the FM-1 too."],
+     ["Click the triangle beside a kit's name.", "Each drum gets a narrow strip of its own: level, pan, sends, M and S."],
+     ["Turn the knobs under Returns and Master.", "The delay, the reverb and the master chain change, as on the FM-1's FX and GLO pages."]]],
+  ["PATTERNS", "T", "The 64 patterns, the chain and the song's settings.", "ed/patterns", "PATTERNS: the 64 patterns A1 to D16, the used ones lit, the chain and the song's settings",
+    [["Click [PATTERNS], then a pattern.", "The FM-1 changes to it. While it plays, the new one comes next and starts when the current one ends."],
+     ["Click the + button under Chain (it names the pattern you are on), then ON.", "The pattern is added to the chain, and PLAY plays the chain from its first entry."],
+     ["Pick another pattern in a chain entry, or click its ×.", "The entry changes, or is removed."],
+     ["Turn the knobs under Song.", "The click, the groove, the keys' play settings, MIDI and lo-fi change, as on GLO."]]],
+  ["PUNCH", "F", "The 32 punch-ins as pads, on two pages, coloured by family: TIME, FILTER, PITCH, DIRT and SPACE.", "ed/punch", "PUNCH: sixteen punch-in pads with their keys, PAGE 1 and PAGE 2, LATCH, TARGET, and the knobs of the pad played last",
+    [["Click [PUNCH], then hold a pad down.", "Its punch-in plays on the FM-1 until you let go."],
+     ["Hold a pad's key instead: Q to I and Z to the comma, with Shift for page 2.", "The same punch-in plays while the key is down."],
+     ["Turn K1 to K4 under the pads while one plays.", "The punch-in's values change as you hear it."],
+     ["Pick a TARGET.", "The punch-ins play on the master, or on one track."],
+     ["Click [LATCH], then click a pad.", "It keeps playing until you click it again."],
+     ["Press REC on the FM-1 while it plays, then hold pads.", "The punch-ins are recorded into the STEP FX row."]]],
+  ["PANEL", "D", "The FM-1's screen, live, in a drawing of its panel, to press its buttons and keys by hand.", "ed/panel", "PANEL: the FM-1's screen live inside a drawing of its panel, the computer keyboard's keys under it",
+    [["Click [PANEL], then click a button or key on the drawing.", "The FM-1 does what you click, as if you pressed it."],
+     ["Drag a knob on the drawing up or down, or scroll on it.", "The knob turns. MASTER stays on the FM-1 itself."],
+     ["Shift-click a button, or switch [HOLD] on and click it.", "It stays held until you click it again: HOME and a key with one mouse."],
+     ["Play the keys on the computer keyboard.", "Q to I are white keys 1 to 8 and Z to the comma white keys 9 to 16, with the black keys on the row above each. Space is PLAY, Enter REC, 1 HOME, ` FX, 0 SEQ, - and = OCT- and OCT+."],
+     ["Press Esc, or click [RELEASE ALL].", "Everything held is let go."]]],
+];
+const ED_KEYS = [["Space", "Play or stop"], ["G R P X T F D", "GRID, ROLL, PAGES, MIXER, PATTERNS, PUNCH, PANEL (in PUNCH and PANEL: Alt + the letter)"],
+  ["1-9, 0, -, =", "Tracks 1 to 12"], ["Up / Down", "The track, or a kit's sound, above or below"], ["Left / Right", "The step under the cursor"],
+  ["Enter", "The cursor's step on or off"], ["H", "Hold the cursor's step for locks (H or Esc lets go)"], ["[ and ]", "The page of steps before or after"],
+  ["Delete (Backspace)", "Turn off the picked steps or notes, or the one under the pointer"], ["Alt + Left / Right", "The cursor's step earlier or later (MICRO)"],
+  ["Alt + Delete", "The cursor's step loses its locks (Shift + Alt + Delete: the whole track's, asked first)"],
+  ["Shift + D / Shift + H", "Double / halve the selected track"], ["M / S", "Mute / solo the selected track or kit sound"],
+  ["Cmd + Z (Ctrl + Z)", "UNDO on the FM-1"], ["Cmd + A / Cmd + D (Ctrl)", "Pick every step on the page / pick none"],
+  ["Shift + Left / Right", "Move the picked steps a step; in ROLL, Up / Down move picked notes a semitone (Shift: an octave)"],
+  ["Esc", "Let go of a held step, then of the picked steps; close a menu"]];
+
 
 /* ------------------------------------------------------------------ callouts: numbered discs outside a picture */
 const NS = "http://www.w3.org/2000/svg";
@@ -1654,7 +1749,8 @@ export function mountGuide(el, { section } = {}) {
     engines: [...ENGINES.map(e => [e.id, e.nm]), ["tune", "Tune + lo-fi"]],
     kit: [["layout", "The kit"], ["kits", "Kits"], ...DFAMS.flatMap(f => [[null, f], ...DMODELS.filter(m => m.fam === f).map(m => [slug(m.n), m.n])])],
     fx: [["chain", "The chain"], ["inserts", "Inserts"], ["sends", "Sends + master"], ["punch", "Punch-ins"]],
-    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Backup + stems"], ["editor", "Editor"]],
+    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Backup + stems"]],
+    editor: [["need", "What you need"], ["open", "Open it"], ...ED_VIEWS.map(([v]) => [slug(v), v]), ["keys", "Keyboard"]],
     combos: COMBOS.map(([g]) => [slug(g), g]),
   };
   const toc = SECTIONS.map(([g, l]) => `<li class="g-tocg"><span class="lab">${esc(g)}</span><ul>${l.map(([id, n]) => `<li class="g-tocs" data-sec="${id}">
@@ -1874,6 +1970,7 @@ export function mountGuide(el, { section } = {}) {
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
+                 "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
                  "0.3.9 adds MUTES and each pattern's own mutes to a save. A project saved by 0.3.8 or older loads as it was, with MUTES on PROJECT. After you save it with 0.3.9, firmware older than 0.3.9 cannot open it.",
@@ -1911,52 +2008,31 @@ export function mountGuide(el, { section } = {}) {
         <p>The ${fmt("[PROJECTS]")} pad on this page copies a project off the FM-1 over USB and renders each pattern as audio files: the full mix and each track alone. ${fmt("[UPDATE]")} backs up your projects before it installs, when the FM-1 runs r10.groove 0.1.6 or newer.</p>
         ${notes(["A backup is a .r10g file on your computer.", "The audio is rendered with the firmware's own code, so it sounds as the FM-1 plays it."])}
       </div>`)}
-      ${item("projects", "editor", `<div class="plate g-stack">
-        <h2>Editor</h2>
-        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[REMOTE]")} pad on this page. The editor opens on ${fmt("[GRID]")}: every track of the pattern the FM-1 plays, one row each.</p>
-        ${notes(["Click a step. It turns on or off, on the FM-1 too.",
-                 "Drag a step that is on up or down. Its velocity follows; one [UNDO] takes the whole drag back.",
-                 "Drag a step that is on sideways. Its note gets longer or shorter.",
-                 "Alt-drag a step sideways (Option on a Mac) to move it off the grid (MICRO). The step's bar shifts in its cell.",
-                 "Drag the bar at the end of a track to change its length, or set LEN beside the track's name. Over 16 steps the grid has pages: click its page buttons 1 to 4 or press the bracket keys.",
-                 "Click ×2 beside a track's LEN, or press Shift + D. The track doubles: its steps play again after them (32 steps at the most before; with SCOPE ALL every track).",
-                 "Point at a step and press Delete (Backspace on a Mac). The step turns off; picked steps go all at once.",
-                 "Click a track's name. The FM-1 selects that track too, and its pages open under the grid.",
-                 "Click [SOUND], [ENV], [LFO], [FX], [ARP] or [TRACK] under the grid. That page's knobs show.",
-                 "Drag a knob up or down, or press [-] or [+]. The sound changes on the FM-1.",
-                 "Double-click any number (a knob, its value, LEN, BPM, a step's VEL), type a new one like 2.5k or 120ms, then press Enter. The value lands as typed; Esc leaves it as it was.",
-                 "Alt-click a knob or its name (Option on a Mac), or right-click it and choose Reset to default. It goes back to its default.",
-                 "Hold the mouse down on a step. The step is held while the button is down: a knob turned now (with the wheel or the keys) sets a lock on that step only, as holding a step on the FM-1 does.",
-                 "Shift-click a step. It stays held, and a bar over the knobs says LOCKING STEP; press Esc, click the bar or click anywhere else to let it go.",
-                 "Alt-click a lock's knob while its step is held, or right-click it and choose Remove lock. The lock comes off.",
-                 "Cmd-drag over steps (Ctrl on Windows) to pick them, or Cmd-click one. Drag a picked step sideways to move them all, up or down for their velocity; press Delete to take them off. Shift-click a picked step to lock them all at once.",
-                 "Right-click a step or knob to remove its locks. The locks come off on the FM-1; one [UNDO] puts them back.",
-                 "Click [ROLL], or double-click a track's name. Its notes show as a piano roll: click to add a note, drag it to move it, drag its end to make it longer. A chord's notes move one by one; their velocity and length are the step's.",
-                 "Click [GHOSTS] in the roll. The other tracks' notes show faintly behind, or hide; click a ghost note to edit its track.",
-                 "Pick another track in the roll's track list, or press Cmd + Up or Down (Ctrl on Windows). The roll shows that track's notes, on the FM-1 too.",
-                 "Pick KEY and SCALE in the top bar. The pattern's key changes on the FM-1, and the roll lights the rows in key.",
-                 "Drag across steps in the FX row at the bottom of the grid, or click one step, then pick a punch-in. It plays on those steps, on the FM-1 too.",
-                 "Click a block in the FX row. Its K1 to K4 and the TARGET show under the grid; drag the block to move it, drag its edges to make it longer or shorter, press Delete to take it off.",
-                 "Right-click a block in the FX row and choose Change punch-in. The block plays the new one from then on.",
-                 "Click [PUNCH], then hold a pad down, or its key (Q to I, Z to the comma; Shift for page 2). Its punch-in plays on the FM-1 until you let go; turn K1 to K4 while it plays.",
-                 "Press Alt and a view's letter (G, R, P, X, T, F, D) to change views from anywhere, PANEL and PUNCH included.",
-                 "Click [LATCH] in PUNCH, then click a pad. It keeps playing until you click it again.",
-                 "Press [REC] on the FM-1 while it plays, then hold a pad in PUNCH. The punch-in goes into the FX row, as holding it on the FM-1 does.",
-                 "Click [PAGES]. Every page of the selected track shows at once.",
-                 "Click [MIXER]. Each track has a level, a pan, its DLY and REV sends, M (mute) and S (solo), and a meter; the returns and the master sit beside them.",
-                 "Click the arrow beside a kit's name in the [MIXER]. Each drum gets its own strip: level, pan, sends, M and S.",
-                 "Click [PATTERNS], then a pattern. The FM-1 changes to it; while playing it waits for the pattern's end.",
-                 "Press the space bar. The FM-1 plays or stops.",
-                 "Press 1 to 9, 0, - or = for tracks 1 to 12, the arrow keys to move between tracks and steps, Enter to turn the step on or off, H to hold it, M and S to mute and solo.",
-                 "Press Cmd + Z (Ctrl + Z on Windows). The FM-1 takes back the last edit.",
-                 "Click [PANEL]. The FM-1's screen and panel show, to press its buttons and keys by hand.",
-                 "In [PANEL], play the FM-1's keys on the computer like a piano: Q to I are white keys 1 to 8, Z to the comma white keys 9 to 16, and the keys between them on the row above (2 3 4 6 7 9, S D G H K) the black keys. Space is PLAY, Enter REC, 1 HOME, ` FX, 0 SEQ, - and = OCT- and OCT+, Esc lets go of everything.",
-                 "Click [½] beside a track's LEN, or press Shift + H. The track plays half its steps; the steps after them are kept and come back when LEN grows.",
-                 "Double-click LEN (in a track's row, the kit's row, the bar at a track's end or the ROLL header) or BEATS, type a number, then press Enter.",
-                 "Drag the right end of a note in the roll (the white mark). The note gets longer or shorter; a chord's notes stretch together.",
-                 "Click the triangle beside STEP FX in the grid. Each punch-in in the pattern gets its own row: drag across its steps to place it. [+ ADD] gives another punch-in a row. Two punch-ins cannot start on the same step, but they can overlap.",
-                 "An edit made on the FM-1 itself shows in the editor at once.",
-                 "This needs r10.groove 0.5.0 or newer. On older firmware the pad says so and shows the [PANEL]."])}
+    </section>
+
+    <section class="g-sec" data-sec="editor" id="${sid("editor")}" aria-labelledby="${sid("h-editor")}">
+      ${item("editor", "need", `<div class="plate g-stack">
+        <h2 id="${sid("h-editor")}">Edit in your browser</h2>
+        <p>The ${fmt("[REMOTE]")} pad on this page is an editor for the pattern the FM-1 plays: every track's steps, the notes on a piano roll, every knob, the mixer, the patterns and the punch-ins. A change in the editor happens on the FM-1 at once, and a change on the FM-1 shows in the editor.</p>
+        <div class="g-facts">
+          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.0 or newer on the FM-1.")}
+          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.0 and shows only the PANEL. Press UPDATE on this page first.")}
+        </div>
+      </div>`)}
+      ${item("editor", "open", `<article class="plate g-stack g-ed">
+        <h3>Open it</h3>
+        ${acts(ED_OPEN.map(([t, r], k) => [k + 1, `<span class="g-do">${fmt(t)}</span><span class="g-res">${fmt(r)}</span>`]))}
+      </article>`)}
+      ${ED_VIEWS.map(([v, key, what, shot, alt, steps]) => item("editor", slug(v), `<article class="plate g-stack g-ed">
+        <header class="g-dhead"><h3>${esc(v)}</h3>${key ? `<span class="lab">KEY ${esc(key)}</span>` : ""}</header>
+        <p>${esc(what)}</p>
+        ${shot ? wimg(shot, alt) : ""}
+        ${acts(steps.map(([t, r], k) => [k + 1, `<span class="g-do">${fmt(t)}</span><span class="g-res">${fmt(r)}</span>`]))}
+      </article>`)).join("")}
+      ${item("editor", "keys", `<div class="plate g-stack g-cgrp">
+        <h3>Keyboard</h3>
+        <p>Outside a value you are typing. Cmd is Ctrl, and Alt is Option, on some keyboards.</p>
+        <div class="g-tablebox"><table><tbody>${ED_KEYS.map(([k, w]) => `<tr><td class="g-c"><b class="g-k">${esc(k)}</b></td><td>${esc(w)}</td></tr>`).join("")}</tbody></table></div>
       </div>`)}
     </section>
 
@@ -2051,8 +2127,10 @@ export function mountGuide(el, { section } = {}) {
 
   const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   const show = (s = "") => {
-    const [p, ...rest] = String(s).split("/"), sub = decodeURIComponent(rest.join("/"));
-    let id = SECTION_IDS.includes(p) ? p : p === "screens" ? "screen" : "start";
+    const [p, ...rest] = String(s).split("/");
+    let sub = decodeURIComponent(rest.join("/"));
+    let id = SECTION_IDS.includes(p) ? p : p === "screens" ? "screen" : p === "remote" ? "editor" : "start";
+    if (id === "projects" && (sub === "editor" || sub === "remote")) { id = "editor"; sub = ""; }   /* (the editor moved to a section of its own in 0.5.0) */
     let target = $(`#${CSS.escape(sid(id))}`);
     if (sub) {
       const t = [sub, slug(sub), "drum-" + slug(sub), "ins-" + slug(sub), "pin-" + slug(sub)].map(x => $(`#${CSS.escape(sid(id + "-" + x))}`)).find(Boolean);
