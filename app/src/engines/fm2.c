@@ -66,6 +66,8 @@ static void fm2_targets(fm2_t *v, const engine_note_t *n, float frames)
         v->ier[1] = rd;
         v->ier[2] = rs;
     }
+    v->still = (uint8_t)(frames > 0.0f && v->ie.stage == ENV_SUSTAIN);   /* (env_run returns the sustain's level,
+                                                                          * the same while the values stay) */
     e = frames > 0.0f ? env_run(&v->ie, &v->iep, frames) : v->ie.lvl;
     vs = fpar(n, FM2_VEL);
     idx = (fpar(n, FM2_INDEX) + fpar(n, FM2_ENVAMT) * e) * (1.0f - vs * (1.0f - (float)v->vel * (1.0f / 127.0f)));

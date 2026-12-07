@@ -2,7 +2,7 @@
 # in app/build/r10.groove.dis; a build whose count grows over +10 % fails. BUDGET_UPDATE=1 rewrites.
 4020	voice chain (filter, amp, pan), a voice
 106	voice chain's RAM loops (filter, gains, the lo-fi interpolator), a voice
-426	voice control tick (envelopes, targets), a voice
+478	voice control tick (envelopes, targets), a voice
 686	KIT CLASSIC (its six loops summed), a voice
 3580	KIT ANALOG (its eight loops summed), a voice
 13128	KIT FM DRUM (its four loops summed), a voice
@@ -13,15 +13,15 @@
 138	FM2, a voice
 2169	STRINGS plucked (the pluck's loop and the ringing loops summed), a voice
 173	STRINGS bowed's RAM passes, a voice of a section (its three saws as two loops)
-521	BRASS, a voice
+568	BRASS, a voice
 779	KEYS, a voice
 634	SUB, a voice
 1604	ORGAN, a voice
 636	MALLETS, a voice
 66	ENSEMBLE, a voice
 143	FLUTE, a voice
-531	CHOIR, a voice (four singers)
-3616	WAVETABLE, a voice (every warp's loop summed, one oscillator)
+482	CHOIR, a voice (four singers)
+3979	WAVETABLE, a voice (every warp's loop summed, one oscillator)
 267	TEXTURE, a voice
 133	PIANO, a voice (eight modes in passes of two, the odd one, the noise burst)
 209	HORN, a voice (its reeds' pass and the band's; the outer loop is the 16-frame segments')
@@ -31,8 +31,8 @@
 722	EQ3 kernel + COMP kernel (stereo)
 845	DELAY bus
 859	REVERB bus
-173	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
-94258	punch-ins (every one's loops summed)
+225	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)
+103829	punch-ins (every one's loops summed)
 147	punch-ins' guard (the dry's pass, the output's and the gain: a chunk of 16 frames at a time)
 495	the mix's faders, sends, meters, a track (the FX apart)
 65	the mix's RAM loops (fader, sends, a return, a meter), a track

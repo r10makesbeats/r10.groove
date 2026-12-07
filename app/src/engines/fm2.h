@@ -29,10 +29,17 @@ typedef struct {
     env_par_t iep;                    /* its times, mapped from ier (only when they move: two exps) */
     float ier[3];
     uint8_t mw, note, vel, gate;
-    uint8_t acc, rsv[3];
+    uint8_t acc, still, rsv[2];       /* still: the last targets were worked out in the envelope's sustain (0.4.4) */
 } fm2_t;
 
 extern const engine_ops_t FM2_OPS;
 extern const param_def_t FM2_PARAMS[FM2_NPARAMS];
 void fm2_register(void);
 void fm2_control(void *voice, const engine_note_t *n);   /* engine_control */
+/* the hook's targets are a function of the engine values alone while its index envelope sustains (worked out in the
+ * sustain last time and still there): voice/pool.c skips it then with the values unchanged, as a pure engine's */
+static inline int fm2_still(const void *voice)
+{
+    const fm2_t *v = (const fm2_t *)voice;
+    return v->still && v->ie.stage == ENV_SUSTAIN;
+}

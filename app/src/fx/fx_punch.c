@@ -1320,6 +1320,175 @@ static void guard_tail(pin_t *s, float *l, float *r, uint32_t n)
         s->gon = s->gkeep = 0u;
 }
 
+/* the stacking punch-ins' per-block values (fxp_run) */
+typedef struct {
+    float rch, rcl, rdr, rmk, rnz, cbits, cicb, crat, cjit, cper, cduty, cedge, pper, poff, vmk;
+    uint32_t pexp;
+} st_val_t;
+
+/* a frame of the stacking punch-ins that sound (sm, act) on xl / xr; fold: one of them alone, sm and act constant
+ * (fxp_run's own loop for it: CHOP's and PUMP's gains are set once, before) */
+GRV_INLINE void st_frame(fxp_t *p, pin_t *s, const uint32_t sm, const uint32_t act, const st_val_t *v, float sp,
+                         float *pxl, float *pxr, const int fold)
+{
+    float xl = *pxl, xr = *pxr, yl, yr;
+    if (sm & (3u << FXP_SWEEPLP)) {
+        uint32_t j;
+        for (j = 0; j < 2u; j++) {
+            uint32_t id = j ? FXP_SWEEPHP : FXP_SWEEPLP;
+            float mk;
+            if (!(act & (1u << id)))
+                continue;
+            if ((s->tt[id] & 15u) == 0u) {   /* the cutoff every 16 frames: a glide to CUTOFF (a DJ's
+                                              * filter: from open at the engage, smooth when turned) */
+                float goal = fm_log2f(params_physf(&FXP_PARAMS[id][0], RAW(id, 0)));
+                if (s->tt[id] == 0u)
+                    s->fc[j] = j ? HP_OPEN : LP_OPEN;
+                s->fc[j] += GLIDE16 * (goal - s->fc[j]);
+                svf_coef(&s->sq[j], fm_exp2f(s->fc[j]), 1.41f - 1.25f * U(id, 1));
+            }
+            mk = 1.0f - 0.55f * U(id, 1);   /* (the resonance's peak, made up) */
+            /* (clean since 0.3.8: DRIVE, a soft clip mixed in before the filter, is gone) */
+            yl = mk * svf_tick(&s->sw[j][0], &s->sq[j], xl + FXU_DN, j ? SVF_HP : SVF_LP);
+            yr = mk * svf_tick(&s->sw[j][1], &s->sq[j], xr + FXU_DN, j ? SVF_HP : SVF_LP);
+            mixin(&xl, &xr, s->g[id], yl, yr);
+            s->tt[id]++;
+        }
+    }
+    if (sm & B(FXP_KILLLO)) {
+        yl = kill4(&s->kf[0][0], &s->kf[1][0], &s->kq[0], xl, SVF_HP);
+        yr = kill4(&s->kf[0][1], &s->kf[1][1], &s->kq[0], xr, SVF_HP);
+        mixin(&xl, &xr, s->g[FXP_KILLLO], yl, yr);
+    }
+    if (sm & B(FXP_KILLMID)) {   /* the lows under LOW and the highs over HIGH: the middle out */
+        yl = kill4(&s->kf[2][0], &s->kf[3][0], &s->kq[2], xl, SVF_LP)
+             + kill4(&s->kf[4][0], &s->kf[5][0], &s->kq[4], xl, SVF_HP);
+        yr = kill4(&s->kf[2][1], &s->kf[3][1], &s->kq[2], xr, SVF_LP)
+             + kill4(&s->kf[4][1], &s->kf[5][1], &s->kq[4], xr, SVF_HP);
+        mixin(&xl, &xr, s->g[FXP_KILLMID], yl, yr);
+    }
+    if (sm & B(FXP_KILLHI)) {
+        yl = kill4(&s->kf[6][0], &s->kf[7][0], &s->kq[6], xl, SVF_LP);
+        yr = kill4(&s->kf[6][1], &s->kf[7][1], &s->kq[6], xr, SVF_LP);
+        mixin(&xl, &xr, s->g[FXP_KILLHI], yl, yr);
+    }
+    if (sm & B(FXP_VOWEL)) {
+        float kk;
+        if ((s->tt[FXP_VOWEL] & 15u) == 0u) {   /* the place along A E I O U (VOWEL, glided like the
+                                                 * filters' cutoff), the throat's size (SHIFT +-0.6 oct) */
+            float goal = U(FXP_VOWEL, 0) * 4.0f, u, f1, f2, q, sh;
+            uint32_t vi;
+            if (s->tt[FXP_VOWEL] == 0u)
+                s->vpos = goal;
+            s->vpos += GLIDE16 * (goal - s->vpos);
+            u = fm_clampf(s->vpos, 0.0f, 4.0f);
+            vi = (uint32_t)(int32_t)u;
+            vi = vi > 3u ? 3u : vi;
+            u -= (float)vi;
+            sh = fm_exp2f(0.006f * RAW(FXP_VOWEL, 2));
+            f1 = sh * (VF1[vi] + u * (VF1[vi + 1u] - VF1[vi]));
+            f2 = sh * (VF2[vi] + u * (VF2[vi + 1u] - VF2[vi]));
+            q = 1.0f / (2.0f + 10.0f * U(FXP_VOWEL, 1));
+            svf_coef(&s->vq[0], f1, q);
+            svf_coef(&s->vq[1], f2, q);
+        }
+        kk = v->vmk * s->vq[0].k;
+        yl = kk * (svf_tick(&s->vf[0][0], &s->vq[0], xl + FXU_DN, SVF_BP)
+                   + 0.7f * svf_tick(&s->vf[1][0], &s->vq[1], xl + FXU_DN, SVF_BP));
+        yr = kk * (svf_tick(&s->vf[0][1], &s->vq[0], xr + FXU_DN, SVF_BP)
+                   + 0.7f * svf_tick(&s->vf[1][1], &s->vq[1], xr + FXU_DN, SVF_BP));
+        mixin(&xl, &xr, s->g[FXP_VOWEL], yl, yr);
+        s->tt[FXP_VOWEL]++;
+    }
+    if (sm & B(FXP_RADIO)) {
+        float mm = 0.5f * (xl + xr) + v->rnz * fxu_noise(&s->rng), *f = s->rad;
+        f[0] += v->rch * (mm - f[0]) + FXU_DN;
+        mm -= f[0];
+        f[1] += v->rch * (mm - f[1]) + FXU_DN;
+        mm -= f[1];
+        f[2] += v->rcl * (mm - f[2]) + FXU_DN;
+        f[3] += v->rcl * (f[2] - f[3]) + FXU_DN;
+        mm = fxu_soft(f[3] * v->rdr) * v->rmk;
+        mixin(&xl, &xr, s->g[FXP_RADIO], mm, mm);
+    }
+    if (sm & B(FXP_RING)) {
+        float car, c2;
+        if ((s->tt[FXP_RING] & 15u) == 0u) {   /* the carrier's step: FREQ, SWEEP over a bar (+-3 oct) */
+            float x = fm_minf(1.0f, (float)s->tt[FXP_RING] / (s->bar * sp)), hz, nrm;
+            hz = params_physf(&FXP_PARAMS[FXP_RING][0], RAW(FXP_RING, 0))
+                 * fm_exp2f(3.0f * U(FXP_RING, 1) * x);
+            hz = fm_clampf(hz, 5.0f, 8000.0f) * (1.0f / SR);
+            s->rks = fm_sin_turns(hz);
+            s->rkc = fm_sin_turns(hz + 0.25f);
+            nrm = 1.5f - 0.5f * (s->rc * s->rc + s->rs * s->rs);   /* (keeps the phasor on the circle) */
+            s->rc *= nrm;
+            s->rs *= nrm;
+        }
+        c2 = s->rc * s->rkc - s->rs * s->rks;
+        s->rs = s->rs * s->rkc + s->rc * s->rks;
+        s->rc = c2;
+        car = ci(p, FXP_RING, 2) ? fm_clampf(5.0f * s->rs, -1.0f, 1.0f) : s->rs;
+        mixin(&xl, &xr, s->g[FXP_RING], xl * car, xr * car);
+        s->tt[FXP_RING]++;
+    }
+    if (sm & B(FXP_CRUSH)) {
+        s->chph += v->crat + v->cjit * fxu_noise(&s->rng);
+        if (s->chph >= 1.0f) {
+            s->chph -= 1.0f;
+            s->cr[0] = fm_floorf(fm_clampf(xl, -2.0f, 2.0f) * v->cbits + 0.5f) * v->cicb;
+            s->cr[1] = fm_floorf(fm_clampf(xr, -2.0f, 2.0f) * v->cbits + 0.5f) * v->cicb;
+        }
+        mixin(&xl, &xr, s->g[FXP_CRUSH], s->cr[0], s->cr[1]);
+    }
+    if (sm & B(FXP_CHOP)) {
+        float ph = (float)s->tt[FXP_CHOP] / v->cper;
+        ph -= fm_floorf(ph);
+        s->gate += v->cedge * ((ph < v->cduty ? 1.0f : 0.0f) - s->gate);   /* EDGE: 10 .. 0.5 ms */
+        mixin(&xl, &xr, s->g[FXP_CHOP], xl * s->gate, xr * s->gate);
+        s->tt[FXP_CHOP]++;
+    } else if (!fold) {
+        s->gate = 1.0f;
+    }
+    if (sm & B(FXP_PUMP)) {
+        float ph = (float)s->tt[FXP_PUMP] / v->pper + v->poff, e, e1;
+        uint32_t j;
+        ph -= fm_floorf(ph);
+        e1 = 1.0f - ph;
+        for (e = e1, j = 1; j < v->pexp; j++)   /* SHAPE: (1 - ph)^1 .. ^8 */
+            e *= e1;
+        s->pump += 0.0157f * (1.0f - e - s->pump);   /* the dip's 1.5 ms attack: no click */
+        mixin(&xl, &xr, s->g[FXP_PUMP], xl * s->pump, xr * s->pump);
+        s->tt[FXP_PUMP]++;
+    } else if (!fold) {
+        s->pump = 1.0f;
+    }
+    *pxl = xl;
+    *pxr = xr;
+}
+
+/* the ones fxp_run folds (one_st) */
+#define ONE_ST_FX (B(FXP_SWEEPLP) | B(FXP_SWEEPHP) | B(FXP_KILLMID) | B(FXP_KILLHI) | B(FXP_RADIO) | B(FXP_RING) |     \
+                   B(FXP_CRUSH) | B(FXP_CHOP) | B(FXP_PUMP))
+
+/* one stacking punch-in held alone, nothing else sounding: fxp_run's loop with only its parts (its fade, its frame) */
+GRV_INLINE void one_st(fxp_t *p, const uint32_t id, const st_val_t *v, float *l, float *r, uint32_t n, float sp,
+                       float wt)
+{
+    pin_t *s = PS(p);
+    uint32_t i;
+    if (id != FXP_CHOP)
+        s->gate = 1.0f;
+    if (id != FXP_PUMP)
+        s->pump = 1.0f;
+    for (i = 0; i < n; i++) {
+        float xl = l[i], xr = r[i];
+        s->g[id] += fm_clampf(wt - s->g[id], -FADE, FADE);
+        st_frame(p, s, 1u << id, 1u << id, v, sp, &xl, &xr, 1);
+        l[i] = xl;
+        r[i] = xr;
+    }
+}
+
 /* the punch-ins that sound (act) over n frames, in place: fxp_span's work between the guard's two passes (its own
  * function: the loops here keep the shape they always had, whatever is called around them) */
 static __attribute__((noinline)) void fxp_run(fxp_t *p, float *l, float *r, uint32_t n, float sp, uint32_t act)
@@ -1347,18 +1516,21 @@ static __attribute__((noinline)) void fxp_run(fxp_t *p, float *l, float *r, uint
     } else {
         /* the stacking FX's per-block values */
         float wt[FXP_COUNT];
-        float rc = 600.0f * fm_exp2f(2.0f * U(FXP_RADIO, 0)), rdr = 1.0f + 8.0f * RADIO_DRIVE;
-        float rch = fxu_lpc(0.5f * rc, SR), rcl = fxu_lpc(2.5f * rc, SR);
-        float rmk = 3.0f * fm_powf(rdr, -0.35f), rnz = 0.12f * U(FXP_RADIO, 2);   /* (a band out of a bass-heavy
-                                                                                * mix: made up) */
-        float cbits = fm_exp2f(RAW(FXP_CRUSH, 0) - 1.0f), cicb = 1.0f / cbits;
-        float crat = params_physf(&FXP_PARAMS[FXP_CRUSH][1], RAW(FXP_CRUSH, 1)) * (1.0f / SR);
-        float cjit = 0.9f * U(FXP_CRUSH, 2) * crat;
-        float cper = S_CHOP[ci(p, FXP_CHOP, 0)] * sp, cduty = 0.1f + 0.8f * U(FXP_CHOP, 1);
-        float cedge = fm_minf(1.0f, 1.0f / (0.010f * SR * fm_exp2f(-4.3f * U(FXP_CHOP, 2))));
-        float pper = S_PUMP[ci(p, FXP_PUMP, 0)] * sp, poff = U(FXP_PUMP, 2);
-        uint32_t pexp = 1u + (uint32_t)(int32_t)(7.0f * U(FXP_PUMP, 1)), sm;
-        float vmk = 0.0f;
+        float rc = 600.0f * fm_exp2f(2.0f * U(FXP_RADIO, 0));
+        st_val_t v;
+        uint32_t sm;
+        v.rdr = 1.0f + 8.0f * RADIO_DRIVE;
+        v.rch = fxu_lpc(0.5f * rc, SR), v.rcl = fxu_lpc(2.5f * rc, SR);
+        v.rmk = 3.0f * fm_powf(v.rdr, -0.35f), v.rnz = 0.12f * U(FXP_RADIO, 2);   /* (a band out of a bass-heavy
+                                                                                  * mix: made up) */
+        v.cbits = fm_exp2f(RAW(FXP_CRUSH, 0) - 1.0f), v.cicb = 1.0f / v.cbits;
+        v.crat = params_physf(&FXP_PARAMS[FXP_CRUSH][1], RAW(FXP_CRUSH, 1)) * (1.0f / SR);
+        v.cjit = 0.9f * U(FXP_CRUSH, 2) * v.crat;
+        v.cper = S_CHOP[ci(p, FXP_CHOP, 0)] * sp, v.cduty = 0.1f + 0.8f * U(FXP_CHOP, 1);
+        v.cedge = fm_minf(1.0f, 1.0f / (0.010f * SR * fm_exp2f(-4.3f * U(FXP_CHOP, 2))));
+        v.pper = S_PUMP[ci(p, FXP_PUMP, 0)] * sp, v.poff = U(FXP_PUMP, 2);
+        v.pexp = 1u + (uint32_t)(int32_t)(7.0f * U(FXP_PUMP, 1));
+        v.vmk = 0.0f;
         for (k = 0; k < FXP_COUNT; k++)
             wt[k] = (act >> k & 1u) ? wet_of(p, k) : 0.0f;
         if (act & B(FXP_KILLLO))
@@ -1370,7 +1542,24 @@ static __attribute__((noinline)) void fxp_run(fxp_t *p, float *l, float *r, uint
         if (act & B(FXP_KILLHI))
             kill_coef(&s->kq[6], params_physf(&FXP_PARAMS[FXP_KILLHI][0], RAW(FXP_KILLHI, 0)), U(FXP_KILLHI, 2));
         if (act & B(FXP_VOWEL))
-            vmk = 8.0f;           /* (two narrow formants out of a full mix: made up, about +18 dB) */
+            v.vmk = 8.0f;         /* (two narrow formants out of a full mix: made up, about +18 dB) */
+        if (s->bfx < 0 && (act & s->held) == act && !(act & (act - 1u)) && (act & ONE_ST_FX)) {
+            /* one of them held alone (a punch-in's usual block): its own loop, the fades' scan and the other FX's
+             * tests folded away (0.4.4: those it pays for on the host, about 0.7 KB of flash each; KILL LO and VOWEL
+             * gained nothing there); the same frames as the loop below */
+            switch ((uint32_t)__builtin_ctz(act)) {
+            case FXP_SWEEPLP: one_st(p, FXP_SWEEPLP, &v, l, r, n, sp, wt[FXP_SWEEPLP]); break;
+            case FXP_SWEEPHP: one_st(p, FXP_SWEEPHP, &v, l, r, n, sp, wt[FXP_SWEEPHP]); break;
+            case FXP_KILLMID: one_st(p, FXP_KILLMID, &v, l, r, n, sp, wt[FXP_KILLMID]); break;
+            case FXP_KILLHI: one_st(p, FXP_KILLHI, &v, l, r, n, sp, wt[FXP_KILLHI]); break;
+            case FXP_RADIO: one_st(p, FXP_RADIO, &v, l, r, n, sp, wt[FXP_RADIO]); break;
+            case FXP_RING: one_st(p, FXP_RING, &v, l, r, n, sp, wt[FXP_RING]); break;
+            case FXP_CRUSH: one_st(p, FXP_CRUSH, &v, l, r, n, sp, wt[FXP_CRUSH]); break;
+            case FXP_CHOP: one_st(p, FXP_CHOP, &v, l, r, n, sp, wt[FXP_CHOP]); break;
+            default: one_st(p, FXP_PUMP, &v, l, r, n, sp, wt[FXP_PUMP]); break;
+            }
+            n = 0;                    /* (done: the loop below runs no frame) */
+        }
         for (i = 0; i < n; i++) {
             float xl = l[i], xr = r[i], yl, yr;
             uint32_t m = act & ~(s->bpend >= 0 ? 1u << (uint32_t)s->bpend : 0u);
@@ -1420,136 +1609,7 @@ static __attribute__((noinline)) void fxp_run(fxp_t *p, float *l, float *r, uint
                 r[i] = xr;
                 continue;
             }
-            if (sm & (3u << FXP_SWEEPLP)) {
-                uint32_t j;
-                for (j = 0; j < 2u; j++) {
-                    uint32_t id = j ? FXP_SWEEPHP : FXP_SWEEPLP;
-                    float mk;
-                    if (!(act & (1u << id)))
-                        continue;
-                    if ((s->tt[id] & 15u) == 0u) {   /* the cutoff every 16 frames: a glide to CUTOFF (a DJ's
-                                                      * filter: from open at the engage, smooth when turned) */
-                        float goal = fm_log2f(params_physf(&FXP_PARAMS[id][0], RAW(id, 0)));
-                        if (s->tt[id] == 0u)
-                            s->fc[j] = j ? HP_OPEN : LP_OPEN;
-                        s->fc[j] += GLIDE16 * (goal - s->fc[j]);
-                        svf_coef(&s->sq[j], fm_exp2f(s->fc[j]), 1.41f - 1.25f * U(id, 1));
-                    }
-                    mk = 1.0f - 0.55f * U(id, 1);   /* (the resonance's peak, made up) */
-                    /* (clean since 0.3.8: DRIVE, a soft clip mixed in before the filter, is gone) */
-                    yl = mk * svf_tick(&s->sw[j][0], &s->sq[j], xl + FXU_DN, j ? SVF_HP : SVF_LP);
-                    yr = mk * svf_tick(&s->sw[j][1], &s->sq[j], xr + FXU_DN, j ? SVF_HP : SVF_LP);
-                    mixin(&xl, &xr, s->g[id], yl, yr);
-                    s->tt[id]++;
-                }
-            }
-            if (sm & B(FXP_KILLLO)) {
-                yl = kill4(&s->kf[0][0], &s->kf[1][0], &s->kq[0], xl, SVF_HP);
-                yr = kill4(&s->kf[0][1], &s->kf[1][1], &s->kq[0], xr, SVF_HP);
-                mixin(&xl, &xr, s->g[FXP_KILLLO], yl, yr);
-            }
-            if (sm & B(FXP_KILLMID)) {   /* the lows under LOW and the highs over HIGH: the middle out */
-                yl = kill4(&s->kf[2][0], &s->kf[3][0], &s->kq[2], xl, SVF_LP)
-                     + kill4(&s->kf[4][0], &s->kf[5][0], &s->kq[4], xl, SVF_HP);
-                yr = kill4(&s->kf[2][1], &s->kf[3][1], &s->kq[2], xr, SVF_LP)
-                     + kill4(&s->kf[4][1], &s->kf[5][1], &s->kq[4], xr, SVF_HP);
-                mixin(&xl, &xr, s->g[FXP_KILLMID], yl, yr);
-            }
-            if (sm & B(FXP_KILLHI)) {
-                yl = kill4(&s->kf[6][0], &s->kf[7][0], &s->kq[6], xl, SVF_LP);
-                yr = kill4(&s->kf[6][1], &s->kf[7][1], &s->kq[6], xr, SVF_LP);
-                mixin(&xl, &xr, s->g[FXP_KILLHI], yl, yr);
-            }
-            if (sm & B(FXP_VOWEL)) {
-                float kk;
-                if ((s->tt[FXP_VOWEL] & 15u) == 0u) {   /* the place along A E I O U (VOWEL, glided like the
-                                                         * filters' cutoff), the throat's size (SHIFT +-0.6 oct) */
-                    float goal = U(FXP_VOWEL, 0) * 4.0f, u, f1, f2, q, sh;
-                    uint32_t vi;
-                    if (s->tt[FXP_VOWEL] == 0u)
-                        s->vpos = goal;
-                    s->vpos += GLIDE16 * (goal - s->vpos);
-                    u = fm_clampf(s->vpos, 0.0f, 4.0f);
-                    vi = (uint32_t)(int32_t)u;
-                    vi = vi > 3u ? 3u : vi;
-                    u -= (float)vi;
-                    sh = fm_exp2f(0.006f * RAW(FXP_VOWEL, 2));
-                    f1 = sh * (VF1[vi] + u * (VF1[vi + 1u] - VF1[vi]));
-                    f2 = sh * (VF2[vi] + u * (VF2[vi + 1u] - VF2[vi]));
-                    q = 1.0f / (2.0f + 10.0f * U(FXP_VOWEL, 1));
-                    svf_coef(&s->vq[0], f1, q);
-                    svf_coef(&s->vq[1], f2, q);
-                }
-                kk = vmk * s->vq[0].k;
-                yl = kk * (svf_tick(&s->vf[0][0], &s->vq[0], xl + FXU_DN, SVF_BP)
-                           + 0.7f * svf_tick(&s->vf[1][0], &s->vq[1], xl + FXU_DN, SVF_BP));
-                yr = kk * (svf_tick(&s->vf[0][1], &s->vq[0], xr + FXU_DN, SVF_BP)
-                           + 0.7f * svf_tick(&s->vf[1][1], &s->vq[1], xr + FXU_DN, SVF_BP));
-                mixin(&xl, &xr, s->g[FXP_VOWEL], yl, yr);
-                s->tt[FXP_VOWEL]++;
-            }
-            if (sm & B(FXP_RADIO)) {
-                float mm = 0.5f * (xl + xr) + rnz * fxu_noise(&s->rng), *f = s->rad;
-                f[0] += rch * (mm - f[0]) + FXU_DN;
-                mm -= f[0];
-                f[1] += rch * (mm - f[1]) + FXU_DN;
-                mm -= f[1];
-                f[2] += rcl * (mm - f[2]) + FXU_DN;
-                f[3] += rcl * (f[2] - f[3]) + FXU_DN;
-                mm = fxu_soft(f[3] * rdr) * rmk;
-                mixin(&xl, &xr, s->g[FXP_RADIO], mm, mm);
-            }
-            if (sm & B(FXP_RING)) {
-                float car, c2;
-                if ((s->tt[FXP_RING] & 15u) == 0u) {   /* the carrier's step: FREQ, SWEEP over a bar (+-3 oct) */
-                    float x = fm_minf(1.0f, (float)s->tt[FXP_RING] / (s->bar * sp)), hz, nrm;
-                    hz = params_physf(&FXP_PARAMS[FXP_RING][0], RAW(FXP_RING, 0))
-                         * fm_exp2f(3.0f * U(FXP_RING, 1) * x);
-                    hz = fm_clampf(hz, 5.0f, 8000.0f) * (1.0f / SR);
-                    s->rks = fm_sin_turns(hz);
-                    s->rkc = fm_sin_turns(hz + 0.25f);
-                    nrm = 1.5f - 0.5f * (s->rc * s->rc + s->rs * s->rs);   /* (keeps the phasor on the circle) */
-                    s->rc *= nrm;
-                    s->rs *= nrm;
-                }
-                c2 = s->rc * s->rkc - s->rs * s->rks;
-                s->rs = s->rs * s->rkc + s->rc * s->rks;
-                s->rc = c2;
-                car = ci(p, FXP_RING, 2) ? fm_clampf(5.0f * s->rs, -1.0f, 1.0f) : s->rs;
-                mixin(&xl, &xr, s->g[FXP_RING], xl * car, xr * car);
-                s->tt[FXP_RING]++;
-            }
-            if (sm & B(FXP_CRUSH)) {
-                s->chph += crat + cjit * fxu_noise(&s->rng);
-                if (s->chph >= 1.0f) {
-                    s->chph -= 1.0f;
-                    s->cr[0] = fm_floorf(fm_clampf(xl, -2.0f, 2.0f) * cbits + 0.5f) * cicb;
-                    s->cr[1] = fm_floorf(fm_clampf(xr, -2.0f, 2.0f) * cbits + 0.5f) * cicb;
-                }
-                mixin(&xl, &xr, s->g[FXP_CRUSH], s->cr[0], s->cr[1]);
-            }
-            if (sm & B(FXP_CHOP)) {
-                float ph = (float)s->tt[FXP_CHOP] / cper;
-                ph -= fm_floorf(ph);
-                s->gate += cedge * ((ph < cduty ? 1.0f : 0.0f) - s->gate);   /* EDGE: 10 .. 0.5 ms */
-                mixin(&xl, &xr, s->g[FXP_CHOP], xl * s->gate, xr * s->gate);
-                s->tt[FXP_CHOP]++;
-            } else {
-                s->gate = 1.0f;
-            }
-            if (sm & B(FXP_PUMP)) {
-                float ph = (float)s->tt[FXP_PUMP] / pper + poff, e, e1;
-                uint32_t j;
-                ph -= fm_floorf(ph);
-                e1 = 1.0f - ph;
-                for (e = e1, j = 1; j < pexp; j++)   /* SHAPE: (1 - ph)^1 .. ^8 */
-                    e *= e1;
-                s->pump += 0.0157f * (1.0f - e - s->pump);   /* the dip's 1.5 ms attack: no click */
-                mixin(&xl, &xr, s->g[FXP_PUMP], xl * s->pump, xr * s->pump);
-                s->tt[FXP_PUMP]++;
-            } else {
-                s->pump = 1.0f;
-            }
+            st_frame(p, s, sm, act, &v, sp, &xl, &xr, 0);
             l[i] = xl;
             r[i] = xr;
         }

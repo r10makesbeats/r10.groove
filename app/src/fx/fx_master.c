@@ -97,7 +97,32 @@ GRV_RAM static void limiter(fxm_t *m, mst_t *s, float *l, float *r, uint32_t n)
     const uint32_t M = 63u;           /* (the queue's mask: 64 entries, at most FXM_LOOK + 1 used) */
     float ceil = s->ceil, inv = 1.0f / (float)FXM_LOOK, rl = s->rl, sum = s->sum, krel = s->krel;
     float *dqv = m->dqv, *lbox = m->lbox, *b0 = m->lbuf[0], *b1 = m->lbuf[1];
-    uint32_t *dqt = m->dqt, dqh = m->dqh, dqn = m->dqn, lt = m->lt, li = m->li, i, k;
+    uint32_t *dqt = m->dqt, dqh = m->dqh, dqn = m->dqn, lt = m->lt, li = m->li, i, k, one = 0;
+    if (n && rl == 1.0f && dqn == 1u && dqv[dqh] == 1.0f) {   /* (0.4.4) at unity: window all 1, queue one 1 */
+        float pk = 0.0f;
+        for (k = 0, one = 1; k < FXM_LOOK; k++)
+            one &= lbox[k] == 1.0f;
+        for (i = 0; one && i < n; i++) {
+            float al = l[i] < 0.0f ? -l[i] : l[i], ar = r[i] < 0.0f ? -r[i] : r[i], p = al > ar ? al : ar;
+            pk = p > pk ? p : pk;
+        }
+        one = one && !(pk > ceil);
+    }
+    if (one) {                        /* no frame over the ceiling: every request is 1, the gain stays the window's
+                                       * sum x inv (the loop below to the bit), only the delay moves */
+        float g = sum * inv;
+        for (i = 0; i < n; i++) {
+            float ol = b0[li] * g, orr = b1[li] * g;
+            b0[li] = l[i];
+            b1[li] = r[i];
+            li = li + 1u == FXM_LOOK ? 0u : li + 1u;
+            l[i] = ol < -ceil ? -ceil : ol > ceil ? ceil : ol;
+            r[i] = orr < -ceil ? -ceil : orr > ceil ? ceil : orr;
+        }
+        dqt[dqh] = lt + n - 1u;       /* (the queue as the loop leaves it: the last frame's 1) */
+        lt += n;
+        n = 0;
+    }
     for (i = 0; i < n; i++) {
         float al = l[i] < 0.0f ? -l[i] : l[i], ar = r[i] < 0.0f ? -r[i] : r[i];
         float pk = al > ar ? al : ar, req = pk > ceil ? ceil / pk : 1.0f, h, g, ol, orr;

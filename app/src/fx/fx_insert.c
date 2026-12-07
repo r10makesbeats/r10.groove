@@ -1252,11 +1252,11 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
     float hiss = a->hiss * 0.022f * ng, d0 = a->d, dd = a->dd, hh = a->hh;   /* (ng: the idle fade, fx.h) */
     float p0 = a->lp1[0], p1 = a->lp1[1], q0 = a->lp2[0], q1 = a->lp2[1], h0 = a->hp[0], h1 = a->hp[1];
     float su0 = a->su[0], su1 = a->su[1], sv0 = a->sv[0], sv1 = a->sv[1];
-    uint32_t i, rng = a->rng;
+    uint32_t i, rng = a->rng, w = a->w, cnt = a->cnt;   /* (the head and the count in locals: 0.4.4) */
     for (i = 0; i < n; i++) {
         float pos, fr, v0, s0, dv0, w1 = 0.0f;
         uint32_t ip, i0, i1, dry;
-        if (a->cnt == 0u) {           /* the control point every 32 frames: where the read head goes next */
+        if (cnt == 0u) {              /* the control point every 32 frames: where the read head goes next */
             float dt;
             a->pw += fw;
             a->pf += ff;
@@ -1272,17 +1272,17 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
                  af * (0.8f * fm_sin_turns(a->pf) + 0.2f * a->jit);
             dd = (dt - d0) * (1.0f / 32.0f);
         }
-        a->cnt = (a->cnt + 1u) & 31u;
-        m[2u * a->w] = fxu_to16(l[i]);
+        cnt = (cnt + 1u) & 31u;
+        m[2u * w] = fxu_to16(l[i]);
         if (st)
-            m[2u * a->w + 1u] = fxu_to16(r[i]);
+            m[2u * w + 1u] = fxu_to16(r[i]);
         d0 += dd;
-        pos = (float)(a->w + TAPE_LEN) - d0;
+        pos = (float)(w + TAPE_LEN) - d0;
         ip = (uint32_t)(int32_t)pos;
         fr = pos - (float)ip;
         i0 = 2u * (ip & (TAPE_LEN - 1u));
         i1 = 2u * ((ip + 1u) & (TAPE_LEN - 1u));
-        dry = 2u * ((a->w + TAPE_LEN - 64u) & (TAPE_LEN - 1u));
+        dry = 2u * ((w + TAPE_LEN - 64u) & (TAPE_LEN - 1u));
         s0 = fxu_from16(m[i0]);
         v0 = s0 + fr * (fxu_from16(m[i1]) - s0);
         dv0 = fxu_from16(m[dry]);
@@ -1321,8 +1321,9 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
         q0 += clp * (p0 - q0) + FXU_DN;
         h0 += chp * (q0 - h0) + FXU_DN;
         l[i] = dv0 + mix * (q0 - h0 - dv0);
-        a->w = (a->w + 1u) & (TAPE_LEN - 1u);
+        w = (w + 1u) & (TAPE_LEN - 1u);
     }
+    a->w = w, a->cnt = cnt;
     a->d = d0;
     a->dd = dd;
     a->hh = fm_flush(hh);
@@ -1782,12 +1783,75 @@ FXI_INL float bq1(const fxk_bq_t *q, float *z, float x)
     z[1] = q->b2 * x - q->a2 * y;
     return y;
 }
+/* the frames: the filters' coefficients and states, DRIVE's history and the ramps in locals (no reload after each
+ * store to l / r), and one copy for each of mono / stereo and DRIVE off / on (eq_loop's way); the same arithmetic,
+ * in the same order, as one loop with the tests inside (0.4.4) */
+typedef struct {
+    float ph, mix, dr, h0, h1;
+    uint32_t rng;
+} vs_run_t;
+FXI_INL void vs_loop(vsamp_t *a, vs_run_t *w, float *l, float *r, uint32_t n, const int st, const int drv, float inc,
+                     float nz, float dm, float ddr)
+{
+    const fxk_bq_t q0 = a->q[0], q1 = a->q[1], q2 = a->q[2];
+    const float L = a->L, iL = a->iL, gd = a->gd, gc = a->gc;
+    float z0[3][2], z1[3][2], sx0 = a->sx[0], sx1 = a->sx[1], su0 = a->su[0], su1 = a->su[1];
+    float ph = w->ph, mix = w->mix, dr = w->dr, h0 = w->h0, h1 = w->h1;
+    uint32_t i, rng = w->rng;
+    for (i = 0; i < 3u; i++) {
+        z0[i][0] = a->z[0][i][0], z0[i][1] = a->z[0][i][1];
+        z1[i][0] = a->z[1][i][0], z1[i][1] = a->z[1][i][1];
+    }
+    for (i = 0; i < n; i++) {
+        float x0 = l[i], v0 = x0, x1 = 0.0f, v1 = 0.0f;
+        mix += dm;
+        dr += ddr;
+        if (drv) {                    /* DRIVE: the soft curve mixed in, half a sample late with its dry */
+            float u = gd * x0, md = 0.5f * (x0 + sx0);
+            sx0 = x0;
+            v0 = md + dr * (fxu_soft_adaa(su0, u) * gc - md);
+            su0 = u;
+        }
+        v0 = bq1(&q1, z0[1], bq1(&q0, z0[0], v0 + FXU_DN));
+        if (st) {
+            x1 = v1 = r[i];
+            if (drv) {
+                float u = gd * x1, md = 0.5f * (x1 + sx1);
+                sx1 = x1;
+                v1 = md + dr * (fxu_soft_adaa(su1, u) * gc - md);
+                su1 = u;
+            }
+            v1 = bq1(&q1, z1[1], bq1(&q0, z1[0], v1 + FXU_DN));
+        }
+        ph += inc;
+        if (ph >= 1.0f) {             /* a new sample: quantised, with the converter's floor */
+            ph -= 1.0f;
+            h0 = fm_floorf(fm_clampf(v0 + nz * fxu_noise(&rng), -1.0f, 1.0f) * L + 0.5f) * iL;
+            if (st)
+                h1 = fm_floorf(fm_clampf(v1 + nz * fxu_noise(&rng), -1.0f, 1.0f) * L + 0.5f) * iL;
+        }
+        l[i] = x0 + mix * (bq1(&q2, z0[2], h0 + FXU_DN) - x0);
+        if (st)
+            r[i] = x1 + mix * (bq1(&q2, z1[2], h1 + FXU_DN) - x1);
+    }
+    for (i = 0; i < 3u; i++) {
+        a->z[0][i][0] = z0[i][0], a->z[0][i][1] = z0[i][1];
+        if (st)
+            a->z[1][i][0] = z1[i][0], a->z[1][i][1] = z1[i][1];
+    }
+    if (drv)
+        a->sx[0] = sx0, a->su[0] = su0;
+    if (drv && st)
+        a->sx[1] = sx1, a->su[1] = su1;
+    w->ph = ph, w->mix = mix, w->dr = dr, w->h0 = h0, w->h1 = h1, w->rng = rng;
+}
 static __attribute__((noinline)) void vs_core(vsamp_t *a, float *l, float *r, uint32_t n, int st, int drv, float ng)
 {
-    float ph = a->ph, inc, L = a->L, iL = a->iL, gd = a->gd, gc = a->gc, dr = a->drc, nz = a->noise * ng;
-    float ddr = (a->drive - dr) / (float)n;
-    float mix = a->mixc, dm = (a->mix - a->mixc) / (float)n, h0 = a->hold[0], h1 = a->hold[1];
-    uint32_t i, rng = a->rng;
+    float inc, gd = a->gd, nz = a->noise * ng;
+    float ddr = (a->drive - a->drc) / (float)n;
+    float dm = (a->mix - a->mixc) / (float)n;
+    uint32_t i;
+    vs_run_t w;
     if (a->vr != a->vrt) {            /* a new rate glides (~45 ms): the filters move a block at a time, no ring */
         a->vr += 0.12f * (a->vrt - a->vr);
         if (fm_fabsf(a->vrt - a->vr) < 0.002f * a->vrt)
@@ -1800,43 +1864,23 @@ static __attribute__((noinline)) void vs_core(vsamp_t *a, float *l, float *r, ui
         a->su[0] = gd * l[0], a->su[1] = gd * r[0], a->sx[0] = l[0], a->sx[1] = r[0];
     }
     a->dlive = (uint32_t)drv;
-    for (i = 0; i < n; i++) {
-        float x0 = l[i], v0 = x0, x1 = 0.0f, v1 = 0.0f;
-        mix += dm;
-        dr += ddr;
-        if (drv) {                    /* DRIVE: the soft curve mixed in, half a sample late with its dry */
-            float u = gd * x0, md = 0.5f * (x0 + a->sx[0]);
-            a->sx[0] = x0;
-            v0 = md + dr * (fxu_soft_adaa(a->su[0], u) * gc - md);
-            a->su[0] = u;
-        }
-        v0 = bq1(&a->q[1], a->z[0][1], bq1(&a->q[0], a->z[0][0], v0 + FXU_DN));
-        if (st) {
-            x1 = v1 = r[i];
-            if (drv) {
-                float u = gd * x1, md = 0.5f * (x1 + a->sx[1]);
-                a->sx[1] = x1;
-                v1 = md + dr * (fxu_soft_adaa(a->su[1], u) * gc - md);
-                a->su[1] = u;
-            }
-            v1 = bq1(&a->q[1], a->z[1][1], bq1(&a->q[0], a->z[1][0], v1 + FXU_DN));
-        }
-        ph += inc;
-        if (ph >= 1.0f) {             /* a new sample: quantised, with the converter's floor */
-            ph -= 1.0f;
-            h0 = fm_floorf(fm_clampf(v0 + nz * fxu_noise(&rng), -1.0f, 1.0f) * L + 0.5f) * iL;
-            if (st)
-                h1 = fm_floorf(fm_clampf(v1 + nz * fxu_noise(&rng), -1.0f, 1.0f) * L + 0.5f) * iL;
-        }
-        l[i] = x0 + mix * (bq1(&a->q[2], a->z[0][2], h0 + FXU_DN) - x0);
-        if (st)
-            r[i] = x1 + mix * (bq1(&a->q[2], a->z[1][2], h1 + FXU_DN) - x1);
+    w.ph = a->ph, w.mix = a->mixc, w.dr = a->drc, w.h0 = a->hold[0], w.h1 = a->hold[1], w.rng = a->rng;
+    if (st) {
+        if (drv)
+            vs_loop(a, &w, l, r, n, 1, 1, inc, nz, dm, ddr);
+        else
+            vs_loop(a, &w, l, r, n, 1, 0, inc, nz, dm, ddr);
+    } else {
+        if (drv)
+            vs_loop(a, &w, l, r, n, 0, 1, inc, nz, dm, ddr);
+        else
+            vs_loop(a, &w, l, r, n, 0, 0, inc, nz, dm, ddr);
     }
     for (i = 0; i < 6u; i++) {
         a->z[0][i >> 1][i & 1u] = fm_flush(a->z[0][i >> 1][i & 1u]);
         a->z[1][i >> 1][i & 1u] = st ? fm_flush(a->z[1][i >> 1][i & 1u]) : a->z[0][i >> 1][i & 1u];
     }
-    a->ph = ph, a->hold[0] = h0, a->hold[1] = st ? h1 : h0, a->rng = rng, a->mixc = a->mix, a->drc = a->drive;
+    a->ph = w.ph, a->hold[0] = w.h0, a->hold[1] = st ? w.h1 : w.h0, a->rng = w.rng, a->mixc = a->mix, a->drc = a->drive;
 }
 
 /* TRANSIENT: an envelope difference, stereo-linked, every 8 frames (0.18 ms) on the chunk's peak: a fast follower

@@ -260,6 +260,51 @@ static void br_off(void *vv)
         S->gate = 0;
 }
 
+/* the frames after the players (br_render): the breath and its low-pass, the noise, the bell, the mute (muted, its
+ * one-pole a high-pass when hpos) */
+typedef struct {
+    float e1, e2, k, tgt, a1, a2, a3, da1, da2, da3, ic1, ic2, nA, nB, lift, fg, hp, hpc, dry, wet, og, peak;
+    uint32_t rng;
+} br_tail_t;
+static inline __attribute__((always_inline)) void br_tail(br_tail_t *w, const float *xs, float *out, uint32_t n,
+                                                          dsp_bp_t *fp, dsp_bp_t *mp, dsp_bp_t *np_, int hpos,
+                                                          const int muted)
+{
+    float e1 = w->e1, e2 = w->e2, k = w->k, tgt = w->tgt, a1 = w->a1, a2 = w->a2, a3 = w->a3, da1 = w->da1;
+    float da2 = w->da2, da3 = w->da3, ic1 = w->ic1, ic2 = w->ic2, nA = w->nA, nB = w->nB, lift = w->lift, fg = w->fg;
+    float hp = w->hp, hpc = w->hpc, dry = w->dry, wet = w->wet, og = w->og, peak = w->peak;
+    uint32_t i, rng = w->rng;
+    dsp_bp_t form = *fp, mbp = *mp, nbp = *np_;   /* (local copies: kept in registers, out cannot alias them) */
+    for (i = 0; i < n; i++) {
+        float x = xs[i], v1, v2, v3, y, z;
+        e1 += k * (tgt - e1);
+        e2 += k * (e1 - e2);
+        a1 += da1;
+        a2 += da2;
+        a3 += da3;
+        v3 = x - ic2;
+        v1 = a1 * ic1 + a2 * v3;
+        v2 = ic2 + a2 * ic1 + a3 * v3;
+        ic1 = 2.0f * v1 - ic1;
+        ic2 = 2.0f * v2 - ic2;
+        z = dsp_bp(&nbp, dsp_noise(&rng)) * (nA * e2 + nB * fm_maxf(e1 - e2, 0.0f));
+        y = v2 * e2 * lift + z;
+        y += fg * dsp_bp(&form, y);   /* the bell */
+        if (muted) {
+            float d;
+            hp += hpc * (y - hp);
+            d = hpos ? y - hp : hp;
+            y = dry * d + wet * dsp_bp(&mbp, y);
+        }
+        y *= og;
+        out[i] += y;
+        peak = fm_maxf(peak, fm_fabsf(y));
+    }
+    *fp = form, *mp = mbp, *np_ = nbp;
+    w->e1 = e1, w->e2 = e2, w->a1 = a1, w->a2 = a2, w->a3 = a3, w->ic1 = ic1, w->ic2 = ic2, w->hp = hp, w->peak = peak;
+    w->rng = rng;
+}
+
 static int br_render(void *vv, float *out, uint32_t n)
 {
     brass_voice_t *v = (brass_voice_t *)vv;
@@ -268,6 +313,7 @@ static int br_render(void *vv, float *out, uint32_t n)
     const brass_mute_t *M;
     float fn, fade, dinc[3], inv[3], dg[3], gp[3], a1, a2, a3, da1, da2, da3, b1, e1, e2, k, tgt, ic1, ic2, og;
     float nA, nB, peak = 0.0f, hp, hpc, fg, dry, wet, lift, ph[3], inc[3];
+    float xs[GROOVE_CTL];             /* (n <= GROOVE_CTL: the pool's chunk) */
     uint32_t i, p, np, rng, mute;
     dsp_bp_t form, mbp, nbp;          /* local copies: kept in registers (out cannot alias them) */
     if (!S) {
@@ -284,8 +330,9 @@ static int br_render(void *vv, float *out, uint32_t n)
     S->vib += 0.3f * (S->tvib - S->vib);
     S->vr += 0.3f * (S->tvr - S->vr);
     S->ens += 0.3f * (S->tens - S->ens);
-    S->blat = fm_flush(S->blat * fm_powf(S->kblat, (float)n * (1.0f / (float)GROOVE_CTL)));
-    S->scoop = fm_flush(S->scoop * fm_powf(S->kscoop, (float)n * (1.0f / (float)GROOVE_CTL)));
+    /* (0.4.4: once settled at 0 they stay there: 0 x the power, flushed, is 0; the two powers skipped) */
+    S->blat = S->blat != 0.0f ? fm_flush(S->blat * fm_powf(S->kblat, (float)n * (1.0f / (float)GROOVE_CTL))) : 0.0f;
+    S->scoop = S->scoop != 0.0f ? fm_flush(S->scoop * fm_powf(S->kscoop, (float)n * (1.0f / (float)GROOVE_CTL))) : 0.0f;
     fade = fm_clampf(((float)S->vt - S->vdel) * (1.0f / (0.4f * S->sr)), 0.0f, 1.0f);
     b1 = fm_clampf(S->ens * 4.0f, 0.0f, 1.0f);
     np = b1 > 0.0f || S->gp[1] > 0.0f || S->gp[2] > 0.0f ? 3u : 1u;
@@ -334,36 +381,31 @@ static int br_render(void *vv, float *out, uint32_t n)
     nA = S->bn * (0.015f + 0.08f * S->blat);
     nB = fm_minf(S->bn, 1.5f) * 0.30f;   /* (a widened BREATH is more air under the tone, never a bigger chuff) */
     lift = 1.0f + 0.2f * S->blat;     /* the lip's attack is a touch louder too */
-    for (i = 0; i < n; i++) {
-        float x = 0.0f, v1, v2, v3, y, z;
-        e1 += k * (tgt - e1);
-        e2 += k * (e1 - e2);
-        for (p = 0; p < np; p++) {
-            gp[p] += dg[p];
-            x += gp[p] * (2.0f * ph[p] - 1.0f - osc_blep(ph[p], inc[p], inv[p]));
-            ph[p] = osc_wrap(ph[p] + inc[p]);
-            inc[p] += dinc[p];
+    /* (0.4.4) the players as passes, as CHOIR's: each over the call into xs (their sum in the same order), then the
+     * breath's filter, the noise, the bell and the mute a frame at a time (open or muted: a loop each) */
+    for (i = 0; i < n; i++)
+        xs[i] = 0.0f;
+    for (p = 0; p < np; p++) {
+        float q = ph[p], c = inc[p], dc = dinc[p], iv = inv[p], g = gp[p], d = dg[p];
+        for (i = 0; i < n; i++) {
+            g += d;
+            xs[i] += g * (2.0f * q - 1.0f - osc_blep(q, c, iv));
+            q = osc_wrap(q + c);
+            c += dc;
         }
-        a1 += da1;
-        a2 += da2;
-        a3 += da3;
-        v3 = x - ic2;
-        v1 = a1 * ic1 + a2 * v3;
-        v2 = ic2 + a2 * ic1 + a3 * v3;
-        ic1 = 2.0f * v1 - ic1;
-        ic2 = 2.0f * v2 - ic2;
-        z = dsp_bp(&nbp, dsp_noise(&rng)) * (nA * e2 + nB * fm_maxf(e1 - e2, 0.0f));
-        y = v2 * e2 * lift + z;
-        y += fg * dsp_bp(&form, y);   /* the bell */
-        if (mute != BR_OPEN) {
-            float d;
-            hp += hpc * (y - hp);
-            d = M->pole > 0.0f ? y - hp : hp;
-            y = dry * d + wet * dsp_bp(&mbp, y);
-        }
-        y *= og;
-        out[i] += y;
-        peak = fm_maxf(peak, fm_fabsf(y));
+        ph[p] = q, inc[p] = c, gp[p] = g;
+    }
+    {
+        br_tail_t w;
+        w.e1 = e1, w.e2 = e2, w.k = k, w.tgt = tgt, w.a1 = a1, w.a2 = a2, w.a3 = a3, w.da1 = da1, w.da2 = da2;
+        w.da3 = da3, w.ic1 = ic1, w.ic2 = ic2, w.nA = nA, w.nB = nB, w.lift = lift, w.fg = fg, w.hp = hp;
+        w.hpc = hpc, w.dry = dry, w.wet = wet, w.og = og, w.peak = peak, w.rng = rng;
+        if (mute != BR_OPEN)
+            br_tail(&w, xs, out, n, &form, &mbp, &nbp, M->pole > 0.0f, 1);
+        else
+            br_tail(&w, xs, out, n, &form, &mbp, &nbp, 0, 0);
+        e1 = w.e1, e2 = w.e2, a1 = w.a1, a2 = w.a2, a3 = w.a3, ic1 = w.ic1, ic2 = w.ic2, hp = w.hp, peak = w.peak;
+        rng = w.rng;
     }
     for (p = 0; p < np; p++) {
         S->gp[p] = gp[p];

@@ -226,7 +226,7 @@ int ens_post_run(void *mem, float *x, float *y, uint32_t n, engine_getf_fn get, 
     float dep1 = params_physf(&ENSEMBLE_PARAMS[ENS_DEPTH], get(ctx, PID_ENGINE + ENS_DEPTH));
     float bod1 = kw(params_physf(&ENSEMBLE_PARAMS[ENS_BODY], get(ctx, PID_ENGINE + ENS_BODY)), 0.40f, 4.0f);
     float rate = ens_rate(get(ctx, PID_ENGINE + ENS_RATE));
-    float fn = 1.0f / (float)(n ? n : 1u), dep, bod, ddep, dbod, cl = dsp_lp1(180.0f, sr);
+    float fn = 1.0f / (float)(n ? n : 1u), dep, bod, ddep, dbod, cl = dsp_lp1(180.0f, sr), kb;
     float b10, b11, b12, b20, b21, b22, ms = 0.001f * srh, incs, incf;
     float tp0 = S->tp[0], tp1 = S->tp[1], tp2 = S->tp[2], td0 = S->td[0], td1 = S->td[1], td2 = S->td[2];
     float wl0 = S->wl0, wl1 = S->wl1, wr0 = S->wr0, wr1 = S->wr1, prev = S->prev, xl = S->xl;
@@ -244,6 +244,7 @@ int ens_post_run(void *mem, float *x, float *y, uint32_t n, engine_getf_fn get, 
     dbod = (bod1 - bod) * fn;
     bp_coef(900.0f, 1.4f, sr, &b10, &b11, &b12);
     bp_coef(2600.0f, 1.8f, sr, &b20, &b21, &b22);
+    kb = 1.0f / (1.0f + 0.6f * bod);  /* (bod + 0 each frame is bod: the same k) */
     incs = rate * (float)ENS_TICKS / srh;
     incf = incs * ENS_FAST_X;
     for (i = 0; i < n; i++) {
@@ -258,7 +259,7 @@ int ens_post_run(void *mem, float *x, float *y, uint32_t n, engine_getf_fn get, 
         v2 = b20 * xi + s21;
         s21 = s22 - b21 * v2;
         s22 = -b20 * xi - b22 * v2;
-        k = 1.0f / (1.0f + 0.6f * bod);
+        k = dbod == 0.0f ? kb : 1.0f / (1.0f + 0.6f * bod);   /* (BODY still: the block's one divide, 0.4.4) */
         u = bod > 0.0f ? (xi + bod * (1.2f * v1 + 0.8f * v2)) * k : xi;
         xl += cl * (u - xl);              /* (flushed a block: no denormal within one) */
         hi = u - xl;

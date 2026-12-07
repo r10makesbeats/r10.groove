@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.4.3): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.4.4): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -1696,7 +1696,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.4.3</div>
+      <div class="lcd g-fw">FW 0.4.4</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">

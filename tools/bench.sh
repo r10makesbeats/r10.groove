@@ -3,6 +3,8 @@
 # The CPU bench (docs/DESIGN.md § Voices): times each engine's voice on the host against Felucca-Engines' ANALOG
 # (measured on the FM-1) and prints the estimated % of one device core a voice. Host only.
 #   FE_DIR=/path/to/Felucca-Engines tools/bench.sh     (default: build/Felucca-Engines, cloned once)
+#   BENCH_ONLY=voices,kit,pin,ins,rate,mix (0.4.4): those sections only. BENCH_HASH=1 (0.4.4): each render once, its
+#   output printed as a hash ("hash N kind XXXXXXXX") in place of a time: two trees' lines compare bit for bit
 set -eu
 cd "$(dirname "$0")/.."
 OUT=build/bench

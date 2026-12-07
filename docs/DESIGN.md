@@ -2006,8 +2006,9 @@ and `voice/pool.c`:
 - **A note-on's own cost** (D2): the device's `noteon` rows (0.2.10, LOFI B) read 25-65 per mille for an engine's
   first note in a block (its code out of the cache) and 8-23 for the next ones; the worst block's 9 + 7 note-ons
   cost 316 that no estimate held. `tools/calibrate.py BENCH --noteon build/device_bench_0.2.10_lofi_b.txt` writes
-  them by engine (`CT_NOTEON_COLD_PM`, `CT_NOTEON_WARM_PM`; an engine with no row takes the dearest measured: BRASS,
-  ORGAN, ENSEMBLE today). The split deals each unit its notes' cost (cold: the first of its engine in the block),
+  them by engine (`CT_NOTEON_COLD_PM`, `CT_NOTEON_WARM_PM`; an engine with no row takes its `NOTEON_NEAR` engine's
+  since 0.4.4, BRASS as STRINGS, ORGAN as KEYS, ENSEMBLE as VA, else the dearest measured; the 0.4.4 dev bench
+  strikes all three, so the next calibration has their own). The split deals each unit its notes' cost (cold: the first of its engine in the block),
   the governor's sums take it (each leg's estimate against its time), and a new note's steady cost counts only when
   it takes a voice more (`vpool_note_adds`: a legato slide, its own note or drum struck again, a track at its cap or
   a full pool take one over). The steady path counts the note-ons' cost a block averaged over 64 blocks
@@ -2059,6 +2060,29 @@ and `voice/pool.c`:
   MAX 240 + 0 -> 8 + 293, 871 -> 15, 0.082 -> 0.077 (its path 137 % -> 82 % avg); DENSE BEAT 100 -> 19 + 30, 9 -> 0,
   0.198 the same; LOFI 9 -> 5 + 16, 1 -> 0; SOUL 117 -> 32 + 87, 31 -> 7; SEQ TORTURE 2 -> 3 + 0; TRAP and 64
   PATTERNS none. The export's renders are bit-identical.
+
+**0.4.4: the tables from 0.4.3's bench, and cheaper loops (the same sound).** `voice/cost_tables.h` is
+`tools/calibrate.py build/device_bench_0.4.3.txt` (its engine rows agree with 0.3.6's to 0.97-1.04, the median
+1.00, so placement is not what moved them). The old tables were 0.2.8's: STRINGS bowed 89 -> 68 a voice, PIANO 57 ->
+39 and HORN 110 -> 70 (their placeholders), CHOIR of four 101 -> 94, the FX drums 46-52 117-192 -> 38-69, MALLETS
+by model (`CT_MALLETS_PM`: 25-26, CHIMES and BELL 32), the DELAY 33 -> 46, a lowered track's set 16 -> 23 (22 kHz)
+and 24 (11 kHz) from the lone-voice rows, the punch-ins from their own rows with the guard in them (FREEZE 35 -> 53,
+REVERSE 34 -> 54, CRUSH 49 -> 64, RADIO 55 -> 71; `CT_FXP_GUARD_PM` 0), the note-ons from 0.4.3's (KEYS cold 72 ->
+34, warm 26 -> 8: a four-note chord 150 -> 58), the empty machine 36 -> 45. The render's changes, each the same
+samples to the bit on the host (the load tests, STRESS 12, the bench's every row, the FX clips, the chord clips,
+the knob sweeps): the SAMPLER insert's filters and history in locals, a loop for each of mono / stereo and DRIVE
+off / on; nine punch-ins (SWEEP LP / HP, KILL MID / HI, RADIO, RING, CRUSH, CHOP, PUMP) held alone get a loop of
+their own; CHOIR and BRASS run their singers / players as passes into a buffer (the sum in the same order), then the
+rest (CHOIR's formants as a pass each, worked out again only when the eased vowel, gender or pitch moved): 339 ->
+253 instructions a frame for four singers, BRASS 291 -> 194 for three players, in the target's listing; WAVETABLE
+reads one frame when POS sits on one; FM2's control hook is skipped while its index envelope sustains and the values
+hold, HORN's like every pure engine's; BASS works out its read's four weights only when the delay moved; ENSEMBLE's
+BODY divide once a block when BODY holds; the master LIMITER at unity (nothing over the ceiling, the window and the
+queue at 1) only moves its delay; TAPE's head in locals. Host bench (% of a core): BASS 6.4 -> 5.0, FM2 3.4 -> 2.9,
+WAVETABLE at its dearest 13.4 -> 11.3, SAMPLER mono 3.3 -> 2.8, RADIO 5.8 -> 4.7, PUMP 4.9 -> 4.0, RING 6.8 -> 5.9;
+CHOIR and BRASS read slower on the host (6.8 -> 13.3, 5.2 -> 6.3: the computer ran the four formants / three players
+side by side in its vector unit, which the chip has not): the device decides. Release image 691,380 B (45,832 B
+left), SRAM 14,780 B free (RAM code +724: WAVETABLE's one-frame loops, the LIMITER's; CHOIR's slots +72).
 
 ## Per-track voice chain
 
@@ -2941,8 +2965,9 @@ over an empty one).
 - CPU: one punch-in sounds on top of the machine; `CT_FXP_COST_PM` (the device bench's `pin NAME` and `pin NAME max`
   rows: the defaults, every value at its top) feeds the meter and the governor. The guard (0.3.8) is three short
   loops a block on top while any of them sounds (the dry's peak and squares, the output's, the gain; a divide and
-  two square roots a 16-frame chunk at most): `CT_FXP_GUARD_PM`, a placeholder until a device bench times it
-  (`tools/calibrate.py HOST_PIN_GUARD`: the host bench's figure x 2.5, like page 2's). Its state is 14 words of
+  two square roots a 16-frame chunk at most): `CT_FXP_GUARD_PM`, 0 since 0.4.4: the `pin` rows of a 0.3.8 or later
+  bench time the guard with each punch-in, so it is in `CT_FXP_COST_PM` (a stack counts it once a punch-in, on the
+  safe side; `tools/calibrate.py HOST_PIN_GUARD` stays for an older bench). Its state is 14 words of
   `fxp_t` (`FXP_STATE_WORDS` 273; 258 at 0.3.7, 259 with the bar). Page 2's are host bench x 2.5
   placeholders (`tools/calibrate.py HOST_PIN`) until a device bench times them: host 5-9 % of a core for the capture
   and filter ones, 0.8 % for the send ones (which wake the DELAY / REVERB, their own cost). Page 1's ten capture FX

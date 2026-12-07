@@ -80,7 +80,7 @@ expect peak_db_max -120
 wait 420000
 expect bench_active 0
 expect_sysex F0 7D 52 47 10 62 65 6E 63 68 20 64 6F 6E 65 F7
-expect_sysex F0 7D 52 47 11 29 F7
+expect_sysex F0 7D 52 47 11 5C F7
 sysex_out
 # after it: the machine plays again as before
 tap PLAY

@@ -573,7 +573,7 @@ firmware's own code, so it sounds like the FM-1 (one difference: the FM-1's MAST
 The remote page (`tools/remote_web.sh`) has **BACKUP** (downloads the `.r10g`) and **RESTORE** (pick a file and a
 slot) too; the stems come from the command line.
 
-**Load-test projects** (0.2.3): `tools/make_loadtests.sh [OUTDIR] [--render]` builds seven backups on the Mac, with the
+**Load-test projects** (0.2.3): `tools/make_loadtests.sh [OUTDIR] [--render]` builds eight backups on the Mac, with the
 firmware's own code (`tools/loadtests.c`), into `~/Music/r10.groove exports/load-tests/` by default; restore one into
 a slot to stress the FM-1, or to hear whether everyday use runs clean (projects keep no names on the FM-1: the file
 name says which):
@@ -605,6 +605,17 @@ come and go, chords of 3-4 notes and 4-5 inserts:
   hook (64: strings, choir oohs, trumpet stabs, vibes, the sub doubling the bass, a cabasa), break (32: organ stabs,
   vibes, congas and bongos). CHORUS on the keys, TAPE on the strings, EQ3 on the brass, COMP on the kit, TAPE on the
   master, the master's COMP as glue.
+
+One stress test that is still a song (0.4.4), to measure the CPU with everything busy and to listen to:
+
+- `stress-12.r10g`: F minor, 88 BPM, swing 54: Fm9, Dbmaj9, Bbm9, C7b9, three patterns of 32 that switch engines
+  through their own sounds. A: a 22-sound kit (the FX family, SHELL and EDGE among them), BASS, SUB at 22 kHz, tine
+  keys at 22 kHz GRIT and PIANO in six-note chords strummed up and down, bowed STRINGS, CHOIR at 22 kHz, HORN stabs
+  with PITCH ENV, a WAVETABLE lead at its dearest (three in unison, MIRROR, the sub), ENSEMBLE, MALLETS and a vinyl
+  bed at 11 kHz. B: ORGAN, CHIMES, a strummed HARP, muted BRASS, an FM2 lead, a VA pad, FLUTE and two kits of 11.
+  C: A's sounds with the punch-ins on the keys' track. Inserts on every track (SAMPLER, TAPE, PHASER, VINYL, CRUSH,
+  GATE, DJ FILTER among them), both sends busy, SAMPLER and TAPE on the master, step-FX punch-ins from both pages,
+  some stacked. Over a core on the governor's estimate on purpose: it steals as it plays.
 
 The script also checks each one as the FM-1 loads it (a save right after writes the same bytes) and prints each
 pattern's peak, the governor's CPU estimate per core and the most voices sounding at once

@@ -375,7 +375,11 @@ at 360 MHz (the loop's own included: LOOP's). `stage` runs an engine item (r44, 
 v4 count) with the render's stage profile on (`vpool_prof`) and gives one stage a voice: zero (the buffer's clear),
 eng, svf, add (the gains into the track), ctl (the control tick of a voice) and tick (the whole tick, the LFOs and the
 walk too); for VA m0 and m1, FM2 m1, STRINGS m0, BRASS m0, CHOIR m1, WAVETABLE m1, ORGAN m1, KIT m0 and m6, BASS m0,
-KEYS m1, MALLETS m0, ENSEMBLE m0. `mixst` gives one stage of "mix empty" / "mix 8va" a block: clear, begin, seq,
+KEYS m1, MALLETS m0, ENSEMBLE m0. 0.4.4: one VA m0 voice at each rate too, `stage VA m0 v1 r44|r22|r11 STAGE`, and at
+22 and 11 kHz three more stages, the lowered set's: set (render_set's own work before its voices: the two scans,
+the histories' starts, the channels' clear), loadd (the voice's gains into the set's channels) and up (the
+interpolators, their history copies, the sum into the track): what a 22 kHz track costs over a 44 kHz one (docs/
+CPU-STATUS.md § 0.4.4). The noteon rows strike every engine since 0.4.4 (BRASS, ORGAN, ENSEMBLE added). `mixst` gives one stage of "mix empty" / "mix 8va" a block: clear, begin, seq,
 voices, tracks, sends, master, tail. A profiled interval's own ticks (two readings back to back) are taken off each.
 The mix items start the master from scratch (0.1.8).
 

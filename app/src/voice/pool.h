@@ -211,7 +211,12 @@ enum { PF_ZERO, PF_ENG, PF_SVF, PF_ADD, PF_CTL, PF_TICK, PF_CLEAR, PF_BEGIN, PF_
         * restrike or choke, the track's count and cap, a victim or a free voice, held), the voice's clear, its rate
         * and cost (RATE, GRIT, the tables' figure), the LFOs' retrig, the envelopes' start and the engine's note_on,
         * the lane's chain values read again (lane_values), and the first control (the filter, the gains, the hook) */
-       PF_NO_SCAN, PF_NO_ZERO, PF_NO_COST, PF_NO_LFO, PF_NO_ENG, PF_NO_LANE, PF_NO_CTL, PF_N };
+       PF_NO_SCAN, PF_NO_ZERO, PF_NO_COST, PF_NO_LFO, PF_NO_ENG, PF_NO_LANE, PF_NO_CTL,
+       /* a lowered rate's set (0.4.4, the bench's "stage ... r22" rows: why one voice at 22 kHz costs more than at
+        * 44): render_set's own work before its voices (the two scans, the histories' starts, the channels' clear),
+        * its voices' gains into the channels (render_lo past voice_src: PF_ADD is the full rate's), and the
+        * interpolators (up_add: the halfbands with their histories' copies, the sum into the track) */
+       PF_SET, PF_LOADD, PF_UP, PF_N };
 typedef struct {
     uint32_t (*ticks)(void);
     uint32_t t[PF_N], n[PF_N];

@@ -11,6 +11,7 @@
 #include "store/projfile.h"
 #include "voice/chain.h"
 #include "loadtests.h"
+#include "seq/sset.h"
 
 static project_t back;
 static pattern_t pt;
@@ -121,6 +122,22 @@ void test_loadtests(void)
             CHECK(back.trk[1].engine == ENG_SUB && sfx == 2u);
             song_checks(&back, locks);
             break;
+        case LT_STRESS: {             /* (0.4.4) three patterns, each its own sounds; both pages' step FX, a track
+                                       * target in the third; 22 sounds in the first and third, two kits in the second */
+            sentry_t e;
+            CHECK(np == 3 && back.bpm == 88 && back.scale == SCALE_MINOR && back.root == 5);
+            CHECK(back.trk[0].kit22 == 1 && back.trk[8].engine == ENG_WAVETABLE && back.trk[7].engine == ENG_HORN);
+            CHECK(sfx >= 12u);
+            for (n = 0; n < 3u; n++) {
+                uint32_t len;
+                (void)sset_bank_entry(&back, n, &len, &e);
+                CHECK(e.kind == SSK_LIT);
+            }
+            for (n = 0; n < GROOVE_TRACKS; n++)
+                CHECK(back.trk[n].engine != ENG_MIDI && back.trk[n].route == ROUTE_INT && back.trk[n].p[PID_INS1]);
+            CHECK(song_tracks_played(&back) == (1u << GROOVE_TRACKS) - 1u);
+            break;
+        }
         case LT_SOUL:
             CHECK(np == 3 && back.bpm == 92 && back.scale == SCALE_MAJOR && back.root == 3);
             b = sset_bank_pattern(&back, 0, &n);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The seven load-test projects (tools/loadtests.h). Every edit goes through the calls the FM-1's own controls make,
+/* The eight load-test projects (tools/loadtests.h). Every edit goes through the calls the FM-1's own controls make,
  * so a project here is one a person could have built on the device and saved:
  *   CPU MAX      all 12 tracks on internal engines, 4-note chords held over each other, two inserts a track, both
  *                sends up, the master's slots and chain busy, 44 kHz everywhere: where the governor sheds
@@ -13,16 +13,28 @@
  * and three everyday songs (does normal use run clean?), all 12 tracks internal, parts coming and going, 4-6 inserts:
  *   LOFI         D minor, 86 BPM, swing 60: dusty keys (22 kHz GRIT), strings, vibes, vinyl and rain, 2 x 32 steps
  *   TRAP         F harmonic minor, 140 BPM half time: a sliding 808, hat rolls, bells, a ducked choir, flute, 2 x 32
- *   SOUL         Eb major, 92 BPM: verse / hook / break (64, 64, 32): upright, keys, organ, strings, brass, choir */
+ *   SOUL         Eb major, 92 BPM: verse / hook / break (64, 64, 32): upright, keys, organ, strings, brass, choir
+ * and one for the CPU's measure that is still a song (0.4.4):
+ *   STRESS 12    F minor, 88 BPM: all 12 tracks busy, three patterns whose own sounds switch engines (every engine
+ *                family: PIANO, HORN, ENSEMBLE, CHOIR, STRINGS bowed and plucked, WAVETABLE at its dearest, two kits,
+ *                one of 22 sounds with the FX family and the modal SHELL / EDGE), six-note chords strummed, PITCH
+ *                ENV, inserts on every track, both sends, a SAMPLER on the master, step FX from both pages, stacked,
+ *                on the master and on a track, 22 and 11 kHz tracks */
 #include "loadtests.h"
 #include <stdio.h>
 #include <string.h>
 #include "fx/fx.h"
 #include "voice/chain.h"
 #include "engines/texture.h"
+#include "engines/strings.h"
+#include "engines/wavetable.h"
+#include "engines/brass.h"
+#include "engines/mallets.h"
 
-const char *const LT_NAMES[LT_COUNT] = {"CPU MAX", "DENSE BEAT", "64 PATTERNS", "SEQ TORTURE", "LOFI", "TRAP", "SOUL"};
-const char *const LT_FILES[LT_COUNT] = {"cpu-max", "dense-beat", "64-patterns", "seq-torture", "lofi", "trap", "soul"};
+const char *const LT_NAMES[LT_COUNT] = {"CPU MAX", "DENSE BEAT", "64 PATTERNS", "SEQ TORTURE", "LOFI", "TRAP", "SOUL",
+                                        "STRESS 12"};
+const char *const LT_FILES[LT_COUNT] = {"cpu-max", "dense-beat", "64-patterns", "seq-torture", "lofi", "trap", "soul",
+                                        "stress-12"};
 
 static core_t *C;
 static int E;                         /* model calls refused */
@@ -153,6 +165,20 @@ static step_t *note1(uint32_t t, uint32_t step, uint32_t vel, uint32_t len8, uin
     return mtrig(t, step, vel, len8, n);
 }
 
+/* a melodic trig of up to six notes (GROOVE_CHORD; 0 ends a shorter list): the STRESS song's chords */
+static step_t *mtrig6(uint32_t t, uint32_t step, uint32_t vel, uint32_t len8, const uint8_t *notes)
+{
+    step_t *s = ktrig(t, 0, step, vel);
+    uint8_t *n = pattern_notes(core_pat(C), t, step);
+    uint32_t k;
+    for (k = 0; k < GROOVE_CHORD; k++)
+        n[k] = GROOVE_NOTE_NONE;
+    for (k = 0; k < GROOVE_CHORD && notes[k]; k++)
+        n[k] = notes[k];
+    s->len = (uint8_t)(len8 < 1u ? 1u : len8 > STEP_LEN_MAX ? STEP_LEN_MAX : len8);
+    return s;
+}
+
 /* A song here is one set of sounds played by every pattern. Since 0.4.0 each pattern has its own sounds and one
  * never used starts from the defaults, so a pattern picked for the first time takes the sounds of the one left, as
  * DUPLICATE gives a player (its steps are written by the builder) */
@@ -178,6 +204,27 @@ static void pick(uint32_t idx)
 static void sfx(uint32_t step, uint32_t id, uint32_t quarters)
 {
     core_sfx_put(C, step, id, quarters, 0);   /* (the project's values: the punch-in's knobs) */
+}
+
+/* a step-FX entry with its own values (raw, each clamped into its knob's range; a knob the punch-in lacks keeps the
+ * project's byte) and where the playing pattern's punch-ins go: PRJ_PIN_MASTER or a track + 1 (the target is the
+ * pattern's sounds', so it holds for every entry of the pattern) */
+static void sfxv(uint32_t step, uint32_t id, uint32_t quarters, const int16_t *vals, uint32_t target)
+{
+    uint8_t v[FXP_NPAR];
+    uint32_t k;
+    for (k = 0; k < FXP_NPAR; k++)
+        v[k] = fxp_has(id, k) ? (uint8_t)(params_clamp(&FXP_PARAMS[id][k], vals[k]) - FXP_PARAMS[id][k].min)
+                              : C->prj->pin[id][k];
+    core_sfx_put(C, step, id, quarters, v);
+    C->prj->fx.pin_target = (uint8_t)target;
+}
+
+/* two punch-ins stacked: a at step for qa quarter steps, b engaged `after` steps later inside a's span for qb */
+static void sfx2(uint32_t step, uint32_t a, uint32_t qa, uint32_t b, uint32_t after, uint32_t qb)
+{
+    sfx(step, a, qa);
+    sfx(step + after, b, qb);
 }
 
 static void all_lens(uint32_t len)
@@ -837,6 +884,7 @@ static void build_seq_torture(void)
 #define LOFI_TRIM 66u
 #define TRAP_TRIM 66u
 #define SOUL_TRIM 62u
+#define STRESS_TRIM 60u
 static uint32_t song_trim = 100;
 static void smix(uint32_t t, int32_t vol, int32_t pan, int32_t sa, int32_t sb)
 {
@@ -1542,6 +1590,362 @@ static void build_soul(void)
     pick(0);
 }
 
+/* ======================================================================================== STRESS 12 === */
+/* F minor, 88 BPM, swing 54: Fm9 | Dbmaj9 | Bbm9 | C7b9, a chord each 8 steps over 32. Three patterns, each with its
+ * own sounds: A (keys, piano, bowed strings, choir, horn, the wavetable lead, the ensemble, vinyl), B (organ,
+ * chimes, a harp, muted brass, an FM lead, a VA pad, a flute, and two kits of 11), C (A's sounds again, the
+ * punch-ins on the keys' track). Every track sounds in every pattern. A and C's kit of 22 (both kit slots: the FM-1
+ * has two) carries the FX family's models and the modal SHELL and EDGE; in B it keeps its first 11 and track 11 is
+ * the second kit, the perc */
+#define SX_KIT 0u
+#define SX_BASS 1u
+#define SX_SUB 2u
+#define SX_KEYS 3u
+#define SX_PIANO 4u
+#define SX_STR 5u
+#define SX_CHOIR 6u
+#define SX_HORN 7u
+#define SX_LEAD 8u
+#define SX_ENS 9u
+#define SX_PERC 10u                   /* (A, C: marimba; B: the perc kit) */
+#define SX_BED 11u
+enum { XK_KICK, XK_SNARE, XK_CLAP, XK_CHAT, XK_OHAT, XK_SHAKER, XK_RIM, XK_SHELL, XK_EDGE, XK_SKIN, XK_BOOM,
+       XK_TAUT, XK_LASER, XK_SIREN, XK_AIRHORN, XK_RISER, XK_ARCADE, XK_ALARM, XK_IMPACT, XK_ZAP, XK_BRONZE,
+       XK_CONGA };                    /* (the first 11: B's kit) */
+enum { XP_CONGA, XP_BONGO, XP_CABASA, XP_TRI, XP_CLAVE, XP_GUIRO, XP_COWBELL, XP_TIMBALE, XP_WOOD, XP_TAMB, XP_SNAP };
+static const uint8_t SX_CH6[4][6] = {{53, 56, 60, 63, 67, 72},   /* Fm9 */
+                                     {49, 53, 56, 60, 63, 68},   /* Dbmaj9 */
+                                     {46, 53, 56, 61, 65, 72},   /* Bbm9 */
+                                     {48, 52, 55, 58, 61, 64}};  /* C7b9 */
+static const uint8_t SX_PAD4[4][4] = {{60, 63, 67, 72}, {60, 63, 65, 68}, {61, 65, 68, 72}, {58, 61, 64, 67}};
+static const uint8_t SX_ROOT[4] = {41, 37, 34, 36};
+
+static void stress_kit(uint32_t v)
+{
+    static const nt_t MAR[] = {{2, 77, 1}, {3, 80, 1}, {10, 72, 2}, {18, 77, 1}, {19, 80, 1}, {26, 75, 2}, {0, 0, 0}};
+    uint32_t b, k;
+    for (b = 0; b < 2u; b++) {
+        uint32_t o = b * 16u;
+        ktrig(SX_KIT, XK_KICK, o, 116);
+        ktrig(SX_KIT, XK_KICK, o + 10u, 100);
+        if (b)
+            ktrig(SX_KIT, XK_KICK, o + 7u, 72);
+        ktrig(SX_KIT, XK_BOOM, o, 84);
+        ktrig(SX_KIT, XK_SNARE, o + 4u, 108);
+        ktrig(SX_KIT, XK_SNARE, o + 12u, 112);
+        ktrig(SX_KIT, XK_CLAP, o + 12u, 90);
+        ktrig(SX_KIT, XK_SNARE, o + 15u, 34);
+        lock(SX_KIT, XK_SNARE, o + 15u, PG_KIT, "LEVEL", 50);
+        for (k = 0; k < 16u; k += 2u) {
+            step_t *st;
+            if (k == 14u && b) {
+                ktrig(SX_KIT, XK_OHAT, o + k, 78);
+                continue;
+            }
+            st = ktrig(SX_KIT, XK_CHAT, o + k, k % 4u ? 60u : 86u);
+            if (k == 6u || (k == 14u && v))
+                step_set_ratchet(st, 3u);
+        }
+        for (k = 1; k < 16u; k += 4u)
+            ktrig(SX_KIT, XK_SHAKER, o + k, 40);
+        ktrig(SX_KIT, XK_RIM, o + 6u, 60);
+        ktrig(SX_KIT, XK_SHELL, o + 3u, 64);   /* the modal pair: a wooden shell and a struck edge */
+        ktrig(SX_KIT, XK_EDGE, o + 11u, 58);
+        ktrig(SX_KIT, XK_SKIN, o + 9u, 52);
+        if (v == 1u)
+            continue;
+        ktrig(SX_KIT, XK_TAUT, o + 13u, 50);
+        ktrig(SX_KIT, XK_BRONZE, o + 14u, 44);
+        ktrig(SX_KIT, XK_CONGA, o + 7u, 50);
+    }
+    if (v == 1u) {                    /* B: the perc kit (11 kHz): congas, bongos, cabasa, a cowbell answer */
+        for (b = 0; b < 2u; b++) {
+            uint32_t o = b * 16u;
+            ktrig(SX_PERC, XP_CONGA, o + 3u, 62);
+            ktrig(SX_PERC, XP_BONGO, o + 7u, 54);
+            ktrig(SX_PERC, XP_CONGA, o + 10u, 58);
+            ktrig(SX_PERC, XP_CABASA, o + 8u, 50);
+            ktrig(SX_PERC, XP_TRI, o + 15u, 40);
+            ktrig(SX_PERC, XP_CLAVE, o + 12u, 46);
+            ktrig(SX_PERC, XP_GUIRO, o + 5u, 44);
+            ktrig(SX_PERC, XP_TIMBALE, o + 14u, 56);
+            ktrig(SX_PERC, XP_WOOD, o + 2u, 42);
+            ktrig(SX_PERC, XP_COWBELL, o + 11u, 48);
+            ktrig(SX_PERC, XP_TAMB, o + 4u, 46);
+            ktrig(SX_PERC, XP_SNAP, o + 12u, 52);
+        }
+        return;
+    }
+    /* A, C: the FX family: a sweep into each bar, a hit on the downbeat, a coin, a held siren (A) or air horn (C);
+     * the marimba (11 kHz) answers the keys */
+    ktrig(SX_KIT, XK_RISER, 24, 70);
+    ktrig(SX_KIT, XK_IMPACT, 16, 88);
+    ktrig(SX_KIT, XK_LASER, 15, 66);
+    ktrig(SX_KIT, XK_ZAP, 22, 62);
+    ktrig(SX_KIT, XK_ARCADE, 31, 58);
+    ktrig(SX_KIT, XK_ALARM, 7, 52);
+    if (v)
+        ktrig(SX_KIT, XK_AIRHORN, 30, 70)->len = (uint8_t)(2u * STEP_LEN_UNIT);
+    else
+        ktrig(SX_KIT, XK_SIREN, 24, 54)->len = (uint8_t)(6u * STEP_LEN_UNIT);
+    line(SX_PERC, MAR, 66, 0);
+}
+
+static void stress_pattern(uint32_t v)
+{
+    static const nt_t LEAD[] = {{0, 72, 3},  {4, 75, 2},  {6, 77, 2},  {8, 80, 4},  {14, 79, 2}, {16, 77, 3},
+                                {20, 73, 2}, {22, 72, 2}, {24, 70, 4}, {28, 71, 2}, {30, 72, 2}, {0, 0, 0}};
+    static const nt_t FLUTE[] = {{2, 84, 4}, {8, 80, 6}, {18, 77, 4}, {24, 76, 6}, {0, 0, 0}};
+    static const nt_t VINYL[] = {{0, 60, 16}, {16, 60, 16}, {0, 0, 0}};
+    uint32_t c, k;
+    stress_kit(v);
+    for (c = 0; c < 4u; c++) {
+        uint32_t o = c * 8u;
+        uint8_t n3[4];
+        /* the bass: the root, an octave jump, a step into the next chord */
+        note1(SX_BASS, o, 104, 3u * STEP_LEN_UNIT, SX_ROOT[c]);
+        note1(SX_BASS, o + 3u, 80, 1u * STEP_LEN_UNIT, SX_ROOT[c] + 12u);
+        note1(SX_BASS, o + 6u, 88, 2u * STEP_LEN_UNIT, SX_ROOT[(c + 1u) & 3u] + (c == 1u ? 0u : 12u));
+        note1(SX_SUB, o, 96, 7u * STEP_LEN_UNIT, SX_ROOT[c] - 12u);
+        /* the keys: six notes strummed, a softer re-strike on the "and" (B: the organ's held chord) */
+        if (v == 1u) {
+            mtrig6(SX_KEYS, o, 82, 8u * STEP_LEN_UNIT, SX_CH6[c]);
+        } else {
+            mtrig6(SX_KEYS, o, 84, 5u * STEP_LEN_UNIT, SX_CH6[c]);
+            lock(SX_KEYS, 0, o, PG_FILTER, "CUTOFF", 96 + (int32_t)c * 3);
+            mtrig6(SX_KEYS, o + 6u, 60, 2u * STEP_LEN_UNIT, SX_CH6[c]);
+        }
+        /* the piano comps the off-beat down-strummed (B: chimes on two notes) */
+        if (v == 1u) {
+            note1(SX_PIANO, o + 4u, 70, 3u * STEP_LEN_UNIT, SX_CH6[c][5] + 12u);
+            if (c & 1u)
+                note1(SX_PIANO, o + 7u, 60, 2u * STEP_LEN_UNIT, SX_CH6[c][4] + 12u);
+        } else {
+            mtrig6(SX_PIANO, o + 4u, 76, 3u * STEP_LEN_UNIT, SX_CH6[c]);
+        }
+        /* strings: the bowed pad held (B: the harp's arpeggio, strummed) */
+        if (v == 1u) {
+            for (k = 0; k < 4u; k++)
+                note1(SX_STR, o + k * 2u, 72u - k * 4u, 2u * STEP_LEN_UNIT, SX_PAD4[c][k]);
+        } else {
+            mtrig(SX_STR, o, 64, 8u * STEP_LEN_UNIT, SX_PAD4[c]);
+        }
+        /* the choir's oohs, the ensemble's pad (B: the VA pad) */
+        n3[0] = SX_PAD4[c][0], n3[1] = SX_PAD4[c][1], n3[2] = SX_PAD4[c][2], n3[3] = 0;
+        mtrig(SX_CHOIR, o, 54, 8u * STEP_LEN_UNIT, n3);
+        n3[0] = (uint8_t)(SX_PAD4[c][1] - 12u), n3[1] = (uint8_t)(SX_PAD4[c][2] - 12u), n3[2] = SX_PAD4[c][3];
+        mtrig(SX_ENS, o, 60, 8u * STEP_LEN_UNIT, n3);
+        /* the horn section's stabs, the pitch envelope's scoop on each (B: muted brass) */
+        n3[0] = SX_PAD4[c][0], n3[1] = SX_PAD4[c][2], n3[2] = 0;
+        mtrig(SX_HORN, o + 6u, 86, 1u * STEP_LEN_UNIT + 4u, n3);
+        if (c == 3u)
+            mtrig(SX_HORN, o + 7u, 92, 1u * STEP_LEN_UNIT, n3);
+    }
+    line(SX_LEAD, LEAD, 84, 0);
+    lock(SX_LEAD, 0, 8, PG_FILTER, "CUTOFF", 110);
+    line(SX_BED, v == 1u ? FLUTE : VINYL, v == 1u ? 70u : 80u, 0);
+}
+
+/* the step FX: page 1 in A, page 2 in B, both and on the keys' track in C; each with a stack */
+static void stress_sfx(uint32_t v)
+{
+    static const int16_t SWEEP[4] = {40, 30, 0, 100}, CRUSH[4] = {6, 40, 20, 80}, VOWEL[4] = {50, 60, 0, 100};
+    static const int16_t JET[4] = {2, 60, 40, 70};
+    if (v == 0u) {
+        sfx(14, FXP_STUTTER, 8);
+        sfx2(24, FXP_SWEEPLP, 28, FXP_CRUSH, 2, 12);   /* a filter sweep with the crusher on top */
+        sfxv(30, FXP_CHOP, 8, CRUSH, PRJ_PIN_MASTER);
+        sfx(31, FXP_PUMP, 4);
+    } else if (v == 1u) {
+        sfx(6, FXP_KILLMID, 8);
+        sfxv(12, FXP_VOWEL, 12, VOWEL, PRJ_PIN_MASTER);
+        sfx2(20, FXP_RING, 16, FXP_KILLHI, 2, 8);
+        sfx(28, FXP_GRAIN, 12);
+        sfx(31, FXP_SCRATCH, 4);
+    } else {
+        sfxv(4, FXP_SWEEPHP, 12, SWEEP, SX_KEYS + 1u);   /* the punch-ins on the keys' track */
+        sfx2(12, FXP_JET, 16, FXP_RADIO, 1, 8);
+        sfxv(22, FXP_JET, 8, JET, SX_KEYS + 1u);
+        sfx2(26, FXP_HALFTIME, 16, FXP_KILLLO, 2, 8);
+        sfx(31, FXP_THROW, 4);
+    }
+}
+
+/* each pattern's sounds: A's built on the first, B and C taken from it (pick) and changed */
+static void stress_sounds_a(void)
+{
+    static const uint8_t KIT[GROOVE_KIT_MAX] = {DRUM_KICK,  DRUM_SNARE, DRUM_CLAP,   DRUM_CHAT,  DRUM_OHAT,
+                                                DRUM_SHAKER, DRUM_RIM,  DRUM_SHELL,  DRUM_EDGE,  DRUM_SKIN,
+                                                DRUM_BOOM,  DRUM_TAUT,  DRUM_LASER,  DRUM_SIREN, DRUM_HORN,
+                                                DRUM_RISER, DRUM_ARCADE, DRUM_ALARM, DRUM_IMPACT, DRUM_ZAP,
+                                                DRUM_BRONZE, DRUM_CONGA};
+    static const uint8_t ENG[GROOVE_TRACKS] = {ENG_KIT,   ENG_BASS,      ENG_SUB,      ENG_KEYS,
+                                               ENG_PIANO, ENG_STRINGS,   ENG_CHOIR,    ENG_HORN,
+                                               ENG_WAVETABLE, ENG_ENSEMBLE, ENG_MALLETS, ENG_TEXTURE};
+    static const uint8_t INS[GROOVE_TRACKS][2] = {
+        {FX_COMP, FX_SAMPLER}, {FX_DJFILTER, FX_SAT}, {FX_CRUSH, FX_NONE},   {FX_CHORUS, FX_TAPE},
+        {FX_PHASER, FX_NONE},  {FX_TAPE, FX_NONE},    {FX_VINYL, FX_NONE},   {FX_GATE, FX_EQ3},
+        {FX_DJFILTER, FX_TRANSIENT}, {FX_PHASER, FX_NONE}, {FX_CRUSH, FX_GATE}, {FX_VINYL, FX_NONE}};
+    static const uint8_t RATE[GROOVE_TRACKS] = {TRATE_44, TRATE_44, TRATE_22, TRATE_22, TRATE_44, TRATE_44,
+                                                TRATE_22, TRATE_44, TRATE_44, TRATE_44, TRATE_11, TRATE_11};
+    project_t *P = C->prj;
+    uint32_t t, s;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        engine(t, ENG[t]);
+    if (core_set_kit_size(C, SX_KIT, GROOVE_KIT_MAX)) {
+        fprintf(stderr, "loadtests: SIZE 22 refused\n");
+        E++;
+    }
+    for (s = 0; s < GROOVE_KIT_MAX; s++)
+        kmodel(SX_KIT, s, KIT[s]);
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        project_set_base(P, t, 0, PID_RATE, RATE[t]);
+        insert(t, 0, INS[t][0]);
+        if (INS[t][1] != FX_NONE)
+            insert(t, 1, INS[t][1]);
+    }
+    project_set_base(P, SX_KEYS, 0, PID_GRIT, TGRIT_GRIT);   /* the dusty keys */
+    /* the kit's sends and levels; the FX family under the beat */
+    for (s = 0; s < GROOVE_KIT_MAX; s++) {
+        kset(SX_KIT, s, PG_KIT, "REV SEND", s >= XK_LASER ? 40 : 12);
+        kset(SX_KIT, s, PG_KIT, "DLY SEND", s >= XK_LASER && s <= XK_ZAP ? 30 : 0);
+        if (s >= XK_LASER && s <= XK_ZAP)
+            kset(SX_KIT, s, PG_KIT, "LEVEL", 56);
+    }
+    kset(SX_KIT, XK_CHAT, PG_KIT, "LEVEL", 66);
+    kset(SX_KIT, XK_SHAKER, PG_KIT, "PAN", -18);
+    kset(SX_KIT, XK_SHELL, PG_KIT, "PAN", 16);
+    kset(SX_KIT, XK_EDGE, PG_KIT, "PAN", -12);
+    set(SX_KIT, PG_INS1, "THRESH", -18);
+    set(SX_KIT, PG_INS1, "RATIO", 3);
+    set(SX_KIT, PG_INS2, "MIX", 35);          /* a little old-sampler grit on the drums */
+    set(SX_KIT, PG_INS2, "DRIVE", 30);
+    set(SX_BASS, PG_ENGINE, "STYLE", 1);
+    set(SX_BASS, PG_INS1, "FILTER", -20);
+    set(SX_BASS, PG_INS2, "DRIVE", 30);
+    set(SX_SUB, PG_INS1, "BITS", 10);
+    set(SX_SUB, PG_INS1, "MIX", 30);
+    set(SX_KEYS, PG_ENGINE, "MODEL", 0);
+    set(SX_KEYS, PG_INS1, "MIX", 40);
+    project_set_base(P, SX_KEYS, 0, PID_STRUM + ST_TIME, 18);   /* 36 ms up */
+    project_set_base(P, SX_KEYS, 0, PID_STRUM + ST_MODE, STM_UP);
+    set(SX_PIANO, PG_INS1, "MIX", 30);
+    project_set_base(P, SX_PIANO, 0, PID_STRUM + ST_TIME, 30);  /* 60 ms down, closing up */
+    project_set_base(P, SX_PIANO, 0, PID_STRUM + ST_MODE, STM_DOWN);
+    project_set_base(P, SX_PIANO, 0, PID_STRUM + ST_SHAPE, 40);
+    set(SX_STR, PG_ENGINE, "MODE", STR_BOWED);
+    set(SX_STR, PG_AENV, "ATK", 70);
+    set(SX_STR, PG_AENV, "REL", 70);
+    set(SX_STR, PG_INS1, "MIX", 50);
+    set(SX_CHOIR, PG_ENGINE, "VOWEL", 80);
+    set(SX_CHOIR, PG_ENGINE, "SIZE", 4);
+    set(SX_CHOIR, PG_AENV, "ATK", 55);
+    set(SX_CHOIR, PG_AENV, "REL", 70);
+    set(SX_HORN, PG_ENGINE, "VOICES", 3);
+    set(SX_HORN, PG_INS1, "DEPTH", 50);
+    set(SX_HORN, PG_INS2, "HIGH", 3);
+    project_set_base(P, SX_HORN, 0, PID_PENV, -3);   /* PITCH ENV: a scoop up into each stab */
+    project_set_base(P, SX_HORN, 0, PID_PENV + 2, 40);
+    set(SX_LEAD, PG_ENGINE, "UNISON", 3);     /* the wavetable at its dearest: three in unison, MIRROR, the sub */
+    set(SX_LEAD, PG_ENGINE, "DETUNE", 30);
+    set(SX_LEAD, PG_ENGINE, "W MODE", WT_MIRROR);
+    set(SX_LEAD, PG_ENGINE, "WARP", 40);
+    set(SX_LEAD, PG_ENGINE, "SUB", 30);
+    set(SX_LEAD, PG_ENGINE, "POS", 35);
+    set(SX_LEAD, PG_INS1, "FILTER", 25);
+    set(SX_LEAD, PG_INS2, "MIX", 50);
+    project_set_base(P, SX_LEAD, 0, PID_PENV, 12);   /* a pitch drop into each note */
+    project_set_base(P, SX_LEAD, 0, PID_PENV + 2, 20);
+    set(SX_ENS, PG_ENGINE, "DEPTH", 70);
+    set(SX_ENS, PG_INS1, "MIX", 40);
+    set(SX_PERC, PG_ENGINE, "MODEL", MAL_MARIMBA);
+    set(SX_PERC, PG_INS1, "BITS", 8);
+    set(SX_PERC, PG_INS1, "MIX", 40);
+    set(SX_PERC, PG_INS2, "DEPTH", 40);
+    set(SX_BED, PG_ENGINE, "MODEL", TX_VINYL);
+    smix(SX_KIT, 100, 0, 8, 10);
+    smix(SX_BASS, 84, 0, 0, 0);
+    smix(SX_SUB, 40, 0, 0, 0);
+    smix(SX_KEYS, 60, -16, 12, 30);
+    smix(SX_PIANO, 52, 18, 20, 36);
+    smix(SX_STR, 40, 10, 0, 44);
+    smix(SX_CHOIR, 34, -8, 0, 54);
+    smix(SX_HORN, 50, -20, 30, 30);
+    smix(SX_LEAD, 46, 14, 40, 30);
+    smix(SX_ENS, 34, -10, 0, 40);
+    smix(SX_PERC, 56, 22, 10, 20);
+    smix(SX_BED, 34, 0, 0, 0);
+    /* the master: a SAMPLER slot, a TAPE, the EQ and the glue COMP; both sends well up */
+    project_set_insert(P, GROOVE_TRACKS, 0, FX_SAMPLER);
+    mset(0, "MIX", 25);
+    project_set_insert(P, GROOVE_TRACKS, 1, FX_TAPE);
+    mset(1, "MIX", 30);
+    P->fx.mst[MST_LOW] = 1, P->fx.mst[MST_HIGH] = 1;
+    P->fx.mst[MST_THRESH] = -14, P->fx.mst[MST_RATIO] = 3;
+    P->fx.rev[REV_TYPE] = REV_HALL, P->fx.rev[REV_DECAY] = 60;
+    P->fx.dly[DLY_TIME] = DLY_1_8D, P->fx.dly[DLY_FDBK] = 45;
+}
+
+static void stress_sounds_b(void)
+{
+    static const uint8_t PERC[GROOVE_KIT_SOUNDS] = {DRUM_CONGA, DRUM_BONGO, DRUM_CABASA, DRUM_TRIANGLE, DRUM_CLAVE,
+                                                     DRUM_GUIRO, DRUM_COWBELL, DRUM_TIMBALE, DRUM_WOODBLOCK,
+                                                     DRUM_TAMB, DRUM_SNAP};
+    if (core_set_kit_size(C, SX_KIT, GROOVE_KIT_SOUNDS)) {   /* (a kit slot back for the perc) */
+        fprintf(stderr, "loadtests: SIZE 11 refused\n");
+        E++;
+    }
+    engine(SX_PERC, ENG_KIT);
+    kit_size_11(SX_PERC, PERC);
+    set(SX_PERC, PG_INS1, "BITS", 8);
+    set(SX_PERC, PG_INS1, "MIX", 40);
+    set(SX_PERC, PG_INS2, "DEPTH", 40);
+    engine(SX_KEYS, ENG_ORGAN);
+    engine(SX_PIANO, ENG_MALLETS);
+    engine(SX_HORN, ENG_BRASS);
+    engine(SX_LEAD, ENG_FM2);
+    engine(SX_ENS, ENG_VA);
+    engine(SX_BED, ENG_FLUTE);
+    set(SX_PIANO, PG_ENGINE, "MODEL", MAL_CHIMES);
+    set(SX_STR, PG_ENGINE, "MODE", STR_HARP);
+    project_set_base(C->prj, SX_STR, 0, PID_STRUM + ST_TIME, 50);
+    project_set_base(C->prj, SX_STR, 0, PID_STRUM + ST_MODE, STM_ALT);
+    set(SX_HORN, PG_ENGINE, "INSTR", BR_TRUMPET);
+    set(SX_HORN, PG_ENGINE, "MUTE", BR_HARMON);
+    set(SX_HORN, PG_ENGINE, "ENSEM", 60);
+    set(SX_LEAD, PG_ENGINE, "FEEDBK", 30);
+    set(SX_ENS, PG_FILTER, "CUTOFF", 70);
+    set(SX_ENS, PG_LFO1, "DEPTH", 30);
+    set(SX_BED, PG_ENGINE, "VIB", 30);
+    smix(SX_BED, 50, 12, 30, 40);
+    smix(SX_PIANO, 46, 18, 30, 40);
+}
+
+static void build_stress(void)
+{
+    project_t *P = C->prj;
+    uint32_t i;
+    P->bpm = 88;
+    song_trim = STRESS_TRIM;
+    P->swing = 54;
+    P->scale = SCALE_MINOR, P->root = 5;
+    P->lofi.rate = LR_44;
+    pick(0);
+    stress_sounds_a();
+    for (i = 0; i < 3u; i++) {
+        if (i == 2u)                  /* C: A's sounds again (a fresh pattern takes the sounds of the one left) */
+            pick(0);
+        pick(i);
+        if (i == 1u)
+            stress_sounds_b();
+        all_lens(32);
+        stress_pattern(i);
+        stress_sfx(i);
+        dense_humanize(i == 1u ? 80u : 120u);
+    }
+    pick(0);
+}
+
 /* ========================================================================================== the API === */
 int lt_build(core_t *c, uint32_t which)
 {
@@ -1571,8 +1975,11 @@ int lt_build(core_t *c, uint32_t which)
     case LT_TRAP:
         build_trap();
         break;
-    default:
+    case LT_SOUL:
         build_soul();
+        break;
+    default:
+        build_stress();
         break;
     }
     pick(0);

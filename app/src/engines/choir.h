@@ -47,6 +47,7 @@ typedef struct {
     float tl, tc;                     /* the tilt's one-pole state and coefficient now */
     float ic1[CHOIR_FORMANTS], ic2[CHOIR_FORMANTS];   /* the formants' states */
     float a1[CHOIR_FORMANTS], a2[CHOIR_FORMANTS], a3[CHOIR_FORMANTS], gk[CHOIR_FORMANTS];   /* coefficients now */
+    float fvow, fgnd, ff0;            /* what they were worked out from (0.4.4: unchanged, they are not again) */
 } choir_slot_t;
 
 #define CHOIR_SLOT_BYTES ((uint32_t)sizeof(choir_slot_t))

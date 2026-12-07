@@ -25,7 +25,7 @@ if [ ! -x app/build/host/r10.groove_mkload ] || [ ! -x app/build/host/r10.groove
     ./build.sh --host > /dev/null
 fi
 mkdir -p "$out"
-all="cpu-max dense-beat 64-patterns seq-torture lofi trap soul"
+all="cpu-max dense-beat 64-patterns seq-torture lofi trap soul stress-12"
 app/build/host/r10.groove_mkload "$out"
 for f in $all; do
     app/build/host/r10.groove_mkload --check "$out/$f.r10g"

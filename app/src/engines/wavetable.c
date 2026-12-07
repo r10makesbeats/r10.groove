@@ -133,6 +133,48 @@ GRV_INLINE float rd2(const int16_t *A, const int16_t *B, float fr, float p, floa
     return p1 + 0.5f * f * (p2 - p0 + f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + f * (3.0f * (p1 - p2) + p3 - p0)));
 }
 
+/* rd2 with fr exactly 0 or 1 (POS on a frame: its ends, the default): the one frame's samples, which are what the
+ * crossfade gives there to the bit (an int16 step times 0 or 1 added to an int16: exact) */
+GRV_INLINE float rd1(const int16_t *A, float p, float Lf, uint32_t Lm)
+{
+    float x = p * Lf, f, p0, p1, p2, p3;
+    uint32_t i = (uint32_t)x;
+    const int16_t *a;
+    i = i < Lm ? i : Lm - 1u;
+    f = x - (float)i;
+    a = A + i;
+    p0 = (float)a[-1];
+    p1 = (float)a[0];
+    p2 = (float)a[1];
+    p3 = (float)a[2];
+    return p1 + 0.5f * f * (p2 - p0 + f * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + f * (3.0f * (p1 - p2) + p3 - p0)));
+}
+
+/* the call's constant-frame loops (wt_render): one frame read (one) or the pair */
+GRV_INLINE void wt_still(float *acc, const int16_t *A, const int16_t *B, float fr, float Lf, uint32_t L, uint32_t n,
+                         float *pp, float *pin, float d, float w0, const int mir, const int one)
+{
+    float p = *pp, in = *pin;
+    uint32_t i;
+    if (mir) {
+        for (i = 0; i < n; i++) {
+            float a, m = p < 0.5f ? 2.0f * p : 2.0f - 2.0f * p;
+            a = one ? rd1(A, p, Lf, L) : rd2(A, B, fr, p, Lf, L);
+            acc[i] += a + w0 * ((one ? rd1(A, m, Lf, L) : rd2(A, B, fr, m, Lf, L)) - a);
+            p = osc_wrap(p + in);
+            in += d;
+        }
+    } else {
+        for (i = 0; i < n; i++) {
+            acc[i] += one ? rd1(A, p, Lf, L) : rd2(A, B, fr, p, Lf, L);
+            p = osc_wrap(p + in);
+            in += d;
+        }
+    }
+    *pp = p;
+    *pin = in;
+}
+
 /* the warp's phase maps: BEND squeezes the first half of the cycle into kb (a phase bend, continuous); SYNC reads
  * r cycles in one (windowed at the reset: no step); MIRROR plays it forward then back */
 GRV_INLINE float bend(float p, float kb, float m1, float m2) { return p < kb ? p * m1 : 0.5f + (p - kb) * m2; }
@@ -216,32 +258,25 @@ GRV_RAM static int wt_render(void *vv, float *out, uint32_t n)   /* (RAM code: g
             /* POS and the warp still over the call (a held note: the usual call): the frame pair and the warp are the
              * call's constants, out of the loop (a step of 0 added changes nothing: the same frames) */
             WT_FRAME(f);
-            if (v->mode == WT_BEND && w0 <= 0.0f) {
-                for (i = 0; i < n; i++) {
-                    acc[i] += rd2(A, B, fr, p, Lf, L);
-                    p = osc_wrap(p + in);
-                    in += d;
-                }
-            } else if (v->mode == WT_BEND) {
+            if (v->mode == WT_BEND && w0 > 0.0f) {
                 float kb = 0.5f - 0.35f * w0;
                 for (i = 0; i < n; i++) {
                     acc[i] += rd2(A, B, fr, bend(p, kb, m1a, m2a), Lf, L);
                     p = osc_wrap(p + in);
                     in += d;
                 }
-            } else if (w0 > 0.0f) {
-                for (i = 0; i < n; i++) {
-                    float a, m = p < 0.5f ? 2.0f * p : 2.0f - 2.0f * p;
-                    a = rd2(A, B, fr, p, Lf, L);
-                    acc[i] += a + w0 * (rd2(A, B, fr, m, Lf, L) - a);
-                    p = osc_wrap(p + in);
-                    in += d;
-                }
-            } else {
-                for (i = 0; i < n; i++) {
-                    acc[i] += rd2(A, B, fr, p, Lf, L);
-                    p = osc_wrap(p + in);
-                    in += d;
+            } else {                  /* (the plain read, or MIRROR's two: one frame's when POS sits on one, 0.4.4) */
+                int mir = v->mode != WT_BEND && w0 > 0.0f;
+                if (fr == 0.0f || fr == 1.0f) {
+                    const int16_t *C = fr == 0.0f ? A : B;
+                    if (mir)
+                        wt_still(acc, C, C, fr, Lf, L, n, &p, &in, d, w0, 1, 1);
+                    else
+                        wt_still(acc, C, C, fr, Lf, L, n, &p, &in, d, w0, 0, 1);
+                } else if (mir) {
+                    wt_still(acc, A, B, fr, Lf, L, n, &p, &in, d, w0, 1, 0);
+                } else {
+                    wt_still(acc, A, B, fr, Lf, L, n, &p, &in, d, w0, 0, 0);
                 }
             }
         } else if (v->mode == WT_BEND && w0 <= 0.0f && w1 <= 0.0f) {

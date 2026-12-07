@@ -5,6 +5,8 @@
  * this times ANALOG here (bench_fe.c) and our voices the same way, and reports each as "% of one device core a
  * voice" = its host time / ANALOG's host time x 2.125 %. An estimate: see the notes it prints. Host only. */
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include "groove.h"
 #include "core/core.h"
@@ -52,10 +54,51 @@ static double now(void)
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
+/* BENCH_HASH=1 (the CPU pass's null test): every run once, and what it rendered printed as a hash in place of
+ * timing it, so two builds' outputs compare bit for bit (the timings it prints then mean nothing) */
+static int hash_mode;
+/* BENCH_ONLY=voices,kit,pin,ins,rate,mix: only those sections (default all) */
+static const char *only;
+static int part(const char *name)
+{
+    const char *o = only;
+    size_t k = strlen(name);
+    if (!o)
+        return 1;
+    while (*o) {
+        if (!strncmp(o, name, k) && (o[k] == ',' || o[k] == 0))
+            return 1;
+        while (*o && *o != ',')
+            o++;
+        if (*o == ',')
+            o++;
+    }
+    return 0;
+}
+static uint32_t hacc, hidx;
+static void hmix(const float *x, uint32_t n)
+{
+    uint32_t i, u;
+    for (i = 0; i < n; i++) {
+        memcpy(&u, &x[i], 4);
+        hacc = (hacc ^ u) * 16777619u;
+    }
+}
+static void hdone(const char *what)
+{
+    if (hash_mode)
+        printf("hash %4u %-5s %08x\n", (unsigned)hidx++, what, (unsigned)hacc);
+    hacc = 2166136261u;
+}
+
 static double best(void (*fn)(void))
 {
     double b = 1e9;
     int i;
+    if (hash_mode) {
+        fn();
+        return 1.0;
+    }
     for (i = 0; i < 7; i++) {
         double t0 = now(), t;
         fn();
@@ -129,6 +172,7 @@ static void run_core(void)
         if (again && b % 32u == 31u)
             again();
         core_render(&core, L, R, GROOVE_BLOCK);
+        hmix(L, GROOVE_BLOCK), hmix(R, GROOVE_BLOCK);
         vsum += (double)vpool_voices(&core.vp);
         esum += (double)core.mix.total_pm;
         for (i = 0; i < 2u; i++) {
@@ -137,6 +181,7 @@ static void run_core(void)
                 esmax[i] = (double)core.mix.core_pm[i];
         }
     }
+    hdone("core");
 }
 
 static uint32_t voices;
@@ -320,9 +365,11 @@ static void run_kit_engine(void)
                 for (i = 0; i < GROOVE_CTL; i++)
                     x[i] = 0.0f;
                 KIT_OPS.render(st[v], x, GROOVE_CTL);
+                hmix(x, GROOVE_CTL);
                 ke_sink += x[7];
             }
     }
+    hdone("kit");
 }
 static void s_kit_model(void)
 {
@@ -623,7 +670,9 @@ static void run_post(void)
             x[i] = (float)(int32_t)r * (0.3f / 2147483648.0f);
         }
         post_hook->run(post_mem, x, y, GROOVE_BLOCK, post_get, 0);
+        hmix(y, GROOVE_BLOCK);
     }
+    hdone("post");
 }
 static double post_pct(uint32_t engine, const param_def_t *tab, uint32_t n, uint32_t pid, int32_t v, double fe)
 {
@@ -657,7 +706,9 @@ static void run_pin(void)
             R[i] = -L[i];
         }
         fxp_process(&pin_b, L, R, GROOVE_BLOCK, 5500.0f);
+        hmix(L, GROOVE_BLOCK), hmix(R, GROOVE_BLOCK);
     }
+    hdone("pin");
 }
 
 /* an insert slot alone (fx/fx_insert.c) on noise, mono or stereo, at its defaults or the six new types' dearest
@@ -697,7 +748,9 @@ static void run_ins(void)
             else
                 fxi_process_mono(&ins_b, L, GROOVE_BLOCK);
         }
+        hmix(L, GROOVE_BLOCK), hmix(R, GROOVE_BLOCK);
     }
+    hdone("ins");
 }
 
 int main(void)
@@ -752,8 +805,12 @@ int main(void)
         {"TEXTURE radio (DENSITY 100)", s_radio, 0},
         {"TEXTURE fire (DENSITY 100)", s_fire, 0},
     };
-    double fe = best(run_fe) / (8.0 * BLOCKS), base;
+    double fe, base;
     unsigned i;
+    hash_mode = getenv("BENCH_HASH") != 0;
+    only = getenv("BENCH_ONLY");
+    hacc = 2166136261u;
+    fe = best(run_fe) / (8.0 * BLOCKS);
     setup = s_none;
     again = 0;
     base = best(run_core) / BLOCKS;
@@ -764,7 +821,7 @@ int main(void)
     printf("  %-44s %10s %12s\n", "voice", "host ns", "% of core");
     printf("  %-44s %10.0f %11.2f%%\n", "empty machine, a block (not a voice)", base * 1e9,
            base / fe * ANALOG_DEVICE_PCT);
-    for (i = 0; i < sizeof S / sizeof S[0]; i++) {
+    for (i = 0; part("voices") && i < sizeof S / sizeof S[0]; i++) {
         double t, v;
         double avg;
         setup = S[i].fn;
@@ -774,7 +831,7 @@ int main(void)
         v = (t - base) / (avg > 0.1 ? avg : 1.0);
         printf("  %-44s %10.0f %11.2f%%  (%.1f voices)\n", S[i].name, v * 1e9, v / fe * ANALOG_DEVICE_PCT, avg);
     }
-    {   /* every drum model: its engine alone (4 voices struck every 186 ms, render only, timed as ANALOG is), and with
+    if (part("kit")) {   /* every drum model: its engine alone (4 voices struck every 186 ms, render only, timed as ANALOG is), and with
          * the chain's share a voice (the CLASSIC models' pool figure less their engine's, the median: what the
          * governor's KIT table counts). tools/calibrate.py HOST_KIT holds the second column of the newer families
          * as its placeholders (x 2.5) until the device bench times them */
@@ -803,7 +860,7 @@ int main(void)
             printf("  kit %2u %-7s %5.2f / %5.2f %%   (pool, 4 struck: %5.2f)\n", (unsigned)kit_model,
                    DRUM_NAMES[kit_model], eng[kit_model], eng[kit_model] + ch, full[kit_model]);
     }
-    {   /* the punch-ins (fx/fx_punch.c), one sounding: tools/calibrate.py's placeholders until a device bench */
+    if (part("pin")) {   /* the punch-ins (fx/fx_punch.c), one sounding: tools/calibrate.py's placeholders until a device bench */
         static const char *const PN[FXP_COUNT] = FXP_NAMES;
         printf("punch-ins: %% of a core while one sounds (defaults / every value at its top), host\n");
         for (pin_id = 0; pin_id < FXP_COUNT; pin_id++) {
@@ -815,7 +872,7 @@ int main(void)
             printf("  pin %2u %-7s %5.2f / %5.2f %%\n", (unsigned)pin_id, PN[pin_id], d, x);
         }
     }
-    {   /* the inserts, one slot alone: defaults (typ) and the new types' dearest (max), mono / stereo */
+    if (part("ins")) {   /* the inserts, one slot alone: defaults (typ) and the new types' dearest (max), mono / stereo */
         static const char *const IN[FX_INSERT_COUNT] = FX_INSERT_NAMES;
         double z;
         ins_type = FX_NONE;
@@ -835,7 +892,7 @@ int main(void)
         }
         ins_max = ins_st = 0;
     }
-    {   /* the lo-fi rate: each voice at 22 and 11 kHz (CLEAN; GRIT on the VA), its cost against the full rate's */
+    if (part("rate")) {   /* the lo-fi rate: each voice at 22 and 11 kHz (CLEAN; GRIT on the VA), its cost against the full rate's */
         static const struct { const char *name; void (*fn)(void), (*again)(void); } R[] = {
             {"KIT, 8 sounds", s_kit, a_kit},
             {"BASS", s_bass, a_bass},
@@ -895,7 +952,7 @@ int main(void)
                    v[1] / v[0], v[2] / v[0]);
         }
     }
-    {
+    if (part("mix")) {
         static const struct { const char *name; void (*fn)(void), (*again)(void); } B[] = {
             {"the starter (kit, bass, keys chords), a block", s_starter, a_starter},
             {"the starter + FX (3 inserts, 2 sends, master)", s_starter_fx, a_starter},
@@ -920,7 +977,7 @@ int main(void)
             int k;
             setup = B[i].fn;
             again = B[i].again;
-            for (k = 0; k < 7; k++) {   /* the best of 7, as best() */
+            for (k = 0; k < (hash_mode ? 1 : 7); k++) {   /* the best of 7, as best() */
                 double t0 = now();
                 run_core();
                 t = now() - t0;

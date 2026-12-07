@@ -280,8 +280,9 @@ static void admission(int two)
     }
     blocks(4);
     for (k = 0; k < 4u * VA_TRACKS; k++) {
-        /* (stop within 100 of the line: the chord's four voices then pass it) */
-        if (F_core.mix.path_pm + 100u > MIX_CORE_PM)
+        /* (stop within 100 of the line, 60 on two cores, where the chord's voices share the legs: its four voices
+         * then pass it. 0.4.4's tables: a KEYS chord's note-ons cost half what they did) */
+        if (F_core.mix.path_pm + (two ? 60u : 100u) > MIX_CORE_PM)
             break;
         core_live(&F_core, VA_TRK[k % VA_TRACKS], 0, 40u + k, 100);
         blocks(3);

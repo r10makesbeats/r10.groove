@@ -60,7 +60,12 @@ static const uint8_t STAGE_ITEMS[][2] = {{ENG_VA, 0},     {ENG_VA, 1},      {ENG
                                          {ENG_KIT, 0},    {ENG_KIT, 6},     {ENG_BASS, 0},    {ENG_KEYS, 1},
                                          {ENG_MALLETS, 0}, {ENG_ENSEMBLE, 0}};
 #define STAGE_N (sizeof STAGE_ITEMS / sizeof STAGE_ITEMS[0])
-static const char *const ST_ENG[6] = {"zero", "eng", "svf", "add", "ctl", "tick"};
+#define ST_N 9u
+static const char *const ST_ENG[ST_N] = {"zero", "eng", "svf", "add", "ctl", "tick", "set", "loadd", "up"};
+/* (0.4.4) the stage items' rate (it->rate's bits 4-5; the stage in bits 0-3) and its profile stage */
+#define ST_RSH(r) ((uint32_t)(r) >> 4)
+#define ST_K(r) ((uint32_t)(r) & 15u)
+static const uint8_t ST_PF[ST_N] = {PF_ZERO, PF_ENG, PF_SVF, PF_ADD, PF_CTL, PF_TICK, PF_SET, PF_LOADD, PF_UP};
 static const char *const BW_NAME[BW_COUNT] = {"4va", "master SAMPLER", "REVERB"};
 static const char *const BC_NAME[BC_COUNT] = {"VA8 m1", "KEYS8", "mixed8", "mixed8 fx", "sends", "master SAMPLER"};
 static const char *const CP_NAME[CP_CORE1] = {"begin", "seq", "split", "disp", "voices", "tracks", "wait", "faders",
@@ -76,9 +81,10 @@ static const uint8_t LIVE_GROUP[BENCH_LIVE_GROUPS][4] = {{CP_BEGIN, CP_SEQ, CP_S
                                                          {CP_J_VOICES, CP_J_TRACKS, CP_J_TOTAL, 0xFF}};
 static const char *const CJ_WORD[CP_N - CP_CORE1] = {"c2hand", "c2voices", "c2tracks", "c2tail", "c2total"};
 /* the noteon rows' engines (bench.h BK_NOTEON): what LOFI plays, and the heavy ones */
-static const uint8_t NO_ENG[] = {ENG_KIT,    ENG_BASS,  ENG_KEYS,    ENG_SUB,     ENG_FM2, ENG_STRINGS,
-                                 ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,  ENG_WAVETABLE,
-                                 ENG_PIANO,  ENG_HORN};
+static const uint8_t NO_ENG[] = {ENG_KIT,    ENG_BASS,  ENG_KEYS,    ENG_SUB,     ENG_FM2,   ENG_STRINGS,
+                                 ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,    ENG_WAVETABLE,
+                                 ENG_PIANO,  ENG_HORN,  ENG_BRASS,   ENG_ORGAN,   ENG_ENSEMBLE};   /* (0.4.4: the
+                                                                           * last three, every engine timed) */
 #define NO_N (sizeof NO_ENG / sizeof NO_ENG[0])
 static const char *const NP_NAME[NP_N] = {"scan", "zero", "cost", "lfo", "eng", "lane", "ctl"};
 /* the cache rows' 8 engines (each its variant 0) and inserts (bench.h BK_CACHE) */
@@ -175,6 +181,11 @@ static uint32_t walk(uint32_t only, uint32_t idx, bench_item_t *it, int *found)
     for (e = 0; e < STAGE_N; e++)
         for (s = 0; s < 6u; s++)
             EMIT(BK_STAGE, STAGE_ITEMS[e][0], STAGE_ITEMS[e][1], s, vmax(STAGE_ITEMS[e][0], STAGE_ITEMS[e][1]));
+    for (v = 0; v < ENGINE_RATES; v++)   /* (0.4.4) one VA voice at each rate, the lowered set's stages too: what a
+                                          * 22 / 11 kHz track costs over a 44 kHz one ("stage VA m0 v1 r22 set") */
+        for (s = 0; s < ST_N; s++)
+            if (v || s < 6u)
+                EMIT(BK_STAGE, ENG_VA, 0, s | v << 4, 1);
     for (e = 0; e < 2u; e++)
         for (s = 0; s < BENCH_STAGES; s++)
             EMIT(BK_MIXST, e, 0, s, e ? BENCH_MIX_VOICES : 0u);
@@ -313,8 +324,10 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
         rg_cat_int(t, &k, max, r->var);
         rg_cat(t, &k, max, " v");
         rg_cat_int(t, &k, max, r->voices);
+        if (ST_RSH(r->rate) || r->voices == 1u)   /* (0.4.4's rate rows: r44 named too) */
+            cat_rate(t, &k, max, ST_RSH(r->rate));
         rg_cat(t, &k, max, " ");
-        rg_cat(t, &k, max, ST_ENG[r->rate < 6u ? r->rate : 0u]);
+        rg_cat(t, &k, max, ST_ENG[ST_K(r->rate) < ST_N ? ST_K(r->rate) : 0u]);
         break;
     case BK_MIXST:                    /* "mixst empty master pm 30.2": a block's */
         rg_cat(t, &k, max, r->id ? "mixst 8va " : "mixst empty ");
@@ -1640,7 +1653,7 @@ static void setup(bench_t *b, core_t *c)
         micro_ready(b, c);
         break;
     case BK_ENG:
-        bench_track(c, 0, it->id, it->kind == BK_STAGE ? 0u : it->rate);
+        bench_track(c, 0, it->id, it->kind == BK_STAGE ? ST_RSH(it->rate) : it->rate);
         b->oneshot = (uint8_t)variant(c, it->id, it->var);
         strike(b, c, 0);
         break;
@@ -1926,7 +1939,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
             if (!on2 && dt > b->max1)
                 b->max1 = dt;
         } else if (it->kind == BK_STAGE) {   /* the stage's ticks, a voice's share */
-            uint32_t k = it->rate < 6u ? it->rate : 0u;
+            uint32_t k = ST_PF[ST_K(it->rate) < ST_N ? ST_K(it->rate) : 0u];
             if (nv && b->k1 < BENCH_SAMPLES)
                 b->s1[b->k1++] = fm_maxf(0.0f, (float)b->prof.t[k] - (float)b->prof.n[k] * b->povh) / (float)nv;
         } else if (it->kind == BK_MIXST) {

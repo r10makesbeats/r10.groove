@@ -13,6 +13,7 @@
 #include "../engines/wavetable.h"
 #include "../engines/va.h"
 #include "../engines/fm2.h"
+#include "../engines/mallets.h"
 #include "fastmath.h"
 #include "cost_tables.h"
 
@@ -33,6 +34,7 @@ const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest mod
 static const uint8_t KIT_PM[DRUM_COUNT] = CT_KIT_PM;
 static const uint8_t KEYS_PM[KEYS_MODELS] = CT_KEYS_PM;        /* TINE REED CLAV TOY */
 static const uint8_t STR_PM[2] = CT_STR_PM;                    /* BOWED PLUCKED */
+static const uint8_t MAL_PM[MAL_MODELS] = CT_MALLETS_PM;       /* (0.4.4: CHIMES and BELL a phasor more) */
 #define ORGAN_LOW_PM CT_ORGAN_LOW_PM                           /* no 1 3/5', 1 1/3' or 1' out */
 #define CHOIR_PM_BASE CT_CHOIR_PM_BASE                         /* CHOIR: + CHOIR_PM_SINGER a singer (SIZE) */
 #define CHOIR_PM_SINGER CT_CHOIR_PM_SINGER
@@ -92,6 +94,10 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
         u = u >= 1 && u <= 3 ? u : 3;
         return WT_PM_BASE + (uint32_t)u * (mir ? WT_PM_MIRROR : WT_PM_OSC)
                + (seq_value(s, t, lane, PID_ENGINE + WT_SUB) > 0 ? WT_PM_SUB : 0u);
+    }
+    if (engine == ENG_MALLETS) {
+        m = seq_value(s, t, lane, PID_ENGINE + MAL_MODEL);
+        return m >= 0 && m < MAL_MODELS ? MAL_PM[m] : VPOOL_COST_PM[ENG_MALLETS];
     }
     if (engine == ENG_KIT) {
         m = seq_value(s, t, lane, KP_MODEL);
@@ -415,7 +421,9 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
 /* engines whose control hook is a function of the voice's engine values only (its note and rate fixed at the
  * note-on): with those unchanged since the hook last ran, running it again sets the same targets, so it is skipped.
  * FM2's runs its index envelope a tick (and KIT and MIDI have none) */
-static const uint8_t ENG_PURE_CTL[ENG_COUNT] = {0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+static const uint8_t ENG_PURE_CTL[] = {0, 1, 1, 2, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   /* (HORN's since 0.4.4;
+                                                                           * 2: FM2's, pure while it sustains) */
+typedef char grv_vpool_pure[sizeof ENG_PURE_CTL == ENG_COUNT ? 1 : -1];   /* (an engine each: a new one says) */
 
 /* the ids a pure hook's targets follow: the engine's 16, then the track's tuning (engine_note_t.pitch) */
 GRV_INLINE uint32_t eng_pid(uint32_t i) { return i < 16u ? PID_ENGINE + i : i == 16u ? PID_PITCH : PID_FINE; }
@@ -518,7 +526,8 @@ static void control(vpool_t *p, uint32_t tick, vc_voice_t *v, uint32_t frames, c
         uint32_t gen = eng_gen(p, tick, v->track, v->lane, v->engine);
         if (first) {                  /* (a note-on: the note it just built, 0.2.13) */
             ctl(v->st, first);
-        } else if (!gen || gen != v->cgen || pe) {   /* (the same values as when it last ran: the same targets) */
+        } else if (!gen || gen != v->cgen || pe || (ENG_PURE_CTL[v->engine] == 2u && !fm2_still(v->st))) {
+            /* (the same values as when it last ran: the same targets) */
             engine_note_t n;
             vc_ctx_t x;
             engine_note(v, &n, &x, p);
@@ -1202,8 +1211,9 @@ static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n, 
     float fn = (float)n, a1 = amp + v->damp * fn, l1 = gl + v->dgl * fn, r1 = gr + v->dgr * fn;
     float gl0 = amp * gl, gr0 = amp * gr, dl = (a1 * l1 - gl0) / fn, dr = (a1 * r1 - gr0) / fn;
     float sl0 = gl0, sr0 = gr0, *ol = d->l, *orr = d->r, y;
-    uint32_t i, j, rep = d->rep;
+    uint32_t i, j, rep = d->rep, t0;
     int alive = voice_src(x, v, n);
+    t0 = PROF_T();
     if (vq & VQ_QUIET)
         vq_zero(x, n);
     if (!orr) {                       /* centred */
@@ -1260,6 +1270,7 @@ static void render_lo(float *tmp, vc_voice_t *v, const vc_dst_t *d, uint32_t n, 
     v->tr = fm_fabsf(tr) < 1e-6f ? 0.0f : tr;
     if (!alive)
         v->on = 0;
+    PROF_ADD(PF_LOADD, t0);
 }
 
 /* a GRIT voice: its frames repeated 2 or 4 times straight into the track's buffers (no image filter) */
@@ -1369,8 +1380,10 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
     int stereo, sends;
     vc_dst_t d;
     float *r;
+    uint32_t t0;
     if (!k)
         return;
+    t0 = PROF_T();
     if (!b->y[t])                     /* (no right buffer: not a kit track's set, whatever its slot says) */
         slot = GROOVE_KIT_SLOTS;
     for (i = 0; i < GROOVE_VOICES; i++) {
@@ -1410,11 +1423,13 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
     d.sb[0] = SET_CH(VPOOL_LO_SB), d.sb[1] = SET_CH(VPOOL_LO_SB + 1);
     d.rep = 1;
     d.tk = TAIL_KR[sh];
+    PROF_ADD(PF_SET, t0);
     for (i = 0; i < GROOVE_VOICES && has; i++) {
         vc_voice_t *v = &p->v[i];
         if ((G->mask >> i & 1u) && v->on && v->track == t && v->rsh == sh && !v->grit)
             render_lo(G->tmp, v, &d, k, vq_of(p, v));
     }
+    t0 = PROF_T();
     r = bus_track(b, t, stereo);      /* (the right buffer once the track is stereo: a mono set adds there too) */
     GRV_FAR(up_add)(SET_H, sh, SET_CH(VPOOL_LO_L), k, b->x[t] + at, r && !stereo ? r + at : 0);
     if (stereo)                       /* (stereo: the slot's histories and r are there) */
@@ -1426,6 +1441,7 @@ static void render_set(vpool_t *p, vc_grp_t *G, vpool_bus_t *b, uint32_t t, uint
         GRV_FAR(up_add)(SET_HX(3), sh, SET_CH(VPOOL_LO_SB), k, b->sb[0] + at, 0);
         GRV_FAR(up_add)(SET_HX(4), sh, SET_CH(VPOOL_LO_SB + 1), k, b->sb[1] + at, 0);
     }
+    PROF_ADD(PF_UP, t0);
     if (!has)
         S->live = count_down(S->live, k);
     if (!pan)

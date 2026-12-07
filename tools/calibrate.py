@@ -16,7 +16,7 @@ new tables say beside every row, and the whole-mix check (mix 8va). The measured
 
 Which rows: a voice is its engine's v4 row (4 voices held, a block's time over the 4: its per-voice share of the
 track's fixed cost in it), or the engine's largest count where its cap is lower; an engine's dearest model is its
-VPOOL_COST_PM; VA, FM2, KEYS, STRINGS, KIT, ORGAN, CHOIR and WAVETABLE have their own tables or terms (pool.c
+VPOOL_COST_PM; VA, FM2, KEYS, STRINGS, KIT, MALLETS, ORGAN, CHOIR and WAVETABLE have their own tables or terms (pool.c
 full_pm). A lowered rate's factor is its v4 row over the 44 kHz one; what one voice at that rate costs above that
 (the interpolators: a track's, not a voice's) is VPOOL_SET_PM.
 
@@ -24,7 +24,13 @@ A note-on's own cost (0.2.13: the split and the governor's admission count it, c
 COLD warm WARM" rows (0.2.10 or later; --noteon FILE when they are in another bench's file than the rest), cold (the
 first note of its engine in a block: its code out of the cache) and warm (the next ones) by engine, NOTEON_COLD_PM
 and NOTEON_WARM_PM. An engine with no row (the bench strikes the loaded project's engines only) takes the dearest
-measured one's. Host only, numpy-free."""
+measured one's, or the nearest engine's where NOTEON_NEAR names one (0.4.4). Host only, numpy-free.
+
+0.4.4: the punch-ins' rows from 0.3.8 on time the guard with them (it runs while one sounds): CT_FXP_GUARD_PM is 0
+then (a stack of them counts it once a punch-in: on the safe side). A lowered set's cost (VPOOL_SET_PM) is what a
+lone voice at that rate costs over the tables' voice (the v1 rows: the engines' median), not v1 - v4's difference
+against 44 kHz, which read 16 against the 16-24 the 22 kHz tracks cost on the 0.4.3 bench. MALLETS by model
+(CT_MALLETS_PM: CHIMES and BELL drive a fifth phasor)."""
 import argparse
 import math
 import os
@@ -47,6 +53,9 @@ ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB"
 # dearest measured one's, as for every engine without
 # HORN (0.4.0): the host bench's own figures (tools/bench.sh "HORN three reeds, 4 held": 6.63 % a voice, x0.69 and
 # x0.48 at 22 and 11 kHz): three polyBLEP reeds, a biquad and a one-pole, plain loops the host and the device run alike
+# a note-on's row missing (the bench did not strike it): the nearest timed engine's, by what its note-on does (BRASS
+# sets up a slot as STRINGS does; ORGAN's drawbars as KEYS' partials; ENSEMBLE's oscillators as VA's)
+NOTEON_NEAR = {"BRASS": "STRINGS", "ORGAN": "KEYS", "ENSEMBLE": "VA"}
 HOST_ENG_X = 1.5
 HOST_ENG = {"PIANO": (3.4, 66, 44), "HORN": (6.63, 69, 48)}
 FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK", "PHASER", "GATE",
@@ -150,6 +159,7 @@ class Cal:
         self.guard_placeholder = False
         self.fxi_placeholders = []
         self.eng_placeholders = []
+        self.pins_guarded = False
 
     def get(self, name, default=0.0):
         if name in self.rows:
@@ -212,6 +222,8 @@ def tables(c):
     t["KIT_PM"] = [c.up(x) for x in kit]
     t["KEYS_PM"] = [c.up(x) for x in keys]
     t["STR_PM"] = [c.up(x) for x in strs]
+    mal = [c.voice("MALLETS", m) if c.has("MALLETS", m) else None for m in range(8)]   # (an old bench: no CHIMES / BELL)
+    t["MALLETS_PM"] = [c.up(x if x is not None else max(y for y in mal if y is not None)) for x in mal]
     t["VA_LEAN_PM"] = c.up(c.voice("VA", 0))
     t["FM2_LEAN_PM"] = c.up(c.voice("FM2", 0))
     t["SUB_POLY_PM"] = c.up(c.voice("SUB", 0))
@@ -250,9 +262,20 @@ def tables(c):
                 extra[r].append((c.rows[k1v] - c.rows[k4v]) - (c.rows[b1] - c.rows[b4]))
         pct.append(row)
     t["VPOOL_RATE_PCT"] = pct
-    # a lowered set's own cost (its interpolators), a track a block: what 1 voice costs there over its v4 share,
-    # less the same at 44 kHz, x 4 / 3 (the v4 row holds a quarter of it); the engines' median
-    t["VPOOL_SET_PM"] = [0] + [c.up(max(0.0, statistics.median(extra[r]) * 4.0 / 3.0) if extra[r] else 0.0)
+    # a lowered set's own cost (its interpolators, the halfband, the set's scans), a track a block: what a lone voice
+    # costs at that rate over what the tables say for the voice alone (0.4.4: the v1 rows against the tables with no
+    # set cost, the engines' median; TEXTURE's one bed and BASS's two lines are their own kinds and left out). An old
+    # bench with no v1 rows: v1 - v4 against 44 kHz, x 4 / 3 (the v4 row holds a quarter of it)
+    t["VPOOL_SET_PM"] = [0, 0, 0]
+    need = {22: [], 11: []}
+    for k, v in c.rows.items():
+        w = k.split()
+        if w[0] == "eng" and len(w) == 5 and w[4] == "v1" and w[3] in ("r22", "r11") and w[1] not in ("KIT", "TEXTURE", "BASS"):
+            p = predict(t, w)
+            if p is not None:
+                need[int(w[3][1:])].append(v - p)
+    t["VPOOL_SET_PM"] = [0] + [c.up(max(0.0, statistics.median(need[r]))) if need[r] else
+                               c.up(max(0.0, statistics.median(extra[r]) * 4.0 / 3.0) if extra[r] else 0.0)
                                for r in (22, 11)]
     # the inserts: each type's dearer of its typical and dearest rows; EQ3 by its bands on (the three-band row / 3).
     # SAT and CLIP by their typical row alone (0.2.4): their dearest is the top DRIVE (the anti-aliasing's crossings
@@ -280,6 +303,8 @@ def tables(c):
     t["FXP_COST_PM"] = pin
     if "pin GUARD" in c.rows:
         t["FXP_GUARD_PM"] = c.up(c.rows["pin GUARD"])
+    elif c.pins_guarded:              # (0.3.8 on: each pin row ran the guard with its punch-in)
+        t["FXP_GUARD_PM"] = 0
     else:
         t["FXP_GUARD_PM"] = max(1, int(round(HOST_PIN_GUARD * 10.0 * HOST_PIN_X)))
         c.guard_placeholder = True
@@ -302,7 +327,8 @@ def c_list(v):
     return f"{v}u"
 
 
-def header(t, src, fw, margin, stamp, placeholders=(), pins=(), fxis=(), noteon=None, engs=(), guard=False):
+def header(t, src, fw, margin, stamp, placeholders=(), pins=(), fxis=(), noteon=None, engs=(), guard=False,
+           guarded=False):
     lines = ["/* SPDX-License-Identifier: GPL-3.0-only",
              " * Copyright (C) 2026 r10makesbeats */",
              f"/* generated by tools/calibrate.py from {src} (firmware {fw}, {stamp}, margin {margin:g} %): do not",
@@ -328,9 +354,12 @@ def header(t, src, fw, margin, stamp, placeholders=(), pins=(), fxis=(), noteon=
     if engs:
         lines[-2:-2] = [f"/* PLACEHOLDERS in CT_VPOOL_COST_PM and CT_VPOOL_RATE_PCT: {', '.join(engs)} has no device row: an "
                         f"estimate x {HOST_ENG_X:g} (calibrate.py HOST_ENG) */"]
+    if guarded:
+        lines[-2:-2] = ["/* CT_FXP_GUARD_PM 0: the punch-ins' rows time the guard with each (calibrate.py) */"]
     if noteon:
+        miss = [f"{e} as {noteon[2][e]}" if e in noteon[2] else e for e in noteon[1]]
         lines[-2:-2] = [f"/* CT_NOTEON_*: a note-on's own cost by engine, cold (its engine's first in a block) and warm, from",
-                        f" * {noteon[0]}'s noteon rows" + (f"; no row (the dearest measured one's): {', '.join(noteon[1])}"
+                        f" * {noteon[0]}'s noteon rows" + (f"; no row (the nearest engine's, else the dearest): {', '.join(miss)}"
                                                             if noteon[1] else "") + " */"]
     for k, v in t.items():
         lines.append(f"#define CT_{k} {c_list(v)}")
@@ -350,6 +379,8 @@ def predict(t, w):
                 full = t["KEYS_PM"][m]
             elif e == "STRINGS":
                 full = t["STR_PM"][m]
+            elif e == "MALLETS" and "MALLETS_PM" in t:
+                full = t["MALLETS_PM"][m]
             elif e == "ORGAN" and not m:
                 full = t["ORGAN_LOW_PM"]
             elif e == "CHOIR":
@@ -401,6 +432,7 @@ def main(argv):
     a = ap.parse_args(argv)
     rows, fw = parse(a.bench)
     c = Cal(rows, a.margin)
+    c.pins_guarded = version(fw) >= (0, 3, 8)
     t = tables(c)
     # the empty machine: core_render with nothing sounding (its seq, pool and mix), less the master when it ran
     # there (before 0.1.7 the master ran every block; 0.1.7's bench reached "mix empty" with the master still
@@ -420,8 +452,9 @@ def main(argv):
     non = parse_noteon(nsrc)
     nmiss = [e for e in ENGINES if e not in non and e != "MIDI"] if non else []
     top = (max(v[0] for v in non.values()), max(v[1] for v in non.values())) if non else (0.0, 0.0)
+    near = {e: non[NOTEON_NEAR[e]] for e in nmiss if NOTEON_NEAR.get(e) in non}
     for i, name in enumerate(("NOTEON_COLD_PM", "NOTEON_WARM_PM")):
-        t[name] = [0 if e == "MIDI" else c.up(non.get(e, top)[i]) for e in ENGINES]
+        t[name] = [0 if e == "MIDI" else c.up(non.get(e, near.get(e, top))[i]) for e in ENGINES]
     if not non:
         print(f"calibrate: no noteon rows in {nsrc}: CT_NOTEON_* are 0 (a note-on's own cost is not counted)")
     if c.missing:
@@ -434,8 +467,8 @@ def main(argv):
     rel = os.path.relpath(os.path.abspath(a.bench), ROOT)
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(header(t, rel, fw or "?", a.margin, stamp, c.placeholders, c.pin_placeholders, c.fxi_placeholders,
-                       (os.path.relpath(os.path.abspath(nsrc), ROOT), nmiss) if non else None, c.eng_placeholders,
-                       c.guard_placeholder))
+                       (os.path.relpath(os.path.abspath(nsrc), ROOT), nmiss, NOTEON_NEAR) if non else None,
+                       c.eng_placeholders, c.guard_placeholder, c.pins_guarded and "pin GUARD" not in rows))
     if c.eng_placeholders:
         print(f"calibrate: {', '.join(c.eng_placeholders)} untimed: an estimate x {HOST_ENG_X:g} (HOST_ENG)")
     if c.placeholders:

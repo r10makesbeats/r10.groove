@@ -8,7 +8,7 @@
 # Both renderers then render the load-test projects, and every file they write is compared byte for byte.
 #   tools/check_size_pass_host.sh [PROJECT.r10g ...]
 # Needs: clang (the IR), a device build in app/build (./build.sh: its build/size_pass.cache.json is the plan) and the
-# host build (./build.sh --host: the plain renderer). The projects: the ones given, else the seven of
+# host build (./build.sh --host: the plain renderer). The projects: the ones given, else the eight of
 # ~/Music/r10.groove exports/load-tests, else made here (tools/make_loadtests.sh). Output: build/size_pass_host/
 # What it proves: with the pass's changes the firmware's modules compute the same samples and the same MIDI on this
 # computer, for these projects. What it does not: the device's compiler and FPU (a different back end; the claim there

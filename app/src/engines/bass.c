@@ -277,7 +277,8 @@ static int bass_render(void *vv, float *out, uint32_t n)
     float *buf, c, c1, dc, gl, g1, dg, pdt, nn, pdc, s, ts, peak = 0.0f, fe, fh, fl;
     float nt, gk, beta, P, pf, pnorm, tc, og, fk, op, dtc, inv = n ? 1.0f / (float)n : 0.0f;
     float kpd, kfh, kfl, vnorm;       /* per-sample constants at the voice's rate */
-    uint32_t i, w, t, Pi, sh;
+    float pfrac, dp = -1.0f, k0 = 0.0f, k1 = 0.0f, k2 = 0.0f, k3 = 0.0f;   /* (locals: the line's stores could alias) */
+    uint32_t i, w, t, Pi, sh, di = 0, wlen;
     if (!L) {
         v->live = 0;
         return 0;
@@ -324,29 +325,39 @@ static int bass_render(void *vv, float *out, uint32_t n)
     og = L->out;
     op = L->op;
     dtc = (L->tct - tc) / (float)n;   /* TONE's ramp over the block */
+    pfrac = L->pfrac;
+    wlen = L->wlen;
     for (i = 0; i < n; i++) {
-        float d, f, fm1, fm2, fp1, x0, x1, x2, x3, x, y, e = 0.0f, o;
-        uint32_t di, ip;
+        float d, x0, x1, x2, x3, x, y, e = 0.0f, o;
+        uint32_t ip;
         nn += (nt - nn) * gk;
         pdc += (pdt - pdc) * kpd;
         d = fm_clampf(nn - pdc, 3.5f, (float)(BASS_LINE_FRAMES - 8u));
-        di = (uint32_t)d;
-        f = 1.0f - (d - (float)di);   /* the read sits between ip and ip + 1 (ip = w - di - 1) */
+        if (d != dp) {                /* (0.4.4) the read's weights again only when the delay moved (a held note's
+                                       * settles): the same products as before */
+            float f, fm1, fm2, fp1;
+            dp = d;
+            di = (uint32_t)d;
+            f = 1.0f - (d - (float)di);   /* the read sits between ip and ip + 1 (ip = w - di - 1) */
+            fm1 = f - 1.0f;
+            fm2 = f - 2.0f;
+            fp1 = f + 1.0f;
+            k0 = -f * fm1 * fm2 * (1.0f / 6.0f);
+            k1 = fp1 * fm1 * fm2 * 0.5f;
+            k2 = fp1 * f * fm2 * 0.5f;
+            k3 = fp1 * f * fm1 * (1.0f / 6.0f);
+        }
         ip = w - di - 1u;
         x0 = buf[(ip - 1u) & BASS_MASK];
         x1 = buf[ip & BASS_MASK];
         x2 = buf[(ip + 1u) & BASS_MASK];
         x3 = buf[(ip + 2u) & BASS_MASK];
-        fm1 = f - 1.0f;
-        fm2 = f - 2.0f;
-        fp1 = f + 1.0f;
-        x = -f * fm1 * fm2 * (1.0f / 6.0f) * x0 + fp1 * fm1 * fm2 * 0.5f * x1 - fp1 * f * fm2 * 0.5f * x2
-            + fp1 * f * fm1 * (1.0f / 6.0f) * x3;
+        x = k0 * x0 + k1 * x1 - k2 * x2 + k3 * x3;
         c += dc;
         gl += dg;
         s += c * (x - s) + 1e-18f;    /* keeps the loop out of denormals between passes (the pickup comb drops DC) */
         y = gl * s;
-        if (t < L->wlen) {            /* the pluck: the shape, the pop, the scrape */
+        if (t < wlen) {               /* the pluck: the shape, the pop, the scrape */
             float u = (float)t / L->n0, sh = 0.0f;
             if (u < 1.0f) {           /* one period: the right-going half, then the inverted left-going half */
                 float xx = u < 0.5f ? 2.0f * u : 2.0f - 2.0f * u;
@@ -362,7 +373,7 @@ static int bass_render(void *vv, float *out, uint32_t n)
             t++;
         }
         buf[w & BASS_MASK] = y + e;
-        P = L->pfrac * nn;            /* the pickup comb */
+        P = pfrac * nn;               /* the pickup comb */
         Pi = (uint32_t)P;
         pf = P - (float)Pi;
         o = buf[w & BASS_MASK] - (buf[(w - Pi) & BASS_MASK] * (1.0f - pf) + buf[(w - Pi - 1u) & BASS_MASK] * pf);

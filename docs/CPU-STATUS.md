@@ -1,4 +1,4 @@
-# CPU status: why busy songs overload (2026-12-01)
+# CPU status: why busy songs overload (2026-12-01; the 0.4.4 pass 2026-12-06)
 
 Where the CPU investigation stands after 0.2.4 → 0.2.13. Read this before changing anything in the render, the voice
 pool or the governor. The numbers are per mille of one core (1000 = a whole 5.8 ms block of 256 frames).
@@ -354,6 +354,85 @@ players a section -13 %, a two-resonance body -6 %, both -20 %, RATE 22K CLEAN -
 (81 per mille, PIZZ and the five new instruments) was left as it is: moving its bridge and body into passes
 changed its listing by nothing worth the 0.5 KB of RAM it took.
 
+## 0.4.4: the CPU pass (2026-12-06, not yet on the device)
+
+The aim: more out of the chip with the sound unchanged and no added latency. Every change below renders the same
+samples to the bit on the host as 0.4.3 with 0.4.4's tables (`git worktree` of 10f1097 + the new tables): the eight
+load tests (STRESS 12 included: 3 patterns, stems off), the host bench's 358 renders (every voice, kit model,
+punch-in, insert, rate and two-core row, `BENCH_HASH=1 tools/bench.sh`'s hash mode), `tools/listen_fx.sh`'s 65 clips,
+`tools/listen_chords.sh`'s 34 and `tools/knob_reach.sh`'s table (80 WAVs of the load tests). The new tables alone change only what the governor steals on
+an overloaded project (the host bench's FX-drum rows and its busiest two-core rows; no load test's render moved).
+
+**The governor's tables** (`tools/calibrate.py build/device_bench_0.4.3.txt`; its engine rows agree with 0.3.6's
+to x0.97-1.04, the median x1.00: not code placement). Fixed in calibrate.py first: the punch-ins' rows have timed
+the guard with each since 0.3.8, so `CT_FXP_GUARD_PM` is 0 (it was added on top: twice); a lowered set's cost is
+fitted to the lone-voice rows (`VPOOL_SET_PM` 16 -> 23 / 24: what one 22 / 11 kHz voice costs over the tables'
+voice, the engines' median; the old fit took v1 - v4's difference against 44 kHz); MALLETS by model
+(`CT_MALLETS_PM`); a note-on with no row takes its nearest engine's (BRASS as STRINGS, ORGAN as KEYS, ENSEMBLE as
+VA) where it took the dearest. Old -> new, per mille a voice: STRINGS bowed 89 -> 68, PIANO 57 -> 39, HORN 110 ->
+70, CHOIR of four 101 -> 94, FX drums 46-52 117-192 -> 38-69, MALLETS 25 -> 25-26 (CHIMES, BELL 32), DELAY 33 / 36
+-> 46 / 49, REVERB 52 -> 53, the empty machine 36 -> 45; punch-ins FREEZE 35 -> 53, REVERSE 34 -> 54, CRUSH 49 -> 64,
+RADIO 55 -> 71, STUTTER 47 -> 67; note-ons KEYS cold 72 -> 34 and warm 26 -> 8 (a four-note chord 150 -> 58 against
+70 measured), PIANO 72 / 26 -> 53 / 11, HORN 72 / 26 -> 24 / 7.
+
+**The render** (host bench % of a core, 0.4.3 -> 0.4.4; the device's figures are the next bench's):
+
+| Change | Host before -> after |
+|---|---|
+| SAMPLER insert: filters, history and ramps in locals, a loop each for mono / stereo x DRIVE off / on (the master's slot too) | mono 3.33 -> 2.78, stereo 5.28 -> 5.06 |
+| One stacking punch-in held alone: its own loop (SWEEP LP / HP, KILL MID / HI, RADIO, RING, CRUSH, CHOP, PUMP; ~0.7 KB each) | LP 8.82 -> 8.08, HP 9.06 -> 8.10, RADIO 5.80 -> 4.65, PUMP 4.88 -> 4.00, RING 6.80 -> 5.89, KILL MID 8.96 -> 8.40, KILL HI 7.41 -> 6.89, CHOP 4.31 -> 3.92, CRUSH 4.69 -> 4.57 |
+| CHOIR in passes (singers into a buffer in order, then tilt / breath, then a pass a formant); formants worked out again only when the eased vowel, gender or pitch moved | 6.78 -> 13.30 (four singers; the host ran the four formants in its vector unit). Target listing: 339 -> 253 instructions a frame, 80 -> 43 loads and stores |
+| BRASS in passes (players, then the breath filter, bell and mute: an open and a muted loop); its two powers skipped once the blat and scoop are 0 | 5.16 -> 6.25 (host vector unit again). Target listing: 291 -> 194 instructions a frame for three players, 199 -> 134 for one |
+| WAVETABLE: one frame read when POS sits on one (the default's 0, the top) | default 3.55 -> 3.40, the dearest 13.39 -> 11.30 |
+| FM2's control hook skipped while its index envelope sustains and the values hold | default 3.44 -> 2.89, + filter 5.86 -> 5.30 |
+| HORN in the pure-control list (its 18th entry, a size check) | 6.65 -> 6.26 |
+| BASS: the delay's four Lagrange weights again only when the delay moved; the comb's place and the pluck's length in locals | 6.43 -> 5.03, + filter 8.93 -> 7.56 |
+| ENSEMBLE post: BODY's divide once a block when BODY holds | (no change on the host: its divide is cheap there) |
+| Master LIMITER at unity: only the delay moves | (part of every block with a master) |
+| TAPE: the head and its count in locals | (within noise) |
+
+Busiest host rows: "busy pattern" 79.2 -> 78.0 %, "busy, worst settings" 99.6 -> 96.9 %. Not done: PHASER left
+then right (the host read 22 -> 34 % on its dearest stereo setting: the two sides' stage chains run side by side,
+split they wait on each other; the chip's FPU pipelines the same way, so it was reverted); BASS's pluck / ringing
+split as two functions (the flash pass then changed `bass_render`'s set-up maths: check_size_pass refused it; the
+weights and locals stayed); STRINGS plucked single-string forms, the drums' loops, the send FX's reduced-rate split,
+cached `svf_coef_sr` (576 B of SRAM for about 5 per mille at full polyphony), TEXTURE's per-call constants (about 1
+per mille), page 2's capture punch-ins folded (13.6 KB of flash). The near-identical item (ORGAN post / ENSEMBLE at
+DEPTH 0 reported mono so their inserts run mono) was dropped untried: TAPE draws its hiss as two halves for two
+sides and VINYL its crackle per side, so a stereo-equal input does not give a mono slot's output (far above -100
+dBFS).
+
+**The 22 kHz mystery** (a 1-voice 22 kHz track costs more than a 44 kHz one: VA two saws 36.7 against 31.7 per
+mille on 0.4.3). From 0.4.3's rows: a 44 kHz track's fixed part is about 7.5, a 22 kHz one's 21 and an 11 kHz one's
+21 too, though the halfband's arithmetic halves from 22 to 11 kHz (32 outputs of 16 taps a tick against 16 + 32 of
+6): the extra 13-14 is a per-call cost of the set (render_set's two scans of 24 voices, the channels' clears, the
+history copies, the call into RAM and code fetched for it), not the filter. 0.4.4's dev bench splits it: `stage VA m0
+v1 r44|r22|r11 zero|eng|svf|add|ctl|tick` and, at 22 and 11, `set` (render_set before its voices: the scans, the
+histories' starts, the clears), `loadd` (the voice's gains into the set's channels) and `up` (the interpolators with
+their history copies and the sum into the track). No fix until those rows say which.
+
+**STRESS 12** (`tools/make_loadtests.sh`, `stress-12.r10g`, 9,511 B, bank 5,515 B): every engine family over three
+patterns' own sounds, six-note strummed chords, PITCH ENV, inserts on every track, both sends, SAMPLER and TAPE on
+the master, step FX from both pages (stacked, and on a track in C), 22 and 11 kHz tracks. Host estimate per
+pattern (`mkload --check`, ratio 1): path 83.0 / 81.9 / 82.6 % average, 126-127 % at worst; core 1 81.5 % avg,
+core 2 52.7 %; 271-365 voices stolen at admission and 21-45 shed a pattern: the governor at its line throughout.
+
+**RAM and flash**: release image 691,380 B (45,832 B left; 0.4.3 681,708), SRAM 14,780 B free (15,588), dev image
+721,144 B; the dev and release builds have every flash function and constant at the same address but the bench's.
+
+Measure next (the dev build `app/build/r10.groove-0.4.4-dev.fwsc`; STRESS 12 restored to an empty slot S):
+
+    tools/device_bench.sh --out build/device_bench_0.4.4.txt
+    tools/device_bench.sh --load S --pattern 1 --only live,livex --out build/device_bench_0.4.4_stress_a.txt
+    tools/device_bench.sh --load S --pattern 2 --only live,livex --out build/device_bench_0.4.4_stress_b.txt
+    tools/device_bench.sh --load S --pattern 3 --only live,livex --out build/device_bench_0.4.4_stress_c.txt
+    tools/device_bench.sh --load 3 --pattern 2 --only live,livex,cache --out build/device_bench_0.4.4_lofi_b.txt
+
+Read: `eng CHOIR m1 r44 v4` against 85.2 and `eng BRASS m0 r44 v4` against 68.1 (the passes: under, or revert
+them), `eng BASS`, `eng FM2 m0`, `eng WAVETABLE`, `fx SAMPLER`, `pin RADIO / PUMP / SWEEPLP ...` against 0.4.3's;
+the `stage VA m0 v1 r22` rows (the set's split); `noteon BRASS / ORGAN / ENSEMBLE`; then the live rows' `pm` and
+`late` on STRESS 12, and `tools/calibrate.py build/device_bench_0.4.4.txt` for the next tables.
+
 ## How to measure on the device
 
 The commands are in `docs/FLASHING.md` and `docs/REMOTE.md`. With `PY=~/fm1-venv/bin/python` (0.2.9: the scripts'
@@ -394,3 +473,4 @@ default when it exists):
 | 0.2.19 | `3781cf0` | Not render work: the KIT picture draws the selected sound's kind of instrument (20 kinds for the 46 models) from small shape lists, where it drew one drum; the same redraw and tile push as 0.2.17 |
 | 0.2.20 | `ac7f8e1` | The PIANO engine (id 16): up to twelve damped phasors a voice, turned in passes of two (17 instructions a frame a pass on the target; a pass of four spilled to 57). Not timed on the device: about 34 per mille a voice at 44.1 kHz by the listing against MALLETS' and KEYS' measured rows; the governor counts 57 (x 1.5 and the margin) until a bench has `eng PIANO` and `noteon PIANO` rows. Cap 6 voices, six 200 B slots |
 | 0.2.21 | (this commit) | Not render work, but for one byte compare a step (the program change out) and a count a pattern end: the pattern chain runs in the main loop on the live queue; PIANO tracks start with a 517 ms amp REL, so their voices live longer than under 152 ms (count on up to six) |
+| 0.4.4 | (this commit) | The CPU pass: tables from 0.4.3's bench (calibrate.py fixed: the guard, the lowered set, MALLETS by model, the note-ons' nearest engine); SAMPLER, nine punch-ins, CHOIR, BRASS, WAVETABLE, FM2, HORN, BASS, ENSEMBLE, LIMITER, TAPE cheaper to the bit; STRESS 12; the 22 kHz split and every engine's note-on in the dev bench |

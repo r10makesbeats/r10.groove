@@ -164,6 +164,10 @@ static void formants(choir_slot_t *S)
 {
     float fc[CHOIR_FORMANTS], bw[CHOIR_FORMANTS], lv[CHOIR_FORMANTS], sum = 0.0f, top = 0.42f * S->sr;
     uint32_t k;
+    if (S->fvow == S->vow && S->fgnd == S->gnd && S->ff0 == S->f0)
+        return;                       /* (0.4.4: the eased vowel and gender at rest, the pitch held: the same
+                                       * coefficients; the rate is the note's, and cr_on clears fvow) */
+    S->fvow = S->vow, S->fgnd = S->gnd, S->ff0 = S->f0;
     choir_formants(S->vow, S->gnd, S->f0, fc, bw, lv);
     for (k = 0; k < CHOIR_FORMANTS; k++) {
         float f = fm_minf(fc[k], top), q, g, kk, a1;
@@ -248,6 +252,7 @@ static void cr_on(void *vv, const engine_note_t *n)
     }
     S->tl = 0.0f;
     S->tc = 0.0f;
+    S->fvow = -1.0f;                  /* (no vowel is: the coefficients worked out for this note's rate) */
     formants(S);
 }
 
@@ -274,6 +279,7 @@ static int cr_render(void *vv, float *out, uint32_t n)
     float fn, ph[CHOIR_SINGERS], inc[CHOIR_SINGERS], dinc[CHOIR_SINGERS], inv[CHOIR_SINGERS], gp[CHOIR_SINGERS];
     float dg[CHOIR_SINGERS], ic1[CHOIR_FORMANTS], ic2[CHOIR_FORMANTS], a1[CHOIR_FORMANTS], a2[CHOIR_FORMANTS];
     float a3[CHOIR_FORMANTS], gk[CHOIR_FORMANTS], e, k, tgt, tl, tc, dtc, tc1, nz, peak = 0.0f, fade, sg;
+    float xs[GROOVE_CTL], ys[GROOVE_CTL], p0[GROOVE_CTL];   /* (n <= GROOVE_CTL: the pool's chunk) */
     uint32_t i, p, np, rng;
     if (!S) {
         v->live = 0;
@@ -329,25 +335,44 @@ static int cr_render(void *vv, float *out, uint32_t n)
     tl = S->tl;
     rng = S->rng;
     nz = S->br * 0.5f;
+    /* (0.4.4) the frame's work as passes, as the bowed STRINGS' (0.2.15): each singer over the call into xs (their sum
+     * in the same order: singer 0 first, each added in turn), the first singer's phase kept for the breath; then the
+     * tilt, the breath and the onset; then each formant over the call into ys (summed in order). The same
+     * arithmetic as one frame at a time, with a few live values a pass where the frame held some forty */
+    for (i = 0; i < n; i++)
+        xs[i] = 0.0f, ys[i] = 0.0f;
+    for (p = 0; p < np; p++) {
+        float q = ph[p], c = inc[p], dc = dinc[p], iv = inv[p], g = gp[p], d = dg[p];
+        for (i = 0; i < n; i++) {
+            g += d;
+            xs[i] += g * (2.0f * q - 1.0f - osc_blep(q, c, iv));
+            q = osc_wrap(q + c);
+            c += dc;
+            if (!p)
+                p0[i] = q;
+        }
+        ph[p] = q, inc[p] = c, gp[p] = g;
+    }
     for (i = 0; i < n; i++) {
-        float x = 0.0f, y = 0.0f, z;
+        float z;
         e += k * (tgt - e);
-        for (p = 0; p < np; p++) {
-            gp[p] += dg[p];
-            x += gp[p] * (2.0f * ph[p] - 1.0f - osc_blep(ph[p], inc[p], inv[p]));
-            ph[p] = osc_wrap(ph[p] + inc[p]);
-            inc[p] += dinc[p];
-        }
         tc += dtc;
-        tl += tc * (x - tl);
-        z = dsp_noise(&rng) * nz * (0.55f + 0.45f * ph[0]);   /* the breath, pulsing with the voice */
-        x = (tl * 2.2f + z) * e;
-        for (p = 0; p < CHOIR_FORMANTS; p++) {
-            float v3 = x - ic2[p], v1 = a1[p] * ic1[p] + a2[p] * v3, v2 = ic2[p] + a2[p] * ic1[p] + a3[p] * v3;
-            ic1[p] = 2.0f * v1 - ic1[p];
-            ic2[p] = 2.0f * v2 - ic2[p];
-            y += gk[p] * v1;
+        tl += tc * (xs[i] - tl);
+        z = dsp_noise(&rng) * nz * (0.55f + 0.45f * (np ? p0[i] : ph[0]));   /* the breath, pulsing with the voice */
+        xs[i] = (tl * 2.2f + z) * e;
+    }
+    for (p = 0; p < CHOIR_FORMANTS; p++) {
+        float c1 = ic1[p], c2 = ic2[p], b1 = a1[p], b2 = a2[p], b3 = a3[p], g = gk[p];
+        for (i = 0; i < n; i++) {
+            float v3 = xs[i] - c2, v1 = b1 * c1 + b2 * v3, v2 = c2 + b2 * c1 + b3 * v3;
+            c1 = 2.0f * v1 - c1;
+            c2 = 2.0f * v2 - c2;
+            ys[i] += g * v1;
         }
+        ic1[p] = c1, ic2[p] = c2;
+    }
+    for (i = 0; i < n; i++) {
+        float y = ys[i];
         out[i] += y;
         peak = fm_maxf(peak, fm_fabsf(y));
     }
