@@ -10,7 +10,7 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { NV, SV, TV, PID } from "../../../web/site/editor/model.js";
-import { createEditor, parseValue, noteName, SM } from "../../../web/site/editor/core.js";
+import { createEditor, parseValue, noteName, SM, inScale, rowKind } from "../../../web/site/editor/core.js";
 import * as P from "../../../web/site/editor/protocol.js";
 import { rig as mkRig } from "./rig.mjs";
 
@@ -61,11 +61,12 @@ async function up(o = {}) {
   for (const g of E.masterBanks()) for (const c of g.cells) note("MASTER", c);
   for (const g of E.returnBanks()) for (const c of g.cells) note("RETURNS", c);
   const tp = E.transport(), sg = E.sig();
-  for (const c of [tp.bpm, tp.swing, sg.beats, sg.unit]) note("TRANSPORT", c);
+  for (const c of [tp.bpm, tp.swing, tp.root, tp.scale, sg.beats, sg.unit]) note("TRANSPORT", c);
   eq("every parameter in one place only", dup, []);
   eq("the track's pages (a KIT)", E.trackPages().map((p) => p.name), ["SOUND", "ENV", "LFO", "FX", "TRACK"]);
   eq("the transport has BPM and SWING", [tp.bpm.label, tp.bpm.v, tp.swing.label], ["BPM", 120, "SWING"]);
-  eq("the song's settings", E.songBanks().map((g) => g.title), ["TEMPO", "GROOVE", "KEY", "PERFORM", "MIDI", "LO-FI"]);
+  eq("the transport has KEY and SCALE (picklists: C..B, the scales)", [tp.root.label, tp.root.list.length, tp.root.list[0][1], tp.scale.label, tp.scale.list.length, tp.scale.list[1][1]], ["ROOT", 12, "C", "SCALE", 10, "MAJOR"]);
+  eq("the song's settings (KEY and SCALE are the transport's)", E.songBanks().map((g) => g.title), ["TEMPO", "GROOVE", "PERFORM", "MIDI", "LO-FI"]);
   ok("the master: its inserts, EQ, COMP", E.masterBanks().map((g) => g.title).join(" ").includes("EQ"));
   eq("the returns", E.returnBanks().map((g) => g.title), ["DELAY", "REVERB"]);
   ok("no device-only setting (CPU MODE) anywhere", ![...seen.keys()].includes("4:18"));
@@ -75,6 +76,16 @@ async function up(o = {}) {
   await r.run(300);
   eq("select in the browser: the FM-1 selects too", [r.dev.m._ew_dev_track(), E.sel.t], [1, 1]);
   eq("a BASS: its pages", E.trackPages().map((p) => p.name), ["SOUND", "ENV", "LFO", "FX", "ARP", "TRACK"]);
+  {   // (0.5.0) the amp SUS dimmed on a struck engine, as the FM-1's panel shows it; ATK DEC REL live
+    const env = E.trackPages().find((p) => p.name === "ENV"), amp = env.groups.find((g) => g.title === "AMP ENV");
+    const by = (n) => amp.cells.find((c) => c.label === n);
+    eq("a BASS: AMP ENV's SUS dimmed, REL live", [!!by("SUS").used, !!by("REL").used, !!by("ATK").used], [false, true, true]);
+    ok("a BASS: BODY where RELEASE was", env && E.trackPages()[0].groups.some((g) => g.cells.some((c) => c.label === "BODY")));
+  }
+  await r.drive(E.select(7, 0));      // (0.5.0) a MIDI track's ENV: the two banks whose locks send a CC
+  await r.run(300);
+  eq("a MIDI track: ENV has FILTER and AMP ENV", (E.trackPages().find((p) => p.name === "ENV") || { groups: [] }).groups.map((g) => g.title),
+    ["FILTER", "AMP ENV"]);
   r.dev.devIn(P.frame(P.VERB, [99, 0, 0, 0, P.V.SELECT, 5, 0]));   // (the FM-1's panel: track 6)
   await r.run(400);
   eq("select on the FM-1: the browser follows", E.sel.t, 5);
@@ -102,6 +113,21 @@ async function up(o = {}) {
   await r.settle();
   eq("one UNDO takes the whole drag back", E.grid().tracks[4].lanes[0].steps[2][1], v0);
 
+  // ---- the pattern's KEY and SCALE, from the transport bar: ROLL's in-key rows follow; set back by hand
+  await r.drive(E.select(1, 0));
+  const k0 = [E.roll().root, E.roll().scale];
+  const kg = E.gesture();
+  await r.drive(E.setCell(E.transport().root, 2, kg));
+  await r.drive(E.setCell(E.transport().scale, 2, kg));
+  await r.settle();
+  eq("KEY D, SCALE MINOR: the transport and ROLL", [E.transport().root.text, E.transport().scale.text, E.roll().root, E.roll().scale], ["D", "MINOR", 2, 2]);
+  ok("ROLL's in-key rows: D minor (F in, F# out)", inScale(E.roll().scale, E.roll().root, 65) && !inScale(E.roll().scale, E.roll().root, 66));
+  // (the FM-1's UNDO is the pattern's steps only, as for BPM: KEY and SCALE are set back by hand)
+  await r.drive(E.setCell(E.transport().root, k0[0], E.gesture()));
+  await r.drive(E.setCell(E.transport().scale, k0[1], E.gesture()));
+  await r.settle();
+  eq("KEY and SCALE set back: ROLL follows", [E.roll().root, E.roll().scale], k0);
+
   // ---- a value: set, typed as shown, reset
   await r.drive(E.select(1, 0));
   const cut = () => E.trackPages().find((p) => p.name === "ENV").groups[0].cells.find((c) => c.label === "CUTOFF");
@@ -122,6 +148,12 @@ async function up(o = {}) {
   const pick = dest().list.find((x) => x[1] === "RESO");
   await r.drive(E.setCell(dest(), pick[0], E.gesture()));
   eq("a picklist choice", [dest().text, r.dev.m._ew_dev_base(1, 0, 43)], ["RESO", pick[0]]);
+  // typed past its range: held to the end, said
+  const bpmC = () => E.transport().bpm;
+  await r.drive(E.typeCell(bpmC(), "999")); await r.settle();
+  ok(`BPM typed 999: held to ${bpmC().hi}, said`, bpmC().v === bpmC().hi && /out of range/.test(E.notice.text));
+  await r.drive(E.typeCell(bpmC(), "120")); await r.settle();
+  eq("BPM typed 120", bpmC().v, 120);
   ok("its list is grouped", new Set(dest().list.map((x) => x[2])).size > 3);
 
   // ---- a held step: its lock, the step's own fields, a reset takes the lock off
@@ -450,6 +482,164 @@ async function up(o = {}) {
   const top0 = E.roll().top;
   E.rollScroll(-3);
   eq("the wheel scrolls the pitches", E.roll().top, top0 - 3);
+  E.close();
+  r.s.close(true);
+}
+{
+  // ---- the hold (2026-12: held only while pressed, or sticky with the dock's bar) and picked steps (multi-select)
+  const r = await up();
+  const { E } = r, D = r.dev.m;
+  const key = (code, o = {}) => E.key({ code, key: code, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, repeat: false, ...o });
+  const T = 6, on = (t, s, i) => D._ew_dev_trig(t, s, i) === 1, onSteps = (t, s = 0) => [...Array(16).keys()].filter((i) => on(t, s, i));
+  const vels = (xs) => xs.map((i) => E.grid().tracks[T].lanes[0].steps[i][1]);
+  for (const i of onSteps(T)) await r.drive(E.toggle(T, 0, i));
+  for (const i of [0, 2, 4, 6]) await r.drive(E.toggle(T, 0, i, 80));
+  await r.drive(E.select(T, 0)); await r.settle();
+  eq("a melodic track set up: steps 1 3 5 7", onSteps(T), [0, 2, 4, 6]);
+  const cutOf = () => { for (const pg of E.trackPages()) for (const g of pg.groups) for (const c of g.cells) if (c.label === "CUTOFF") return c; return null; };
+  // a press-and-hold is not sticky; a sticky hold ends with Esc, another view, another track
+  E.holdStep(T, 0, 2, false);
+  ok("press-and-hold: held, not sticky", E.hold && !E.hold.sticky && E.hold.steps.join() === "2");
+  E.release();
+  E.holdStep(T, 0, 2, true); key("Escape");
+  ok("sticky hold: Esc ends it", !E.hold);
+  E.holdStep(T, 0, 2, true); E.setView("pages");
+  ok("sticky hold: another view ends it", !E.hold);
+  E.setView("grid");
+  E.holdStep(T, 0, 2, true); await r.drive(E.select(1, 0));
+  ok("sticky hold: another track ends it", !E.hold);
+  await r.drive(E.select(T, 0));
+  // no lock is written once the hold has ended: the knob is the sound's again
+  const nl0 = D._ew_dev_nlock();
+  E.holdStep(T, 0, 2, true); E.release();
+  await r.drive(E.setCell(cutOf(), 50, E.gesture())); await r.settle();
+  ok("after the hold ended a knob sets the sound, no lock", D._ew_dev_nlock() === nl0 && D._ew_dev_base(T, 0, cutOf().id) === 50);
+  // picked steps: only steps that play; a rectangle's list adds
+  E.pickSet([0, 2, 1].map((i) => ({ t: T, s: 0, step: i })));
+  E.pickSet([4, 6].map((i) => ({ t: T, s: 0, step: i })), true);
+  eq("picked: steps that play only, a second rectangle adds", E.pickList().map((x) => x.step), [0, 2, 4, 6]);
+  // VEL by the same amount on all of them (clamped), one UNDO
+  await r.drive(E.stepField(T, 0, 2, 0, 100, E.gesture())); await r.settle();
+  const g1 = E.gesture(), b1 = E.pickBases(0);
+  await r.drive(E.pickField(0, b1, 20, g1)); await r.drive(E.pickField(0, b1, 40, g1)); await r.settle();
+  eq("a VEL drag on picked steps: +40 each, clamped at 127", vels([0, 2, 4, 6]), [120, 127, 120, 120]);
+  await r.drive(E.undo()); await r.settle();
+  eq("one UNDO takes the whole drag back", vels([0, 2, 4, 6]), [80, 100, 80, 80]);
+  // a multi-hold: a knob sets its lock on every picked step, one UNDO
+  ok("Shift-click on a picked step holds them all", E.holdPicks() && E.hold.sticky && E.hold.steps.join() === "0,2,4,6");
+  await r.drive(E.setCell(cutOf(), 30, E.gesture())); await r.settle();
+  eq("one knob turn: a lock on each of the 4 steps", D._ew_dev_locks(T, -1), 4);
+  await r.drive(E.undo()); await r.settle();
+  eq("one UNDO takes the 4 locks back", D._ew_dev_locks(T, -1), 0);
+  E.release();
+  E.pickSet([{ t: 1, s: 0, step: onSteps(1)[0] }], true);
+  ok("a multi-hold over two tracks: refused, said", !E.holdPicks() && !E.hold && /one track/.test(E.notice.text));
+  E.pickSet([0, 2, 4, 6].map((i) => ({ t: T, s: 0, step: i })));
+  // moved by whole steps (with their fields), one UNDO; refused onto a step that plays
+  await r.drive(E.pickMove(1)); await r.settle();
+  eq("moved +1: steps 2 4 6 8, the picks with them, VEL with them", [onSteps(T), E.pickList().map((x) => x.step), vels([1, 3, 5, 7])], [[1, 3, 5, 7], [1, 3, 5, 7], [80, 100, 80, 80]]);
+  await r.drive(E.undo()); await r.settle();
+  eq("one UNDO: back", onSteps(T), [0, 2, 4, 6]);
+  E.pickSet([0, 2, 4, 6].map((i) => ({ t: T, s: 0, step: i })));
+  await r.drive(E.toggle(T, 0, 9)); await r.settle();
+  const bad = await r.drive(E.pickMove(3));
+  ok("a move onto a step that plays: refused, said once, nothing moved", bad.code === -1 && /Step 10 already plays/.test(E.notice.text) && onSteps(T).join() === "0,2,4,6,9");
+  await r.drive(E.toggle(T, 0, 15)); await r.settle();
+  E.pickSet([{ t: T, s: 0, step: 15 }]);
+  await r.drive(E.pickMove(2)); await r.settle();
+  ok("a move past LEN wraps inside it (16 -> 2)", on(T, 0, 1) && !on(T, 0, 15));
+  await r.drive(E.undo()); await r.settle();
+  // the keyboard: Cmd-A the page's steps, Shift + Right a step on, Delete them all (one UNDO), Cmd-D none
+  key("KeyA", { metaKey: true });
+  eq("Cmd-A: every step that plays on the page", E.pickList().map((x) => x.step), [0, 2, 4, 6, 9, 15]);
+  key("KeyD", { metaKey: true });
+  ok("Cmd-D: none", E.picks.size === 0);
+  E.pickSet([{ t: T, s: 0, step: 4 }]);
+  key("ArrowRight", { shiftKey: true }); await r.settle();
+  ok("Shift + Right: the picked step one on", on(T, 0, 5) && !on(T, 0, 4) && E.isPicked(T, 0, 5));
+  await r.drive(E.undo()); await r.settle();
+  E.pickSet([0, 2, 4, 6].map((i) => ({ t: T, s: 0, step: i })));
+  key("Delete"); await r.settle();
+  eq("Delete: the picked steps off", onSteps(T), [9, 15]);
+  await r.drive(E.undo()); await r.settle();
+  eq("one UNDO brings all four back", onSteps(T), [0, 2, 4, 6, 9, 15]);
+  // ROLL: the picked steps' notes up an octave (Shift + Up), one UNDO
+  E.setView("roll");
+  const n0 = [0, 2].map((i) => D._ew_dev_note(T, i, 0));
+  E.pickSet([0, 2].map((i) => ({ t: T, s: 0, step: i })));
+  key("ArrowUp", { shiftKey: true }); await r.settle();
+  eq("ROLL: Shift + Up, the picked notes an octave up", [0, 2].map((i) => D._ew_dev_note(T, i, 0)), n0.map((n) => n + 12));
+  key("ArrowDown"); await r.settle();
+  eq("ROLL: Down, a semitone down", [0, 2].map((i) => D._ew_dev_note(T, i, 0)), n0.map((n) => n + 11));
+  await r.drive(E.undo()); await r.settle();
+  eq("ROLL: one UNDO takes the last move back", [0, 2].map((i) => D._ew_dev_note(T, i, 0)), n0.map((n) => n + 12));
+  // ROLL's picked notes: a chord's note alone (pitch, delete, a move onto an empty step); its VEL / LEN / MICRO the step's
+  const ns = (i) => [0, 1, 2, 3, 4, 5].map((k) => D._ew_dev_note(T, i, k)).filter((n) => n >= 0);
+  E.pickClear();
+  const c0 = ns(0)[0];
+  await r.drive(E.rollAdd(0, c0 + 4)); await r.drive(E.rollAdd(0, c0 + 7)); await r.settle();
+  eq("a chord of three on step 1", ns(0), [c0, c0 + 4, c0 + 7]);
+  E.npickSet([{ t: T, step: 0, note: c0 + 4 }]);
+  ok("one note of the chord picked (its step marked, the others not picked)", E.npicks.size === 1 && E.isPicked(T, 0, 0) && !E.isNotePicked(T, 0, c0) && E.chordOfPicks() === 3);
+  key("ArrowUp"); await r.settle();
+  eq("Up: that note alone a semitone up", ns(0), [c0, c0 + 5, c0 + 7]);
+  await r.drive(E.undo()); await r.settle();
+  E.npickSet([{ t: T, step: 0, note: c0 + 4 }]);
+  const clash = await r.drive(E.npickPitch(3));
+  ok("onto another note of its step: refused, said", clash.code === -1 && /has/.test(E.notice.text) && ns(0).join() === [c0, c0 + 4, c0 + 7].join());
+  key("Delete"); await r.settle();
+  eq("Delete: that note off, the chord's others stay", ns(0), [c0, c0 + 7]);
+  await r.drive(E.undo()); await r.settle();
+  eq("one UNDO: the note back", ns(0), [c0, c0 + 4, c0 + 7]);
+  await r.drive(E.stepField(T, 0, 0, 0, 70, E.gesture())); await r.settle();
+  E.npickSet([{ t: T, step: 0, note: c0 + 7 }]);
+  const busy = await r.drive(E.npickMove(2));
+  ok("part of a chord onto a step that plays: refused, said", busy.code === -1 && /empty step/.test(E.notice.text));
+  key("ArrowRight", { shiftKey: true }); await r.settle();
+  eq("Shift + Right: that note to the empty step 2, a new step with the chord's VEL; the others stay", [ns(0), ns(1), E.grid().tracks[T].lanes[0].steps[1][1], E.isNotePicked(T, 1, c0 + 7)], [[c0, c0 + 4], [c0 + 7], 70, true]);
+  await r.drive(E.undo()); await r.settle();
+  eq("one UNDO: the chord whole again, step 2 empty", [ns(0), on(T, 0, 1)], [[c0, c0 + 4, c0 + 7], false]);
+  E.npickSet([c0, c0 + 4, c0 + 7].map((n) => ({ t: T, step: 0, note: n })));
+  await r.drive(E.npickMove(1)); await r.settle();
+  eq("every note of the step picked: the step moves whole", [ns(1), on(T, 0, 0)], [[c0, c0 + 4, c0 + 7], false]);
+  await r.drive(E.undo()); await r.settle();
+  E.npickSet([c0, c0 + 4, c0 + 7].map((n) => ({ t: T, step: 0, note: n })));
+  key("Delete"); await r.settle();
+  ok("every note of a step deleted: the step off", !on(T, 0, 0));
+  await r.drive(E.undo()); await r.settle();
+  E.pickClear();
+  // ghost notes: the other melodic tracks' (never a kit's, never its own), by time, page by page; off: none
+  E.pickClear();
+  const gh = () => E.rollGhosts().filter((x) => x.t === 1).map((x) => `${x.note}@${x.x.toFixed(2)}`).sort().join();
+  const g0 = E.rollGhosts();
+  ok(`ghosts: other melodic tracks only (${g0.length})`, g0.length > 0 && g0.every((x) => x.t !== T && !E.tracks()[x.t].kit && x.x >= 0 && x.x < 16));
+  const bassP1 = gh();
+  ok("ghosts: the BASS's notes are there", bassP1.length > 0);
+  await r.drive(E.setLen(T, 32, E.gesture())); await r.settle();
+  E.setPage(1);
+  eq("ghosts follow the page: page 2 shows the 16-step BASS again", [E.roll().page, gh()], [1, bassP1]);
+  E.setGhost({ t: 1 });
+  ok("ghosts of one track only", E.rollGhosts().every((x) => x.t === 1));
+  E.setGhost({ on: false });
+  eq("ghosts off: none", E.rollGhosts().length, 0);
+  E.setGhost({ on: true, t: -1 }); E.setPage(0);
+  await r.drive(E.undo()); await r.settle();
+  // the rows with SCALE on: D MINOR: D the root, F in key, F# out; SCALE OFF: no band
+  eq("rows: root / in / out for D minor, none with SCALE OFF", [62, 65, 66, 74].map((n) => rowKind(2, 2, n)).concat(rowKind(0, 2, 62)), ["root", "in", "out", "root", ""]);
+  E.setView("grid");
+  // a kit's step moved: its fields and locks with it (the FM-1 has no move for a drum: copied, then cleared), one UNDO
+  await r.drive(E.select(0, 2));
+  for (const i of onSteps(0, 2)) await r.drive(E.toggle(0, 2, i));
+  await r.drive(E.toggle(0, 2, 4, 90)); await r.settle();
+  E.holdStep(0, 2, 4, true);
+  const lk = E.trackPages()[0].groups[0].cells.find((c) => c.k === 1 && !c.nolock);
+  await r.drive(E.setCell(lk, lk.lo + 1, E.gesture())); E.release(); await r.settle();
+  E.pickSet([{ t: 0, s: 2, step: 4 }]);
+  await r.drive(E.pickMove(2)); await r.settle();
+  const st6 = E.grid().tracks[0].lanes[2].steps[6];
+  ok("a drum's step moved: on at 7, off at 5, its VEL and its lock with it", on(0, 2, 6) && !on(0, 2, 4) && st6[1] === 90 && st6[8] === 1 && D._ew_dev_locks(0, 2) === 1);
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO: the drum's step back at 5", on(0, 2, 4) && !on(0, 2, 6) && E.grid().tracks[0].lanes[2].steps[4][8] === 1);
   E.close();
   r.s.close(true);
 }

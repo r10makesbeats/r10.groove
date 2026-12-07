@@ -26,6 +26,10 @@ export const VIEW_KEYS = { KeyG: "grid", KeyR: "roll", KeyP: "pages", KeyX: "mix
 // the scales (app/src/seq/project.c SCALE_MASK, in SCALE_NAMES' order): the notes in key from the root
 export const SCALE_MASK = [0xFFF, 0xAB5, 0x5AD, 0x6AD, 0x5AB, 0x6B5, 0x9AD, 0x4A9, 0x295, 0x4E9];
 export const inScale = (scale, root, n) => !!((SCALE_MASK[scale] || 0xFFF) >> ((n - (root % 12) + 120) % 12) & 1);
+// a ROLL row with the pattern's SCALE on: "root", "in" (in key) or "out"; "" with SCALE OFF (the keys' shading only)
+export const rowKind = (scale, root, n) => (!scale ? "" : (n - root + 120) % 12 === 0 ? "root" : inScale(scale, root, n) ? "in" : "out");
+// a track's SPEED as the grid names it (seq/pattern.c SPD_NAMES): steps a 16th
+const SPEED_OF = { "1/8x": 0.125, "1/4x": 0.25, "1/2x": 0.5, "3/4x": 0.75, "1x": 1, "3/2x": 1.5, "2x": 2 };
 export const MICRO_MAX = 12, CHORD = 6, LEN_MAX = 64, PAGE_STEPS = 16;
 export const microText = (v) => (v > 0 ? `+${v}` : `${v}`);
 // the device's colours (app/src/ui/theme.h: CANDY-32 SMOKE): each page its own, each track one of the four voices
@@ -69,6 +73,9 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     view: "grid", sel: { t: 0, s: 0 }, hold: null, cursor: { t: 0, s: 0, step: 0 }, status: "off", notice: null,
     dockPage: "SOUND", closed: new Set(), mixClosed: new Set(), follow: null, confirm: null, focusCell: null,
     rollTop: null, page: 0, rollPage: 0, followPages: true,
+    ghost: { on: true, t: -1 },       // ROLL's ghost notes: on, of every other melodic track (t -1) or of one
+    picks: new Map(),                 // the steps picked (multi-select): "t:s:step" -> { t, s, step } (s: the lane, 0 melodic)
+    npicks: new Map(),                // ROLL's picked notes: "t:step:note" -> { t, step, note } (E.picks holds their steps)
   };
   // the kits closed in the GRID and the MIXER: kept by the page (store: { get(key), set(key, value) }, the browser's)
   const remember = (key, set) => { try { const v = store && store.get(key); if (v) for (const x of JSON.parse(v)) set.add(x); } catch (_) { /* */ } };
@@ -87,8 +94,8 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       fresh();
       emit("status");
     }),
-    session.on("synced", () => { fresh(); fitSel(); emit("all"); }),
-    session.on("changed", () => { fresh(); fitSel(); emit("all"); }),
+    session.on("synced", () => { fresh(); fitSel(); prunePicks(); emit("all"); }),
+    session.on("changed", () => { fresh(); fitSel(); prunePicks(); emit("all"); }),
     session.on("notice", (n) => { noticesSeen++; say(n.text); }),
     session.on("follow", (f) => onFollow(f)),
   ];
@@ -139,7 +146,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   function setSel(t, s) {
     const tr = (cache.tracks || m.tracks())[t];
     E.sel = { t, s: tr && tr.kit ? Math.min(s, tr.lanes - 1) : 0 };
-    if (E.hold && (E.hold.t !== E.sel.t || E.hold.s !== E.sel.s)) E.hold = null;
+    if (E.hold && (E.hold.t !== E.sel.t || E.hold.s !== E.sel.s)) E.hold = null;   // (another track: the hold ends)
     E.cursor = { ...E.cursor, t: E.sel.t, s: E.sel.s };
   }
   function fitSel() {                 // (a kit got smaller, an engine changed: the selection stays on something there)
@@ -202,7 +209,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return out;
   }
   const isG = (c, id) => c.k === NV.GLOBAL && c.id === id;
-  const GV = { BPM: 0, SWING: 1, BEND: 16, SCOPE: 21, BEATS: 22, UNIT: 23, CHAIN: 25 };
+  const GV = { BPM: 0, SWING: 1, SCALE: 2, ROOT: 3, BEND: 16, SCOPE: 21, BEATS: 22, UNIT: 23, CHAIN: 25 };
   // the selected track's pages: SOUND ENV LFO FX (its inserts) ARP TRACK (LEN RESET SPEED, its swing, ENGINE OUT
   // CHAN, its LO-FI)
   E.trackPages = () => memo("tpages", () => {
@@ -225,7 +232,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   // a held step's own fields (EDIT): VEL LEN MICRO PROB COND RATCH RAMP (a KIT's ACCENT); null with none held
   // (a melodic step's NOTE lock is left out: its notes are edited as notes, one control for the step's pitch)
   E.stepBanks = () => (E.hold ? memo("step", () => groups(page("EDIT").banks, (c) => !(c.k === NV.PARAM && c.id === PID.NOTE))) : null);
-  // the project's settings (PATTERNS): TEMPO GROOVE KEY PERFORM MIDI and the global LO-FI; BPM and SWING are the
+  // the project's settings (PATTERNS): TEMPO GROOVE PERFORM MIDI and the global LO-FI; BPM SWING KEY and SCALE are the
   // transport's, BEATS and UNIT the grid's, the chain its own editor
   E.songBanks = () => memo("song.b", () => {
     const at = { TEMPO: "TEMPO", GROOVE: "GROOVE", "KEY+TIME": "KEY", PERFORM: "PERFORM", TRACK: "PERFORM", MIDI: "MIDI",
@@ -234,7 +241,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       const title = at[b.title];
       if (!title) continue;
       for (const c of b.cells)
-        if (live(c) && c.k === NV.GLOBAL && ![GV.BPM, GV.SWING, GV.BEATS, GV.UNIT].includes(c.id) && c.id < GV.CHAIN)
+        if (live(c) && c.k === NV.GLOBAL && ![GV.BPM, GV.SWING, GV.SCALE, GV.ROOT, GV.BEATS, GV.UNIT].includes(c.id) && c.id < GV.CHAIN)
           (by[title] ||= []).push(c);
     }
     return order.filter((t) => by[t]).map((title) => ({ title, cells: by[title] }));
@@ -245,7 +252,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   // the two returns (MIXER): DELAY and REVERB, every track's sends go there
   E.returnBanks = () => memo("returns", () => groups(page("FX").banks.filter((b) => b.title === "DELAY" || b.title === "REVERB")));
   const gcell = (id) => { for (const b of page("GLOBAL").banks) for (const c of b.cells) if (isG(c, id) && live(c)) return c; return null; };
-  E.transport = () => memo("transport", () => ({ bpm: gcell(GV.BPM), swing: gcell(GV.SWING) }));
+  E.transport = () => memo("transport", () => ({ bpm: gcell(GV.BPM), swing: gcell(GV.SWING), root: gcell(GV.ROOT), scale: gcell(GV.SCALE) }));
   E.sig = () => memo("sig", () => ({ beats: gcell(GV.BEATS), unit: gcell(GV.UNIT) }));
   E.chainCells = () => memo("chain", () => {
     const b = page("GLOBAL").banks.find((x) => x.title === "CHAIN");
@@ -260,7 +267,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     emit("all");
     return run(session.select(E.sel.t, E.sel.s));
   };
-  E.setView = (v) => { if (VIEWS.includes(v) && v !== E.view) { E.view = v; emit("all"); } };
+  E.setView = (v) => { if (VIEWS.includes(v) && v !== E.view) { E.view = v; E.hold = null; E.npicks.clear(); fresh(); emit("all"); } };   // (a hold ends; picked notes become picked steps)
   E.setDock = (name) => { E.dockPage = name; emit("all"); };
   E.toggleOpen = (t) => { if (E.closed.has(t)) E.closed.delete(t); else E.closed.add(t); keep("r10e.closed", E.closed); emit("all"); };
   E.toggleMix = (t) => { if (E.mixClosed.has(t)) E.mixClosed.delete(t); else E.mixClosed.add(t); keep("r10e.mixClosed", E.mixClosed); emit("all"); };
@@ -279,14 +286,278 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   E.toggle = (t, s, step, vel = 100) => run(session.toggle(t, Math.max(0, s), step, { vel, mark: 1 }));
   E.stepField = (t, s, step, field, v, g) => send(`step:${t}:${s}:${step}:${field}`, g,
     (mark) => session.step(t, Math.max(0, s), step, field, v, { mark }));
-  E.holdStep = (t, s, step) => {
-    E.hold = { t, s: Math.max(0, s), step };
+  // a step held: its knobs write its locks. Held only while the hand is down on it (sticky false: the hardware's
+  // press-and-hold), or sticky (Shift-click, H) until Esc, a click elsewhere, another view or track; the dock says so
+  // the whole time. steps: a multi-hold's steps (one track's lane), a knob sets its lock on each
+  E.holdStep = (t, s, step, sticky = false, steps = null) => {
+    E.hold = { t, s: Math.max(0, s), step, sticky, steps: steps || [step] };
     E.cursor = { t, s: Math.max(0, s), step };
     if (E.sel.t !== t || E.sel.s !== Math.max(0, s)) { E.sel = { t, s: Math.max(0, s) }; run(session.select(t, Math.max(0, s))); }
     fresh();
     emit("all");
   };
   E.release = () => { if (!E.hold) return false; E.hold = null; fresh(); emit("all"); return true; };
+
+  // ---------------------------------------------------------------- picked steps (multi-select)
+  // Cmd / Ctrl-click or a Cmd / Ctrl-drag rectangle picks steps (any tracks); then a drag or a key edits them all:
+  // VEL / LEN / MICRO by the same amount (clamped), a move by whole steps, Delete, their locks off; Shift-click holds
+  // them (one track's lane only) so a knob sets its lock on each. Every such edit is one UNDO
+  const pk = (t, s, step) => `${t}:${Math.max(0, s)}:${step}`;
+  E.isPicked = (t, s, step) => E.picks.has(pk(t, s, step));
+  E.pickList = () => [...E.picks.values()].sort((a, b) => a.t - b.t || a.s - b.s || a.step - b.step);
+  E.pickToggle = (t, s, step) => {
+    const k = pk(t, s, step);
+    if (E.picks.has(k)) E.picks.delete(k); else if (E.stepAt(t, s, step)?.on) E.picks.set(k, { t, s: Math.max(0, s), step });
+    emit("all");
+  };
+  // list: [{ t, s, step }] (only steps that play are picked); add: keep the ones picked already
+  E.pickSet = (list, add = false) => {
+    if (!add) E.picks.clear();
+    for (const x of list) if (E.stepAt(x.t, x.s, x.step)?.on) E.picks.set(pk(x.t, x.s, x.step), { t: x.t, s: Math.max(0, x.s), step: x.step });
+    emit("all");
+  };
+  E.pickClear = () => { if (!E.picks.size && !E.npicks.size) return false; E.picks.clear(); E.npicks.clear(); emit("all"); return true; };
+  // Cmd / Ctrl-A: the selected track's (sound's) steps that play on the page on show
+  E.pickAll = () => {
+    const first = E.shownPage() * PAGE_STEPS, out = [];
+    for (let i = first; i < first + PAGE_STEPS; i++) out.push({ t: E.sel.t, s: E.sel.s, step: i });
+    E.pickSet(out);
+  };
+  function prunePicks() {
+    for (const [k, x] of E.npicks) if (!notesAt(x.t, x.step).includes(x.note)) E.npicks.delete(k);
+    for (const [k, x] of E.picks) if (!E.stepAt(x.t, x.s, x.step)?.on) E.picks.delete(k);
+  }
+  const lanesOfPicks = () => new Set(E.pickList().map((x) => `${x.t}:${x.s}`));
+  const marker = () => { let first = true; return () => { const m1 = first ? 1 : 0; first = false; return m1; }; };
+  // one field on every picked step: base (the values when the drag began, by key) + d, clamped; g one gesture
+  const FIELD_RANGE = { [SV.VEL]: [1, 127, 1], [SV.LEN]: [1, 128, 2], [SV.MICRO]: [-MICRO_MAX, MICRO_MAX, 3] };
+  E.pickBases = (field) => new Map(E.pickList().map((x) => [pk(x.t, x.s, x.step), E.stepAt(x.t, x.s, x.step).st[FIELD_RANGE[field][2]]]));
+  E.pickField = (field, bases, d, g) => {
+    const [lo, hi] = FIELD_RANGE[field];
+    fresh();                                                // (the copy as it is now: earlier moves of this drag included)
+    return Promise.all(E.pickList().map((x) => {
+      const b = bases.get(pk(x.t, x.s, x.step)), v = Math.max(lo, Math.min(hi, (b || 0) + d)), now = E.stepAt(x.t, x.s, x.step);
+      // (a value that does not change sends nothing: the gesture's UNDO mark goes with the first real change)
+      return b === undefined || (now && now.st[FIELD_RANGE[field][2]] === v) ? null : E.stepField(x.t, x.s, x.step, field, v, g);
+    }));
+  };
+  // the picked steps off (their locks with them): one UNDO
+  E.pickDelete = async () => {
+    const list = E.pickList(), mk = marker();
+    if (!list.length) return { code: 0 };
+    if (E.hold && list.some((x) => x.t === E.hold.t && E.hold.steps.includes(x.step))) E.hold = null;
+    const ps = [];
+    for (const x of list) {
+      if (E.stepAt(x.t, x.s, x.step)?.st[8]) ps.push(run(session.unlockRange(x.t, E.tracks()[x.t].kit ? x.s : -1, x.step, -1, { mark: mk() })));
+      ps.push(run(session.toggle(x.t, x.s, x.step, { mark: mk() })));
+    }
+    E.picks.clear();
+    fresh(); emit("all");
+    const rs = await Promise.all(ps);
+    say(`${list.length} step${list.length > 1 ? "s" : ""} deleted.`, "cool");
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
+  };
+  E.pickLockCount = () => E.pickList().reduce((n, x) => n + (E.stepAt(x.t, x.s, x.step)?.st[8] || 0), 0);
+  E.pickClearLocks = async () => {
+    const list = E.pickList().filter((x) => E.stepAt(x.t, x.s, x.step)?.st[8]), n = E.pickLockCount(), mk = marker();
+    if (!n) { say("No locks on the picked steps.", "cool"); return { code: 0, n: 0 }; }
+    const rs = await Promise.all(list.map((x) => run(session.unlockRange(x.t, E.tracks()[x.t].kit ? x.s : -1, x.step, -1, { mark: mk() }))));
+    say(`${n} lock${n > 1 ? "s" : ""} cleared on ${E.picks.size} steps.`, "cool");
+    return { ...(rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 }), n };
+  };
+  // Shift-click on a picked step: every picked step held (sticky), one track's lane only
+  E.holdPicks = () => {
+    const list = E.pickList();
+    if (!list.length) return false;
+    if (lanesOfPicks().size > 1) { say("Locks on several steps: pick steps of one track (or one drum) only."); return false; }
+    E.holdStep(list[0].t, list[0].s, list[0].step, true, list.map((x) => x.step));
+    return true;
+  };
+  // the move of every picked step by d whole steps, wrapping inside each track's LEN: null when it can be made, else
+  // the reason (a target that plays and is not one of the steps moving)
+  function movePlan(d) {
+    const by = new Map();
+    for (const x of E.pickList()) { const k = `${x.t}:${x.s}`; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    const plans = [];
+    for (const xs of by.values()) {
+      const { t, s } = xs[0], len = E.grid().tracks[t].len, from = new Set(xs.map((x) => x.step));
+      const moves = xs.map((x) => ({ from: x.step, to: (((x.step + d) % len) + len) % len }));
+      for (const mv of moves) if (!from.has(mv.to) && E.stepAt(t, s, mv.to)?.on) return { why: `Step ${mv.to + 1} already plays: move onto empty steps.` };
+      if (new Set(moves.map((x) => x.to)).size !== moves.length) return { why: "Two steps would land on one: move fewer steps." };
+      // an order that never lands on a step still to move (a full turn of the lane is no move at all)
+      const order = [], occ = new Set(from), left = moves.filter((x) => x.from !== x.to);
+      while (left.length) {
+        const i = left.findIndex((x) => !occ.has(x.to));
+        if (i < 0) return { why: "Those steps fill the lane: there is nowhere to move them." };
+        const [mv] = left.splice(i, 1);
+        occ.delete(mv.from); occ.add(mv.to); order.push(mv);
+      }
+      plans.push({ t, s, kit: E.tracks()[t].kit, order });
+    }
+    return { plans };
+  }
+  E.pickMoveCheck = (d) => (d ? movePlan(d).why || null : null);
+  // a kit's step has no move of its own on the FM-1: it is copied (fields, locks) onto the empty step, then cleared
+  function kitMove(t, s, from, to, mk) {
+    const st = E.stepAt(t, s, from).st, locks = st[8] ? m.locks(t, s, from) : [], ps = [];
+    if (E.stepAt(t, s, to).st[8]) ps.push(run(session.unlockRange(t, s, to, -1, { mark: mk() })));   // (no frame without locks: no mark lost)
+    ps.push(run(session.toggle(t, s, to, { vel: st[1], mark: mk() })));
+    for (const [f, v] of [[SV.LEN, st[2]], [SV.MICRO, st[3]], [SV.PROB, st[4]], [SV.COND, st[5]], [SV.RAMP, st[6]],
+      [SV.RATCH, ((st[0] >> 3) & 7) + 1], [SV.ACCENT, st[0] & 2 ? 1 : 0]]) ps.push(run(session.step(t, s, to, f, v, { mark: mk() })));
+    for (const l of locks) ps.push(run(session.param(t, s, l.pid, to, l.v, { mark: mk() })));
+    if (locks.length) ps.push(run(session.unlockRange(t, s, from, -1, { mark: mk() })));
+    ps.push(run(session.toggle(t, s, from, { mark: mk() })));
+    return ps;
+  }
+  E.pickMove = async (d) => {
+    if (!d || !E.picks.size) return { code: 0 };
+    const p = movePlan(d);
+    if (p.why) { say(p.why); return { code: -1 }; }
+    const mk = marker(), ps = [], moved = [];
+    for (const pl of p.plans) {
+      for (const mv of pl.order) {
+        if (pl.kit) ps.push(...kitMove(pl.t, pl.s, mv.from, mv.to, mk));
+        else ps.push(run(session.move(pl.t, mv.from, mv.to, { mark: mk() })));
+        fresh();
+      }
+      const all = E.pickList().filter((x) => x.t === pl.t && x.s === pl.s);
+      for (const x of all) { const mv = pl.order.find((y) => y.from === x.step); moved.push({ t: pl.t, s: pl.s, step: mv ? mv.to : x.step }); }
+    }
+    if (E.hold) E.hold = null;
+    E.picks.clear();
+    for (const x of moved) E.picks.set(pk(x.t, x.s, x.step), x);
+    fresh(); emit("all");
+    const rs = await Promise.all(ps);
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
+  };
+  // ROLL: every note of the picked steps (the selected track's) up / down by d semitones; refused past 0..127
+  E.pickPitch = async (d) => {
+    const t = E.sel.t, list = E.pickList().filter((x) => x.t === t);
+    if (!d || !list.length || E.tracks()[t].kit) return { code: 0 };
+    const notes = list.map((x) => E.stepAt(t, 0, x.step).st[9] || []);
+    if (notes.some((ns) => ns.some((n) => n + d < 0 || n + d > 127))) { say("A note would leave the keyboard (C-1 .. G9)."); return { code: -1 }; }
+    const mk = marker(), ps = [];
+    list.forEach((x, i) => notes[i].forEach((n, k) => ps.push(run(session.note(t, x.step, k, n + d, { mark: mk() })))));
+    fresh(); emit("all");
+    const rs = await Promise.all(ps);
+    say(`${list.length} step${list.length > 1 ? "s" : ""} ${d > 0 ? "up" : "down"} ${Math.abs(d)}`, "cool");
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
+  };
+  // ---------------------------------------------------------------- ROLL's picked notes
+  // The FM-1 keeps each chord note's pitch on its own but one VEL / LEN / MICRO / locks a step: a note picked moves in
+  // pitch, is deleted or moves sideways alone; VEL / LEN / MICRO and locks are its step's (the whole chord's).
+  // A sideways move of part of a chord goes only onto an empty step (a new step copying the source's VEL LEN MICRO,
+  // PROB COND RAMP RATCH ACCENT and locks; the notes left stay); onto a step that plays it is refused (it would change
+  // that step's shared VEL and LEN under its own notes). (A step's ARP is not copied: the editor cannot set it.)
+  const nk = (t, step, note) => `${t}:${step}:${note}`;
+  function notesAt(t, step) { const x = E.stepAt(t, 0, step); return x && x.on ? x.st[9] || [] : []; }
+  E.notesAt = notesAt;
+  const syncSteps = () => { E.picks.clear(); for (const x of E.npicks.values()) E.picks.set(pk(x.t, 0, x.step), { t: x.t, s: 0, step: x.step }); };
+  E.isNotePicked = (t, step, note) => E.npicks.has(nk(t, step, note));
+  E.npickList = () => [...E.npicks.values()].sort((a, b) => a.step - b.step || a.note - b.note);
+  // list: [{ t, step, note }] (notes that are there only); add: keep the ones picked already
+  E.npickSet = (list, add = false) => {
+    if (!add) E.npicks.clear();
+    for (const x of list) if (notesAt(x.t, x.step).includes(x.note)) E.npicks.set(nk(x.t, x.step, x.note), { t: x.t, step: x.step, note: x.note });
+    syncSteps(); emit("all");
+  };
+  E.npickToggle = (t, step, note) => {
+    const k = nk(t, step, note);
+    if (E.npicks.has(k)) E.npicks.delete(k); else if (notesAt(t, step).includes(note)) E.npicks.set(k, { t, step, note });
+    syncSteps(); emit("all");
+  };
+  // how many notes share the step's fields with the picked notes' (the most of any picked step)
+  E.chordOfPicks = () => Math.max(0, ...E.npickList().map((x) => notesAt(x.t, x.step).length));
+  // the picked notes' steps, grouped: { step, picked: [notes], all: [notes] }
+  const npGroups = () => {
+    const by = new Map(), t = E.sel.t;
+    for (const x of E.npickList()) if (x.t === t) { if (!by.has(x.step)) by.set(x.step, []); by.get(x.step).push(x.note); }
+    return [...by].map(([step, picked]) => ({ step, picked, all: notesAt(t, step) }));
+  };
+  // pitch: the picked notes alone, up / down by d (a note onto another of its step's: refused)
+  E.npickPitch = async (d) => {
+    const t = E.sel.t, gs = npGroups();
+    if (!d || !gs.length) return { code: 0 };
+    for (const g of gs) {
+      if (g.picked.some((n) => n + d < 0 || n + d > 127)) { say("A note would leave the keyboard (C-1 .. G9)."); return { code: -1 }; }
+      if (g.picked.some((n) => g.all.includes(n + d) && !g.picked.includes(n + d))) { say(`Step ${g.step + 1} has ${noteName(g.picked.find((n) => g.all.includes(n + d)) + d)} already.`); return { code: -1 }; }
+    }
+    const mk = marker(), ps = [];
+    for (const g of gs) {
+      const order = [...g.picked].sort((a, b) => (d > 0 ? b - a : a - b));   // (no note passes through another's pitch)
+      for (const n of order) ps.push(run(session.note(t, g.step, g.all.indexOf(n), n + d, { mark: mk() })));
+    }
+    const moved = E.npickList().map((x) => ({ ...x, note: x.t === t ? x.note + d : x.note }));
+    E.npicks.clear(); for (const x of moved) E.npicks.set(nk(x.t, x.step, x.note), x);
+    syncSteps(); fresh(); emit("all");
+    const rs = await Promise.all(ps);
+    say(`${moved.length} note${moved.length > 1 ? "s" : ""} ${d > 0 ? "up" : "down"} ${Math.abs(d)}`, "cool");
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
+  };
+  // Delete: the picked notes off; a step whose every note is picked goes off (its locks with it). One UNDO
+  E.npickDelete = async () => {
+    const t = E.sel.t, gs = npGroups(), mk = marker(), ps = [];
+    if (!gs.length) return { code: 0 };
+    let n = 0;
+    for (const g of gs) {
+      n += g.picked.length;
+      if (g.picked.length >= g.all.length) {
+        if (E.hold && E.hold.t === t && E.hold.steps.includes(g.step)) E.hold = null;
+        if (E.stepAt(t, 0, g.step).st[8]) ps.push(run(session.unlockRange(t, -1, g.step, -1, { mark: mk() })));
+        ps.push(run(session.toggle(t, 0, g.step, { mark: mk() })));
+      } else for (const k of g.picked.map((x) => g.all.indexOf(x)).sort((a, b) => b - a)) ps.push(run(session.note(t, g.step, k, 255, { mark: mk() })));
+    }
+    E.npicks.clear(); E.picks.clear(); fresh(); emit("all");
+    const rs = await Promise.all(ps);
+    say(`${n} note${n > 1 ? "s" : ""} deleted.`, "cool");
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
+  };
+  // sideways by d steps (wrapping inside LEN): a whole step moves as a step; part of a chord only onto an empty step
+  function nmovePlan(d) {
+    const t = E.sel.t, len = E.grid().tracks[t].len, gs = npGroups(), to = (s0) => (((s0 + d) % len) + len) % len;
+    const whole = gs.filter((g) => g.picked.length >= g.all.length), part = gs.filter((g) => g.picked.length < g.all.length);
+    const moving = new Set(whole.map((g) => g.step)), targets = gs.map((g) => to(g.step));
+    if (new Set(targets).size !== targets.length) return { why: "Two steps would land on one: move fewer notes." };
+    for (const g of part) {
+      const tg = to(g.step);
+      if (E.stepAt(t, 0, tg)?.on || moving.has(tg) || gs.some((x) => x.step === tg))
+        return { why: `Step ${tg + 1} plays: part of a chord moves only onto an empty step (the chord shares one VEL and LEN).` };
+    }
+    for (const g of whole) { const tg = to(g.step); if (!moving.has(tg) && E.stepAt(t, 0, tg)?.on) return { why: `Step ${tg + 1} already plays: move onto empty steps.` }; }
+    const order = [], occ = new Set(moving), left = whole.map((g) => ({ from: g.step, to: to(g.step) })).filter((x) => x.from !== x.to);
+    while (left.length) {
+      const i = left.findIndex((x) => !occ.has(x.to));
+      if (i < 0) return { why: "Those steps fill the lane: there is nowhere to move them." };
+      const [mv] = left.splice(i, 1); occ.delete(mv.from); occ.add(mv.to); order.push(mv);
+    }
+    return { t, order, part: part.map((g) => ({ ...g, to: to(g.step) })) };
+  }
+  E.npickMoveCheck = (d) => (d ? nmovePlan(d).why || null : null);
+  E.npickMove = async (d) => {
+    if (!d || !E.npicks.size) return { code: 0 };
+    const p = nmovePlan(d);
+    if (p.why) { say(p.why); return { code: -1 }; }
+    const { t } = p, mk = marker(), ps = [];
+    for (const g of p.part) {                               // (first: their targets are empty and nothing else lands there)
+      const st = E.stepAt(t, 0, g.step).st, locks = st[8] ? m.locks(t, 0, g.step) : [];
+      ps.push(run(session.addNote(t, g.to, g.picked[0], { mark: mk() })));
+      for (const n of g.picked.slice(1)) ps.push(run(session.addNote(t, g.to, n, { mark: mk() })));
+      for (const [f, v] of [[SV.VEL, st[1]], [SV.LEN, st[2]], [SV.MICRO, st[3]], [SV.PROB, st[4]], [SV.COND, st[5]], [SV.RAMP, st[6]],
+        [SV.RATCH, ((st[0] >> 3) & 7) + 1], [SV.ACCENT, st[0] & 2 ? 1 : 0]]) ps.push(run(session.step(t, 0, g.to, f, v, { mark: mk() })));
+      for (const l of locks) ps.push(run(session.param(t, 0, l.pid, g.to, l.v, { mark: mk() })));
+      for (const k of g.picked.map((x) => g.all.indexOf(x)).sort((a, b) => b - a)) ps.push(run(session.note(t, g.step, k, 255, { mark: mk() })));
+      fresh();
+    }
+    for (const mv of p.order) { ps.push(run(session.move(t, mv.from, mv.to, { mark: mk() }))); fresh(); }
+    const len = E.grid().tracks[t].len, moved = E.npickList().map((x) => ({ ...x, step: x.t === t ? (((x.step + d) % len) + len) % len : x.step }));
+    if (E.hold) E.hold = null;
+    E.npicks.clear(); for (const x of moved) E.npicks.set(nk(x.t, x.step, x.note), x);
+    syncSteps(); fresh(); emit("all");
+    const rs = await Promise.all(ps);
+    return rs.find((r) => r && r.code !== 0 && r.code !== 1) || { code: 0 };
+  };
+  // MICRO of every picked step one unit earlier / later: one UNDO a press
+  E.pickNudge = (d) => { const g = E.gesture(); return E.pickField(SV.MICRO, E.pickBases(SV.MICRO), d, g); };
   E.setNote = (t, step, k, note, g) => send(`note:${t}:${step}:${k}`, g, (mark) => session.note(t, step, k, note, { mark }));
 
   // ---------------------------------------------------------------- values
@@ -303,9 +574,19 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     if (c.k === NV.TRACK && (c.id === TV.LEN || c.id === TV.SPEED || c.id === TV.RESET) && E.scopeAll())
       say(`SCOPE ALL: ${c.label} changes on every track.`, "cool");
     if (c.mixer) return send(`mix:${t}:${c.pid}`, g, (mark) => session.param(t, 0, c.pid, -1, v, { mark }));
+    if (!at && step >= 0) E.hold.edits = (E.hold.edits || 0) + 1;   // (a press-and-hold that edited: not a click)
+    if (!at && step >= 0 && E.hold.steps.length > 1) {      // (a multi-hold: the lock or field on every held step, one UNDO)
+      g = g || E.gesture();
+      if (c.k === NV.PARAM && g.first) {                    // (LOCKS FULL: said once before anything is sent)
+        const need = E.hold.steps.filter((st) => !m.locks(t, s, st).some((x) => x.pid === c.id)).length, gr = E.grid();
+        if (gr.nlock + need > gr.locksMax) { say(`LOCKS FULL: ${need} more locks don't fit (${gr.nlock}/${gr.locksMax} used).`); return Promise.resolve({ code: -1 }); }
+      }
+      const all = E.hold.steps.map((st) => send(cellKey(c, t, s, st), g, (mark) => session.set(c.k, c.id, t, s, st, v, { mark })));
+      return Promise.all(all).then((rs) => rs.find((r) => r && r.code !== 0 && r.code !== 1) || rs[0]);
+    }
     return send(cellKey(c, t, s, step), g, (mark) => session.set(c.k, c.id, t, s, step, v, { mark }));
   };
-  // double-click: a held step's lock comes off; else back to the default (none: nothing happens)
+  // reset (Alt-click, the menu): a held step's lock comes off; else back to the default (none: nothing happens)
   E.resetCell = (c, at = null) => {
     const { t, s, step } = at || target(c);
     if (step >= 0 && c.k === NV.PARAM && c.locked) return run(session.unlock(t, s, step, c.id, { mark: 1 }));
@@ -336,6 +617,10 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   E.typeCell = (c, text, at = null) => {
     const v = E.valueOf(c, text, at);
     if (v === null) { say(`${c.label}: type a value like ${c.text}.`); return Promise.resolve({ code: -1 }); }
+    if (!c.list && (v === c.lo || v === c.hi)) {           // (past the range: held to its end, and said)
+      const { t, s } = at || target(c), shown = m.text(c.mixer ? NV.PARAM : c.k, c.mixer ? c.pid : c.id, t, s, v) || String(v);
+      if (parseValue(shown) !== parseValue(text)) say(`${c.label}: ${String(text).trim()} is out of range, set to ${shown}.`, "cool");
+    }
     return E.setCell(c, v, E.gesture(), at);
   };
   // the mixer's rows as cells (k PARAM, the strip's track)
@@ -476,6 +761,35 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return { t, kit: false, name: tr.name, len: gt.len, speed: gt.speed, n: PAGE_STEPS, page, first: page * PAGE_STEPS, pages, bar: g.bar,
       beat: Math.max(1, Math.round(g.bar / Math.max(1, g.beats))), notes, top, rows: ROWS, scale: song.scale, root: song.root };
   });
+  // ghost notes: the other melodic tracks' notes under the shown steps, placed by time. The shown steps are the edited
+  // track's first pass (step i at i / SPEED 16ths from the pattern's start); a ghost track's step j sounds at j / its
+  // SPEED, from the start again at each RESET (16ths), its LEN looping. A SPEED the list does not name is skipped;
+  // SWING and the ghost's own MICRO beyond the step are not drawn (only placed by MICRO). Kits never ghost.
+  E.setGhost = (o) => { Object.assign(E.ghost, o); fresh(); emit("all"); };
+  E.ghostTracks = () => E.tracks().map((x, t) => ({ t, name: x.name, kit: x.kit })).filter((x) => !x.kit && x.t !== E.sel.t);
+  E.rollGhosts = () => memo("ghosts", () => {
+    const R = E.roll();
+    if (R.kit || !E.ghost.on) return [];
+    const g = E.grid(), trs = E.tracks(), se = SPEED_OF[g.tracks[R.t].speed] || 1;
+    const T0 = R.first / se, T1 = (R.first + R.n) / se, out = [];
+    for (const gt of g.tracks) {
+      const info = trs[gt.t], sg = SPEED_OF[gt.speed];
+      if (gt.t === R.t || info.kit || !sg || (E.ghost.t >= 0 && gt.t !== E.ghost.t)) continue;
+      const ln = gt.lanes[0], len = gt.len || 16, r = gt.reset;
+      for (let seg = r ? Math.floor(T0 / r) * r : 0; seg < T1; seg = r ? seg + r : T1) {
+        const end = r ? seg + r : Infinity;
+        for (let j = Math.max(0, Math.ceil((T0 - seg) * sg - 1e-9)); ; j++) {
+          const tm = seg + j / sg;
+          if (tm >= T1 || tm >= end) break;
+          const i = j % len;
+          if (ln.trig[i] !== "1") continue;
+          const st = ln.steps[i], x = tm * se - R.first + ((st[3] / 24) * se) / sg, w = ((st[2] / 8) * se) / sg;
+          for (const note of st[9] || []) out.push({ t: gt.t, name: info.name, note, x, w });
+        }
+      }
+    }
+    return out;
+  });
   E.rollScroll = (d) => {
     const r = E.roll();
     if (r.kit) return;
@@ -494,7 +808,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     const t = E.sel.t, x = E.stepAt(t, 0, to);
     if (from === to) return Promise.resolve({ code: 0 });
     if (x && x.on) { say(`Step ${to + 1} already plays: move onto an empty step.`); return Promise.resolve({ code: -1 }); }
-    if (E.hold && E.hold.t === t && E.hold.step === from) E.hold = { ...E.hold, step: to };
+    if (E.hold && E.hold.t === t && E.hold.step === from) E.hold = { ...E.hold, step: to, steps: [to] };
     return run(session.move(t, from, to, { mark: 1 }));
   };
   // a note off: the chord's other notes stay; the last one: the step off
@@ -531,8 +845,8 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
 
   // ---------------------------------------------------------------- the keyboard
   // space PLAY / STOP; 1-9 0 - = a track; up / down a track (a kit's sounds); left / right the step; Enter the step
-  // on / off; H hold it (its locks on the panel); M mute, S solo; G P X T D the views; Cmd / Ctrl-Z UNDO; Esc lets
-  // a held step go. ev: { code, key, shiftKey, metaKey, ctrlKey, altKey, repeat }
+  // on / off; H hold it (its locks on the panel, until H or Esc); M mute, S solo; G P X T D the views; Cmd / Ctrl-Z
+  // UNDO; Cmd / Ctrl-A picks the page's steps, Cmd / Ctrl-D none; Esc lets a held step go, then the picked steps. ev: { code, key, shiftKey, metaKey, ctrlKey, altKey, repeat }
   E.key = (ev) => {
     const mod = ev.metaKey || ev.ctrlKey;
     if (E.confirm) {                                        // (a question standing: Enter yes, anything else no)
@@ -541,6 +855,31 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       if (ev.code === "Escape") return true;
     }
     if (mod && ev.code === "KeyZ" && !ev.shiftKey) { if (ready()) E.undo(); return true; }
+    if (mod && !ev.altKey && ev.code === "KeyA" && (E.view === "grid" || E.view === "roll") && E.status === "ready") {
+      if (E.view === "roll" && !E.tracks()[E.sel.t].kit) {    // (ROLL: every note on the page)
+        const f = E.shownPage() * PAGE_STEPS, out = [];
+        for (let i = f; i < f + PAGE_STEPS; i++) for (const n of notesAt(E.sel.t, i)) out.push({ t: E.sel.t, step: i, note: n });
+        E.npickSet(out);
+      } else E.pickAll();
+      return true;
+    }
+    if (mod && !ev.altKey && ev.code === "KeyD") { E.pickClear(); return true; }
+    // picked steps: Shift + Left / Right moves them a step, Alt + Left / Right their MICRO, Delete / Backspace takes
+    // them off; in ROLL Up / Down their notes a semitone (Shift: an octave)
+    if (E.npicks.size && !mod && E.status === "ready" && E.view === "roll") {   // (ROLL's picked notes)
+      const lr = ev.code === "ArrowLeft" ? -1 : ev.code === "ArrowRight" ? 1 : 0, ud = ev.code === "ArrowUp" ? 1 : ev.code === "ArrowDown" ? -1 : 0;
+      if (lr && ev.shiftKey && !ev.altKey) { E.npickMove(lr); return true; }
+      if (lr && ev.altKey && !ev.shiftKey) { E.pickNudge(lr); return true; }
+      if (ud && !ev.altKey) { E.npickPitch(ud * (ev.shiftKey ? 12 : 1)); return true; }
+      if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.altKey && !ev.shiftKey) { E.npickDelete(); return true; }
+    }
+    if (E.picks.size && !mod && E.status === "ready" && (E.view === "grid" || E.view === "roll")) {
+      const lr = ev.code === "ArrowLeft" ? -1 : ev.code === "ArrowRight" ? 1 : 0, ud = ev.code === "ArrowUp" ? 1 : ev.code === "ArrowDown" ? -1 : 0;
+      if (lr && ev.shiftKey && !ev.altKey) { E.pickMove(lr); return true; }
+      if (lr && ev.altKey && !ev.shiftKey) { E.pickNudge(lr); return true; }
+      if (ud && E.view === "roll" && !ev.altKey) { E.pickPitch(ud * (ev.shiftKey ? 12 : 1)); return true; }
+      if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.altKey && !ev.shiftKey) { E.pickDelete(); return true; }
+    }
     if (ev.altKey && !mod && E.status === "ready") {
       // Alt + Left / Right: the step under the cursor one MICRO unit earlier / later; Alt + Backspace: its locks off;
       // Shift + Alt + Backspace: every lock of the track (or the kit's sound), asked first
@@ -555,7 +894,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       }
     }
     if (mod || ev.altKey) return false;
-    if (ev.code === "Escape") return E.release();
+    if (ev.code === "Escape") return E.release() || E.pickClear();   // (a hold first, then the picked steps)
     if (VIEW_KEYS[ev.code]) { E.setView(VIEW_KEYS[ev.code]); return true; }
     if (E.status !== "ready") return false;
     if (ev.code === "Space") { if (!ev.repeat) E.play(); return true; }
@@ -575,7 +914,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       E.cursor = { t: E.sel.t, s: E.sel.s, step: (E.cursor.step + (ev.code === "ArrowLeft" ? -1 : 1) + len) % len };
       const cp = Math.floor(E.cursor.step / PAGE_STEPS);   // (the cursor's page on show: by hand)
       if (cp !== E.shownPage()) { E.followPages = false; if (E.view === "roll") E.rollPage = cp; else E.page = cp; fresh(); }
-      if (E.hold) E.holdStep(E.sel.t, E.sel.s, E.cursor.step); else emit("all");
+      if (E.hold) E.holdStep(E.sel.t, E.sel.s, E.cursor.step, E.hold.sticky); else emit("all");
       return true;
     }
     if (ev.code === "BracketLeft" || ev.code === "BracketRight" || ev.code === "PageUp" || ev.code === "PageDown") {
@@ -583,7 +922,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       return true;
     }
     if (ev.code === "Enter" && !ev.repeat) { E.toggle(E.sel.t, E.sel.s, E.cursor.step); return true; }
-    if (ev.code === "KeyH" && !ev.repeat) { if (E.hold) E.release(); else E.holdStep(E.sel.t, E.sel.s, E.cursor.step); return true; }
+    if (ev.code === "KeyH" && !ev.repeat && (E.view === "grid" || E.view === "roll")) { if (E.hold) E.release(); else E.holdStep(E.sel.t, E.sel.s, E.cursor.step, true); return true; }
     if (ev.code === "KeyM" && !ev.repeat) { E.mute(E.sel.t, E.tracks()[E.sel.t].kit ? E.sel.s : -1); return true; }
     if (ev.code === "KeyS" && !ev.repeat) { E.solo(E.sel.t, E.tracks()[E.sel.t].kit ? E.sel.s : -1); return true; }
     return false;

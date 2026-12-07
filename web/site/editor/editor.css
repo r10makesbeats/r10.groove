@@ -28,6 +28,10 @@ body[data-mode="remote"] .head .tag { display: none; }
 .r10e-pat i { font: 24px/1 var(--f-lcd); font-style: normal; color: var(--cool); animation: r10e-blink 666ms steps(1) infinite; }
 .r10e-tr { display: flex; align-items: center; gap: 8px; }
 .r10e-tr .lab { font-size: 8px; }
+/* the pattern's KEY and SCALE: two picklists that stay together */
+.r10e-kscale .pick select { font-size: 18px; padding: 4px 24px 4px 6px; min-height: 30px; background-position: right 9px center; }
+.r10e-kscale .pick:first-of-type select { width: 64px; }
+.r10e-kscale .pick:last-of-type select { width: 118px; }
 .r10e-stat { margin-left: auto; display: flex; gap: 14px; padding: 8px 12px; font-size: 22px; }
 .r10e-sync.ok { color: var(--lcd-ink); }
 .r10e-sync.wait { color: var(--cool); }
@@ -75,12 +79,24 @@ body[data-mode="remote"] .head .tag { display: none; }
 .r10e-locks { font-size: 20px; padding: 4px 10px; }
 .r10e-locks.hot { color: var(--hot); }
 .r10e-gridbox { padding: 6px; overflow-x: auto; max-height: 52vh; overflow-y: auto; }
-.r10e-grid { --lh: 372px; display: grid; gap: 2px; min-width: calc(var(--lh) + var(--n) * 22px); background: var(--e-box); padding: 4px; box-shadow: inset 0 0 0 1px #000; }
+.r10e-grid { --lh: 432px; display: grid; gap: 2px; min-width: calc(var(--lh) + var(--n) * 22px); background: var(--e-box); padding: 4px; box-shadow: inset 0 0 0 1px #000; }
 .r10e-lane { display: grid; grid-template-columns: var(--lh) minmax(0, 1fr); align-items: stretch; min-height: 34px; }
-.r10e-lane.snd { min-height: 28px; }
-.r10e-lh { display: flex; align-items: center; gap: 6px; padding: 0 6px; background: var(--e-top); box-shadow: inset 0 0 0 1px #000; min-width: 0; position: sticky; left: 0; z-index: 2; }
-.r10e-lh .r10e-tsel { flex: 1; }
-.r10e-lane.snd .r10e-lh { padding-left: 34px; }
+/* every track and kit-sound row one height, whatever its LEN, pages or name (the owner's uneven rows) */
+.r10e-lane[data-t] { height: 34px; }
+/* a row's header: fixed columns (open, chip + name, LEN, SPEED, page dots, M, S), an empty cell kept when a row has
+   no such control, so every column lines up down the grid and nothing wraps */
+.r10e-lh { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px 64px 26px 26px 26px; align-items: center; gap: 6px; padding: 0 6px; background: var(--e-top); box-shadow: inset 0 0 0 1px #000; min-width: 0; overflow: hidden; white-space: nowrap; position: sticky; left: 0; z-index: 2; }
+.r10e-lh > .r10e-open { grid-column: 1; }
+.r10e-lh > .r10e-tsel { grid-column: 2; }
+.r10e-lh > .r10e-rlen { grid-column: 3; }
+.r10e-lh > .r10e-spd { grid-column: 4; }
+.r10e-lh > .r10e-dots { grid-column: 5; }
+.r10e-lh > .r10e-ms { grid-column: 6; grid-row: 1; }
+.r10e-lh > .r10e-ms.solo { grid-column: 7; }
+.r10e-lh > .r10e-tsel.snd { grid-column: 2 / 6; padding-left: 38px; }
+.r10e-lh .r10e-chip { width: 28px; min-width: 28px; padding: 0; }
+.r10e-lh > * { grid-row: 1; min-width: 0; }
+.r10e-steps > .r10e-lh { display: block; }
 .r10e-lane.snd .r10e-tn { font-size: 20px; color: var(--e-muted); }
 .r10e-lane.sel .r10e-lh { box-shadow: inset 3px 0 0 var(--e-glow), inset 0 0 0 1px #000; }
 .r10e-lane.sel .r10e-tn { color: var(--e-text); }
@@ -101,11 +117,23 @@ body[data-mode="remote"] .head .tag { display: none; }
 .st.on { background: color-mix(in srgb, var(--tc, var(--e-glow)) 22%, var(--e-top)); box-shadow: inset 0 0 0 1px var(--tc, var(--e-glow)); }
 .st em { position: absolute; left: 3px; top: 2px; font: 16px/1 var(--f-lcd); font-style: normal; color: #000; background: var(--tc); padding: 0 2px; pointer-events: none; white-space: nowrap; }
 .st em small { font-size: 14px; }
+.st em.oo { box-shadow: inset 0 -3px 0 #000; text-decoration: underline dotted; }   /* a note out of the pattern's key */
 .st i.lk { position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; background: #b58c52; box-shadow: 0 0 0 1px #000; pointer-events: none; }
 .st u.acc { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: #fff; pointer-events: none; }
 .st.held { z-index: 1; }
 .st.held::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px #b58c52, inset 0 0 0 4px #000; pointer-events: none; }
 .st.cur:not(.held) { outline: 1px dashed var(--e-text); outline-offset: -3px; }
+/* picked steps (multi-select): outlined; the strip at the right edge is LEN's handle, the rest drags them */
+.st.pk { outline: 2px solid var(--e-text); outline-offset: -2px; cursor: grab; }
+.st.pk:not(.held)::after { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: 5px; background: var(--e-text); cursor: ew-resize; }
+.st.pk.bad, .rn.pk.bad { outline-color: var(--e-hot); }
+.rn.pk { outline: 2px solid var(--e-text); outline-offset: 1px; z-index: 3; }
+.rn.ss { outline: 1px dashed var(--e-text); outline-offset: 1px; }   /* the picked note's step mates: they share its VEL / LEN / MICRO */
+.r10e-rect { position: fixed; z-index: 40; box-shadow: inset 0 0 0 1px var(--e-text); background: color-mix(in srgb, var(--e-glow) 14%, transparent); pointer-events: none; }
+/* a held step: the dock says so the whole time (its knobs write locks); a click on the bar lets go */
+.r10e-lockbar { display: block; width: 100%; text-align: left; font: 20px/1 var(--f-lcd); padding: 8px 12px; background: #b58c52; color: #000; box-shadow: 0 0 0 1px #000, inset 0 -3px 0 rgba(0,0,0,0.3); }
+button.r10e-lockbar { cursor: pointer; }
+button.r10e-lockbar:hover, button.r10e-lockbar:focus-visible { background: #d0a66a; outline: none; }
 .st.ph, .sn.ph { box-shadow: inset 0 -4px 0 var(--e-glow), inset 0 0 0 1px var(--e-glow); }
 .st[data-v]::before { content: attr(data-v); position: absolute; left: 2px; bottom: 2px; z-index: 2; font: 16px/1 var(--f-lcd); background: #000; color: var(--e-text); padding: 1px 3px; white-space: nowrap; }
 .st.sum b { left: 30%; right: 30%; background: var(--e-muted); box-shadow: none; }
@@ -120,7 +148,7 @@ body[data-mode="remote"] .head .tag { display: none; }
 /* the row's LEN and SPEED, its page dots */
 .r10e-rlen { display: flex; align-items: center; gap: 4px; flex: none; }
 .r10e-rlen .lab { font-size: 7px; }
-.r10e-rlen .r10e-v { min-width: 30px; font-size: 18px; line-height: 20px; }
+.r10e-rlen .r10e-v { width: 30px; min-width: 30px; font-size: 18px; line-height: 20px; overflow: hidden; }
 .r10e-rlen .r10e-nb { width: 16px; height: 20px; }
 .r10e .r10e-spd select { font-size: 16px; padding: 2px 18px 2px 4px; min-height: 24px; width: 64px; }
 .r10e-dots { display: flex; gap: 2px; flex: none; }
@@ -264,8 +292,24 @@ body[data-mode="remote"] .head .tag { display: none; }
 .r10e-rarea { position: relative; height: calc(var(--rh) * var(--rows)); background: var(--e-box); box-shadow: inset 0 0 0 1px #000; overflow: hidden; cursor: crosshair; touch-action: none; }
 .rr { position: absolute; left: 0; right: 0; height: var(--rh); background: var(--e-top); box-shadow: inset 0 -1px 0 #000; pointer-events: none; }
 .rr.black { background: var(--e-box); }
-.rr.ink { background: color-mix(in srgb, var(--tc) 12%, var(--e-top)); }
-.rr.black.ink { background: color-mix(in srgb, var(--tc) 9%, var(--e-box)); }
+/* SCALE on: in key a lighter band, the root lighter still with the track's stripe and its name, out of key darker.
+   The bands stay dark enough that every note bar (85 % of its colour at the least) keeps 3:1 against them */
+.rr.in { background: #232b2b; }
+.rr.root { background: #2e3838; box-shadow: inset 3px 0 0 var(--tc), inset 0 -1px 0 #000; }
+.rr.root::before { content: attr(data-n); position: absolute; left: 6px; top: 0; font: 9px/11px var(--f-lcd); color: var(--e-text); }
+.rr.out { background: #07090a; }
+.rk.in { box-shadow: inset -5px 0 0 var(--tc), inset 0 -1px 0 #687078; }
+.rk.black.in { box-shadow: inset -5px 0 0 var(--tc), inset 0 -1px 0 #000; }
+.rk.root { box-shadow: inset -10px 0 0 var(--tc), inset 0 -1px 0 #687078; font-size: 10px; padding-right: 12px; }
+.rk.black.root { color: var(--e-text); }
+.rk.out:not(.black) { background: #a9afb0; }
+/* ghost notes: the other tracks' notes, faint, no outline, no clicks (the real notes stay opaque and outlined) */
+.rghosts { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.gn { position: absolute; height: calc(var(--rh) - 3px); margin-top: 1px; min-width: 3px; background: var(--gc); opacity: 0.3; }
+.r10e-ghosts .pad { padding: 4px 10px; }
+.r10e-ghosts .pad.on { background: var(--e-glow); color: #000; }
+.r10e-ghosts .pick select { font-size: 16px; padding: 3px 22px 3px 6px; min-height: 28px; width: 120px; background-position: right 8px center; }
+.r10e-gread { min-width: 9ch; color: var(--e-text); }
 .rr.c { box-shadow: inset 0 -1px 0 var(--e-cap); }
 .rcols { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); pointer-events: none; }
 .rc { position: relative; box-shadow: inset 1px 0 0 rgba(104,112,120,0.35); }
@@ -303,12 +347,16 @@ body[data-mode="remote"] .head .tag { display: none; }
   .r10e-body:has(> .r10e-list:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
   .r10e-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .r10e-list .r10e-h, .r10e-snd { grid-column: 1 / -1; }
-  .r10e-grid { --lh: 172px; }
+  .r10e-grid { --lh: 204px; }
   .r10e-lh .r10e-spd, .r10e-lh .r10e-dots, .r10e-rlen .lab, .r10e-rlen .r10e-nb { display: none; }   /* (LEN: drag or type) */
-  .r10e-lh { gap: 4px; padding: 0 4px; }
+  .r10e-lh { gap: 4px; padding: 0 4px; grid-template-columns: 16px minmax(0, 1fr) 30px 22px 22px; }
+  .r10e-lh > .r10e-ms { grid-column: 4; }
+  .r10e-lh > .r10e-ms.solo { grid-column: 5; }
+  .r10e-lh > .r10e-tsel.snd { grid-column: 2 / 4; padding-left: 36px; }
+  .r10e-lh .r10e-tsel { gap: 6px; }
   .r10e-lh .r10e-meta { display: none; }
   .r10e-lh .r10e-ms { width: 22px; }
-  .r10e-lane.snd .r10e-lh { padding-left: 8px; }
+  .r10e-lh .r10e-open { width: 16px; }
   .r10e-stat { margin-left: 0; }
   .r10e-tabs .pad { flex-basis: 30%; }
   .r10e-pages { grid-template-columns: minmax(0, 1fr); }

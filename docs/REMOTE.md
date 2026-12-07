@@ -139,11 +139,13 @@ and the grid scrolls sideways.
   shows as one short line for 4 s. The first copy of a link scrolls the editor to the top of the window, once; every
   redraw after keeps the window's place, each scroll box's (`data-keep`: the grid, the roll, the strips) and the focus.
 - **Top bar.** PLAY / STOP (the telemetry's transport), the pattern playing (and `> A3` when one is queued), BPM and
-  SWING, UNDO (the FM-1's), the link's state (LINKED, SYNCING, UPDATE) and CPU (telemetry).
+  SWING, the pattern's KEY (C..B) and SCALE (picklists: their one place; the FM-1's UNDO does not take them back, as
+  BPM), UNDO (the FM-1's), the link's state (LINKED, SYNCING, UPDATE) and CPU (telemetry).
 - **Views** (tabs, keys G R P X T D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
-  it to one summary row; kept in the browser, `localStorage` `r10e.closed`); a row's LEN (− value +, drag, type,
-  double-click resets) and SPEED (picklist) beside its name, its page dots, M and S (a kit sound: its slot's mute and
-  solo words; a KIT's LEN and SPEED on its group row: the firmware has no length per sound); the pattern's BEATS and
+  it to one summary row; kept in the browser, `localStorage` `r10e.closed`); a row's LEN (− value +, drag, a double-click types,
+  Alt-click resets) and SPEED (picklist) beside its name, its page dots, M and S (a kit sound: its slot's mute and
+  solo words; a KIT's LEN and SPEED on its group row: the firmware has no length per sound; the header's columns are
+  fixed, so every row is one height and its controls line up whatever its LEN, pages or name); the pattern's BEATS and
   UNIT, the page bar and its locks over the grid. The grid shows one page of 16 steps: the page bar has as many pages
   as the longest track needs (1-4), the playhead's page marked; [ and ] (or Page Up / Down) step through; FOLLOW (on
   with every PLAY) turns the pages with the longest track's playhead, a page picked by hand turns it off. A track
@@ -157,14 +159,21 @@ and the grid scrolls sideways.
   at a time (SOUND ENV LFO FX ARP TRACK; the FM-1 showing another page switches the dock to it). **ROLL** the selected
   melodic track as a piano roll (a KIT: one line pointing to GRID): rows are 49 pitches (four octaves, centred on its
   notes or C2-C6; the wheel scrolls them, Shift + wheel the steps), the keys at the left, rows in the song's KEY tinted
-  when a SCALE is set; columns the page's 16 steps (the same page bar, its own pages). A note is a bar from its step for
+  when a SCALE is set (in key a lighter band, the root lighter still and named with the key marked, out of key darker;
+  SCALE OFF: the keys' shading only; the note bars keep 3:1 against every band, so a bar's brightness follows VEL only
+  from 85 %); the other melodic tracks' notes drawn faintly behind as ghost notes (GHOSTS on / off, ALL or one track;
+  placed by time with each track's LEN, SPEED and RESET; not clickable; the pointer over one names it); columns the page's 16 steps (the same page bar, its own pages). A note is a bar from its step for
   the step's LEN, off the line by its MICRO, as bright as its VEL; the FM-1 stores the notes per step
   (`pattern_t.note[track][step][6]`) with one VEL, LEN and MICRO a step, so a chord's notes share them (a white edge
   marks a chord; a length dragged on one note is the step's, every chord note's). A click on an empty place adds that
-  note (a new step with the stock fields, or one more chord note; a seventh: `6 NOTES MAX`); a bar dragged up / down
-  changes its pitch, sideways moves its step onto an empty one (its fields, notes and locks with it: `ew_move`), its
-  right edge its length, Alt-drag its MICRO; a click holds its step (the dock then sets its locks); a double-click or
-  Delete / Backspace takes the note off (the last one: the step off). The velocity lane under the roll is VEL's handle,
+  note (a new step with the stock fields, or one more chord note; a seventh: `6 NOTES MAX`). A click on a note picks
+  that note alone (a chord's other notes get a dashed mark: they share its step's fields); Cmd / Ctrl-click and a Cmd /
+  Ctrl-drag rectangle pick notes by pitch and time. Picked notes: dragged up / down (Up / Down, Shift an octave) their
+  pitch, alone; sideways (Shift + Left / Right) a move: a whole step as a step (`ew_move`), part of a chord only onto an
+  empty step (a new step copying the source's VEL LEN MICRO PROB COND RAMP RATCH ACCENT and locks; onto a step that
+  plays it is refused: it would change that step's shared fields); the right edge their step's LEN, Alt-drag its MICRO
+  (said once: "applies to the whole chord"); Delete / Backspace takes them off (a step's last: the step off); one UNDO
+  each. Shift-click holds the note's step (its locks: the whole chord's). The velocity lane under the roll is VEL's handle,
   one bar a step. A double-click on a melodic track's name in the GRID opens its ROLL. **PAGES** every page at once.
   **MIXER** 12 strips (a fader with the track's meter, PAN, DLY and REV sends, M, S; a MIDI track only its channel and
   M S); a KIT's strip has an arrow that opens its drums under the strips (kept in the browser, `r10e.mixClosed`): one
@@ -178,21 +187,35 @@ and the grid scrolls sideways.
 - **Where each value lives.** Every cell comes from the firmware's own page layout (`model.pages`), placed once:
   the track's pages hold its SOUND (a KIT's without MIX: the mixer's drum strips), ENV, LFO, its inserts, ARP and the
   track's own GLO cells (RESET, ENGINE OUT CHAN, LO-FI RATE GRIT, TRK SWING); LEN and SPEED are the grid's rows (SCOPE
-  ALL sets every track's, as the panel does, and says so); BPM and SWING are the top bar's; BEATS and UNIT the grid's; the rest of GLO
-  (TEMPO, GROOVE, KEY, PERFORM, MIDI, the global LO-FI) is PATTERNS' SONG; CHAIN its editor; MASTER, EQ, COMP the
+  ALL sets every track's, as the panel does, and says so); BPM, SWING, KEY and SCALE are the top bar's; BEATS and UNIT the grid's; the rest of GLO
+  (TEMPO, GROOVE, PERFORM, MIDI, the global LO-FI) is PATTERNS' SONG; CHAIN its editor; MASTER, EQ, COMP the
   mixer's master; DELAY and REVERB the mixer's returns. The device's own settings (CPU MODE, CLK OFS, PRG CHG) are not
   shown. `tests/web/editor/test_ui.mjs` fails a value shown in two places.
 - **Controls.** A number: a knob (drag up / down, Shift finer; − and +; the arrow keys and Page Up / Down when
-  focused; Delete or Backspace resets), its value typed into with a click (as the knob shows it: `2.5k`, `120ms`, `L20`,
-  `C3`; the value whose text is nearest, through `model.text`), a double-click on the knob, its name or its value
-  puts the default back (`def` in the view). Three choices or fewer: a row of pads; more: a grouped picklist. A
+  focused; Delete or Backspace resets). A double-click on any number (its value, its knob or fader, its name: knobs,
+  LEN, BPM, SWING, BEATS, a held step's fields and notes, the mixer's) opens it for typing, pre-filled and selected (as
+  the knob shows it: `2.5k`, `120ms`, `L20`, `C3`, `-3`; the value whose text is nearest, through `model.text`; past
+  its range held to the end and said); Enter or leaving the field sets it, Esc leaves it. A single click types nothing.
+  An Alt-click on it, or the right-click menu's Reset to default, puts the default back (`def` in the view); on a held
+  step's lock the menu says Remove lock. Picklists (SPEED, KEY, SCALE, the chain's entries) are chosen, not typed. Three choices or fewer: a row of pads; more: a grouped picklist. A
   value its mode ignores (the firmware's `used` 0) is dimmed and takes nothing.
 - **Steps.** A click turns a step on or off. A drag on a step that is on: up / down its velocity, sideways its length
-  (in eighths of a step). A press held 450 ms, or a Shift-click, holds the step (a tan frame): the dock shows the
+  (in eighths of a step). A press held still 500 ms holds the step only while the button stays down (the FM-1's
+  press-and-hold; a press that only lingered, under 0.9 s with nothing edited, is still a click; a press that moves is
+  a drag, never a hold). A Shift-click (or H) holds it until Esc, a click on the dock's bar, a click anywhere but the
+  dock's controls (the grid, a tab, another track), another view or another track. A hold of either kind puts a bar
+  across the dock (LOCKING STEP 5 · BASS); no hold is ever on without it. Held (a tan frame): the dock shows the
   step's own fields (VEL, NOTE LEN, MICRO, PROB, COND, RATCH, RAMP; a KIT's ACCENT) and, on a melodic track, its notes
-  (− / + / typed, × removes one, `+ NOTE` adds one); every knob then reads and sets that step's lock (marked L), a
-  double-click takes a lock off, a parameter that takes no lock and the project's settings are off. Esc or a click on
-  the held step lets it go.
+  (− / + / typed, × removes one, `+ NOTE` adds one); every knob then reads and sets that step's lock (marked L), an
+  Alt-click or the menu's Remove lock takes a lock off, a parameter that takes no lock and the project's settings are off.
+- **Picked steps.** A Cmd / Ctrl-drag rectangle picks the steps that play under it (any tracks), a Cmd / Ctrl-click
+  one; Cmd / Ctrl-A the selected track's on the page, Cmd / Ctrl-D, Esc or a plain click elsewhere none. A drag on a
+  picked step edits them all by the same amount (clamped): sideways a move by whole steps (onto empty steps only,
+  wrapping inside each track's LEN, the page turning past the grid's edge; a kit's step, which the FM-1 cannot move, is
+  copied with its fields and locks and cleared), up / down their VEL, from the right edge (a white strip) their LEN,
+  Alt their MICRO. Shift + Left / Right moves them, Alt + Left / Right their MICRO, Delete / Backspace takes them off,
+  the right-click menu clears their locks or deletes them. A Shift-click on a picked step holds them all (one track's
+  lane only): a knob sets its lock on each, LOCKS FULL said once before anything is sent. Every action is one UNDO.
 - **MICRO.** An Alt-drag (Option on a Mac) on a step that plays moves it sideways off the grid: its MICRO (the step
   field `SV.MICRO`, −12..+12 in 24ths of a step, the EDIT page's range), at least 4 px a unit, `MICRO +5` on the step
   while it moves, one UNDO. With the step cursor on a step, Alt + Left / Right nudges it one unit (said in the notice
@@ -200,8 +223,8 @@ and the grid scrolls sideways.
 - **Locks off.** A right-click (a menu of the editor's own, arrows and Enter, Esc closes; the browser's menu stays
   everywhere else): on a locked knob while a step is held, Remove lock; on a step (GRID) or a note (ROLL), Clear locks
   on this step and Delete step; on a track's name or row, Clear all locks on this track (a kit's sound row: that sound;
-  the kit's group row: every sound); on a knob with no step held, Clear this parameter's locks on all steps (only when
-  a step locks it). Keys: Alt + Backspace (Option + Delete) the held step's or the cursor's step's locks; Shift + Alt +
+  the kit's group row: every sound); on a knob with no step held, Reset to default and Clear this parameter's locks on all
+  steps (only when a step locks it); on any other number, Reset to default. Keys: Alt + Backspace (Option + Delete) the held step's or the cursor's step's locks; Shift + Alt +
   Backspace the selected track's (or kit sound's), after a question in the notice line (`Clear all 23 locks on BASS?
   Enter / Esc`). Each is one edit on the copy (`ew_unlock_range`), one UNDO, its LOCKS frames of 96 entries at most;
   the LOCKS count follows, a refusal is one notice.

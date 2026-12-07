@@ -13,7 +13,7 @@
 // Firmware without the editor (older than 0.5.0, or another layout): one line says to UPDATE, the PANEL shows.
 import { loadModel, NV, SV } from "./model.js";
 import { createSession } from "./session.js";
-import { createEditor, C, PAGE_COLOUR, trackColour, noteName, meterOf, VIEWS, inScale, microText, MICRO_MAX, LEN_MAX } from "./core.js";
+import { createEditor, C, PAGE_COLOUR, trackColour, noteName, meterOf, VIEWS, inScale, rowKind, microText, MICRO_MAX, LEN_MAX } from "./core.js";
 
 const VIEW_NAMES = { grid: ["Grid", "G"], roll: ["Roll", "R"], pages: ["Pages", "P"], mixer: ["Mixer", "X"], patterns: ["Patterns", "T"], panel: ["Panel", "D"] };
 const VIEW_TIPS = { grid: "Every track's steps, the selected track's sound below.", roll: "The selected track's notes as a piano roll.",
@@ -35,6 +35,7 @@ export function mountEditor(el, { device } = {}) {
       <div class="lcd r10e-pat" aria-live="polite"><span class="lab">Pattern</span><b data-r="pat">--</b><i data-r="queued"></i></div>
       <div class="r10e-tr" data-r="bpm"></div>
       <div class="r10e-tr" data-r="swing"></div>
+      <div class="r10e-tr r10e-kscale" data-r="key"></div>
       <div class="ledpad"><span class="led"></span><button type="button" class="pad" data-act="undo" data-tip="Take back the last edit on the FM-1 (Cmd or Ctrl + Z).">Undo</button></div>
       <div class="lcd r10e-stat"><span data-r="sync" class="r10e-sync"></span><span data-r="cpu" class="r10e-cpu"></span></div>
     </div>
@@ -86,7 +87,9 @@ export function mountEditor(el, { device } = {}) {
     if (!E || E.status === "connecting" || E.status === "off") return ["Linking to the FM-1...", ""];
     if (E.notice) return [E.notice.text, E.notice.cls || "hot"];
     if (E.status === "syncing") return ["Reading the FM-1...", ""];
-    if (E.hold) return [`Step ${E.hold.step + 1} held: a knob now sets this step's lock. Double-click a lock to take it off. Esc lets go.`, "cool"];
+    if (E.hold) return [`${E.hold.steps.length > 1 ? `${E.hold.steps.length} steps` : `Step ${E.hold.step + 1}`} held: a knob now sets ${E.hold.steps.length > 1 ? "their locks" : "this step's lock"}. Alt-click a lock (or right-click it) to take it off.${E.hold.sticky ? " Esc lets go." : ""}`, "cool"];
+    if (E.npicks.size) return [`${E.npicks.size} note${E.npicks.size > 1 ? "s" : ""} picked: drag up / down or Up / Down for pitch, sideways or Shift + Left / Right to move; Delete takes them off. VEL, LEN, MICRO and locks are the whole step's (its chord). Esc lets go.`, "cool"];
+    if (E.picks.size) return [`${E.picks.size} step${E.picks.size > 1 ? "s" : ""} picked: drag one to move them, up / down for VEL, its right edge for LEN; Delete takes them off; Shift-click holds them for locks. Esc lets go.`, "cool"];
     return ["", ""];
   }
   function say() {
@@ -188,6 +191,7 @@ export function mountEditor(el, { device } = {}) {
     const tp = E && copyOk ? E.transport() : {};
     numberInto($("[data-r=bpm]"), tp.bpm, "BPM");
     numberInto($("[data-r=swing]"), tp.swing, "SWING");
+    pickInto($("[data-r=key]"), [[tp.root, "Key"], [tp.scale, "Scale"]]);
     $("[data-act=play]").disabled = !(E && E.status === "ready");
     $("[data-act=undo]").disabled = !(E && E.status === "ready");
     const st = E ? E.status : "off";
@@ -199,6 +203,11 @@ export function mountEditor(el, { device } = {}) {
   function numberInto(box, c, label) {
     if (!c) { box.innerHTML = ""; return; }
     box.innerHTML = `<span class="lab">${label}</span>${numCtl(c, null)}`;
+  }
+  // the pattern's KEY and SCALE: picklists side by side (one wraps as a pair on a phone); ROLL's in-key rows follow
+  function pickInto(box, list) {
+    box.innerHTML = list.filter(([c]) => c && c.list).map(([c, label]) => { const i = addCell(c, null);
+      return `<span class="lab">${label}</span><label class="pick"><select data-ci="${i}" aria-label="Pattern ${label.toUpperCase()}"${E.cellLive(c) ? "" : " disabled"}>${options(c)}</select></label>`; }).join("");
   }
 
   // ---- what moves with the sound: playheads, meters, the pattern, the transport's lamps, the mutes
@@ -242,7 +251,7 @@ export function mountEditor(el, { device } = {}) {
   }
 
   // ---------------------------------------------------------------- controls
-  // one control per value: a knob (drag, − / +, a click on the value types it, a double-click resets), a row of pads
+  // one control per value: a knob (drag, − / +, a double-click types it, Alt-click or the right-click menu resets), a row of pads
   // (3 choices or fewer), a picklist (more, grouped)
   function addCell(c, at) { cells.push({ c, at }); return cells.length - 1; }
   function cellHtml(c, colour, at = null) {
@@ -276,7 +285,7 @@ export function mountEditor(el, { device } = {}) {
   const knob = (c, i, live) => `<div class="r10e-knob" data-ci="${i}" data-drag="1" data-reset="1" role="slider" tabindex="${live ? 0 : -1}" aria-label="${esc(c.label)}" aria-valuemin="${c.lo}" aria-valuemax="${c.hi}" aria-valuenow="${c.v}" aria-valuetext="${esc(c.text)}"${live ? "" : ' aria-disabled="true"'}><svg viewBox="0 0 40 40" aria-hidden="true">${arc(c)}</svg></div>`;
   // − value +: the value is typed into on a click, dragged up / down
   function numCtl(c, _x, i = addCell(c, null), live = !!c.used, tight = false) {
-    return `<div class="r10e-num${tight ? " tight" : ""}"><button type="button" class="r10e-nb" data-ci="${i}" data-step="-1" aria-label="${esc(c.label)} down"${live ? "" : " disabled"}>−</button><span class="r10e-v" data-ci="${i}" data-drag="1" data-type="1" tabindex="${live ? 0 : -1}" title="Click to type, drag up or down, double-click for the default">${esc(c.text)}</span><button type="button" class="r10e-nb" data-ci="${i}" data-step="1" aria-label="${esc(c.label)} up"${live ? "" : " disabled"}>+</button></div>`;
+    return `<div class="r10e-num${tight ? " tight" : ""}"><button type="button" class="r10e-nb" data-ci="${i}" data-step="-1" aria-label="${esc(c.label)} down"${live ? "" : " disabled"}>−</button><span class="r10e-v" data-ci="${i}" data-drag="1" data-type="1" tabindex="${live ? 0 : -1}" title="Double-click to type, drag up or down; Alt-click or right-click for the default">${esc(c.text)}</span><button type="button" class="r10e-nb" data-ci="${i}" data-step="1" aria-label="${esc(c.label)} up"${live ? "" : " disabled"}>+</button></div>`;
   }
   // a value shown while the hand moves it (the copy's text when the kind has one)
   function showValue(i, v) {
@@ -312,7 +321,7 @@ export function mountEditor(el, { device } = {}) {
       h += `<button type="button" class="r10e-pg${p === cur ? " on" : ""}${p === pp ? " play" : ""}" data-page="${p}" aria-pressed="${p === cur}" style="--pc:${colour}" title="Steps ${p * 16 + 1}-${p * 16 + 16} ([ and ] step through)">${p + 1}</button>`;
     return h + `<button type="button" class="r10e-pg follow${E.followPages ? " on" : ""}" data-follow="1" aria-pressed="${E.followPages}" title="Turn the pages with the playhead">Follow</button></div>`;
   }
-  // a track's row controls: LEN (− value +, drag, type, double-click resets) and SPEED (its picklist); its page dots
+  // a track's row controls: LEN (− value +, drag, double-click to type, Alt-click resets) and SPEED (its picklist); its page dots
   function rowCtl(t, tr) {
     const rc = E.rowCells(t);
     let h = "";
@@ -344,7 +353,7 @@ export function mountEditor(el, { device } = {}) {
       lastT = t;
       if (kitHead) {
         const open = !E.closed.has(t), isSel = E.sel.t === t;
-        h += `<div class="r10e-lane kithead${isSel ? " sel" : ""}" data-t="${t}"><div class="r10e-lh"><button type="button" class="r10e-open" data-open="${t}" aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} the kit's sounds">${open ? "▾" : "▸"}</button><button type="button" class="r10e-tsel" data-sel="${t}:${Math.max(0, E.sel.t === t ? E.sel.s : 0)}"><span class="r10e-chip" style="--tc:${trackColour(t)}">${t + 1}</span><span class="r10e-tn">${esc(info.name)}</span></button>${rowCtl(t, tr)}${msBtns(t, -1, `track ${t + 1}`)}</div>`;
+        h += `<div class="r10e-lane kithead${isSel ? " sel" : ""}" data-t="${t}"><div class="r10e-lh"><button type="button" class="r10e-open" data-open="${t}" aria-expanded="${open}" aria-label="${open ? "Close" : "Open"} the kit's sounds">${open ? "▾" : "▸"}</button><button type="button" class="r10e-tsel" data-sel="${t}:${Math.max(0, E.sel.t === t ? E.sel.s : 0)}" title="${esc(info.name)}"><span class="r10e-chip" style="--tc:${trackColour(t)}">${t + 1}</span><span class="r10e-tn">${esc(info.name)}</span></button>${rowCtl(t, tr)}${msBtns(t, -1, `track ${t + 1}`)}</div>`;
         h += open ? `<div class="r10e-row empty">${lenBar(t, tr.len, first)}</div></div>` : `<div class="r10e-row">${summary(tr, first, n, beat)}${lenBar(t, tr.len, first)}</div></div>`;
         if (!open) continue;
       }
@@ -352,8 +361,8 @@ export function mountEditor(el, { device } = {}) {
       const isSel = E.sel.t === t && (!info.kit || E.sel.s === s);
       const name = info.kit ? info.sounds[s].name : info.name;
       h += `<div class="r10e-lane${isSel ? " sel" : ""}${info.kit ? " snd" : ""}" data-t="${t}" data-s="${s}" style="--tc:${trackColour(t)}"><div class="r10e-lh">`;
-      if (info.kit) h += `<button type="button" class="r10e-tsel snd" data-sel="${t}:${s}"><span class="r10e-tn">${esc(name)}</span></button>${msBtns(t, s, name)}`;
-      else h += `<button type="button" class="r10e-tsel" data-sel="${t}:0" title="Double-click: its notes in the ROLL"><span class="r10e-chip" style="--tc:${trackColour(t)}">${t + 1}</span><span class="r10e-tn">${esc(name)}</span></button>${rowCtl(t, tr)}${msBtns(t, -1, `track ${t + 1}`)}`;
+      if (info.kit) h += `<button type="button" class="r10e-tsel snd" data-sel="${t}:${s}" title="${esc(name)}"><span class="r10e-tn">${esc(name)}</span></button>${msBtns(t, s, name)}`;
+      else h += `<button type="button" class="r10e-tsel" data-sel="${t}:0" title="${esc(name)} (double-click: its notes in the ROLL)"><span class="r10e-chip" style="--tc:${trackColour(t)}">${t + 1}</span><span class="r10e-tn">${esc(name)}</span></button>${rowCtl(t, tr)}${msBtns(t, -1, `track ${t + 1}`)}`;
       h += `</div><div class="r10e-row">${laneSteps(t, s, ln, tr, first, n, beat, !info.kit)}${lenBar(t, tr.len, first)}</div></div>`;
     }
     h += `</div></div>`;
@@ -386,7 +395,7 @@ export function mountEditor(el, { device } = {}) {
   }
   function laneSteps(t, s, ln, tr, first, n, beat, melodic) {
     let h = "", bars = "";
-    const held = E.hold && E.hold.t === t && E.hold.s === Math.max(0, s) ? E.hold.step : -1;
+    const held = E.hold && E.hold.t === t && E.hold.s === Math.max(0, s) ? E.hold.steps : [];
     const cur = E.cursor.t === t && E.cursor.s === Math.max(0, s) ? E.cursor.step : -1;
     for (let j = 0; j < n; j++) {
       const { i, rep } = placeOf(tr, first + j);
@@ -395,7 +404,7 @@ export function mountEditor(el, { device } = {}) {
       let inner = "";
       if (on) {
         inner = `<b style="${microBox(st[3])}height:${Math.round((st[1] / 127) * 100)}%"></b>`;
-        if (notes && notes.length) inner += `<em>${noteName(notes[0])}${notes.length > 1 ? `<small>+${notes.length - 1}</small>` : ""}</em>`;
+        if (notes && notes.length) { const sg = E.song(), oo = sg.scale && notes.some((x) => !inScale(sg.scale, sg.root, x)); inner += `<em${oo ? ' class="oo"' : ""}>${noteName(notes[0])}${notes.length > 1 ? `<small>+${notes.length - 1}</small>` : ""}</em>`; }
         if (st[0] & 2) inner += `<u class="acc" aria-hidden="true"></u>`;
         if (melodic && st[2] !== 8 && !rep) bars += `<span class="len" style="left:calc(var(--sw) * ${(j + st[3] / 24).toFixed(3)});width:calc(var(--sw) * ${(st[2] / 8).toFixed(3)})"></span>`;
       }
@@ -403,7 +412,7 @@ export function mountEditor(el, { device } = {}) {
       const tip = rep ? `Step ${i + 1} again (the track is ${tr.len} steps long): click to go to its page`
         : on ? `Step ${i + 1}: VEL ${st[1]}${notes && notes.length ? `, ${notes.map(noteName).join(" ")}` : ""}${st[3] ? `, MICRO ${microText(st[3])}` : ""}${st[8] ? `, ${st[8]} lock${st[8] > 1 ? "s" : ""}` : ""}${st[4] < 100 ? `, PROB ${st[4]}%` : ""}${out ? " (past LEN: kept, not played)" : ""}`
         : `Step ${i + 1}${out ? " (past LEN: kept, not played)" : ""}`;
-      h += `<span class="st${on ? " on" : ""}${(first + j) % beat === 0 ? " beat" : ""}${out ? " out" : ""}${rep ? " rep" : ""}${held === i && !rep ? " held" : ""}${cur === i && !rep ? " cur" : ""}" data-i="${i}" ${rep ? `data-rep="${i}"` : `data-step="1"`} title="${tip}">${inner}</span>`;
+      h += `<span class="st${on ? " on" : ""}${(first + j) % beat === 0 ? " beat" : ""}${out ? " out" : ""}${rep ? " rep" : ""}${held.includes(i) && !rep ? " held" : ""}${E.isPicked(t, s, i) && !rep ? " pk" : ""}${cur === i && !rep ? " cur" : ""}" data-i="${i}" ${rep ? `data-rep="${i}"` : `data-step="1"`} title="${tip}">${inner}</span>`;
     }
     return h + bars;
   }
@@ -416,18 +425,28 @@ export function mountEditor(el, { device } = {}) {
     const who = tr.kit ? `${E.sel.t + 1} ${tr.name} · ${tr.sounds[E.sel.s].name}` : `${E.sel.t + 1} ${tr.name}`;
     let h = `<div class="plate r10e-dock"><div class="r10e-dtabs" role="tablist"><span class="r10e-who"><span class="r10e-chip" style="--tc:${trackColour(E.sel.t)}">${E.sel.t + 1}</span>${esc(who.slice(String(E.sel.t + 1).length + 1))}</span>`;
     h += pages.map((p) => `<button type="button" role="tab" class="r10e-pt${p.name === E.dockPage ? " on" : ""}" aria-selected="${p.name === E.dockPage}" data-dock="${p.name}" style="--pc:${p.colour}">${p.name}</button>`).join("");
-    h += `</div><div class="r10e-dbody">`;
+    h += `</div>`;
+    if (E.hold) h += lockBar();
+    h += `<div class="r10e-dbody">`;
     if (steps) h += stepPanel(steps);
     const p = pages.find((x) => x.name === E.dockPage);
     if (p) h += p.groups.map((g) => groupHtml(g, p.colour)).join("");
     return h + `</div></div>`;
   }
+  // the hold, said across the dock while it lasts (a knob now writes locks, not the sound): a click on it lets go
+  function lockBar() {
+    const { t, s, steps, sticky } = E.hold, tr = E.tracks()[t];
+    const who = tr.kit ? `${tr.name} · ${tr.sounds[s].name}` : tr.name;
+    const what = steps.length > 1 ? `LOCKING ${steps.length} STEPS · ${who}` : `LOCKING STEP ${steps[0] + 1} · ${who}`;
+    return sticky ? `<button type="button" class="r10e-lockbar" data-unhold="1">${esc(what)} — Esc or click here to stop</button>`
+      : `<div class="r10e-lockbar" role="status">${esc(what)} — let go of the step to stop</div>`;
+  }
   const groupHtml = (g, colour, at = null) => `<section class="r10e-grp" style="--pc:${colour}"><h3 class="r10e-gt">${esc(g.title)}</h3><div class="r10e-cells">${g.cells.map((c) => cellHtml(c, colour, at)).join("")}</div></section>`;
   // a held step: its own fields and its notes
   function stepPanel(groups) {
-    const { t, s, step } = E.hold, tr = E.tracks()[t];
-    const st = E.grid().tracks[t].lanes[tr.kit ? s : 0].steps[step];
-    let h = `<section class="r10e-grp held" style="--pc:${C.TAN}"><h3 class="r10e-gt">Step ${step + 1}</h3><div class="r10e-cells">`;
+    const { t, s, step, steps: many } = E.hold, tr = E.tracks()[t];
+    const st = many.length > 1 ? null : E.grid().tracks[t].lanes[tr.kit ? s : 0].steps[step];
+    let h = `<section class="r10e-grp held" style="--pc:${C.TAN}"><h3 class="r10e-gt">${many.length > 1 ? `Steps ${many.map((x) => x + 1).join(" ")}` : `Step ${step + 1}`}</h3><div class="r10e-cells">`;
     for (const g of groups) h += g.cells.map((c) => cellHtml(c, C.TAN)).join("");
     h += `</div>`;
     if (!tr.kit && st && st[9]) {
@@ -446,7 +465,8 @@ export function mountEditor(el, { device } = {}) {
   // SCALE), columns its steps (LEN, the bar's beats); a note is a bar from its step for the step's LEN, off the line by
   // its MICRO, as bright as its VEL; a chord's notes share their step's LEN, VEL and MICRO (the FM-1 stores them per
   // step). The velocity lane under it is VEL's handle (the held step's VEL cell stays the control)
-  let rollSel = null;                                        // { step, k }: the note a click picked (Delete takes it off)
+  let rollSel = null;
+  let ghosts = [];                                           // (the ghost notes drawn: the hover's readout looks them up)                                        // { step, k }: the note a click picked (Delete takes it off)
   function rollView() {
     const R = E.roll();
     if (R.kit) return `<div class="plate r10e-rkit lcd one">Track ${E.sel.t + 1} is a KIT: its drums are edited in the GRID. <button type="button" class="pad" data-view="grid">Grid</button></div>`;
@@ -456,26 +476,32 @@ export function mountEditor(el, { device } = {}) {
     let h = `<div class="plate r10e-ghead"><span class="r10e-chip" style="--tc:${tc}">${t + 1}</span><span class="r10e-pname" style="color:${tc}">${esc(R.name)}</span><span class="r10e-meta">LEN ${R.len} · ${esc(R.speed)}</span>`;
     if (R.scale) h += `<span class="r10e-meta">KEY ${noteName(R.root).replace(/-?\d+$/, "")} ${esc(E.song().scaleName)}</span>`;
     h += pageBar(Math.max(R.pages, R.page + 1), R.page, tc);
+    // ghost notes: the other melodic tracks' notes, faint, behind (on / off; every track or one)
+    const gts = E.ghostTracks();
+    h += `<div class="r10e-tr r10e-ghosts"><button type="button" class="pad${E.ghost.on ? " on" : ""}" data-ghost="1" aria-pressed="${E.ghost.on}" title="Show the other tracks' notes faintly behind this one's">Ghosts</button><label class="pick"><select data-ghostsel="1" aria-label="Ghost notes of"${E.ghost.on ? "" : " disabled"}><option value="-1"${E.ghost.t < 0 ? " selected" : ""}>ALL</option>${gts.map((x) => `<option value="${x.t}"${E.ghost.t === x.t ? " selected" : ""}>${x.t + 1} ${esc(x.name)}</option>`).join("")}</select></label><span class="r10e-meta r10e-gread" data-r="ghostread"></span></div>`;
     h += `<span class="r10e-meta">${above ? `▲ ${above} above ` : ""}${below ? `▼ ${below} below` : ""}</span><span class="lcd r10e-locks">LOCKS ${E.grid().nlock}/${E.grid().locksMax}</span></div>`;
     h += `<div class="plate r10e-rollbox" data-keep="roll"><div class="r10e-roll" data-t="${t}" style="--n:${n};--rows:${rows};--tc:${tc}">`;
     // the keys
     h += `<div class="r10e-keys" aria-hidden="true">`;
     for (let r = 0; r < rows; r++) {
-      const note = top - r, black = [1, 3, 6, 8, 10].includes(note % 12);
-      h += `<span class="rk${black ? " black" : ""}${note % 12 === 0 ? " c" : ""}">${note % 12 === 0 ? noteName(note) : ""}</span>`;
+      const note = top - r, black = [1, 3, 6, 8, 10].includes(note % 12), kd = rowKind(R.scale, R.root, note);
+      h += `<span class="rk${black ? " black" : ""}${note % 12 === 0 ? " c" : ""}${kd ? ` ${kd}` : ""}">${note % 12 === 0 || kd === "root" ? noteName(note) : ""}</span>`;
     }
     h += `</div><div class="r10e-rarea" data-rarea="1" aria-label="Notes of track ${t + 1}: click to add a note">`;
     for (let r = 0; r < rows; r++) {
-      const note = top - r, ink = R.scale && inScale(R.scale, R.root, note);
-      h += `<span class="rr${[1, 3, 6, 8, 10].includes(note % 12) ? " black" : ""}${ink ? " ink" : ""}${note % 12 === 0 ? " c" : ""}" style="top:calc(var(--rh) * ${r})"></span>`;
+      // SCALE on: in-key rows a lighter band, the root's stronger and named, the rest darker; OFF: the keys' shading
+      const note = top - r, kd = rowKind(R.scale, R.root, note);
+      h += `<span class="rr${!kd && [1, 3, 6, 8, 10].includes(note % 12) ? " black" : ""}${kd ? ` ${kd}` : ""}${note % 12 === 0 ? " c" : ""}" style="top:calc(var(--rh) * ${r})"${kd === "root" ? ` data-n="${noteName(note)}"` : ""}></span>`;
     }
+    ghosts = E.ghost.on ? E.rollGhosts().filter((g) => top - g.note >= 0 && top - g.note < rows && g.x + g.w > 0 && g.x < n) : [];
+    if (E.ghost.on) h += `<div class="rghosts" aria-hidden="true">${ghosts.map((g) => `<i class="gn" style="left:calc(100% / var(--n) * ${g.x.toFixed(3)});width:calc(100% / var(--n) * ${Math.max(0.15, g.w).toFixed(3)});top:calc(var(--rh) * ${top - g.note});--gc:${trackColour(g.t)}"></i>`).join("")}</div>`;
     h += `<div class="rcols" aria-hidden="true">${Array.from({ length: n }, (_, j) => { const i = first + j; return `<span class="rc${i % beat === 0 ? " beat" : ""}${i >= R.len ? " out" : ""}" data-i="${i}">${i % beat === 0 ? `<em>${i + 1}</em>` : ""}</span>`; }).join("")}</div>`;
-    const held = E.hold && E.hold.t === t ? E.hold.step : -1;
+    const held = E.hold && E.hold.t === t ? E.hold.steps : [];
     for (const x of R.notes) {
       const r = top - x.note;
       if (r < 0 || r >= rows || x.step < first || x.step >= first + n) continue;
       const on = rollSel && rollSel.step === x.step && rollSel.k === x.k;
-      h += `<b class="rn${x.chord > 1 ? " chord" : ""}${x.step === held ? " held" : ""}${on ? " pick" : ""}${x.step >= R.len ? " out" : ""}" data-step="${x.step}" data-k="${x.k}" style="left:calc(100% / var(--n) * ${(x.step - first + x.micro / 24).toFixed(3)});width:calc(100% / var(--n) * ${(x.len / 8).toFixed(3)});top:calc(var(--rh) * ${r});--vel:${(0.4 + (0.6 * x.vel) / 127).toFixed(2)}" title="${noteName(x.note)} · step ${x.step + 1} · VEL ${x.vel} · LEN ${(x.len / 8).toFixed(2)}${x.micro ? ` · MICRO ${microText(x.micro)}` : ""}${x.chord > 1 ? ` · chord of ${x.chord}` : ""}${x.locks ? ` · ${x.locks} lock${x.locks > 1 ? "s" : ""}` : ""}">${x.locks && x.k === 0 ? `<i class="lk"></i>` : ""}<u></u></b>`;
+      h += `<b class="rn${x.chord > 1 ? " chord" : ""}${held.includes(x.step) ? " held" : ""}${on ? " pick" : ""}${(E.npicks.size ? E.isNotePicked(t, x.step, x.note) : E.isPicked(t, 0, x.step)) ? " pk" : E.npicks.size && E.isPicked(t, 0, x.step) ? " ss" : ""}${x.step >= R.len ? " out" : ""}" data-step="${x.step}" data-k="${x.k}" data-note="${x.note}" style="left:calc(100% / var(--n) * ${(x.step - first + x.micro / 24).toFixed(3)});width:calc(100% / var(--n) * ${(x.len / 8).toFixed(3)});top:calc(var(--rh) * ${r});--vel:${(0.85 + (0.15 * x.vel) / 127).toFixed(2)}" title="${noteName(x.note)} · step ${x.step + 1} · VEL ${x.vel} · LEN ${(x.len / 8).toFixed(2)}${x.micro ? ` · MICRO ${microText(x.micro)}` : ""}${x.chord > 1 ? ` · chord of ${x.chord}` : ""}${x.locks ? ` · ${x.locks} lock${x.locks > 1 ? "s" : ""}` : ""}">${x.locks && x.k === 0 ? `<i class="lk"></i>` : ""}<u></u></b>`;
     }
     if (R.len - first >= (drag && drag.kind === "len" ? 0 : 1) && R.len - first <= n)
       h += `<span class="lenbar" data-lenbar="${t}" style="left:calc(100% / var(--n) * ${R.len - first})" role="slider" aria-label="Track ${t + 1} length" aria-valuemin="1" aria-valuemax="${LEN_MAX}" aria-valuenow="${R.len}" title="Drag to change the track's length (LEN ${R.len})"></span>`;
@@ -587,6 +613,8 @@ export function mountEditor(el, { device } = {}) {
     if (!E) return;
     if (d.act === "play") return E.play();
     if (d.act === "undo") return E.undo();
+    if (d.unhold) return E.release();
+    if (d.ghost) return E.setGhost({ on: !E.ghost.on });
     if (d.sel) { const [t, s] = d.sel.split(":").map(Number); return E.select(t, s); }
     if (d.ms) { const [t, s] = d.ms.split(":").map(Number); return d.kind === "solo" ? E.solo(t, s) : E.mute(t, s); }
     if (d.open) return E.toggleOpen(+d.open);
@@ -618,6 +646,7 @@ export function mountEditor(el, { device } = {}) {
     const s = e.target;
     if (!E || s.tagName !== "SELECT") return;
     if (s.dataset.ci !== undefined) edit(+s.dataset.ci, +s.value, E.gesture());
+    else if (s.dataset.ghostsel !== undefined) E.setGhost({ t: +s.value });
     else if (s.dataset.centry !== undefined) { const pats = [...E.patterns().chain.pats]; pats[+s.dataset.centry] = +s.value; E.chain(E.patterns().chain.on, pats); }
   });
 
@@ -640,6 +669,31 @@ export function mountEditor(el, { device } = {}) {
     const st = e.target.closest(".st[data-step]"), k = e.target.closest("[data-drag]"), lb = e.target.closest("[data-lenbar]");
     const rn = e.target.closest(".rn"), rv = e.target.closest(".rv"), ra = e.target.closest(".r10e-rarea");
     const rp = e.target.closest(".st[data-rep]");
+    // a sticky hold ends with a press anywhere but the dock's controls and its own bar (a Shift-click on a step: below)
+    if (E.hold && E.hold.sticky && !e.target.closest(".r10e-dbody, .r10e-menu, [data-unhold]") && !(e.shiftKey && (st || rn))) E.release();
+    const mod = e.metaKey || e.ctrlKey;
+    // Cmd / Ctrl on the grid or the roll: a rectangle picks the steps it touches (a click: one step in or out)
+    if (mod && !e.altKey && (e.target.closest(".r10e-grid") || ra)) {
+      e.preventDefault();
+      const one = st ? { t: +st.closest(".r10e-lane").dataset.t, s: +st.closest(".r10e-lane").dataset.s, step: +st.dataset.i }
+        : rn ? { t: E.sel.t, s: 0, step: +rn.dataset.step, note: +rn.dataset.note } : null;
+      drag = { kind: "rect", x: e.clientX, y: e.clientY, id: e.pointerId, moved: false, one, roll: !!ra, box: null };
+      drag.move = (ev) => {
+        const d = drag;
+        if (!d.moved && Math.max(Math.abs(ev.clientX - d.x), Math.abs(ev.clientY - d.y)) < 4) return;
+        d.moved = true;
+        if (!d.box) { d.box = document.createElement("div"); d.box.className = "r10e-rect"; root.append(d.box); }
+        d.r = { l: Math.min(d.x, ev.clientX), t: Math.min(d.y, ev.clientY), r: Math.max(d.x, ev.clientX), b: Math.max(d.y, ev.clientY) };
+        Object.assign(d.box.style, { left: `${d.r.l}px`, top: `${d.r.t}px`, width: `${d.r.r - d.r.l}px`, height: `${d.r.b - d.r.t}px` });
+      };
+      return;
+    }
+    // a plain press away from the picked steps lets them go (a press on a picked step drags them all); on the roll's
+    // empty place that press only lets go (no note added)
+    if (E.picks.size && !e.shiftKey && !mod && !e.target.closest(".r10e-dock, .r10e-menu, .r10e-bar, .r10e-tabs, .r10e-pbar, .r10e-vlane")) {
+      const onPick = (st && E.isPicked(+st.closest(".r10e-lane").dataset.t, +st.closest(".r10e-lane").dataset.s, +st.dataset.i)) || (rn && (E.npicks.size ? E.isNotePicked(E.sel.t, +rn.dataset.step, +rn.dataset.note) : E.isPicked(E.sel.t, 0, +rn.dataset.step)));
+      if (!onPick) { E.pickClear(); if (ra && !rn) { e.preventDefault(); return; } }
+    }
     if (rp) { e.preventDefault(); E.setPage(Math.floor(+rp.dataset.rep / 16)); return; }
     if (lb) {
       e.preventDefault();
@@ -675,9 +729,12 @@ export function mountEditor(el, { device } = {}) {
       const lane = st.closest(".r10e-lane"), t = +lane.dataset.t, s = +lane.dataset.s, i = +st.dataset.i;
       if (Number.isNaN(s)) return;
       e.preventDefault();
-      const x = E.stepAt(t, s, i);
+      const x = E.stepAt(t, s, i), sr = st.getBoundingClientRect();
+      // a picked step drags every picked step: sideways moves them (whole steps), up / down their VEL, from the right
+      // edge their LEN, Alt their MICRO; an unpicked step as before (up / down VEL, sideways LEN, Alt MICRO)
       drag = { kind: "step", t, s, i, x: e.clientX, y: e.clientY, on: x.on, vel: x.st[1], len: x.st[2], micro: x.st[3], axis: null,
-        w: st.getBoundingClientRect().width, g: E.gesture(), held: false, shift: e.shiftKey, alt: e.altKey, id: e.pointerId, readout: null };
+        w: sr.width, g: E.gesture(), held: false, shift: e.shiftKey, alt: e.altKey, id: e.pointerId, readout: null, t0: Date.now(),
+        picked: E.isPicked(t, s, i), edge: e.clientX > sr.right - 7, shiftPg: 0, turned: 0, page: E.shownPage() };
       drag.paint = () => {
         const el = main.querySelector(stepSel(t, s, i));
         if (!el) return;
@@ -685,17 +742,38 @@ export function mountEditor(el, { device } = {}) {
         const b = el.querySelector("b");
         if (b && drag.axis === "vel") b.style.cssText = barStyle(drag.cur, drag.micro);
         if (b && drag.axis === "micro") b.style.cssText = barStyle(drag.vel, drag.cur);
+        el.classList.toggle("bad", !!drag.bad);
       };
       drag.move = (ev) => {
         const dx = ev.clientX - drag.x, dy = drag.y - ev.clientY;
         if (!drag.axis) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) < 5) return;
           clearTimeout(drag.timer);
-          if (drag.held || !drag.on) { drag.axis = "none"; return; }
-          drag.axis = drag.alt ? "micro" : Math.abs(dy) >= Math.abs(dx) ? "vel" : "len";
+          if (drag.held) { drag.held = false; E.release(); }       // (a press-and-hold that moves: a drag, the hold ends)
+          if (!drag.on) { drag.axis = "none"; return; }
+          if (drag.picked) {
+            drag.axis = drag.alt ? "pmicro" : Math.abs(dy) >= Math.abs(dx) ? "pvel" : drag.edge ? "plen" : "pmove";
+            const f = { pmicro: SV.MICRO, pvel: SV.VEL, plen: SV.LEN }[drag.axis];
+            if (f !== undefined) { drag.field = f; drag.bases = E.pickBases(f); }
+            drag.cur = 0;
+          } else drag.axis = drag.alt ? "micro" : Math.abs(dy) >= Math.abs(dx) ? "vel" : "len";
         }
         let v;
-        if (drag.axis === "vel") {
+        if (drag.field !== undefined) {
+          const per = { pvel: 1.2, plen: drag.w / 8, pmicro: Math.max(4, drag.w / 24) }[drag.axis];
+          v = Math.round((drag.axis === "pvel" ? dy : dx) / per);
+          if (v !== drag.cur) { drag.cur = v; drag.readout = `${{ pvel: "VEL", plen: "LEN", pmicro: "MICRO" }[drag.axis]} ${v >= 0 ? "+" : ""}${v} (${E.picks.size})`; E.pickField(drag.field, drag.bases, v, drag.g); }
+        } else if (drag.axis === "pmove") {
+          // past the grid's edge the page turns (the same place on screen is then 16 steps on)
+          const row = main.querySelector(stepSel(t, s, i))?.parentElement?.getBoundingClientRect(), now = Date.now();
+          if (row && now - drag.turned > 500) {
+            const pages = E.gridPages();
+            if (ev.clientX > row.right + 4 && drag.page < pages - 1) { drag.page++; drag.shiftPg++; drag.turned = now; E.setPage(drag.page); }
+            else if (ev.clientX < row.left - 4 && drag.page > 0) { drag.page--; drag.shiftPg--; drag.turned = now; E.setPage(drag.page); }
+          }
+          v = Math.round(dx / (drag.w + 2)) + 16 * drag.shiftPg;
+          if (v !== drag.cur) { drag.cur = v; const why = E.pickMoveCheck(v); drag.bad = !!why; drag.readout = why ? "TAKEN" : `MOVE ${v >= 0 ? "+" : ""}${v}`; }
+        } else if (drag.axis === "vel") {
           v = clamp(Math.round(drag.vel + dy / 1.2), 1, 127);
           if (v !== drag.cur) { drag.cur = v; drag.readout = `VEL ${v}`; E.stepField(t, s, i, SV.VEL, v, drag.g); }
         } else if (drag.axis === "len") {
@@ -707,7 +785,8 @@ export function mountEditor(el, { device } = {}) {
         }
         drag.paint();
       };
-      if (!e.altKey) drag.timer = setTimeout(() => { if (drag && drag.kind === "step" && !drag.axis) { drag.held = true; E.holdStep(t, s, i); } }, 450);
+      // press and hold (half a second, still): the step held while the button stays down (its knobs write locks)
+      if (!e.altKey && !e.shiftKey) drag.timer = setTimeout(() => { if (drag && drag.kind === "step" && !drag.axis && drag.on !== undefined) { drag.held = true; E.holdStep(t, s, i, false); } }, 500);
       return;
     }
     if (rn) {
@@ -715,15 +794,21 @@ export function mountEditor(el, { device } = {}) {
       const G = rollGeom(), step = +rn.dataset.step, kk = +rn.dataset.k, x = G.R.notes.find((n) => n.step === step && n.k === kk), first = G.R.first;
       if (!x) return;
       const r = rn.getBoundingClientRect();
+      // a note pressed is the note picked (that note alone: a chord's others keep their pitch); a drag then edits the
+      // picked notes: up / down their pitch, sideways a move, the right edge LEN, Alt MICRO (those two the whole step's)
+      if (!e.shiftKey && !E.isNotePicked(G.R.t, step, x.note)) { E.npickSet([{ t: G.R.t, step, note: x.note }]); rollSel = { step, k: kk }; }
+      const multi = !e.shiftKey && E.isNotePicked(G.R.t, step, x.note);
       const mode = e.altKey ? "micro" : e.clientX > r.right - 7 ? "len" : null;
       drag = { kind: "note", t: G.R.t, step, k: kk, n0: x, x: e.clientX, y: e.clientY, cw: G.cw, rh: G.rh, axis: mode, g: E.gesture(),
-        id: e.pointerId, cur: null, readout: null, nmax: G.R.n };
+        id: e.pointerId, cur: null, readout: null, nmax: G.R.n, multi, shift: e.shiftKey };
+      if (multi && mode) { drag.field = mode === "micro" ? SV.MICRO : SV.LEN; drag.bases = E.pickBases(drag.field); }
       const bars = () => main.querySelectorAll(`.rn[data-step="${step}"]`);
       drag.paint = () => {
         const d = drag;
         if (d.cur === null) return;
         for (const b of bars()) {
           const me = +b.dataset.k === kk;
+          if (d.multi) { if (me && d.readout) b.dataset.v = d.readout; b.classList.toggle("bad", !!d.bad); continue; }
           if (d.axis === "pitch" && me) b.style.top = `calc(var(--rh) * ${E.roll().top - d.cur})`;
           if (d.axis === "move") { b.style.left = `calc(100% / var(--n) * ${(d.cur - first + x.micro / 24).toFixed(3)})`; b.classList.toggle("bad", !!d.bad); }
           if (d.axis === "len") b.style.width = `calc(100% / var(--n) * ${(d.cur / 8).toFixed(3)})`;
@@ -735,6 +820,21 @@ export function mountEditor(el, { device } = {}) {
         const d = drag, dx = ev.clientX - d.x, dy = ev.clientY - d.y;
         if (!d.axis) { if (Math.max(Math.abs(dx), Math.abs(dy)) < 4) return; d.axis = Math.abs(dy) > Math.abs(dx) ? "pitch" : "move"; }
         let v;
+        if (d.multi) {                                      // (picked steps: all of them, by the same amount)
+          if (d.field !== undefined) {
+            if (!d.told) { d.told = true; const n = E.chordOfPicks(); if (n > 1) E.say(`${d.field === SV.LEN ? "LEN" : "MICRO"} applies to the whole chord (${n} notes).`, "cool"); }
+            v = Math.round(dx / (d.field === SV.LEN ? d.cw / 8 : Math.max(4, d.cw / 24)));
+            if (v !== d.cur) { d.cur = v; d.readout = `${d.field === SV.LEN ? "LEN" : "MICRO"} ${v >= 0 ? "+" : ""}${v}`; E.pickField(d.field, d.bases, v, d.g); }
+          } else if (d.axis === "pitch") {
+            v = -Math.round(dy / d.rh);
+            if (v !== d.cur) { d.cur = v; d.readout = `${v >= 0 ? "+" : ""}${v} st`; }
+          } else {
+            v = Math.round(dx / d.cw);
+            if (v !== d.cur) { d.cur = v; const why = E.npickMoveCheck(v); d.bad = !!why; d.readout = why ? "TAKEN" : `MOVE ${v >= 0 ? "+" : ""}${v}`; }
+          }
+          d.paint();
+          return;
+        }
         if (d.axis === "pitch") {
           v = clamp(x.note - Math.round(dy / d.rh), 0, 127);
           if (v !== d.cur) { d.cur = v; d.readout = noteName(v); E.setNote(d.t, step, kk, v, d.g); }
@@ -756,6 +856,7 @@ export function mountEditor(el, { device } = {}) {
       e.preventDefault();
       const step = +rv.dataset.step, x = E.stepAt(E.sel.t, 0, step), t = E.sel.t;
       drag = { kind: "rvel", step, y: e.clientY, vel: x.st[1], cur: null, g: E.gesture(), id: e.pointerId };
+      if ((x.st[9] || []).length > 1) E.say(`VEL applies to the whole chord (${x.st[9].length} notes).`, "cool");
       drag.paint = () => { const b = main.querySelector(`.rv[data-step="${step}"]`); if (b && drag.cur !== null) { b.style.height = `${Math.round((drag.cur / 127) * 100)}%`; b.dataset.v = `VEL ${drag.cur}`; } };
       drag.move = (ev) => {
         const v = clamp(Math.round(drag.vel + (drag.y - ev.clientY) / 0.5), 1, 127);
@@ -798,15 +899,53 @@ export function mountEditor(el, { device } = {}) {
     const d = drag;
     drag = null;
     if (d.kind === "len") E.pageHold = 0;
+    if (d.kind === "rect") {
+      if (d.box) d.box.remove();
+      if (cancel) return draw();
+      if (!d.moved) { if (d.one && d.roll) E.npickToggle(d.one.t, d.one.step, d.one.note); else if (d.one && !Number.isNaN(d.one.s)) E.pickToggle(d.one.t, d.one.s, d.one.step); return draw(); }
+      const hit = (el) => { const q = el.getBoundingClientRect(); return q.right > d.r.l && q.left < d.r.r && q.bottom > d.r.t && q.top < d.r.b; };
+      const list = [];
+      if (d.roll) {                                         // (ROLL: the notes it touches, by pitch and time)
+        for (const el of main.querySelectorAll(".r10e-rarea .rn")) if (hit(el)) list.push({ t: E.sel.t, step: +el.dataset.step, note: +el.dataset.note });
+        E.npickSet(list, true);
+        return draw();
+      }
+      for (const el of main.querySelectorAll(".r10e-lane .st[data-step]")) {
+        const lane = el.closest(".r10e-lane"), s = +lane.dataset.s;
+        if (!Number.isNaN(s) && hit(el)) list.push({ t: +lane.dataset.t, s, step: +el.dataset.i });
+      }
+      E.pickSet(list, true);
+      return draw();
+    }
     if (d.kind === "step") {
       clearTimeout(d.timer);
-      if (!cancel && !d.axis && !d.held && !d.alt) {
-        if (d.shift) E.holdStep(d.t, d.s, d.i);
-        else if (E.hold && E.hold.t === d.t && E.hold.s === Math.max(0, d.s) && E.hold.step === d.i) E.release();   // (the held step: let go)
-        else { E.cursor = { t: d.t, s: Math.max(0, d.s), step: d.i }; E.toggle(d.t, d.s, d.i); }
+      if (d.held) {                                         // (the hand let go: so does the hold)
+        // a press that only lingered (nothing edited, under a second) is still a click: the step on / off
+        const lingered = !(E.hold && E.hold.edits) && Date.now() - d.t0 < 900;
+        E.release();
+        if (!cancel && lingered && !d.axis) { E.cursor = { t: d.t, s: Math.max(0, d.s), step: d.i }; E.toggle(d.t, d.s, d.i); }
+      } else if (!cancel && d.axis === "pmove" && d.cur) E.pickMove(d.cur);
+      else if (!cancel && !d.axis && !d.alt) {
+        if (d.shift) {                                      // Shift-click: held until Esc or a click elsewhere
+          if (d.picked && E.picks.size > 1) E.holdPicks();
+          else if (E.hold && E.hold.sticky && E.hold.t === d.t && E.hold.s === Math.max(0, d.s) && E.hold.step === d.i) E.release();
+          else if (d.on) E.holdStep(d.t, d.s, d.i, true);
+          else E.say(`Step ${d.i + 1} is off: hold a step that plays.`);
+        } else { E.cursor = { t: d.t, s: Math.max(0, d.s), step: d.i }; E.toggle(d.t, d.s, d.i); }
       }
     } else if (d.kind === "note" && !cancel) {
-      if (!d.axis) { rollSel = { step: d.step, k: d.k }; E.cursor = { t: d.t, s: 0, step: d.step }; if (!(E.hold && E.hold.t === d.t && E.hold.step === d.step)) E.holdStep(d.t, 0, d.step); else draw(); return; }
+      if (d.multi && d.axis && d.field === undefined) { if (d.cur) (d.axis === "pitch" ? E.npickPitch(d.cur) : E.npickMove(d.cur)); return draw(); }
+      if (!d.axis) {
+        E.cursor = { t: d.t, s: 0, step: d.step };
+        if (d.shift) {
+          const n = E.notesAt(d.t, d.step).length;
+          if (n > 1) E.say(`Locks apply to the whole chord (${n} notes).`, "cool");
+          if (E.picks.size > 1 && E.isPicked(d.t, 0, d.step)) E.holdPicks();
+          else if (E.hold && E.hold.sticky && E.hold.t === d.t && E.hold.step === d.step) E.release();
+          else E.holdStep(d.t, 0, d.step, true);
+        } else { rollSel = { step: d.step, k: d.k }; E.npickSet([{ t: d.t, step: d.step, note: d.n0.note }]); }
+        return draw();
+      }
       if (d.axis === "move" && d.cur !== null && d.cur !== d.step) {
         if (rollSel && rollSel.step === d.step) rollSel = { step: d.cur, k: rollSel.k };
         E.rollMove(d.step, d.cur);
@@ -819,6 +958,18 @@ export function mountEditor(el, { device } = {}) {
     draw();
   }
   addEventListener("pointermove", onMove);
+  // a ghost note under the pointer: its track and pitch in the roll's readout (the ghosts take no clicks)
+  root.addEventListener("pointermove", (e) => {
+    const out = E && !drag && E.view === "roll" && main.querySelector("[data-r=ghostread]"), ra = out && e.target.closest(".r10e-rarea");
+    if (!out) return;
+    let txt = "";
+    if (ra && ghosts.length) {
+      const G = rollGeom(), col = (e.clientX - G.r.left) / G.cw, note = G.R.top - Math.floor((e.clientY - G.r.top) / G.rh);
+      const g = ghosts.find((x) => x.note === note && col >= x.x && col < x.x + Math.max(0.5, x.w));
+      if (g) txt = `${g.name} · ${noteName(g.note)}`;
+    }
+    if (out.textContent !== txt) out.textContent = txt;
+  });
   const onUp = (e) => endDrag(e, false), onCancel = (e) => endDrag(e, true);
   addEventListener("pointerup", onUp);
   addEventListener("pointercancel", onCancel);
@@ -875,19 +1026,36 @@ export function mountEditor(el, { device } = {}) {
     return [{ label: counted("Clear locks on this step", n), off: !n, run: () => E.clearLocks(t, kitS(t, s), i) },
       { label: "Delete step", off: !(x && x.on), run: () => { if (E.hold && E.hold.t === t && E.hold.step === i) E.release(); E.toggle(t, s, i); } }];
   }
+  // the picked steps (more than one, the click on one of them): their locks off, all of them off
+  function pickItems() {
+    const n = E.pickLockCount(), k = E.picks.size;
+    return [{ label: counted(`Clear locks on ${k} steps`, n), off: !n, run: () => E.pickClearLocks() },
+      { label: `Delete ${k} steps`, run: () => E.pickDelete() }];
+  }
   function menuFor(el) {
     const st = el.closest(".st[data-step]"), rn = el.closest(".rn");
+    if (E.picks.size > 1) {
+      if (st) { const lane = st.closest(".r10e-lane"); if (E.isPicked(+lane.dataset.t, +lane.dataset.s, +st.dataset.i)) return pickItems(); }
+      if (rn && E.isPicked(E.sel.t, 0, +rn.dataset.step) && !E.npicks.size) return pickItems();
+    }
+    if (rn && E.npicks.size && E.isNotePicked(E.sel.t, +rn.dataset.step, +rn.dataset.note)) {
+      const n = E.pickLockCount(), k = E.npicks.size;
+      return [{ label: counted(`Clear locks on ${E.picks.size} step${E.picks.size > 1 ? "s" : ""}`, n), off: !n, run: () => E.pickClearLocks() },
+        { label: `Delete ${k} note${k > 1 ? "s" : ""}`, run: () => E.npickDelete() }];
+    }
     if (st) { const lane = st.closest(".r10e-lane"), s = +lane.dataset.s; return Number.isNaN(s) ? null : stepItems(+lane.dataset.t, s, +st.dataset.i); }
     if (rn) return stepItems(E.sel.t, 0, +rn.dataset.step);
     const ci = el.closest("[data-ci]");
-    if (ci && cells[+ci.dataset.ci]) {
+    if (ci && cells[+ci.dataset.ci] && !ci.matches("select")) {
       const { c, at } = cells[+ci.dataset.ci];
-      if (c.k !== NV.PARAM || c.note !== undefined) return null;
+      if (c.note !== undefined) return null;
+      const reset = { label: "Reset to default", off: c.def === undefined || c.v === c.def || !liveCell(+ci.dataset.ci), run: () => E.resetCell(c, at) };
+      if (c.k !== NV.PARAM) return [reset];
       const pid = c.mixer ? c.pid : c.id, t = at ? at.t : E.sel.t, s = at ? at.s : E.sel.s;
       if (E.hold && !at) return [{ label: "Remove lock", off: !c.locked, run: () => E.resetCell(c) }];
-      if (c.nolock) return null;
+      if (c.nolock) return [reset];
       const n = E.lockCount(t, kitS(t, s), -1, pid);
-      return [{ label: counted("Clear this parameter's locks on all steps", n), off: !n, run: () => E.clearLocks(t, kitS(t, s), -1, pid) }];
+      return [reset, { label: counted("Clear this parameter's locks on all steps", n), off: !n, run: () => E.clearLocks(t, kitS(t, s), -1, pid) }];
     }
     const head = el.closest(".r10e-lh, .r10e-shead, .r10e-dstrip, .r10e-tl, .r10e-strip");
     const sb = head && head.querySelector("[data-sel]");
@@ -905,23 +1073,22 @@ export function mountEditor(el, { device } = {}) {
     openMenu(e.clientX, e.clientY, items);
   });
 
-  // a single click on a value types it; a double-click (on the value, its knob or its label) resets it
-  let typeT = 0;
+  // a double-click on a number (its value, its knob or fader, its label) types it; an Alt-click (or the right-click
+  // menu's Reset to default) puts it back to its default, or takes a held step's lock off. A single click types nothing
+  const valueEl = (el) => { const r = el.closest("[data-reset],.r10e-v[data-type]"); return r && r.dataset.ci !== undefined && !r.closest(".r10e-menu") ? r : null; };
   root.addEventListener("click", (e) => {
-    const v = e.target.closest(".r10e-v[data-type]");
-    if (!v || !E || !liveCell(+v.dataset.ci)) return;
-    clearTimeout(typeT);
-    if (e.detail > 1) return;
-    typeT = setTimeout(() => typeIn(v), 230);
-  });
-  root.addEventListener("dblclick", (e) => {
-    const r = e.target.closest("[data-reset],.r10e-v[data-type]");
+    const r = e.altKey && valueEl(e.target);
     if (!r || !E || !liveCell(+r.dataset.ci)) return;
-    clearTimeout(typeT);
     e.preventDefault();
     const { c, at } = cells[+r.dataset.ci];
-    if (c.note !== undefined) return;
-    E.resetCell(c, at);
+    if (c.note === undefined) E.resetCell(c, at);
+  });
+  root.addEventListener("dblclick", (e) => {
+    const r = valueEl(e.target);
+    if (!r || !E || e.altKey || !liveCell(+r.dataset.ci)) return;
+    e.preventDefault();
+    const span = root.querySelector(`.r10e-v[data-type][data-ci="${r.dataset.ci}"]`);
+    if (span) typeIn(span);
   });
   function typeIn(span) {
     const i = +span.dataset.ci, { c, at } = cells[i];
@@ -954,7 +1121,7 @@ export function mountEditor(el, { device } = {}) {
   function onKey(e) {
     if (!E || typing(e.target) || E.view === "panel" || menu) return;
     if (E.confirm) { if (E.key(e)) e.preventDefault(); return; }   // (a question in the notice bar: Enter or Esc)
-    if (E.view === "roll" && rollSel && (e.code === "Backspace" || e.code === "Delete") && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    if (E.view === "roll" && rollSel && !E.npicks.size && E.picks.size <= 1 && (e.code === "Backspace" || e.code === "Delete") && !e.altKey && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       const x = rollSel;
       rollSel = null;
