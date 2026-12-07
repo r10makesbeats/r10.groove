@@ -53,12 +53,16 @@
 #define SEQ_LIVE 32u                  /* live notes from the main loop, per block at most */
 #define SEQ_LIVE_ARP 0x80u            /* a live entry for the track's arp (a key held / let go), not a note. An
                                        * entry: bit 31 on, 28..30 the note's place in its chord (0.4.2: low to
-                                       * high), 22..27 the lane, 15..21 the note, 8..14 the velocity, 4..6 the
-                                       * chord's notes - 1, 0..3 the track */
+                                       * high; a single note's 1: a played key's, which STRUM's join gathers,
+                                       * seq.c strum_join), 22..27 the lane, 15..21 the note, 8..14 the velocity,
+                                       * 4..6 the chord's notes - 1, 0..3 the track */
 #define SEQ_LIVE_HELD 0x4C56          /* a queued note-on's value: a live chord's note waiting its place in a strum
                                        * (its key's note-off lands after it: seq.c live_off_at) */
 #define SEQ_STRUM_HOLD 1323.0f        /* frames (30 ms) a strummed note sounds at least, when its step's length or
                                        * its key's release would end it sooner (a shorter step: that length) */
+#define SEQ_STRUM_JOIN 1323u          /* frames (30 ms): single notes (keys, MIDI in) that arrive this close to the
+                                       * last one on a track with STRUM TIME are strummed as one chord (seq.c
+                                       * strum_join; until 0.4.1 STRINGS' own) */
 #define SEQ_ARP_NOTES 8u              /* notes a live arp holds (keys, or their chords) */
 #define SEQ_AREC 16u                  /* arp notes played while recording, waiting for the main loop */
 enum { ARF_START = 1, ARF_CHG = 2 };  /* an arp note: the first of a run; the held notes changed before it */
@@ -139,6 +143,14 @@ typedef struct {
     uint8_t lst_down;                 /* STRUM, the live chord being drained: its way, and its dice */
     uint16_t salt;                    /* STRUM ALT: a bit a track, the next chord's way (1: high note first) */
     uint32_t lst_seed;
+    struct {                          /* STRUM's join (0.4.3, seq.c strum_join): the single notes gathered as one
+                                       * chord, as they arrived. n 0: none */
+        uint32_t at;                  /* the first one's frame (seq_t.frames) */
+        uint32_t seed;                /* the chord's dice (RANDOM, HUMAN) */
+        uint16_t arr[GROOVE_CHORD];   /* each one's arrival, frames after the first */
+        uint8_t note[GROOVE_CHORD], vel[GROOVE_CHORD];
+        uint8_t n, lane, down, rsv;
+    } sj;
     seq_arp_t arp[GROOVE_TRACKS];     /* the live arps (render-owned; the screen and live record read them) */
     uint32_t arng;                    /* the live arps' RANDOM (not the dice: a run still repeats) */
     seq_arec_t arec[SEQ_AREC];
@@ -176,7 +188,8 @@ uint32_t seq_block_view(seq_t *s, uint32_t n, const seq_ev_t **out);
 uint32_t seq_block(seq_t *s, uint32_t n, seq_ev_t *out, uint32_t max);
 /* render: a MIDI real-time byte (F8 FA FB FC) in, frame: where in the coming block (0 if not known) */
 void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame);
-/* render: a note now (MIDI in), on the coming block's first frame; vel 0 = note off */
+/* render: a note now (MIDI in), on the coming block's first frame; vel 0 = note off. With the track's STRUM TIME
+ * notes within 30 ms of each other are strummed as one chord (strum_join): the first at once */
 void seq_note_now(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel);
 /* a parameter's live value: the lane's active lock, else the base */
 int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid);
@@ -185,7 +198,8 @@ float seq_spp(const seq_t *s);        /* frames a step now */
 /* main loop */
 void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel);   /* vel 0: off */
 /* .. note k (0: the lowest) of a live chord of n notes, its entries sent in a row from k = 0: the track's STRUM gives
- * each its start and level (docs/DESIGN.md § Strum). A note-off needs no place: seq_live */
+ * each its start and level (docs/DESIGN.md § Strum). A note-off needs no place: seq_live. n 1: a played key's single
+ * note, which the track's STRUM joins with others within 30 ms (seq_live's, an audition's, never) */
 void seq_live_chord(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t k, uint32_t n);
 void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel);   /* a note into the arp; vel 0: let go */
 int seq_take_arec(seq_t *s, seq_arec_t *e);   /* an arp note heard while recording: 1 */

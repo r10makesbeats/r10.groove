@@ -351,7 +351,8 @@ on LIVE CHORD; press it again for STRUM, LIVE ARP, then GATE+TAPER):
   ms for the whole chord; 0: together), K2 **MODE** (UP low note first, DOWN, ALT a chord each way, RANDOM), K3
   **SHAPE** (0 even; right: the gaps close up toward the end; left: they open out), K4 **HUMAN** (small random
   differences in timing and level). They are parameters like a sound's: hold a step and turn one to give that
-  step's chord its own strum. A ratchet strums every hit (ALT: up, down, up, down); an arp is not strummed.
+  step's chord its own strum. A ratchet strums every hit (ALT: up, down, up, down); an arp is not strummed. With TIME
+  above 0 it also strums several keys pressed together and a chord over MIDI in (0.4.3); the first note sounds at once.
 - **LIVE ARP:** K1 **ARP** (OFF, ON while you hold keys, LATCH: it keeps running after you let go; the next keys
   you play replace its notes), K2 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played), K3 **RATE** (1/4 1/8 1/8T 1/16
   1/16T 1/32), K4 **OCTAVES** (1-4).

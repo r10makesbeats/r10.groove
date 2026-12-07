@@ -181,6 +181,87 @@ static float live_off_at(const seq_t *s, uint32_t lane, uint32_t note)
     return 0.0f;
 }
 
+static void q_cut(seq_t *s, uint32_t j)   /* the queue's event j out */
+{
+    for (; j + 1u < s->nq; j++)
+        s->q[j] = s->q[j + 1u];
+    s->nq--;
+}
+
+/* STRUM's join (0.4.3, docs/DESIGN.md § Strum): single notes on a track with STRUM TIME (a played key's, MIDI in's)
+ * that arrive within SEQ_STRUM_JOIN of the last one are one chord, strummed by the track's live STRUM over the notes
+ * gathered so far (MODE by pitch, as a step's chord): each one's place from the first one's frame, never before it
+ * arrived. The first sounds at once and a note alone is untouched; notes that arrive on one frame (a chord over MIDI
+ * in) are one chord of that frame. A note still waiting in the queue moves to its new place as others join (a
+ * note-off of its key queued since moves with it: SEQ_STRUM_HOLD after its start at least); one handed out stays.
+ * 0: no join (TIME 0, a kit's lane, a full queue): the caller plays the note at once, as ever */
+static int strum_join(seq_t *s, uint32_t t, uint32_t lane, uint32_t note, uint32_t vel)
+{
+    int32_t sv[ST_N];
+    live_strum_t sp;
+    uint32_t now = s->frames, d, i, j, k, n;
+    if (lane >= GROOVE_TRACKS || !room(s, 2) || seq_value(s, t, lane, PID_STRUM + ST_TIME) <= 0)
+        return 0;
+    for (i = 0; i < ST_N; i++)
+        sv[i] = seq_value(s, t, lane, PID_STRUM + i);
+    strum_of(sv, &sp);
+    d = now - s->sj.at;
+    if (!s->sj.n || s->sj.lane != lane || s->sj.n >= GROOVE_CHORD || d > 0xFFFFu
+        || d - s->sj.arr[s->sj.n - 1u] > SEQ_STRUM_JOIN) {   /* a new chord: its way and its dice */
+        s->sj.n = 0;
+        s->sj.at = now;
+        s->sj.lane = (uint8_t)lane;
+        s->sj.down = (uint8_t)strum_down(s, t, &sp);
+        s->arng = s->arng ? s->arng : 1u;
+        s->arng ^= s->arng << 13, s->arng ^= s->arng >> 17, s->arng ^= s->arng << 5;
+        s->sj.seed = s->arng;
+        d = 0;
+    }
+    k = s->sj.n;
+    n = k + 1u;
+    s->sj.note[k] = (uint8_t)note;
+    s->sj.vel[k] = (uint8_t)vel;
+    s->sj.arr[k] = (uint16_t)d;
+    s->sj.n = (uint8_t)n;
+    if (n == 1u) {                    /* (alone so far: at once, as played; marked, so one more on this frame moves it) */
+        push(s, 0.0f, EV_NOTE_ON, t, lane, note, vel, 0, SEQ_LIVE_HELD);
+        return 1;
+    }
+    for (i = 0; i < n; i++) {
+        uint32_t r = 0, nt = s->sj.note[i];
+        int32_t was = -1;
+        float off, lv, at;
+        if (i < k) {                  /* gathered before: still waiting in the queue? */
+            for (j = 0; j < s->nq; j++)
+                if (s->q[j].type == EV_NOTE_ON && s->q[j].value == SEQ_LIVE_HELD && s->q[j].lane == lane
+                    && s->q[j].note == nt)
+                    break;
+            if (j == s->nq)
+                continue;             /* (sounding already: it keeps its place) */
+            was = s->q[j].at;
+            q_cut(s, j);
+        }
+        for (j = 0; j < n; j++)
+            r += s->sj.note[j] < nt || (s->sj.note[j] == nt && j < i);
+        live_strum(&sp, r, n, s->sj.down, s->sj.seed, &off, &lv);
+        if (off < (float)s->sj.arr[i])
+            off = (float)s->sj.arr[i];
+        at = off - (float)d;
+        at = at > 0.0f ? at : 0.0f;
+        push(s, at, EV_NOTE_ON, t, lane, nt, strum_vel(s->sj.vel[i], lv), 0, SEQ_LIVE_HELD);
+        if (was >= 0)                 /* its key let go meanwhile: the note-off follows it */
+            for (j = 0; j < s->nq; j++)
+                if (s->q[j].type == EV_NOTE_OFF && s->q[j].lane == lane && s->q[j].note == nt
+                    && s->q[j].at >= was && (float)s->q[j].at < at + SEQ_STRUM_HOLD) {
+                    uint32_t ov = s->q[j].vel;
+                    q_cut(s, j);
+                    push(s, at + SEQ_STRUM_HOLD, EV_NOTE_OFF, t, lane, nt, ov, 0, 0);
+                    break;
+                }
+    }
+    return 1;
+}
+
 static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint32_t sound, uint32_t st_i,
                  uint32_t loop, float t0, float spp)
 {
@@ -738,6 +819,9 @@ uint32_t seq_block_view(seq_t *s, uint32_t n, const seq_ev_t **out)
             continue;                 /* (a full queue: dropped, as it always was) */
         } else if (!(e >> 31)) {      /* (let go inside its strum: after its start, live_off_at) */
             push(s, live_off_at(s, lane, note), EV_NOTE_OFF, t, lane, note, vel, 0, 0);
+        } else if ((e >> 4 & 7u) == 0u) {   /* a single note: a played key's (place 1) may join (strum_join) */
+            if (!((e >> 28 & 7u) == 1u && strum_join(s, t, lane, note, vel)))
+                push(s, 0.0f, EV_NOTE_ON, t, lane, note, vel, 0, 0);
         } else {
             uint32_t cn = (e >> 4 & 7u) + 1u, ck = e >> 28 & 7u;
             int32_t sv[ST_N];
@@ -891,8 +975,12 @@ void seq_midi_rt(seq_t *s, uint32_t byte, uint32_t frame)
 void seq_note_now(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
 {
     out_drop(s);                      /* (the last block's events are not the coming block's) */
-    if (room(s, 1))
-        push(s, 0.0f, vel ? EV_NOTE_ON : EV_NOTE_OFF, track, lane, note, vel, 0, 0);
+    if (!room(s, 1))
+        return;
+    if (!vel)                         /* (a note still waiting its place in a strum: after it, live_off_at) */
+        push(s, live_off_at(s, lane, note), EV_NOTE_OFF, track, lane, note, 0, 0, 0);
+    else if (!strum_join(s, track, lane, note, vel))
+        push(s, 0.0f, EV_NOTE_ON, track, lane, note, vel, 0, 0);
 }
 
 int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid)
@@ -906,20 +994,25 @@ int32_t seq_value(const seq_t *s, uint32_t track, uint32_t lane, uint32_t pid)
 }
 
 /* ------------------------------------------------------------- main loop --- */
-void seq_live_chord(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t k, uint32_t n)
+static void live_put(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t k, uint32_t n)
 {
     uint8_t w = s->live_w;
     if ((uint8_t)(w - s->live_r) >= SEQ_LIVE)
         return;                       /* (a full ring: the render is not running) */
-    n = n < 1u ? 1u : n > GROOVE_CHORD ? GROOVE_CHORD : n;
-    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | (k < n ? k : 0u) << 28 | (lane & 63u) << 22 | (note & 127u) << 15
+    s->live[w % SEQ_LIVE] = (vel ? 1u << 31 : 0u) | k << 28 | (lane & 63u) << 22 | (note & 127u) << 15
         | (vel & 127u) << 8 | (n - 1u) << 4 | GROOVE_TRK(track);
     s->live_w = (uint8_t)(w + 1u);
 }
 
+void seq_live_chord(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel, uint32_t k, uint32_t n)
+{
+    n = n < 1u ? 1u : n > GROOVE_CHORD ? GROOVE_CHORD : n;
+    live_put(s, track, lane, note, vel, n == 1u ? 1u : k < n ? k : 0u, n);   /* (a key's single note: place 1) */
+}
+
 void seq_live(seq_t *s, uint32_t track, uint32_t lane, uint32_t note, uint32_t vel)
 {
-    seq_live_chord(s, track, lane, note, vel, 0, 1);
+    live_put(s, track, lane, note, vel, 0, 1);
 }
 
 void seq_live_arp(seq_t *s, uint32_t track, uint32_t note, uint32_t vel)

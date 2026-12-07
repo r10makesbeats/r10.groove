@@ -46,7 +46,9 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 **0.4.3 (the flash pass's second round: the dev tools out of releases, the fonts packed)**, measured by `./build.sh
 --release 0.4.3`: image **679,804 B** (-47,572: **57,408 B left** in the app slot; 0.4.2: 727,376); SRAM **475,636 B
-of 491,264 used, 15,628 B free** (+2,004: 7,436 above the 8 KB spare); `PLAT_SPARE` 52 B left as before. Nothing a
+of 491,264 used, 15,628 B free** (+2,004: 7,436 above the 8 KB spare); `PLAT_SPARE` 52 B left as before. With
+STRUM's join (§ Strum) on top: image **681,708 B** (+1,904: `strum_join` 1,430 B; **55,504 B left**), SRAM **15,588 B
+free** (-40: `seq_t.sj` 36 B, `core_t.rec_at`); a dev build 711,020 B, SRAM 13,536 B free. Nothing a
 player hears moved: the export's renderer writes the same bytes as 0.4.2's for the seven load-test projects and
 the starter (1,178 WAV and MIDI files, stems and the master chain), `tools/listen_fx.sh`'s 66 clips and
 `tools/knob_reach.sh`'s 620 knobs (every engine and drum model) are the same, the goldens pass as they were, and
@@ -1316,9 +1318,22 @@ from before (the ids were spare and `project_clamp` kept them 0): no strum, the 
   what it always threw.
 - **Live chords**: a key's chord arrives as live entries that carry each note's place and the chord's size
   (`seq_live_chord`, three bits each in the live word); the drain (`seq_block_view`) gives each its frame from the
-  track's live values. ALT alternates between live chords and step chords alike (a bit a track). Single notes, a
-  chord played as several keys and notes over MIDI in are each their own note: not strummed (until 0.4.1 STRINGS
-  joined notes that landed within 30 ms of each other).
+  track's live values. ALT alternates between live chords and step chords alike (a bit a track).
+- **The join** (0.4.3, `seq.c` `strum_join`; until 0.4.1 STRINGS' own, lost in 0.4.2): with TIME above 0, single
+  notes that arrive within 30 ms of the last one (`SEQ_STRUM_JOIN`; several keys pressed together, a chord over
+  MIDI in, up to six) are one chord, strummed with the track's live STRUM (MODE by pitch over the notes gathered so
+  far, SHAPE, HUMAN, TAPER, ALT's turn per chord). No note waits for one that may follow: the first sounds at once,
+  as played (a note alone is untouched, HUMAN and TAPER included), and each later one takes its place from the
+  first one's frame, never before it arrived. Notes that arrive on one frame (one block's MIDI in) are a chord of
+  that frame, ordered in full; a note still waiting in the queue moves to its new place as others join (a note-off
+  of its key queued since moves with it, the 30 ms hold kept); one handed out stays where it sounded, so a chord
+  that straggles in against MODE's way keeps the order it could. A key's single note joins (its live entry's place
+  bits say 1, `seq_live_chord` with n 1); an audition's (`seq_live`), a key's CHORD (strummed as above), arp input
+  and a KIT's lanes do not. The state is one chord (`seq_t.sj`, 36 B). TIME 0: nothing of this runs.
+  **REC** records what was heard: a note within 30 ms of the last one recorded on such a track goes onto that note's
+  step as part of its chord (`core_record`, `core_t.rec_at`), whatever the grid says, and the step's strum plays it
+  back by the track's STRUM. A STRINGS project from before 0.4.2 whose STRUM carried over to the track's
+  (`project_strum_old`) joins notes again, as it did.
 - **A note-off never overtakes its note.** A step's notes all end at the step's length, but a note whose start
   comes later than that sounds for 30 ms at least (`SEQ_STRUM_HOLD`; a step shorter than that: its own length). A
   key let go inside its strum: the notes already sounding end at once, each note still waiting in the queue ends 30
@@ -1327,7 +1342,7 @@ from before (the ids were spare and `project_clamp` kept them 0): no strum, the 
 - **Ratchets**: every hit is strummed, its spread kept inside the first half of the hit (TIME as set when it is
   shorter), every note off before the next hit's same note; ALT turns with every hit (x4 with ALT is down-up-down-up).
 - **Arps are not strummed**: a step's own arp and the live arp play one note at a time already. A KIT's sounds and a
-  single note have nothing to strum.
+  single note alone have nothing to strum.
 - **STRINGS' own STRUM and DIR** (engine ids 12 and 13, 0.2.15 to 0.4.1) are gone: one control a parameter. A project
   that had a STRUM there carries it when it loads, and so does every pattern's own sound set as it is read from the
   bank (`project_strum_old`, from `project_clamp`): TIME the same ms (first string to last), MODE from DIR (its DOWN,

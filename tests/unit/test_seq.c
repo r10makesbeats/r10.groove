@@ -789,6 +789,116 @@ static void strum_events(void)
     CHECK(F_core.seq.drops == 0u);
 }
 
+/* STRUM's join (0.4.3, seq.c strum_join): single notes from the keys or MIDI in within 30 ms of each other on a track
+ * with STRUM TIME are strummed as one chord: the first at once, the rest placed from it by MODE over the notes
+ * gathered, never before they arrived */
+static void key1(uint32_t note, uint32_t vel) { seq_live_chord(&F_core.seq, 2, 2, note, vel, 0, 1); }
+
+static void strum_join_events(void)
+{
+    uint32_t k, v;
+    /* two keys 10 ms apart (two blocks): UP, low key first: the second waits for its place (TIME 60 ms); DOWN, high
+     * key first: the same; TAPER -100 makes the later one 40 % */
+    for (k = 0; k < 2u; k++) {
+        fx_reset();
+        strum_set(30, k ? STM_DOWN : STM_UP, 0, 0, -100);
+        key1(k ? 64u : 60u, 100);
+        fx_run(512, 256);
+        key1(k ? 60u : 64u, 100);
+        fx_run(4096, 256);
+        CHECK(fx_count(ON, 2) == 2u);
+        CHECK(note_at(ON, k ? 64u : 60u, 0, &v) == 0 && v == 100u);
+        CHECK_NEAR(note_at(ON, k ? 60u : 64u, 0, &v), ST_T60, 2);
+        CHECK(v == 40u);
+    }
+    /* .. against the strum's way: the second is placed first, so it sounds as it arrives (never earlier) */
+    fx_reset();
+    strum_set(30, STM_UP, 0, 0, 0);
+    key1(64, 100);
+    fx_run(512, 256);
+    key1(60, 100);
+    fx_run(4096, 256);
+    CHECK(note_at(ON, 64, 0, 0) == 0 && note_at(ON, 60, 0, 0) == 512);
+    /* a single note is not delayed nor softened (HUMAN and TAPER set too), and one 40 ms after it is its own */
+    fx_reset();
+    strum_set(30, STM_UP, 0, 100, 100);
+    key1(64, 100);
+    fx_run(1792, 256);                                 /* 40.6 ms */
+    key1(67, 90);
+    fx_run(4096, 256);
+    CHECK(note_at(ON, 64, 0, &v) == 0 && v == 100u);
+    CHECK(note_at(ON, 67, 0, &v) == 1792 && v == 90u);
+    /* TIME 0 (HUMAN and TAPER set): keys as ever, each at once, as played */
+    fx_reset();
+    strum_set(0, STM_UP, 0, 100, -100);
+    key1(60, 100);
+    fx_run(512, 256);
+    key1(64, 100);
+    fx_run(4096, 256);
+    CHECK(note_at(ON, 60, 0, &v) == 0 && v == 100u);
+    CHECK(note_at(ON, 64, 0, &v) == 512 && v == 100u);
+    CHECK(F_core.seq.sj.n == 0u);
+    /* .. nor an audition's (seq_live), nor a key on a KIT's lane */
+    fx_reset();
+    strum_set(30, STM_UP, 0, 0, 0);
+    seq_live(&F_core.seq, 2, 2, 60, 100);
+    fx_run(256, 256);
+    seq_live(&F_core.seq, 2, 2, 64, 100);
+    fx_run(4096, 256);
+    CHECK(note_at(ON, 60, 0, 0) == 0 && note_at(ON, 64, 0, 0) == 256);
+    /* MIDI in: a chord on one frame, sent high first: UP plays it low first, DOWN high first, from that frame */
+    for (k = 0; k < 2u; k++) {
+        fx_reset();
+        strum_set(30, k ? STM_DOWN : STM_UP, 0, 0, 0);
+        fx_run(256, 256);
+        seq_note_now(&F_core.seq, 2, 2, 67, 100);
+        seq_note_now(&F_core.seq, 2, 2, 64, 100);
+        seq_note_now(&F_core.seq, 2, 2, 60, 100);
+        fx_run(256, 256);
+        /* .. let go a block later: the note sounding ends now, the two to come 30 ms after their starts */
+        seq_note_now(&F_core.seq, 2, 2, 60, 0);
+        seq_note_now(&F_core.seq, 2, 2, 64, 0);
+        seq_note_now(&F_core.seq, 2, 2, 67, 0);
+        fx_run(8192, 256);
+        CHECK(fx_count(ON, 2) == 3u && fx_count(OFF, 2) == 3u);
+        CHECK(note_at(ON, k ? 67u : 60u, 0, 0) == 256);
+        CHECK_NEAR(note_at(ON, 64, 0, 0), 256 + ST_T60 / 2, 2);
+        CHECK_NEAR(note_at(ON, k ? 60u : 67u, 0, 0), 256 + ST_T60, 2);
+        CHECK(note_at(OFF, k ? 67u : 60u, 0, 0) == 512);
+        CHECK_NEAR(note_at(OFF, 64, 0, 0), note_at(ON, 64, 0, 0) + 1323, 1);
+        CHECK_NEAR(note_at(OFF, k ? 60u : 67u, 0, 0), note_at(ON, k ? 60u : 67u, 0, 0) + 1323, 1);
+    }
+    /* a note waiting its place moves as more join, its key's note-off with it: UP, 60 67 64 then 62 a block apart,
+     * 64 let go before 62 arrives (64 from u 1/2 to 2/3 of TIME, its note-off 30 ms after that) */
+    fx_reset();
+    strum_set(30, STM_UP, 0, 0, 0);
+    key1(60, 100);
+    fx_run(256, 256);
+    key1(67, 100);
+    fx_run(256, 256);
+    key1(64, 100);
+    fx_run(256, 256);
+    seq_live(&F_core.seq, 2, 2, 64, 0);
+    fx_run(256, 256);
+    key1(62, 100);
+    fx_run(8192, 256);
+    CHECK(fx_count(ON, 2) == 4u && fx_count(OFF, 2) == 1u);
+    CHECK(note_at(ON, 60, 0, 0) == 0 && note_at(ON, 62, 0, 0) == 1024);
+    CHECK_NEAR(note_at(ON, 64, 0, 0), ST_T60 * 2 / 3, 2);
+    CHECK_NEAR(note_at(ON, 67, 0, 0), ST_T60, 2);
+    CHECK_NEAR(note_at(OFF, 64, 0, 0), ST_T60 * 2 / 3 + 1323, 2);
+    /* six at most: a seventh within 30 ms starts a chord of its own (at once) */
+    fx_reset();
+    strum_set(30, STM_UP, 0, 0, 0);
+    for (k = 0; k < 7u; k++) {
+        key1(60u + k, 100);
+        fx_run(256, 256);
+    }
+    fx_run(4096, 256);
+    CHECK(note_at(ON, 66, 0, 0) == 1536);
+    CHECK(F_core.seq.drops == 0u);
+}
+
 void test_seq(void)
 {
     swing_micro();
@@ -804,4 +914,5 @@ void test_seq(void)
     clock_in_out();
     live_note_events();
     strum_events();
+    strum_join_events();
 }

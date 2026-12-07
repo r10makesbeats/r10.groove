@@ -155,3 +155,77 @@ expect_out USB 87 51 00
 expect drops 0
 expect cv_cuts 0
 expect bad_blocks 0
+# STRUM's join (0.4.3): single notes within 30 ms of each other are one chord, strummed by the track's STRUM. CHORD
+# OFF on the MIDI track (TIME 60 ms, UP): C4, then E4 10 ms later: C4 at once, E4 60 ms after it
+tap ARP
+spin SELECT -9
+expect pagebank 0
+spin K1 -26
+wait 1800
+expect stepmode 0
+out
+key 7 down
+wait 10
+key 11 down
+wait 20
+expect midi_notes 7
+wait 50
+expect midi_notes 8
+key 7 up
+key 11 up
+wait 200
+expect_out USB 97 3C 64
+expect_out USB 97 40 64
+expect_out USB 87 40 00
+# .. 40 ms apart: two notes, each at once
+key 7 down
+wait 40
+key 11 down
+wait 15
+expect midi_notes 10
+key 7 up
+key 11 up
+wait 200
+# a chord over MIDI in, its notes 2 ms apart as C4 G4 E4: UP plays it low first (C4 at once, E4 30 ms, G4 60 ms
+# later: G4's place moves as E4 joins), and the notes let go at once: no note hangs
+out
+midi 90 3C 64
+midi 90 43 64
+midi 90 40 64
+wait 15
+expect midi_notes 11
+wait 25
+expect midi_notes 12
+wait 40
+expect midi_notes 13
+midi 80 43 00
+midi 80 3C 00
+midi 80 40 00
+wait 200
+out
+# recorded: what was heard, the notes on one step as a chord (the step's strum plays it back): two keys 15 ms apart
+# on step 3 (the second past the half step the first was quantised before: still that step), the MIDI chord on 5
+tap PLAY
+tap REC
+wait 140
+key 7 down
+wait 15
+key 11 down
+wait 60
+key 7 up
+key 11 up
+wait 100
+midi 90 43 64
+midi 90 3C 64
+wait 60
+midi 80 43 00
+midi 80 3C 00
+tap REC
+tap PLAY
+wait 600
+expect trig3 1
+expect notes3 2
+expect trig4 0
+expect trig5 1
+expect notes5 2
+expect drops 0

@@ -206,6 +206,7 @@ typedef struct core {
     uint16_t undo_len, clip_len;
     uint8_t rec_lane, rec_step;       /* live record: the last step written, and when */
     uint32_t rec_gstep;
+    uint32_t rec_at;                  /* .. its frame (seq_t.frames): STRUM's join records onto that step */
     uint8_t arec_on, arec_track, arec_step;   /* live record of a fast arp: the step its run went on */
     uint8_t mem;                      /* the bank's room (0.3.6; CORE_MEM_*: core_poll, core_take_full) */
     /* the patterns' sound sets (0.4.0, seq/sset.h; docs/DESIGN.md § The pattern's sounds). prj's sound fields are

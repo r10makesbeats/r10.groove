@@ -3143,10 +3143,26 @@ static uint32_t rec_put(core_t *c, uint32_t track, uint32_t sound, uint32_t note
 int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel)
 {
     int32_t tick;
-    uint32_t len;
+    uint32_t len, lane = core_lane(c, track, sound), k, st;
     if (!rec_tick(c, track, &tick, &len))
         return -1;
-    return (int)rec_put(c, track, sound, note, vel, tick, len);
+    /* STRUM's join (seq.c strum_join): a note within 30 ms of the last one recorded on a track with STRUM TIME was
+     * heard as part of its chord: it goes onto that chord's step, whatever the grid says, and the step's strum
+     * plays them back */
+    if (lane < GROOVE_TRACKS && lane == c->rec_lane && c->prj->trk[GROOVE_TRK(track)].p[PID_STRUM + ST_TIME] > 0
+        && c->seq.frames - c->rec_at <= SEQ_STRUM_JOIN && c->seq.tp.step - c->rec_gstep <= 1u
+        && (pattern_step(core_pat(c), lane, c->rec_step)->flags & SF_TRIG)) {
+        uint8_t *n = pattern_notes(core_pat(c), lane, c->rec_step);
+        for (k = 0; k < GROOVE_CHORD && n[k] != GROOVE_NOTE_NONE && n[k] != note; k++)
+            ;
+        if (k < GROOVE_CHORD)
+            n[k] = (uint8_t)note;
+        c->rec_at = c->seq.frames;
+        return (int)c->rec_step;
+    }
+    st = rec_put(c, track, sound, note, vel, tick, len);
+    c->rec_at = c->seq.frames;
+    return (int)st;
 }
 
 static uint8_t len8(float steps)      /* a length in steps as step_t.len (1/8 steps, 1..STEP_LEN_MAX) */

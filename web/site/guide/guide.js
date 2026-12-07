@@ -260,6 +260,7 @@ const LAYERS = [
     w: WN.map(n => [n, ""]), bl: BN.map(n => [n, ""]),
     notes: ["TAPER (the GATE+TAPER bank, KNOB2): turn left and each later note is softer. Turn right and the first notes are the soft ones.",
             "Hold a step and turn a STRUM knob: that step's chord gets its own strum.",
+            "With TIME above 0, it also strums several keys pressed together and a chord coming in over MIDI. The first note sounds at once.",
             "A ratchet strums every hit. With MODE on ALT its hits go up, down, up, down.",
             "An arpeggio is not strummed: it already plays one note at a time.",
             "SHAPE is dimmed until TIME is above 0. MODE is dimmed until TIME or TAPER is set.",
