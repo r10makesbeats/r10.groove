@@ -9,7 +9,7 @@
  * Two roles, one an instance (each instance has its own memory: the core's statics are one machine's):
  *   editor  ew_init(0): the copy. The protocol module writes what the FM-1 sends straight into its regions
  *           (ew_region), then ew_sync; views: ew_json(J_*); edits: ew_set, ew_param, ew_step, ew_toggle, ew_note,
- *           ew_unlock, ew_unlock_range, ew_move, ew_add_note, ew_verb -> frames (ew_frame / ew_frame_len), seq / gen / pat filled in by the sender
+ *           ew_unlock, ew_unlock_range, ew_move, ew_add_note, ew_double, ew_verb -> frames (ew_frame / ew_frame_len), seq / gen / pat filled in by the sender
  *   device  ew_init(1): a stand-in FM-1 for the tests (tests/web/editor/): core/edit.c's side of the link on a
  *           machine that plays (the sequencer alone, no voices): ew_dev_in (a frame from the computer), ew_dev_run
  *           (ms of the device), ew_dev_out_* (what it sent), ew_dev_tel (its telemetry frame), and a hand on its
@@ -729,6 +729,18 @@ EW_KEEP int ew_move(uint32_t t, uint32_t from, uint32_t to, uint32_t mark)
     step_default(pattern_step(p, t, from));
     for (i = 0; i < n; i++)
         pattern_lock_set(p, t, to, pid[i], v[i]);
+    return finish(1, mark);
+}
+/* DOUBLE (GLO's, as the panel does it: core_double): track t, or every track with t >= GROOVE_TRACKS (SCOPE ALL);
+ * a track's steps, notes, fields and locks again after its LEN, LEN x 2. -ED_A_DENIED: none was 32 steps or fewer */
+EW_KEEP int ew_double(uint32_t t, uint32_t mark)
+{
+    nout = 0;
+    snap();
+    if (!core_double(&core, t >= GROOVE_TRACKS ? GROOVE_TRACKS : t)) {
+        unsnap();
+        return -ED_A_DENIED;
+    }
     return finish(1, mark);
 }
 /* the piano roll's click: note n added at step (a step that plays: one more chord note, -ED_A_DENIED when it has

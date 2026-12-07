@@ -17,6 +17,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mirrorRequest } from "../remote/frames.js";
+import { noteName } from "../editor/core.js";
 
 const [URL0, SHOTS, R10G] = process.argv.slice(2);
 const PROJ = R10G ? `window.__fakeProject = ${JSON.stringify(readFileSync(R10G).toString("base64"))};` : "";
@@ -72,7 +73,13 @@ async function page({ w = 1280, h = 900, mobile = false, init = "", fake = true 
     writeFileSync(join(SHOTS, name + ".png"), Buffer.from(data, "base64"));
   };
   const close = () => cdp("Target.closeTarget", { targetId });
-  return { ev, go, until, shot, close, errors, downloads };
+  // a real click (the browser's own input: focus, default actions, scroll anchoring as a hand's click has them)
+  const click = async (x, y, modifiers = 0) => {
+    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers }, s);
+    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1, modifiers }, s);
+    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1, modifiers }, s);
+  };
+  return { ev, go, until, shot, close, click, errors, downloads };
 }
 
 // every numbered list beside a device picture: its numbers 1..n are the discs on the picture, no disc without its line
@@ -477,7 +484,7 @@ try {
         // ghost notes: the other tracks' notes, faint, behind, taking no clicks; off and on; they follow the page
         check(await e.ev("document.querySelectorAll('#view .rghosts .gn').length > 0 && getComputedStyle(document.querySelector('#view .rghosts')).pointerEvents === 'none' && +getComputedStyle(document.querySelector('#view .gn')).opacity < 0.5"), "EDITOR: ROLL draws ghost notes, faint and not clickable");
         const gread = await e.ev(`(g => { const r = g.getBoundingClientRect(); document.querySelector('#view .r10e-rarea').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.x + Math.min(3, r.width / 2), clientY: r.y + r.height / 2 })); return document.querySelector('#view [data-r=ghostread]').textContent; })(document.querySelector('#view .gn'))`);
-        check(/^[A-Z0-9 ]+ · [A-G]#?-?\d$/.test(gread), `EDITOR: a ghost under the pointer is named (${gread})`);
+        check(/^([A-Z0-9 ]+) · [A-G]#?-?\d — click to edit \1$/.test(gread), `EDITOR: a ghost under the pointer is named (${gread})`);
         const gl0 = await e.ev("[...document.querySelectorAll('#view .gn')].map(g => g.style.left + g.style.top).join()");
         await e.ev("document.querySelector('#view .r10e-pg[data-page=\"1\"]').click()"); await sleep(400);
         check(await e.ev(`document.querySelectorAll('#view .gn').length > 0 && [...document.querySelectorAll('#view .gn')].map(g => g.style.left + g.style.top).join() !== ${JSON.stringify(gl0)}`), "EDITOR: the ghosts follow the page (page 2: the other tracks' steps there)");
@@ -488,6 +495,11 @@ try {
         await e.ev("document.querySelector('#view [data-ghost]').click()"); await sleep(300);
         await e.ev("document.querySelector('#view .r10e-ghead').scrollIntoView()"); await sleep(300);
         await eshot("roll-ghosts");
+        // a ghost clicked: its track in the roll (and on the FM-1); the header's track list goes back
+        const gt = await e.ev(`(g => { const r = g.getBoundingClientRect(), a = document.querySelector('#view .r10e-rarea'); for (const t of ['pointerdown', 'pointerup']) a.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 6, clientX: r.x + Math.min(3, r.width / 2), clientY: r.y + r.height / 2 })); return g.style.getPropertyValue('--gc'); })([...document.querySelectorAll('#view .gn')].find(g => { const r = g.getBoundingClientRect(); return !document.elementsFromPoint(r.x + Math.min(3, r.width / 2), r.y + r.height / 2).some(x => x.classList.contains('rn')); }))`);
+        check(await e.until(`${D}._ew_dev_track() !== 1 && document.querySelector('#view [data-rolltrack]').value === String(${D}._ew_dev_track())`, 3000), `EDITOR: a ghost note clicked: its track in the roll, selected on the FM-1 (${gt})`);
+        await e.ev("(s => { s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#view [data-rolltrack]'))");
+        check(await e.until(`${D}._ew_dev_track() === 1 && document.querySelector('#view [data-rolltrack]').value === '1' && document.querySelector('#view [data-rolltrack] option[value="0"]').disabled`, 3000), "EDITOR: the roll's track list: back to BASS (the KIT listed, off)");
         const addAt = (col, row) => `(a => { const r = a.getBoundingClientRect(); for (const t of ['pointerdown', 'pointerup']) a.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 8, clientX: r.x + r.width / 16 * (${col} + 0.5), clientY: r.y + r.height / 49 * (${row} + 0.5) })); })(document.querySelector('#view .r10e-rarea'))`;
         const emptyCol = await e.ev(`[...Array(16).keys()].find(i => !${D}._ew_dev_trig(1, 0, i))`);
         await e.ev(addAt(emptyCol, 20));
@@ -501,6 +513,20 @@ try {
         check(await e.ev(`${nsel}.filter(b => b.classList.contains('pk')).length === 1 && ${nsel}.filter(b => b.classList.contains('ss')).length === 1`), "EDITOR: ROLL: a chord's note clicked: that note picked, its step mate marked");
         await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Delete', key: 'Delete', bubbles: true }))");
         check(await e.until(`${D}._ew_dev_note(1, ${emptyCol}, 1) === -1 && ${D}._ew_dev_note(1, ${emptyCol}, 0) >= 0`, 3000), "EDITOR: ROLL: Delete takes that note off, the other stays");
+        // a note dragged up slides with the hand, a row at a time: the bar on its new row, the key lit, the note named;
+        // nothing sent until the release (one commit)
+        {
+          const n0 = await e.ev(`${D}._ew_dev_note(1, ${emptyCol}, 0)`);
+          const nb = `document.querySelector('#view .rn[data-step="${emptyCol}"]')`;
+          await e.ev(`window.__nb = (b => { const r = b.getBoundingClientRect(); return { x: r.x + 3, y: r.y + r.height / 2, top: r.top, rh: document.querySelector('#view .r10e-rarea').getBoundingClientRect().height / 49 }; })(${nb})`);
+          const pm = (type, rows) => `(b => b.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 9, clientX: __nb.x, clientY: __nb.y - ${rows} * __nb.rh })))(${nb})`;
+          await e.ev(pm("pointerdown", 0)); await sleep(200);
+          const tops = [];
+          for (const rows of [1, 2]) { await e.ev(pm("pointermove", rows)); await sleep(150); tops.push(await e.ev(`JSON.stringify([Math.round((__nb.top - ${nb}.getBoundingClientRect().top) / __nb.rh), ${nb}.dataset.v, document.querySelectorAll('#view .rk.tgt').length, ${D}._ew_dev_note(1, ${emptyCol}, 0)])`)); }
+          check(JSON.stringify(tops) === JSON.stringify([JSON.stringify([1, noteName(n0 + 1), 1, n0]), JSON.stringify([2, noteName(n0 + 2), 1, n0])]), `EDITOR: ROLL: a note dragged up slides row by row, named, its key lit, nothing sent yet (${tops.join(" ")})`);
+          await e.ev(pm("pointerup", 2));
+          check(await e.until(`${D}._ew_dev_note(1, ${emptyCol}, 0) === ${n0 + 2}`, 3000), "EDITOR: ROLL: released: the note lands two semitones up");
+        }
         await e.ev("document.querySelector('#view .r10e-ghead').scrollIntoView()"); await sleep(400);
         await eshot("roll");
         await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(400);
@@ -589,6 +615,58 @@ try {
         check(await e.until(`JSON.stringify(${JSON.stringify(onB)}.map(i => window.__fakeEd.grid().tracks[1].lanes[0].steps[i][1])) === ${JSON.stringify(vb)}`, 3000), "EDITOR: one UNDO takes the drag back on every step");
         await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))"); await sleep(300);
         check(await e.ev("!document.querySelector('#view .st.pk')"), "EDITOR: Esc lets the picked steps go");
+        // Delete / Backspace: the step under the pointer goes off (as a click turns it off), one UNDO; never while typing
+        {
+          const hs = await e.ev(`[...Array(16).keys()].find(i => ${D}._ew_dev_trig(1, 0, i))`);
+          await e.ev(`(s => { const r = s.getBoundingClientRect(); s.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 })); })(${stepEl(1, hs)})`);
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Backspace', key: 'Backspace', bubbles: true }))");
+          check(await e.until(`${D}._ew_dev_trig(1, 0, ${hs}) === 0`, 3000), "EDITOR: Backspace turns off the step under the pointer");
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+          check(await e.until(`${D}._ew_dev_trig(1, 0, ${hs}) === 1`, 3000), "EDITOR: one UNDO puts it back");
+          await e.ev(`document.querySelector('#view .r10e-lane[data-t="1"] .r10e-rlen .r10e-v').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))`);
+          await e.until("document.querySelector('#view .r10e-in') !== null", 2000);
+          await e.ev("document.querySelector('#view .r10e-in').dispatchEvent(new KeyboardEvent('keydown', { code: 'Backspace', key: 'Backspace', bubbles: true }))"); await sleep(300);
+          check(await e.ev(`${D}._ew_dev_trig(1, 0, ${hs}) === 1 && document.querySelector('#view .r10e-in') !== null`), "EDITOR: Backspace while typing a value deletes nothing");
+          await e.ev("(i => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))(document.querySelector('#view .r10e-in'))"); await sleep(200);
+          // DOUBLE: the row's ×2
+          const l1 = await e.ev("window.__fakeEd.grid().tracks[1].len");
+          await e.ev(`document.querySelector('#view .r10e-lane[data-t="1"] .r10e-x2').click()`);
+          check(await e.until(`window.__fakeEd.grid().tracks[1].len === ${l1 * 2}`, 3000), `EDITOR: the row's ×2 doubles the track (${l1} to ${l1 * 2})`);
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+          check(await e.until(`window.__fakeEd.grid().tracks[1].len === ${l1}`, 3000), "EDITOR: one UNDO takes the DOUBLE back");
+        }
+        // no jumps (the owner's "things scroll around all the time"): 40 real clicks around the editor while it plays and
+        // follows, the window scrolled to the middle and the grid box scrolled: the window and every scroll box stay
+        // exactly put, and nothing shifts (layout-shift ~ 0)
+        {
+          const places = `JSON.stringify([scrollX, scrollY, ...[...document.querySelectorAll('#view [data-keep]')].map(b => [b.dataset.keep, b.scrollLeft, b.scrollTop])])`;
+          await e.ev("window.__ls = 0; new PerformanceObserver(l => { for (const x of l.getEntries()) window.__ls += x.value; }).observe({ type: 'layout-shift' })");
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))"); await sleep(400);
+          await e.ev("scrollTo(0, Math.round((document.documentElement.scrollHeight - innerHeight) / 2)); document.querySelector('#view .r10e-gridbox').scrollTop = 60; document.querySelector('#view .r10e-gridbox').scrollLeft = 0");
+          await sleep(300);
+          const targets = `(() => { const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && r.top > 4 && r.bottom < innerHeight - 4 && r.left >= 0 && r.right <= innerWidth; };
+            const pick = (sel, n) => [...document.querySelectorAll(sel)].filter(vis).slice(0, n);
+            return [...pick('#view .r10e-lane:not(.kithead) .st[data-step]', 14), ...pick('#view .r10e-dtabs [data-dock]', 5), ...pick('#view .r10e-lh .r10e-tsel', 6),
+              ...pick('#view .r10e-dock .r10e-knob', 5), ...pick('#view .r10e-lh .r10e-ms', 6), ...pick('#view .r10e-pbar [data-page]', 4)]
+              .flatMap(el => { const r = el.getBoundingClientRect(), c = el.className.split(' ')[0], at = [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2), c];
+                return /^(st|r10e-ms)$/.test(c) ? [at, at] : [at]; }); })()`;   // (a step or a mute clicked twice: the pattern as it was)
+          const p0 = await e.ev(places), moved = [];
+          let n = 0;
+          for (let round = 0; n < 40 && round < 1; round++) {
+            for (const [x, y, what] of await e.ev(targets)) {
+              if (n >= 40) break;
+              await e.click(x, y); n++;
+              await sleep(120);
+              const p1 = await e.ev(places);
+              if (p1 !== p0) { moved.push(`${what}: ${p1}`); await e.ev(`(p => { scrollTo(p[0], p[1]); for (const [k, l, t] of p.slice(2)) { const b = document.querySelector('#view [data-keep="' + k + '"]'); if (b) { b.scrollLeft = l; b.scrollTop = t; } } })(${p0})`); }
+            }
+          }
+          const ls = await e.ev("window.__ls");
+          check(n >= 40 && moved.length === 0, `EDITOR: ${n} clicks around while playing: the window and the scroll boxes stay put${moved.length ? " (" + moved.slice(0, 4).join(" | ") + ")" : ""}`);
+          check(ls < 0.01, `EDITOR: no layout shift while clicking (${ls.toFixed(4)})`);
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))"); await sleep(300);
+          await e.ev("scrollTo(0, 0)");
+        }
         // the FM-1's own edit reaches the grid
         await e.ev(`${D}._ew_dev_toggle(9, 11)`);
         check(await e.until(`${stepEl(9, 11)}.classList.contains('on')`, 3000), "EDITOR: a step set on the FM-1 shows in the grid");

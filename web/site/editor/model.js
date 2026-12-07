@@ -81,6 +81,8 @@ export class Model {
   // a melodic step moved to an empty step (fields, notes, locks); a note added at a step (a new step, or a chord's)
   move(t, from, to, mark = 0) { return this.done(this.m._ew_move(t, from, to, mark ? 1 : 0)); }
   addNote(t, step, note, mark = 0) { return this.done(this.m._ew_add_note(t, step, note, mark ? 1 : 0)); }
+  // DOUBLE: track t (12: every track, SCOPE ALL), as the panel's: its steps again after its LEN, LEN x 2
+  double(t, mark = 0) { return this.done(this.m._ew_double(t, mark ? 1 : 0)); }
   verb(v, args = []) {
     this.heap().set(Uint8Array.from(args, (x) => x & 0x7F), this.m._ew_vargs());
     return this.done(this.m._ew_verb(v, args.length));

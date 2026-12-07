@@ -143,7 +143,9 @@ and the grid scrolls sideways.
   BPM), UNDO (the FM-1's), the link's state (LINKED, SYNCING, UPDATE) and CPU (telemetry).
 - **Views** (tabs, keys G R P X T D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
   it to one summary row; kept in the browser, `localStorage` `r10e.closed`); a row's LEN (− value +, drag, a double-click types,
-  Alt-click resets) and SPEED (picklist) beside its name, its page dots, M and S (a kit sound: its slot's mute and
+  Alt-click resets), ×2 (DOUBLE, as the panel's: `ew_double` runs `core_double` on the copy and sends its bytes, one
+  UNDO; SCOPE ALL every track; a track over 32 steps or a copy past the lock pool is refused first: 64 STEPS MAX,
+  LOCKS FULL; also Shift + D, the track name's right-click menu and the ROLL header) and SPEED (picklist) beside its name, its page dots, M and S (a kit sound: its slot's mute and
   solo words; a KIT's LEN and SPEED on its group row: the firmware has no length per sound; the header's columns are
   fixed, so every row is one height and its controls line up whatever its LEN, pages or name); the pattern's BEATS and
   UNIT, the page bar and its locks over the grid. The grid shows one page of 16 steps: the page bar has as many pages
@@ -157,7 +159,8 @@ and the grid scrolls sideways.
   is on) is LEN's handle: dragged sideways it snaps to steps (1-64, one UNDO, `LEN 12` while it moves); over the page's
   edge the page turns. The playheads come from the telemetry. Under the grid the selected track's pages are docked, one
   at a time (SOUND ENV LFO FX ARP TRACK; the FM-1 showing another page switches the dock to it). **ROLL** the selected
-  melodic track as a piano roll (a KIT: one line pointing to GRID): rows are 49 pitches (four octaves, centred on its
+  melodic track as a piano roll (the header's track list switches it: kits listed, off; Cmd / Ctrl + Up / Down the
+  previous / next melodic track; a click on a ghost note edits that track; the page stays, picks and a hold end) (a KIT: one line pointing to GRID): rows are 49 pitches (four octaves, centred on its
   notes or C2-C6; the wheel scrolls them, Shift + wheel the steps), the keys at the left, rows in the song's KEY tinted
   when a SCALE is set (in key a lighter band, the root lighter still and named with the key marked, out of key darker;
   SCALE OFF: the keys' shading only; the note bars keep 3:1 against every band, so a bar's brightness follows VEL only
@@ -169,7 +172,9 @@ and the grid scrolls sideways.
   note (a new step with the stock fields, or one more chord note; a seventh: `6 NOTES MAX`). A click on a note picks
   that note alone (a chord's other notes get a dashed mark: they share its step's fields); Cmd / Ctrl-click and a Cmd /
   Ctrl-drag rectangle pick notes by pitch and time. Picked notes: dragged up / down (Up / Down, Shift an octave) their
-  pitch, alone; sideways (Shift + Left / Right) a move: a whole step as a step (`ew_move`), part of a chord only onto an
+  pitch, alone, sliding with the hand a row at a time (the keys lit where they land, the readout the note's name, red
+  where they may not go and back on release; one commit at the release); sideways (Shift + Left / Right) a move (the bars jump step by step, the readout
+  the step they land on): a whole step as a step (`ew_move`), part of a chord only onto an
   empty step (a new step copying the source's VEL LEN MICRO PROB COND RAMP RATCH ACCENT and locks; onto a step that
   plays it is refused: it would change that step's shared fields); the right edge their step's LEN, Alt-drag its MICRO
   (said once: "applies to the whole chord"); Delete / Backspace takes them off (a step's last: the step off); one UNDO
@@ -208,6 +213,14 @@ and the grid scrolls sideways.
   step's own fields (VEL, NOTE LEN, MICRO, PROB, COND, RATCH, RAMP; a KIT's ACCENT) and, on a melodic track, its notes
   (− / + / typed, × removes one, `+ NOTE` adds one); every knob then reads and sets that step's lock (marked L), an
   Alt-click or the menu's Remove lock takes a lock off, a parameter that takes no lock and the project's settings are off.
+- **Delete / Backspace** (GRID and ROLL; never while typing; Alt + Backspace stays the locks'): the picked steps (or
+  ROLL's picked notes); else the step or note under the pointer (outlined on hover); else the step cursor's step, once
+  the arrow keys have moved it; else the step clicked last if it still plays. A step goes off as a click turns it off
+  (its fields and locks stay in the pattern, as the panel's tap); a note as ROLL's Delete. One UNDO a press.
+- **No jumps.** A redraw keeps the window's place, each scroll box's and the focus (`keepPlace`, `overflow-anchor:
+  none`); the notice line keeps its 40 px when empty and never wraps, the hold's bar lies over the dock's tab row, and
+  the dock never shrinks under the hand (its tallest height so far as its minimum). page_check clicks 40 times around
+  a playing editor and wants the window and every scroll box exactly put and no layout shift.
 - **Picked steps.** A Cmd / Ctrl-drag rectangle picks the steps that play under it (any tracks), a Cmd / Ctrl-click
   one; Cmd / Ctrl-A the selected track's on the page, Cmd / Ctrl-D, Esc or a plain click elsewhere none. A drag on a
   picked step edits them all by the same amount (clamped): sideways a move by whole steps (onto empty steps only,

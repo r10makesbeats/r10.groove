@@ -13,7 +13,7 @@
 //   s.model.tracks() / grid() / pages(t, s, step) / mixer() / patterns() / song() / locks(t, s, step)   the views
 //   s.toggle(t, s, step, { vel, mark }), s.set(kind, id, t, s, step, v, { mark }), s.param(t, s, pid, step, v),
 //   s.step(t, s, step, field, v), s.note(t, step, k, note), s.unlock(t, s, step, pid), s.unlockRange(t, s, step, pid),
-//   s.move(t, from, to), s.addNote(t, step, note),
+//   s.move(t, from, to), s.addNote(t, step, note), s.double(t),
 //   s.verb(V.*, args), s.select(t, s), s.pick(p), s.play(on), s.bpm(v), s.mute(word, bit), s.undo()
 //                                    -> Promise<{ code, text }> once the FM-1 answered (code A.*; -1 no answer)
 //   s.close()
@@ -225,6 +225,7 @@ export function createSession({ device, model, timers = {}, check = CHECK_MS, te
     unlockRange: (t, s, step, pid, { mark = 1 } = {}) => go(() => model.unlockRange(t, s, step, pid, mark), "lock"),
     move: (t, from, to, { mark = 0 } = {}) => go(() => model.move(t, from, to, mark), "step"),
     addNote: (t, step, note, { mark = 0 } = {}) => go(() => model.addNote(t, step, note, mark), "note"),
+    double: (t, { mark = 1 } = {}) => go(() => model.double(t, mark), "step"),
     verb: (v, args = []) => go(() => model.verb(v, args), "verb"),
     select: (t, s = 0) => go(() => model.verb(P.V.SELECT, [t, s]), "select"),
     pick: (p) => go(() => model.verb(P.V.PICK, [p]), "pattern"),

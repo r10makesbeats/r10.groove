@@ -262,6 +262,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   // ---------------------------------------------------------------- selection, views
   E.on = (type, cb) => { if (type === "render") { subs.add(cb); return () => subs.delete(cb); } return () => {}; };
   E.select = (t, s = 0) => {
+    if (t !== E.sel.t) { E.npicks.clear(); if (E.view === "roll") E.picks.clear(); }   // (another track: its own picks)
     setSel(t, s);
     fresh();
     emit("all");
@@ -283,7 +284,29 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   };
 
   // ---------------------------------------------------------------- steps
-  E.toggle = (t, s, step, vel = 100) => run(session.toggle(t, Math.max(0, s), step, { vel, mark: 1 }));
+  E.toggle = (t, s, step, vel = 100) => { E.lastClick = { t, s: Math.max(0, s), step }; return run(session.toggle(t, Math.max(0, s), step, { vel, mark: 1 })); };
+  // Delete / Backspace (GRID and ROLL): the picked steps or notes; else what the pointer is over (E.hover, the view's:
+  // { t, s, step } or a note's { t, s: 0, step, note }); else the step cursor's step; else the step clicked last, still
+  // on. A step goes off as a click turns it off (its fields, notes and locks kept on the FM-1, as the panel's tap); a
+  // note goes as ROLL's Delete (the chord's others stay; the last one: the step off). One UNDO a press
+  E.hover = null; E.lastClick = null;
+  const playing = (x) => !!(x && x.step >= 0 && E.stepAt(x.t, x.s, x.step)?.on);
+  E.deleteKey = () => {
+    if (E.view === "roll" && E.npicks.size) return E.npickDelete();
+    if (E.picks.size) return E.pickDelete();
+    const h = E.hover;
+    if (h && h.note !== undefined && E.view === "roll") {
+      const k = notesAt(h.t, h.step).indexOf(h.note);
+      if (k >= 0) return E.rollDelete(h.step, k);
+    }
+    // (the cursor counts once the arrow keys have moved it: before that it is only where the editor started)
+    const cur = !E.cursorUsed ? null : E.view === "roll" ? { ...E.cursor, s: 0, t: E.sel.t } : E.cursor;
+    const x = [h && h.note === undefined ? h : null, cur, E.lastClick].find(playing);
+    if (!x) { say("Nothing to delete: point at a step that plays, or pick some.", "cool"); return Promise.resolve({ code: 0 }); }
+    if (E.hold && E.hold.t === x.t && E.hold.steps.includes(x.step)) E.hold = null;
+    say(`Step ${x.step + 1} off.`, "cool");
+    return E.toggle(x.t, x.s, x.step);
+  };
   E.stepField = (t, s, step, field, v, g) => send(`step:${t}:${s}:${step}:${field}`, g,
     (mark) => session.step(t, Math.max(0, s), step, field, v, { mark }));
   // a step held: its knobs write its locks. Held only while the hand is down on it (sticky false: the hardware's
@@ -475,13 +498,19 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return [...by].map(([step, picked]) => ({ step, picked, all: notesAt(t, step) }));
   };
   // pitch: the picked notes alone, up / down by d (a note onto another of its step's: refused)
+  // null when the picked notes can go d semitones (a drag's preview asks on each row), else why not
+  E.npickPitchCheck = (d) => {
+    for (const g of npGroups()) {
+      if (g.picked.some((n) => n + d < 0 || n + d > 127)) return "A note would leave the keyboard (C-1 .. G9).";
+      if (g.picked.some((n) => g.all.includes(n + d) && !g.picked.includes(n + d))) return `Step ${g.step + 1} has ${noteName(g.picked.find((n) => g.all.includes(n + d) && !g.picked.includes(n + d)) + d)} already.`;
+    }
+    return null;
+  };
   E.npickPitch = async (d) => {
     const t = E.sel.t, gs = npGroups();
     if (!d || !gs.length) return { code: 0 };
-    for (const g of gs) {
-      if (g.picked.some((n) => n + d < 0 || n + d > 127)) { say("A note would leave the keyboard (C-1 .. G9)."); return { code: -1 }; }
-      if (g.picked.some((n) => g.all.includes(n + d) && !g.picked.includes(n + d))) { say(`Step ${g.step + 1} has ${noteName(g.picked.find((n) => g.all.includes(n + d)) + d)} already.`); return { code: -1 }; }
-    }
+    const why = E.npickPitchCheck(d);
+    if (why) { say(why); return { code: -1 }; }
     const mk = marker(), ps = [];
     for (const g of gs) {
       const order = [...g.picked].sort((a, b) => (d > 0 ? b - a : a - b));   // (no note passes through another's pitch)
@@ -639,6 +668,24 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       return { t, s: snd.s, name: snd.name, cells: b ? b.cells.filter(live) : [], at: { t, s: snd.s, step: -1 } };
     });
   });
+  // DOUBLE (the panel's, run on the copy and sent as its bytes: one UNDO): track t, or every track with SCOPE ALL.
+  // A track over 32 steps cannot (64 STEPS MAX); the locks it copies must fit the pool (LOCKS FULL): both said first
+  E.double = (t) => {
+    const all = E.scopeAll(), g = E.grid(), ts = all ? g.tracks.map((x) => x.t) : [t], can = ts.filter((k) => g.tracks[k].len <= 32);
+    if (!can.length) { say(all ? "64 STEPS MAX: every track is over 32 steps, doubled it would pass 64." : `64 STEPS MAX: track ${t + 1} is ${g.tracks[t].len} steps, doubled it would pass 64.`); return Promise.resolve({ code: -1 }); }
+    let need = 0;
+    for (const k of can) {
+      const len = g.tracks[k].len;
+      for (const ln of g.tracks[k].lanes) for (let i = 0; i < 2 * len; i++) need += (i < len ? 1 : -1) * (ln.steps[i][8] || 0);
+    }
+    if (g.nlock + need > g.locksMax) { say(`LOCKS FULL: doubling needs ${need} more locks (${g.nlock}/${g.locksMax} used).`); return Promise.resolve({ code: -1 }); }
+    const len0 = g.tracks[t].len;
+    return run(session.double(all ? g.tracks.length : t, { mark: 1 })).then((r) => {
+      if (r && (r.code === 0 || r.code === 1))
+        say(all ? (can.length === ts.length ? "SCOPE ALL: doubled all tracks." : `SCOPE ALL: doubled ${can.length} tracks (the rest are over 32 steps).`) : `Track ${t + 1} doubled: ${len0} to ${len0 * 2} steps.`, "cool");
+      return r;
+    });
+  };
   E.scopeAll = () => { const c = gcell(GV.SCOPE); return !!(c && c.v); };
 
   // ---------------------------------------------------------------- pages of 16 steps (GRID and ROLL)
@@ -864,6 +911,13 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       return true;
     }
     if (mod && !ev.altKey && ev.code === "KeyD") { E.pickClear(); return true; }
+    // ROLL: Cmd / Ctrl + Up / Down the previous / next melodic track (kits skipped: their drums are the GRID's)
+    if (mod && !ev.altKey && E.view === "roll" && (ev.code === "ArrowUp" || ev.code === "ArrowDown") && E.status === "ready") {
+      const mel = E.tracks().map((x, t) => (x.kit ? -1 : t)).filter((t) => t >= 0);
+      const i = mel.indexOf(E.sel.t), n = mel[(Math.max(0, i) + (ev.code === "ArrowUp" ? -1 : 1) + mel.length) % mel.length];
+      if (n !== undefined && n !== E.sel.t) E.select(n, 0);
+      return true;
+    }
     // picked steps: Shift + Left / Right moves them a step, Alt + Left / Right their MICRO, Delete / Backspace takes
     // them off; in ROLL Up / Down their notes a semitone (Shift: an octave)
     if (E.npicks.size && !mod && E.status === "ready" && E.view === "roll") {   // (ROLL's picked notes)
@@ -895,6 +949,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     }
     if (mod || ev.altKey) return false;
     if (ev.code === "Escape") return E.release() || E.pickClear();   // (a hold first, then the picked steps)
+    if (ev.shiftKey && ev.code === "KeyD" && (E.view === "grid" || E.view === "roll")) { if (E.status === "ready" && !ev.repeat) E.double(E.sel.t); return true; }   // (Shift + D: DOUBLE)
     if (VIEW_KEYS[ev.code]) { E.setView(VIEW_KEYS[ev.code]); return true; }
     if (E.status !== "ready") return false;
     if (ev.code === "Space") { if (!ev.repeat) E.play(); return true; }
@@ -912,6 +967,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     if (ev.code === "ArrowLeft" || ev.code === "ArrowRight") {
       const len = Math.max(...E.grid().tracks.map((x) => x.len));
       E.cursor = { t: E.sel.t, s: E.sel.s, step: (E.cursor.step + (ev.code === "ArrowLeft" ? -1 : 1) + len) % len };
+      E.cursorUsed = true;
       const cp = Math.floor(E.cursor.step / PAGE_STEPS);   // (the cursor's page on show: by hand)
       if (cp !== E.shownPage()) { E.followPages = false; if (E.view === "roll") E.rollPage = cp; else E.page = cp; fresh(); }
       if (E.hold) E.holdStep(E.sel.t, E.sel.s, E.cursor.step, E.hold.sticky); else emit("all");
@@ -922,6 +978,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       return true;
     }
     if (ev.code === "Enter" && !ev.repeat) { E.toggle(E.sel.t, E.sel.s, E.cursor.step); return true; }
+    if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.shiftKey && (E.view === "grid" || E.view === "roll")) { E.deleteKey(); return true; }
     if (ev.code === "KeyH" && !ev.repeat && (E.view === "grid" || E.view === "roll")) { if (E.hold) E.release(); else E.holdStep(E.sel.t, E.sel.s, E.cursor.step, true); return true; }
     if (ev.code === "KeyM" && !ev.repeat) { E.mute(E.sel.t, E.tracks()[E.sel.t].kit ? E.sel.s : -1); return true; }
     if (ev.code === "KeyS" && !ev.repeat) { E.solo(E.sel.t, E.tracks()[E.sel.t].kit ? E.sel.s : -1); return true; }
