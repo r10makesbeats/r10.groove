@@ -6,6 +6,7 @@
 //   const m = await loadModel();                    // (or loadModel({ factory, role: 1 }): the tests' stand-in FM-1)
 //   m.write(region, off, bytes); m.sync(pattern)    // what the FM-1 sent
 //   m.tracks(), m.grid(), m.pages(t, s, step), m.mixer(), m.patterns(), m.song(), m.locks(t, s, step)
+//   m.text(kind, id, t, s, v)                       // a value as its knob shows it (the type-in's search)
 //   m.toggle(t, s, step, vel, mark) ...             // -> { code, frames }: code < 0 refused (-A.*), else the frames
 // No DOM, no Web MIDI.
 
@@ -57,6 +58,8 @@ export class Model {
   patterns() { return this.json(J.PATTERNS); }
   song() { return this.json(J.SONG); }
   locks(t, s, step) { return this.json(J.LOCKS, t, s, step); }
+  // a parameter's value v as its knob would show it ("" when its kind has no format: the value as a number)
+  text(kind, id, t, s, v) { return this.m.UTF8ToString(this.m._ew_text(kind, id, t, s, v)); }
   fits() { return this.m._ew_fits(); }
   nlock() { return this.m._ew_nlock(); }
   // ---- edits on the copy: { code, frames } (code < 0: refused, -A.*: nothing changed)

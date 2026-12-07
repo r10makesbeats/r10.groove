@@ -1651,7 +1651,7 @@ export function mountGuide(el, { section } = {}) {
     engines: [...ENGINES.map(e => [e.id, e.nm]), ["tune", "Tune + lo-fi"]],
     kit: [["layout", "The kit"], ["kits", "Kits"], ...DFAMS.flatMap(f => [[null, f], ...DMODELS.filter(m => m.fam === f).map(m => [slug(m.n), m.n])])],
     fx: [["chain", "The chain"], ["inserts", "Inserts"], ["sends", "Sends + master"], ["punch", "Punch-ins"]],
-    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Backup + stems"], ["remote", "Remote"]],
+    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Backup + stems"], ["editor", "Editor"]],
     combos: COMBOS.map(([g]) => [slug(g), g]),
   };
   const toc = SECTIONS.map(([g, l]) => `<li class="g-tocg"><span class="lab">${esc(g)}</span><ul>${l.map(([id, n]) => `<li class="g-tocs" data-sec="${id}">
@@ -1908,13 +1908,28 @@ export function mountGuide(el, { section } = {}) {
         <p>The ${fmt("[PROJECTS]")} pad on this page copies a project off the FM-1 over USB and renders each pattern as audio files: the full mix and each track alone. ${fmt("[UPDATE]")} backs up your projects before it installs, when the FM-1 runs r10.groove 0.1.6 or newer.</p>
         ${notes(["A backup is a .r10g file on your computer.", "The audio is rendered with the firmware's own code, so it sounds as the FM-1 plays it."])}
       </div>`)}
-      ${item("projects", "remote", `<div class="plate g-stack">
-        <h2>Remote</h2>
-        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[REMOTE]")} pad on this page. The FM-1's screen appears in a drawing of its panel, live, with its lights on the drawn buttons and keys.</p>
-        ${notes(["Click a button or key to press it. Drag a knob up or down, or scroll on it, to turn it. The FM-1 does what you click, as if you pressed it by hand.",
-                 "Shift-click a button to keep it held, then click a key: that is how to play HOME + a key with one mouse. Click the held button again to let it go.",
-                 "Everything you hold is let go when you leave the pad or switch to another window.",
-                 "MASTER stays on the FM-1: turn its own knob for the volume."])}
+      ${item("projects", "editor", `<div class="plate g-stack">
+        <h2>Editor</h2>
+        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[REMOTE]")} pad on this page. The editor opens on ${fmt("[GRID]")}: every track of the pattern the FM-1 plays, one row each.</p>
+        ${notes(["Click a step. It turns on or off, on the FM-1 too.",
+                 "Drag a step that is on up or down. Its velocity follows; one [UNDO] takes the whole drag back.",
+                 "Drag a step that is on sideways. Its note gets longer or shorter.",
+                 "Click a track's name. The FM-1 selects that track too, and its pages open under the grid.",
+                 "Click [SOUND], [ENV], [LFO], [FX], [ARP] or [TRACK] under the grid. That page's knobs show.",
+                 "Drag a knob up or down, or press [-] or [+]. The sound changes on the FM-1.",
+                 "Click a knob's value, type a new one like 2.5k or 120ms, then press Enter. The value lands as typed.",
+                 "Double-click a knob or its name. It goes back to its default.",
+                 "Shift-click a step, or hold the mouse on it. The step is held: a knob turned now sets a lock on that step only, as holding a step on the FM-1 does.",
+                 "Double-click a lock's knob while its step is held. The lock comes off. Press Esc to let the step go.",
+                 "Click [PAGES]. Every page of the selected track shows at once.",
+                 "Click [MIXER]. Each track has a level, a pan, its DLY and REV sends, M (mute) and S (solo), and a meter; the returns and the master sit beside them.",
+                 "Click [PATTERNS], then a pattern. The FM-1 changes to it; while playing it waits for the pattern's end.",
+                 "Press the space bar. The FM-1 plays or stops.",
+                 "Press 1 to 9, 0, - or = for tracks 1 to 12, the arrow keys to move between tracks and steps, Enter to turn the step on or off, H to hold it, M and S to mute and solo.",
+                 "Press Cmd + Z (Ctrl + Z on Windows). The FM-1 takes back the last edit.",
+                 "Click [PANEL]. The FM-1's screen and panel show, to press its buttons and keys by hand.",
+                 "An edit made on the FM-1 itself shows in the editor at once.",
+                 "This needs r10.groove 0.5.0 or newer. On older firmware the pad says so and shows the [PANEL]."])}
       </div>`)}
     </section>
 

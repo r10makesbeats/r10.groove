@@ -4,7 +4,9 @@
 // the screen reader's HELLO ("r10.groove FROM"), the update protocol's identity queries, r10.groove's DUMP (a made-up
 // project in RAM and slot 1, the other slots empty), and plays a short install: a few read requests from the running
 // firmware, the update loader ("ota-..."), a few more reads, then it comes back as "r10.groove TO". Nothing is real:
-// the bytes it asks for are only checked to be inside the image.
+// the bytes it asks for are only checked to be inside the image. From 0.5.0 it is the editor's FM-1 too: command 08
+// and the telemetry (01) are answered by the stand-in FM-1 of tests/web/editor (the site's own editor/edit.js in its
+// device role, a demo project on it, run on the page's clock); window.__fakeEd is its model (the test's hand on it).
 (() => {
   const FROM = window.__fakeFrom || "0.2.20", TO = window.__fakeTo || "0.2.24";
   const pid = (v) => { const n = v.split(".").map(Number); return (n[0] * 10000 + n[1] * 100 + n[2] > 309 ? "FM-1_4770" : "FM-1_47") + n.map((x) => String(x).padStart(2, "0")).join(""); };   // releases.js productFor
@@ -39,6 +41,37 @@
     const [a, n] = st.reads.shift();
     say(request(a, n), 6);
   }
+  // the editor's FM-1 (0.5.0 on): the WebAssembly stand-in, loaded at the first 08 frame
+  const vnum = (v) => v.split(".").map(Number).reduce((a, x) => a * 100 + x, 0);
+  let ed = null, telHz = 0, telAt = 0, telT = 0;
+  function edDev() {
+    if (ed) return ed;
+    ed = (async () => {
+      const base = new URL("editor/", location.href);
+      const { Model } = await import(new URL("model.js", base).href);
+      const create = (await import(new URL("edit.js", base).href)).default;
+      const dev = new Model(await create(), 1);
+      dev.m._ew_dev_demo();
+      window.__fakeEd = dev;
+      let last = performance.now();
+      setInterval(() => {
+        const ms = Math.min(50, Math.floor(performance.now() - last));
+        if (ms < 1) return;
+        last += ms;
+        for (const f of dev.devRun(ms)) say(f, 0);
+      }, 4);
+      return dev;
+    })();
+    return ed;
+  }
+  function telemetry(hz) {
+    telHz = hz; telAt = performance.now();
+    if (telT || !hz) return;
+    telT = setInterval(() => {
+      if (!telHz || performance.now() - telAt > 5000) { clearInterval(telT); telT = 0; return; }
+      edDev().then((dev) => say(dev.devTel(), 0));
+    }, 1000 / hz);
+  }
   const output = { id: "out1", name: "FM-1", manufacturer: "", state: "connected", connection: "open", type: "output",
     open: async () => output, close: async () => output,
     send(data) {
@@ -55,6 +88,12 @@
           st.reads = Array.from({ length: 12 }, (_, i) => [i * 4096, 512]).concat([[0xF0000000, 8]]);
           setTimeout(nextRead, 300);
         }
+        return;
+      }
+      if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x52 && d[3] === 0x47 && (d[4] === 0x08 || d[4] === 0x01)) {   // EDITOR, TELEMETRY
+        if (st.mode !== "app" || vnum(st.ver) < 500) return;               // (older firmware: no answer)
+        if (d[4] === 0x01) { telemetry(d[5]); return; }
+        edDev().then((dev) => dev.devIn(Uint8Array.from(d)));
         return;
       }
       if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x52 && d[3] === 0x47 && d[4] === 0x04) {   // DUMP

@@ -3,8 +3,9 @@
 // The site's REMOTE pad: the FM-1's screen mirrored live inside a drawing of its panel (fm1-base's lib/fm1panel.js,
 // MPL-2.0), played from the pointer and the computer's keyboard. The FM-1 does all the work: this page draws what it
 // sends and sends what is pressed (core.js: the frames and their timing; docs/REMOTE.md § The site's REMOTE pad).
-//   import { mountRemote } from "./remote/remote.js";
-//   const panel = mountRemote(el, { device });     // device: the site's device.js; panel.unmount() lets everything go
+//   import { mountPanel } from "./remote/remote.js";
+//   const panel = mountPanel(el, { device });      // device: the site's device.js; panel.unmount() lets everything go
+// (0.5.0: the REMOTE pad is the editor, editor/editor.js; this is its PANEL view, and works with any version)
 // The mirror runs only while the pad is open and the tab shows; every held control is let go when the window loses
 // the focus, the tab hides, the page closes or the pad is left.
 import { fm1Panel } from "../lib/fm1panel.js";
@@ -14,7 +15,7 @@ import { createRemote, KEYMAP, BTNMAP, capOf } from "./core.js";
 const SCREEN = [304, 48, 228, 228];                    // the screen inside the panel's bezel (the drawing's units)
 const VB = [1000, 640];
 
-export function mountRemote(el, { device } = {}) {
+export function mountPanel(el, { device } = {}) {
   const root = document.createElement("div");
   root.className = "r10r";
   root.innerHTML = `
@@ -256,3 +257,4 @@ export function mountRemote(el, { device } = {}) {
     },
   };
 }
+export { mountPanel as mountRemote };

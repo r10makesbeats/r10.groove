@@ -445,8 +445,9 @@ static int verb_here(uint32_t v, const uint8_t *args, uint32_t n)
     uint32_t r;
     b[0] = (uint8_t)v;
     memcpy(b + 1, args, n);
-    r = v == ED_V_PICK || v == ED_V_PLAY ? ED_A_OK : ed_verb(&core, &nav, b, n + 1u);   /* (a pick or the transport:
-                                       * the FM-1's alone, it may queue) */
+    r = v == ED_V_PICK || v == ED_V_PLAY || v == ED_V_UNDO ? ED_A_OK : ed_verb(&core, &nav, b, n + 1u);   /* (a pick or
+                                       * the transport: the FM-1's alone, it may queue; UNDO: the FM-1's history, the
+                                       * copy has none: what it takes back arrives as DATA) */
     if (r != ED_A_OK && r != ED_A_CLAMPED)
         return (int)r;
     verb(v, args, n);
@@ -767,6 +768,48 @@ static void jlist_by_text(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32
     nout = keep;
 }
 
+/* a slot's default (what a double-click puts back in the editor): 1 and *v, or 0 none (an engine, a route, a channel,
+ * a kit's SIZE: no default to go back to). The project's own settings: as a new project has them */
+static project_t defp;
+static int slot_default(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t *v)
+{
+    static const int16_t STEP_DEF[8] = {STEP_VEL_DEFAULT, STEP_LEN_DEFAULT, 0, 100, 0, 1, 0, 0};
+    const param_def_t *d;
+    int32_t lo, hi;
+    int r;
+    switch (k) {
+    case NV_PARAM:
+        if (!(d = pdef(t, s, id)) || id == KP_MODEL || id == PID_INS1 || id == PID_INS2)
+            return 0;
+        *v = d->def;
+        return 1;
+    case NV_FXG:
+        if (!(d = fxg_def(id)) || ((id >> 4) >= FXG_MINS1 && !(id & 15u)))
+            return 0;
+        *v = d->def;
+        return 1;
+    case NV_STEP: *v = STEP_DEF[id & 7u]; return 1;
+    case NV_TRACK:
+        switch (id) {
+        case TV_LEN: *v = 16; return 1;
+        case TV_SWING: *v = 49; return 1;
+        case TV_RESET: *v = 0; return 1;
+        case TV_SPEED: *v = (int32_t)spd_place(0); return 1;
+        default: return 0;
+        }
+    case NV_LIVE: case NV_GLOBAL:
+        if (k == NV_GLOBAL && (id == GV_BEATS || id == GV_UNIT || id == GV_MUTES || id >= GV_CHAIN))
+            return k == NV_GLOBAL && (id == GV_BEATS || id == GV_UNIT) ? (*v = id == GV_BEATS ? 4 : 0, 1) : 0;
+        memcpy(&defp, &prj, sizeof prj);   /* (read as a new project has it, then the copy as it was) */
+        project_defaults(&prj);
+        r = slot_value(k, id, t, s, -1, v, &lo, &hi);
+        memcpy(&prj, &defp, sizeof prj);
+        return r;
+    default:
+        return 0;
+    }
+}
+
 static void jcell(const nav_cell_t *c, nav_slot_t sl, uint32_t t, uint32_t s, int32_t step, uint32_t slot)
 {
     int32_t v = 0, lo = 0, hi = 0;
@@ -778,6 +821,11 @@ static void jcell(const nav_cell_t *c, nav_slot_t sl, uint32_t t, uint32_t s, in
     jf(",\"used\":%u,\"locked\":%u,\"unit\":%d", c->used, c->locked, (int)c->unit);
     if (has) {
         jf(",\"v\":%d,\"lo\":%d,\"hi\":%d", (int)v, (int)lo, (int)hi);
+        {
+            int32_t dv;
+            if (slot_default(sl.kind, sl.id, t, s, &dv))
+                jf(",\"def\":%d", (int)dv);
+        }
         if (sl.kind == NV_PARAM) {
             const param_def_t *d = pdef(t, s, sl.id);
             if (d && d->fmt == PF_DEST) {
@@ -993,8 +1041,8 @@ static void jmixer(void)
                 jstr(BANKS[PAGE_MIX][r]);
                 jc(",\"text\":");
                 jstr(c[k].value);
-                jf(",\"used\":%u,\"unit\":%d,\"v\":%d,\"lo\":%d,\"hi\":%d}", c[k].used, (int)c[k].unit,
-                   (int)project_base(&prj, t, 0, ROW[r]), d ? d->min : 0, d ? d->max : 0);
+                jf(",\"used\":%u,\"unit\":%d,\"v\":%d,\"lo\":%d,\"hi\":%d,\"def\":%d}", c[k].used, (int)c[k].unit,
+                   (int)project_base(&prj, t, 0, ROW[r]), d ? d->min : 0, d ? d->max : 0, d ? d->def : 0);
             }
             jc("],\"label\":");
             jstr(c[k].label);
@@ -1051,6 +1099,18 @@ static void jlocks(uint32_t t, uint32_t s, uint32_t step)
         jc("}");
     }
     jc("]");
+}
+
+/* a parameter's value as its knob would show it (the editor's type-in finds the value whose text is nearest what was
+ * typed): "" for a kind with no format of its own */
+EW_KEEP const char *ew_text(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t v)
+{
+    static char b[16];
+    const param_def_t *d = k == NV_PARAM ? pdef(t % GROOVE_TRACKS, s, id) : k == NV_FXG ? fxg_def(id) : 0;
+    b[0] = 0;
+    if (d && d->fmt != PF_DEST && !(d->fmt == PF_ENUM && d->labels))
+        params_format(d, params_clamp(d, v), b);
+    return b;
 }
 
 enum { J_TRACKS, J_GRID, J_PAGES, J_MIXER, J_PATTERNS, J_SONG, J_LOCKS, J_PAGE };

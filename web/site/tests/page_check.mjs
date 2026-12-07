@@ -3,7 +3,10 @@
 // The built site in headless Chrome over the DevTools protocol (no packages: Node's own WebSocket):
 //   node web/site/tests/page_check.mjs URL SHOTS_DIR [PROJECT.r10g]
 // (with a real .r10g the fake FM-1 answers DUMP with it, and the PROJECTS panel is checked with it too)
-// Checks: no page errors or console errors; each pad opens its panel (REMOTE against the fake FM-1's mirror: its
+// Checks: no page errors or console errors; each pad opens its panel (REMOTE's editor against the fake FM-1's editor
+// (0.5.0: the WebAssembly stand-in in fake_midi.js): every view, a step, a velocity drag and UNDO, the selection both
+// ways, a value typed and reset, a picklist, a mute, a pattern queued, the FM-1's own edit, older firmware's UPDATE line
+// and PANEL; the PANEL against the fake FM-1's mirror: its
 // screen drawn, its lights, a held button, a knob, everything let go on blur and on leaving; DEFAULTS mounts, or says
 // it didn't load when its module is not there); every guide section's images load; the UPDATE
 // panel lists the releases; no sideways overflow at phone width; Safari-like (no Web MIDI) shows the one line; and an
@@ -122,7 +125,8 @@ try {
   await p.shot("desk-projects");
   check(await p.ev("[...document.querySelectorAll('.modes [data-m]')].map(b => b.dataset.m).join(' ')") === "update projects remote defaults guide", "the deck's pads: UPDATE PROJECTS REMOTE DEFAULTS GUIDE");
   await p.ev("document.querySelector('[data-m=remote]').click()");
-  check(await p.until("document.querySelector('#view .r10r svg .ctl') !== null", 5000), "REMOTE opens");
+  check(await p.until("document.querySelector('#view .r10r svg .ctl') !== null", 5000), "REMOTE opens (no FM-1: its PANEL)");
+  check(await p.ev("document.querySelector('#view .r10e-msg').textContent.includes('press LINK') && [...document.querySelectorAll('#view .r10e-tabs [data-view]')].map(b => b.dataset.view).join(' ') === 'grid pages mixer patterns panel'"), "REMOTE without an FM-1: the editor's line says LINK; views GRID PAGES MIXER PATTERNS PANEL");
   check(await p.ev("(r => r.querySelectorAll('svg [role=button]').length === 41 && r.querySelectorAll('svg [role=slider]').length === 7)(document.querySelector('#view .r10r'))"), "REMOTE: 14 buttons, 27 keys, 7 knobs");
   check(await p.ev("document.querySelector('#view .r10r-msg').textContent.includes('press LINK') && document.querySelector('#view .r10r').classList.contains('r10r-off')"), "REMOTE without an FM-1: one line says what is needed");
   await sleep(400);
@@ -301,6 +305,8 @@ try {
     const hex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join(" ");
     const ctl = (name) => `[...document.querySelectorAll('#view .r10r svg [role=button]')].find(g => g.getAttribute('aria-label') === ${JSON.stringify(name)})`;
     const ptr = (name, type, shift = false) => `${ctl(name)}.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, shiftKey: ${shift} }))`;
+    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 0.5.0') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 0.5.0, with UPDATE");
+    check(await m.ev("document.querySelector('#view [data-view=panel]').classList.contains('on') && document.querySelector('#view [data-view=grid]').disabled"), "REMOTE on older firmware: the PANEL shows, the editor's views are off");
     check(await m.until(sent(hex(mirrorRequest(2))), 4000), "REMOTE: linked, it asks the FM-1 for its whole screen");
     check(await m.until("(c => { const d = c.getContext('2d').getImageData(60, 70, 1, 1).data; return d[0] > 100 && d[1] > 200; })(document.querySelector('#view .r10r canvas'))", 4000), "REMOTE: the mirrored screen is drawn");
     check(await m.until(`${ctl("SEQ")}.classList.contains('lit') && ${ctl("PLAY STOP")}.classList.contains('red') && ${ctl("HOME")}.classList.contains('dim') && ${ctl("White key 1")}.classList.contains('lit')`, 3000), "REMOTE: the FM-1's lights show on the drawn buttons and keys");
@@ -326,6 +332,107 @@ try {
     check(await m.ev("window.__fake.log.length === 0"), "REMOTE: left, nothing more is sent (no keep-alive)");
     check(m.errors.length === 0, `REMOTE: no page errors${m.errors.length ? ": " + m.errors.join(" | ") : ""}`);
     await m.close();
+  }
+  // ---- REMOTE's editor against the fake FM-1 0.5.0 (fake_midi.js: the editor's stand-in in WebAssembly)
+  if (await (async () => { const t = await page({ fake: false }); await t.go(URL0); const h = await t.ev("fetch('editor/edit.wasm', { method: 'HEAD' }).then(r => r.ok, () => false)"); await t.close(); return h; })()) {
+    const ESHOTS = process.env.EDITOR_SHOTS || SHOTS;
+    mkdirSync(ESHOTS, { recursive: true });
+    for (const [w, h, tag] of [[1440, 900, "desk"], [390, 844, "phone"]]) {
+      const e = await page({ w, h, mobile: w < 600, init: "window.__fakeFrom = '0.5.0';" });
+      const eshot = async (name, full = false) => { await e.shot(name, full); writeFileSync(join(ESHOTS, `editor-${tag}-${name}.png`), readFileSync(join(SHOTS, name + ".png"))); };
+      await e.go(URL0 + "#remote");
+      await e.ev("document.querySelector('#link').click()");
+      const D = "window.__fakeEd.m";
+      check(await e.until("document.querySelectorAll('#view .r10e-lane[data-t]').length >= 23 && document.querySelector('#view .r10e-sync').textContent === 'LINKED'", 15000), `${tag} EDITOR: linked to 0.5.0, the grid shows 12 tracks and the kit's 11 sounds`);
+      await sleep(1200);
+      check(await e.ev("document.querySelector('#view [data-view=grid]').classList.contains('on') && !document.querySelector('#view .r10r')"), `${tag} EDITOR: GRID is the default view, no mirror running`);
+      check(!(await e.ev(overflow)), `${tag} EDITOR: no sideways overflow`);
+      await eshot("grid");
+      const stepEl = (t, i) => `document.querySelector('#view .r10e-lane[data-t="${t}"]:not(.kithead) .st[data-i="${i}"]')`;
+      const ptr = (t, i, type, o = "") => `(s => { const r = s.getBoundingClientRect(); s.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 5, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 ${o} })); })(${stepEl(t, i)})`;
+      if (tag === "desk") {
+        // a step on: a click
+        const was = await e.ev(`${D}._ew_dev_trig(3, 0, 6)`);
+        await e.ev(ptr(3, 6, "pointerdown")); await e.ev(ptr(3, 6, "pointerup"));
+        check(await e.until(`${D}._ew_dev_trig(3, 0, 6) === ${was ? 0 : 1} && ${stepEl(3, 6)}.classList.contains('on') === ${!was}`, 3000), "EDITOR: a click turns a step on, on the FM-1 too");
+        // a velocity drag on a step that is on (track 2, step 1): down 30 px, one gesture; Cmd-Z takes it back whole
+        const vel = () => e.ev(`window.__fakeEd.grid().tracks[1].lanes[0].steps[0][1]`);
+        const v0 = await vel();
+        await e.ev(ptr(1, 0, "pointerdown"));
+        for (const dy of [6, 12, 18, 24, 30]) await e.ev(ptr(1, 0, "pointermove", `, clientY: r.y + r.height / 2 + ${dy}`));
+        await e.ev(ptr(1, 0, "pointerup", ", clientY: r.y + r.height / 2 + 30"));
+        check(await e.until(`window.__fakeEd.grid().tracks[1].lanes[0].steps[0][1] === ${Math.max(1, v0 - 25)}`, 3000), `EDITOR: a drag down on a step lowers its velocity (${v0} to ${Math.max(1, v0 - 25)})`);
+        await sleep(300);
+        await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+        check(await e.until(`window.__fakeEd.grid().tracks[1].lanes[0].steps[0][1] === ${v0}`, 3000), "EDITOR: Cmd-Z: one UNDO on the FM-1 takes the whole drag back");
+        // the selection, both ways
+        await e.ev("document.querySelector('#view [data-sel=\"1:0\"]').click()");
+        check(await e.until(`${D}._ew_dev_track() === 1 && document.querySelector('#view .r10e-who').textContent.includes('BASS')`, 3000), "EDITOR: a track clicked here is selected on the FM-1, its pages docked");
+        await e.ev(`window.__fakeEd.devIn(Uint8Array.of(0xF0, 0x7D, 0x52, 0x47, 0x08, 0x05, 99, 0, 0, 0, 14, 5, 0, 0xF7))`);
+        check(await e.until("document.querySelector('#view .r10e-lane.sel[data-t=\"5\"]') !== null", 3000), "EDITOR: a track selected on the FM-1 is selected here");
+        await e.ev("document.querySelector('#view [data-sel=\"1:0\"]').click()"); await sleep(400);
+        // a value: typed as the knob shows it, reset by a double-click
+        await e.ev("document.querySelector('#view [data-dock=ENV]').click()"); await sleep(300);
+        const cell = (label) => `[...document.querySelectorAll('#view .r10e-dock .r10e-cell')].find(c => c.querySelector('.lab').textContent === ${JSON.stringify(label)})`;
+        await e.ev(`${cell("CUTOFF")}.querySelector('.r10e-v').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))`);
+        check(await e.until("document.querySelector('#view .r10e-in') !== null", 2000), "EDITOR: a click on a value opens it for typing");
+        await e.ev("(i => { i.value = '1.0k'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(document.querySelector('#view .r10e-in'))");
+        check(await e.until(`${cell("CUTOFF")} && ${cell("CUTOFF")}.querySelector('.r10e-v').textContent === '1.0k' && ${D}._ew_dev_base(1, 0, 16) < 127`, 3000), "EDITOR: CUTOFF typed as 1.0k lands on the FM-1");
+        await e.ev(`${cell("CUTOFF")}.querySelector('.lab').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+        check(await e.until(`${D}._ew_dev_base(1, 0, 16) === 127`, 3000), "EDITOR: a double-click puts CUTOFF back to its default");
+        // a picklist (grouped)
+        await e.ev("document.querySelector('#view [data-dock=LFO]').click()"); await sleep(300);
+        check(await e.ev(`${cell("DEST")}.querySelectorAll('optgroup').length > 3`), "EDITOR: LFO DEST is a grouped picklist");
+        await e.ev(`(s => { s.value = [...s.options].find(o => o.textContent === 'RESO').value; s.dispatchEvent(new Event('change', { bubbles: true })); })(${cell("DEST")}.querySelector('select'))`);
+        check(await e.until(`${D}._ew_dev_base(1, 0, 43) === 17`, 3000), "EDITOR: a picklist choice lands (LFO 1 DEST RESO)");
+        await e.ev("document.querySelector('#view [data-dock=SOUND]').click()"); await sleep(300);
+        // a held step: its fields and locks
+        await e.ev(ptr(2, 0, "pointerdown", ", shiftKey: true")); await e.ev(ptr(2, 0, "pointerup"));
+        check(await e.until("document.querySelector('#view .r10e-grp.held') !== null && document.querySelector('#view .r10e-notes') !== null", 2000), "EDITOR: Shift-click holds a step: its fields and its notes");
+        await sleep(400);
+        await eshot("held");
+        await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))");
+        check(await e.until("document.querySelector('#view .r10e-grp.held') === null", 2000), "EDITOR: Esc lets the step go");
+        // the FM-1's own edit reaches the grid
+        await e.ev(`${D}._ew_dev_toggle(9, 11)`);
+        check(await e.until(`${stepEl(9, 11)}.classList.contains('on')`, 3000), "EDITOR: a step set on the FM-1 shows in the grid");
+        // mute, the mixer
+        await e.ev("document.querySelector('#view [data-view=mixer]').click()"); await sleep(400);
+        check(await e.ev("document.querySelectorAll('#view .r10e-strip').length === 12 && document.querySelectorAll('#view .r10e-fader').length === 10 && document.querySelector('#view .r10e-meter[data-t=out]') !== null"), "EDITOR: MIXER: 12 strips (two MIDI), the returns and the master's meter");
+        await e.ev("document.querySelector('#view .r10e-strip [data-ms=\"1:-1\"][data-kind=mute]').click()");
+        check(await e.until("document.querySelector('#view .r10e-strip [data-ms=\"1:-1\"][data-kind=mute]').classList.contains('on')", 3000), "EDITOR: MIXER: M mutes track 2 (shown from the FM-1's telemetry)");
+        await e.ev("document.querySelector('#view .r10e-strip [data-ms=\"1:-1\"][data-kind=mute]').click()");
+        await sleep(400);
+        await eshot("mixer");
+        // patterns: PLAY, a pattern queued
+        await e.ev("document.querySelector('#view [data-view=patterns]').click()"); await sleep(400);
+        await e.ev("document.querySelector('#view [data-act=play]').click()");
+        check(await e.until(`${D}._ew_dev_playing() === 1 && document.querySelector('#view [data-act=play]').classList.contains('on')`, 3000), "EDITOR: PLAY");
+        await e.ev("document.querySelector('#view .r10e-pp[data-p=\"2\"]').click()");
+        check(await e.until("document.querySelector('#view .r10e-pp[data-p=\"2\"]').classList.contains('queued') && document.querySelector('#view [data-r=queued]').textContent.includes('A3')", 3000), "EDITOR: a pattern clicked while playing is queued");
+        await eshot("patterns");
+        await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(600);
+        check(await e.until("document.querySelector('#view .ph') !== null", 3000), "EDITOR: playing, the grid shows the playheads");
+        await eshot("grid-playing");
+        await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))");
+        check(await e.until(`${D}._ew_dev_playing() === 0`, 3000), "EDITOR: the space bar stops");
+        await e.ev("document.querySelector('#view [data-view=pages]').click()"); await sleep(600);
+        await eshot("pages");
+        await e.ev("document.querySelector('#view [data-view=panel]').click()");
+        check(await e.until("document.querySelector('#view .r10r svg .ctl') !== null", 4000), "EDITOR: PANEL shows the FM-1's panel");
+        await sleep(800);
+        await eshot("panel");
+      } else {
+        for (const v of ["pages", "mixer", "patterns"]) {
+          await e.ev(`document.querySelector('#view [data-view=${v}]').click()`); await sleep(700);
+          check(!(await e.ev(overflow)), `phone EDITOR ${v.toUpperCase()}: no sideways overflow`);
+          await e.ev("document.querySelector('#view .r10e').scrollIntoView()"); await sleep(200);
+          await eshot(v);
+        }
+      }
+      check(e.errors.length === 0, `${tag} EDITOR: no page errors${e.errors.length ? ": " + e.errors.join(" | ") : ""}`);
+      await e.close();
+    }
   }
   // ---- DEFAULTS on the real device.js against the fake FM-1: read on link, SEND, the refusal while playing, FACTORY
   if (await (async () => { const t = await page({ fake: false }); await t.go(URL0); const h = await t.ev("fetch('defaults/defaults.js', { method: 'HEAD' }).then(r => r.ok, () => false)"); await t.close(); return h; })()) {

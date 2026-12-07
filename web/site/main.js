@@ -12,7 +12,7 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const MODES = ["update", "projects", "remote", "defaults", "guide"];
 // the pads whose panel is a module of its own, loaded when first opened: [file, its mount function, needs Web MIDI].
 // Each mounts into a host element with { device } and returns { unmount() } (or nothing).
-const LAZY = { projects: ["./projects/projects.js", "mountProjects", true], remote: ["./remote/remote.js", "mountRemote", true],
+const LAZY = { projects: ["./projects/projects.js", "mountProjects", true], remote: ["./editor/editor.js", "mountEditor", true],
                defaults: ["./defaults/defaults.js", "mountDefaults", false] };
 const support = midiSupport(navigator);
 const view = $("#view");

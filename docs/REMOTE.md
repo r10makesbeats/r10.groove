@@ -69,13 +69,16 @@ asks (once: after that the page connects by itself). Nothing leaves the computer
 
 ## The site's REMOTE pad
 
+Since 0.5.0 the **REMOTE** pad is the editor (§ The editor UI); what follows is its **PANEL** view, the pad as it was
+(and what shows with firmware older than 0.5.0, or with no FM-1 linked).
+
 The public site (`web/site/`, docs/RELEASING.md) has the same thing for players, without the developer panes: the
-**REMOTE** pad shows the FM-1's screen live inside a drawing of its panel and plays its 14 buttons, 27 keys and 7
+**PANEL** shows the FM-1's screen live inside a drawing of its panel and plays its 14 buttons, 27 keys and 7
 encoders. It needs an FM-1 running r10.groove, linked with the site's LINK (`web/site/device.js`), in a browser with
 Web MIDI; without one the pad says in one line what is missing. The FM-1 does all the work: the page draws what the
 mirror sends and sends what is pressed.
 
-- **Files.** `web/site/remote/remote.js` (the drawing, the pointer and keyboard), `core.js` (what is held, the frames
+- **Files.** `web/site/remote/remote.js` (`mountPanel`: the drawing, the pointer and keyboard), `core.js` (what is held, the frames
   and their timing; no DOM), `frames.js` (the bytes: this is the one copy, `tools/remote_web.sh` copies it for the
   local page), `remote.css`. The panel is fm1-base's `lib/fm1panel.js`, as in the guide.
 - **Mirror.** Opening the pad sends the mirror's refresh (on, the whole screen), then a keep-alive every 2 s. A gap
@@ -118,6 +121,66 @@ the pad is opened and calls its `mountDefaults(host, { device, support })`.
 - **SEND** sends the write (`07 00`) and shows the FM-1's answer in words ("stop first": press PLAY on the FM-1 to
   stop, then SEND again). **FACTORY** asks for a second press, then sends the clear (`07 02`) and shows the factory
   values. Nothing is sent by itself after the read.
+
+## The editor UI
+
+The REMOTE pad (`web/site/editor/editor.js`, `mountEditor`; `main.js` loads it when the pad opens) edits the pattern
+the FM-1 plays, over the editor's frames (§ The editor, firmware 0.5.0). Desktop first; on a phone every part stacks
+and the grid scrolls sideways.
+
+- **Files.** `editor.js` (the DOM: drawing, pointer, keyboard), `core.js` (what the views show and every action, no
+  DOM: which bank goes where, the selection, a held step, gestures, the type-in, the keys), `editor.css`; under them
+  `session.js`, `protocol.js`, `model.js` and the WebAssembly copy `edit.js` + `edit.wasm`.
+- **Linking.** No FM-1: the line says to LINK, the PANEL shows. A linked FM-1 whose firmware does not answer HELLO
+  with this editor's fingerprint (older than 0.5.0, another layout): the line "This editor needs r10.groove 0.5.0 —
+  UPDATE" (a link to the UPDATE pad) and the PANEL; GRID, PAGES, MIXER and PATTERNS are off. Unplugged and back: the
+  pad connects again by itself. While the copy catches up after the FM-1 moves on (another pattern, a load) the bar says
+  SYNCING and the last copy stays on screen; an edit refused meanwhile, or by the FM-1 (LOCKS FULL, MEMORY FULL, STALE),
+  shows as one short line for 4 s. Opening on a copy scrolls the editor to the top of the window.
+- **Top bar.** PLAY / STOP (the telemetry's transport), the pattern playing (and `> A3` when one is queued), BPM and
+  SWING, UNDO (the FM-1's), the link's state (LINKED, SYNCING, UPDATE) and CPU (telemetry).
+- **Views** (tabs, keys G P X T D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
+  it to one summary row); a row's LEN and SPEED beside its name, M and S (a kit sound: its slot's mute and solo
+  words); the pattern's BEATS and UNIT and its locks over the grid. A step on is filled in its track's colour to its
+  velocity, a melodic step names its first note (`+n` more in a chord), a bar under it shows its length, a tan corner
+  its locks, a white top an accent; steps past a track's LEN are dark and take nothing. The playheads come from the
+  telemetry. Under the grid the selected track's pages are docked, one at a time (SOUND ENV LFO FX ARP TRACK; the FM-1
+  showing another page switches the dock to it). **PAGES** every page at once. **MIXER** 12 strips (a fader with the
+  track's meter, PAN, DLY and REV sends, M, S; a MIDI track only its channel and M S), the DELAY and REVERB returns and
+  the master (its two inserts, EQ, COMP, the limiter, the output meter). **PATTERNS** the 64 patterns (used, empty,
+  playing, queued; a click picks one, queued while playing), the chain (ON / OFF, its entries as picklists, `+` adds the
+  pattern playing) and the song's settings. **PANEL** the mirror (§ The site's REMOTE pad), mounted only while shown.
+- **Where each value lives.** Every cell comes from the firmware's own page layout (`model.pages`), placed once:
+  the track's pages hold its SOUND, ENV, LFO, its inserts, ARP and the track's own GLO cells (LEN RESET SPEED, ENGINE
+  OUT CHAN, LO-FI RATE GRIT, TRK SWING); BPM and SWING are the top bar's; BEATS and UNIT the grid's; the rest of GLO
+  (TEMPO, GROOVE, KEY, PERFORM, MIDI, the global LO-FI) is PATTERNS' SONG; CHAIN its editor; MASTER, EQ, COMP the
+  mixer's master; DELAY and REVERB the mixer's returns. The device's own settings (CPU MODE, CLK OFS, PRG CHG) are not
+  shown. `tests/web/editor/test_ui.mjs` fails a value shown in two places.
+- **Controls.** A number: a knob (drag up / down, Shift finer; − and +; the arrow keys and Page Up / Down when
+  focused; Delete or Backspace resets), its value typed into with a click (as the knob shows it: `2.5k`, `120ms`, `L20`,
+  `C3`; the value whose text is nearest, through `model.text`), a double-click on the knob, its name or its value
+  puts the default back (`def` in the view). Three choices or fewer: a row of pads; more: a grouped picklist. A
+  value its mode ignores (the firmware's `used` 0) is dimmed and takes nothing.
+- **Steps.** A click turns a step on or off. A drag on a step that is on: up / down its velocity, sideways its length
+  (in eighths of a step). A press held 450 ms, or a Shift-click, holds the step (a tan frame): the dock shows the
+  step's own fields (VEL, NOTE LEN, MICRO, PROB, COND, RATCH, RAMP; a KIT's ACCENT) and, on a melodic track, its notes
+  (− / + / typed, × removes one, `+ NOTE` adds one); every knob then reads and sets that step's lock (marked L), a
+  double-click takes a lock off, a parameter that takes no lock and the project's settings are off. Esc or a click on
+  the held step lets it go.
+- **Gestures.** A drag is one gesture: its first edit carries the UNDO mark, so one UNDO takes it back whole. While
+  an edit of a value is on its way the newer ones wait, only the latest is sent (`core.js` `send`).
+- **Selection.** A track or sound clicked here is SELECTed on the FM-1; the FM-1's selection (its telemetry) is
+  followed here when it changes there.
+- **Keyboard** (never while typing in a field, never in PANEL: the panel's own keys apply there): space PLAY / STOP;
+  1 to 9, 0, -, = tracks 1 to 12; up / down the track (a kit's sounds); left / right the step cursor; Enter the step on
+  / off; H hold it; M mute, S solo the selected track or sound; G P X T D the views; Cmd / Ctrl-Z UNDO; Esc lets a
+  held step go.
+- **Look.** The FM-1's CANDY-32 tokens (`app/src/ui/theme.h`): the menu box `#0a0e0c` with its bevels, each page its
+  colour (SOUND glow, ENV voice 2, LFO voice 3, FX voice 4, the project's lemon, EDIT tan, ARP sky) as title chips with
+  black text and the knobs' arcs, each track one of the four voice colours, Press Start 2P for labels and VT323 for
+  values. The pairs and their contrast are listed at the top of `editor.css` (WCAG AA on the box's top band).
+- **No mirror in the editor.** The screen mirror costs the USB time the sync needs: the editor never runs it; the PANEL
+  view does, only while shown.
 
 ## The frames it uses
 
@@ -689,7 +752,12 @@ SELECT, a step, a value, a repeated frame, a pick stopped and one queued while p
 while playing, a panel edit reaching the computer, the lease's end), `tests/web/editor/test_editor.sh` (the site's
 session, protocol and copy against a stand-in FM-1 built from the same WebAssembly: connect and pull, each kind of
 edit landing once, the device's own edits arriving, a lost ACK, a stale edit, a copy out of step pulled again,
-older firmware and another layout read-only, the telemetry followed, the pacing, LOCKS FULL told before sending).
+older firmware and another layout read-only, the telemetry followed, the pacing, LOCKS FULL told before sending), and
+`tests/web/editor/test_ui.mjs` (the editor UI's core against the same stand-in: each value in one place, the selection
+both ways, a step, a velocity drag that one UNDO takes back, a value set / typed / reset, a picklist, a held step's lock
+and its reset, mute and solo of a track and a kit sound, a pattern queued while playing, the FM-1's own edit, the
+keyboard, a refusal while syncing said, older firmware, a reconnect); `page_check.mjs` plays the built editor against
+`fake_midi.js`'s stand-in (the same WebAssembly in its device role, answering `08` and the telemetry from 0.5.0).
 The defaults: `tests/unit/test_udefs.c` (the table, the clamps, the frames, the layer in the core and the format
 untouched), `tests/host/defaults.txt` (the frames answered by the simulator, NEW, an empty pattern, RESET ALL, a
 restart, a clear), `tests/web/defaults/test_defaults.mjs` (the site's table read against `udefs.c`, its names against
