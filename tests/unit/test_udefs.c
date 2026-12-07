@@ -14,7 +14,7 @@
 #include <string.h>
 
 static project_t keep;                /* a project as saved, and a set to compare */
-static uint32_t headbuf[2][(SSET_HEAD + 3u) / 4u];
+static project_t headbuf[2];         /* whole projects (gcc's array-bounds refuses head-sized buffers): only their heads (SSET_HEAD) are used */
 
 static void mine(uint8_t *r)          /* a player's record: fixed 127, 22 kHz, 90 BPM, A minor, 32 steps in 3/4 */
 {
@@ -51,7 +51,7 @@ static void test_record(void)
 {
     uint8_t r[UDEFS_BYTES], s[UDEFS_BYTES];
     uint32_t i, t;
-    project_t *a = (project_t *)(void *)headbuf[0], *b = (project_t *)(void *)headbuf[1];
+    project_t *a = &headbuf[0], *b = &headbuf[1];
     /* the table: every field inside the record, none over another, the stock values the firmware's own */
     {
         uint8_t used[UDEFS_BYTES] = {1};
@@ -180,7 +180,7 @@ static void test_layer(void)
     /* nothing moves under a project already there: its sounds, its pattern, its bank */
     CHECK(is_stock(&F_prj) && fx_pat()->trk[0].len == 16u && F_prj.perf.key_vel == KV_ON);
     {   /* the stock default set is as it was (seq/sset.h: the format; its check is test_sset's) */
-        project_t *a = (project_t *)(void *)headbuf[0];
+        project_t *a = &headbuf[0];
         memset(headbuf, 0, sizeof headbuf);
         project_set_defaults(a);
         CHECK(sset_equal(a, F_core.defs));
