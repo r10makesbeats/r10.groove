@@ -7,8 +7,8 @@
  * and the telemetry need (no libc string calls in firmware paths).
  *
  *   in   01 hz        telemetry at hz frames a second (1..30), 00 off: a lease, off RG_LEASE_MS after the last
- *        03 [f [m0 m1 m2 [pat]]]  the bench (core/bench.h): only while stopped, else the one line "bench: stop
- *                     first"; f bit 0: the engines timed on the second core too (opt-in); m (0.2.9): the kinds to
+ *        03 [f [m0 m1 m2 [pat]]]  the bench (dev/bench.h; a dev build's only, 0.4.3): only while stopped, else
+ *                     the one line "bench: stop first" ("bench: not in this build" in a release); f bit 0: the engines timed on the second core too (opt-in); m (0.2.9): the kinds to
  *                     run, 7 bits a byte, lowest first (bench.h BENCH_ONLY_*; absent or 0: all); pat (0.2.10): the
  *                     pattern to pick first, 1..64 (A1 .. D16), as the panel picks one while stopped (0, absent: as
  *                     it is)
@@ -45,8 +45,9 @@ enum { RG_TELEMETRY = 0x01, RG_BENCH = 0x03, RG_LOAD = 0x06, RG_TEXT = 0x10, RG_
 #define RG_TEL_V3_BYTES (RG_TEL_V2_BYTES + 6u + 4u * RG_TEL_STAGES)
 #define RG_TEL_BYTES (RG_TEL_V3_BYTES + 1u + 7u * RG_TEL_TRACKS)
 #define RG_TEL_FRAME (5u + RG_TEL_BYTES + 1u)   /* F0 7D 52 47 01 body F7 */
-enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u, RG_F_LOWLAT = 8u };   /* the flags byte (LOWLAT: CPU
-                                                                                  * MODE LOW LAT; clear: POWER) */
+/* the flags byte (LOWLAT: CPU MODE LOW LAT, clear: POWER; DEV, 0.4.3: the bench is built in, a dev build: a release
+ * answers 03 with "bench: not in this build") */
+enum { RG_F_PLAYING = 1u, RG_F_BENCH = 2u, RG_F_MIRROR = 4u, RG_F_LOWLAT = 8u, RG_F_DEV = 16u };
 typedef struct {
     uint32_t cpu[2];                  /* measured %: core 1 (plat_cpu_pct), core 2's job of a block */
     uint32_t est[2];                  /* the estimate per core, % (raw: before the correction) */

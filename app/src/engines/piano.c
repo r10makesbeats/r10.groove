@@ -14,6 +14,7 @@
 #include "piano.h"
 #include "dsp_kit.h"
 #include "../voice/chain.h"
+#include "../voice/gmath.h"
 
 #define PN_NM PIANO_MODES
 #define PN_MAX_SLOTS 8u
@@ -151,11 +152,15 @@ static __attribute__((noinline)) uint32_t slot_pick(void)
     return stale < PN_MAX_SLOTS ? stale : old;
 }
 
-/* the strike's maths out of line: a note-on is no hot path, and fastmath's are inline (a copy a call otherwise) */
-static __attribute__((noinline)) float pn_exp2(float x) { return fm_exp2f(x); }
-static __attribute__((noinline)) float pn_sqrt(float x) { return fm_sqrtf(x); }
-static __attribute__((noinline)) float pn_rsqrt(float x) { return fm_rsqrtf(x); }   /* (5e-6: 0.01 cents) */
-static __attribute__((noinline)) float pn_sin(float x) { return fm_sinf(x); }
+/* the strike's maths out of line: a note-on is no hot path, and fastmath's are inline (a copy a call otherwise). Since
+ * 0.4.3 each a jump to the shared copy (voice/gmath.c), which is the same code to the byte (fm_exp2f, fm_sqrtf,
+ * fm_rsqrtf (5e-6: 0.01 cents), fm_sinf). Kept as the file's own functions, said pure (const): the compiler knew the
+ * old ones touched no memory, and with a call it cannot see into, the note-on's code came out scheduled anew */
+#define PN_MATH static __attribute__((noinline, const))
+PN_MATH float pn_exp2(float x) { return gm_exp2f(x); }
+PN_MATH float pn_sqrt(float x) { return gm_sqrtf(x); }
+PN_MATH float pn_rsqrt(float x) { return gm_rsqrtf(x); }
+PN_MATH float pn_sin(float x) { return gm_sinf(x); }
 
 /* a value of the instrument's tables at a key: 2^(the line through the octave's two anchors) */
 static float pn_table(const float *t, float key)

@@ -7,7 +7,12 @@ usb_product = "r10.groove"
 include = ["src"]              # modules include each other as "seq/transport.h", "../groove.h"
 mmio_skip = ["src/ui/theme.h"]   # colour literals (0xRRGGBB), not register addresses
 # the pure-C modules, compiled as separate -O2 units (DSP speed); src/ui/ is part of the unity build (app.c)
-o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c", "src/core/*.c", "src/ctl/*.c"]
+o2 = ["src/seq/*.c", "src/voice/*.c", "src/engines/*.c", "src/fx/*.c", "src/store/*.c", "src/core/*.c", "src/ctl/*.c",
+      "src/dev/*.c"]
+# the dev units (0.4.3: the on-device bench, src/dev/bench.c; docs/REMOTE.md § The bench) come last: the linker lays
+# the units out in this order, so a dev build (./build.sh --dev: GROOVE_DEV=1, read by tools/gen_dev.py into the
+# generated grv_dev.h) and a release build differ only past every other function. Keep src/dev/*.c the last glob
+gen = ["../tools/gen_dev.py {gen}/grv_dev.h"]
 # the flash pass (0.3.4; tools/size_pass.py, docs/DESIGN.md § RAM and flash): fm1-base compiles every unit to IR, runs
 # this script over each, then makes the code. It builds the code the audio path cannot reach for size and sends the
 # maths of note-ons and control hooks to one shared copy (voice/gmath.c); the render's loops, the functions they are
@@ -28,6 +33,9 @@ words = "words.tsv"
 app_end = 0xB9000
 ble = true                     # Bluetooth MIDI (out to a computer or phone)
 ble_stack = "own"              # fm1-base's own stack: nothing of JieLi's closed libraries is linked (GPL)
+# (0.4.3) the link layer's diagnostics left out (fm1-base bt/ble/ble_diag.h BLE_DIAG 0): its counters and event rings
+# (RAM) and the radio log's "BT ll" line, a tool for fm1-base's own Bluetooth work. Bluetooth MIDI is the same
+ble_diag = false
 # the second core (docs/DESIGN.md § Render): half the tracks' voices render there, one job a block. Some FM-1s misread
 # memory on it: with the fallback a failure (a misread, a fault, a late job) leaves the FM-1 on one core until it is
 # switched off, instead of a restart (the governor then works to one core's budget)
@@ -66,6 +74,10 @@ main_stack = 8192
 boot_pack = true
 # each glyph stored as its lit box (fm1-base tools/gen_font.py FM1_FONT_TRIM): the same pixels, the fonts smaller
 font_trim = true
+# (0.4.3) each glyph's alphas Huffman-coded too (FM1_FONT_PACK, decoded as device/gfx.c draws): the same pixels, the
+# fonts 19,223 -> 5,982 B. A decoded glyph costs about 3x the instructions; app.h APP_FONT_CACHE keeps the glyphs
+# drawn lately decoded, so a redraw of the same text reads them (docs/DESIGN.md § RAM and flash: its RAM, its cost)
+font_pack = true
 # the screen mirrored over USB (fm1-base device/mirror.c; web/remote/ draws it, docs/REMOTE.md § The screen mirror):
 # about 9.6 KB of the pool (the row hashes, its frame buffers), its 4 KB ring in .bss; APP_REDRAW redraws what it drops
 mirror = true           # crash records kept across power-offs (tools/fm1_remote.py crashes), stacks' room

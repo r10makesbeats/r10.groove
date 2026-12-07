@@ -66,6 +66,17 @@ BIG = ("fm_exp2f", "fm_expf", "fm_log2f", "fm_logf", "fm_powf", "fm_db2lin", "fm
        "fm_tanf", "fm_sin_turns", "fm_sqrtf", "fm_rsqrtf", "fm_sin_pi", "fm_exp2_nf", "fm_wrap_pi")
 GM_ARGS = {"fm_powf": "float, float", "fm_exp2_nf": "i32, float"}       # (the rest: one float)
 GM_UNIT = "src/voice/gmath.c"         # the shared copies: never given to the maths pass, never built for size
+DEV = "src/dev/"                      # the dev units (0.4.3, app/fm1.toml): what they reach elsewhere does not count,
+# and their code goes after the program's constants: fm1-base's script lays the flash out as every unit's code, then
+# every unit's constants (device/app_packed.ld: *(.text*) *(.rodata*)), so a dev unit's code among the code would move
+# every table (the wavetables, the fonts, the parameters) by its size. In a section the constants' rule takes, last
+# because the dev units are the last ones linked, it moves nothing: a dev build and a release read their tables at
+# the same addresses too. (Code in a .rodata section: the flash runs it in place as any other; the build's listing
+# and checks cover the whole .text output section)
+DEV_SECTION = ".rodata.zz_dev_code"
+# .. and their constants (the strings above all) in one of their own: in the shared pool of strings the linker builds
+# (.rodata.str*, placed where the first unit's are, its order the linker's), they would move the other units' constants
+DEV_CONST = ".rodata.zz_dev_const"
 # audio-path roots by name (every one must exist, or nothing is marked: a rename must not turn hot code cold).
 # app_init.HK is app.c's core_hooks_t: the render calls the platform through it
 ROOTS = ("app_render", "core_job", "app_init.HK", "app_overload", "app_panic")
@@ -378,8 +389,8 @@ def build_plan(units, build):
                     names.remove(unq(m.group(1)))
                 for n in names:
                     t = resolve(unit, n)
-                    if t and t[1] in U[t[0]].fns:
-                        taken.add(t)
+                    if t and t[1] in U[t[0]].fns and (t[0] == unit or not unit.startswith(DEV)):   # (a dev unit's
+                        taken.add(t)                                     # own only: follow(), below)
     roots += sorted(taken)
     if GM_UNIT in U:
         roots += [(GM_UNIT, f) for f in U[GM_UNIT].fns]
@@ -406,8 +417,14 @@ def build_plan(units, build):
                 elif on:
                     for n in NAME_RE.findall(ln):
                         t = resolve(unit, unq(n))
-                        if t and t[1] in U[t[0]].fns:
+                        if t and t[1] in U[t[0]].fns and (t[0] == unit or not unit.startswith(DEV)):
                             held.add(t)
+    def follow(x, t):
+        # (0.4.3) what a dev unit reaches outside itself does not count: the rest of the program comes out the same
+        # with and without the dev units' code (a dev build and a release, tools/gen_dev.py), so it sits at the same
+        # addresses in both. The dev unit's own code keeps its level by its own paths
+        return t is not None and (t[0] == x[0] or not x[0].startswith(DEV))
+
     def closure(start):
         out, st = set(), list(start)
         while st:
@@ -417,7 +434,7 @@ def build_plan(units, build):
             out.add(x)
             for y in U[x[0]].refs(x[1]):
                 t = resolve(x[0], y)
-                if t and t not in out:
+                if follow(x, t) and t not in out:
                     st.append(t)
         return out
 
@@ -448,7 +465,7 @@ def build_plan(units, build):
                 for i in f.blocks[b]:
                     for y in NAME_RE.findall(U[x[0]].lines[i]):
                         t = resolve(x[0], unq(y))
-                        if t and t[1] in U[t[0]].fns and t != x:
+                        if follow(x, t) and t[1] in U[t[0]].fns and t != x:
                             st.append(t)
     under = set()
     while st:
@@ -458,7 +475,7 @@ def build_plan(units, build):
         under.add(x)
         for y in U[x[0]].refs(x[1]):
             t = resolve(x[0], y)
-            if t and t not in under and t[1] in U[t[0]].fns and not (t[0] != x[0] and event(t)):
+            if follow(x, t) and t not in under and t[1] in U[t[0]].fns and not (t[0] != x[0] and event(t)):
                 st.append(t)
     reach = closure((n, f.name) for n, u in U.items() for f in u.fns.values() if f.section is not None)
     same = {name: sorted(f for f in u.fns if (name, f) in under or (name, f) in reach) for name, u in U.items()}
@@ -657,7 +674,13 @@ def maths_out(u, keep):
                 new = target(c, allc) if kind == "gm" else (copy_of(c, "fold") if c in maths and c in free else None)
             if new:
                 ln = body[i - at]
-                body[i - at] = ln[:m.start(2)] + new + ln[m.end(2):]
+                ln = ln[:m.start(2)] + new + ln[m.end(2):]
+                if new in u.declared and new not in fns:
+                    # (0.4.3: the unit calls the shared copy by name too, so its own declaration stands, without the
+                    # pass's attributes: this call says them itself, as the pass's declaration would)
+                    e = close_paren(ln, m.start(2) + len(new) + 1)
+                    ln = ln[:e] + " nounwind readnone" + ln[e:]
+                body[i - at] = ln
 
     def copy_of(c, kind):
         if (c, kind) not in copy:
@@ -679,12 +702,13 @@ def maths_out(u, keep):
         rewrite(c, kind, (f.start, body))
         copies += [""] + body
     for name in list(copy.values()) + sorted(used):
-        if name in fns or name in u.globals or name in u.declared:
+        if name in fns or name in u.globals or (name in u.declared and name not in used):
             raise Unreadable(f"{name} is taken")
     if copies or used:
-        # (pure functions of their arguments: said, so that two equal calls are still one and an unused one goes)
+        # (pure functions of their arguments: said, so that two equal calls are still one and an unused one goes;
+        # a shared copy the unit declares itself keeps its declaration, its moved calls say it, above)
         decl = ["declare float @%s(%s) nounwind readnone" % (g, GM_ARGS.get("fm_" + g[3:], "float"))
-                for g in sorted(used)]
+                for g in sorted(used) if g not in u.declared]
         at = max(f.end for f in fns.values()) + 1
         lines[at:at] = copies + [""] + decl + [""]
     return count["moved"], count["kept"], len(copy)
@@ -705,6 +729,25 @@ def save_json(path, obj):
         json.dump(obj, f, indent=1, sort_keys=True)
         f.write("\n")
     os.replace(path + ".tmp", path)
+
+
+def place_dev(text, label):
+    """a dev unit's functions into DEV_SECTION, its constants into DEV_CONST (above): every define, and every constant
+    it defines, without a section of its own"""
+    lines = text.split("\n")
+    for i, ln in enumerate(lines):
+        if GLOBAL_RE.match(ln) and " constant " in ln.split(" = ", 1)[1][:80] and " external " not in ln[:80] \
+                and ' section "' not in ln:
+            head, sep, tail = ln.rpartition(", align ")
+            lines[i] = (head + f', section "{DEV_CONST}"' + sep + tail) if sep else ln + f', section "{DEV_CONST}"'
+            continue
+        if not ln.startswith("define ") or ' section "' in ln:
+            continue
+        if not ln.rstrip().endswith(" {") or re.search(r"\) [^)]*\b(align|comdat|gc|prefix|prologue|personality)\b", ln):
+            print(f"WARNING: size_pass: {label}: a define it cannot place (left among the code): {ln[:80]}")
+            continue
+        lines[i] = ln.rstrip()[:-2] + f' section "{DEV_SECTION}" {{'
+    return "\n".join(lines)
 
 
 def main(argv):
@@ -763,6 +806,8 @@ def main(argv):
         why = str(e) if isinstance(e, Unreadable) else f"{type(e).__name__}: {e}"
         report = {"marked": 0, "moved": 0, "kept": 0, "folds": 0, "failed": why}
         print(f"WARNING: size_pass: {label} goes through UNCHANGED (its flash is not saved): {why}")
+    if unit.startswith(DEV) and mode != "off" and not lent:   # (the host's comparison has no flash layout)
+        out = place_dev(out, label)
     with open(dst, "w") as f:
         f.write(out)
     # the build's numbers, a unit at a time (build.py calls the unity build first: a new build's numbers start

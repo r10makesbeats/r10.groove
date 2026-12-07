@@ -6,6 +6,7 @@
 #pragma once
 #include "kit.h"
 #include "dsp_kit.h"
+#include "../voice/gmath.h"
 
 #define KIT_SILENT 1e-4f              /* -80 dB: the voice is done (was -94: tails rang on, inaudible, for CPU) */
 
@@ -104,10 +105,12 @@ static inline float kit_vary(uint32_t *r, float amt) { return 1.0f + amt * (dsp_
 float kit_t60(float ms, float sr);
 float kit_tau(float ms, float sr);
 float kit_lp1(float hz, float sr);
-float kit_pow(float x, float y);
-float kit_exp2(float x);
-float kit_sqrt(float x);
-float kit_rsqrt(float x);
+/* (0.4.3) four of them are the shared copies (voice/gmath.c): kit_tables.c's were the same code to the byte, or a jump
+ * there (the flash pass's) */
+#define kit_pow gm_powf
+#define kit_exp2 gm_exp2f
+#define kit_sqrt gm_sqrtf
+#define kit_rsqrt gm_rsqrtf
 void kit_bp_set(dsp_bp_t *f, float hz, float q, float sr);
 float kit_bp_gain(float hz, float q, float sr);
 

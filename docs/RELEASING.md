@@ -110,3 +110,10 @@ attestations (signed by `zvenson/fm1-build/.github/workflows/build.yml@v1`); che
   recognises that builder at that tag).
 - A local release build (`./build.sh --release X.Y.Z`, copied to `dist/`) is for flashing a test FM-1 only; the
   published packages are always the ones GitHub built.
+- Releases have no on-device bench (0.4.3): `./build.sh` and `./build.sh --release X.Y.Z` leave it out (29.3 KB of
+  flash, 2 KB of RAM); `./build.sh --dev --release X.Y.Z` builds the same version with it,
+  `app/build/r10.groove-X.Y.Z-dev.fwsc`, for `tools/device_bench.sh` on a test FM-1 (docs/REMOTE.md § The bench).
+  Never publish a `-dev` package. It keeps the release's version and identity, and every function and constant in
+  the flash where the release has them; it replaces a release package of the same version in `app/build/` (copy
+  the release to `dist/` first). The size checks (`tools/check_size_pass.sh`, `tools/check_size_pass_host.sh`,
+  `tools/target_budget.sh`) are run on the release build.

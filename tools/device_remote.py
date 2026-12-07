@@ -6,7 +6,7 @@ fm1-base's tools/fm1ports.py (read-only use). Sends only r10.groove's frames F0 
 bench) and fm1-base's screen-reader HELLO (to find the port): never a button, a key or an update.
 
   device_remote.py bench [--port NAME] [--out build/device_bench.txt] [--core2] [--only KINDS] [--load N]
-                         [--pattern P]
+                         [--pattern P] [--old]
   device_remote.py telemetry [SECONDS] [--port NAME] [--hz N] [--prof]
 
 --only KINDS (firmware 0.2.9): a comma list of the rows' first words (pool c2 eng post fx send master pin mix micro
@@ -17,6 +17,8 @@ project in RAM is replaced; N becomes the slot SAVE writes and the FM-1 starts w
 pattern the song and live rows play, picked first as the panel picks one while stopped: its number 1..64 or its name
 on the screen (A1 = 1 .. A16 = 16, B1 = 17 .. D16 = 64); it stays picked after the bench. 0.2.10 adds the kind noteon
 (what a note-on costs for 13 engines, cold, warm, a chord, by part; and the span row).
+The bench is a dev build's only since 0.4.3 (./build.sh --dev): on a release it refuses before sending anything, by
+the telemetry's DEV flag; --old runs it on firmware 0.4.2 or older (which has no such flag and the bench in every build).
 """
 import argparse
 import os
@@ -70,6 +72,11 @@ def bench_request(core2=False, mask=0, pattern=0):
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
            "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"]
 FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR, FLAG_LOWLAT = 1, 2, 4, 8   # LOWLAT: CPU MODE LOW LAT (0.2.5; clear: POWER)
+FLAG_DEV = 16                         # (0.4.3) a dev build: the bench is built in (releases leave it out)
+NO_BENCH = ("this FM-1's firmware has no bench: r10.groove 0.4.3 and later leave it out of releases. Build a dev\n"
+            "build of the same version, which keeps every other function where the release has it, and flash it:\n"
+            "  ./build.sh --dev --release X.Y.Z    (app/build/r10.groove-X.Y.Z-dev.fwsc; docs/REMOTE.md § The bench)\n"
+            "then run this again. Firmware 0.4.2 or older has the bench in every build: add --old.")
 
 
 def connect(port):
@@ -254,6 +261,9 @@ def bench(args):
     if t["flags"] & FLAG_BENCH:
         print("a bench is already running on the FM-1: wait for it to end.")
         return 2
+    if not t["flags"] & FLAG_DEV and not args.old:   # (before anything is sent: --load would replace the project)
+        print(NO_BENCH)
+        return 2
     mask = bench_mask(args.only)
     pat = pattern_number(args.pattern)
     frames(inp)
@@ -285,6 +295,8 @@ def bench(args):
                 rows.append(text)
                 if text.startswith("bench: "):
                     print(text)
+                    if "not in this build" in text:
+                        print(NO_BENCH)
                 elif (len(rows) % 25 == 0 or text.startswith("bench ") or text.startswith("live")
                       or text.startswith("noteon") or text.startswith("span")):
                     print(f"  {len(rows)}: {text}")
@@ -345,6 +357,7 @@ def telemetry(args):
                     st = ("PLAY" if t["flags"] & FLAG_PLAYING else "stop") + (" BENCH %d%%" % t["bench"]
                                                                             if t["flags"] & FLAG_BENCH else "")
                     st += " LOWLAT" if t["flags"] & FLAG_LOWLAT else " POWER"   # (CPU MODE; before 0.2.5: POWER)
+                    st += " DEV" if t["flags"] & FLAG_DEV else ""   # (0.4.3: a dev build, the bench in it)
                     head = (f"{time.strftime('%H:%M:%S')} {st:4} cpu {t['cpu'][0]:3}/{t['cpu'][1]:3} est "
                             f"{t['est'][0]:3}/{t['est'][1]:3} x{t['ratio'][0]:.2f}/{t['ratio'][1]:.2f} cores "
                             f"{t['cores']} xruns {t['xruns']} sheds {t['sheds']}")
@@ -373,6 +386,8 @@ def main():
     b.add_argument("--only", metavar="KINDS", help="a comma list of row kinds to run (0.2.9): " + " ".join(BENCH_KINDS))
     b.add_argument("--load", metavar="N", type=int, help="load saved slot N (1..4) into the FM-1 first (0.2.9)")
     b.add_argument("--pattern", metavar="P", help="pick pattern P first (0.2.10): 1..64, or its name A1..D16")
+    b.add_argument("--old", action="store_true",
+                   help="firmware 0.4.2 or older: the bench in every build, no DEV flag in its telemetry")
     t = sub.add_parser("telemetry")
     t.add_argument("seconds", nargs="?", type=float, default=30.0)
     t.add_argument("--port")

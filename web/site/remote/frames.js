@@ -349,7 +349,7 @@ export const rgb565 = (c) => [((c >> 11) & 31) * 255 / 31 | 0, ((c >> 5) & 63) *
 // r10.groove's own frames (app/src/core/remote.h, docs/REMOTE.md § The app's frames), F0 7D 52 47 cmd ... F7, 7-bit
 // bytes, firmware 0.1.4 on. An older firmware never answers; the page says so.
 export const RG_TELEMETRY = 0x01, RG_STRIP = 0x02, RG_BENCH = 0x03, RG_TEXT = 0x10, RG_END = 0x11;
-export const RG_F_PLAYING = 1, RG_F_BENCH = 2, RG_F_MIRROR = 4;
+export const RG_F_PLAYING = 1, RG_F_BENCH = 2, RG_F_MIRROR = 4, RG_F_DEV = 16;   // DEV (0.4.3): a dev build, the bench in it
 export const rgFrame = (cmd, ...body) => sx(...RG, cmd, ...body.map((b) => b & 0x7F));
 export const telemetryOn = (hz) => rgFrame(RG_TELEMETRY, Math.max(0, Math.min(30, hz | 0)));   // 0 = off
 // the bench request (docs/REMOTE.md § The bench): core2 opt-in; only (0.2.9): the kinds of rows to run, a comma list

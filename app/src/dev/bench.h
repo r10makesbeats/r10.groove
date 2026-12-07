@@ -88,7 +88,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-#include "core.h"
+#include "../core/core.h"
 
 #define BENCH_MIX_VOICES 8u           /* "mix 8va": a VA voice on each of tracks 1-8 (whatever GROOVE_TRACKS is) */
 #define BENCH_SAMPLES 64u             /* timed blocks an item (the median) */
@@ -144,7 +144,8 @@ enum { BR_C2 = 1u, BR_STEREO = 2u, BR_MAX = 4u, BR_NONE = 8u, BR_ABORT = 16u }; 
                                                                                      * BR_NONE: no timing; BR_ABORT:
                                                                                      * a livex the valve muted */
 #define BENCH_CORE2 1u               /* bench_start flags: time the engines on the second core too (opt-in) */
-enum { BENCH_OK = 0, BENCH_PLAYING = -1, BENCH_BUSY = -2, BENCH_NOROOM = -3 };
+/* (ABSENT, 0.4.3: a build without the bench, below) */
+enum { BENCH_OK = 0, BENCH_PLAYING = -1, BENCH_BUSY = -2, BENCH_NOROOM = -3, BENCH_ABSENT = -4 };
 
 typedef struct {
     uint8_t kind, id, var, rate, voices, flags;   /* rate: rsh (0 44 kHz, 1 22, 2 11) */
@@ -177,6 +178,8 @@ typedef struct {
     uint8_t kind, id, var, rate, voices;
 } bench_item_t;
 
+/* what the app reads and sets of the bench (app.c), apart from the bench's own state so that a build without the
+ * bench keeps only this: bench_io, dev/bench.c's, in every build (one bench at a time: the unit tests' too) */
 typedef struct {
     bench_plat_t plat;                /* the app's, set once: bench_start keeps it */
     /* main loop -> render */
@@ -185,23 +188,27 @@ typedef struct {
                                        * in play: app.c) */
     /* render -> main loop */
     volatile uint8_t done;            /* finished and put back (the main loop clears it after the last row) */
+    uint8_t c2ok;                     /* the second core takes jobs (cleared when it drops one) */
     volatile uint16_t item;           /* items done */
     uint16_t total;
-    bench_res_t res[BENCH_RING];
     volatile uint32_t rw;             /* render writes */
     uint32_t rr;                      /* main loop reads */
+    uint32_t only;                    /* the kinds asked for (0: all) */
+} bench_io_t;
+extern bench_io_t bench_io;
+
+typedef struct {
+    bench_res_t res[BENCH_RING];
     /* the render's own */
     void *snap;                       /* the project's head as it was */
     core_hooks_t hk;                  /* the hooks as they were (the mix rows hold the split off) */
     bench_item_t it;
     uint16_t blk, k1, k2, fresh;      /* this item's blocks, its samples on each core; fresh: set up next */
     uint8_t oneshot;                  /* the item's notes are struck again every BENCH_RESTRIKE blocks */
-    uint8_t c2ok;                     /* the second core takes jobs (cleared when it drops one) */
     uint8_t c2on;                     /* .. for the contention rows (whatever BENCH_CORE2 says) */
     uint32_t hog_it, hog_cap;         /* the hog: one pass's ticks on the first core, its passes at most */
     float eng1[ENG_COUNT][2];         /* this run's eng rows at r44 v1, variants 0 and 1 (the cache rows' sums) */
     float ins1[FX_INSERT_COUNT];      /* .. and the inserts' typ mono rows */
-    uint32_t only;                    /* the kinds asked for (0: all) */
     union {                           /* an item's running sums, ticks (one item at a time) */
         struct { uint32_t sum, max, tsum[GROOVE_TRACKS], tmax[GROOVE_TRACKS], vsum[GROOVE_TRACKS]; } song;
         struct { uint32_t sum[CP_N], max[CP_N]; } live;   /* each stage's */
@@ -246,3 +253,13 @@ void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n);
 /* main loop: the next result (0: none yet); a row of text for it ("eng VA m0 r44 v1 pm 33.1 c2 40.2") */
 int bench_pop(bench_t *b, bench_res_t *r);
 uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max);
+
+/* The device's one bench (app.c), dev/bench.c's own bench_t. Only a dev build has it (0.4.3: ./build.sh --dev, the
+ * host's builds and the unit tests; docs/REMOTE.md § The bench): a release build's dev/bench.c is these with nothing
+ * behind them (built 0, start BENCH_ABSENT, no rows), and bench_io stays zero. dev/bench.c is the last unit linked
+ * (app/fm1.toml o2), so either way every other function sits at the same address: the bench times the layout that
+ * ships */
+int bench_dev_built(void);
+int bench_dev_start(core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags, uint32_t only);
+void bench_dev_render(core_t *c, float *l, float *r, uint32_t n);
+int bench_dev_pop(bench_res_t *r);

@@ -1,8 +1,23 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
+/* The on-device bench (bench.h), a dev tool (0.4.3, docs/REMOTE.md § The bench): built in by a dev build only
+ * (./build.sh --dev: tools/gen_dev.py's grv_dev.h says GROOVE_DEV 1), the host's builds (PLAT_HOST: the simulator's
+ * scenarios) and the unit tests (-DGROOVE_DEV=1). A release build's is the stub at the end: about 30 KB of flash
+ * and 2 KB of RAM back. This is the last unit the build links (app/fm1.toml o2), and nothing outside it differs
+ * between the two builds, so every other function sits at the same address in both: a single engine's bench row
+ * moves by ~14 % with the code's place alone, and the dev build must time the layout that ships */
 #include <stddef.h>
 #include "bench.h"
-#include "remote.h"
+#include "../core/remote.h"
+#ifdef __has_include
+#if __has_include("grv_dev.h")
+#include "grv_dev.h"
+#endif
+#endif
+
+bench_io_t bench_io;
+
+#if defined(PLAT_HOST) || (defined(GROOVE_DEV) && GROOVE_DEV)
 #include "../voice/chain.h"
 #include "../engines/va.h"
 #include "../engines/fm2.h"
@@ -198,11 +213,10 @@ int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t
 {
     const uint8_t *p = (const uint8_t *)c->prj;
     uint8_t *q = (uint8_t *)snap, *z = (uint8_t *)b;
-    bench_plat_t plat = b->plat;
     uint32_t i;
     if (c->seq.tp.playing || c->seq.tp.req_play)
         return BENCH_PLAYING;
-    if (b->active || b->done)
+    if (bench_io.active || bench_io.done)
         return BENCH_BUSY;
     if (!snap || snap_bytes < BENCH_SNAP_BYTES || !c->bufs)
         return BENCH_NOROOM;
@@ -210,29 +224,31 @@ int bench_start(bench_t *b, core_t *c, void *snap, uint32_t snap_bytes, uint32_t
         q[i] = p[i];
     for (i = 0; i < (uint32_t)sizeof *b; i++)
         z[i] = 0;
-    b->plat = plat;
+    bench_io.live = 0;                /* (the app's io as a fresh bench's: plat, the app's hooks, kept) */
+    bench_io.item = 0;
+    bench_io.rw = bench_io.rr = 0;
     b->snap = snap;
     b->hk = c->hk;
     b->vlv = c->vlv.on;               /* (the debt valve: off but in the live items, bench.h) */
     c->vlv.on = 0;
-    b->only = only & ((1u << BENCH_ONLY_BITS) - 1u);
-    b->total = (uint16_t)bench_items(b->only);
+    bench_io.only = only & ((1u << BENCH_ONLY_BITS) - 1u);
+    bench_io.total = (uint16_t)bench_items(bench_io.only);
     b->fresh = 1;
     b->c2on = (uint8_t)(c->hk.cpu2_on && c->hk.cpu2_run && c->hk.cpu2_wait && c->hk.ticks && c->hk.cpu2_on());
-    b->c2ok = (uint8_t)((flags & BENCH_CORE2) && b->c2on);
+    bench_io.c2ok = (uint8_t)((flags & BENCH_CORE2) && b->c2on);
     b->seed = 0x1234567u;
     b->sheds = c->vp.sheds;
     b->steals = c->vp.steals;
-    b->active = 1;                    /* (last: the render takes it over from its next block) */
+    bench_io.active = 1;              /* (last: the render takes it over from its next block) */
     return BENCH_OK;
 }
 
 int bench_pop(bench_t *b, bench_res_t *r)
 {
-    if (b->rr == b->rw)
+    if (bench_io.rr == bench_io.rw)
         return 0;
-    *r = b->res[b->rr % BENCH_RING];
-    b->rr++;
+    *r = b->res[bench_io.rr % BENCH_RING];
+    bench_io.rr++;
     return 1;
 }
 
@@ -1117,7 +1133,7 @@ static int song_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         b->acc.song.vsum[t] += nv;
     }
     b->k1++;
-    return b->k1 >= BENCH_SONG_BLOCKS && BENCH_RING - (b->rw - b->rr) >= 1u + GROOVE_TRACKS;
+    return b->k1 >= BENCH_SONG_BLOCKS && BENCH_RING - (bench_io.rw - bench_io.rr) >= 1u + GROOVE_TRACKS;
 }
 
 static void song_finish(bench_t *b, core_t *c)   /* the song's rows: the whole, then each track; then stopped */
@@ -1125,21 +1141,21 @@ static void song_finish(bench_t *b, core_t *c)   /* the song's rows: the whole, 
     uint32_t t, k = b->k1 ? b->k1 : 1u;
     float *x = c->bufs->sa[0], *y = c->bufs->sa[1];
     for (t = 0; t <= GROOVE_TRACKS; t++) {
-        bench_res_t *o = &b->res[b->rw % BENCH_RING];
+        bench_res_t *o = &b->res[bench_io.rw % BENCH_RING];
         o->kind = BK_SONG, o->id = (uint8_t)t, o->var = t ? c->prj->trk[t - 1u].engine : 0u, o->rate = 0;
         o->voices = 0, o->flags = b->k1 ? 0u : BR_NONE, o->n = (uint16_t)b->k1;
         o->pm = (float)(t ? b->acc.song.tsum[t - 1u] : b->acc.song.sum) / (float)k * (1.0f / BENCH_TICKS_PM);
         o->pm3 = (float)(t ? b->acc.song.tmax[t - 1u] : b->acc.song.max) * (1.0f / BENCH_TICKS_PM);
         o->pm4 = t ? (float)b->acc.song.vsum[t - 1u] / (float)k : 0.0f;
         o->pm2 = 0.0f;
-        b->rw++;
+        bench_io.rw++;
     }
     c->seq.tp.req_play = 2;           /* stopped again (its block untimed, silent) */
     core_render(c, x, y, GROOVE_BLOCK);
     c->mix.noshed = 0;
     c->hk = b->hk;
     fresh_pool(b, c);
-    b->item++;
+    bench_io.item++;
     b->fresh = 1;
 }
 
@@ -1177,10 +1193,10 @@ static void live_setup(bench_t *b, core_t *c)
         b->labort = 0;
     }
     b->lmode = c->cpu_mode;
-    b->lxr = b->plat.xruns ? b->plat.xruns() : 0u;
+    b->lxr = bench_io.plat.xruns ? bench_io.plat.xruns() : 0u;
     b->lshed = c->vp.sheds;
     b->lsteal = c->vp.steals;
-    b->live = 1;                      /* (the main loop feeds the governor's correction from here on, as in play) */
+    bench_io.live = 1;                /* (the main loop feeds the governor's correction from here on, as in play) */
 }
 
 /* the block time under which a share q of the timed blocks fall, from the histogram (within a bin: a straight line;
@@ -1204,7 +1220,7 @@ static float live_pct(const bench_t *b, float q)
 
 static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the item's rows into the ring */
 {
-    bench_res_t *o = &b->res[b->rw % BENCH_RING];
+    bench_res_t *o = &b->res[bench_io.rw % BENCH_RING];
     float k = b->k1 ? 1.0f / (float)b->k1 : 0.0f, pm = 1.0f / BENCH_TICKS_PM;
     o->kind = BK_LIVE, o->id = b->it.id, o->var = b->lmode, o->rate = (uint8_t)row, o->voices = 0;
     o->flags = b->k1 || (row == 3u && b->labort) ? 0u : BR_NONE;
@@ -1221,7 +1237,7 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
     } else if (row == 1u) {
         o->n = (uint16_t)(b->llate > 65535u ? 65535u : b->llate);
         o->pm = (float)b->k1;
-        o->pm2 = b->plat.xruns ? (float)b->lxr : -1.0f;
+        o->pm2 = bench_io.plat.xruns ? (float)b->lxr : -1.0f;
     } else if (row == 3u) {           /* the debt valve */
         o->pm = (float)b->ldebt;
         o->pm2 = (float)b->lfast;
@@ -1267,7 +1283,7 @@ static void live_row(bench_t *b, const core_t *c, uint32_t row)   /* one of the 
                 *v[i] = (float)(mean ? b->an.lst[g[i]] : b->an.wst[g[i]]) * (mean ? q : 1.0f) * pm;
         }
     }
-    b->rw++;
+    bench_io.rw++;
 }
 
 /* a live block: the render and the platform's output stage on the clock, as the audio callback has them; its stages
@@ -1280,7 +1296,7 @@ static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     if (b->lend) {
         /* (nothing played: one row says so; no block late: the means' first row says so) */
         uint32_t rows = !b->k1 ? 1u : b->llate ? BENCH_LIVE_ROWS : BENCH_LIVE_MEAN + 1u;
-        while (b->lrow < rows && b->rw - b->rr < BENCH_RING) {
+        while (b->lrow < rows && bench_io.rw - bench_io.rr < BENCH_RING) {
             live_row(b, c, !b->k1 && b->labort ? 3u : b->lrow);   /* (muted before a block was timed: that row) */
             b->lrow++;
         }
@@ -1291,8 +1307,8 @@ static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     sh0 = c->vp.sheds;
     t0 = tk(b);
     core_render(c, l, r, n);
-    if (b->plat.out)
-        b->plat.out(l, r, n);
+    if (bench_io.plat.out)
+        bench_io.plat.out(l, r, n);
     dt = tk(b) - t0;
     if (b->blk++ >= BENCH_WARM && c->seq.tp.playing) {
         uint8_t ev[4];
@@ -1340,8 +1356,8 @@ static int live_step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         return 0;
     /* played out (or nothing to play: an empty project, a clock it waits for): what the platform and the pool
      * counted over it, then stopped again and the machine's hooks back */
-    b->live = 0;
-    b->lxr = b->plat.xruns ? b->plat.xruns() - b->lxr : 0u;
+    bench_io.live = 0;
+    b->lxr = bench_io.plat.xruns ? bench_io.plat.xruns() - b->lxr : 0u;
     b->lshed = c->vp.sheds - b->lshed;
     b->lsteal = c->vp.steals - b->lsteal;
     b->ladm = c->admits - b->ladm;
@@ -1737,7 +1753,7 @@ static uint32_t sounding(const core_t *c)
 
 static int c2_eligible(const bench_t *b)
 {
-    return b->c2ok && b->it.kind == BK_ENG && b->it.rate == 0u && b->max1 < BENCH_C2_LIMIT;
+    return bench_io.c2ok && b->it.kind == BK_ENG && b->it.rate == 0u && b->max1 < BENCH_C2_LIMIT;
 }
 
 static void prof_on(bench_t *b)      /* the stage profile for this block (voice/pool.h vpool_prof) */
@@ -1787,7 +1803,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
                 t1 = tk(b);
             }
             if (on2 != 1) {           /* not taken, or dropped: here, and no more jobs */
-                b->c2ok = 0;
+                bench_io.c2ok = 0;
                 on2 = 0;
                 bus_ready(b, c, n);
                 t0 = tk(b);
@@ -1809,11 +1825,11 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         t1 = tk(b);
         break;
     case BK_C2JOB:
-        if (!b->c2ok)
+        if (!bench_io.c2ok)
             return 1;
         t0 = tk(b);
         if (!b->hk.cpu2_run(bench_nop, 0) || b->hk.cpu2_wait() != 0) {
-            b->c2ok = 0;
+            bench_io.c2ok = 0;
             return 1;
         }
         t1 = tk(b);
@@ -1931,7 +1947,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
 
 static void finish_item(bench_t *b, core_t *c)
 {
-    bench_res_t *o = &b->res[b->rw % BENCH_RING];
+    bench_res_t *o = &b->res[bench_io.rw % BENCH_RING];
     const bench_item_t *it = &b->it;
     if (it->kind == BK_SONG) {
         song_finish(b, c);
@@ -1939,7 +1955,7 @@ static void finish_item(bench_t *b, core_t *c)
     }
     if (it->kind == BK_LIVE) {        /* (its rows are in: live_step) */
         fresh_pool(b, c);
-        b->item++;
+        bench_io.item++;
         b->fresh = 1;
         return;
     }
@@ -1956,8 +1972,8 @@ static void finish_item(bench_t *b, core_t *c)
             o->pm2 = median(b->s1 + BENCH_NO_SAMPLES, b->k3) * (1.0f / BENCH_TICKS_PM);
         }
         fresh_pool(b, c);
-        b->rw++;
-        b->item++;
+        bench_io.rw++;
+        bench_io.item++;
         b->fresh = 1;
         return;
     }
@@ -1989,8 +2005,8 @@ static void finish_item(bench_t *b, core_t *c)
         b->base2 = o->pm * BENCH_TICKS_PM;
     if (it->kind == BK_PIN)
         fxp_reset(&c->mix.pin);
-    b->rw++;
-    b->item++;
+    bench_io.rw++;
+    bench_io.item++;
     b->fresh = 1;
 }
 
@@ -2011,9 +2027,9 @@ static void finish(bench_t *b, core_t *c)   /* everything back as it was (stoppe
         c->vlv.on = b->vlv;
     }
     mix_init(c);
-    b->live = 0;
-    b->active = 0;
-    b->done = 1;
+    bench_io.live = 0;
+    bench_io.active = 0;
+    bench_io.done = 1;
 }
 
 void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
@@ -2023,10 +2039,10 @@ void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         n = GROOVE_BLOCK;
     if (b->rest) {                    /* the bench's own breather (bench.h BENCH_RUN): nothing this block */
         b->rest--;
-    } else if (b->active && c->bufs && b->rw - b->rr < BENCH_RING) {
+    } else if (bench_io.active && c->bufs && bench_io.rw - bench_io.rr < BENCH_RING) {
         uint32_t t0 = tk(b);
         if (b->fresh) {               /* a block of its own for the set-up (untimed) */
-            if (!bench_item(b->only, b->item, &b->it))
+            if (!bench_item(bench_io.only, bench_io.item, &b->it))
                 finish(b, c);
             else {
                 setup(b, c);
@@ -2045,3 +2061,73 @@ void bench_render(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
     for (i = 0; i < n; i++)
         l[i] = r[i] = 0.0f;
 }
+
+/* ------------------------------------------------------------ the device's --- */
+static bench_t dev_bench;             /* (2 KB of .bss: a dev build's only) */
+
+int bench_dev_built(void)
+{
+    return 1;
+}
+
+int bench_dev_start(core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags, uint32_t only)
+{
+    return bench_start(&dev_bench, c, snap, snap_bytes, flags, only);
+}
+
+void bench_dev_render(core_t *c, float *l, float *r, uint32_t n)
+{
+    bench_render(&dev_bench, c, l, r, n);
+}
+
+int bench_dev_pop(bench_res_t *r)
+{
+    return bench_pop(&dev_bench, r);
+}
+
+#else /* a release build: no bench (app.c answers "bench: not in this build") */
+
+/* what only the bench calls in the other units, kept in a release too: the linker drops a function nothing calls, and
+ * these sit among the code, so leaving them out would move all that comes after them (the same addresses: above).
+ * Read through volatile so that the compiler cannot drop the table (328 B of code with core.c voice_event) */
+static void (*const volatile KEEP[])(void) = {(void (*)(void))fxi_set, (void (*)(void))core_block_events,
+                                              (void (*)(void))rg_cat_dec1};
+
+int bench_dev_built(void)
+{
+    return KEEP[0] == 0;              /* (never: 0) */
+}
+
+int bench_dev_start(core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags, uint32_t only)
+{
+    (void)c;
+    (void)snap;
+    (void)snap_bytes;
+    (void)flags;
+    (void)only;
+    return BENCH_ABSENT;
+}
+
+void bench_dev_render(core_t *c, float *l, float *r, uint32_t n)
+{
+    (void)c;
+    (void)l;
+    (void)r;
+    (void)n;
+}
+
+int bench_dev_pop(bench_res_t *r)
+{
+    (void)r;
+    return 0;
+}
+
+uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
+{
+    (void)r;
+    if (max)
+        t[0] = 0;
+    return 0;
+}
+
+#endif

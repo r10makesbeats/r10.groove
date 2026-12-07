@@ -31,7 +31,7 @@
 #include "core/remote.h"
 #include "core/xfer.h"
 #include "seq/udefs.h"
-#include "core/bench.h"
+#include "dev/bench.h"
 #include "core/batt.h"
 #include "ui/screen.c"
 
@@ -84,7 +84,8 @@ static uint32_t fx_mem[MIX_MEM_BYTES / 4u] PLAT_POOL;   /* the FX lines: delay, 
 static mix_bufs_t grv_mixbuf;                 /* the mix's block buffers (15 KB): .bss, beside the render's own */
 static nav_t nav PLAT_SPARE;                  /* (main loop only, like the clipboard: NOINIT's spare room, zeroed at
                                                * boot as .bss; the linker refuses what does not fit) */
-static bench_t grv_bench;                     /* the on-device bench (core/bench.h): runs in the render, stopped */
+/* the on-device bench (dev/bench.h): runs in the render, stopped; a dev build's only (0.4.3: its state is
+ * dev/bench.c's, what the app reads of it bench_io) */
 static batt_t grv_batt_st PLAT_SPARE;         /* the battery's % (core/batt.h): main loop only (NOINIT's spare room,
                                                * like nav; set by batt_init at every start) */
 
@@ -142,14 +143,14 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t pkt;
     int port;
     float gain = (float)master_q12 * (8388607.0f / 4096.0f);   /* MASTER (fm1-base's square law), to 24 bits */
-    if (grv_bench.active) {                  /* the bench owns the machine: it times one block a block, silent */
+    if (bench_io.active) {                   /* the bench owns the machine: it times one block a block, silent */
         uint32_t i;
         while (plat_midi_in(&pkt, &port))    /* (MIDI in dropped: no note, clock or start meanwhile) */
             ;
         while (n) {
             uint32_t m = n > APP_BLOCK ? APP_BLOCK : n;
             grv_bench_lr = lr;
-            bench_render(&grv_bench, &core, bufl, bufr, m);
+            bench_dev_render(&core, bufl, bufr, m);
             for (i = 0; grv_bench_lr && i < 2u * m; i++)   /* (a live row's block: already silence, above) */
                 lr[i] = 0;
             lr += 2u * m;
@@ -339,8 +340,8 @@ void app_init(void)
                                        * not the render's time: a stall of the process would read as a late block) */
 #endif
     core_attach(&core, fx_mem, sizeof fx_mem, &grv_mixbuf);
-    grv_bench.plat.out = grv_bench_out;   /* (the bench's live rows: the output stage and the underruns, as in play) */
-    grv_bench.plat.xruns = plat_xruns;
+    bench_io.plat.out = grv_bench_out;    /* (the bench's live rows: the output stage and the underruns, as in play) */
+    bench_io.plat.xruns = plat_xruns;
     r = GRV_START_FAILED ? -4 : grv_load(set.slot);
     if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): an empty project */
         grv_empty();
@@ -695,7 +696,7 @@ static void input(void)
     uint32_t keys, k, ch;
     int32_t e;
     nav_leds_t l;
-    if (grv_bench.active) {              /* the bench owns the machine: the panel is read and let go */
+    if (bench_io.active) {               /* the bench owns the machine: the panel is read and let go */
         (void)plat_buttons();
         touch_poll();
         ui.keys = touch_keys();
@@ -1558,7 +1559,7 @@ void app_frame(void)
         /* the governor's correction (core/govern.h): the measured load against the estimate, while playing */
         core_govern(&core, plat_cpu_pct(), (float)(now - ui.cpu_at) * 0.001f,   /* (a bench's live rows play as
                                                                                  * the machine does: fed too) */
-                    core.seq.tp.playing && (!grv_bench.active || grv_bench.live) && ui.cpu_at);
+                    core.seq.tp.playing && (!bench_io.active || bench_io.live) && ui.cpu_at);
         ui.cpu_at = now;
         ui.cpu = (int32_t)plat_cpu_pct();
 #ifdef PLAT_HOST
@@ -1583,30 +1584,30 @@ void app_frame(void)
             }
         }
     }
-    if (core.cpu_mode != grv_cpu_mode() && !core.seq.tp.playing && !grv_bench.active) {   /* CPU MODE turned (GLO
+    if (core.cpu_mode != grv_cpu_mode() && !core.seq.tp.playing && !bench_io.active) {   /* CPU MODE turned (GLO
                                                                                             * DEVICE K1): saved once
                                                                                             * stopped */
         set.cpu = core.cpu_mode == CORE_CPU_POWER ? SETTINGS_CPU_POWER : SETTINGS_CPU_LOWLAT;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
-    if (core.clk_ofs != set.clk_ofs && !core.seq.tp.playing && !grv_bench.active) {   /* CLK OFS turned (GLO MIDI
+    if (core.clk_ofs != set.clk_ofs && !core.seq.tp.playing && !bench_io.active) {   /* CLK OFS turned (GLO MIDI
                                                                                         * K3): saved once stopped */
         set.clk_ofs = core.clk_ofs;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
-    if (core.prg != set.prg && !core.seq.tp.playing && !grv_bench.active) {   /* PRG CHG (GLO MIDI K4): likewise */
+    if (core.prg != set.prg && !core.seq.tp.playing && !bench_io.active) {   /* PRG CHG (GLO MIDI K4): likewise */
         set.prg = core.prg;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
-    if (grv_bench.active) {              /* the bench's progress, on the screen while it runs */
+    if (bench_io.active) {               /* the bench's progress, on the screen while it runs */
         uint32_t k = 0;
         ui.msg[0][0] = 0;
         rg_cat(ui.msg[0], &k, sizeof ui.msg[0], "BENCH (SILENT)");
         k = 0;
         ui.msg[1][0] = 0;
-        rg_cat_int(ui.msg[1], &k, sizeof ui.msg[1], grv_bench.item);
+        rg_cat_int(ui.msg[1], &k, sizeof ui.msg[1], bench_io.item);
         rg_cat(ui.msg[1], &k, sizeof ui.msg[1], " / ");
-        rg_cat_int(ui.msg[1], &k, sizeof ui.msg[1], grv_bench.total);
+        rg_cat_int(ui.msg[1], &k, sizeof ui.msg[1], bench_io.total);
         ui.msg_until = now + 1300u;
     }
     if (ui.msg_until && now >= ui.msg_until)
@@ -1656,7 +1657,7 @@ static void grv_dump_start(uint32_t src)
 {
     char t[RG_TEXT_MAX + 1u];
     uint32_t k = 0;
-    if (grv_bench.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+    if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
         grv_answer("dump: busy");
         return;
     }
@@ -1697,7 +1698,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
     } else if (cmd == RG_DUMP) {
         grv_dump_start(arg);
     } else if (cmd == RG_RESTORE) {
-        if (grv_bench.active || xf_dump_busy(&grv_dump)) {
+        if (bench_io.active || xf_dump_busy(&grv_dump)) {
             xf_restore_cancel(&grv_rx);
             grv_answer("restore: busy");
         } else {
@@ -1732,7 +1733,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
             rg_cat(t, &k, sizeof t, "defaults: bad frame");
         } else if (core.seq.tp.playing || core.seq.tp.req_play) {   /* (the settings' flash write) */
             rg_cat(t, &k, sizeof t, "defaults: stop first");
-        } else if (grv_bench.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+        } else if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
             rg_cat(t, &k, sizeof t, "defaults: busy");
         } else if (arg == XD_WRITE && (r = xf_defs_take(p, n, rec, UDEFS_BYTES)) != 0) {
             rg_cat(t, &k, sizeof t, r == -2 ? "defaults: bad crc" : "defaults: bad frame");
@@ -1765,7 +1766,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         t[0] = 0;
         if (core.seq.tp.playing || core.seq.tp.req_play) {
             rg_cat(t, &k, sizeof t, "load: stop first");
-        } else if (grv_bench.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+        } else if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
             rg_cat(t, &k, sizeof t, "load: busy");
         } else if (arg >= FMAP_PRJ_SLOTS) {
             rg_cat(t, &k, sizeof t, "load: no slot ");
@@ -1788,8 +1789,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
         /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in); then the
          * kinds to run (0.2.9: rg_bench_only; none: all) */
         uint32_t pat = rg_bench_pattern(p, n);
-        r = BENCH_OK;
-        if (pat && pat <= GROOVE_PATTERNS && pat - 1u != core.pat_cur && !grv_bench.active && !grv_bench.done) {
+        r = bench_dev_built() ? BENCH_OK : BENCH_ABSENT;   /* (0.4.3: a release build has none, and touches nothing) */
+        if (r == BENCH_OK && pat && pat <= GROOVE_PATTERNS && pat - 1u != core.pat_cur && !bench_io.active && !bench_io.done) {
             /* (0.2.10) the pattern its song and live rows play: picked first, as the panel's pick while stopped
              * (the one playing packed back into the bank; it stays picked after the bench) */
             if (core.seq.tp.playing || core.seq.tp.req_play)
@@ -1798,9 +1799,10 @@ int app_sysex(const uint8_t *p, uint32_t n)
                 r = BENCH_NOROOM;
         }
         if (r == BENCH_OK)
-            r = bench_start(&grv_bench, &core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2,
-                            rg_bench_only(p, n));
-        if (r == BENCH_PLAYING) {
+            r = bench_dev_start(&core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2, rg_bench_only(p, n));
+        if (r == BENCH_ABSENT) {
+            grv_answer("bench: not in this build (a release build)");
+        } else if (r == BENCH_PLAYING) {
             grv_answer("bench: stop first");
         } else if (r == BENCH_BUSY) {
             grv_answer("bench: busy");
@@ -1809,14 +1811,14 @@ int app_sysex(const uint8_t *p, uint32_t n)
         } else {
             t[0] = 0;
             rg_cat(t, &k, sizeof t, "bench start items ");
-            rg_cat_int(t, &k, sizeof t, grv_bench.total);
+            rg_cat_int(t, &k, sizeof t, bench_io.total);
             rg_cat(t, &k, sizeof t, " blocks ");
             rg_cat_int(t, &k, sizeof t, BENCH_SAMPLES);
-            rg_cat(t, &k, sizeof t, grv_bench.c2ok ? " c2 on" : " c2 off");
+            rg_cat(t, &k, sizeof t, bench_io.c2ok ? " c2 on" : " c2 off");
 #ifdef APP_VERSION
             rg_cat(t, &k, sizeof t, " fw " APP_VERSION);
 #endif
-            if (grv_bench.only)       /* (a part of the bench: the computer knows its mask was read) */
+            if (bench_io.only)        /* (a part of the bench: the computer knows its mask was read) */
                 rg_cat(t, &k, sizeof t, " only");
             if (pat) {                /* (.. and its pattern) */
                 rg_cat(t, &k, sizeof t, " pat ");
@@ -1858,8 +1860,8 @@ static void grv_tel_send(uint32_t sess)
     mix_meter_reset(&core.mix);       /* (the peaks since the last frame; nothing else reads them on the device) */
     t.ratio[0] = core.gov.ratio[0];
     t.ratio[1] = core.gov.ratio[1];
-    t.flags = (core.seq.tp.playing ? RG_F_PLAYING : 0u) | (grv_bench.active ? RG_F_BENCH : 0u)
-              | (core.cpu_mode == CORE_CPU_LOWLAT ? RG_F_LOWLAT : 0u);
+    t.flags = (core.seq.tp.playing ? RG_F_PLAYING : 0u) | (bench_io.active ? RG_F_BENCH : 0u)
+              | (core.cpu_mode == CORE_CPU_LOWLAT ? RG_F_LOWLAT : 0u) | (bench_dev_built() ? RG_F_DEV : 0u);
 #if FM1B_MIRROR
     t.flags |= RG_F_MIRROR;
 #endif
@@ -1876,8 +1878,8 @@ static void grv_tel_send(uint32_t sess)
         t.tv10[i] = (uint16_t)(grv_prof.w.n ? (grv_prof.w.vsum[i] * 10u + grv_prof.w.n / 2u) / grv_prof.w.n : 0u);
         t.tvmax[i] = grv_prof.w.vmax[i];
     }
-    t.bench_done = grv_bench.active ? grv_bench.item : 0u;
-    t.bench_total = grv_bench.active ? grv_bench.total : 0u;
+    t.bench_done = bench_io.active ? bench_io.item : 0u;
+    t.bench_total = bench_io.active ? bench_io.total : 0u;
     n = rg_tel_frame(f, &t);
     if (sess && plat_sysex_send(f, n) == 0)
         grv_tel.sent++;
@@ -1896,13 +1898,13 @@ void app_loop(void)
         grv_out_r++;
         grv_lines++;
     }
-    if (grv_out_r == grv_out_w && (grv_bench.active || grv_bench.done)) {   /* the bench's rows, as room allows */
+    if (grv_out_r == grv_out_w && (bench_io.active || bench_io.done)) {   /* the bench's rows, as room allows */
         bench_res_t r;
         char t[RG_TEXT_MAX + 1u];
         for (k = 0; k < 4u; k++) {
             if (sess && !grv_room(RG_FRAME_MAX))
                 break;
-            if (!bench_pop(&grv_bench, &r))
+            if (!bench_dev_pop(&r))
                 break;
             bench_row(&r, t, sizeof t);
             n = rg_text_frame(f, t);
@@ -1910,8 +1912,8 @@ void app_loop(void)
                 (void)plat_sysex_send(f, n);
             grv_lines++;
         }
-        if (grv_bench.done && grv_bench.rr == grv_bench.rw) {
-            grv_bench.done = 0;
+        if (bench_io.done && bench_io.rr == bench_io.rw) {
+            bench_io.done = 0;
             grv_out("bench done");
             grv_end_due = 1;
             app_say("BENCH DONE", "");
@@ -2330,10 +2332,10 @@ int app_expect(const char *what, int *got)
         *got = (int)grv_tel.sent;
     else if (!strcmp(what, "tel_hz"))        /* .. its lease's rate now (0: off) */
         *got = (int)grv_tel.hz;
-    else if (!strcmp(what, "bench_active"))  /* the bench (core/bench.h) runs; its items done */
-        *got = grv_bench.active;
+    else if (!strcmp(what, "bench_active"))  /* the bench (dev/bench.h) runs; its items done */
+        *got = bench_io.active;
     else if (!strcmp(what, "bench_item"))
-        *got = grv_bench.item;
+        *got = bench_io.item;
     else if (!strcmp(what, "dumping"))       /* a project dump under way (core/xfer.h) */
         *got = xf_dump_busy(&grv_dump);
     else if (!strcmp(what, "restoring"))     /* a restore begun and not yet committed */
@@ -2384,7 +2386,7 @@ int app_expect(const char *what, int *got)
                                                                                          * job, the serial part */
         *got = (int)(core.gov.ratio[what[3] - '1'] * 100.0f + 0.5f);
     else if (!strcmp(what, "bench_live"))    /* a bench's live rows play (the governor is fed) */
-        *got = grv_bench.live;
+        *got = bench_io.live;
     else if (!strcmp(what, "path_pm"))       /* the last block's path at the governor's ratios, per mille */
         *got = core.mix.path_pm;
     else if (!strcmp(what, "admits"))        /* voices the governor's admission stole (0.2.13) */

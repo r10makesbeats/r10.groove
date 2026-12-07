@@ -142,7 +142,7 @@ back to back the FM-1 may drop one, as `fm1_remote.py release-all` notes. Turns 
 
 ## The app's frames (firmware 0.1.4)
 
-Built in 0.1.4 (`app/src/core/remote.c`, `core/bench.c`, `core/govern.c`, the glue in `app/app.c`). The page reads them
+Built in 0.1.4 (`app/src/core/remote.c`, `dev/bench.c` (`core/bench.c` until 0.4.3), `core/govern.c`, the glue in `app/app.c`). The page reads them
 (`frames.js` `parseTelemetry`, `parseBenchRow`) and says "r10.groove 0.1.4 adds it" when nothing answers. From a
 terminal: `tools/device_telemetry.sh` and `tools/device_bench.sh` (`tools/device_remote.py`, below).
 
@@ -204,7 +204,7 @@ another FM-1: charge it fully, leave the cable in 20 s or more after a start or 
 | --- | --- | --- |
 | `01` | host -> FM-1 | telemetry on at `hz` (1..30, more is 30), `00` off: `F0 7D 52 47 01 hz F7`; a lease, off 5 s after the last one, and at a new USB connection |
 | `01` | FM-1 -> host | a telemetry frame (below), `hz` times a second while on (one skipped when the ring has no room) |
-| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); 0.2.9: `03 f m0 m1 m2 F7` for some kinds of rows only (f the flags byte, then a mask of kinds, 7 bits a byte, lowest first: § The bench; no mask, or 0: everything); 0.2.10: `03 f m0 m1 m2 pat F7` picks pattern pat (1..64: A1 .. D16) first, as the panel does while stopped, for the song and live rows (it stays picked; the pattern that played is packed back into the bank first, "bench: no room" if it does not fit); refused while playing: "bench: stop first"; while one runs: "bench: busy") |
+| `03` | host -> FM-1 | the bench: `F0 7D 52 47 03 F7`, or `03 01 F7` to time the engines on the second core too (opt-in); 0.2.9: `03 f m0 m1 m2 F7` for some kinds of rows only (f the flags byte, then a mask of kinds, 7 bits a byte, lowest first: § The bench; no mask, or 0: everything); 0.2.10: `03 f m0 m1 m2 pat F7` picks pattern pat (1..64: A1 .. D16) first, as the panel does while stopped, for the song and live rows (it stays picked; the pattern that played is packed back into the bank first, "bench: no room" if it does not fit); refused while playing: "bench: stop first"; while one runs: "bench: busy"; 0.4.3: a release build has no bench and answers every `03` with "bench: not in this build (a release build)", doing nothing else: § The bench) |
 | `04` | host -> FM-1 | DUMP (0.1.6): `F0 7D 52 47 04 src F7`, src 0..3 a saved slot, 7F the project in RAM; answered with the dump's frames (below) or one line ("dump: empty slot N", "dump: busy" ...) |
 | `04` | FM-1 -> host | the dump: `04 00 src len5 crc5`, then `04 01 off5 packed` pieces, then `04 02 crc5` (§ Backup and restore) |
 | `05` | host -> FM-1 | RESTORE (0.1.6): `05 00 slot len5 crc5` begin, `05 01 off5 packed` pieces, `05 02` commit, `05 03` abandon; each answered with one line "restore: ..." and its end |
@@ -238,7 +238,7 @@ main loop from what the app keeps; 228 bytes on the wire (76 USB-MIDI packets), 
 | 45, 46 | send A and B input peaks | `core.mix.send_in[0..1]` |
 | 47, 48 | voices the governor shed, 14 bits | `core.vp.sheds` |
 | 49-52 | the governor's correction per core x 100, 14 bits each | `core.gov.ratio[0..1]` (docs/DESIGN.md § CPU budget) |
-| 53 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in, 8 CPU MODE LOW LAT (clear: POWER; 0.2.5) | `core.cpu_mode` |
+| 53 | flags: 1 playing, 2 the bench runs, 4 the mirror is built in, 8 CPU MODE LOW LAT (clear: POWER; 0.2.5), 16 a dev build: the bench is built in (0.4.3; clear on a release, and on 0.4.2 and older, which have it in every build) | `core.cpu_mode`, `bench_dev_built` |
 | 54 | the bench's progress %, 127 none | |
 | 55 | the stage profile's window number (7 bits: a new one each quarter second; frames between repeat it) | app.c `grv_prof_take` |
 | 56, 57 | the window's blocks, 14 bits | `core.prof` (core.h `core_prof_t`) |
@@ -292,7 +292,28 @@ interrupt).
 
 ### The bench (`03`)
 
-`core/bench.h` has the design. In short: only while stopped (it refuses while playing and says why); it runs in the
+**A dev build's only (0.4.3).** Public releases leave the bench out: 29.3 KB of the app slot and 2 KB of RAM
+(docs/DESIGN.md § RAM and flash). A release answers `03` with "bench: not in this build (a release build)" and
+touches nothing; its telemetry's flags have no DEV bit (16). To bench a version, build its dev twin and flash that:
+
+    ./build.sh --dev --release X.Y.Z      # app/build/r10.groove-X.Y.Z-dev.fwsc: the release's version and identity
+
+`--dev` sets `GROOVE_DEV=1`, which `tools/gen_dev.py` (app/fm1.toml `gen`) writes into the build's `grv_dev.h`; only
+`app/src/dev/` reads it (`bench.c`: the bench, or with 0 a stub). The dev units are the last ones linked (fm1.toml
+`o2`, `src/dev/*.c` last) and the flash pass (`tools/size_pass.py`, `DEV`) puts their code and constants after
+every other unit's constants and ignores what they reach elsewhere, so the two builds of one tree have every other
+function and every constant in the flash at the same address (checked on 0.4.3: 1,289 functions and 567
+constants, none moved). That matters because a single engine's row moves by ~14 % with its code's place alone: the
+dev build times the layout that ships. Not the same: RAM objects after the bench's 2 KB of `.bss` (the pool among
+them) sit 2,052 B higher in the dev build (RAM: the flash cache does not see them); the version string is the release's, so the crash
+records' build id (`FM1B_BUILD`) is too. The four functions in other units that only the bench calls (`fxi_set`,
+`core_block_events` with `voice_event`, `rg_cat_dec1`: 328 B) stay in a release (the stub's `KEEP`), or everything
+after them would move. A dev build of a release's version replaces that release's package in `app/build/` (dist/
+keeps it). The LOAD frame (`06`, the bench's `--load`) stays in releases: it is `app.c`'s glue on the panel's own load
+(about 300 B, nothing a pure dev unit could hold) and the site's frames speak it. The host's builds (the simulator,
+the unit tests: `-DGROOVE_DEV=1`) always have the bench; the export's renderer and the host tools never call it.
+
+`dev/bench.h` has the design. In short: only while stopped (it refuses while playing and says why); it runs in the
 render, one timed bench block (256 frames) an audio block, in place of the machine, the output silent, MIDI in
 dropped, the panel ignored (app.c) and the screen showing BENCH (SILENT) with its progress. Timed with
 `plat_ticks24` (24 ticks a microsecond, TIMER4: a resolution of 15 CPU cycles), median of 64 timed blocks an item
@@ -428,7 +449,7 @@ Some kinds only (0.2.9: `tools/device_bench.sh --only KINDS`, the page's ONLY bo
 its flags byte, `03 f m0 m1 m2`, 7 bits a byte, lowest first, a bit a kind of row by its first word: 0 `pool`, 1 `c2`
 (the job row), 2 `eng`, 3 `post`, 4 `fx`, 5 `send`, 6 `master`, 7 `pin`, 8 `mix`, 9 `micro`, 10 `stage`, 11 `mixst`,
 12 `cont`, 13 `song`, 14 `mixq`, 15 `mixp` (and `mixn`), 16 `mixcp`, 17 `cache`, 18 `live`, 19 `livex`, 20
-`noteon` (0.2.10: the note-on rows and the span row) (`core/bench.h` `BK_*`, `BENCH_ONLY_LIVEX`). The bench then runs those items, in the usual order, and what they stand
+`noteon` (0.2.10: the note-on rows and the span row) (`dev/bench.h` `BK_*`, `BENCH_ONLY_LIVEX`). The bench then runs those items, in the usual order, and what they stand
 on: the empty pool for `eng` and `cache` (their rows take it off), the job's hand-over for `eng`, and for `cache` the
 17 single rows it sums (`eng ... r44 v1` of its 9 engines, `fx ... typ mono` of its 8 inserts). The answer's head ends
 in ` only` (and counts the items it will run), so the computer knows the mask was read: a firmware before 0.2.9
@@ -485,7 +506,8 @@ hand-over, `c2 job`, taken off), when it runs and the item's dearest block on co
 nears fm1-base's 8 ms limit (a late job would give the second core up until power-off). Only the engines are timed
 there (the FX and the mix run on core 1 in play).
 
-`tools/device_bench.sh` asks one telemetry frame first and refuses unless the FM-1 says it is stopped (it never
+`tools/device_bench.sh` asks one telemetry frame first and refuses unless the FM-1 says it is stopped and a dev build
+(0.4.3: the DEV flag; it then says how to build one, and sends nothing; `--old` for firmware 0.4.2 or older) (it never
 stops it: ask the person at the FM-1); with `--load N` (0.2.9; N 1..4) it then sends LOAD for saved slot N (`06`,
 above) and goes on only after "load: done slot N" (the project in RAM is replaced: the song rows and the live rows
 time slot N's); then it runs the bench (`--only KINDS`: those rows), saves `build/device_bench.txt` (the rows, then the table) and

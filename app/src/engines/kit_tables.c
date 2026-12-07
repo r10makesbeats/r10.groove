@@ -125,10 +125,6 @@ float kit_kw(const engine_note_t *n, uint32_t m, uint32_t i, float lo, float hi)
 float kit_t60(float ms, float sr) { return dsp_t60(ms, sr); }
 float kit_tau(float ms, float sr) { return dsp_tau(ms, sr); }
 float kit_lp1(float hz, float sr) { return dsp_lp1(hz, sr); }
-float kit_pow(float x, float y) { return fm_powf(x, y); }
-float kit_exp2(float x) { return fm_exp2f(x); }
-float kit_sqrt(float x) { return fm_sqrtf(x); }
-float kit_rsqrt(float x) { return fm_rsqrtf(x); }
 void kit_bp_set(dsp_bp_t *f, float hz, float q, float sr) { dsp_bp_set(f, hz, q, sr); }
 float kit_bp_gain(float hz, float q, float sr) { return dsp_bp_noise_gain(hz, q, sr); }
 

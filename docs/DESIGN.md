@@ -44,6 +44,45 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.4.3 (the flash pass's second round: the dev tools out of releases, the fonts packed)**, measured by `./build.sh
+--release 0.4.3`: image **679,804 B** (-47,572: **57,408 B left** in the app slot; 0.4.2: 727,376); SRAM **475,636 B
+of 491,264 used, 15,628 B free** (+2,004: 7,436 above the 8 KB spare); `PLAT_SPARE` 52 B left as before. Nothing a
+player hears moved: the export's renderer writes the same bytes as 0.4.2's for the seven load-test projects and
+the starter (1,178 WAV and MIDI files, stems and the master chain), `tools/listen_fx.sh`'s 66 clips and
+`tools/knob_reach.sh`'s 620 knobs (every engine and drum model) are the same, the goldens pass as they were, and
+every function of the `o2` units is the same code to the byte as 0.4.2's but for the ones below. Four changes, each
+measured against the build with it undone:
+- **The on-device bench is a dev build's only** (`app/src/dev/bench.c`, docs/REMOTE.md § The bench): 29,308 B of
+  flash and 2,052 B of RAM (`bench_t`; the app keeps its 28-byte `bench_io`). `./build.sh --dev [--release X.Y.Z]`
+  builds it in (`GROOVE_DEV=1`, `tools/gen_dev.py`); a release answers the bench's frame "bench: not in this build".
+  The dev unit is linked last and the flash pass puts its code and constants after every other unit's constants
+  (`tools/size_pass.py` `DEV`), and what it reaches elsewhere counts for nothing in the pass's plan: a dev build and a
+  release of 0.4.3 have all 1,293 other functions and all 567 constants in the flash at the same addresses (only RAM
+  objects past the bench's `.bss` sit 2,052 B higher). What only the bench called stays in a release (`fxi_set`,
+  `core_block_events` with `voice_event`, `rg_cat_dec1`: 328 B, the stub's `KEEP`) so that nothing after it moves.
+  The init and reset functions the bench used to call from inside the render (`mix_init`, `fxd_init`, `fxr_init`,
+  `fxp_init`, `fxm_reset` ...: 16) are no longer on the audio path's map and are built for size (about 970 B), in
+  both builds; the render's own calls of them are none. The LOAD frame stays (`app.c`'s glue, ~300 B).
+- **The fonts packed** (fm1.toml `font_pack`, fm1-base's Huffman-coded glyphs, the same pixels): 13,200 B, less the
+  glyph cache's 356 B of code; the cache (app.h `APP_FONT_CACHE` 2,048 B, 64 slots) is 2,448 B of `.bss`. A full
+  redraw's drawing on the host (10,000 of them over four pages, the best of nine runs): 93.4 us with the fonts
+  unpacked, 95.0 packed without a cache, 93.6 with it (1,024 B: 94.9; 4,096 B: 92.4). The screen's push (about 77
+  ms) is the SPI's and did not change. Not timed on a device.
+- **Bluetooth's diagnostics out** (fm1.toml `ble_diag = false`): 4,224 B of flash and 2,400 B of RAM back (fm1-base's
+  "~2.4 KB of RAM" is RAM saved); the radio log's "BT ll" line goes with it.
+- **The maths copies that were the shared ones' twins** (`voice/gmath.c`): `kit_exp2` `kit_rsqrt` (and `kit_pow`,
+  `kit_sqrt`, jumps there already) are names for `gm_*`; PIANO's `pn_exp2` `pn_sqrt` `pn_rsqrt` `pn_sin` are 4-byte
+  jumps to them (said `const`, as the compiler knew the old ones: the note-on's code is the same bytes);
+  the screen's `grv_sqrtf` `grv_sinf` are `gm_sqrtf` `gm_sinf`. Each old body was byte for byte the shared copy's
+  (read off the 0.4.2 listing); every caller is the same code to the byte, only the calls' targets changed
+  (`kfx_run`'s calls in its loop were calls before). 972 B. The unity build's own `fm_exp2f`, `fm_log2f`,
+  `fm_powf` (644 B, byte for byte `gm_*`) stay: fm1-base's touch code calls them.
+
+In the unity build the interrupt functions read static variables at other offsets than 0.4.2's (the bench's state
+and Bluetooth's counters left the statics the compiler packs; `touch_update` came out with one register more):
+`tools/check_size_pass.sh` holds, `tools/target_budget.sh`'s 40 rows hold, `tools/check_size_pass_host.sh`'s seven
+load tests the same bytes. The dev build: image 709,112 B (28,100 B left), SRAM 13,576 B free.
+
 **0.4.2 (six-note chords, NOTES, STRUM for every track: § Live chords and arp, § Strum)**, measured by `./build.sh
 --release 0.4.2`: image **727,376 B** (+2,304: 9,836 B left in the app slot; 0.4.1: 725,072): the chord table and
 its eleven new names, the list's order, the strum in `seq.c` and `live.c`, its five parameters, the ARP page's two
@@ -417,8 +456,10 @@ note-ons); the lock-held pattern operations built for size but for the unpack an
 estimated; a quantise or a DOUBLE holds the render a little longer); the platform's two fonts (10,588 B; the splash
 name smaller); the parameter tables with one-byte indexes (about 13,700 B, estimated before the byte ranges took
 3,776 of it); equal wavetable frames stored once (about 3,200 B; RAM code touched); lower case out of three faces
-(2,850 B); `-fdata-sections` once fm1-base passes it on (196 B); and the dev tools, if public releases ever leave
-them out (the bench 29,932 B, the Bluetooth diagnostics 6,640, the test voice 2,793).
+(2,850 B); `-fdata-sections` once fm1-base passes it on (196 B); and the test voice, a dev tool (2,793 B). Done in
+0.4.3: the bench and the Bluetooth diagnostics out of releases, the fonts packed, the maths' twins (above).
+Still there: the unity build's `fm_exp2f` `fm_log2f` `fm_powf` (644 B, the shared copies' twins: fm1-base's touch
+code calls them, so it needs an upstream change or the pass on the unity build).
 
 **0.3.3 (the RAM pass)**, measured by `./build.sh --release 0.3.3`: image 725,144 B (-120; 12,068 B left in the app
 slot); SRAM **449,632 B of 491,264 used, 41,632 B free** (33,440 above the 8 KB spare; 0.3.2: 465,452 of 475,136,
@@ -1644,7 +1685,7 @@ Two answers, both in 0.1.4:
   rest of `plat_cpu_pct` less the wait: the faders, the tail, the conversion, the platform's own; against the
   faders' and the tail's estimate). One core, or no clock: the first core's whole block as before, the third ratio
   following the first. The telemetry still carries the first two; the bench's live rows print all three.
-- **The on-device bench** (`core/bench.h`, `tools/device_bench.sh`, docs/REMOTE.md § The bench): every engine and
+- **The on-device bench** (`dev/bench.h`, a dev build's only since 0.4.3: `./build.sh --dev`; `tools/device_bench.sh`, docs/REMOTE.md § The bench): every engine and
   model at 44 / 22 / 11 kHz, 1 and 4 voices, the post hooks, every insert typical and dearest on both paths, the sends,
   the master, the punch-ins and the whole mix, timed on the chip with `plat_ticks24` inside the render (one timed
   block an audio block, the output silent, only while stopped), core 2 too for the engines at 44 kHz when asked

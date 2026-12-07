@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The on-device bench (core/bench.h) run whole on the host, with a stand-in clock and second core: it refuses while
+/* The on-device bench (dev/bench.h) run whole on the host, with a stand-in clock and second core: it refuses while
  * playing, runs every item to its end in bounded blocks, keeps the output silent throughout, answers one row an item
  * in the format the tools parse, and puts the project, the hooks and the pool's counters back as they were. The live
  * rows (0.2.9): the project through the real render path on both cores, governed and as written, their fields sane;
@@ -9,7 +9,7 @@
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
-#include "core/bench.h"
+#include "dev/bench.h"
 #include "core/remote.h"
 
 static uint32_t clk, step = 700u;
@@ -58,38 +58,38 @@ void test_bench(void)
     fx_play();
     core_render(&F_core, l, r, GROOVE_BLOCK);
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2, 0) == BENCH_PLAYING);   /* refused while playing */
-    CHECK(!B.active);
+    CHECK(!bench_io.active);
     fx_play();
     core_render(&F_core, l, r, GROOVE_BLOCK);
     CHECK(bench_start(&B, &F_core, snap, 16, BENCH_CORE2, 0) == BENCH_NOROOM);
     memcpy(before, &F_prj, sizeof before);
     for (i = 0; i < GROOVE_TRACKS; i++)   /* the faders as a song with sends leaves them (a silent track's stay) */
         F_core.mix.g[i][2] = F_core.mix.g[i][3] = 0.5f;
-    B.plat.out = plat_out;            /* (the app's: kept across starts) */
-    B.plat.xruns = plat_xr;
+    bench_io.plat.out = plat_out;            /* (the app's: kept across starts) */
+    bench_io.plat.xruns = plat_xr;
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2, 0) == BENCH_OK);
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, BENCH_CORE2, 0) == BENCH_BUSY);
-    CHECK(B.total == total && B.plat.out == plat_out);
-    while ((B.active || B.rr != B.rw) && calls < 100000u) {
+    CHECK(bench_io.total == total && bench_io.plat.out == plat_out);
+    while ((bench_io.active || bench_io.rr != bench_io.rw) && calls < 100000u) {
         for (i = 0; i < GROOVE_BLOCK; i++)
             l[i] = r[i] = 1.0f;
         outs = 0;
-        was_live = B.active && !B.fresh && B.it.kind == BK_LIVE && !B.lend;
-        if (was_live) {               /* a live item plays: the governor is fed (app.c: B.live), both cores render,
+        was_live = bench_io.active && !B.fresh && B.it.kind == BK_LIVE && !B.lend;
+        if (was_live) {               /* a live item plays: the governor is fed (app.c: bench_io.live), both cores render,
                                        * the output stage runs in the block */
-            live_fed += B.live;
+            live_fed += bench_io.live;
             CHECK(F_core.mix.noshed == B.it.id && F_core.hk.cpu2_on == on2);
         } else {
-            CHECK(!B.live);
+            CHECK(!bench_io.live);
         }
         bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
         calls++;
         out_calls += outs;
         live_on2 += was_live && F_core.split;
         CHECK(outs == (was_live ? 1u : 0u));
-        if (B.active && !B.fresh && B.it.kind == BK_MIX && B.it.id && vpool_voices(&F_core.vp) > mixv)
+        if (bench_io.active && !B.fresh && B.it.kind == BK_MIX && B.it.id && vpool_voices(&F_core.vp) > mixv)
             mixv = vpool_voices(&F_core.vp);   /* ("mix 8va": 8 voices, whatever the track count) */
-        if (B.active && !B.fresh && (B.it.kind == BK_MIX || B.it.kind == BK_MIXQ) && B.it.id
+        if (bench_io.active && !B.fresh && (B.it.kind == BK_MIX || B.it.kind == BK_MIXQ) && B.it.id
             && (F_core.mix.idle[0] < MIX_SEND_IDLE || F_core.mix.idle[1] < MIX_SEND_IDLE))
             mix_sends++;              /* (the mix rows' sends stay asleep: 0.2.5-0.2.7's "mix 8va" ran them, woken
                                        * by the faders' old send levels, and read 1.37 x its own blocks in mixq) */
@@ -202,7 +202,7 @@ void test_bench(void)
             seen_cache += starts(row, "cache ") && strstr(row, " sum ") && strstr(row, " x");
         }
     }
-    CHECK(calls < 100000u && !B.active && B.done);
+    CHECK(calls < 100000u && !bench_io.active && bench_io.done);
     /* (the song: 13 rows, one item; a live item: 3 rows and one a stage) */
     CHECK(rows == total + GROOVE_TRACKS + 2u * BENCH_LIVE_MEAN && bad == 0u && loud == 0u);
     CHECK(live_rows[0] == BENCH_LIVE_MEAN + 1u && live_rows[1] == live_rows[0] && live_head == 8u && live_st == 12u);
@@ -234,9 +234,9 @@ void test_bench(void)
         CHECK(bench_items(1u << BK_CACHE) == 1u + 9u + 8u + BC_COUNT);
         CHECK(bench_items(1u << BK_ENG) > 300u && bench_item(1u << BK_ENG, 0, &it) && it.kind == BK_POOL
               && bench_item(1u << BK_ENG, 1, &it) && it.kind == BK_C2JOB);
-        B.done = 0;
-        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, only) == BENCH_OK && B.total == 4u);
-        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+        bench_io.done = 0;
+        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, only) == BENCH_OK && bench_io.total == 4u);
+        for (calls = 0; (bench_io.active || bench_io.rr != bench_io.rw) && calls < 100000u; calls++) {
             bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
             while (bench_pop(&B, &res)) {
                 bench_row(&res, row, sizeof row);
@@ -244,7 +244,7 @@ void test_bench(void)
                 other += !(starts(row, "live") || starts(row, "mix "));
             }
         }
-        CHECK(!B.active && n == 2u + 2u * (BENCH_LIVE_MEAN + 1u) && other == 0u && calls < 4200u);
+        CHECK(!bench_io.active && n == 2u + 2u * (BENCH_LIVE_MEAN + 1u) && other == 0u && calls < 4200u);
         CHECK(!memcmp(before, &F_prj, sizeof before) && !F_core.seq.tp.playing && F_core.vp.sheds == 36u);
     }
     {   /* (0.2.10) a clock five times as slow: every live block is late, so the late blocks' means come too (their
@@ -252,9 +252,9 @@ void test_bench(void)
         uint32_t n = 0, lm = 0, late_n = 0, with_on = 0, without = 0, no = 0;
         float on1 = -1.0f, on2 = -1.0f, of1 = -1.0f, of2 = -1.0f, sp1 = 0.0f, sp2 = 0.0f;
         step = 3500u;
-        B.done = 0;
-        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_LIVE) == BENCH_OK && B.total == 1u);
-        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+        bench_io.done = 0;
+        CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_LIVE) == BENCH_OK && bench_io.total == 1u);
+        for (calls = 0; (bench_io.active || bench_io.rr != bench_io.rw) && calls < 100000u; calls++) {
             bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
             while (bench_pop(&B, &res)) {
                 int a = 0, b2 = 0;
@@ -271,14 +271,14 @@ void test_bench(void)
             }
         }
         step = 700u;
-        CHECK(!B.active && n == BENCH_LIVE_ROWS && lm == 2u + BENCH_LIVE_GROUPS);
+        CHECK(!bench_io.active && n == BENCH_LIVE_ROWS && lm == 2u + BENCH_LIVE_GROUPS);
         CHECK(late_n > 1500u && late_n <= BENCH_LIVE_BLOCKS && with_on + without == late_n && with_on > 20u
               && without > with_on);
         CHECK(on1 + on2 > 0.01f && on1 + on2 < 4.0f && of1 >= 0.0f && of2 >= 0.0f && sp1 >= 1.0f && sp2 >= 1.0f);
-        B.done = 0;
+        bench_io.done = 0;
         CHECK(bench_items(1u << BK_NOTEON) == 14u * (2u + NP_N) + 1u);
         CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_NOTEON) == BENCH_OK);
-        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+        for (calls = 0; (bench_io.active || bench_io.rr != bench_io.rw) && calls < 100000u; calls++) {
             bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
             while (bench_pop(&B, &res)) {
                 bench_row(&res, row, sizeof row);
@@ -286,7 +286,7 @@ void test_bench(void)
                 n++;
             }
         }
-        CHECK(!B.active && no == 14u * (2u + NP_N) + 1u && calls < 6000u);
+        CHECK(!bench_io.active && no == 14u * (2u + NP_N) + 1u && calls < 6000u);
         CHECK(!memcmp(before, &F_prj, sizeof before) && vpool_voices(&F_core.vp) == 0u && !vpool_prof);
     }
     {   /* (0.2.13) the debt valve armed, on the slow clock (every block late, whatever is stolen: this clock counts
@@ -296,11 +296,11 @@ void test_bench(void)
         uint32_t n = 0, runmax = 0, run = 0;
         int debt = -1, adm = -1, fast = -1, deep = -1, mute = -1, ablk = -1, adebt = -1, xrows = 0;
         step = 3500u;
-        B.done = 0;
+        bench_io.done = 0;
         F_core.vlv.on = 1;
         CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 1u << BK_LIVE | BENCH_ONLY_LIVEX) == BENCH_OK);
         CHECK(!F_core.vlv.on);
-        for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+        for (calls = 0; (bench_io.active || bench_io.rr != bench_io.rw) && calls < 100000u; calls++) {
             uint32_t t0 = clk;
             bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
             run = clk - t0 > 139265u ? run + 1u : 0u;   /* (a call over a whole block: the main loop got nothing) */
@@ -318,18 +318,18 @@ void test_bench(void)
             }
         }
         step = 700u;
-        CHECK(!B.active && debt >= (int)CORE_DEBT_FAST && mute >= 2 && fast + deep > 0 && adm >= 0);
+        CHECK(!bench_io.active && debt >= (int)CORE_DEBT_FAST && mute >= 2 && fast + deep > 0 && adm >= 0);
         CHECK(ablk >= 0 && ablk < 80 && adebt >= (int)CORE_DEBT_FAST && xrows >= 1 && n > BENCH_LIVE_MEAN);
         CHECK(runmax <= CORE_RUN_MUTE + 2u);
         CHECK(F_core.vlv.on == 1 && !F_core.vlv.hold && !F_core.vlv.debt && !F_core.mix.noshed);
         CHECK(!memcmp(before, &F_prj, sizeof before) && !F_core.seq.tp.playing);
         F_core.vlv.on = 0;
     }
-    B.done = 0;                       /* the default: core 1 only, though the second core runs */
+    bench_io.done = 0;                       /* the default: core 1 only, though the second core runs */
     CHECK(bench_start(&B, &F_core, snap, sizeof snap, 0, 0) == BENCH_OK);
     c2rows = 0;
     seen_c2 = 0;
-    for (calls = 0; (B.active || B.rr != B.rw) && calls < 100000u; calls++) {
+    for (calls = 0; (bench_io.active || bench_io.rr != bench_io.rw) && calls < 100000u; calls++) {
         bench_render(&B, &F_core, l, r, GROOVE_BLOCK);
         while (bench_pop(&B, &res)) {
             bench_row(&res, row, sizeof row);
@@ -337,7 +337,7 @@ void test_bench(void)
             seen_c2 |= !strcmp(row, "c2 job off");
         }
     }
-    CHECK(!B.active && c2rows == 0u && seen_c2);
+    CHECK(!bench_io.active && c2rows == 0u && seen_c2);
     CHECK(F_core.hk.cpu2_on == on2);
     CHECK(!memcmp(before, &F_prj, sizeof before));
 }

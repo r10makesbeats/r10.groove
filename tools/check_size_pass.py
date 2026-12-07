@@ -202,6 +202,8 @@ def main(argv):
             keep |= set(plan["audio"][unit])
         for name in sorted(set(A) | set(B)):
             a, b = A.get(name), B.get(name)
+            if unit.startswith(size_pass.DEV):   # (0.4.3: the pass puts a dev unit's code after the constants, in
+                a, b = (x and x[:2] + (size_pass.DEV_SECTION,) for x in (a, b))   # a section of its own: same code)
             own = (a or b)[2].startswith(OWN)
             if a and own:
                 ram_n += 1

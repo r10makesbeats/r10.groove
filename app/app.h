@@ -22,6 +22,11 @@
 #define APP_STORE_BOUNCE 1               /* the store keeps one 256-byte page, not a whole payload (3,584 B of .bss
                                           * back): a load checks its payload (12..208 B here) page by page, then reads
                                           * it again into the caller's buffer (fm1-base device/storage.c) */
+#define APP_FONT_CACHE 2048u             /* (0.4.3, fm1.toml font_pack) the glyphs drawn lately kept decoded, in 64
+                                          * slots (fm1-base device/gfx.c): 2,436 B of .bss. A full redraw then costs
+                                          * what it did with the fonts unpacked (host: 93.4 us unpacked, 95.0 packed
+                                          * without it, 93.6 with it; 1,024 B gained nothing, 4,096 B nothing more) */
+#define APP_FONT_CACHE_BITS 6
 #define APP_DIM_LEVELS                   /* plat_dim_ns: the dim layer's pulse set by the app (app_ui_init: the
                                           * middle level then keeps fm1-base's 1 frame in 8; docs/DESIGN.md § Controls) */
 #define APP_BATTERY_RAW                  /* plat_battery_raw, plat_battery_charging: the battery's reading and the

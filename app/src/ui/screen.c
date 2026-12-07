@@ -30,6 +30,7 @@
  * only from theme.h. No allocation, float only. */
 #include "ui/theme.h"
 #include "voice/chain.h"
+#include "voice/gmath.h"
 #include "seq/live.h"
 #include "core/batt.h"
 
@@ -239,11 +240,13 @@ static void screen_init(void)
 }
 
 /* the screen's maths, out of line: fastmath's are inline and some hundred bytes a call (0.2.17: the graphs' and
- * the pictures' calls were 2 KB of copies) */
+ * the pictures' calls were 2 KB of copies). 0.4.3: the square root and the sine are the shared copies (voice/gmath.c,
+ * the same code to the byte); exp2 and log2 jump to the unity build's own copies, which fm1-base's touch code keeps
+ * anyway */
 static __attribute__((noinline)) float grv_exp2f(float x) { return fm_exp2f(x); }
 static __attribute__((noinline)) float grv_log2f(float x) { return fm_log2f(x); }
-static __attribute__((noinline)) float grv_sqrtf(float x) { return fm_sqrtf(x); }
-static __attribute__((noinline)) float grv_sinf(float x) { return fm_sinf(x); }
+#define grv_sqrtf gm_sqrtf
+#define grv_sinf gm_sinf
 
 /* ------------------------------------------------------------- primitives --- */
 static int32_t grv_min(int32_t a, int32_t b) { return a < b ? a : b; }
