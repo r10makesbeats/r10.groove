@@ -25,7 +25,8 @@ export const A_TEXT = ["", "Held to its range.", "The FM-1 moved on to another p
   "That is set on the FM-1 another way.", "LOCKS FULL: this pattern holds no more locks.", "MEMORY FULL: no room in the bank for that.",
   "KIT SLOTS FULL: two kits are in use.", "The FM-1 is busy (a bench runs).", "Nothing to undo.", "The FM-1's firmware does not know that."];
 export const V = { ENGINE: 1, INSERT: 2, KITSIZE: 3, MODEL: 4, ROUTE: 5, SIG: 6, BPM: 7, MUTE: 8, MUTES: 9, PICK: 10, CHAIN: 11,
-  UNDO: 12, PLAY: 13, SELECT: 14 };
+  UNDO: 12, PLAY: 13, SELECT: 14, PUNCH: 15 };
+export const PUNCH_ARM = 127;                   // PUNCH's id for "the pads on show" (the capture's pre-roll)
 export const FP_CMP = 38;                       // the fingerprint's bytes that must match (edit.h ED_FP_CMP)
 export const GAP_MS = 30, ACK_MS = 400, TRIES = 4;
 
@@ -115,9 +116,15 @@ export function createLink({ send, timers = {}, state = () => ({ gen: 0, pat: 0 
   }
   return {
     // a frame out; an edit's (POKE, LOCKS, VERB) promise is its ACK: { code, gen, pat } (code -1: no answer). at:
-    // { gen, pat } the copy was at when the edit was made (else the link's state when it goes)
-    put(bytes, at = null) {
-      return new Promise((resolve) => { if (closed) { resolve({ code: -1 }); return; } queue.push({ bytes: Uint8Array.from(bytes), edit: isEdit(bytes), resolve, at }); pump(); });
+    // { gen, pat } the copy was at when the edit was made (else the link's state when it goes). front: ahead of the
+    // frames waiting (a live punch-in: played now, not after a drag's edits)
+    put(bytes, at = null, front = false) {
+      return new Promise((resolve) => {
+        if (closed) { resolve({ code: -1 }); return; }
+        const it = { bytes: Uint8Array.from(bytes), edit: isEdit(bytes), resolve, at };
+        if (front) { let i = 0; while (i < queue.length && queue[i].front) i++; it.front = true; queue.splice(i, 0, it); } else queue.push(it);
+        pump();
+      });
     },
     // an ACK from the FM-1: true when it was the one awaited
     ack(a) {

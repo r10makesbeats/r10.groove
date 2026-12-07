@@ -445,9 +445,10 @@ static int verb_here(uint32_t v, const uint8_t *args, uint32_t n)
     uint32_t r;
     b[0] = (uint8_t)v;
     memcpy(b + 1, args, n);
-    r = v == ED_V_PICK || v == ED_V_PLAY || v == ED_V_UNDO ? ED_A_OK : ed_verb(&core, &nav, b, n + 1u);   /* (a pick or
-                                       * the transport: the FM-1's alone, it may queue; UNDO: the FM-1's history, the
-                                       * copy has none: what it takes back arrives as DATA) */
+    r = v == ED_V_PICK || v == ED_V_PLAY || v == ED_V_UNDO || v == ED_V_PUNCH ? ED_A_OK : ed_verb(&core, &nav, b, n + 1u);
+                                      /* (a pick or the transport: the FM-1's alone, it may queue; UNDO: the FM-1's
+                                       * history, the copy has none: what it takes back arrives as DATA; a punch-in: the
+                                       * FM-1's sound, a recording arrives as DATA) */
     if (r != ED_A_OK && r != ED_A_CLAMPED)
         return (int)r;
     verb(v, args, n);
@@ -789,6 +790,104 @@ EW_KEEP int ew_verb(uint32_t v, uint32_t n)
         return -r;
     }
     return (int)nout;
+}
+
+/* ---- the step-FX lane (the editor's FX lane) and the punch-ins' values (its PUNCH view) ----
+ * The lane's edits are the panel's own calls (core_sfx_put / core_sfx_del / core_sfx_value: one entry a step, another
+ * one there replaced, its own punch-in's entries inside its span taken out) run on the copy, then sent as ONE POKE of
+ * the entries from the first that changed to the last: the FM-1 checks each entry and writes them all with the render
+ * held off, as core_sfx_put does (core/edit.c ed_poke), so a move never plays half made. */
+static void sfx_poke(void)
+{
+    const uint8_t *was = snap_pat + offsetof(pattern_t, sfx), *now = (const uint8_t *)core_pat(&core)->sfx;
+    uint32_t a = GROOVE_MAX_STEPS, z = 0, i, at, q = 0;
+    uint8_t body[8u + GROOVE_MAX_STEPS * sizeof(sfx_t) * 8u / 7u + 8u];
+    for (i = 0; i < GROOVE_MAX_STEPS; i++)
+        if (memcmp(was + i * sizeof(sfx_t), now + i * sizeof(sfx_t), sizeof(sfx_t))) {
+            a = a < i ? a : i;
+            z = i;
+        }
+    if (a == GROOVE_MAX_STEPS)
+        return;
+    at = (uint32_t)offsetof(pattern_t, sfx) + a * (uint32_t)sizeof(sfx_t);
+    body[q++] = ED_R_PAT, body[q++] = (uint8_t)(at & 127u), body[q++] = (uint8_t)(at >> 7 & 127u);
+    body[q++] = (uint8_t)(at >> 14);
+    q += xf_pack7(now + a * sizeof(sfx_t), (z - a + 1u) * (uint32_t)sizeof(sfx_t), body + q);
+    frame(ED_POKE, body, q);
+}
+static int sfx_done(uint32_t mark)
+{
+    mark_next = mark;
+    sfx_poke();
+    return (int)nout;
+}
+/* an entry of punch-in id, len quarter steps, at step `to`; from >= 0: the entry there moved (or resized, or its type
+ * changed): taken out first, its values kept when it stays the same punch-in. The frames, or -ED_A_BAD */
+EW_KEEP int ew_sfx_set(int32_t from, uint32_t to, uint32_t id, uint32_t len, uint32_t mark)
+{
+    pattern_t *p = core_pat(&core);
+    uint8_t v[FXP_NPAR];
+    int keep = 0;
+    nout = 0;
+    if (to >= GROOVE_MAX_STEPS || id >= FXP_COUNT || !len || len > 255u || from >= (int32_t)GROOVE_MAX_STEPS)
+        return -ED_A_BAD;
+    snap();
+    if (from >= 0 && p->sfx[from].id == id + 1u) {
+        memcpy(v, p->sfx[from].v, FXP_NPAR);
+        keep = 1;
+    }
+    if (from >= 0 && (uint32_t)from != to)
+        core_sfx_del(&core, (uint32_t)from);
+    core_sfx_put(&core, to, id, len, keep ? v : 0);
+    return sfx_done(mark);
+}
+EW_KEEP int ew_sfx_del(uint32_t step, uint32_t mark)
+{
+    nout = 0;
+    if (step >= GROOVE_MAX_STEPS)
+        return -ED_A_BAD;
+    snap();
+    core_sfx_del(&core, step);
+    return sfx_done(mark);
+}
+/* value k (its stored slot) of the entry at step, raw */
+EW_KEEP int ew_sfx_value(uint32_t step, uint32_t k, int32_t raw, uint32_t mark)
+{
+    nout = 0;
+    if (step >= GROOVE_MAX_STEPS || k >= FXP_NPAR)
+        return -ED_A_BAD;
+    snap();
+    core_sfx_value(&core, step, k, raw);
+    return sfx_done(mark);
+}
+/* a punch-in's value k (raw), the project's: a POKE into the head (the FM-1 sets it live, core/edit.c pin_live) */
+EW_KEEP int ew_pin_value(uint32_t id, uint32_t k, int32_t raw, uint32_t mark)
+{
+    const param_def_t *d;
+    nout = 0;
+    if (!fxp_has(id, k))
+        return -ED_A_DENIED;
+    d = &FXP_PARAMS[id][k];
+    snap();
+    prj.pin[id][k] = (uint8_t)(params_clamp(d, raw) - d->min);
+    return finish(1, mark);
+}
+/* the punch-ins' target: 0 MASTER, 1..12 a track (the project's, as ALGORITHM sets it in the layer) */
+EW_KEEP int ew_pin_target(uint32_t v, uint32_t mark)
+{
+    nout = 0;
+    snap();
+    prj.fx.pin_target = (uint8_t)(v > GROOVE_TRACKS ? GROOVE_TRACKS : v);
+    return finish(1, mark);
+}
+/* value k of punch-in id as its knob shows it */
+EW_KEEP const char *ew_pin_text(uint32_t id, uint32_t k, int32_t raw)
+{
+    static char b[12];
+    b[0] = 0;
+    if (fxp_has(id, k))
+        params_format(&FXP_PARAMS[id][k], params_clamp(&FXP_PARAMS[id][k], raw), b);
+    return b;
 }
 
 /* would the playing pattern, as the copy has it now, still fit the bank with its sounds (MEMORY FULL, said by the
@@ -1212,7 +1311,57 @@ EW_KEEP const char *ew_text(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int
     return b;
 }
 
-enum { J_TRACKS, J_GRID, J_PAGES, J_MIXER, J_PATTERNS, J_SONG, J_LOCKS, J_PAGE };
+/* the 32 punch-ins (the table: one spelling each, FXP_NAMES; their knobs closed up over an empty slot as nav.c
+ * pin_slot does, each with its stored slot, range, default and a list's names) */
+static void jpunch(void)
+{
+    static const char *const PN[FXP_COUNT] = FXP_NAMES;
+    uint32_t id, k, n;
+    jf("{\"page\":%u,\"list\":[", (unsigned)FXP_PAGE);
+    for (id = 0; id < FXP_COUNT; id++) {
+        jf("%s{\"id\":%u,\"name\":", id ? "," : "", (unsigned)id);
+        jstr(PN[id]);
+        jc(",\"k\":[");
+        for (k = n = 0; k < FXP_NPAR; k++) {
+            const param_def_t *d = &FXP_PARAMS[id][k];
+            if (!fxp_has(id, k))
+                continue;
+            jf("%s{\"slot\":%u,\"label\":", n++ ? "," : "", (unsigned)k);
+            jstr(d->name);
+            jf(",\"lo\":%d,\"hi\":%d,\"def\":%d", (int)d->min, (int)d->max, (int)d->def);
+            if (d->fmt == PF_ENUM && d->labels) {
+                int32_t v;
+                jc(",\"list\":[");
+                for (v = d->min; v <= d->max; v++) {
+                    char b[12];
+                    params_format(d, v, b);
+                    jf("%s[%d,", v > d->min ? "," : "", (int)v);
+                    jstr(b);
+                    jc(",\"\"]");
+                }
+                jc("]");
+            }
+            jc("}");
+        }
+        jc("]}");
+    }
+    jc("]}");
+}
+/* the project's punch-in values (raw) and the target */
+static void jpins(void)
+{
+    uint32_t id, k;
+    jf("{\"target\":%u,\"pins\":[", prj.fx.pin_target);
+    for (id = 0; id < FXP_COUNT; id++) {
+        jc(id ? ",[" : "[");
+        for (k = 0; k < FXP_NPAR; k++)
+            jf("%s%d", k ? "," : "", (int)FXP_PARAMS[id][k].min + (int)prj.pin[id][k]);
+        jc("]");
+    }
+    jc("]}");
+}
+
+enum { J_TRACKS, J_GRID, J_PAGES, J_MIXER, J_PATTERNS, J_SONG, J_LOCKS, J_PAGE, J_PUNCH, J_PINS };
 /* a view as JSON (a string in the module's memory, good until the next call) */
 EW_KEEP const char *ew_json(uint32_t kind, uint32_t a, uint32_t b, int32_t c)
 {
@@ -1240,6 +1389,8 @@ EW_KEEP const char *ew_json(uint32_t kind, uint32_t a, uint32_t b, int32_t c)
     case J_PATTERNS: jpatterns(); break;
     case J_SONG: jsong(); break;
     case J_LOCKS: jlocks(a % GROOVE_TRACKS, b, (uint32_t)c % GROOVE_MAX_STEPS); break;
+    case J_PUNCH: jpunch(); break;
+    case J_PINS: jpins(); break;
     default: jc("null"); break;
     }
     return js;
@@ -1333,6 +1484,17 @@ EW_KEEP uint32_t ew_dev_locks(uint32_t t, int32_t s)
 EW_KEEP uint32_t ew_dev_engine(uint32_t t) { return prj.trk[t % GROOVE_TRACKS].engine; }
 EW_KEEP int ew_dev_playing(void) { return core.seq.tp.playing; }
 EW_KEEP uint32_t ew_dev_track(void) { return nav.track; }
+/* the punch-ins: held as keys (the editor's pads), the pre-roll's wish, REC on the panel, a value, a lane entry */
+EW_KEEP uint32_t ew_dev_keyon(void) { return core.mix.key_on; }
+EW_KEEP uint32_t ew_dev_arm(void) { return core.mix.pin.arm; }
+EW_KEEP void ew_dev_rec(uint32_t on) { nav.rec = (uint8_t)(on != 0); }
+EW_KEEP int32_t ew_dev_pin(uint32_t id, uint32_t k) { return FXP_PARAMS[id % FXP_COUNT][k % FXP_NPAR].min + prj.pin[id % FXP_COUNT][k % FXP_NPAR]; }
+EW_KEEP uint32_t ew_dev_target(void) { return prj.fx.pin_target; }
+EW_KEEP uint32_t ew_dev_sfx(uint32_t step, uint32_t what)   /* step's entry: 0 its id (+1, 0 none), 1 len, 2.. v */
+{
+    const sfx_t *e = &core_pat(&core)->sfx[step % GROOVE_MAX_STEPS];
+    return what == 0u ? e->id : what == 1u ? e->len : e->v[(what - 2u) % FXP_NPAR];
+}
 static uint8_t telf[RG_TEL_FRAME];
 EW_KEEP uint8_t *ew_dev_tel(void)     /* a telemetry frame (version 5) as the FM-1 sends it, its length RG_TEL_FRAME */
 {

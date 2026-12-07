@@ -10,7 +10,7 @@
 //   m.toggle(t, s, step, vel, mark) ...             // -> { code, frames }: code < 0 refused (-A.*), else the frames
 // No DOM, no Web MIDI.
 
-export const J = { TRACKS: 0, GRID: 1, PAGES: 2, MIXER: 3, PATTERNS: 4, SONG: 5, LOCKS: 6, PAGE: 7 };
+export const J = { TRACKS: 0, GRID: 1, PAGES: 2, MIXER: 3, PATTERNS: 4, SONG: 5, LOCKS: 6, PAGE: 7, PUNCH: 8, PINS: 9 };
 // the kinds of value a knob shows (ctl/nav.h NV_*) and their ids the views name
 export const NV = { NONE: 0, PARAM: 1, STEP: 2, TRACK: 3, GLOBAL: 4, HOME: 5, FXG: 6, LIVE: 7, MIX: 8 };
 export const SV = { VEL: 0, LEN: 1, MICRO: 2, PROB: 3, COND: 4, RATCH: 5, RAMP: 6, ACCENT: 7 };
@@ -58,6 +58,10 @@ export class Model {
   patterns() { return this.json(J.PATTERNS); }
   song() { return this.json(J.SONG); }
   locks(t, s, step) { return this.json(J.LOCKS, t, s, step); }
+  // the 32 punch-ins (names, their knobs: stored slot, label, range, default, a list's names) and the project's values
+  punchTable() { return this.json(J.PUNCH); }
+  pins() { return this.json(J.PINS); }
+  pinText(id, k, raw) { return this.m.UTF8ToString(this.m._ew_pin_text(id, k, raw)); }
   // a parameter's value v as its knob would show it ("" when its kind has no format: the value as a number)
   text(kind, id, t, s, v) { return this.m.UTF8ToString(this.m._ew_text(kind, id, t, s, v)); }
   fits() { return this.m._ew_fits(); }
@@ -83,6 +87,14 @@ export class Model {
   addNote(t, step, note, mark = 0) { return this.done(this.m._ew_add_note(t, step, note, mark ? 1 : 0)); }
   // DOUBLE: track t (12: every track, SCOPE ALL), as the panel's: its steps again after its LEN, LEN x 2
   double(t, mark = 0) { return this.done(this.m._ew_double(t, mark ? 1 : 0)); }
+  // the step-FX lane (the panel's core_sfx_put / del / value on the copy, sent as one POKE): an entry of id, len quarter
+  // steps at step `to` (from >= 0: the entry there moved, resized or changed); one out; one value (its stored slot)
+  sfxSet(from, to, id, len, mark = 0) { return this.done(this.m._ew_sfx_set(from, to, id, len, mark ? 1 : 0)); }
+  sfxDel(step, mark = 0) { return this.done(this.m._ew_sfx_del(step, mark ? 1 : 0)); }
+  sfxValue(step, k, raw, mark = 0) { return this.done(this.m._ew_sfx_value(step, k, raw, mark ? 1 : 0)); }
+  // a punch-in's value (the project's, live on the FM-1); the punch-ins' target (0 MASTER, 1..12 a track)
+  pinValue(id, k, raw, mark = 0) { return this.done(this.m._ew_pin_value(id, k, raw, mark ? 1 : 0)); }
+  pinTarget(v, mark = 0) { return this.done(this.m._ew_pin_target(v, mark ? 1 : 0)); }
   verb(v, args = []) {
     this.heap().set(Uint8Array.from(args, (x) => x & 0x7F), this.m._ew_vargs());
     return this.done(this.m._ew_verb(v, args.length));

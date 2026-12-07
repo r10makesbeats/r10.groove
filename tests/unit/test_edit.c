@@ -469,6 +469,80 @@ static void test_link(void)
     sess--;
 }
 
+/* ------------------------------------------------------------ live punch-ins --- */
+/* ED_V_PUNCH: the editor's pads as held keys (any generation, no SAVE lit), the pre-roll's wish, REC into the lane with
+ * one UNDO a take, the K1-K4 values poked into the head live, and everything the editor held let go with the lease */
+static void test_punch(void)
+{
+    uint8_t a[4], v;
+    uint32_t off;
+    int32_t want;
+    setup();
+    core_demo(&F_core);
+    nav_loaded(&nv);
+    ed_loaded(&ed);
+    in(ED_HELLO, 0, 0);
+    pump(1);
+    nv.dirty = 0;
+    a[0] = ED_V_PUNCH, a[1] = FXP_CRUSH, a[2] = 1;
+    CHECK(verb(10, a, 3) == ED_A_OK && (F_core.mix.key_on >> FXP_CRUSH & 1u) && (ed.punch >> FXP_CRUSH & 1u));
+    CHECK((F_core.mix.pin.req_on >> FXP_CRUSH & 1u) && !nv.dirty);   /* (a press is no edit: SAVE stays dark) */
+    CHECK(verb(11, a, 3) == ED_A_OK && (F_core.mix.key_on >> FXP_CRUSH & 1u));   /* (held already: as it was) */
+    a[2] = 0;
+    CHECK(verb(12, a, 3) == ED_A_OK && !(F_core.mix.key_on >> FXP_CRUSH & 1u) && !ed.punch);
+    CHECK(F_core.mix.pin.req_off >> FXP_CRUSH & 1u);
+    a[1] = FXP_COUNT, a[2] = 1;
+    CHECK(verb(13, a, 3) == ED_A_BAD && !F_core.mix.key_on);
+    a[1] = FXP_WASH, a[2] = 2;
+    CHECK(verb(14, a, 3) == ED_A_BAD && !F_core.mix.key_on);
+    CHECK(ed_verb(&F_core, &nv, a, 3) == ED_A_BAD);   /* (the link's only: it keeps what the editor holds) */
+    {   /* any generation: a pattern that moved on does not keep a pad from playing */
+        uint8_t body[8];
+        body[0] = 15, body[1] = 0, body[2] = (uint8_t)((ed_epoch(&ed) + 5u) & 127u), body[3] = 9;
+        body[4] = ED_V_PUNCH, body[5] = FXP_STUTTER, body[6] = 1;
+        in(ED_VERB, body, 7);
+        pump(1);
+        CHECK(F_core.mix.key_on >> FXP_STUTTER & 1u);
+        body[0] = 16, body[6] = 0;
+        in(ED_VERB, body, 7);
+        pump(1);
+        CHECK(!F_core.mix.key_on);
+    }
+    /* the pads on show: the pre-roll's wish, kept by the panel's frame, gone with the pads */
+    a[1] = ED_PUNCH_ARM, a[2] = 1;
+    CHECK(verb(17, a, 3) == ED_A_OK && (F_core.mix.pin.arm & 2u) && ed.arm);
+    nav_frame(&nv);
+    CHECK(F_core.mix.pin.arm & 2u);
+    a[2] = 0;
+    CHECK(verb(18, a, 3) == ED_A_OK && !(F_core.mix.pin.arm & 2u));
+    /* REC on and playing: the press goes into the step-FX lane (one UNDO mark a take), the release its length */
+    core_sfx_clear(&F_core);
+    nv.rec = 1, nv.take = 0;
+    F_core.seq.tp.playing = 1;
+    F_core.undo_len = 0;
+    a[1] = FXP_REVERSE, a[2] = 1;
+    CHECK(verb(19, a, 3) == ED_A_OK && pattern_sfx_count(fx_pat()) == 1u && fx_pat()->sfx[0].id == FXP_REVERSE + 1u);
+    CHECK(F_core.undo_len > 0u && nv.take && nv.dirty);
+    a[2] = 0;
+    CHECK(verb(20, a, 3) == ED_A_OK && fx_pat()->sfx[0].len >= 1u);
+    F_core.seq.tp.playing = 0;
+    nv.rec = 0, nv.take = 0;
+    /* K1-K4 from the editor: a POKE into the head, live as the panel's knob turns it */
+    off = (uint32_t)offsetof(project_t, pin) + FXP_CRUSH * PRJ_PIN_VALS + 0u;
+    v = 3;
+    want = FXP_PARAMS[FXP_CRUSH][0].min + 3;
+    CHECK(poke(21, 1, ED_R_HEAD, off, &v, 1) == ED_A_OK && F_prj.pin[FXP_CRUSH][0] == 3u);
+    CHECK(F_core.mix.pin.v[FXP_CRUSH][0] == want);
+    /* the lease over (the page closed, the cable out): what the editor held is let go */
+    a[1] = FXP_PUMP, a[2] = 1;
+    CHECK(verb(22, a, 3) == ED_A_OK && (F_core.mix.key_on >> FXP_PUMP & 1u));
+    a[1] = ED_PUNCH_ARM;
+    CHECK(verb(23, a, 3) == ED_A_OK && (F_core.mix.pin.arm & 2u));
+    now_ms += ED_LEASE_MS;
+    pump(1);
+    CHECK(!ed_on(&ed) && !F_core.mix.key_on && !ed.punch && !(F_core.mix.pin.arm & 2u) && !ed.arm);
+}
+
 void test_edit(void)
 {
     test_units();
@@ -477,6 +551,7 @@ void test_edit(void)
     test_locks();
     test_verbs();
     test_link();
+    test_punch();
     {   /* the fingerprint: the same in the browser's copy (the same sources); a changed table would move it */
         uint8_t a[ED_FP_BYTES], b[ED_FP_BYTES];
         CHECK(ed_fingerprint(a, "X", 0) == ED_FP_CMP + 2u && ed_fingerprint(b, 0, 1) == ED_FP_CMP + 1u);

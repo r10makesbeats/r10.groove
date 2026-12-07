@@ -19,10 +19,13 @@
 //   E.lockCount(t, s, step, pid), E.clearLocks(t, s, step, pid), E.ask(text, fn)    p-locks taken off as one UNDO
 //   E.setLen(t, len, g)                               LEN from the row-end bar (SCOPE ALL: every track)
 //   E.roll(), E.rollAdd(step, note), E.rollMove(from, to), E.rollDelete(step, k)    the piano roll (ROLL)
+//   E.fxLane(), E.sfxPick(step), E.sfxAdd(a, b, id), E.sfxMove(step, to), E.sfxResize(step, start, steps),
+//   E.sfxType(step, id), E.sfxDelete(step), E.sfxCells(step), E.targetCell()   the GRID's FX lane (the step-FX lane)
+//   E.punch(id, on), E.punchPress(id), E.punchRelease(id), E.setLatch(on), E.punchStop(), E.pinCells(id)   PUNCH
 import { NV, SV, TV, PID, PAGE } from "./model.js";
 
-export const VIEWS = ["grid", "roll", "pages", "mixer", "patterns", "panel"];
-export const VIEW_KEYS = { KeyG: "grid", KeyR: "roll", KeyP: "pages", KeyX: "mixer", KeyT: "patterns", KeyD: "panel" };
+export const VIEWS = ["grid", "roll", "pages", "mixer", "patterns", "punch", "panel"];
+export const VIEW_KEYS = { KeyG: "grid", KeyR: "roll", KeyP: "pages", KeyX: "mixer", KeyT: "patterns", KeyF: "punch", KeyD: "panel" };
 // the scales (app/src/seq/project.c SCALE_MASK, in SCALE_NAMES' order): the notes in key from the root
 export const SCALE_MASK = [0xFFF, 0xAB5, 0x5AD, 0x6AD, 0x5AB, 0x6B5, 0x9AD, 0x4A9, 0x295, 0x4E9];
 export const inScale = (scale, root, n) => !!((SCALE_MASK[scale] || 0xFFF) >> ((n - (root % 12) + 120) % 12) & 1);
@@ -38,6 +41,15 @@ export const C = { GLOW: "#b8ff38", V2: "#7bd6ff", V3: "#b58cff", V4: "#4aa5a5",
 export const PAGE_COLOUR = { SOUND: C.GLOW, ENV: C.V2, LFO: C.V3, FX: C.V4, GLOBAL: C.LEMON, EDIT: C.TAN, ARP: C.SKY,
   TRACK: C.LEMON, SONG: C.LEMON, MASTER: C.LEMON, MIX: C.LEMON };
 export const trackColour = (t) => [C.GLOW, C.V2, C.V3, C.V4][t & 3];
+// the punch-ins' families (what each does to the sound: docs/DESIGN.md § Punch-in and step FX), each a colour: TIME
+// plays the sound again or slowed (repeats, stops, reverses, scratches), FILTER takes a band away or shapes it, PITCH
+// moves or adds pitch, DIRT chops and crushes, SPACE throws into the DELAY / REVERB. In fx.h's id order
+export const FAMILY = { time: { name: "TIME", colour: C.V2 }, filter: { name: "FILTER", colour: C.LEMON },
+  pitch: { name: "PITCH", colour: C.V3 }, dirt: { name: "DIRT", colour: C.HOT }, space: { name: "SPACE", colour: C.V4 } };
+export const FXP_FAMILY = ["time", "time", "filter", "filter", "dirt", "time", "dirt", "pitch", "time", "time", "filter",
+  "dirt", "pitch", "pitch", "time", "time", "time", "time", "time", "space", "space", "space", "space", "filter",
+  "filter", "filter", "pitch", "filter", "pitch", "time", "pitch", "time"];
+export const SFX_UNIT = 4, SFX_SPAN_MAX = 63;          // (sfx_t.len: quarter steps, 255 at most: 63 whole steps)
 // the mutes' words (app/src/seq/seq.h SM_*): the tracks' mutes and solos, each kit slot's sounds' mutes and solos
 export const SM = { MUTE: 0, SOLO: 1, KMUTE: 2, KSOLO: 4 };
 const KIT_LANE0 = 12, KIT_SOUNDS = 11;
@@ -75,6 +87,8 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     rollTop: null, page: 0, rollPage: 0, followPages: true,
     ghost: { on: true, t: -1 },       // ROLL's ghost notes: on, of every other melodic track (t -1) or of one
     picks: new Map(),                 // the steps picked (multi-select): "t:s:step" -> { t, s, step } (s: the lane, 0 melodic)
+    sfxSel: null,                     // the FX lane's block selected (its step): the dock shows its values
+    punchPage: 0, latch: false, pinSel: 0, held: new Set(),   // PUNCH: the pads' page, LATCH, the knobs' punch-in, held
     npicks: new Map(),                // ROLL's picked notes: "t:step:note" -> { t, step, note } (E.picks holds their steps)
   };
   // the kits closed in the GRID and the MIXER: kept by the page (store: { get(key), set(key, value) }, the browser's)
@@ -94,8 +108,8 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       fresh();
       emit("status");
     }),
-    session.on("synced", () => { fresh(); fitSel(); prunePicks(); emit("all"); }),
-    session.on("changed", () => { fresh(); fitSel(); prunePicks(); emit("all"); }),
+    session.on("synced", () => { fresh(); fitSel(); prunePicks(); pruneSfx(); emit("all"); }),
+    session.on("changed", () => { fresh(); fitSel(); prunePicks(); pruneSfx(); emit("all"); }),
     session.on("notice", (n) => { noticesSeen++; say(n.text); }),
     session.on("follow", (f) => onFollow(f)),
   ];
@@ -268,7 +282,15 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     emit("all");
     return run(session.select(E.sel.t, E.sel.s));
   };
-  E.setView = (v) => { if (VIEWS.includes(v) && v !== E.view) { E.view = v; E.hold = null; E.npicks.clear(); fresh(); emit("all"); } };   // (a hold ends; picked notes become picked steps)
+  E.setView = (v) => {                                     // (a hold ends; picked notes become picked steps)
+    if (!VIEWS.includes(v) || v === E.view) return;
+    const was = E.view;
+    E.view = v; E.hold = null; E.npicks.clear();
+    if (v !== "grid") E.sfxSel = null;
+    if (was === "punch") { E.punchStop(); run(session.punchArm(false)); }   // (the pads gone: nothing stays held)
+    if (v === "punch" && E.status === "ready") run(session.punchArm(true));   // (SCRATCH, BACKSPIN: the pre-roll runs)
+    fresh(); emit("all");
+  };
   E.setDock = (name) => { E.dockPage = name; emit("all"); };
   E.toggleOpen = (t) => { if (E.closed.has(t)) E.closed.delete(t); else E.closed.add(t); keep("r10e.closed", E.closed); emit("all"); };
   E.toggleMix = (t) => { if (E.mixClosed.has(t)) E.mixClosed.delete(t); else E.mixClosed.add(t); keep("r10e.mixClosed", E.mixClosed); emit("all"); };
@@ -314,6 +336,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   // the whole time. steps: a multi-hold's steps (one track's lane), a knob sets its lock on each
   E.holdStep = (t, s, step, sticky = false, steps = null) => {
     E.hold = { t, s: Math.max(0, s), step, sticky, steps: steps || [step] };
+    E.sfxSel = null;
     E.cursor = { t, s: Math.max(0, s), step };
     if (E.sel.t !== t || E.sel.s !== Math.max(0, s)) { E.sel = { t, s: Math.max(0, s) }; run(session.select(t, Math.max(0, s))); }
     fresh();
@@ -598,6 +621,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   // with a step held only what that step can hold is live: a parameter that takes a lock, and the step's own fields
   E.cellLive = (c) => !!c.used && (!E.hold || c.k === NV.STEP || lockable(c));
   E.setCell = (c, v, g, at = null) => {
+    if (c.k === -2) return fxSet(c, v, g);                 // (a punch-in's value, a lane entry's, the target)
     const { t, s, step } = at || target(c);
     v = Math.round(Math.max(c.lo, Math.min(c.hi, v)));
     if (c.k === NV.TRACK && (c.id === TV.LEN || c.id === TV.SPEED || c.id === TV.RESET) && E.scopeAll())
@@ -633,10 +657,11 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       return hit ? hit[0] : null;
     }
     const kind = c.mixer ? NV.PARAM : c.k, id = c.mixer ? c.pid : c.id;
-    if (!m.text(kind, id, t, s, c.lo)) return Math.round(Math.max(c.lo, Math.min(c.hi, want)));
+    const textOf = c.fmt || ((v) => m.text(kind, id, t, s, v));
+    if (!textOf(c.lo)) return Math.round(Math.max(c.lo, Math.min(c.hi, want)));
     let best = null, bd = Infinity;
     for (let v = c.lo; v <= c.hi; v++) {
-      const n = parseValue(m.text(kind, id, t, s, v));
+      const n = parseValue(textOf(v));
       if (n === null) continue;
       const d = Math.abs(n - want);
       if (d < bd) { bd = d; best = v; }
@@ -647,7 +672,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     const v = E.valueOf(c, text, at);
     if (v === null) { say(`${c.label}: type a value like ${c.text}.`); return Promise.resolve({ code: -1 }); }
     if (!c.list && (v === c.lo || v === c.hi)) {           // (past the range: held to its end, and said)
-      const { t, s } = at || target(c), shown = m.text(c.mixer ? NV.PARAM : c.k, c.mixer ? c.pid : c.id, t, s, v) || String(v);
+      const { t, s } = at || target(c), shown = (c.fmt ? c.fmt(v) : m.text(c.mixer ? NV.PARAM : c.k, c.mixer ? c.pid : c.id, t, s, v)) || String(v);
       if (parseValue(shown) !== parseValue(text)) say(`${c.label}: ${String(text).trim()} is out of range, set to ${shown}.`, "cool");
     }
     return E.setCell(c, v, E.gesture(), at);
@@ -890,6 +915,145 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   E.undo = () => { E.hold = null; return run(session.undo()); };
   E.chain = (on, pats) => run(session.verb(session.P.V.CHAIN, [on ? 1 : 0, pats.length, ...pats]));
 
+  // ---------------------------------------------------------------- the FX lane (GRID): the playing pattern's step-FX lane
+  // The FM-1's rules (core_sfx_put): one entry a step (another one there is replaced), 64 steps on the pattern's master
+  // length (the longest track), an entry lasts len quarter steps (255 at most: 63 whole steps here), a later entry of
+  // the same punch-in cuts an earlier one, and an entry put over its own punch-in's entries takes them in. The editor
+  // runs those very calls on the copy and sends the entries as one POKE (one UNDO an action); a move or a resize that
+  // would replace another entry or take one in is refused, said once, and snaps back
+  E.punchTable = () => memo("ptable", () => m.punchTable());
+  const pname = (id) => (E.punchTable().list[id] || { name: "?" }).name;
+  E.punchName = pname;
+  E.punchColour = (id) => FAMILY[FXP_FAMILY[id] || "time"].colour;
+  E.pins = () => memo("pins", () => m.pins());
+  E.fxLane = () => memo("fxlane", () => {
+    const g = E.grid(), ml = g.plen, len = ml > 64 ? 64 : ml || 16, entries = [];
+    g.sfx.forEach((e, step) => {
+      if (!e[0] || e[0] > 32) return;
+      const id = e[0] - 1, q = e[1] || SFX_UNIT;
+      let end = step + q / SFX_UNIT;
+      for (let t = step + 1; t < Math.min(Math.ceil(end), len); t++) if (g.sfx[t][0] === e[0]) { end = t; break; }   // (cut where its own next one engages)
+      entries.push({ step, id, len: q, span: q / SFX_UNIT, steps: Math.max(1, Math.ceil(q / SFX_UNIT)), end, v: e.slice(2, 6),
+        name: pname(id), family: FXP_FAMILY[id], colour: E.punchColour(id) });
+    });
+    return { len, entries };
+  });
+  const entryAt = (step) => E.fxLane().entries.find((x) => x.step === step) || null;
+  E.sfxEntry = entryAt;
+  E.sfxPick = (step) => { E.sfxSel = step === null || entryAt(step) ? step : null; if (E.sfxSel !== null) { E.hold = null; E.picks.clear(); E.npicks.clear(); } emit("all"); };
+  function pruneSfx() { if (E.sfxSel !== null && !entryAt(E.sfxSel)) E.sfxSel = null; }
+  const spanText = (a, n) => (n > 1 ? `steps ${a + 1}-${a + n}` : `step ${a + 1}`);
+  // why an entry of id over [start, start + steps) cannot stand (null: it can); self: the entry being moved (its step)
+  function sfxWhy(id, start, steps, self = -1) {
+    const L = E.fxLane();
+    if (start < 0 || start + steps > L.len) return `Past the FX lane's end: it is ${L.len} steps (the longest track).`;
+    if (steps > SFX_SPAN_MAX) return `SPAN ${SFX_SPAN_MAX} MAX: an entry lasts ${SFX_SPAN_MAX} steps at most.`;
+    const there = entryAt(start);
+    if (there && there.step !== self) return `Step ${start + 1} has ${there.name}: one punch-in a step.`;
+    const inside = L.entries.find((x) => x.step !== self && x.id === id && x.step > start && x.step < start + steps);
+    if (inside) return `It would run over the ${inside.name} on step ${inside.step + 1}.`;
+    return null;
+  }
+  E.sfxMoveCheck = (step, to) => { const e = entryAt(step); return !e || to === step ? null : sfxWhy(e.id, to, e.steps, step); };
+  E.sfxSpanCheck = (step, start, steps) => { const e = entryAt(step); return !e ? null : steps < 1 ? "SPAN 1 at least." : sfxWhy(e.id, start, steps, step); };
+  // a new entry over steps a..b (a click: a == b) of punch-in id (a step holding another one: replaced, as the panel)
+  E.sfxAdd = async (a, b, id) => {
+    fresh();                                                // (the copy as it is now: an edit just made included)
+    const s0 = Math.min(a, b), n = Math.abs(b - a) + 1, L = E.fxLane();
+    if (s0 + n > L.len) { say(`Past the FX lane's end: it is ${L.len} steps (the longest track).`); return { code: -1 }; }
+    if (n > SFX_SPAN_MAX) { say(`SPAN ${SFX_SPAN_MAX} MAX: an entry lasts ${SFX_SPAN_MAX} steps at most.`); return { code: -1 }; }
+    const was = entryAt(s0), took = L.entries.filter((x) => x.id === id && x.step > s0 && x.step < s0 + n);
+    const r = await run(session.sfxSet(-1, s0, id, n * SFX_UNIT, { mark: 1 }));
+    if (r && (r.code === 0 || r.code === 1)) {
+      E.sfxSel = s0;
+      say(`${pname(id)} on ${spanText(s0, n)}${was && was.id !== id ? ` (in place of ${was.name})` : ""}${took.length ? ` (taking in the ${pname(id)} on step ${took.map((x) => x.step + 1).join(", ")})` : ""}.`, "cool");
+      emit("all");
+    }
+    return r;
+  };
+  E.sfxMove = (step, to) => {
+    fresh();
+    const e = entryAt(step), why = E.sfxMoveCheck(step, to);
+    if (!e || to === step) return Promise.resolve({ code: 0 });
+    if (why) { say(why); return Promise.resolve({ code: -1 }); }
+    E.sfxSel = to;
+    return run(session.sfxSet(step, to, e.id, e.len, { mark: 1 }));
+  };
+  // its first step and how many steps (a whole-step length: a recorded entry's quarter steps become whole ones)
+  E.sfxResize = (step, start, steps) => {
+    fresh();
+    const e = entryAt(step), why = E.sfxSpanCheck(step, start, steps);
+    if (!e || (start === step && steps * SFX_UNIT === e.len)) return Promise.resolve({ code: 0 });
+    if (why) { say(why); return Promise.resolve({ code: -1 }); }
+    E.sfxSel = start;
+    return run(session.sfxSet(step, start, e.id, steps * SFX_UNIT, { mark: 1 }));
+  };
+  // another punch-in for the entry (its values the project's for that one, as the panel's tap places it)
+  E.sfxType = (step, id) => {
+    fresh();
+    const e = entryAt(step);
+    if (!e || e.id === id) return Promise.resolve({ code: 0 });
+    const inside = E.fxLane().entries.find((x) => x.id === id && x.step > step && x.step < step + e.steps);
+    if (inside) { say(`It would run over the ${inside.name} on step ${inside.step + 1}.`); return Promise.resolve({ code: -1 }); }
+    say(`Step ${step + 1}: ${e.name} to ${pname(id)}.`, "cool");
+    return run(session.sfxSet(step, step, id, e.len, { mark: 1 }));
+  };
+  E.sfxDelete = (step) => {
+    fresh();
+    const e = entryAt(step);
+    if (!e) return Promise.resolve({ code: 0 });
+    if (E.sfxSel === step) E.sfxSel = null;
+    say(`${e.name} on ${spanText(step, e.steps)} deleted.`, "cool");
+    return run(session.sfxDel(step, { mark: 1 }));
+  };
+  // a punch-in's knobs as cells (closed up over an empty slot, as the panel's K1-K4): v the value now; sfx / pin says
+  // what they edit (the lane entry's own values, or the project's); fmt: the value as its knob shows it
+  function knobCells(id, vals, what) {
+    const T = E.punchTable().list[id];
+    if (!T) return [];
+    return T.k.map((k, i) => ({ k: -2, id: k.slot, label: `K${i + 1} ${k.label}`, lo: k.lo, hi: k.hi, def: k.def, used: 1,
+      v: vals[k.slot], text: m.pinText(id, k.slot, vals[k.slot]), list: k.list, fmt: (v) => m.pinText(id, k.slot, v), ...what }));
+  }
+  E.sfxCells = (step) => { const e = entryAt(step); return e ? knobCells(e.id, e.v.map((b, k) => b + ((E.punchTable().list[e.id].k.find((x) => x.slot === k) || { lo: 0 }).lo)), { sfx: { step, id: e.id } }) : []; };
+  E.pinCells = (id) => knobCells(id, E.pins().pins[id] || [0, 0, 0, 0], { pin: { id } });
+  // the punch-ins' target (the project's: MASTER or a track; ALGORITHM in the panel's layer): a grouped picklist
+  E.targetCell = () => {
+    const trs = E.tracks(), v = E.pins().target;
+    const list = [[0, "MASTER", ""], ...trs.map((x) => [x.t + 1, `TRACK ${x.t + 1} ${x.short || x.name}`, "TRACKS"])];
+    return { k: -2, id: 0, label: "TARGET", lo: 0, hi: 12, def: 0, used: 1, v, text: list[v] ? list[v][1] : "MASTER", list, target: true };
+  };
+  // a value the hand wants on a lane entry, a punch-in or the target (one UNDO a gesture; a knob turned while the FM-1
+  // records a take marks nothing: the take is one UNDO)
+  function fxSet(c, v, g) {
+    v = Math.round(Math.max(c.lo, Math.min(c.hi, v)));
+    if (c.target) return run(session.pinTarget(v, { mark: 1 }));
+    if (c.sfx) return send(`sfxv:${c.sfx.step}:${c.id}`, g, (mark) => session.sfxValue(c.sfx.step, c.id, v, { mark }));
+    const ed = E.follow && E.follow.ed, take = !!(ed && ed.rec && E.playing());
+    return send(`pin:${c.pin.id}:${c.id}`, g, (mark) => session.pinValue(c.pin.id, c.id, v, { mark: take ? 0 : mark }));
+  }
+  E.fxSet = fxSet;
+
+  // ---------------------------------------------------------------- PUNCH: the 32 punch-ins as pads, live
+  // A pad held is a key of the FM-1's punch-in layer held (ED_V_PUNCH): it sounds while held, with the project's values
+  // (K1-K4 below the pads, live), on the TARGET; REC on the FM-1 while it plays records it into the FX lane. LATCH: a
+  // click holds a pad until it is clicked again. The FM-1's screen and pages stay as they are. Leaving PUNCH, closing
+  // the page or pulling the cable lets everything go (the FM-1 lets go of what the editor held when its lease ends)
+  E.punch = async (id, on) => {
+    if (on) { E.held.add(id); E.pinSel = id; } else E.held.delete(id);
+    emit("all");
+    const r = await session.punch(id, on);
+    if (r.code === session.P.A.UNKNOWN) { E.held.clear(); say("Live punch-ins need r10.groove 0.5.0 of 2026-12-07 or later on the FM-1: UPDATE it."); }
+    else if (r.code !== 0 && r.code !== 1 && r.text) { if (on) E.held.delete(id); say(r.text); }
+    emit("all");
+    return r;
+  };
+  E.punchPress = (id) => (E.latch && E.held.has(id) ? E.punch(id, false) : E.punch(id, true));
+  E.punchRelease = (id) => (!E.latch && E.held.has(id) ? E.punch(id, false) : Promise.resolve({ code: 0 }));
+  E.punchStop = () => Promise.all([...E.held].map((id) => E.punch(id, false)));
+  E.setLatch = (on) => { E.latch = !!on; if (!E.latch) E.punchStop(); emit("all"); };
+  E.setPunchPage = (p) => { E.punchPage = p ? 1 : 0; emit("all"); };
+  E.pinSelect = (id) => { E.pinSel = id; emit("all"); };
+
   // ---------------------------------------------------------------- the keyboard
   // space PLAY / STOP; 1-9 0 - = a track; up / down a track (a kit's sounds); left / right the step; Enter the step
   // on / off; H hold it (its locks on the panel, until H or Esc); M mute, S solo; G P X T D the views; Cmd / Ctrl-Z
@@ -920,6 +1084,10 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     }
     // picked steps: Shift + Left / Right moves them a step, Alt + Left / Right their MICRO, Delete / Backspace takes
     // them off; in ROLL Up / Down their notes a semitone (Shift: an octave)
+    if (E.sfxSel !== null && !mod && E.status === "ready" && E.view === "grid") {   // (the FX lane's block selected)
+      if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.altKey && !ev.shiftKey) { E.sfxDelete(E.sfxSel); return true; }
+      if (ev.code === "Escape") { E.sfxPick(null); return true; }
+    }
     if (E.npicks.size && !mod && E.status === "ready" && E.view === "roll") {   // (ROLL's picked notes)
       const lr = ev.code === "ArrowLeft" ? -1 : ev.code === "ArrowRight" ? 1 : 0, ud = ev.code === "ArrowUp" ? 1 : ev.code === "ArrowDown" ? -1 : 0;
       if (lr && ev.shiftKey && !ev.altKey) { E.npickMove(lr); return true; }
@@ -985,7 +1153,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return false;
   };
 
-  E.close = () => { for (const o of offs) o(); if (noticeT !== null) clearT(noticeT); subs.clear(); };
+  E.close = () => { if (E.held.size) E.punchStop(); for (const o of offs) o(); if (noticeT !== null) clearT(noticeT); subs.clear(); };
   E.status = session.state.status === "readonly" ? "update" : session.state.status;
   return E;
 }

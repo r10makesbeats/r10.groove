@@ -8,20 +8,22 @@
 //   const pad = mountEditor(el, { device });       // pad.unmount()
 // Views: GRID (every track's steps, the selected track's pages docked below), ROLL (the selected melodic track's notes
 // as a piano roll, its pages docked below), PAGES (the track's pages at once), MIXER (12 strips, a KIT's drums, the two
-// returns, the master), PATTERNS (the 64 patterns, the chain, the song's settings), PANEL. A redraw keeps the window's
+// returns, the master), PATTERNS (the 64 patterns, the chain, the song's settings), PUNCH (the 32 punch-ins as pads, live),
+// PANEL. GRID ends with the FX lane (the pattern's step-FX lane: blocks of punch-ins on its steps). A redraw keeps the window's
 // and every scroll box's place and the focus; a drag goes on through redraws (the grid keeps following the FM-1).
 // Firmware without the editor (older than 0.5.0, or another layout): one line says to UPDATE, the PANEL shows.
 import { loadModel, NV, SV } from "./model.js";
 import { createSession } from "./session.js";
-import { createEditor, C, PAGE_COLOUR, trackColour, noteName, meterOf, VIEWS, inScale, rowKind, microText, MICRO_MAX, LEN_MAX } from "./core.js";
+import { createEditor, C, PAGE_COLOUR, trackColour, noteName, meterOf, VIEWS, inScale, rowKind, microText, MICRO_MAX, LEN_MAX, FAMILY, FXP_FAMILY, SFX_SPAN_MAX } from "./core.js";
 
-const VIEW_NAMES = { grid: ["Grid", "G"], roll: ["Roll", "R"], pages: ["Pages", "P"], mixer: ["Mixer", "X"], patterns: ["Patterns", "T"], panel: ["Panel", "D"] };
+const VIEW_NAMES = { grid: ["Grid", "G"], roll: ["Roll", "R"], pages: ["Pages", "P"], mixer: ["Mixer", "X"], patterns: ["Patterns", "T"], punch: ["Punch", "F"], panel: ["Panel", "D"] };
 const VIEW_TIPS = { grid: "Every track's steps, the selected track's sound below.", roll: "The selected track's notes as a piano roll.",
   pages: "Every page of the selected track at once.", mixer: "Levels, pans, sends, mutes and solos; a kit's drums; the returns and the master.",
-  patterns: "The 64 patterns, the chain and the song's settings.", panel: "The FM-1's own screen and panel, to play by hand." };
+  patterns: "The 64 patterns, the chain and the song's settings.", punch: "The 32 punch-in FX as pads: hold one to play it live.",
+  panel: "The FM-1's own screen and panel, to play by hand." };
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* this visit only */ } } };
 // the attributes that name a control again after a redraw (the focus goes back to it)
-const FOCUS_ATTRS = ["data-ci", "data-sel", "data-ms", "data-kind", "data-view", "data-dock", "data-open", "data-mixopen", "data-act", "data-lenjump", "data-p"];
+const FOCUS_ATTRS = ["data-rolltrack", "data-ci", "data-sel", "data-ms", "data-kind", "data-view", "data-dock", "data-open", "data-mixopen", "data-act", "data-lenjump", "data-p", "data-pin", "data-ppage", "data-latch", "data-sfx"];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const typing = (t) => !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
 const BANKS = ["A", "B", "C", "D"];
@@ -87,6 +89,8 @@ export function mountEditor(el, { device } = {}) {
     if (!E || E.status === "connecting" || E.status === "off") return ["Linking to the FM-1...", ""];
     if (E.notice) return [E.notice.text, E.notice.cls || "hot"];
     if (E.status === "syncing") return ["Reading the FM-1...", ""];
+    if (E.view === "grid" && E.sfxSel !== null && E.sfxEntry(E.sfxSel)) { const x = E.sfxEntry(E.sfxSel); return [`${x.name} on ${x.steps > 1 ? `steps ${x.step + 1}-${x.step + x.steps}` : `step ${x.step + 1}`}: drag it to move, its edges for its span; Delete takes it off, right-click to change it. Esc lets go.`, "cool"]; }
+    if (E.view === "punch") return [E.held.size ? `${[...E.held].map(E.punchName).join(" + ")} sounding${E.latch ? ": click a pad again to stop it" : ""}.` : "Hold a pad: it plays until you let go. LATCH: a click keeps it on. K1-K4 are the last pad's, live.", "cool"];
     if (E.hold) return [`${E.hold.steps.length > 1 ? `${E.hold.steps.length} steps` : `Step ${E.hold.step + 1}`} held: a knob now sets ${E.hold.steps.length > 1 ? "their locks" : "this step's lock"}. Alt-click a lock (or right-click it) to take it off.${E.hold.sticky ? " Esc lets go." : ""}`, "cool"];
     if (E.npicks.size) return [`${E.npicks.size} note${E.npicks.size > 1 ? "s" : ""} picked: drag up / down or Up / Down for pitch, sideways or Shift + Left / Right to move; Delete takes them off. VEL, LEN, MICRO and locks are the whole step's (its chord). Esc lets go.`, "cool"];
     if (E.picks.size) return [`${E.picks.size} step${E.picks.size > 1 ? "s" : ""} picked: drag one to move them, up / down for VEL, its right edge for LEN; Delete takes them off; Shift-click holds them for locks. Esc lets go.`, "cool"];
@@ -147,9 +151,9 @@ export function mountEditor(el, { device } = {}) {
       scrolled = true;
       requestAnimationFrame(() => { if (root.getBoundingClientRect().top > 8) root.scrollIntoView({ block: "start" }); });
     }
-    list.hidden = view === "mixer" || view === "grid" || view === "roll";
+    list.hidden = view === "mixer" || view === "grid" || view === "roll" || view === "punch";
     if (!list.hidden) list.innerHTML = trackList();
-    main.innerHTML = view === "grid" ? gridView() : view === "roll" ? rollView() : view === "pages" ? pagesView() : view === "mixer" ? mixerView() : patternsView();
+    main.innerHTML = view === "grid" ? gridView() : view === "roll" ? rollView() : view === "pages" ? pagesView() : view === "mixer" ? mixerView() : view === "punch" ? punchView() : patternsView();
     // the dock never shrinks under the hand (a hold's fields going, a shorter page): the page below would jump up
     const dk = main.querySelector(".r10e-dock");
     if (dk) { if (dockMin) dk.style.minHeight = `${dockMin}px`; dockMin = Math.max(dockMin, dk.offsetHeight); }
@@ -230,6 +234,10 @@ export function mountEditor(el, { device } = {}) {
     // the playheads (the grid's steps, the roll's columns)
     for (const x of main.querySelectorAll(".ph")) x.classList.remove("ph");
     if (ed && playing) ed.steps.forEach((s, t) => { if (s >= 0) for (const x of main.querySelectorAll(`.r10e-lane[data-t="${t}"] .st[data-i="${s}"], .r10e-steps .sn[data-t="${t}"][data-i="${s}"], .r10e-roll[data-t="${t}"] .rc[data-i="${s}"]`)) x.classList.add("ph"); });
+    if (ed && playing && ed.pstep >= 0) {                   // (the FX lane's step: the pattern's 16th on its master length)
+      const ml = E.grid().plen || 16;
+      main.querySelector(`.r10e-fxrow .sx[data-i="${(ed.pstep % ml) % 64}"]`)?.classList.add("ph");
+    }
     // the mutes and solos
     for (const b of root.querySelectorAll("[data-ms]")) {
       const [t, s] = b.dataset.ms.split(":").map(Number), st = E.muteState(t, s), solo = b.dataset.kind === "solo";
@@ -293,7 +301,7 @@ export function mountEditor(el, { device } = {}) {
   // a value shown while the hand moves it (the copy's text when the kind has one)
   function showValue(i, v) {
     const { c, at } = cells[i], tgt = at || { t: E.sel.t, s: E.sel.s };
-    const text = (c.list && (c.list.find((x) => x[0] === v) || [])[1]) || model.text(c.mixer ? NV.PARAM : c.k, c.mixer ? c.pid : c.id, tgt.t, tgt.s, v) || String(v);
+    const text = (c.list && (c.list.find((x) => x[0] === v) || [])[1]) || (c.fmt && c.fmt(v)) || model.text(c.mixer ? NV.PARAM : c.k, c.mixer ? c.pid : c.id, tgt.t, tgt.s, v) || String(v);
     for (const x of root.querySelectorAll(`[data-ci="${i}"].r10e-v`)) x.textContent = text;
     for (const k of root.querySelectorAll(`.r10e-knob[data-ci="${i}"]`)) { k.firstElementChild.innerHTML = arc(c, v); k.setAttribute("aria-valuenow", v); k.setAttribute("aria-valuetext", text); }
     for (const f of root.querySelectorAll(`.r10e-fader[data-ci="${i}"] i`)) f.style.bottom = `calc(${(frac(c, v) * 100).toFixed(1)}% - 4px)`;
@@ -371,8 +379,26 @@ export function mountEditor(el, { device } = {}) {
       else h += `<button type="button" class="r10e-tsel" data-sel="${t}:0" title="${esc(name)} (double-click: its notes in the ROLL)"><span class="r10e-chip" style="--tc:${trackColour(t)}">${t + 1}</span><span class="r10e-tn">${esc(name)}</span></button>${rowCtl(t, tr)}${msBtns(t, -1, `track ${t + 1}`)}`;
       h += `</div><div class="r10e-row">${laneSteps(t, s, ln, tr, first, n, beat, !info.kit)}${lenBar(t, tr.len, first)}</div></div>`;
     }
+    h += fxLaneRow(first, n, beat);
     h += `</div></div>`;
     return h + dock();
+  }
+  // the FX lane: the playing pattern's step-FX lane under the tracks, on the same page of 16 (its steps: the pattern's
+  // 16ths, on its master length). Each entry a block from its step for its length, named and coloured by its family
+  function fxLaneRow(first, n, beat) {
+    const L = E.fxLane();
+    let h = `<div class="r10e-lane r10e-fxlane" style="--tc:${C.V4}"><div class="r10e-lh"><span class="r10e-fxh"><span class="r10e-chip" style="--tc:${C.V4}">FX</span><span class="r10e-tn">STEP FX</span><span class="r10e-meta">${L.len} STEPS</span></span></div><div class="r10e-row r10e-fxrow" aria-label="Step FX lane: drag across steps, then pick a punch-in">`;
+    for (let j = 0; j < n; j++) {
+      const i = first + j, out = i >= L.len;
+      h += `<span class="sx${i % beat === 0 ? " beat" : ""}${out ? " out" : ""}" data-i="${i}"${out ? "" : ` data-sx="${i}"`} title="${out ? `Step ${i + 1}: past the FX lane's end (${L.len} steps, the longest track)` : `Step ${i + 1}: click or drag across steps, then pick a punch-in`}"></span>`;
+    }
+    for (const e of L.entries) {
+      const a = Math.max(e.step, first), b = Math.min(e.end, first + n);
+      if (b <= a) continue;
+      const sel = E.sfxSel === e.step, where = e.steps > 1 ? `steps ${e.step + 1}-${e.step + e.steps}` : `step ${e.step + 1}`;
+      h += `<span class="sfb${sel ? " sel" : ""}${e.step < first ? " cl" : ""}${e.end > first + n ? " cr" : ""}" data-sfx="${e.step}" role="button" tabindex="0" aria-pressed="${sel}" aria-label="${esc(e.name)} on ${where}" title="${esc(e.name)} (${FAMILY[e.family].name}) on ${where}${e.len % 4 ? ` (${e.span.toFixed(2)} steps, as recorded)` : ""}: drag to move, edges for its span, Delete or right-click" style="left:calc(var(--sw) * ${(a - first).toFixed(3)});width:calc(var(--sw) * ${(b - a).toFixed(3)} - 2px);--fc:${e.colour}"><b>${esc(e.name)}</b></span>`;
+    }
+    return h + `</div></div>`;
   }
   function segOnly(c, colour) {
     const i = addCell(c, null);
@@ -429,15 +455,23 @@ export function mountEditor(el, { device } = {}) {
     if (!pages.find((p) => p.name === E.dockPage)) E.dockPage = pages[0] ? pages[0].name : "SOUND";
     const tr = E.tracks()[E.sel.t];
     const who = tr.kit ? `${E.sel.t + 1} ${tr.name} · ${tr.sounds[E.sel.s].name}` : `${E.sel.t + 1} ${tr.name}`;
+    const sx = E.view === "grid" && E.sfxSel !== null ? E.sfxEntry(E.sfxSel) : null;
     let h = `<div class="plate r10e-dock"><div class="r10e-dtabs" role="tablist"><span class="r10e-who"><span class="r10e-chip" style="--tc:${trackColour(E.sel.t)}">${E.sel.t + 1}</span>${esc(who.slice(String(E.sel.t + 1).length + 1))}</span>`;
     h += pages.map((p) => `<button type="button" role="tab" class="r10e-pt${p.name === E.dockPage ? " on" : ""}" aria-selected="${p.name === E.dockPage}" data-dock="${p.name}" style="--pc:${p.colour}">${p.name}</button>`).join("");
     h += `</div>`;
     if (E.hold) h += lockBar();
+    if (sx) h += `<button type="button" class="r10e-lockbar sfx" data-sfxoff="1" style="--fc:${sx.colour}">STEP FX · ${esc(sx.name)} · ${sx.steps > 1 ? `STEPS ${sx.step + 1}-${sx.step + sx.steps}` : `STEP ${sx.step + 1}`} — Esc or click here to let go</button>`;
     h += `<div class="r10e-dbody">`;
+    if (sx) h += sfxPanel(sx);
     if (steps) h += stepPanel(steps);
     const p = pages.find((x) => x.name === E.dockPage);
     if (p) h += p.groups.map((g) => groupHtml(g, p.colour)).join("");
     return h + `</div></div>`;
+  }
+  // the FX lane's block selected: its own K1-K4 (the entry's values, as recorded) and the punch-ins' TARGET
+  function sfxPanel(x) {
+    const at = { t: E.sel.t, s: E.sel.s, step: -1 };
+    return `<section class="r10e-grp held sfx" style="--pc:${x.colour}"><h3 class="r10e-gt">${esc(x.name)} · ${FAMILY[x.family].name}</h3><div class="r10e-cells">${E.sfxCells(x.step).map((c) => cellHtml(c, x.colour, at)).join("")}${cellHtml(E.targetCell(), C.V4, at)}</div></section>`;
   }
   // the hold, said across the dock while it lasts (a knob now writes locks, not the sound): a click on it lets go
   function lockBar() {
@@ -481,7 +515,9 @@ export function mountEditor(el, { device } = {}) {
     const above = R.notes.filter((x) => x.note > top).length, below = R.notes.filter((x) => x.note <= top - rows).length;
     // the track edited: a picklist of every track (kits listed, off: their drums are the GRID's); Cmd + Up / Down too
     const trs = E.tracks();
-    let h = `<div class="plate r10e-ghead"><span class="r10e-chip" style="--tc:${tc}">${t + 1}</span><label class="pick r10e-rtrack"><select data-rolltrack="1" aria-label="Track in the roll" style="color:${tc}">${trs.map((x, k) => `<option value="${k}"${k === t ? " selected" : ""}${x.kit ? " disabled" : ""}>${k + 1} ${esc(x.name)}${x.kit ? " — GRID" : ""}</option>`).join("")}</select></label>${x2Btn(t, R.len)}<span class="r10e-meta">LEN ${R.len} · ${esc(R.speed)}</span>`;
+    // the track switcher: a chip a track across the roll (the one shown lit; a KIT dimmed: its drums are the GRID's)
+    let h = `<div class="plate r10e-rtabs" role="tablist" aria-label="Track in the roll">${trs.map((x, k) => `<button type="button" role="tab" class="r10e-rt${k === t ? " on" : ""}${x.kit ? " kit" : ""}" data-rolltrack="${k}" aria-selected="${k === t}"${x.kit ? ' aria-disabled="true"' : ""} style="--tc:${trackColour(k)}" title="${x.kit ? `Track ${k + 1} is a KIT: its drums are edited in the GRID` : `Track ${k + 1} ${esc(x.name)} in the roll (Cmd / Ctrl + Up / Down)`}"><span class="r10e-chip">${k + 1}</span><span class="r10e-rtn" data-kit="${x.kit ? "GRID" : ""}">${esc(x.short || x.name)}</span></button>`).join("")}</div>`;
+    h += `<div class="plate r10e-ghead">${x2Btn(t, R.len)}<span class="r10e-meta">LEN ${R.len} · ${esc(R.speed)}</span>`;
     if (R.scale) h += `<span class="r10e-meta">KEY ${noteName(R.root).replace(/-?\d+$/, "")} ${esc(E.song().scaleName)}</span>`;
     h += pageBar(Math.max(R.pages, R.page + 1), R.page, tc);
     // ghost notes: the other melodic tracks' notes, faint, behind (on / off; every track or one)
@@ -523,6 +559,27 @@ export function mountEditor(el, { device } = {}) {
     }
     h += `</div></div></div>`;
     return h + dock();
+  }
+
+  // ---------------------------------------------------------------- PUNCH
+  // the 32 punch-ins as pads (PAGE 1 / PAGE 2, the FM-1's order and names), LATCH, the TARGET, REC as the FM-1 has it,
+  // and K1-K4 of the pad played last (the project's values: live while it sounds)
+  function punchView() {
+    const T = E.punchTable(), pg = E.punchPage, ed = E.follow && E.follow.ed, rec = !!(ed && ed.rec), at = { t: E.sel.t, s: E.sel.s, step: -1 };
+    const tc = E.targetCell(), ti = addCell(tc, at), sel = E.pinSel, sc = E.punchColour(sel);
+    let h = `<div class="plate r10e-ghead r10e-phead"><span class="r10e-pname" style="color:${C.V4}">PUNCH-IN</span>`;
+    h += `<div class="r10e-seg" role="radiogroup" aria-label="Pads page" style="--pc:${C.V4}">${[0, 1].map((p) => `<button type="button" role="radio" class="pad${pg === p ? " on" : ""}" aria-checked="${pg === p}" data-ppage="${p}">Page ${p + 1}</button>`).join("")}</div>`;
+    h += `<button type="button" class="pad r10e-latch${E.latch ? " on" : ""}" data-latch="1" aria-pressed="${E.latch}" title="On: a click keeps a pad playing until it is clicked again">Latch</button>`;
+    h += `<div class="r10e-tr"><span class="lab">Target</span><label class="pick"><select data-ci="${ti}" aria-label="Punch-in target">${options(tc)}</select></label></div>`;
+    h += `<span class="lcd r10e-recst${rec ? " on" : ""}" title="REC is the FM-1's: with REC on and playing, the pads you hold are recorded into the FX lane">${rec ? (E.playing() ? "REC · INTO THE LANE" : "REC · PLAY TO RECORD") : "REC OFF"}</span></div>`;
+    h += `<div class="plate r10e-pads" role="group" aria-label="Punch-ins, page ${pg + 1}">`;
+    for (let k = 0; k < 16; k++) {
+      const id = pg * 16 + k, x = T.list[id], on = E.held.has(id);
+      h += `<button type="button" class="r10e-pin${on ? " on" : ""}${id === sel ? " sel" : ""}" data-pin="${id}" aria-pressed="${on}" style="--fc:${E.punchColour(id)}" title="${esc(x.name)} (${FAMILY[FXP_FAMILY[id]].name}): hold to play${E.latch ? "; LATCH: a click keeps it on" : ""}"><b>${esc(x.name)}</b><i>${FAMILY[FXP_FAMILY[id]].name}</i><kbd>${k + 1}</kbd></button>`;
+    }
+    h += `</div><div class="plate r10e-pknobs"><section class="r10e-grp" style="--pc:${sc}"><h3 class="r10e-gt">${esc(T.list[sel].name)} · K1-K${T.list[sel].k.length}</h3><div class="r10e-cells">${E.pinCells(sel).map((c) => cellHtml(c, sc, at)).join("")}</div></section>`;
+    h += `<p class="r10e-key r10e-fams">${Object.values(FAMILY).map((f) => `<span class="r10e-fam" style="--fc:${f.colour}">${f.name}</span>`).join("")}</p></div>`;
+    return h;
   }
 
   // ---------------------------------------------------------------- PAGES
@@ -622,8 +679,17 @@ export function mountEditor(el, { device } = {}) {
     if (d.act === "play") return E.play();
     if (d.act === "undo") return E.undo();
     if (d.unhold) return E.release();
+    if (d.sfxoff) return E.sfxPick(null);
+    if (d.ppage !== undefined) return E.setPunchPage(+d.ppage);
+    if (d.latch) return E.setLatch(!E.latch);
     if (d.double !== undefined) return E.double(+d.double);
     if (d.ghost) return E.setGhost({ on: !E.ghost.on });
+    if (d.rolltrack !== undefined) {                        // (the roll's track chips: a KIT's drums are the GRID's)
+      const k = +d.rolltrack;
+      if (E.tracks()[k].kit) return E.say(`Track ${k + 1} is a KIT: its drums are edited in the GRID.`, "cool");
+      if (k !== E.sel.t) { rollSel = null; E.select(k, 0); }
+      return;
+    }
     if (d.sel) { const [t, s] = d.sel.split(":").map(Number); return E.select(t, s); }
     if (d.ms) { const [t, s] = d.ms.split(":").map(Number); return d.kind === "solo" ? E.solo(t, s) : E.mute(t, s); }
     if (d.open) return E.toggleOpen(+d.open);
@@ -656,7 +722,6 @@ export function mountEditor(el, { device } = {}) {
     if (!E || s.tagName !== "SELECT") return;
     if (s.dataset.ci !== undefined) edit(+s.dataset.ci, +s.value, E.gesture());
     else if (s.dataset.ghostsel !== undefined) E.setGhost({ t: +s.value });
-    else if (s.dataset.rolltrack !== undefined) { rollSel = null; E.select(+s.value, 0); }
     else if (s.dataset.centry !== undefined) { const pats = [...E.patterns().chain.pats]; pats[+s.dataset.centry] = +s.value; E.chain(E.patterns().chain.on, pats); }
   });
 
@@ -705,6 +770,69 @@ export function mountEditor(el, { device } = {}) {
       if (!onPick) { E.pickClear(); if (ra && !rn) { e.preventDefault(); return; } }
     }
     if (rp) { e.preventDefault(); E.setPage(Math.floor(+rp.dataset.rep / 16)); return; }
+    // PUNCH: a pad pressed plays its punch-in until the hand lets go (LATCH: a click on, a click off)
+    const pin = e.target.closest("[data-pin]");
+    if (pin) { e.preventDefault(); drag = { kind: "pin", pin: +pin.dataset.pin, id: e.pointerId }; E.punchPress(drag.pin); return; }
+    // the FX lane: a press away from its block lets the block go; across empty steps a span to put a punch-in on; a
+    // block moved, or its edges dragged (its span), sliding with the hand, red where the FM-1's rules say no
+    const sfb = e.target.closest(".sfb[data-sfx]"), sx = e.target.closest(".r10e-fxrow .sx");
+    if (E.sfxSel !== null && !sfb && !e.target.closest(".r10e-dock, .r10e-menu, .r10e-bar, .r10e-msg, .r10e-tabs")) E.sfxPick(null);
+    if (sfb || (sx && sx.dataset.sx !== undefined)) {
+      e.preventDefault();
+      const row = (sfb || sx).closest(".r10e-fxrow"), cs = row.querySelectorAll(".sx"), r0 = cs[0].getBoundingClientRect();
+      const pitch = cs[1] ? cs[1].getBoundingClientRect().left - r0.left : r0.width + 2, first = +cs[0].dataset.i;
+      if (!sfb) {
+        const a = +sx.dataset.sx, x0 = r0.left;
+        drag = { kind: "sfxsel", a, b: a, id: e.pointerId, cx: e.clientX, cy: e.clientY, bad: false };
+        drag.paint = () => {
+          const d = drag, L = E.fxLane(), lo = Math.min(d.a, d.b), hi = Math.max(d.a, d.b);
+          d.bad = hi >= L.len || hi - lo + 1 > SFX_SPAN_MAX;
+          for (const q of main.querySelectorAll(".r10e-fxrow .sx")) {
+            const i = +q.dataset.i, on = i >= lo && i <= hi;
+            q.classList.toggle("pk", on); q.classList.toggle("bad", on && d.bad); delete q.dataset.v;
+          }
+          const q0 = main.querySelector(`.r10e-fxrow .sx[data-i="${lo}"]`);
+          if (q0) q0.dataset.v = hi > lo ? `STEPS ${lo + 1}-${hi + 1}` : `STEP ${lo + 1}`;
+        };
+        drag.move = (ev) => {
+          drag.cx = ev.clientX; drag.cy = ev.clientY;
+          const b = first + clamp(Math.floor((ev.clientX - x0) / pitch), 0, 15);
+          if (b !== drag.b) { drag.b = b; drag.paint(); }
+        };
+        drag.paint();
+        return;
+      }
+      const step = +sfb.dataset.sfx, x = E.sfxEntry(step), br = sfb.getBoundingClientRect();
+      if (!x) return;
+      const mode = e.clientX < br.left + 7 && !sfb.classList.contains("cl") ? "l" : e.clientX > br.right - 7 && !sfb.classList.contains("cr") ? "r" : "move";
+      E.sfxPick(step);
+      drag = { kind: "sfxblk", step, e: x, mode, x: e.clientX, id: e.pointerId, pitch, first, d: 0, moved: false, bad: false, readout: null };
+      // where the block would go: its first step and steps (move: its whole length as it plays)
+      drag.place = (d) => (mode === "move" ? [step + d, x.end - x.step] : mode === "r" ? [step, x.steps + d] : [step + d, x.steps - d]);
+      drag.paint = () => {
+        const d = drag, b = main.querySelector(`.sfb[data-sfx="${step}"]`);
+        if (!b || !d.moved) return;
+        const [s0, w] = d.place(d.d);
+        b.style.left = `calc(var(--sw) * ${(s0 - d.first).toFixed(3)})`;
+        b.style.width = `calc(var(--sw) * ${w.toFixed(3)} - 2px)`;
+        b.classList.toggle("bad", !!d.bad); b.classList.add("drag");
+        b.dataset.v = d.readout;
+      };
+      drag.move = (ev) => {
+        const d = drag, dx = ev.clientX - d.x;
+        if (!d.moved && Math.abs(dx) < 4) return;
+        d.moved = true;
+        let k = Math.round(dx / d.pitch);
+        if (d.mode === "l") k = Math.min(k, x.steps - 1);
+        if (d.mode === "r") k = Math.max(k, 1 - x.steps);
+        d.d = k;
+        const [s0, w] = d.place(k), n = d.mode === "move" ? x.steps : w;
+        d.bad = !!(d.mode === "move" ? E.sfxMoveCheck(step, s0) : E.sfxSpanCheck(step, s0, n));
+        d.readout = d.mode === "move" ? `STEP ${s0 + 1}` : d.mode === "r" ? `SPAN ${n}` : `STEP ${s0 + 1} · SPAN ${n}`;
+        d.paint();
+      };
+      return;
+    }
     if (lb) {
       e.preventDefault();
       const t = +lb.dataset.lenbar, inRoll = !!lb.closest(".r10e-rarea");
@@ -951,6 +1079,23 @@ export function mountEditor(el, { device } = {}) {
     const d = drag;
     drag = null;
     if (d.kind === "len") E.pageHold = 0;
+    if (d.kind === "pin") { E.punchRelease(d.pin); return; }
+    if (d.kind === "sfxsel") {
+      for (const q of main.querySelectorAll(".r10e-fxrow .sx")) { q.classList.remove("pk", "bad"); delete q.dataset.v; }
+      if (cancel) return;
+      const lo = Math.min(d.a, d.b), hi = Math.max(d.a, d.b), L = E.fxLane();
+      if (d.bad) { E.say(hi >= L.len ? `Past the FX lane's end: it is ${L.len} steps (the longest track).` : `SPAN ${SFX_SPAN_MAX} MAX: an entry lasts ${SFX_SPAN_MAX} steps at most.`); return; }
+      const here = E.sfxEntry(lo);
+      openPicker(d.cx, d.cy + 10, hi > lo ? `Steps ${lo + 1}-${hi + 1}: a punch-in` : `Step ${lo + 1}: a punch-in${here ? ` (in place of ${here.name})` : ""}`, here ? here.id : -1, (id) => E.sfxAdd(lo, hi, id));
+      return;
+    }
+    if (d.kind === "sfxblk") {
+      if (!cancel && d.moved && d.d) {
+        const [s0, w] = d.place(d.d);
+        if (d.mode === "move") E.sfxMove(d.step, s0); else E.sfxResize(d.step, s0, w);
+      }
+      return draw();
+    }
     if (d.kind === "rect") {
       if (d.box) d.box.remove();
       if (cancel) return draw();
@@ -1098,7 +1243,41 @@ export function mountEditor(el, { device } = {}) {
     return [{ label: counted(`Clear locks on ${k} steps`, n), off: !n, run: () => E.pickClearLocks() },
       { label: `Delete ${k} steps`, run: () => E.pickDelete() }];
   }
+  // the grouped picklist of the 32 punch-ins (PAGE 1, PAGE 2 as the FM-1's keys have them; each its family's colour):
+  // a click picks, the arrows walk it, Esc closes it
+  function openPicker(x, y, title, cur, pick) {
+    const T = E.punchTable();
+    closeMenu();
+    menu = document.createElement("div");
+    menu.className = "r10e-menu r10e-picker";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", title);
+    menu.innerHTML = `<div class="r10e-pkt">${esc(title)}</div>` + [0, 1].map((p) => `<div class="r10e-pkg" role="group" aria-label="Page ${p + 1}"><span class="lab">Page ${p + 1}</span><div class="r10e-pkgrid">${T.list.slice(p * 16, p * 16 + 16).map((q) =>
+      `<button type="button" role="menuitem" data-pk="${q.id}" class="r10e-pkb${q.id === cur ? " on" : ""}" style="--fc:${E.punchColour(q.id)}" title="${esc(q.name)} (${FAMILY[FXP_FAMILY[q.id]].name})">${esc(q.name)}</button>`).join("")}</div></div>`).join("");
+    root.append(menu);
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 4))}px`;
+    menu.addEventListener("click", (ev) => { ev.stopPropagation(); const b = ev.target.closest("[data-pk]"); if (!b) return; closeMenu(); pick(+b.dataset.pk); });
+    menu.addEventListener("keydown", (ev) => {
+      const bs = [...menu.querySelectorAll("[data-pk]")], i = bs.indexOf(document.activeElement);
+      const dd = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[ev.key];
+      ev.stopPropagation();
+      if (ev.key === "Escape" || ev.key === "Tab") { ev.preventDefault(); closeMenu(); }
+      else if (dd && i >= 0) { ev.preventDefault(); bs[(i + dd + bs.length) % bs.length].focus(); }
+    });
+    (menu.querySelector(".r10e-pkb.on") || menu.querySelector("[data-pk]")).focus();
+  }
+  let menuAt = { x: 0, y: 0 };
   function menuFor(el) {
+    const fb = el.closest(".sfb[data-sfx]");
+    if (fb) {                                                // (the FX lane's block: another punch-in, or off)
+      const step = +fb.dataset.sfx, x = E.sfxEntry(step), at = { ...menuAt };
+      if (!x) return null;
+      E.sfxPick(step);
+      return [{ label: "Change punch-in...", run: () => openPicker(at.x, at.y, `Step ${step + 1}: ${x.name} to`, x.id, (id) => E.sfxType(step, id)) },
+        { label: `Delete ${x.name}`, run: () => E.sfxDelete(step) }];
+    }
     const st = el.closest(".st[data-step]"), rn = el.closest(".rn");
     if (E.picks.size > 1) {
       if (st) { const lane = st.closest(".r10e-lane"); if (E.isPicked(+lane.dataset.t, +lane.dataset.s, +st.dataset.i)) return pickItems(); }
@@ -1134,6 +1313,7 @@ export function mountEditor(el, { device } = {}) {
   }
   root.addEventListener("contextmenu", (e) => {
     if (!E || E.status !== "ready" || e.target.closest(".r10e-menu")) return;
+    menuAt = { x: e.clientX, y: e.clientY };
     const items = menuFor(e.target);
     if (!items) { if (e.target.closest(".st[data-step], .rn")) e.preventDefault(); return; }
     e.preventDefault();
@@ -1194,11 +1374,19 @@ export function mountEditor(el, { device } = {}) {
       if (d && liveCell(+k.dataset.ci)) { e.preventDefault(); const { c } = cells[+k.dataset.ci]; edit(+k.dataset.ci, c.v + d, E.gesture()); return; }
       if (e.code === "Delete" || e.code === "Backspace") { e.preventDefault(); const { c, at } = cells[+k.dataset.ci]; E.resetCell(c, at); return; }
     }
+    const pad = e.target.closest?.("[data-pin]");          // (a focused punch-in pad: Space or Enter held plays it)
+    if (pad && (e.code === "Space" || e.code === "Enter")) { e.preventDefault(); if (!e.repeat && !keyPins.has(e.code)) { keyPins.set(e.code, +pad.dataset.pin); E.punchPress(+pad.dataset.pin); } return; }
     if ((e.code === "Space" || e.code === "Enter") && e.target.closest?.("button, a, select")) return;   // (the focused pad's)
     if (e.code === "Escape" && document.querySelector(".r10e-in")) return;
     if (E.key(e)) e.preventDefault();
   }
   addEventListener("keydown", onKey);
+  const keyPins = new Map();                                 // (the keys holding a punch-in pad: their release lets it go)
+  function onKeyUp(e) { const id = keyPins.get(e.code); if (id === undefined) return; keyPins.delete(e.code); e.preventDefault(); if (E) E.punchRelease(id); }
+  addEventListener("keyup", onKeyUp);
+  // the window losing the hand (another app, a tab): what is held (not latched) is let go
+  function onBlur() { keyPins.clear(); if (E && !E.latch && E.held.size) E.punchStop(); }
+  addEventListener("blur", onBlur);
 
   // the pads keep no focus after a click: the space bar stays PLAY
   root.addEventListener("pointerup", (e) => { const p = e.target.closest(".r10e-bar .pad, .r10e-tabs .pad"); if (p) setTimeout(() => p.blur(), 0); });
@@ -1210,6 +1398,8 @@ export function mountEditor(el, { device } = {}) {
     get editor() { return E; },
     unmount() {
       removeEventListener("keydown", onKey);
+      removeEventListener("keyup", onKeyUp);
+      removeEventListener("blur", onBlur);
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       removeEventListener("pointercancel", onCancel);

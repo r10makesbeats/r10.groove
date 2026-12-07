@@ -71,7 +71,10 @@ enum { ED_V_ENGINE = 1,               /* t e: core_set_engine as the ENGINE list
        ED_V_UNDO,                     /* UNDO */
        ED_V_PLAY,                     /* 0 stop, 1 play (as it is: nothing) */
        ED_V_SELECT,                   /* t sound: the track (and a KIT's sound) on the FM-1's screen */
+       ED_V_PUNCH,                    /* id on: a punch-in engaged (1) / let go (0) as a held key, REC records it; id
+                                       * ED_PUNCH_ARM: the editor's punch-in pads on show (the capture's pre-roll) */
        ED_V_COUNT };
+#define ED_PUNCH_ARM 127u
 #define ED_PROTO 1u
 #define ED_FRAME_MAX 640u             /* a frame in, F0 .. F7 (fm1-base's OTA_FRAME_MAX between them) */
 #define ED_CHUNK 128u                 /* the change scan's chunk */
@@ -121,6 +124,8 @@ typedef struct {
     uint16_t bk_off, bk_end;          /* a bank stream: its next byte, its end (0, 0: none) */
     uint8_t bk_on;
     uint8_t pulled;                   /* the computer pulled HEAD or PAT under this lease: the scan runs */
+    uint8_t arm;                      /* ED_V_PUNCH's ED_PUNCH_ARM: the pre-roll is the editor's wish too */
+    uint32_t punch;                   /* the punch-ins ED_V_PUNCH holds (a bit each): let go when the lease ends */
 } ed_t;
 
 void ed_init(ed_t *e, core_t *c, nav_t *n, const ed_io_t *io, const char *fw);
@@ -148,6 +153,9 @@ uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n);  
  * ED_A_DENIED (nothing changed) */
 uint32_t ed_locks(core_t *c, const uint8_t *b, uint32_t n);
 uint32_t ed_verb(core_t *c, nav_t *nv, const uint8_t *b, uint32_t n);   /* b: verb, args */
-int ed_verb_any_gen(uint32_t verb);   /* a verb that needs no generation check (the transport, a pick, ...) */
+int ed_verb_any_gen(uint32_t verb);
+/* ED_V_PUNCH on the link: punch-in id engaged (on 1) or let go (0) as a held key (REC on and playing: into the lane),
+ * id ED_PUNCH_ARM: the editor's pads on show (the capture's pre-roll). ED_A_OK, ED_A_BAD */
+uint32_t ed_punch(ed_t *e, uint32_t id, uint32_t on);   /* a verb that needs no generation check (the transport, a pick, ...) */
 /* frames the browser sends (F0 .. F7 into out, its length): the protocol in one place */
 uint32_t ed_frame(uint8_t *out, uint32_t sub, const uint8_t *body, uint32_t n);

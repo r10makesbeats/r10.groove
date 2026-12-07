@@ -238,6 +238,18 @@ static int pat_fix(const uint8_t *now, uint32_t off, uint32_t len, uint8_t *b)
     return c;
 }
 
+/* a punch-in's values written into the head (the editor's K1-K4): live too, as the panel's knob (core_pin_value: a
+ * punch-in sounding follows, it ramps) */
+static void pin_live(core_t *c, uint32_t off, uint32_t n)
+{
+    uint32_t p0 = OFF(project_t, pin), o, end = off + n;
+    for (o = off > p0 ? off : p0; o < end && o < p0 + PRJ_PINS * PRJ_PIN_VALS; o++) {
+        uint32_t id = (o - p0) / PRJ_PIN_VALS, k = (o - p0) % PRJ_PIN_VALS;
+        if (fxp_has(id, k))
+            core_pin_value(c, id, k, FXP_PARAMS[id][k].min + (int32_t)c->prj->pin[id][k]);
+    }
+}
+
 uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n)
 {
     uint32_t len, o, s, u, i, clamped = 0, f;
@@ -269,6 +281,8 @@ uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n)
         }
         core_unlock(c, f);
         c->set_hold = 0;
+        if (clamped != ED_A_DENIED)
+            pin_live(c, off, n);
         return clamped == ED_A_DENIED ? ED_A_DENIED : clamped ? ED_A_CLAMPED : ED_A_OK;
     }
     for (o = off; o < off + n; o += u) {   /* every field whole, checked before anything is written */
@@ -343,10 +357,10 @@ uint32_t ed_locks(core_t *c, const uint8_t *b, uint32_t n)
 int ed_verb_any_gen(uint32_t verb)
 {
     return verb == ED_V_BPM || verb == ED_V_MUTE || verb == ED_V_MUTES || verb == ED_V_PICK || verb == ED_V_CHAIN
-           || verb == ED_V_PLAY || verb == ED_V_SELECT;
+           || verb == ED_V_PLAY || verb == ED_V_SELECT || verb == ED_V_PUNCH;
 }
 
-static const uint8_t VERB_ARGS[ED_V_COUNT] = {0, 2, 3, 2, 3, 2, 2, 2, 2, 1, 1, 2, 0, 1, 2};
+static const uint8_t VERB_ARGS[ED_V_COUNT] = {0, 2, 3, 2, 3, 2, 2, 2, 2, 1, 1, 2, 0, 1, 2, 2};
 
 uint32_t ed_verb(core_t *c, nav_t *nv, const uint8_t *b, uint32_t n)
 {
@@ -355,8 +369,8 @@ uint32_t ed_verb(core_t *c, nav_t *nv, const uint8_t *b, uint32_t n)
     int r;
     if (!v || v >= ED_V_COUNT)
         return ED_A_UNKNOWN;
-    if (n < 1u + VERB_ARGS[v] || (v == ED_V_CHAIN && (n < 3u || n != 3u + x)))
-        return ED_A_BAD;
+    if (n < 1u + VERB_ARGS[v] || (v == ED_V_CHAIN && (n < 3u || n != 3u + x)) || v == ED_V_PUNCH)
+        return ED_A_BAD;              /* (PUNCH: the link's, ed_punch: it keeps what it holds) */
     if (v != ED_V_SIG && v != ED_V_BPM && v != ED_V_MUTE && v != ED_V_MUTES && v != ED_V_PICK && v != ED_V_CHAIN
         && v != ED_V_UNDO && v != ED_V_PLAY && a >= GROOVE_TRACKS + (v == ED_V_INSERT))
         return ED_A_BAD;              /* (a track 0..11; an insert's 12: the master's) */
@@ -439,6 +453,44 @@ uint32_t ed_verb(core_t *c, nav_t *nv, const uint8_t *b, uint32_t n)
         nav_select(nv, a, x);
         return ED_A_OK;
     }
+}
+
+/* ED_V_PUNCH: a punch-in engaged or let go as a key of the punch-in layer is (core_punch: the project's values; REC on
+ * and playing writes it into the step-FX lane, one UNDO a take as the panel's), or the pads on show (the pre-roll:
+ * SCRATCH and BACKSPIN play what came before the press). What the editor holds is let go with the lease */
+uint32_t ed_punch(ed_t *e, uint32_t id, uint32_t on)
+{
+    core_t *c = e->c;
+    nav_t *nv = e->n;
+    uint32_t bit = 1u << (id & 31u);
+    if (id == ED_PUNCH_ARM) {
+        e->arm = (uint8_t)(on != 0);
+        c->mix.pin.arm = on ? c->mix.pin.arm | 2u : c->mix.pin.arm & ~2u;   /* (bit 0: the panel's layer, nav_frame) */
+        return ED_A_OK;
+    }
+    if (id >= FXP_COUNT || on > 1u)
+        return ED_A_BAD;
+    if (on == !!(e->punch & bit))
+        return ED_A_OK;               /* (held already, or not held here: a release the panel's key owns is left) */
+    if (on && nv->rec && c->seq.tp.playing) {   /* a take: one snapshot before its first press (nav.c mark) */
+        if (!nv->take)
+            core_undo_mark(c);
+        nv->take = 1;
+        nv->dirty = 1;
+    }
+    e->punch = on ? e->punch | bit : e->punch & ~bit;
+    core_punch(c, id, (int)on, nv->rec);
+    return ED_A_OK;
+}
+
+static void punch_off(ed_t *e)        /* the lease over: nothing the editor held keeps sounding */
+{
+    uint32_t id;
+    for (id = 0; id < FXP_COUNT; id++)
+        if (e->punch >> id & 1u)
+            (void)ed_punch(e, id, 0);
+    if (e->arm)
+        (void)ed_punch(e, ED_PUNCH_ARM, 0);
 }
 
 /* ----------------------------------------------------------------- frames --- */
@@ -538,6 +590,7 @@ void ed_sysex(ed_t *e, const uint8_t *p, uint32_t n)
     (void)ed_epoch(e);
     if (!ed_on(e)) {                  /* a new lease: no frame of it answered, and nothing goes out until the computer
                                        * pulls (a page that only reads the fingerprint gets nothing more) */
+        punch_off(e);                 /* (a page that came back before the old lease was seen out) */
         e->session = e->io.session();
         e->cur = 0;
         e->ack_seq = 0x80u;
@@ -608,12 +661,15 @@ void ed_sysex(ed_t *e, const uint8_t *p, uint32_t n)
                     }
         } else if (sub == ED_LOCKS) {
             code = n == 10u + 5u * (uint32_t)p[9] ? ed_locks(c, p + 10, p[9]) : ED_A_BAD;
+        } else if (p[9] == ED_V_PUNCH) {
+            code = n >= 12u ? ed_punch(e, p[10], p[11]) : ED_A_BAD;
         } else {
             code = ed_verb(c, e->n, p + 9, n - 9u);
             (void)ed_epoch(e);        /* (a pick, a load of sounds: the generation moves now, the ACK carries it) */
         }
         if (code == ED_A_OK || code == ED_A_CLAMPED) {
-            if (!(sub == ED_VERB && (p[9] == ED_V_SELECT || p[9] == ED_V_PLAY || p[9] == ED_V_PICK || p[9] == ED_V_MUTE)))
+            if (!(sub == ED_VERB && (p[9] == ED_V_SELECT || p[9] == ED_V_PLAY || p[9] == ED_V_PICK || p[9] == ED_V_MUTE
+                                     || p[9] == ED_V_PUNCH)))
                 e->n->dirty = 1;      /* (SAVE lit, as a knob's turn) */
             nav_fit(e->n);
         }
@@ -652,8 +708,11 @@ void ed_loop(ed_t *e)
     if (!ed_on(e)) {                  /* (the lease ran out, or another connection: nothing more until the next) */
         e->until = 0;
         e->bk_on = 0;
+        punch_off(e);
         return;
     }
+    if (e->arm)                       /* (a punch-in reset in between cleared the wish: kept while the pads show) */
+        c->mix.pin.arm |= 2u;
     (void)ed_epoch(e);
     if (e->hello_due) {
         uint8_t fp[ED_FP_BYTES];

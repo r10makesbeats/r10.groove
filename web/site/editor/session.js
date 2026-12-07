@@ -14,6 +14,8 @@
 //   s.toggle(t, s, step, { vel, mark }), s.set(kind, id, t, s, step, v, { mark }), s.param(t, s, pid, step, v),
 //   s.step(t, s, step, field, v), s.note(t, step, k, note), s.unlock(t, s, step, pid), s.unlockRange(t, s, step, pid),
 //   s.move(t, from, to), s.addNote(t, step, note), s.double(t),
+//   s.sfxSet(from, to, id, len), s.sfxDel(step), s.sfxValue(step, k, raw), s.pinValue(id, k, raw), s.pinTarget(v),
+//   s.punch(id, on) (a live punch-in: ahead of the edits waiting, any generation), s.punchArm(on),
 //   s.verb(V.*, args), s.select(t, s), s.pick(p), s.play(on), s.bpm(v), s.mute(word, bit), s.undo()
 //                                    -> Promise<{ code, text }> once the FM-1 answered (code A.*; -1 no answer)
 //   s.close()
@@ -168,6 +170,15 @@ export function createSession({ device, model, timers = {}, check = CHECK_MS, te
     if (worst.code !== P.A.OK) emit("notice", { text, code: worst.code, label });
     return { code: worst.code, text };
   }
+  // a live frame (a punch-in pressed or let go): no copy to keep, any generation, ahead of the edits waiting
+  async function live(args) {
+    if (st.status !== "ready" && st.status !== "syncing") return { code: -1, text: "Not linked to an FM-1 that the editor can edit." };
+    const res = model.verb(P.V.PUNCH, args);
+    if (res.code < 0) return { code: -res.code, text: P.A_TEXT[-res.code] || "Not done." };
+    let a = { code: P.A.OK };
+    for (const f of res.frames) a = await link.put(f, null, true);
+    return { code: a.code, text: a.code === -1 ? "The FM-1 did not answer. Check the cable." : P.A_TEXT[a.code] || "" };
+  }
   const unpack = (b) => {
     const out = [];
     for (let i = 0; i < b.length;) {
@@ -233,6 +244,13 @@ export function createSession({ device, model, timers = {}, check = CHECK_MS, te
     bpm: (v) => go(() => model.verb(P.V.BPM, [v & 127, v >> 7]), "tempo"),
     mute: (word, bit) => go(() => model.verb(P.V.MUTE, [word, bit]), "mute"),
     undo: () => go(() => model.verb(P.V.UNDO, []), "undo"),
+    sfxSet: (from, to, id, len, { mark = 1 } = {}) => go(() => model.sfxSet(from, to, id, len, mark), "fx"),
+    sfxDel: (step, { mark = 1 } = {}) => go(() => model.sfxDel(step, mark), "fx"),
+    sfxValue: (step, k, raw, { mark = 0 } = {}) => go(() => model.sfxValue(step, k, raw, mark), "fx"),
+    pinValue: (id, k, raw, { mark = 0 } = {}) => go(() => model.pinValue(id, k, raw, mark), "fx"),
+    pinTarget: (v, { mark = 1 } = {}) => go(() => model.pinTarget(v, mark), "fx"),
+    punch: (id, on) => (link ? live([id, on ? 1 : 0]) : Promise.resolve({ code: -1, text: "" })),
+    punchArm: (on) => (link ? live([P.PUNCH_ARM, on ? 1 : 0]) : Promise.resolve({ code: -1, text: "" })),
   };
   return api;
 }

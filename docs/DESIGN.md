@@ -3005,6 +3005,12 @@ over an empty one).
   dark; SEQ lit. SEQ again, or the layer closing (FX up unlatched, a tap of FX latched), is the punch-in keys again
   (SEQ in the layer never flips step entry). Stopped or playing; each edit is one undo level (HOME + UNDO); entries
   that move several fields go through `core_sfx_put` (the render held off). Host: `tests/host/punch_lane.txt`.
+- **The browser's editor** (0.5.0, docs/REMOTE.md § The editor UI): GRID's FX lane edits the same lane with the same
+  calls (run on the browser's copy, sent as one POKE of the entries: `ed_poke` writes them with the render held off),
+  and PUNCH plays the punch-ins live through the editor's verb `ED_V_PUNCH` (`core/edit.c` `ed_punch`: `core_punch`
+  as a held key, REC records it, no layer opened on the FM-1, let go when the editor's lease ends; id 127 the pre-roll's
+  wish, bit 1 of `fxp_t.arm` beside the layer's bit 0). The values the editor pokes into `project_t.pin` are set live
+  (`core_pin_value`). Host: `tests/host/punch_editor.txt`.
 - Storage: each punch-in's values are project-wide (not per track or per target: one sound per effect, the same
   wherever it plays), `project_t.pin[32][4]` (raw - min, PROJECT_VERSION 8, 128 B; versions 2-7 migrate with the
   defaults; version 8 as above). The step-FX lane (`pattern_t.sfx`, PATTERN_VERSION 4; 2 and 3 migrate): one entry a step, 64 steps, on the pattern's master

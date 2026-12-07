@@ -1,0 +1,49 @@
+# The editor's live punch-ins (0.5.0, core/edit.c ED_V_PUNCH; docs/REMOTE.md § The editor UI): a pad held in the
+# browser's PUNCH view is a held key of the punch-in layer without the layer: the FM-1's screen and pages stay as they
+# are. A press sounds within a block or two of the frame's arrival (the host's latency: the frame read in the main
+# loop, the engage applied by the next render block), REC records it into the step-FX lane as a key's press does, the
+# K1-K4 values are the project's (a POKE into the head, live), and whatever the editor held is let go when its lease
+# ends (the page closed, the cable out).
+demo
+wait 300
+sysex F0 7D 52 47 08 00 F7
+wait 20
+expect edon 1
+expect page 0
+# STUTTER held (08 05 seq fl gen pat 0F id on): sounding within 12 ms (two blocks of 5.8 ms), no SAVE lit, the screen
+# on the SOUND page as it was (no punch-in layer)
+sysex F0 7D 52 47 08 05 01 00 00 00 0F 00 01 F7
+wait 12
+expect pin 1
+expect dirty 0
+expect page 0
+expect latched 0
+# let go: the punch-in fades out (8 ms) and the guard's tail
+sysex F0 7D 52 47 08 05 02 00 00 00 0F 00 00 F7
+wait 120
+expect pin 0
+# two at once (LP FILTER + PUMP), let go one at a time
+sysex F0 7D 52 47 08 05 03 00 00 00 0F 02 01 F7
+wait 30
+sysex F0 7D 52 47 08 05 04 00 00 00 0F 0B 01 F7
+wait 30
+expect pin 2052
+sysex F0 7D 52 47 08 05 05 00 00 00 0F 02 00 F7
+wait 120
+expect pin 2048
+# REC on and playing: CRUSH held for about two steps goes into the step-FX lane
+tap PLAY
+tap REC
+wait 400
+expect sfx 0
+sysex F0 7D 52 47 08 05 06 00 00 00 0F 04 01 F7
+wait 250
+sysex F0 7D 52 47 08 05 07 00 00 00 0F 04 00 F7
+wait 50
+expect sfx 1
+tap REC
+# the lease ends (no frame for 5 s) with PUMP still held by the editor: let go
+wait 5200
+expect edon 0
+wait 150
+expect pin 0

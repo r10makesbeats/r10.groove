@@ -133,7 +133,7 @@ try {
   check(await p.ev("[...document.querySelectorAll('.modes [data-m]')].map(b => b.dataset.m).join(' ')") === "update projects remote defaults guide", "the deck's pads: UPDATE PROJECTS REMOTE DEFAULTS GUIDE");
   await p.ev("document.querySelector('[data-m=remote]').click()");
   check(await p.until("document.querySelector('#view .r10r svg .ctl') !== null", 5000), "REMOTE opens (no FM-1: its PANEL)");
-  check(await p.ev("document.querySelector('#view .r10e-msg').textContent.includes('press LINK') && [...document.querySelectorAll('#view .r10e-tabs [data-view]')].map(b => b.dataset.view).join(' ') === 'grid roll pages mixer patterns panel'"), "REMOTE without an FM-1: the editor's line says LINK; views GRID ROLL PAGES MIXER PATTERNS PANEL");
+  check(await p.ev("document.querySelector('#view .r10e-msg').textContent.includes('press LINK') && [...document.querySelectorAll('#view .r10e-tabs [data-view]')].map(b => b.dataset.view).join(' ') === 'grid roll pages mixer patterns punch panel'"), "REMOTE without an FM-1: the editor's line says LINK; views GRID ROLL PAGES MIXER PATTERNS PUNCH PANEL");
   check(await p.ev("(r => r.querySelectorAll('svg [role=button]').length === 41 && r.querySelectorAll('svg [role=slider]').length === 7)(document.querySelector('#view .r10r'))"), "REMOTE: 14 buttons, 27 keys, 7 knobs");
   check(await p.ev("document.querySelector('#view .r10r-msg').textContent.includes('press LINK') && document.querySelector('#view .r10r').classList.contains('r10r-off')"), "REMOTE without an FM-1: one line says what is needed");
   await sleep(400);
@@ -497,9 +497,12 @@ try {
         await eshot("roll-ghosts");
         // a ghost clicked: its track in the roll (and on the FM-1); the header's track list goes back
         const gt = await e.ev(`(g => { const r = g.getBoundingClientRect(), a = document.querySelector('#view .r10e-rarea'); for (const t of ['pointerdown', 'pointerup']) a.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 6, clientX: r.x + Math.min(3, r.width / 2), clientY: r.y + r.height / 2 })); return g.style.getPropertyValue('--gc'); })([...document.querySelectorAll('#view .gn')].find(g => { const r = g.getBoundingClientRect(); return !document.elementsFromPoint(r.x + Math.min(3, r.width / 2), r.y + r.height / 2).some(x => x.classList.contains('rn')); }))`);
-        check(await e.until(`${D}._ew_dev_track() !== 1 && document.querySelector('#view [data-rolltrack]').value === String(${D}._ew_dev_track())`, 3000), `EDITOR: a ghost note clicked: its track in the roll, selected on the FM-1 (${gt})`);
-        await e.ev("(s => { s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); })(document.querySelector('#view [data-rolltrack]'))");
-        check(await e.until(`${D}._ew_dev_track() === 1 && document.querySelector('#view [data-rolltrack]').value === '1' && document.querySelector('#view [data-rolltrack] option[value="0"]').disabled`, 3000), "EDITOR: the roll's track list: back to BASS (the KIT listed, off)");
+        check(await e.until(`${D}._ew_dev_track() !== 1 && document.querySelector('#view .r10e-rt.on').dataset.rolltrack === String(${D}._ew_dev_track())`, 3000), `EDITOR: a ghost note clicked: its track in the roll, selected on the FM-1 (${gt})`);
+        await e.ev("document.querySelector('#view .r10e-rt[data-rolltrack=\"1\"]').click()");
+        check(await e.until(`${D}._ew_dev_track() === 1 && document.querySelector('#view .r10e-rt.on').dataset.rolltrack === '1' && document.querySelector('#view .r10e-rt[data-rolltrack="0"]').classList.contains('kit')`, 3000), "EDITOR: the roll's track chips: back to BASS (the KIT shown, dimmed)");
+        check(await e.ev("(r => r.length === 12 && new Set(r.map(b => Math.round(b.getBoundingClientRect().top))).size === 1 && document.querySelector('#view .r10e-rtabs').getBoundingClientRect().height === 46)([...document.querySelectorAll('#view .r10e-rt')])"), "EDITOR: ROLL: 12 track chips in one row, the switcher 46 px high");
+        await e.ev("document.querySelector('#view .r10e-rt[data-rolltrack=\"0\"]').click()"); await sleep(300);
+        check(await e.ev(`${D}._ew_dev_track() === 1 && document.querySelector('#view .r10e-msg').textContent.includes('is a KIT')`), "EDITOR: ROLL: a KIT's chip says its drums are the GRID's, the roll stays");
         const addAt = (col, row) => `(a => { const r = a.getBoundingClientRect(); for (const t of ['pointerdown', 'pointerup']) a.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 8, clientX: r.x + r.width / 16 * (${col} + 0.5), clientY: r.y + r.height / 49 * (${row} + 0.5) })); })(document.querySelector('#view .r10e-rarea'))`;
         const emptyCol = await e.ev(`[...Array(16).keys()].find(i => !${D}._ew_dev_trig(1, 0, i))`);
         await e.ev(addAt(emptyCol, 20));
@@ -507,6 +510,7 @@ try {
         // a chord: a click on its note picks that note alone (its step mates marked); Delete takes that note off only
         await e.ev(addAt(emptyCol, 24));
         check(await e.until(`${D}._ew_dev_note(1, ${emptyCol}, 1) >= 0`, 3000), "EDITOR: ROLL: a click above a note adds a chord note");
+        await sleep(300);                                   // (the roll redrawn with it)
         const nsel = `[...document.querySelectorAll('#view .rn[data-step="${emptyCol}"]')]`;
         await e.ev(`(b => { const r = b.getBoundingClientRect(); for (const t of ['pointerdown', 'pointerup']) b.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 8, clientX: r.x + 3, clientY: r.y + r.height / 2 })); })(${nsel}.find(b => b.dataset.k === '1'))`);
         await sleep(300);
@@ -667,6 +671,75 @@ try {
           await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))"); await sleep(300);
           await e.ev("scrollTo(0, 0)");
         }
+        // the FX lane (GRID's last row): a drag across steps 3-6, then the punch-ins' picklist (page 1 / page 2); a click on
+        // step 10 and WASH; the block's right edge dragged (SPAN 6, live); a move onto WASH red and refused; the dock
+        // shows the selected block's K1-K4 and TARGET
+        {
+          const fx = (i) => `document.querySelector('#view .r10e-fxrow .sx[data-i="${i}"]')`;
+          await e.ev("document.querySelector('#view .r10e-pg[data-page=\"0\"]').click()"); await sleep(300);
+          const at = (el, type, dx = 0, o = "") => `(s => { const r = s.getBoundingClientRect(); (${type === "pointerdown" ? "s" : "window"}).dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, clientX: r.x + r.width / 2 + ${dx}, clientY: r.y + r.height / 2 ${o} })); })(${el})`;
+          check(await e.ev("(l => l && getComputedStyle(l).position === 'sticky' && document.querySelectorAll('#view .r10e-fxrow .sx').length === 16)(document.querySelector('#view .r10e-fxlane'))"), "EDITOR: the FX lane under the tracks: 16 steps on the page, kept in view at the grid's bottom");
+          await e.ev(at(fx(2), "pointerdown"));
+          await e.ev(at(fx(3), "pointermove")); await e.ev(at(fx(5), "pointermove"));
+          check(await e.ev(`${fx(2)}.dataset.v === 'STEPS 3-6' && document.querySelectorAll('#view .r10e-fxrow .sx.pk').length === 4`), "EDITOR: FX lane: a drag across steps shows STEPS 3-6 as it goes");
+          await e.ev(at(fx(5), "pointerup"));
+          check(await e.until("document.querySelectorAll('.r10e-picker [data-pk]').length === 32 && document.querySelectorAll('.r10e-picker .r10e-pkg').length === 2", 2000), "EDITOR: FX lane: then the punch-ins' picklist, PAGE 1 and PAGE 2 (32, the FM-1's names)");
+          await e.ev("document.querySelector('.r10e-picker [data-pk=\"0\"]').click()");
+          check(await e.until(`${D}._ew_dev_sfx(2, 0) === 1 && ${D}._ew_dev_sfx(2, 1) === 16 && document.querySelector('#view .sfb[data-sfx="2"]') !== null`, 3000), "EDITOR: FX lane: STUTTER over steps 3-6 on the FM-1, drawn as a block");
+          await e.ev(at(fx(9), "pointerdown")); await e.ev(at(fx(9), "pointerup"));
+          await e.until("document.querySelector('.r10e-picker [data-pk=\"20\"]') !== null", 2000);
+          await e.ev("document.querySelector('.r10e-picker [data-pk=\"20\"]').click()");
+          check(await e.until(`${D}._ew_dev_sfx(9, 0) === 21`, 3000), "EDITOR: FX lane: a click on step 10, WASH (page 2)");
+          const blk = `document.querySelector('#view .sfb[data-sfx="2"]')`;
+          const edge = (type, dx) => `(s => { const r = s.getBoundingClientRect(); (${type === "pointerdown" ? "s" : "window"}).dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, clientX: r.right - 3 + ${dx}, clientY: r.y + r.height / 2 })); })(${blk})`;
+          const pitch = await e.ev(`${fx(3)}.getBoundingClientRect().x - ${fx(2)}.getBoundingClientRect().x`);
+          await e.ev(edge("pointerdown", 0));
+          await e.ev(`window.__eb = ${blk}.getBoundingClientRect().right - 3`);
+          for (const k of [0.5, 1, 1.5, 2]) await e.ev(`window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 7, clientX: window.__eb + ${pitch * k}, clientY: ${blk}.getBoundingClientRect().y + 10 }))`);
+          check(await e.ev(`${blk}.dataset.v === 'SPAN 6' && ${blk}.classList.contains('drag')`), "EDITOR: FX lane: the block's right edge slides with the hand, SPAN 6");
+          await e.ev(`window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, clientX: window.__eb + ${pitch * 2}, clientY: 0 }))`);
+          check(await e.until(`${D}._ew_dev_sfx(2, 1) === 24`, 3000), "EDITOR: FX lane: SPAN 6 on the FM-1");
+          await e.ev(at(blk, "pointerdown"));
+          await e.ev(`window.__bx = ${blk}.getBoundingClientRect(); window.__bx = window.__bx.x + window.__bx.width / 2`);
+          for (const k of [2, 5, 7]) await e.ev(`window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 7, clientX: window.__bx + ${pitch * k}, clientY: 0 }))`);
+          check(await e.ev(`${blk}.classList.contains('bad') && ${blk}.dataset.v === 'STEP 10'`), "EDITOR: FX lane: dragged onto WASH: STEP 10, red");
+          await e.ev(`window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, clientX: window.__bx + ${pitch * 7}, clientY: 0 }))`);
+          check(await e.until(`document.querySelector('#view .r10e-msg').textContent.includes('Step 10 has WASH') && ${D}._ew_dev_sfx(2, 0) === 1 && !${blk}.classList.contains('bad')`, 3000), "EDITOR: FX lane: refused, said once, the block back at step 3");
+          check(await e.ev("document.querySelectorAll('#view .r10e-grp.sfx .r10e-cell').length === 5 && document.querySelector('#view .r10e-grp.sfx select[aria-label=TARGET]') !== null"), "EDITOR: FX lane: the selected block's K1-K4 and TARGET in the dock");
+          await e.ev(`document.querySelector('#view .r10e-gridbox').scrollTop = 1e4; document.querySelector('#view .r10e-ghead').scrollIntoView()`); await sleep(300);
+          await eshot("fxlane");
+          // the right-click menu: another punch-in, delete
+          await e.ev(`${blk}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`);
+          check(await e.until("[...document.querySelectorAll('.r10e-menu button')].map(b => b.textContent).join('|') === 'Change punch-in...|Delete STUTTER'", 2000), "EDITOR: FX lane: right-click a block: Change punch-in, Delete");
+          await e.ev("document.querySelector('.r10e-menu button').click()");
+          await e.until("document.querySelector('.r10e-picker [data-pk=\"4\"]') !== null", 2000);
+          await e.ev("document.querySelector('.r10e-picker [data-pk=\"4\"]').click()");
+          check(await e.until(`${D}._ew_dev_sfx(2, 0) === 5`, 3000), "EDITOR: FX lane: STUTTER changed to CRUSH");
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Delete', key: 'Delete', bubbles: true }))");
+          check(await e.until(`${D}._ew_dev_sfx(2, 0) === 0`, 3000), "EDITOR: FX lane: Delete takes the selected block off");
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
+          check(await e.until(`${D}._ew_dev_sfx(2, 0) === 5`, 3000), "EDITOR: FX lane: one UNDO puts it back");
+          await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))"); await sleep(200);
+          await e.ev("document.querySelector('#view .r10e-gridbox').scrollTop = 0; scrollTo(0, 0)");
+          // PUNCH: the pads, held with the hand, LATCH; the knobs of the pad played last
+          await e.ev("document.querySelector('#view [data-view=punch]').click()"); await sleep(500);
+          check(await e.ev("document.querySelectorAll('#view .r10e-pads [data-pin]').length === 16 && document.querySelectorAll('#view .r10e-pknobs .r10e-cell').length === 4") && (await e.ev(`${D}._ew_dev_arm() & 2`)) === 2, "EDITOR: PUNCH: 16 pads a page, K1-K4, the pre-roll's wish on the FM-1");
+          const pad = (id) => `document.querySelector('#view [data-pin="${id}"]')`;
+          await e.ev(at(pad(4), "pointerdown"));
+          check(await e.until(`${D}._ew_dev_keyon() === 16 && ${pad(4)}.classList.contains('on')`, 2000), "EDITOR: PUNCH: CRUSH held: it sounds on the FM-1, the pad lit");
+          await e.ev("document.querySelector('#view .r10e-phead').scrollIntoView()"); await sleep(300);
+          await eshot("punch");
+          await e.ev(at(pad(4), "pointerup"));
+          check(await e.until(`${D}._ew_dev_keyon() === 0 && !${pad(4)}.classList.contains('on')`, 2000), "EDITOR: PUNCH: let go: off");
+          await e.ev("document.querySelector('#view [data-ppage=\"1\"]').click()"); await sleep(300);
+          check(await e.ev(`${pad(16)} !== null && ${pad(16)}.textContent.includes('SCRATCH')`), "EDITOR: PUNCH: page 2 (SCRATCH ..)");
+          await e.ev("document.querySelector('#view [data-latch]').click()"); await sleep(200);
+          await e.ev(at(pad(20), "pointerdown")); await e.ev(at(pad(20), "pointerup"));
+          check(await e.until(`${D}._ew_dev_keyon() === ${1 << 20}`, 2000), "EDITOR: PUNCH: LATCH: a click keeps WASH on");
+          await e.ev("document.querySelector('#view [data-view=grid]').click()");
+          check(await e.until(`${D}._ew_dev_keyon() === 0 && (${D}._ew_dev_arm() & 2) === 0`, 2000), "EDITOR: PUNCH: leaving the view lets go");
+          await sleep(400);
+        }
         // the FM-1's own edit reaches the grid
         await e.ev(`${D}._ew_dev_toggle(9, 11)`);
         check(await e.until(`${stepEl(9, 11)}.classList.contains('on')`, 3000), "EDITOR: a step set on the FM-1 shows in the grid");
@@ -717,7 +790,7 @@ try {
         await sleep(800);
         await eshot("panel");
       } else {
-        for (const v of ["pages", "mixer", "patterns"]) {
+        for (const v of ["pages", "mixer", "patterns", "punch"]) {
           await e.ev(`document.querySelector('#view [data-view=${v}]').click()`); await sleep(700);
           check(!(await e.ev(overflow)), `phone EDITOR ${v.toUpperCase()}: no sideways overflow`);
           await e.ev("document.querySelector('#view .r10e').scrollIntoView()"); await sleep(200);

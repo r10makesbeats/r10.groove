@@ -141,7 +141,7 @@ and the grid scrolls sideways.
 - **Top bar.** PLAY / STOP (the telemetry's transport), the pattern playing (and `> A3` when one is queued), BPM and
   SWING, the pattern's KEY (C..B) and SCALE (picklists: their one place; the FM-1's UNDO does not take them back, as
   BPM), UNDO (the FM-1's), the link's state (LINKED, SYNCING, UPDATE) and CPU (telemetry).
-- **Views** (tabs, keys G R P X T D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
+- **Views** (tabs, keys G R P X T F D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
   it to one summary row; kept in the browser, `localStorage` `r10e.closed`); a row's LEN (− value +, drag, a double-click types,
   Alt-click resets), ×2 (DOUBLE, as the panel's: `ew_double` runs `core_double` on the copy and sends its bytes, one
   UNDO; SCOPE ALL every track; a track over 32 steps or a copy past the lock pool is refused first: 64 STEPS MAX,
@@ -157,7 +157,7 @@ and the grid scrolls sideways.
   is drawn off the line inside its cell (late: a gap before its bar, early: after, up to half the cell at ±12); steps
   past a track's LEN are dim and still editable (the FM-1 keeps them). A bar after a track's last step (on the page it
   is on) is LEN's handle: dragged sideways it snaps to steps (1-64, one UNDO, `LEN 12` while it moves); over the page's
-  edge the page turns. The playheads come from the telemetry. Under the grid the selected track's pages are docked, one
+  edge the page turns. The playheads come from the telemetry. The grid's last row is the **FX lane** (below). Under the grid the selected track's pages are docked, one
   at a time (SOUND ENV LFO FX ARP TRACK; the FM-1 showing another page switches the dock to it). **ROLL** the selected
   melodic track as a piano roll (the header's track list switches it: kits listed, off; Cmd / Ctrl + Up / Down the
   previous / next melodic track; a click on a ghost note edits that track; the page stays, picks and a hold end) (a KIT: one line pointing to GRID): rows are 49 pitches (four octaves, centred on its
@@ -188,7 +188,44 @@ and the grid scrolls sideways.
   Two kits open: two rows. The DELAY and REVERB returns and the master (its two inserts, EQ, COMP, the limiter, the
   output meter). **PATTERNS** the 64 patterns (used, empty,
   playing, queued; a click picks one, queued while playing), the chain (ON / OFF, its entries as picklists, `+` adds the
-  pattern playing) and the song's settings. **PANEL** the mirror (§ The site's REMOTE pad), mounted only while shown.
+  pattern playing) and the song's settings. **PUNCH** the 32 punch-ins as pads, played live (below). **PANEL** the
+  mirror (§ The site's REMOTE pad), mounted only while shown.
+- **The FX lane** (GRID's last row, kept in view at the grid box's bottom; the playing pattern's step-FX lane,
+  `pattern_t.sfx`, docs/DESIGN.md § Punch-in and step FX). It follows the grid's page of 16; its steps are the
+  pattern's 16ths on its master length (the longest track, 64 at most: the steps past it hatched and closed; the
+  playhead from the telemetry's pattern step). An entry is a block from its step for its length (a recorded one's
+  quarter steps as they are, cut where its own punch-in's next entry engages), named with the firmware's spelling
+  (`FXP_NAMES`) and coloured by its family (TIME voice 2, FILTER lemon, PITCH voice 3, DIRT hot, SPACE voice 4: `core.js`
+  `FXP_FAMILY`; black names). A drag across empty steps (`STEPS 3-6` as it goes), or a click on one, then the punch-ins'
+  picklist (PAGE 1 and PAGE 2, four by four as the keys; arrows and Enter, Esc closes): an entry over those steps with the
+  project's values for it (a step holding another punch-in: replaced, as the panel's tap; its own punch-in's entries
+  inside: taken in, both said). A click on a block selects it: the dock shows a bar (STEP FX · STUTTER · STEPS 3-6, a
+  click or Esc lets go) and the entry's own K1-K4 (the knobs closed up over an empty slot as the panel's, labelled with
+  the firmware's names; a list of four or more as a picklist) and TARGET (MASTER or TRACK 1-12, a grouped picklist: the
+  project's, as ALGORITHM sets it in the punch-in layer, the one value not of the entry). The block dragged moves it
+  (`STEP 7`), its edges its span (`SPAN 4`; the left edge `STEP 5 · SPAN 4`), sliding with the hand in whole steps and
+  committed at the release; red where the FM-1's rules say no, and back on release with one line: onto a step that
+  holds another punch-in (one entry a step), past the lane's end, over its own punch-in's next entry (the FM-1 would
+  take it in), a span over 63 steps (`len` is 255 quarter steps at most). Delete / Backspace takes the selected block
+  off; the right-click menu: Change punch-in... (the picklist; the new one's values the project's) and Delete. Each
+  action is one UNDO. The edits are the panel's own calls run on the copy (`ew_sfx_set` / `ew_sfx_del` /
+  `ew_sfx_value`: `core_sfx_put`, `core_sfx_del`, `core_sfx_value`), sent as one POKE of the entries from the first that
+  changed to the last: the FM-1 checks each entry (an id past the table refused, a length of 0 made one step, each
+  value held into its range) and writes them all with the render held off (`ed_poke`, as `core_sfx_put` holds it), so a
+  move never plays half made.
+- **PUNCH** (tab, key F): the 32 punch-ins as pads, PAGE 1 / PAGE 2 in the FM-1's order and names, each its family's
+  colour. A pad held with the mouse (or focused and Space / Enter held) plays its punch-in until the hand lets go, as a
+  key held in the FM-1's punch-in layer; several at once. LATCH on: a click keeps a pad playing until it is clicked
+  again (off: what it kept lets go). K1-K4 under the pads are the values of the pad played last (the project's, saved
+  with it, live while it sounds: a POKE into the head that the FM-1 hands to `core_pin_value`); TARGET as in the FX
+  lane's dock. REC is the FM-1's (shown: REC OFF, REC · PLAY TO RECORD, REC · INTO THE LANE): with REC on and playing a
+  pad held is recorded into the lane as a key's press is (at the nearest step, its length when let go, the values it
+  ended on; one UNDO a take). The FM-1's screen, page and punch-in layer stay as they are. Leaving PUNCH, the window
+  losing focus (latched pads stay), closing the page or pulling the cable lets go: the FM-1 lets go of whatever the
+  editor held when its lease ends (5 s). While the pads show, SCRATCH and BACKSPIN have their pre-roll (the editor's
+  wish, bit 1 of `fxp_t.arm`). A pad's frame goes ahead of the edits waiting (`protocol.js` `put(..., front)`) and is
+  taken whatever the generation; on the host simulator a press sounds 4 ms after its frame arrives (the next block).
+  Firmware without the verb (0.5.0 before 2026-12-07) answers "does not know": one line says to UPDATE.
 - **Where each value lives.** Every cell comes from the firmware's own page layout (`model.pages`), placed once:
   the track's pages hold its SOUND (a KIT's without MIX: the mixer's drum strips), ENV, LFO, its inserts, ARP and the
   track's own GLO cells (RESET, ENGINE OUT CHAN, LO-FI RATE GRIT, TRK SWING); LEN and SPEED are the grid's rows (SCOPE
@@ -251,8 +288,9 @@ and the grid scrolls sideways.
 - **Keyboard** (never while typing in a field, never in PANEL: the panel's own keys apply there): space PLAY / STOP;
   1 to 9, 0, -, = tracks 1 to 12; up / down the track (a kit's sounds); left / right the step cursor (its page shown);
   Alt + left / right its MICRO; [ ] or Page Up / Down the page; Enter the step on / off; H hold it; M mute, S solo the
-  selected track or sound; Alt + Backspace its step's locks, Shift + Alt + Backspace the track's (asked); G R P X T D
-  the views; Cmd / Ctrl-Z UNDO; Esc lets a held step go (or answers no).
+  selected track or sound; Alt + Backspace its step's locks, Shift + Alt + Backspace the track's (asked); G R P X T F D
+  the views; Cmd / Ctrl-Z UNDO; Esc lets a held step go (or answers no), then the FX lane's block; Delete the FX lane's
+  block selected; in PUNCH a focused pad plays while Space or Enter is held.
 - **Look.** The FM-1's CANDY-32 tokens (`app/src/ui/theme.h`): the menu box `#0a0e0c` with its bevels, each page its
   colour (SOUND glow, ENV voice 2, LFO voice 3, FX voice 4, the project's lemon, EDIT tan, ARP sky) as title chips with
   black text and the knobs' arcs, each track one of the four voice colours, Press Start 2P for labels and VT323 for
@@ -779,8 +817,12 @@ slot); 3 KITSIZE t 11|22; 4 MODEL t sound model (the model's values, its LEVEL, 
 RESET follow); 7 BPM lo hi; 8 MUTE word bit (a tap as HOME's, at MUTE AT: `seq/seq.h` `SM_*`); 9 MUTES 0|1; 10
 PICK pattern (as PRESETS: at once while stopped, queued while playing); 11 CHAIN on n pattern*n; 12 UNDO; 13 PLAY
 0|1 (stop, play; nothing when it already is; refused with the clock EXT); 14 SELECT t sound (the FM-1 shows that
-track and sound: the selection is linked both ways). BPM, MUTE, MUTES, PICK, CHAIN, PLAY and SELECT are taken
-whatever the generation (a tempo or a pick is not of one pattern's bytes).
+track and sound: the selection is linked both ways); 15 PUNCH id 0|1 (a punch-in engaged or let go as a key held in
+the punch-in layer is: `core_punch` with the project's values, REC on and playing records it into the step-FX lane
+with one UNDO mark a take; the FM-1's screen and pages untouched, no SAVE lit; what the editor holds is let go when
+its lease ends; id 127: the editor's pads on show, 1 / 0, the capture's pre-roll for SCRATCH and BACKSPIN). BPM, MUTE,
+MUTES, PICK, CHAIN, PLAY, SELECT and PUNCH are taken whatever the generation (a tempo or a pick is not of one
+pattern's bytes).
 
 What the FM-1 does with a POKE: HEAD's bytes are checked as a load checks a project (`project_valid`: refused
 whole when they make one it would not load) and held into range as a load holds it (`project_clamp`), the render
@@ -789,7 +831,9 @@ file's own fields, the pattern playing, the mutes and solos and MUTES, the seed,
 SIZE, an insert's and the master slots' TYPE, a kit sound's MODEL byte, the kit sounds' mutes, the bank's lengths,
 the chain) may come along unchanged, never changed. PAT: whole fields only (a track's 4 bytes, a step's 8, a note,
 a step-FX entry's 6), each held into range; a step's SF_LOCKS stays as the lock pool has it; the header and the pool
-are refused. A POKE that lands as sent leaves the chunks it is in as the browser has them (no echo).
+are refused. A POKE that lands as sent leaves the chunks it is in as the browser has them (no echo). A POKE of
+the punch-ins' values in HEAD (`project_t.pin`) is also set live (`core_pin_value`: a punch-in sounding follows, as a
+knob turned in the layer).
 
 Pacing and cost: the FM-1 takes one frame a main-loop pass and answers only into the room its ring has (an ACK, the
 fingerprint, CHECK's answer first, then the bank's pieces, then the scan's chunks: a sweep at most every 20 ms, 8

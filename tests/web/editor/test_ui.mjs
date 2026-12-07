@@ -4,7 +4,8 @@
 // tools/edit_wasm.c's device role), on a clock of its own: the selection linked both ways, a step on and off, a
 // velocity drag that one UNDO takes back, a value set, typed and reset, a picklist, a held step's lock and its
 // reset, mute and solo, a pattern queued while playing, the FM-1's own edit reaching the view, the banks each place
-// shows (no parameter twice), the keyboard, older firmware, a reconnect.
+// shows (no parameter twice), the keyboard, older firmware, a reconnect; the FX lane (add, span, move, type, values,
+// target, refusals, one UNDO each) and PUNCH's live pads (press, release, LATCH, knobs, REC into the lane, the lease).
 //   tests/web/editor/test_editor.sh       (builds the module into build/edit_test, then runs this and test_editor.mjs)
 //   node tests/web/editor/test_ui.mjs build/edit_test
 import { resolve } from "node:path";
@@ -732,6 +733,131 @@ async function up(o = {}) {
   ok("one UNDO takes all of it back", lenOf(1) === 16 && lenOf(0) === 16);
   E.close();
   r.s.close(true);
+}
+{
+  // ---- the FX lane (GRID): the step-FX lane's entries put, spanned, moved, changed, valued, deleted on the copy with
+  // the panel's own calls and sent as one POKE each (one UNDO an action); the FM-1's rules refused before anything goes
+  const r = await up();
+  const { E } = r, D = r.dev.m;
+  const T = E.punchTable();
+  const pokes = (from) => r.sent.slice(from).filter((x) => x.b[4] === 8 && x.b[5] === P.POKE).length;
+  eq("32 punch-ins, the firmware's names, page 1 then page 2", [T.list.length, T.list[0].name, T.list[15].name, T.list[16].name, T.page], [32, "STUTTER", "ROLL", "SCRATCH", 16]);
+  eq("LOWPASS's knobs closed up over the empty slot (CUTOFF RESO MIX: slots 0 1 3)", T.list[2].k.map((k) => `${k.label}:${k.slot}`), ["CUTOFF:0", "RESO:1", "MIX:3"]);
+  eq("the lane: the pattern's 16 steps, empty", [E.fxLane().len, E.fxLane().entries.length], [16, 0]);
+  let n0 = r.sent.length;
+  await r.drive(E.sfxAdd(5, 2, 0)); await r.settle();
+  ok(`add: STUTTER over steps 3-6 on the FM-1 (len 16 quarter steps), one POKE (${E.notice && E.notice.text})`, D._ew_dev_sfx(2, 0) === 1 && D._ew_dev_sfx(2, 1) === 16 && pokes(n0) === 1 && /STUTTER on steps 3-6/.test(E.notice.text));
+  eq("the copy's lane: the block, selected", [E.fxLane().entries.map((x) => [x.step, x.name, x.steps, x.family]), E.sfxSel], [[[2, "STUTTER", 4, "time"]], 2]);
+  eq("its values: the project's for STUTTER", E.sfxCells(2).map((c) => c.v), E.pinCells(0).map((c) => c.v));
+  ok("its K1 reads as the FM-1 shows it (RATE)", E.sfxCells(2)[0].label === "K1 RATE" && /^1\/\d+T?$/.test(E.sfxCells(2)[0].text));
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO takes the add back", D._ew_dev_sfx(2, 0) === 0 && !E.fxLane().entries.length && E.sfxSel === null);
+  await r.drive(E.sfxAdd(2, 5, 0)); await r.drive(E.sfxAdd(9, 9, 20)); await r.settle();
+  eq("two blocks: STUTTER 3-6, WASH 10", E.fxLane().entries.map((x) => [x.step, x.name, x.steps, x.family]), [[2, "STUTTER", 4, "time"], [9, "WASH", 1, "space"]]);
+  n0 = r.sent.length;
+  await r.drive(E.sfxResize(2, 2, 6)); await r.settle();
+  ok("its right edge: SPAN 6 (24 quarter steps), one POKE", D._ew_dev_sfx(2, 1) === 24 && pokes(n0) === 1);
+  n0 = r.sent.length;
+  await r.drive(E.sfxResize(2, 4, 4)); await r.settle();
+  ok("its left edge: from step 5 for 4 steps, step 3 empty, one POKE (the take-out and the put in one frame)", D._ew_dev_sfx(2, 0) === 0 && D._ew_dev_sfx(4, 0) === 1 && D._ew_dev_sfx(4, 1) === 16 && pokes(n0) === 1);
+  const v4 = [2, 3, 4, 5].map((k) => D._ew_dev_sfx(4, k));
+  await r.drive(E.sfxMove(4, 11)); await r.settle();
+  ok("moved to step 12: its values with it", D._ew_dev_sfx(4, 0) === 0 && D._ew_dev_sfx(11, 0) === 1 && D._ew_dev_sfx(11, 1) === 16 && [2, 3, 4, 5].every((k, i) => D._ew_dev_sfx(11, k) === v4[i]) && E.sfxSel === 11);
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO moves it back", D._ew_dev_sfx(4, 0) === 1 && D._ew_dev_sfx(11, 0) === 0);
+  // refusals: said once, nothing sent
+  n0 = r.sent.length;
+  let a = await r.drive(E.sfxMove(4, 9));
+  ok(`onto WASH: refused (${E.notice && E.notice.text})`, a.code === -1 && /Step 10 has WASH: one punch-in a step/.test(E.notice.text) && pokes(n0) === 0 && D._ew_dev_sfx(4, 0) === 1);
+  ok("the drag's check says it before the drop", /WASH/.test(E.sfxMoveCheck(4, 9) || "") && E.sfxMoveCheck(4, 6) === null);
+  a = await r.drive(E.sfxMove(4, 14));
+  ok(`past the lane's end: refused (${E.notice.text})`, a.code === -1 && /Past the FX lane's end: it is 16 steps/.test(E.notice.text) && pokes(n0) === 0);
+  a = await r.drive(E.sfxAdd(10, 17, 3));
+  ok("a span past the end: refused", a.code === -1 && /Past the FX lane's end/.test(E.notice.text) && pokes(n0) === 0);
+  await r.drive(E.sfxAdd(0, 0, 0)); await r.settle();
+  n0 = r.sent.length;
+  a = await r.drive(E.sfxResize(0, 0, 6));
+  ok(`a span over its own punch-in's next entry: refused (${E.notice.text})`, a.code === -1 && /run over the STUTTER on step 5/.test(E.notice.text) && pokes(n0) === 0);
+  a = await r.drive(E.sfxResize(4, 4, 0));
+  ok("a span of none: refused", a.code === -1 && pokes(n0) === 0);
+  // its type: another punch-in (the project's values for it), one UNDO
+  const crush = E.pinCells(4).map((c) => c.v);
+  await r.drive(E.sfxType(4, 4)); await r.settle();
+  ok(`type: STUTTER to CRUSH, CRUSH's values (${E.notice.text})`, D._ew_dev_sfx(4, 0) === 5 && D._ew_dev_sfx(4, 1) === 16 && E.sfxCells(4).map((c) => c.v).join() === crush.join());
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO: STUTTER again", D._ew_dev_sfx(4, 0) === 1);
+  // K values: the entry's own (a drag of three moves: one UNDO), the target (the project's)
+  const k1 = E.sfxCells(4)[1], b0 = D._ew_dev_sfx(4, 2 + k1.id), g = E.gesture();
+  for (const v of [k1.v + 1, k1.v + 2, k1.hi]) E.setCell(k1, v, g);
+  await r.drive(E.setCell(k1, k1.hi, g)); await r.settle();
+  ok(`K2 ${k1.label}: the entry's own value to its top on the FM-1`, D._ew_dev_sfx(4, 2 + k1.id) === k1.hi - k1.lo && E.sfxCells(4)[1].v === k1.hi);
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO takes the drag back", D._ew_dev_sfx(4, 2 + k1.id) === b0);
+  const tc = E.targetCell();
+  eq("TARGET: MASTER, then the 12 tracks grouped", [tc.v, tc.list.length, tc.list[0][1], tc.list[1][2]], [0, 13, "MASTER", "TRACKS"]);
+  await r.drive(E.setCell(tc, 3, E.gesture())); await r.settle();
+  ok("TARGET track 3 on the FM-1", D._ew_dev_target() === 3 && E.targetCell().v === 3);
+  await r.drive(E.setCell(tc, 0, E.gesture())); await r.settle();
+  // Delete: the selected block; the menu's delete; Esc lets go
+  E.sfxPick(9);
+  ok("a block selected: the dock's values", E.sfxSel === 9 && E.sfxCells(9).length === 4);
+  E.key({ code: "Delete" }); await r.settle();
+  ok("Delete takes the selected block off", D._ew_dev_sfx(9, 0) === 0 && E.sfxSel === null);
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO puts it back", D._ew_dev_sfx(9, 0) === 21);
+  E.sfxPick(4); E.key({ code: "Escape" });
+  ok("Esc lets the block go", E.sfxSel === null);
+  await r.drive(E.sfxDelete(4)); await r.settle();
+  ok("delete (the menu's)", D._ew_dev_sfx(4, 0) === 0);
+  // the FM-1's own lane edit reaches the view
+  E.close();
+  r.s.close(true);
+}
+{
+  // ---- PUNCH: the pads live (ED_V_PUNCH), LATCH, the knobs while held, REC into the lane, let go when leaving
+  const r = await up();
+  const { E } = r, D = r.dev.m;
+  E.setView("punch"); await r.run(300);
+  ok("the pads on show: the pre-roll's wish on the FM-1", (D._ew_dev_arm() & 2) === 2);
+  const t0 = r.t;
+  await r.drive(E.punchPress(4));
+  ok(`a pad held: CRUSH sounds on the FM-1 (answered in ${r.t - t0} ms of the stand-in's clock)`, D._ew_dev_keyon() === 1 << 4 && E.held.has(4) && E.pinSel === 4);
+  await r.drive(E.punchRelease(4));
+  ok("let go: off", D._ew_dev_keyon() === 0 && !E.held.size);
+  await r.drive(E.punchPress(2));
+  const c = E.pinCells(2)[0], g = E.gesture();
+  E.setCell(c, c.lo + 5, g);
+  await r.drive(E.setCell(c, c.lo + 10, g)); await r.settle();
+  ok(`K1 ${c.label} turned while held: the project's value on the FM-1 (live there)`, D._ew_dev_pin(2, 0) === c.lo + 10 && E.pinCells(2)[0].v === c.lo + 10);
+  await r.drive(E.punchRelease(2));
+  E.setLatch(true);
+  await r.drive(E.punchPress(11)); await r.drive(E.punchRelease(11));
+  ok("LATCH: a click keeps PUMP on", D._ew_dev_keyon() === 1 << 11);
+  await r.drive(E.punchPress(0));
+  ok("LATCH: two at once", D._ew_dev_keyon() === ((1 << 11) | 1));
+  await r.drive(E.punchPress(11));
+  ok("LATCH: a click again lets it go", D._ew_dev_keyon() === 1);
+  E.setLatch(false); await r.run(300);
+  ok("LATCH off: what it kept on lets go", D._ew_dev_keyon() === 0 && !E.held.size);
+  E.setLatch(true); await r.drive(E.punchPress(3));
+  E.setView("grid"); await r.run(300);
+  ok("leaving PUNCH lets everything go, the pre-roll's wish too", D._ew_dev_keyon() === 0 && (D._ew_dev_arm() & 2) === 0 && !E.held.size);
+  E.setLatch(false);
+  // REC on the FM-1 while it plays: a pad held is recorded into the lane, as a key held in the punch-in layer
+  E.setView("punch");
+  await r.drive(E.play()); await r.run(600);
+  D._ew_dev_rec(1); await r.run(50);
+  await r.drive(E.punchPress(6)); await r.run(400); await r.drive(E.punchRelease(6));
+  await r.run(200); await r.settle();
+  ok(`REC: CHOP held while playing went into the lane (${JSON.stringify(E.fxLane().entries.map((x) => [x.step, x.name, x.len]))})`, E.fxLane().entries.some((x) => x.id === 6 && x.len > 4));
+  D._ew_dev_rec(0); await r.drive(E.play()); await r.settle();
+  // the page gone (no KEEP for 5 s): the FM-1 lets go of what the editor held
+  await r.drive(E.punchPress(1));
+  ok("held", D._ew_dev_keyon() === 2);
+  r.s.close(true);
+  await r.run(5600);
+  ok("the lease over: the FM-1 let go", D._ew_dev_keyon() === 0 && (D._ew_dev_arm() & 2) === 0);
+  E.close();
 }
 {
   // ---- older firmware: the editor says UPDATE (the pad shows its PANEL)

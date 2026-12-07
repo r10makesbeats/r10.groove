@@ -3028,7 +3028,8 @@ void nav_frame(nav_t *n)
         n->save_wait = 0;
         n->want_save = 1;
     }
-    c->mix.pin.arm = (uint32_t)nav_pin_layer(n);   /* the capture's pre-roll while the layer is open */
+    /* the capture's pre-roll while the layer is open (bit 1: the editor's punch-in pads on show, core/edit.c) */
+    c->mix.pin.arm = (uint32_t)nav_pin_layer(n) | (c->mix.pin.arm & 2u);
     if (n->sfx_edit && !nav_pin_layer(n))
         sfx_close(n);                 /* (the layer closed: the keys are punch-ins again next time) */
     core_set_rec(c, n->rec);          /* (a core_reload starts the core over) */
