@@ -126,7 +126,7 @@ try {
   check(await p.ev("[...document.querySelectorAll('.modes [data-m]')].map(b => b.dataset.m).join(' ')") === "update projects remote defaults guide", "the deck's pads: UPDATE PROJECTS REMOTE DEFAULTS GUIDE");
   await p.ev("document.querySelector('[data-m=remote]').click()");
   check(await p.until("document.querySelector('#view .r10r svg .ctl') !== null", 5000), "REMOTE opens (no FM-1: its PANEL)");
-  check(await p.ev("document.querySelector('#view .r10e-msg').textContent.includes('press LINK') && [...document.querySelectorAll('#view .r10e-tabs [data-view]')].map(b => b.dataset.view).join(' ') === 'grid pages mixer patterns panel'"), "REMOTE without an FM-1: the editor's line says LINK; views GRID PAGES MIXER PATTERNS PANEL");
+  check(await p.ev("document.querySelector('#view .r10e-msg').textContent.includes('press LINK') && [...document.querySelectorAll('#view .r10e-tabs [data-view]')].map(b => b.dataset.view).join(' ') === 'grid roll pages mixer patterns panel'"), "REMOTE without an FM-1: the editor's line says LINK; views GRID ROLL PAGES MIXER PATTERNS PANEL");
   check(await p.ev("(r => r.querySelectorAll('svg [role=button]').length === 41 && r.querySelectorAll('svg [role=slider]').length === 7)(document.querySelector('#view .r10r'))"), "REMOTE: 14 buttons, 27 keys, 7 knobs");
   check(await p.ev("document.querySelector('#view .r10r-msg').textContent.includes('press LINK') && document.querySelector('#view .r10r').classList.contains('r10r-off')"), "REMOTE without an FM-1: one line says what is needed");
   await sleep(400);
@@ -365,6 +365,84 @@ try {
         await sleep(300);
         await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))");
         check(await e.until(`window.__fakeEd.grid().tracks[1].lanes[0].steps[0][1] === ${v0}`, 3000), "EDITOR: Cmd-Z: one UNDO on the FM-1 takes the whole drag back");
+        // a drag never freezes the grid: the FM-1's own step shows while the hand still holds a step
+        const was911 = await e.ev(`${D}._ew_dev_trig(9, 0, 11)`);
+        await e.ev(ptr(1, 0, "pointerdown"));
+        for (const dy of [6, 12]) await e.ev(ptr(1, 0, "pointermove", `, clientY: r.y + r.height / 2 + ${dy}`));
+        await e.ev(`${D}._ew_dev_toggle(9, 11)`);
+        check(await e.until(`${stepEl(9, 11)}.classList.contains('on') === ${!was911}`, 3000), "EDITOR: while a step is dragged the grid still follows the FM-1");
+        check(await e.ev(`${stepEl(1, 0)}.dataset.v || ''`) !== "", "EDITOR: the dragged step shows its value through the redraw");
+        await e.ev(ptr(1, 0, "pointerup", ", clientY: r.y + r.height / 2 + 12"));
+        await sleep(300);
+        await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', key: 'z', metaKey: true, bubbles: true }))"); await sleep(400);
+        await e.ev(`${D}._ew_dev_toggle(9, 11)`); await sleep(300);
+        // MICRO: Alt-drag steps sideways; their bars sit off the grid line
+        const microDrag = async (t, i, dx) => {
+          await e.ev(ptr(t, i, "pointerdown", ", altKey: true"));
+          for (const k of [0.25, 0.5, 0.75, 1]) await e.ev(ptr(t, i, "pointermove", `, altKey: true, clientX: r.x + r.width / 2 + ${dx * k}`));
+          const ro = await e.ev(`${stepEl(t, i)}.dataset.v || ''`);
+          await e.ev(ptr(t, i, "pointerup", `, altKey: true, clientX: r.x + r.width / 2 + ${dx}`));
+          return ro;
+        };
+        const ro = await microDrag(1, 0, 40);
+        check(/^MICRO \+\d+$/.test(ro), `EDITOR: an Alt-drag shows its MICRO while it moves (${ro})`);
+        check(await e.until(`${D}._ew_dev_micro(1, 0, 0) > 0 && ${stepEl(1, 0)}.querySelector('b').style.left !== ''`, 3000), "EDITOR: Alt-drag right: MICRO later on the FM-1, the bar drawn off the line");
+        for (const [t, i, dx] of [[1, 3, -40], [2, 0, 25], [3, 4, 60]]) {
+          if (!(await e.ev(`${D}._ew_dev_trig(${t}, 0, ${i})`))) { await e.ev(ptr(t, i, "pointerdown")); await e.ev(ptr(t, i, "pointerup")); await sleep(300); }
+          await microDrag(t, i, dx); await sleep(250);
+        }
+        check(await e.ev(`${D}._ew_dev_micro(1, 0, 3) < 0`), "EDITOR: Alt-drag left: MICRO earlier");
+        await e.ev(`document.querySelector('#view .r10e-gridbox').scrollTop = 0; document.querySelector('#view .r10e-ghead').scrollIntoView()`); await sleep(200);
+        await eshot("grid-micro");
+        // a redraw keeps the window's place and the grid box's (the owner's jump to the top)
+        await e.ev(`document.querySelector('#view .r10e-gridbox').scrollTop = 120; scrollTo(0, 400)`); await sleep(200);
+        const place = await e.ev(`JSON.stringify([scrollY, document.querySelector('#view .r10e-gridbox').scrollTop])`);
+        await e.ev(ptr(4, 9, "pointerdown")); await e.ev(ptr(4, 9, "pointerup")); await sleep(600);
+        await e.ev(`[...document.querySelectorAll('#view .r10e-dock .r10e-nb[data-step="1"]')].find(b => !b.disabled).click()`); await sleep(600);
+        const after = await e.ev(`JSON.stringify([scrollY, document.querySelector('#view .r10e-gridbox').scrollTop])`);
+        check(place === after && JSON.parse(place)[0] > 0, `EDITOR: editing keeps the window's and the grid's scroll (${place} then ${after})`);
+        await e.ev("scrollTo(0, 0)");
+        // the right-click menu on a step: its locks, the step off; Esc closes it
+        await e.ev(`${stepEl(1, 3)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`);
+        check(await e.until("document.querySelector('.r10e-menu') && [...document.querySelectorAll('.r10e-menu button')].map(b => b.textContent).join('|').startsWith('Clear locks on this step')", 2000), "EDITOR: right-click a step: Clear locks on this step, Delete step");
+        await e.ev("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))");
+        check(await e.until("!document.querySelector('.r10e-menu')", 1000), "EDITOR: Esc closes the menu");
+        // LEN in the row; pages of 16 (lengths 16 / 32 / 64 / 12)
+        const typeLen = async (t, v) => {
+          await e.ev(`document.querySelector('#view .r10e-lane[data-t="${t}"] .r10e-rlen .r10e-v').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))`);
+          await e.until("document.querySelector('#view .r10e-in') !== null", 2000);
+          await e.ev(`(i => { i.value = '${v}'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })(document.querySelector('#view .r10e-in'))`);
+          await sleep(500);
+        };
+        await typeLen(1, 32); await typeLen(2, 64); await typeLen(3, 12);
+        check(await e.until(`window.__fakeEd.grid().tracks.slice(0, 4).map(x => x.len).join() === '16,32,64,12'`, 3000), "EDITOR: LEN typed in the track's row lands (16 32 64 12)");
+        check(await e.ev("document.querySelectorAll('#view .r10e-pg[data-page]').length === 4 && document.querySelectorAll('#view .r10e-lane[data-t=\"1\"]:not(.kithead) .st').length === 16"), "EDITOR: 16 steps on show, 4 page buttons (the longest track's 64)");
+        await e.ev("document.querySelector('#view .r10e-pg[data-page=\"2\"]').click()"); await sleep(400);
+        check(await e.ev("document.querySelector('#view .r10e-lane[data-t=\"1\"]:not(.kithead) .st.rep') !== null && document.querySelector('#view .r10e-lane[data-t=\"2\"]:not(.kithead) .st[data-i=\"32\"][data-step]') !== null && !document.querySelector('#view .r10e-pg.follow').classList.contains('on')"), "EDITOR: page 3: a 32-step track shows its own steps again (dim), the 64-step track its steps 33-48; FOLLOW off");
+        await e.ev("document.querySelector('#view .r10e-ghead').scrollIntoView()"); await sleep(200);
+        await eshot("grid-pages");
+        // the LEN bar of the 12-step track: dragged two steps right
+        await e.ev("document.querySelector('#view .r10e-pg[data-page=\"0\"]').click()"); await sleep(300);
+        const bar = `document.querySelector('#view .r10e-lane[data-t="3"] [data-lenbar]')`;
+        // (the bar's place taken once: it moves with LEN as it is dragged)
+        await e.ev(`window.__lb = (r => ({ x: r.x + r.width / 2, y: r.y + 5, w: document.querySelector('#view .r10e-lane[data-t="3"] .st').getBoundingClientRect().width + 2 }))(${bar}.getBoundingClientRect())`);
+        const pb = (type, dx) => `(b => b.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, clientX: __lb.x + ${dx} * __lb.w, clientY: __lb.y })))(${bar})`;
+        await e.ev(pb("pointerdown", 0)); await e.ev(pb("pointermove", 1)); await e.ev(pb("pointermove", 2));
+        check(await e.ev(`(${bar}.dataset.v || '') === 'LEN 14'`), "EDITOR: the row's end bar dragged: LEN 14 shown while it moves");
+        await e.ev(pb("pointerup", 2));
+        check(await e.until(`window.__fakeEd.grid().tracks[3].len === 14`, 3000), "EDITOR: LEN 14 on the FM-1");
+        await e.ev("document.querySelector('#view .r10e-pg.follow').click()"); await sleep(200);
+        // ROLL: the bass's notes; a click adds one
+        await e.ev("document.querySelector('#view [data-sel=\"1:0\"]').click()"); await sleep(300);
+        await e.ev("document.querySelector('#view [data-view=roll]').click()"); await sleep(600);
+        check(await e.ev("document.querySelectorAll('#view .r10e-roll .rn').length > 0 && document.querySelectorAll('#view .r10e-keys .rk').length === 49"), "EDITOR: ROLL shows the bass's notes on 49 keys");
+        const addAt = (col, row) => `(a => { const r = a.getBoundingClientRect(); for (const t of ['pointerdown', 'pointerup']) a.dispatchEvent(new PointerEvent(t, { bubbles: true, button: 0, pointerId: 8, clientX: r.x + r.width / 16 * (${col} + 0.5), clientY: r.y + r.height / 49 * (${row} + 0.5) })); })(document.querySelector('#view .r10e-rarea'))`;
+        const emptyCol = await e.ev(`[...Array(16).keys()].find(i => !${D}._ew_dev_trig(1, 0, i))`);
+        await e.ev(addAt(emptyCol, 20));
+        check(await e.until(`${D}._ew_dev_trig(1, 0, ${emptyCol}) === 1`, 3000), "EDITOR: ROLL: a click on an empty place adds a note there");
+        await e.ev("document.querySelector('#view .r10e-ghead').scrollIntoView()"); await sleep(400);
+        await eshot("roll");
+        await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(400);
         // the selection, both ways
         await e.ev("document.querySelector('#view [data-sel=\"1:0\"]').click()");
         check(await e.until(`${D}._ew_dev_track() === 1 && document.querySelector('#view .r10e-who').textContent.includes('BASS')`, 3000), "EDITOR: a track clicked here is selected on the FM-1, its pages docked");
@@ -398,7 +476,27 @@ try {
         check(await e.until(`${stepEl(9, 11)}.classList.contains('on')`, 3000), "EDITOR: a step set on the FM-1 shows in the grid");
         // mute, the mixer
         await e.ev("document.querySelector('#view [data-view=mixer]').click()"); await sleep(400);
-        check(await e.ev("document.querySelectorAll('#view .r10e-strip').length === 12 && document.querySelectorAll('#view .r10e-fader').length === 10 && document.querySelector('#view .r10e-meter[data-t=out]') !== null"), "EDITOR: MIXER: 12 strips (two MIDI), the returns and the master's meter");
+        check(await e.ev("document.querySelectorAll('#view .r10e-strip').length === 12 && document.querySelectorAll('#view .r10e-strips .r10e-fader').length === 10 && document.querySelector('#view .r10e-meter[data-t=out]') !== null"), "EDITOR: MIXER: 12 strips (two MIDI), the returns and the master's meter");
+        check(await e.ev("document.querySelectorAll('#view .r10e-kitmix .r10e-dstrip').length === 11 && document.querySelectorAll('#view .r10e-kitmix .r10e-meter').length === 0"), "EDITOR: MIXER: the kit's 11 drums as strips (no meters of their own)");
+        await e.ev("document.querySelector('#view .r10e-dstrip [data-sel=\"0:4\"]').click()");
+        check(await e.until(`window.__fakeEd.m._ew_dev_track() === 0 && document.querySelector('#view .r10e-dstrip.sel [data-sel=\"0:4\"]') !== null`, 3000), "EDITOR: MIXER: a drum strip clicked selects that sound (and the kit on the FM-1)");
+        await e.ev("document.querySelector('#view .r10e-dstrip [data-ms=\"0:4\"][data-kind=mute]').click()");
+        check(await e.until("document.querySelector('#view .r10e-dstrip [data-ms=\"0:4\"][data-kind=mute]').classList.contains('on')", 3000), "EDITOR: MIXER: a drum's M mutes it");
+        await e.ev("document.querySelector('#view .r10e-dstrip [data-ms=\"0:4\"][data-kind=mute]').click()");
+        // KIT SIZE 22 (the kit's SOUND page, its KIT bank's SIZE +)
+        await e.ev("document.querySelector('#view [data-view=grid]').click()"); await sleep(400);
+        await e.ev("document.querySelector('#view .kithead [data-sel]').click()"); await sleep(300);
+        await e.ev("document.querySelector('#view [data-dock=SOUND]').click()"); await sleep(300);
+        await e.ev(`${cell("SIZE")}.querySelector('.r10e-nb[data-step="1"]').click()`); await sleep(600);
+        await e.ev("document.querySelector('#view [data-view=mixer]').click()"); await sleep(400);
+        check(await e.until("document.querySelectorAll('#view .r10e-kitmix .r10e-dstrip').length === 22", 4000), "EDITOR: MIXER: KIT SIZE 22: 22 drum strips");
+        check(!(await e.ev(overflow)), "EDITOR: MIXER with a 22-drum kit open: no sideways page scroll at 1440 px");
+        check(await e.ev("(d => d.scrollWidth <= d.clientWidth + 1)(document.querySelector('#view .r10e-dstrips'))"), "EDITOR: MIXER: the 22 drums fit the width (no scroll inside either)");
+        await sleep(400);
+        await eshot("mixer-kit", true);
+        await e.ev("document.querySelector('#view [data-mixopen=\"0\"]').click()"); await sleep(300);
+        check(await e.ev("!document.querySelector('#view .r10e-kitmix')"), "EDITOR: MIXER: the kit's arrow closes its drums");
+        await e.ev("document.querySelector('#view [data-mixopen=\"0\"]').click()"); await sleep(300);
         await e.ev("document.querySelector('#view .r10e-strip [data-ms=\"1:-1\"][data-kind=mute]').click()");
         check(await e.until("document.querySelector('#view .r10e-strip [data-ms=\"1:-1\"][data-kind=mute]').classList.contains('on')", 3000), "EDITOR: MIXER: M mutes track 2 (shown from the FM-1's telemetry)");
         await e.ev("document.querySelector('#view .r10e-strip [data-ms=\"1:-1\"][data-kind=mute]').click()");

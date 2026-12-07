@@ -9,7 +9,7 @@
  * Two roles, one an instance (each instance has its own memory: the core's statics are one machine's):
  *   editor  ew_init(0): the copy. The protocol module writes what the FM-1 sends straight into its regions
  *           (ew_region), then ew_sync; views: ew_json(J_*); edits: ew_set, ew_param, ew_step, ew_toggle, ew_note,
- *           ew_unlock, ew_verb -> frames (ew_frame / ew_frame_len), seq / gen / pat filled in by the sender
+ *           ew_unlock, ew_unlock_range, ew_move, ew_add_note, ew_verb -> frames (ew_frame / ew_frame_len), seq / gen / pat filled in by the sender
  *   device  ew_init(1): a stand-in FM-1 for the tests (tests/web/editor/): core/edit.c's side of the link on a
  *           machine that plays (the sequencer alone, no voices): ew_dev_in (a frame from the computer), ew_dev_run
  *           (ms of the device), ew_dev_out_* (what it sent), ew_dev_tel (its telemetry frame), and a hand on its
@@ -518,9 +518,19 @@ static int set_slot(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t ste
     }
     case NV_TRACK:
         switch (id) {
-        case TV_LEN: core_set_len(&core, t, (uint32_t)clampi(v, 1, GROOVE_MAX_STEPS)); return 1;
-        case TV_RESET: core_set_reset(&core, t, (uint32_t)clampi(v, 0, PTRACK_RESET_MAX)); return 1;
-        case TV_SPEED: core_set_speed(&core, t, SPD_ORDER[clampi(v, 0, SPD_COUNT - 1)]); return 1;
+        case TV_LEN: case TV_RESET: case TV_SPEED: {   /* (SCOPE ALL: every track's, as the panel's turn_track) */
+            uint32_t k;
+            for (k = 0; k < GROOVE_TRACKS; k++)
+                if (k == t || prj.scope == SCOPE_ALL) {
+                    if (id == TV_LEN)
+                        core_set_len(&core, k, (uint32_t)clampi(v, 1, GROOVE_MAX_STEPS));
+                    else if (id == TV_RESET)
+                        core_set_reset(&core, k, (uint32_t)clampi(v, 0, PTRACK_RESET_MAX));
+                    else
+                        core_set_speed(&core, k, SPD_ORDER[clampi(v, 0, SPD_COUNT - 1)]);
+                }
+            return 1;
+        }
         case TV_SWING: v = clampi(v, 49, 75), p->trk[t].swing = (uint8_t)(v == 49 ? 0 : v); return 1;
         case TV_CHAN: prj.trk[t].chan = (uint8_t)clampi(v, 0, 15); return 1;
         case TV_ENGINE:
@@ -671,6 +681,83 @@ EW_KEEP int ew_unlock(uint32_t t, uint32_t s, uint32_t step, uint32_t pid, uint3
     snap();
     if (!pattern_lock_clear(core_pat(&core), project_track_lane(&prj, t, s), step, pid))
         return 0;
+    return finish(1, mark);
+}
+/* the locks of track t cleared as one edit (one UNDO; the diff sends them as LOCKS frames of ED_LOCKS_MAX entries):
+ * s -1 every lane of the track (a KIT: every sound), step -1 every step, pid -1 every parameter. The return: the
+ * frames, 0 none were there */
+EW_KEEP int ew_unlock_range(uint32_t t, int32_t s, int32_t step, int32_t pid, uint32_t mark)
+{
+    pattern_t *p = core_pat(&core);
+    uint32_t k, n = 0, lanes;
+    nout = 0;
+    if (t >= GROOVE_TRACKS || step >= (int32_t)GROOVE_MAX_STEPS)
+        return -ED_A_BAD;
+    snap();
+    lanes = project_is_kit(&prj, t) ? project_lanes(&prj, t) : 1u;
+    for (k = 0; k < lanes; k++)
+        if (s < 0 || (uint32_t)s == k)
+            n += pattern_lock_clear_range(p, project_track_lane(&prj, t, k), step < 0 ? 0u : (uint32_t)step,
+                                          step < 0 ? GROOVE_MAX_STEPS : 1u, pid);
+    if (!n)
+        return 0;
+    return finish(1, mark);
+}
+/* a melodic step moved to an empty step (the piano roll's sideways drag): its fields, notes and locks go with it, the
+ * old one is left off and blank. -ED_A_DENIED: a kit, or the target plays already */
+EW_KEEP int ew_move(uint32_t t, uint32_t from, uint32_t to, uint32_t mark)
+{
+    pattern_t *p = core_pat(&core);
+    uint32_t i, n = 0, pid[64];
+    int32_t v[64];
+    nout = 0;
+    if (t >= GROOVE_TRACKS || from >= GROOVE_MAX_STEPS || to >= GROOVE_MAX_STEPS)
+        return -ED_A_BAD;
+    if (project_is_kit(&prj, t) || (pattern_step(p, t, to)->flags & SF_TRIG))
+        return -ED_A_DENIED;
+    if (from == to)
+        return 0;
+    snap();
+    for (i = pattern_lock_first(p, t, from); i < p->nlock && n < 64u && LOCK_LANE(p->lock[i]) == t
+         && LOCK_STEP(p->lock[i]) == from; i++)
+        pid[n] = LOCK_PID(p->lock[i]), v[n++] = lock_value(p->lock[i]);
+    pattern_lock_clear_range(p, t, from, 1u, -1);
+    pattern_lock_clear_range(p, t, to, 1u, -1);
+    *pattern_step(p, t, to) = *pattern_step(p, t, from);
+    pattern_step(p, t, to)->flags = (uint8_t)(pattern_step(p, t, to)->flags & ~SF_LOCKS);
+    memcpy(pattern_notes(p, t, to), pattern_notes(p, t, from), GROOVE_CHORD);
+    step_default(pattern_step(p, t, from));
+    for (i = 0; i < n; i++)
+        pattern_lock_set(p, t, to, pid[i], v[i]);
+    return finish(1, mark);
+}
+/* the piano roll's click: note n added at step (a step that plays: one more chord note, -ED_A_DENIED when it has
+ * GROOVE_CHORD already or has n; a step that does not: a new one, the stock fields, that note alone, no locks) */
+EW_KEEP int ew_add_note(uint32_t t, uint32_t step, uint32_t note, uint32_t mark)
+{
+    pattern_t *p = core_pat(&core);
+    step_t *st;
+    uint8_t *nn;
+    uint32_t k;
+    nout = 0;
+    if (t >= GROOVE_TRACKS || project_is_kit(&prj, t) || step >= GROOVE_MAX_STEPS || note > 127u)
+        return -ED_A_BAD;
+    st = pattern_step(p, t, step), nn = pattern_notes(p, t, step);
+    snap();
+    if (st->flags & SF_TRIG) {
+        for (k = 0; k < GROOVE_CHORD && nn[k] != GROOVE_NOTE_NONE; k++)
+            if (nn[k] == note)
+                return -ED_A_DENIED;
+        if (k >= GROOVE_CHORD)
+            return -ED_A_DENIED;
+        nn[k] = (uint8_t)note;
+        return finish(1, mark);
+    }
+    pattern_lock_clear_range(p, t, step, 1u, -1);
+    step_default(st);
+    st->flags = SF_TRIG;
+    for (k = 0; k < GROOVE_CHORD; k++)
+        nn[k] = k ? GROOVE_NOTE_NONE : (uint8_t)note;
     return finish(1, mark);
 }
 /* a verb (ED_V_*: its args a, b, c, ...; CHAIN: on, n, then the patterns in list[]): applied to the copy where the
@@ -1134,7 +1221,9 @@ EW_KEEP const char *ew_json(uint32_t kind, uint32_t a, uint32_t b, int32_t c)
         jc("]}");
         break;
     }
-    case J_PAGE: jpage(a % PAGE_COUNT, b % GROOVE_TRACKS, 0, c); break;   /* (one page: a page, b track, c step) */
+    case J_PAGE:                      /* (one page: a page | sound << 8, b track, c step) */
+        jpage((a & 255u) % PAGE_COUNT, b % GROOVE_TRACKS, a >> 8, c);
+        break;
     case J_MIXER: jmixer(); break;
     case J_PATTERNS: jpatterns(); break;
     case J_SONG: jsong(); break;
@@ -1210,6 +1299,25 @@ EW_KEEP int ew_dev_trig(uint32_t t, uint32_t s, uint32_t step)
     return (pattern_step_c(core_pat(&core), project_track_lane(&prj, t, s), step)->flags & SF_TRIG) != 0u;
 }
 EW_KEEP uint32_t ew_dev_nlock(void) { return core_pat(&core)->nlock; }
+EW_KEEP int32_t ew_dev_micro(uint32_t t, uint32_t s, uint32_t step)
+{
+    return pattern_step_c(core_pat(&core), project_track_lane(&prj, t, s), step)->micro;
+}
+EW_KEEP int32_t ew_dev_len(uint32_t t, uint32_t step) { return pattern_step_c(core_pat(&core), t, step)->len; }
+EW_KEEP int32_t ew_dev_note(uint32_t t, uint32_t step, uint32_t k)   /* note k of a melodic step, -1 none */
+{
+    uint8_t n = pattern_notes(core_pat(&core), t % GROOVE_TRACKS, step % GROOVE_MAX_STEPS)[k % GROOVE_CHORD];
+    return n == GROOVE_NOTE_NONE ? -1 : n;
+}
+/* the locks of track t's sound s (-1 every lane of it) in the playing pattern */
+EW_KEEP uint32_t ew_dev_locks(uint32_t t, int32_t s)
+{
+    uint32_t k, n = 0, lanes = project_is_kit(&prj, t) ? project_lanes(&prj, t) : 1u;
+    for (k = 0; k < lanes; k++)
+        if (s < 0 || (uint32_t)s == k)
+            n += pattern_lock_count(core_pat(&core), project_track_lane(&prj, t, k), -1);
+    return n;
+}
 EW_KEEP uint32_t ew_dev_engine(uint32_t t) { return prj.trk[t % GROOVE_TRACKS].engine; }
 EW_KEEP int ew_dev_playing(void) { return core.seq.tp.playing; }
 EW_KEEP uint32_t ew_dev_track(void) { return nav.track; }

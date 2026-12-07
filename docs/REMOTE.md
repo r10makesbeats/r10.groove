@@ -136,23 +136,49 @@ and the grid scrolls sideways.
   UPDATE" (a link to the UPDATE pad) and the PANEL; GRID, PAGES, MIXER and PATTERNS are off. Unplugged and back: the
   pad connects again by itself. While the copy catches up after the FM-1 moves on (another pattern, a load) the bar says
   SYNCING and the last copy stays on screen; an edit refused meanwhile, or by the FM-1 (LOCKS FULL, MEMORY FULL, STALE),
-  shows as one short line for 4 s. Opening on a copy scrolls the editor to the top of the window.
+  shows as one short line for 4 s. The first copy of a link scrolls the editor to the top of the window, once; every
+  redraw after keeps the window's place, each scroll box's (`data-keep`: the grid, the roll, the strips) and the focus.
 - **Top bar.** PLAY / STOP (the telemetry's transport), the pattern playing (and `> A3` when one is queued), BPM and
   SWING, UNDO (the FM-1's), the link's state (LINKED, SYNCING, UPDATE) and CPU (telemetry).
-- **Views** (tabs, keys G P X T D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
-  it to one summary row); a row's LEN and SPEED beside its name, M and S (a kit sound: its slot's mute and solo
-  words); the pattern's BEATS and UNIT and its locks over the grid. A step on is filled in its track's colour to its
-  velocity, a melodic step names its first note (`+n` more in a chord), a bar under it shows its length, a tan corner
-  its locks, a white top an accent; steps past a track's LEN are dark and take nothing. The playheads come from the
-  telemetry. Under the grid the selected track's pages are docked, one at a time (SOUND ENV LFO FX ARP TRACK; the FM-1
-  showing another page switches the dock to it). **PAGES** every page at once. **MIXER** 12 strips (a fader with the
-  track's meter, PAN, DLY and REV sends, M, S; a MIDI track only its channel and M S), the DELAY and REVERB returns and
-  the master (its two inserts, EQ, COMP, the limiter, the output meter). **PATTERNS** the 64 patterns (used, empty,
+- **Views** (tabs, keys G R P X T D): **GRID** each track a row, a KIT open into its 11 or 22 sounds (the triangle closes
+  it to one summary row; kept in the browser, `localStorage` `r10e.closed`); a row's LEN (− value +, drag, type,
+  double-click resets) and SPEED (picklist) beside its name, its page dots, M and S (a kit sound: its slot's mute and
+  solo words; a KIT's LEN and SPEED on its group row: the firmware has no length per sound); the pattern's BEATS and
+  UNIT, the page bar and its locks over the grid. The grid shows one page of 16 steps: the page bar has as many pages
+  as the longest track needs (1-4), the playhead's page marked; [ and ] (or Page Up / Down) step through; FOLLOW (on
+  with every PLAY) turns the pages with the longest track's playhead, a page picked by hand turns it off. A track
+  shorter than the page shown draws what it plays there, its own steps again, hatched and dim (a click goes to that
+  step's page). A step on is filled in its track's colour to its velocity, a melodic step names its first note (`+n`
+  more in a chord), a bar under it shows its length, a tan corner its locks, a white top an accent; a step with a MICRO
+  is drawn off the line inside its cell (late: a gap before its bar, early: after, up to half the cell at ±12); steps
+  past a track's LEN are dim and still editable (the FM-1 keeps them). A bar after a track's last step (on the page it
+  is on) is LEN's handle: dragged sideways it snaps to steps (1-64, one UNDO, `LEN 12` while it moves); over the page's
+  edge the page turns. The playheads come from the telemetry. Under the grid the selected track's pages are docked, one
+  at a time (SOUND ENV LFO FX ARP TRACK; the FM-1 showing another page switches the dock to it). **ROLL** the selected
+  melodic track as a piano roll (a KIT: one line pointing to GRID): rows are 49 pitches (four octaves, centred on its
+  notes or C2-C6; the wheel scrolls them, Shift + wheel the steps), the keys at the left, rows in the song's KEY tinted
+  when a SCALE is set; columns the page's 16 steps (the same page bar, its own pages). A note is a bar from its step for
+  the step's LEN, off the line by its MICRO, as bright as its VEL; the FM-1 stores the notes per step
+  (`pattern_t.note[track][step][6]`) with one VEL, LEN and MICRO a step, so a chord's notes share them (a white edge
+  marks a chord; a length dragged on one note is the step's, every chord note's). A click on an empty place adds that
+  note (a new step with the stock fields, or one more chord note; a seventh: `6 NOTES MAX`); a bar dragged up / down
+  changes its pitch, sideways moves its step onto an empty one (its fields, notes and locks with it: `ew_move`), its
+  right edge its length, Alt-drag its MICRO; a click holds its step (the dock then sets its locks); a double-click or
+  Delete / Backspace takes the note off (the last one: the step off). The velocity lane under the roll is VEL's handle,
+  one bar a step. A double-click on a melodic track's name in the GRID opens its ROLL. **PAGES** every page at once.
+  **MIXER** 12 strips (a fader with the track's meter, PAN, DLY and REV sends, M, S; a MIDI track only its channel and
+  M S); a KIT's strip has an arrow that opens its drums under the strips (kept in the browser, `r10e.mixClosed`): one
+  narrow strip a sound (11, or 22 with KIT SIZE 22: both slots), its name (a click selects the sound here and on the
+  FM-1), its MIX bank (the SEL page's third: LEVEL as a fader, PAN, DLY SEND, REV SEND as small knobs; nothing else),
+  its M and S (the kit-sound mute words); no meter of their own (the telemetry has the kit track's only, on its strip).
+  Two kits open: two rows. The DELAY and REVERB returns and the master (its two inserts, EQ, COMP, the limiter, the
+  output meter). **PATTERNS** the 64 patterns (used, empty,
   playing, queued; a click picks one, queued while playing), the chain (ON / OFF, its entries as picklists, `+` adds the
   pattern playing) and the song's settings. **PANEL** the mirror (§ The site's REMOTE pad), mounted only while shown.
 - **Where each value lives.** Every cell comes from the firmware's own page layout (`model.pages`), placed once:
-  the track's pages hold its SOUND, ENV, LFO, its inserts, ARP and the track's own GLO cells (LEN RESET SPEED, ENGINE
-  OUT CHAN, LO-FI RATE GRIT, TRK SWING); BPM and SWING are the top bar's; BEATS and UNIT the grid's; the rest of GLO
+  the track's pages hold its SOUND (a KIT's without MIX: the mixer's drum strips), ENV, LFO, its inserts, ARP and the
+  track's own GLO cells (RESET, ENGINE OUT CHAN, LO-FI RATE GRIT, TRK SWING); LEN and SPEED are the grid's rows (SCOPE
+  ALL sets every track's, as the panel does, and says so); BPM and SWING are the top bar's; BEATS and UNIT the grid's; the rest of GLO
   (TEMPO, GROOVE, KEY, PERFORM, MIDI, the global LO-FI) is PATTERNS' SONG; CHAIN its editor; MASTER, EQ, COMP the
   mixer's master; DELAY and REVERB the mixer's returns. The device's own settings (CPU MODE, CLK OFS, PRG CHG) are not
   shown. `tests/web/editor/test_ui.mjs` fails a value shown in two places.
@@ -167,14 +193,30 @@ and the grid scrolls sideways.
   (− / + / typed, × removes one, `+ NOTE` adds one); every knob then reads and sets that step's lock (marked L), a
   double-click takes a lock off, a parameter that takes no lock and the project's settings are off. Esc or a click on
   the held step lets it go.
+- **MICRO.** An Alt-drag (Option on a Mac) on a step that plays moves it sideways off the grid: its MICRO (the step
+  field `SV.MICRO`, −12..+12 in 24ths of a step, the EDIT page's range), at least 4 px a unit, `MICRO +5` on the step
+  while it moves, one UNDO. With the step cursor on a step, Alt + Left / Right nudges it one unit (said in the notice
+  line). The held step's MICRO cell stays its one control; the offset is its display handle.
+- **Locks off.** A right-click (a menu of the editor's own, arrows and Enter, Esc closes; the browser's menu stays
+  everywhere else): on a locked knob while a step is held, Remove lock; on a step (GRID) or a note (ROLL), Clear locks
+  on this step and Delete step; on a track's name or row, Clear all locks on this track (a kit's sound row: that sound;
+  the kit's group row: every sound); on a knob with no step held, Clear this parameter's locks on all steps (only when
+  a step locks it). Keys: Alt + Backspace (Option + Delete) the held step's or the cursor's step's locks; Shift + Alt +
+  Backspace the selected track's (or kit sound's), after a question in the notice line (`Clear all 23 locks on BASS?
+  Enter / Esc`). Each is one edit on the copy (`ew_unlock_range`), one UNDO, its LOCKS frames of 96 entries at most;
+  the LOCKS count follows, a refusal is one notice.
 - **Gestures.** A drag is one gesture: its first edit carries the UNDO mark, so one UNDO takes it back whole. While
-  an edit of a value is on its way the newer ones wait, only the latest is sent (`core.js` `send`).
+  an edit of a value is on its way the newer ones wait, only the latest is sent (`core.js` `send`), at the link's pace
+  (30 ms a frame at least): a 2 s drag sends tens of frames, never a backlog. A drag never stops the view: the grid
+  keeps redrawing under the hand (the FM-1's own edits, the playheads; the moves are the window's, and the drag puts its
+  preview back on the new elements), only a value being typed holds redraws until it is done.
 - **Selection.** A track or sound clicked here is SELECTed on the FM-1; the FM-1's selection (its telemetry) is
   followed here when it changes there.
 - **Keyboard** (never while typing in a field, never in PANEL: the panel's own keys apply there): space PLAY / STOP;
-  1 to 9, 0, -, = tracks 1 to 12; up / down the track (a kit's sounds); left / right the step cursor; Enter the step on
-  / off; H hold it; M mute, S solo the selected track or sound; G P X T D the views; Cmd / Ctrl-Z UNDO; Esc lets a
-  held step go.
+  1 to 9, 0, -, = tracks 1 to 12; up / down the track (a kit's sounds); left / right the step cursor (its page shown);
+  Alt + left / right its MICRO; [ ] or Page Up / Down the page; Enter the step on / off; H hold it; M mute, S solo the
+  selected track or sound; Alt + Backspace its step's locks, Shift + Alt + Backspace the track's (asked); G R P X T D
+  the views; Cmd / Ctrl-Z UNDO; Esc lets a held step go (or answers no).
 - **Look.** The FM-1's CANDY-32 tokens (`app/src/ui/theme.h`): the menu box `#0a0e0c` with its bevels, each page its
   colour (SOUND glow, ENV voice 2, LFO voice 3, FX voice 4, the project's lemon, EDIT tan, ARP sky) as title chips with
   black text and the knobs' arcs, each track one of the four voice colours, Press Start 2P for labels and VT323 for
@@ -756,8 +798,13 @@ older firmware and another layout read-only, the telemetry followed, the pacing,
 `tests/web/editor/test_ui.mjs` (the editor UI's core against the same stand-in: each value in one place, the selection
 both ways, a step, a velocity drag that one UNDO takes back, a value set / typed / reset, a picklist, a held step's lock
 and its reset, mute and solo of a track and a kit sound, a pattern queued while playing, the FM-1's own edit, the
-keyboard, a refusal while syncing said, older firmware, a reconnect); `page_check.mjs` plays the built editor against
-`fake_midi.js`'s stand-in (the same WebAssembly in its device role, answering `08` and the telemetry from 0.5.0).
+keyboard, a refusal while syncing said, older firmware, a reconnect; MICRO dragged and nudged, a 2 s drag's frames
+bounded while the view follows, a kit's drum strips at 11 and 22 sounds, locks off by step / parameter / sound / track
+with their keys and one UNDO each, LEN in the row and SCOPE ALL, the pages and FOLLOW, the roll's add / chord limit /
+pitch / length / move / delete and a kit refused); `page_check.mjs` plays the built editor against `fake_midi.js`'s
+stand-in (the same WebAssembly in its device role, answering `08` and the telemetry from 0.5.0), including a drag the
+FM-1 edits under, the scroll kept through an edit, the right-click menu, the pages, the LEN bar, the ROLL and a
+22-drum mixer at 1440 px.
 The defaults: `tests/unit/test_udefs.c` (the table, the clamps, the frames, the layer in the core and the format
 untouched), `tests/host/defaults.txt` (the frames answered by the simulator, NEW, an empty pattern, RESET ALL, a
 restart, a clear), `tests/web/defaults/test_defaults.mjs` (the site's table read against `udefs.c`, its names against

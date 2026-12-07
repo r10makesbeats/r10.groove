@@ -53,7 +53,7 @@ export class Model {
   tracks() { return this.json(J.TRACKS); }
   grid() { return this.json(J.GRID); }
   pages(t, s = 0, step = -1) { return this.json(J.PAGES, t, s, step); }
-  page(p, t, step = -1) { return this.json(J.PAGE, p, t, step); }
+  page(p, t, step = -1, s = 0) { return this.json(J.PAGE, p | (s << 8), t, step); }   // (s: a kit's sound)
   mixer() { return this.json(J.MIXER); }
   patterns() { return this.json(J.PATTERNS); }
   song() { return this.json(J.SONG); }
@@ -76,6 +76,11 @@ export class Model {
   toggle(t, s, step, vel = 100, mark = 1) { return this.done(this.m._ew_toggle(t, s, step, vel, mark ? 1 : 0)); }
   note(t, step, k, note, mark = 0) { return this.done(this.m._ew_note(t, step, k, note, mark ? 1 : 0)); }
   unlock(t, s, step, pid, mark = 0) { return this.done(this.m._ew_unlock(t, s, step, pid, mark ? 1 : 0)); }
+  // locks cleared as one edit: s -1 every sound of the track, step -1 every step, pid -1 every parameter
+  unlockRange(t, s, step, pid, mark = 0) { return this.done(this.m._ew_unlock_range(t, s, step, pid, mark ? 1 : 0)); }
+  // a melodic step moved to an empty step (fields, notes, locks); a note added at a step (a new step, or a chord's)
+  move(t, from, to, mark = 0) { return this.done(this.m._ew_move(t, from, to, mark ? 1 : 0)); }
+  addNote(t, step, note, mark = 0) { return this.done(this.m._ew_add_note(t, step, note, mark ? 1 : 0)); }
   verb(v, args = []) {
     this.heap().set(Uint8Array.from(args, (x) => x & 0x7F), this.m._ew_vargs());
     return this.done(this.m._ew_verb(v, args.length));
