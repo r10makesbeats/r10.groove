@@ -114,8 +114,9 @@ static const str_body_t BODY[SB_N] = {
  *   b0, b1          where POS plucks: b0 + b1 x POS of the string from the bridge
  *   h0, hx          the harmonics the loop keeps at BRIGHT 0, and BRIGHT's reach (x hx at its top)
  *   dscale, kreg    DECAY's T60 x dscale at 220 Hz, x (220 / f)^kreg: high strings ring shorter
- *   rel, relmax     note-off: the string rings on for rel of its T60, relmax ms at most (a hand on a guitar's
- *                   string; a harp's and a koto's ring on)
+ *   rel, relmax     note-off: the string rings on for rel of its T60, relmax ms at most at the track's start
+ *                   REL (a hand on a guitar's string; a harp's and a koto's ring on), scaled by the amp REL
+ *                   (0.5.0, engine.h engine_rel_q: the REL is the release)
  *   cdamp           .. and the loop's low-pass then (a damping hand dulls it)
  *   bend, bend_ms   the pluck's pull on the pitch: cents sharp at full velocity, falling back over bend_ms (a hard
  *                   pluck stretches the string; a koto's is its voice)
@@ -155,7 +156,21 @@ static const pl_model_t PL[STR_MODES - 1u] = {
 #define PL_REG(S) ((S)->kon)
 #define PL_BEND(S) ((S)->koff)
 #define PL_PICK(S) ((S)->pg)
+#define PL_RMAX(S) ((S)->a1)          /* relmax at the note's amp REL (engine.h engine_rel_q) */
 #define str_body(S) (&BODY[(S)->mode == STR_BOWED ? SB_VIOLS : PLM(S)->body])
+
+int strings_damp(const int16_t *p, float *t_def, float *cap)
+{
+    int32_t mode = params_clamp(&STRINGS_PARAMS[STR_MODE], p[PID_ENGINE + STR_MODE]);
+    const pl_model_t *M;
+    if (mode == STR_BOWED)
+        return 0;                     /* (the bow's release is ENGINE_REL_MS's: the chain's already) */
+    M = &PL[mode - 1];
+    *t_def = M->relmax;
+    *cap = params_phys(&STRINGS_PARAMS[STR_DECAY], params_clamp(&STRINGS_PARAMS[STR_DECAY], p[PID_ENGINE + STR_DECAY]))
+           * M->dscale * M->rel;      /* (the string's own ring after the hand, at 220 Hz) */
+    return 1;
+}
 
 void strings_attach(void *mem, uint32_t bytes)
 {
@@ -316,7 +331,7 @@ static void pluck_decay(strings_slot_t *S, float f0, float decay)
     float t60 = decay * PL_REG(S);
     S->decay = decay;
     S->gper = per_period(f0, t60);
-    S->rel = fm_minf(t60 * M->rel, M->relmax);
+    S->rel = fm_minf(t60 * M->rel, PL_RMAX(S));
 }
 
 static void str_start(void *vv, const engine_note_t *n)
@@ -391,6 +406,7 @@ static void str_start(void *vv, const engine_note_t *n)
         PL_REG(S) = M->kreg != 0.0f ? M->dscale * fm_clampf(fm_powf(220.0f / hz, M->kreg), 0.3f, 2.5f) : M->dscale;
         PL_BEND(S) = M->bend * vel * vel;
         PL_PICK(S) = 0.07f + 0.19f * fm_clampf(S->size, 0.0f, 1.0f);
+        PL_RMAX(S) = M->relmax * engine_rel_q(n, ENG_STRINGS);
         S->c = pluck_c(S);
         for (k = 0; k < 2u; k++) {
             S->rd[k] = 0.0f;

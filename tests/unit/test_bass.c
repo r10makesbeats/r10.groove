@@ -5,6 +5,7 @@
  * knobs' extremes); DECAY lengthens the note and RELEASE the mute; note-off mutes without a click at any block size;
  * a legato note slides to its pitch. */
 #include "t.h"
+#include "voice/chain.h"
 #include "engines/bass.h"
 #include "groove.h"
 #include "fastmath.h"
@@ -44,7 +45,7 @@ static engine_note_t bnote(const bctx_t *c, uint8_t note, uint8_t vel)
     n.ctx = c;
     engine_note_rate(&n, 0);
     n.pitch = 0.0f;
-    n.rel = 0.0f;
+    n.rel = c->p[PID_AENV + CH_REL] ? params_phys(&CH_AENV[CH_REL], c->p[PID_AENV + CH_REL]) : 0.0f;   /* (a test's REL: raw, 0 none) */
     return n;
 }
 
@@ -271,13 +272,13 @@ void test_bass(void)
         if (b.t40 <= a.t40 * 3u)
             printf("  bass: DECAY 0 -> %u frames to -40 dB, 80 -> %u\n", (unsigned)a.t40, (unsigned)b.t40);
         c.p[BASS_DECAY] = BASS_PARAMS[BASS_DECAY].def;
-        c.p[BASS_RELEASE] = 0;
+        c.p[PID_AENV + CH_REL] = 1;   /* (0.5.0: the amp REL sets the mute: 1 ms, 20 s) */
         a = brun(st, &c, 33, 127, 11025, 44118u * 20u);
-        c.p[BASS_RELEASE] = 127;
+        c.p[PID_AENV + CH_REL] = 127;
         b = brun(st, &c, 33, 127, 11025, 44118u * 20u);
         CHECK(a.ended && b.ended && b.frames > a.frames + 4410u);
         if (!(a.ended && b.ended && b.frames > a.frames + 4410u))
-            printf("  bass: RELEASE 0 ends at %u, 127 at %u\n", (unsigned)a.frames, (unsigned)b.frames);
+            printf("  bass: REL 1 ms ends at %u, 20 s at %u\n", (unsigned)a.frames, (unsigned)b.frames);
         CHECK(a.frames < 11025u + 8820u); /* a short release mutes within 200 ms */
     }
 

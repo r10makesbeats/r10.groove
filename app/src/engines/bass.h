@@ -8,7 +8,8 @@
  * inverted, a pluck position apart: the pluck-position comb, for free); the pickup reads two points of the line (the
  * pickup comb) into a tone low-pass. FINGER is a soft rounded pulse; PICK a narrow one with a scrape; SLAP a thump
  * plus a pop, with a bright, very slightly sharp attack that settles. Palm mute damps harder and darker; note-off
- * mutes the string over RELEASE. A legato note on a held voice slides (GLIDE) without a new pluck.
+ * mutes the string as the amp REL says (engine.h engine_rel_q: 71 ms at the track's start REL, scaled by it). BODY
+ * (0.5.0) puts the string in a hollow wooden body: a resonance about 110 Hz under the pickup's sound. A legato note on a held voice slides (GLIDE) without a new pluck.
  *
  * Every knob maps into the clean region of a pro player: no buzz, no choke, no out-of-tune state.
  *
@@ -23,7 +24,8 @@
 #define BASS_LINE_FRAMES 2048u        /* a power of two: the lowest note (27.5 Hz) needs 1,605 samples */
 
 enum { BASS_STYLE, BASS_OCT, BASS_DECAY, BASS_BRIGHT, BASS_PLUCK, BASS_PICKUP, BASS_TONE, BASS_MUTE, BASS_NOISE,
-       BASS_GLIDE, BASS_RELEASE, BASS_VELO, BASS_NPARAMS };
+       BASS_GLIDE, BASS_BODY, BASS_VELO, BASS_NPARAMS };   /* (stored: BODY is RELEASE's old place,
+                                                                    * 0.5.0: engine.h engine_damp) */
 enum { BASS_FINGER, BASS_PICK, BASS_SLAP };
 
 typedef struct {
@@ -52,11 +54,15 @@ typedef struct {
     float out;                        /* output gain */
     float hk;                         /* the loop's harmonics' note-on factor (velocity, style): BRIGHT and MUTE on top */
     float kb, km, kd;                 /* BRIGHT, MUTE, DECAY as the control hook last set the loop from them */
+    float bd, bdt;                    /* BODY now and its target (the control hook); 0: no body */
+    float b1, b2, ba1, ba2, ba3, bk;  /* the body's resonance: a trapezoidal SVF's states, coefficients, its 1 / Q */
     uint32_t rng;
     float buf[BASS_LINE_FRAMES];
 } bass_line_t;
 
 #define BASS_LINE_BYTES ((uint32_t)sizeof(bass_line_t))
+extern const param_def_t BASS_DAMP_OLD;
+float bass_ring(const int16_t *p);    /* the string's T60 while held (ms), from the track's values p (engine_damp) */   /* RELEASE as it was stored until 0.5.0 (engine.h engine_damp) */
 
 extern const engine_ops_t BASS_OPS;
 extern const param_def_t BASS_PARAMS[BASS_NPARAMS];

@@ -338,6 +338,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4]);
 nav_slot_t nav_slot(const nav_t *n, uint32_t k);
 const char *nav_page_name(const nav_t *n);
 uint32_t nav_banks(const nav_t *n);
+uint32_t nav_env_bank(const nav_t *n);   /* ENV's bank on show (a MIDI track: 0 FILTER or 4 AMP ENV, nav.c env_midi) */
 uint32_t nav_lane(const nav_t *n);    /* the lane on the keys: the track's, or its selected sound's */
 uint32_t nav_section(const nav_t *n); /* a KIT's section on the keys: the selected sound's (0 A, 1 B: SIZE 22) */
 uint32_t nav_kit_slot(const nav_t *n);   /* the kit slot of that section (a kit preset loads into it), else 0 */

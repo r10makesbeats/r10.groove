@@ -990,7 +990,9 @@ static void grv_penv_graph(const scr_main_t *m, const scr_live_t *l)
 
 static void grv_page_env(const scr_main_t *m, const scr_live_t *l)
 {
-    grv_title("ENV", GRV_BANKS[PAGE_ENV][m->bank % 7u], m->bank, m->nbanks, nav_page_sections(PAGE_ENV, 0));
+    /* (a MIDI track: FILTER and AMP ENV only, banks 0 and 4, shown as two dots in two sections) */
+    grv_title("ENV", GRV_BANKS[PAGE_ENV][m->bank % 7u], m->nbanks == 2u ? m->bank >= 4u : m->bank, m->nbanks,
+              m->nbanks == 2u ? 3u : nav_page_sections(PAGE_ENV, 0));
     if (m->bank < 2u) {
         grv_filter_graph(m);
         return;

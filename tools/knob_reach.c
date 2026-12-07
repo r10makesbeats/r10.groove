@@ -5,8 +5,9 @@
  *
  * What it plays. Every engine but KIT and MIDI: one note (a mid note for the instrument: ENOTE below, or --note)
  * through the engine's ops and control hook alone, as the pool calls them (the hook once a GROOVE_CTL tick), under
- * the chain's amp envelope at the registry's defaults (ATK 0, DEC, SUS 100 %, REL 64: about 150 ms; the note's rel
- * says so too), velocity 100, at the full rate; held HOLD_S, then released, 1.5 s in all. ORGAN's and ENSEMBLE's
+ * the chain's amp envelope at the registry's defaults (ATK 0, DEC, SUS 100 %, REL 64: about 150 ms, or the engine's
+ * own start: PIANO's 517 ms; the note's rel says so too), velocity 100, at the full rate; held HOLD_S, then
+ * released, 1.5 s in all. ORGAN's and ENSEMBLE's
  * post hook runs on the voice (its two sides averaged). Each drum model: one hit (KIT's voice, lane 0, velocity 100)
  * until it ends, capped at 2 s. No filter, no inserts, no mix: the engine's own sound. Every render is a fresh
  * machine (the registry, the attached slots, the kit's hit seed, the keys' and mallets' tremolo phase all reset), so
@@ -144,6 +145,7 @@ static rstat_t render_engine(uint32_t eng, const ctx_t *c, float *out)
     env_t env = {0.0f, 0.0f, 0.0f, ENV_IDLE, {0, 0, 0}};
     rstat_t s = {0.0f, 0, 0};
     float a0 = 0.0f;
+    int32_t rel;
     int alive = 1, palive = post != 0;
     fresh();
     n.note = (uint8_t)(note_override >= 0 ? note_override : ENOTE[eng]);
@@ -152,9 +154,17 @@ static rstat_t render_engine(uint32_t eng, const ctx_t *c, float *out)
     n.get = cget, n.getf = cgetf, n.ctx = c;
     engine_note_rate(&n, 0);
     n.pitch = 0.0f;
-    n.rel = params_phys(&CH_AENV[CH_REL], CH_AENV[CH_REL].def);
+    {   /* the REL a track of the engine starts with (engine_start: PIANO's 517 ms; else the registry's) */
+        uint32_t k, ns;
+        const engine_start_t *es = engine_start(eng, &ns);
+        rel = CH_AENV[CH_REL].def;
+        for (k = 0; k < ns; k++)
+            if (es[k].pid == PID_AENV + CH_REL)
+                rel = es[k].raw;
+    }
+    n.rel = params_phys(&CH_AENV[CH_REL], rel);
     env_set(&par, params_phys(&CH_AENV[CH_ATK], CH_AENV[CH_ATK].def), params_phys(&CH_AENV[CH_DEC], CH_AENV[CH_DEC].def),
-            params_phys(&CH_AENV[CH_SUS], CH_AENV[CH_SUS].def), params_phys(&CH_AENV[CH_REL], CH_AENV[CH_REL].def),
+            params_phys(&CH_AENV[CH_SUS], CH_AENV[CH_SUS].def), params_phys(&CH_AENV[CH_REL], rel),
             (float)CH_AENV[CH_ACRV].def, (float)CH_AENV[CH_DCRV].def);
     if (post)
         post->reset(post_mem);

@@ -83,6 +83,9 @@ typedef char grv_strings_slot_size[sizeof(strings_slot_t) == 4436u ? 1 : -1];   
 extern const engine_ops_t STRINGS_OPS;
 extern const param_def_t STRINGS_PARAMS[STR_NPARAMS];
 void strings_control(void *voice, const engine_note_t *n);   /* engine_control(ENG_STRINGS) */
+/* a plucked MODE's note-off (engine.h engine_damp): its longest ring after the hand at the track's start REL, and
+ * the string's own at 220 Hz (p: the track's values). 0: BOWED */
+int strings_damp(const int16_t *p, float *t_def, float *cap);
 void strings_register(void);          /* params_register(PG_ENGINE, ENG_STRINGS, STRINGS_PARAMS, STR_NPARAMS) */
 /* the players' memory: room for bytes / STRINGS_SLOT_BYTES slots (at most 8; 0: STRINGS is silent). Main loop, at
  * init, before the render starts */

@@ -5,7 +5,7 @@
  * (the first partial on the note); the partials where the string's inharmonicity puts them (the table's B); the
  * two-stage decay (a fast first stage, the twin's long tail); velocity brightens; FELT darkens, rounds the onset and
  * shortens; AGE puts a key off, always the same way, different keys differently; HAMMER and PEDAL at 0 add nothing,
- * up they add the knock and the note-off's noise; the damper ends a note in RELEAS's time, the top has none; the
+ * up they add the knock and the note-off's noise; the damper ends a note in the amp REL's time, the top has none; the
  * track's tuning turns a held note; no DC; six notes have a slot each, a seventh takes the oldest note's, a voice
  * the pool ended gives its slot up first; every knob changes the sound. */
 #include <string.h>
@@ -209,7 +209,7 @@ static void t_mixins(void)
     estat_t s;
     static float ref[30000];
     plain(&c);
-    c.p[PNO_RELEASE] = 0;
+    c.p[PID_AENV + CH_REL] = 57;      /* (0.5.0: the amp REL sets the damper: 85 ms, a 25 ms damper) */
     erun(ENG_PIANO, &c, 96, 100, 100000u, 8000u, 0);
     k0 = lvl(0u, 2646u, 105.0);
     c.p[PNO_HAMMER] = 100;
@@ -217,7 +217,7 @@ static void t_mixins(void)
     k1 = lvl(0u, 2646u, 105.0);
     printf("  piano: the case's 105 Hz in a C7's first 60 ms: %.0f dB at HAMMER 0, %.0f dB at 100\n", k0, k1);
     CHECK(k1 > k0 + 30.0 && k1 > -40.0);
-    /* PEDAL 0: after the key and the damper (RELEAS at its shortest) the voice is over, and exactly silent */
+    /* PEDAL 0: after the key and the damper (REL short) the voice is over, and exactly silent */
     c.p[PNO_HAMMER] = 0;
     s = erun(ENG_PIANO, &c, 60, 100, off, 30000u, 0);
     CHECK(s.ended && ems(off + 8820u, 4410u) == 0.0);
@@ -233,18 +233,18 @@ static void t_mixins(void)
     CHECK(same && e > -50.0 && ems(off + 2205u, 2205u) > 0.0);
 }
 
-/* the damper: RELEAS is the first partial's T60 in the middle; the top octave and a half has none */
+/* the damper (the amp REL's): its T60 is the first partial's's T60 in the middle; the top octave and a half has none */
 static void t_damper(void)
 {
     ectx_t c;
     double f0 = ehz(60), a, b, top;
     uint32_t off = 22016u;
     plain(&c);
-    c.p[PNO_RELEASE] = 54;            /* 300 ms (0.2.23's 25 .. 8,650 ms range) */
+    c.p[PID_AENV + CH_REL] = 89;      /* (0.5.0: REL 1,033 ms: a 300 ms damper in the middle) */
     erun(ENG_PIANO, &c, 60, 100, off, 44000u, 0);
     a = lvl(off + 441u, 1764u, f0);
     b = lvl(off + 7057u, 1764u, f0);
-    printf("  piano: RELEAS 300 ms: middle C's first partial falls %.1f dB in 150 ms after the key (30.0 by its T60)\n",
+    printf("  piano: a 300 ms damper: middle C's first partial falls %.1f dB in 150 ms after the key (30.0 by its T60)\n",
            a - b);
     CHECK(a - b > 26.0 && a - b < 34.0);
     erun(ENG_PIANO, &c, 96, 100, off, 44000u, 0);
@@ -329,8 +329,7 @@ static void t_slots(void)
     for (k = 1; k < 8u; k++)
         CHECK(k == 3u || piano_voice_modes(st[k]) > 0u);
     /* voice 1 let go with a short damper: it rings out and frees its slot; the next note takes that one */
-    c.p[PNO_RELEASE] = 0;
-    ops->note_off(st[1]);             /* (its RELEAS was the strike's: the default) */
+    ops->note_off(st[1]);             /* (its damper was the strike's: the default) */
     for (t = 0; t < 2000u && ops->render(st[1], b, GROOVE_CTL); t++)
         for (k = 2; k < 8u; k++)
             if (k != 3u)

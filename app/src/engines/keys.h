@@ -21,7 +21,9 @@
  * (velocity, BARK, HAMMER) moves each harmonic between its soft and full-bark level; TONE tilts the series; the
  * harmonics fade as the note decays. The hammer is a low-pass on the partials' strike levels whose corner rises with
  * HAMMER and velocity (and follows the key by KEYTRK). Velocity drives timbre only: the voice chain sets the level.
- * A note-off engages the damper (RELEASE), which takes the top partials first.
+ * A note-off engages the damper, which takes the top partials first: its time is the amp REL's (engine.h
+ * engine_rel_q: 157 ms at the track's start REL, scaled by it). RING (0.5.0) is how long the strike rings against the
+ * note: the bell and the tick (the clav: its snap) x1/8 .. x16 of the model's.
  *
  * Every knob maps into the clean region: harmonic k never passes 2 / k of the fundamental, the clav's resonance stays
  * under Q 3, nothing folds or clips (the bark and the growl are the instrument's own tone; dirt is the FX inserts');
@@ -36,11 +38,13 @@
 #include "engine.h"
 #include "../seq/params.h"
 
-enum { KEYS_MODEL, KEYS_TONE, KEYS_BARK, KEYS_HAMMER, KEYS_BELL, KEYS_DECAY, KEYS_RELEASE, KEYS_TREM, KEYS_TRATE,
-       KEYS_KEYTRK, KEYS_VEL, KEYS_OCT, KEYS_NPARAMS };
+enum { KEYS_MODEL, KEYS_TONE, KEYS_BARK, KEYS_HAMMER, KEYS_BELL, KEYS_DECAY, KEYS_RING, KEYS_TREM, KEYS_TRATE,
+       KEYS_KEYTRK, KEYS_VEL, KEYS_OCT, KEYS_NPARAMS };   /* (stored: RING is RELEASE's old place, 0.5.0) */
 enum { KEYS_TINE, KEYS_REED, KEYS_CLAV, KEYS_TOY, KEYS_MODELS };
 
 extern const engine_ops_t KEYS_OPS;
 extern const param_def_t KEYS_PARAMS[KEYS_NPARAMS];
 void keys_register(void);             /* params_register(PG_ENGINE, ENG_KEYS, KEYS_PARAMS, KEYS_NPARAMS) */
 void keys_control(void *voice, const engine_note_t *n);   /* engine_control(ENG_KEYS) */
+extern const param_def_t KEYS_DAMP_OLD;   /* RELEASE as it was stored until 0.5.0 (engine.h engine_damp) */
+float keys_ring(const int16_t *p);    /* the note's T60 at C4 (ms), from the track's values p (engine_damp) */

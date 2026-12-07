@@ -8,7 +8,7 @@
 13128	KIT FM DRUM (its four loops summed), a voice
 462	KIT MODAL (its three loops summed), a voice
 711	KIT FX (its three loops' passes summed; the outer loop is the 16-frame segments'), a voice
-323	BASS, a voice
+367	BASS, a voice
 5982	VA, a voice
 138	FM2, a voice
 2169	STRINGS plucked (the pluck's loop and the ringing loops summed), a voice

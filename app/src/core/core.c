@@ -5,6 +5,7 @@
 #include "fastmath.h"
 #include "../voice/chain.h"
 #include "../seq/live.h"
+#include "../engines/strings.h"   /* (STR_MODE: rel_locks) */
 
 /* ------------------------------------------------------------ parameters --- */
 static const param_def_t MIX_PARAMS[] = {
@@ -383,6 +384,90 @@ static int sets_migrate(core_t *c)
     return 0;
 }
 
+/* ---- the releases of a project from before 0.5.0 (engines/engine.h engine_damp; docs/DESIGN.md § Per-track voice
+ * chain) ---- */
+/* the locks of a pattern's track on lane (its values before, o; the REL it has now, rel) moved: on each step with a
+ * lock on the amp REL or the old knob, the REL that plays that step's release (the step's values: its locks, else
+ * the track's), the old knob's lock gone. A step whose STRINGS MODE is locked loses its REL lock: whether its note
+ * was plucked is the lock's. The locks that changed */
+static uint32_t rel_locks(core_t *c, pattern_t *pt, const track_t *o, uint32_t lane, int32_t rel)
+{
+    uint32_t st, ch = 0, f;
+    engine_damp_t d;
+    if (o->engine == ENG_KIT || !engine_damp(o->engine, o->p, &d))
+        return 0;
+    f = L(c);
+    for (st = 0; st < GROOVE_MAX_STEPS; st++) {
+        int ir = pattern_lock_find(pt, lane, st, PID_AENV + CH_REL), io = -1, ic;
+        int32_t ra, to, cv, r;
+        if (d.old)
+            io = pattern_lock_find(pt, lane, st, PID_ENGINE + d.slot);
+        if (ir < 0 && io < 0)
+            continue;
+        ch++;
+        if (!d.old && pattern_lock_find(pt, lane, st, PID_ENGINE + STR_MODE) >= 0) {
+            pattern_lock_clear(pt, lane, st, PID_AENV + CH_REL);
+            c->rel_dropped++;
+            continue;
+        }
+        ra = ir >= 0 ? lock_value(pt->lock[ir]) : o->p[PID_AENV + CH_REL];
+        to = io >= 0 ? lock_value(pt->lock[io]) : d.old ? o->p[PID_ENGINE + d.slot] : 0;
+        ic = pattern_lock_find(pt, lane, st, PID_AENV + CH_DCRV);
+        cv = ic >= 0 ? lock_value(pt->lock[ic]) : o->p[PID_AENV + CH_DCRV];
+        r = engine_rel_match(&d, params_phys(&CH_AENV[CH_REL], params_clamp(&CH_AENV[CH_REL], ra)),
+                             d.old ? params_phys(d.old, params_clamp(d.old, to)) : d.t_def,
+                             (float)params_clamp(&CH_AENV[CH_DCRV], cv));
+        if (io >= 0)
+            pattern_lock_clear(pt, lane, st, PID_ENGINE + d.slot);
+        if (r == rel)
+            pattern_lock_clear(pt, lane, st, PID_AENV + CH_REL);   /* (the track's own now: no lock needed) */
+        else
+            pattern_lock_set(pt, lane, st, PID_AENV + CH_REL, r);   /* (never full: one went for it, or it was there) */
+        c->rel_moved++;
+    }
+    U(c, f);
+    return ch;
+}
+
+static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx, const project_t *w);
+
+/* A project from before 0.5.0 (projfile_read's PRJ_MIG_REL): every pattern's sounds and locks, then the working set,
+ * carried to the amp REL (seq/project.h project_rel_track, rel_locks), each pattern written back as it was written
+ * (its sounds written out, named or the default: commit_from). Stopped, at a load: the spare slot is the scratch, the
+ * stage the pattern's sounds. A pattern the bank has no room for stays as it was (its release plays a little
+ * differently) */
+static void rel_migrate(core_t *c)
+{
+    project_t *P = c->prj, *w = c->stage;
+    pattern_t *s = c->slot[1];
+    uint32_t i, t;
+    c->rel_moved = c->rel_dropped = 0;
+    if (!(P->chain.mig & PRJ_MIG_REL))
+        return;
+    P->chain.mig = 0;
+    for (i = 0; i < GROOVE_PATTERNS; i++) {
+        uint32_t ch = 0;
+        int own;
+        if (!P->bank_len[i] || unpack_into(c, s, i))
+            continue;                 /* (never used: the default sounds, no locks) */
+        own = set_of(c, i, w);
+        if (!own)
+            sset_copy(w, P);          /* (a pattern from before 0.4.0: the working set's sounds, not yet moved) */
+        for (t = 0; t < GROOVE_TRACKS; t++) {
+            track_t o = w->trk[t];
+            ch += (uint32_t)project_rel_track(w, t);
+            ch += rel_locks(c, s, &o, project_track_lane(w, t, 0), w->trk[t].p[PID_AENV + CH_REL]);
+        }
+        if (ch)
+            commit_from(c, s, i, own ? w : 0);
+    }
+    pattern_clear(s);
+    for (t = 0; t < GROOVE_TRACKS; t++)   /* the working set: the playing pattern's sounds */
+        project_rel_track(P, t);
+    if (unpack_into(c, c->slot[0], c->pat_cur))   /* (its locks as the bank now holds them) */
+        pattern_clear(c->slot[0]);
+}
+
 /* before pattern idx is picked or queued: 0 go on; -1 the bank still holds patterns from before 0.4.0 with no room
  * to give them sounds, and idx is not one of them (its own sounds would replace the one set they all play with) */
 static int sets_ready(core_t *c, uint32_t idx)
@@ -581,6 +666,7 @@ void core_reload(core_t *c)
     c->prg = prg;
     core_attach(c, fxmem, fxbytes, bufs);
     sets_migrate(c);                  /* (a project from before 0.4.0: its one sound set to each of its patterns) */
+    rel_migrate(c);                   /* (a project from before 0.5.0: the releases to the amp REL) */
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
         uint16_t m[SM_N];

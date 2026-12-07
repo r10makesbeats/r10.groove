@@ -6,6 +6,7 @@
  * the knob-moved difference). Host only, double maths. Each test file includes it once (static: its own copy). */
 #pragma once
 #include <math.h>
+#include "voice/chain.h"
 #include "t.h"
 
 #pragma GCC diagnostic ignored "-Wdouble-promotion"
@@ -50,7 +51,7 @@ static engine_note_t enote(const ectx_t *c, uint8_t note, uint8_t vel, uint32_t 
     n.get = eget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
     n.pitch = 0.0f;
-    n.rel = 0.0f;
+    n.rel = c->p[PID_AENV + CH_REL] ? params_phys(&CH_AENV[CH_REL], c->p[PID_AENV + CH_REL]) : 0.0f;   /* (a test's REL: raw, 0 none) */
     return n;
 }
 

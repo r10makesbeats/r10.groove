@@ -637,12 +637,14 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 
 - **PIANO** (0.2.20): a felt upright, soft and close, for lo-fi and boom-bap chords. FELT is the practice felt
   between the hammers and the strings (up: darker, a rounder strike, a shorter ring; 0: bare hammers); TONE tilts it
-  from close and dark to open; DECAY is how long the strings ring; RELEASE the damper when you let a key go. AGE is an
+  from close and dark to open; DECAY is how long the strings ring; STRIKE (0.5.0) where the hammer meets them,
+  bright and glassy toward 0, hollow and dark toward 100 %. AGE is an
   old instrument: the strings of a note drift apart and beat, and each key sits a little out, always the same way.
   HAMMER mixes in the knock of the action at each strike, PEDAL the soft thud of the damper and the key at each
   note-off: both are silent at 0. VEL is how much playing harder opens the tone. The top octave and a half has no
-  dampers, as on a real one: those notes ring on. A track you switch to PIANO gets a longer amp REL (ENV, 517 ms,
-  since 0.2.21) so RELEASE and PEDAL are heard; a REL you have set yourself is kept. Six notes at once.
+  dampers, as on a real one: those notes ring on. The damper is ENV's amp REL (0.5.0): a track you switch to PIANO
+  gets a REL of 517 ms (since 0.2.21) so the damper and PEDAL are heard; a REL you have set yourself is kept. Six
+  notes at once.
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
 - **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh
@@ -650,11 +652,18 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
 - **MALLETS:** marimba, vibes, kalimba, steel pan, glock and xylophone for lo-fi melodies; HARD is the mallet, RESON
   the tube under the bar, TREM the vibes' motor. Two bells too (0.2.18): CHIMES, a tubular bell, and BELL, a small
   cast bell with its minor third; on them RESON is the low hum under the note and HARD how bright the strike is.
+  SPREAD (0.5.0) moves the overtones: down draws them toward the note (rounder), up spreads them out (a gong's
+  shimmer).
 - **VA** (0.2.18): turn GLIDE up (SEL's last engine bank, before TUNE) and the synth plays one note at a time, sliding to each new one
   in that time. G MODE LEGATO slides only when you hold one note into the next; RETRIG slides every note and
   starts its envelope again. GLIDE at 0 is the chord synth it always was. Lock GLIDE on a step for a slide there.
 - **REL on BRASS, FLUTE, CHOIR and bowed STRINGS** (0.2.18): ENV's amp REL now fades these as it does every other
   sound (they used to stop a moment after the key however long REL was); the tone darkens as the note goes.
+- **REL on BASS, KEYS, PIANO, MALLETS and plucked STRINGS** (0.5.0): their own release knobs are gone; ENV's amp REL
+  is the damper: short stops the string or the bar the way a hand does, long lets it ring out. SUS is grey on them
+  (the notes fade by themselves). The freed places: BASS BODY (a hollow wooden body), KEYS RING (how long the bell
+  and the strike ring), PIANO STRIKE, MALLETS SPREAD. A project from before plays as it did: its RELs are set to
+  the release it had when it loads.
 - **ENSEMBLE:** a 70s string machine for slow pads: VIOLIN / VIOLA / CELLO set the tone, DEPTH and RATE its lush
   ensemble (ENV's AMP ATTACK and RELEASE bring the slow swell).
 - **FLUTE:** flute, low flute, pan pipe, recorder and whistle; hold a note into the next and it slurs there (MODE

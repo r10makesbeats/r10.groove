@@ -206,6 +206,18 @@ void nav_loaded(nav_t *n)
 /* PITCH ENV (ENV's last bank): a melodic track's voices here; not a KIT's, not a track out over MIDI */
 static int env_pitch(const nav_t *n) { return !is_kit(n) && !nav_track_midi(n, n->track); }
 
+/* ENV on a track out over MIDI (0.5.0): only the banks a lock of which sends a CC (core.c dispatch), FILTER's first
+ * (CUTOFF, RESO) and AMP ENV's first (ATK, DEC, REL): nothing else on the page reaches the receiver. The stored bank
+ * stays the real one (0 or 4: the screen and the knobs read it); nav_bank is its place among the two */
+static int env_midi(const nav_t *n) { return nav_track_midi(n, n->track); }
+#define NAV_ENV_AMP 4u                /* AMP ENV's first bank */
+
+uint32_t nav_env_bank(const nav_t *n)
+{
+    uint32_t b = n->bank[PAGE_ENV];
+    return env_midi(n) && b != 0u && b != NAV_ENV_AMP ? (b > NAV_ENV_AMP ? NAV_ENV_AMP : 0u) : b;
+}
+
 static const param_def_t *pdef(const nav_t *n, uint32_t id);
 static int32_t roll_model(const nav_t *n);
 
@@ -227,14 +239,21 @@ static uint32_t kit_at(const nav_t *n, uint32_t pos)
     return !kit_wide(n) ? pos : pos == 2u ? NAV_KIT_WIDE : pos > 2u ? pos - 1u : pos;
 }
 
-uint32_t nav_bank(const nav_t *n) { return n->page == PAGE_SOUND && is_kit(n) ? kit_pos(n) : n->bank[n->page]; }
+uint32_t nav_bank(const nav_t *n)
+{
+    if (n->page == PAGE_ENV && env_midi(n))
+        return nav_env_bank(n) == NAV_ENV_AMP;
+    return n->page == PAGE_SOUND && is_kit(n) ? kit_pos(n) : n->bank[n->page];
+}
 
 uint32_t nav_banks(const nav_t *n)
 {
     static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, NAV_ENV_PITCH + 1u, 6, 8, NAV_GLO_BANKS, 2,
                                               NAV_ARP_BANKS, NAV_MIX_ROWS};
+    if (n->page == PAGE_ENV && env_midi(n))
+        return 2u;                    /* (a MIDI track: FILTER and AMP ENV, their CC banks: env_midi) */
     if (n->page == PAGE_ENV && !env_pitch(n))
-        return NAV_ENV_PITCH;         /* (no PITCH ENV: a KIT's drums and a MIDI track's notes have none) */
+        return NAV_ENV_PITCH;         /* (no PITCH ENV: a KIT's drums have none) */
     return n->page == PAGE_SOUND && is_kit(n) ? NAV_KIT_BANKS + (uint32_t)kit_wide(n) : BANKS[n->page];
 }
 
@@ -264,17 +283,18 @@ static void fit_sound(nav_t *n)
         n->bank[PAGE_SOUND] = (uint8_t)(is_kit(n) ? NAV_KIT_BANKS - 1u : max - 1u);
     if (n->bank[PAGE_ENV] >= NAV_ENV_PITCH && !env_pitch(n))   /* (and ENV's: no PITCH ENV on this track) */
         n->bank[PAGE_ENV] = (uint8_t)(NAV_ENV_PITCH - 1u);
+    n->bank[PAGE_ENV] = (uint8_t)nav_env_bank(n);   /* (a MIDI track: one of its two) */
 }
 
 /* a page's button pressed again: the next section's first bank, the first one after the last */
 static void next_section(nav_t *n)
 {
-    int kit = n->page == PAGE_SOUND && is_kit(n);
-    uint32_t sec = nav_page_sections(n->page, is_kit(n) ? 1 + kit_wide(n) : 0), b;
+    int kit = n->page == PAGE_SOUND && is_kit(n), em = n->page == PAGE_ENV && env_midi(n);
+    uint32_t sec = em ? 3u : nav_page_sections(n->page, is_kit(n) ? 1 + kit_wide(n) : 0), b;
     for (b = nav_bank(n) + 1u; b < nav_banks(n) && !(sec >> b & 1u); b++)
         ;
     b = b < nav_banks(n) ? b : 0u;
-    n->bank[n->page] = (uint8_t)(kit ? kit_at(n, b) : b);
+    n->bank[n->page] = (uint8_t)(kit ? kit_at(n, b) : em ? b * NAV_ENV_AMP : b);
 }
 
 /* the value on knob k; home: HOME's four instead (nav_slot: while it is held; the knob strip: while it shows) */
@@ -343,7 +363,7 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
         {SLOT(NV_LIVE, LV_GATE), SLOT(NV_PARAM, PID_STRUM + ST_TAPER), NONE_, NONE_}};
     static const uint8_t FIRST[PAGE_COUNT] = {PID_ENGINE, PID_FILTER, PID_LFO1, PID_INS1, 0, 0, 0, 0};
     nav_slot_t s = NONE_;
-    uint32_t b = n->bank[n->page];
+    uint32_t b = n->page == PAGE_ENV ? nav_env_bank(n) : n->bank[n->page];
     k &= 3u;
     if (home) {
         s.kind = NV_HOME;
@@ -406,6 +426,15 @@ static uint32_t target_steps(const nav_t *n, uint8_t *out)
         if (n->held >> i & 1u)
             out[k++] = (uint8_t)(n->steppage * GROOVE_PAGE_STEPS + i);
     return k;
+}
+
+/* the amp envelope's SUS on an engine whose notes decay by themselves (0.5.0: BASS, KEYS, PIANO, MALLETS, plucked
+ * STRINGS; engines/engine.h engine_damp): a struck or plucked note has no sustain to hold. Shown dimmed */
+static int sus_idle(const nav_t *n, uint32_t id)
+{
+    const track_t *t = &n->c->prj->trk[n->track];
+    engine_damp_t d;
+    return id == PID_AENV + CH_SUS && !is_kit(n) && !nav_track_midi(n, n->track) && engine_damp(t->engine, t->p, &d);
 }
 
 /* a STRUM knob the track's other values leave nothing to do: SHAPE with TIME 0 (no gaps to shape), MODE with TIME
@@ -1223,12 +1252,15 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 c->locked = 2;
             }
             pformat(n, d, x, v);
-            /* (a track out over MIDI has no voices to lower: its RATE and GRIT are dimmed; STRUM's MODE and SHAPE
-             * with nothing for them to act on: strum_idle) */
+            /* (a track out over MIDI has no voices to lower: its RATE and GRIT are dimmed, and on ENV what sends no
+             * CC; STRUM's MODE and SHAPE with nothing for them to act on: strum_idle; the amp SUS on a struck or
+             * plucked engine: sus_idle) */
             {
                 int glow = c->locked;     /* (cell() clears it) */
-                cell(c, d->name, v, !((s.id == PID_RATE || s.id == PID_GRIT) && nav_track_midi(n, n->track))
-                                        && !strum_idle(n, s.id));
+                int midi = nav_track_midi(n, n->track);
+                cell(c, d->name, v, !((s.id == PID_RATE || s.id == PID_GRIT) && midi)
+                                        && !(midi && n->page == PAGE_ENV && !d->cc) && !strum_idle(n, s.id)
+                                        && !sus_idle(n, s.id));
                 c->locked = (uint8_t)(glow != 0);
             }
             c->unit = unit_of(d, x);
@@ -2144,7 +2176,8 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         return;
     case EN_SELECT:
         det = clampi((int32_t)nav_bank(n) + det, 0, (int32_t)nav_banks(n) - 1);
-        n->bank[n->page] = (uint8_t)(n->page == PAGE_SOUND && is_kit(n) ? kit_at(n, (uint32_t)det) : (uint32_t)det);
+        n->bank[n->page] = (uint8_t)(n->page == PAGE_SOUND && is_kit(n) ? kit_at(n, (uint32_t)det)
+                                     : n->page == PAGE_ENV && env_midi(n) ? (uint32_t)det * NAV_ENV_AMP : (uint32_t)det);
         return;
     default:
         break;

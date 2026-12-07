@@ -29,6 +29,7 @@
 #pragma once
 #include <stdint.h>
 #include "../groove.h"
+#include "../seq/params.h"
 
 typedef enum {
     ENG_KIT,                         /* 11 drum sounds, one per black key, each with its own sub-sequence */
@@ -136,6 +137,32 @@ typedef struct {
  * it as a player's does letting a note go, and REL is heard over its whole range. Read at the note-on (and when
  * the control hook runs): a REL turned under a held note counts from the next one */
 #define ENGINE_REL_MS(n, natural) ((n)->rel * 3.0f > (natural) ? (n)->rel * 3.0f : (natural))
+
+/* The struck and plucked engines (0.5.0: BASS, KEYS, PIANO, MALLETS, plucked STRINGS) have no release of their own
+ * either: the amp REL is their release over its whole range. At the note-off their damper (a T60) is the one their
+ * own knob held at its default, scaled by REL against the REL the engine's track starts with (the registry's 152 ms;
+ * PIANO's start 517 ms): engine_rel_q is that ratio (1 when the note gives no REL). So a track at its start values
+ * plays as it did to the bit, a short REL stops the string, tine or bar the way a hand or a felt does (the upper
+ * partials first, never a click: every damper eases its loop gain or rate), and a long one lets it ring out at the
+ * instrument's own decay (a damper is never slower than the note was dying already). Read at the note-on, as the
+ * breath engines read theirs: a REL turned under a held note counts from the next one */
+float engine_rel_q(const engine_note_t *n, uint32_t engine);
+/* the damper a struck or plucked engine's track has at the note-off, for the migration of an old project (0.5.0,
+ * core.c rel_migrate) and engine_rel_q: t_def the damper's T60 at the start REL rel_def (ms); cap the instrument's
+ * own ring after the note-off where it is shorter (a plucked string's: STRINGS; else a large number); old the knob
+ * a project from before 0.5.0 held in slot (BASS RELEASE, KEYS RELEASE, PIANO RELEASE, MALLETS DAMP: its curve, to
+ * read the stored value; NULL: plucked STRINGS, which had none). p: the track's values (STRINGS' MODE and DECAY).
+ * 0: the engine's release is the chain's alone (every other engine, and bowed STRINGS) */
+typedef struct {
+    float t_def, rel_def, cap;
+    const param_def_t *old;
+    uint32_t slot;
+} engine_damp_t;
+int engine_damp(uint32_t engine, const int16_t *p, engine_damp_t *d);
+/* an old track's release in the new terms: the amp REL (raw) whose release (the chain's envelope at REL, over the
+ * damper at t_def x REL / rel_def) carries the energy the old one did (the envelope at ra_ms over a damper of
+ * t_old ms), its D CRV dcrv. Raw 0..127 */
+int32_t engine_rel_match(const engine_damp_t *d, float ra_ms, float t_old, float dcrv);
 
 /* The track's tuning (engine_note_t.pitch, 2026-11-30): the pool works out the track's PITCH (-24..+24 semitones,
  * unrounded: an LFO on it is a vibrato) plus FINE / 100 for the voice's lane at its note-on and at every control

@@ -17,18 +17,21 @@
  * FELT is the practice felt between the hammers and the strings: the strike's low-pass comes down (18 dB an octave,
  * from 810 Hz to 270 Hz at middle C; it follows the key), the onset rounds (2 .. 10 ms) and the ring shortens (to
  * 0.6 x). TONE tilts the strike (close and dark .. open: -6 .. +6 dB an octave). DECAY scales every ring (x0.4 ..
- * x2.5). RELEASE is the damper at note-off (its T60 in the middle; the bass strings take longer to stop, the top
- * octave and a half has no dampers at all, as on the instrument). AGE is an old instrument: the twins louder (-24
+ * x2.5). The damper at note-off is the amp REL's (engine.h engine_rel_q: a T60 of 150 ms in the middle at the
+ * track's start REL, 517 ms, scaled by it; the bass strings take longer to stop, the top octave and a half has no
+ * dampers at all, as on the instrument). STRIKE (0.5.0) is where the hammer meets the string: an eighth of the way
+ * along at its default (that partial's node: the instrument's own tone), near the end a thin, bright, glassy strike,
+ * toward the middle a hollow, dark one (the even partials go). AGE is an old instrument: the twins louder (-24
  * .. -6 dB under their string) and further off (0.2 .. 12 cents), and each key a little out (up to 6 cents),
  * always the same key the same way. HAMMER brings the action's knock and the felt's noise in at the strike, PEDAL
  * the damper's and the key's at the note-off: both are mix-ins, silent at 0. VEL is how much velocity opens the
  * felt (timbre only: the chain sets the level). No sustain pedal, no width (a voice is mono: the track has a
  * widener).
  *
- * Everything is the strike's (read at the note-on); RELEASE and PEDAL are read as the key goes up, and the track's
- * tuning turns the partials under a held note (piano_control). The amp envelope is the chain's: REL fades on top of
- * the damper, so the shorter of the two is heard (as on BASS, KEYS and MALLETS); a track that gets the engine starts
- * with REL at 517 ms (PIANO_START, engine.h engine_start), room for the damper and PEDAL's noise.
+ * Everything is the strike's (read at the note-on); PEDAL is read as the key goes up, and the track's tuning turns
+ * the partials under a held note (piano_control). The amp envelope is the chain's and REL is the release: it sets the
+ * damper and fades over it; a track that gets the engine starts with REL at 517 ms (PIANO_START, engine.h
+ * engine_start), room for the damper and PEDAL's noise.
  *
  * Memory: a voice is a handle and the strike's values; its twelve phasors (piano_slot_t, 200 B) come from memory
  * the app hands in once with piano_attach, as CHOIR's sections do (a class in voice/pool.c ENG_CLASS). Without it
@@ -38,8 +41,8 @@
 #include "engine.h"
 #include "../seq/params.h"
 
-enum { PNO_FELT, PNO_TONE, PNO_DECAY, PNO_RELEASE, PNO_AGE, PNO_HAMMER, PNO_PEDAL, PNO_VEL, PNO_OCT,
-       PIANO_NPARAMS };                /* (stored: append) */
+enum { PNO_FELT, PNO_TONE, PNO_DECAY, PNO_STRIKE, PNO_AGE, PNO_HAMMER, PNO_PEDAL, PNO_VEL, PNO_OCT,
+       PIANO_NPARAMS };                /* (stored: append; STRIKE is RELEASE's old place, 0.5.0) */
 #define PIANO_MODES 12u
 
 typedef struct { float c, s, kr, ki; } piano_mode_t;   /* a mode: its phasor and its rotation */
@@ -53,7 +56,9 @@ typedef char grv_piano_slot_pin[sizeof(piano_slot_t) == 200u ? 1 : -1];
 extern const engine_ops_t PIANO_OPS;
 extern const param_def_t PIANO_PARAMS[PIANO_NPARAMS];
 #define PIANO_NSTART 1u
-extern const engine_start_t PIANO_START[PIANO_NSTART];   /* the chain's start on a PIANO track: the amp REL 517 ms */
+extern const engine_start_t PIANO_START[PIANO_NSTART];
+extern const param_def_t PIANO_DAMP_OLD;
+float piano_ring(const int16_t *p);   /* the first partial's T60 at C4 (ms), from the track's values p (engine_damp) */   /* RELEASE as it was stored until 0.5.0 (engine.h engine_damp) */   /* the chain's start on a PIANO track: the amp REL 517 ms */
 void piano_register(void);            /* params_register(PG_ENGINE, ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS) */
 void piano_control(void *voice, const engine_note_t *n);   /* engine_control(ENG_PIANO) */
 /* the voices' memory: room for bytes / PIANO_SLOT_BYTES slots (at most 8; 0: PIANO is silent). Main loop, init */

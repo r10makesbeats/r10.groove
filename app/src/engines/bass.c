@@ -28,9 +28,23 @@ const param_def_t BASS_PARAMS[BASS_NPARAMS] = {
     {"MUTE", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},           /* palm mute */
     {"NOISE", 0, 100, 20, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* fret and finger noise */
     {"GLIDE", 0, 127, 0, PF_MS, PC_SQR, 5, 0, 0, 0.0f, 250.0f},         /* legato slide time (0: no slide) */
-    {"RELEASE", 0, 127, 60, PF_MS, PC_EXP, 0, 0, 0, 4.0f, 1750.095f},    /* the mute at note-off (T60, 71 ms) */
+    /* the body (0.5.0, where RELEASE was: its default byte, 60, is 0 % so the stock sound set keeps its bytes,
+     * seq/sset.h SSET_BASE): 0 the bare string under its pickup .. a hollow wooden body */
+    {"BODY", 60, 127, 60, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"VELO", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},          /* how much a harder hit brightens */
 };
+
+/* RELEASE until 0.5.0, the mute at note-off (T60, 71 ms at its default): the amp REL is the release now, the mute
+ * this time scaled by it (engine.h engine_rel_q); an old project's value is read through this (core.c) */
+const param_def_t BASS_DAMP_OLD = {"RELEASE", 0, 127, 60, PF_MS, PC_EXP, 0, 0, 0, 4.0f, 1750.095f};
+
+/* BODY: the resonance's corner and 1 / Q (a body's low wood mode), how far it is lifted and the string's own sound
+ * taken down at 100 %, and the level kept (tools/knob_reach.sh: 6.7 dB at C2, the loudness within 1 dB) */
+#define BASS_BODY_HZ 160.0f
+#define BASS_BODY_K 0.3f
+#define BASS_BODY_LIFT 4.0f
+#define BASS_BODY_CUT 0.9f
+#define BASS_BODY_TRIM 0.8f
 
 typedef struct {                      /* the voice: a handle on its line */
     uint32_t gen;
@@ -186,7 +200,16 @@ static void bass_on(void *vv, const engine_note_t *n)
     t60 = bp(n, BASS_DECAY) * (1.0f - 0.93f * mute);
     L->gper = per_period(hz, fm_maxf(t60, 120.0f));
     L->gcur = fm_minf(L->gper / lp_gain(L->c, L->w0), 0.99995f);
-    L->rel = bp(n, BASS_RELEASE);
+    L->rel = params_phys(&BASS_DAMP_OLD, BASS_DAMP_OLD.def) * engine_rel_q(n, ENG_BASS);   /* (the note-off's mute) */
+    L->bd = L->bdt = bp(n, BASS_BODY);
+    L->b1 = L->b2 = 0.0f;
+    {   /* the body's resonance: fixed in Hz (a body does not follow the note) */
+        float g = fm_tanf(FM_PI * BASS_BODY_HZ / L->sr), a1 = 1.0f / (1.0f + g * (g + BASS_BODY_K));
+        L->bk = BASS_BODY_K;
+        L->ba1 = a1;
+        L->ba2 = g * a1;
+        L->ba3 = g * g * a1;
+    }
     L->beta = 0.05f + 0.40f * bp(n, BASS_PLUCK);
     pk = bp(n, BASS_PICKUP);
     L->pfrac = 0.25f * fm_powf(0.24f, pk);
@@ -250,13 +273,13 @@ void bass_control(void *vv, const engine_note_t *n)
                                        * the loop filter and eases the loop gain: no click); a moved one costs a pow,
                                        * a low-pass and an exp */
         float br = bpf(n, BASS_BRIGHT), mu = bpf(n, BASS_MUTE), dk = bpf(n, BASS_DECAY);
+        L->bdt = bpf(n, BASS_BODY);
         if (br != L->kb || mu != L->km || dk != L->kd) {
             float harm = fm_maxf(6.0f * fm_powf(13.33f, br) * L->hk * (1.0f - 0.6f * mu), 3.0f);
             L->kb = br, L->km = mu, L->kd = dk;
             L->c = dsp_lp1(fm_minf(L->f0 * harm, 9000.0f), L->sr);
             L->gper = per_period(L->f0, fm_maxf(dk * (1.0f - 0.93f * mu), 120.0f));
         }
-        L->rel = bpf(n, BASS_RELEASE);
     }
 }
 
@@ -266,7 +289,7 @@ static void bass_off(void *vv)
     if (!L || !L->gate)
         return;
     L->gate = 0;
-    L->gper = per_period(L->f0, L->rel);
+    L->gper = fm_minf(L->gper, per_period(L->f0, L->rel));   /* (the mute never rings longer than the string did) */
     L->c *= 0.5f;                     /* the fingers on the string take the top off first */
 }
 
@@ -278,7 +301,8 @@ static int bass_render(void *vv, float *out, uint32_t n)
     float nt, gk, beta, P, pf, pnorm, tc, og, fk, op, dtc, inv = n ? 1.0f / (float)n : 0.0f;
     float kpd, kfh, kfl, vnorm;       /* per-sample constants at the voice's rate */
     float pfrac, dp = -1.0f, k0 = 0.0f, k1 = 0.0f, k2 = 0.0f, k3 = 0.0f;   /* (locals: the line's stores could alias) */
-    uint32_t i, w, t, Pi, sh, di = 0, wlen;
+    float bd, dbd, tr, dtr, b1, b2, ba1, ba2, ba3, bl;   /* BODY: its amount and level ramps, the resonance */
+    uint32_t i, w, t, Pi, sh, di = 0, wlen, bon;
     if (!L) {
         v->live = 0;
         return 0;
@@ -327,6 +351,12 @@ static int bass_render(void *vv, float *out, uint32_t n)
     dtc = (L->tct - tc) / (float)n;   /* TONE's ramp over the block */
     pfrac = L->pfrac;
     wlen = L->wlen;
+    bd = L->bd;                       /* BODY: the amount ramps over the block; the level kept by 1 / (1 + trim x it) */
+    dbd = (L->bdt - bd) * inv;
+    tr = 1.0f / (1.0f + BASS_BODY_TRIM * bd);
+    dtr = (1.0f / (1.0f + BASS_BODY_TRIM * L->bdt) - tr) * inv;
+    bon = bd > 0.0f || L->bdt > 0.0f;
+    b1 = L->b1, b2 = L->b2, ba1 = L->ba1, ba2 = L->ba2, ba3 = L->ba3, bl = BASS_BODY_LIFT * L->bk;
     for (i = 0; i < n; i++) {
         float d, x0, x1, x2, x3, x, y, e = 0.0f, o;
         uint32_t ip;
@@ -387,6 +417,15 @@ static int bass_render(void *vv, float *out, uint32_t n)
         tc += dtc;
         ts += tc * (o * pnorm - ts) + 1e-18f;
         o = ts * og;
+        if (bon) {                    /* the body: the pickup's sound with the resonance lifted and the rest taken
+                                       * down (a trapezoidal SVF's band, peak 1 / k) */
+            float v3 = o - b2, v1 = ba1 * b1 + ba2 * v3, v2 = b2 + ba2 * b1 + ba3 * v3;
+            b1 = 2.0f * v1 - b1;
+            b2 = 2.0f * v2 - b2;
+            bd += dbd;
+            tr += dtr;
+            o = (o + bd * (bl * v1 - BASS_BODY_CUT * o)) * tr;
+        }
         if (fe > 1e-6f) {             /* fret noise: a band of noise, about 1.2..5 kHz */
             float z = dsp_noise(&L->rng) * fe;
             fh += kfh * (z - fh);
@@ -406,6 +445,9 @@ static int bass_render(void *vv, float *out, uint32_t n)
     L->ts = fm_flush(ts);
     L->op = op;
     L->tc = L->tct;
+    L->bd = L->bdt;
+    L->b1 = fm_flush(b1);
+    L->b2 = fm_flush(b2);
     L->fe = fm_flush(fe);
     L->fh = fm_flush(fh);
     L->fl = fm_flush(fl);
@@ -419,6 +461,13 @@ static int bass_render(void *vv, float *out, uint32_t n)
         return 0;
     }
     return 1;
+}
+
+float bass_ring(const int16_t *p)
+{
+    float d = params_phys(&BASS_PARAMS[BASS_DECAY], params_clamp(&BASS_PARAMS[BASS_DECAY], p[PID_ENGINE + BASS_DECAY]));
+    float m = params_phys(&BASS_PARAMS[BASS_MUTE], params_clamp(&BASS_PARAMS[BASS_MUTE], p[PID_ENGINE + BASS_MUTE]));
+    return fm_maxf(d * (1.0f - 0.93f * m), 120.0f);   /* (bass_on's held T60) */
 }
 
 const engine_ops_t BASS_OPS = {"BASS", bass_on, bass_off, bass_render};

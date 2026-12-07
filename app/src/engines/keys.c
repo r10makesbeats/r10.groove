@@ -43,6 +43,7 @@ typedef struct {
             float fcs, snap, e;       /* the sustained corner (Hz), the pluck's snap depth, its envelope */
             float a, ar;              /* the string's level, its per-sample decay */
             float at;                 /* the pluck's onset (0 -> 1 in about a millisecond: a pulse would click) */
+            float sms;                /* the snap's time constant (ms): KEYS_SNAP_MS x RING */
         } p;
     } u;
 } keys_t;
@@ -101,13 +102,28 @@ const param_def_t KEYS_PARAMS[KEYS_NPARAMS] = {
     {"HAMMER", 0, 100, 35, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* strike hardness: attack brightness */
     {"BELL", 0, 100, 45, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* tine / bell partials (clav: snap) */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.25 .. x4 the model's own decay */
-    {"RELEASE", 0, 127, 61, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11410.18f},  /* the damper at note-off (T60, 157 ms) */
+    /* RING (0.5.0, where RELEASE was: its default byte, 61, is the model's own ring, so the stock sound set keeps its
+     * bytes: seq/sset.h SSET_BASE): the strike's partials (the clav: its snap) x1/8 at 0 .. x16 at the top */
+    {"RING", 0, 127, 61, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"TREM", 0, 100, 25, PF_PCT, PC_LIN, 92, 0, 0, 0.0f, 1.0f},       /* tremolo depth */
     {"T RATE", 0, 127, 88, PF_HZ, PC_EXP, 0, 0, 0, 0.1f, 24.48793f},  /* tremolo rate (4.5 Hz: to a flutter) */
     {"KEYTRK", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* how far brightness follows the key */
     {"VEL", 0, 100, 70, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* how much velocity changes the timbre */
     {"OCT", -2, 2, 0, PF_BIP, PC_LIN, 0, 0, 0, -2.0f, 2.0f},
 };
+
+/* RELEASE until 0.5.0, the damper at note-off (T60, 157 ms at its default): the amp REL is the release now, the
+ * damper this time scaled by it (engine.h engine_rel_q); an old project's value is read through this (core.c) */
+const param_def_t KEYS_DAMP_OLD = {"RELEASE", 0, 127, 61, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11410.18f};
+
+/* RING's factor on the strike's rings: 1 at its default (exactly: the model as it was), x1/8 at 0, x16 at 127 */
+static float ring_of(int32_t raw)
+{
+    int32_t d = KEYS_PARAMS[KEYS_RING].def;
+    if (raw == d)
+        return 1.0f;
+    return raw < d ? fm_exp2f(-3.0f * (float)(d - raw) / (float)d) : fm_exp2f(4.0f * (float)(raw - d) / (float)(127 - d));
+}
 
 /* the tremolo's phase, shared by every KEYS voice (a new note joins the one that sounds: the chord moves as one,
  * like the instrument's own tremolo). Written by the render only (every KEYS track renders in one group: the split
@@ -231,6 +247,7 @@ static void keys_on(void *vv, const engine_note_t *n)
     const keys_model_t *M = &grv_keys_models[model];
     float p = keys_note(n), vel, vt, kt, oc, kfac, hard, hw, dmul, bell, tone, bark;
     float sc = (float)(1u << n->rsh);   /* the partials' Nyquist guard at the voice's rate */
+    float ring = ring_of(params_clamp(&KEYS_PARAMS[KEYS_RING], n->get(n->ctx, PID_ENGINE + KEYS_RING)));
     v->model = (uint8_t)model;
     v->gate = 1;
     v->rsh = (uint8_t)n->rsh;
@@ -246,7 +263,7 @@ static void keys_on(void *vv, const engine_note_t *n)
     bell = osc_wide_u(ipar(n, KEYS_BELL), 0.45f, 0.0f, 1.5f);   /* (widened: osc.h; x1.8 at 100 %) */
     tone = fpar(n, KEYS_TONE);
     bark = fpar(n, KEYS_BARK);
-    v->relt = ipar(n, KEYS_RELEASE);
+    v->relt = params_phys(&KEYS_DAMP_OLD, KEYS_DAMP_OLD.def) * engine_rel_q(n, ENG_KEYS);   /* (the note-off's damper) */
     v->tdep = v->ttdep = fpar(n, KEYS_TREM);
     v->tinc = fpar(n, KEYS_TRATE) * n->dt;
     v->tph = grv_keys_tph;
@@ -263,6 +280,7 @@ static void keys_on(void *vv, const engine_note_t *n)
         v->u.p.fcs = fm_clampf(v->f0 * hc, 250.0f, 15000.0f);
         v->u.p.snap = bell * 5.0f * (0.5f + 0.5f * fm_minf(vt, 1.0f));
         v->u.p.e = 1.0f;
+        v->u.p.sms = KEYS_SNAP_MS * ring;
         v->u.p.gc = fm_tanf(FM_PI * fm_minf(v->u.p.fcs * (1.0f + v->u.p.snap), 0.38f * n->sr) / n->sr);
         v->u.p.q = v->u.p.tq = 1.0f / (0.55f + 2.2f * bark * v->gv);
         v->u.p.tn = v->u.p.ttn = tone;
@@ -297,7 +315,7 @@ static void keys_on(void *vv, const engine_note_t *n)
                 amp = M->lvl[k] * 2.0f * bell / (1.0f + h * h)
                       * fm_clampf((19000.0f / sc - fk) * (sc * (1.0f / 4000.0f)), 0.0f, 1.0f);
             if (amp > 1e-4f) {
-                mode_set(m, fk, fm_clampf(M->dec[k] * dk, 0.008f, t0), amp, n);
+                mode_set(m, fk, fm_clampf(M->dec[k] * dk * ring, 0.008f, t0), amp, n);
                 v->mask |= (uint8_t)(2u << k);
                 sum += amp;
             } else {
@@ -400,7 +418,6 @@ void keys_control(void *vv, const engine_note_t *n)
     float p = keys_note(n), bark = fpar(n, KEYS_BARK), f0 = 440.0f * fm_exp2f((p - 69.0f) * (1.0f / 12.0f));
     if (v->mask && fm_fabsf(f0 - v->f0) > 1e-4f * v->f0)
         keys_retune(v, f0, n);
-    v->relt = fpar(n, KEYS_RELEASE);  /* (the damper at the note-off: the value then) */
     if (v->gate && v->mask) {         /* DECAY under a held key: the note's own ring from now on (its level kept; the
                                        * strike's partials are short and keep theirs). Two exps a run of the hook */
         const keys_model_t *M = &grv_keys_models[v->model];
@@ -534,7 +551,7 @@ static int render_plucked(keys_t *v, float *out, uint32_t n)
     float ga = v->lvl * trem_gain(v->tph, v->tdep), gb = v->lvl * trem_gain(ph1, v->ttdep);
     float ph = v->u.p.ph, inc = v->u.p.inc, inv = 1.0f / inc, s1 = v->u.p.s1, s2 = v->u.p.s2;
     float sr = ENGINE_SR[v->rsh], ka = dsp_c1(0.04f, v->rsh);   /* the voice's rate; the onset's one-pole */
-    float a = v->u.p.a, ar = v->u.p.ar, at = v->u.p.at, e1 = v->u.p.e * fm_expf(-(float)n / (KEYS_SNAP_MS * 0.001f * sr));
+    float a = v->u.p.a, ar = v->u.p.ar, at = v->u.p.at, e1 = v->u.p.e * fm_expf(-(float)n / (v->u.p.sms * 0.001f * sr));
     /* the corner: the snap's at the pluck, then a little darker as the string dies (high harmonics go first) */
     float fc = fm_minf(v->u.p.fcs * (0.55f + 0.45f * a) * (1.0f + v->u.p.snap * e1), 0.38f * sr);
     float g0 = v->u.p.gc, g1 = fm_tanf(FM_PI * fc / sr), q0 = v->u.p.q, q1 = v->u.p.tq;
@@ -615,6 +632,13 @@ static int keys_render(void *vv, float *out, uint32_t n)
     v->tdep = v->ttdep;
     grv_keys_tph = v->tph;
     return alive;
+}
+
+float keys_ring(const int16_t *p)
+{
+    int32_t m = params_clamp(&KEYS_PARAMS[KEYS_MODEL], p[PID_ENGINE + KEYS_MODEL]);
+    float dk = params_phys(&KEYS_PARAMS[KEYS_DECAY], params_clamp(&KEYS_PARAMS[KEYS_DECAY], p[PID_ENGINE + KEYS_DECAY]));
+    return grv_keys_models[m].t60 * fm_exp2f(4.0f * (dk - 0.5f)) * 1000.0f;   /* (keys_on's, at C4) */
 }
 
 const engine_ops_t KEYS_OPS = {"KEYS", keys_on, keys_off, keys_render};

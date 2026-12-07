@@ -6,6 +6,7 @@
  * brings up the upper modes; POSITION moves the balance; RESONATOR carries the fundamental; DAMP mutes; TREM
  * modulates at its rate; velocity moves the timbre, not the level; every knob changes the sound. */
 #include <math.h>
+#include "voice/chain.h"
 #include "t.h"
 
 #pragma GCC diagnostic ignored "-Wdouble-promotion"   /* (host-only double maths: the measurements) */
@@ -56,7 +57,7 @@ static mstat_t mrun(const mctx_t *c, uint8_t note, uint8_t vel, uint32_t hold, u
     n.get = mget, n.getf = 0, n.ctx = c;
     engine_note_rate(&n, rsh);
     n.pitch = 0.0f;
-    n.rel = 0.0f;
+    n.rel = c->p[PID_AENV + CH_REL] ? params_phys(&CH_AENV[CH_REL], c->p[PID_AENV + CH_REL]) : 0.0f;   /* (a test's REL: raw, 0 none) */
     MALLETS_OPS.note_on(st, &n);
     while (f < max) {
         int alive;
@@ -338,12 +339,12 @@ static void t_controls(void)
     r1 = mag(44118u, 4410u, hz_of(57));
     printf("  mallets: marimba fundamental at 1 s: RESON 0 %.1f dB, 100 %.1f dB\n", db(r0), db(r1));
     CHECK(db(r1) > db(r0) + 6.0);
-    /* DAMP: the release's energy */
+    /* the damper (0.5.0: the amp REL's): the release's energy */
     mdefaults(&c, MAL_VIBES);
-    c.p[MAL_DAMP] = 0;
+    c.p[PID_AENV + CH_REL] = 1;
     s = mrun(&c, 60, 100, 8820u, MCAP, 0);
     d0 = s.e_off;
-    c.p[MAL_DAMP] = 127;
+    c.p[PID_AENV + CH_REL] = 127;
     s = mrun(&c, 60, 100, 8820u, MCAP, 0);
     d1 = s.e_off;
     CHECK(d1 > 100.0 * d0);
@@ -402,7 +403,7 @@ static void t_audible(void)
         for (k = 1; k < MAL_NPARAMS; k++) {
             double lo, hi;
             mdefaults(&c, m);
-            c.p[MAL_DAMP] = 40;        /* (a damper the 0.3 s release shows) */
+            c.p[PID_AENV + CH_REL] = 23;   /* (a damper the 0.3 s release shows: 41 ms, as DAMP 40 was) */
             if (k == MAL_TRATE)
                 c.p[MAL_TREM] = 70;
             vel = k == MAL_VEL ? 30u : 70u;   /* (VEL is how a soft hit differs) */

@@ -4,6 +4,7 @@
 #include "t.h"
 #include "fixture.h"
 #include "engines/kit.h"
+#include "engines/strings.h"
 #include "voice/chain.h"
 #include "plat.h"
 
@@ -754,30 +755,71 @@ static void test_nav_penv_hold(void)
     CHECK(N.bank[PAGE_ENV] == 0u);
     tapb(B_ENV), tapb(B_ENV), tapb(B_ENV);
     CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
-    /* back on the KIT: no such bank, AMP ENV's second on show; the MIDI track (8) the same; a track sent out over
-     * MIDI loses it at once */
+    /* back on the KIT: no such bank, AMP ENV's second on show; the MIDI track (8) has FILTER and AMP ENV only (0.5.0:
+     * the banks whose locks send a CC), AMP ENV's first on show; a track sent out over MIDI the same at once */
     nav_turn(&N, EN_ALGO, -2);
     CHECK(nav_banks(&N) == 6u && N.bank[PAGE_ENV] == 5u);
     nav_turn(&N, EN_ALGO, 2);
     nav_turn(&N, EN_SELECT, 20);
     CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
     nav_turn(&N, EN_ALGO, 5);
-    CHECK(F_prj.trk[7].engine == ENG_MIDI && nav_banks(&N) == 6u && N.bank[PAGE_ENV] == 5u);
+    CHECK(F_prj.trk[7].engine == ENG_MIDI && nav_banks(&N) == 2u && N.bank[PAGE_ENV] == 4u && nav_bank(&N) == 1u);
+    {   /* SELECT walks the two; ENV again goes from one section to the other; TYPE and SUS send nothing: dimmed */
+        nav_cell_t mc[4];
+        nav_turn(&N, EN_SELECT, -5);
+        CHECK(N.bank[PAGE_ENV] == 0u && nav_bank(&N) == 0u && nav_slot(&N, 0).id == PID_FILTER + CH_CUTOFF);
+        nav_cells(&N, mc);
+        CHECK(mc[0].used && mc[1].used && !mc[2].used && !mc[3].used);   /* (CUTOFF RESO live, TYPE KEYTRK not) */
+        nav_turn(&N, EN_SELECT, 1);
+        CHECK(N.bank[PAGE_ENV] == 4u && nav_slot(&N, 3).id == PID_AENV + CH_REL);
+        nav_cells(&N, mc);
+        CHECK(mc[0].used && mc[1].used && !mc[2].used && mc[3].used);    /* (ATK DEC REL live, SUS not) */
+        nav_turn(&N, EN_SELECT, 1);
+        CHECK(N.bank[PAGE_ENV] == 4u);
+        tapb(B_ENV);
+        CHECK(N.bank[PAGE_ENV] == 0u);
+        tapb(B_ENV);
+        CHECK(N.bank[PAGE_ENV] == 4u);
+    }
     nav_turn(&N, EN_ALGO, -5);
     nav_turn(&N, EN_SELECT, 20);
     CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
     F_prj.trk[2].route = ROUTE_MIDI;
-    CHECK(nav_banks(&N) == 6u && nav_slot(&N, 0).kind == NV_NONE);   /* (set behind nav's back: blank places) */
+    CHECK(nav_banks(&N) == 2u && nav_slot(&N, 0).id == PID_AENV + CH_ATK);   /* (set behind nav's back: AMP ENV) */
     F_prj.trk[2].route = ROUTE_INT;
     tapb(B_GLO);
     nav_turn(&N, EN_SELECT, -20);
     nav_turn(&N, EN_SELECT, (int32_t)NAV_GLO_ENGINE);
     nav_turn(&N, EN_K2, 1);           /* OUT: MIDI */
-    CHECK(F_prj.trk[2].route == ROUTE_MIDI && N.bank[PAGE_ENV] == 5u);
+    CHECK(F_prj.trk[2].route == ROUTE_MIDI && N.bank[PAGE_ENV] == 4u);
     nav_turn(&N, EN_K2, -1);
     tapb(B_ENV);
     nav_turn(&N, EN_SELECT, 20);
     CHECK(N.bank[PAGE_ENV] == NAV_ENV_PITCH);
+    {   /* the amp SUS (0.5.0): dimmed on an engine whose notes decay by themselves (KEYS here; BASS, plucked
+         * STRINGS), live on one that holds (VA) and on bowed STRINGS; ATK, DEC and REL live everywhere */
+        nav_cell_t mc[4];
+        uint32_t was = N.track;
+        nav_turn(&N, EN_SELECT, -20);
+        nav_turn(&N, EN_SELECT, 4);   /* AMP ENV: ATK DEC SUS REL */
+        nav_cells(&N, mc);
+        CHECK(F_prj.trk[2].engine == ENG_KEYS && mc[0].used && mc[1].used && !mc[2].used && mc[3].used);
+        N.track = 3;                  /* VA */
+        nav_cells(&N, mc);
+        CHECK(F_prj.trk[3].engine == ENG_VA && mc[2].used);
+        N.track = 1;                  /* BASS */
+        nav_cells(&N, mc);
+        CHECK(F_prj.trk[1].engine == ENG_BASS && !mc[2].used && mc[3].used);
+        N.track = 5;                  /* STRINGS: BOWED holds, a plucked MODE decays */
+        nav_cells(&N, mc);
+        CHECK(F_prj.trk[5].engine == ENG_STRINGS && mc[2].used);
+        F_prj.trk[5].p[PID_ENGINE + STR_MODE] = 2;   /* NYLON */
+        nav_cells(&N, mc);
+        CHECK(!mc[2].used);
+        F_prj.trk[5].p[PID_ENGINE + STR_MODE] = 0;
+        N.track = (uint8_t)was;
+        nav_turn(&N, EN_SELECT, 20);
+    }
 
     /* the step keys (step mode, the KEYS track). A tap: on, then off */
     CHECK(N.stepmode && nav_lane(&N) == 2u);

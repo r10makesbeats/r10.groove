@@ -57,6 +57,7 @@ void test_mix(void);
 void test_cpu2(void);
 void test_rate(void);
 void test_amprel(void);
+void test_relmig(void);
 void test_pitch(void);
 void test_mutes(void);
 void test_live(void);

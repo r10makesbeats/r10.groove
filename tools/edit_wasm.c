@@ -1000,11 +1000,11 @@ static void jpage(uint32_t p, uint32_t t, uint32_t s, int32_t step)
             snprintf(title, sizeof title, "%s", wide && b == 2u ? "DRUM 9-12" : KIT_BANKS[(b - (wide && b > 2u)) % NAV_KIT_BANKS]);
         else if (p == PAGE_SOUND)
             snprintf(title, sizeof title, b < NAV_SND_TUNE ? "%s %u" : "TUNE", ENG[prj.trk[t].engine % ENG_COUNT], (unsigned)b + 1u);
-        else
-            snprintf(title, sizeof title, "%s", BANKS[p][b % NAV_GLO_BANKS]);
+        else                          /* (ENV: the real bank, a MIDI track has two of them: nav.c env_midi) */
+            snprintf(title, sizeof title, "%s", BANKS[p][(p == PAGE_ENV ? nav_env_bank(&nav) : b) % NAV_GLO_BANKS]);
         jf("%s{\"bank\":%u,\"title\":", b ? "," : "", (unsigned)b);
         jstr(title);
-        jf(",\"section\":%u,\"cells\":[", (unsigned)(sec >> b & 1u));
+        jf(",\"section\":%u,\"cells\":[", (unsigned)(sec >> (p == PAGE_ENV ? nav_env_bank(&nav) : b) & 1u));
         nav_cells(&nav, c);
         for (k = 0; k < 4u; k++) {
             nav_slot_t sl = nav_slot(&nav, k);

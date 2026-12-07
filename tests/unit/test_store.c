@@ -598,6 +598,7 @@ static void test_v13(void)
         CHECK(projfile_read(&P2, jstore_data(&S, 1), n) == 0 && P2.version == PROJECT_VERSION && P2.size == sizeof P2);
         memcpy(blob, file, n);
         B1.version = PROJECT_VERSION, B1.size = (uint16_t)sizeof B1;
+        B1.chain.mig = PRJ_MIG_REL;   /* (0.5.0: the note for core_reload, the releases to carry over) */
         CHECK(!memcmp(&P2, blob, n) && projfile_len(&P2) == n && P2.bpm == 140u && P2.scale == SCALE_HARMMINOR);
         for (i = n; i < sizeof P2; i++)
             if (((const uint8_t *)&P2)[i])
@@ -845,7 +846,8 @@ static void test_projfile_v18(void)
     CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V18_PROJECT_BYTES && project_valid(&P2));
     for (i = 0; i < V18_PROJECT_BYTES; i++)
         diff += ((const uint8_t *)&P2)[i] != V18_PROJECT[i];
-    CHECK(diff == 1u + 6u);           /* (the version; STRUM 60 and DIR 1 to 0, TIME 30, MODE DOWN, TAPER -35's two bytes) */
+    CHECK(diff == 1u + 6u + 1u);      /* (the version; STRUM 60 and DIR 1 to 0, TIME 30, MODE DOWN, TAPER -35's two bytes;
+                                       * 0.5.0's note to core_reload, chain.mig) */
     sp = P2.trk[5].p;
     CHECK(Q.trk[5].engine == ENG_STRINGS && Q.trk[5].p[PID_ENGINE + 12] == 60 && Q.trk[5].p[PID_ENGINE + 13] == 1);
     CHECK(!sp[PID_ENGINE + 12] && !sp[PID_ENGINE + 13] && sp[PID_STRUM + ST_TIME] == 30
@@ -1329,7 +1331,7 @@ static void test_projfile(void)
     const pattern_t *p;
     /* the layout of PROJECT_VERSION 17 (14's to 16's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
      * byte, 17: MUTES in the one after it): bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 19u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    CHECK(PROJECT_VERSION == 20u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, mutes) == 23u);   /* (13: SCOPE; 17: MUTES) */

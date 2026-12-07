@@ -405,7 +405,7 @@ static void test_compat(void)
     b = project_bank_get(&F_prj, 4, &len);
     CHECK(len == 1u && b[0] == SSET_T_DEFAULT);                      /* the mark */
     CHECK(F_prj.bank_len[5] == 0u && F_prj.bank_len[6] == 0u && F_prj.bank_len[7] == 0u);
-    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 19u && PATTERN_VERSION == 12u);
+    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 20u && PATTERN_VERSION == 12u);
     {   /* every entry is one the unchanged reader knows: no bytes, the stock set's byte, a name, a set written out */
         sentry_t e;
         for (t = 0; t < GROOVE_PATTERNS; t++) {

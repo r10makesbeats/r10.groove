@@ -81,7 +81,9 @@ const param_def_t MALLETS_PARAMS[MAL_NPARAMS] = {
     {"HARD", 0, 100, 40, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},       /* the mallet: soft yarn .. hard plastic */
     {"POS", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* strike: the centre .. near the end */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.25 .. x4 the model's own */
-    {"DAMP", 0, 127, 90, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11628.02f},    /* the damper at note-off (T60, 1.05 s) */
+    /* SPREAD (0.5.0, where DAMP was: its default byte, 90, is the model's own tuning, so the stock sound set keeps
+     * its bytes: seq/sset.h SSET_BASE): the upper modes' ratios to the first ^0.35 at 0 .. ^1.8 at the top */
+    {"SPREAD", 0, 127, 90, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
     {"RESON", 0, 100, 50, PF_PCT, PC_LIN, 71, 0, 0, 0.0f, 1.0f},      /* the tube / box / shell */
     {"TREM", 0, 100, 0, PF_PCT, PC_LIN, 92, 0, 0, 0.0f, 1.0f},        /* the motor's tremolo depth */
     {"T RATE", 0, 127, 70, PF_HZ, PC_EXP, 0, 0, 0, 0.3f, 26.65463f},  /* its rate (3.56 Hz: to a flutter) */
@@ -93,6 +95,23 @@ const param_def_t MALLETS_PARAMS[MAL_NPARAMS] = {
  * render only (every MALLETS track renders in one group: the class in voice/pool.c ENG_CLASS); a torn read would
  * be one stale float */
 static float grv_mal_tph;
+
+/* DAMP until 0.5.0, the damper at note-off (T60, 1.05 s at its default): the amp REL is the release now, the damper
+ * this time scaled by it (engine.h engine_rel_q); an old project's value is read through this (core.c) */
+const param_def_t MALLETS_DAMP_OLD = {"DAMP", 0, 127, 90, PF_MS, PC_EXP, 0, 0, 0, 3.0f, 11628.02f};
+
+/* SPREAD's power on a mode's ratio to the first (1: the model's tuning, exactly at the default) */
+static float mal_spread(float raw)
+{
+    float d = (float)MALLETS_PARAMS[MAL_SPREAD].def;
+    return raw < d ? 1.0f - 0.65f * (d - raw) / d : raw > d ? 1.0f + 0.8f * (raw - d) / (127.0f - d) : 1.0f;
+}
+
+/* a mode's ratio under SPREAD's power e (against the model's first mode: CHIMES' strike note stays) */
+static float mal_ratio(const mal_model_t *M, float r, float e)
+{
+    return e == 1.0f ? r : M->ratio[0] * fm_powf(r / M->ratio[0], e);
+}
 
 void mallets_register(void)
 {
@@ -140,7 +159,7 @@ static void mal_on(void *vv, const engine_note_t *n)
     const mal_model_t *M = &grv_mal_models[model];
     float p = mal_note(n), vel, vt, hard, he, hc, pos, dmul, kf, t0, res, amp[MAL_NM];
     float fr[MAL_NM], dec[MAL_NM], top = 0.4307f * n->sr, iw = 1.0f / (0.0907f * n->sr), coh, rest, tau, fund;
-    float h1;
+    float h1, sp;
     v->src = 0;
     v->model = (uint8_t)model;
     v->gate = 1;
@@ -158,7 +177,8 @@ static void mal_on(void *vv, const engine_note_t *n)
     dmul = fm_exp2f(4.0f * (v->kd - 0.5f));
     kf = fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f));     /* higher bars ring shorter */
     res = ipar(n, MAL_RESON);
-    v->relt = ipar(n, MAL_DAMP);
+    v->relt = params_phys(&MALLETS_DAMP_OLD, MALLETS_DAMP_OLD.def) * engine_rel_q(n, ENG_MALLETS);   /* (note-off's) */
+    sp = mal_spread((float)params_clamp(&MALLETS_PARAMS[MAL_SPREAD], n->get(n->ctx, PID_ENGINE + MAL_SPREAD)));
     v->tdep = v->ttdep = fpar(n, MAL_TREM);
     v->tinc = fpar(n, MAL_TRATE) * n->dt;
     v->tph = grv_mal_tph;
@@ -169,12 +189,13 @@ static void mal_on(void *vv, const engine_note_t *n)
     h1 = 1.0f / hc;
     h1 = 1.0f + h1 * h1;
     for (k = 0; k < 3u; k++) {
-        float r = M->ratio[k] / hc, pw = k == 0u ? 1.0f - 0.5f * pos
+        float rk = mal_ratio(M, M->ratio[k], sp), r = rk / hc, pw = k == 0u ? 1.0f - 0.5f * pos
                                          : k == 1u ? 0.35f + 0.9f * pos
                                                    : 0.45f + 0.75f * fm_sin_pi(FM_PI * pos);
-        fr[k] = v->f0 * M->ratio[k];
+        fr[k] = v->f0 * rk;
         amp[k] = M->lvl[k] * pw * (k ? h1 / (1.0f + r * r) : 1.0f);
-        dec[k] = fm_clampf(M->dec[k] * dmul * kf, 0.008f, t0);
+        /* (a mode SPREAD moves rings as a mode there would: the damping grows with the frequency) */
+        dec[k] = fm_clampf(M->dec[k] * dmul * kf * (sp == 1.0f ? 1.0f : M->ratio[k] / rk), 0.008f, t0);
     }
     /* the resonator: a mode at the fundamental (the shell a few cents off) with a longer decay */
     fr[3] = v->f0 * M->rratio;
@@ -185,7 +206,7 @@ static void mal_on(void *vv, const engine_note_t *n)
     amp[4] = M->clvl * he * he * he;
     dec[4] = MAL_CLICK_MS * 0.001f;
     if (M->cdec > 0.0f) {             /* a bell: the fifth phasor is one of its partials (a harder strike: more) */
-        fr[4] = v->f0 * M->cratio;
+        fr[4] = v->f0 * mal_ratio(M, M->cratio, sp);
         amp[4] = M->clvl * (0.4f + 0.6f * he);
         dec[4] = fm_clampf(M->cdec * dmul * kf, 0.008f, t0);
     }
@@ -246,7 +267,6 @@ void mallets_control(void *vv, const engine_note_t *n)
     float f0 = 440.0f * fm_exp2f((mal_note(n) - 69.0f) * (1.0f / 12.0f)), kd = fpar(n, MAL_DECAY);
     v->ttdep = fpar(n, MAL_TREM);
     v->tinc = fpar(n, MAL_TRATE) * n->dt;
-    v->relt = fpar(n, MAL_DAMP);      /* (the damper at the note-off: the value then) */
     if (v->gate && v->nm && kd != v->kd) {   /* DECAY under a held bar: each mode's ring from now on (its phase and
                                               * level kept); the mallet's click is its own */
         const mal_model_t *M = &grv_mal_models[v->model];
@@ -274,6 +294,7 @@ void mallets_control(void *vv, const engine_note_t *n)
                                                              * pitch, their decays and phases kept (the click is the
                                                              * mallet's, not the bar's: it stays) */
         const mal_model_t *M = &grv_mal_models[v->model];
+        float sp = mal_spread(fraw(n, MAL_SPREAD));
         uint32_t i;
         v->f0 = f0;
         for (i = 0; i < v->nm; i++) {
@@ -282,7 +303,7 @@ void mallets_control(void *vv, const engine_note_t *n)
             float f, w, cw, sw, r;
             if (k > 3u && M->cdec <= 0.0f)
                 continue;
-            f = f0 * (k == 3u ? M->rratio : k > 3u ? M->cratio : M->ratio[k]);
+            f = f0 * (k == 3u ? M->rratio : mal_ratio(M, k > 3u ? M->cratio : M->ratio[k], sp));
             if (f > 0.43f * n->sr) {  /* pushed over the top: gone (the render drops it) */
                 m->c = m->s = m->kr = m->ki = 0.0f;
                 continue;
@@ -385,6 +406,13 @@ static int mallets_render(void *vv, float *out, uint32_t n)
     v->tdep = v->ttdep;
     grv_mal_tph = v->tph;
     return v->nm != 0;
+}
+
+float mallets_ring(const int16_t *p)
+{
+    int32_t m = params_clamp(&MALLETS_PARAMS[MAL_MODEL], p[PID_ENGINE + MAL_MODEL]);
+    float dk = params_phys(&MALLETS_PARAMS[MAL_DECAY], params_clamp(&MALLETS_PARAMS[MAL_DECAY], p[PID_ENGINE + MAL_DECAY]));
+    return grv_mal_models[m].dec[0] * fm_exp2f(4.0f * (dk - 0.5f)) * 1000.0f;   /* (mal_on's, at C4) */
 }
 
 const engine_ops_t MALLETS_OPS = {"MALLETS", mal_on, mal_off, mallets_render};

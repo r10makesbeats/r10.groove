@@ -7,7 +7,10 @@
  *   release of its own: the chain's envelope alone), give or take 5 dB up and 8 down: two detuned oscillators or
  *   a section of players beat against each other, and the tone darkens as a player lets go;
  *   REL short (10 ms): the sound is gone, and its voice with it, well within 0.3 s.
- * The struck and plucked engines (BASS, KEYS, MALLETS, plucked STRINGS) keep their own damper: the short case only. */
+ * The struck and plucked engines (BASS, KEYS, MALLETS, PIANO, plucked STRINGS; 0.5.0: engine.h engine_rel_q) have
+ * no release of their own either: the damper follows REL (its T60 a share of REL each engine has: PIANO's 0.29 the
+ * least), so REL long lets the note ring on (REL 4 s: half a second after the note-off at least 12 dB over the same
+ * note with REL at 230 ms, and still sounding), and REL short ends it. */
 #include <math.h>
 #include "t.h"
 #include "fixture.h"
@@ -75,6 +78,12 @@ void test_amprel(void)
             if (d > ref + 5.0f || d < ref - 8.0f || !v)
                 printf("  %s: REL 1.9 s: %.1f dB at 0.5 s (the chain's: %.1f), %u voices\n", E[i].name, (double)d, (double)ref, v);
             CHECK(d <= ref + 5.0f && d >= ref - 8.0f && v > 0u);
+        } else {
+            uint32_t v2;
+            float mid = fall(E[i].eng, E[i].mode, 70, 500, &v2);   /* (raw 70: 230 ms) */
+            d = fall(E[i].eng, E[i].mode, 110, 500, &v);   /* (raw 110: 4 s) */
+            printf("  %s: at 0.5 s after the key, REL 230 ms %.1f dB, 4 s %.1f dB\n", E[i].name, (double)mid, (double)d);
+            CHECK(d > mid + 12.0f && v > 0u);
         }
         d = fall(E[i].eng, E[i].mode, 30, 300, &v);   /* (raw 30: 10 ms) */
         if (d > -60.0f || v)

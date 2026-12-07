@@ -34,7 +34,10 @@
  * 3 ms; hard plastic: every mode up and the click); velocity hardens it too (timbre only: the chain sets the level).
  * POSITION is where the bar is struck: the centre round and full, toward the end thinner and brighter (the
  * fundamental never falls below half). DECAY scales the model's decays (x0.25 .. x4), higher notes ring shorter.
- * DAMP is the damper at note-off (its T60; the upper modes go first). Modes above the voice's Nyquist fade out; a
+ * The damper at note-off is the amp REL's (engine.h engine_rel_q: a T60 of 1.05 s at the track's start REL, scaled
+ * by it; the upper modes go first). SPREAD (0.5.0) moves the bar's upper modes against its first: drawn in toward it
+ * (a rounder, nearly harmonic bar) or spread out (wider, a gong's or a gamelan bar's), the model's own tuning at the
+ * default. Modes above the voice's Nyquist fade out; a
  * mode under -120 dB is dropped (less work, no denormals). Every setting stays in the played-well region: nothing
  * folds or clips, and the level is normalised so no setting runs away.
  *
@@ -47,8 +50,8 @@
 #include "engine.h"
 #include "../seq/params.h"
 
-enum { MAL_MODEL, MAL_HARD, MAL_POS, MAL_DECAY, MAL_DAMP, MAL_RESON, MAL_TREM, MAL_TRATE, MAL_VEL, MAL_OCT,
-       MAL_NPARAMS };
+enum { MAL_MODEL, MAL_HARD, MAL_POS, MAL_DECAY, MAL_SPREAD, MAL_RESON, MAL_TREM, MAL_TRATE, MAL_VEL, MAL_OCT,
+       MAL_NPARAMS };                 /* (stored: SPREAD is DAMP's old place, 0.5.0) */
 enum { MAL_MARIMBA, MAL_VIBES, MAL_KALIMBA, MAL_STEELPAN, MAL_GLOCK, MAL_XYLO, MAL_CHIMES, MAL_BELL,
        MAL_MODELS };                  /* (stored: append) */
 
@@ -56,3 +59,5 @@ extern const engine_ops_t MALLETS_OPS;
 extern const param_def_t MALLETS_PARAMS[MAL_NPARAMS];
 void mallets_register(void);          /* params_register(PG_ENGINE, ENG_MALLETS, MALLETS_PARAMS, MAL_NPARAMS) */
 void mallets_control(void *voice, const engine_note_t *n);   /* engine_control(ENG_MALLETS) */
+extern const param_def_t MALLETS_DAMP_OLD;
+float mallets_ring(const int16_t *p);   /* the bar's first mode's T60 at C4 (ms), the track's values p (engine_damp) */   /* DAMP as it was stored until 0.5.0 (engine.h engine_damp) */

@@ -3,6 +3,7 @@
 #include "project.h"
 #include "../engines/engine.h"
 #include "../fx/fx.h"
+#include "../voice/chain.h"
 
 typedef char grv_prj_fx_counts[PRJ_DLY_N == DLY_N && PRJ_REV_N == REV_N && PRJ_MST_N == MST_N
                                && PRJ_MINS_N == 1u + FXI_NPARAMS ? 1 : -1];
@@ -720,6 +721,36 @@ void project_strum_old(project_t *p)
         v[PID_STRUM + ST_TAPER] = STR_OLD_TAPER;
         v[STR_OLD_STRUM] = v[STR_OLD_DIR] = 0;
     }
+}
+
+int project_rel_track(project_t *p, uint32_t t)
+{
+    int16_t *v = p->trk[t].p;
+    engine_damp_t d;
+    int32_t r, x;
+    uint32_t i, ch = 0;
+    if (p->trk[t].engine == ENG_KIT || !engine_damp(p->trk[t].engine, v, &d))
+        return 0;
+    r = engine_rel_match(&d, params_phys(&CH_AENV[CH_REL], params_clamp(&CH_AENV[CH_REL], v[PID_AENV + CH_REL])),
+                         d.old ? params_phys(d.old, params_clamp(d.old, v[PID_ENGINE + d.slot])) : d.t_def,
+                         (float)params_clamp(&CH_AENV[CH_DCRV], v[PID_AENV + CH_DCRV]));
+    ch |= (uint32_t)(v[PID_AENV + CH_REL] != r);
+    v[PID_AENV + CH_REL] = (int16_t)r;
+    if (d.old) {                      /* the freed place: the new knob at its default (the sound it always had) */
+        param_sel_t sel = project_sel(p, t, 0);
+        const param_def_t *nd = params_def(&sel, PID_ENGINE + d.slot);
+        x = nd ? nd->def : 0;
+        ch |= (uint32_t)(v[PID_ENGINE + d.slot] != x);
+        v[PID_ENGINE + d.slot] = (int16_t)x;
+        for (i = 0; i < 3u; i++) {    /* an LFO on the old knob: on the release it became */
+            int16_t *dst = &v[PID_LFO1 + i * (PID_LFO2 - PID_LFO1) + CH_DEST];
+            if (*dst == (int16_t)(PID_ENGINE + d.slot)) {
+                *dst = (int16_t)(PID_AENV + CH_REL);
+                ch = 1;
+            }
+        }
+    }
+    return (int)ch;
 }
 
 void project_clamp(project_t *p)

@@ -70,7 +70,7 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION || (v >= 14u && v <= 18u))
+    if (v == PROJECT_VERSION || (v >= 14u && v <= 19u))
         return sz == (uint32_t)sizeof(project_t) ? 0 : -2;
     if (v == 13u || v == 12u || v == 11u)   /* (this layout with the old bank; 11, 12: SCOPE spare, their bank's
                                              * older patterns: project_bank_repack) */
@@ -219,6 +219,11 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
                                        * (never released; every other sound's words are what they were: parameter
                                        * 9's byte and 10-12's words held 0) */
         project_fx_sounds_old(p);
+    p->chain.mig = 0;                 /* (a file's byte is never a note: only what the version says) */
+    if (ver < 20u)                    /* version 2 to 19: the struck and plucked engines' own releases, carried to
+                                       * the amp REL by core_reload once the bank's sounds are read (core.c
+                                       * rel_migrate) */
+        p->chain.mig = PRJ_MIG_REL;
     if (ver != PROJECT_VERSION) {
         p->version = PROJECT_VERSION;
         p->size = (uint16_t)(sizeof *p & 0xFFFFu);

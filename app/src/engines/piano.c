@@ -67,7 +67,7 @@ const param_def_t PIANO_PARAMS[PIANO_NPARAMS] = {
     {"FELT", 0, 100, 70, PF_PCT, PC_LIN, 74, 0, 0, 0.0f, 1.0f},       /* bare hammers .. the practice felt */
     {"TONE", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},        /* close and dark .. open */
     {"DECAY", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* x0.4 .. x2.5 every ring */
-    {"RELEASE", 0, 127, 39, PF_MS, PC_EXP, 0, 0, 0, 25.0f, 8651.5f},  /* the damper at note-off (T60, mid) */
+    {"STRIKE", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* the hammer's place: the end .. the middle */
     {"AGE", 0, 100, 25, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},         /* the unisons and the keys drifting out */
     {"HAMMER", 0, 100, 50, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},      /* the knock and felt noise of the strike */
     {"PEDAL", 0, 100, 30, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},       /* the damper and key noise of the note-off */
@@ -76,6 +76,10 @@ const param_def_t PIANO_PARAMS[PIANO_NPARAMS] = {
 };
 
 const engine_start_t PIANO_START[PIANO_NSTART] = {{PID_AENV + CH_REL, 80}};   /* (raw 80: 517 ms) */
+/* RELEASE until 0.5.0, the damper at note-off (T60 150 ms in the middle at its default): the amp REL is the release
+ * now, the damper this time scaled by it against the start's 517 ms (engine.h engine_rel_q); an old project's value
+ * is read through this (core.c) */
+const param_def_t PIANO_DAMP_OLD = {"RELEASE", 0, 127, 39, PF_MS, PC_EXP, 0, 0, 0, 25.0f, 8651.5f};
 
 /* the slots (shared by every PIANO voice: the class in voice/pool.c ENG_CLASS keeps its tracks on one core). gen
  * counts note-ons, clock render calls */
@@ -293,7 +297,7 @@ static void pn_on(void *vv, const engine_note_t *n)
     pn_t *v = (pn_t *)vv;
     piano_slot_t *S = slot_of(v);
     float hc[PN_SRCS], hs[PN_SRCS], hw[PN_NP], amp[PN_NP], vel, vt, felt, tilt, lfc, ifc, t1, age, ham, tw, top, iw;
-    float sum = 0.0f, sq = 0.0f, big = 0.0f, lvl, soft, tv, k1, nz;
+    float sum = 0.0f, sq = 0.0f, big = 0.0f, lvl, soft, tv, k1, nz, sx;
     uint32_t np, ntw, j, h, nm = 0;
     v->live = 0;
     v->nm = 0;
@@ -320,7 +324,7 @@ static void pn_on(void *vv, const engine_note_t *n)
     v->dcent = 0.2f * pn_exp2(5.907f * fm_minf(age, 1.3f));    /* 0.2 .. 41 cents */
     v->B = pn_table(PN_LB, v->key);
     v->f0 = pn_hz(v, n);
-    v->relt = ipar(n, PNO_RELEASE);
+    v->relt = params_phys(&PIANO_DAMP_OLD, PIANO_DAMP_OLD.def) * engine_rel_q(n, ENG_PIANO);   /* (the note-off's) */
     v->ped = ipar(n, PNO_PEDAL);
     vel = fm_clampf((float)n->vel * (1.0f / 127.0f), 0.0f, 1.0f);
     vt = 1.0f - ipar(n, PNO_VEL) * (1.0f - vel) + (n->accent ? 0.15f : 0.0f);
@@ -340,13 +344,18 @@ static void pn_on(void *vv, const engine_note_t *n)
     top = PN_TOP * FM_TWO_PI;
     iw = 1.0f / (0.0907f * FM_TWO_PI);
     k1 = PN_BODY_HZ * FM_TWO_PI * n->dt;
+    /* STRIKE: the hammer's place as a share of the string, an eighth at the default (PN_STRIKE, to the bit), x1/4 at
+     * 0 (near the end: every partial, bright), x4 at 100 % (the middle: the even ones gone) */
+    sx = ipar(n, PNO_STRIKE);
+    sx = sx == 0.5f ? 0.0f : 0.125f * pn_exp2(4.0f * (sx - 0.5f));
     for (j = 0; j < np; j++) {        /* each partial's level in the strike */
         uint32_t k = PN_K[j + v->j0];
         float w = hw[j], r = w * ifc, r3 = r * r * r, a;
         amp[j] = 0.0f;
         if (w <= 0.0f)
             continue;
-        a = PN_STRIKE[k] * pn_rsqrt(1.0f + r3 * r3) * (w * w / (w * w + k1 * k1));
+        a = (sx > 0.0f ? pn_sin(FM_PI * (float)k * sx) / (float)k : PN_STRIKE[k]) * pn_rsqrt(1.0f + r3 * r3)
+            * (w * w / (w * w + k1 * k1));
         if (tilt != 0.0f)             /* (TONE in the middle: no tilt, nothing to work out) */
             a *= pn_exp2(tilt * PN_LOG2K[k]);
         a *= fm_clampf((top - w) * iw, 0.0f, 1.0f);   /* (near the top: faded out) */
@@ -454,7 +463,7 @@ void piano_control(void *vv, const engine_note_t *n)
     uint32_t i;
     if (!S)
         return;
-    v->relt = fpar(n, PNO_RELEASE);   /* (the damper and its noise as the key goes up: the values then) */
+    /* (the damper's time is the note-on's, engine.h engine_rel_q; its noise is PEDAL's as the key goes up) */
     v->ped = fpar(n, PNO_PEDAL);
     f0 = pn_hz(v, n);
     if (!v->nm || fm_fabsf(f0 - v->f0) <= 1e-4f * v->f0)
@@ -593,6 +602,14 @@ static int pn_render(void *vv, float *out, uint32_t n)
         return 0;
     }
     return 1;
+}
+
+float piano_ring(const int16_t *p)
+{
+    float dk = params_phys(&PIANO_PARAMS[PNO_DECAY], params_clamp(&PIANO_PARAMS[PNO_DECAY], p[PID_ENGINE + PNO_DECAY]));
+    float felt = params_phys(&PIANO_PARAMS[PNO_FELT], params_clamp(&PIANO_PARAMS[PNO_FELT], p[PID_ENGINE + PNO_FELT]));
+    return pn_table(PN_LT, 60.0f) * 0.4f * pn_exp2(2.6439f * kw2(dk, 0.5f, -0.5f, 1.5f)) * (1.0f - 0.4f * felt)
+           * 1000.0f;                 /* (pn_on's first partial, at C4) */
 }
 
 const engine_ops_t PIANO_OPS = {"PIANO", pn_on, pn_off, pn_render};

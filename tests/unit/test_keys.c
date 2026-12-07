@@ -6,6 +6,7 @@
  * timbre, not the level; the control hook moves TONE under a held note without a step; the models are different
  * instruments by the numbers (odd / even harmonics, inharmonicity, sustain, the first decay, the growl). */
 #include "t.h"
+#include "voice/chain.h"
 #include "engines/keys.h"
 #include "groove.h"
 #include "fastmath.h"
@@ -45,7 +46,7 @@ static engine_note_t knote(const kctx_t *c, uint8_t note, uint8_t vel)
     n.ctx = c;
     engine_note_rate(&n, 0);
     n.pitch = 0.0f;
-    n.rel = 0.0f;
+    n.rel = c->p[PID_AENV + CH_REL] ? params_phys(&CH_AENV[CH_REL], c->p[PID_AENV + CH_REL]) : 0.0f;   /* (a test's REL: raw, 0 none) */
     return n;
 }
 
@@ -334,12 +335,12 @@ void test_keys(void)
             printf("  keys: %s ends %u frames after note-off\n", grv_tk_mname[model], (unsigned)(s.frames - 13230u));
     }
 
-    /* every knob changes the sound (KEYTRK away from C4, RELEASE with a note-off inside the capture) */
+    /* every knob changes the sound (KEYTRK away from C4) */
     fails = 0;
     for (model = 0; model < KEYS_MODELS; model++)
         for (i = 0; i < KEYS_NPARAMS; i++) {
             uint8_t nt = i == KEYS_KEYTRK ? 84 : 60;
-            uint32_t hold = i == KEYS_RELEASE ? 8820u : KCMP;
+            uint32_t hold = KCMP;
             uint8_t vel = i == KEYS_VEL ? 40 : 100;   /* VEL: how far a soft hit is from a hard one */
             float d;
             kdefaults(&c, model);

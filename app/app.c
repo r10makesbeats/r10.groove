@@ -456,6 +456,10 @@ void app_log(void (*line)(const char *t))
     k = 0;
     log_put(t, &k, "groove sheds ", (int32_t)(core.vp.sheds & 0x7FFFFFFFu));
     line(t);
+    k = 0;                                   /* the last load's release carry-over (0.5.0, core.c rel_migrate) */
+    log_put(t, &k, "groove rel moved ", core.rel_moved);
+    log_put(t, &k, " dropped ", core.rel_dropped);
+    line(t);
     k = 0;                                   /* the governor's three ratios x 100 and the split's trim (0.2.9) */
     log_put(t, &k, "groove gov ", (int32_t)(core.gov.ratio[GOV_C1] * 100.0f + 0.5f));
     log_put(t, &k, " ", (int32_t)(core.gov.ratio[GOV_C2] * 100.0f + 0.5f));
@@ -1038,7 +1042,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
     int kit = project_is_kit(&prj, t);
     const vc_voice_t *vn;
     m->page = nav.page;
-    m->bank = (uint8_t)nav_bank(&nav);
+    m->bank = (uint8_t)(nav.page == PAGE_ENV ? nav_env_bank(&nav) : nav_bank(&nav));   /* (ENV: the real bank, a MIDI
+                                                                                       * track's two among them) */
     m->nbanks = (uint8_t)nav_banks(&nav);
     nav_pick(&nav, &m->u.pick);
     if (m->u.pick.n) {

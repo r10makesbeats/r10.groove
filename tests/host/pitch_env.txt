@@ -1,5 +1,6 @@
 # PITCH ENV (0.3.13; docs/DESIGN.md § Per-track voice chain): ENV's seventh bank on a melodic track that plays inside:
-# AMOUNT, ATTACK, DECAY, CURVE (parameter ids 93..96). A KIT and a track out over MIDI have ENV's six banks. AMOUNT 0
+# AMOUNT, ATTACK, DECAY, CURVE (parameter ids 93..96). A KIT has ENV's six banks, a track out over MIDI two (0.5.0:
+# FILTER's and AMP ENV's first, the CC banks). AMOUNT 0
 # is off; the values go with the project through a save. A held step locks them like any parameter.
 # the starter beat (the host's "demo": projects start empty since 0.2.14)
 demo
@@ -69,7 +70,8 @@ wait 20
 expect trig11 1
 expect locks11 1
 expect base93 12
-# back on the KIT: no PITCH ENV, the bank on show is AMP ENV's second; the MIDI track (8) the same
+# back on the KIT: no PITCH ENV, the bank on show is AMP ENV's second; the MIDI track (8): FILTER and AMP ENV only,
+# AMP ENV's first on show (0.5.0)
 spin ALGO -3
 expect banks 6
 expect pagebank 5
@@ -79,9 +81,10 @@ spin SELECT 20
 expect pagebank 6
 spin ALGO 4
 expect engine 7
-expect banks 6
-expect pagebank 5
-# a melodic track sent out over MIDI (GLO's ENGINE bank, K2 OUT) loses the bank; back INT it has it again
+expect banks 2
+expect pagebank 1
+shot env_midi.png
+# a melodic track sent out over MIDI (GLO's ENGINE bank, K2 OUT) has the two; back INT it has all seven again
 spin ALGO -4
 tap ENV
 spin SELECT 20
@@ -92,8 +95,8 @@ spin SELECT 1
 spin K2 1
 expect out 1
 tap ENV
-expect banks 6
-expect pagebank 5
+expect banks 2
+expect pagebank 1
 tap GLO
 spin K2 -1
 expect out 0
