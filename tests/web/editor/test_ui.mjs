@@ -768,7 +768,7 @@ async function up(o = {}) {
   // refusals: said once, nothing sent
   n0 = r.sent.length;
   let a = await r.drive(E.sfxMove(4, 9));
-  ok(`onto WASH: refused (${E.notice && E.notice.text})`, a.code === -1 && /Step 10 has WASH: one punch-in a step/.test(E.notice.text) && pokes(n0) === 0 && D._ew_dev_sfx(4, 0) === 1);
+  ok(`onto WASH: refused (${E.notice && E.notice.text})`, a.code === -1 && /Step 10 already starts WASH: one punch-in can start on a step/.test(E.notice.text) && pokes(n0) === 0 && D._ew_dev_sfx(4, 0) === 1);
   ok("the drag's check says it before the drop", /WASH/.test(E.sfxMoveCheck(4, 9) || "") && E.sfxMoveCheck(4, 6) === null);
   a = await r.drive(E.sfxMove(4, 14));
   ok(`past the lane's end: refused (${E.notice.text})`, a.code === -1 && /Past the FX lane's end: it is 16 steps/.test(E.notice.text) && pokes(n0) === 0);
@@ -809,6 +809,41 @@ async function up(o = {}) {
   ok("Esc lets the block go", E.sfxSel === null);
   await r.drive(E.sfxDelete(4)); await r.settle();
   ok("delete (the menu's)", D._ew_dev_sfx(4, 0) === 0);
+  // open: a row a punch-in with entries (firmware order), + ADD's rows; one start a step (the FM-1's rule) said
+  await r.drive(E.sfxAdd(4, 7, 4)); await r.settle();
+  eq("the open lane's rows: STUTTER, CRUSH, WASH (in the firmware's order)", E.fxRows(), [0, 4, 20]);
+  n0 = r.sent.length;
+  a = await r.drive(E.sfxAdd(9, 11, 4));
+  ok(`a CRUSH where WASH starts: refused, the rule said (${E.notice.text})`, a.code === -1 && /Step 10 already starts WASH: one punch-in can start on a step \(they may overlap after it\)/.test(E.notice.text) && pokes(n0) === 0);
+  await r.drive(E.sfxAdd(10, 11, 4)); await r.settle();
+  ok("CRUSH from step 11 while WASH plays: they overlap", D._ew_dev_sfx(10, 0) === 5 && D._ew_dev_sfx(9, 0) === 21);
+  const wasOpen = E.fxOpen;
+  E.fxAddRow(27);
+  eq("+ ADD: VOWEL gets a row (no entry yet), the lane opens", [E.fxRows(), E.fxOpen], [[0, 4, 20, 27], true]);
+  if (E.fxOpen !== wasOpen) E.toggleFxOpen();
+  ok("the triangle closes it again", E.fxOpen === wasOpen);
+  // ½: LEN halved through LEN's path (steps past it kept), said the first time; one UNDO; 1 step: refused
+  await r.drive(E.setLen(3, 32, E.gesture())); await r.settle();
+  const on20 = r.dev.m._ew_dev_trig(3, 0, 20);
+  await r.drive(E.halve(3)); await r.settle();
+  ok(`½: track 4 32 -> 16, said with the steps kept (${E.notice.text})`, E.grid().tracks[3].len === 16 && /LEN 16 · steps 17-32 kept/.test(E.notice.text) && r.dev.m._ew_dev_trig(3, 0, 20) === on20);
+  await r.drive(E.halve(3)); await r.settle();
+  ok("½ again: 8, said shorter", E.grid().tracks[3].len === 8 && !/kept/.test(E.notice.text));
+  await r.drive(E.undo()); await r.settle();
+  ok("one UNDO: 16 again", E.grid().tracks[3].len === 16);
+  await r.drive(E.setLen(3, 1, E.gesture())); await r.settle();
+  a = await r.drive(E.halve(3));
+  ok("½ at 1 step: refused", a.code === -1 && E.grid().tracks[3].len === 1);
+  E.key({ code: "KeyH", shiftKey: true });
+  ok("Shift + H is ½ (not a hold)", !E.hold);
+  // ROLL is for melodic tracks: refused with a KIT selected; a KIT selected in ROLL: GRID, said
+  await r.drive(E.select(0, 2));
+  E.setView("roll");
+  ok(`ROLL with a KIT selected: refused, said (${E.notice.text})`, E.view !== "roll" && /ROLL is for melodic tracks/.test(E.notice.text));
+  await r.drive(E.select(1, 0)); E.setView("roll");
+  ok("ROLL on a melodic track", E.view === "roll");
+  await r.drive(E.select(0, 0));
+  ok(`in ROLL, a KIT selected: back to GRID, said (${E.notice.text})`, E.view === "grid" && /is a KIT: back to GRID/.test(E.notice.text));
   // the FM-1's own lane edit reaches the view
   E.close();
   r.s.close(true);

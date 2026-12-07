@@ -197,6 +197,13 @@ const bf = (m) => hex(F.buttonsFrame(m)), kf = (m) => hex(F.keysFrame(m)), mq = 
   eq("all 27 keys have a computer key", [...new Set(Object.values(KEYMAP))].sort((a, b) => a - b), Array.from({ length: 27 }, (_, i) => i));
   ok("the buttons' keys are FM-1 buttons", Object.values(BTNMAP).every((b) => F.BTN.includes(b)));
   ok("no computer key does two things", Object.keys(BTNMAP).every((c) => !(c in KEYMAP)));
+  eq("one computer key a FM-1 key (27)", Object.keys(KEYMAP).length, 27);
+  // a piano: white 1-8 on Q..I, 9-16 on Z..,; each black key's letter between the letters of the two whites it sits
+  // between on the FM-1 (key ids from F3: the whites F G A B C D E F G A B C D E F G)
+  const W = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26], by = Object.fromEntries(Object.entries(KEYMAP).map(([c, k]) => [k, c]));
+  eq("white keys 1-16", W.map((k) => by[k]), ["KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI", "KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma"]);
+  eq("black keys in the gaps they sit in", [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25].map((k) => by[k]),
+    ["Digit2", "Digit3", "Digit4", "Digit6", "Digit7", "Digit9", "KeyS", "KeyD", "KeyG", "KeyH", "KeyK"]);
 }
 
 console.log(`${checks - fails}/${checks} checks passed`);

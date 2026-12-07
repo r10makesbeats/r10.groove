@@ -1949,6 +1949,11 @@ export function mountGuide(el, { section } = {}) {
                  "Press 1 to 9, 0, - or = for tracks 1 to 12, the arrow keys to move between tracks and steps, Enter to turn the step on or off, H to hold it, M and S to mute and solo.",
                  "Press Cmd + Z (Ctrl + Z on Windows). The FM-1 takes back the last edit.",
                  "Click [PANEL]. The FM-1's screen and panel show, to press its buttons and keys by hand.",
+                 "In [PANEL], play the FM-1's keys on the computer like a piano: Q to I are white keys 1 to 8, Z to the comma white keys 9 to 16, and the keys between them on the row above (2 3 4 6 7 9, S D G H K) the black keys. Space is PLAY, Enter REC, 1 HOME, ` FX, 0 SEQ, - and = OCT- and OCT+, Esc lets go of everything.",
+                 "Click [½] beside a track's LEN, or press Shift + H. The track plays half its steps; the steps after them are kept and come back when LEN grows.",
+                 "Double-click LEN (in a track's row, the kit's row, the bar at a track's end or the ROLL header) or BEATS, type a number, then press Enter.",
+                 "Drag the right end of a note in the roll (the white mark). The note gets longer or shorter; a chord's notes stretch together.",
+                 "Click the triangle beside STEP FX in the grid. Each punch-in in the pattern gets its own row: drag across its steps to place it. [+ ADD] gives another punch-in a row. Two punch-ins cannot start on the same step, but they can overlap.",
                  "An edit made on the FM-1 itself shows in the editor at once.",
                  "This needs r10.groove 0.5.0 or newer. On older firmware the pad says so and shows the [PANEL]."])}
       </div>`)}

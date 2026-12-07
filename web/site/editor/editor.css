@@ -101,18 +101,19 @@ body[data-mode="remote"] .head .tag { display: none; }
 .r10e-lane[data-t] { height: 34px; }
 /* a row's header: fixed columns (open, chip + name, LEN, SPEED, page dots, M, S), an empty cell kept when a row has
    no such control, so every column lines up down the grid and nothing wraps */
-.r10e-lh { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px 28px 64px 26px 26px 26px; align-items: center; gap: 6px; padding: 0 6px; background: var(--e-top); box-shadow: inset 0 0 0 1px #000; min-width: 0; overflow: hidden; white-space: nowrap; position: sticky; left: 0; z-index: 2; }
+.r10e-lh { display: grid; grid-template-columns: 22px minmax(0, 1fr) 92px 48px 64px 26px 26px 26px; align-items: center; gap: 6px; padding: 0 6px; background: var(--e-top); box-shadow: inset 0 0 0 1px #000; min-width: 0; overflow: hidden; white-space: nowrap; position: sticky; left: 0; z-index: 2; }
 .r10e-lh > .r10e-open { grid-column: 1; }
 .r10e-lh > .r10e-tsel { grid-column: 2; }
 .r10e-lh > .r10e-rlen { grid-column: 3; }
-.r10e-lh > .r10e-x2 { grid-column: 4; }
+.r10e-lh > .r10e-x2s { grid-column: 4; }
+.r10e-x2s { display: flex; gap: 2px; }
 .r10e-lh > .r10e-spd { grid-column: 5; }
 .r10e-lh > .r10e-dots { grid-column: 6; }
 .r10e-lh > .r10e-ms { grid-column: 7; grid-row: 1; }
 .r10e-lh > .r10e-ms.solo { grid-column: 8; }
 .r10e-lh > .r10e-tsel.snd { grid-column: 2 / 7; padding-left: 38px; }
 /* DOUBLE: a small pad in its own column */
-.r10e-x2 { width: 28px; height: 24px; padding: 0; background: var(--e-box); color: var(--e-text); box-shadow: inset 0 0 0 1px var(--e-cap); font: 16px/1 var(--f-lcd); }
+.r10e-x2 { width: 23px; height: 24px; padding: 0; background: var(--e-box); color: var(--e-text); box-shadow: inset 0 0 0 1px var(--e-cap); font: 16px/1 var(--f-lcd); }
 .r10e-x2:hover:not(:disabled) { background: var(--e-glow); color: #000; }
 .r10e-x2:disabled { color: var(--e-dim); box-shadow: inset 0 0 0 1px var(--e-bev); cursor: not-allowed; }
 .r10e-lh .r10e-chip { width: 28px; min-width: 28px; padding: 0; }
@@ -194,10 +195,12 @@ button.r10e-lockbar:hover, button.r10e-lockbar:focus-visible { background: #d0a6
 .r10e-pg.follow.on { background: var(--e-glow); }
 
 /* ---- the dock and the pages */
-.r10e-dock { padding: 8px 10px; display: grid; gap: 8px; position: relative; }
-.r10e-dtabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.r10e-who { display: flex; align-items: center; gap: 8px; font: 22px/1 var(--f-lcd); margin-right: 10px; color: var(--e-text); }
-.r10e-pt { font: 9px/1 var(--f-px); padding: 8px 10px; background: var(--e-box); color: var(--e-text); box-shadow: inset 0 0 0 1px var(--pc), 0 0 0 1px #000; text-transform: uppercase; }
+.r10e-dock { padding: 8px 10px; display: grid; gap: 8px; position: relative; align-content: start; }   /* (a dock held at its tallest: the spare room below, the header and the first banks where they were) */
+.r10e-dtabs { display: flex; gap: 6px; flex-wrap: nowrap; align-items: center; height: 34px; overflow: hidden; }
+.r10e-who { display: flex; align-items: center; gap: 8px; width: 300px; flex: none; min-width: 0; font: 22px/1 var(--f-lcd); margin-right: 10px; color: var(--e-text); }
+.r10e-whon { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.r10e-pt.void { visibility: hidden; }
+.r10e-pt { flex: none; width: 84px; text-align: center; font: 9px/1 var(--f-px); padding: 8px 0; background: var(--e-box); color: var(--e-text); box-shadow: inset 0 0 0 1px var(--pc), 0 0 0 1px #000; text-transform: uppercase; }
 .r10e-pt.on { background: var(--pc); color: #000; }
 .r10e-dbody { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
 .r10e-grp { background: var(--e-box); box-shadow: inset 2px 2px 0 var(--e-bev), inset -2px -2px 0 #000, 0 0 0 1px #000; padding: 8px; display: grid; gap: 6px; min-width: 0; border-top: 2px solid var(--pc); }
@@ -348,7 +351,12 @@ button.r10e-lockbar:hover, button.r10e-lockbar:focus-visible { background: #d0a6
 .rc.ph { background: color-mix(in srgb, var(--e-glow) 14%, transparent); box-shadow: inset 2px 0 0 var(--e-glow); }
 .rc em { position: absolute; left: 4px; top: 2px; font: 14px/1 var(--f-lcd); font-style: normal; color: var(--e-muted); }
 .rn { position: absolute; height: calc(var(--rh) - 1px); margin-top: 0; min-width: 4px; background: color-mix(in srgb, var(--tc) calc(var(--vel) * 100%), #000); box-shadow: 0 0 0 1px #000, inset 0 1px 0 rgba(255,255,255,0.35); cursor: grab; z-index: 2; touch-action: none; }
-.rn u { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+/* a note's right end: its LEN's grab zone (6 px or a quarter of the bar, the larger), a white mark when pointed at */
+.rn u { position: absolute; right: 0; top: 0; bottom: 0; width: max(6px, 25%); cursor: ew-resize; }
+.rn:hover u::after, .rn.pk u::after { content: ""; position: absolute; right: 1px; top: 1px; bottom: 1px; width: 3px; background: var(--e-text); box-shadow: 0 0 0 1px #000; }
+.rn.max { box-shadow: 0 0 0 1px #000, inset -3px 0 0 var(--e-hot); }
+/* GRID: an unpicked step that plays shows where its LEN drag is (sideways), a mark at its right end */
+.st.on[data-step]:not(.pk):hover::after { content: ""; position: absolute; right: 1px; top: 3px; bottom: 3px; width: 3px; background: var(--e-text); box-shadow: 0 0 0 1px #000; cursor: ew-resize; pointer-events: none; }
 .rn.chord { box-shadow: 0 0 0 1px #000, inset 3px 0 0 #fff; }
 .rn.held { box-shadow: 0 0 0 2px #b58c52, 0 0 0 3px #000; z-index: 3; }
 .rn.pick { outline: 2px solid var(--e-text); outline-offset: 1px; z-index: 3; }
@@ -368,9 +376,18 @@ button.r10e-lockbar:hover, button.r10e-lockbar:focus-visible { background: #d0a6
 
 /* ---- the FX lane (GRID's last row: the pattern's step-FX lane). Blocks in their family's colour, black names (6.8:1 or
    better on every family colour); the steps under them as the grid's, darker. Sticky at the grid box's bottom */
-.r10e-fxlane { position: sticky; bottom: 0; z-index: 3; background: var(--e-box); box-shadow: 0 -2px 0 var(--e-box); height: 34px; }
+.r10e-fxlane { height: 34px; }
+.r10e-fxlane.kithead:not(.open) { position: sticky; bottom: 0; z-index: 3; background: var(--e-box); box-shadow: 0 -2px 0 var(--e-box); }
+.r10e-fxlane.open > .r10e-row.empty { min-height: 6px; }
+.r10e-fxlane.snd .r10e-fxh { padding-left: 66px; }
+.r10e-fxlane.snd .r10e-fxh .r10e-chip { min-width: 34px; font-size: 8px; }
+.r10e-fxlane.snd .r10e-tn { font-size: 20px; }
+.r10e-fxlane.pgtop > .r10e-lh, .r10e-fxlane.pgtop > .r10e-row { box-shadow: inset 0 2px 0 var(--e-bev); }
+.r10e-fxlane .r10e-fxh .r10e-fxadd { padding: 6px 10px; font-size: 8px; }
+.sfb.thin { padding: 0 4px; }
+.sfb.thin b { display: none; }
 .r10e-fxlane .r10e-lh { display: flex; }
-.r10e-fxh { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 28px; }
+.r10e-fxh { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 6px; }
 .r10e-fxh .r10e-tn { font-size: 20px; color: var(--e-text); }
 .r10e-fxrow .sx { position: relative; display: block; min-height: 26px; background: var(--e-box); box-shadow: inset 0 0 0 1px var(--e-bev); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
 .r10e-fxrow .sx.beat { box-shadow: inset 0 0 0 1px var(--e-bev), inset 3px 0 0 var(--e-cap); }
@@ -429,13 +446,18 @@ button.r10e-lockbar.sfx:hover, button.r10e-lockbar.sfx:focus-visible { backgroun
   .r10e-strips { grid-template-columns: repeat(6, minmax(96px, 1fr)); }
 }
 @media (max-width: 760px) {
+  .r10e-dtabs { flex-wrap: wrap; height: auto; overflow: visible; }
+  .r10e-who { width: 100%; }
+  .r10e-pt { width: auto; padding: 8px 8px; }
+  .r10e-pt.void { display: none; }
   .r10e-body:has(> .r10e-list:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
   .r10e-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .r10e-list .r10e-h, .r10e-snd { grid-column: 1 / -1; }
   .r10e-grid { --lh: 232px; }
   .r10e-lh .r10e-spd, .r10e-lh .r10e-dots, .r10e-rlen .lab, .r10e-rlen .r10e-nb { display: none; }   /* (LEN: drag or type) */
-  .r10e-lh { gap: 4px; padding: 0 4px; grid-template-columns: 16px minmax(0, 1fr) 30px 24px 22px 22px; }
-  .r10e-lh > .r10e-x2 { grid-column: 4; width: 24px; }
+  .r10e-lh { gap: 4px; padding: 0 4px; grid-template-columns: 16px minmax(0, 1fr) 30px 44px 22px 22px; }
+  .r10e-lh > .r10e-x2s { grid-column: 4; }
+  .r10e-lh .r10e-x2 { width: 21px; }
   .r10e-lh > .r10e-ms { grid-column: 5; }
   .r10e-lh > .r10e-ms.solo { grid-column: 6; }
   .r10e-lh > .r10e-tsel.snd { grid-column: 2 / 5; padding-left: 36px; }

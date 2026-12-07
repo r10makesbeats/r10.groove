@@ -153,13 +153,14 @@ export function createRemote({ send, on = {}, timers = {} } = {}) {
            get running() { return running; }, get heard() { return heard; } };
 }
 
-// the computer's keyboard: the FM-1's keys on two rows of letters (the lower row from Z is keys 1 on, the upper row
-// from Q an octave up), and the buttons played most
+// the computer's keyboard: the FM-1's 16 white keys (the steps) as two piano rows, Q to I white 1-8 and Z to , white
+// 9-16, each black key on the row above between the two white letters it sits between on the FM-1 (black keys in the
+// gaps 1-2 2-3 3-4 5-6 6-7 8-9 | 9-10 10-11 12-13 13-14 15-16: 2 3 4 6 7 9 and S D G H K). Key ids: 0 = F3 .. 26 = G5
 export const KEYMAP = {
-  KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyF: 5, KeyV: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11,
-  Comma: 12, KeyL: 13, Period: 14, Semicolon: 15, Slash: 16,
-  KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, Digit4: 17, KeyR: 18, KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22,
-  KeyU: 23, KeyI: 24, Digit9: 25, KeyO: 26,
+  KeyQ: 0, Digit2: 1, KeyW: 2, Digit3: 3, KeyE: 4, Digit4: 5, KeyR: 6, KeyT: 7, Digit6: 8, KeyY: 9, Digit7: 10, KeyU: 11,
+  KeyI: 12, Digit9: 13,
+  KeyZ: 14, KeyS: 15, KeyX: 16, KeyD: 17, KeyC: 18, KeyV: 19, KeyG: 20, KeyB: 21, KeyH: 22, KeyN: 23, KeyM: 24, KeyK: 25,
+  Comma: 26,
 };
 export const BTNMAP = { Space: "PLAY", Enter: "REC", Digit1: "HOME", Backquote: "FX", Digit0: "SEQ", Minus: "OCT-", Equal: "OCT+" };
 // what is printed on each computer key (for the drawing)

@@ -41,7 +41,7 @@ export function createSession({ device, model, timers = {}, check = CHECK_MS, te
     if (changedT !== null) return;
     changedT = setT(() => { changedT = null; emit("changed", { regions }); }, 15);
   };
-  const send = (b) => link.put(b);
+  const send = (b) => (link ? link.put(b) : null);   // (closed meanwhile: an answer that came late sends nothing)
 
   function onData(d) {
     if (d.r > P.R_BANK) return;

@@ -30,15 +30,16 @@ asks (once: after that the page connects by itself). Nothing leaves the computer
 - **Knobs.** Mouse wheel or drag up / down on SELECT, PRESETS, ALGORITHM, KNOB 1-4: a detent a wheel notch or 6 px of
   drag (up and wheel up turn clockwise). **MASTER** is the slider (or the MASTER knob); **POT** gives it back to the
   FM-1's own pot.
-- **Computer keyboard** (ignored while typing in the script box; Cmd / Ctrl shortcuts pass through):
+- **Computer keyboard** (ignored while typing in the script box; Cmd / Ctrl shortcuts pass through). Two piano rows, the steps in order: each black key's letter sits between the letters of the two white keys it sits
+  between on the FM-1.
 
   | Keys | FM-1 |
   | --- | --- |
-  | `Z X C V B N M , . /` | white keys F3 .. A4 |
-  | `S D F H J L ;` | black keys F#3 G#3 A#3 C#4 D#4 F#4 G#4 |
-  | `Q W E R T Y U I O` | white keys F4 .. G5 (F4-A4 on both rows) |
-  | `2 3 4 6 7 9` | black keys F#4 G#4 A#4 C#5 D#5 F#5 |
-  | `Space` / `Enter` / `Tab` / `` ` `` | PLAY / REC / HOME / FX, held while the key is held |
+  | `Q W E R T Y U I` | white keys 1-8 (steps 1-8; F3 .. F4) |
+  | `2 3 4 6 7 9` | black keys between whites 1-2, 2-3, 3-4, 5-6, 6-7, 8-9 (F#3 G#3 A#3 C#4 D#4 F#4) |
+  | `Z X C V B N M ,` | white keys 9-16 (steps 9-16; G4 .. G5) |
+  | `S D G H K` | black keys between whites 9-10, 10-11, 12-13, 13-14, 15-16 (G#4 A#4 C#5 D#5 F#5) |
+  | `Space` / `Enter` / `1` / `` ` `` / `0` | PLAY / REC / HOME / FX / SEQ, held while the key is held |
   | `-` / `=` | OCT- / OCT+ |
   | `Esc` | release all |
 
@@ -212,7 +213,33 @@ and the grid scrolls sideways.
   `ew_sfx_value`: `core_sfx_put`, `core_sfx_del`, `core_sfx_value`), sent as one POKE of the entries from the first that
   changed to the last: the FM-1 checks each entry (an id past the table refused, a length of 0 made one step, each
   value held into its range) and writes them all with the render held off (`ed_poke`, as `core_sfx_put` holds it), so a
-  move never plays half made.
+  move never plays half made. **Open** (the triangle beside STEP FX, as a kit's; kept in the browser, `r10e.fxOpen`):
+  a row a punch-in that has entries in the pattern, in the firmware's order (PAGE 1 then PAGE 2; its chip names the page
+  and key), and **+ ADD** (the picklist: a row for another punch-in). A drag or a click in a punch-in's row places that
+  one (no picklist); its blocks move and stretch in their row. Closed: one row, a thin band a punch-in where several
+  play. The FM-1's rule (`pattern_t.sfx[64]`, one entry a step): one punch-in can start on a step, others may overlap
+  after it; a start on a step another one starts on is refused, said so. Opening or closing keeps the grid box's height
+  (its rows scroll inside): nothing below moves. There is no mute of the lane or of a punch-in in it (the firmware has
+  none).
+- **The dock's header** (and PAGES'): the track (chip, number, name: a fixed 300 px block, cut short) and the six
+  page tabs SOUND ENV LFO FX ARP TRACK in fixed places, a page the track lacks (ARP on a KIT) keeping its place
+  empty; the dock grows to its tallest and keeps it, its rows packed to the top, so switching tracks or tabs never
+  moves the header, a tab or the first bank (page_check: a synth, the kit with a sound, a MIDI track, every tab). In
+  PAGES the tabs scroll to that page.
+- **ROLL and kits.** With a KIT selected the ROLL tab is off (its tip: ROLL is for melodic tracks) and R says so; a
+  KIT selected while in ROLL (here or on the FM-1) goes to GRID with one line; back to ROLL is by hand. ROLL's header
+  has a track switcher: twelve chips in one row (the one shown lit, KITs dimmed, GRID on hover).
+- **½ and ×2** (a narrow pair beside LEN in each track row, the kit's group row and the ROLL header; the track name's
+  right-click menu; Shift + H for ½): ½ sets LEN to half (rounded up, 1 at least) through LEN's own path (SCOPE ALL:
+  every track to it, as LEN); the steps after it stay in the pattern (dim, back when LEN grows), said the first time
+  (`LEN 16 · steps 17-32 kept`); off at 1 step; one UNDO. LEN is typed (a double-click) wherever it shows: a track
+  row, the kit's group row, a track's LEN bar, the ROLL header (LEN's control there); BEATS too. A click on a number
+  does not redraw, so a double-click always lands on the same element.
+- **A note's length in ROLL**: its right end (6 px or a quarter of the bar, the larger: a resize cursor, a white mark
+  when pointed at or picked) dragged stretches it live in eighths of a step (`LEN 1.50`; 16 steps the most, `LEN 16.00
+  MAX` and a hot right edge); the picked notes and their chord mates stretch together (the FM-1 keeps one LEN a step,
+  said once); one UNDO. The left end and the body move the note, never its length. In GRID a step that plays shows the
+  same white mark at its right end when pointed at (a sideways drag is its LEN).
 - **PUNCH** (tab, key F): the 32 punch-ins as pads, PAGE 1 / PAGE 2 in the FM-1's order and names, each its family's
   colour. A pad held with the mouse (or focused and Space / Enter held) plays its punch-in until the hand lets go, as a
   key held in the FM-1's punch-in layer; several at once. LATCH on: a click keeps a pad playing until it is clicked
@@ -288,7 +315,7 @@ and the grid scrolls sideways.
 - **Keyboard** (never while typing in a field, never in PANEL: the panel's own keys apply there): space PLAY / STOP;
   1 to 9, 0, -, = tracks 1 to 12; up / down the track (a kit's sounds); left / right the step cursor (its page shown);
   Alt + left / right its MICRO; [ ] or Page Up / Down the page; Enter the step on / off; H hold it; M mute, S solo the
-  selected track or sound; Alt + Backspace its step's locks, Shift + Alt + Backspace the track's (asked); G R P X T F D
+  selected track or sound; Shift + H ½ (Shift + D ×2); Alt + Backspace its step's locks, Shift + Alt + Backspace the track's (asked); G R P X T F D
   the views; Cmd / Ctrl-Z UNDO; Esc lets a held step go (or answers no), then the FX lane's block; Delete the FX lane's
   block selected; in PUNCH a focused pad plays while Space or Enter is held.
 - **Look.** The FM-1's CANDY-32 tokens (`app/src/ui/theme.h`): the menu box `#0a0e0c` with its bevels, each page its

@@ -95,6 +95,9 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   const remember = (key, set) => { try { const v = store && store.get(key); if (v) for (const x of JSON.parse(v)) set.add(x); } catch (_) { /* */ } };
   const keep = (key, set) => { try { if (store) store.set(key, JSON.stringify([...set])); } catch (_) { /* */ } };
   remember("r10e.closed", E.closed); remember("r10e.mixClosed", E.mixClosed);
+  // the FX lane opened into a row a punch-in (as a kit into its sounds): kept by the page; rows asked for by + ADD
+  const fxOpenSet = new Set(); remember("r10e.fxOpen", fxOpenSet);
+  E.fxOpen = fxOpenSet.has(1); E.fxAdded = new Set();
   let cache = {}, noticeT = null, noticesSeen = 0, devSel = null, devPage = -1;
   const emit = (what) => { for (const cb of [...subs]) { try { cb(what); } catch (e) { console.error(e); } } };
   const ready = () => session.state.status === "ready" && session.state.synced;
@@ -162,6 +165,10 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     E.sel = { t, s: tr && tr.kit ? Math.min(s, tr.lanes - 1) : 0 };
     if (E.hold && (E.hold.t !== E.sel.t || E.hold.s !== E.sel.s)) E.hold = null;   // (another track: the hold ends)
     E.cursor = { ...E.cursor, t: E.sel.t, s: E.sel.s };
+    if (E.view === "roll" && tr && tr.kit) {               // (a KIT selected in ROLL, here or on the FM-1: GRID, said)
+      E.view = "grid";
+      say(`Track ${t + 1} is a KIT: back to GRID (ROLL is for melodic tracks).`, "cool");
+    }
   }
   function fitSel() {                 // (a kit got smaller, an engine changed: the selection stays on something there)
     if (session.state.status !== "ready") return;
@@ -284,6 +291,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   };
   E.setView = (v) => {                                     // (a hold ends; picked notes become picked steps)
     if (!VIEWS.includes(v) || v === E.view) return;
+    if (v === "roll" && E.status === "ready" && (E.tracks()[E.sel.t] || {}).kit) { say(`ROLL is for melodic tracks: track ${E.sel.t + 1} is a KIT.`); return; }
     const was = E.view;
     E.view = v; E.hold = null; E.npicks.clear();
     if (v !== "grid") E.sfxSel = null;
@@ -695,6 +703,16 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   });
   // DOUBLE (the panel's, run on the copy and sent as its bytes: one UNDO): track t, or every track with SCOPE ALL.
   // A track over 32 steps cannot (64 STEPS MAX); the locks it copies must fit the pool (LOCKS FULL): both said first
+  // ½: the track's LEN halved (ceil, 1 at least) through LEN's own path (SCOPE ALL: every track to it, as LEN): the
+  // steps past it are kept by the FM-1 (dim, back when LEN grows), said the first time
+  E.halve = (t) => {
+    const len = E.grid().tracks[t].len, to = Math.max(1, Math.ceil(len / 2));
+    if (len <= 1) { say(`Track ${t + 1} is 1 step: nothing to halve.`); return Promise.resolve({ code: -1 }); }
+    const r = E.setLen(t, to, E.gesture());
+    say(`${E.scopeAll() ? "ALL " : ""}LEN ${to}${!E.halveTold ? ` · steps ${to + 1}-${len} kept (dim; they come back when LEN grows)` : ""}${E.scopeAll() ? " (SCOPE ALL: every track)" : ""}`, "cool");
+    E.halveTold = true;
+    return r;
+  };
   E.double = (t) => {
     const all = E.scopeAll(), g = E.grid(), ts = all ? g.tracks.map((x) => x.t) : [t], can = ts.filter((k) => g.tracks[k].len <= 32);
     if (!can.length) { say(all ? "64 STEPS MAX: every track is over 32 steps, doubled it would pass 64." : `64 STEPS MAX: track ${t + 1} is ${g.tracks[t].len} steps, doubled it would pass 64.`); return Promise.resolve({ code: -1 }); }
@@ -939,9 +957,21 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return { len, entries };
   });
   const entryAt = (step) => E.fxLane().entries.find((x) => x.step === step) || null;
+  // the FX lane open: a row for each punch-in with entries in this pattern (and each one + ADD asked for), in the
+  // firmware's order (PAGE 1, then PAGE 2); closed: one row, every entry
+  E.fxRows = () => [...new Set([...E.fxLane().entries.map((x) => x.id), ...E.fxAdded])].sort((a, b) => a - b);
+  E.toggleFxOpen = () => { E.fxOpen = !E.fxOpen; if (E.fxOpen) fxOpenSet.add(1); else fxOpenSet.delete(1); keep("r10e.fxOpen", fxOpenSet); emit("all"); };
+  E.fxAddRow = (id) => {
+    if (id < 0 || id > 31) return;
+    E.fxAdded.add(id);
+    if (!E.fxOpen) E.toggleFxOpen(); else emit("all");
+    say(`${pname(id)}: a row of its own. Click or drag across its steps to place it.`, "cool");
+  };
   E.sfxEntry = entryAt;
   E.sfxPick = (step) => { E.sfxSel = step === null || entryAt(step) ? step : null; if (E.sfxSel !== null) { E.hold = null; E.picks.clear(); E.npicks.clear(); } emit("all"); };
   function pruneSfx() { if (E.sfxSel !== null && !entryAt(E.sfxSel)) E.sfxSel = null; }
+  // the FM-1's rule: one entry a step (pattern_t.sfx[64]): one punch-in can start on a step, others may overlap after it
+  const startsWhy = (step, there) => `Step ${step + 1} already starts ${there.name}: one punch-in can start on a step (they may overlap after it).`;
   const spanText = (a, n) => (n > 1 ? `steps ${a + 1}-${a + n}` : `step ${a + 1}`);
   // why an entry of id over [start, start + steps) cannot stand (null: it can); self: the entry being moved (its step)
   function sfxWhy(id, start, steps, self = -1) {
@@ -949,7 +979,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     if (start < 0 || start + steps > L.len) return `Past the FX lane's end: it is ${L.len} steps (the longest track).`;
     if (steps > SFX_SPAN_MAX) return `SPAN ${SFX_SPAN_MAX} MAX: an entry lasts ${SFX_SPAN_MAX} steps at most.`;
     const there = entryAt(start);
-    if (there && there.step !== self) return `Step ${start + 1} has ${there.name}: one punch-in a step.`;
+    if (there && there.step !== self) return startsWhy(start, there);
     const inside = L.entries.find((x) => x.step !== self && x.id === id && x.step > start && x.step < start + steps);
     if (inside) return `It would run over the ${inside.name} on step ${inside.step + 1}.`;
     return null;
@@ -963,10 +993,11 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     if (s0 + n > L.len) { say(`Past the FX lane's end: it is ${L.len} steps (the longest track).`); return { code: -1 }; }
     if (n > SFX_SPAN_MAX) { say(`SPAN ${SFX_SPAN_MAX} MAX: an entry lasts ${SFX_SPAN_MAX} steps at most.`); return { code: -1 }; }
     const was = entryAt(s0), took = L.entries.filter((x) => x.id === id && x.step > s0 && x.step < s0 + n);
+    if (was && was.id !== id) { say(startsWhy(s0, was)); return { code: -1 }; }
     const r = await run(session.sfxSet(-1, s0, id, n * SFX_UNIT, { mark: 1 }));
     if (r && (r.code === 0 || r.code === 1)) {
       E.sfxSel = s0;
-      say(`${pname(id)} on ${spanText(s0, n)}${was && was.id !== id ? ` (in place of ${was.name})` : ""}${took.length ? ` (taking in the ${pname(id)} on step ${took.map((x) => x.step + 1).join(", ")})` : ""}.`, "cool");
+      say(`${pname(id)} on ${spanText(s0, n)}${took.length ? ` (taking in the ${pname(id)} on step ${took.map((x) => x.step + 1).join(", ")})` : ""}.`, "cool");
       emit("all");
     }
     return r;
@@ -1147,6 +1178,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     }
     if (ev.code === "Enter" && !ev.repeat) { E.toggle(E.sel.t, E.sel.s, E.cursor.step); return true; }
     if ((ev.code === "Backspace" || ev.code === "Delete") && !ev.shiftKey && (E.view === "grid" || E.view === "roll")) { E.deleteKey(); return true; }
+    if (ev.code === "KeyH" && ev.shiftKey && !ev.repeat && (E.view === "grid" || E.view === "roll")) { E.halve(E.sel.t); return true; }   // (Shift + H: ½)
     if (ev.code === "KeyH" && !ev.repeat && (E.view === "grid" || E.view === "roll")) { if (E.hold) E.release(); else E.holdStep(E.sel.t, E.sel.s, E.cursor.step, true); return true; }
     if (ev.code === "KeyM" && !ev.repeat) { E.mute(E.sel.t, E.tracks()[E.sel.t].kit ? E.sel.s : -1); return true; }
     if (ev.code === "KeyS" && !ev.repeat) { E.solo(E.sel.t, E.tracks()[E.sel.t].kit ? E.sel.s : -1); return true; }
