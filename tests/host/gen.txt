@@ -1,9 +1,10 @@
-# EDIT's GEN banks (docs/DESIGN.md § Sequencer, GEN): each knob a tool written into the selected lane at once. GEN 1
-# is one fill, TYPE's (EUCLID / EVERY / RANDOM), its K2 K3 that type's. On a melodic track: HITS 4 (steps 1 5 9 13),
-# SHIFT one step later, and one UNDO takes the whole visit back; on a KIT sound (its own lane, the kit track's LEN):
-# TYPE EVERY (4), EVERY 8 + ROTATE 4 is the backbeat, GEN 3's RANDOM and RANGE dimmed and turning nothing, TYPE
-# RANDOM fills at DENSITY 50 %; back on the melodic track RANDOM rolls the trigs' notes, the same roll twice the same
-# notes, and RANGE re-rolls them. A project starts empty: track 1 is a KIT, track 2 the BASS
+# EDIT's GEN banks (docs/DESIGN.md § Sequencer, GEN): each knob a tool on the selected lane, heard at once as a
+# preview; SAVE on a GEN bank COMMITs it (no project save), leaving the GEN banks with one pending puts the lane back
+# (NOT COMMITTED), a step tapped by hand keeps it. GEN 1 is one fill, TYPE's (EUCLID / EVERY / RANDOM): K2 its amount,
+# K3 its own ROTATE, K4 SEED (RANDOM's only). On the BASS: HITS 4, SHIFT, one UNDO takes the preview back; on a KIT
+# sound: EVERY 8 + ROTATE 4 is the backbeat, COMMITTED; GEN 3's RANDOM and RANGE dimmed; RANDOM with its ROTATE and
+# SEED, left uncommitted: back to the backbeat. On the BASS again: GEN 3's RANDOM notes, RANGE, a hand tap that
+# commits, and SAVE with nothing pending saves the project. A project starts empty: track 1 a KIT, track 2 the BASS
 wait 300
 spin ALGO 1
 wait 40
@@ -23,7 +24,7 @@ expect trig1 1
 expect trig2 0
 expect trig5 1
 expect trig13 1
-# GEN 2 MOVE: SHIFT one step later (the same visit: still one UNDO)
+# GEN 2 MOVE: SHIFT one step later (the same visit, the same preview)
 spin SELECT 1
 expect pagebank 3
 spin K1 1
@@ -39,7 +40,7 @@ expect trig2 0
 spin K1 1
 wait 40
 shot gen_move.png
-# UNDO (HOME + black 5): the lane as before the visit, in one step
+# UNDO (HOME + black 5): the lane as before the preview, in one step
 press HOME
 tapkey b4
 wait 50
@@ -47,7 +48,7 @@ release HOME
 wait 40
 expect ltrigs 0
 # the KIT (track 1): its selected sound's lane. TYPE EVERY writes EVERY 4 at once; EVERY 8 (4 -> 6 -> 8: two
-# detents), then ROTATE 4: steps 5 and 13
+# detents), then ROTATE 4: steps 5 and 13; SAVE: COMMITTED, the project not saved
 spin ALGO -1
 wait 40
 expect track 0
@@ -69,7 +70,14 @@ expect ltrigs 2
 expect trig1 0
 expect trig5 1
 expect trig13 1
+expect klive4 0
 shot gen_rhythm.png
+listen
+tap SAVE
+wait 40
+said COMMITTED
+expect store_writes 0
+expect dirty 1
 # GEN 3 NOTES on a KIT: RANDOM and RANGE dimmed and turning nothing, ACCENT live, K4 blank
 spin SELECT 2
 expect pagebank 4
@@ -82,16 +90,28 @@ spin K2 2
 wait 40
 expect ltrigs 2
 expect trig5 1
-# GEN 1 again (the same visit): TYPE RANDOM, a roll at DENSITY 50 %; SEED rolls again
+# GEN 1 again: TYPE RANDOM, a roll at DENSITY 50 %; its ROTATE and SEED (K4, live on RANDOM) roll it again
 spin SELECT -2
 spin K1 1
 wait 40
+expect klive4 1
 expect ltrigs >3
 expect ltrigs <13
-spin K3 1
+spin K3 2
+spin K4 1
 wait 40
 expect ltrigs >3
 expect ltrigs <13
+# another track: the preview not committed goes back (the committed backbeat stays)
+listen
+spin ALGO 1
+wait 40
+said NOT COMMITTED GEN UNDONE
+spin ALGO -1
+wait 40
+expect ltrigs 2
+expect trig5 1
+expect trig13 1
 # back on the BASS (a new visit: TYPE EUCLID, HITS 5): HITS 6 and back to 5, then GEN 3's RANDOM
 spin ALGO 1
 wait 40
@@ -107,30 +127,36 @@ spin SELECT 2
 expect klive1 1
 spin K1 4
 wait 40
-expect note1 38
-expect note5 41
-expect note8 45
-expect note11 36
-expect note14 47
+expect note1 47
+expect note5 38
+expect note8 38
+expect note11 38
+expect note14 36
 # a roll number is a roll: away and back, the same notes (SCALE OFF: the major scale on C, from the track's 36)
 spin K1 1
 wait 40
 spin K1 -1
 wait 40
-expect note1 38
-expect note14 47
+expect note1 47
+expect note14 36
 expect ltrigs 5
 shot gen_notes.png
-# RANGE 2: the same roll over two octaves; then UNDO: the lane as before this visit (HITS 5 and the notes gone)
+# RANGE 2: the same roll over two octaves; a step tapped by hand keeps the preview (committed), leaving keeps it too
 spin K2 1
 wait 40
 expect note1 >35
 expect note1 <60
-expect note5 >35
-expect note5 <60
-press HOME
-tapkey b4
-wait 50
-release HOME
+tapkey w1
 wait 40
-expect ltrigs 0
+expect ltrigs 6
+expect trig2 1
+spin SELECT -2
+wait 40
+expect ltrigs 6
+expect note1 >35
+# GEN again, nothing pending: SAVE saves the project (stopped)
+spin SELECT 2
+tap SAVE
+wait 40
+expect dirty 0
+expect store_writes 1

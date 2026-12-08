@@ -637,6 +637,7 @@ void ed_sysex(ed_t *e, const uint8_t *p, uint32_t n)
     else {
         if (p[6] & 1u)                /* the first frame of a gesture: what UNDO goes back to */
             core_undo_mark(c);
+        c->gen_pend = 0;              /* (a GEN preview on the panel: an edit from here keeps it, committed) */
         if (sub == ED_POKE) {
             uint8_t b[ED_POKE_MAX];   /* (the bytes unpacked, then held into range: this call's stack only) */
             uint32_t r = n > 9u ? p[9] : 0xFFu, off = n >= 13u ? get21(p + 10) : 0u, len = 0, h, i;

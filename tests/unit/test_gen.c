@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
 /* EDIT's GEN tools (seq/gen.h): GEN 1 is one fill, TYPE's (EUCLID's counts and spread, EVERY + ROTATE, each type its
- * own ROTATE; RANDOM's DENSITY only adding steps as it rises, the same for a seed), SHIFT's wrap with locks travelling,
- * REVERSE and INVERT twice the lane as it was, NOTES inside the KEY's scale and the RANGE, ACCENT every Nth note,
- * MUTATE small and repeatable, a kit lane. */
+ * own ROTATE; RANDOM's DENSITY only adding steps as it rises, the same for a seed, its roll turned by its ROTATE),
+ * SHIFT's wrap with locks travelling, REVERSE and INVERT twice the lane as it was, NOTES inside the KEY's scale and the
+ * RANGE, ACCENT every Nth note, MUTATE small and repeatable, a kit lane. (The preview and COMMIT: test_nav.c) */
 #include <string.h>
 #include "t.h"
 #include "seq/gen.h"
@@ -185,6 +185,16 @@ void test_gen(void)
     fill(0, 64, &g, GT_RANDOM);
     trigs(&P, 0, 64, on);
     CHECK(memcmp(on, was, 64) != 0);
+    pattern_clear(&P);                /* RANDOM's own ROTATE turns its roll: 3 later */
+    fill(0, 16, &g, GT_RANDOM);
+    trigs(&P, 0, 16, was);
+    g.k[GK_RROT] = 3;
+    pattern_clear(&P);
+    fill(0, 16, &g, GT_RANDOM);
+    trigs(&P, 0, 16, on);
+    for (s = 0; s < 16u; s++)
+        CHECK(on[s] == was[(s + 13u) % 16u]);
+    g.k[GK_RROT] = 0;
 
     /* NOTES: each trig a note of the KEY's scale (C minor), from the lane's lowest note up RANGE octaves; a chord
      * keeps its shape; rests untouched; the same roll the same notes; a NOTE lock follows */

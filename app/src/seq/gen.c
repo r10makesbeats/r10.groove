@@ -34,8 +34,7 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
     hits = K[GK_HITS] < len ? K[GK_HITS] : len;
     every = GEN_EVERY_N[K[GK_EVERY]]; /* (the places as nav keeps them: 0 .. GEN_EVERY_PLACES - 1) */
     acc = K[GK_ACCENT] ? K[GK_ACCENT] + 1u : 0u;
-    rot = len - K[GK_EROT + 2u * ty] % len;   /* (the type's ROTATE: step s plays what s - rot would; RANDOM reads
-                                               * no place) */
+    rot = len - K[GK_EROT + 2u * ty] % len;   /* (the type's ROTATE: step s plays what s - rot would) */
     if (op >= GK_COUNT || (op == GK_ROLL && !mel))
         return 0;                     /* (a KIT's sounds have no notes) */
     for (s = 0; s < GROOVE_MAX_STEPS; s++)
@@ -100,14 +99,13 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
             continue;
         }
         /* TYPE's fill. EUCLID: the running sum, hits spread evenly, the first on step 1; EVERY: a trig every N;
-         * RANDOM: a step is a trig when its roll is under DENSITY, so more % only adds steps. INVERT: flipped; MUTATE:
-         * one flipped.
-         * Off keeps the step's data and locks (a tapped-off step's way), on gives them back; a melodic step never
+         * RANDOM: a step is a trig when its roll (turned by ROTATE too) is under DENSITY, so more % only adds steps.
+         * INVERT: flipped; MUTATE: one flipped. Off keeps the step's data and locks (a tapped-off step's way), on gives them back; a melodic step never
          * used gets the track's note, as a tap does (core_step_toggle). A move: as it is */
         on = op != GK_TYPE     ? ((st->flags & SF_TRIG) != 0u) ^ (op == GK_INVERT || s == r)
              : ty == GT_EUCLID ? i * hits % len < hits
              : ty == GT_EVERY  ? i % every == 0u
-                               : gen_hash((uint32_t)K[GK_SEED] << 8 | GK_DENSITY, s) % 100u < K[GK_DENSITY];
+                               : gen_hash((uint32_t)K[GK_SEED] << 8 | GK_DENSITY, i) % 100u < K[GK_DENSITY];
         if (on && !(st->flags & SF_TRIG) && mel && n[0] == 60u && n[1] == GROOVE_NOTE_NONE)
             n[0] = g->note;
         st->flags = (uint8_t)(on ? st->flags | SF_TRIG : st->flags & ~SF_TRIG);

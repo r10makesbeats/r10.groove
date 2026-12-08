@@ -2427,6 +2427,8 @@ void core_chain_changed(core_t *c)
     c->chain_to = CORE_NONE;
 }
 
+static int undo_into(core_t *c, pattern_t *p);
+
 void core_poll(core_t *c)
 {
     const project_chain_t *h = &c->prj->chain;
@@ -2443,7 +2445,9 @@ void core_poll(core_t *c)
         c->prj->pattern = c->pat_cur;
         c->pat_queued = CORE_NONE;
         c->seq.queue_on = 0;
-        c->undo_len = 0;
+        if (c->gen_pend && c->undo_len)   /* (a GEN preview pending: the pattern leaves as it was before it) */
+            (void)undo_into(c, c->slot[(c->seq.cur ^ 1u) & 1u]);
+        c->undo_len = c->gen_pend = 0;
         took = 1;
         if (c->q_set)
             c->set_gen = (uint8_t)(c->set_gen + 1u);
@@ -2512,6 +2516,7 @@ int core_pick_pattern(core_t *c, uint32_t idx)
 {
     if (idx >= GROOVE_PATTERNS)
         return -1;
+    (void)core_gen_back(c);           /* (a GEN preview pending: the pattern left goes as it was before it) */
     sets_sync(c);
     core_poll(c);
     if (!c->seq.tp.playing && !c->seq.tp.req_play) {
@@ -2732,35 +2737,53 @@ void core_undo_mark(core_t *c)
     c->undo_len = (uint16_t)(n > 0 ? n : 0);   /* too big to keep: no undo for this edit */
     c->undo_whole = 0;
     c->undo_set = 0;
+    c->gen_pend = 0;                  /* (another edit after a GEN preview: the preview stays, committed) */
 }
 
-int core_undo(core_t *c)
+/* the snapshot into p: its mutes as they are (they are not an edit's to undo), but an UNDO that puts a whole pattern
+ * back (CLEAR PATTERN, a pattern's paste) brings its own, and a pattern's paste undone the sounds it replaced */
+static int undo_into(core_t *c, pattern_t *p)
 {
-    pattern_t *p = core_pat(c);
     uint16_t keep[SM_PAT_N];
     uint32_t f, k;
     int r;
-    if (!c->undo_len)
-        return -1;
-    mutes_sync(c);
-    sets_sync(c);
-    p = core_pat(c);
     for (k = 0; k < SM_PAT_N; k++)
         keep[k] = *pat_mutes(p, k);
     f = L(c);
     r = pattern_unpack(p, c->undo, c->undo_len);
-    if (c->undo_whole && c->undo_set) /* (a pattern's paste undone: the sounds it replaced come back with the steps) */
+    if (c->undo_whole && c->undo_set)
         set_put(c, c->undo + c->undo_len, c->undo_slen);
-    if (!c->undo_whole)               /* the mutes are not an edit's to undo: as they are now. But an UNDO that
-                                       * puts a whole pattern back (CLEAR PATTERN, a pattern's paste) brings its */
+    if (!c->undo_whole)
         for (k = 0; k < SM_PAT_N; k++)
             *pat_mutes(p, k) = keep[k];
     U(c, f);
+    return r;
+}
+
+int core_undo(core_t *c)
+{
+    int r;
+    c->gen_pend = 0;
+    if (!c->undo_len)
+        return -1;
+    mutes_sync(c);
+    sets_sync(c);
+    r = undo_into(c, core_pat(c));
     c->undo_len = 0;
     if (c->undo_whole)
         mutes_from_pat(c);
     c->undo_whole = c->undo_set = 0;
     return r;
+}
+
+int core_gen_back(core_t *c)
+{
+    if (!c->gen_pend || !c->undo_len) {
+        c->gen_pend = 0;
+        return 0;
+    }
+    (void)core_undo(c);
+    return 1;
 }
 
 void core_step_toggle(core_t *c, uint32_t track, uint32_t lane, uint32_t step, uint32_t vel)

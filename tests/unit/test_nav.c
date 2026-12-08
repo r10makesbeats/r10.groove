@@ -34,6 +34,14 @@ static uint32_t kit_trigs(const pattern_t *p, uint32_t slot)   /* the trigs on a
     return k;
 }
 
+static uint32_t lane_trigs(uint32_t lane)   /* the trigs on a lane of the playing pattern, within its track's LEN */
+{
+    uint32_t st, k = 0;
+    for (st = 0; st < core_pat(&F_core)->trk[N.track].len; st++)
+        k += (pattern_step_c(core_pat(&F_core), lane, st)->flags & SF_TRIG) != 0u;
+    return k;
+}
+
 static int streq(const char *a, const char *b)
 {
     while (*a && *a == *b)
@@ -1837,6 +1845,47 @@ void test_nav(void)
     tapk(BK[HK_UNDO]);
     release(B_HOME);
     CHECK(step_ratchet(&p->kit[0][1][6]) == 1u && p->kit[0][1][6].cond == COND_NONE);
+
+    /* GEN (EDIT 3-5): a turn plays a preview; SAVE commits it (no save) and UNDO takes the commit back; leaving with
+     * one pending puts the lane back; a step tapped by hand keeps the preview; with none pending SAVE saves */
+    {
+        static pattern_t keep;
+        uint32_t gl = nav_lane(&N), n0 = lane_trigs(gl);
+        keep = *core_pat(&F_core);
+        N.want_save = N.save_wait = 0;
+        nav_turn(&N, EN_SELECT, (int32_t)NAV_EDIT_GEN);
+        nav_turn(&N, EN_K2, 1);                        /* EUCLID HITS 5 -> 6: a preview */
+        CHECK(F_core.gen_pend && lane_trigs(gl) == 6u);
+        tapb(B_SAVE);
+        CHECK(!F_core.gen_pend && streq(N.msg[0], "COMMITTED") && !N.want_save && !N.save_wait);
+        press(B_HOME);                                 /* UNDO: the commit taken back */
+        tapk(BK[HK_UNDO]);
+        release(B_HOME);
+        CHECK(lane_trigs(gl) == n0);
+        nav_turn(&N, EN_K2, 1);                        /* 7 (the values stay), pending */
+        CHECK(F_core.gen_pend && lane_trigs(gl) == 7u);
+        nav_turn(&N, EN_SELECT, 1);                    /* (GEN 2: the same visit, still pending) */
+        nav_frame(&N);
+        CHECK(F_core.gen_pend && lane_trigs(gl) == 7u);
+        nav_turn(&N, EN_SELECT, -2);                   /* PROB: left, the preview goes back */
+        nav_frame(&N);
+        CHECK(!F_core.gen_pend && lane_trigs(gl) == n0 && streq(N.msg[0], "NOT COMMITTED"));
+        nav_turn(&N, EN_SELECT, 1);
+        nav_turn(&N, EN_K2, 1);                        /* (a new visit: HITS 5 -> 6) */
+        CHECK(F_core.gen_pend && lane_trigs(gl) == 6u);
+        tapk(W[1]);                                    /* a step by hand: the preview stays, committed */
+        CHECK(!F_core.gen_pend && lane_trigs(gl) == 7u);
+        nav_turn(&N, EN_SELECT, -2);
+        nav_frame(&N);
+        CHECK(lane_trigs(gl) == 7u);
+        nav_turn(&N, EN_SELECT, 2);
+        tapb(B_SAVE);                                  /* nothing pending: SAVE is the project's */
+        CHECK(N.want_save || N.save_wait);
+        N.want_save = N.save_wait = 0;
+        nav_turn(&N, EN_SELECT, -2);
+        nav_frame(&N);
+        *core_pat(&F_core) = keep;                     /* (the pattern as the tests below expect it) */
+    }
 
     /* CLEAR TRACK (HOME + black 7), then UNDO: the kit's lanes back with their locks */
     CHECK(core_lock_set(&F_core, kl + 1u, 4, PID_DRUM, 5) == 0);

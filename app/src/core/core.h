@@ -205,6 +205,8 @@ typedef struct core {
     uint8_t undo_whole;               /* the edit after the undo's snapshot replaced the whole pattern (CLEAR
                                        * PATTERN, a pattern's paste): UNDO brings its mutes back too (§ Mutes) */
     uint16_t undo_len, clip_len;
+    uint8_t gen_pend;                 /* a GEN preview (nav.c) is pending, the undo's snapshot its base: UNDO, a pick
+                                       * or a hand-over takes it back (core_gen_back); any other edit's mark keeps it */
     uint8_t rec_lane, rec_step;       /* live record: the last step written, and when */
     uint32_t rec_gstep;
     uint32_t rec_at;                  /* .. its frame (seq_t.frames): STRUM's join records onto that step */
@@ -469,6 +471,8 @@ int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nste
 /* a GEN tool (seq/gen.h, EDIT's GEN banks) on lane (the track's, or its kit sound's) over the track's LEN, with the
  * track's note, the project's SCALE and KEY. The caller marks the undo first */
 void core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g);
+/* a pending GEN preview taken back (the pattern as before it): 1 done, 0 none pending */
+int core_gen_back(core_t *c);
 /* live record: a note at the playing position of the track (quantised, or with micro-timing) -> its step */
 int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);
 void core_record_len(core_t *c, uint32_t lane, uint32_t step, uint32_t frames);   /* the note's length, held */

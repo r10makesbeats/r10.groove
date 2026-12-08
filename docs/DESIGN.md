@@ -1059,24 +1059,26 @@ A new project takes every registered default (`project_defaults`); a new engine 
   the same way.
 - **GEN (EDIT's banks 3-5; `seq/gen.c`, `nav.c` `turn_gen`, `core_gen`): tools that rewrite the selected lane at
   once.** The lane: the track's, or on a KIT the selected sound's own, over steps 1 .. the track's LEN (never the
-  playing position). Turned while playing it is heard at once; afterwards they are ordinary steps: nothing of a tool is
-  stored, no format changed (the values are this boot's only; GEN 1's and MOVE's readouts start from their defaults
-  with each visit). Every GEN knob writes when turned:
+  playing position). A turn is heard at once as a preview, kept only when COMMITted (below); afterwards they are
+  ordinary steps: nothing of a tool is stored, no format changed (the values are this boot's only; GEN 1's and MOVE's
+  readouts start from their defaults with each visit). Every GEN knob writes when turned:
   - **GEN 1 RHYTHM: one fill, TYPE's** (0.5.1, r10: "a pick one type situation"; until then EUCLID, EVERY and DENSITY
     were three fills on three knobs, and turning one after another wiped the last). K1 **TYPE** EUCLID / EVERY /
-    RANDOM (a plain knob); K2 and K3 follow it in place, each type with its own two values for the visit; K4 blank.
-    Any of the three, TYPE too, writes the type's fill with its values at once. **EUCLID**: K2 **HITS** 0 .. LEN
+    RANDOM (a plain knob); K2 the type's amount and K3 its own **ROTATE** follow it in place, each type with its own
+    values for the visit; K4 **SEED**, live on RANDOM only (dimmed, turning nothing, on EUCLID and EVERY). Any of
+    them, TYPE too, writes the type's fill with its values at once. **EUCLID**: K2 **HITS** 0 .. LEN
     (default 5) spread evenly, running-sum form: step i (from 0) is a trig when (i x hits) mod LEN < hits, so the
     first is on step 1 (E(3,8): 1 4 7); K3 **ROTATE** 0 .. LEN-1 (step s plays what step s - ROTATE would).
     **EVERY**: K2 **EVERY** (a picklist: 2 3 4 6 8 16, default 4) a trig every N steps from step 1; K3 its own
-    **ROTATE**: EVERY 8 + ROTATE 4 is the backbeat, 5 and 13. **RANDOM**: K2 **DENSITY** 0-100 % (default 50): step i
-    is a trig when hash(SEED, i) mod 100 < DENSITY, so for one SEED turning it up only adds steps; K3 **SEED** 1-99,
-    the roll (turning it rolls again at the DENSITY on show; MUTATE rolls with it too).
+    **ROTATE**: EVERY 8 + ROTATE 4 is the backbeat, 5 and 13. **RANDOM**: K2 **DENSITY** 0-100 % (default 50): step s
+    is a trig when hash(SEED, i) mod 100 < DENSITY (i = s - ROTATE, wrapping: its ROTATE turns the roll), so for one
+    SEED turning it up only adds steps; K4 **SEED** 1-99, the roll (turning it rolls again at the DENSITY on show;
+    MUTATE rolls with it too).
   - **GEN 2 MOVE** (relative: what a detent does). **SHIFT** moves the lane a step later or earlier inside LEN,
     wrapping; **REVERSE** mirrors it inside LEN; notes, velocities, flags and p-locks travel with their steps.
     **INVERT** makes trigs rests and rests trigs. **MUTATE** a small variation, seeded by GEN 1's SEED and a count: two
-    random steps, a trig and a rest change places (the trig with its data), else the first flips. SHIFT and MUTATE act once
-    a detent, REVERSE and INVERT once a turn of an odd count. The readouts: SHIFT's net steps this visit, REVERSE and
+    random steps, a trig and a rest change places (the trig with its data), else the first flips. SHIFT and MUTATE act
+    once a detent, REVERSE and INVERT once a turn of an odd count. The readouts: SHIFT's net steps this visit, REVERSE and
     INVERT ON / OFF, MUTATE's count.
   - **GEN 3 NOTES.** K1 **RANDOM** 1-99 (NOTES until 0.5.1: renamed so it is plain where notes are randomized), a
     roll: each trig's note from the project's KEY + SCALE (OFF: the major scale on KEY, as KEYS SCALE), degree
@@ -1090,12 +1092,24 @@ A new project takes every registered default (`project_defaults`); a new engine 
     its step held, and a step never used is a plain one (default velocity and length, the track's note on a melodic
     lane, as a tap's). So EUCLID down and up, INVERT twice, REVERSE twice give the lane back as it was. The hash is a
     few multiply-xorshift rounds of (seed, step): no table, the same roll every time.
-  - **UNDO**: one mark a visit. The first write of a visit to the GEN banks (one lane of one pattern) takes it, and
-    again after an UNDO; leaving the banks or the page, another track, sound or pattern ends the visit. One UNDO
-    takes back everything the visit wrote.
-  - **Cost**: 2,488 B of the app slot (release image 705,248 B, 31,964 B left, the same after 0.5.1's one-fill
-    GEN 1; `gen_run` about 1 KB, `turn_gen` about 300 B, the knob strip, the lane's picture and the tables the rest) and 32 B of SRAM (14,140 B free: the knobs' state, a
-    static of nav.c's), no render work.
+  - **Preview, then COMMIT** (0.5.1, r10: "you should be able to commit the sequencer, so you can change things
+    without worrying about messing with the settings accidentally"). The first GEN turn takes an UNDO mark: its
+    snapshot is the preview's base (`core_t.gen_pend`). The lane plays and shows the preview; the title says
+    PREVIEW: SAVE = COMMIT and SAVE blinks. **A tap of SAVE on a GEN bank COMMITs it** (COMMITTED; the project is not
+    saved): the committed lane is the next base, the knobs' values stay, and the next turn marks again, so one UNDO
+    takes back one commit (until that next turn: one level of undo). With nothing pending SAVE is the project's as
+    ever; SAVE + turn too. **Leaving with a preview pending puts the pattern back as it was before it** (UNDO's
+    snapshot: steps, notes, locks; NOT COMMITTED / GEN UNDONE): another page or the STEP banks, another track or
+    sound, the picker (`nav_frame`); a pattern picked or a queued one taking over goes back too (`core_pick_pattern`,
+    `core_poll`: the pattern leaves as it was before the preview, silently). The three GEN banks are one visit. Any
+    other edit's mark (a step tapped, live record, HOME's COPY PASTE DOUBLE CLEAR QUANTIZE, an edit from the
+    browser's editor, which also clears it on every POKE) keeps the preview, committed, so nothing done by hand is
+    lost; UNDO with one pending takes the preview back. A project load, RESET ALL or a change of engine drop the
+    snapshot: the preview stays as it is.
+  - **Cost**: 2,488 B of the app slot at first (`gen_run` about 1 KB, `turn_gen` about 300 B, the knob strip, the
+    lane's picture and the tables the rest), the same after 0.5.1's one-fill GEN 1, and 336 B more for the preview
+    and COMMIT and RANDOM's ROTATE: image 705,584 B (31,628 B left); 36 B of SRAM (14,136 B free: the knobs' state, a
+    static of nav.c's, and `gen_pend`), no render work.
     The new lane is made on the main loop outside the render lock (built for size by the flash pass), then written
     back under the lock in one copy with its locks (`gen_put`, `pattern_lock_move`, which QUANTIZE now shares): the
     render never sees half a lane. The lane's image is 960 B of the main loop's stack (`core_gen`).
@@ -3261,10 +3275,11 @@ panel.
     mode; with none held it locks the selected step's, makes no trig for it, and is the note the next tapped step
     gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
     next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
-    not. Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM) and its two (HITS
-    ROTATE / EVERY ROTATE / DENSITY SEED), **GEN 2 MOVE** SHIFT REVERSE INVERT MUTATE, **GEN 3 NOTES** RANDOM RANGE
-    ACCENT: each knob one tool on the selected lane, written into its steps at once; the blank K4s are no knobs. The page's sections are NOTE, PROB and GEN (EDIT again walks them; 0.5.0 and before: each
-    bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
+    not. Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM), its amount (HITS
+    / EVERY / DENSITY), its ROTATE, SEED (RANDOM's), **GEN 2 MOVE** SHIFT REVERSE INVERT MUTATE, **GEN 3 NOTES** RANDOM
+    RANGE ACCENT (K4 blank): each knob one tool on the selected lane, played at once as a preview that a tap of SAVE
+    COMMITs and leaving takes back. The page's sections are NOTE, PROB and GEN (EDIT again walks them; 0.5.0 and
+    before: each bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
     text colour, a rest outlined). The browser's editor lists the first two banks only (GEN is the FM-1's, with its
     UNDO).
   - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, each its own section, the page's button walks them): **LIVE
@@ -4350,7 +4365,8 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 ### The gestures (docs § Controls)
 
 - SAVE tap: save the project to its slot; while playing it waits for the stop (0.3.11: SAVES AT STOP, SAVE blinking;
-  SAVE again: SAVE / CANCELLED; `nav_t.save_wait`. Until then: STOP FIRST, and nothing saved). HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
+  SAVE again: SAVE / CANCELLED; `nav_t.save_wait`. Until then: STOP FIRST, and nothing saved). On EDIT's GEN banks
+  with a preview pending (SAVE blinking) the tap COMMITs it instead and saves nothing (0.5.1, § Sequencer, GEN). HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
   NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
   HOME cancels). Projects are empty (0.2.14), so NEW and CLEAR differ only in the saved slot: NEW starts an empty
   project in that slot and leaves its saved copy until a SAVE ("NEW PROJECT 03" / "NOT SAVED YET"); CLEAR empties

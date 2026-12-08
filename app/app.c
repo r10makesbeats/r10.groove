@@ -767,7 +767,8 @@ static void input(void)
     nav_leds(&nav, &l);
     if (nav.dirty || nav.mode)           /* SAVE lit: the project has changes to save (or a mode waits for it) */
         l.btn |= 1u << B_SAVE;
-    if (nav.save_wait && (nav.tick / NAV_BLINK_FRAMES & 1u))   /* SAVES AT STOP: it blinks until the stop */
+    if ((nav.save_wait || (core.gen_pend && core.undo_len)) && (nav.tick / NAV_BLINK_FRAMES & 1u))
+        /* SAVES AT STOP: it blinks until the stop; a GEN preview: until SAVE commits it or it goes back */
         l.btn &= ~(1u << B_SAVE);
     plat_lights(l.btn, l.keys, l.dim_btn & ~l.btn, l.dim_keys & ~l.keys, 1);
     plat_lights_mid(l.mid_btn & ~l.btn, l.mid_keys & ~l.keys);   /* (the trigs' level) */
@@ -1392,6 +1393,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.edit.note = 0xFF;
         if (nav.bank[PAGE_EDIT] >= NAV_EDIT_GEN) {   /* GEN: the lane's trigs and accents over its LEN */
             m->u.edit.glen = core_pat(&core)->trk[t].len;
+            m->u.edit.pend = (uint8_t)(core.gen_pend && core.undo_len);
             for (i = 0; i < m->u.edit.glen; i++) {
                 const step_t *g = pattern_step_c(core_pat(&core), nav_lane(&nav), i);
                 m->u.edit.gt[i >> 5] |= (uint32_t)(g->flags & SF_TRIG) << (i & 31u);
