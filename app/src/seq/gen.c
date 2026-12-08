@@ -5,7 +5,7 @@
 #include "params.h"
 #include "project.h"
 
-const uint8_t GEN_EVERY_N[GEN_EVERY_PLACES] = {0, 2, 3, 4, 6, 8, 16};
+const uint8_t GEN_EVERY_N[GEN_EVERY_PLACES] = {2, 3, 4, 6, 8, 16};
 /* (gen_step4_t, gen_chord_t: a pattern's steps on 4 bytes, its chords on 2; pattern_t is word aligned: its locks) */
 typedef char gen_aligned_[offsetof(pattern_t, mel) % 4u == 0u && offsetof(pattern_t, kit) % 4u == 0u
                           && offsetof(pattern_t, note) % 2u == 0u ? 1 : -1];
@@ -27,14 +27,16 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
     const gen_step4_t *L = pattern_step_c(p, lane, 0);   /* (a lane's 64 steps lie together, its notes too) */
     const gen_chord_t *N = (const gen_chord_t *)(const void *)p->note[lane < GROOVE_TRACKS ? lane : 0];
     gen_chord_t *ON = (gen_chord_t *)(void *)o->nt.n;
-    uint32_t s, k, n1 = 0, op = g->op, r = 64u, mel = lane < GROOVE_TRACKS, sc = 0, deg = 1, b = 0, hits, every, acc, rot;
+    uint32_t s, k, n1 = 0, op = g->op, r = 64u, mel = lane < GROOVE_TRACKS, sc = 0, deg = 1, b = 0, hits, every, acc, rot,
+             ty = K[GK_TYPE];
     int32_t low;
     len = len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len;
-    hits = K[GK_EUCLID] < len ? K[GK_EUCLID] : len;
-    every = GEN_EVERY_N[K[GK_EVERY] % GEN_EVERY_PLACES];
+    hits = K[GK_HITS] < len ? K[GK_HITS] : len;
+    every = GEN_EVERY_N[K[GK_EVERY]]; /* (the places as nav keeps them: 0 .. GEN_EVERY_PLACES - 1) */
     acc = K[GK_ACCENT] ? K[GK_ACCENT] + 1u : 0u;
-    rot = len - K[GK_ROTATE] % len;   /* (ROTATE: step s plays what step s - rot would) */
-    if (op >= GK_COUNT || (op == GK_NOTES && !mel))
+    rot = len - K[GK_EROT + 2u * ty] % len;   /* (the type's ROTATE: step s plays what s - rot would; RANDOM reads
+                                               * no place) */
+    if (op >= GK_COUNT || (op == GK_ROLL && !mel))
         return 0;                     /* (a KIT's sounds have no notes) */
     for (s = 0; s < GROOVE_MAX_STEPS; s++)
         o->map[s] = (int8_t)s;
@@ -55,7 +57,7 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
         *(gen_step4_t *)&o->st.s[o->map[s]] = L[s];
         ON[o->map[s]] = N[s];         /* (a KIT's: lane 0's notes, never put back) */
     }
-    if (op == GK_NOTES) {             /* each trig a note of the scale, base .. RANGE octaves up, by its roll (SCALE
+    if (op == GK_ROLL) {             /* each trig a note of the scale, base .. RANGE octaves up, by its roll (SCALE
                                        * OFF: the major scale, as KEYS SCALE) */
         sc = g->scale && g->scale < SCALE_COUNT ? g->scale : SCALE_MAJOR;
         if (g->base > 127u) {         /* (once a visit: the rolls do not climb on their own lowest notes) */
@@ -79,11 +81,11 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
                 st->flags = (uint8_t)(acc && n1++ % acc == 0u ? st->flags | SF_ACCENT : st->flags & ~SF_ACCENT);
             continue;
         }
-        if (op == GK_NOTES) {         /* a chord keeps its shape: its lowest note goes there; a NOTE lock follows */
+        if (op == GK_ROLL) {         /* a chord keeps its shape: its lowest note goes there; a NOTE lock follows */
             int32_t to, li, v;
             if (!(st->flags & SF_TRIG))
                 continue;
-            to = scale_move(sc, g->root, (int32_t)b, (int32_t)(gen_hash((uint32_t)K[GK_NOTES] << 8 | op, s) % deg));
+            to = scale_move(sc, g->root, (int32_t)b, (int32_t)(gen_hash((uint32_t)K[GK_ROLL] << 8 | op, s) % deg));
             low = pattern_low_note(p, lane, s);
             for (k = 0; k < GROOVE_CHORD; k++)
                 if (n[k] <= 127u) {
@@ -97,14 +99,15 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
                 p->lock[li] = LOCK_MAKE(lane, s, PID_NOTE, to);
             continue;
         }
-        /* EUCLID: the running sum, hits spread evenly, the first on step 1; EVERY: a trig every N; DENSITY: a step
-         * is a trig when its roll is under the %, so more % only adds steps; INVERT: flipped; MUTATE: one flipped.
+        /* TYPE's fill. EUCLID: the running sum, hits spread evenly, the first on step 1; EVERY: a trig every N;
+         * RANDOM: a step is a trig when its roll is under DENSITY, so more % only adds steps. INVERT: flipped; MUTATE:
+         * one flipped.
          * Off keeps the step's data and locks (a tapped-off step's way), on gives them back; a melodic step never
          * used gets the track's note, as a tap does (core_step_toggle). A move: as it is */
-        on = op == GK_EUCLID    ? i * hits % len < hits
-             : op == GK_EVERY   ? every && i % every == 0u
-             : op == GK_DENSITY ? gen_hash((uint32_t)K[GK_SEED] << 8 | op, s) % 100u < K[GK_DENSITY]
-                                : ((st->flags & SF_TRIG) != 0u) ^ (op == GK_INVERT || s == r);
+        on = op != GK_TYPE     ? ((st->flags & SF_TRIG) != 0u) ^ (op == GK_INVERT || s == r)
+             : ty == GT_EUCLID ? i * hits % len < hits
+             : ty == GT_EVERY  ? i % every == 0u
+                               : gen_hash((uint32_t)K[GK_SEED] << 8 | GK_DENSITY, s) % 100u < K[GK_DENSITY];
         if (on && !(st->flags & SF_TRIG) && mel && n[0] == 60u && n[1] == GROOVE_NOTE_NONE)
             n[0] = g->note;
         st->flags = (uint8_t)(on ? st->flags | SF_TRIG : st->flags & ~SF_TRIG);

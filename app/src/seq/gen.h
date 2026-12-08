@@ -13,18 +13,20 @@
 #include <stdint.h>
 #include "pattern.h"
 
-/* the knobs, in the banks' order (GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES); a tool is named by the knob that runs it */
-enum { GK_EUCLID, GK_EVERY, GK_ROTATE, GK_DENSITY, GK_SHIFT, GK_REVERSE, GK_INVERT, GK_MUTATE, GK_SEED, GK_NOTES,
-       GK_RANGE, GK_ACCENT, GK_COUNT };
-#define GEN_NONE 0xFFu
-#define GEN_EVERY_PLACES 7u           /* EVERY: OFF 2 3 4 6 8 16 */
+/* the values (0.5.1: GEN 1 is one fill, TYPE's): TYPE, then each type's two (EUCLID: HITS ROTATE; EVERY: EVERY
+ * ROTATE; RANDOM: DENSITY SEED, which MUTATE rolls with too: GEN 1's K2 K3 are GK_HITS + 2 x TYPE, + 1), GEN 2 MOVE's
+ * four, GEN 3 NOTES' three. A tool is named by its value: GK_TYPE the fill of the TYPE on show, GK_ROLL the notes */
+enum { GK_TYPE, GK_HITS, GK_EROT, GK_EVERY, GK_VROT, GK_DENSITY, GK_SEED, GK_SHIFT, GK_REVERSE, GK_INVERT, GK_MUTATE,
+       GK_ROLL, GK_RANGE, GK_ACCENT, GK_COUNT };
+enum { GT_EUCLID, GT_EVERY, GT_RANDOM, GT_COUNT };   /* TYPE */
+#define GEN_EVERY_PLACES 6u           /* EVERY: 2 3 4 6 8 16 */
 #define GEN_ACC_PLACES 16u            /* ACCENT: OFF, every 2 .. 16 (place k: every k + 1) */
 
 typedef struct {
-    uint8_t op;                       /* the tool: GK_EUCLID EVERY DENSITY SHIFT REVERSE INVERT MUTATE NOTES ACCENT */
-    /* the knobs' values: EUCLID's hits (0..len), EVERY's place, ROTATE (0..len-1), DENSITY (0..100 %), SHIFT's net
-     * steps (as int8), REVERSE's and INVERT's parity, MUTATE's count (each a new roll), SEED (DENSITY's and MUTATE's
-     * roll number), NOTES' roll number, RANGE (octaves, 1..4), ACCENT's place */
+    uint8_t op;                       /* the tool: GK_TYPE (the fill) SHIFT REVERSE INVERT MUTATE ROLL ACCENT */
+    /* the values: TYPE (GT_*), HITS (0..len), EUCLID's ROTATE, EVERY's place, EVERY's ROTATE (0..len-1), DENSITY
+     * (0..100 %), SEED (RANDOM's and MUTATE's roll number), SHIFT's net steps (as int8), REVERSE's and INVERT's parity,
+     * MUTATE's count (each a new roll), RANDOM's roll number (the notes), RANGE (octaves, 1..4), ACCENT's place */
     uint8_t k[GK_COUNT];
     int8_t dir;                       /* SHIFT: +1 a step later, -1 earlier (wrapping inside len) */
     uint8_t base;                     /* NOTES from this note (> 127: the lane's lowest, else note; written back) */

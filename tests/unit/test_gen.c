@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* EDIT's GEN tools (seq/gen.h): EUCLID's counts and spread, EVERY + ROTATE, SHIFT's wrap with locks travelling,
- * REVERSE and INVERT twice the lane as it was, DENSITY only adding steps as it rises and the same for a seed, NOTES
- * inside the KEY's scale and the RANGE, ACCENT every Nth note, MUTATE small and repeatable, a kit lane. */
+/* EDIT's GEN tools (seq/gen.h): GEN 1 is one fill, TYPE's (EUCLID's counts and spread, EVERY + ROTATE, each type its
+ * own ROTATE; RANDOM's DENSITY only adding steps as it rises, the same for a seed), SHIFT's wrap with locks travelling,
+ * REVERSE and INVERT twice the lane as it was, NOTES inside the KEY's scale and the RANGE, ACCENT every Nth note,
+ * MUTATE small and repeatable, a kit lane. */
 #include <string.h>
 #include "t.h"
 #include "seq/gen.h"
@@ -31,6 +32,12 @@ static void run(uint32_t lane, uint32_t len, gen_t *g, uint32_t op)   /* (core_g
         gen_put(&P, lane, &o);
 }
 
+static void fill(uint32_t lane, uint32_t len, gen_t *g, uint32_t type)   /* GEN 1: TYPE's fill */
+{
+    g->k[GK_TYPE] = (uint8_t)type;
+    run(lane, len, g, GK_TYPE);
+}
+
 static int same(void) { return !memcmp(&P, &Q, sizeof P); }
 
 void test_gen(void)
@@ -47,8 +54,8 @@ void test_gen(void)
     for (h = 0; h <= 16u; h++) {
         uint32_t lo = 99, hi = 0, last = 99, first = 99;
         pattern_clear(&P);
-        g.k[GK_EUCLID] = (uint8_t)h;
-        run(0, 16, &g, GK_EUCLID);
+        g.k[GK_HITS] = (uint8_t)h;
+        fill(0, 16, &g, GT_EUCLID);
         CHECK(trigs(&P, 0, 16, on) == h);
         for (s = 0; s < 16u; s++)
             if (on[s]) {
@@ -64,37 +71,41 @@ void test_gen(void)
             CHECK(hi - lo <= 1u && first == 0u);
     }
     pattern_clear(&P);                /* E(3,8): 1 . . 4 . . 7 . ; over LEN 64 too, nothing past LEN */
-    g.k[GK_EUCLID] = 3;
-    run(0, 8, &g, GK_EUCLID);
+    g.k[GK_HITS] = 3;
+    fill(0, 8, &g, GT_EUCLID);
     CHECK(trigs(&P, 0, 8, on) == 3u && on[0] && on[3] && on[6]);
     CHECK(trigs(&P, 0, 64, 0) == 3u);
     CHECK(P.note[0][3][0] == 48u);    /* (a step never used: the track's note) */
-    g.k[GK_EUCLID] = 99;              /* (more hits than steps: every step) */
-    run(0, 8, &g, GK_EUCLID);
+    g.k[GK_HITS] = 99;              /* (more hits than steps: every step) */
+    fill(0, 8, &g, GT_EUCLID);
     CHECK(trigs(&P, 0, 8, 0) == 8u);
 
     /* EVERY 8 + ROTATE 4: the backbeat, 5 and 13; ROTATE is absolute */
     pattern_clear(&P);
-    g.k[GK_EVERY] = 5;                /* (8: OFF 2 3 4 6 8) */
-    g.k[GK_ROTATE] = 4;
-    run(0, 16, &g, GK_EVERY);
+    g.k[GK_EVERY] = 4;                /* (8: 2 3 4 6 8) */
+    g.k[GK_EROT] = g.k[GK_VROT] = 4;
+    fill(0, 16, &g, GT_EVERY);
     CHECK(trigs(&P, 0, 16, on) == 2u && on[4] && on[12]);
-    g.k[GK_ROTATE] = 0;
-    run(0, 16, &g, GK_EVERY);
+    g.k[GK_EROT] = g.k[GK_VROT] = 0;
+    fill(0, 16, &g, GT_EVERY);
     CHECK(trigs(&P, 0, 16, on) == 2u && on[0] && on[8]);
-    g.k[GK_EVERY] = 0;                /* (OFF: none) */
-    run(0, 16, &g, GK_EVERY);
-    CHECK(trigs(&P, 0, 16, 0) == 0u);
-    g.k[GK_EUCLID] = 3;               /* EUCLID turned: 3 of 8 from step 2 */
-    g.k[GK_ROTATE] = 1;
-    run(0, 8, &g, GK_EUCLID);
+    g.k[GK_EROT] = 3;                 /* (EUCLID's ROTATE is not EVERY's) */
+    fill(0, 16, &g, GT_EVERY);
+    CHECK(trigs(&P, 0, 16, on) == 2u && on[0] && on[8]);
+    g.k[GK_EROT] = 0;
+    g.k[GK_EVERY] = 0;                /* (2: every other step) */
+    fill(0, 16, &g, GT_EVERY);
+    CHECK(trigs(&P, 0, 16, on) == 8u && on[0] && on[14]);
+    g.k[GK_HITS] = 3;               /* EUCLID turned: 3 of 8 from step 2 */
+    g.k[GK_EROT] = g.k[GK_VROT] = 1;
+    fill(0, 8, &g, GT_EUCLID);
     CHECK(trigs(&P, 0, 8, on) == 3u && on[1] && on[4] && on[7]);
-    g.k[GK_ROTATE] = 0;
+    g.k[GK_EROT] = g.k[GK_VROT] = 0;
 
     /* SHIFT: one step later, the last onto the first, notes, data and locks with them; back again: as it was */
     pattern_clear(&P);
-    g.k[GK_EUCLID] = 4;
-    run(0, 16, &g, GK_EUCLID);       /* 1 5 9 13 */
+    g.k[GK_HITS] = 4;
+    fill(0, 16, &g, GT_EUCLID);       /* 1 5 9 13 */
     P.mel[0][12].vel = 77;
     P.note[0][12][0] = 70;
     CHECK(!pattern_lock_set(&P, 0, 12, PID_NOTE, 72) && !pattern_lock_set(&P, 0, 0, 3, 5));
@@ -148,7 +159,7 @@ void test_gen(void)
     for (d = 0; d <= 100u; d += 5u) {
         pattern_clear(&P);
         g.k[GK_DENSITY] = (uint8_t)d;
-        run(0, 64, &g, GK_DENSITY);
+        fill(0, 64, &g, GT_RANDOM);
         k = trigs(&P, 0, 64, on);
         CHECK(k >= prev);
         for (s = 0; s < 64u; s++)
@@ -163,25 +174,25 @@ void test_gen(void)
     CHECK(prev == 64u);
     g.k[GK_DENSITY] = 50;
     pattern_clear(&P);
-    run(0, 64, &g, GK_DENSITY);
+    fill(0, 64, &g, GT_RANDOM);
     trigs(&P, 0, 64, was);
     pattern_clear(&P);
-    run(0, 64, &g, GK_DENSITY);
+    fill(0, 64, &g, GT_RANDOM);
     trigs(&P, 0, 64, on);
     CHECK(!memcmp(on, was, 64));
     g.k[GK_SEED] = 38;
     pattern_clear(&P);
-    run(0, 64, &g, GK_DENSITY);
+    fill(0, 64, &g, GT_RANDOM);
     trigs(&P, 0, 64, on);
     CHECK(memcmp(on, was, 64) != 0);
 
     /* NOTES: each trig a note of the KEY's scale (C minor), from the lane's lowest note up RANGE octaves; a chord
      * keeps its shape; rests untouched; the same roll the same notes; a NOTE lock follows */
     pattern_clear(&P);
-    g.k[GK_EUCLID] = 16;
-    g.k[GK_ROTATE] = 0;
+    g.k[GK_HITS] = 16;
+    g.k[GK_EROT] = g.k[GK_VROT] = 0;
     g.note = 48;
-    run(0, 16, &g, GK_EUCLID);
+    fill(0, 16, &g, GT_EUCLID);
     P.note[0][3][0] = 50;             /* a chord on step 4: D3 F3 A3 (D3 the lane's lowest) */
     P.note[0][3][1] = 53;
     P.note[0][3][2] = 57;
@@ -192,9 +203,9 @@ void test_gen(void)
     for (h = 1; h <= 4u; h++) {
         g.scale = SCALE_MINOR;
         g.root = 0;
-        g.k[GK_NOTES] = 5;
+        g.k[GK_ROLL] = 5;
         g.k[GK_RANGE] = (uint8_t)h;
-        run(0, 16, &g, GK_NOTES);
+        run(0, 16, &g, GK_ROLL);
         CHECK(g.base == 48u);
         for (s = 0; s < 16u; s++) {
             int32_t lo = pattern_low_note(&P, 0, s);
@@ -208,26 +219,26 @@ void test_gen(void)
         CHECK(lock_value(P.lock[pattern_lock_find(&P, 0, 7, PID_NOTE)]) == pattern_low_note(&P, 0, 7));
     }
     Q = P;
-    run(0, 16, &g, GK_NOTES);        /* (the same roll and base: the same notes) */
+    run(0, 16, &g, GK_ROLL);        /* (the same roll and base: the same notes) */
     CHECK(same());
-    g.k[GK_NOTES] = 6;
-    run(0, 16, &g, GK_NOTES);
+    g.k[GK_ROLL] = 6;
+    run(0, 16, &g, GK_ROLL);
     CHECK(!same());
     g.scale = SCALE_OFF;              /* (OFF: the major scale, as KEYS SCALE) */
-    run(0, 16, &g, GK_NOTES);
+    run(0, 16, &g, GK_ROLL);
     for (s = 0; s < 16u; s++)
         if (s != 5u)
             CHECK(scale_snap(SCALE_MAJOR, 0, pattern_low_note(&P, 0, s)) == pattern_low_note(&P, 0, s));
     {                                 /* trigs with no notes: from the track's note */
         pattern_clear(&P);
-        g.k[GK_EUCLID] = 3;
-        run(1, 8, &g, GK_EUCLID);
+        g.k[GK_HITS] = 3;
+        fill(1, 8, &g, GT_EUCLID);
         for (s = 0; s < 8u; s++)
             P.note[1][s][0] = GROOVE_NOTE_NONE;
         g.note = 62;
         g.base = 0xFF;
         g.k[GK_RANGE] = 1;
-        run(1, 8, &g, GK_NOTES);
+        run(1, 8, &g, GK_ROLL);
         CHECK(g.base == 62u && P.note[1][3][0] >= 62u && P.note[1][3][0] < 74u && P.note[1][1][0] == GROOVE_NOTE_NONE);
     }
 
@@ -249,8 +260,8 @@ void test_gen(void)
     /* MUTATE: a small change (one or two steps, the trigs one more, one fewer or as many); the same seed and count,
      * the same change */
     pattern_clear(&P);
-    g.k[GK_EUCLID] = 5;
-    run(0, 16, &g, GK_EUCLID);
+    g.k[GK_HITS] = 5;
+    fill(0, 16, &g, GT_EUCLID);
     Q = P;
     g.k[GK_SEED] = 9;
     for (k = 0; k < 20u; k++) {
@@ -275,14 +286,14 @@ void test_gen(void)
 
     /* a kit lane (no notes): fills and moves work, NOTES does nothing */
     pattern_clear(&P);
-    g.k[GK_EUCLID] = 4;
-    run(GROOVE_TRACKS + 3, 16, &g, GK_EUCLID);
+    g.k[GK_HITS] = 4;
+    fill(GROOVE_TRACKS + 3, 16, &g, GT_EUCLID);
     CHECK(trigs(&P, GROOVE_TRACKS + 3, 16, on) == 4u && on[0] && on[12]);
     g.dir = 1;
     run(GROOVE_TRACKS + 3, 16, &g, GK_SHIFT);
     CHECK(trigs(&P, GROOVE_TRACKS + 3, 16, on) == 4u && on[1] && on[13]);
     Q = P;
-    run(GROOVE_TRACKS + 3, 16, &g, GK_NOTES);
+    run(GROOVE_TRACKS + 3, 16, &g, GK_ROLL);
     CHECK(same());
     CHECK(gen_hash(1, 2) == gen_hash(1, 2) && gen_hash(1, 2) != gen_hash(2, 1));
 }
