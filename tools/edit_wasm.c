@@ -175,7 +175,7 @@ static const char *const BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
     {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1", "MASTER 2",
      "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
-    {"STEP", "STEP"},
+    {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},   /* (the GEN three: the FM-1's, not listed here) */
     {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};
 static const char *const KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};

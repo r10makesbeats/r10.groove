@@ -314,6 +314,9 @@ uint32_t quant_split(int32_t tick, uint32_t len, int32_t *micro);
  * with its locks. The lock pool moves: under the lock hook. Returns the trigs that moved */
 uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8_t *sel, uint32_t grid,
                           uint32_t strength);
+/* every lock of a lane onto step map[s] (s 0..63; -1: dropped), the pool sorted again and the lane's SF_LOCKS as the
+ * locks now are (quantise, seq/gen.c's moves). Under the lock hook */
+void pattern_lock_move(pattern_t *p, uint32_t lane, const int8_t *map);
 
 uint32_t pattern_sfx_count(const pattern_t *p);   /* the step-FX lane's entries */
 void pattern_sfx_clear(pattern_t *p);

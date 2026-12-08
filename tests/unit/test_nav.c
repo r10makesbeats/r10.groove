@@ -1827,7 +1827,9 @@ void test_nav(void)
     nav_turn(&N, EN_K2, (int32_t)COND_AB);             /* 1:2 */
     nav_cells(&N, c);
     CHECK(streq(c[1].value, "1:2") && streq(c[2].value, "x4"));
-    tapb(B_EDIT);                                      /* the same page again: the next bank (wraps) */
+    tapb(B_EDIT);                                      /* the same page again: the next section, GEN, then wraps */
+    CHECK(N.bank[PAGE_EDIT] == NAV_EDIT_GEN);
+    tapb(B_EDIT);
     CHECK(N.bank[PAGE_EDIT] == 0u);
 
     /* UNDO (HOME + black 5): back to before the last gesture (the cond / ratchet turns) */

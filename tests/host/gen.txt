@@ -1,0 +1,118 @@
+# EDIT's GEN banks (docs/DESIGN.md § Sequencer, GEN): each knob a tool written into the selected lane at once. On a
+# melodic track: EUCLID 4 (steps 1 5 9 13), SHIFT one step later, and one UNDO takes the whole visit back; on a KIT
+# sound (its own lane, the kit track's LEN): EVERY 8 + ROTATE 4 is the backbeat, NOTES and RANGE dimmed and turning
+# nothing; back on the melodic track NOTES rolls the trigs' notes, the same roll twice the same notes, and RANGE
+# re-rolls them. A project starts empty: track 1 is a KIT, track 2 the BASS
+wait 300
+spin ALGO 1
+wait 40
+expect track 1
+tap EDIT
+expect page 5
+spin SELECT 2
+expect pagebank 2
+expect banks 5
+expect ltrigs 0
+# GEN 1 RHYTHM: EUCLID 4 of 16, the first on step 1
+spin K1 4
+wait 40
+expect ltrigs 4
+expect trig1 1
+expect trig2 0
+expect trig5 1
+expect trig13 1
+# GEN 2 MOVE: SHIFT one step later (the same visit: still one UNDO)
+spin SELECT 1
+expect pagebank 3
+spin K1 1
+wait 40
+expect ltrigs 4
+expect trig1 0
+expect trig2 1
+expect trig14 1
+spin K1 -1
+wait 40
+expect trig1 1
+expect trig2 0
+spin K1 1
+wait 40
+shot gen_move.png
+# UNDO (HOME + black 5): the lane as before the visit, in one step
+press HOME
+tapkey b4
+wait 50
+release HOME
+wait 40
+expect ltrigs 0
+# the KIT (track 1): its selected sound's lane. EVERY 8 (OFF 2 3 4 6 8 16: five detents), then ROTATE 4: steps 5 and 13
+spin ALGO -1
+wait 40
+expect track 0
+spin SELECT -1
+expect pagebank 2
+spin K2 5
+wait 40
+expect ltrigs 2
+expect trig1 1
+expect trig9 1
+spin K3 4
+wait 40
+expect ltrigs 2
+expect trig1 0
+expect trig5 1
+expect trig13 1
+shot gen_rhythm.png
+# GEN 3 NOTES on a KIT: NOTES and RANGE dimmed and turning nothing, SEED and ACCENT live
+spin SELECT 2
+expect pagebank 4
+expect klive1 1
+expect klive2 0
+expect klive3 0
+expect klive4 1
+spin K2 3
+spin K3 2
+wait 40
+expect ltrigs 2
+expect trig5 1
+# back on the BASS: GEN 3 live there; EUCLID 5 first (GEN 1), then NOTES
+spin ALGO 1
+wait 40
+expect track 1
+expect klive2 1
+spin SELECT -2
+spin K1 1
+wait 40
+expect ltrigs 5
+expect trig1 1
+expect note1 36
+expect note5 36
+spin SELECT 2
+spin K2 4
+wait 40
+expect note1 38
+expect note5 36
+expect note8 36
+expect note11 38
+expect note14 43
+# a roll number is a roll: away and back, the same notes (SCALE OFF: the major scale on C, from the track's 36)
+spin K2 1
+wait 40
+spin K2 -1
+wait 40
+expect note1 38
+expect note14 43
+expect ltrigs 5
+shot gen_notes.png
+# RANGE 2: the same roll over two octaves; then UNDO: the lane as before this visit (EUCLID 5 and the notes gone)
+spin K3 1
+wait 40
+expect note1 >35
+expect note1 <60
+expect note5 >35
+expect note5 <60
+press HOME
+tapkey b4
+wait 50
+release HOME
+wait 40
+expect ltrigs 0

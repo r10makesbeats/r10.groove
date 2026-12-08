@@ -471,7 +471,7 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
     step_t src[GROOVE_MAX_STEPS];
     uint8_t nt[GROOVE_MAX_STEPS][GROOVE_CHORD], dst[GROOVE_MAX_STEPS], from[GROOVE_MAX_STEPS], moving[GROOVE_MAX_STEPS];
     int8_t mic[GROOVE_MAX_STEPS], map[GROOVE_MAX_STEPS];   /* map: where each step's locks go (-1: dropped) */
-    uint32_t s, i, k, moved = 0;
+    uint32_t s, k, moved = 0;
     uint8_t *n;
     if (lane >= GROOVE_LANES || !grid)
         return 0;
@@ -527,7 +527,14 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
         map[s] = (int8_t)d;
         moved++;
     }
-    /* the locks follow their steps: rewritten or dropped, then the pool sorted again (insertion: it is short) */
+    pattern_lock_move(p, lane, map); /* the locks follow their steps */
+    return moved;
+}
+
+void pattern_lock_move(pattern_t *p, uint32_t lane, const int8_t *map)
+{
+    uint32_t i, k;
+    /* rewritten or dropped, then the pool sorted again (insertion: it is short) */
     for (i = 0, k = 0; i < p->nlock; i++) {
         uint32_t e = p->lock[i];
         if (LOCK_LANE(e) == lane) {
@@ -547,9 +554,8 @@ uint32_t pattern_quantize(pattern_t *p, uint32_t lane, uint32_t len, const uint8
             p->lock[j] = p->lock[j - 1u];
         p->lock[j] = e;
     }
-    for (s = 0; s < len; s++)
-        flag_locks(p, lane, s);
-    return moved;
+    for (i = 0; i < GROOVE_MAX_STEPS; i++)
+        flag_locks(p, lane, i);
 }
 
 

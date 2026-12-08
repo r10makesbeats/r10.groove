@@ -1390,6 +1390,14 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.edit.ratch = (uint8_t)step_ratchet(st), m->u.edit.prob = st->prob, m->u.edit.cond = st->cond;
         m->u.edit.vel = st->vel, m->u.edit.len = st->len, m->u.edit.micro = st->micro, m->u.edit.ramp = st->ramp;
         m->u.edit.note = 0xFF;
+        if (nav.bank[PAGE_EDIT] >= NAV_EDIT_GEN) {   /* GEN: the lane's trigs and accents over its LEN */
+            m->u.edit.glen = core_pat(&core)->trk[t].len;
+            for (i = 0; i < m->u.edit.glen; i++) {
+                const step_t *g = pattern_step_c(core_pat(&core), nav_lane(&nav), i);
+                m->u.edit.gt[i >> 5] |= (uint32_t)(g->flags & SF_TRIG) << (i & 31u);
+                m->u.edit.ga[i >> 5] |= (uint32_t)((g->flags & SF_TRIG) && (g->flags & SF_ACCENT)) << (i & 31u);
+            }
+        }
         if (!kit) {                   /* its note: the NOTE lock's, else its lowest as entered */
             int li = pattern_lock_find(core_pat(&core), nav_lane(&nav), nav.sel_step, PID_NOTE);
             int32_t low = li >= 0 ? lock_value(core_pat(&core)->lock[li])
@@ -2268,6 +2276,17 @@ int app_expect(const char *what, int *got)
         *got = (int32_t)nav_bank(&nav);
     else if (!strcmp(what, "banks"))         /* .. and how many banks the page has for the track on show */
         *got = (int)nav_banks(&nav);
+    else if (!strcmp(what, "ltrigs")) {      /* the trigs on the lane on the keys, steps 1 .. its track's LEN */
+        uint32_t s, k = 0;
+        for (s = 0; s < p->trk[nav.track].len; s++)
+            k += pattern_step_c(p, lane, s)->flags & SF_TRIG;
+        *got = (int)k;
+    } else if (!strncmp(what, "klive", 5) && what[5] >= '1' && what[5] <= '4') {   /* kliveN: knob N's cell is live
+                                              * (0: dimmed, it turns nothing) */
+        nav_cell_t cl[4];
+        nav_cells(&nav, cl);
+        *got = cl[what[5] - '1'].used;
+    }
     else if (!strcmp(what, "lnote"))         /* the note the last melodic key played (its live chord's lowest) */
         *got = nav.live_chord[0] == GROOVE_NOTE_NONE ? -1 : nav.live_chord[0];
     else if (!strncmp(what, "note", 4) && what[4] >= '0' && what[4] <= '9') {   /* noteN: step N's first note */

@@ -110,8 +110,10 @@ typedef struct {                      /* the main box (what does not move by its
         /* the MIXER (0.3.11): the row (NAV_MIX_*), each track's value of it as a bar (0..127: its level on the LEVEL
          * and PAN rows, a send's on theirs), its pan (0..255), the tracks out over MIDI (no strip) */
         struct { uint8_t val[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo, midi; uint8_t sel, row; } mix;
-        /* EDIT: the selected step; note: its lowest note (a NOTE lock's, else as entered; 0xFF: a KIT's sound) */
-        struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note; } edit;
+        /* EDIT: the selected step; note: its lowest note (a NOTE lock's, else as entered; 0xFF: a KIT's sound). The
+         * GEN banks: the lane's trigs and accents (a bit a step) over its glen steps */
+        struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note, glen;
+                 uint32_t gt[2], ga[2]; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
         nav_pick_t pick;
         struct { uint16_t mute, solo, wmute, wsolo; uint8_t fill, tm, solo_page, pat,
@@ -632,7 +634,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
     {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1", "MASTER 2",
      "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
-    {"STEP", "STEP"},
+    {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},
     {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};   /* (the MIXER's rows) */
 static const char *const GRV_KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};   /* (a KIT's SEL) */
@@ -1478,7 +1480,20 @@ static void grv_page_edit(const scr_main_t *m)
 {
     char t[4];
     int32_t k, n = m->u.edit.ratch ? m->u.edit.ratch : 1, x0 = 36 + m->u.edit.micro * 2;
-    grv_title("EDIT", "STEP", m->bank, m->nbanks, 3u);
+    grv_title("EDIT", GRV_BANKS[PAGE_EDIT][m->bank % NAV_EDIT_BANKS], m->bank, m->nbanks,
+              nav_page_sections(PAGE_EDIT, 0));
+    if (m->bank >= NAV_EDIT_GEN) {    /* GEN: the whole lane, 16 steps a row, a trig filled (an accent in the text
+                                       * colour), a rest outlined */
+        for (k = 0; k < m->u.edit.glen; k++) {
+            int32_t x = 12 + (k & 15) * 14, y = 50 + (k >> 4) * 20;
+            uint32_t b = 1u << (k & 31);
+            if (m->u.edit.gt[k >> 5] & b)
+                grv_rect(x, y, 10, 14, m->u.edit.ga[k >> 5] & b ? GC(TEXT) : GC(V2));
+            else
+                grv_outline(x, y, 10, 14, GC(DIM));
+        }
+        return;
+    }
     grv_int(t, m->u.edit.step + 1, 2);
     grv_text(10, 44, &FONT_M, t, GP);
     if (!m->u.edit.trig) {

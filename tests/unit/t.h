@@ -72,3 +72,4 @@ void test_batt(void);
 void test_sset(void);
 void test_udefs(void);
 void test_edit(void);
+void test_gen(void);

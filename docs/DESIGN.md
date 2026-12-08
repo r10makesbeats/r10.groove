@@ -1057,9 +1057,47 @@ A new project takes every registered default (`project_defaults`); a new engine 
   Knob moves on a parameter page while recording are written as p-locks on the steps with a trig the turn passes
   (0.3.11, § Live record: never on a step without one, never a new trig). MIDI notes in record
   the same way.
+- **GEN (EDIT's banks 3-5; `seq/gen.c`, `nav.c` `turn_gen`, `core_gen`): tools that rewrite the selected lane at
+  once.** The lane: the track's, or on a KIT the selected sound's own, over steps 1 .. the track's LEN (never the
+  playing position). Turned while playing it is heard at once; afterwards they are ordinary steps: nothing of a tool is
+  stored, no format changed (the knobs' values are this boot's only; ROTATE and MOVE's readouts start again with each
+  visit). Each knob one tool:
+  - **GEN 1 RHYTHM.** **EUCLID** 0 .. LEN hits spread evenly, running-sum form: step i (from 0) is a trig when
+    (i x hits) mod LEN < hits, so the first is on step 1 (E(3,8): 1 4 7). **EVERY** (a picklist: OFF 2 3 4 6 8 16) a
+    trig every N steps from step 1 (OFF: none). **ROTATE** 0 .. LEN-1 turns the last fill this visit wrote, EUCLID or
+    EVERY, absolutely (step s plays what step s - ROTATE would): EVERY 8 + ROTATE 4 is the backbeat, 5 and 13; before
+    a fill it only sets the value the next one starts from. **DENSITY** 0-100 %: step i is a trig when
+    hash(SEED, i) mod 100 < DENSITY, so for one SEED turning it up only adds steps.
+  - **GEN 2 MOVE** (relative: what a detent does). **SHIFT** moves the lane a step later or earlier inside LEN,
+    wrapping; **REVERSE** mirrors it inside LEN; notes, velocities, flags and p-locks travel with their steps.
+    **INVERT** makes trigs rests and rests trigs. **MUTATE** a small variation, seeded by SEED and a count: two random
+    steps, a trig and a rest change places (the trig with its data), else the first flips. SHIFT and MUTATE act once
+    a detent, REVERSE and INVERT once a turn of an odd count. The readouts: SHIFT's net steps this visit, REVERSE and
+    INVERT ON / OFF, MUTATE's count.
+  - **GEN 3 NOTES.** **SEED** 1-99, the roll number DENSITY and MUTATE use (turning it re-runs DENSITY when that was
+    the visit's last fill). **NOTES** 1-99, a roll: each trig's note from the project's KEY + SCALE (OFF: the major
+    scale on KEY, as KEYS SCALE), degree hash(NOTES, i) mod (the scale's degrees x RANGE) up from the lane's lowest note
+    (found at the visit's first roll, so rolls do not climb; the track's note when no trig has one), snapped into the
+    scale; only trigs change, a chord keeps its shape (its lowest note goes there), a NOTE lock follows. **RANGE** 1-4
+    octaves (re-rolls the visit's last NOTES roll). **ACCENT** OFF, 2 .. 16 (a number, not a picklist): every Nth note
+    from the lane's first trig (a chord is one note) gets the accent, the others lose it; OFF clears the lane's. On a
+    KIT NOTES and RANGE have nothing to do: dimmed, turning nothing.
+  - A trig a tool turns off keeps its step's data and locks, as a tapped-off step does; a trig turned on gets back what
+    its step held, and a step never used is a plain one (default velocity and length, the track's note on a melodic
+    lane, as a tap's). So EUCLID down and up, INVERT twice, REVERSE twice give the lane back as it was. The hash is a
+    few multiply-xorshift rounds of (seed, step): no table, the same roll every time.
+  - **UNDO**: one mark a visit. The first write of a visit to the GEN banks (one lane of one pattern) takes it, and
+    again after an UNDO; leaving the banks or the page, another track, sound or pattern ends the visit. One UNDO
+    takes back everything the visit wrote.
+  - **Cost**: 2,488 B of the app slot (release image 705,248 B, 31,964 B left; `gen_run` 980 B, `turn_gen` 382,
+    the knob strip, the lane's picture and the tables the rest) and 32 B of SRAM (14,140 B free: the knobs' state, a
+    static of nav.c's), no render work.
+    The new lane is made on the main loop outside the render lock (built for size by the flash pass), then written
+    back under the lock in one copy with its locks (`gen_put`, `pattern_lock_move`, which QUANTIZE now shares): the
+    render never sees half a lane. The lane's image is 960 B of the main loop's stack (`core_gen`).
 - Tap tempo; copy / paste of a step, a page (all of a track's lanes) or a pattern; one level of undo (the last edit
   gesture of the pattern: a tap, a knob turn while steps are held, a paste, a double, a clear of a track or of the
-  whole pattern; sound edits are not
+  whole pattern, a visit to the GEN banks; sound edits are not
   undone); pattern double (every track up to 32 steps doubles, longer ones stay).
 - In-key mode for melodic tracks: a scale (MAJOR MINOR DORIAN PHRYGIAN MIXOLYDIAN HARMONIC MINOR, minor and major
   pentatonic, BLUES) and a root per project. The keys snap to the scale (a key between two scale notes plays the
@@ -3219,7 +3257,12 @@ panel.
     mode; with none held it locks the selected step's, makes no trig for it, and is the note the next tapped step
     gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
     next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
-    not.
+    not. Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** EUCLID EVERY ROTATE DENSITY, **GEN 2 MOVE** SHIFT
+    REVERSE INVERT MUTATE, **GEN 3 NOTES** SEED NOTES RANGE ACCENT: each knob one tool on the selected lane, written
+    into its steps at once. The page's sections are NOTE, PROB and GEN (EDIT again walks them; 0.5.0 and before: each
+    bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
+    text colour, a rest outlined). The browser's editor lists the first two banks only (GEN is the FM-1's, with its
+    UNDO).
   - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, each its own section, the page's button walks them): **LIVE
   CHORD** (CHORD: a grouped picklist, the knob in the list's order: OFF; IN KEY TRIAD 7TH 9TH 11TH 13TH; TRIADS MAJ
   MIN SUS2 SUS4 POWER OCT; 6 + 7: 6 MIN6 MAJ7 MIN7 DOM7; 9THS ADD9 MIN ADD9 MAJ9 MIN9 DOM9; 11 + 13: DOM11 MIN11

@@ -57,11 +57,14 @@ tap SEL
 expect pagebank 3
 tap SEL
 expect pagebank 0
-# EDIT, ARP: each bank its own
+# EDIT: NOTE, PROB, GEN (its three banks); ARP: each bank its own
 tap EDIT
 tap EDIT
 expect page 5
 expect pagebank 1
+tap EDIT
+expect pagebank 2
+spin SELECT 2
 tap EDIT
 expect pagebank 0
 spin ALGO 1

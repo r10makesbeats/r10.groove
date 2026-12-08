@@ -1303,3 +1303,26 @@ shot home_latched.png
 tap HOME
 wait 50
 expect homelatched 0
+# EDIT's GEN banks: the selected lane whole, 16 steps a row (the BASS line: EUCLID 5 turned by ROTATE 2; SHIFT one
+# step later and REVERSE; a NOTES roll over RANGE 2). After every other shot: their times kept (the toast gone first)
+wait 2500
+spin ALGO -11
+spin ALGO 1
+tap EDIT
+spin SELECT 2
+spin K1 5
+spin K3 2
+wait 100
+expect pagebank 2
+shot gen_rhythm.png
+spin SELECT 1
+spin K1 1
+spin K2 1
+wait 100
+shot gen_move.png
+spin SELECT 1
+spin K2 3
+spin K3 1
+wait 100
+expect pagebank 4
+shot gen_notes.png

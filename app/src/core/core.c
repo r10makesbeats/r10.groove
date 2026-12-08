@@ -3018,6 +3018,21 @@ int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nste
     return (int)moved;
 }
 
+void core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g)
+{
+    pattern_t *p = core_pat(c);
+    uint32_t t = GROOVE_TRK(track), f;
+    gen_lane_t o;                     /* (960 B of the main loop's stack) */
+    g->note = c->prj->trk[t].note;
+    g->scale = c->prj->scale;
+    g->root = c->prj->root;
+    if (!gen_run(p, lane, p->trk[t].len, g, &o))
+        return;
+    f = L(c);
+    gen_put(p, lane, &o);
+    U(c, f);
+}
+
 void core_set_len(core_t *c, uint32_t track, uint32_t len)
 {
     core_pat(c)->trk[GROOVE_TRK(track)].len = (uint8_t)(len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len);

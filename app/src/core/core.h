@@ -15,6 +15,7 @@
 #include "../groove.h"
 #include "../seq/seq.h"
 #include "../seq/sset.h"
+#include "../seq/gen.h"
 #include "../engines/engine.h"
 #include "../voice/pool.h"
 #include "mix.h"
@@ -465,6 +466,9 @@ void core_set_sig(core_t *c, uint32_t beats, uint32_t unit);
 /* the project's grid + strength on the track's trigs (every lane of a KIT), with their data and p-locks; steps: only
  * those (nsteps 0: all). The trigs moved, -1 the grid is OFF (nothing done) */
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps);
+/* a GEN tool (seq/gen.h, EDIT's GEN banks) on lane (the track's, or its kit sound's) over the track's LEN, with the
+ * track's note, the project's SCALE and KEY. The caller marks the undo first */
+void core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g);
 /* live record: a note at the playing position of the track (quantised, or with micro-timing) -> its step */
 int core_record(core_t *c, uint32_t track, uint32_t sound, uint32_t note, uint32_t vel);
 void core_record_len(core_t *c, uint32_t lane, uint32_t step, uint32_t frames);   /* the note's length, held */

@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 r10makesbeats */
+/* The GEN tools (EDIT's banks GEN 1-3, docs/DESIGN.md § Sequencer, GEN): edits that rewrite one lane's steps
+ * 0..len-1 at once. Afterwards they are ordinary steps: nothing of them is stored, no format changed. Main loop only
+ * (core_gen), never the render's. Pure: no platform calls.
+ *
+ * A trig a tool turns off keeps its step's data and locks, as a tapped-off step does; a trig a tool turns on gets
+ * back what its step held (a step never used: a plain one, the track's note on a melodic lane). So EUCLID down and up
+ * again, INVERT twice, a MUTATE's move: nothing is lost. Seeded tools hash (seed, step): the same seed, the same roll.
+ * The new lane is made outside the render lock (cold main-loop code, built for size) and written back under it in one
+ * copy (gen_put: with pattern_lock_move the only code the flash pass keeps at -O2 for the lock) */
+#pragma once
+#include <stdint.h>
+#include "pattern.h"
+
+/* the knobs, in the banks' order (GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES); a tool is named by the knob that runs it */
+enum { GK_EUCLID, GK_EVERY, GK_ROTATE, GK_DENSITY, GK_SHIFT, GK_REVERSE, GK_INVERT, GK_MUTATE, GK_SEED, GK_NOTES,
+       GK_RANGE, GK_ACCENT, GK_COUNT };
+#define GEN_NONE 0xFFu
+#define GEN_EVERY_PLACES 7u           /* EVERY: OFF 2 3 4 6 8 16 */
+#define GEN_ACC_PLACES 16u            /* ACCENT: OFF, every 2 .. 16 (place k: every k + 1) */
+
+typedef struct {
+    uint8_t op;                       /* the tool: GK_EUCLID EVERY DENSITY SHIFT REVERSE INVERT MUTATE NOTES ACCENT */
+    /* the knobs' values: EUCLID's hits (0..len), EVERY's place, ROTATE (0..len-1), DENSITY (0..100 %), SHIFT's net
+     * steps (as int8), REVERSE's and INVERT's parity, MUTATE's count (each a new roll), SEED (DENSITY's and MUTATE's
+     * roll number), NOTES' roll number, RANGE (octaves, 1..4), ACCENT's place */
+    uint8_t k[GK_COUNT];
+    int8_t dir;                       /* SHIFT: +1 a step later, -1 earlier (wrapping inside len) */
+    uint8_t base;                     /* NOTES from this note (> 127: the lane's lowest, else note; written back) */
+    uint8_t note, scale, root;        /* the track's note (a new trig's), the project's SCALE and KEY */
+} gen_t;
+
+/* a lane as a tool leaves it: its 64 steps and notes, map where each step went (a move; else in place) */
+typedef struct { step_t s[GROOVE_MAX_STEPS]; } gen_steps_t;
+typedef struct { uint8_t n[GROOVE_MAX_STEPS][GROOVE_CHORD]; } gen_notes_t;
+/* (a step lies on 4 bytes in a pattern, a chord on 2: copied a word or a half at a time, not byte by byte) */
+typedef step_t gen_step4_t __attribute__((aligned(4)));
+typedef struct { uint8_t n[GROOVE_CHORD]; } __attribute__((aligned(2))) gen_chord_t;
+typedef struct {
+    gen_steps_t st;
+    gen_notes_t nt;
+    int8_t map[GROOVE_MAX_STEPS];
+} __attribute__((aligned(4))) gen_lane_t;
+
+extern const uint8_t GEN_EVERY_N[GEN_EVERY_PLACES];
+uint32_t gen_hash(uint32_t seed, uint32_t i);
+/* g->op on lane's steps 0..len-1 into o, the pattern as it was (but a NOTE lock NOTES moves: one word). 1: o to put */
+uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t *o);
+/* .. o into the pattern, the locks with their steps: under the lock hook, so the render never sees half a lane */
+void gen_put(pattern_t *p, uint32_t lane, const gen_lane_t *o);

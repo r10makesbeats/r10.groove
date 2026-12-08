@@ -47,7 +47,9 @@
  *                pressed meanwhile). REC lit while playing, a parameter's knob: a lock on each step with a trig the
  *                turn passes (REC LOCK and its name, once a turn; never a new trig)
  *   EDIT page    NOTE (a KIT: ACCENT) VEL NOTE LEN MICRO, then PROB COND RATCH RAMP: the held steps', else the selected
- *                step's. NOTE is a NOTE lock (heard while stopped; a KIT's sounds have no note)
+ *                step's. NOTE is a NOTE lock (heard while stopped; a KIT's sounds have no note). Then GEN 1 RHYTHM
+ *                (EUCLID EVERY ROTATE DENSITY), GEN 2 MOVE (SHIFT REVERSE INVERT MUTATE), GEN 3 NOTES (SEED NOTES RANGE
+ *                ACCENT): the selected lane rewritten at once, one UNDO a visit
  *   SEL page     the engine's banks, then TUNE (PITCH FINE). A KIT: DRUM 1-4, DRUM 5-8, MIX, KIT (NAV_KIT_BANKS)
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *                (CLEAR destroys saved work: the first SAVE asks, "CLEAR 03?" / "SAVE = YES", the second does it;
@@ -91,7 +93,12 @@ enum { PAGE_SOUND, PAGE_ENV, PAGE_LFO, PAGE_FX, PAGE_GLO, PAGE_EDIT, PAGE_ARP,
        PAGE_MIX,                      /* the MIXER (0.3.11): no button of its own, a tap of HOME (its bank: the row) */
        PAGE_COUNT };
 enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE,
-       NV_MIX };                      /* the MIXER's knob k: the row's value of track nav_mix_track(k) */
+       NV_MIX,                        /* the MIXER's knob k: the row's value of track nav_mix_track(k) */
+       NV_GEN };                      /* EDIT's GEN banks: a tool on the selected lane (GK_*; seq/gen.h) */
+/* EDIT's banks: NOTE VEL NOTE LEN MICRO, PROB COND RATCH RAMP, then GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES (each knob one
+ * tool on the selected lane, written into its steps at once: nav.c turn_gen; the knobs: seq/gen.h GK_*) */
+#define NAV_EDIT_GEN 2u
+#define NAV_EDIT_BANKS 5u
 /* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))

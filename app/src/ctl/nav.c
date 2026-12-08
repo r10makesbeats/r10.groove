@@ -149,6 +149,51 @@ static void reset_text(const nav_t *n, char *v)   /* RESET: OFF, or its steps */
 }
 static uint32_t pages_of(const nav_t *n) { return (track_len(n) + GROOVE_PAGE_STEPS - 1u) / GROOVE_PAGE_STEPS; }
 
+/* ---- EDIT's GEN banks (seq/gen.h, docs/DESIGN.md § Sequencer, GEN). The knobs' values are this boot's only, nothing
+ * stored (ROTATE and MOVE's counts back to 0 with each visit). A visit (the GEN banks on show, one lane of one
+ * pattern) takes one UNDO mark at its first write (again after an UNDO); leaving the banks, another lane or pattern
+ * ends it. A plain static of nav.c's own unit (KIT_KEEP's way), not nav_t: PLAT_SPARE is short ---- */
+static struct {
+    gen_t g;                          /* the knobs' values (gen_t.k), the tool to run */
+    uint16_t visit;                   /* the visit's lane + 1 | its pattern << 8 (0: none) */
+    uint8_t marked;                   /* the visit's UNDO mark taken */
+    uint8_t fill;                     /* the visit's last fill (GK_EUCLID EVERY DENSITY): what ROTATE and SEED re-run */
+    uint8_t rolled;                   /* NOTES rolled this visit: RANGE rolls it again */
+} GN;
+/* EVERY's picklist (its steps are uneven; ACCENT's OFF 2 .. 16 is a plain number, as LEN is) */
+static const char *const GEN_EVERY_NAMES[GEN_EVERY_PLACES] = {"OFF", "2", "3", "4", "6", "8", "16"};
+static const param_def_t GEN_EVERY_DEF = {"EVERY", 0, GEN_EVERY_PLACES - 1, 0, PF_ENUM, PC_LIN, 0, PF_NOLOCK,
+                                          GEN_EVERY_NAMES, 0.0f, 0.0f};
+
+static void gen_end(void)             /* a visit over: ROTATE and MOVE's counts start again */
+{
+    uint32_t k;
+    GN.visit = 0;
+    GN.marked = GN.rolled = 0;
+    GN.fill = GEN_NONE;
+    GN.g.base = 0xFF;
+    for (k = GK_ROTATE; k <= GK_MUTATE; k += k == GK_ROTATE ? 2u : 1u)   /* (DENSITY a value: kept) */
+        GN.g.k[k] = 0;
+}
+
+static void gen_init(void)
+{
+    uint8_t *z = (uint8_t *)&GN;
+    uint32_t i;
+    for (i = 0; i < (uint32_t)sizeof GN; i++)
+        z[i] = 0;
+    GN.g.k[GK_SEED] = GN.g.k[GK_NOTES] = GN.g.k[GK_RANGE] = 1;
+    gen_end();
+}
+
+static uint32_t gen_key(const nav_t *n) { return (nav_lane(n) + 1u) | (uint32_t)n->c->prj->pattern << 8; }
+
+/* a KIT's sounds have no notes: NOTES and RANGE are dimmed there and turn nothing */
+static int gen_live(const nav_t *n, uint32_t id)
+{
+    return nav_lane(n) < GROOVE_TRACKS || (id != GK_NOTES && id != GK_RANGE);
+}
+
 void nav_init(nav_t *n, core_t *c)
 {
     uint8_t *p = (uint8_t *)n;
@@ -168,6 +213,7 @@ void nav_init(nav_t *n, core_t *c)
     for (i = 0; i < GROOVE_TRACKS; i++)
         n->preset_idx[i] = 0xFF;
     c->sel_track = 0;
+    gen_init();
 }
 
 void nav_loaded(nav_t *n)
@@ -188,6 +234,7 @@ void nav_loaded(nav_t *n)
     n->fx_latched = n->fx_was_latched = 0;
     sfx_close(n);
     n->dirty = 0;
+    gen_end();                        /* (a GEN visit's UNDO was the old project's) */
     for (i = 0; i < GROOVE_TRACKS; i++) {
         n->preset_idx[i] = 0xFF;
         n->preset_name[i][0] = 0;
@@ -248,7 +295,12 @@ uint32_t nav_bank(const nav_t *n)
 
 uint32_t nav_banks(const nav_t *n)
 {
-    static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, NAV_ENV_PITCH + 1u, 6, 8, NAV_GLO_BANKS, 2,
+#ifdef GRV_EDIT_VIEW
+#define EDIT_SHOWN NAV_EDIT_GEN               /* (the browser's copy: GEN is the FM-1's own, with its UNDO) */
+#else
+#define EDIT_SHOWN NAV_EDIT_BANKS
+#endif
+    static const uint8_t BANKS[PAGE_COUNT] = {NAV_SND_TUNE + 1u, NAV_ENV_PITCH + 1u, 6, 8, NAV_GLO_BANKS, EDIT_SHOWN,
                                               NAV_ARP_BANKS, NAV_MIX_ROWS};
     if (n->page == PAGE_ENV && env_midi(n))
         return 2u;                    /* (a MIDI track: FILTER and AMP ENV, their CC banks: env_midi) */
@@ -263,12 +315,12 @@ uint32_t nav_page_sections(uint32_t page, int kit)
 {
     /* SEL: the engine's banks, TUNE (a KIT: the drum's 8, MIX, KIT); ENV: FILTER, F ENV, AMP ENV, PITCH ENV (where
      * the track has it: a bit past the page's banks is never reached); LFO: 1, 2, 3; FX:
-     * INSERT 1, INSERT 2, DELAY, REVERB; GLO: TRACK, SONG, MASTER, CHAIN, DEVICE; EDIT, ARP, the MIXER: each bank its
-     * own */
+     * INSERT 1, INSERT 2, DELAY, REVERB; GLO: TRACK, SONG, MASTER, CHAIN, DEVICE; EDIT: NOTE, PROB, GEN (its three);
+     * ARP, the MIXER: each bank its own */
     static const uint32_t SEC[PAGE_COUNT] = {1u | 1u << NAV_SND_TUNE, 0x15u | 1u << NAV_ENV_PITCH, 0x15u, 0x55u,
                                              1u | 1u << NAV_GLO_TEMPO | 1u << NAV_GLO_MASTER0 | 1u << NAV_GLO_CHAIN
                                                  | 1u << NAV_GLO_DEVICE,
-                                             3u, 0xFu, 0xFu};
+                                             7u, 0xFu, 0xFu};
     if (page == PAGE_SOUND && kit)    /* (2: with DRUM 9-12 in the DRUM section) */
         return kit > 1 ? 1u | 1u << 3 | 1u << 4 : 1u | 1u << 2 | 1u << 3;
     return SEC[page < PAGE_COUNT ? page : 0u];
@@ -399,7 +451,12 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
     case PAGE_GLO:
         return GLO[b % NAV_GLO_BANKS][k];
     case PAGE_EDIT:
-        if (!(b & 1u) && !k && !is_kit(n)) {
+        if (b >= NAV_EDIT_GEN) {      /* GEN 1-3: a tool a knob */
+            s.kind = NV_GEN;
+            s.id = (uint8_t)((b - NAV_EDIT_GEN) * 4u + k);
+            return s;
+        }
+        if (!b && !k && !is_kit(n)) {
             s.kind = NV_PARAM;
             s.id = PID_NOTE;
             return s;
@@ -1165,6 +1222,12 @@ static int16_t unit_of(const param_def_t *d, int32_t v)   /* the knob's LED bar 
     return (int16_t)(params_unit(d, v) * 256.0f + 0.5f);
 }
 
+static void pct_text(char *v, int32_t x)   /* 0..100 % */
+{
+    params_int_text(x, v);
+    copy_txt(v + (x >= 100 ? 3 : x >= 10 ? 2 : 1), "%", 2);
+}
+
 static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals: 6 -> 0.75 */
 {
     int32_t h = len * 100 / 8;
@@ -1289,7 +1352,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 else
                     params_int_text(x, v);
                 break;
-            case SV_PROB: params_int_text(x, v); copy_txt(v + (x >= 100 ? 3 : x >= 10 ? 2 : 1), "%", 2); break;
+            case SV_PROB: pct_text(v, x); break;
             case SV_COND: cond_text((uint32_t)x, v); break;
             case SV_RATCH: v[0] = 'x', params_int_text(x, v + 1); break;
             case SV_RAMP:
@@ -1302,6 +1365,27 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             default: params_int_text(x, v); break;
             }
             cell(c, STEP_LABEL[s.id], v, !(s.id == SV_RAMP && step_value(n, SV_RATCH, st) < 2));
+            break;
+        }
+        case NV_GEN: {                /* the knob's place (MOVE: what this visit did) */
+            static const char *const GEN_LABEL[GK_COUNT] = {"EUCLID", "EVERY", "ROTATE", "DENSITY", "SHIFT",
+                                                            "REVERSE", "INVERT", "MUTATE", "SEED", "NOTES", "RANGE",
+                                                            "ACCENT"};
+            uint32_t id = s.id % GK_COUNT;
+            x = id == GK_SHIFT ? (int8_t)GN.g.k[id] : GN.g.k[id];
+            if (id == GK_EVERY)
+                copy_txt(v, GEN_EVERY_NAMES[x], 8);
+            else if (!x && (id == GK_ACCENT || id == GK_REVERSE || id == GK_INVERT))
+                copy_txt(v, "OFF", 8);
+            else if (id == GK_REVERSE || id == GK_INVERT)
+                copy_txt(v, "ON", 8);
+            else if (id == GK_DENSITY)
+                pct_text(v, x);
+            else {
+                v[0] = '+';
+                params_int_text(x + (id == GK_ACCENT), v + (x > 0 && id == GK_SHIFT));
+            }
+            cell(c, GEN_LABEL[id], v, gen_live(n, id));
             break;
         }
         case NV_TRACK: {
@@ -1539,6 +1623,53 @@ static void turn_step(nav_t *n, uint32_t id, int32_t det)
         case SV_ACCENT: st->flags = (uint8_t)(det > 0 ? st->flags | SF_ACCENT : st->flags & ~SF_ACCENT); break;
         default: break;
         }
+    }
+}
+
+/* a GEN knob (EDIT's GEN banks): its value, then its tool written into the selected lane at once (core_gen: heard
+ * while playing). SHIFT and MUTATE act once a detent, REVERSE and INVERT once an odd turn; ROTATE (0..LEN-1, not
+ * wrapping: a knob's way) re-runs the visit's last EUCLID or EVERY, SEED its DENSITY, RANGE its NOTES roll (else they
+ * only set the value) */
+__attribute__((noinline)) static void turn_gen(nav_t *n, uint32_t id, int32_t det)
+{
+    static const uint8_t HI[GK_COUNT] = {GROOVE_MAX_STEPS, GEN_EVERY_PLACES - 1u, 0, 100, 0, 0, 0, 0, 99, 99, 4,
+                                         GEN_ACC_PLACES - 1u};
+    core_t *c = n->c;
+    uint8_t *v = &GN.g.k[id];
+    uint32_t key = gen_key(n), len = track_len(n), op = id, mag = (uint32_t)(det < 0 ? -det : det), times = 1;
+    if (!gen_live(n, id))
+        return;
+    if (GN.visit != key)
+        gen_end();
+    GN.visit = (uint16_t)key;
+    n->held_used = 1;
+    if (id >= GK_SHIFT && id <= GK_MUTATE) {   /* MOVE */
+        GN.g.dir = (int8_t)(det < 0 ? -1 : 1);
+        times = id == GK_REVERSE || id == GK_INVERT ? mag & 1u : mag;
+        *v = (uint8_t)(id == GK_SHIFT ? *v + det : id == GK_MUTATE ? *v : *v ^ times);
+    } else {                          /* (EUCLID 0..LEN, ROTATE 0..LEN-1) */
+        *v = (uint8_t)clampi(*v + det, id >= GK_SEED && id <= GK_RANGE,
+                             id == GK_EUCLID ? (int32_t)len : id == GK_ROTATE ? (int32_t)len - 1 : HI[id]);
+        if (id == GK_EVERY)
+            pick_show(n, &GEN_EVERY_DEF, *v, 0);
+        op = id == GK_ROTATE ? (GN.fill == GK_DENSITY ? GEN_NONE : GN.fill)
+             : id == GK_SEED ? (GN.fill == GK_DENSITY ? GK_DENSITY : GEN_NONE)
+             : id == GK_RANGE ? (GN.rolled ? GK_NOTES : GEN_NONE) : id;
+    }
+    if (op == GEN_NONE || !times)
+        return;
+    GN.rolled |= op == GK_NOTES;
+    if (op <= GK_DENSITY)
+        GN.fill = (uint8_t)op;        /* (EUCLID EVERY DENSITY: ROTATE is none) */
+    if (!GN.marked || !c->undo_len) { /* (the visit's first write, or its mark spent by an UNDO) */
+        core_undo_mark(c);
+        GN.marked = 1;
+    }
+    GN.g.op = (uint8_t)op;
+    key = nav_lane(n);
+    while (times--) {
+        GN.g.k[GK_MUTATE] = (uint8_t)(GN.g.k[GK_MUTATE] + (op == GK_MUTATE));
+        core_gen(c, n->track, key, &GN.g);
     }
 }
 
@@ -2198,6 +2329,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
     case NV_FXG: turn_fxg(n, s.id, det); break;
     case NV_LIVE: turn_live(n, s.id, det); break;
     case NV_MIX: turn_mix(n, s.id, det); break;
+    case NV_GEN: turn_gen(n, s.id, det); break;
     case NV_HOME:
         if (s.id == HV_BPM)
             turn_global(n, GV_BPM, det);
@@ -3022,6 +3154,8 @@ void nav_frame(nav_t *n)
     }
     if (!(n->rec && c->seq.tp.playing))
         n->take = 0;                  /* (REC off or stopped: the take is over, the next one marks again) */
+    if (GN.visit && (n->page != PAGE_EDIT || n->bank[PAGE_EDIT] < NAV_EDIT_GEN || GN.visit != gen_key(n)))
+        gen_end();                    /* (the GEN visit is over: the next write marks again) */
     if ((n->held | n->sfx_held) && (uint16_t)((uint16_t)n->ms - n->step_ms) > NAV_STEP_TAP_MS)
         n->held_long |= (uint16_t)(n->held | n->sfx_held);   /* held, not tapped (before step_ms's 16 bits wrap) */
     if (n->save_wait && !c->seq.tp.playing) {   /* SAVES AT STOP: stopped now */
