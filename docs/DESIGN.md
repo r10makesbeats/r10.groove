@@ -3529,11 +3529,12 @@ panel.
     mode; with none held it locks the selected step's, makes no trig for it, and is the note the next tapped step
     gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
     next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
-    not. Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM / MAP / BREAK), its
+    not. Then (0.5.6) **ACCENT+SLIDE** = ACCENT SLIDE and two blank places, a melodic or MIDI track's (blank on a
+    KIT: its ACCENT is the first bank's K1; § Sequencer, ACCENT and SLIDE). Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM / MAP / BREAK), its
     knobs following it (its amount, its ROTATE, SEED; MAP: X Y DENSITY; BREAK: STYLE BUSY GHOST), **GEN 2 MOVE** SHIFT
     REVERSE INVERT MUTATE, **GEN 3 NOTES** TYPE (RANDOM / LOOP / LEARN) and its knobs (RANDOM RANGE ACCENT; LENGTH
     CHANGE SEED; SEED): each knob one tool on the selected lane (MAP and BREAK: the KIT's kick, snare and hat lanes), played at once as a preview that a tap of SAVE
-    COMMITs and leaving takes back. The page's sections are NOTE, PROB and GEN (EDIT again walks them; 0.5.0 and
+    COMMITs and leaving takes back. The page's sections are NOTE, PROB, ACCENT+SLIDE and GEN (EDIT again walks them; 0.5.0 and
     before: each bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
     text colour, a rest outlined). The browser's editor lists the first two banks only (GEN is the FM-1's, with its
     UNDO).
@@ -3543,7 +3544,7 @@ panel.
   MAJ13 DOM13 MIN13. NOTES 1-6; VOICING CLOSE SPREAD DROP; INVERT -3..+3), **STRUM** (TIME 0-250 ms; MODE: a
   picklist UP DOWN ALT RANDOM; SHAPE -100..+100; HUMAN 0-100 %: the track's parameters, § Strum, so a held step
   locks that chord's and REC + a turn writes locks), **LIVE ARP** (ARP OFF ON LATCH; MODE: a picklist UP DOWN UPDN
-  RAND ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4) and **GATE+TAPER** (the arp's GATE 5-100 %
+  RAND ORDER, then (0.5.3) CONV DIVG PINKY THUMB WALK; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4) and **GATE+TAPER** (the arp's GATE 5-100 %
   in 5s, the strum's TAPER -100..+100, two blank places) and (0.5.5) **FOLLOW** (FOLLOW: a picklist OFF T1 .. T12
   COND, the track itself and KIT tracks stepped over; FIT ROOT TONES, dimmed while FOLLOW is OFF; two blank places:
   § Chord follow and the conductor). LIVE is what the keys make (§ Live chords and arp); STRUM
@@ -5004,6 +5005,10 @@ stems and MIDI with the firmware's own code.
   `tools/export_project.sh`): app/src's modules on the computer, one core, no governor (the computer has the time),
   the send buses never skipped, the click off. For each pattern with a trig: `master.wav` (the whole chain, before
   the MASTER pot), a stem per track that played, a WAV per kit sound that played, `pattern.mid`; a README.txt.
+  A kit sound's WAV is named for its model (`render.c` DRUM: every model has a name, a second sound of the same
+  model gets " 2"; a static check fails the build when a model is appended without one). Until 0.5.8 the FX
+  family's seven had none: two FX sounds of one kit both wrote `(null).wav`, and the parallel passes decided which
+  one survived (the PROJECTS page's one-pass render kept another: STRESS 12's kit differed).
 - **Stems carry their own sends.** Each pass renders the whole project, the same notes, steals and envelopes; only
   the stem's source reaches the output and the send buses: `mix_t.quiet` (a track's chain runs, its fader's sum and
   sends stay out: DUCK still keys from every track) and `vpool_t.quiet` / `nosend` (a lane's voices play, their

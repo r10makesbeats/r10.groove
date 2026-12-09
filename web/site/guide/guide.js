@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.5.0): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.5.8): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -170,8 +170,8 @@ const LAYERS = [
          SEL: "Opens the SEL page, the track's sound. Hold it and turn PRESETS to change the kit or the engine.",
          ENV: "Opens the ENV page: the filter, and the envelopes that shape the filter and the volume of each note.",
          LFO: "Opens the LFO page: three LFOs, slow waves that move a value up and down.",
-         EDIT: "Opens the EDIT page: the step's own note, velocity, length, timing, chance and ratchets.",
-         GLO: "Opens the GLO page: the track's settings, the song's (tempo, groove, key, MIDI), the master effects and the song chain. Press again for its next section.",
+         EDIT: "Opens the EDIT page: the step's own note, velocity, length, timing, chance, ratchets, accent and slide, then the generators.",
+         GLO: "Opens the GLO page: the track's settings, the song's (tempo, groove, swing feel, key, chords, MIDI), the master effects and the song chain. Press again for its next section.",
          HOME: "Tap it for the MIXER. Hold it for mutes, pattern banks, copy and paste, undo and tempo. Hold it over 2 s and that layer stays open.",
          SAVE: "Tap to save the project. While playing, it waits and saves when you stop. It lights up while there are unsaved changes.",
          ARP: "Opens the ARP page: a chord or an arpeggio from one key when you play notes.",
@@ -220,7 +220,41 @@ const LAYERS = [
     w: nums(16, i => (i === 0 || i === 4) ? ["HELD", i === 0 ? "The held steps take the lock." : ""] : null),
     notes: ["NOTE (the EDIT page, KNOB1) gives the step its own note. Stopped, you hear it as you turn. With no step held it sets the last step you touched, and the next step you tap takes that note. On a KIT track KNOB1 is ACCENT instead.",
             "The MIXER's values lock too: hold steps and turn the selected track's knob.",
-            "A locked value glows in the knob strip, and the step gets a violet dot under it.", "A few values cannot be locked: the screen says NO LOCK."] },
+            "A locked value glows in the knob strip, and the step gets a violet dot under it.", "A few values cannot be locked: the screen says NO LOCK.",
+            "COND (the EDIT page's second bank, KNOB2) plays a step only on some passes: 1:2 to 8:8, FILL and !FILL, 1ST and !1ST, PRE and !PRE, then LAST and !LAST.",
+            "Give a step LAST and pick another pattern while it plays: the step plays on the pattern's last pass only, as a fill into the next. With nothing queued and no chain moving on, LAST never plays and !LAST always does."] },
+  { id: "accent", grp: "EDIT", tab: "Accent + slide", how: "Hold steps, then EDIT until the title says ACCENT+SLIDE", hold: ["W1"], shot: "fw/edit_slide",
+    intro: "On a melodic or MIDI track each step can have an ACCENT (it plays harder) and a SLIDE (its note holds into the next one).",
+    b: { EDIT: "Opens the EDIT page. Press it again until the title says ACCENT+SLIDE, the third section." },
+    k: { ALGORITHM: ["TRACK", "Picks the track. On a KIT the bank is blank: a drum's ACCENT is KNOB1 of EDIT's first bank."],
+         KNOB1: ["ACCENT", "Turn to ON: the held steps play harder. With no step held it sets the last step you touched."],
+         KNOB2: ["SLIDE", "Turn to ON: the step's note holds into the next trig and glides there."] },
+    w: nums(16, i => i === 1 ? ["HELD", "The held steps take ACCENT and SLIDE."] : null),
+    notes: ["Try it on ACID: turn ACCENT ON on a few steps and SLIDE ON on one. The accented notes sweep brighter and louder, accents in a row climb higher, and the slide glides into the next note with no new attack.",
+            "Engines with an accent of their own keep it. ORGAN, FLUTE, CHOIR, TEXTURE and HORN play an accent 20 velocity louder. A MIDI track sends +20.",
+            "A gliding voice slides: ACID, SUB and FLUTE on MODE LEGATO, BASS and VA with GLIDE above 0. Every other engine plays the two notes legato, with no gap.",
+            "A slide onto the same note ties the two into one long note. When the next step does not play, the note holds one step longer.",
+            "The EDIT picture draws a slide as a rising tail after the note and says SLIDE in its corner."] },
+  { id: "gen", grp: "EDIT", tab: "Generators", how: "EDIT until the title says GEN 1 RHYTHM", shot: "fw/gen_rhythm",
+    intro: "The GEN banks write a whole lane for you: a rhythm, a move or new notes. Every turn plays at once as a preview. SAVE keeps it.",
+    b: { EDIT: "Opens the EDIT page. Press it again until the title says GEN 1 RHYTHM.",
+         SAVE: "Keeps the preview: the screen says COMMITTED. The project itself is not saved.",
+         HOME: "HOME + black 5 (UNDO) takes back the last commit." },
+    k: { ALGORITHM: ["TRACK", "Picks the track whose lane GEN writes."],
+         SELECT: ["BANK", "GEN 1 RHYTHM, then GEN 2 MOVE, then GEN 3 NOTES."],
+         KNOB1: ["TYPE", "GEN 1: EUCLID, EVERY, RANDOM, MAP or BREAK. GEN 3: RANDOM, LOOP or LEARN. KNOB2-KNOB4 follow the type (the notes below)."],
+         KNOB2: ["VALUE", ""], KNOB3: ["VALUE", ""], KNOB4: ["VALUE", ""] },
+    bl: KIT.map((s, i) => [s, i === 0 ? "On a KIT track, picks the sound whose lane GEN writes." : ""]),
+    notes: ["Turn KNOB1 on GEN 1 RHYTHM. The title says PREVIEW: SAVE = COMMIT, SAVE blinks, and the lane plays the new fill at once.",
+            "Tap [SAVE]. The screen says COMMITTED and the lane is yours. Leave the GEN banks without SAVE (another page, track, sound or pattern) and the screen says NOT COMMITTED: the lane is back as it was.",
+            "EUCLID: KNOB2 HITS spread as evenly as they go, KNOB3 ROTATE. EVERY: a trig every 2, 3, 4, 6, 8 or 16 steps, KNOB3 ROTATE (EVERY 8 with ROTATE 4 is the backbeat). RANDOM: KNOB2 DENSITY, KNOB3 ROTATE, KNOB4 SEED (a new roll).",
+            "MAP: KNOB2 X and KNOB3 Y walk a map of drum grooves. KNOB4 DENSITY is how many of the selected sound's part's hits play. On a KIT it writes the kick, the snare and the hats at once, with accents and pushed 32nds: select a sound to point its part at that sound.",
+            "BREAK: KNOB2 STYLE (BOOM, LAZY, HALF, BREAK, SHUFFLE) writes a hip-hop break on the kick, the snare and the hats. KNOB3 BUSY adds kicks and hats, KNOB4 GHOST adds ghost snares.",
+            "MAP and BREAK have no SEED: turn MUTATE on GEN 2 MOVE for a variation. On a melodic track they write the kick's part.",
+            "GEN 2 MOVE: KNOB1 SHIFT moves the lane a step later or earlier, KNOB2 REVERSE mirrors it, KNOB3 INVERT swaps trigs and rests, KNOB4 MUTATE changes it a little with each click.",
+            "GEN 3 NOTES (a melodic track): RANDOM gives new notes in the project's key and scale (KNOB2 RANDOM the roll, KNOB3 RANGE 1-4 octaves, KNOB4 ACCENT every Nth note). LOOP plays a short line, KNOB2 LENGTH steps long, that drifts by KNOB3 CHANGE each time round; KNOB4 SEED picks another. LEARN writes a new line from the notes and moves the lane already has; KNOB2 SEED picks another. Only the notes change: the rhythm stays.",
+            "LOOP uses the RANGE set on RANDOM. LEARN needs 3 notes in the lane: with fewer the screen says UNDER 3 NOTES, LOOP INSTEAD.",
+            "A step a tool turns off keeps its notes and locks: INVERT or REVERSE twice gives the lane back."] },
   { id: "rec", grp: "EDIT", tab: "Record", how: "Stopped: REC, then PLAY", shot: "fw/glo_tempo",
     intro: "REC, then PLAY: a one-bar count-in (by default), then the pattern records what you play from step 1. REC while the pattern plays starts recording at once.",
     b: { REC: "Arms or disarms live recording. Armed, it turns SEQ off: the keys play notes (REC ON, PLAY KEYS). Disarmed, the keys are steps again (REC OFF, STEP ENTRY).",
@@ -402,6 +436,23 @@ const LAYERS = [
             "The pattern ends when its longest track has played through. A 16-step track at 1/2x takes as long as 32 steps at 1x.",
             "The track's own swing is TRK SWING on GLO's GROOVE bank (KNOB2); GLB follows the project's.",
             "SCOPE is saved with the project. A new project starts on TRACK."] },
+  { id: "feel", grp: "SONG", tab: "Swing feel + LOCK", how: "GLO until the title says TEMPO, then SELECT two clicks right: FEEL", shot: "fw/glo_feel",
+    intro: "SWING sets how far the steps move; FEEL's TYPE sets the shape they move in. LOCK makes a track's chance play the same way every loop.",
+    b: { GLO: "Opens the GLO page. Press it again until the title says TEMPO (the SONG section). FEEL is two clicks of SELECT right of it.",
+         HOME: "Hold it and turn KNOB2 for the project's SWING: how much of the shape you hear." },
+    k: { SELECT: ["BANK", "From TEMPO, two clicks right: FEEL. One click is GROOVE, with SWING and TRK SWING."],
+         ALGORITHM: ["TRACK", "Picks the track whose TRK TYPE and LOCK the knobs set."],
+         KNOB1: ["TYPE", "The project's swing shape: STRAIGHT, 16 SHUF, 8 SHUF, TRIPLET, LAZY or DRUNK."],
+         KNOB2: ["TRK TYPE", "The track's own shape. GLB follows TYPE."],
+         KNOB3: ["LOCK", "ON: the track's dice repeat every loop. OFF: they roll fresh."] },
+    notes: ["Hold HOME and turn KNOB2 to SWING 62, then turn KNOB1 on FEEL. The same amount now swings in the new shape. At SWING 50 no shape moves anything.",
+            "STRAIGHT delays every second 16th, as the swing always did. 16 SHUF rolls the 16ths, 8 SHUF swings the 8ths, TRIPLET pulls toward triplets, LAZY drags the snare and pushes the hats, DRUNK nudges every step a little, the same way every loop.",
+            "The picture shows the selected track's steps where its shape puts them, and a lamp for each track with LOCK on.",
+            "Turn KNOB3 LOCK to ON when a loop with PROB steps, a RAND or WALK arp or a HUMAN strum comes out right. That loop plays again every time round. OFF rolls fresh at once.",
+            "With other tracks rolling dice too, a locked track repeats one fixed loop, which may differ from the one you heard.",
+            "TYPE is dimmed while no track would hear it, TRK TYPE while the track's swing is 50.",
+            "The shapes and LOCK are saved with each pattern's sounds. RESET ALL turns LOCK off.",
+            "The live arp follows the shape. GATE's SWING and the QUANT grid of live record stay STRAIGHT."] },
   { id: "time", grp: "SONG", tab: "Key + time signature", how: "GLO until the title says TEMPO, then SELECT three clicks right: KEY+TIME", shot: "fw/glo_time_78",
     intro: "Each pattern has a time signature: how many beats make a bar. It sits beside the project's scale and root, on GLO's KEY+TIME bank.",
     b: { GLO: "Opens the GLO page. Press it again until the title says TEMPO (the SONG section).", HOME: "HOME + black 5 (UNDO) takes a change of BEATS or UNIT back, with the lengths it changed." },
@@ -499,8 +550,12 @@ const PAGECARDS = [
    "GLO's ENGINE bank: tracks 5-12 with their engines, tracks 8 and 12 on MIDI channels 8 and 12, CHAN and BEND RNG dim on a track that plays inside"],
   ["fw/glo_groove", "GLO: GROOVE BANK", "The swing, and the grid live recording snaps to.", "SWING · TRK SWING · QUANT · STRENGTH",
    "GLO's GROOVE bank: 16 steps, GRID 1/16, SWING 50, the track's swing on GLB"],
+  ["fw/glo_feel", "GLO: FEEL BANK", "The selected track's steps where its swing shape puts them, and each track's LOCK lamp.", "TYPE · TRK TYPE · LOCK",
+   "GLO's FEEL bank: TYPE LAZY, the track's own 8 SHUF, LOCK on, the steps pushed off their grid, tracks 2 and 4 with their LOCK lamps lit"],
   ["fw/glo_time_78", "GLO: KEY+TIME BANK", "The scale on an octave of keys, the beats of a bar, and the bar's length in steps.", "SCALE · ROOT · BEATS · UNIT",
    "GLO's KEY+TIME bank: the root C, the pattern in 7/8, a bar of 14 steps"],
+  ["fw/glo_cond", "GLO: COND BANK", "The pattern's chord progression in 16 places, the chord on the knobs framed, and how long the progression loops.", "CHORD · ROOT · TYPE · LEN",
+   "GLO's COND bank: three chords C, F and G, the second framed, F MAJ7 for 16 steps, a loop of 40 steps"],
   ["fw/glo_perform", "GLO: PERFORM BANK", "When a mute lands, whose the mutes are, and how the keys play.", "MUTE AT · MUTES · KEY VEL · KEYS",
    "GLO's PERFORM bank: MUTE AT NEXT BAR, MUTES PROJECT, KEY VEL 73, KEYS PIANO"],
   ["fw/glo_midi", "GLO: MIDI BANK", "The clock in and out, the sync trim, and program change.", "CLOCK · CLK OUT · CLK OFS · PRG CHG",
@@ -1539,7 +1594,7 @@ const COMBOS = [
     ["{HOME} + [black 10]", "Moves the selected track's notes toward the QUANT grid."]]],
   ["LIVE CHORD + STRUM + ARP", [["[ARP]", "The LIVE CHORD bank: CHORD, NOTES, VOICING and INVERT."],
     ["[ARP] again", "The STRUM bank: TIME, MODE, SHAPE and HUMAN."],
-    ["[ARP] a third time", "The LIVE ARP bank: ARP (OFF, ON or LATCH), MODE, RATE and OCTAVES."],
+    ["[ARP] a third time", "The LIVE ARP bank: ARP (OFF, ON or LATCH), MODE (UP, DOWN, UPDN, RAND, ORDER, CONV, DIVG, PINKY, THUMB, WALK), RATE and OCTAVES."],
     ["[ARP] a fourth time", "The GATE+TAPER bank: the arp's GATE and the strum's TAPER."],
     ["[ARP] a fifth time", "The FOLLOW bank: FOLLOW (OFF, a track, or COND) and FIT (ROOT or TONES)."]]],
   ["HOLD HOME", [["{HOME} + [white 1-12]", "Mutes or unmutes tracks 1-12."], ["{HOME} + [OCT-]", "The SOLO page: white keys 1-12 solo the tracks."],
@@ -1588,7 +1643,7 @@ const COMBOS = [
  * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
 const ED_OPEN = [
   ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
-  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.0."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.8."],
   ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
   ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
 ];
@@ -1965,7 +2020,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.5.0</div>
+      <div class="lcd g-fw">FW 0.5.8</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -2140,6 +2195,7 @@ export function mountGuide(el, { section } = {}) {
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
+                 "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
@@ -2185,8 +2241,8 @@ export function mountGuide(el, { section } = {}) {
         <h2 id="${sid("h-editor")}">Edit in your browser</h2>
         <p>The ${fmt("[REMOTE]")} pad on this page is an editor for the pattern the FM-1 plays: every track's steps, the notes on a piano roll, every knob, the mixer, the patterns and the punch-ins. A change in the editor happens on the FM-1 at once, and a change on the FM-1 shows in the editor.</p>
         <div class="g-facts">
-          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.0 or newer on the FM-1.")}
-          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.0 and shows only the PANEL. Press UPDATE on this page first.")}
+          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.8 or newer on the FM-1.")}
+          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.8 and shows only the PANEL. Press UPDATE on this page first.")}
         </div>
       </div>`)}
       ${item("editor", "open", `<article class="plate g-stack g-ed">

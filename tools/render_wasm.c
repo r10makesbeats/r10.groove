@@ -14,8 +14,9 @@
  *   rw_bpm()                                         the project's tempo
  *   rw_run(i, kind, track, lane, path, pdir)         one pass of pattern i into path (kind 0: master.wav, and
  *                                                    pdir/pattern.mid and pdir/.played)
- *   rw_plan(pdir)                                    after the master pass: its .played read (and removed), the
- *                                                    stems' passes planned (their count); rw_plan_pass(k, what):
+ *   rw_plan(i, pdir)                                 after pattern i's master pass: its .played read (and removed),
+ *                                                    the stems' passes planned with pattern i's own tracks and kits
+ *                                                    (their count); rw_plan_pass(k, what):
  *                                                    kind (0), track (1), lane (2); rw_plan_path(k): the file
  *   rw_brk()                                         the heap's top (the worker copies the memory up to it) */
 #define RENDER_NO_MAIN
@@ -74,7 +75,7 @@ EMSCRIPTEN_KEEPALIVE void rw_run(uint32_t i, uint32_t kind, uint32_t track, uint
     fflush(stdout);
 }
 
-EMSCRIPTEN_KEEPALIVE int rw_plan(const char *pdir)
+EMSCRIPTEN_KEEPALIVE int rw_plan(uint32_t i, const char *pdir)
 {
     char path[4096];
     unsigned int tracks = 0;
@@ -90,6 +91,10 @@ EMSCRIPTEN_KEEPALIVE int rw_plan(const char *pdir)
     }
     fclose(f);
     remove(path);
+    if (i >= w_np)
+        return -1;
+    on_pattern(w_pt[i].idx);          /* (0.5.8: this pattern's tracks and kits, as the desktop's parent takes them;
+                                       * until then the set-up machine's pattern planned every pattern's stems) */
     w_nplan = stem_passes(pdir, tracks, lanes, w_plan);
     return (int)w_nplan;
 }

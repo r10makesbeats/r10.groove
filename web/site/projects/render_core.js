@@ -99,7 +99,7 @@ export async function openRenderer(createRenderer, opts = {}) {
       ];
       const clipped = clips();
       put(ready);                // (the plan from the set-up machine, as the desktop's parent makes it)
-      const n = call("rw_plan", ["number", "string"], [pdir]);
+      const n = call("rw_plan", ["number", "number", "string"], [i, pdir]);
       if (n < 0) throw new Error("the master pass left no notes list");
       const plan = [];
       for (let k = 0; k < n; k++) {

@@ -129,12 +129,12 @@ knobs and SAVE do while it is held, for the track and page you are on.
 | **ENV** | FILTER, then FILTER ENV, then AMP ENV (two banks each), then PITCH ENV (0.3.13: AMOUNT ATTACK DECAY CURVE; not on a KIT or a track out over MIDI) |
 | **LFO** | LFO 1, then 2, then 3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1, then INSERT 2 (TYPE from a grouped list, then its values), then DELAY, then REVERB |
-| **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), KEY+TIME (SCALE ROOT BEATS UNIT), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
-| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP |
-| **ARP** | chords, strum and arps on melodic tracks: the track's LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN), LIVE ARP (ARP MODE RATE OCTAVES), then GATE+TAPER (see Live chords, strum and arp) |
+| **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), FEEL (TYPE TRK TYPE LOCK), KEY+TIME (SCALE ROOT BEATS UNIT), COND (CHORD ROOT TYPE LEN), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
+| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP, then ACCENT+SLIDE (a melodic track's), then the generators GEN 1 RHYTHM, GEN 2 MOVE and GEN 3 NOTES |
+| **ARP** | chords, strum and arps on melodic tracks: the track's LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN), LIVE ARP (ARP MODE RATE OCTAVES), GATE+TAPER, then FOLLOW (FOLLOW FIT: see Chord follow and COND) |
 | **HOME** (tap) | the MIXER: every track's LEVEL, PAN, DLY SEND and REV SEND (see The mixer) |
 
-So GLO pressed again and again goes TRACK, TEMPO, the master, CHAIN, DEVICE and round; from TEMPO two clicks of
+So GLO pressed again and again goes TRACK, TEMPO, the master, CHAIN, DEVICE and round; from TEMPO three clicks of
 SELECT reach KEY+TIME. (Until 0.3.11 a button stepped one bank at a time, GLO had 19 banks in the order they were
 added, and a track's level and sends were on GLO and FX.)
 
@@ -277,6 +277,9 @@ step 1, counted in the pattern's steps from the start, whatever its length.
 ALL every track at once (the knobs then say ALL LEN and ALL RST; DOUBLE doubles every track of 32 steps or fewer).
 It is saved with the project. GLO's TRACK bank draws each track's LEN as a bar and its RESET as a line across it.
 Conditions count each start at step 1 as a new pass, the reset's too: FIRST plays on the pattern's first pass only.
+LAST (0.5.3) plays only on the pattern's last pass before another pattern takes over (one you picked while it
+plays, or the chain's next entry); NOT LAST on every other pass. With nothing queued, LAST never plays. Both sit
+after 8:8 on EDIT's COND.
 
 ## Speed and time signature
 
@@ -345,7 +348,7 @@ Each track's **SPEED** is on GLO's TRACK bank (K3, beside LEN and RESET). The pa
 
 In PLAY KEYS mode (SEQ off) a melodic track's keys can play a whole chord, or run an arp, from one key. The settings
 are the track's own (saved with the project, and with each pattern's sounds), on the ARP page's four banks (ARP opens
-on LIVE CHORD; press it again for STRUM, LIVE ARP, then GATE+TAPER):
+on LIVE CHORD; press it again for STRUM, LIVE ARP, GATE+TAPER, then FOLLOW, see Chord follow and COND):
 
 - **LIVE CHORD:** K1 **CHORD**, a picklist (0.4.2: chords of up to six notes): OFF; IN KEY: TRIAD, 7TH, 9TH, 11TH,
   13TH, built from GLO's SCALE and ROOT, so every key gives its chord in the key; TRIADS: MAJ MIN SUS2 SUS4 POWER
@@ -362,7 +365,9 @@ on LIVE CHORD; press it again for STRUM, LIVE ARP, then GATE+TAPER):
   step's chord its own strum. A ratchet strums every hit (ALT: up, down, up, down); an arp is not strummed. With TIME
   above 0 it also strums several keys pressed together and a chord over MIDI in (0.4.3); the first note sounds at once.
 - **LIVE ARP:** K1 **ARP** (OFF, ON while you hold keys, LATCH: it keeps running after you let go; the next keys
-  you play replace its notes), K2 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played), K3 **RATE** (1/4 1/8 1/8T 1/16
+  you play replace its notes), K2 **MODE** (UP, DOWN, UPDN, RAND, ORDER as played; 0.5.3: CONV from the outside notes inward, DIVG from the
+  middle outward, PINKY the top note between every other, THUMB the bottom note between every other, WALK one note
+  up or down at a time), K3 **RATE** (1/4 1/8 1/8T 1/16
   1/16T 1/32), K4 **OCTAVES** (1-4).
 - **GATE+TAPER:** K1 **GATE**, the arp's (5 % short and staccato .. 100 % legato); K2 **TAPER**, the strum's (left:
   each later note softer; right: the first ones).
@@ -384,6 +389,81 @@ on LIVE CHORD; press it again for STRUM, LIVE ARP, then GATE+TAPER):
 
 The ARP page shows the chord on the keyboard with its notes' names, and the arp's notes in the order they play (the
 one sounding in green, as wide as GATE), with LATCH's lamp lit while it holds the arp with no key down.
+
+## Feel: swing types and LOCK (0.5.3)
+
+GLO's **FEEL** bank sits right after GROOVE (GLO until the title says TEMPO, then SELECT two clicks right). Its picture
+shows 16 steps where the selected track's swing puts them over the straight grid, and a LOCK lamp for each track.
+
+- **K1 TYPE** is the project's swing shape: STRAIGHT (every second 16th late: the swing as it always was), 16 SHUF
+  (a rolling 16th shuffle), 8 SHUF (the 8ths swing, the 16ths between follow), TRIPLET (toward the triplet grid),
+  LAZY (a late snare on 2 and 4, the hats a little early) or DRUNK (small pushes and pulls on every step, the same
+  every loop). SWING on GROOVE (or HOME + K2) is how much: at 50 % nothing moves, at 75 % the full shape.
+- **K2 TRK TYPE** is the selected track's own shape: GLB follows TYPE. TYPE is dimmed while no track would hear it,
+  TRK TYPE while the track's swing is 50 %.
+- **K3 LOCK** (ON / OFF, per track) repeats the track's dice: PROB, a step arp's RAND and WALK, STRUM's RANDOM and
+  HUMAN, and the live arp's RAND and WALK. Turn it ON when a loop you hear comes out right: that loop plays again
+  every time round. Turn it OFF and the dice roll fresh at once. When other tracks roll dice too, the locked track
+  still repeats one fixed loop, but it may not be the exact one you heard.
+- The shapes are saved with each pattern's sounds, like the swing amounts. A project from before keeps STRAIGHT.
+  RESET ALL turns LOCK off and keeps the shapes. The live arp follows the shape; GATE's SWING and live record's QUANT
+  grid keep the straight one.
+
+## Generators: EDIT's GEN banks (0.5.1, 0.5.4)
+
+After ACCENT+SLIDE the EDIT page has three GEN banks. Each turn rewrites the selected lane (the track's, or on a KIT
+the selected sound's) at once and plays it as a **preview**: the title says PREVIEW: SAVE = COMMIT and SAVE blinks.
+**Tap SAVE to keep it** (COMMITTED; the project itself is not saved). Leave the GEN banks (another page, track or
+sound, a pattern change) and the lane goes back as it was (NOT COMMITTED). HOME + black 5 (UNDO) takes back one
+commit.
+
+- **GEN 1 RHYTHM:** K1 **TYPE** (a picklist) picks one fill, and K2-K4 follow it. **EUCLID**: HITS spread evenly,
+  ROTATE. **EVERY**: a trig EVERY 2, 3, 4, 6, 8 or 16 steps, ROTATE (EVERY 8, ROTATE 4: the backbeat). **RANDOM**:
+  DENSITY, ROTATE, SEED (a new roll). **MAP** (0.5.4): X and Y walk a map of drum grooves, DENSITY how many of the
+  part's hits play; on a KIT it writes the kick, the snare and the hats at once (the selected sound takes its own
+  part: select a sound to point a part at it), with accents and 32nd pushes. **BREAK** (0.5.4): STYLE (BOOM, LAZY,
+  HALF, BREAK, SHUFFLE) writes a hip-hop break on the kick, snare and hats; BUSY adds kicks and hats, GHOST adds
+  ghost snares. On a melodic track MAP and BREAK write the kick's part.
+- **GEN 2 MOVE:** **SHIFT** moves the lane a step later or earlier, **REVERSE** mirrors it, **INVERT** swaps trigs
+  and rests, **MUTATE** makes a small change each detent (also the way to vary MAP and BREAK).
+- **GEN 3 NOTES** (a melodic track): K1 **TYPE**. **RANDOM**: new notes from the project's key and scale (RANDOM is
+  the roll, RANGE 1-4 octaves, ACCENT every Nth note). **LOOP** (0.5.4): a short looping line, LENGTH 2-16 steps
+  long; CHANGE (0-50 %) lets it drift each time round, SEED picks another line. LOOP uses the RANGE set on RANDOM.
+  **LEARN** (0.5.4): a new line that only uses notes and moves the lane already has (SEED: another one). With under
+  3 notes it says UNDER 3 NOTES and plays LOOP instead. Only the notes change: the rhythm stays.
+- A step a tool turns off keeps its data: EUCLID down and up again, INVERT or REVERSE twice give the lane back.
+
+## Chord follow and COND (0.5.5)
+
+A melodic track can play in another track's chords, or in the pattern's own progression, **COND**. Its notes stay
+as you wrote them; they move as they play.
+
+- **FOLLOW** is on the ARP page's fifth bank (ARP until the title says FOLLOW). K1 **FOLLOW**: OFF, T1-T12 (another
+  track; the track itself and KIT tracks are skipped) or COND. K2 **FIT** (dimmed while FOLLOW is OFF): **ROOT**
+  moves the whole line with the leader's chord root, the shortest way; **TONES** then moves each note to the nearest
+  note of that chord.
+- The leader leads with the chord of the last step it played, and keeps it while it rests or is muted. The keys you
+  play live and notes in over MIDI do not follow.
+- **COND** is GLO's bank after KEY+TIME (from TEMPO, four clicks of SELECT): up to 16 chords for the pattern. K1
+  **CHORD** picks which chord the other knobs set; one past the last is NEW. K2 **ROOT**: on NEW, turn right to add
+  a chord; turn left past C to remove one. K3 **TYPE** (the live chord's list; IN KEY follows the scale), K4 **LEN**
+  4-64 steps in fours (a new chord lasts 16). The progression loops on its own length from the pattern's first step.
+- What you hear is what goes out: MIDI tracks send the moved notes, and the export's stems and MIDI file have them.
+  In the browser's editor FOLLOW and FIT are in the TRACK tab, COND in PATTERNS.
+
+## ACCENT and SLIDE (0.5.6)
+
+EDIT's third bank on a melodic or MIDI track, **ACCENT+SLIDE**: hold steps (or touch one) and turn K1 **ACCENT** or
+K2 **SLIDE** to ON. On a KIT the bank is blank: a drum's ACCENT is the first bank's K1.
+
+- **ACCENT** plays the step harder. ACID sweeps sharper and louder, and accents in a row sweep higher each time;
+  engines with an accent of their own keep it; ORGAN, FLUTE, CHOIR, TEXTURE and HORN play it 20 velocity louder;
+  MIDI sends +20.
+- **SLIDE** holds the step's note into the next trig: a gliding voice (ACID, SUB or FLUTE on LEGATO, BASS and VA
+  with GLIDE) slides there with no new attack, every other engine plays legato. A slide onto the same note is a tie.
+  A slide whose next step does not play holds one step longer.
+- The EDIT picture draws a slide as a rising tail; in the browser's editor ACCENT and SLIDE are in the held step's
+  strip, and GRID marks a slide.
 
 ## Inserts
 
@@ -528,6 +608,9 @@ across projects.
   patterns need room), and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try
   again. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6,
   older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
+- **0.5.8:** a project saved by 0.5.1 or older opens and plays as it did (a WAVETABLE track on VA, see More
+  engines). The swing shapes start on STRAIGHT, LOCK and FOLLOW OFF, no step has a SLIDE, no pattern a COND. After
+  you save it with 0.5.8, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (9 factory kits, then your own); each
@@ -615,9 +698,9 @@ come and go, chords of 3-4 notes and 4-5 inserts:
 - `lofi.r10g`: boom-bap / lo-fi in D minor, 86 BPM, swing 60: Dm9, Gm9, Bbmaj7, Am7. Kit with ghost snares, finger
   bass, tine keys at 22 kHz GRIT through TAPE, a strings pad, vibes, vinyl and rain beds; B adds a flute counter
   line, choir oohs, a sub under the bass and bells. COMP on the kit, SAT on the bass, SAMPLER on the master. 2 x 32.
-- `trap.r10g`: trap in F harmonic minor, 140 BPM half time: a SUB 808 that slides (LEGATO, GLIDE, PITCH locks), hat
+- `trap.r10g`: trap in F harmonic minor, 140 BPM half time: a SUB sub bass that slides (LEGATO, GLIDE, PITCH locks), hat
   rolls of 2-4, bells over a choir pad ducked by the kick, keys arp; B brings a flute line, trombone stabs, a
-  VA pad and glock. SAT on the 808, CLIP on the kit, CHORUS on the lead, the master's COMP harder; a ROLL
+  VA pad and glock. SAT on the sub bass, CLIP on the kit, CHORUS on the lead, the master's COMP harder; a ROLL
   punch-in in A, a TAPE STOP at B's end. 2 x 32.
 - `soul.r10g`: soul / jazz sample-style in Eb major, 92 BPM: verse (64 steps: keys, organ, upright bass, flute),
   hook (64: strings, choir oohs, trumpet stabs, vibes, the sub doubling the bass, a cabasa), break (32: organ stabs,
@@ -644,7 +727,7 @@ ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the genera
 ## More engines
 
 **Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's ENGINE bank, K1 ENGINE). A grouped
-list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, HORN (0.4.0: one to
+list opens (DRUMS: KIT; BASS: BASS, SUB, ACID; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, HORN (0.4.0: one to
 three reeds through a horn's body, SPREAD from a unison to a chord); ORCH: STRINGS,
 ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
 let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn
@@ -663,6 +746,12 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
   dampers, as on a real one: those notes ring on. The damper is ENV's amp REL (0.5.0): a track you switch to PIANO
   gets a REL of 517 ms (since 0.2.21) so the damper and PEDAL are heard; a REL you have set yourself is kept. Six
   notes at once.
+- **ACID** (0.5.6): a squelchy mono bass: WAVE (SAW or SQR) into a resonant filter. CUTOFF and RES set the
+  filter (RES sings at the top), ENVMOD how far each note sweeps it open and DECAY how long the sweep lasts. ACCENT
+  is what an accented step does: louder, with a sharper sweep, and accents in a row sweep higher each time. DRIVE
+  is clean at 0. GLIDE (0-500 ms) is the slide's time. MODE LEGATO slides a note held into the next, RETRIG strikes
+  every note, POLY plays chords. Give its steps ACCENT and SLIDE on EDIT's ACCENT+SLIDE bank (see ACCENT and SLIDE).
+  The note's release is ENV's amp REL.
 - **SUB:** a tonal sub bass for bass lines; play legato (hold a note into the next) and GLIDE slides, RETRIG strikes
   every note, POLY plays chords; WAVE from sine to rounded square, HARM to hear it on small speakers.
 - **ORGAN:** a drawbar organ for gospel and soul chords: the nine drawbars on SEL's first banks, PERC on a fresh

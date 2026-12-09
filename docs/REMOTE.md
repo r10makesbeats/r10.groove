@@ -133,7 +133,8 @@ and the grid scrolls sideways.
   DOM: which bank goes where, the selection, a held step, gestures, the type-in, the keys), `editor.css`; under them
   `session.js`, `protocol.js`, `model.js` and the WebAssembly copy `edit.js` + `edit.wasm`.
 - **Linking.** No FM-1: the line says to LINK, the PANEL shows. A linked FM-1 whose firmware does not answer HELLO
-  with this editor's fingerprint (older than 0.5.0, another layout): the line "This editor needs r10.groove 0.5.0 —
+  with this editor's fingerprint (older than 0.5.0, another layout: 0.5.5 changed the pattern's, so a 0.5.8 site
+  needs 0.5.8): the line "This editor needs r10.groove 0.5.8 —
   UPDATE" (a link to the UPDATE pad) and the PANEL; GRID, PAGES, MIXER and PATTERNS are off. Unplugged and back: the
   pad connects again by itself. While the copy catches up after the FM-1 moves on (another pattern, a load) the bar says
   SYNCING and the last copy stays on screen; an edit refused meanwhile, or by the FM-1 (LOCKS FULL, MEMORY FULL, STALE),

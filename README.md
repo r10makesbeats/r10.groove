@@ -8,7 +8,7 @@ A free, open-source hip-hop groovebox firmware for the FM-1 pocket synth.
 choir, synths, organ, mallets, textures and MIDI out; inserts, sends, a master chain and 32 punch-in FX.
 
 On a computer, the site's REMOTE pad edits the pattern the FM-1 plays, live over USB: a step grid, a piano roll,
-every knob, the mixer, the patterns and the punch-ins (r10.groove 0.5.0 or newer, a browser with Web MIDI).
+every knob, the mixer, the patterns and the punch-ins (r10.groove 0.5.8 or newer, a browser with Web MIDI).
 
 ## Learn it: the guide
 

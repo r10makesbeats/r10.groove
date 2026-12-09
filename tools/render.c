@@ -67,7 +67,10 @@ static uint32_t fx_mem[MIX_MEM_BYTES / 4u];
 static mix_bufs_t mixbuf;
 
 static const char *const ENG[ENG_COUNT] = ENGINE_NAMES;
-static const char *const DRUM[DRUM_COUNT] = {"kick", "snare", "clap", "closed hat", "open hat", "shaker", "low tom",
+/* a kit sound's WAV is named for its model: one name a model, in id order (append with the model: the check below
+ * fails the build otherwise; until 0.5.8 the FX family's 46-52 had none, so two FX sounds of a kit both wrote
+ * "(null).wav" and the parallel passes decided which one stayed) */
+static const char *const DRUM[] = {"kick", "snare", "clap", "closed hat", "open hat", "shaker", "low tom",
                                              "mid tom", "high tom", "conga", "bongo", "cowbell", "clave", "rim",
                                              "tambourine", "timbale", "guiro", "cabasa", "triangle", "woodblock",
                                              "snap", "thump kick", "boom kick", "knock kick", "smack snare",
@@ -75,10 +78,11 @@ static const char *const DRUM[DRUM_COUNT] = {"kick", "snare", "clap", "closed ha
                                              "tight hat", "loose hat", "wash cymbal", "zap kick", "bend tom",
                                              "spark snare", "chip hat", "glass hat", "sheen cymbal", "skin kick",
                                              "shell tom", "taut snare", "seeds", "edge rim", "bronze cymbal",
-                                             /* (the FX family's 46-52 have no stem name yet: 0.5.8's fix) */
-                                             [DRUM_PUNCH] = "punch kick", "bite snare", "slap clap", "swoop tom",
+                                             "laser", "siren", "airhorn", "riser", "arcade", "alarm", "impact",
+                                             "punch kick", "bite snare", "slap clap", "swoop tom",
                                              "stick rim", "puck kick", "snip snare", "bonk tom", "bloom kick", "shot snare",
                                              "crowd clap", "donk cowbell", "plunk tom", "palm conga"};
+typedef char render_drum_names[sizeof DRUM / sizeof *DRUM == DRUM_COUNT ? 1 : -1];
 /* the export's drum notes (General MIDI percussion): the firmware's MIDI-out table (engines/engine.c DRUM_GM_NOTE)
  * but for the toms, spread over the usual three (41 / 45 / 48) */
 static uint32_t drum_note(uint32_t model)
@@ -296,10 +300,23 @@ static void pattern_lengths(const pattern_t *p, uint32_t active, uint32_t loops,
 /* 0.4.0: every pattern has its own sounds (engines, kits, tempo: docs/DESIGN.md § The pattern's sounds). Whatever
  * reads the project for a pattern (its lanes, its tempo, its tracks' kinds) picks that pattern first: stopped, the
  * machine has its sounds at once, as the FM-1 does */
+/* a track's stem name: its number and its engine in the pattern on show (0.4.0: every pattern has its own sounds,
+ * so a track can be a KIT in one pattern and MALLETS in the next) */
+static char track_name[GROOVE_TRACKS][32];
+static void stem_name(char *out, size_t n, uint32_t t)
+{
+    uint32_t e = prj.trk[t].engine;
+    snprintf(out, n, "T%u %s", t + 1u, e < ENG_COUNT ? ENG[e] : "?");
+}
+
 static void on_pattern(uint32_t idx)
 {
+    uint32_t t;
     if (core_pick_pattern(&core, idx) < 0)
         die("a pattern does not unpack", 0);
+    for (t = 0; t < GROOVE_TRACKS; t++)   /* (0.5.8: the stems, kit folders and MIDI tracks take this pattern's
+                                           * engines; until then the loaded pattern's named every pattern's) */
+        stem_name(track_name[t], sizeof track_name[t], t);
 }
 
 static int pattern_scan(uint32_t idx, uint32_t loops, pat_t *o)
@@ -447,8 +464,6 @@ static int mev_cmp(const void *a, const void *b)
         return x->vel < y->vel ? -1 : 1;
     return 0;
 }
-
-static char track_name[GROOVE_TRACKS][32];
 
 /* the notes of the capture (frames cap0 .. cap0 + capn of the pass) into an SMF type 1 */
 static void write_midi(const char *path, size_t cap0, size_t capn, uint32_t active)
@@ -650,12 +665,6 @@ static void spawn(const pass_t *ps, const pat_t *pt, const opts_t *o, const char
 }
 #endif
 
-static void stem_name(char *out, size_t n, uint32_t t)
-{
-    uint32_t e = prj.trk[t].engine;
-    snprintf(out, n, "T%u %s", t + 1u, e < ENG_COUNT ? ENG[e] : "?");
-}
-
 static void sound_names(uint32_t t, char names[GROOVE_KIT_MAX][40])   /* (every sound of a SIZE 22 kit) */
 {
     uint32_t s, k;
@@ -818,7 +827,8 @@ static void usage(void)
     fputs("usage: r10.groove_render PROJECT.r10g OUTDIR [--loops N] [--master on|off] [--rate 44100|48000]\n"
           "                         [--seed N] [--jobs N] [--patterns 1,3] [--premaster] [--no-stems]\n"
           "                         [--source TEXT]\n"
-          "       r10.groove_render --starter FILE | --starter-time FILE | --starter-punch FILE | --starter-mutes FILE\n",
+          "       r10.groove_render --starter FILE | --starter-time FILE | --starter-punch FILE | --starter-mutes FILE\n"
+          "                         | --starter-kits FILE\n",
           stderr);
     exit(2);
 }
@@ -862,7 +872,7 @@ int main(int argc, char **argv)
             printf("%u %u %u\n", q.steps, q.pre, q.cycle);
             return 0;
         } else if ((!strcmp(a, "--starter") || !strcmp(a, "--starter-time") || !strcmp(a, "--starter-punch")
-                    || !strcmp(a, "--starter-mutes")) && v) {
+                    || !strcmp(a, "--starter-mutes") || !strcmp(a, "--starter-kits")) && v) {
             FILE *f;
             machine_init();
             core_demo(&core);
@@ -878,6 +888,23 @@ int main(int argc, char **argv)
                 core_mute_tap(&core, SM_MUTE, 3, 0);
                 core_mute_tap(&core, SM_MUTE, 1, 0);
                 core_mute_tap(&core, SM_KMUTE + prj.trk[0].kit % GROOVE_KIT_SLOTS, 1, 0);
+                if (core_pick_pattern(&core, 0))
+                    die("the starter does not pack", 0);
+            } else if (a[9] == '-' && a[10] == 'k') {   /* (the tests, 0.5.8: the stems' names. A1: the starter,
+                                       * its kit's first two sounds LASER and SIREN, two FX models (until 0.5.8 both
+                                       * wrote "(null).wav"); A2: a copy whose track 11 is a second KIT in A2 alone,
+                                       * a hit on its first sound (its stem and folder: T11 KIT, not A1's engine) */
+                uint32_t k;
+                for (k = 0; k < 2u; k++) {
+                    uint32_t flat = project_track_lane(&prj, 0, k) - GROOVE_TRACKS;
+                    project_reset_sound(&prj, flat / GROOVE_KIT_SOUNDS, flat % GROOVE_KIT_SOUNDS, DRUM_LASER + k);
+                }
+                if (core_copy_pattern(&core) || core_pick_pattern(&core, 1) || core_paste(&core, 0, 0, 0, 0))
+                    die("the starter does not copy", 0);
+                if (core_set_engine(&core, 10, ENG_KIT) || !project_is_kit(&prj, 10))
+                    die("the starter takes no second kit", 0);
+                prj.trk[10].route = ROUTE_INT;
+                core_step_toggle(&core, 10, project_track_lane(&prj, 10, 0), 0, 100);
                 if (core_pick_pattern(&core, 0))
                     die("the starter does not pack", 0);
             } else if (a[9]) {        /* (the tests: punch-ins on its step-FX lane that the guard holds down, 0.3.8:
