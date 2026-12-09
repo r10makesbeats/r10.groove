@@ -81,3 +81,17 @@ The KIT's newer drum families (2026-11-29; docs/DESIGN.md § Kit track):
        official Erica Synths firmware.
 
   r10.groove meets them: those names appear only in this notice, as credit, and r10.groove starts with its own name.
+
+EDIT's GEN generators (0.5.4; docs/DESIGN.md § Sequencer, GEN):
+
+- MAP (app/src/seq/gen_map.c, the drum map's 25 node tables; app/src/seq/gen.c map_at, the bilinear read and the
+  density threshold): ported from Mutable Instruments Grids, https://github.com/pichenettes/eurorack,
+  grids/resources.cc (node_0 .. node_24) and grids/pattern_generator.cc (ReadDrumMap, EvaluateDrums),
+  Copyright (C) 2012 Emilie Gillet, GPL-3.0-or-later, used here under GPL-3.0. The tables are copied as they are;
+  the read is redone for r10.groove's steps (16ths, a 32nd's hit half a step late, an exact mix at the nodes).
+- BREAK (app/src/seq/gen.c, BRK and drums): written new for r10.groove. Its idea of weighted hits by beat position
+  comes from the breakbeat generator in fm1-x0x (https://github.com/charlesvestal/fm1-x0x, firmware/src/dsp/breaks.c,
+  ported there from mestela's schwung-breakbeat, GPL-3.0-only); no code copied.
+- LOOP (app/src/seq/gen.c): written new for r10.groove after the shift-register applet of O_C-Phazerville
+  (https://github.com/djphazer/O_C-Phazerville, software/src/applets/ShiftReg.h, MIT) and the "deja vu" loop of
+  Mutable Instruments Marbles (pichenettes/eurorack marbles/random, MIT); no code copied.

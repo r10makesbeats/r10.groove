@@ -3,7 +3,10 @@
 /* EDIT's GEN tools (seq/gen.h): GEN 1 is one fill, TYPE's (EUCLID's counts and spread, EVERY + ROTATE, each type its
  * own ROTATE; RANDOM's DENSITY only adding steps as it rises, the same for a seed, its roll turned by its ROTATE),
  * SHIFT's wrap with locks travelling, REVERSE and INVERT twice the lane as it was, NOTES inside the KEY's scale and the
- * RANGE, ACCENT every Nth note, MUTATE small and repeatable, a kit lane. (The preview and COMMIT: test_nav.c) */
+ * RANGE, ACCENT every Nth note, MUTATE small and repeatable, a kit lane; 0.5.4: MAP (DENSITY 0 nothing, full every
+ * step the node has, accents, repeatable), BREAK (never a kick on the backbeat snare, BUSY only adding, repeatable),
+ * LOOP (repeatable, a locked loop repeats every LENGTH, in the scale), LEARN (its notes and moves the lane's own;
+ * under 3 notes it plays LOOP), the drum parts. (The preview and COMMIT: test_nav.c) */
 #include <string.h>
 #include "t.h"
 #include "seq/gen.h"
@@ -39,6 +42,222 @@ static void fill(uint32_t lane, uint32_t len, gen_t *g, uint32_t type)   /* GEN 
 }
 
 static int same(void) { return !memcmp(&P, &Q, sizeof P); }
+
+/* 0.5.4: MAP BREAK LOOP LEARN */
+static void test_gen054(gen_t *gp)
+{
+    static const uint8_t XY[5] = {0, 25, 50, 75, 100};
+    const uint32_t kl = GROOVE_TRACKS + 2u;   /* (a kit lane) */
+    gen_t g = *gp;
+    uint8_t on[64], was[64], src[64];
+    uint32_t s, x, y, pt, d, k, prev, ty;
+
+    /* parts by the General MIDI note: kicks, snares (a clap, a rim after), hats; a tom none */
+    CHECK(gen_part(36) == (0u << 2 | GP_KICK) && (gen_part(35) & 3u) == GP_KICK && gen_part(39) == (4u << 2 | GP_SNARE));
+    CHECK((gen_part(38) >> 2) < (gen_part(39) >> 2) && (gen_part(42) & 3u) == GP_HATS && (gen_part(46) >> 2) > (gen_part(42) >> 2));
+    CHECK(gen_part(45) == GEN_NONE && gen_part(56) == GEN_NONE);
+
+    /* MAP: DENSITY 0 writes nothing anywhere on the map; full writes every 16th the node has a weight on (its 32nd
+     * after it: half a step late), nothing else; over 192 an accent; the same knobs, the same lane */
+    g.k[GK_TYPE] = GT_MAP;
+    g.op = GK_TYPE;
+    for (x = 0; x < 5u; x++)
+        for (y = 0; y < 5u; y++)
+            for (pt = 0; pt < GP_COUNT; pt++) {
+                const uint8_t *nd = GEN_MAP[x * 5u + y] + pt * 32u;
+                g.k[GK_X] = XY[x];
+                g.k[GK_Y] = XY[y];
+                g.part = (uint8_t)pt;
+                g.k[GK_MDENS + pt] = 0;
+                pattern_clear(&P);
+                run(kl, 64, &g, GK_TYPE);
+                CHECK(trigs(&P, kl, 64, 0) == 0u);
+                g.k[GK_MDENS + pt] = 100;
+                run(kl, 64, &g, GK_TYPE);
+                trigs(&P, kl, 64, on);
+                for (s = 0; s < 64u; s++) {
+                    const step_t *t = pattern_step_c(&P, kl, s);
+                    uint32_t e = nd[2u * (s & 15u)], o = nd[2u * (s & 15u) + 1u];
+                    CHECK(!!on[s] == (e || o));
+                    if (on[s])
+                        CHECK(t->micro == (e ? 0 : 12) && !!(t->flags & SF_ACCENT) == ((e ? e : o) > 192u));
+                }
+                Q = P;
+                run(kl, 64, &g, GK_TYPE);
+                CHECK(same());
+            }
+    g.k[GK_X] = 30;                   /* (between the nodes: DENSITY up only adds) */
+    g.k[GK_Y] = 60;
+    g.part = GP_HATS;
+    for (prev = 0, d = 0; d <= 100u; d += 10u) {
+        pattern_clear(&P);
+        g.k[GK_MDENS + GP_HATS] = (uint8_t)d;
+        run(kl, 16, &g, GK_TYPE);
+        k = trigs(&P, kl, 16, on);
+        CHECK(k >= prev);
+        prev = k;
+    }
+    CHECK(prev > 4u);
+
+    /* BREAK: every style keeps the kick off its backbeat snare (BOOM's 5 and 13) at every BUSY; BUSY and GHOST only
+     * add hits; the same knobs, the same lane; ghosts quieter than the backbeat */
+    g.k[GK_TYPE] = GT_BREAK;
+    for (ty = 0; ty < GS_COUNT; ty++) {
+        uint8_t sn[64];
+        g.k[GK_STYLE] = (uint8_t)ty;
+        g.k[GK_GHOST] = 0;
+        g.k[GK_BUSY] = 0;
+        g.part = GP_SNARE;
+        pattern_clear(&P);
+        run(kl, 64, &g, GK_TYPE);
+        CHECK(trigs(&P, kl, 64, sn) >= 4u);   /* (the backbeat alone) */
+        if (ty == GS_BOOM)
+            for (s = 0; s < 64u; s++)
+                CHECK(!!sn[s] == ((s & 15u) == 4u || (s & 15u) == 12u));
+        for (pt = 0; pt < GP_COUNT; pt += 2u) {
+            g.part = (uint8_t)pt;
+            for (prev = 0, d = 0; d <= 100u; d += 10u) {
+                pattern_clear(&P);
+                g.k[GK_BUSY] = (uint8_t)d;
+                run(kl, 64, &g, GK_TYPE);
+                k = trigs(&P, kl, 64, on);
+                CHECK(k >= prev);
+                for (s = 0; s < 64u; s++)
+                    CHECK(!(pt == GP_KICK && sn[s] && on[s]) && (!was[s] || on[s] || !d));
+                memcpy(was, on, sizeof was);
+                prev = k;
+                Q = P;
+                run(kl, 64, &g, GK_TYPE);
+                CHECK(same());
+            }
+            CHECK(prev > (pt == GP_KICK ? 4u : 16u));
+        }
+        g.part = GP_SNARE;            /* GHOST: up only adds, below the backbeat's velocity */
+        for (prev = 0, d = 0; d <= 100u; d += 25u) {
+            pattern_clear(&P);
+            g.k[GK_GHOST] = (uint8_t)d;
+            run(kl, 64, &g, GK_TYPE);
+            k = trigs(&P, kl, 64, on);
+            CHECK(k >= prev);
+            for (s = 0; s < 64u; s++)
+                if (on[s] && !sn[s])
+                    CHECK(pattern_step_c(&P, kl, s)->vel < 64u);
+            prev = k;
+        }
+        CHECK(prev > 4u);
+    }
+
+    /* LOOP: the same SEED the same line; CHANGE 0 a loop of LENGTH steps; every note in the scale within RANGE; another
+     * SEED another line; CHANGE up: the passes differ */
+    g.k[GK_NTYPE] = GN_LOOP;
+    g.scale = SCALE_MINOR;
+    g.root = 0;
+    g.note = 48;
+    g.k[GK_RANGE] = 2;
+    g.k[GK_NSEED] = 7;
+    g.k[GK_CHANGE] = 0;
+    for (k = 2; k <= 16u; k++) {
+        g.k[GK_LENGTH] = (uint8_t)k;
+        pattern_clear(&P);
+        g.k[GK_HITS] = 64;
+        g.k[GK_EROT] = 0;
+        g.k[GK_TYPE] = GT_EUCLID;
+        run(0, 64, &g, GK_TYPE);
+        g.base = 0xFF;
+        run(0, 64, &g, GK_ROLL);
+        for (s = 0; s < 64u; s++) {
+            int32_t lo = pattern_low_note(&P, 0, s);
+            CHECK(lo == scale_snap(SCALE_MINOR, 0, lo) && lo >= 48 && lo < 72);
+            if (s + k < 64u)
+                CHECK(lo == pattern_low_note(&P, 0, s + k));
+        }
+        Q = P;
+        run(0, 64, &g, GK_ROLL);
+        CHECK(same());
+    }
+    for (s = 0; s < 64u; s++)
+        src[s] = (uint8_t)pattern_low_note(&P, 0, s);
+    g.k[GK_NSEED] = 8;
+    run(0, 64, &g, GK_ROLL);
+    for (k = 0, s = 0; s < 64u; s++)
+        k += src[s] != (uint8_t)pattern_low_note(&P, 0, s);
+    CHECK(k > 8u);
+    g.k[GK_CHANGE] = 50;
+    g.k[GK_LENGTH] = 8;
+    run(0, 64, &g, GK_ROLL);
+    for (k = 0, s = 0; s + 8u < 64u; s++)
+        k += pattern_low_note(&P, 0, s) != pattern_low_note(&P, 0, s + 8u);
+    CHECK(k > 8u);
+
+    /* LEARN: under 3 notes it plays LOOP (and says so: 2); else a line of the lane's own notes, each move one the lane
+     * has (round its end), its hits and rests by the lane's chain; the same SEED, the same line */
+    g.k[GK_NTYPE] = GN_LEARN;
+    g.k[GK_CHANGE] = 10;
+    pattern_clear(&P);
+    P.mel[0][0].flags = P.mel[0][8].flags = SF_TRIG;
+    P.note[0][0][0] = 50;
+    P.note[0][8][0] = 55;
+    g.src_ok = 0;
+    g.base = 0xFF;
+    g.op = GK_ROLL;
+    {
+        static gen_lane_t o;
+        static pattern_t loop;
+        CHECK(gen_run(&P, 0, 16, &g, &o) == 2u);
+        gen_put(&P, 0, &o);
+        loop = P;
+        pattern_clear(&P);            /* (LOOP itself on the same lane: the same) */
+        P.mel[0][0].flags = P.mel[0][8].flags = SF_TRIG;
+        P.note[0][0][0] = 50;
+        P.note[0][8][0] = 55;
+        g.k[GK_NTYPE] = GN_LOOP;
+        g.base = 0xFF;
+        CHECK(gen_run(&P, 0, 16, &g, &o) == 1u);
+        gen_put(&P, 0, &o);
+        CHECK(!memcmp(&P, &loop, sizeof P));
+        g.k[GK_NTYPE] = GN_LEARN;
+    }
+    {                                 /* a line of 4 notes: C D (rest) F D, then rests */
+        static const uint8_t LINE[16] = {48, 50, 0xFF, 53, 50, 0xFF, 0xFF, 0xFF, 48, 0xFF, 53, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+        uint32_t n0, seen = 0;
+        pattern_clear(&P);
+        for (s = 0; s < 16u; s++)
+            if (LINE[s] <= 127u) {
+                P.mel[0][s].flags = SF_TRIG;
+                P.note[0][s][0] = LINE[s];
+            }
+        g.src_ok = 0;
+        for (k = 1; k < 30u; k++) {
+            int32_t last = -1;
+            static pattern_t base;
+            base = P;
+            g.k[GK_NSEED] = (uint8_t)k;
+            CHECK(gen_run(&P, 0, 16, &g, &(gen_lane_t){0}) == 1u);
+            run(0, 16, &g, GK_ROLL);
+            n0 = trigs(&P, 0, 16, on);
+            CHECK(n0 >= 1u);
+            for (s = 0; s < 16u; s++) {
+                int32_t lo = pattern_low_note(&P, 0, s);
+                if (!on[s])
+                    continue;
+                CHECK(lo == 48 || lo == 50 || lo == 53);
+                if (last >= 0) {      /* (a move the line has: C-D D-F F-D D-C C-F F-C) */
+                    uint32_t mv = (uint32_t)last << 8 | (uint32_t)lo;
+                    CHECK(mv == (48u << 8 | 50u) || mv == (50u << 8 | 53u) || mv == (53u << 8 | 50u)
+                          || mv == (50u << 8 | 48u) || mv == (48u << 8 | 53u) || mv == (53u << 8 | 48u));
+                }
+                last = lo;
+            }
+            seen |= n0 != 5u;
+            Q = P;                    /* (the line it learnt is the visit's first: the same SEED, the same) */
+            P = base;
+            run(0, 16, &g, GK_ROLL);
+            CHECK(same());
+        }
+        CHECK(seen);
+    }
+    *gp = g;
+}
 
 void test_gen(void)
 {
@@ -306,4 +525,5 @@ void test_gen(void)
     run(GROOVE_TRACKS + 3, 16, &g, GK_ROLL);
     CHECK(same());
     CHECK(gen_hash(1, 2) == gen_hash(1, 2) && gen_hash(1, 2) != gen_hash(2, 1));
+    test_gen054(&g);
 }

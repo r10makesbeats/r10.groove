@@ -3109,19 +3109,61 @@ int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nste
     return (int)moved;
 }
 
-void core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g)
+/* MAP's and BREAK's lanes (docs/DESIGN.md § Sequencer, GEN): on a KIT each part on the first sound of its kind (a
+ * kick, a snare before a clap, a closed hat before an open one: gen_part's rank by the model's General MIDI note), but
+ * the selected sound takes its own kind's part (one of no kind: HATS), so any sound can be pointed at a part; a
+ * melodic lane plays the KICK part. to[part]: its lane, GROOVE_LANES none. The selected lane's part */
+uint32_t core_gen_parts(const core_t *c, uint32_t track, uint32_t lane, uint8_t *to)
+{
+    uint32_t n = project_lanes(c->prj, track), i, l, m, sel = GP_KICK, best[GP_COUNT] = {99, 99, 99};
+    for (i = 0; i < GP_COUNT; i++)
+        to[i] = GROOVE_LANES;
+    if (!project_is_kit(c->prj, track)) {
+        to[GP_KICK] = (uint8_t)lane;
+        return GP_KICK;
+    }
+    for (i = 0; i < n; i++) {
+        const ksound_t *k;
+        l = project_track_lane(c->prj, track, i);
+        k = project_lane_ks(c->prj, l);
+        m = k ? ks_model(k->p) : DRUM_COUNT;
+        m = gen_part(m < DRUM_COUNT ? DRUM_GM_NOTE[m] : 0u);
+        if (l == lane)
+            sel = m == GEN_NONE ? GP_HATS : m & 3u;
+        else if (m != GEN_NONE && m >> 2 < best[m & 3u]) {
+            best[m & 3u] = m >> 2;
+            to[m & 3u] = (uint8_t)l;
+        }
+    }
+    to[sel] = (uint8_t)lane;
+    return sel;
+}
+
+int core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g)
 {
     pattern_t *p = core_pat(c);
-    uint32_t t = GROOVE_TRK(track), f;
+    uint32_t t = GROOVE_TRK(track), f, i, r = 0, ty = g->k[GK_TYPE];
+    uint8_t to[GP_COUNT];
     gen_lane_t o;                     /* (960 B of the main loop's stack) */
     g->note = c->prj->trk[t].note;
     g->scale = c->prj->scale;
     g->root = c->prj->root;
-    if (!gen_run(p, lane, p->trk[t].len, g, &o))
-        return;
-    f = L(c);
-    gen_put(p, lane, &o);
-    U(c, f);
+    if (g->op == GK_TYPE && (ty == GT_MAP || ty == GT_BREAK))
+        (void)core_gen_parts(c, track, lane, to);
+    else
+        to[0] = (uint8_t)lane, to[1] = to[2] = GROOVE_LANES;
+    for (i = 0; i < GP_COUNT; i++) {  /* (a lane at a time: one image on the stack) */
+        if (to[i] >= GROOVE_LANES)
+            continue;
+        g->part = (uint8_t)i;
+        r = gen_run(p, to[i], p->trk[t].len, g, &o);
+        if (!r)
+            return 0;
+        f = L(c);
+        gen_put(p, to[i], &o);
+        U(c, f);
+    }
+    return (int)r;
 }
 
 void core_set_len(core_t *c, uint32_t track, uint32_t len)

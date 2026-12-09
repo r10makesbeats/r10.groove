@@ -1887,6 +1887,53 @@ void test_nav(void)
         *core_pat(&F_core) = keep;                     /* (the pattern as the tests below expect it) */
     }
 
+    /* 0.5.4: GEN 1's TYPE MAP and BREAK write the KIT's kick, snare and hat lanes (the selected sound its own part):
+     * a preview SAVE commits and one UNDO takes back whole; leaving or UNDO with one pending puts all three back */
+    {
+        static pattern_t keep;
+        uint8_t to[GP_COUNT];
+        uint32_t gl = nav_lane(&N), i, part = core_gen_parts(&F_core, N.track, gl, to);
+        keep = *core_pat(&F_core);
+        CHECK(to[part] == gl && to[GP_KICK] < GROOVE_LANES && to[GP_SNARE] < GROOVE_LANES && to[GP_HATS] < GROOVE_LANES);
+        CHECK(to[0] != to[1] && to[1] != to[2] && to[0] != to[2]);
+        nav_turn(&N, EN_SELECT, (int32_t)NAV_EDIT_GEN);
+        nav_turn(&N, EN_K1, (int32_t)GT_MAP);          /* TYPE MAP: X Y DENSITY at once (50 50 50 %) */
+        nav_cells(&N, c);
+        CHECK(F_core.gen_pend && streq(c[0].value, "MAP") && streq(c[1].label, "X") && streq(c[3].label, "DENSITY"));
+        for (i = 0; i < GP_COUNT; i++)
+            CHECK(lane_trigs(to[i]) > 0u);
+        tapb(B_SAVE);
+        CHECK(!F_core.gen_pend && streq(N.msg[0], "COMMITTED"));
+        press(B_HOME);                                 /* one UNDO: all three lanes back */
+        tapk(BK[HK_UNDO]);
+        release(B_HOME);
+        CHECK(!memcmp(core_pat(&F_core), &keep, sizeof keep));
+        nav_turn(&N, EN_K1, 1);                        /* BREAK: STYLE BUSY GHOST, BOOM's backbeat on the snare */
+        nav_cells(&N, c);
+        CHECK(F_core.gen_pend && streq(c[0].value, "BREAK") && streq(c[1].value, "BOOM") && streq(c[3].label, "GHOST"));
+        CHECK(pattern_step_c(core_pat(&F_core), to[GP_SNARE], 4)->flags & SF_TRIG);
+        CHECK(!(pattern_step_c(core_pat(&F_core), to[GP_KICK], 4)->flags & SF_TRIG));
+        nav_turn(&N, EN_K2, 2);                        /* STYLE HALF: the snare on 3 */
+        CHECK(pattern_step_c(core_pat(&F_core), to[GP_SNARE], 8)->flags & SF_TRIG);
+        nav_turn(&N, EN_SELECT, -2);                   /* left: all three back */
+        nav_frame(&N);
+        CHECK(!F_core.gen_pend && streq(N.msg[0], "NOT COMMITTED") && !memcmp(core_pat(&F_core), &keep, sizeof keep));
+        nav_turn(&N, EN_SELECT, 2);                    /* a new visit: TYPE EUCLID; MAP again, then UNDO pending */
+        nav_turn(&N, EN_K1, (int32_t)GT_MAP);
+        CHECK(F_core.gen_pend && memcmp(core_pat(&F_core), &keep, sizeof keep));
+        press(B_HOME);
+        tapk(BK[HK_UNDO]);
+        release(B_HOME);
+        CHECK(!F_core.gen_pend && !memcmp(core_pat(&F_core), &keep, sizeof keep));
+        nav_turn(&N, EN_SELECT, 2);                    /* GEN 3 on a KIT: TYPE and its notes dimmed, ACCENT live */
+        nav_cells(&N, c);
+        CHECK(streq(c[0].label, "TYPE") && !c[0].used && !c[1].used && !c[2].used && c[3].used);
+        CHECK(streq(c[3].label, "ACCENT"));
+        nav_turn(&N, EN_SELECT, -4);
+        nav_frame(&N);
+        *core_pat(&F_core) = keep;
+    }
+
     /* CLEAR TRACK (HOME + black 7), then UNDO: the kit's lanes back with their locks */
     CHECK(core_lock_set(&F_core, kl + 1u, 4, PID_DRUM, 5) == 0);
     N.dirty = 0;

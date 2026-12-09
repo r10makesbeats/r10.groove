@@ -1347,7 +1347,7 @@ const COMBOS = [
     ["{Step} + [NOTE]", "On the EDIT page (KNOB1): gives the held steps their own note. Stopped, you hear it. On a KIT track KNOB1 is ACCENT."],
     ["[NOTE], no step held", "On the EDIT page (KNOB1): sets the note of the last step you touched, and of the next step you tap."],
     ["{Step} + [RATE]", "On GLO's LO-FI bank (KNOB1): plays that one note at 22 or 11 kHz."],
-    ["[EDIT] + [KNOB1-KNOB4]", "Sets the held steps', or else the last touched step's, NOTE VEL NOTE LEN MICRO, then PROB COND RATCH RAMP. The GEN banks preview a new lane at once: TYPE (EUCLID, EVERY or RANDOM) with its amount, ROTATE and SEED, SHIFT REVERSE INVERT MUTATE, then RANDOM notes, RANGE and ACCENT. Tap SAVE to commit the preview; leave the GEN banks to undo it."],
+    ["[EDIT] + [KNOB1-KNOB4]", "Sets the held steps', or else the last touched step's, NOTE VEL NOTE LEN MICRO, then PROB COND RATCH RAMP. The GEN banks preview a new lane at once: TYPE (EUCLID, EVERY, RANDOM, MAP or BREAK) with its knobs (MAP: X, Y and DENSITY write the kit's kick, snare and hats; BREAK: STYLE, BUSY and GHOST), SHIFT REVERSE INVERT MUTATE, then a notes TYPE (RANDOM, LOOP or LEARN) with its knobs. Tap SAVE to commit the preview; leave the GEN banks to undo it."],
     ["[REC] on, playing + [knob]", "Records the knob's move as locks on the steps that have a note (REC LOCK). It never adds notes: with none, NO NOTES."]]],
   ["SOUND", [["{SEL} + [PRESETS]", "On a KIT track, loads the kits one by one; before the first is EDITED (your kit as it was), then the engine list. On other tracks, opens the engine list."],
     ["[SEL], the page's button or a [white key]", "Confirms the engine, the insert type or the drum model under the cursor."],

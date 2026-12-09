@@ -4,7 +4,9 @@
 # K3 its own ROTATE, K4 SEED (RANDOM's only). On the BASS: HITS 4, SHIFT, one UNDO takes the preview back; on a KIT
 # sound: EVERY 8 + ROTATE 4 is the backbeat, COMMITTED; GEN 3's RANDOM and RANGE dimmed; RANDOM with its ROTATE and
 # SEED, left uncommitted: back to the backbeat. On the BASS again: GEN 3's RANDOM notes, RANGE, a hand tap that
-# commits, and SAVE with nothing pending saves the project. A project starts empty: track 1 a KIT, track 2 the BASS
+# commits, and SAVE with nothing pending saves the project. 0.5.4: GEN 3's TYPE (K1; RANDOM's knobs K2-K4): LOOP left
+# uncommitted goes back, LEARN committed and taken back by one UNDO, LEARN on a lane of under 3 notes plays LOOP and
+# says so. A project starts empty: track 1 a KIT, track 2 the BASS
 wait 300
 spin ALGO 1
 wait 40
@@ -78,15 +80,16 @@ wait 40
 said COMMITTED
 expect store_writes 0
 expect dirty 1
-# GEN 3 NOTES on a KIT: RANDOM and RANGE dimmed and turning nothing, ACCENT live, K4 blank
+# GEN 3 NOTES on a KIT: TYPE, RANDOM and RANGE dimmed and turning nothing, ACCENT live (K4)
 spin SELECT 2
 expect pagebank 4
 expect klive1 0
 expect klive2 0
-expect klive3 1
-expect klive4 0
-spin K1 3
-spin K2 2
+expect klive3 0
+expect klive4 1
+spin K1 1
+spin K2 3
+spin K3 2
 wait 40
 expect ltrigs 2
 expect trig5 1
@@ -125,7 +128,8 @@ expect note1 36
 expect note5 36
 spin SELECT 2
 expect klive1 1
-spin K1 4
+expect klive2 1
+spin K2 4
 wait 40
 expect note1 47
 expect note5 38
@@ -133,16 +137,16 @@ expect note8 38
 expect note11 38
 expect note14 36
 # a roll number is a roll: away and back, the same notes (SCALE OFF: the major scale on C, from the track's 36)
-spin K1 1
+spin K2 1
 wait 40
-spin K1 -1
+spin K2 -1
 wait 40
 expect note1 47
 expect note14 36
 expect ltrigs 5
 shot gen_notes.png
 # RANGE 2: the same roll over two octaves; a step tapped by hand keeps the preview (committed), leaving keeps it too
-spin K2 1
+spin K3 1
 wait 40
 expect note1 >35
 expect note1 <60
@@ -160,3 +164,41 @@ tap SAVE
 wait 40
 expect dirty 0
 expect store_writes 1
+# GEN 3 TYPE LOOP (K1): LENGTH CHANGE SEED, the line's notes at once; left uncommitted: the notes back
+expect note1 >35
+spin K1 1
+wait 40
+expect klive4 1
+spin K4 3
+wait 40
+expect ltrigs 6
+expect note1 41
+spin SELECT -3
+wait 40
+said NOT COMMITTED GEN UNDONE
+expect note1 47
+# LEARN (TYPE 2): a line of the lane's own notes and moves; SAVE commits, one UNDO takes it back
+spin SELECT 3
+spin K1 2
+wait 40
+expect klive2 1
+expect klive3 0
+spin K2 3
+wait 1600
+shot gen_learn.png
+tap SAVE
+wait 40
+said COMMITTED
+press HOME
+tapkey b4
+wait 50
+release HOME
+wait 40
+expect ltrigs 6
+# LEARN on an empty lane (track 3): under 3 notes, it plays LOOP and says so
+spin ALGO 1
+wait 40
+expect track 2
+spin K1 2
+wait 40
+said UNDER 3 NOTES LOOP INSTEAD

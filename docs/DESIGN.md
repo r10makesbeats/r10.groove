@@ -1138,9 +1138,10 @@ A new project takes every registered default (`project_defaults`); a new engine 
   readouts start from their defaults with each visit). Every GEN knob writes when turned:
   - **GEN 1 RHYTHM: one fill, TYPE's** (0.5.1, r10: "a pick one type situation"; until then EUCLID, EVERY and DENSITY
     were three fills on three knobs, and turning one after another wiped the last). K1 **TYPE** EUCLID / EVERY /
-    RANDOM (a plain knob); K2 the type's amount and K3 its own **ROTATE** follow it in place, each type with its own
-    values for the visit; K4 **SEED**, live on RANDOM only (dimmed, turning nothing, on EUCLID and EVERY). Any of
-    them, TYPE too, writes the type's fill with its values at once. **EUCLID**: K2 **HITS** 0 .. LEN
+    RANDOM / MAP / BREAK (a picklist since 0.5.4; a plain knob of three before); K2-K4 follow it in place, each type
+    with its own values for the visit: on EUCLID, EVERY and RANDOM K2 the type's amount, K3 its own **ROTATE**, K4
+    **SEED**, live on RANDOM only (dimmed, turning nothing, on EUCLID and EVERY). Any of them, TYPE too, writes the
+    type's fill with its values at once. **EUCLID**: K2 **HITS** 0 .. LEN
     (default 5) spread evenly, running-sum form: step i (from 0) is a trig when (i x hits) mod LEN < hits, so the
     first is on step 1 (E(3,8): 1 4 7); K3 **ROTATE** 0 .. LEN-1 (step s plays what step s - ROTATE would).
     **EVERY**: K2 **EVERY** (a picklist: 2 3 4 6 8 16, default 4) a trig every N steps from step 1; K3 its own
@@ -1148,20 +1149,59 @@ A new project takes every registered default (`project_defaults`); a new engine 
     is a trig when hash(SEED, i) mod 100 < DENSITY (i = s - ROTATE, wrapping: its ROTATE turns the roll), so for one
     SEED turning it up only adds steps; K4 **SEED** 1-99, the roll (turning it rolls again at the DENSITY on show;
     MUTATE rolls with it too).
+    **MAP** (0.5.4, an X/Y drum density map; shared spec § 2): K2 **X** and K3 **Y** 0-100 walk a 5 x 5 grid of nodes
+    (one each 25), each node a bar of three parts, KICK SNARE HATS, a weight 0-255 a 32nd; between nodes the four
+    around mix bilinearly. K4 **DENSITY** 0-100 % is the selected sound's part's own (three values, default 50 %):
+    a 16th is a hit when its weight is over 255 - DENSITY (0 %: nothing; 100 %: every step the map has), its 32nd
+    after it when that one is (written half a step late, MICRO +12), and a weight over 192 writes an ACCENT. The map
+    is one bar of 16ths: a longer lane repeats it, a shorter one takes its first steps. MAP and BREAK write each hit's
+    MICRO (and ACCENT or velocity) as theirs; a rest keeps its data. The node tables are const flash (2,400 B,
+    `seq/gen_map.c`, ported from a GPL-3.0-or-later pattern generator: NOTICE). No CHAOS or SEED (r10's GEN is
+    "extremely small and fast", four knobs a bank): GEN 2's MUTATE is its seeded variation. **BREAK** (0.5.4, a
+    hip-hop break generator): K2 **STYLE** (a picklist) BOOM (boom-bap: the backbeat on 2 and 4, syncopated kicks),
+    LAZY (the snare and hats behind the beat), HALF (half time: the snare on 3), BREAK (the classic breakbeat's kicks
+    and snares), SHUFFLE (16th hats and ghosts pushed toward the triplet); K3 **BUSY** 0-100 % (default 30) the extra
+    kicks and hats, K4 **GHOST** 0-100 % (default 30) the ghost snares. Each style is a table of weighted candidates a
+    part a 16th (`seq/gen.c` BRK: 9 its core, always; 1-8 heard at BUSY or GHOST x weight / 8 by a fixed roll a step,
+    so turning up only adds hits, and a longer lane's bars differ a little) with velocities (kicks 120 / 70-112, the
+    backbeat 118, ghosts 28-56, hats by their place) and each style's MICRO; the rule: a kick never on the style's
+    backbeat snare. No SEED knob (the same room): the roll is fixed, MUTATE varies it. **Lanes**: on a KIT each part
+    writes the first sound of its kind (`core_gen_parts`: kind by the model's General MIDI note, `gen_part`: a kick;
+    a snare before a clap before a rim; a closed hat before a pedal or open one, then shakers, a tambourine, a cabasa,
+    a ride), but the selected sound takes its own kind's part, and a sound of no kind (toms, congas, bells, effects)
+    takes HATS: select a sound to point a part at it. On a melodic lane MAP and BREAK write its one lane as the KICK
+    part (a bass line on the kick's rhythm). Switching TYPE away from MAP or BREAK rewrites the selected lane only;
+    UNDO or leaving takes the whole preview back, all three lanes.
   - **GEN 2 MOVE** (relative: what a detent does). **SHIFT** moves the lane a step later or earlier inside LEN,
     wrapping; **REVERSE** mirrors it inside LEN; notes, velocities, flags and p-locks travel with their steps.
     **INVERT** makes trigs rests and rests trigs. **MUTATE** a small variation, seeded by GEN 1's SEED and a count: two
     random steps, a trig and a rest change places (the trig with its data), else the first flips. SHIFT and MUTATE act
     once a detent, REVERSE and INVERT once a turn of an odd count. The readouts: SHIFT's net steps this visit, REVERSE and
     INVERT ON / OFF, MUTATE's count.
-  - **GEN 3 NOTES.** K1 **RANDOM** 1-99 (NOTES until 0.5.1: renamed so it is plain where notes are randomized), a
+  - **GEN 3 NOTES.** K1 **TYPE** (0.5.4) RANDOM / LOOP / LEARN, a plain knob, RANDOM again each visit; K2-K4
+    follow it. **RANDOM**: K2 **RANDOM**, K3 **RANGE**, K4 **ACCENT** (until 0.5.4 K1-K3, K4 blank). K2 **RANDOM** 1-99 (NOTES until 0.5.1: renamed so it is plain where notes are randomized), a
     roll: each trig's note from the project's KEY + SCALE (OFF: the major scale on KEY, as KEYS SCALE), degree
     hash(RANDOM, i) mod (the scale's degrees x RANGE) up from the lane's lowest note (found at the visit's first roll,
     so rolls do not climb; the track's note when no trig has one), snapped into the scale; only trigs change, a chord
-    keeps its shape (its lowest note goes there), a NOTE lock follows. K2 **RANGE** 1-4 octaves (rolls RANDOM's value
-    again over the new range). K3 **ACCENT** OFF, 2 .. 16 (a number, not a picklist): every Nth note from the lane's
-    first trig (a chord is one note) gets the accent, the others lose it; OFF clears the lane's. K4 blank. On a KIT
-    RANDOM and RANGE have nothing to do: dimmed, turning nothing.
+    keeps its shape (its lowest note goes there), a NOTE lock follows. K3 **RANGE** 1-4 octaves (rolls RANDOM's value
+    again over the new range). K4 **ACCENT** OFF, 2 .. 16 (a number, not a picklist): every Nth note from the lane's
+    first trig (a chord is one note) gets the accent, the others lose it; OFF clears the lane's. On a KIT TYPE,
+    RANDOM and RANGE have nothing to do: dimmed, turning nothing (ACCENT live; a KIT shows RANDOM's knobs).
+    **LOOP** (0.5.4, a shift-register melody): K2 **LENGTH** 2-16 (default 8), K3 **CHANGE** 0-50 % (default 0), K4
+    **SEED** 1-99. A 16-bit register starts from SEED's hash and goes round LENGTH 16 times unchanged (so its history
+    is the loop's own); then a step at a time its low byte picks the trig's degree, 0-255 over the scale's degrees x
+    RANGE from the base note as RANDOM's (RANGE: GEN 3's, set on RANDOM's view; no room for a fourth knob), and the
+    register moves along: its LENGTH-th bit comes round, flipped at CHANGE % (0 %: a locked loop repeating every
+    LENGTH steps; 50 %: each bit a coin). The steps run on rests too, so the loop keeps the grid; only trigs change
+    (the rhythm is GEN 1's), a chord keeps its shape, a NOTE lock follows. CHANGE acts over the lane: a lane longer
+    than LENGTH is the loop's passes evolving; another SEED is a new loop. **LEARN** (0.5.4, a first-order chain): K2
+    **SEED** 1-99 (LOOP's value: one SEED for both), K3 K4 blank. The line it learns is the lane as the preview found
+    it (each step's lowest note, `gen_t.src`, taken at the preview's first write: after a COMMIT the committed lane):
+    a hit / rest chain (the counts of each step's next, round the lane's end) and each note's followers (the next
+    note after each place it is played, round the end). A new line of the same LEN: hit or rest by the chain, a hit's
+    note one of the last note's followers by the roll (the first any note of the line), so every note and every move
+    is one the lane had; it writes trigs, a step turned off keeping its data. With under 3 notes in the lane it plays
+    LOOP with LOOP's values and says UNDER 3 NOTES / LOOP INSTEAD.
   - A trig a tool turns off keeps its step's data and locks, as a tapped-off step does; a trig turned on gets back what
     its step held, and a step never used is a plain one (default velocity and length, the track's note on a melodic
     lane, as a tap's). So EUCLID down and up, INVERT twice, REVERSE twice give the lane back as it was. The hash is a
@@ -1183,7 +1223,9 @@ A new project takes every registered default (`project_defaults`); a new engine 
   - **Cost**: 2,488 B of the app slot at first (`gen_run` about 1 KB, `turn_gen` about 300 B, the knob strip, the
     lane's picture and the tables the rest), the same after 0.5.1's one-fill GEN 1, and 336 B more for the preview
     and COMMIT and RANDOM's ROTATE: image 705,584 B (31,628 B left); 36 B of SRAM (14,136 B free: the knobs' state, a
-    static of nav.c's, and `gen_pend`), no render work.
+    static of nav.c's, and `gen_pend`), no render work. 0.5.4's MAP BREAK LOOP LEARN: 4,884 B of the app slot, the node
+    tables 2,400 B of it (image 638,324 B, 98,888 B left); 80 B of SRAM (23,100 B free: the new values and LEARN's
+    line of 64 notes in the same static), no render work.
     The new lane is made on the main loop outside the render lock (built for size by the flash pass), then written
     back under the lock in one copy with its locks (`gen_put`, `pattern_lock_move`, which QUANTIZE now shares): the
     render never sees half a lane. The lane's image is 960 B of the main loop's stack (`core_gen`).
@@ -3355,9 +3397,10 @@ panel.
     mode; with none held it locks the selected step's, makes no trig for it, and is the note the next tapped step
     gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
     next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
-    not. Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM), its amount (HITS
-    / EVERY / DENSITY), its ROTATE, SEED (RANDOM's), **GEN 2 MOVE** SHIFT REVERSE INVERT MUTATE, **GEN 3 NOTES** RANDOM
-    RANGE ACCENT (K4 blank): each knob one tool on the selected lane, played at once as a preview that a tap of SAVE
+    not. Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM / MAP / BREAK), its
+    knobs following it (its amount, its ROTATE, SEED; MAP: X Y DENSITY; BREAK: STYLE BUSY GHOST), **GEN 2 MOVE** SHIFT
+    REVERSE INVERT MUTATE, **GEN 3 NOTES** TYPE (RANDOM / LOOP / LEARN) and its knobs (RANDOM RANGE ACCENT; LENGTH
+    CHANGE SEED; SEED): each knob one tool on the selected lane (MAP and BREAK: the KIT's kick, snare and hat lanes), played at once as a preview that a tap of SAVE
     COMMITs and leaving takes back. The page's sections are NOTE, PROB and GEN (EDIT again walks them; 0.5.0 and
     before: each bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
     text colour, a rest outlined). The browser's editor lists the first two banks only (GEN is the FM-1's, with its

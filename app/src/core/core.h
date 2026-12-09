@@ -474,8 +474,11 @@ void core_set_sig(core_t *c, uint32_t beats, uint32_t unit);
  * those (nsteps 0: all). The trigs moved, -1 the grid is OFF (nothing done) */
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps);
 /* a GEN tool (seq/gen.h, EDIT's GEN banks) on lane (the track's, or its kit sound's) over the track's LEN, with the
- * track's note, the project's SCALE and KEY. The caller marks the undo first */
-void core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g);
+ * track's note, the project's SCALE and KEY; MAP and BREAK on their parts' lanes (core_gen_parts). The caller marks
+ * the undo first. gen_run's answer: 0 nothing, 1 done, 2 LEARN played LOOP */
+int core_gen(core_t *c, uint32_t track, uint32_t lane, gen_t *g);
+/* MAP's and BREAK's lane for each part (to[GP_*], GROOVE_LANES: none) with lane selected; the selected lane's part */
+uint32_t core_gen_parts(const core_t *c, uint32_t track, uint32_t lane, uint8_t *to);
 /* a pending GEN preview taken back (the pattern as before it): 1 done, 0 none pending */
 int core_gen_back(core_t *c);
 /* live record: a note at the playing position of the track (quantised, or with micro-timing) -> its step */
