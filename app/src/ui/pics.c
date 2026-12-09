@@ -24,6 +24,7 @@
 #include "engines/choir.h"
 #include "engines/piano.h"
 #include "engines/horn.h"
+#include "engines/acid.h"
 
 #define PIC_VOICES 6u
 #define PIC_HELD 0x80u                /* scr_pic_t.lvl: the voice's key is down */
@@ -906,8 +907,49 @@ static void pic_horn(const scr_main_t *m, const scr_pic_t *l)
     }
 }
 
+/* -------------------------------------------------------------------- ACID --- */
+/* The ACID engine (0.5.6): a little bass box. On its left a window with the wave (SAW's ramps, SQR's steps); on its
+ * right the filter's answer: flat, the resonance's hump at the corner (RES), then the fall; the corner sits at CUTOFF
+ * and, while a note sounds, opens by ENVMOD as far as the level heard (the sweep). Lit while it sounds */
+static void pic_acid(const scr_main_t *m, const scr_pic_t *l)
+{
+    const int16_t *p = m->u.snd.x.p;
+    int32_t k, x, lev = 0, sq = p[ACID_WAVE] == ACID_SQR;
+    float uc, res = (float)grv_max(grv_min(p[ACID_RES], 100), 0) * 0.01f;
+    uint16_t lit;
+    for (k = 0; k < (int32_t)l->n; k++)
+        lev = grv_max(lev, PIC_LVL(l, k));
+    lit = lev ? GC(TEXT) : GC(MUTED);
+    grv_rect(12, 46, 216, 82, GC(MUTED));            /* the box: a rim, a darker face */
+    grv_rect(16, 50, 208, 74, GC(SHADE));
+    grv_rect(24, 60, 44, 48, GC(BLACK));             /* the wave's window */
+    for (k = 0; k < 2; k++) {                         /* two cycles of it */
+        int32_t x0 = 28 + k * 18;
+        if (!sq) {
+            for (x = 0; x < 18; x += 2)
+                grv_rect(x0 + x, 96 - x * 2, 2, 2, lit);
+            grv_rect(x0 + 16, 62, 2, 36, lit);
+        } else {
+            grv_rect(x0, 96, 10, 2, lit);
+            grv_rect(x0 + 8, 64, 2, 34, lit);
+            grv_rect(x0 + 8, 64, 10, 2, lit);
+            grv_rect(x0 + 16, 64, 2, 34, lit);
+        }
+    }
+    grv_rect(76, 58, 140, 58, GC(BLACK));            /* the filter's window: log frequency across */
+    uc = 0.08f + 0.72f * (float)grv_max(grv_min(p[ACID_CUTOFF], 127), 0) * (1.0f / 127.0f)
+         + 0.25f * (float)grv_max(grv_min(p[ACID_ENVMOD], 100), 0) * 0.01f * (float)lev * (1.0f / 15.0f);
+    for (x = 78; x < 214; x += 2) {
+        float u = (float)(x - 78) * (1.0f / 136.0f), d = u - uc;
+        int32_t y = 92 - (int32_t)(30.0f * res * grv_exp2f(-d * d * 400.0f)) + (d > 0.0f ? (int32_t)(d * 160.0f) : 0);
+        y = grv_max(grv_min(y, 112), 60) & ~1;
+        grv_rect(x, y + 2, 2, 114 - y - 2 > 0 ? 114 - y - 2 : 0, GC(TEALDK));
+        grv_rect(x, y, 2, 2, lev ? GC(GLOW) : GC(V3));
+    }
+}
+
 /* each engine's picture (0: none yet: its page shows its banks' map and the keyboard) */
 typedef void (*pic_fn)(const scr_main_t *m, const scr_pic_t *l);
 static const pic_fn PIC_FN[ENG_COUNT] = {[ENG_BASS] = pic_bass, [ENG_STRINGS] = pic_strings, [ENG_CHOIR] = pic_choir,
                                          [ENG_ORGAN] = pic_organ,
-                                         [ENG_PIANO] = pic_piano, [ENG_HORN] = pic_horn};
+                                         [ENG_PIANO] = pic_piano, [ENG_HORN] = pic_horn, [ENG_ACID] = pic_acid};

@@ -95,14 +95,16 @@ enum { PAGE_SOUND, PAGE_ENV, PAGE_LFO, PAGE_FX, PAGE_GLO, PAGE_EDIT, PAGE_ARP,
 enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE,
        NV_MIX,                        /* the MIXER's knob k: the row's value of track nav_mix_track(k) */
        NV_GEN };                      /* EDIT's GEN banks: a tool on the selected lane (GK_*; seq/gen.h) */
-/* EDIT's banks: NOTE VEL NOTE LEN MICRO, PROB COND RATCH RAMP, then GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES (each knob one
- * tool on the selected lane, written into its steps at once: nav.c turn_gen; the knobs: seq/gen.h GK_*) */
-#define NAV_EDIT_GEN 2u
-#define NAV_EDIT_BANKS 5u
+/* EDIT's banks: NOTE VEL NOTE LEN MICRO, PROB COND RATCH RAMP, ACCENT SLIDE (0.5.6: a melodic or MIDI track's; a
+ * KIT's ACCENT stays its first bank's K1, SLIDE blank there), then GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES (each knob
+ * one tool on the selected lane, written into its steps at once: nav.c turn_gen; the knobs: seq/gen.h GK_*) */
+#define NAV_EDIT_ACC 2u
+#define NAV_EDIT_GEN 3u
+#define NAV_EDIT_BANKS 6u
 /* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 #define FXG(g, i) ((uint8_t)((g) << 4 | (i)))
-enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
+enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT, SV_SLIDE };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE,   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
        TV_RESET,                      /* RESET (0.3.2): OFF, 1..128 pattern steps (PTRACK_RESET_MAX; 64 until 0.3.13) (seq/pattern.h ptrack_t.reset) */
        TV_SPEED,                      /* SPEED (0.3.8): 1/8x .. 2x (seq/pattern.h ptrack_t.speed, SPD_ORDER) */

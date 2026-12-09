@@ -255,7 +255,8 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return out;
   });
   // a held step's own fields (EDIT): a melodic step's NOTE (its NOTE lock, as the FM-1's EDIT K1: the note it plays,
-  // a chord moved whole), VEL LEN MICRO PROB COND RATCH RAMP (a KIT's ACCENT, no NOTE); null with none held
+  // a chord moved whole), VEL LEN MICRO PROB COND RATCH RAMP, ACCENT SLIDE (0.5.6; a KIT's ACCENT, no NOTE, no
+  // SLIDE); null with none held
   E.stepBanks = () => (E.hold ? memo("step", () => groups(page("EDIT").banks)) : null);
   // the project's settings (PATTERNS): TEMPO GROOVE COND (the pattern's conductor, 0.5.5) PERFORM MIDI and the global
   // LO-FI; BPM SWING KEY and SCALE are the transport's, BEATS and UNIT the grid's, the chain its own editor
@@ -611,7 +612,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       ps.push(run(session.addNote(t, g.to, g.picked[0], { mark: mk() })));
       for (const n of g.picked.slice(1)) ps.push(run(session.addNote(t, g.to, n, { mark: mk() })));
       for (const [f, v] of [[SV.VEL, st[1]], [SV.LEN, st[2]], [SV.MICRO, st[3]], [SV.PROB, st[4]], [SV.COND, st[5]], [SV.RAMP, st[6]],
-        [SV.RATCH, ((st[0] >> 3) & 7) + 1], [SV.ACCENT, st[0] & 2 ? 1 : 0]]) ps.push(run(session.step(t, 0, g.to, f, v, { mark: mk() })));
+        [SV.RATCH, ((st[0] >> 3) & 7) + 1], [SV.ACCENT, st[0] & 2 ? 1 : 0], [SV.SLIDE, st[0] & 64 ? 1 : 0]]) ps.push(run(session.step(t, 0, g.to, f, v, { mark: mk() })));
       for (const l of locks) ps.push(run(session.param(t, 0, l.pid, g.to, l.v, { mark: mk() })));
       for (const k of g.picked.map((x) => g.all.indexOf(x)).sort((a, b) => b - a)) ps.push(run(session.note(t, g.step, k, 255, { mark: mk() })));
       fresh();

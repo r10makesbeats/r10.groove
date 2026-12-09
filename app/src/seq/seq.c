@@ -315,6 +315,48 @@ static int strum_join(seq_t *s, uint32_t t, uint32_t lane, uint32_t note, uint32
     return 1;
 }
 
+/* SLIDE (0.5.6, shared spec § 4): a melodic step with SF_SLIDE holds its last note past its own length, to a step
+ * after the lane's next trig at most (slide_end; the fallback when that trig does not play: a PROB, a condition, a
+ * mute), its note-off marked SEQ_OFF_SLIDE. The next trig that plays takes it over here, before its own notes: a held
+ * note of a pitch the trig plays again is tied (its note-off goes, the trig's note-on is skipped and its note-off
+ * ends the held one: bit k of the result, the trig's note k); any other is let go one frame after the trig's note-on,
+ * so a gliding engine (voice/pool.c legato_voice) slides from the held voice and the rest play legato with no gap */
+static uint32_t slide_into(seq_t *s, uint32_t lane, float at, const uint8_t *notes, uint32_t n)
+{
+    int32_t t0 = at < 0.0f ? 0 : (int32_t)at;
+    uint32_t j = 0, k, tie = 0;
+    while (j < s->nq) {
+        seq_ev_t e = s->q[j];
+        uint32_t same = 0;
+        if (e.type != EV_NOTE_OFF || e.lane != lane || e.pid != SEQ_OFF_SLIDE || e.at < t0) {
+            j++;
+            continue;
+        }
+        for (k = 0; k < n; k++)
+            if (notes[k] == e.note && !(tie >> k & 1u)) {
+                tie |= 1u << k;
+                same = 1;
+                break;
+            }
+        q_cut(s, j);
+        if (!same)                    /* (pid 0 now: the loop passes it if it lands further on) */
+            push(s, at + 1.0f, EV_NOTE_OFF, e.track, lane, e.note, e.vel, 0, 0);
+    }
+    return tie;
+}
+
+/* a SLIDE step's note-off: one step past the lane's next trig (its own step's, a whole LEN on, when it is the only
+ * one), so the note sounds into that trig however late its micro-timing */
+static float slide_end(const pattern_t *pat, uint32_t lane, uint32_t st_i, float at, float spp)
+{
+    uint32_t len = pat->trk[lane].len, d;
+    len = len < 1u ? 1u : len > GROOVE_MAX_STEPS ? GROOVE_MAX_STEPS : len;
+    for (d = 1; d < len; d++)
+        if (pattern_step_c(pat, lane, (st_i + d) % len)->flags & SF_TRIG)
+            break;
+    return at + (float)(d + 1u) * spp;
+}
+
 /* FOLLOW (0.5.5, seq/follow.h): a melodic trig's notes (n of them) moved into its leader's chord when the track
  * follows one that has a chord (a track's last step played, else its lane's last step; or the pattern's conductor on
  * the 16th being judged), then the chord they make kept as the track's own lead. The count left. Only while some
@@ -348,7 +390,7 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
 {
     const step_t *st = pattern_step_c(pat, lane, st_i);
     uint8_t notes[GROOVE_CHORD];
-    uint32_t n = 0, i, k, acc;
+    uint32_t n = 0, i, k, acc, tie = 0;
     int32_t nlock = -1;               /* a NOTE lock: the trig's lowest note (its chord moves with it) */
     int32_t sv[ST_N] = {0, 0, 0, 0, 0};   /* the track's STRUM, this trig's locks on top */
     float at, len;
@@ -399,6 +441,10 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     len = (float)st->len * spp * (1.0f / (float)STEP_LEN_UNIT);
     if (lane >= GROOVE_TRACKS)        /* (a kit sound struck again: the hit before lets go here) */
         offs_to(s, lane, at);
+    else if (s->slide_on >> lane & 1u) {   /* (SLIDE: the step before holds into this one; an arp ties nothing) */
+        s->slide_on = (uint16_t)(s->slide_on & ~(1u << lane));
+        tie = slide_into(s, lane, at, notes, ARP_MODE(st->arp) != ARP_OFF ? 0u : n);
+    }
     if (ARP_MODE(st->arp) != ARP_OFF && lane < GROOVE_TRACKS) {
         uint32_t mode = ARP_MODE(st->arp), cnt, prev = 0xFFu;
         float iv = spp * arp_rate_iv(ARP_RATE(st->arp));
@@ -424,6 +470,10 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
         live_strum_t sp;
         uint8_t rank[GROOVE_CHORD];
         int strum = n > 1u && strum_of(sv, &sp);
+        int slide = lane < GROOVE_TRACKS && (st->flags & SF_SLIDE);
+        float send = slide ? slide_end(pat, lane, st_i, at, spp) : 0.0f;
+        if (slide)
+            s->slide_on = (uint16_t)(s->slide_on | 1u << lane);
         if (strum) {
             /* each note's place by pitch (the chord is stored as entered); a ratchet's every hit is strummed, its
              * spread inside the first half of the hit so the next hit never meets it (ALT: a hit each way) */
@@ -460,8 +510,15 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
                     if (i + 1u < r && off > h0 + iv - 1.0f)   /* (.. and is out before the next hit's same note) */
                         off = h0 + iv - 1.0f;
                 }
-                push(s, on, EV_NOTE_ON, t, lane, notes[k], strum ? strum_vel((uint32_t)v, lv) : (uint32_t)v, acc, 0);
-                push(s, off, EV_NOTE_OFF, t, lane, notes[k], 0, 0, 0);
+                if (slide && i + 1u == r && off < send)   /* SLIDE: the last hit holds into the next trig */
+                    off = send;
+                if (!i && (tie >> k & 1u))   /* (tied: the held note goes on; this off ends it) */
+                    push(s, off, EV_NOTE_OFF, t, lane, notes[k], 0, slide && i + 1u == r ? SEQ_OFF_SLIDE : 0u, 0);
+                else {
+                    push(s, on, EV_NOTE_ON, t, lane, notes[k], strum ? strum_vel((uint32_t)v, lv) : (uint32_t)v, acc,
+                         0);
+                    push(s, off, EV_NOTE_OFF, t, lane, notes[k], 0, slide && i + 1u == r ? SEQ_OFF_SLIDE : 0u, 0);
+                }
             }
         }
     }

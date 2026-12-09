@@ -13,9 +13,9 @@ wait 40
 expect track 1
 tap EDIT
 expect page 5
-spin SELECT 2
-expect pagebank 2
-expect banks 5
+spin SELECT 3
+expect pagebank 3
+expect banks 6
 expect ltrigs 0
 expect klive4 0
 # GEN 1 RHYTHM, TYPE EUCLID: HITS 5 -> 4 of 16, the first on step 1
@@ -28,7 +28,7 @@ expect trig5 1
 expect trig13 1
 # GEN 2 MOVE: SHIFT one step later (the same visit, the same preview)
 spin SELECT 1
-expect pagebank 3
+expect pagebank 4
 spin K1 1
 wait 40
 expect ltrigs 4
@@ -55,7 +55,7 @@ spin ALGO -1
 wait 40
 expect track 0
 spin SELECT -1
-expect pagebank 2
+expect pagebank 3
 spin K1 1
 wait 40
 expect ltrigs 4
@@ -82,7 +82,7 @@ expect store_writes 0
 expect dirty 1
 # GEN 3 NOTES on a KIT: TYPE, RANDOM and RANGE dimmed and turning nothing, ACCENT live (K4)
 spin SELECT 2
-expect pagebank 4
+expect pagebank 5
 expect klive1 0
 expect klive2 0
 expect klive3 0

@@ -25,6 +25,7 @@
 #include "engines/choir.h"
 #include "engines/piano.h"
 #include "engines/horn.h"
+#include "engines/acid.h"
 #include "engines/texture.h"
 
 typedef struct { int16_t p[PID_COUNT]; } rctx_t;
@@ -174,6 +175,8 @@ static void test_tune(void)
         {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_FELT, 0}, {-1, 0}, {-1, 0}}, 3.0,
          "PIANO bare"},
         {ENG_HORN, HORN_PARAMS, HORN_NPARAMS, 57, {{HORN_VOICES, 1}, {HORN_BLOOM, 0}, {-1, 0}, {-1, 0}}, 3.0, "HORN"},
+        {ENG_ACID, ACID_PARAMS, ACID_NPARAMS, 57, {{ACID_RES, 0}, {ACID_CUTOFF, 127}, {ACID_ENVMOD, 0}, {-1, 0}}, 3.0,
+         "ACID"},
     };
     uint32_t i, r, k;
     rctx_t c;

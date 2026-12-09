@@ -13,12 +13,12 @@
 export const J = { TRACKS: 0, GRID: 1, PAGES: 2, MIXER: 3, PATTERNS: 4, SONG: 5, LOCKS: 6, PAGE: 7, PUNCH: 8, PINS: 9 };
 // the kinds of value a knob shows (ctl/nav.h NV_*) and their ids the views name
 export const NV = { NONE: 0, PARAM: 1, STEP: 2, TRACK: 3, GLOBAL: 4, HOME: 5, FXG: 6, LIVE: 7, MIX: 8 };
-export const SV = { VEL: 0, LEN: 1, MICRO: 2, PROB: 3, COND: 4, RATCH: 5, RAMP: 6, ACCENT: 7 };
+export const SV = { VEL: 0, LEN: 1, MICRO: 2, PROB: 3, COND: 4, RATCH: 5, RAMP: 6, ACCENT: 7, SLIDE: 8 };
 export const TV = { LEN: 0, SWING: 1, ENGINE: 2, ROUTE: 3, CHAN: 4, KSIZE: 5, RESET: 6, SPEED: 7 };
 export const PID = { VOL: 80, PAN: 81, SEND_A: 82, SEND_B: 83, NOTE: 92, DRUM: 112, MODEL: 130 };
 export const PAGE = { SOUND: 0, ENV: 1, LFO: 2, FX: 3, GLO: 4, EDIT: 5, ARP: 6, MIX: 7 };
 // the step's fields as the grid's JSON gives them: [flags, vel, len, micro, prob, cond, ramp, arp, locks, notes?]
-export const SF = { TRIG: 1, ACCENT: 2, LOCKS: 4 };
+export const SF = { TRIG: 1, ACCENT: 2, LOCKS: 4, SLIDE: 64 };
 
 const here = typeof import.meta !== "undefined" ? import.meta.url : "";
 

@@ -51,7 +51,7 @@ const mine = { ...s, key_vel: 1, key_lvl: 127, rate: 1, grit: 1, bpm: 90, swing:
 ok(JSON.stringify(C.decode(C.encode(mine))) === JSON.stringify(mine), "encode / decode round trip");
 ok(C.decode(C.encode({ ...s, bpm: 300 })).bpm === 300 && C.encode({ ...s, bpm: 300 })[5] === 0x2C && C.encode({ ...s, bpm: 300 })[6] === 1, "the tempo's two bytes");
 const wild = C.fix({ ...s, bpm: 999, swing: 1, len: 200, key_lvl: 0, scale: "x", engine_3: 99 });
-ok(wild.bpm === 300 && wild.swing === 50 && wild.len === 64 && wild.key_lvl === 1 && wild.scale === 0 && wild.engine_3 === 17, "clamps");
+ok(wild.bpm === 300 && wild.swing === 50 && wild.len === 64 && wild.key_lvl === 1 && wild.scale === 0 && wild.engine_3 === 18, "clamps");
 const kits = C.fix({ ...s, engine_1: 0, engine_4: 0, engine_6: 0, engine_7: 0 });
 ok(kits.engine_1 === 0 && kits.engine_4 === 0 && kits.engine_6 === s.engine_6 && kits.engine_7 === s.engine_7, "a third KIT is the track's stock engine");
 ok(C.fix({ ...s, engine_1: 2, engine_2: 0, engine_3: 0, engine_4: 0 }).engine_4 === s.engine_4, "a third KIT, track 1 another engine");

@@ -33,13 +33,14 @@ bench_io_t bench_io;
 #include "../engines/choir.h"
 #include "../engines/texture.h"
 #include "../engines/osc.h"
+#include "../engines/acid.h"
 
 typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 1 : -1];
 
 /* ---------------------------------------------------------------- the items --- */
 /* each engine's variants whose cost differs (bench.h), by engine id; MIDI has no voice */
 static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1,
-                                        1, 2, 0, TX_MODELS, 1, 1};   /* (id 14 retired, 0.5.2: none) */
+                                        1, 2, 0, TX_MODELS, 1, 1, 1};   /* (id 14 retired, 0.5.2: none) */
 static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
 static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",   "SAT",    "CLIP",  "COMP",    "CHORUS",
                                                      "EQ3",    "DJFILT", "CRUSH", "TAPE",    "VINYL",
@@ -82,7 +83,7 @@ static const char *const CJ_WORD[CP_N - CP_CORE1] = {"c2hand", "c2voices", "c2tr
 /* the noteon rows' engines (bench.h BK_NOTEON): what LOFI plays, and the heavy ones */
 static const uint8_t NO_ENG[] = {ENG_KIT,    ENG_BASS,  ENG_KEYS,    ENG_SUB,     ENG_FM2,   ENG_STRINGS,
                                  ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,    ENG_PIANO,
-                                 ENG_HORN,   ENG_BRASS, ENG_ORGAN,   ENG_ENSEMBLE};   /* (0.4.4: the
+                                 ENG_HORN,   ENG_BRASS, ENG_ORGAN,   ENG_ENSEMBLE, ENG_ACID};   /* (0.4.4: the
                                                                            * last three, every engine timed) */
 #define NO_N (sizeof NO_ENG / sizeof NO_ENG[0])
 static const char *const NP_NAME[NP_N] = {"scan", "zero", "cost", "lfo", "eng", "lane", "ctl"};
@@ -748,6 +749,11 @@ static int variant(core_t *c, uint32_t e, uint32_t v)
         return 0;
     case ENG_CHOIR:                   /* one singer, a full section of four */
         set0(c, PID_ENGINE + CHR_SIZE, v ? 4 : 1);
+        return 0;
+    case ENG_ACID:                    /* (0.5.6) POLY: four voices; the drive in, the resonance high */
+        set0(c, PID_ENGINE + ACID_MODE, ACID_POLY);
+        set0(c, PID_ENGINE + ACID_DRIVE, 60);
+        set0(c, PID_ENGINE + ACID_RES, 90);
         return 0;
     case ENG_TEXTURE:                 /* each bed, its events at full density */
         set0(c, PID_ENGINE + TX_MODEL, (int32_t)v);

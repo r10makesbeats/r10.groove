@@ -75,6 +75,8 @@ REPORT = [
     # (0.4.0: three reeds' passes and the band's; the outer loop is the 16-frame segments', as KIT FX's)
     ("engine", "HORN, a voice (its reeds' pass and the band's; the outer loop is the 16-frame segments')",
      ["horn_render"], 1, 1),
+    # (0.5.6: its pass, inside the render's loop over the 16-frame segments, as HORN's)
+    ("engine", "ACID, a voice (its pass; the outer loop is the 16-frame segments')", ["acid_render"], 1, 1),
     ("fx", "engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)", ["organ_post_run", "ens_post_run"], 0, 1),
     ("fx", "insert, stereo (every type's loops summed: the bound of all)", ["fxi_process"], 0, 1),
     ("fx", "insert, mono (every type's loops summed)", ["fxi_process_mono"], 0, 1),

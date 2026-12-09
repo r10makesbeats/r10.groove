@@ -413,7 +413,7 @@ static void t_v21(void)
     fx_reset();
     CHECK(projfile_read(&F_prj, b21, len) == 0);
     core_reload(&F_core);
-    CHECK(F_prj.version == 23u && PROJECT_VERSION == 23u && F_prj.lofi.swtype == SWT_STRAIGHT);
+    CHECK(F_prj.version == 24u && PROJECT_VERSION == 24u && F_prj.lofi.swtype == SWT_STRAIGHT);
     for (t = 0; t < GROOVE_TRACKS; t++)
         CHECK(!F_prj.trk[t].swtype && !F_prj.trk[t].lock && !project_lock_seed(&F_prj, t));
     fx_play();

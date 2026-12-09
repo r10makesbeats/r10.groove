@@ -175,7 +175,8 @@ static const char *const BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
     {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "COND", "PERFORM", "MIDI", "MASTER 1",
      "MASTER 1", "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
-    {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},   /* (the GEN three: the FM-1's, not listed here) */
+    {"STEP", "STEP", "ACCENT+SLIDE", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},   /* (the GEN three: the FM-1's, not
+                                                                                       * listed here) */
     {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER", "FOLLOW"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};
 static const char *const KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};
@@ -272,6 +273,7 @@ static int slot_value(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t s
         case SV_COND: *lo = 0, *hi = COND_COUNT - 1, *v = st->cond; break;
         case SV_RATCH: *lo = 1, *hi = 8, *v = (int32_t)step_ratchet(st); break;
         case SV_RAMP: *lo = -100, *hi = 100, *v = st->ramp; break;
+        case SV_SLIDE: *lo = 0, *hi = 1, *v = (st->flags & SF_SLIDE) != 0u; break;
         default: *v = (st->flags & SF_ACCENT) != 0u; break;
         }
         return 1;
@@ -530,6 +532,7 @@ static int set_slot(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t ste
         case SV_COND: st->cond = (uint8_t)clampi(v, 0, COND_COUNT - 1); break;
         case SV_RATCH: step_set_ratchet(st, (uint32_t)clampi(v, 1, 8)); break;
         case SV_RAMP: st->ramp = (int8_t)clampi(v, -100, 100); break;
+        case SV_SLIDE: st->flags = (uint8_t)(v ? st->flags | SF_SLIDE : st->flags & ~SF_SLIDE); break;
         default: st->flags = (uint8_t)(v ? st->flags | SF_ACCENT : st->flags & ~SF_ACCENT); break;
         }
         return 1;
@@ -1127,7 +1130,8 @@ static void jcell(const nav_cell_t *c, nav_slot_t sl, uint32_t t, uint32_t s, in
             jlist_by_text(sl.kind, sl.id, t, s, lo, hi, slot);
             select_on(t, s, step);
         } else if ((sl.kind == NV_GLOBAL && (sl.id == GV_MUTES || sl.id == GV_UNIT || sl.id == GV_CHAIN || sl.id == GV_CHPAT))
-                   || (sl.kind == NV_TRACK && sl.id == TV_ROUTE) || (sl.kind == NV_STEP && sl.id == SV_ACCENT)) {
+                   || (sl.kind == NV_TRACK && sl.id == TV_ROUTE)
+                   || (sl.kind == NV_STEP && (sl.id == SV_ACCENT || sl.id == SV_SLIDE))) {
             /* (verbs' and steps' choices, as nav_cells names them) */
             static const char *const MUTES[2] = {"PROJECT", "PATTERN"}, *const UNIT[3] = {"4", "8", "16"},
                                      *const ONOFF[2] = {"OFF", "ON"}, *const OUT[2] = {"INT", "MIDI"};

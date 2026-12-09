@@ -25,21 +25,21 @@ const udefs_field_t UDEFS_FIELDS[UDEFS_NFIELDS] = {
     {18, 1, 0, 100, 100},  /* quant_str */
     {19, 1, 0, 1, 0},      /* mutes */
     {20, 1, 0, 1, 0},      /* keys */
-    {21, 1, 0, 17, 0},     /* engine_1 */
-    {22, 1, 0, 17, 1},     /* engine_2 */
-    {23, 1, 0, 17, 6},     /* engine_3 */
-    {24, 1, 0, 17, 2},     /* engine_4 */
-    {25, 1, 0, 17, 3},     /* engine_5 */
-    {26, 1, 0, 17, 4},     /* engine_6 */
-    {27, 1, 0, 17, 5},     /* engine_7 */
-    {28, 1, 0, 17, 7},     /* engine_8 */
-    {29, 1, 0, 17, 9},     /* engine_9 */
-    {30, 1, 0, 17, 10},    /* engine_10 */
-    {31, 1, 0, 17, 15},    /* engine_11 */
-    {32, 1, 0, 17, 7},     /* engine_12 */
+    {21, 1, 0, 18, 0},     /* engine_1 */
+    {22, 1, 0, 18, 1},     /* engine_2 */
+    {23, 1, 0, 18, 6},     /* engine_3 */
+    {24, 1, 0, 18, 2},     /* engine_4 */
+    {25, 1, 0, 18, 3},     /* engine_5 */
+    {26, 1, 0, 18, 4},     /* engine_6 */
+    {27, 1, 0, 18, 5},     /* engine_7 */
+    {28, 1, 0, 18, 7},     /* engine_8 */
+    {29, 1, 0, 18, 9},     /* engine_9 */
+    {30, 1, 0, 18, 10},    /* engine_10 */
+    {31, 1, 0, 18, 15},    /* engine_11 */
+    {32, 1, 0, 18, 7},     /* engine_12 */
 };
 typedef char udefs_c0[UD_ENG == 21 && UD_RSV == 33 && UD_RSV <= UDEFS_BYTES && GROOVE_TRACKS == 12 ? 1 : -1];
-typedef char udefs_c1[ENG_COUNT == 18 && SCALE_COUNT == 10 && LR_COUNT == 3 && LG_COUNT == 2 && KV_COUNT == 2 ? 1 : -1];
+typedef char udefs_c1[ENG_COUNT == 19 && SCALE_COUNT == 10 && LR_COUNT == 3 && LG_COUNT == 2 && KV_COUNT == 2 ? 1 : -1];
 typedef char udefs_c2[CI_COUNT == 3 && CK_COUNT == 3 && MT_COUNT == 3 && QG_COUNT == 4 && MM_COUNT == 2 && KK_COUNT == 2
                       && SIG_UNITS == 3 && SIG_BEATS_MAX == 16 && GROOVE_MAX_STEPS == 64 ? 1 : -1];
 typedef char udefs_c3[GROOVE_BPM_MIN == 30 && GROOVE_BPM_MAX == 300 && GROOVE_BPM_DEFAULT == 120

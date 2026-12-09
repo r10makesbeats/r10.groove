@@ -1397,6 +1397,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         const step_t *st = pattern_step_c(core_pat(&core), nav_lane(&nav), nav.sel_step);
         m->u.edit.step = nav.sel_step;
         m->u.edit.trig = (st->flags & SF_TRIG) != 0u, m->u.edit.accent = (st->flags & SF_ACCENT) != 0u;
+        m->u.edit.slide = (uint8_t)(!kit && (st->flags & SF_SLIDE) != 0u);
         m->u.edit.ratch = (uint8_t)step_ratchet(st), m->u.edit.prob = st->prob, m->u.edit.cond = st->cond;
         m->u.edit.vel = st->vel, m->u.edit.len = st->len, m->u.edit.micro = st->micro, m->u.edit.ramp = st->ramp;
         m->u.edit.note = 0xFF;

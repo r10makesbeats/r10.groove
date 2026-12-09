@@ -45,7 +45,7 @@ void test_wtmig(void)
     uint32_t i;
     float peak = 0.0f;
     static float L[GROOVE_BLOCK], R[GROOVE_BLOCK];
-    CHECK(ENG_RETIRED14 == 14 && ENG_COUNT == 18 && ENG_LISTED == 17u && !ENG_TAKES(14) && ENG_TAKES(ENG_HORN));
+    CHECK(ENG_RETIRED14 == 14 && ENG_COUNT == 19 && ENG_LISTED == 18u && !ENG_TAKES(14) && ENG_TAKES(ENG_HORN));
     fx_reset();
     CHECK(V20_PROJECT[4] == 20u && projfile_read(&F_prj, V20_PROJECT, V20_PROJECT_BYTES) == 0);
     CHECK(F_prj.version == PROJECT_VERSION && F_prj.chain.mig == PRJ_MIG_RETIRED);

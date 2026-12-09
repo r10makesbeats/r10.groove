@@ -40,7 +40,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-           "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"]   # ("-": id 14, WAVETABLE until 0.5.2, retired: no voice)
+           "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN", "ACID"]   # ("-": id 14, WAVETABLE until 0.5.2, retired: no
+                                                                          # voice)
 # PLACEHOLDERS: an engine no device bench has timed yet (PIANO, 0.2.20) costs an estimate (% of a core a voice, then
 # its 22 and 11 kHz cost as % of that) x HOST_ENG_X, until a device bench holds its rows ("eng PIANO m0 r44 v1 / v4",
 # and r22, r11); measured rows always win. PIANO's is not the host bench's figure (tools/bench.sh "PIANO, 4 struck":
@@ -55,9 +56,16 @@ ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB"
 # x0.48 at 22 and 11 kHz): three polyBLEP reeds, a biquad and a one-pole, plain loops the host and the device run alike
 # a note-on's row missing (the bench did not strike it): the nearest timed engine's, by what its note-on does (BRASS
 # sets up a slot as STRINGS does; ORGAN's drawbars as KEYS' partials; ENSEMBLE's oscillators as VA's)
-NOTEON_NEAR = {"BRASS": "STRINGS", "ORGAN": "KEYS", "ENSEMBLE": "VA"}
+# ACID (0.5.6): not the host bench's 13.0 % a voice (tools/bench.sh "ACID POLY, 4 held (RES 90, DRIVE 60)"): its ladder
+# is one long chain of dependent operations a frame, which a desktop core runs at its latency (25 ns a frame against
+# HORN's 10.6) while the device runs it an instruction after another. Read off the target's listing against HORN, the
+# same form (16-frame passes, flash code) that the device has timed at 70 per mille: ACID's loops count 334 against
+# HORN's 209 (tools/target_budget.sh), its engine part about 1.6 x HORN's, so about 100 per mille with the chain; 8.0 %
+# x 1.5 = 120 keeps the governor on the safe side until a device bench says. Its lowered rates: the host bench's
+# factors (x0.56 / x0.32). Its note-on: SUB's (a few exponentials, no tables)
+NOTEON_NEAR = {"BRASS": "STRINGS", "ORGAN": "KEYS", "ENSEMBLE": "VA", "ACID": "SUB"}
 HOST_ENG_X = 1.5
-HOST_ENG = {"PIANO": (3.4, 66, 44), "HORN": (6.63, 69, 48)}
+HOST_ENG = {"PIANO": (3.4, 66, 44), "HORN": (6.63, 69, 48), "ACID": (8.0, 56, 32)}
 FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK", "PHASER", "GATE",
       "FUZZ", "SAMPLER", "TRANSIENT", "RING"]
 # PLACEHOLDERS: the insert types no device bench has timed yet (2026-11-30: PHASER .. RING) cost their host bench

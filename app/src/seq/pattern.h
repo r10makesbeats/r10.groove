@@ -53,6 +53,8 @@
 #define SF_LOCKS 0x04u                /* it has p-locks in the pool (kept by the lock calls) */
 #define SF_RAT_SH 3u                  /* ratchet count - 1 (0..7: x1..x8) */
 #define SF_RAT (7u << SF_RAT_SH)
+#define SF_SLIDE 0x40u                /* (0.5.6, appended) SLIDE: a melodic step's note holds into the lane's next trig,
+                                       * which slides on a gliding engine and is a tie elsewhere (seq.c slide_into) */
 
 /* conditions (step_t.cond): one byte, A:B pairs enumerated after the named ones */
 enum { COND_NONE, COND_FILL, COND_NFILL, COND_FIRST, COND_NFIRST, COND_PRE, COND_NPRE, COND_AB };

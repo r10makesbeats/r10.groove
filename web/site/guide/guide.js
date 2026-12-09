@@ -489,7 +489,7 @@ const PAGECARDS = [
   ["fw/glo_tempo", "GLO", "Settings in five sections; every bank draws its own values. Press GLO again for the next section.",
    "TRACK · ENGINE · LO-FI | TEMPO · GROOVE · FEEL · KEY+TIME · COND · PERFORM · MIDI | MASTER 1 · MASTER 2 · EQ · COMP · COMP + LIMIT | CHAIN | DEVICE",
    "GLO's TEMPO bank: the bar's four beats as the click plays them, CLICK REC ONLY, BPM 120, COUNT-IN 1 BAR"],
-  ["fw/edit_ratchet", "EDIT", "The selected step on a time line: its note, its hits, its length and its nudge.", "NOTE VEL NOTE LEN MICRO · PROB COND RATCH RAMP · GEN 1 RHYTHM · GEN 2 MOVE · GEN 3 NOTES",
+  ["fw/edit_ratchet", "EDIT", "The selected step on a time line: its note, its hits, its length and its nudge.", "NOTE VEL NOTE LEN MICRO · PROB COND RATCH RAMP · ACCENT SLIDE · GEN 1 RHYTHM · GEN 2 MOVE · GEN 3 NOTES",
    "The EDIT page: step 01, the note C2, with three ratchets, each quieter than the last"],
   ["fw/arp_live_arp", "ARP", "The live chord on a keyboard, and the arpeggio's notes in the order they play.", "LIVE CHORD · STRUM · LIVE ARP · GATE+TAPER · FOLLOW",
    "The ARP page on LIVE ARP: a keyboard waiting for a key, ARP MODE RATE OCTAVES on the knobs"],
@@ -550,6 +550,14 @@ const ENGINES = [
            "RETRIG strikes every note again, gliding from the last pitch.",
            "POLY plays chords of up to 6 notes.",
            "HARM adds harmonics so the bass is heard on small speakers."] },
+  { id: "acid", nm: "ACID", grp: "BASS", voices: "1 (POLY 6)", cpu: "~13", img: ["fw/pic_acid", "The SEL page on ACID: the wave on the left, the filter's curve on the right, lit by the notes"],
+    what: "A squelchy mono bass synth: a saw or square into a resonant filter that an envelope sweeps open.",
+    banks: [[["WAVE", "SAW SQR"], ["CUTOFF", "60 Hz-6 kHz"], ["RES", "squelch; sings at the top"], ["ENVMOD", "sweep depth"]],
+            [["DECAY", "sweep length"], ["ACCENT", "what an accent does"], ["DRIVE", "clean at 0"], ["GLIDE", "0-500 ms"]],
+            [["MODE", "LEGATO RETRIG POLY"]]],
+    tips: ["Give steps ACCENT and SLIDE on the EDIT page's ACCENT+SLIDE bank. Accents in a row sweep higher each time.",
+           "A SLIDE step glides into the next note without a new attack.",
+           "DECAY sets the filter sweep only. The note's release is the AMP ENV REL."] },
   { id: "piano", nm: "PIANO", grp: "KEYS", voices: "6", cpu: "~5.7", img: ["fw/pic_piano", "The SEL page on PIANO: its picture and its first four values"],
     what: "A modelled upright piano with felt over the hammers: soft and close, for lo-fi chords.",
     banks: [[["FELT", "darker, rounder"], ["TONE", "dark to open"], ["DECAY", "ring length"], ["STRIKE", "hammer: bright to hollow"]],
@@ -1363,7 +1371,7 @@ const COMBOS = [
     ["{Step} + [NOTE]", "On the EDIT page (KNOB1): gives the held steps their own note. Stopped, you hear it. On a KIT track KNOB1 is ACCENT."],
     ["[NOTE], no step held", "On the EDIT page (KNOB1): sets the note of the last step you touched, and of the next step you tap."],
     ["{Step} + [RATE]", "On GLO's LO-FI bank (KNOB1): plays that one note at 22 or 11 kHz."],
-    ["[EDIT] + [KNOB1-KNOB4]", "Sets the held steps', or else the last touched step's, NOTE VEL NOTE LEN MICRO, then PROB COND RATCH RAMP. The GEN banks preview a new lane at once: TYPE (EUCLID, EVERY, RANDOM, MAP or BREAK) with its knobs (MAP: X, Y and DENSITY write the kit's kick, snare and hats; BREAK: STYLE, BUSY and GHOST), SHIFT REVERSE INVERT MUTATE, then a notes TYPE (RANDOM, LOOP or LEARN) with its knobs. Tap SAVE to commit the preview; leave the GEN banks to undo it."],
+    ["[EDIT] + [KNOB1-KNOB4]", "Sets the held steps', or else the last touched step's, NOTE VEL NOTE LEN MICRO, then PROB COND RATCH RAMP, then ACCENT and SLIDE (a melodic track: SLIDE holds the note into the next one). The GEN banks preview a new lane at once: TYPE (EUCLID, EVERY, RANDOM, MAP or BREAK) with its knobs (MAP: X, Y and DENSITY write the kit's kick, snare and hats; BREAK: STYLE, BUSY and GHOST), SHIFT REVERSE INVERT MUTATE, then a notes TYPE (RANDOM, LOOP or LEARN) with its knobs. Tap SAVE to commit the preview; leave the GEN banks to undo it."],
     ["[REC] on, playing + [knob]", "Records the knob's move as locks on the steps that have a note (REC LOCK). It never adds notes: with none, NO NOTES."]]],
   ["SOUND", [["{SEL} + [PRESETS]", "On a KIT track, loads the kits one by one; before the first is EDITED (your kit as it was), then the engine list. On other tracks, opens the engine list."],
     ["[SEL], the page's button or a [white key]", "Confirms the engine, the insert type or the drum model under the cursor."],
@@ -1817,7 +1825,7 @@ export function mountGuide(el, { section } = {}) {
           <h2 id="${sid("h-start")}">Quick start</h2>
           <p>Ten steps from a fresh start to a small saved song: drums, a bass line, a recorded keys part, two patterns in a row. Each step builds on the one before. Not installed yet? Press ${fmt("[UPDATE]")} on this page first.</p>
         </div>
-        <div class="chips">${["12 TRACKS", "17 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
+        <div class="chips">${["12 TRACKS", "18 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
       </div>
       ${STEPS.map((s, i) => item("start", String(i + 1), `<article class="plate g-step" data-step="${i + 1}" aria-labelledby="${sid("st" + (i + 1))}">
         <header class="g-stephead">${num(i + 1, "g-n-big")}<div><h3 id="${sid("st" + (i + 1))}">${esc(s.t)}</h3><p class="g-sub">${esc(s.sub)}</p></div></header>

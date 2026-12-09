@@ -24,16 +24,16 @@ export const FIELDS = [
   F("count_in", 13, 1, 0, 2, 1), F("click", 14, 1, 0, 2, 1), F("click_lvl", 15, 1, 0, 100, 60),
   F("mute_at", 16, 1, 0, 2, 0), F("quant", 17, 1, 0, 3, 1), F("quant_str", 18, 1, 0, 100, 100),
   F("mutes", 19, 1, 0, 1, 0), F("keys", 20, 1, 0, 1, 0),
-  ...[0, 1, 6, 2, 3, 4, 5, 7, 9, 10, 15, 7].map((e, t) => F(`engine_${t + 1}`, 21 + t, 1, 0, 17, e)),
+  ...[0, 1, 6, 2, 3, 4, 5, 7, 9, 10, 15, 7].map((e, t) => F(`engine_${t + 1}`, 21 + t, 1, 0, 18, e)),
 ];
 export const TRACKS = 12, KIT = 0, KITS_MAX = 2;
 
 // the firmware's lists (engines/engine.h ENGINE_NAMES by id; ctl/nav.c ENG_ORDER + ENG_GROUPS: the ENGINE picklist)
 export const ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS",
-                        "ENSEMBLE", "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"];   // (14: retired, 0.5.2)
+                        "ENSEMBLE", "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN", "ACID"];   // (14: retired, 0.5.2)
 export const RETIRED = 14, VA = 2;   // (WAVETABLE's id until 0.5.2: a record that holds it means VA, as udefs_fix)
-export const ENGINE_ORDER = [0, 1, 8, 16, 6, 9, 10, 2, 3, 17, 4, 11, 5, 12, 13, 15, 7];
-export const ENGINE_GROUPS = ["DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH", "SYNTH", "SYNTH",
+export const ENGINE_ORDER = [0, 1, 8, 18, 16, 6, 9, 10, 2, 3, 17, 4, 11, 5, 12, 13, 15, 7];
+export const ENGINE_GROUPS = ["DRUMS", "BASS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH", "SYNTH", "SYNTH",
                               "ORCH", "ORCH", "ORCH", "ORCH", "ORCH", "OTHER", "OTHER"];
 export const SCALES = ["OFF", "MAJOR", "MINOR", "DORIAN", "PHRYG", "MIXO", "HMINOR", "MPENTA", "PENTA", "BLUES"];
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];

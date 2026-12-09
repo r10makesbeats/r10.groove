@@ -481,11 +481,12 @@ export function mountEditor(el, { device } = {}) {
           inner += `<em class="${oo ? "oo" : ""}${nl >= 0 ? " nl" : ""}">${noteName(low)}${notes.length > 1 ? `<small>+${notes.length - 1}</small>` : ""}</em>`;
         }
         if (st[0] & 2) inner += `<u class="acc" aria-hidden="true"></u>`;
+        if (melodic && st[0] & 64) inner += `<u class="sld" aria-hidden="true"></u>`;   // (SLIDE, 0.5.6: into the next trig)
         if (melodic && st[2] !== 8 && !rep) bars += `<span class="len" style="left:calc(var(--sw) * ${(j + st[3] / 24).toFixed(3)});width:calc(var(--sw) * ${(st[2] / 8).toFixed(3)})"></span>`;
       }
       if (st[8]) inner += `<i class="lk" aria-hidden="true"></i>`;
       const tip = rep ? `Step ${i + 1} again (the track is ${tr.len} steps long): click to go to its page`
-        : on ? `Step ${i + 1}: VEL ${st[1]}${notes && notes.length ? `, ${notes.map(noteName).join(" ")}` : ""}${st[3] ? `, MICRO ${microText(st[3])}` : ""}${st[8] ? `, ${st[8]} lock${st[8] > 1 ? "s" : ""}` : ""}${st[4] < 100 ? `, PROB ${st[4]}%` : ""}${out ? " (past LEN: kept, not played)" : ""}`
+        : on ? `Step ${i + 1}: VEL ${st[1]}${notes && notes.length ? `, ${notes.map(noteName).join(" ")}` : ""}${st[3] ? `, MICRO ${microText(st[3])}` : ""}${st[8] ? `, ${st[8]} lock${st[8] > 1 ? "s" : ""}` : ""}${st[4] < 100 ? `, PROB ${st[4]}%` : ""}${st[0] & 2 ? ", ACCENT" : ""}${melodic && st[0] & 64 ? ", SLIDE" : ""}${out ? " (past LEN: kept, not played)" : ""}`
         : `Step ${i + 1}${out ? " (past LEN: kept, not played)" : ""}`;
       h += `<span class="st${on ? " on" : ""}${(first + j) % beat === 0 ? " beat" : ""}${out ? " out" : ""}${rep ? " rep" : ""}${held.includes(i) && !rep ? " held" : ""}${E.isPicked(t, s, i) && !rep ? " pk" : ""}${cur === i && !rep ? " cur" : ""}" data-i="${i}" ${rep ? `data-rep="${i}"` : `data-step="1"`} title="${tip}">${inner}</span>`;
     }

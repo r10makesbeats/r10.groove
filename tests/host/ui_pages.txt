@@ -178,7 +178,7 @@ spin ALGO 4
 wait 40
 expect track 6
 spin SELECT -1
-spin K1 -10
+spin K1 -11
 wait 60
 expect pick 6
 expect browse 1
@@ -191,7 +191,7 @@ tap SEL
 wait 100
 shot sel_sub.png
 tap GLO
-spin K1 3
+spin K1 4
 tap GLO
 wait 1620
 tap SEL
@@ -1254,7 +1254,7 @@ tap GLO
 spin SELECT -20
 spin SELECT 1
 spin K1 -40
-spin K1 9
+spin K1 10
 wait 60
 expect browse 1
 shot pick_horn.png
@@ -1292,10 +1292,10 @@ wait 2500
 spin ALGO -11
 spin ALGO 1
 tap EDIT
-spin SELECT 2
+spin SELECT 3
 spin K3 2
 wait 100
-expect pagebank 2
+expect pagebank 3
 shot gen_rhythm.png
 spin SELECT 1
 spin K1 1
@@ -1306,7 +1306,7 @@ spin SELECT 1
 spin K2 3
 spin K3 1
 wait 100
-expect pagebank 4
+expect pagebank 5
 shot gen_notes.png
 # GLO's FEEL bank (0.5.3; after the rest: their times kept), track 2: the project's SWING at 62 and TYPE LAZY, the
 # track's TRK TYPE 8 SHUF (the steps where its swing and type put them), tracks 2 and 4 locked (their lamps)
@@ -1361,3 +1361,54 @@ expect fit 1
 wait 1700
 expect pick 0
 shot arp_follow.png
+# the ACID engine (0.5.6, id 18): track 6's engine changed on GLO (the list's top, then 3 on: BASS's last), its
+# picture with two keys down: the wave's window (SAW) and the filter's curve opened by the sweep, lit by the level
+spin ALGO -12
+spin ALGO 5
+wait 40
+expect track 5
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 -40
+spin K1 3
+wait 60
+expect browse 1
+shot pick_acid.png
+tap GLO
+wait 1620
+expect engine 18
+tap SEL
+spin SELECT -5
+wait 100
+expect stepmode 0
+key 7 down
+key 11 down
+wait 300
+expect picn >0
+shot pic_acid.png
+key 7 up
+key 11 up
+wait 700
+# EDIT's ACCENT+SLIDE bank (0.5.6) on that track: step 2 tapped (step 1 has a trig already), the last touched:
+# ACCENT and SLIDE on (the length's rising tail, SLIDE named)
+tap SEQ
+wait 100
+expect stepmode 1
+expect trig1 1
+expect trig2 0
+tapkey w1
+wait 40
+expect trig2 1
+tap EDIT
+wait 40
+spin SELECT -10
+spin SELECT 2
+expect pagebank 2
+spin K1 1
+spin K2 1
+wait 1700
+expect pick 0
+shot edit_slide.png
+tap SEQ
+wait 100

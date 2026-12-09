@@ -120,7 +120,7 @@ static const uint8_t ENOTE[ENG_COUNT] = {[ENG_BASS] = 36, [ENG_VA] = 48, [ENG_FM
                                          [ENG_BRASS] = 60, [ENG_KEYS] = 60, [ENG_SUB] = 36, [ENG_ORGAN] = 60,
                                          [ENG_MALLETS] = 72, [ENG_ENSEMBLE] = 60, [ENG_FLUTE] = 72,
                                          [ENG_CHOIR] = 60, [ENG_TEXTURE] = 60,
-                                         [ENG_PIANO] = 60, [ENG_HORN] = 60};
+                                         [ENG_PIANO] = 60, [ENG_HORN] = 60, [ENG_ACID] = 36};
 static int note_override = -1;
 
 static void scan(const float *x, uint32_t n, rstat_t *s)

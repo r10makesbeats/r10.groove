@@ -51,6 +51,7 @@ typedef enum {
     ENG_TEXTURE,                     /* 15: a played lo-fi bed (vinyl, tape, rain, room, radio, fire) */
     ENG_PIANO,                       /* 16: a felt upright (a modal bank: partials, twins, the hammer's thump) */
     ENG_HORN,                        /* 17: a horn section as a synth (one to three reeds through a band: 0.4.0) */
+    ENG_ACID,                        /* 18: a squelchy mono bass synth (saw / square into a resonant ladder: 0.5.6) */
     ENG_COUNT
 } engine_id_t;
 
@@ -64,10 +65,10 @@ typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
 #define ENG_LISTED (ENG_COUNT - 1u)
 
 #define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
-                      "ENSEMBLE", "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"}
+                      "ENSEMBLE", "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN", "ACID"}
 /* .. by three letters: the mixer's strips and knobs, the header when the room is short */
 #define ENGINE_SHORT {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG", "MAL", "ENS", "FLU", "CHO", \
-                      "-", "TEX", "PNO", "HRN"}
+                      "-", "TEX", "PNO", "HRN", "ACD"}
 
 /* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Five families (the MODEL picklist's
  * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM

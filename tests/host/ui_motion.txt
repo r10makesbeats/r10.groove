@@ -879,7 +879,7 @@ tap GLO
 spin SELECT -20
 spin SELECT 1
 spin K1 -40
-spin K1 9
+spin K1 10
 tap GLO
 wait 1620
 expect engine 17
@@ -906,4 +906,38 @@ wait 313
 shot hornoff1.png
 redraw
 shot hornoff1_full.png
+expect cv_cuts 0
+# the ACID engine's picture (0.5.6): track 6's engine changed on GLO, two keys held (the wave lit, the filter's corner
+# opened by the sweep), then let go
+spin ALGO -12
+spin ALGO 5
+wait 40
+expect track 5
+tap GLO
+spin SELECT -20
+spin SELECT 1
+spin K1 -40
+spin K1 3
+tap GLO
+wait 1620
+expect engine 18
+tap SEL
+wait 100
+expect stepmode 0
+key 7 down
+key 11 down
+wait 43
+shot acidon0.png
+redraw
+shot acidon0_full.png
+wait 211
+shot acidon1.png
+redraw
+shot acidon1_full.png
+key 7 up
+key 11 up
+wait 374
+shot acidoff1.png
+redraw
+shot acidoff1_full.png
 expect cv_cuts 0

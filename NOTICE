@@ -105,3 +105,40 @@ Chord follow and the conductor (0.5.5; docs/DESIGN.md § Chord follow and the co
 - COND, the conductor (app/src/seq/pattern.h pcond_t, app/src/seq/follow.c fol_cond): written new for r10.groove.
   The idea of a per-pattern progression that following tracks play in comes from LOOM-8's conductor
   (https://github.com/charlesvestal/fm1-loom, MPL-2.0); no code copied.
+
+The ACID engine (0.5.6; docs/DESIGN.md § Engines):
+
+- app/src/engines/acid.c: its ladder (the four coupled stages' update, the cutoff-to-coefficient fits and the
+  resonance's gain compensation, the 150 Hz high-pass in the feedback, the 44.486 Hz pre-filter high-pass), the
+  resonance's skew and the envelope-to-cutoff mapping (its scale and offset by the cutoff) are ported from
+  fm1-x0x's bass engine, https://github.com/charlesvestal/fm1-x0x at commit
+  6515e77d978c23414c80162558532f0b4312dd4f, firmware/src/dsp/bass303.c (run_control, ladder_samples, calc_envmod,
+  bass303_set, fixed_init), by the fm1-x0x contributors (portions Copyright (C) 2026 Kerem Kilic, Ellic Studio), GPL-3.0-only; rewritten for
+  r10.groove's voice contract (the voice's rate, no oversampling, a soft clip in the feedback, the chain's amp
+  envelope). That file is itself a port of Open303 (below). The oscillator, the accent's charge, the drive, the
+  ceiling and the slide's sequencing are r10.groove's own.
+- Open303, https://github.com/RobinSchmidt/Open303 at commit 313bf0d9ade7c1dcb6b3a74f5ea1780a29d70074
+  (Source/DSPCode/rosic_TeeBeeFilter.*, rosic_Open303.*): the reference for the filter, the accent and the slide's
+  behaviour (via the port above; no code copied directly), under the MIT licence:
+
+    The MIT License
+
+    Copyright (c) 2009 Robin Schmidt (www.rs-met.com)
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.

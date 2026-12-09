@@ -45,6 +45,7 @@
 #include "pattern.h"
 #include "project.h"
 
+#define SEQ_OFF_SLIDE 1u              /* (0.5.6) a note-off's pid: a SLIDE step's, held until the lane's next trig */
 #define SEQ_QUEUE 320u                /* events waiting (a step's ratchets, arps, note-offs, locks, clocks) */
 #define SEQ_ACT 16u                   /* locks live at once per lane */
 #define SEQ_ACT_VMIN (-256)           /* a live lock keeps 9 bits of value (seq_t.act; a pattern's lock 13): every
@@ -80,7 +81,8 @@ enum { EV_NOTE_ON, EV_NOTE_OFF, EV_LOCK, EV_LOCK_CLEAR, EV_STEP, EV_CLOCK, EV_ST
 typedef struct {
     int32_t at;                       /* frames from the block start (the out list: 0..n-1) */
     uint8_t type, track, lane, note;  /* note: a melodic note, or the sound (0..21: its place in the KIT) on a kit lane */
-    uint8_t vel, pid;                 /* note on: pid = 1 accented; lock: the param id */
+    uint8_t vel, pid;                 /* note on: pid = 1 accented; note off: SEQ_OFF_SLIDE a SLIDE step's (its next
+                                       * trig takes it over: seq.c slide_into), else 0; lock: the param id */
     int16_t value;                    /* lock: the value; step: its ring slot */
 } seq_ev_t;
 
@@ -128,6 +130,7 @@ typedef struct {
     uint32_t step_frame;              /* when the step sounding began (frames) */
     uint8_t pre[GROOVE_LANES];        /* PRE: the last judged condition's result, per lane */
     uint8_t had_locks[GROOVE_LANES];
+    uint16_t slide_on;                /* (0.5.6) the melodic lanes with a SLIDE step's note-off queued (slide_into) */
     uint8_t nact[GROOVE_LANES];
     uint16_t act[GROOVE_LANES][SEQ_ACT];   /* the live locks: param id << 9 | value (9 bits, signed) */
     seq_ev_t q[SEQ_QUEUE];

@@ -19,6 +19,7 @@
 #include "engines/choir.h"
 #include "engines/piano.h"
 #include "engines/horn.h"
+#include "engines/acid.h"
 #include "engines/keys.h"
 #include "engines/sub.h"
 #include "engines/organ.h"
@@ -607,6 +608,15 @@ static void s_horn(void)
     eng3(ENG_HORN);
     hold(3, 4);
 }
+/* ACID (0.5.6): POLY for four held (one voice in LEGATO), the dearest path: the drive in, the resonance high */
+static void s_acid(void)
+{
+    eng3(ENG_ACID);
+    set(3, PID_ENGINE + ACID_MODE, ACID_POLY);
+    set(3, PID_ENGINE + ACID_DRIVE, 60);
+    set(3, PID_ENGINE + ACID_RES, 90);
+    hold(3, 4);
+}
 static uint32_t tx_model;
 static void s_texture(void)
 {
@@ -768,6 +778,7 @@ int main(void)
         {"TEXTURE room", s_room, 0},
         {"TEXTURE radio (DENSITY 100)", s_radio, 0},
         {"TEXTURE fire (DENSITY 100)", s_fire, 0},
+        {"ACID POLY, 4 held (RES 90, DRIVE 60)", s_acid, 0},   /* (0.5.6: last, so the hashes above keep their place) */
     };
     double fe, base;
     unsigned i;
@@ -876,6 +887,7 @@ int main(void)
             {"TEXTURE rain", s_rain, 0},
             {"PIANO", s_piano, a_t3},
             {"HORN", s_horn, 0},
+            {"ACID", s_acid, 0},
         };
         double sum[3] = {0.0, 0.0, 0.0};
         printf("the post hooks, a track (engines/engine.h engine_post_t): ORGAN scanner C3 %.2f %%, ENSEMBLE depth 100 "

@@ -11,7 +11,7 @@ import { pairs, usualName, askAll, PORT_NAMES } from "./fm1ports.js";
 const $ = (id) => document.getElementById(id);
 const NAMES = [...PORT_NAMES, "r10.groove", "groove"];
 const ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-                 "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"];   // (14: WAVETABLE until 0.5.2)
+                 "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN", "ACID"];   // (14: WAVETABLE until 0.5.2)
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
                 set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window: not kept */ } } };
 

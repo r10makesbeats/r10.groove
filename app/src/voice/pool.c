@@ -13,6 +13,7 @@
 #include "../engines/va.h"
 #include "../engines/fm2.h"
 #include "../engines/mallets.h"
+#include "../engines/acid.h"
 #include "fastmath.h"
 #include "cost_tables.h"
 
@@ -22,7 +23,7 @@
  * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM.
  * The retired id 14 (WAVETABLE until 0.5.2) has no voice: cap 0 */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 6, 6, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
-                                      6, 8, 6, 6, 6, GROOVE_CHOIR_SLOTS, 0, 1, GROOVE_PIANO_SLOTS, 6};
+                                      6, 8, 6, 6, 6, GROOVE_CHOIR_SLOTS, 0, 1, GROOVE_PIANO_SLOTS, 6, 6};
 const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest model (voice/cost_tables.h, measured on
                                                 * the FM-1: tools/calibrate.py): STRINGS plucked, KEYS reed, ORGAN with
                                                 * a drawbar above 2' out, SUB with all on re-struck (a lone voice: its
@@ -409,7 +410,7 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
 /* engines whose control hook is a function of the voice's engine values only (its note and rate fixed at the
  * note-on): with those unchanged since the hook last ran, running it again sets the same targets, so it is skipped.
  * FM2's runs its index envelope a tick (and KIT and MIDI have none) */
-static const uint8_t ENG_PURE_CTL[] = {0, 1, 1, 2, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   /* (HORN's since 0.4.4;
+static const uint8_t ENG_PURE_CTL[] = {0, 1, 1, 2, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};   /* (HORN's 0.4.4;
                                                                            * 2: FM2's, pure while it sustains) */
 typedef char grv_vpool_pure[sizeof ENG_PURE_CTL == ENG_COUNT ? 1 : -1];   /* (an engine each: a new one says) */
 
@@ -656,7 +657,7 @@ static uint32_t victim(const vpool_t *p, uint32_t mask, int track, int lane)
     return best;
 }
 
-/* a track's voice cap at a note: its engine's, SUB and FLUTE by their MODE (one voice but in POLY) */
+/* a track's voice cap at a note: its engine's, SUB, FLUTE and ACID by their MODE (one voice but in POLY) */
 static uint32_t cap_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
 {
     if (engine == ENG_SUB && seq_value(p->seq, t, lane, PID_ENGINE + SUB_MODE) != SUB_POLY)
@@ -665,6 +666,8 @@ static uint32_t cap_of(const vpool_t *p, uint32_t t, uint32_t lane, uint32_t eng
         return 1u;
     if (engine == ENG_VA && seq_value(p->seq, t, lane, PID_ENGINE + VA_GLIDE) > 0)
         return 1u;                    /* (VA with GLIDE up: one voice, sliding; at 0 its six) */
+    if (engine == ENG_ACID && seq_value(p->seq, t, lane, PID_ENGINE + ACID_MODE) != ACID_POLY)
+        return 1u;                    /* (ACID: one voice but in POLY) */
     return VPOOL_CAP[engine < ENG_COUNT ? engine : 0];
 }
 
@@ -690,6 +693,21 @@ static uint32_t legato_voice(const vpool_t *p, uint32_t mask, uint32_t t, uint32
         if (seq_value(p->seq, t, lane, PID_ENGINE + FL_MODE) == FL_POLY)
             return GROOVE_VOICES;
         *how = ENGINE_LEGATO_SLIDE;   /* LEGATO: an overlapping note slurs (a fresh one if none is held) */
+    } else if (engine == ENG_ACID) {  /* (0.5.6) LEGATO: a held note slides, one still sounding after a gap is
+                                       * attacked again on the same voice (its filter and accent charge carry on);
+                                       * RETRIG: every note a new attack on the sounding voice */
+        int32_t m = seq_value(p->seq, t, lane, PID_ENGINE + ACID_MODE);
+        if (m == ACID_POLY)
+            return GROOVE_VOICES;
+        for (i = 0; i < GROOVE_VOICES; i++) {
+            const vc_voice_t *v = &p->v[i];
+            if ((mask >> i & 1u) && v->on && !v->choke && v->track == t && v->engine == engine && !v->kit
+                && (best == GROOVE_VOICES || v->age > p->v[best].age))
+                best = i;
+        }
+        if (best < GROOVE_VOICES)
+            *how = m == ACID_LEGATO && p->v[best].gate ? ENGINE_LEGATO_SLIDE : ENGINE_LEGATO_RETRIG;
+        return best;
     } else if (engine == ENG_VA) {    /* GLIDE up: G MODE's LEGATO (from a held note) or RETRIG (from what sounds) */
         if (seq_value(p->seq, t, lane, PID_ENGINE + VA_GLIDE) <= 0)
             return GROOVE_VOICES;
@@ -775,6 +793,11 @@ static void lfo_retrig(vpool_t *p, uint32_t t)
     }
 }
 
+/* (0.5.6, shared spec § 4) the engines whose note-on reads no accent of its own hear a step's ACCENT as +20
+ * velocity, as a MIDI track sends it; the others keep their own accent (louder, brighter: each engine's note-on) */
+#define ACC_VEL_ENGINES (1u << ENG_ORGAN | 1u << ENG_FLUTE | 1u << ENG_CHOIR | 1u << ENG_TEXTURE | 1u << ENG_HORN)
+#define ACC_VEL 20u
+
 void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_t vel, uint32_t accent)
 {
     const project_t *P = p->seq->prj;
@@ -787,6 +810,8 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     float tl, tr;
     uint32_t pt;                      /* (the bench's profile of a note-on's parts: pool.h PF_NO_*) */
     t = GROOVE_TRK(t);
+    if (accent && !kit && engine < 32u && (ACC_VEL_ENGINES >> engine & 1u))
+        vel += ACC_VEL;
     gi = p->grp[t] & 1u;              /* the track's group: only its voices (the other core has the rest) */
     G = &p->g[gi];
     mask = G->mask;
@@ -1657,7 +1682,7 @@ void vpool_render(vpool_t *p, vpool_bus_t *b, uint32_t from, uint32_t n)
 
 /* engines whose voices share state across tracks (a class bit each): such tracks render in one group */
 static const uint8_t ENG_CLASS[ENG_COUNT] = {VPOOL_CLASS_KIT, 2u, 0u, 0u, 4u, 8u, 16u, 0u,
-                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u, 128u, 0u};   /* (MALLETS: its tremolo
+                                             0u, 0u, 32u, 0u, 0u, 64u, 0u, 0u, 128u, 0u, 0u};   /* (MALLETS: its tremolo
                                                                                      * motor's phase; CHOIR, PIANO:
                                                                                      * their slots. The byte is full:
                                                                                      * the next class widens it) */

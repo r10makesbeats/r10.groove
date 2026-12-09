@@ -24,6 +24,7 @@
 267	TEXTURE, a voice
 133	PIANO, a voice (eight modes in passes of two, the odd one, the noise burst)
 209	HORN, a voice (its reeds' pass and the band's; the outer loop is the 16-frame segments')
+334	ACID, a voice (its pass; the outer loop is the 16-frame segments')
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
 48746	insert, stereo (every type's loops summed: the bound of all)
 62969	insert, mono (every type's loops summed)

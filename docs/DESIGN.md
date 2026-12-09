@@ -1116,6 +1116,19 @@ A new project takes every registered default (`project_defaults`); a new engine 
   plays the chord's notes in turn for the step's length (a note that starts inside the length plays: a default 0.75
   step at x4 is 3 notes; before 2026-11-29 a float rounding dropped the third). An arp step ignores the ratchet.
 - Per step: accent (+20 velocity on MIDI, louder on the voices), velocity, note length (1/8 step to 16 steps).
+- **ACCENT and SLIDE on melodic steps (0.5.6, shared spec § 4).** EDIT's third bank ACCENT+SLIDE (K1 ACCENT, K2
+  SLIDE; on a KIT the bank is blank: its ACCENT is the first bank's K1, a drum has no slide). ACCENT is `SF_ACCENT`
+  as it always was: ACID louder with a sharper sweep that stacks; the engines that had an accent of their own keep it
+  (BASS BRASS STRINGS SUB KEYS MALLETS PIANO VA FM2 ENSEMBLE: louder or brighter); ORGAN FLUTE CHOIR TEXTURE HORN,
+  which had none, hear it as +20 velocity (`pool.c` `ACC_VEL_ENGINES`: a 0.5.1-0.5.5 GEN 3 ACCENT on those five is now
+  heard); MIDI sends +20. SLIDE is `SF_SLIDE` (0x40, a flags bit never set before: the pack writes the flags byte
+  whole). A SLIDE step's last note holds into the lane's next trig (`seq.c` `slide_end`: one step past it at most,
+  the fallback when that trig does not play), its note-off marked (`SEQ_OFF_SLIDE`); the next trig that plays takes
+  it over (`slide_into`): a held note of a pitch it plays again is tied (no second note-on, its note-off ends the
+  held one), any other is let go one frame after its note-on, so a gliding voice (ACID LEGATO, SUB LEGATO, FLUTE
+  LEGATO, BASS and VA with GLIDE) slides from the held one with no new attack and every other engine plays legato
+  with no gap; on MIDI out the same order (the receiver's legato). An arp step ties nothing; a ratchet's last hit
+  slides. The GLIDE time is the engine's (ACID 60 ms at its start).
 - P-locks apply from their trig until the lane's next trig. On a KIT track a lock lives on the sound's lane, so a
   lock of a track parameter (VOL, a filter) acts on that sound's voices only.
 - **NOTE locks** (0.2.22, melodic and MIDI tracks; EDIT's first knob since 0.3.11, SEL's TUNE bank K3 before: § Controls): a lock of NOTE (id 92) plays the trig on
@@ -2484,6 +2497,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
 | PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, STRIKE (0.5.0, RELEASE's place: where the hammer meets the string), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
 | HORN | (id 17, 0.4.0) a horn section as a synth, the KIT's old horn sound effect pitched from the note: one to three polyBLEP reeds (VOICES; each a saw to a narrow pulse: REED) SPREAD from a unison to a chord (a fifth over, a fourth under) and DETUNEd against each other, a band two octaves or so over the note mixed over them (BODY: the honk), a low-pass (BRIGHT); BLOOM starts the pitch under the note while the tone opens, DROOP lets it fall and close through the chain's release. 8 parameters, 124 B a voice, no slot, 4 voices |
+| ACID | (id 18, 0.5.6) a squelchy mono bass synth: a saw or a square shaped from a saw (WAVE) into a resonant diode-ladder-style low-pass (CUTOFF, RES up to self-oscillation over its top 5 %), opened by a decaying envelope (ENVMOD, DECAY: the filter's only); a step's ACCENT is louder with a short sharp sweep that stacks on accents in a row (ACCENT, the amount); DRIVE a level-matched clip mixed in; GLIDE (60 ms) and MODE LEGATO / RETRIG / POLY as SUB's. 9 parameters, 128 B a voice, no slot, one voice (6 in POLY) |
 
 **VA's GLIDE (0.2.18, `engines/va.c`, `voice/pool.c`).** At 0 the engine is the four-voice poly synth it was, bit
 for bit (the renders null against 0.2.17's). Above 0 the track plays one voice (`cap_of`) that slides to each new
@@ -2555,6 +2569,31 @@ list's SYNTH group after FM2 (after WAVETABLE until 0.5.2); BRASS, the modelled 
 the KIT's horn kind, one a reed (§ UI). No factory presets (presets are kits only). Its cost is a host placeholder
 (`HOST_ENG`: 6.6 % of a core a voice with three reeds, x 1.5) until a device bench times it; the on-device bench has
 its `eng HORN` and `noteon HORN` rows (the bench's end frame is `11 29` now).
+
+Id 18 is ACID (0.5.6, `engines/acid.c`, shared spec § 4): after fm1-x0x's bass engine (GPL-3.0-only, plain C on
+this chip) and the open filter model it ports (MIT; both in NOTICE): the ladder's coefficient fits (four coupled one-pole stages, the feedback through a
+150 Hz high-pass), the 44 Hz pre-filter high-pass and the envelope-to-cutoff mapping (its depth growing with the
+cutoff) are theirs; the rest is the house's. It runs at the voice's rate with no oversampling (r10 likes the grit;
+the 22 and 11 kHz rates hold the corner under 0.45 of the rate), in 16-frame passes: at each pass's end the
+envelopes advance in closed form and the coefficients are worked out, inside it they ramp; a pass is two loops (the
+oscillator and its high-pass; the ladder, the level, DRIVE and the ceiling) in a copy per WAVE and per DRIVE on or
+off (the chip's 16 registers). The feedback is soft-clipped (x - 4x^3/27 held to +-1.5: no divide), which holds a
+self-oscillation's level; RES's skew is the circuit's up to 95 %, then r climbs to 1.6 over the last 5 % (the
+ladder sings above about 2.4 kHz at 96 %, above 450 Hz at 100 %: the feedback's high-pass keeps the lowest corners
+from it, as the circuit's does); the output's gain follows RES (the pass band's loss and the bass's: RES is no level
+knob, flat inside 1.5 dB from 10 to 95 %) and comes down again past 1; a soft ceiling at 0.85 holds a screaming top
+(knob_reach: RES 100 % is +6.9 dB, the box's limiter after it). An accented note decays in 180 ms whatever DECAY
+says, its level rises with its envelope (punch) and it adds a charge (one a note, draining over 250 ms, rounded over
+15 ms) that lifts the cutoff by up to 1.6 octaves x ACCENT past a knee: four accented 16ths reach x2 the first's
+corner (unit `acid`). An unaccented note sits ACCENT x 0.45 lower. DRIVE drives a clip from x2 to x12 at a gain of
+0.72 / sqrt(drive) (knob_reach: -0.2 dB at 100 %: never louder), mixed in by DRIVE. The voice: LEGATO is one voice
+that a held note slides (no new attack: a step's SLIDE) and a note after a gap attacks again on (`legato_voice`
+gives RETRIG for a releasing voice: the filter and the accent's charge carry over, so accents in a row stack);
+RETRIG glides every note; POLY 6 voices, no glide. A track that gets ACID starts with the amp REL at 10 ms
+(`engine_start`, raw 30): notes stay apart, SLIDE joins them. Named ACID (short ACD), in the ENGINE list's BASS group
+after SUB. Its picture: a little bass box, the wave in one window and the filter's answer in the other (§ UI). Its
+cost is a host placeholder (`HOST_ENG`, x 1.5) until a device bench times it; the on-device bench has its `eng ACID`
+and `noteon ACID` rows. Flash code (the 8 KB SRAM spare kept for later).
 
 Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE; 14, WAVETABLE, retired in 0.5.2). Id 16 is PIANO (0.2.20): `ENGINE_IDS` went from 16 to
 32 for it (the ENGINE group is keyed per engine, `PARAM_KEYS` 48 then, 56 since 0.3.12; the core keeps a bit an engine in a 32-bit word;
@@ -3528,7 +3567,7 @@ panel.
     the pattern, with its own 8 values (the sound's mix kept); a confirm keeps it; a cancel, another sound's black key
     or the time-out put back the old model and its 8 values exactly as they were (`nav_t.br_keep`).
   - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
-    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: PIANO KEYS ORGAN MALLETS;
+    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB ACID (0.5.6); KEYS: PIANO KEYS ORGAN MALLETS;
     SYNTH: VA FM2 HORN (0.4.0; WAVETABLE between FM2 and HORN until 0.5.2); ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
   - The ENGINE picker has two doors: GLO's ENGINE bank, K1; and SEL + PRESETS on the track itself (a melodic or MIDI

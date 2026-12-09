@@ -227,7 +227,7 @@ static void v22(void)
     fx_reset();
     CHECK(projfile_read(&F_prj, b, len) == 0);
     core_reload(&F_core);
-    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 23u && !F_prj.trk[MT].p[PID_FOLLOW]);
+    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 24u && !F_prj.trk[MT].p[PID_FOLLOW]);
     fx_play();
     run(200);
     CHECK(F_nmidi == n && !memcmp(F_midi, mid, n * sizeof mid[0]));

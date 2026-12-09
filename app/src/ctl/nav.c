@@ -357,12 +357,13 @@ uint32_t nav_page_sections(uint32_t page, int kit)
 {
     /* SEL: the engine's banks, TUNE (a KIT: the drum's 8, MIX, KIT); ENV: FILTER, F ENV, AMP ENV, PITCH ENV (where
      * the track has it: a bit past the page's banks is never reached); LFO: 1, 2, 3; FX:
-     * INSERT 1, INSERT 2, DELAY, REVERB; GLO: TRACK, SONG, MASTER, CHAIN, DEVICE; EDIT: NOTE, PROB, GEN (its three);
+     * INSERT 1, INSERT 2, DELAY, REVERB; GLO: TRACK, SONG, MASTER, CHAIN, DEVICE; EDIT: NOTE, PROB, ACCENT+SLIDE
+     * (0.5.6), GEN (its three);
      * ARP, the MIXER: each bank its own */
     static const uint32_t SEC[PAGE_COUNT] = {1u | 1u << NAV_SND_TUNE, 0x15u | 1u << NAV_ENV_PITCH, 0x15u, 0x55u,
                                              1u | 1u << NAV_GLO_TEMPO | 1u << NAV_GLO_MASTER0 | 1u << NAV_GLO_CHAIN
                                                  | 1u << NAV_GLO_DEVICE,
-                                             7u, 0x1Fu, 0xFu};
+                                             0xFu, 0x1Fu, 0xFu};
     if (page == PAGE_SOUND && kit)    /* (2: with DRUM 9-12 in the DRUM section) */
         return kit > 1 ? 1u | 1u << 3 | 1u << 4 : 1u | 1u << 2 | 1u << 3;
     return SEC[page < PAGE_COUNT ? page : 0u];
@@ -449,9 +450,11 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
 #undef G_
     /* EDIT (0.3.11): K1 is the step's NOTE on a melodic or MIDI track (a NOTE lock: PID_NOTE), ACCENT on a KIT (its
      * sounds have no note; a melodic track's stored accents still play, without a knob) */
-    static const nav_slot_t EDIT[2][4] = {
+    static const nav_slot_t EDIT[NAV_EDIT_GEN][4] = {
         {SLOT(NV_STEP, SV_ACCENT), SLOT(NV_STEP, SV_VEL), SLOT(NV_STEP, SV_LEN), SLOT(NV_STEP, SV_MICRO)},
-        {SLOT(NV_STEP, SV_PROB), SLOT(NV_STEP, SV_COND), SLOT(NV_STEP, SV_RATCH), SLOT(NV_STEP, SV_RAMP)}};
+        {SLOT(NV_STEP, SV_PROB), SLOT(NV_STEP, SV_COND), SLOT(NV_STEP, SV_RATCH), SLOT(NV_STEP, SV_RAMP)},
+        /* ACCENT + SLIDE (0.5.6, shared spec § 4): a melodic or MIDI step's (a KIT's ACCENT: the first bank's K1) */
+        {SLOT(NV_STEP, SV_ACCENT), SLOT(NV_STEP, SV_SLIDE), NONE_, NONE_}};
     /* ARP (0.4.2): CHORD, what a key makes; STRUM, the track's (parameters: a held step locks that chord's); ARP;
      * and the fourth knob each of the last two has, GATE the arp's and TAPER the strum's */
     static const nav_slot_t ARP[NAV_ARP_BANKS][4] = {
@@ -512,7 +515,9 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
             s.id = PID_NOTE;
             return s;
         }
-        return EDIT[b & 1u][k];
+        if (b == NAV_EDIT_ACC && is_kit(n))
+            return s;                 /* (a KIT: its ACCENT is the first bank's; no SLIDE on a drum) */
+        return EDIT[b < NAV_EDIT_GEN ? b : 0u][k];
     case PAGE_ARP:
         return is_kit(n) ? s : ARP[b % NAV_ARP_BANKS][k];
     case PAGE_MIX:
@@ -593,11 +598,11 @@ uint32_t nav_fx_order(uint32_t type)
 }
 
 /* the grouped list of the engines (ids are stored: this order is the UI's only; the retired id 14 is in no list) */
-static const uint8_t ENG_ORDER[ENG_LISTED] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_PIANO, ENG_KEYS, ENG_ORGAN, ENG_MALLETS,
-                                              ENG_VA, ENG_FM2, ENG_HORN, ENG_STRINGS, ENG_ENSEMBLE, ENG_BRASS,
-                                              ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
-static const char *const ENG_GROUPS[ENG_LISTED] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH",
-                                                   "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH", "ORCH",
+static const uint8_t ENG_ORDER[ENG_LISTED] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_ACID, ENG_PIANO, ENG_KEYS, ENG_ORGAN,
+                                              ENG_MALLETS, ENG_VA, ENG_FM2, ENG_HORN, ENG_STRINGS, ENG_ENSEMBLE,
+                                              ENG_BRASS, ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
+static const char *const ENG_GROUPS[ENG_LISTED] = {"DRUMS", "BASS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS",
+                                                   "SYNTH", "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH", "ORCH",
                                                    "OTHER", "OTHER"};
 
 uint32_t nav_chord_at(uint32_t pos) { return CHORD_ORDER[pos < CHD_COUNT ? pos : 0u]; }
@@ -1273,6 +1278,7 @@ static int32_t step_value(const nav_t *n, uint32_t id, uint32_t step)
     case SV_RATCH: return (int32_t)step_ratchet(st);
     case SV_RAMP: return st->ramp;
     case SV_ACCENT: return (st->flags & SF_ACCENT) != 0u;
+    case SV_SLIDE: return (st->flags & SF_SLIDE) != 0u;
     default: return 0;
     }
 }
@@ -1311,7 +1317,8 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
-    static const char *const STEP_LABEL[] = {"VEL", "NOTE LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
+    static const char *const STEP_LABEL[] = {"VEL", "NOTE LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT",
+                                             "SLIDE"};
     static const char *const TRACK_LABEL[] = {"LEN", "TRK SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET", "SPEED",
                                               "TRK TYPE", "LOCK"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
@@ -1433,7 +1440,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 else
                     params_int_text(x, v);
                 break;
-            case SV_ACCENT: copy_txt(v, x ? "ON" : "OFF", 8); break;
+            case SV_ACCENT:
+            case SV_SLIDE: copy_txt(v, x ? "ON" : "OFF", 8); break;
             default: params_int_text(x, v); break;
             }
             cell(c, STEP_LABEL[s.id], v, !(s.id == SV_RAMP && step_value(n, SV_RATCH, st) < 2));
@@ -1730,6 +1738,7 @@ static void turn_step(nav_t *n, uint32_t id, int32_t det)
                 st->ramp = (int8_t)clampi(st->ramp + det * 5, -100, 100);
             break;
         case SV_ACCENT: st->flags = (uint8_t)(det > 0 ? st->flags | SF_ACCENT : st->flags & ~SF_ACCENT); break;
+        case SV_SLIDE: st->flags = (uint8_t)(det > 0 ? st->flags | SF_SLIDE : st->flags & ~SF_SLIDE); break;
         default: break;
         }
     }

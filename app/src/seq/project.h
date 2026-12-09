@@ -24,7 +24,12 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 23u           /* 23 (0.5.5): FOLLOW and FIT (the TRACK group's ids 102 and 103: seq/params.h
+#define PROJECT_VERSION 24u           /* 24 (0.5.6): the ACID engine (id 18: engines/engine.h ENG_ACID) and a step's
+                                       * SLIDE (seq/pattern.h SF_SLIDE, a bit of the flags byte never set before).
+                                       * The same layout and size: a 14 to 23 loads as it is (no step slides, no
+                                       * track is on 18); older firmware refuses a 24 rather than play a SLIDE step
+                                       * short or an ACID track on the test voice;
+                                       * 23 (0.5.5): FOLLOW and FIT (the TRACK group's ids 102 and 103: seq/params.h
                                        * PID_FOLLOW) and the patterns' conductor (PATTERN_VERSION 13). The same
                                        * layout and size: a 14 to 22 loads as it is, those ids held 0 (FOLLOW OFF:
                                        * the notes as written); older firmware refuses a 23 rather than play a

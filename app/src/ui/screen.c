@@ -116,9 +116,10 @@ typedef struct {                      /* the main box (what does not move by its
          * and PAN rows, a send's on theirs), its pan (0..255), the tracks out over MIDI (no strip) */
         struct { uint8_t val[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo, midi; uint8_t sel, row; } mix;
         /* EDIT: the selected step; note: its lowest note (a NOTE lock's, else as entered; 0xFF: a KIT's sound). The
-         * GEN banks: the lane's trigs and accents (a bit a step) over its glen steps, pend: a preview waits for SAVE */
+         * GEN banks: the lane's trigs and accents (a bit a step) over its glen steps, pend: a preview waits for SAVE;
+         * slide: the step's SLIDE (0.5.6) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note, glen,
-                 pend; uint32_t gt[2], ga[2]; } edit;
+                 pend, slide; uint32_t gt[2], ga[2]; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, fol, fit; uint16_t lpc; uint8_t lroot, bank; } arp;
                                       /* the track's LIVE CHORD and ARP; (0.5.5) FOLLOW, FIT, the leader's chord now
                                        * (its pitch classes, 0: none; its root), the bank on show */
@@ -641,7 +642,7 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
     {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "COND", "PERFORM", "MIDI", "MASTER 1",
      "MASTER 1", "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
-    {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},
+    {"STEP", "STEP", "ACCENT+SLIDE", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},
     {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER", "FOLLOW"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};   /* (the MIXER's rows) */
 static const char *const GRV_KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};   /* (a KIT's SEL) */
@@ -1580,6 +1581,12 @@ static void grv_page_edit(const scr_main_t *m)
     {                                                 /* the note's length */
         int32_t w = grv_min(m->u.edit.len * 6, 228 - x0) & ~1;
         grv_rect(x0 & ~1, 76, grv_max(w, 2), 4, m->u.edit.trig ? GC(V3) : GC(DIM));
+        if (m->u.edit.slide && m->u.edit.trig) {      /* SLIDE (0.5.6): held on into the next trig, a rising tail */
+            int32_t x1 = (x0 + grv_max(w, 2)) & ~1;
+            for (k = 0; k < 4 && x1 + k * 8 + 8 <= 228; k++)
+                grv_rect(x1 + k * 8, 76 - k * 2, 8, 2, GC(V3));
+            grv_text(178, 44, &FONT_XS, "SLIDE", GP);
+        }
     }
     for (k = 0; k < n; k++) {                         /* the hits: ratchets, their velocity ramp */
         int32_t slot = 48 / n, x = (x0 + k * slot) & ~1, w = grv_max(2, slot * 3 / 4 & ~1);

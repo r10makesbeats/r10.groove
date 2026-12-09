@@ -218,7 +218,7 @@ static int pat_fix(const uint8_t *now, uint32_t off, uint32_t len, uint8_t *b)
         return c | (b[1] ? byte_in(b + 1, 50, 75, 0) : 0);
     }
     if (len == sizeof(step_t)) {      /* (SF_LOCKS stays the pool's: pattern_lock_set keeps it) */
-        uint32_t fl = (b[0] & (SF_TRIG | SF_ACCENT | SF_RAT)) | (now[off] & SF_LOCKS);
+        uint32_t fl = (b[0] & (SF_TRIG | SF_ACCENT | SF_RAT | SF_SLIDE)) | (now[off] & SF_LOCKS);
         c = fl != b[0];
         b[0] = (uint8_t)fl;
         for (k = 0; k < 7u; k++)

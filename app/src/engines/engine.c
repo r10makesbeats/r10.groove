@@ -18,6 +18,7 @@
 #include "choir.h"
 #include "piano.h"
 #include "horn.h"
+#include "acid.h"
 #include "texture.h"
 #include "../voice/chain.h"
 #include "../voice/env.h"
@@ -89,6 +90,8 @@ const engine_ops_t *engine_ops(uint32_t engine)
         return &PIANO_OPS;
     case ENG_HORN:
         return &HORN_OPS;
+    case ENG_ACID:
+        return &ACID_OPS;
     default:
         return &TESTVOICE_OPS;
     }
@@ -127,6 +130,8 @@ engine_control_fn engine_control(uint32_t engine)
         return piano_control;
     case ENG_HORN:
         return horn_control;
+    case ENG_ACID:
+        return acid_control;
     default:
         return 0;
     }
@@ -146,6 +151,10 @@ const engine_post_t *engine_post(uint32_t engine)
 
 const engine_start_t *engine_start(uint32_t engine, uint32_t *n)
 {
+    if (engine == ENG_ACID) {
+        *n = ACID_NSTART;
+        return ACID_START;
+    }
     *n = engine == ENG_PIANO ? PIANO_NSTART : 0u;
     return PIANO_START;
 }
@@ -259,4 +268,5 @@ void engine_register_params(void)
     texture_register();
     piano_register();
     horn_register();
+    acid_register();
 }

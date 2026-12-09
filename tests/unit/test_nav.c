@@ -78,7 +78,11 @@ static void test_nav_browse(void)
     CHECK(N.br == NB_ENGINE && pk.n && streq(pk.item[pk.sel], "SUB") && streq(pk.title, "ENGINE"));
     CHECK(F_prj.trk[1].engine == ENG_BASS && !N.msg_new);   /* (no NO PRESETS any more) */
     release(B_SEL);
-    nav_turn(&N, EN_PRESET, 1);       /* (its knob moves it on, SEL up: no pattern pick): the KEYS group's first */
+    nav_turn(&N, EN_PRESET, 1);       /* (its knob moves it on, SEL up: no pattern pick): ACID (0.5.6), then the KEYS
+                                       * group's first */
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_ENGINE && streq(pk.item[pk.sel], "ACID"));
+    nav_turn(&N, EN_PRESET, 1);
     nav_pick(&N, &pk);
     CHECK(N.br == NB_ENGINE && streq(pk.item[pk.sel], "PIANO"));
     nav_turn(&N, EN_PRESET, 2);
@@ -1835,7 +1839,12 @@ void test_nav(void)
     nav_turn(&N, EN_K2, (int32_t)COND_AB);             /* 1:2 */
     nav_cells(&N, c);
     CHECK(streq(c[1].value, "1:2") && streq(c[2].value, "x4"));
-    tapb(B_EDIT);                                      /* the same page again: the next section, GEN, then wraps */
+    tapb(B_EDIT);                                      /* the same page again: the next section, ACCENT+SLIDE (a
+                                                        * KIT's: blank), GEN, then wraps */
+    CHECK(N.bank[PAGE_EDIT] == NAV_EDIT_ACC);
+    nav_cells(&N, c);
+    CHECK(!c[0].used && !c[1].used);
+    tapb(B_EDIT);
     CHECK(N.bank[PAGE_EDIT] == NAV_EDIT_GEN);
     tapb(B_EDIT);
     CHECK(N.bank[PAGE_EDIT] == 0u);
@@ -1882,7 +1891,7 @@ void test_nav(void)
         tapb(B_SAVE);                                  /* nothing pending: SAVE is the project's */
         CHECK(N.want_save || N.save_wait);
         N.want_save = N.save_wait = 0;
-        nav_turn(&N, EN_SELECT, -2);
+        nav_turn(&N, EN_SELECT, -(int32_t)NAV_EDIT_GEN);   /* (back to the first bank) */
         nav_frame(&N);
         *core_pat(&F_core) = keep;                     /* (the pattern as the tests below expect it) */
     }

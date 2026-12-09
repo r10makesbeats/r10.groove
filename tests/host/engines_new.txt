@@ -35,7 +35,7 @@ tap SEL
 wait 40
 # SUB
 tap GLO
-spin K1 -5
+spin K1 -6
 tap GLO
 wait 1700
 tap SEL
@@ -74,7 +74,7 @@ wait 4500
 expect voices 0
 # ORGAN
 tap GLO
-spin K1 3
+spin K1 4
 tap GLO
 wait 1700
 tap SEL
