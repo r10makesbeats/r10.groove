@@ -15,7 +15,7 @@ tap GLO
 spin SELECT 6
 spin K1 2
 spin K2 9
-spin SELECT 1
+spin SELECT 2
 spin K4 1
 expect keys 1
 tap SEQ

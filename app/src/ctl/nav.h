@@ -125,27 +125,33 @@ enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QS
         * PRESETS joins the end; left: the last entry goes); ENTRY (the entry PATTERN edits; GV_CHSTEP); PATTERN (its
         * pattern) */
        GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT,
-       GV_SWTYPE };                   /* TYPE (0.5.3, GLO's FEEL): the project's SWING TYPE (project_lofi_t.swtype) */
+       GV_SWTYPE,                     /* TYPE (0.5.3, GLO's FEEL): the project's SWING TYPE (project_lofi_t.swtype) */
+       /* COND (0.5.5, GLO's COND bank: the playing pattern's conductor, seq/pattern.h pcond_t): CHORD (the chord the
+        * other three edit: nav_t.cnd_cur, 1 .. its chords + 1, the place a new one goes), ROOT (OFF C .. B: up from OFF
+        * on the free place adds a chord, down to OFF removes one), TYPE (the chord picklist without OFF), LEN (4 .. 64
+        * steps in fours) */
+       GV_CND, GV_CROOT, GV_CTYPE, GV_CLEN };
 enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by side; PATTERN was K3) */
 /* the ARP page's banks (0.4.2): LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN: the track's
  * parameters, seq/params.h PID_STRUM: step chords too), LIVE ARP (ARP MODE RATE OCTAVES), GATE+TAPER (the arp's
  * GATE, the strum's TAPER). The LV_* are the track's project_live_t (what the keys make: "LIVE"). A step's own chord and arp (recorded chords, fast arps) are played and
  * stored, not edited here */
 enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GATE, LV_NOTES };
-#define NAV_ARP_BANKS 4u
+#define NAV_ARP_BANKS 5u              /* (0.5.5: FOLLOW, the fifth: FOLLOW FIT, two blank places) */
 /* GLO's banks (0.3.11: regrouped into sections, SELECT walks them all, GLO again jumps to the next section's first):
  *   TRACK (the selected track's)   TRACK: LEN RESET SPEED SCOPE; ENGINE: ENGINE OUT CHAN BEND RNG; LO-FI: RATE GRIT GLB
  *                                  RATE GLB GRIT
  *   SONG                           TEMPO: BPM CLICK LEVEL COUNT-IN; GROOVE: SWING TRK SWING QUANT STRENGTH; FEEL
  *                                  (0.5.3): TYPE TRK TYPE LOCK (the project's SWING TYPE, the track's, its LOCK); KEY+TIME:
- *                                  SCALE ROOT BEATS UNIT; PERFORM: MUTE AT MUTES KEY VEL KEYS; MIDI: CLOCK CLK OUT CLK
+ *                                  SCALE ROOT BEATS UNIT; COND (0.5.5): CHORD ROOT TYPE LEN (the pattern's
+ *                                  conductor); PERFORM: MUTE AT MUTES KEY VEL KEYS; MIDI: CLOCK CLK OUT CLK
  *                                  OFS PRG CHG
  *   MASTER                         MASTER 1 (2 banks), MASTER 2 (2), EQ, COMP, COMP + LIMIT
  *   CHAIN                          CHAIN LENGTH ENTRY PATTERN
  *   DEVICE                         CPU MODE (the device's own; three blank places, not knobs) */
-#define NAV_GLO_BANKS 18u
+#define NAV_GLO_BANKS 19u
 enum { NAV_GLO_TRACK, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_TEMPO, NAV_GLO_GROOVE, NAV_GLO_FEEL, NAV_GLO_KEYTIME,
-       NAV_GLO_PERF, NAV_GLO_MIDI, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 16, NAV_GLO_DEVICE };
+       NAV_GLO_COND, NAV_GLO_PERF, NAV_GLO_MIDI, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 17, NAV_GLO_DEVICE };
 /* the MIXER page's rows (its banks, SELECT): each a track value (seq/params.h PID_VOL ..) */
 enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
 #define NAV_HOME_TAP_MS 350u          /* HOME down and up within this, nothing else touched: a tap (the MIXER) */
@@ -324,11 +330,15 @@ typedef struct {
     uint8_t home_latched;             /* bit 0: HOME's layer stays open with HOME up (held over NAV_LATCH_MS, 0.4.1);
                                        * bit 1: HOME went down while latched (a short press closes it). In the byte
                                        * the layout left here: nav_t is no bigger */
+    uint8_t cnd_cur;                  /* (0.5.5) the COND bank's CHORD: 0 .. the chords (that one: the free place).
+                                       * In the bytes the layout left here: nav_t is no bigger */
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 
 uint32_t nav_bank(const nav_t *n);    /* the page's bank as shown (a KIT's SEL: its place among the banks on show) */
 uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's ENTRY inside the chain as it is (0: an empty one) */
+uint32_t nav_cnd_cur(const nav_t *n);     /* the COND bank's CHORD inside the conductor as it is (its count: the free
+                                           * place; never past CND_MAX - 1) */
 /* a page's sections: a bit per bank that is a section's first (kit: the SOUND page of a KIT track). The page's button
  * pressed again goes to the next one; the title's bank dots stand in these groups */
 uint32_t nav_page_sections(uint32_t page, int kit);
@@ -370,6 +380,7 @@ uint32_t nav_eng_order(uint32_t engine);   /* the ENGINE picklist's order (the i
 uint32_t nav_eng_at(uint32_t pos);
 uint32_t nav_chord_order(uint32_t chord);   /* the CHORD picklist's order (the ids are stored, not this) */
 uint32_t nav_chord_at(uint32_t pos);
+const char *nav_chord_name(uint32_t chord);   /* a chord type's name (CHD_*: the CHORD list's) */
 
 /* the editor's (0.5.0, core/edit.h): what an edit made on a computer does to the panel's own state */
 void nav_select(nav_t *n, uint32_t track, uint32_t sound);   /* that track on show (as ALGORITHM), its kit sound */

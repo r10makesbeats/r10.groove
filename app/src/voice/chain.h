@@ -26,7 +26,7 @@ enum { CH_SHAPE, CH_RATE, CH_DEPTH, CH_DEST, CH_SYNC, CH_MODE, CH_PHASE, CH_LFO_
 /* STRUM (0.4.2, ids 97..101; seq/params.h PID_STRUM, played by seq.c): TIME MODE SHAPE HUMAN TAPER. Read where the
  * chord is queued (a step's lock is that chord's); not LFO destinations */
 enum { CH_VRATE, CH_GRIT, CH_PITCH, CH_FINE, CH_NOTE, CH_PE_AMT, CH_PE_ATK, CH_PE_DEC, CH_PE_CRV, CH_ST_TIME,
-       CH_ST_MODE, CH_ST_SHAPE, CH_ST_HUMAN, CH_ST_TAPER, CH_TRACK_N };
+       CH_ST_MODE, CH_ST_SHAPE, CH_ST_HUMAN, CH_ST_TAPER, CH_FOLLOW, CH_FIT, CH_TRACK_N };
 enum { PID_RATE = PID_TRACK + CH_VRATE, PID_GRIT = PID_TRACK + CH_GRIT, PID_PITCH = PID_TRACK + CH_PITCH,
        PID_FINE = PID_TRACK + CH_FINE, PID_PENV = PID_TRACK + CH_PE_AMT };
 #define CH_PE_ST 48                   /* AMOUNT's reach, semitones either way */

@@ -470,6 +470,11 @@ uint32_t core_lock_seed(const core_t *c, uint32_t track);
 /* the pattern's time signature (BEATS 1..16, UNIT SIG_*): the tracks' LENs and RESETs of whole bars keep their bar
  * count (pattern_set_sig). The caller marks the undo first */
 void core_set_sig(core_t *c, uint32_t beats, uint32_t unit);
+/* COND (0.5.5, docs/DESIGN.md § Chord follow and the conductor): the playing pattern's conductor's chord i set to
+ * root (0..11), type (CHD_*, never OFF), len (4..64 steps in fours); i at the count adds one after the last (-1: full,
+ * or past it). core_cnd_del removes chord i, the ones after it closing up */
+int core_cnd_set(core_t *c, uint32_t i, uint32_t root, uint32_t type, uint32_t len);
+void core_cnd_del(core_t *c, uint32_t i);
 /* the project's grid + strength on the track's trigs (every lane of a KIT), with their data and p-locks; steps: only
  * those (nsteps 0: all). The trigs moved, -1 the grid is OFF (nothing done) */
 int core_quantize(core_t *c, uint32_t track, const uint8_t *steps, uint32_t nsteps);

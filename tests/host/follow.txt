@@ -1,0 +1,84 @@
+# FOLLOW and the conductor (0.5.5; docs/DESIGN.md § Chord follow and the conductor). The starter beat: track 2 (the
+# bass) on the ARP page's FOLLOW bank: FIT dimmed while FOLLOW is OFF; FOLLOW steps over the KIT (T1) and the track
+# itself (T2), ends on COND; a held step refuses a lock of it. Then GLO's COND bank: KNOB2 on the free place adds a
+# chord, its TYPE and LEN; one UNDO takes the turns back, ROOT down from C removes a chord; played, the bass on COND and the chord track leading.
+demo
+wait 600
+listen
+spin ALGO 1
+expect track 1
+tap ARP
+spin SELECT 9
+expect pagebank 4
+expect follow 0
+expect klive2 0
+spin K1 1
+expect follow 3
+expect klive2 1
+spin K1 -1
+expect follow 0
+spin K1 20
+expect follow 13
+spin K2 1
+expect fit 1
+spin K2 -1
+expect fit 0
+key 0 down
+wait 60
+spin K1 -1
+wait 50
+said NO LOCK
+key 0 up
+wait 400
+expect follow 13
+# GLO's COND bank: empty (CHORD OFF, TYPE and LEN dimmed); KNOB2 right adds C TRIAD for 16 steps
+tap GLO
+spin SELECT -20
+spin SELECT 7
+expect glo 7
+expect cndn 0
+expect klive3 0
+expect klive4 0
+spin K2 1
+wait 50
+said COND ADD
+expect cndn 1
+expect cndroot1 0
+expect klive3 1
+spin K3 6
+spin K4 -2
+expect cndlen1 8
+spin K1 1
+spin K2 1
+spin K2 7
+expect cndn 2
+expect cndroot2 7
+# one UNDO takes back every COND turn since the last button press (the box's undo step)
+press HOME
+tapkey b4
+release HOME
+expect cndn 0
+# again, then ROOT down from C on the first: it goes and the second closes up
+spin K1 -5
+spin K2 1
+spin K1 1
+spin K2 1
+spin K2 7
+expect cndn 2
+spin K1 -1
+spin K2 -1
+wait 50
+said COND
+expect cndn 1
+expect cndroot1 7
+spin K1 1
+spin K2 1
+spin K2 -2
+expect cndn 2
+expect cndroot2 5
+# played: the bass follows COND, track 3 leads with its chords for anyone who follows it
+tap PLAY
+wait 1500
+expect leadroot3 >-1
+tap PLAY
+wait 200

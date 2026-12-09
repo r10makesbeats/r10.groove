@@ -24,7 +24,12 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 22u           /* 22 (0.5.3): SWING TYPE and LOCK (track_t.swtype, track_t.lock in the
+#define PROJECT_VERSION 23u           /* 23 (0.5.5): FOLLOW and FIT (the TRACK group's ids 102 and 103: seq/params.h
+                                       * PID_FOLLOW) and the patterns' conductor (PATTERN_VERSION 13). The same
+                                       * layout and size: a 14 to 22 loads as it is, those ids held 0 (FOLLOW OFF:
+                                       * the notes as written); older firmware refuses a 23 rather than play a
+                                       * following track as written;
+                                       * 22 (0.5.3): SWING TYPE and LOCK (track_t.swtype, track_t.lock in the
                                        * track's two spare bytes, LOCK's seed in its words 110 and 111: PID_LSEED;
                                        * the project's SWING TYPE in project_lofi_t's spare byte), the conditions
                                        * LAST / NOT LAST and five arp modes (seq/pattern.h). The same layout and
@@ -203,6 +208,7 @@ enum { CHD_OFF, CHD_TRIAD, CHD_7TH, CHD_9TH, CHD_MAJ, CHD_MIN, CHD_MAJ7, CHD_MIN
        /* 0.4.2 (stored: appended; the list's order is nav.c's CHORD_ORDER): IN KEY's 11TH and 13TH, then shapes */
        CHD_11TH, CHD_13TH, CHD_ADD9, CHD_MADD9, CHD_6, CHD_MIN6, CHD_MAJ9, CHD_DOM9, CHD_DOM11, CHD_MIN11, CHD_MAJ13,
        CHD_DOM13, CHD_MIN13, CHD_COUNT };
+typedef char prj_cnd_types[CHD_COUNT == CND_TYPES ? 1 : -1];   /* (a conductor's chord: seq/pattern.h) */
 #define CHD_IN_KEY(c) ((c) == CHD_TRIAD || (c) == CHD_7TH || (c) == CHD_9TH || (c) == CHD_11TH || (c) == CHD_13TH)
 enum { CV_CLOSE, CV_SPREAD, CV_DROP, CV_COUNT };   /* VOICING: as stacked; the 2nd and 4th up an octave; drop-2 */
 #define LIVE_NOTES_MAX GROOVE_CHORD   /* NOTES 1..6 (0.4.2): the chord's first notes from the root up that play */

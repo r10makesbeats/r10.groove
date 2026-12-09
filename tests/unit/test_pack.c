@@ -452,8 +452,8 @@ static void test_played(void)
 static void test_v8_bytes(void)
 {
     /* the tracks' base length: every track 32 long in 3 bytes (version 7: the word and 12 bytes) */
-    static const uint8_t BASE9[7] = {'G', 'P', 12, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
-    static const uint8_t BASE19[9] = {'G', 'P', 12, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
+    static const uint8_t BASE9[7] = {'G', 'P', 13, 0x01, 0x00, 0x80, 32};   /* (what this version writes for it) */
+    static const uint8_t BASE19[9] = {'G', 'P', 13, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
     static const uint8_t BASE[7] = {'G', 'P', 8, 0x01, 0x00, 0x80, 32};
     /* .. and one track listed beside it: track 2, 12 steps with swing 60 */
     static const uint8_t BASE1[9] = {'G', 'P', 8, 0x01, 0x02, 0x80, 32, 0x80 | 12, 60};
@@ -791,12 +791,12 @@ static void test_v9(void)
 static void test_v10(void)
 {
     /* track 3 muted alone: the zero track word, x = XT_MUT, the word */
-    static const uint8_t TRK[9] = {'G', 'P', 12, 0x01, 0, 0, 0x08, 0x04, 0x00};
+    static const uint8_t TRK[9] = {'G', 'P', 13, 0x01, 0, 0, 0x08, 0x04, 0x00};
     /* 7/8; tracks 1 and 12 muted; kit slot 1's sounds 1 and 11, slot 2's sound 3 (the word's bits 12 and 13) */
-    static const uint8_t ALL[14] = {'G', 'P', 12, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
+    static const uint8_t ALL[14] = {'G', 'P', 13, 0x01, 0, 0, 0x0A, 0x16, 0x01, 0x38, 0x01, 0x04, 0x04, 0x00};
     /* kit slot 2's sound 1 alone (no track muted: the word is its bit 13), and a track word after it: track 2 is
      * 12 steps long */
-    static const uint8_t KIT2[14] = {'G', 'P', 12, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
+    static const uint8_t KIT2[14] = {'G', 'P', 13, 0x01, 0, 0, 0x09, 0x00, 0x20, 0x01, 0x00, 0x02, 0x00, 12};
     static const uint8_t BAD[][12] = {
         {'G', 'P', 9, 0x01, 0, 0, 0x08, 0x04, 0x00},              /* the mutes in a version 9 pack */
         {'G', 'P', 10, 0x01, 0, 0, 0x08, 0x00, 0x00},             /* a word of nothing */
@@ -909,7 +909,7 @@ static void test_v12(void)
     uint8_t got[16];
     uint32_t i, it, k, sum = 0, six = 0;
     int n;
-    CHECK(GROOVE_CHORD == 6u && PATTERN_VERSION == 12u && sizeof A.note[0][0] == 6u);
+    CHECK(GROOVE_CHORD == 6u && PATTERN_VERSION == 13u && sizeof A.note[0][0] == 6u);
     for (i = 0; i < sizeof H / sizeof H[0]; i++) {
         k = notes_bytes(H[i].six, got);
         CHECK(k == H[i].n && !memcmp(got, H[i].b, k));
@@ -940,7 +940,7 @@ static void test_v12(void)
             for (s = 0; s < GROOVE_MAX_STEPS; s++)
                 six += A.note[l][s][4] != NN || A.note[l][s][5] != NN;
         n = pattern_pack(&A, pk, sizeof pk);
-        CHECK(n > 0 && n == pattern_packed_size(&A) && pk[2] == 12u);
+        CHECK(n > 0 && n == pattern_packed_size(&A) && pk[2] == 13u);
         CHECK(pattern_unpack(&B, pk, (uint32_t)n) == 0 && !memcmp(&B, &A, sizeof B));
         CHECK(pattern_pack(&B, pk2, sizeof pk2) == n && !memcmp(pk, pk2, (size_t)n));
         CHECK(pattern_pack(&A, pk2, (uint32_t)n) == n && pattern_pack(&A, pk2, (uint32_t)n - 1u) == -1);
@@ -974,7 +974,7 @@ static void test_v12(void)
         CHECK(project_bank_put(&P, 3, pk11, k + 1u) == 0);
         CHECK(project_bank_repack(&P, &B) == 1u && project_bank_repack(&P, &B) == 0u);
         b = project_bank_get(&P, 3, &len);
-        CHECK(len == k + 1u && b[2] == 12u && b[k] == 0x40 && !memcmp(b + 3, pk11 + 3, k - 3u));
+        CHECK(len == k + 1u && b[2] == 13u && b[k] == 0x40 && !memcmp(b + 3, pk11 + 3, k - 3u));
         CHECK(pattern_unpack(&B, b, k) == 0 && !memcmp(&A, &B, sizeof A));
     }
 }
@@ -1086,7 +1086,7 @@ void test_pack(void)
     pattern_clear(&A);
     CHECK(pattern_pack(&A, pk, sizeof pk) == (int)PATTERN_PACK_EMPTY && PATTERN_PACK_EMPTY == 4u);
     CHECK(pattern_pack_empty(e) == PATTERN_PACK_EMPTY && !memcmp(e, pk, PATTERN_PACK_EMPTY));
-    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 12u && pk[3] == 0u);
+    CHECK(pk[0] == 'G' && pk[1] == 'P' && pk[2] == PATTERN_VERSION && PATTERN_VERSION == 13u && pk[3] == 0u);
     CHECK(pattern_unpack(&B, pk, PATTERN_PACK_EMPTY) == 0 && !memcmp(&A, &B, sizeof A));
     CHECK(pattern_pack(&A, 0, 100) == -1);
     test_busy();

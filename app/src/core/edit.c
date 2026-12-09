@@ -165,6 +165,10 @@ uint32_t ed_unit(uint32_t r, uint32_t off, uint32_t *start)
         size = sizeof(step_t), base = OFF(pattern_t, kit);
     else if (in(off, OFF(pattern_t, sfx), GROOVE_MAX_STEPS, sizeof(sfx_t)))
         size = sizeof(sfx_t), base = OFF(pattern_t, sfx);
+    else if (in(off, OFF(pattern_t, cnd) + OFF(pcond_t, c), CND_MAX, 2))   /* (0.5.5) a conductor's chord */
+        size = 2, base = OFF(pattern_t, cnd) + OFF(pcond_t, c);
+    else if (off >= OFF(pattern_t, cnd))   /* (its count, the spare bytes: one each) */
+        base = off;
     else if (off >= OFF(pattern_t, lock))
         size = 4, base = OFF(pattern_t, lock);
     else
@@ -222,6 +226,19 @@ static int pat_fix(const uint8_t *now, uint32_t off, uint32_t len, uint8_t *b)
         if (ARP_MODE(b[7]) >= ARP_MODES || ARP_RATE(b[7]) >= ARP_RATES)
             b[7] = 0, c = 1;
         return c;
+    }
+    if (in(off, OFF(pattern_t, cnd), 1, sizeof(pcond_t))) {   /* (0.5.5) the conductor: its count 0..16, each
+                                       * chord a root 0..11 and a type of the list (never OFF), the spare bytes 0 */
+        uint32_t r = off - OFF(pattern_t, cnd);
+        if (len == 2u) {
+            c = (b[0] & 15u) > 11u || !b[1] || b[1] >= CND_TYPES;
+            b[0] = (uint8_t)((b[0] & 15u) > 11u ? (b[0] & 0xF0u) | 11u : b[0]);
+            b[1] = (uint8_t)(!b[1] ? 1u : b[1] >= CND_TYPES ? CND_TYPES - 1u : b[1]);
+            return c;
+        }
+        if (r == OFF(pcond_t, n))
+            return byte_in(b, 0, CND_MAX, 0);
+        return b[0] ? (b[0] = 0, 1) : 0;
     }
     if (len == 1u && in(off, OFF(pattern_t, note), GROOVE_TRACKS * GROOVE_MAX_STEPS * GROOVE_CHORD, 1)) {
         if (b[0] > 127u && b[0] != GROOVE_NOTE_NONE)

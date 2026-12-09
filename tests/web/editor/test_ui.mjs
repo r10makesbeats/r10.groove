@@ -67,7 +67,7 @@ async function up(o = {}) {
   eq("the track's pages (a KIT)", E.trackPages().map((p) => p.name), ["SOUND", "ENV", "LFO", "FX", "TRACK"]);
   eq("the transport has BPM and SWING", [tp.bpm.label, tp.bpm.v, tp.swing.label], ["BPM", 120, "SWING"]);
   eq("the transport has KEY and SCALE (picklists: C..B, the scales)", [tp.root.label, tp.root.list.length, tp.root.list[0][1], tp.scale.label, tp.scale.list.length, tp.scale.list[1][1]], ["ROOT", 12, "C", "SCALE", 10, "MAJOR"]);
-  eq("the song's settings (KEY and SCALE are the transport's)", E.songBanks().map((g) => g.title), ["TEMPO", "GROOVE", "PERFORM", "MIDI", "LO-FI"]);
+  eq("the song's settings (KEY and SCALE are the transport's)", E.songBanks().map((g) => g.title), ["TEMPO", "GROOVE", "COND", "PERFORM", "MIDI", "LO-FI"]);
   ok("the master: its inserts, EQ, COMP", E.masterBanks().map((g) => g.title).join(" ").includes("EQ"));
   eq("the returns", E.returnBanks().map((g) => g.title), ["DELAY", "REVERB"]);
   ok("no device-only setting (CPU MODE) anywhere", ![...seen.keys()].includes("4:18"));
@@ -128,6 +128,28 @@ async function up(o = {}) {
   await r.drive(E.setCell(E.transport().scale, k0[1], E.gesture()));
   await r.settle();
   eq("KEY and SCALE set back: ROLL follows", [E.roll().root, E.roll().scale], k0);
+
+  // ---- (0.5.5) COND in PATTERNS (the pattern's conductor), FOLLOW and FIT in the TRACK dock
+  const cc = (l) => E.songBanks().find((g) => g.title === "COND").cells.find((c) => c.label === l);
+  eq("COND's knobs", E.songBanks().find((g) => g.title === "COND").cells.map((c) => c.label), ["CHORD", "ROOT", "TYPE", "LEN"]);
+  await r.drive(E.setCell(cc("ROOT"), 2, E.gesture()));
+  await r.settle();
+  eq("COND: a ROOT on the free place adds a chord on the FM-1", [r.dev.m._ew_dev_cnd(-1), r.dev.m._ew_dev_cnd(0) & 15, r.dev.m._ew_dev_cnd(0) >> 12], [1, 2, 16]);
+  await r.drive(E.setCell(cc("LEN"), 32, E.gesture()));
+  await r.settle();
+  eq("COND: its LEN", [r.dev.m._ew_dev_cnd(0) >> 12, cc("LEN").v], [32, 32]);
+  await r.drive(E.setCell(cc("ROOT"), -1, E.gesture()));
+  await r.settle();
+  eq("COND: ROOT OFF takes the chord out", r.dev.m._ew_dev_cnd(-1), 0);
+  await r.drive(E.select(1, 0));
+  const fol = () => E.trackPages().find((p) => p.name === "TRACK").groups.find((g) => g.title === "FOLLOW").cells;
+  eq("FOLLOW and FIT in the TRACK dock (not ARP's)", [fol().map((c) => c.label), E.trackPages().find((p) => p.name === "ARP").groups.some((g) => g.title === "FOLLOW")], [["FOLLOW", "FIT"], false]);
+  await r.drive(E.setCell(fol()[0], 13, E.gesture()));
+  await r.settle();
+  eq("FOLLOW COND on the FM-1, FIT live", [r.dev.m._ew_dev_base(1, 0, 102), fol()[0].text, fol()[1].used], [13, "COND", 1]);
+  await r.drive(E.setCell(fol()[0], 0, E.gesture()));
+  await r.settle();
+  eq("FOLLOW OFF again, FIT dimmed", [r.dev.m._ew_dev_base(1, 0, 102), fol()[1].used], [0, 0]);
 
   // ---- a value: set, typed as shown, reset
   await r.drive(E.select(1, 0));

@@ -14,6 +14,9 @@
  * NOTES (project.h live_notes) keeps the chord's first notes from the root up, before INVERT and VOICING turn it:
  * NOTES 1 is the root alone */
 uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t out[LIVE_CHORD_MAX]);
+/* (0.5.5) the pitch classes of chord type `chord` (CHD_*; OFF: the root alone) on root 0..11: bit i, pitch class i;
+ * the IN KEY types stacked in the project's scale (the conductor's chords: seq/follow.h) */
+uint32_t live_chord_pcs(const project_t *p, uint32_t root, uint32_t chord);
 /* STRUM (0.4.2, docs/DESIGN.md § Strum; seq/params.h PID_STRUM): where a chord's note starts and how loud it is.
  * time: the chord's spread from its first note to its last, frames; shape, taper -1..1; human 0..1; mode STM_* */
 typedef struct {

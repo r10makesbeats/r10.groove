@@ -233,13 +233,14 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   const GV = { BPM: 0, SWING: 1, SCALE: 2, ROOT: 3, BEND: 16, SCOPE: 21, BEATS: 22, UNIT: 23, CHAIN: 25, CHPAT: 28,
     SWTYPE: 29 };
   // the selected track's pages: SOUND ENV LFO FX (its inserts) ARP TRACK (LEN RESET SPEED, its swing, its SWING TYPE
-  // and LOCK (FEEL), ENGINE OUT CHAN, its LO-FI)
+  // and LOCK (FEEL), FOLLOW and FIT (the ARP page's FOLLOW bank, 0.5.5), ENGINE OUT CHAN, its LO-FI)
   E.trackPages = () => memo("tpages", () => {
     const out = [];
     for (const name of ["SOUND", "ENV", "LFO", "FX", "ARP"]) {
       const kit = (E.tracks()[E.sel.t] || {}).kit;
       const banks = name === "FX" ? page("FX").banks.filter((b) => /^INSERT/.test(b.title))
         : name === "SOUND" && kit ? page(name).banks.filter((b) => b.title !== "MIX")   // (the MIXER's drum strips')
+        : name === "ARP" ? page(name).banks.filter((b) => b.title !== "FOLLOW")   // (FOLLOW: the TRACK page's)
         : page(name).banks;
       const g = groups(banks);
       if (g.length) out.push({ name, colour: PAGE_COLOUR[name], groups: g });
@@ -248,17 +249,19 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     const tg = groups(glo.filter((b) => ["TRACK", "ENGINE", "LO-FI", "GROOVE", "FEEL"].includes(b.title)),
       (c) => (c.k === NV.TRACK || c.k === NV.PARAM) && !(c.k === NV.TRACK && (c.id === TV.LEN || c.id === TV.SPEED)));   // (LEN, SPEED: the grid's rows)
     for (const g of tg) if (g.title === "GROOVE") g.title = "SWING";
+    const fol = groups(page("ARP").banks.filter((b) => b.title === "FOLLOW"));   // (a KIT: none)
+    tg.push(...fol);
     if (tg.length) out.push({ name: "TRACK", colour: PAGE_COLOUR.TRACK, groups: tg });
     return out;
   });
   // a held step's own fields (EDIT): a melodic step's NOTE (its NOTE lock, as the FM-1's EDIT K1: the note it plays,
   // a chord moved whole), VEL LEN MICRO PROB COND RATCH RAMP (a KIT's ACCENT, no NOTE); null with none held
   E.stepBanks = () => (E.hold ? memo("step", () => groups(page("EDIT").banks)) : null);
-  // the project's settings (PATTERNS): TEMPO GROOVE PERFORM MIDI and the global LO-FI; BPM SWING KEY and SCALE are the
-  // transport's, BEATS and UNIT the grid's, the chain its own editor
+  // the project's settings (PATTERNS): TEMPO GROOVE COND (the pattern's conductor, 0.5.5) PERFORM MIDI and the global
+  // LO-FI; BPM SWING KEY and SCALE are the transport's, BEATS and UNIT the grid's, the chain its own editor
   E.songBanks = () => memo("song.b", () => {
-    const at = { TEMPO: "TEMPO", GROOVE: "GROOVE", FEEL: "GROOVE", "KEY+TIME": "KEY", PERFORM: "PERFORM", TRACK: "PERFORM", MIDI: "MIDI",
-      ENGINE: "MIDI", "LO-FI": "LO-FI" }, order = ["TEMPO", "GROOVE", "KEY", "PERFORM", "MIDI", "LO-FI"], by = {};
+    const at = { TEMPO: "TEMPO", GROOVE: "GROOVE", FEEL: "GROOVE", "KEY+TIME": "KEY", COND: "COND", PERFORM: "PERFORM", TRACK: "PERFORM", MIDI: "MIDI",
+      ENGINE: "MIDI", "LO-FI": "LO-FI" }, order = ["TEMPO", "GROOVE", "KEY", "COND", "PERFORM", "MIDI", "LO-FI"], by = {};
     for (const b of page("GLOBAL").banks) {
       const title = at[b.title];
       if (!title) continue;

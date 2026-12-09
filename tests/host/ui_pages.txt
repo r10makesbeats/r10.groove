@@ -63,7 +63,7 @@ tap GLO
 spin SELECT 6
 wait 20
 shot glo_keytime.png
-spin SELECT 7
+spin SELECT 8
 wait 100
 shot glo_eq.png
 spin SELECT 1
@@ -154,7 +154,7 @@ expect cv_cuts 0
 # the record grid's points, its strength, the swings), TEMPO (a bar's beats as the click plays them, its level, the
 # tempo, the count-in)
 tap GLO
-spin SELECT -10
+spin SELECT -11
 wait 100
 expect glo 4
 shot glo_groove.png
@@ -269,7 +269,7 @@ expect cv_cuts 0
 # (a spin is a millisecond: three of them and a wait of 101 take what the five and 99 before 0.3.11 took; the sound
 # pictures shot after this are a function of the instant)
 tap GLO
-spin SELECT 6
+spin SELECT 7
 spin K1 1
 spin K3 73
 expect keyvel 73
@@ -545,7 +545,7 @@ wait 1800
 # the PIANO (0.2.20): this track's engine changed on GLO (7 back in the list from STRINGS), then its picture with a
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
-spin SELECT -6
+spin SELECT -7
 spin K1 -7
 wait 60
 expect browse 1
@@ -810,7 +810,7 @@ tap GLO
 spin SELECT 20
 spin SELECT -1
 wait 1499
-expect glo 16
+expect glo 17
 shot chain_empty.png
 spin K2 1
 spin PRESET 1
@@ -895,9 +895,9 @@ expect track 0
 shot strip_78.png
 # .. and the count-in of a 7/8 bar: 7 beats, the first taller (CHAIN off first: PLAY would go to its first entry,
 # a 4/4 pattern, and count that one's bar)
-spin SELECT 10
+spin SELECT 11
 spin K1 -1
-spin SELECT -10
+spin SELECT -11
 wait 1701
 expect beats 7
 tap REC
@@ -999,7 +999,7 @@ expect pattern 0
 expect queued -1
 tap GLO
 spin SELECT -20
-spin SELECT 7
+spin SELECT 8
 wait 2600
 expect mutes 0
 shot glo_mute.png
@@ -1086,12 +1086,12 @@ wait 100
 shot glo_tempo_off.png
 spin K2 1
 tap GLO
-expect glo 9
+expect glo 10
 tap GLO
-expect glo 16
+expect glo 17
 tap GLO
 wait 100
-expect glo 17
+expect glo 18
 shot glo_device.png
 tap GLO
 expect glo 0
@@ -1326,3 +1326,38 @@ spin ALGO -2
 wait 1700
 expect pick 0
 shot glo_feel.png
+# GLO's COND bank (0.5.5; after the rest: their times kept): the pattern's conductor. KNOB2 right on the free place
+# adds a chord (the project's root, TRIAD, 16 steps); then F MAJ7, G DOM7 for 8 steps; CHORD back on the second
+spin SELECT 2
+expect glo 7
+expect cndn 0
+spin K2 1
+expect cndn 1
+spin K1 1
+spin K2 1
+spin K2 5
+spin K3 13
+spin K1 1
+spin K2 1
+spin K2 2
+spin K3 2
+spin K4 -2
+expect cndn 3
+expect cndlen3 8
+spin K1 -1
+expect cndcur 1
+wait 1700
+expect pick 0
+shot glo_cond.png
+# the ARP page's FOLLOW bank (0.5.5), the same track: FOLLOW COND (the list's end), FIT TONES; the keys mark the
+# conductor's chord where the pattern stands (its first: stopped)
+tap ARP
+spin SELECT 9
+expect pagebank 4
+spin K1 20
+expect follow 13
+spin K2 1
+expect fit 1
+wait 1700
+expect pick 0
+shot arp_follow.png

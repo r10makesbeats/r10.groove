@@ -102,7 +102,7 @@ tap PLAY
 wait 200
 tap REC
 # MUTE AT NEXT BAR (GLO's PERFORM bank, K1): the bass (track 2) tapped on step 6 waits for step 15, the bar's start
-spin SELECT 4
+spin SELECT 5
 spin K1 1
 tap PLAY
 wait 700

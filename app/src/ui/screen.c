@@ -107,8 +107,11 @@ typedef struct {                      /* the main box (what does not move by its
                  uint8_t clock, clkout, prg; int8_t clkofs;
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
                  uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, ch_pat[PRJ_CHAIN];
-                 uint8_t swt, tswt; uint16_t locks; } glo;   /* (FEEL: the project's SWING TYPE, the track's (0
-                                                              * GLB, else 1 + SWT_*), the tracks' LOCKs) */
+                 uint8_t swt, tswt; uint16_t locks;
+                 uint8_t cn, ccur, cpos, crsv; uint8_t cc[CND_MAX][2]; } glo;   /* (FEEL: the project's SWING TYPE,
+                                                              * the track's (0 GLB, else 1 + SWT_*), the tracks' LOCKs;
+                                                              * COND: its chords, CHORD's, the one sounding (0xFF none),
+                                                              * the chords as stored) */
         /* the MIXER (0.3.11): the row (NAV_MIX_*), each track's value of it as a bar (0..127: its level on the LEVEL
          * and PAN rows, a send's on theirs), its pan (0..255), the tracks out over MIDI (no strip) */
         struct { uint8_t val[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo, midi; uint8_t sel, row; } mix;
@@ -116,7 +119,9 @@ typedef struct {                      /* the main box (what does not move by its
          * GEN banks: the lane's trigs and accents (a bit a step) over its glen steps, pend: a preview waits for SAVE */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note, glen,
                  pend; uint32_t gt[2], ga[2]; } edit;
-        struct { uint8_t kit, lo, larp, lmode, loct, lgate, rsv[2]; } arp;   /* the track's LIVE CHORD and ARP */
+        struct { uint8_t kit, lo, larp, lmode, loct, lgate, fol, fit; uint16_t lpc; uint8_t lroot, bank; } arp;
+                                      /* the track's LIVE CHORD and ARP; (0.5.5) FOLLOW, FIT, the leader's chord now
+                                       * (its pitch classes, 0: none; its root), the bank on show */
         nav_pick_t pick;
         struct { uint16_t mute, solo, wmute, wsolo; uint8_t fill, tm, solo_page, pat,
                  bank, ask, latched, rsv; } home;   /* bank: the pattern's (0 A .. 3 D: white 13-16); ask: RESET ALL? asked; w*: waiting; tm:
@@ -634,10 +639,10 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV", "PITCH ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1",
-     "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
+    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "COND", "PERFORM", "MIDI", "MASTER 1",
+     "MASTER 1", "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
     {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},
-    {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
+    {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER", "FOLLOW"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};   /* (the MIXER's rows) */
 static const char *const GRV_KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};   /* (a KIT's SEL) */
 static const char *const GRV_FXI[FX_INSERT_COUNT] = FX_INSERT_NAMES;
@@ -1383,6 +1388,48 @@ static void grv_page_glo(const scr_main_t *m)
         grv_int(t, m->u.glo.barsteps, 1);
         grv_kv(108, 116, "BAR", t, GC(TEXT));
         grv_text(168, 116, &FONT_XS, "STEPS", GC(MUTED));
+    } else if (b == NAV_GLO_COND) {                   /* COND (0.5.5): its 16 places in two rows (each chord's root,
+                                                       * the one sounding filled with glow, CHORD's outlined in the
+                                                       * page's colour, a free place a dash), the chord on CHORD by
+                                                       * name, its length, the loop's */
+        uint32_t tot = 0, cur = m->u.glo.ccur;
+        for (i = 0; i < (int32_t)m->u.glo.cn && i < (int32_t)CND_MAX; i++)
+            tot += ((uint32_t)(m->u.glo.cc[i][0] >> 4) + 1u) * 4u;
+        for (i = 0; i < (int32_t)CND_MAX; i++) {
+            int32_t x = 12 + (i & 7) * 27, y = 46 + (i >> 3) * 24;
+            if (i >= (int32_t)m->u.glo.cn) {
+                if ((uint32_t)i == cur)
+                    grv_outline(x, y, 26, 20, GP);
+                grv_rect(x + 10, y + 16, 6, 2, GC(CAP));
+                continue;
+            }
+            if ((uint32_t)i == m->u.glo.cpos)
+                grv_rect(x, y, 26, 20, GC(GLOW));
+            else
+                grv_outline(x, y, 26, 20, (uint32_t)i == cur ? GP : GC(CAP));
+            grv_text_c(x, 26, y + 4, &FONT_XS, ROOT_NAMES[(m->u.glo.cc[i][0] & 15u) % 12u],
+                       (uint32_t)i == m->u.glo.cpos ? GC(BLACK) : GC(TEXT));
+            if ((uint32_t)i == m->u.glo.cpos && (uint32_t)i == cur)
+                grv_rect(x + 4, y + 16, 18, 2, GC(BLACK));
+        }
+        if (!m->u.glo.cn) {
+            grv_text(12, 100, &FONT_XS, "COND OFF", GC(DIM));
+            grv_text(12, 114, &FONT_XS, "KNOB2 RIGHT ADDS A CHORD", GC(MUTED));
+        } else if (cur < m->u.glo.cn) {
+            uint32_t ty = m->u.glo.cc[cur][1];
+            int32_t x;
+            x = grv_text(12, 100, &FONT_XS, ROOT_NAMES[(m->u.glo.cc[cur][0] & 15u) % 12u], GC(TEXT)) + 6;
+            grv_text(x, 100, &FONT_XS, nav_chord_name(ty), GC(TEXT));
+            grv_int(t, (int32_t)(((uint32_t)(m->u.glo.cc[cur][0] >> 4) + 1u) * 4u), 1);
+            grv_kv(132, 100, "LEN", t, GC(TEXT));
+            grv_int(t, (int32_t)tot, 1);
+            grv_kv(12, 114, "LOOP", t, GC(TEXT));
+            grv_text(96, 114, &FONT_XS, "STEPS", GC(MUTED));
+        } else {
+            grv_int(t, (int32_t)tot, 1);
+            grv_kv(12, 100, "LOOP", t, GC(TEXT));
+            grv_text(12, 114, &FONT_XS, "KNOB2 RIGHT ADDS A CHORD", GC(MUTED));
+        }
     } else if (b == NAV_GLO_PERF) {                   /* PERFORM: when a mute lands (K1's three cells), whose the
                                                        * mutes are (K2's two); the keys' velocity, touch -> played
                                                        * (PLAYED: as hit; a number: every key at it), what they play */
@@ -1605,12 +1652,48 @@ static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
     }
 }
 
+/* FOLLOW (0.5.5): the keys with the notes the track sounds (as heard: moved) and the leader's chord now marked; whom
+ * it follows, how, and the chord's root */
+static void grv_page_follow(const scr_main_t *m, const scr_live_t *l)
+{
+    static const char *const FIT[2] = {"ROOT", "TONES"};
+    int16_t mark[8];
+    uint32_t nm = 0, k, lo = m->u.arp.lo, f = m->u.arp.fol;
+    char t[8];
+    for (k = 0; k < 36u && nm < 8u; k++)    /* (each chord tone once, in the keys' first octave up) */
+        if (k < 12u && (m->u.arp.lpc >> ((lo + k) % 12u) & 1u))
+            mark[nm++] = (int16_t)(lo + k + 12u);
+    for (k = 0; k < nm; k++)            /* (the root first: it is drawn in glow) */
+        if ((uint32_t)mark[k] % 12u == m->u.arp.lroot % 12u && k) {
+            int16_t x = mark[0];
+            mark[0] = mark[k], mark[k] = x;
+        }
+    grv_keys(48, 32, lo, l->notes, f ? mark : 0, f ? nm : 0u);
+    if (!f) {
+        grv_text(10, 86, &FONT_XS, "FOLLOW OFF", GC(DIM));
+        grv_text(10, 100, &FONT_XS, "THE NOTES PLAY AS WRITTEN", GC(MUTED));
+        return;
+    }
+    t[0] = 'T';
+    grv_int(t + 1, (int32_t)f, 1);
+    grv_kv(10, 86, "FOLLOWS", f == FOL_COND ? "COND" : t, GC(TEXT));
+    grv_kv(132, 86, "FIT", FIT[m->u.arp.fit & 1u], GC(TEXT));
+    if (m->u.arp.lpc)
+        grv_kv(10, 104, "CHORD ROOT", ROOT_NAMES[m->u.arp.lroot % 12u], GC(GLOW));
+    else
+        grv_text(10, 104, &FONT_XS, "NO CHORD YET: AS WRITTEN", GC(MUTED));
+}
+
 static void grv_page_arp(const scr_main_t *m, const scr_live_t *l)
 {
-    grv_title("ARP", GRV_BANKS[PAGE_ARP][m->bank % NAV_ARP_BANKS], m->bank, m->nbanks, 0xFu);
+    grv_title("ARP", GRV_BANKS[PAGE_ARP][m->bank % NAV_ARP_BANKS], m->bank, m->nbanks, 0x1Fu);
     if (m->u.arp.kit) {
         grv_text(10, 60, &FONT_XS, "CHORDS AND ARPS", GC(DIM));
         grv_text(10, 74, &FONT_XS, "ARE FOR MELODIC TRACKS", GC(DIM));
+        return;
+    }
+    if (m->bank == NAV_ARP_BANKS - 1u) {
+        grv_page_follow(m, l);
         return;
     }
     grv_page_arp_live(m, l);

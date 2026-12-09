@@ -167,6 +167,32 @@ void pattern_clear(pattern_t *p)
     for (s = 0; s < GROOVE_LOCKS; s++)
         p->lock[s] = 0;
     pattern_sfx_clear(p);
+    p->cnd.n = p->cnd.rsv = p->cnd.rsv2[0] = p->cnd.rsv2[1] = 0;
+    for (s = 0; s < CND_MAX; s++)
+        p->cnd.c[s][0] = p->cnd.c[s][1] = 0;
+}
+
+uint32_t cnd_total(const pcond_t *c)
+{
+    uint32_t i, n = c->n < CND_MAX ? c->n : CND_MAX, t = 0;
+    for (i = 0; i < n; i++)
+        t += cnd_len(c, i);
+    return t;
+}
+
+int32_t cnd_at(const pcond_t *c, uint32_t ps)
+{
+    uint32_t i, n = c->n < CND_MAX ? c->n : CND_MAX, t = cnd_total(c), at;
+    if (!t)
+        return -1;
+    at = ps % t;
+    for (i = 0; i < n; i++) {
+        uint32_t l = cnd_len(c, i);
+        if (at < l)
+            return (int32_t)i;
+        at -= l;
+    }
+    return -1;
 }
 
 void pattern_sfx_clear(pattern_t *p)
@@ -642,8 +668,10 @@ void pattern_lock_move(pattern_t *p, uint32_t lane, const int8_t *map)
 #define XT_SIG 0x02u
 #define XT_SPD 0x04u
 #define XT_MUT 0x08u                  /* (10) */
+#define XT_CND 0x10u                  /* (13) the conductor: a byte of chords (1..CND_MAX), two bytes each (pcond_t's) */
 #define XT_ALL9 0x07u
-#define XT_ALL 0x0Fu
+#define XT_ALL10 0x0Fu
+#define XT_ALL 0x1Fu
 #define MUT_KIT0 0x1000u              /* (MUT_KIT0 << slot) */
 typedef char grv_pat_mut[GROOVE_TRACKS <= 12u && GROOVE_KIT_SLOTS == 2u && GROOVE_KIT_SOUNDS > 8u && GROOVE_KIT_SOUNDS <= 16u ? 1 : -1];
 /* a step's presence byte: the flags (bits 0-1: 0 none, 1 TRIG, 2 TRIG + ACCENT, 3 their byte follows), PS_VEL,
@@ -1201,6 +1229,8 @@ static void scan(const pattern_t *p, pscan_t *c)
     c->mw = (uint16_t)k;
     if (k)
         c->x |= XT_MUT;
+    if (p->cnd.n)
+        c->x |= XT_CND;
 }
 
 /* the pattern's bytes against o (out NULL: only counted, max ignored; ct: the lanes' counts gathered, lane_put);
@@ -1245,6 +1275,15 @@ static int put_all(const pattern_t *p, const pscan_t *c, const popt_t *o, uint8_
                     PUT(p->kmute[t]);
                     PUT((p->kmute[t] >> 8) & ((1u << (GROOVE_KIT_SOUNDS - 8u)) - 1u));
                 }
+        }
+        if (c->x & XT_CND) {          /* (13) the conductor: its count, then two bytes a chord */
+            uint32_t n = p->cnd.n < CND_MAX ? p->cnd.n : CND_MAX;
+            PUT(n);
+            for (t = 0; t < n; t++) {
+                PUT((p->cnd.c[t][0] & 15u) > 11u ? p->cnd.c[t][0] & 0xF0u : p->cnd.c[t][0]);   /* (a bad root, type:
+                                       * C, TRIAD; never a byte the reader refuses) */
+                PUT(p->cnd.c[t][1] && p->cnd.c[t][1] < CND_TYPES ? p->cnd.c[t][1] : 1u);
+            }
         }
     }
     if (tm) {
@@ -1403,14 +1442,14 @@ int pattern_blank(const pattern_t *p)
 {
     pscan_t c;
     scan(p, &c);
-    return !c.h && !c.tm && !(c.x & XT_SPD);   /* (a signature, mutes: not content) */
+    return !c.h && !c.tm && !(c.x & (XT_SPD | XT_CND));   /* (a signature, mutes: not content; a conductor is) */
 }
 
 int pattern_blank_len(const pattern_t *p, uint32_t len)
 {
     pscan_t c;
     scan(p, &c);
-    return !c.h && c.tm == PT_BASE && c.base == len && !(c.x & XT_SPD);
+    return !c.h && c.tm == PT_BASE && c.base == len && !(c.x & (XT_SPD | XT_CND));
 }
 
 int pattern_pack(const pattern_t *p, uint8_t *out, uint32_t max) { return out ? pack8(p, out, max) : -1; }
@@ -1469,7 +1508,7 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
             if (ver < 9u || pos >= len)
                 return -1;
             x = in[pos++];
-            if (!x || x & ~(ver >= 10u ? XT_ALL : XT_ALL9))
+            if (!x || x & ~(ver >= 13u ? XT_ALL : ver >= 10u ? XT_ALL10 : XT_ALL9))
                 return -1;
             if (x & XT_SIG) {
                 if (pos >= len)
@@ -1515,6 +1554,17 @@ static int unpack6(pattern_t *p, const uint8_t *in, uint32_t len)
                             return -1;
                         p->kmute[t] = (uint16_t)km;
                     }
+            }
+            if (x & XT_CND) {         /* (13) the conductor: a root over 11, the type OFF or past the list refused */
+                uint32_t n;
+                if (pos >= len || (n = in[pos++]) < 1u || n > CND_MAX || pos + 2u * n > len)
+                    return -1;
+                for (t = 0; t < n; t++, pos += 2u) {
+                    if ((in[pos] & 15u) > 11u || !in[pos + 1u] || in[pos + 1u] >= CND_TYPES)
+                        return -1;
+                    p->cnd.c[t][0] = in[pos], p->cnd.c[t][1] = in[pos + 1u];
+                }
+                p->cnd.n = (uint8_t)n;
             }
             if (x & XT_TRK) {
                 if (pos + 2u > len)

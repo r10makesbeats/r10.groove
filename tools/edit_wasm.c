@@ -173,10 +173,10 @@ static const char *const BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV", "PITCH ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1",
-     "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
+    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "COND", "PERFORM", "MIDI", "MASTER 1",
+     "MASTER 1", "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
     {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},   /* (the GEN three: the FM-1's, not listed here) */
-    {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
+    {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER", "FOLLOW"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};
 static const char *const KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};
 enum { D_QUANT, D_CHORD, D_LMODE, D_LRATE, D_SPEED, D_ENGINE, D_SWTYPE, D_TSWTYPE };   /* nav_def's */
@@ -335,6 +335,18 @@ static int slot_value(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t s
         case GV_CHSTEP: *hi = prj.chain.n ? prj.chain.n - 1 : 0, *v = (int32_t)nav_chain_cur(&nav); break;
         case GV_CHPAT: *hi = GROOVE_PATTERNS - 1, *v = prj.chain.n ? prj.chain.pat[nav_chain_cur(&nav)] : 0; break;
         case GV_SWTYPE: *hi = SWT_COUNT - 1, *v = prj.lofi.swtype; break;
+        case GV_CND: *hi = p->cnd.n < CND_MAX ? p->cnd.n : CND_MAX - 1, *v = (int32_t)nav_cnd_cur(&nav); break;
+        case GV_CROOT:                /* (0.5.5) -1 OFF: the free place, or a chord taken out */
+            *lo = -1, *hi = 11, *v = nav_cnd_cur(&nav) < p->cnd.n ? (int32_t)cnd_root(&p->cnd, nav_cnd_cur(&nav)) : -1;
+            break;
+        case GV_CTYPE:
+            *lo = 1, *hi = CHD_COUNT - 1;
+            *v = nav_cnd_cur(&nav) < p->cnd.n ? (int32_t)cnd_type(&p->cnd, nav_cnd_cur(&nav)) : CHD_TRIAD;
+            break;
+        case GV_CLEN:
+            *lo = 4, *hi = CND_LEN_MAX;
+            *v = nav_cnd_cur(&nav) < p->cnd.n ? (int32_t)cnd_len(&p->cnd, nav_cnd_cur(&nav)) : (int32_t)CND_LEN_DEFAULT;
+            break;
         default: return 0;            /* (CPU MODE, CLK OFS, PRG CHG: the device's own settings, not the project's) */
         }
         return 1;
@@ -405,8 +417,10 @@ static void diff(void)
         while (o <= len) {
             int ch = 0;
             u = o < len ? ed_unit(r, o, &s) : 0u;
-            if (u && r == ED_R_PAT && (o < (uint32_t)offsetof(pattern_t, beats) || o >= (uint32_t)offsetof(pattern_t, lock)))
-                ;                     /* (the version, the pool's count, the pool: LOCKS's) */
+            if (u && r == ED_R_PAT && (o < (uint32_t)offsetof(pattern_t, beats)
+                                       || (o >= (uint32_t)offsetof(pattern_t, lock) && o < (uint32_t)offsetof(pattern_t, cnd))))
+                ;                     /* (the version, the pool's count, the pool: LOCKS's; 0.5.5: the conductor after
+                                       * it is POKE's) */
             else if (u) {
                 uint32_t k = 0;
                 int step = r == ED_R_PAT && u == sizeof(step_t);
@@ -614,6 +628,30 @@ static int set_slot(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t ste
             return (r = verb_here(ED_V_CHAIN, a, 2u + h.n)) ? -r : 2;
         }
         case GV_CHSTEP: nav.chain_cur = (uint8_t)clampi(v, 0, PRJ_CHAIN - 1); return 0;
+        case GV_CND: nav.cnd_cur = (uint8_t)clampi(v, 0, CND_MAX - 1); return 0;
+        case GV_CROOT: case GV_CTYPE: case GV_CLEN: {   /* (0.5.5) the conductor, as the FM-1's COND bank: bytes */
+            const pcond_t *cd = &p->cnd;
+            uint32_t i = nav_cnd_cur(&nav), r, ty, len;
+            if (i >= cd->n) {         /* the free place: a ROOT adds a chord (the last one's type), nothing else */
+                if (id != GV_CROOT || v < 0)
+                    return 0;
+                return core_cnd_set(&core, i, (uint32_t)clampi(v, 0, 11), i ? cnd_type(cd, i - 1u) : CHD_TRIAD,
+                                    CND_LEN_DEFAULT) ? -ED_A_DENIED : 1;
+            }
+            if (id == GV_CROOT && v < 0) {
+                core_cnd_del(&core, i);
+                return 1;
+            }
+            r = cnd_root(cd, i), ty = cnd_type(cd, i), len = cnd_len(cd, i);
+            if (id == GV_CROOT)
+                r = (uint32_t)clampi(v, 0, 11);
+            else if (id == GV_CTYPE)
+                ty = (uint32_t)clampi(v, 1, CHD_COUNT - 1);
+            else
+                len = (uint32_t)(clampi(v, 4, CND_LEN_MAX) + 2) / 4u * 4u;
+            core_cnd_set(&core, i, r, ty, len);
+            return 1;
+        }
         default: return -ED_A_DENIED;
         }
     default:
@@ -1055,6 +1093,17 @@ static void jcell(const nav_cell_t *c, nav_slot_t sl, uint32_t t, uint32_t s, in
             jlist(nav_def(D_TSWTYPE), NAV_PICK_PLAIN, t, s, 0, 0);
         } else if (sl.kind == NV_GLOBAL && sl.id == GV_SWTYPE) {
             jlist(nav_def(D_SWTYPE), NAV_PICK_PLAIN, t, s, 0, 0);
+        } else if (sl.kind == NV_GLOBAL && sl.id == GV_CTYPE) {   /* (0.5.5: the chord list) */
+            jlist(nav_def(D_CHORD), NAV_PICK_CHORD, t, s, 0, 0);   /* (its OFF: the set holds it to TRIAD) */
+        } else if (sl.kind == NV_GLOBAL && sl.id == GV_CROOT) {
+            int32_t i;
+            jc(",\"list\":[[-1,\"OFF\",\"\"]");
+            for (i = 0; i < 12; i++) {
+                jf(",[%d,", (int)i);
+                jstr(ROOT_NAMES[i]);
+                jc(",\"\"]");
+            }
+            jc("]");
         } else if (sl.kind == NV_LIVE && (sl.id == LV_CHORD || sl.id == LV_MODE || sl.id == LV_RATE)) {
             jlist(nav_def(sl.id == LV_CHORD ? D_CHORD : sl.id == LV_MODE ? D_LMODE : D_LRATE),
                   sl.id == LV_CHORD ? NAV_PICK_CHORD : NAV_PICK_PLAIN, t, s, 0, 0);
@@ -1474,6 +1523,15 @@ EW_KEEP int ew_dev_trig(uint32_t t, uint32_t s, uint32_t step)
     return (pattern_step_c(core_pat(&core), project_track_lane(&prj, t, s), step)->flags & SF_TRIG) != 0u;
 }
 EW_KEEP uint32_t ew_dev_nlock(void) { return core_pat(&core)->nlock; }
+/* (0.5.5) the conductor: i < 0 its chords; else chord i as root | type << 4 | len << 12 */
+EW_KEEP int32_t ew_dev_cnd(int32_t i)
+{
+    const pcond_t *c = &core_pat(&core)->cnd;
+    if (i < 0)
+        return c->n;
+    return (int32_t)(cnd_root(c, (uint32_t)i % CND_MAX) | cnd_type(c, (uint32_t)i % CND_MAX) << 4
+                     | cnd_len(c, (uint32_t)i % CND_MAX) << 12);
+}
 EW_KEEP int32_t ew_dev_micro(uint32_t t, uint32_t s, uint32_t step)
 {
     return pattern_step_c(core_pat(&core), project_track_lane(&prj, t, s), step)->micro;

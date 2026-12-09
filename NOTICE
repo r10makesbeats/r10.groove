@@ -95,3 +95,13 @@ EDIT's GEN generators (0.5.4; docs/DESIGN.md § Sequencer, GEN):
 - LOOP (app/src/seq/gen.c): written new for r10.groove after the shift-register applet of O_C-Phazerville
   (https://github.com/djphazer/O_C-Phazerville, software/src/applets/ShiftReg.h, MIT) and the "deja vu" loop of
   Mutable Instruments Marbles (pichenettes/eurorack marbles/random, MIT); no code copied.
+
+Chord follow and the conductor (0.5.5; docs/DESIGN.md § Chord follow and the conductor):
+
+- FOLLOW (app/src/seq/follow.c): fol_root is ported from Skiff's chord follow, https://github.com/illuminus5/skiff
+  at commit 392c1dfab4d8d2700e0d24f1ef61cc071d2529ab, firmware/src/follow.c (fol_root), GPL-3.0-only; the
+  transform (the nearest way to the leader's root, the nearest chord tone with a tie going down) follows that file's
+  fol_shift and fol_note, rewritten for r10.groove's steps (moved where a step's notes are queued, not per key).
+- COND, the conductor (app/src/seq/pattern.h pcond_t, app/src/seq/follow.c fol_cond): written new for r10.groove.
+  The idea of a per-pattern progression that following tracks play in comes from LOOM-8's conductor
+  (https://github.com/charlesvestal/fm1-loom, MPL-2.0); no code copied.

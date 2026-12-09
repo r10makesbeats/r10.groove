@@ -2240,7 +2240,7 @@ void test_nav(void)
     /* ARP page on the melodic track (0.4.2: four banks, each a section): CHORD, STRUM (the track's parameters),
      * ARP, GATE+TAPER (a step's own chord and arp come from live record, and play back; the page edits neither) */
     tapb(B_ARP);
-    CHECK(nav_banks(&N) == NAV_ARP_BANKS && NAV_ARP_BANKS == 4u && nav_slot(&N, 0).kind == NV_LIVE);
+    CHECK(nav_banks(&N) == NAV_ARP_BANKS && NAV_ARP_BANKS == 5u && nav_slot(&N, 0).kind == NV_LIVE);
     CHECK(nav_slot(&N, 0).id == LV_CHORD && nav_slot(&N, 1).id == LV_NOTES && nav_slot(&N, 2).id == LV_VOICING
           && nav_slot(&N, 3).id == LV_INVERT);
     tapb(B_ARP);
@@ -2255,6 +2255,9 @@ void test_nav(void)
     CHECK(nav_slot(&N, 0).kind == NV_LIVE && nav_slot(&N, 0).id == LV_GATE && nav_slot(&N, 1).kind == NV_PARAM
           && nav_slot(&N, 1).id == PID_STRUM + ST_TAPER && nav_slot(&N, 2).kind == NV_NONE
           && nav_slot(&N, 3).kind == NV_NONE);
+    tapb(B_ARP);                      /* (0.5.5) FOLLOW: FOLLOW FIT, two blank places */
+    CHECK(nav_slot(&N, 0).kind == NV_PARAM && nav_slot(&N, 0).id == PID_FOLLOW && nav_slot(&N, 1).kind == NV_PARAM
+          && nav_slot(&N, 1).id == PID_FIT && nav_slot(&N, 2).kind == NV_NONE && nav_slot(&N, 3).kind == NV_NONE);
     tapb(B_ARP);
     CHECK(nav_bank(&N) == 0u);
     /* REC + playing + a knob on a param page: a lock on the step playing */

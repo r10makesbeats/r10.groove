@@ -362,7 +362,7 @@ uint32_t nav_page_sections(uint32_t page, int kit)
     static const uint32_t SEC[PAGE_COUNT] = {1u | 1u << NAV_SND_TUNE, 0x15u | 1u << NAV_ENV_PITCH, 0x15u, 0x55u,
                                              1u | 1u << NAV_GLO_TEMPO | 1u << NAV_GLO_MASTER0 | 1u << NAV_GLO_CHAIN
                                                  | 1u << NAV_GLO_DEVICE,
-                                             7u, 0xFu, 0xFu};
+                                             7u, 0x1Fu, 0xFu};
     if (page == PAGE_SOUND && kit)    /* (2: with DRUM 9-12 in the DRUM section) */
         return kit > 1 ? 1u | 1u << 3 | 1u << 4 : 1u | 1u << 2 | 1u << 3;
     return SEC[page < PAGE_COUNT ? page : 0u];
@@ -421,6 +421,8 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
         {SLOT(NV_GLOBAL, GV_SWTYPE), SLOT(NV_TRACK, TV_SWTYPE), SLOT(NV_TRACK, TV_LOCK), NONE_},
         /* KEY+TIME: the scale and its root, the pattern's time signature */
         {SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT), SLOT(NV_GLOBAL, GV_BEATS), SLOT(NV_GLOBAL, GV_UNIT)},
+        /* COND (0.5.5): the pattern's conductor, its chord on CHORD: ROOT, TYPE, LEN */
+        {SLOT(NV_GLOBAL, GV_CND), SLOT(NV_GLOBAL, GV_CROOT), SLOT(NV_GLOBAL, GV_CTYPE), SLOT(NV_GLOBAL, GV_CLEN)},
         /* PERFORM: when a mute lands and whose the mutes are, the keys' velocity (one knob), what the white keys play */
         {SLOT(NV_GLOBAL, GV_MUTETM), SLOT(NV_GLOBAL, GV_MUTES), SLOT(NV_GLOBAL, GV_KEYVEL), SLOT(NV_GLOBAL, GV_KEYS)},
         /* MIDI: who leads the clock, clock out, CLK OFS and PRG CHG (those two the device's, not the project's) */
@@ -457,7 +459,9 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
         {SLOT(NV_PARAM, PID_STRUM + ST_TIME), SLOT(NV_PARAM, PID_STRUM + ST_MODE), SLOT(NV_PARAM, PID_STRUM + ST_SHAPE),
          SLOT(NV_PARAM, PID_STRUM + ST_HUMAN)},
         {SLOT(NV_LIVE, LV_ARP), SLOT(NV_LIVE, LV_MODE), SLOT(NV_LIVE, LV_RATE), SLOT(NV_LIVE, LV_OCT)},
-        {SLOT(NV_LIVE, LV_GATE), SLOT(NV_PARAM, PID_STRUM + ST_TAPER), NONE_, NONE_}};
+        {SLOT(NV_LIVE, LV_GATE), SLOT(NV_PARAM, PID_STRUM + ST_TAPER), NONE_, NONE_},
+        /* FOLLOW (0.5.5): whose chords the track plays in, and how (the track's parameters, never locked) */
+        {SLOT(NV_PARAM, PID_FOLLOW), SLOT(NV_PARAM, PID_FIT), NONE_, NONE_}};
     static const uint8_t FIRST[PAGE_COUNT] = {PID_ENGINE, PID_FILTER, PID_LFO1, PID_INS1, 0, 0, 0, 0};
     nav_slot_t s = NONE_;
     uint32_t b = n->page == PAGE_ENV ? nav_env_bank(n) : n->bank[n->page];
@@ -548,6 +552,12 @@ static int strum_idle(const nav_t *n, uint32_t id)
     const int16_t *p = n->c->prj->trk[n->track].p;
     return (id == PID_STRUM + ST_SHAPE && !p[PID_STRUM + ST_TIME])
            || (id == PID_STRUM + ST_MODE && !p[PID_STRUM + ST_TIME] && !p[PID_STRUM + ST_TAPER]);
+}
+
+/* FIT with FOLLOW OFF: nothing to fit to. Shown dimmed */
+static int fit_idle(const nav_t *n, uint32_t id)
+{
+    return id == PID_FIT && !n->c->prj->trk[n->track].p[PID_FOLLOW];
 }
 
 static const param_def_t *pdef(const nav_t *n, uint32_t id)
@@ -1308,7 +1318,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
                                                "CLK OFS", "PRG CHG", "SCOPE", "BEATS", "UNIT", "MUTES", "CHAIN", "LENGTH",
-                                               "ENTRY", "PATTERN", "TYPE"};
+                                               "ENTRY", "PATTERN", "TYPE", "CHORD", "ROOT", "TYPE", "LEN"};
     static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "LEN", "RESET"};
@@ -1385,7 +1395,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                 int midi = nav_track_midi(n, n->track);
                 cell(c, d->name, v, !((s.id == PID_RATE || s.id == PID_GRIT) && midi)
                                         && !(midi && n->page == PAGE_ENV && !d->cc) && !strum_idle(n, s.id)
-                                        && !sus_idle(n, s.id));
+                                        && !sus_idle(n, s.id) && !fit_idle(n, s.id));
                 c->locked = (uint8_t)(glow != 0);
             }
             c->unit = unit_of(d, x);
@@ -1517,6 +1527,31 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_MUTES: copy_txt(v, P->mutes == MM_PATTERN ? "PATTERN" : "PROJECT", 8); break;
             case GV_CHAIN: copy_txt(v, P->chain.on ? "ON" : "OFF", 8); break;
             case GV_SWTYPE: copy_txt(v, SWT_NAMES[P->lofi.swtype < SWT_COUNT ? P->lofi.swtype : 0], 10); break;
+            case GV_CND:              /* "2/4"; the free place after the last: "NEW" (an empty conductor: "OFF") */
+            case GV_CROOT:
+            case GV_CTYPE:
+            case GV_CLEN: {
+                const pcond_t *cd = &core_pat(n->c)->cnd;
+                uint32_t i = nav_cnd_cur(n), k = 0;
+                if (s.id == GV_CND && i >= cd->n) {
+                    copy_txt(v, cd->n ? "NEW" : "OFF", 8);
+                } else if (s.id == GV_CND) {
+                    params_int_text((int32_t)i + 1, v);
+                    while (v[k])
+                        k++;
+                    v[k++] = '/';
+                    params_int_text(cd->n, v + k);
+                } else if (i >= cd->n) {
+                    copy_txt(v, s.id == GV_CROOT ? "OFF" : "--", 8);
+                } else if (s.id == GV_CROOT) {
+                    copy_txt(v, ROOT_NAMES[cnd_root(cd, i) % 12u], 8);
+                } else if (s.id == GV_CTYPE) {
+                    copy_txt(v, CHORD_NAMES[cnd_type(cd, i) < CHD_COUNT ? cnd_type(cd, i) : CHD_TRIAD], 10);
+                } else {
+                    params_int_text((int32_t)cnd_len(cd, i), v);
+                }
+                break;
+            }
             case GV_CHLEN: params_int_text(P->chain.n, v); break;
             case GV_CHSTEP:           /* (an empty chain has no entry: "--") */
             case GV_CHPAT:
@@ -1550,7 +1585,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                  !(s.id == GV_CLICKLVL && P->rec.click == CK_OFF) && !(s.id == GV_QSTR && !QG_STEPS(P->quant))
                      && !((s.id == GV_CHSTEP || s.id == GV_CHPAT) && !P->chain.n)
                      && !(s.id == GV_BEND && !nav_track_midi(n, n->track))
-                     && !(s.id == GV_SWTYPE && !glb_type_heard(n)));
+                     && !(s.id == GV_SWTYPE && !glb_type_heard(n))
+                     && !((s.id == GV_CTYPE || s.id == GV_CLEN) && nav_cnd_cur(n) >= core_pat(n->c)->cnd.n));
             if (s.id == GV_QSTR || s.id == GV_CLICKLVL)   /* (the knob's LED bar) */
                 c->unit = (int16_t)((s.id == GV_QSTR ? P->rec.qstr : P->rec.click_lvl) * 256 / 100);
             if (s.id == GV_KEYVEL && P->perf.key_vel == KV_FIXED)
@@ -1919,6 +1955,19 @@ static void turn_param(nav_t *n, uint32_t id, int32_t det)
     }
     {
         int32_t v = pstep(n, d, base_of(n, id), det);
+        if (id == PID_FOLLOW) {       /* (0.5.5) a detent a choice, over the track itself and the KITs (no leader) */
+            int32_t x = base_of(n, id), dir = det > 0 ? 1 : -1, k;
+            for (k = det > 0 ? det : -det; k > 0; k--) {
+                int32_t y = x + dir;
+                while (y >= 1 && y <= (int32_t)GROOVE_TRACKS
+                       && (y - 1 == (int32_t)n->track || project_is_kit(c->prj, (uint32_t)(y - 1))))
+                    y += dir;
+                if (y < 0 || y > FOL_COND)
+                    break;
+                x = y;
+            }
+            v = x;
+        }
         pick_show(n, d, v, 0);
         project_set_base(c->prj, n->track, n->sound[n->track], id, v);
     }
@@ -2064,9 +2113,69 @@ static void turn_chain(nav_t *n, uint32_t id, int32_t det)
     core_chain_changed(n->c);
 }
 
+const char *nav_chord_name(uint32_t chord) { return CHORD_NAMES[chord < CHD_COUNT ? chord : CHD_OFF]; }
+
+uint32_t nav_cnd_cur(const nav_t *n)
+{
+    uint32_t len = core_pat(n->c)->cnd.n, i = n->cnd_cur;
+    i = i < len ? i : len;
+    return i < CND_MAX ? i : CND_MAX - 1u;
+}
+
+/* the COND bank's knobs (0.5.5): every edit one undo step, and said */
+static void turn_cnd(nav_t *n, uint32_t id, int32_t det)
+{
+    const pcond_t *d = &core_pat(n->c)->cnd;
+    uint32_t i = nav_cnd_cur(n), r, ty, len;
+    char t[12];
+    if (id == GV_CND) {               /* 1 .. the chords, then the free place (none when 16 are there) */
+        n->cnd_cur = (uint8_t)clampi((int32_t)i + det, 0, d->n < CND_MAX ? (int32_t)d->n : (int32_t)CND_MAX - 1);
+        return;
+    }
+    if (i >= d->n) {                  /* the free place: ROOT up from OFF adds a chord; the others have nothing */
+        if (id != GV_CROOT || det <= 0)
+            return;
+        r = i ? cnd_root(d, i - 1u) : n->c->prj->root % 12u;
+        ty = i ? cnd_type(d, i - 1u) : CHD_TRIAD;
+        mark(n);
+        if (!core_cnd_set(n->c, i, r, ty, CND_LEN_DEFAULT)) {
+            copy_txt(t, ROOT_NAMES[r], 4);
+            say(n, "COND ADD", t);
+        }
+        return;
+    }
+    r = cnd_root(d, i), ty = cnd_type(d, i), len = cnd_len(d, i);
+    switch (id) {
+    case GV_CROOT:                    /* C .. B; down from C: OFF, the chord goes */
+        if ((int32_t)r + det < 0) {
+            mark(n);
+            core_cnd_del(n->c, i);
+            say(n, "COND", "REMOVED");
+            return;
+        }
+        r = (uint32_t)clampi((int32_t)r + det, 0, 11);
+        break;
+    case GV_CTYPE:                    /* (the list's order, OFF left out) */
+        ty = nav_chord_at((uint32_t)clampi((int32_t)nav_chord_order(ty) + det, 1, CHD_COUNT - 1));
+        pick_show(n, &CHORD_DEF, (int32_t)ty, NAV_PICK_CHORD);
+        break;
+    default:
+        len = (uint32_t)clampi((int32_t)len + det * 4, 4, CND_LEN_MAX);
+        break;
+    }
+    if (r == cnd_root(d, i) && ty == cnd_type(d, i) && len == cnd_len(d, i))
+        return;
+    mark(n);
+    core_cnd_set(n->c, i, r, ty, len);
+}
+
 static void turn_global(nav_t *n, uint32_t id, int32_t det)
 {
     project_t *P = n->c->prj;
+    if (id >= GV_CND) {
+        turn_cnd(n, id, det);
+        return;
+    }
     if (id == GV_SWTYPE) {            /* (0.5.3) the project's SWING TYPE: 6 choices, the picklist */
         P->lofi.swtype = (uint8_t)clampi(P->lofi.swtype + det, 0, SWT_COUNT - 1);
         pick_show(n, &SWTYPE_DEF, P->lofi.swtype, 0);

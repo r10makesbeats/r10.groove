@@ -77,8 +77,10 @@ expect pagebank 2
 tap ARP
 expect pagebank 3
 tap ARP
+expect pagebank 4
+tap ARP
 expect pagebank 0
-# GLO: TRACK (0) > SONG (TEMPO, 3) > MASTER (9) > CHAIN (16) > DEVICE (17) > TRACK; SELECT stops at every bank
+# GLO: TRACK (0) > SONG (TEMPO, 3) > MASTER (10) > CHAIN (17) > DEVICE (18) > TRACK; SELECT stops at every bank
 tap GLO
 expect page 4
 expect glo 0
@@ -86,14 +88,14 @@ spin SELECT 2
 expect glo 2
 tap GLO
 expect glo 3
-spin SELECT 5
-expect glo 8
-tap GLO
+spin SELECT 6
 expect glo 9
 tap GLO
-expect glo 16
+expect glo 10
 tap GLO
 expect glo 17
+tap GLO
+expect glo 18
 shot device.png
 # DEVICE: CPU MODE on K1 (the device's: SAVE stays dark), the other three places turn nothing
 expect dirty 0
@@ -126,8 +128,8 @@ spin K3 -3
 expect bar 16
 # PERFORM: KEY VEL, one knob (K3). PLAYED: a key's own touch is recorded; turned right: every key at that velocity;
 # back under 1: PLAYED again
-spin SELECT 1
-expect glo 7
+spin SELECT 2
+expect glo 8
 expect keyvel 0
 shot perform_played.png
 # (track 9: no notes of its own in the starter)

@@ -105,6 +105,31 @@ uint32_t live_chord(const project_t *p, uint32_t track, int32_t root, uint8_t ou
     return k;
 }
 
+/* (0.5.5) the pitch classes of chord type `chord` on root (0..11): a bit each, as live_chord stacks it (NOTES,
+ * INVERT and VOICING aside: they move notes by octaves or leave some out, the conductor's chord is the whole type) */
+uint32_t live_chord_pcs(const project_t *p, uint32_t root, uint32_t chord)
+{
+    uint32_t i, m = 1u << (root % 12u);
+    int32_t r = 60 + (int32_t)(root % 12u);
+    if (chord == CHD_OFF || chord >= CHD_COUNT)
+        return m;
+    for (i = 1; i < LIVE_CHORD_MAX; i++) {
+        int32_t x;
+        if (SHAPE[chord][i] < 0)
+            continue;
+        if (!CHD_IN_KEY(chord)) {
+            x = r + SHAPE[chord][i];
+        } else {
+            uint32_t sc = chord_scale(p->scale), sr = p->root;
+            if (sc == SCALE_OFF)
+                sc = SCALE_MAJOR, sr = root % 12u;
+            x = scale_move(sc, sr, r, SHAPE[chord][i]);
+        }
+        m |= 1u << ((uint32_t)x % 12u);
+    }
+    return m;
+}
+
 /* ------------------------------------------------------------------ strum --- */
 static uint32_t xs32(uint32_t x)
 {

@@ -3280,6 +3280,36 @@ void core_set_sig(core_t *c, uint32_t beats, uint32_t unit)
     U(c, f);
 }
 
+/* COND (0.5.5): the playing pattern's conductor, chord i set (i at the count: one added after the last), or removed
+ * (the ones after it close up). Several bytes move: under the lock hook */
+int core_cnd_set(core_t *c, uint32_t i, uint32_t root, uint32_t type, uint32_t len)
+{
+    pcond_t *d = &core_pat(c)->cnd;
+    uint32_t f;
+    if (i > d->n || i >= CND_MAX)
+        return -1;
+    f = L(c);
+    cnd_put(d, i, root, type, len);
+    if (i == d->n)
+        d->n = (uint8_t)(i + 1u);
+    U(c, f);
+    return 0;
+}
+
+void core_cnd_del(core_t *c, uint32_t i)
+{
+    pcond_t *d = &core_pat(c)->cnd;
+    uint32_t f, k;
+    if (i >= d->n)
+        return;
+    f = L(c);
+    for (k = i; k + 1u < d->n; k++)
+        d->c[k][0] = d->c[k + 1u][0], d->c[k][1] = d->c[k + 1u][1];
+    d->n--;
+    d->c[d->n][0] = d->c[d->n][1] = 0;
+    U(c, f);
+}
+
 /* a tick on the pattern's grid (1/24 of a 16th from its step 0) as the track's (1/24 of ITS step): its step where
  * it is then (its LEN, RESET and SPEED) and the part of the step gone; a count-in's (negative) scaled to the
  * track's steps */

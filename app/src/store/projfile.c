@@ -70,7 +70,7 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION || (v >= 14u && v <= 21u))
+    if (v == PROJECT_VERSION || (v >= 14u && v <= 22u))
         return sz == (uint32_t)sizeof(project_t) ? 0 : -2;
     if (v == 13u || v == 12u || v == 11u)   /* (this layout with the old bank; 11, 12: SCOPE spare, their bank's
                                              * older patterns: project_bank_repack) */
@@ -235,6 +235,10 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
             project_set_lock_seed(p, i, 0);
         }
     }
+    if (ver < 23u)                    /* version 2 to 22: no FOLLOW (OFF, FIT ROOT): ids 102 and 103 were spare, 0
+                                       * (here for a file that says otherwise) */
+        for (i = 0; i < GROOVE_TRACKS; i++)
+            p->trk[i].p[PID_FOLLOW] = p->trk[i].p[PID_FIT] = 0;
     if (ver != PROJECT_VERSION) {
         p->version = PROJECT_VERSION;
         p->size = (uint16_t)(sizeof *p & 0xFFFFu);

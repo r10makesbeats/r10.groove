@@ -16,7 +16,11 @@
 #include <stdint.h>
 #include "../groove.h"
 
-#define PATTERN_VERSION 12u           /* 12 (0.4.2): a step holds 6 notes (GROOVE_CHORD; 4 before): a list runs to 6
+#define PATTERN_VERSION 13u           /* 13 (0.5.5): the conductor (pattern_t.cnd, docs/DESIGN.md § Chord follow
+                                       * and the conductor; packed only when it has a chord, behind XT_CND in the
+                                       * time part: every other pattern is a 12's bytes but for its number, which
+                                       * project_bank_repack moves; older firmware refuses a 13);
+                                       * 12 (0.4.2): a step holds 6 notes (GROOVE_CHORD; 4 before): a list runs to 6
                                        * and the raw form has a second shape for a fifth or sixth note (pattern.c
                                        * PN_MASK). Every byte of an 11 means what it did, so an 11 is a 12 but for
                                        * its number (project_bank_repack writes it), and its steps' places 5 and 6
@@ -217,6 +221,33 @@ typedef struct {
     uint8_t v[4];                     /* its values as recorded (fx/fx.h FXP_PARAMS: raw - min) */
 } sfx_t;
 
+/* COND, the conductor (0.5.5, docs/DESIGN.md § Chord follow and the conductor): the pattern's progression, up to
+ * CND_MAX chords in order, looping on its own length from the pattern's start; n 0: off. A chord is two bytes: its
+ * root (0..11) and its length in fours of steps less one (bits 4..7: 4..64 steps), then its type (seq/project.h
+ * CHD_*, never CHD_OFF). Written by the main loop under the lock hook (core_cnd_*), read by the render (seq.c) */
+#define CND_MAX 16u
+#define CND_LEN_DEFAULT 16u           /* a new chord's length in steps */
+#define CND_LEN_MAX 64u
+#define CND_TYPES 27u                 /* the chord types a chord may have: 1..CND_TYPES - 1 (seq/project.h CHD_COUNT:
+                                       * project.h checks they agree) */
+typedef struct {
+    uint8_t n, rsv;
+    uint8_t c[CND_MAX][2];
+    uint8_t rsv2[2];                  /* (36 B: pattern_t keeps no padding of its own, the editor hashes every byte) */
+} pcond_t;
+static inline uint32_t cnd_root(const pcond_t *c, uint32_t i) { return c->c[i][0] & 15u; }
+static inline uint32_t cnd_len(const pcond_t *c, uint32_t i) { return ((uint32_t)(c->c[i][0] >> 4) + 1u) * 4u; }
+static inline uint32_t cnd_type(const pcond_t *c, uint32_t i) { return c->c[i][1]; }
+static inline void cnd_put(pcond_t *c, uint32_t i, uint32_t root, uint32_t type, uint32_t len)
+{
+    len = len < 4u ? 4u : len > CND_LEN_MAX ? CND_LEN_MAX : len;
+    c->c[i][0] = (uint8_t)((root % 12u) | ((len / 4u - 1u) << 4));
+    c->c[i][1] = (uint8_t)(type && type < CND_TYPES ? type : 1u);
+}
+/* the progression's length in steps (0: off), and the chord sounding on pattern step ps (-1: none) */
+uint32_t cnd_total(const pcond_t *c);
+int32_t cnd_at(const pcond_t *c, uint32_t ps);
+
 typedef struct {
     uint16_t version;
     uint16_t nlock;                   /* entries of lock in use */
@@ -233,6 +264,8 @@ typedef struct {
     step_t kit[GROOVE_KIT_SLOTS][GROOVE_KIT_SOUNDS][GROOVE_MAX_STEPS];
     sfx_t sfx[GROOVE_MAX_STEPS];      /* the step-FX lane */
     uint32_t lock[GROOVE_LOCKS];      /* sorted by LOCK_KEY */
+    pcond_t cnd;                      /* (13) COND, the conductor: after the lock pool, so every field before it keeps
+                                       * its place (the editor's PAT region) */
 } pattern_t;
 
 /* a lock entry: lane 6 bits, step 6, param id 7, value 13 (signed; PARAM_VMIN..PARAM_VMAX). PATTERN_VERSION 4 and

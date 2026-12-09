@@ -96,7 +96,7 @@ void test_params(void)
               && CH_TRACK[CH_ST_SHAPE].min == -100 && CH_TRACK[CH_ST_TAPER].min == -100
               && CH_TRACK[CH_ST_HUMAN].max == 100);
     }
-    CHECK(!params_def(&sel, PID_TRACK + 14));          /* nothing there until a later slice registers it */
+    CHECK(!params_def(&sel, PID_TRACK + 16));          /* nothing there until a later slice registers it */
     sel.engine = ENG_KIT;
     CHECK(!params_def(&sel, PID_ENGINE));              /* the KIT engine's sounds use 112..127, not 0..15 */
 

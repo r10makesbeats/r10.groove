@@ -23,6 +23,7 @@
 #include "engines/choir.h"
 #include "engines/piano.h"
 #include "ctl/nav.h"
+#include "seq/follow.h"
 #include "store/settings.h"
 #include "store/flash_map.h"
 #include "store/jstore.h"
@@ -1361,6 +1362,14 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.glo.ch_add = (uint8_t)core_picked(&core);
         for (i = 0; i < PRJ_CHAIN; i++)
             m->u.glo.ch_pat[i] = prj.chain.pat[i];
+        {                             /* COND (0.5.5): the chords, CHORD's, the one sounding (the render's step) */
+            int32_t at = core.seq.tp.playing && gp == core.slot[core.seq.now_slot & 1u]
+                             ? cnd_at(&gp->cnd, core.seq.now_pstep) : -1;
+            m->u.glo.cn = gp->cnd.n, m->u.glo.ccur = (uint8_t)nav_cnd_cur(&nav);
+            m->u.glo.cpos = (uint8_t)(at < 0 ? 0xFF : at);
+            for (i = 0; i < CND_MAX; i++)
+                m->u.glo.cc[i][0] = gp->cnd.c[i][0], m->u.glo.cc[i][1] = gp->cnd.c[i][1];
+        }
         l->hits = 0;
         break;
     }
@@ -1414,6 +1423,20 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
     default: {                                  /* ARP */
         m->u.arp.kit = (uint8_t)kit;
         m->u.arp.lo = prj.trk[t].engine == ENG_BASS ? 24 : 48;
+        m->u.arp.bank = (uint8_t)m->bank;
+        if (!kit) {                             /* (0.5.5) FOLLOW: whom, how, the leader's chord now */
+            const pattern_t *gp = core_pat(&core);
+            fol_chord_t L = {0, 0, 0};
+            int32_t ld = fol_leader(&prj, t);
+            m->u.arp.fol = (uint8_t)prj.trk[t].p[PID_FOLLOW], m->u.arp.fit = (uint8_t)prj.trk[t].p[PID_FIT];
+            if (m->u.arp.fol == FOL_COND)
+                fol_cond(&prj, gp, core.seq.tp.playing ? core.seq.now_pstep : 0u, &L);
+            else if (ld >= 0 && core.seq.lead_pc[ld])   /* (the render's: read as it is) */
+                L.pc = core.seq.lead_pc[ld], L.root = core.seq.lead_root[ld];
+            else if (ld >= 0)
+                fol_last(gp, (uint32_t)ld, gp->trk[ld].len, &L);
+            m->u.arp.lpc = L.pc, m->u.arp.lroot = L.root;
+        }
         if (!kit) {                             /* the track's live chord and arp, as they play */
             const project_live_t *L = &prj.live[t];
             const seq_arp_t *a = &core.seq.arp[t];
@@ -2266,6 +2289,24 @@ int app_expect(const char *what, int *got)
         *got = prj.perf.key_vel == KV_FIXED ? prj.perf.key_lvl : 0;
     else if (!strcmp(what, "glo"))           /* GLO's bank (nav.h NAV_GLO_*) */
         *got = nav.bank[PAGE_GLO];
+    else if (!strcmp(what, "follow"))        /* (0.5.5) the track's FOLLOW: 0 OFF, 1..12 a track, 13 COND */
+        *got = prj.trk[nav.track].p[PID_FOLLOW];
+    else if (!strcmp(what, "fit"))           /* .. its FIT: 0 ROOT, 1 TONES */
+        *got = prj.trk[nav.track].p[PID_FIT];
+    else if (!strcmp(what, "cndn"))          /* the pattern's conductor: its chords */
+        *got = p->cnd.n;
+    else if (!strcmp(what, "cndcur"))        /* .. the COND bank's CHORD (0-based; the count: the free place) */
+        *got = (int32_t)nav_cnd_cur(&nav);
+    else if (!strncmp(what, "cndroot", 7) && what[7])   /* chord N's root (0..11), type (CHD_*), length (steps) */
+        *got = (int32_t)cnd_root(&p->cnd, ((uint32_t)atoi(what + 7) - 1u) % CND_MAX);
+    else if (!strncmp(what, "cndtype", 7) && what[7])
+        *got = (int32_t)cnd_type(&p->cnd, ((uint32_t)atoi(what + 7) - 1u) % CND_MAX);
+    else if (!strncmp(what, "cndlen", 6) && what[6])
+        *got = (int32_t)cnd_len(&p->cnd, ((uint32_t)atoi(what + 6) - 1u) % CND_MAX);
+    else if (!strncmp(what, "leadroot", 8) && what[8])   /* track N's chord as it leads (the render's): its root,
+                                                         * -1 none yet */
+        *got = core.seq.lead_pc[((uint32_t)atoi(what + 8) - 1u) % GROOVE_TRACKS]
+                   ? core.seq.lead_root[((uint32_t)atoi(what + 8) - 1u) % GROOVE_TRACKS] : -1;
     else if (!strcmp(what, "savewait"))      /* SAVES AT STOP: a save waits for the stop */
         *got = nav.save_wait;
     else if (!strcmp(what, "resetask"))      /* RESET ALL? asked (HOME + black 11 once) */

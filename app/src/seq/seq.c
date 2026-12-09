@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "seq.h"
 #include "live.h"
+#include "follow.h"
 
 #define CLOCKS_PER_STEP 6u            /* MIDI clock: 24 a quarter note */
 
@@ -314,6 +315,34 @@ static int strum_join(seq_t *s, uint32_t t, uint32_t lane, uint32_t note, uint32
     return 1;
 }
 
+/* FOLLOW (0.5.5, seq/follow.h): a melodic trig's notes (n of them) moved into its leader's chord when the track
+ * follows one that has a chord (a track's last step played, else its lane's last step; or the pattern's conductor on
+ * the 16th being judged), then the chord they make kept as the track's own lead. The count left. Only while some
+ * track follows (seq_t.fol_on): otherwise fire never calls it */
+static __attribute__((noinline)) uint32_t fol_fire(seq_t *s, const pattern_t *pat, uint32_t t, uint8_t *notes,
+                                                   uint32_t n)
+{
+    const project_t *P = s->prj;
+    uint32_t f = (uint32_t)P->trk[t].p[PID_FOLLOW], ref;
+    fol_chord_t L, me;
+    int ok = 0;
+    if (f && !(s->fol_cyc >> t & 1u)) {
+        int32_t l = fol_leader(P, t);
+        if (f == FOL_COND)
+            ok = fol_cond(P, pat, s->fol_ps, &L);
+        else if (l >= 0 && s->lead_pc[l])
+            L.pc = s->lead_pc[l], L.root = s->lead_root[l], ok = 1;
+        else if (l >= 0)
+            ok = fol_last(pat, (uint32_t)l, pat->trk[l].len, &L);
+        if (ok && fol_ref(pat, t, pat->trk[t].len, &ref))
+            n = fol_apply(notes, n, ref, &L, P->trk[t].p[PID_FIT] == FIT_TONES ? FIT_TONES : FIT_ROOT);
+    }
+    fol_of_notes(notes, n, &me);
+    s->lead_pc[t] = me.pc;
+    s->lead_root[t] = me.root;
+    return n;
+}
+
 static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint32_t sound, uint32_t st_i,
                  uint32_t loop, float t0, float spp)
 {
@@ -359,6 +388,8 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
                 notes[n++] = nt[k];
         if (nlock >= 0)               /* the chord's shape kept, as entered (ORDER plays it so) */
             notes_move(notes, n, nlock);
+        if (s->fol_on && n)           /* (FOLLOW: as heard from here on; nothing runs while no track follows) */
+            n = fol_fire(s, pat, t, notes, n);
     } else {
         notes[n++] = (uint8_t)sound;
     }
@@ -552,6 +583,7 @@ static __attribute__((noinline)) void speed_fire(seq_t *s, const pattern_t *pat,
         }
         st = ptrack_at(pt, at, &loop, 0);
         lock_loop(s, t, loop);
+        s->fol_ps = q;                /* (FOLLOW COND: the 16th it starts in) */
         track_fire(s, pat, on, t, st, loop, t0, tsp);
     }
     s->done[t] = hi > lo ? hi : lo;
@@ -561,7 +593,8 @@ static void process_step(seq_t *s, float T, float spp)
 {
     const project_t *P = s->prj;
     const pattern_t *pat;
-    uint32_t t, odd = s->gnext & 1u, r, ml, bar, beat, end = 0, was = s->pnext;
+    uint32_t t, odd = s->gnext & 1u, r, ml, bar, beat, end = 0, was = s->pnext, i;
+    uint8_t ord[GROOVE_TRACKS];
     ml = s->pnext % pattern_master_len(s->slot[s->cur]);   /* (0: the pattern's end, or its very first step) */
     if (s->pnext && !ml)
         s->ends = (uint8_t)(s->ends + 1u);
@@ -601,10 +634,16 @@ static void process_step(seq_t *s, float T, float spp)
     if (P->clock == CLOCK_INT && P->clock_out)
         for (t = 0; t < CLOCKS_PER_STEP; t++)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
-    for (t = 0; t < GROOVE_TRACKS; t++) {
-        const ptrack_t *pt = &pat->trk[t];
+    /* FOLLOW: the tracks another follows first, so on one step the chord comes before the note that follows it; with
+     * none following, the order 1..12 it always was */
+    s->fol_on = (uint8_t)fol_order(P, ord, &s->fol_cyc);
+    for (i = 0; i < GROOVE_TRACKS; i++) {
+        const ptrack_t *pt;
         uint32_t sw, loop, st, ty;
         float delay;
+        t = s->fol_on ? ord[i] : i;
+        pt = &pat->trk[t];
+        s->fol_ps = s->pnext;
         if (pt->speed) {              /* another SPEED: its own steps, by the tick */
             if (!end)
                 end = (s->pnext / ml + 1u) * ml * PTICKS;
@@ -828,6 +867,8 @@ static void start(seq_t *s)
     s->salt = 0;                      /* (STRUM ALT: a run starts low note first) */
     s->lk_on = s->lk_arst = 0;        /* (LOCK: every track's first loop starts with step 0) */
     s->last_pass = s->last_arm;       /* (LAST: the first pass, as core_play armed it) */
+    for (l = 0; l < GROOVE_TRACKS; l++)   /* (FOLLOW: no leader has played yet: each lane's last step stands in) */
+        s->lead_pc[l] = 0;
     for (l = 0; l < GROOVE_LANES; l++)
         s->pre[l] = s->had_locks[l] = s->nact[l] = 0;
     for (l = 0; l < GROOVE_TRACKS; l++)

@@ -177,7 +177,7 @@ try {
   check(["start", "controls", "screen", "engines", "fx", "projects", "editor", "combos"].every((x) => secs.includes(x)), `guide: one page holds every section (${secs.join(" ")})`);
   check(await p.ev("!document.querySelector('#view .g-secsel') && !document.querySelector('#view details')"), "guide: no section dropdown, no folds");
   check(await p.ev("!document.querySelector('#view .guide select')"), "guide: no dropdowns left");
-  check(await p.ev("document.querySelectorAll('#view .g-layer').length") === 21, "guide: every Controls layer on the page (21 since 0.4.2: Live chord, Strum, Live arp)");
+  check(await p.ev("document.querySelectorAll('#view .g-layer').length") === 22, "guide: every Controls layer on the page (22 since 0.5.5: Chord follow; 21 since 0.4.2: Live chord, Strum, Live arp)");
   check(await p.ev("document.querySelectorAll('#view .g-item[data-sec=editor]').length === 12 && document.querySelectorAll('#view .g-item[data-sec=editor] img.g-wide').length === 8"), "guide: Edit in your browser (0.5.0): what you need, open it, a view a part, the keyboard; 8 editor captures");
   await p.ev(buildAll); await sleep(800);
   const bad = await p.ev(imgsOk);

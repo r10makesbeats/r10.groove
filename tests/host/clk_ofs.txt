@@ -8,7 +8,7 @@ expect midi_held 0
 expect clkofs 0
 expect clkofs_saved 0
 tap GLO
-spin SELECT 8
+spin SELECT 9
 wait 100
 shot midi_bank.png
 spin K3 12
@@ -23,7 +23,7 @@ expect clkofs 12
 expect clkofs_saved 12
 # its ends
 tap GLO
-spin SELECT 8
+spin SELECT 9
 spin K3 60
 wait 300
 expect clkofs 50
@@ -52,6 +52,6 @@ expect clkofs_saved 3
 expect midi_held 0
 expect dirty 1
 # BEND RNG is on the ENGINE bank (K4), beside the track's OUT and CHAN (0.3.11)
-spin SELECT -7
+spin SELECT -8
 wait 100
 shot engine_bank.png

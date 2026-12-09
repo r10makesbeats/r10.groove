@@ -165,6 +165,14 @@ typedef struct {
     uint8_t last_pass;                /* LAST (0.5.3): this pass ends in another pattern (latched at its start) */
     volatile uint8_t last_arm;        /* (the main loop writes) the pass that starts next ends in another pattern:
                                        * the chain's next entry after the one armed is another pattern (core_poll) */
+    /* FOLLOW (0.5.5, docs/DESIGN.md § Chord follow and the conductor; seq/follow.h): each track's chord as it led
+     * last (the notes of the last step it played, after its own follow; pc 0: none since PLAY), the 16th being
+     * judged's pattern step (the conductor's place), the tracks in a loop of follows, whether any track follows */
+    uint16_t lead_pc[GROOVE_TRACKS];
+    uint8_t lead_root[GROOVE_TRACKS];
+    uint16_t fol_cyc;
+    uint8_t fol_on, rsv_f;
+    uint32_t fol_ps;
     uint8_t tearly;                   /* SWING TYPE: the trig being fired may be early (an offset under 0): fire
                                        * keeps it at tmin or later (half its step before its grid time) */
     float tmin;

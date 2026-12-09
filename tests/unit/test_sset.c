@@ -117,6 +117,10 @@ static void t_pack(void)
         W->bpm = (uint16_t)(GROOVE_BPM_MIN + rnd(100));
         n = sset_pack(W, D, pk, sizeof pk);
         memcpy(&KEEP, W, SSET_HEAD);
+        if (!n) {                     /* (the edits all landed on the default: 0 bytes, w is d) */
+            CHECK(sset_equal(W, D));
+            continue;
+        }
         CHECK(n > 0 && sset_unpack(W, D, pk, (uint32_t)n, 1) == 0 && sset_equal(W, &KEEP));
         for (k = 1; k < (uint32_t)n; k += 1u + rnd(7)) {
             m = sset_unpack(W, D, pk, k, 1);

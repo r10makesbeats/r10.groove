@@ -1527,6 +1527,61 @@ from before (the ids were spare and `project_clamp` kept them 0): no strum, the 
   early release; `test_live.c`: through the pool on STRINGS and VA, the carry-over; `test_store.c`
   `test_projfile_v18`: a 0.4.1 file's STRINGS strum in the events). Host: `tests/host/chord_strum.txt`.
 
+### Chord follow and the conductor
+
+0.5.5 (shared spec § 3). A melodic track can play in another track's chords, or in a progression the pattern holds:
+its written notes stay as they are, and the sequencer moves them as they play.
+
+- **FOLLOW** (per melodic track; TRACK group id 102, `PID_FOLLOW`; not lockable, not an LFO destination): OFF (the
+  default: every project from before, the id was spare and 0), T1 .. T12 (a track), COND (the pattern's
+  conductor). **FIT** (id 103, `PID_FIT`): ROOT (transpose only) or TONES (then each note to the nearest tone of the
+  leader's chord; a tie goes down). Both are the track's values, so each pattern's sound set has its own, like STRUM.
+  Where: the ARP page's fifth bank, FOLLOW (K1 FOLLOW, a picklist that steps over the track itself and over KIT
+  tracks; K2 FIT, dimmed while FOLLOW is OFF; K3 K4 blank). A KIT neither follows nor leads (its ARP page is blank).
+- **The transform** (`seq/follow.c`, ported from Skiff's chord follow, GPL-3.0-only: NOTICE): a following track's
+  reference is the root of its own first step's chord (its first step with a trig, from step 1; a chord's root by
+  Skiff's rule: the note with a fifth above it wins, then one with a third, then a flat fifth, else the lowest; a
+  single note is its own root). The leader's chord is a set of pitch classes and a root. Every note the follower's
+  step plays moves by the distance from its reference root to the leader's root, the nearest way (-5 .. +6
+  semitones: it never drifts by octaves); with TONES each moved note then goes to the nearest pitch class of the
+  leader's chord. Notes that land together (TONES can fold two onto one) play once. It runs in `fire` after the
+  step's NOTE lock and before the arp, the ratchets and the strum, so the pool, MIDI out, the sound pictures, live
+  record's arp ring and the export (stems and `pattern.mid`) all get the notes as heard. FOLLOW OFF: the notes as
+  written, to the bit (nothing of this runs; the render hashes of every project without FOLLOW are unchanged).
+- **The leader's chord.** A track leads with the notes of the last step it played (`seq_t.lead`: after its own
+  follow, so chains work: A follows B, C follows A), held while it rests; a step held on with a long LEN is that
+  chord until the next trig. Until it has played a step since PLAY, its chord is its lane's last step with notes
+  (the one that would have rung into the loop's start), so the first pass sounds like the others. A muted leader
+  keeps the chord it had (a muted track fires nothing). On each 16th the tracks are judged leaders first (by how
+  many hops each is from a track that follows nothing; the order 1..12 when no track follows anything), so on one
+  step the chord comes before the note that follows it. Live keys and MIDI in play as played and do not lead
+  (step chords only). A loop of follows (A follows B, B follows A) plays as written for the tracks in it.
+- **COND, the conductor** (per pattern, `pattern_t.cnd`): up to 16 chords, each a root (C .. B), a chord type (the
+  live chords' list without OFF: § Live chords and arp; the IN KEY types stack the project's scale on the root) and
+  a length in steps (4 .. 64 in fours; a new chord gets 16). The progression loops on its own length from the
+  pattern's start (pattern step % its length: it may run across the pattern's end, polymeter allowed); empty means
+  off (a track on COND plays as written). A pattern taking over starts its own conductor at its own step 1. 2 bytes a
+  chord (`root | (len / 4 - 1) << 4`, the type), 34 B a pattern in RAM.
+  Where: GLO's **COND** bank in the SONG section, right after KEY+TIME (the project's harmony): K1 CHORD (1 .. the
+  chords + 1: the one after the last is the place a new one goes), K2 ROOT (OFF, C .. B: turned up from OFF on the
+  free place a chord is added, the last one's type and the project's ROOT or the last one's root; turned down to
+  OFF a chord is removed and the ones after it close up), K3 TYPE (the chord picklist), K4 LEN. TYPE and LEN are
+  dimmed on the free place. Its picture: the 16 places in two rows of eight as CHAIN's (each chord's root, the
+  chord sounding filled with glow while playing, CHORD's outlined in the page's colour, a free place a dash), the
+  chord under CHORD by name, its length and the loop's. COND's turns are undone as the box's knobs are: one UNDO takes
+  back every turn since the last button press.
+- **Format.** PATTERN_VERSION 13: the conductor rides in the time part (`XT_CND`, bit 4 of its byte: a count, then
+  two bytes a chord), written only for a pattern that has one, so every other pattern packs to version 12's bytes
+  but for the number. PROJECT_VERSION 23, the same layout: a 14 to 22 loads as it is (ids 102 and 103 were spare,
+  held 0: FOLLOW OFF), older firmware refuses a 23 rather than play a following track as written.
+- **The editor**: TRACK dock has FOLLOW and FIT (the ARP page's FOLLOW bank moved there); PATTERNS has a COND group
+  (the GLO bank's four knobs: the pattern's bytes go as a PAT POKE, `ed_unit` gives the count a byte and each
+  chord its two).
+- Unit-tested (`test_follow.c`): ROOT and TONES on a chord leader and a single-note leader, FOLLOW OFF giving the
+  written notes back, a leader resting (its last chord held), a chain of two, the order on one step, a COND of 3 x
+  16 steps over a 16-step pattern, the pack round trip and a version 12 pattern, a v22 file loading with FOLLOW OFF,
+  and the events (the export's MIDI) as heard. Host: `tests/host/follow.txt`.
+
 ## Kit track
 
 - One engine type is KIT. A kit holds 11 sounds, one per black key. At most 2 tracks are KITs (`GROOVE_KIT_SLOTS`):
@@ -3361,7 +3416,7 @@ panel.
     (pushed alone: `grv_penv_dot`). **LFO** = LFO 1-3 (6).
   - **FX** = INSERT 1-2 (4: TYPE + 3 values, then 4, per slot), DELAY (2), REVERB (2): 8 banks. The track's sends
     into the two buses are the MIXER's rows (0.3.11: the SENDS bank went).
-  - **GLO**, 18 banks in five sections (0.3.11; FEEL added after GROOVE in 0.5.3; `NAV_GLO_*`). No bank holds a dead knob: a value the settings beside
+  - **GLO**, 19 banks in five sections (0.3.11; FEEL added after GROOVE in 0.5.3, COND after KEY+TIME in 0.5.5; `NAV_GLO_*`). No bank holds a dead knob: a value the settings beside
     it switch off is dimmed (CHAN and BEND RNG on a track that plays inside, OUT on the MIDI engine, RATE and GRIT on
     a MIDI track, the click's LEVEL with CLICK OFF, STRENGTH with QUANT OFF, ENTRY and PATTERN on an empty chain).
     - TRACK (the selected track's, with ALGORITHM): **TRACK** = LEN RESET SPEED SCOPE (each track's LEN as a bar on
@@ -3374,7 +3429,8 @@ panel.
       far a note moves to it); **FEEL** (0.5.3) = TYPE TRK TYPE LOCK, a blank place (the project's SWING TYPE, the
       selected track's: GLB or its own, its LOCK: § Sequencer; its picture: 16 steps where the track's swing and type
       put them over their straight grid, the two types, each track's LOCK lamp); **KEY+TIME** = SCALE ROOT BEATS UNIT (the pattern's time signature: BEATS 1-16 over
-      UNIT 4 8 16); **PERFORM** = MUTE AT (NOW NEXT BAR PATTERN) MUTES (PROJECT PATTERN, § Mutes) KEY VEL KEYS (PIANO
+      UNIT 4 8 16); **COND** (0.5.5) = CHORD ROOT TYPE LEN, the pattern's conductor (§ Chord follow and the conductor);
+      **PERFORM** = MUTE AT (NOW NEXT BAR PATTERN) MUTES (PROJECT PATTERN, § Mutes) KEY VEL KEYS (PIANO
       SCALE, § Sequencer). KEY VEL is one knob (0.3.11): PLAYED, the keys' own touch, then 1-127: every key at that
       velocity (`project_perf_t.key_vel` and `key_lvl` under it, as stored before; PLAYED keeps the level it left);
       **MIDI** = CLOCK CLK OUT CLK OFS PRG CHG (the last two the device's, § Sequencer).
@@ -3405,14 +3461,16 @@ panel.
     before: each bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
     text colour, a rest outlined). The browser's editor lists the first two banks only (GEN is the FM-1's, with its
     UNDO).
-  - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, each its own section, the page's button walks them): **LIVE
+  - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, 0.5.5 five, each its own section, the page's button walks them): **LIVE
   CHORD** (CHORD: a grouped picklist, the knob in the list's order: OFF; IN KEY TRIAD 7TH 9TH 11TH 13TH; TRIADS MAJ
   MIN SUS2 SUS4 POWER OCT; 6 + 7: 6 MIN6 MAJ7 MIN7 DOM7; 9THS ADD9 MIN ADD9 MAJ9 MIN9 DOM9; 11 + 13: DOM11 MIN11
   MAJ13 DOM13 MIN13. NOTES 1-6; VOICING CLOSE SPREAD DROP; INVERT -3..+3), **STRUM** (TIME 0-250 ms; MODE: a
   picklist UP DOWN ALT RANDOM; SHAPE -100..+100; HUMAN 0-100 %: the track's parameters, § Strum, so a held step
   locks that chord's and REC + a turn writes locks), **LIVE ARP** (ARP OFF ON LATCH; MODE: a picklist UP DOWN UPDN
   RAND ORDER; RATE: a picklist 1/4 1/8 1/8T 1/16 1/16T 1/32; OCTAVES 1-4) and **GATE+TAPER** (the arp's GATE 5-100 %
-  in 5s, the strum's TAPER -100..+100, two blank places). LIVE is what the keys make (§ Live chords and arp); STRUM
+  in 5s, the strum's TAPER -100..+100, two blank places) and (0.5.5) **FOLLOW** (FOLLOW: a picklist OFF T1 .. T12
+  COND, the track itself and KIT tracks stepped over; FIT ROOT TONES, dimmed while FOLLOW is OFF; two blank places:
+  § Chord follow and the conductor). LIVE is what the keys make (§ Live chords and arp); STRUM
   is the track's, step chords too. A knob the knobs beside it leave nothing to do is dimmed, never shown live:
   NOTES, VOICING and INVERT with CHORD OFF; MODE, RATE, OCTAVES and GATE with ARP OFF; STRUM's SHAPE with TIME 0,
   its MODE with TIME and TAPER 0. Until 0.4.1 the page was two banks (LIVE CHORD with ARP as its fourth knob, LIVE
@@ -4171,13 +4229,20 @@ pattern's.
   (`tools/render.c on_pattern`); `r10.groove_mkload --check` prints each pattern's sound bytes and plays each
   picked. The `.r10g` file is the project's bytes as before.
 
-### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 12, 0.4.2: a step's six notes; 11, 0.4.0: 10's bytes, § The pattern's sounds; 10 since 0.3.9, 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
+### The pattern pack (`seq/pattern.c`, PATTERN_VERSION 13, 0.5.5: the conductor; 12, 0.4.2: a step's six notes; 11, 0.4.0: 10's bytes, § The pattern's sounds; 10 since 0.3.9, 9 since 0.3.8, 8 since 0.3.6, 7 since 0.3.2, 6 since 0.3.1)
 
 A pattern in the bank, the undo and the clipboard is only what differs from an empty pattern, each part as small as
 its common case allows (0.3.1, r10's scope: far more patterns a project). `pattern_pack` / `pattern_packed_size`
 write version 12; `pattern_unpack` reads 2 to 12, and 6 to 12 with one reader: a 6 or a 7 is an 8 that uses none of
 8's parts, an 8 is a 9 without the time part, a 9 is a 10 without the mutes, an 11 is a 10 with its sounds behind
 it in the bank, and a 12 is an 11 whose steps may hold a fifth and a sixth note.
+
+- **Version 13's conductor (0.5.5: § Chord follow and the conductor)**, only when a pattern has one: in the part
+  behind the zero track word, under `x`'s bit 4, `XT_CND`, after the mutes and before the track word: a byte of
+  chords (1..16), then two bytes each (`root | (len / 4 - 1) << 4`, the type; a root over 11 or the type OFF or past
+  the list refused). A pattern with no conductor packs to version 12's very bytes but for the number (unit `pack`:
+  the frozen packers' comparisons with the number moved to 13; unit `follow`: a conductor's 1 + 2n bytes, a 12 with
+  the bit refused); 0.5.4 and older refuse a 13.
 
 - **Version 12's six notes (0.4.2: § Live chords and arp)**. `pattern_t.note` is 12 x 64 x 6 bytes (4 before: +1,536
   B a pattern in RAM). In the pack a list runs to six notes (bit 7 still ends it), and the raw form has a second
@@ -4811,7 +4876,7 @@ the site's modules and a test page (`web/site/editor/debug.html`). Part 2 builds
   shows. An edit runs the very `core_*` / `project_*` call on the copy; what changed goes as bytes, or the call
   itself goes when it must stay a call.
 - **Three regions** (`core/edit.h`): HEAD, `project_t` before the bank (the playing pattern's sound set, the tracks,
-  the bank's lengths, the chain: 3,996 B); PAT, the playing pattern as it is in RAM (`pattern_t`, 23,996 B); BANK,
+  the bank's lengths, the chain: 3,996 B); PAT, the playing pattern as it is in RAM (`pattern_t`, 24,032 B since 0.5.5; 23,996 B before); BANK,
   the packed patterns (read only: a pick, a hand-over or a save writes it; the copy uses it to tell MEMORY FULL
   ahead). `PROJECT_VERSION` and `PATTERN_VERSION` are unchanged: the protocol reads and writes the existing layout.
 - **Pull, then follow.** On connect the browser asks for each region; afterwards a change scan in `app_loop` hashes

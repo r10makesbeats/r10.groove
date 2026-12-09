@@ -12,7 +12,7 @@ expect engine 2
 tap ARP
 spin SELECT -9
 expect pagebank 0
-expect banks 4
+expect banks 5
 # CHORD: the list's last place, MIN13
 spin K1 26
 wait 60
