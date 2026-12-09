@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KIT's voice, shared by its five families' files (kit.c CLASSIC, kit_analog.c, kit_fm.c, kit_modal.c, kit_fx.c): a
+/* The KIT's voice, shared by its six families' files (kit.c CLASSIC, kit_analog.c, kit_fm.c, kit_modal.c, kit_fx.c,
+ * kit_circuit.c): a
  * 24-byte head every model uses the same way, then a union each family lays out for itself (KIT_U_BYTES, checked in
  * each file). Private to the KIT: nothing outside engines/kit*.c includes it. */
 #pragma once
@@ -132,4 +133,8 @@ extern const param_def_t KMD_TABLES[DRUM_FX0 - DRUM_MODAL0][KIT_PARAMS];
 /* (the FX family's, each model its own count: KFX_N) */
 extern const param_def_t KFX_LASER[12], KFX_SIREN[12], KFX_AIRHORN[11], KFX_RISER[10], KFX_ARCADE[12], KFX_ALARM[10],
     KFX_IMPACT[10];
-extern const uint8_t KFX_N[DRUM_COUNT - DRUM_FX0];
+extern const uint8_t KFX_N[DRUM_FX_END - DRUM_FX0];
+/* the CIRCUIT family (kit_circuit.c): eight knobs a model, one loop a model */
+void kci_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv);
+int kci_run(kit_voice_t *v, float *out, uint32_t n);
+extern const param_def_t KCI_TABLES[DRUM_COUNT - DRUM_CIRC0][KIT_PARAMS];

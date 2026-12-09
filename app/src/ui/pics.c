@@ -518,7 +518,7 @@ static void pic_organ(const scr_main_t *m, const scr_pic_t *l)
  * The hit sounding is a dot on each, always on its line (pic_kit_dot): the pitch's at the hit's age, the level's at
  * the place where the curve has the level the hit has now (app.c grv_view_pic works both out) */
 /* The selected sound's instrument (0.2.19): one picture a KIND of instrument, every model of the kind sharing it
- * (PIC_DRUM: each of the 53 models' kind, by what the model is: its General MIDI note says the same, but for SNAP,
+ * (PIC_DRUM: each of the 67 models' kind, by what the model is: its General MIDI note says the same, but for SNAP,
  * which General MIDI has no note for). A kind is three shape lists around the picture's middle (50, 94), drawn at
  * the sound's size (the model's own, and smaller as TUNE goes up):
  *   still   the instrument
@@ -701,7 +701,11 @@ static const uint8_t PIC_DRUM[DRUM_COUNT] = {
     /* MODAL: SKIN, SHELL, TAUT, SEEDS, EDGE, BRONZE */
     PD(KICK, 0), PD(TOM, 1), PD(SNARE, 0), PD(SHAKER, 0), PD(RIM, 0), PD(CYMBAL, 0),
     /* FX: LASER, SIREN, HORN, RISER, ARCADE, ALARM, IMPACT (a big drum) */
-    PD(RAY, 0), PD(HORN, 1), PD(HORN, 0), PD(RAY, 1), PD(BLIP, 0), PD(HORN, 2), PD(KICK, 0)};
+    PD(RAY, 0), PD(HORN, 1), PD(HORN, 0), PD(RAY, 1), PD(BLIP, 0), PD(HORN, 2), PD(KICK, 0),
+    /* CIRCUIT: PUNCH, BITE, SLAP, SWOOP, STICK, PUCK (a smaller kick), SNIP (a smaller snare) */
+    PD(KICK, 0), PD(SNARE, 0), PD(CLAP, 0), PD(TOM, 1), PD(RIM, 0), PD(KICK, 1), PD(SNARE, 1),
+    /* BONK (a low tom), BLOOM, SHOT, CROWD, DONK, PLUNK, PALM (a conga) */
+    PD(TOM, 0), PD(KICK, 0), PD(SNARE, 0), PD(CLAP, 0), PD(COWBELL, 0), PD(TOM, 1), PD(CONGA, 0)};
 
 /* the selected sound's instrument: q its level now (0..15 against the hit's peak), hit: the hit is new */
 static void pic_drum(const scr_main_t *m, int32_t q, int hit)

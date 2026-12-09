@@ -413,7 +413,7 @@ void project_fx_sounds_old(project_t *p)
         int16_t *v = (&p->ks[0][0])[i].p;
         param_sel_t sel = {0, 0, {0, 0}};
         sel.drum = (uint8_t)ks_model(v);
-        if (sel.drum < DRUM_FX0 || sel.drum >= DRUM_COUNT)
+        if (sel.drum < DRUM_FX0 || sel.drum >= DRUM_FX_END)
             continue;
         for (k = 0; k < PID_DRUM_N; k++) {
             const param_def_t *d = params_def(&sel, pid_drum(k));

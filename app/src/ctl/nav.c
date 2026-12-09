@@ -1821,7 +1821,7 @@ static void note_audition(nav_t *n, uint32_t note, uint32_t vel)
 static int32_t roll_model(const nav_t *n)
 {
     int32_t m = is_kit(n) ? base_of(n, KP_MODEL) : -1;
-    return m >= (int32_t)DRUM_FX0 && m < (int32_t)DRUM_COUNT ? m : -1;
+    return m >= (int32_t)DRUM_FX0 && m < (int32_t)DRUM_FX_END ? m : -1;
 }
 
 static void roll(nav_t *n, int fresh)

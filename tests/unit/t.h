@@ -35,6 +35,7 @@ void test_kit_analog(void);
 void test_kit_fm(void);
 void test_kit_modal(void);
 void test_kit_fx(void);
+void test_kit_circuit(void);
 void test_bass(void);
 void test_keys(void);
 void test_strings(void);

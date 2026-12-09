@@ -1212,8 +1212,11 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
                     m->u.kit.dec = (uint16_t)fm_minf(d->fmt == PF_ENUM
                                                          ? (float)kit_len_steps(val, seq_bar(&core.seq)) * seq_spp(&core.seq)
                                                                * (1000.0f / GROOVE_SR)
+                                                         : d->fmt == PF_PCT ? kit_decay_ms((uint32_t)md, params_phys(d, val))
                                                          : params_phys(d, val), 60000.0f);
-                    if (d->fmt != PF_ENUM)
+                    if (d->fmt == PF_PCT)   /* (a DECAY that is not a time: CIRCUIT's third kit, engines/kit.h) */
+                        k = (uint32_t)kit_decay_ms((uint32_t)md, params_physf(d, vpool_value(&core.vp, t, sl, pid_drum(i))));
+                    else if (d->fmt != PF_ENUM)
                         k = (uint32_t)fm_minf(params_physf(d, vpool_value(&core.vp, t, sl, pid_drum(i))), 60000.0f);
                 } else if (grv_same(d->name, "PITCH") && d->fmt == PF_ST) {
                     m->u.kit.pst = (int8_t)val;

@@ -1620,7 +1620,7 @@ its written notes stay as they are, and the sequencer moves them as they play.
 - Each sound has its own sub-sequence (a lane) with its own steps and p-locks, sharing the track's length. Select a
   sound with its black key; the 16 white keys then show and edit that sound's steps. (Per-lane length would be cheap:
   a byte per lane and a modulo in the render; left out to keep one length per track on the screen and the keys.)
-- Every kit sound picks its drum model (MODEL, a grouped picklist: more than 3 choices) from five families; a kit
+- Every kit sound picks its drum model (MODEL, a grouped picklist: more than 3 choices) from six families; a kit
   mixes them freely. The ids are stored (`drum_model_t`, engines/engine.h): each family was appended whole, so the
   list's groups follow the ids (`drum_group`), and nothing was renumbered.
 
@@ -1631,10 +1631,47 @@ its written notes stay as they are, and the sequencer moves them as they play.
 | FM DRUM (34-39) | ZAP (FM kick, waveshaper), BEND (FM tom, low-pass), SPARK (tone + resonant-band noise snare), CHIP / GLASS (carrier modulated by a sine and by noise, resonant high-pass), SHEEN (three-operator cymbal) | kit_fm.c: a modified GPL-3.0-only port (NOTICE), sampled transients replaced by a procedural click |
 | MODAL (40-45) | SKIN (two head modes stretched at the strike), SHELL (head modes over two tube modes), TAUT (head modes, RING's longer mode, wires), SEEDS (seeds ringing in a shell band), EDGE (rim modes over a head mode, a crack), BRONZE (ten partials struck afresh, GRAB) | kit_modal.c: three loops, sound-alike from the same MIT project's notes |
 | FX (46-52, 0.3.12; reworked 0.4.0) | the seven sound effects, 10 to 12 knobs each: the table below | kit_fx.c: three loops (TONE, REEDS, NOISE) in passes over 16-frame segments, written new |
+| CIRCUIT (53-66, 0.5.7) | the first kit: PUNCH (kick: a diode-rounded triangle on a sweep, a hold, a beater click, SUB), BITE (snare: two triangle shells, SNAPPY noise), SLAP (clap: spaced bursts and a room), SWOOP (tom: three partials on a sweep, a stick, SUB), STICK (rim: two resonators struck by a pulse); the second kit: PUCK (kick: a swept sine, click and impulse, soft-clipped), SNIP (snare: a bent shell, wires from two noise bands, gated), BONK (tom: a glide onto its note, a strike, noise bands); the third kit: BLOOM (kick: a bridged-T resonator whose feedback is the boom; six knobs), SHOT (snare: two bridged-T shells, gated noise; seven), CROWD (clap: quick hands, a main clap, a room), DONK (cowbell: two drifting squares through a band), PLUNK and PALM (tom and conga: one resonator circuit; seven) | kit_circuit.c: one loop a model (PLUNK and PALM share one), a modified port of three GPL-3.0 drum modules (below, NOTICE) |
 
+- **CIRCUIT (0.5.7)** is the family of component-level drum circuits, apart from ANALOG's sound-alikes: a modified
+  port of three GPL-3.0 drum modules (NOTICE carries their terms):
+
+  9W9 by A Thousand Details - https://github.com/athousanddetails/schwung-9W9
+  6W6 by A Thousand Details - https://github.com/athousanddetails/schwung-6W6
+  8W8 by A Thousand Details - https://github.com/athousanddetails/schwung-8W8
+
+  Modified by r10makesbeats; not the originals, not made or endorsed by A Thousand Details. The first and third kits
+  come through fm1-x0x's C ports for this chip; the second kit's are 6W6's, around the MIT drum voices it vendors.
+  Kept: the circuit models, the fitted constants, the defaults. Changed: the substrate (every coefficient from the
+  voice's rate, envelopes and closed forms as per-sample recursions, the diode rounding as a fitted polynomial, tanh as
+  a normalised cubic, the third kit's rails as a Pade that is linear under 0.15 of the rail, each voice in the KIT's
+  104 bytes) and, so every knob is heard and nothing passes full scale: PUNCH's and SWOOP's SUB (the module's
+  second-oscillator mix, an octave under; their click and stick bands stay pinned as the module pins them), SWOOP's
+  STICK twice the module's and longer as it rises, STICK's NOISE ringing 8 ms past the pulse and partly around the
+  resonators (its DECAY sets their Q), SLAP's and STICK's high-pass before the stage and PUCK's DC block before its
+  clip, DRIVE's make-up easing as it rises (0 is clean: no saturation but each circuit's own stage), and the third
+  kit's output guard (a hit over 0.7 bends into 0.95: only the knobs' far corners reach it, the defaults play under
+  it). Knobs the circuits do not have are not invented: BLOOM has six (TUNE DECAY TONE ATTACK BEND DRIVE), SHOT,
+  PLUNK and PALM seven; their last places are blank (`kit_params`). PUCK's ATTACK and CLICK run the module's transient
+  0 .. 1.5 (its 0.945 at 63 %); under 120/127 of it ATTACK fades the hit in over up to 20 ms, as 6W6 does. BONK is
+  the second kit's low-tom spec without its three quietest layers (24-40 dB under the rest) to fit the voice.
+  No choke group, no held model, no beat lengths; each model's General MIDI note picks its part for GEN's MAP and
+  BREAK (PUNCH 36, BITE 38, SLAP 39, SWOOP 45, STICK 37, PUCK 35, SNIP 40, BONK 43, BLOOM 36, SHOT 38, CROWD 39,
+  DONK 56, PLUNK 47, PALM 63). No factory kit (a new one would move `KIT_FACTORY` and every user kit's place).
+  **The gate, model by model (r10: "if it doesn't fit on r10.groove, then it doesn't fit"):** each model had to fit
+  the flash (`check_size_pass`), the 8 KB SRAM spare, the target budget's rows (+10 %), the KIT's 104-byte voice
+  without growing any other voice, and a voice no dearer than the dearest kit model already there plus 10 % (the
+  AIRHORN, 6.7-6.9 % of a core with the chain on the host bench: 7.5 %). Fourteen fitted (image 650,576 -> 681,824 B,
+  55,388 B left in the app slot; SRAM free 22,980 -> 22,740 B, the registry's 16 more keys; host bench 3.0-5.7 % a
+  voice with the chain; target budget 101-399 a model). Skipped: the second kit's hats and cymbal (32 coupled sine
+  partials a sample, 24 at the least their author found lossless: about 4.6 times PUNCH's instructions a frame on the
+  target, about 10 % of a core a voice with the chain, and 256-512 B of state), the third kit's cymbal and hats (a
+  six-square metal bank, its drift and jitter, under three and two filter banks: about 400 and 270 B of state against
+  the voice's 104). The third kit's tom and conga first measured 11-14 % (the rail's tanh and a range check inside the
+  resonator's loop): the Pade, its linear region and the check moved to the block's end brought them to 4.6 %.
 - Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 DECAY but on the two models the note holds), the FX
   family's up to 12 (0.4.0: 9-12 are ids 120, 125, 126, 127; `kit_params`, § Parameters), plus the sound's own MODEL
-  (a field, not a parameter), LEVEL, PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 56: 53
+  (a field, not a parameter), LEVEL, PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 72: 67
   models).
 - **The FX family (0.4.0).** The owner's verdict on 0.3.12's: TONE was a low-value knob on every model, and the
   palette should be wider. The rework takes the parameter set of the classic retro game sound-effect generators (its

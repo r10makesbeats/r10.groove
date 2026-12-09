@@ -55,7 +55,7 @@ typedef enum {
     ENG_COUNT
 } engine_id_t;
 
-/* engine ids stay below 32: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS: 56), and the
+/* engine ids stay below 32: the ENGINE parameter group is keyed per engine (seq/params.h PARAM_KEYS: 72), and the
  * core keeps a bit an engine in a word (the note-ons' cold / warm count). It was 16 while the preset store had a bank
  * for every id but MIDI's (until 2026-12-01: presets are kits only) */
 #define ENGINE_IDS 32u
@@ -74,7 +74,8 @@ typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
  * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM
  * DRUM (34-39, engines/kit_fm.c), MODAL (40-45, physical modal drums, engines/kit_modal.c) and FX (46-52, sound
  * effects, engines/kit_fx.c: 0.3.12; reworked in 0.4.0: DRUM_HORN, id 48, is the AIRHORN, and the horn it was is
- * the HORN engine) */
+ * the HORN engine); 0.5.7: CIRCUIT (53-66, component-level drum circuits ported from GPL-3.0 modules,
+ * engines/kit_circuit.c) */
 typedef enum {
     DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_SHAKER, DRUM_LTOM, DRUM_MTOM, DRUM_HTOM, DRUM_CONGA,
     DRUM_BONGO, DRUM_COWBELL, DRUM_CLAVE, DRUM_RIM, DRUM_TAMB, DRUM_TIMBALE, DRUM_GUIRO, DRUM_CABASA, DRUM_TRIANGLE,
@@ -88,6 +89,10 @@ typedef enum {
     DRUM_SKIN, DRUM_SHELL, DRUM_TAUT, DRUM_SEEDS, DRUM_EDGE, DRUM_BRONZE,
     /* FX (0.3.12) */
     DRUM_LASER, DRUM_SIREN, DRUM_HORN, DRUM_RISER, DRUM_ARCADE, DRUM_ALARM, DRUM_IMPACT,
+    /* CIRCUIT (0.5.7): the first kit's kick, snare, clap, tom, rim; the second kit's kick and snare */
+    DRUM_PUNCH, DRUM_BITE, DRUM_SLAP, DRUM_SWOOP, DRUM_STICK, DRUM_PUCK, DRUM_SNIP,
+    /* the second kit's tom; the third kit's kick, snare, clap, cowbell, tom and conga */
+    DRUM_BONK, DRUM_BLOOM, DRUM_SHOT, DRUM_CROWD, DRUM_DONK, DRUM_PLUNK, DRUM_PALM,
     DRUM_COUNT
 } drum_model_t;
 #define DRUM_CLASSIC_N DRUM_THUMP     /* the first family's models: 0 .. DRUM_CLASSIC_N - 1 */
@@ -95,12 +100,14 @@ typedef enum {
 #define DRUM_FM0 DRUM_ZAP
 #define DRUM_MODAL0 DRUM_SKIN
 #define DRUM_FX0 DRUM_LASER
-enum { DRUM_GRP_CLASSIC, DRUM_GRP_ANALOG, DRUM_GRP_FM, DRUM_GRP_MODAL, DRUM_GRP_FX, DRUM_GROUPS };
+#define DRUM_CIRC0 DRUM_PUNCH
+#define DRUM_FX_END DRUM_CIRC0        /* (the FX family's end: its models are DRUM_FX0 .. DRUM_FX_END - 1) */
+enum { DRUM_GRP_CLASSIC, DRUM_GRP_ANALOG, DRUM_GRP_FM, DRUM_GRP_MODAL, DRUM_GRP_FX, DRUM_GRP_CIRCUIT, DRUM_GROUPS };
 extern const char *const DRUM_GROUP_NAMES[DRUM_GROUPS];   /* the picklist's headings */
 static inline uint32_t drum_group(uint32_t m)
 {
     return m < DRUM_ANALOG0 ? DRUM_GRP_CLASSIC : m < DRUM_FM0 ? DRUM_GRP_ANALOG : m < DRUM_MODAL0 ? DRUM_GRP_FM
-                                                                              : m < DRUM_FX0 ? DRUM_GRP_MODAL : DRUM_GRP_FX;
+         : m < DRUM_FX0 ? DRUM_GRP_MODAL : m < DRUM_CIRC0 ? DRUM_GRP_FX : DRUM_GRP_CIRCUIT;
 }
 extern const char *const DRUM_NAMES[DRUM_COUNT];   /* short names (6 characters) for the screen */
 extern const uint8_t DRUM_GM_NOTE[DRUM_COUNT];     /* the General MIDI percussion note a MIDI kit sends */

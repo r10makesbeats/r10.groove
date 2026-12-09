@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* The KIT engine: 53 synthesized drum models (engine.h drum_model_t) in five families, behind the voice contract. A kit note's sound picks its model with KP_MODEL; the model's parameters are 8 (ids 112..119, PID_DRUM)
+/* The KIT engine: 60 synthesized drum models (engine.h drum_model_t) in six families, behind the voice contract. A kit note's sound picks its model with KP_MODEL; the model's parameters are 8 (ids 112..119, PID_DRUM)
  * and, for the FX family, up to 12 (seq/params.h pid_drum; kit_params),
  * one table per model (kit_tables.c); LEVEL and PAN are the kit sound's own (KP_LEVEL, KP_PAN, applied by the
  * core). Parameter 0 is always TUNE; 1 is DECAY on every model but the FX family's held ones (SIREN's RATE,
@@ -24,6 +24,9 @@
  * seeds ringing in a shell, a rim, a partial cymbal), re-implemented from the same MIT project's fit notes.
  * FX (46-52, kit_fx.c, written new; reworked in 0.4.0): sound effects (a laser, a siren, an air horn, a riser, game
  * blips, an alarm, an impact); RISER's and ALARM's DECAY is a count of beats at the tempo (kit_len_steps).
+ * CIRCUIT (53-66, kit_circuit.c, 0.5.7): component-level drum circuits ported from three GPL-3.0 drum modules
+ * (NOTICE): a first kit's kick, snare, clap, tom and rim, a second kit's kick, snare and tom, a third kit's kick, snare,
+ * clap, cowbell, tom and conga; one loop a model (the tom and the conga share one).
  * Kit voices are one-shots: note_off does nothing, but on SIREN and AIRHORN, which the note holds (kit_held). A
  * voice never holds more than ENGINE_VOICE_BYTES (kit_voice.h). */
 #pragma once
@@ -35,7 +38,7 @@
 
 extern const engine_ops_t KIT_OPS;
 extern const param_def_t *const KIT_TABLES[DRUM_COUNT];   /* each model's kit_params definitions */
-uint32_t kit_params(uint32_t model);  /* a model's parameters: 8, an FX model's 10 to 12 (0: no such model) */
+uint32_t kit_params(uint32_t model);  /* a model's parameters: 8, an FX model's 10 to 12, four CIRCUIT models' 6 or 7 (0: none) */
 void kit_register(void);              /* params_register(PG_DRUM, model, KIT_TABLES[model], kit_params) for every model */
 /* the hit-to-hit noise / VARY seed back to its start (engine_register_params does it): hits then repeat exactly */
 void kit_seed_reset(void);
@@ -52,3 +55,6 @@ float kit_fall(const void *voice);
 /* ROLL: a random sound for an FX model, each of its parameters drawn from the model's recipe range (out: kit_params
  * raw values, PID_DRUM_N at most; rng: the dice, moved on). The count written, 0: not an FX model */
 uint32_t kit_roll(uint32_t model, uint32_t *rng, int16_t *out);
+/* a DECAY that is not a time (the third kit's kick and snare: a loop's gain, a resonator's Q; u its 0..1) as the time
+ * the picture's level curve takes to fall 60 dB, ms (measured on their renders at the defaults' neighbours) */
+float kit_decay_ms(uint32_t model, float u);

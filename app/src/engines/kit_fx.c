@@ -40,7 +40,7 @@ static const char *const KX_OFF[1] = {"OFF"};
 #define PICK(nm, mx, d, lab) {nm, 0, mx, d, PF_ENUM, PC_LIN, 0, 0, lab, 0.0f, (float)(mx)}
 #define BIP(nm, d) {nm, -100, 100, d, PF_BIP, PC_LIN, 0, 0, 0, -1.0f, 1.0f}
 
-const uint8_t KFX_N[DRUM_COUNT - DRUM_FX0] = {12, 12, 11, 10, 12, 10, 10};
+const uint8_t KFX_N[DRUM_FX_END - DRUM_FX0] = {12, 12, 11, 10, 12, 10, 10};
 
 /* LASER: a tone whose pitch travels from TUNE out to DIVE semitones away over P ATK (at its lowest: it starts
  * there) and back over P DEC, CURVE from a hold-then-plunge through a straight line to a fast-then-slow fall;
@@ -104,7 +104,7 @@ const param_def_t KFX_IMPACT[10] = {
 };
 /* ROLL (kit_roll): each model's recipe, the raw range a roll draws each parameter from: the musical part of its
  * range, as the generators' category buttons do, not its whole width (an ENUM: every choice) */
-static const int8_t KFX_ROLL[DRUM_COUNT - DRUM_FX0][PID_DRUM_N][2] = {
+static const int8_t KFX_ROLL[DRUM_FX_END - DRUM_FX0][PID_DRUM_N][2] = {
     /* LASER */ {{20, 95}, {35, 85}, {-36, 48}, {30, 95}, {0, 40}, {10, 90}, {0, 80}, {-70, 70}, {0, 45}, {0, 50},
                  {0, 50}, {0, 45}},
     /* SIREN */ {{40, 100}, {30, 105}, {3, 30}, {0, 4}, {10, 90}, {0, 80}, {10, 70}, {50, 95}, {-50, 50}, {-6, 6},
@@ -124,7 +124,7 @@ static const int8_t KFX_ROLL[DRUM_COUNT - DRUM_FX0][PID_DRUM_N][2] = {
 uint32_t kit_roll(uint32_t model, uint32_t *rng, int16_t *out)
 {
     uint32_t k, n;
-    if (model < DRUM_FX0 || model >= DRUM_COUNT)
+    if (model < DRUM_FX0 || model >= DRUM_FX_END)
         return 0;
     n = KFX_N[model - DRUM_FX0];
     for (k = 0; k < n; k++) {

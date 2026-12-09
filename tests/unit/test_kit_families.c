@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
 /* The KIT's newer families, one suite each (ANALOG, FM DRUM, MODAL, FX: engines/kit_analog.c, kit_fm.c, kit_modal.c,
- * kit_fx.c):
+ * kit_fx.c, CIRCUIT: kit_circuit.c):
  * every model at every knob's ends is finite, under full scale and ends; every knob is audible (its two ends sound
  * apart); the family's models are told apart at their defaults; each model keeps its level and length at 22 and
  * 11 kHz (the rate contract; their pitch: tests/unit/test_rate.c); the hats choke each other (engine.h DRUM_CHOKE;
@@ -9,9 +9,12 @@
  * test_kit.c sweeps every model too (random mixes, DECAY's reach). FX besides: its long models last the beats
  * their DECAY says at the tempo and the bar the note-on is told, and a RISER is loudest at its length's end. */
 #include <math.h>
+#include <string.h>
 #include "t.h"
 #include "engines/kit.h"
 #include "store/preset.h"
+#include "store/projfile.h"
+#include "core/core.h"
 #include "groove.h"
 #include "fastmath.h"
 
@@ -19,6 +22,7 @@ void test_kit_analog(void);
 void test_kit_fm(void);
 void test_kit_modal(void);
 void test_kit_fx(void);
+void test_kit_circuit(void);
 
 typedef struct { int32_t p[128]; } fctx_t;
 
@@ -308,11 +312,11 @@ void test_kit_fx(void)
     static const float STEPS[6] = {1.0f, 2.0f, 4.0f, 6.0f, 8.0f, 12.0f};
     bctx_t c;
     uint32_t m, k, t, r, s, bad = 0, sfx = 0;
-    family("FX", DRUM_FX0, DRUM_COUNT, 0);
-    for (m = DRUM_FX0; m < DRUM_COUNT; m++)
+    family("FX", DRUM_FX0, DRUM_FX_END, 0);
+    for (m = DRUM_FX0; m < DRUM_FX_END; m++)
         CHECK(!DRUM_CHOKE[m] && drum_group(m) == DRUM_GRP_FX);
     CHECK(drum_group(DRUM_BRONZE) == DRUM_GRP_MODAL);
-    CHECK(DRUM_LASER == 46 && DRUM_HORN == 48 && DRUM_IMPACT == 52 && DRUM_COUNT == 53);   /* stored ids: as they were */
+    CHECK(DRUM_LASER == 46 && DRUM_HORN == 48 && DRUM_IMPACT == 52 && DRUM_FX_END == 53);   /* stored ids: as they were */
     /* twelve parameters a model at most (0.4.0): the FX family's 10 to 12, every other model's 8; ids 112..119, then
      * 120, 125, 126, 127 (LEVEL PAN and the sends between, where they were); registered for an FX model, nothing
      * there for a kick */
@@ -324,7 +328,8 @@ void test_kit_fx(void)
     for (m = 0; m < DRUM_COUNT; m++) {
         param_sel_t sel = {0, 0, {0, 0}};
         sel.drum = (uint8_t)m;
-        CHECK(kit_params(m) == (m < DRUM_FX0 ? 8u : COUNT[m - DRUM_FX0]));
+        CHECK(kit_params(m) == (m >= DRUM_FX0 && m < DRUM_FX_END ? COUNT[m - DRUM_FX0] : m == DRUM_BLOOM ? 6u : m == DRUM_SHOT
+                                                                                || m == DRUM_PLUNK || m == DRUM_PALM ? 7u : 8u));
         for (k = 0; k < PID_DRUM_N; k++) {
             const param_def_t *d = params_def(&sel, pid_drum(k));
             CHECK((d != 0) == (k < kit_params(m)) && (!d || (d == &KIT_TABLES[m][k] && d->name[0])));
@@ -335,7 +340,7 @@ void test_kit_fx(void)
     CHECK(kit_params(DRUM_COUNT) == 0u);
     /* RISER's and ALARM's DECAY is in beats, LASER's, ARCADE's and IMPACT's a time; SIREN and AIRHORN are held by
      * the note and have none */
-    for (m = DRUM_FX0; m < DRUM_COUNT; m++) {
+    for (m = DRUM_FX0; m < DRUM_FX_END; m++) {
         int lng = m == DRUM_RISER || m == DRUM_ALARM, held = m == DRUM_SIREN || m == DRUM_HORN;
         CHECK(kit_decay_beats(m) == lng && kit_held(m) == held && (KIT_TABLES[m][1].fmt == PF_MS) == (!lng && !held));
     }
@@ -483,7 +488,7 @@ void test_kit_fx(void)
         uint32_t rng = 20261206u, same = 0, n;
         int16_t v[PID_DRUM_N], w[PID_DRUM_N];
         bad = 0;
-        for (m = DRUM_FX0; m < DRUM_COUNT; m++)
+        for (m = DRUM_FX0; m < DRUM_FX_END; m++)
             for (k = 0; k < 200u; k++) {
                 fstat_t a;
                 fdefaults(&x, m);
@@ -510,7 +515,7 @@ void test_kit_fx(void)
         fctx_t x;
         uint32_t rng = 99u;
         bad = 0;
-        for (m = DRUM_FX0; m < DRUM_COUNT; m++)
+        for (m = DRUM_FX0; m < DRUM_FX_END; m++)
             for (k = 0; k < 60u; k++) {
                 fstat_t a;
                 fdefaults(&x, m);
@@ -532,12 +537,70 @@ void test_kit_fx(void)
         const factory_kit_t *K = &FACTORY_KITS[KIT_FACTORY - 1u];
         CHECK(K->name[0] == 'S' && K->name[1] == 'F' && K->name[2] == 'X' && !K->name[3]);
         CHECK(K->s[0].model == DRUM_KICK);
-        for (m = DRUM_FX0; m < DRUM_COUNT; m++) {
+        for (m = DRUM_FX0; m < DRUM_FX_END; m++) {
             uint32_t cnt = 0;
             for (s = 0; s < GROOVE_KIT_SOUNDS; s++)
                 cnt += K->s[s].model == m;
             sfx += cnt == 1u;
         }
         CHECK(sfx == 7u);
+    }
+}
+
+/* CIRCUIT (0.5.7): the family's sweep (every knob's ends, audible, the rate contract, the models told apart), the
+ * ids appended after FX's as stored, its picklist group, a part for each by its General MIDI note, eight knobs a
+ * model, no choke, no held model and no beat length; and each knob, at one end or the other, moves the render away from
+ * the default's */
+void test_kit_circuit(void)
+{
+    fctx_t c;
+    uint32_t m, i, moved = 0;
+    family("CIRCUIT", DRUM_CIRC0, DRUM_COUNT, 0);
+    CHECK(DRUM_CIRC0 == 53 && DRUM_PUNCH == 53 && DRUM_SNIP == 59 && DRUM_BONK == 60 && DRUM_PALM == 66 && DRUM_COUNT == 67);   /* appended: stored ids */
+    CHECK(DRUM_COUNT <= PARAM_KEYS);
+    for (m = DRUM_CIRC0; m < DRUM_COUNT; m++) {
+        CHECK(drum_group(m) == DRUM_GRP_CIRCUIT && kit_params(m) >= KIT_PARAMS - 2u && !DRUM_CHOKE[m]);
+        CHECK(!kit_held(m) && !kit_decay_beats(m) && DRUM_GM_NOTE[m] >= 35u && DRUM_GM_NOTE[m] <= 81u);
+        CHECK(KIT_TABLES[m][0].name[0] == 'T' && KIT_TABLES[m][kit_params(m) - 1u].name[0]);
+        for (i = 0; i < kit_params(m); i++) {   /* each knob, from its default to an end, changes what plays */
+            const param_def_t *d = &KIT_TABLES[m][i];
+            double far;
+            fdefaults(&c, m);
+            frun(&c, 0, grv_fa);
+            c.p[pid_drum(i)] = d->min;
+            frun(&c, 0, grv_fb);
+            far = fapart();
+            c.p[pid_drum(i)] = d->max;
+            frun(&c, 0, grv_fb);
+            far = far > fapart() ? far : fapart();
+            if (far < 0.01) {
+                moved++;
+                printf("  CIRCUIT: %s %s barely moves from its default (%.4f apart)\n", DRUM_NAMES[m], d->name, far);
+            }
+        }
+    }
+    CHECK(moved == 0);
+    CHECK(drum_group(DRUM_IMPACT) == DRUM_GRP_FX && drum_group(DRUM_SNIP) == DRUM_GRP_CIRCUIT);
+    CHECK(!strcmp(DRUM_GROUP_NAMES[DRUM_GRP_CIRCUIT], "CIRCUIT"));
+    {   /* a kit of the family saved and loaded: every sound's model and knobs as they were (no format change: the
+         * ids are appended, a sound's model a byte) */
+        static project_t A, B;
+        uint32_t s, k;
+        core_register_params();
+        project_defaults(&A);
+        for (s = 0; s < DRUM_COUNT - DRUM_CIRC0; s++) {   /* (both kit slots: 22 sounds) */
+            project_reset_sound(&A, s / GROOVE_KIT_SOUNDS, s % GROOVE_KIT_SOUNDS, DRUM_CIRC0 + s);
+            ks_set(A.ks[s / GROOVE_KIT_SOUNDS][s % GROOVE_KIT_SOUNDS].p, pid_drum(s % 6u),
+                   KIT_TABLES[DRUM_CIRC0 + s][s % 6u].max);
+        }
+        CHECK(projfile_read(&B, (const uint8_t *)&A, projfile_len(&A)) == 0);
+        for (s = 0; s < DRUM_COUNT - DRUM_CIRC0; s++) {
+            const int16_t *a = A.ks[s / GROOVE_KIT_SOUNDS][s % GROOVE_KIT_SOUNDS].p;
+            const int16_t *b = B.ks[s / GROOVE_KIT_SOUNDS][s % GROOVE_KIT_SOUNDS].p;
+            CHECK(ks_model(b) == DRUM_CIRC0 + s);
+            for (k = 0; k < KIT_PARAMS; k++)
+                CHECK(ks_get(b, pid_drum(k)) == ks_get(a, pid_drum(k)));
+        }
+        CHECK(ks_get(B.ks[0][2].p, pid_drum(2)) == KIT_TABLES[DRUM_SLAP][2].max);
     }
 }

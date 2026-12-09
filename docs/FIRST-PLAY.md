@@ -47,7 +47,7 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
   small pads laid out like the black keys (the selected one in green, each flashing white while it sounds), and
   under them the selected sound: its instrument (0.2.19: a kick, a snare and its stick, hands for a clap, hats
   closed or open, a cymbal, toms, congas and bongos, a cowbell, claves, a shaker, a guiro, a triangle and more, and
-  for the FX family a ray, a horn and a game screen: 23 kinds for the 53 models), the part that is struck lighting
+  for the FX family a ray, a horn and a game screen: 23 kinds for the 67 models), the part that is struck lighting
   with every hit, and the curves its knobs make (how
   the level dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is
   right now.
@@ -60,7 +60,7 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
 
 ![The KIT view](img/page-kit.png)
 
-- **Drum models:** SEL's KIT bank, K1 MODEL, picks a sound's model from a list grouped in five families. You choose
+- **Drum models:** SEL's KIT bank, K1 MODEL, picks a sound's model from a list grouped in six families. You choose
   by ear (0.3.11): turn K1 and the list opens; the drum under the cursor is the one that plays, on its key and in
   the pattern. Press SEL or a white key to keep it. Turn another knob, press another button or wait 8 s and the
   old drum is back with its 8 knobs exactly as they were. Any kit
@@ -73,6 +73,14 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
     CLICK the snap), SPARK snare, CHIP and GLASS hats, the SHEEN cymbal.
   - **MODAL:** struck physical drums: SKIN kick (TENS stretches it at the hit), SHELL tom, TAUT snare with its
     WIRES, SEEDS shaker, EDGE rim, the BRONZE cymbal (GRAB chokes it by hand).
+  - **CIRCUIT** (0.5.7): drum circuits modelled part by part, two kits' worth: PUNCH kick (PITCH and PTIME the
+    sweep, HOLD before the DECAY, SUB an octave under), BITE snare (SNAPPY noise, TONE its length), SLAP clap
+    (COUNT bursts, SPREAD apart, a TAIL), SWOOP tom (a sweeping drop, STICK, RING), STICK rim (LOW and HIGH
+    resonances); then the smaller PUCK kick (ATTACK, CLICK, TONE), SNIP snare (SNAPPY wires, BODY, SNAP) and BONK
+    tom (GLIDE, SNAP); then BLOOM, a deep kick whose own feedback is the boom (DECAY), SHOT snare, CROWD clap
+    (COUNT quick hands, then the main clap and a TAIL), DONK cowbell (two square tones, CLANK, EDGE, DETUNE), PLUNK
+    tom and PALM conga (PITCH, SKIN, STRIKE). DRIVE is each circuit's own saturation, clean at 0; BLOOM has six
+    knobs, SHOT, PLUNK and PALM seven.
   - **FX** (0.3.12; reworked in 0.4.0 with up to twelve knobs a model): sound effects as kit sounds, with steps,
     locks, LEVEL, PAN and sends like any drum: LASER (a zap: DIVE is where the pitch goes, P ATK and P DEC how it
     gets there and back, REPEAT a stutter), SIREN (a dub siren: RATE, DEPTH, SHAPE, SKEW from a yelp to a wail, SLIDE

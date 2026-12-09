@@ -142,3 +142,84 @@ The ACID engine (0.5.6; docs/DESIGN.md § Engines):
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
     THE SOFTWARE.
+
+The KIT's CIRCUIT family (0.5.7; docs/DESIGN.md § Kit track):
+
+- app/src/engines/kit_circuit.c, the first kit's five models (PUNCH, BITE, SLAP, SWOOP, STICK): a modified port of
+  the circuit voices (kick, snare, toms, rim shot, hand clap: their circuit models, fitted constants and defaults) of
+  9W9, https://github.com/athousanddetails/schwung-9W9 at commit a9e030d9bad46e3e53aafce92c7104b8e7bba47f
+  (src/dsp/9w9_engine.c, 9w9_circuit.h, 9w9_tom909.h, 9w9_perc909.h, 9w9_pots.h), Copyright (C) 2026 A Thousand
+  Details, GPL-3.0 with additional terms; taken through fm1-x0x's C port of it for the FM-1,
+  https://github.com/charlesvestal/fm1-x0x at commit 37dbb026c7445a04f01b1c77e23fbdf8d362450e
+  (firmware/src/dsp/drum909.c, drum909_dsp.h), by the fm1-x0x contributors, GPL-3.0-only. The module's sampled
+  hats, ride and crash are neither used nor ported. That module itself grew out of ER-99 by Matthew Cieplak
+  (GPL-3.0).
+- app/src/engines/kit_circuit.c, the second kit's two models (PUCK, SNIP): a modified port of the kick and snare
+  voices of 6W6, https://github.com/athousanddetails/schwung-6W6 at commit
+  15ae708998b719db094e84dd1b5971882a78b558 (src/dsp/sd606_bass_voice.h, sd606_engine.cpp, sd606_params.h: the soft
+  onset, the drive stage and the defaults), Copyright (C) 2026 A Thousand Details, GPL-3.0 with additional terms,
+  around the voices it vendors from 606-Inspired-Synth-Drums, https://github.com/analogcode/606-Inspired-Synth-Drums
+  (in 6W6 at src/vendor/606: BassDrum.hpp, Snare.hpp, SynthDrumCommon.hpp), under the MIT licence:
+
+    MIT License
+
+    Copyright (c) 2026 Matthew Fecher
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
+  Modified for r10.groove (marked as changed, as the terms below ask): rewritten in float C99 for its voice
+  contract (every coefficient from the voice's rate; the envelopes and the closed forms as per-sample recursions;
+  the diode rounding as fitted polynomials and the saturators' tanh as a normalised cubic; each voice in the KIT's
+  104 bytes; eight knobs a model, some widened, a few added so every knob is heard; the levels guarded under full
+  scale). r10.groove is not those modules, does not come from, and is not presented as made or endorsed by
+  A Thousand Details. Their additional terms under GNU GPL version 3 section 7 (each repository's NOTICE), which
+  apply to these parts:
+
+    1. Attribution (section 7(b)). Keep this author attribution, unaltered:
+
+           9W9 by A Thousand Details - https://github.com/athousanddetails/schwung-9W9
+           6W6 by A Thousand Details - https://github.com/athousanddetails/schwung-6W6
+           8W8 by A Thousand Details - https://github.com/athousanddetails/schwung-8W8
+
+       It must appear in the source, in the documentation, and in the Appropriate Legal Notices of the work:
+       wherever the work, or the product that contains it, displays credits, an "about" screen, an author field or
+       legal notices. Do not remove the copyright notices in the source files.
+    2. Origin (section 7(c)). A modified version must be marked as changed, in the same places as the attribution,
+       and must not be presented as the original or as made or endorsed by A Thousand Details.
+
+  r10.groove meets them: the attribution lines stand in kit_circuit.c's header, in this notice and in
+  docs/DESIGN.md § Kit track, each beside the mark that the code was changed. 6W6's terms do not apply to the
+  606-Inspired-Synth-Drums material (MIT, above).
+- app/src/engines/kit_circuit.c, the second kit's tom (BONK): its vendored low-tom voice (Toms.hpp, the low-tom
+  spec), MIT as above; the spec's three quietest layers (a high noise band, a tail band, the main tone's 2nd and 3rd
+  harmonics, 24-40 dB under the rest) are left out to fit the voice.
+- app/src/engines/kit_circuit.c, the third kit's six models (BLOOM, SHOT, CROWD, DONK, PLUNK, PALM): a modified port
+  of the circuit voices (bass drum, snare, hand clap, cowbell and the tom / conga channel: the pulse shaper, the
+  bridged-T resonators, the rails, their constants) of 8W8, https://github.com/athousanddetails/schwung-8W8 at commit
+  1dbef27e13a6c63cb1fc078dd9b4d86172237c51 (src/dsp/w8_bd_circuit.h, w8_sd_circuit.h, w8_cp_circuit.h,
+  w8_mt_circuit.h, w8_tom_circuit.h, w8_params.h), Copyright (C) 2026 A Thousand Details, GPL-3.0 with additional
+  terms (the same as above, its attribution: "8W8 by A Thousand Details -
+  https://github.com/athousanddetails/schwung-8W8"), taken through fm1-x0x's C port of it
+  (firmware/src/dsp/drum808.c, drum808.h at the commit above, GPL-3.0-only). 8W8 credits the circuits' published
+  service notes and Werner, Abel and Smith's analysis of the bass drum (DAFx-14). Modified for r10.groove as the
+  others (the voice's rate, the KIT's noise, the rails' tanh as a Pade, the voices in 104 bytes, an output guard only
+  the knobs' far corners reach) and marked as changed in the same places.
+- Not ported (each skipped for not fitting, docs/DESIGN.md § Kit track): the second kit's hats and cymbal (6W6's
+  32-partial bank), the third kit's cymbal and hats (8W8's six-square metal bank under its filter banks). No code of
+  theirs is in r10.groove.

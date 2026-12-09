@@ -182,9 +182,10 @@ void test_kit(void)
 
     /* random mixes of every knob's extremes and middles (a worst case is usually a combination) */
     fails = 0;
-    for (k = 0; k < 400u; k++) {
+    kit_seed_reset();                 /* (0.5.7: the mixes' noise as it was, whatever models came before) */
+    for (k = 0; k < 400u + 7u * 12u; k++) {   /* (the first 400 as before 0.5.7, over the first 53 models; then CIRCUIT's) */
         kstat_t s;
-        m = k % DRUM_COUNT;
+        m = k < 400u ? k % DRUM_FX_END : DRUM_CIRC0 + (k - 400u) % (DRUM_COUNT - DRUM_CIRC0);
         kdefaults(&c, m);
         for (i = 0; i < KIT_PARAMS; i++) {
             const param_def_t *d = &KIT_TABLES[m][i];

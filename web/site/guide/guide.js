@@ -524,7 +524,7 @@ const ENGINES = [
     banks: [[["TUNE", "the drum's pitch"], ["DECAY", "how long it rings"], ["PITCH", "sweep depth"], ["PTIME", "sweep time"]],
             [["CLICK", "beater click"], ["TONE", "click brightness"], ["PUNCH", "full-level hold"], ["KNOCK", "mid knock"]],
             [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]],
-            [["MODEL", "53 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
+            [["MODEL", "67 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
     bn: ["DRUM 1-4", "DRUM 5-8", "MIX", "KIT"],
     tips: ["The first two banks hold the eight knobs of the selected sound's model; KICK's are shown here. Nearly every model starts with TUNE and DECAY.",
            "A sound effect (the FX models) has up to twelve knobs: turn SELECT one bank further and the title says DRUM 9-12.",
@@ -663,7 +663,7 @@ const EGROUPS = ["DRUMS", "BASS", "KEYS", "SYNTH", "ORCH", "OTHER"];
 const DEFAULT_TRACKS = ["KIT", "BASS", "KEYS", "VA", "FM2", "STRINGS", "BRASS", "MIDI", "ORGAN", "MALLETS", "TEXTURE", "MIDI"];
 
 /* ------------------------------------------------------------------ DRUM KIT, by component
- * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 53 drum models in
+ * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 67 drum models in
  * the MODEL picker's order (by family), each on its own: name, family, a picture (its kind's capture, or its family's),
  * what it is, and its knobs (eight; an FX model's ten to twelve) [name as on the screen, what it does on this model, range as the screen shows it
  * (plain-number knobs with their real range after)]: generated from the parameter tables (engines/kit_tables.c,
@@ -1275,8 +1275,157 @@ const DMODELS = [
       ["SWELL", "Noise rises before the hit, which then comes up to 0.6 s after its step. 0: the hit is on its step.", "0-100 %"],
       ["PUNCH", "Holds the hit at full level for up to 0.3 s before it fades.", "0-100 %"],
       ["CRUSH", "Lowers the sample rate: gritty and digital. 0: clean.", "0-100 %"]] },
+  { n: "PUNCH", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit kick: a rounded triangle that sweeps down onto its pitch, held at full level, then a long decay; a beater click on top.",
+    knobs: [
+      ["TUNE", "The pitch the sweep settles on.", "30 Hz to 120 Hz"],
+      ["DECAY", "How long the kick rings after HOLD.", "100 ms to 5 s"],
+      ["PTIME", "How fast the sweep falls: longer is a slower, boomier drop.", "4 ms to 60 ms"],
+      ["PITCH", "How far above TUNE the sweep starts.", "0-100 %"],
+      ["CLICK", "The beater's click.", "0-100 %"],
+      ["SUB", "A second oscillator an octave under, mixed in.", "0-100 %"],
+      ["HOLD", "How long the kick stays at full level before DECAY starts.", "2 ms to 300 ms"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "BITE", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit snare: two tuned shells that drop in pitch at the hit, with a burst of filtered noise (SNAPPY).",
+    knobs: [
+      ["TUNE", "The lower shell's pitch; the upper one follows.", "120 Hz to 420 Hz"],
+      ["DECAY", "How long the shells ring.", "60 ms to 1.5 s"],
+      ["SNAPPY", "The level of the noise.", "0-100 %"],
+      ["TONE", "How long the noise lasts.", "200 ms to 4 s"],
+      ["HPF", "The noise's high-pass: higher is thinner.", "200 Hz to 6 kHz"],
+      ["BEND", "How far the shells fall in pitch at the hit.", "0-100 %"],
+      ["UPPER", "The upper shell's level.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "SLAP", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit clap: band-passed noise in quick bursts (the hands), then a room tail.",
+    knobs: [
+      ["TUNE", "The band the noise is in.", "400 Hz to 3 kHz"],
+      ["DECAY", "How long the room tail rings.", "80 ms to 2.5 s"],
+      ["SPREAD", "The time between the bursts.", "2 ms to 40 ms"],
+      ["COUNT", "How many bursts.", "1 to 8"],
+      ["RES", "The band's narrowness: higher rings.", "0-100 %"],
+      ["TAIL", "The room tail's level.", "0-100 %"],
+      ["BURST", "How long each burst lasts.", "3 ms to 150 ms"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "SWOOP", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit tom: three tones that sweep down together, with a stick on the head.",
+    knobs: [
+      ["TUNE", "The tom's pitch.", "50 Hz to 300 Hz"],
+      ["DECAY", "How long the tom rings.", "80 ms to 4 s"],
+      ["PITCH", "How far above TUNE the sweep starts.", "0-100 %"],
+      ["PTIME", "How long the sweep takes.", "5 ms to 600 ms"],
+      ["STICK", "The stick's noise at the hit: louder and longer as it rises.", "0-100 %"],
+      ["RING", "The two upper tones' level: a hollower, more metallic attack.", "0-100 %"],
+      ["SUB", "A second oscillator an octave under, mixed in.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "STICK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit rim shot: two resonances struck by a pulse, a low tock and a high tick.",
+    knobs: [
+      ["TUNE", "The low resonance's pitch.", "100 Hz to 600 Hz"],
+      ["DECAY", "How long both resonances ring.", "30 ms to 1 s"],
+      ["RATIO", "The high resonance's pitch, from 1.5 to 4.5 times TUNE.", "0-100 %"],
+      ["LOW", "The low resonance's level.", "0-100 %"],
+      ["HIGH", "The high resonance's level.", "0-100 %"],
+      ["NOISE", "Noise in the strike: a crack.", "0-100 %"],
+      ["HPF", "A high-pass on the output: higher is thinner.", "30 Hz to 1 kHz"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "PUCK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A small, tight circuit kick: a sine that drops onto its pitch, with a click and a punch at the hit.",
+    knobs: [
+      ["TUNE", "The pitch the drop settles on.", "25 Hz to 120 Hz"],
+      ["DECAY", "How long the kick rings.", "60 ms to 4 s"],
+      ["PITCH", "How far above TUNE the drop starts.", "0 to +36 semitones"],
+      ["PTIME", "How fast the drop falls.", "2 ms to 120 ms"],
+      ["ATTACK", "The punch at the hit. Under 60 % the hit also fades in, softer.", "0-100 %"],
+      ["CLICK", "The noise click at the hit.", "0-100 %"],
+      ["TONE", "The body's low-pass: lower is rounder and softer.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "SNIP", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A small, crisp circuit snare: a short shell tone with snappy wires, folded down to its length.",
+    knobs: [
+      ["TUNE", "The shell's pitch.", "100 Hz to 420 Hz"],
+      ["DECAY", "The whole drum's length.", "15 ms to 600 ms"],
+      ["SNAPPY", "The wires' level.", "0-100 %"],
+      ["TONE", "The wires' colour: higher is brighter.", "1.2 kHz to 6 kHz"],
+      ["BEND", "How far the shell falls at the hit.", "0-100 %"],
+      ["BODY", "The shell's tone.", "0-100 %"],
+      ["SNAP", "The shell's sharp transient.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "BONK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A small circuit tom: a tone that glides down onto its note, a strike and a burst of noise.",
+    knobs: [
+      ["TUNE", "The note the tom settles on.", "60 Hz to 400 Hz"],
+      ["DECAY", "How long the tom rings.", "30 ms to 1.5 s"],
+      ["GLIDE", "How far above TUNE the tom starts.", "0-100 %"],
+      ["GTIME", "How fast it glides down.", "5 ms to 300 ms"],
+      ["STRIKE", "The strike's tone at the hit.", "0-100 %"],
+      ["SNAP", "The burst of noise at the hit.", "0-100 %"],
+      ["TONE", "The noise's colour: higher is brighter.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "BLOOM", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A deep circuit kick: a resonator whose own feedback makes the long boom. Six knobs.",
+    knobs: [
+      ["TUNE", "The kick's pitch.", "30 Hz to 120 Hz"],
+      ["DECAY", "How long it booms (the feedback's strength).", "0-100 %"],
+      ["TONE", "The output's low-pass: higher is brighter.", "0-100 %"],
+      ["ATTACK", "The punch at the hit, with a click.", "0-100 %"],
+      ["BEND", "How much the pitch sags while it rings loud.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "SHOT", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit snare: two tuned shells with snappy noise. Seven knobs.",
+    knobs: [
+      ["TUNE", "The lower shell's pitch; the upper follows.", "90 Hz to 350 Hz"],
+      ["DECAY", "How long the shells and the noise ring.", "0-100 %"],
+      ["SNAPPY", "The noise's level.", "0-100 %"],
+      ["TONE", "The balance of the lower and the upper shell.", "0-100 %"],
+      ["HPF", "The noise's high-pass: higher is thinner.", "500 Hz to 6 kHz"],
+      ["BODY", "The shells' level.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "CROWD", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit clap: quick hands, then the main clap and a room.",
+    knobs: [
+      ["TUNE", "The band the noise is in.", "400 Hz to 2.5 kHz"],
+      ["DECAY", "How long the main clap and the room last.", "100 ms to 1.5 s"],
+      ["SPREAD", "The time between the hands.", "3 ms to 30 ms"],
+      ["COUNT", "How many quick hands before the main clap.", "1 to 6"],
+      ["RES", "The band's narrowness.", "0-100 %"],
+      ["TAIL", "The room's level.", "0-100 %"],
+      ["HPF", "A high-pass on the output: higher is thinner.", "200 Hz to 3 kHz"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "DONK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit cowbell: two square tones through a band.",
+    knobs: [
+      ["TUNE", "The upper tone's pitch; the lower follows.", "400 Hz to 1.6 kHz"],
+      ["DECAY", "How long the body rings.", "30 ms to 1 s"],
+      ["CLANK", "The bright strike at the hit.", "0-100 %"],
+      ["TONE", "The band's centre.", "400 Hz to 2 kHz"],
+      ["RES", "The band's narrowness.", "0-100 %"],
+      ["EDGE", "The square tones' sharp edges, mixed in.", "0-100 %"],
+      ["DETUNE", "Moves the lower tone.", "-12 to +12 semitones"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "PLUNK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit tom: a struck resonator with the head's noise. Seven knobs.",
+    knobs: [
+      ["TUNE", "The tom's pitch.", "50 Hz to 400 Hz"],
+      ["DECAY", "How long the tom rings.", "40 ms to 2 s"],
+      ["PITCH", "How much the pitch bends up at the hit.", "0-100 %"],
+      ["SKIN", "The head's noise at the hit.", "0-100 %"],
+      ["STRIKE", "How hard the strike is.", "0-100 %"],
+      ["TONE", "The strike's brightness.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "PALM", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit conga: the tom's circuit tuned higher, with a brighter strike and no head noise unless SKIN adds it. Seven knobs.",
+    knobs: [
+      ["TUNE", "The conga's pitch.", "120 Hz to 700 Hz"],
+      ["DECAY", "How long the conga rings.", "40 ms to 2 s"],
+      ["PITCH", "How much the pitch bends up at the hit.", "0-100 %"],
+      ["SKIN", "Adds the head's noise at the hit.", "0-100 %"],
+      ["STRIKE", "How hard the strike is.", "0-100 %"],
+      ["TONE", "The strike's brightness.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
 ];
-const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX"];
+const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX", "CIRCUIT"];
 
 const FKITS = [["BOOM", "A long, deep kick with a slow sweep, a fat snare and a wide clap."],
   ["DUSTY", "Dark and short: a knocking kick, a muffled snare, a snap and soft hats."],
@@ -1892,7 +2041,7 @@ export function mountGuide(el, { section } = {}) {
     <section class="g-sec" data-sec="kit" id="${sid("kit")}" aria-labelledby="${sid("h-kit")}">
       ${item("kit", "layout", `<div class="plate g-stack">
         <h2 id="${sid("h-kit")}">Drum kit</h2>
-        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 53 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
+        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 67 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
         ${go([["All engines", "engines"], ["The KIT engine", "engines/kit"]])}
         <div class="g-anat">
           ${img("fw/kit", "The KIT page: the 11 sounds as pads, the kick selected, its drum and its curves")}
@@ -1901,12 +2050,12 @@ export function mountGuide(el, { section } = {}) {
             <div class="g-tablebox"><table class="g-ktab"><thead><tr><th>Key</th><th>Sound</th></tr></thead><tbody>${KIT_KEYS.map((k, i) => `<tr><td>Black ${i + 1}</td><td>${esc(k)}</td></tr>`).join("")}</tbody></table></div>
           </div>
         </div>
-        <div class="g-bks">${bank("DRUM", [["8-12 KNOBS", "the model's own, on two or three banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "53 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
+        <div class="g-bks">${bank("DRUM", [["8-12 KNOBS", "the model's own, on two or three banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "67 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
         ${notes(["The SEL page of a KIT has four banks in three sections: DRUM 1-4 and DRUM 5-8, MIX, and KIT. The bank's name stands beside the dots. Turn [SELECT] to walk them, or press [SEL] again to jump to the next section.",
           "A sound effect (the FX models: LASER, SIREN, AIRHORN, RISER, ARCADE, ALARM, IMPACT) has up to twelve knobs. Select it and turn [SELECT] to the third bank: the title says DRUM 9-12 and a fifth dot appears. Select another drum and the bank is gone.",
           "To roll a new sound effect, select it, hold {SEL} and press [OCT+]: the screen says ROLL and its name, and every knob of that sound has a new setting. Do it again for another one. Hold {SEL} and press [OCT-] and the sound from before the last roll is back.",
           "To change the selected sound's model, open the KIT bank and turn [KNOB1] (MODEL): a list grouped by family opens. You choose by ear: the drum under the cursor is the one that plays, on its key and in the pattern. Press [SEL] or a white key to keep it. Turn another knob, press another button or wait 8 s, and the old drum is back with its knobs exactly as they were.",
-          "The models come in five families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation), MODAL (physical drums, modelled as ringing tones) and FX (sound effects).",
+          "The models come in six families, and any kit can mix them: CLASSIC (the first 21), ANALOG (circuit-style), FM DRUM (built with frequency modulation), MODAL (physical drums, modelled as ringing tones), FX (sound effects) and CIRCUIT (drum circuits modelled part by part).",
           "A drum plays out its own length: a step's length changes nothing. RISER and ALARM set their length with DECAY, in beats: 1/16 to 2 BAR at the project's tempo and the pattern's time signature.",
           "SIREN and AIRHORN are different: they sound for as long as they are held. Switch to play keys with [SEQ] and hold the sound's black key: it sounds until you let go. In a pattern, hold the step, press [EDIT] and turn [KNOB3] (NOTE LEN): the sound lasts that long, then fades over its RELEASE. A new step is short (three quarters of a step): for two short blasts and a long one, lengthen only the last step.",
           "SIZE 22 doubles the kit: sounds 12-22 sit on the same black keys as a second section, and start as the same eleven. In play mode OCT- and OCT+ switch sections; in step entry press OCT- and OCT+ together. A 22-sound kit takes both kit slots, so the project can have no other KIT track.",

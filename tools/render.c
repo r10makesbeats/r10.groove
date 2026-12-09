@@ -74,7 +74,11 @@ static const char *const DRUM[DRUM_COUNT] = {"kick", "snare", "clap", "closed ha
                                              "hands clap", "tock rim", "thud tom", "clang bell", "clack", "rattle",
                                              "tight hat", "loose hat", "wash cymbal", "zap kick", "bend tom",
                                              "spark snare", "chip hat", "glass hat", "sheen cymbal", "skin kick",
-                                             "shell tom", "taut snare", "seeds", "edge rim", "bronze cymbal"};
+                                             "shell tom", "taut snare", "seeds", "edge rim", "bronze cymbal",
+                                             /* (the FX family's 46-52 have no stem name yet: 0.5.8's fix) */
+                                             [DRUM_PUNCH] = "punch kick", "bite snare", "slap clap", "swoop tom",
+                                             "stick rim", "puck kick", "snip snare", "bonk tom", "bloom kick", "shot snare",
+                                             "crowd clap", "donk cowbell", "plunk tom", "palm conga"};
 /* the export's drum notes (General MIDI percussion): the firmware's MIDI-out table (engines/engine.c DRUM_GM_NOTE)
  * but for the toms, spread over the usual three (41 / 45 / 48) */
 static uint32_t drum_note(uint32_t model)

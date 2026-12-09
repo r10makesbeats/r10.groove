@@ -77,7 +77,7 @@ static void t_pack(void)
             project_set_engine(W, t, t % 2u ? ENG_VA : ENG_KEYS);
     printf(", + 11 tracks' engines %d B", sset_size(W, D));
     for (i = 0; i < GROOVE_KIT_SOUNDS; i++)
-        project_reset_sound(W, 0, i, DRUM_FX0 + i % (DRUM_COUNT - DRUM_FX0));
+        project_reset_sound(W, 0, i, DRUM_FX0 + i % (DRUM_FX_END - DRUM_FX0));
     printf(", + a kit of FX sounds %d B", sset_size(W, D));
     W->fx.dly[0] = (int16_t)(D->fx.dly[0] + 3), W->fx.mst[2] = (int16_t)(D->fx.mst[2] + 1), W->pin[4][1] ^= 3u;
     project_set_insert(W, GROOVE_TRACKS, 0, 2);

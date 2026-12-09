@@ -8,6 +8,19 @@
 13128	KIT FM DRUM (its four loops summed), a voice
 462	KIT MODAL (its three loops summed), a voice
 711	KIT FX (its three loops' passes summed; the outer loop is the 16-frame segments'), a voice
+165	KIT CIRCUIT PUNCH, a voice
+178	KIT CIRCUIT BITE, a voice
+110	KIT CIRCUIT SLAP, a voice
+203	KIT CIRCUIT SWOOP, a voice
+101	KIT CIRCUIT STICK, a voice
+158	KIT CIRCUIT PUCK, a voice
+198	KIT CIRCUIT SNIP, a voice
+212	KIT CIRCUIT BONK, a voice
+384	KIT CIRCUIT BLOOM, a voice
+292	KIT CIRCUIT SHOT, a voice
+158	KIT CIRCUIT CROWD, a voice
+237	KIT CIRCUIT DONK, a voice
+399	KIT CIRCUIT PLUNK and PALM, a voice
 367	BASS, a voice
 5982	VA, a voice
 138	FM2, a voice

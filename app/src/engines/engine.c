@@ -30,14 +30,18 @@ const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O
                                             "CLACK", "RATTLE", "TIGHT", "LOOSE", "WASH",
                                             "ZAP", "BEND", "SPARK", "CHIP", "GLASS", "SHEEN",
                                             "SKIN", "SHELL", "TAUT", "SEEDS", "EDGE", "BRONZE",
-                                            "LASER", "SIREN", "AIRHORN", "RISER", "ARCADE", "ALARM", "IMPACT"};
-const char *const DRUM_GROUP_NAMES[DRUM_GROUPS] = {"CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX"};
+                                            "LASER", "SIREN", "AIRHORN", "RISER", "ARCADE", "ALARM", "IMPACT",
+                                            "PUNCH", "BITE", "SLAP", "SWOOP", "STICK", "PUCK", "SNIP",
+                                            "BONK", "BLOOM", "SHOT", "CROWD", "DONK", "PLUNK", "PALM"};
+const char *const DRUM_GROUP_NAMES[DRUM_GROUPS] = {"CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX", "CIRCUIT"};
 const uint8_t DRUM_GM_NOTE[DRUM_COUNT] = {36, 38, 39, 42, 46, 70, 45, 47, 50, 63, 60, 56, 75, 37, 54, 65, 73, 69, 81,
                                           76, 39,
                                           36, 35, 36, 38, 39, 37, 45, 56, 75, 70, 42, 46, 51,
                                           36, 45, 40, 42, 46, 49,
                                           35, 47, 38, 70, 37, 51,
-                                          27, 72, 71, 52, 32, 34, 41};
+                                          27, 72, 71, 52, 32, 34, 41,
+                                          36, 38, 39, 45, 37, 35, 40,
+                                          43, 36, 38, 39, 56, 47, 63};
 const uint8_t KIT_DEFAULT_MODELS[11] = {DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_LTOM,
                                         DRUM_MTOM, DRUM_HTOM, DRUM_RIM, DRUM_COWBELL, DRUM_SHAKER};
 const uint8_t DRUM_CHOKE[DRUM_COUNT] = {[DRUM_CHAT] = 1, [DRUM_OHAT] = 1, [DRUM_TIGHT] = 1, [DRUM_LOOSE] = 1,
