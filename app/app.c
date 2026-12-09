@@ -1335,6 +1335,9 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.glo.bpm = (int16_t)prj.bpm;
         m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl, m->u.glo.cin = prj.rec.count_in;
         m->u.glo.swing = prj.swing, m->u.glo.tswing = gp->trk[t].swing;
+        m->u.glo.swt = prj.lofi.swtype, m->u.glo.tswt = prj.trk[t].swtype;
+        for (i = 0; i < GROOVE_TRACKS; i++)
+            m->u.glo.locks = (uint16_t)(m->u.glo.locks | (prj.trk[i].lock ? 1u << i : 0u));
         m->u.glo.quant = prj.quant, m->u.glo.qstr = prj.rec.qstr;
         for (i = 0; i < 12u; i++)
             if (prj.scale == SCALE_OFF || scale_snap(prj.scale, prj.root, (int32_t)(60u + i)) == (int32_t)(60u + i))

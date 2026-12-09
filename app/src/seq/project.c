@@ -355,7 +355,7 @@ static void track_new(project_t *p, uint32_t t)
     k->engine = ENG_VA;               /* (not a KIT yet: project_set_engine takes a slot for one) */
     k->kit = KIT_NONE;
     k->kit22 = 0;
-    k->rsv[0] = k->rsv[1] = 0;
+    k->swtype = k->lock = 0;          /* (GLB, LOCK OFF) */
     k->route = ROUTE_INT;
     k->chan = (uint8_t)t;
     k->note = DEF_NOTE[t];
@@ -390,6 +390,7 @@ void project_reset_sounds(project_t *p)
         k->chan = (uint8_t)t;
         k->note = DEF_NOTE[t];
         reset_range(p, t, 0, PID_ENGINE, PID_TRACK_COUNT);
+        k->lock = 0;                  /* (0.5.3: LOCK off with its seed gone; SWING TYPE stays, as the swings do) */
         for (i = 0; i < n; i++)       /* (the engine's own chain starts, as project_set_engine gives a new track) */
             project_set_base(p, t, 0, st[i].pid, st[i].raw);
         if (t >= 8u && !project_is_kit(p, t))
@@ -439,7 +440,8 @@ void project_set_defaults(project_t *p)
     project_fx_defaults(p);
     p->lofi.rate = LR_44;
     p->lofi.grit = LG_CLEAN;
-    p->lofi.rsv[0] = p->lofi.rsv[1] = 0;
+    p->lofi.swtype = SWT_STRAIGHT;
+    p->lofi.rsv = 0;
 }
 
 void project_defaults(project_t *p)
@@ -517,7 +519,7 @@ int project_set_valid(const project_t *p)
         const track_t *k = &p->trk[t];
         if (l->chord >= CHD_COUNT || live_voicing(l) >= CV_COUNT || (l->voicing >> 4) >= LIVE_NOTES_MAX
             || l->invert < -LIVE_INV_MAX || l->invert > LIVE_INV_MAX
-            || l->arp >= LA_COUNT || l->mode < ARP_UP || l->mode > ARP_ORDER || l->rate >= AR_COUNT || l->oct < 1u
+            || l->arp >= LA_COUNT || l->mode < ARP_UP || l->mode >= ARP_MODES || l->rate >= AR_COUNT || l->oct < 1u
             || l->oct > LIVE_OCT_MAX || l->gate < LIVE_GATE_MIN || l->gate > 100u)
             return 0;
         if (k->engine >= ENG_COUNT || (k->engine == ENG_KIT) != (k->kit < GROOVE_KIT_SLOTS) || k->kit22 > 1u
@@ -794,6 +796,8 @@ void project_clamp(project_t *p)
 {
     uint32_t t, s, id;
     project_strum_old(p);
+    if (p->lofi.swtype >= SWT_COUNT)
+        p->lofi.swtype = SWT_STRAIGHT;
     clamp_fx(p);
     for (t = 0; t < PRJ_PINS; t++)    /* a punch-in value past its range: its default (an empty slot's, a DRIVE
                                        * before 0.3.8, stays as stored: nothing reads it) */
@@ -806,8 +810,14 @@ void project_clamp(project_t *p)
         for (id = p->trk[t].engine == ENG_RETIRED14 ? 16u : 0u; id < PID_TRACK_COUNT; id++) {   /* (a retired
                                        * engine's ids are kept for project_retired: its OCT moves to VA's) */
             const param_def_t *d = params_def(&sel, id);
+            if (id == PID_LSEED || id == PID_LSEED + 1u)   /* (LOCK's seed: words, no parameter) */
+                continue;
             p->trk[t].p[id] = (int16_t)(d ? params_clamp(d, p->trk[t].p[id]) : 0);
         }
+        if (p->trk[t].swtype > SWT_COUNT)   /* (0.5.3: SWING TYPE 0 GLB .. SWT_COUNT; LOCK OFF / ON) */
+            p->trk[t].swtype = 0;
+        if (p->trk[t].lock > 1u)
+            p->trk[t].lock = 0;
     }
     for (s = 0; s < GROOVE_KIT_SLOTS; s++)
         for (t = 0; t < GROOVE_KIT_SOUNDS; t++) {

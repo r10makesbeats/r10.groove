@@ -153,6 +153,21 @@ typedef struct {
     } sj;
     seq_arp_t arp[GROOVE_TRACKS];     /* the live arps (render-owned; the screen and live record read them) */
     uint32_t arng;                    /* the live arps' RANDOM (not the dice: a run still repeats) */
+    /* LOCK (0.5.3, docs/DESIGN.md § Sequencer): per track, its copy of the dice (restarted from its seed at each of
+     * its loop starts, stepped with every draw: lk_on), the loop it is in (lk_loop, ~0 none yet: a new one is a loop
+     * start), the
+     * live arp's locked dice; lk_cap (published): the dice's state at the start of the loop playing, what LOCK
+     * turned on keeps (core_set_lock) */
+    uint32_t lk_rng[GROOVE_TRACKS], lk_loop[GROOVE_TRACKS], lk_arp[GROOVE_TRACKS];
+    volatile uint32_t lk_cap[GROOVE_TRACKS];
+    uint16_t lk_on;                   /* the tracks whose copy runs (locked at their loop's start) */
+    uint16_t lk_arst;                 /* the tracks whose live arp's locked dice restart at its next note */
+    uint8_t last_pass;                /* LAST (0.5.3): this pass ends in another pattern (latched at its start) */
+    volatile uint8_t last_arm;        /* (the main loop writes) the pass that starts next ends in another pattern:
+                                       * the chain's next entry after the one armed is another pattern (core_poll) */
+    uint8_t tearly;                   /* SWING TYPE: the trig being fired may be early (an offset under 0): fire
+                                       * keeps it at tmin or later (half its step before its grid time) */
+    float tmin;
     seq_arec_t arec[SEQ_AREC];
     volatile uint8_t arec_w;          /* render writes */
     uint8_t arec_r;                   /* the main loop reads */

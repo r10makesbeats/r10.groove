@@ -28,7 +28,8 @@ static const char *const CHORD_GROUPS[CHD_COUNT] = {
     CHG_7, CHG_7, CHG_7, CHG_7, CHG_7, CHG_9, CHG_9, CHG_9, CHG_9, CHG_9, CHG_11, CHG_11, CHG_11, CHG_11, CHG_11};
 static const char *const VOICING_NAMES[CV_COUNT] = {"CLOSE", "SPREAD", "DROP"};
 static const char *const LARP_NAMES[LA_COUNT] = {"OFF", "ON", "LATCH"};
-static const char *const LMODE_NAMES[ARP_ORDER] = {"UP", "DOWN", "UPDN", "RAND", "ORDER"};
+static const char *const LMODE_NAMES[ARP_MODES - 1u] = {"UP", "DOWN", "UPDN", "RAND", "ORDER", "CONV", "DIVG",
+                                                        "PINKY", "THUMB", "WALK"};   /* (0.5.3: the last five) */
 static const char *const LRATE_NAMES[AR_COUNT] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"};
 #define SLOT(k, i) {k, i}
 #define NONE_ SLOT(NV_NONE, 0)
@@ -136,6 +137,21 @@ int nav_sounds_track(const nav_t *n)
     return -1;
 }
 static uint32_t track_len(const nav_t *n) { return core_pat(n->c)->trk[n->track].len; }
+/* (0.5.3, no dead knobs) track t swings: its swing (its own, else the project's) is over 50 %. A SWING TYPE shapes
+ * nothing at 50 % */
+static int track_swings(const nav_t *n, uint32_t t)
+{
+    uint32_t sw = core_pat(n->c)->trk[t].swing;
+    return (sw ? sw : n->c->prj->swing) > 50u;
+}
+static int glb_type_heard(const nav_t *n)   /* the project's SWING TYPE: a track on GLB that swings */
+{
+    uint32_t t;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (!n->c->prj->trk[t].swtype && track_swings(n, t))
+            return 1;
+    return 0;
+}
 static uint32_t track_reset(const nav_t *n) { return core_pat(n->c)->trk[n->track].reset; }
 static void reset_text(const nav_t *n, char *v)   /* RESET: OFF, or its steps */
 {
@@ -381,6 +397,9 @@ static nav_slot_t slot_at(const nav_t *n, uint32_t k, int home)
         {SLOT(NV_GLOBAL, GV_BPM), SLOT(NV_GLOBAL, GV_CLICK), SLOT(NV_GLOBAL, GV_CLICKLVL), SLOT(NV_GLOBAL, GV_COUNTIN)},
         /* GROOVE: the project's swing and the selected track's own, live record's grid and its strength */
         {SLOT(NV_GLOBAL, GV_SWING), SLOT(NV_TRACK, TV_SWING), SLOT(NV_GLOBAL, GV_QUANT), SLOT(NV_GLOBAL, GV_QSTR)},
+        /* FEEL (0.5.3): the swing's shape, the project's and the selected track's own, and the track's LOCK (its
+         * dice repeat every loop); the fourth place blank */
+        {SLOT(NV_GLOBAL, GV_SWTYPE), SLOT(NV_TRACK, TV_SWTYPE), SLOT(NV_TRACK, TV_LOCK), NONE_},
         /* KEY+TIME: the scale and its root, the pattern's time signature */
         {SLOT(NV_GLOBAL, GV_SCALE), SLOT(NV_GLOBAL, GV_ROOT), SLOT(NV_GLOBAL, GV_BEATS), SLOT(NV_GLOBAL, GV_UNIT)},
         /* PERFORM: when a mute lands and whose the mutes are, the keys' velocity (one knob), what the white keys play */
@@ -612,8 +631,16 @@ static const param_def_t QUANT_DEF = {"QUANT", 0, QG_COUNT - 1, QG_16, PF_ENUM, 
 /* the live chord's and arp's choices of more than 3 (project values, not parameters): their picklists */
 static const param_def_t CHORD_DEF = {"CHORD", 0, CHD_COUNT - 1, CHD_OFF, PF_ENUM, PC_LIN, 0, PF_NOLOCK, CHORD_NAMES,
                                       0.0f, 0.0f};
-static const param_def_t LMODE_DEF = {"MODE", ARP_UP, ARP_ORDER, ARP_UP, PF_ENUM, PC_LIN, 0, PF_NOLOCK, LMODE_NAMES,
-                                      0.0f, 0.0f};
+static const param_def_t LMODE_DEF = {"MODE", ARP_UP, ARP_MODES - 1, ARP_UP, PF_ENUM, PC_LIN, 0, PF_NOLOCK,
+                                      LMODE_NAMES, 0.0f, 0.0f};
+/* SWING TYPE (0.5.3) is the project's and the track's value, not a parameter: these only lend it the picklist (the
+ * track's: GLB first) */
+static const param_def_t SWTYPE_DEF = {"TYPE", 0, SWT_COUNT - 1, SWT_STRAIGHT, PF_ENUM, PC_LIN, 0, PF_NOLOCK,
+                                       SWT_NAMES, 0.0f, 0.0f};
+static const char *const TSWT_NAMES[SWT_COUNT + 1u] = {"GLB", "STRAIGHT", "16 SHUF", "8 SHUF", "TRIPLET", "LAZY",
+                                                       "DRUNK"};
+static const param_def_t TSWTYPE_DEF = {"TRK TYPE", 0, SWT_COUNT, 0, PF_ENUM, PC_LIN, 0, PF_NOLOCK, TSWT_NAMES,
+                                        0.0f, 0.0f};
 static const param_def_t LRATE_DEF = {"RATE", 0, AR_COUNT - 1, AR_16, PF_ENUM, PC_LIN, 0, PF_NOLOCK, LRATE_NAMES,
                                       0.0f, 0.0f};
 
@@ -1256,12 +1283,13 @@ static void fmt_len(char *o, int32_t len)   /* 1/8 steps as steps, two decimals:
 void nav_cells(const nav_t *n, nav_cell_t out[4])
 {
     static const char *const STEP_LABEL[] = {"VEL", "NOTE LEN", "MICRO", "PROB", "COND", "RATCH", "RAMP", "ACCENT"};
-    static const char *const TRACK_LABEL[] = {"LEN", "TRK SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET", "SPEED"};
+    static const char *const TRACK_LABEL[] = {"LEN", "TRK SWING", "ENGINE", "OUT", "CHAN", "SIZE", "RESET", "SPEED",
+                                              "TRK TYPE", "LOCK"};
     static const char *const GLOBAL_LABEL[] = {"BPM", "SWING", "SCALE", "ROOT", "CLOCK", "CLK OUT", "QUANT",
                                                "STRENGTH", "COUNT-IN", "CLICK", "LEVEL", "GLB RATE", "GLB GRIT",
                                                "MUTE AT", "KEY VEL", "LEVEL", "BEND RNG", "KEYS", "CPU MODE",
                                                "CLK OFS", "PRG CHG", "SCOPE", "BEATS", "UNIT", "MUTES", "CHAIN", "LENGTH",
-                                               "ENTRY", "PATTERN"};
+                                               "ENTRY", "PATTERN", "TYPE"};
     static const char *const PRG_NAMES[4] = {"OFF", "IN", "OUT", "BOTH"};
     static const char *const LR_NAMES[LR_COUNT] = {"44K", "22K", "11K"};
     static const char *const HOME_LABEL[] = {"BPM", "SWING", "LEN", "RESET"};
@@ -1420,6 +1448,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case TV_KSIZE: params_int_text((int32_t)project_lanes(P, n->track), v); break;
             case TV_RESET: reset_text(n, v); break;
             case TV_SPEED: copy_txt(v, SPD_NAMES[spd_place(core_pat(n->c)->trk[n->track].speed)], 8); break;
+            case TV_SWTYPE: copy_txt(v, TSWT_NAMES[t->swtype <= SWT_COUNT ? t->swtype : 0], 10); break;
+            case TV_LOCK: copy_txt(v, t->lock ? "ON" : "OFF", 8); break;
             default: params_int_text(t->chan + 1, v); break;
             }
             /* (dimmed: what the track as it is ignores. OUT on the MIDI engine, MIDI by definition; CHAN on a track
@@ -1427,7 +1457,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             cell(c, P->scope == SCOPE_ALL && s.id == TV_LEN ? "ALL LEN"
                     : P->scope == SCOPE_ALL && s.id == TV_RESET ? "ALL RST"
                     : P->scope == SCOPE_ALL && s.id == TV_SPEED ? "ALL SPD" : TRACK_LABEL[s.id], v,
-                 !(s.id == TV_ROUTE && t->engine == ENG_MIDI) && !(s.id == TV_CHAN && !nav_track_midi(n, n->track)));
+                 !(s.id == TV_ROUTE && t->engine == ENG_MIDI) && !(s.id == TV_CHAN && !nav_track_midi(n, n->track))
+                     && !(s.id == TV_SWTYPE && !track_swings(n, n->track)));   /* (TRK TYPE: its swing at 50 %) */
             break;
         }
         case NV_GLOBAL:
@@ -1462,6 +1493,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             case GV_UNIT: params_int_text((int32_t)(16u / pattern_beat(core_pat(n->c))), v); break;
             case GV_MUTES: copy_txt(v, P->mutes == MM_PATTERN ? "PATTERN" : "PROJECT", 8); break;
             case GV_CHAIN: copy_txt(v, P->chain.on ? "ON" : "OFF", 8); break;
+            case GV_SWTYPE: copy_txt(v, SWT_NAMES[P->lofi.swtype < SWT_COUNT ? P->lofi.swtype : 0], 10); break;
             case GV_CHLEN: params_int_text(P->chain.n, v); break;
             case GV_CHSTEP:           /* (an empty chain has no entry: "--") */
             case GV_CHPAT:
@@ -1494,7 +1526,8 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
             cell(c, GLOBAL_LABEL[s.id], v,
                  !(s.id == GV_CLICKLVL && P->rec.click == CK_OFF) && !(s.id == GV_QSTR && !QG_STEPS(P->quant))
                      && !((s.id == GV_CHSTEP || s.id == GV_CHPAT) && !P->chain.n)
-                     && !(s.id == GV_BEND && !nav_track_midi(n, n->track)));
+                     && !(s.id == GV_BEND && !nav_track_midi(n, n->track))
+                     && !(s.id == GV_SWTYPE && !glb_type_heard(n)));
             if (s.id == GV_QSTR || s.id == GV_CLICKLVL)   /* (the knob's LED bar) */
                 c->unit = (int16_t)((s.id == GV_QSTR ? P->rec.qstr : P->rec.click_lvl) * 256 / 100);
             if (s.id == GV_KEYVEL && P->perf.key_vel == KV_FIXED)
@@ -1515,7 +1548,7 @@ void nav_cells(const nav_t *n, nav_cell_t out[4])
                     params_int_text(L->invert, v);
                 break;
             case LV_ARP: copy_txt(v, LARP_NAMES[L->arp < LA_COUNT ? L->arp : 0], 10); break;
-            case LV_MODE: copy_txt(v, LMODE_NAMES[L->mode >= ARP_UP && L->mode <= ARP_ORDER ? L->mode - 1u : 0], 10); break;
+            case LV_MODE: copy_txt(v, LMODE_NAMES[L->mode >= ARP_UP && L->mode < ARP_MODES ? L->mode - 1u : 0], 10); break;
             case LV_RATE: copy_txt(v, LRATE_NAMES[L->rate < AR_COUNT ? L->rate : AR_16], 10); break;
             case LV_OCT: params_int_text(L->oct, v); break;
             default:
@@ -1928,6 +1961,15 @@ static void turn_track(nav_t *n, uint32_t id, int32_t det)
         p->trk[n->track].swing = (uint8_t)(x == 49 ? 0 : x);
         break;
     }
+    case TV_SWTYPE:                   /* (0.5.3) GLB, then its own: 7 choices, the picklist (a single byte: the
+                                       * render reads it as it is) */
+        t->swtype = (uint8_t)clampi(t->swtype + det, 0, SWT_COUNT);
+        pick_show(n, &TSWTYPE_DEF, t->swtype, 0);
+        break;
+    case TV_LOCK:                     /* (0.5.3) the seed is the loop playing's: core_set_lock */
+        core_set_lock(c, n->track, det > 0);
+        say(n, "LOCK", t->lock ? "ON" : "OFF");
+        break;
     case TV_ENGINE:                   /* the grouped list: browse, then confirm */
         br_open(n, NB_ENGINE, n->turn_enc, n->track, 0, det);
         break;
@@ -1999,6 +2041,11 @@ static void turn_chain(nav_t *n, uint32_t id, int32_t det)
 static void turn_global(nav_t *n, uint32_t id, int32_t det)
 {
     project_t *P = n->c->prj;
+    if (id == GV_SWTYPE) {            /* (0.5.3) the project's SWING TYPE: 6 choices, the picklist */
+        P->lofi.swtype = (uint8_t)clampi(P->lofi.swtype + det, 0, SWT_COUNT - 1);
+        pick_show(n, &SWTYPE_DEF, P->lofi.swtype, 0);
+        return;
+    }
     if (id >= GV_CHAIN) {
         turn_chain(n, id, det);
         return;
@@ -2075,7 +2122,7 @@ static void turn_live(nav_t *n, uint32_t id, int32_t det)   /* the track's live 
     case LV_INVERT: L->invert = (int8_t)clampi(L->invert + det, -LIVE_INV_MAX, LIVE_INV_MAX); break;
     case LV_ARP: L->arp = (uint8_t)clampi(L->arp + det, 0, LA_COUNT - 1); break;
     case LV_MODE:
-        L->mode = (uint8_t)clampi(L->mode + det, ARP_UP, ARP_ORDER);
+        L->mode = (uint8_t)clampi(L->mode + det, ARP_UP, ARP_MODES - 1);
         pick_show(n, &LMODE_DEF, L->mode, 0);
         break;
     case LV_RATE:
@@ -3318,7 +3365,8 @@ const char *nav_list_group(uint32_t list, uint32_t i)
 
 const param_def_t *nav_def(uint32_t which)
 {
-    static const param_def_t *const D[] = {&QUANT_DEF, &CHORD_DEF, &LMODE_DEF, &LRATE_DEF, &SPEED_DEF, &ENGINE_DEF};
+    static const param_def_t *const D[] = {&QUANT_DEF, &CHORD_DEF, &LMODE_DEF, &LRATE_DEF, &SPEED_DEF, &ENGINE_DEF,
+                                           &SWTYPE_DEF, &TSWTYPE_DEF};
     return which < sizeof D / sizeof D[0] ? D[which] : 0;
 }
 #endif

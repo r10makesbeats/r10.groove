@@ -1039,7 +1039,7 @@ static void test_projfile_old(uint32_t len10)
                     CHECK(P2.rec.qstr == SRC.rec.qstr && P2.rec.click == SRC.rec.click && P2.quant == SRC.quant);
                 }
                 if (VER[v] <= 3u)
-                    CHECK(P2.lofi.rate == LR_44 && P2.lofi.grit == LG_CLEAN && !P2.lofi.rsv[0] && !P2.lofi.rsv[1]);
+                    CHECK(P2.lofi.rate == LR_44 && P2.lofi.grit == LG_CLEAN && !P2.lofi.swtype && !P2.lofi.rsv);
                 else
                     CHECK(P2.lofi.rate == SRC.lofi.rate && P2.lofi.grit == SRC.lofi.grit);
                 CHECK(P2.bend == PROJECT_BEND_DEFAULT);
@@ -1332,7 +1332,7 @@ static void test_projfile(void)
     const pattern_t *p;
     /* the layout of PROJECT_VERSION 17 (14's to 16's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
      * byte, 17: MUTES in the one after it): bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 21u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    CHECK(PROJECT_VERSION == 22u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
     CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, mutes) == 23u);   /* (13: SCOPE; 17: MUTES) */

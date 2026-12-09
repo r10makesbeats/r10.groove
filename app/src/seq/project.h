@@ -17,14 +17,21 @@
  * and PROJECT_BYTES together. store/projfile.c fails the build when sizeof (project_t) != PROJECT_BYTES, and
  * tests/unit/test_store.c pins the field offsets of this version. A saved project of another version or size is
  * refused cleanly (the factory project loads instead), except versions 2 to 19, which store/projfile.c migrates (14
- * to 19 are this layout, their bank's patterns an older PATTERN_VERSION, 16's MUTES byte spare; 11 to 13 are this layout with the 24,576-byte bank; 10
+ * to 21 are this layout, their bank's patterns an older PATTERN_VERSION, 16's MUTES byte spare; 11 to 13 are this layout with the 24,576-byte bank; 10
  * lacks the pattern chain: empty and off, the bank moved up by its 20 bytes; 9:
  * 8 tracks and 16 patterns: tracks 9-12 come in empty (ORGAN MALLETS TEXTURE MIDI), patterns 17-64 empty; 8 has the
  * old knobs of the sweeps, HALF TIME, VOWEL and DOUBLE TIME: their defaults; 7 lacks the punch-ins' values: their
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 21u           /* 21 (0.5.2): the WAVETABLE engine went (id 14 retired: engines/engine.h
+#define PROJECT_VERSION 22u           /* 22 (0.5.3): SWING TYPE and LOCK (track_t.swtype, track_t.lock in the
+                                       * track's two spare bytes, LOCK's seed in its words 110 and 111: PID_LSEED;
+                                       * the project's SWING TYPE in project_lofi_t's spare byte), the conditions
+                                       * LAST / NOT LAST and five arp modes (seq/pattern.h). The same layout and
+                                       * size: a 14 to 21 loads as it is, those bytes held 0 (STRAIGHT, GLB, OFF:
+                                       * the swing and the dice as they were); older firmware refuses a 22 rather
+                                       * than play a shuffle straight or a locked track's dice free;
+                                       * 21 (0.5.2): the WAVETABLE engine went (id 14 retired: engines/engine.h
                                        * ENG_RETIRED14); a track on it moves to VA (project_retired, its locks
                                        * too: core.c old_migrate). The same layout and size: a 14 to 20 loads as
                                        * it is; older firmware refuses a 21 (OLD PROJECT);
@@ -108,7 +115,8 @@ typedef struct {
     uint8_t note;                     /* the note a new step gets (the last one played) */
     uint8_t kit22;                    /* a KIT's SIZE 22: its slot's 11 sounds (section A), then the other slot's
                                        * (B: sounds 12-22); both slots taken. 0: SIZE 11 (version 9: spare, 0) */
-    uint8_t rsv[2];
+    uint8_t swtype;                   /* (22) SWING TYPE: 0 GLB (the project's), else 1 + SWT_* (21 and older: spare, 0) */
+    uint8_t lock;                     /* (22) LOCK: 1 the track's dice repeat every loop from its seed (PID_LSEED) */
     int16_t p[PID_TRACK_COUNT];       /* base values, ids 0..111 */
 } track_t;
 
@@ -168,7 +176,9 @@ enum { LG_CLEAN, LG_GRIT, LG_COUNT };         /* back to 44.1 kHz: band-limited,
 typedef struct {
     uint8_t rate;                     /* LR_* */
     uint8_t grit;                     /* LG_* */
-    uint8_t rsv[2];
+    uint8_t swtype;                   /* (22) the project's SWING TYPE (SWT_*, seq/pattern.h): not a lo-fi setting,
+                                       * the struct's spare byte (in the sound set: per pattern like the swing) */
+    uint8_t rsv;
 } project_lofi_t;
 
 /* performance (docs/DESIGN.md § Mutes): the kit sounds' mutes and solos (a bit per sound, by kit slot, as saved: the
@@ -209,7 +219,7 @@ typedef struct {
                                        * live_notes */
     int8_t invert;                    /* -LIVE_INV_MAX..LIVE_INV_MAX */
     uint8_t arp;                      /* LA_* */
-    uint8_t mode;                     /* ARP_UP..ARP_ORDER (seq/pattern.h: the step arp's) */
+    uint8_t mode;                     /* ARP_UP..ARP_WALK (seq/pattern.h: the step arp's; ARP_MODES - 1) */
     uint8_t rate;                     /* AR_* */
     uint8_t oct;                      /* 1..LIVE_OCT_MAX */
     uint8_t gate;                     /* LIVE_GATE_MIN..100 % */
@@ -270,6 +280,24 @@ typedef struct {
     project_chain_t chain;            /* (11; after bank_len: a version 10 file's head is this one's up to here) */
     uint8_t bank[GROOVE_BANK_BYTES];
 } project_t;
+
+/* SWING TYPE (0.5.3): what track t plays (its own, else the project's), SWT_* */
+static inline uint32_t project_swtype(const project_t *p, uint32_t t)
+{
+    uint32_t x = p->trk[t].swtype;
+    return x && x <= SWT_COUNT ? x - 1u : p->lofi.swtype < SWT_COUNT ? p->lofi.swtype : SWT_STRAIGHT;
+}
+/* LOCK's seed (0.5.3): the dice's state at the start of the loop it keeps, in the track's words PID_LSEED (low half)
+ * and PID_LSEED + 1 (seq/params.h: never a parameter) */
+static inline uint32_t project_lock_seed(const project_t *p, uint32_t t)
+{
+    return (uint32_t)(uint16_t)p->trk[t].p[PID_LSEED] | (uint32_t)(uint16_t)p->trk[t].p[PID_LSEED + 1u] << 16;
+}
+static inline void project_set_lock_seed(project_t *p, uint32_t t, uint32_t seed)
+{
+    p->trk[t].p[PID_LSEED] = (int16_t)(uint16_t)(seed & 0xFFFFu);
+    p->trk[t].p[PID_LSEED + 1u] = (int16_t)(uint16_t)(seed >> 16);
+}
 
 /* in-key scales */
 enum { SCALE_OFF, SCALE_MAJOR, SCALE_MINOR, SCALE_DORIAN, SCALE_PHRYGIAN, SCALE_MIXOLYDIAN, SCALE_HARMMINOR,

@@ -60,7 +60,7 @@ wait 100
 expect page 7
 shot mixer.png
 tap GLO
-spin SELECT 5
+spin SELECT 6
 wait 20
 shot glo_keytime.png
 spin SELECT 7
@@ -154,7 +154,7 @@ expect cv_cuts 0
 # the record grid's points, its strength, the swings), TEMPO (a bar's beats as the click plays them, its level, the
 # tempo, the count-in)
 tap GLO
-spin SELECT -9
+spin SELECT -10
 wait 100
 expect glo 4
 shot glo_groove.png
@@ -269,7 +269,7 @@ expect cv_cuts 0
 # (a spin is a millisecond: three of them and a wait of 101 take what the five and 99 before 0.3.11 took; the sound
 # pictures shot after this are a function of the instant)
 tap GLO
-spin SELECT 5
+spin SELECT 6
 spin K1 1
 spin K3 73
 expect keyvel 73
@@ -545,7 +545,7 @@ wait 1800
 # the PIANO (0.2.20): this track's engine changed on GLO (7 back in the list from STRINGS), then its picture with a
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
-spin SELECT -5
+spin SELECT -6
 spin K1 -7
 wait 60
 expect browse 1
@@ -810,7 +810,7 @@ tap GLO
 spin SELECT 20
 spin SELECT -1
 wait 1499
-expect glo 15
+expect glo 16
 shot chain_empty.png
 spin K2 1
 spin PRESET 1
@@ -874,7 +874,7 @@ wait 20
 # beats, the time signature and the bar in steps, in 4/4 and then in 7/8 (the whole bars follow: 16 -> 14, 32 -> 28;
 # the track of 3 steps stays)
 spin K3 2
-spin SELECT 5
+spin SELECT 6
 wait 99
 shot glo_time.png
 spin K3 3
@@ -999,7 +999,7 @@ expect pattern 0
 expect queued -1
 tap GLO
 spin SELECT -20
-spin SELECT 6
+spin SELECT 7
 wait 2600
 expect mutes 0
 shot glo_mute.png
@@ -1086,12 +1086,12 @@ wait 100
 shot glo_tempo_off.png
 spin K2 1
 tap GLO
-expect glo 8
+expect glo 9
 tap GLO
-expect glo 15
+expect glo 16
 tap GLO
 wait 100
-expect glo 16
+expect glo 17
 shot glo_device.png
 tap GLO
 expect glo 0
@@ -1308,3 +1308,21 @@ spin K2 1
 wait 100
 expect pagebank 4
 shot gen_notes.png
+# GLO's FEEL bank (0.5.3; after the rest: their times kept), track 2: the project's SWING at 62 and TYPE LAZY, the
+# track's TRK TYPE 8 SHUF (the steps where its swing and type put them), tracks 2 and 4 locked (their lamps)
+tap GLO
+spin SELECT -20
+spin SELECT 4
+spin K1 -12
+spin K1 12
+spin SELECT 1
+expect glo 5
+spin K1 4
+spin K2 3
+spin K3 1
+spin ALGO 2
+spin K3 1
+spin ALGO -2
+wait 1700
+expect pick 0
+shot glo_feel.png

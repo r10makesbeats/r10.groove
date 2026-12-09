@@ -37,9 +37,15 @@ uint32_t live_rate_step_arp(uint32_t rate);
  * that plays the live arp's rate back there, 0xFF when a step holds one note or fewer, or a count no step arp has */
 uint32_t live_rate_step_arp_at(uint32_t rate, uint32_t ticks);
 /* the arp's place in its list for its i-th note (the step arp's orders: UP and ORDER i % n, DOWN, UPDOWN without
- * repeating the ends, RANDOM from rng), n notes */
-uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n);
-uint32_t live_arp_cycle(uint32_t mode, uint32_t n);   /* notes before the order repeats (UPDOWN 2n - 2) */
+ * repeating the ends, RANDOM from rng; 0.5.3: CONVERGE, DIVERGE, PINKY, THUMB by i, WALK one place up or down from
+ * prev, the place before (prev >= n: a run's first note, the bottom), an end turning back), n notes. A draw steps
+ * rng once, only where the order takes one (live_arp_draws) */
+uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n, uint32_t prev);
+int live_arp_draws(uint32_t mode, uint32_t n, uint32_t prev);   /* 1: this place takes a draw of the dice */
+/* .. the place with the draw x already made (the sequencer's: its dice are the track's, seq.c rnd_t) */
+uint32_t live_arp_place(uint32_t mode, uint32_t i, uint32_t n, uint32_t prev, uint32_t x);
+uint32_t live_arp_cycle(uint32_t mode, uint32_t n);   /* notes before the order repeats (UPDOWN, PINKY, THUMB 2n - 2) */
+#define LIVE_ARP_RANDOM(m) ((m) == ARP_RANDOM || (m) == ARP_WALK)   /* an order of the dice, not of the cycle */
 /* a place on the global step grid moved by the swing (sw 50..75 %): the off-beat 16ths later, as the seq plays
  * them, the places between stretched to match */
 float live_swing(float pos, uint32_t sw);

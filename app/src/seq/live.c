@@ -172,9 +172,18 @@ uint32_t live_rate_step_arp_at(uint32_t rate, uint32_t ticks)
     return x == 2u ? 1u : x == 3u ? 2u : x == 4u ? 3u : x == 6u ? 4u : x == 8u ? 5u : 0xFFu;
 }
 
-uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n)
+int live_arp_draws(uint32_t mode, uint32_t n, uint32_t prev)
 {
-    uint32_t per;
+    if (!n)
+        return 0;
+    if (mode == ARP_RANDOM)           /* (every note, a one-note list too: as it always drew) */
+        return 1;
+    return mode == ARP_WALK && prev > 0u && prev + 1u < n;   /* (a walk's first note and its ends: no choice) */
+}
+
+uint32_t live_arp_place(uint32_t mode, uint32_t i, uint32_t n, uint32_t prev, uint32_t x)
+{
+    uint32_t per, k;
     if (!n)
         return 0;
     switch (mode) {
@@ -186,22 +195,51 @@ uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n)
         per = 2u * n - 2u;
         i %= per;
         return i < n ? i : per - i;
-    case ARP_RANDOM: {                /* xorshift32 */
-        uint32_t x = *rng ? *rng : 1u;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        *rng = x;
+    case ARP_RANDOM:
         return x % n;
-    }
+    case ARP_CONVERGE:                /* the outside notes inward: low, high, the second, the second from the top .. */
+    case ARP_DIVERGE:                 /* .. backwards: the middle outward */
+        k = mode == ARP_CONVERGE ? i % n : n - 1u - i % n;
+        return k & 1u ? n - 1u - k / 2u : k / 2u;
+    case ARP_PINKY:                   /* the top note between every other: 1 T 2 T 3 T .. */
+        if (n < 2u)
+            return 0;
+        k = i % (2u * n - 2u);
+        return k & 1u ? n - 1u : k / 2u;
+    case ARP_THUMB:                   /* the bottom note between every other: B 2 B 3 B 4 .. */
+        if (n < 2u)
+            return 0;
+        k = i % (2u * n - 2u);
+        return k & 1u ? k / 2u + 1u : 0u;
+    case ARP_WALK:                    /* one place up or down: from the bottom; an end turns back */
+        if (prev >= n || n < 2u)
+            return 0;
+        if (!prev)
+            return 1;
+        if (prev + 1u >= n)
+            return n - 2u;
+        return x >> 16 & 1u ? prev + 1u : prev - 1u;
     default:                          /* UP (sorted) and ORDER (as played) */
         return i % n;
     }
 }
 
+uint32_t live_arp_pick(uint32_t *rng, uint32_t mode, uint32_t i, uint32_t n, uint32_t prev)
+{
+    uint32_t x = 0;
+    if (live_arp_draws(mode, n, prev)) {   /* xorshift32 */
+        x = *rng ? *rng : 1u;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        *rng = x;
+    }
+    return live_arp_place(mode, i, n, prev, x);
+}
+
 uint32_t live_arp_cycle(uint32_t mode, uint32_t n)
 {
-    return mode == ARP_UPDOWN && n >= 2u ? 2u * n - 2u : n ? n : 1u;
+    return (mode == ARP_UPDOWN || mode == ARP_PINKY || mode == ARP_THUMB) && n >= 2u ? 2u * n - 2u : n ? n : 1u;
 }
 
 float live_floor(float x)

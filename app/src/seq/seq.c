@@ -17,15 +17,61 @@ void seq_init(seq_t *s, const project_t *prj, const pattern_t *a, const pattern_
     transport_init(&s->tp, prj->bpm);
     s->rng = prj->seed | 1u;
     s->arng = 0x6A09E667u;
+    for (i = 0; i < GROOVE_TRACKS; i++)
+        s->lk_loop[i] = 0xFFFFFFFFu;
+}
+
+static uint32_t xs32(uint32_t x)
+{
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
 }
 
 static uint32_t rnd(seq_t *s)          /* xorshift32: repeatable from the seed */
 {
-    uint32_t x = s->rng;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    return s->rng = x;
+    return s->rng = xs32(s->rng);
+}
+
+/* a draw of track t's dice (LOCK, docs/DESIGN.md § Sequencer): the one xorshift steps as it always did, so an
+ * unlocked track draws exactly what it did before LOCK existed; every locked track's copy steps with it (as the dice
+ * stepped in the loop its seed was taken from), and a track locked since its loop's start takes its copy's draw */
+static uint32_t rnd_t(seq_t *s, uint32_t t)
+{
+    uint32_t x = rnd(s), m = s->lk_on, k;
+    if (!m)
+        return x;
+    for (k = 0; m; k++, m >>= 1)
+        if (m & 1u)
+            s->lk_rng[k] = xs32(s->lk_rng[k]);
+    return t < GROOVE_TRACKS && (s->lk_on >> t & 1u) && s->prj->trk[t].lock ? s->lk_rng[t] : x;
+}
+
+/* track t at its loop `loop` (ptrack_step's, ptrack_at's): a new loop notes the dice's state (what LOCK turned on
+ * keeps) and, locked, restarts the track's copy of the dice from its seed */
+static void lock_loop(seq_t *s, uint32_t t, uint32_t loop)
+{
+    uint32_t b = 1u << t;
+    if (loop == s->lk_loop[t])
+        return;
+    s->lk_loop[t] = loop;
+    s->lk_cap[t] = s->rng;
+    s->lk_arst = (uint16_t)(s->lk_arst | b);
+    if (s->prj->trk[t].lock) {
+        uint32_t sd = project_lock_seed(s->prj, t);
+        s->lk_rng[t] = sd ? sd : 1u;
+        s->lk_on = (uint16_t)(s->lk_on | b);
+    } else {
+        s->lk_on = (uint16_t)(s->lk_on & ~b);
+    }
+}
+
+/* LAST (0.5.3): the pass playing ends in another pattern, one queued (by hand, a program change, the chain's next)
+ * or, before the chain has armed its next, the main loop's word for this pass (last_arm, latched at its start) */
+static int seq_last(const seq_t *s)
+{
+    return s->last_pass || (s->queue_on && s->queue_gen != s->queue_done);
 }
 
 float seq_spp(const seq_t *s)
@@ -92,12 +138,12 @@ static void offs_to(seq_t *s, uint32_t lane, float at)
 }
 
 /* ------------------------------------------------------------------ steps --- */
-static int cond_pass(seq_t *s, const step_t *st, uint32_t lane, uint32_t loop)
+static int cond_pass(seq_t *s, const step_t *st, uint32_t t, uint32_t lane, uint32_t loop)
 {
     int pass = 1, judged = 0;
     uint32_t a, b;
     if (st->prob < 100u) {
-        pass = rnd(s) % 100u < st->prob;
+        pass = rnd_t(s, t) % 100u < st->prob;
         judged = 1;
     }
     switch (st->cond) {
@@ -117,6 +163,11 @@ static int cond_pass(seq_t *s, const step_t *st, uint32_t lane, uint32_t loop)
     case COND_NPRE:
         pass &= (st->cond == COND_PRE) == (s->pre[lane] != 0);
         break;
+    case COND_LAST:
+    case COND_NLAST:
+        pass &= (st->cond == COND_LAST) == seq_last(s);
+        judged = 1;
+        break;
     default:
         if (cond_ab_parts(st->cond, &a, &b)) {
             pass &= loop % b == a - 1u;
@@ -129,9 +180,10 @@ static int cond_pass(seq_t *s, const step_t *st, uint32_t lane, uint32_t loop)
     return pass;
 }
 
-static uint32_t arp_pick(seq_t *s, uint32_t mode, uint32_t i, uint32_t n)
+static uint32_t arp_pick(seq_t *s, uint32_t t, uint32_t mode, uint32_t i, uint32_t n, uint32_t prev)
 {
-    return live_arp_pick(&s->rng, mode, i, n);   /* (the live arp's orders: one meaning for both) */
+    uint32_t x = live_arp_draws(mode, n, prev) ? rnd_t(s, t) : 0u;   /* (the track's dice: LOCK freezes them) */
+    return live_arp_place(mode, i, n, prev, x);   /* (the live arp's orders: one meaning for both) */
 }
 
 /* ------------------------------------------------------------------ strum --- */
@@ -271,12 +323,14 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     int32_t nlock = -1;               /* a NOTE lock: the trig's lowest note (its chord moves with it) */
     int32_t sv[ST_N] = {0, 0, 0, 0, 0};   /* the track's STRUM, this trig's locks on top */
     float at, len;
-    if (!(st->flags & SF_TRIG) || !cond_pass(s, st, lane, loop))
+    if (!(st->flags & SF_TRIG) || !cond_pass(s, st, t, lane, loop))
         return;
     if (lane < GROOVE_TRACKS)
         for (i = 0; i < ST_N; i++)
             sv[i] = s->prj->trk[t].p[PID_STRUM + i];
     at = t0 + (float)st->micro * spp * (1.0f / 24.0f);
+    if (s->tearly && at < s->tmin)    /* (SWING TYPE's early offset and the micro-timing: half a step at most) */
+        at = s->tmin;
     if (at < 0.0f)
         at = 0.0f;
     /* the trig's locks, just before its notes; a trig without any drops the last one's */
@@ -315,7 +369,7 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
     if (lane >= GROOVE_TRACKS)        /* (a kit sound struck again: the hit before lets go here) */
         offs_to(s, lane, at);
     if (ARP_MODE(st->arp) != ARP_OFF && lane < GROOVE_TRACKS) {
-        uint32_t mode = ARP_MODE(st->arp), cnt;
+        uint32_t mode = ARP_MODE(st->arp), cnt, prev = 0xFFu;
         float iv = spp * arp_rate_iv(ARP_RATE(st->arp));
         if (mode != ARP_ORDER)        /* sorted for the directions; ORDER plays them as entered */
             for (i = 1; i < n; i++)
@@ -327,7 +381,9 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
         cnt = (uint32_t)(len / iv + 0.001f);   /* (x1.5's 2/3 step: 3 in a 2-step length) */
         cnt = cnt < 1u ? 1u : cnt > 64u ? 64u : cnt;
         for (i = 0; i < cnt && room(s, 2); i++) {
-            uint32_t nn = notes[arp_pick(s, mode, i, n)];
+            uint32_t nn;
+            prev = arp_pick(s, t, mode, i, n, prev);
+            nn = notes[prev];
             push(s, at + (float)i * iv, EV_NOTE_ON, t, lane, nn, st->vel, acc, 0);
             push(s, at + (float)i * iv + iv * 0.75f, EV_NOTE_OFF, t, lane, nn, 0, 0, 0);
         }
@@ -359,7 +415,7 @@ static void fire(seq_t *s, const pattern_t *pat, uint32_t t, uint32_t lane, uint
             if (strum) {
                 down = strum_down(s, t, &sp);
                 if (sp.mode == STM_RANDOM || sp.human > 0.0f)   /* (the dice only where the strum throws them) */
-                    seed = rnd(s);
+                    seed = rnd_t(s, t);
             }
             for (k = 0; k < n && room(s, 2); k++) {
                 float on = h0, off = h0 + hl, lv = 1.0f;
@@ -461,7 +517,7 @@ static __attribute__((noinline)) void speed_fire(seq_t *s, const pattern_t *pat,
     const ptrack_t *pt = &pat->trk[t];
     uint32_t d = ptrack_ticks(pt), p24 = s->pnext * PTICKS, hi = p24 + PTICKS + ptrack_early(pt);
     uint32_t lo = s->done[t] > p24 ? s->done[t] : p24, goff = (s->gnext - s->pnext) * PTICKS, at, n, loop, st, i;
-    uint32_t sw = pt->swing ? pt->swing : s->prj->swing;
+    uint32_t sw = pt->swing ? pt->swing : s->prj->swing, ty = project_swtype(s->prj, t);
     float tsp = spp * SPD_MULT[pt->speed < SPD_COUNT ? pt->speed : 0u];
     uint16_t on2[SM_N];
     for (at = ptrack_next(pt, lo), n = 0; at < hi && n < 4u; at = ptrack_next(pt, at + 1u), n++) {
@@ -484,9 +540,18 @@ static __attribute__((noinline)) void speed_fire(seq_t *s, const pattern_t *pat,
             }
             on = on2;
         }
-        if (((at + goff) / d) & 1u)
-            t0 += (float)((int32_t)sw - 50) * tsp * (1.0f / 50.0f);
+        s->tearly = 0;
+        if (ty == SWT_STRAIGHT) {
+            if (((at + goff) / d) & 1u)
+                t0 += (float)((int32_t)sw - 50) * tsp * (1.0f / 50.0f);
+        } else {                      /* SWING TYPE: its template on the track's own steps from the pattern's start */
+            float o = swt_steps(ty, at / d, sw) * tsp;
+            s->tmin = t0 - 0.5f * tsp;
+            s->tearly = o < 0.0f;
+            t0 += o;
+        }
         st = ptrack_at(pt, at, &loop, 0);
+        lock_loop(s, t, loop);
         track_fire(s, pat, on, t, st, loop, t0, tsp);
     }
     s->done[t] = hi > lo ? hi : lo;
@@ -496,7 +561,7 @@ static void process_step(seq_t *s, float T, float spp)
 {
     const project_t *P = s->prj;
     const pattern_t *pat;
-    uint32_t t, odd = s->gnext & 1u, r, ml, bar, beat, end = 0;
+    uint32_t t, odd = s->gnext & 1u, r, ml, bar, beat, end = 0, was = s->pnext;
     ml = s->pnext % pattern_master_len(s->slot[s->cur]);   /* (0: the pattern's end, or its very first step) */
     if (s->pnext && !ml)
         s->ends = (uint8_t)(s->ends + 1u);
@@ -510,11 +575,13 @@ static void process_step(seq_t *s, float T, float spp)
             for (t = 0; t < GROOVE_LANES; t++)
                 s->pre[t] = 0;
             for (t = 0; t < GROOVE_TRACKS; t++)
-                s->done[t] = 0;
+                s->done[t] = 0, s->lk_loop[t] = 0xFFFFFFFFu;   /* (every track's loop starts: LOCK) */
             if (P->mutes == MM_PATTERN)
                 mutes_take(s, s->slot[s->cur]);
         }
         s->edge = EDGE_NONE;
+        if (was)                      /* a new pass: LAST as the main loop armed it (start: at PLAY) */
+            s->last_pass = s->last_arm;
     }
     pat = s->slot[s->cur];
     ml = pattern_master_len(pat);
@@ -536,7 +603,7 @@ static void process_step(seq_t *s, float T, float spp)
             push(s, T + (float)t * spp * (1.0f / (float)CLOCKS_PER_STEP), EV_CLOCK, 0, 0, 0, 0, 0, 0);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         const ptrack_t *pt = &pat->trk[t];
-        uint32_t sw, loop, st;
+        uint32_t sw, loop, st, ty;
         float delay;
         if (pt->speed) {              /* another SPEED: its own steps, by the tick */
             if (!end)
@@ -545,11 +612,20 @@ static void process_step(seq_t *s, float T, float spp)
             continue;
         }
         s->done[t] = (s->pnext + 1u) * PTICKS;
+        st = ptrack_step(pt, s->pnext, &loop);   /* (its LEN and RESET; a KIT's lanes all follow it) */
+        lock_loop(s, t, loop);        /* (muted too: a locked copy keeps in step) */
         if ((s->on[SM_MUTE] >> t & 1u) || (s->on[SM_SOLO] && !(s->on[SM_SOLO] >> t & 1u)))
             continue;
         sw = pt->swing ? pt->swing : P->swing;
-        delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
-        st = ptrack_step(pt, s->pnext, &loop);   /* (its LEN and RESET; a KIT's lanes all follow it) */
+        ty = project_swtype(P, t);
+        s->tearly = 0;
+        if (ty == SWT_STRAIGHT) {     /* (the swing as it always was, to the float) */
+            delay = odd ? (float)((int32_t)sw - 50) * spp * (1.0f / 50.0f) : 0.0f;
+        } else {                      /* SWING TYPE: its template on the pattern's 16th */
+            delay = swt_steps(ty, s->pnext, sw) * spp;
+            s->tmin = T - 0.5f * spp;
+            s->tearly = delay < 0.0f;
+        }
         track_fire(s, pat, s->on, t, st, loop, T + delay, spp);
     }
     s->gnext++;
@@ -631,7 +707,19 @@ static void arp_note(seq_t *s, uint32_t t, seq_arp_t *a, const project_live_t *L
                 idx[k] = idx[k - 1u];
                 idx[k - 1u] = x;
             }
-    j = live_arp_pick(&s->arng, L->mode, a->cyc, len);
+    {   /* (a locked track: its own dice from its seed, again at its loop's start and a run's first note, the walk
+         * from the bottom then) */
+        uint32_t *rg = &s->arng, b = 1u << t, prev = first ? 0xFFu : a->last;
+        if (s->prj->trk[t].lock) {
+            if (first || (s->lk_arst & b)) {
+                s->lk_arp[t] = project_lock_seed(s->prj, t) ^ 0x9E3779B9u;
+                prev = 0xFFu;
+            }
+            rg = &s->lk_arp[t];
+        }
+        s->lk_arst = (uint16_t)(s->lk_arst & ~b);
+        j = live_arp_pick(rg, L->mode, a->cyc, len, prev);
+    }
     note = a->note[idx[j % nn]] + 12u * (j / nn);   /* OCTAVES: the list again an octave up */
     while (note > 127u)
         note -= 12u;
@@ -655,6 +743,22 @@ static void arp_note(seq_t *s, uint32_t t, seq_arp_t *a, const project_live_t *L
     a->chg = 0;
 }
 
+/* the live arp's place on the grid moved by the track's swing: STRAIGHT as live_swing always did; another SWING TYPE
+ * by its template's points (the pattern's 16ths, as process_step plays them), the places between stretched */
+static float arp_swing(const seq_t *s, float pos, uint32_t sw, uint32_t ty)
+{
+    float k, r, a, b;
+    uint32_t q;
+    if (ty == SWT_STRAIGHT)
+        return live_swing(pos, sw);
+    k = live_floor(pos);
+    r = pos - k;
+    q = (uint32_t)(int32_t)k - (s->gnext - s->pnext);   /* (the tables' periods are powers of 2: a wrap is a place) */
+    a = swt_steps(ty, q, sw);
+    b = swt_steps(ty, q + 1u, sw);
+    return k + a + r * (1.0f + b - a);
+}
+
 static void arp_run(seq_t *s, uint32_t n, float spp)
 {
     const project_t *P = s->prj;
@@ -665,7 +769,7 @@ static void arp_run(seq_t *s, uint32_t n, float spp)
     for (t = 0; t < GROOVE_TRACKS; t++) {
         seq_arp_t *a = &s->arp[t];
         const project_live_t *L = &P->live[t];
-        uint32_t sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing;
+        uint32_t sw = pat->trk[t].swing ? pat->trk[t].swing : P->swing, ty = project_swtype(P, t);
         float iv, ifr, f = 0.0f;
         if (a->n && (L->arp == LA_OFF || project_is_kit(P, t)))
             a->n = a->held = 0;       /* ARP turned off (or the track a KIT): it stops */
@@ -689,7 +793,7 @@ static void arp_run(seq_t *s, uint32_t n, float spp)
             if (first)
                 f = 0.0f;
             else if (grid)
-                f = (live_swing(a->pos, sw) - g0) * spp, gp = a->pos;
+                f = (arp_swing(s, a->pos, sw, ty) - g0) * spp, gp = a->pos;
             else
                 f = a->fr;
             if (f >= (float)n)
@@ -709,7 +813,7 @@ static void arp_run(seq_t *s, uint32_t n, float spp)
                 a->fr = f + ifr;
             }
         }
-        a->fr = grid ? (live_swing(a->pos, sw) - g0) * spp - (float)n : a->fr - (float)n;
+        a->fr = grid ? (arp_swing(s, a->pos, sw, ty) - g0) * spp - (float)n : a->fr - (float)n;
     }
 }
 
@@ -722,10 +826,12 @@ static void start(seq_t *s)
     s->rng = s->prj->seed | 1u;
     s->edge = 0;
     s->salt = 0;                      /* (STRUM ALT: a run starts low note first) */
+    s->lk_on = s->lk_arst = 0;        /* (LOCK: every track's first loop starts with step 0) */
+    s->last_pass = s->last_arm;       /* (LAST: the first pass, as core_play armed it) */
     for (l = 0; l < GROOVE_LANES; l++)
         s->pre[l] = s->had_locks[l] = s->nact[l] = 0;
     for (l = 0; l < GROOVE_TRACKS; l++)
-        s->done[l] = 0;
+        s->done[l] = 0, s->lk_loop[l] = 0xFFFFFFFFu;
 }
 
 static void stop(seq_t *s)

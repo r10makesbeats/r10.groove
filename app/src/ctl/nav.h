@@ -105,7 +105,9 @@ enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
 enum { SV_VEL, SV_LEN, SV_MICRO, SV_PROB, SV_COND, SV_RATCH, SV_RAMP, SV_ACCENT };
 enum { TV_LEN, TV_SWING, TV_ENGINE, TV_ROUTE, TV_CHAN, TV_KSIZE,   /* TV_KSIZE: a KIT's SIZE 11 / 22 (SEL) */
        TV_RESET,                      /* RESET (0.3.2): OFF, 1..128 pattern steps (PTRACK_RESET_MAX; 64 until 0.3.13) (seq/pattern.h ptrack_t.reset) */
-       TV_SPEED };                    /* SPEED (0.3.8): 1/8x .. 2x (seq/pattern.h ptrack_t.speed, SPD_ORDER) */
+       TV_SPEED,                      /* SPEED (0.3.8): 1/8x .. 2x (seq/pattern.h ptrack_t.speed, SPD_ORDER) */
+       TV_SWTYPE,                     /* TRK TYPE (0.5.3): the track's SWING TYPE, GLB or its own (track_t.swtype) */
+       TV_LOCK };                     /* LOCK (0.5.3): its dice repeat every loop (track_t.lock, core_set_lock) */
 enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QSTR, GV_COUNTIN, GV_CLICK,
        GV_CLICKLVL, GV_RATE, GV_GRIT, GV_MUTETM,
        GV_KEYVEL,                     /* KEY VEL, one knob since 0.3.11: PLAYED, then 1 .. 127 (project_perf_t's key_vel
@@ -122,7 +124,8 @@ enum { GV_BPM, GV_SWING, GV_SCALE, GV_ROOT, GV_CLOCK, GV_CLKOUT, GV_QUANT, GV_QS
        /* the pattern chain (GLO's CHAIN bank, project_chain_t): CHAIN on / off; LENGTH (right: the pattern on
         * PRESETS joins the end; left: the last entry goes); ENTRY (the entry PATTERN edits; GV_CHSTEP); PATTERN (its
         * pattern) */
-       GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT };
+       GV_CHAIN, GV_CHLEN, GV_CHSTEP, GV_CHPAT,
+       GV_SWTYPE };                   /* TYPE (0.5.3, GLO's FEEL): the project's SWING TYPE (project_lofi_t.swtype) */
 enum { HV_BPM, HV_SWING, HV_LEN, HV_RESET };   /* (0.3.2: LEN and RESET side by side; PATTERN was K3) */
 /* the ARP page's banks (0.4.2): LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN: the track's
  * parameters, seq/params.h PID_STRUM: step chords too), LIVE ARP (ARP MODE RATE OCTAVES), GATE+TAPER (the arp's
@@ -133,15 +136,16 @@ enum { LV_CHORD, LV_VOICING, LV_INVERT, LV_ARP, LV_MODE, LV_RATE, LV_OCT, LV_GAT
 /* GLO's banks (0.3.11: regrouped into sections, SELECT walks them all, GLO again jumps to the next section's first):
  *   TRACK (the selected track's)   TRACK: LEN RESET SPEED SCOPE; ENGINE: ENGINE OUT CHAN BEND RNG; LO-FI: RATE GRIT GLB
  *                                  RATE GLB GRIT
- *   SONG                           TEMPO: BPM CLICK LEVEL COUNT-IN; GROOVE: SWING TRK SWING QUANT STRENGTH; KEY+TIME:
+ *   SONG                           TEMPO: BPM CLICK LEVEL COUNT-IN; GROOVE: SWING TRK SWING QUANT STRENGTH; FEEL
+ *                                  (0.5.3): TYPE TRK TYPE LOCK (the project's SWING TYPE, the track's, its LOCK); KEY+TIME:
  *                                  SCALE ROOT BEATS UNIT; PERFORM: MUTE AT MUTES KEY VEL KEYS; MIDI: CLOCK CLK OUT CLK
  *                                  OFS PRG CHG
  *   MASTER                         MASTER 1 (2 banks), MASTER 2 (2), EQ, COMP, COMP + LIMIT
  *   CHAIN                          CHAIN LENGTH ENTRY PATTERN
  *   DEVICE                         CPU MODE (the device's own; three blank places, not knobs) */
-#define NAV_GLO_BANKS 17u
-enum { NAV_GLO_TRACK, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_TEMPO, NAV_GLO_GROOVE, NAV_GLO_KEYTIME, NAV_GLO_PERF,
-       NAV_GLO_MIDI, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 15, NAV_GLO_DEVICE };
+#define NAV_GLO_BANKS 18u
+enum { NAV_GLO_TRACK, NAV_GLO_ENGINE, NAV_GLO_LOFI, NAV_GLO_TEMPO, NAV_GLO_GROOVE, NAV_GLO_FEEL, NAV_GLO_KEYTIME,
+       NAV_GLO_PERF, NAV_GLO_MIDI, NAV_GLO_MASTER0, NAV_GLO_CHAIN = 16, NAV_GLO_DEVICE };
 /* the MIXER page's rows (its banks, SELECT): each a track value (seq/params.h PID_VOL ..) */
 enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
 #define NAV_HOME_TAP_MS 350u          /* HOME down and up within this, nothing else touched: a tap (the MIXER) */
@@ -377,5 +381,6 @@ void nav_fit(nav_t *n);               /* after an edit from elsewhere: the sound
 /* the browser's copy only (tools/edit_wasm.c): the lists the knobs step along, for its picklists */
 const char *nav_list_name(uint32_t list, uint32_t i);    /* NAV_PICK_ENGINE / FX / CHORD: item i in list order, 0 */
 const char *nav_list_group(uint32_t list, uint32_t i);
-const param_def_t *nav_def(uint32_t which);              /* QUANT, CHORD, MODE, RATE, SPEED, ENGINE's lending defs */
+const param_def_t *nav_def(uint32_t which);              /* QUANT, CHORD, MODE, RATE, SPEED, ENGINE's lending defs,
+                                                          * then (0.5.3) TYPE's, TRK TYPE's */
 #endif

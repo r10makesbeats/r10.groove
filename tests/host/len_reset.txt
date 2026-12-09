@@ -243,13 +243,13 @@ expect rst4 80
 spin ALGO 3
 tap GLO
 spin SELECT -20
-spin SELECT 5
+spin SELECT 6
 spin K3 -1
 expect beats 3
 expect rst4 60
 spin K3 1
 expect rst4 80
-spin SELECT -5
+spin SELECT -6
 spin K2 48
 expect rst4 128
 spin K2 5

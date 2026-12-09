@@ -106,7 +106,9 @@ typedef struct {                      /* the main box (what does not move by its
                  uint16_t scale; uint8_t beats, unit, barsteps, mtm, mmode, kvel, klvl, keys;
                  uint8_t clock, clkout, prg; int8_t clkofs;
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
-                 uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, ch_pat[PRJ_CHAIN]; } glo;
+                 uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, ch_pat[PRJ_CHAIN];
+                 uint8_t swt, tswt; uint16_t locks; } glo;   /* (FEEL: the project's SWING TYPE, the track's (0
+                                                              * GLB, else 1 + SWT_*), the tracks' LOCKs) */
         /* the MIXER (0.3.11): the row (NAV_MIX_*), each track's value of it as a bar (0..127: its level on the LEVEL
          * and PAN rows, a send's on theirs), its pan (0..255), the tracks out over MIDI (no strip) */
         struct { uint8_t val[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo, midi; uint8_t sel, row; } mix;
@@ -632,8 +634,8 @@ static const char *const GRV_BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV", "PITCH ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1", "MASTER 2",
-     "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
+    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1",
+     "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
     {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},
     {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};   /* (the MIXER's rows) */
@@ -1320,6 +1322,28 @@ static void grv_page_glo(const scr_main_t *m)
         grv_kv(12, 104, "SWING", t, GC(TEXT));
         grv_int(t, m->u.glo.tswing, 1);
         grv_kv(108, 104, "TRACK", m->u.glo.tswing ? t : "GLB", m->u.glo.tswing ? GC(TEXT) : GC(MUTED));
+    } else if (b == NAV_GLO_FEEL) {                   /* FEEL (0.5.3): 16 steps on their grid where the selected
+                                                       * track's SWING TYPE and swing put them (a beat's first in the
+                                                       * page's colour), the two types; each track's LOCK a lamp
+                                                       * under its number (the selected one's number lit) */
+        uint32_t sw = m->u.glo.tswing ? m->u.glo.tswing : m->u.glo.swing;
+        uint32_t ty = m->u.glo.tswt ? (m->u.glo.tswt - 1u) % SWT_COUNT : m->u.glo.swt % SWT_COUNT;
+        for (i = 0; i < 16; i++) {
+            int32_t x = 8 + i * 14, d = (int32_t)(swt_steps(ty, (uint32_t)i, sw) * 14.0f);
+            d = d / 2 * 2;                            /* (the 2 px grid, either way) */
+            grv_outline(x, 46, 12, 20, GC(CAP));
+            grv_rect(x + 4 + d, 48, 4, 16, i % 4 ? GC(V2) : GP);
+        }
+        grv_kv(12, 74, "TYPE", SWT_NAMES[m->u.glo.swt % SWT_COUNT], GC(TEXT));
+        grv_kv(120, 74, "TRACK", m->u.glo.tswt ? SWT_NAMES[(m->u.glo.tswt - 1u) % SWT_COUNT] : "GLB",
+               m->u.glo.tswt ? GC(TEXT) : GC(MUTED));
+        grv_text(12, 92, &FONT_XS, "LOCK", GC(MUTED));
+        for (i = 0; i < (int32_t)GROOVE_TRACKS; i++) {
+            int32_t x = 12 + i * 18;
+            grv_int(t, i + 1, 1);
+            grv_text_c(x, 16, 104, &FONT_XS, t, i == m->u.glo.sel ? GC(TEXT) : GC(MUTED));
+            grv_rect(x + 4, 118, 8, 8, m->u.glo.locks >> i & 1u ? GC(LAMPON) : GC(LAMPOFF));
+        }
     } else if (b == NAV_GLO_KEYTIME) {                /* KEY+TIME: the scale on an octave (root in the page's colour,
                                                        * scale notes in voice 2); the bar's beats, the signature, the
                                                        * bar in steps */
@@ -1561,7 +1585,7 @@ static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
     if (!l->an)
         return;
     {
-        uint32_t len = l->an * (m->u.arp.loct ? m->u.arp.loct : 1u), rnd = m->u.arp.lmode == ARP_RANDOM;
+        uint32_t len = l->an * (m->u.arp.loct ? m->u.arp.loct : 1u), rnd = LIVE_ARP_RANDOM(m->u.arp.lmode);
         uint32_t cyc = rnd ? len : live_arp_cycle(m->u.arp.lmode, len), shown = cyc < 16u ? cyc : 16u, first, cur;
         int32_t w = (216 / (int32_t)shown) & ~1, bw, lo = 127, hi = 0;
         cur = rnd ? l->alast : l->acur;
@@ -1572,7 +1596,7 @@ static void grv_page_arp_live(const scr_main_t *m, const scr_live_t *l)
         }
         bw = grv_max(2, ((w - 4) * m->u.arp.lgate / 100) & ~1);
         for (k = 0; k < shown && first + k < cyc; k++) {
-            uint32_t j = rnd ? first + k : live_arp_pick(0, m->u.arp.lmode, first + k, len);
+            uint32_t j = rnd ? first + k : live_arp_place(m->u.arp.lmode, first + k, len, 0xFFu, 0u);
             int32_t nt = l->anote[j % l->an] + 12 * (int32_t)(j / l->an);
             int32_t h = (8 + (hi > lo ? (nt - lo) * 18 / (hi - lo) : 14)) & ~1;   /* (26 px at most: under the
                                                                                     * names' row and LATCH's lamp) */
@@ -2226,7 +2250,7 @@ static void grv_live_push(const screen_view_t *v, const screen_view_t *s)
             if (a->acur != b->acur || a->alast != b->alast) {
                 /* the bar that sounded and the one sounding (grv_page_arp_live's places), or the strip when the
                  * cycle's window of 16 moved on */
-                uint32_t len = b->an * (m->u.arp.loct ? m->u.arp.loct : 1u), rnd = m->u.arp.lmode == ARP_RANDOM;
+                uint32_t len = b->an * (m->u.arp.loct ? m->u.arp.loct : 1u), rnd = LIVE_ARP_RANDOM(m->u.arp.lmode);
                 uint32_t cyc = rnd ? len : live_arp_cycle(m->u.arp.lmode, len), n = cyc < 16u ? cyc : 16u;
                 uint32_t c0 = rnd ? a->alast : a->acur, c1 = rnd ? b->alast : b->acur;
                 if (!n || c0 / n != c1 / n) {

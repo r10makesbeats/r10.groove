@@ -197,13 +197,14 @@ static int head_locked(uint32_t off)
     if (!in(off, t0, GROOVE_TRACKS, sizeof(track_t)))
         return 0;
     r = (off - t0) % sizeof(track_t);
-    return r < OFF(track_t, p) ? r != OFF(track_t, chan) && r != OFF(track_t, note)
+    return r < OFF(track_t, p) ? r != OFF(track_t, chan) && r != OFF(track_t, note) && r != OFF(track_t, swtype)
+                                     && r != OFF(track_t, lock)
                                : (r - OFF(track_t, p)) / 2u == PID_INS1 || (r - OFF(track_t, p)) / 2u == PID_INS2;
 }
 
 /* one field of the playing pattern (a track's LEN SWING RESET SPEED, a step, a note, a step-FX entry; its header and
  * the lock pool are LOCKS's and the verbs'), held into its range: 0, 1 held, -1 not a field an edit writes */
-static const int16_t STEP_LO[7] = {1, 1, -STEP_MICRO_MAX, 0, 0, -100, 0}, STEP_HI[7] = {127, STEP_LEN_MAX, STEP_MICRO_MAX, 100, COND_COUNT - 1, 100, 63};
+static const int16_t STEP_LO[7] = {1, 1, -STEP_MICRO_MAX, 0, 0, -100, 0}, STEP_HI[7] = {127, STEP_LEN_MAX, STEP_MICRO_MAX, 100, COND_COUNT - 1, 100, 127};
 static int pat_fix(const uint8_t *now, uint32_t off, uint32_t len, uint8_t *b)
 {
     uint32_t k, id = b[0];
@@ -252,7 +253,7 @@ static void pin_live(core_t *c, uint32_t off, uint32_t n)
 
 uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n)
 {
-    uint32_t len, o, s, u, i, clamped = 0, f;
+    uint32_t len, o, s, u, i, clamped = 0, f, lk0 = 0, t;
     uint8_t *dst = ed_region(c, r, &len);
     if (r > ED_R_PAT || !n || off + n > len)
         return ED_A_BAD;
@@ -262,6 +263,8 @@ uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n)
         for (i = 0; i < n; i++)
             if (b[i] != dst[off + i] && head_locked(off + i))
                 return ED_A_DENIED;
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            lk0 |= (uint32_t)(c->prj->trk[t].lock != 0u) << t;
         c->set_hold = 1;
         f = core_lock(c);
         for (i = 0; i < n; i++) {     /* (b keeps the bytes as they were) */
@@ -277,6 +280,10 @@ uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n)
                 b[i] = dst[off + i];
             project_clamp(c->prj);
             project_retired(c->prj);  /* (the retired engine id 14 is VA's place) */
+            for (t = 0; t < GROOVE_TRACKS; t++)   /* LOCK turned on or off: the seed is this FM-1's (the loop it
+                                                   * plays), never the copy's (core_set_lock) */
+                if ((c->prj->trk[t].lock != 0u) != (lk0 >> t & 1u))
+                    project_set_lock_seed(c->prj, t, c->prj->trk[t].lock ? core_lock_seed(c, t) : 0u);
             for (i = 0; i < n; i++)
                 clamped |= b[i] != dst[off + i];
         }

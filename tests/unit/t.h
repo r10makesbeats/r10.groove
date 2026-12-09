@@ -73,3 +73,4 @@ void test_sset(void);
 void test_udefs(void);
 void test_edit(void);
 void test_gen(void);
+void test_seq053(void);

@@ -1051,10 +1051,64 @@ A new project takes every registered default (`project_defaults`); a new engine 
 - Swing: global (50-75 %) and per track (GLB: the global, or its own 50-75 %), on the off-beat 16ths of the
   global grid (so an odd-length track keeps the groove's swing); a track at another SPEED swings on its own
   off-steps (above). Micro-timing per step: a nudge in 1/24ths of the track's step, up to half a step either way.
-- Probability (%) per step, and conditions: A:B cycles (B 2-8), FILL / NOT FILL, FIRST / NOT FIRST, PRE / NOT PRE.
-  A step with both plays when both pass. PRE / NOT PRE read the last judged result on the same lane (a step with a
-  probability or another condition); they are not judged themselves. The dice are a xorshift seeded from the
-  project at every start, so a run repeats exactly. FILL is a latch (HOME + black 8).
+- **SWING TYPE (0.5.3, shared spec § 1)**: the swing's shape, the project's (`project_lofi_t.swtype`, `SWT_*`: the old
+  spare byte of the lo-fi globals, in the sound set) and each track's own (`track_t.swtype`: 0 GLB, the project's,
+  else 1 + `SWT_*`; the track's old spare byte, in the set: per pattern like the swing amounts). A template is a table
+  of tick offsets a 16th (24 ticks a 16th) at full amount; the swing AMOUNT (the track's own, else the project's)
+  scales it: 50 % none, 75 % the table (`swt_ticks` x (swing - 50) / 25). Micro-timing still adds on top. STRAIGHT
+  is the swing as it always was (the default: every older project, the same frames to the float: `process_step`
+  keeps its expression). The others count the 16th from the pattern's start (a beat's or bar's shape stays on the
+  pattern's beats; STRAIGHT counts the global 16th as before):
+
+  | TYPE | period (16ths) | ticks at 75 % | feel |
+  |---|---|---|---|
+  | STRAIGHT | 2 | 0 +12 | the off-beat 16ths up to half a step late (today's) |
+  | 16 SHUF | 4 | 0 +10 +2 +14 | a rolling 16th shuffle: both off 16ths late, the beat's last the most |
+  | 8 SHUF | 4 | 0 +12 +24 +12 | the 8ths swing: the "and" up to a 16th late, the 16ths between follow |
+  | TRIPLET | 4 | 0 +8 +16 +8 | toward the triplet grid: at 75 % the beat is 0, 1/3, 2/3 (and the last 16th on 5/6) |
+  | LAZY | 8 | 0 -2 -4 -2 +8 -2 -4 -2 | late snare (beats 2 and 4), early hats (the off-beats a little ahead) |
+  | DRUNK | 32 | a fixed seeded table, -5..+6 | small offsets on every step, the same every loop |
+
+  A track at another SPEED counts its own steps from the pattern's start, the ticks scaled by its step's length.
+  An early offset never pulls a trig more than half its step before its grid time (the look-ahead: `seq_t.tmin`).
+  The live arp's grid follows the same shape (seq.c `arp_swing`: the template's points, the places between
+  stretched). GATE's SWING and live record's grid keep the STRAIGHT shape (the amount only). GLO's FEEL bank: TYPE
+  (the project's), TRK TYPE (the selected track's: GLB or its own), LOCK (below); TYPE is dimmed when no track would
+  hear it (every track with GLB at 50 %, or on its own type), TRK TYPE while the track's swing is 50 %.
+- Probability (%) per step, and conditions: A:B cycles (B 2-8), FILL / NOT FILL, FIRST / NOT FIRST, PRE / NOT PRE,
+  LAST / NOT LAST (0.5.3, appended: ids `COND_LAST` 42, `COND_NLAST` 43, after 8:8 on the knob). A step with both
+  plays when both pass. PRE / NOT PRE read the last judged result on the same lane (a step with a probability or
+  another condition); they are not judged themselves. The dice are a xorshift seeded from the project at every start,
+  so a run repeats exactly. FILL is a latch (HOME + black 8).
+- **LAST / NOT LAST (0.5.3)**: LAST is true on the pattern's final pass before it changes: a pattern queued (picked
+  while playing, a program change in), or the chain's next entry being another pattern. With nothing queued and the
+  chain off (or a chain of one pattern, or the next entry the same pattern again: it follows itself), LAST never
+  fires and NOT LAST always does. It is the pattern's pass, not the track's: a 4-step track plays LAST on all four
+  of its repeats in a 16-step pattern's last pass. The render reads a queue at once (a pattern picked halfway through
+  a pass makes LAST true from the next step on); the chain arms its next entry only after the pass's first step is
+  out, so the main loop also tells the render beforehand whether the pass about to start ends in a change
+  (`seq_t.last_arm`, latched at each pass's start into `last_pass`: `core_poll` when it arms an entry, `core_play`
+  for the first). (r10.groove has no SONG mode: the chain is the song.)
+- **LOCK (0.5.3, per track)** freezes the outcomes of the track's dice: PROB rolls, the step arp's RANDOM and WALK,
+  STRUM's RANDOM and HUMAN throws, and the live arp's RANDOM and WALK, so a happy accident repeats every loop of
+  the track. Stored in the set (`track_t.lock`, the track's other old spare byte; its seed in the track words 110
+  and 111, `PID_LSEED`, never a registered parameter: `project_clamp` keeps them), so it is saved with the project
+  and per pattern like the sounds. How: the dice stay the one xorshift (an unlocked track draws exactly as before:
+  every render hash holds). At each loop start of a track the render notes the dice's state (`seq_t.lk_cap`).
+  Turning LOCK on (`core_set_lock`) takes the state noted at the start of the loop playing as the seed; from the
+  track's next loop start its own copy of the dice restarts from that seed every loop and steps on every draw any
+  track makes, as the dice did in the loop it was taken from, and the track takes its draws from the copy. So the
+  loop that was playing repeats exactly whenever the draws around it repeat (the track is the only one rolling, or
+  every rolling track loops with it and the others' outcomes do not change how many draws they make); otherwise the
+  locked loop is a fixed loop from the same seed, still the same every loop. Stopped, it takes the last loop heard
+  (before anything played, the first loop's). Off rolls fresh again at once. The live arp's draws on a locked track
+  come from the seed, restarted at each loop start and each run's first note. On GLO's FEEL bank, K3.
+- **More arp modes (0.5.3)**, appended to both arps' modes (`ARP_CONVERGE` .. `ARP_WALK`, 6-10; the step arp's mode
+  takes bit 6 of `step_t.arp` as its fourth bit: `ARP_MODE`, `ARP_MAKE`; older bytes never set it): CONVERGE the
+  outside notes inward (low, high, second, second from the top ..), DIVERGE the middle outward (CONVERGE backwards),
+  PINKY the top note between every other note (1 T 2 T 3 T ..), THUMB the bottom note between every other note
+  (B 2 B 3 B 4 ..), WALK a random walk of one place up or down a note (from the bottom; an end turns back; the
+  dice, so LOCK freezes it). Names on the box: CONV DIVG PINKY THUMB WALK.
 - Ratchets 1-8 per step, evenly in the step, with a velocity ramp (-100..+100 %: the last hit's velocity relative to
   the first; each hit 3/4 of its slot at most).
 - A chord per step (up to 6 notes since 0.4.2, `GROOVE_CHORD`; 4 before) and an arp per step (mode UP DOWN UPDOWN RANDOM ORDER, rate 1 1.5 2 3 4 6 8 notes
@@ -3265,7 +3319,7 @@ panel.
     (pushed alone: `grv_penv_dot`). **LFO** = LFO 1-3 (6).
   - **FX** = INSERT 1-2 (4: TYPE + 3 values, then 4, per slot), DELAY (2), REVERB (2): 8 banks. The track's sends
     into the two buses are the MIXER's rows (0.3.11: the SENDS bank went).
-  - **GLO**, 17 banks in five sections (0.3.11; `NAV_GLO_*`). No bank holds a dead knob: a value the settings beside
+  - **GLO**, 18 banks in five sections (0.3.11; FEEL added after GROOVE in 0.5.3; `NAV_GLO_*`). No bank holds a dead knob: a value the settings beside
     it switch off is dimmed (CHAN and BEND RNG on a track that plays inside, OUT on the MIDI engine, RATE and GRIT on
     a MIDI track, the click's LEVEL with CLICK OFF, STRENGTH with QUANT OFF, ENTRY and PATTERN on an empty chain).
     - TRACK (the selected track's, with ALGORITHM): **TRACK** = LEN RESET SPEED SCOPE (each track's LEN as a bar on
@@ -3275,7 +3329,9 @@ panel.
       track's, lockable) GLB RATE GLB GRIT (the project's; § Lo-fi rate).
     - SONG: **TEMPO** = BPM CLICK LEVEL COUNT-IN (LEVEL: the click's); **GROOVE** = SWING TRK SWING QUANT STRENGTH
       (the project's swing, the selected track's own (GLB: the project's), live record's grid: a picklist, and how
-      far a note moves to it); **KEY+TIME** = SCALE ROOT BEATS UNIT (the pattern's time signature: BEATS 1-16 over
+      far a note moves to it); **FEEL** (0.5.3) = TYPE TRK TYPE LOCK, a blank place (the project's SWING TYPE, the
+      selected track's: GLB or its own, its LOCK: § Sequencer; its picture: 16 steps where the track's swing and type
+      put them over their straight grid, the two types, each track's LOCK lamp); **KEY+TIME** = SCALE ROOT BEATS UNIT (the pattern's time signature: BEATS 1-16 over
       UNIT 4 8 16); **PERFORM** = MUTE AT (NOW NEXT BAR PATTERN) MUTES (PROJECT PATTERN, § Mutes) KEY VEL KEYS (PIANO
       SCALE, § Sequencer). KEY VEL is one knob (0.3.11): PLAYED, the keys' own touch, then 1-127: every key at that
       velocity (`project_perf_t.key_vel` and `key_lvl` under it, as stored before; PLAYED keeps the level it left);

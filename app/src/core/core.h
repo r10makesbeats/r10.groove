@@ -462,6 +462,11 @@ void core_set_route(core_t *c, uint32_t track, uint32_t route);   /* OUT: ROUTE_
 int core_pattern_empty(const core_t *c, uint32_t idx);
 int core_dup_pattern(core_t *c);      /* the clipboard's pattern into the next empty one: its index; -1 none, -2 full */
 void core_set_speed(core_t *c, uint32_t track, uint32_t speed);   /* SPEED: SPD_* (seq/pattern.h) */
+/* LOCK (0.5.3, docs/DESIGN.md § Sequencer): on keeps the dice of the track's loop playing (the render's lk_cap; the
+ * last loop heard when stopped, the first loop's before anything played) as its seed, from its next loop on; off
+ * lets its dice roll fresh at once (the seed goes). core_lock_seed: the seed LOCK turned on now takes */
+void core_set_lock(core_t *c, uint32_t track, int on);
+uint32_t core_lock_seed(const core_t *c, uint32_t track);
 /* the pattern's time signature (BEATS 1..16, UNIT SIG_*): the tracks' LENs and RESETs of whole bars keep their bar
  * count (pattern_set_sig). The caller marks the undo first */
 void core_set_sig(core_t *c, uint32_t beats, uint32_t unit);

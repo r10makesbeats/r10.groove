@@ -26,7 +26,7 @@ void test_pattern(void)
 
     /* conditions: A:B enumerated in one byte, both ways */
     CHECK(cond_ab(1, 2) == COND_AB && cond_ab(2, 2) == COND_AB + 1u && cond_ab(1, 3) == COND_AB + 2u);
-    CHECK(cond_ab(8, 8) == COND_COUNT - 1u && cond_ab(3, 2) == COND_NONE && cond_ab(1, 9) == COND_NONE);
+    CHECK(cond_ab(8, 8) == COND_LAST - 1u && COND_COUNT == COND_LAST + 2u && cond_ab(3, 2) == COND_NONE && cond_ab(1, 9) == COND_NONE);
     for (b = 2; b <= 8; b++)
         for (a = 1; a <= b; a++) {
             uint32_t x, y;

@@ -11,8 +11,9 @@
  *   64..79   INSERT 1, 2 (8 each: a table per FX id, the slot's type in its first)
  *   80..87   MIXER      LEVEL PAN DLY SEND REV SEND (+4 spare; the ids PID_VOL .. PID_SEND_B)
  *   88..111  TRACK      RATE GRIT PITCH FINE NOTE, PITCH ENV's AMOUNT ATTACK DECAY CURVE (93..96, 0.3.13:
- *                       voice/chain.h), STRUM's TIME MODE SHAPE HUMAN TAPER (97..101, 0.4.2: PID_STRUM); 102..111
- *                       spare for later per-track parameters
+ *                       voice/chain.h), STRUM's TIME MODE SHAPE HUMAN TAPER (97..101, 0.4.2: PID_STRUM); 102..109
+ *                       spare for later per-track parameters; 110..111 (0.5.3) the words of LOCK's seed (PID_LSEED:
+ *                       never registered, never locked; project_clamp keeps them)
  *   112..119 DRUM       a kit sound's model parameters 1-8 (a table per drum model)
  *   120..127 KIT        a kit sound's own LEVEL PAN DLY SEND REV SEND at 121..124; 120 and 125..127 are the model's
  *                       parameters 9-12 (0.4.0: pid_drum; the FX family's models register them). Until 0.4.0 id 120
@@ -46,6 +47,9 @@ enum { PID_NOTE = PID_TRACK + 4 };
  * TIME is the whole chord's spread in steps of 2 ms (0..125: 0..250 ms; a parameter's range is a byte) */
 enum { PID_STRUM = PID_TRACK + 9 };
 enum { ST_TIME, ST_MODE, ST_SHAPE, ST_HUMAN, ST_TAPER, ST_N };
+/* LOCK's seed (0.5.3, docs/DESIGN.md § Sequencer; seq/project.h project_lock_seed): two words of the track's values
+ * that are no parameter. Saved with the track's sound set (per pattern) */
+enum { PID_LSEED = PID_TRACK + 22 };
 enum { STM_UP, STM_DOWN, STM_ALT, STM_RANDOM, STM_COUNT };   /* low note first; high first; a chord each way in turn;
                                                               * a new order each chord */
 #define ST_TIME_MS 2                  /* TIME's unit, ms */

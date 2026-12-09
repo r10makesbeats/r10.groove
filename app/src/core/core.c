@@ -2517,6 +2517,7 @@ void core_poll(core_t *c)
         }
         c->chain_pos = c->chain_to = CORE_NONE;
         c->mem = (uint8_t)(c->mem & ~CORE_MEM_HELD);
+        c->seq.last_arm = 0;          /* (LAST: only a queue then) */
         return;
     }
     if (c->chain_pos == CORE_NONE) {  /* CHAIN went on while playing, or the clock in started it: from the pattern
@@ -2539,6 +2540,9 @@ void core_poll(core_t *c)
     if (c->chain_pos < h->n && c->chain_to == CORE_NONE && c->pat_queued == CORE_NONE && c->seq.tp.playing
         && c->seq.pnext && !((c->mem & CORE_MEM_HELD) && c->seq.ends == c->chain_ends)) {
         c->chain_to = (uint8_t)((c->chain_pos + 1u) % h->n);
+        /* LAST: the pass of the entry armed ends in another pattern when the entry after it is one (latched by the
+         * render as that pass starts: its first step comes before this poll could queue what follows it) */
+        c->seq.last_arm = (uint8_t)(h->pat[(c->chain_to + 1u) % h->n] != h->pat[c->chain_to]);
         if (queue_pattern(c, h->pat[c->chain_to]) < 0) {
             /* no room in the bank for the pattern playing: the chain waits on it (it plays again), MEMORY FULL
              * is said the first time, and the next is tried again a pass later */
@@ -2546,6 +2550,7 @@ void core_poll(core_t *c)
                 c->mem |= CORE_MEM_SAY;
             c->mem |= CORE_MEM_HELD;
             c->chain_to = CORE_NONE;
+            c->seq.last_arm = 0;
         } else {
             c->mem = (uint8_t)(c->mem & ~CORE_MEM_HELD);
         }
@@ -2624,6 +2629,10 @@ void core_play(core_t *c)
     if (start && P->chain.on && P->chain.n && core_pick_pattern(c, P->chain.pat[0]) == 0)
         c->chain_pos = 0;             /* CHAIN: PLAY starts at its first entry (stopped: picked at once); core_poll
                                        * arms the second once the first step is out */
+    if (start)                        /* LAST: the first pass ends in another pattern when the chain's second entry
+                                       * is one (seq.c start latches it) */
+        c->seq.last_arm = (uint8_t)(P->chain.on && P->chain.n > 1u && c->chain_pos == 0u
+                                    && P->chain.pat[1] != P->chain.pat[0]);
     /* (COUNT-IN bars of the pattern about to play: its bar's steps, 128 at most) */
     c->seq.tp.req_pre = (uint8_t)(start && c->seq.rec && P->clock == CLOCK_INT && P->rec.count_in < CI_COUNT
                                   ? P->rec.count_in * pattern_bar(core_pat(c)) : 0u);
@@ -2631,6 +2640,24 @@ void core_play(core_t *c)
 }
 
 void core_set_rec(core_t *c, int on) { c->seq.rec = (uint8_t)(on != 0); }
+
+uint32_t core_lock_seed(const core_t *c, uint32_t track)
+{
+    uint32_t sd = c->seq.lk_cap[GROOVE_TRK(track)];
+    return sd ? sd : c->prj->seed | 1u;   /* (nothing played yet: the dice as PLAY starts them) */
+}
+
+void core_set_lock(core_t *c, uint32_t track, int on)
+{
+    track_t *k = &c->prj->trk[GROOVE_TRK(track)];
+    uint32_t f;
+    if ((k->lock != 0u) == (on != 0))
+        return;
+    f = L(c);                         /* (the seed's two words and the flag together: the render reads them so) */
+    project_set_lock_seed(c->prj, GROOVE_TRK(track), on ? core_lock_seed(c, track) : 0u);
+    k->lock = (uint8_t)(on != 0);
+    U(c, f);
+}
 
 uint32_t core_count_beat(const core_t *c)
 {

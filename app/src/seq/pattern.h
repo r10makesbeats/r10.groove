@@ -53,18 +53,25 @@
 /* conditions (step_t.cond): one byte, A:B pairs enumerated after the named ones */
 enum { COND_NONE, COND_FILL, COND_NFILL, COND_FIRST, COND_NFIRST, COND_PRE, COND_NPRE, COND_AB };
 #define COND_AB_MAX 8u                /* A:B with B 2..8 */
-#define COND_COUNT (COND_AB + 35u)    /* 2 + 3 + ... + 8 pairs */
+#define COND_LAST (COND_AB + 35u)     /* (0.5.3, appended after 8:8) LAST: the pattern's final pass before it changes */
+#define COND_NLAST (COND_AB + 36u)    /* .. NOT LAST */
+#define COND_COUNT (COND_AB + 37u)    /* the named, 2 + 3 + ... + 8 pairs, LAST, NOT LAST */
 uint32_t cond_ab(uint32_t a, uint32_t b);   /* the cond value of A:B (1 <= a <= b, 2 <= b <= 8) */
 int cond_ab_parts(uint32_t cond, uint32_t *a, uint32_t *b);   /* 1: it is an A:B */
 void cond_text(uint32_t cond, char *out);
 
-/* arp (step_t.arp): mode in bits 0..2, rate index in bits 3..5 */
-enum { ARP_OFF, ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_RANDOM, ARP_ORDER, ARP_MODES };
+/* arp (step_t.arp): mode in bits 0..2 and 6 (0.5.3: its fourth bit, never set before), rate index in bits 3..5. The
+ * modes are stored (the step arp's and project_live_t.mode): append only. 0.5.3 (shared spec § 1): CONVERGE the
+ * outside notes inward, DIVERGE the middle outward, PINKY the top note between every other, THUMB the bottom note
+ * between every other, WALK a random walk of one place (the dice: LOCK freezes it) */
+enum { ARP_OFF, ARP_UP, ARP_DOWN, ARP_UPDOWN, ARP_RANDOM, ARP_ORDER, ARP_CONVERGE, ARP_DIVERGE, ARP_PINKY, ARP_THUMB,
+       ARP_WALK, ARP_MODES };
 #define ARP_RATES 7u                  /* notes per step: 1 2 3 4 6 8, then 1.5 (3 in 2 steps: a live 1/16T recorded) */
 #define ARP_RATE_X1_5 6u
-#define ARP_MODE(a) ((a) & 7u)
+#define ARP_MODE(a) (((a) & 7u) | ((a) >> 3 & 8u))
 #define ARP_RATE(a) (((a) >> 3) & 7u)
-#define ARP_MAKE(m, r) ((uint8_t)(((m) & 7u) | ((r) & 7u) << 3))
+static inline uint8_t arp_make(uint32_t m, uint32_t r) { return (uint8_t)((m & 7u) | (r & 7u) << 3 | (m & 8u) << 3); }
+#define ARP_MAKE(m, r) arp_make((uint32_t)(m), (uint32_t)(r))   /* (a function: m is read once) */
 float arp_rate_iv(uint32_t rate_index);   /* steps between the arp's notes: 1, 1/2 .. 1/8, 2/3 */
 
 #define STEP_LEN_UNIT 8u              /* step_t.len counts 1/8 steps: 1..STEP_LEN_MAX */
@@ -93,6 +100,17 @@ extern const uint8_t SPD_ORDER[SPD_COUNT];    /* the knob's order, slow to fast:
 extern const char *const SPD_NAMES[SPD_COUNT];   /* in the knob's order */
 extern const float SPD_MULT[SPD_COUNT];       /* a step's length in 16ths (1x: exactly 1) */
 uint32_t spd_place(uint32_t speed);           /* an id's place in the knob's order */
+
+/* SWING TYPE (0.5.3, docs/DESIGN.md § Sequencer): the swing's shape, a table of tick offsets a 16th at full amount
+ * (swing 75 %), scaled by the swing amount. The ids are stored (project_lofi_t.swtype; track_t.swtype is 1 + one, 0
+ * GLB): append only. STRAIGHT is the swing as it always was: seq.c plays it with its own expression */
+enum { SWT_STRAIGHT, SWT_16, SWT_8, SWT_TRIPLET, SWT_LAZY, SWT_DRUNK, SWT_COUNT };
+extern const char *const SWT_NAMES[SWT_COUNT];
+/* the offset of the k-th 16th (from the pattern's start; a track's own k-th step at another SPEED) in 1/24 16th at
+ * full amount */
+int32_t swt_ticks(uint32_t type, uint32_t k);
+/* .. scaled by the swing amount sw (50..75 %), in 16ths (a track's steps at another SPEED: x its step's length) */
+float swt_steps(uint32_t type, uint32_t k, uint32_t sw);
 
 #define PTRACK_RESET_MAX 128u         /* a RESET's longest window in 16ths (a LEN stays GROOVE_MAX_STEPS): past LEN x
                                        * its step's length it only means more whole passes before the restart */

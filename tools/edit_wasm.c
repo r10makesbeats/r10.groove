@@ -173,13 +173,13 @@ static const char *const BANKS[PAGE_COUNT][NAV_GLO_BANKS] = {
     {"FILTER", "FILTER", "F ENV", "F ENV", "AMP ENV", "AMP ENV", "PITCH ENV"},
     {"LFO 1", "LFO 1", "LFO 2", "LFO 2", "LFO 3", "LFO 3"},
     {"INSERT 1", "INSERT 1", "INSERT 2", "INSERT 2", "DELAY", "DELAY", "REVERB", "REVERB"},
-    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1", "MASTER 2",
-     "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
+    {"TRACK", "ENGINE", "LO-FI", "TEMPO", "GROOVE", "FEEL", "KEY+TIME", "PERFORM", "MIDI", "MASTER 1", "MASTER 1",
+     "MASTER 2", "MASTER 2", "EQ", "COMP", "COMP + LIMIT", "CHAIN", "DEVICE"},
     {"STEP", "STEP", "GEN 1 RHYTHM", "GEN 2 MOVE", "GEN 3 NOTES"},   /* (the GEN three: the FM-1's, not listed here) */
     {"LIVE CHORD", "STRUM", "LIVE ARP", "GATE+TAPER"},
     {"LEVEL", "PAN", "DLY SEND", "REV SEND"}};
 static const char *const KIT_BANKS[NAV_KIT_BANKS] = {"DRUM 1-4", "DRUM 5-8", "MIX", "KIT"};
-enum { D_QUANT, D_CHORD, D_LMODE, D_LRATE, D_SPEED, D_ENGINE };   /* nav_def's */
+enum { D_QUANT, D_CHORD, D_LMODE, D_LRATE, D_SPEED, D_ENGINE, D_SWTYPE, D_TSWTYPE };   /* nav_def's */
 
 static void select_on(uint32_t t, uint32_t s, int32_t step)   /* the copy's panel on track t, sound s, step held */
 {
@@ -286,6 +286,8 @@ static int slot_value(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t s
         case TV_CHAN: *hi = 15, *v = prj.trk[t].chan; break;
         case TV_KSIZE: *lo = GROOVE_KIT_SOUNDS, *hi = GROOVE_KIT_MAX, *v = (int32_t)project_lanes(&prj, t); break;
         case TV_RESET: *hi = PTRACK_RESET_MAX, *v = pt->reset; break;
+        case TV_SWTYPE: *hi = SWT_COUNT, *v = prj.trk[t].swtype; break;
+        case TV_LOCK: *hi = 1, *v = prj.trk[t].lock; break;
         default: *hi = SPD_COUNT - 1, *v = (int32_t)spd_place(pt->speed); break;
         }
         return 1;
@@ -298,7 +300,7 @@ static int slot_value(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t s
         case LV_VOICING: *hi = CV_COUNT - 1, *v = (int32_t)live_voicing(L); break;
         case LV_INVERT: *lo = -LIVE_INV_MAX, *hi = LIVE_INV_MAX, *v = L->invert; break;
         case LV_ARP: *hi = LA_COUNT - 1, *v = L->arp; break;
-        case LV_MODE: *lo = ARP_UP, *hi = ARP_ORDER, *v = L->mode; break;
+        case LV_MODE: *lo = ARP_UP, *hi = ARP_MODES - 1, *v = L->mode; break;
         case LV_RATE: *hi = AR_COUNT - 1, *v = L->rate; break;
         case LV_OCT: *lo = 1, *hi = LIVE_OCT_MAX, *v = L->oct; break;
         default: *lo = LIVE_GATE_MIN, *hi = 100, *v = L->gate; break;
@@ -332,6 +334,7 @@ static int slot_value(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t s
         case GV_CHLEN: *hi = PRJ_CHAIN, *v = prj.chain.n; break;
         case GV_CHSTEP: *hi = prj.chain.n ? prj.chain.n - 1 : 0, *v = (int32_t)nav_chain_cur(&nav); break;
         case GV_CHPAT: *hi = GROOVE_PATTERNS - 1, *v = prj.chain.n ? prj.chain.pat[nav_chain_cur(&nav)] : 0; break;
+        case GV_SWTYPE: *hi = SWT_COUNT - 1, *v = prj.lofi.swtype; break;
         default: return 0;            /* (CPU MODE, CLK OFS, PRG CHG: the device's own settings, not the project's) */
         }
         return 1;
@@ -534,6 +537,8 @@ static int set_slot(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t ste
         }
         case TV_SWING: v = clampi(v, 49, 75), p->trk[t].swing = (uint8_t)(v == 49 ? 0 : v); return 1;
         case TV_CHAN: prj.trk[t].chan = (uint8_t)clampi(v, 0, 15); return 1;
+        case TV_SWTYPE: prj.trk[t].swtype = (uint8_t)clampi(v, 0, SWT_COUNT); return 1;
+        case TV_LOCK: core_set_lock(&core, t, v != 0); return 1;   /* (the FM-1 takes its own seed: core/edit.c) */
         case TV_ENGINE:
             a[0] = (uint8_t)t, a[1] = (uint8_t)clampi(v, 0, ENG_COUNT - 1);
             return (r = verb_here(ED_V_ENGINE, a, 2)) ? -r : 2;
@@ -552,7 +557,7 @@ static int set_slot(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t ste
         case LV_VOICING: live_set_voicing(L, (uint32_t)clampi(v, 0, CV_COUNT - 1)); break;
         case LV_INVERT: L->invert = (int8_t)clampi(v, -LIVE_INV_MAX, LIVE_INV_MAX); break;
         case LV_ARP: L->arp = (uint8_t)clampi(v, 0, LA_COUNT - 1); break;
-        case LV_MODE: L->mode = (uint8_t)clampi(v, ARP_UP, ARP_ORDER); break;
+        case LV_MODE: L->mode = (uint8_t)clampi(v, ARP_UP, ARP_MODES - 1); break;
         case LV_RATE: L->rate = (uint8_t)clampi(v, 0, AR_COUNT - 1); break;
         case LV_OCT: L->oct = (uint8_t)clampi(v, 1, LIVE_OCT_MAX); break;
         default: L->gate = (uint8_t)clampi(v, LIVE_GATE_MIN, 100); break;
@@ -585,6 +590,7 @@ static int set_slot(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t ste
         case GV_KEYS: prj.perf.keys = v ? KK_SCALE : KK_PIANO; return 1;
         case GV_BEND: prj.bend = (uint8_t)clampi(v, PROJECT_BEND_MIN, PROJECT_BEND_MAX); return 1;
         case GV_SCOPE: prj.scope = v ? SCOPE_ALL : SCOPE_TRACK; return 1;
+        case GV_SWTYPE: prj.lofi.swtype = (uint8_t)clampi(v, 0, SWT_COUNT - 1); return 1;
         case GV_BEATS: case GV_UNIT:
             a[0] = (uint8_t)(id == GV_BEATS ? clampi(v, 1, SIG_BEATS_MAX) : (int32_t)pattern_beats(p));
             a[1] = (uint8_t)(id == GV_UNIT ? clampi(v, 0, SIG_UNITS - 1) : p->unit < SIG_UNITS ? p->unit : 0);
@@ -1045,6 +1051,10 @@ static void jcell(const nav_cell_t *c, nav_slot_t sl, uint32_t t, uint32_t s, in
             jlist(nav_def(D_ENGINE), NAV_PICK_ENGINE, t, s, 0, 0);
         } else if (sl.kind == NV_TRACK && sl.id == TV_SPEED) {
             jlist(nav_def(D_SPEED), NAV_PICK_PLAIN, t, s, 0, 0);
+        } else if (sl.kind == NV_TRACK && sl.id == TV_SWTYPE) {
+            jlist(nav_def(D_TSWTYPE), NAV_PICK_PLAIN, t, s, 0, 0);
+        } else if (sl.kind == NV_GLOBAL && sl.id == GV_SWTYPE) {
+            jlist(nav_def(D_SWTYPE), NAV_PICK_PLAIN, t, s, 0, 0);
         } else if (sl.kind == NV_LIVE && (sl.id == LV_CHORD || sl.id == LV_MODE || sl.id == LV_RATE)) {
             jlist(nav_def(sl.id == LV_CHORD ? D_CHORD : sl.id == LV_MODE ? D_LMODE : D_LRATE),
                   sl.id == LV_CHORD ? NAV_PICK_CHORD : NAV_PICK_PLAIN, t, s, 0, 0);

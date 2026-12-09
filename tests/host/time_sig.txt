@@ -18,7 +18,7 @@ expect len1 16
 expect len2 32
 expect len3 10
 tap GLO
-spin SELECT 5
+spin SELECT 6
 wait 50
 expect beats 4
 expect unit 4
@@ -73,7 +73,7 @@ expect len1 14
 wait 1700
 shot time_78.png
 # the click (GLO's TEMPO bank, CLICK ALWAYS): a beat every 2 steps; 28 steps and a little: 15 of them
-spin SELECT -2
+spin SELECT -3
 spin K2 2
 expect clickhits 0
 tap PLAY
@@ -102,7 +102,7 @@ tap PLAY
 wait 200
 tap REC
 # MUTE AT NEXT BAR (GLO's PERFORM bank, K1): the bass (track 2) tapped on step 6 waits for step 15, the bar's start
-spin SELECT 3
+spin SELECT 4
 spin K1 1
 tap PLAY
 wait 700
@@ -139,7 +139,7 @@ tapkey w0
 tapkey w4
 tap GLO
 spin SELECT -20
-spin SELECT 5
+spin SELECT 6
 spin K3 -2
 expect beats 5
 expect bar 10

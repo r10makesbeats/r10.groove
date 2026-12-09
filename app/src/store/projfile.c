@@ -70,7 +70,7 @@ static int layout_of(const uint8_t *b, uint32_t *gap)
 {
     uint32_t v = rd16(b + offsetof(project_t, version)), sz = rd16(b + offsetof(project_t, size)), at;
     *gap = 0;
-    if (v == PROJECT_VERSION || (v >= 14u && v <= 20u))
+    if (v == PROJECT_VERSION || (v >= 14u && v <= 21u))
         return sz == (uint32_t)sizeof(project_t) ? 0 : -2;
     if (v == 13u || v == 12u || v == 11u)   /* (this layout with the old bank; 11, 12: SCOPE spare, their bank's
                                              * older patterns: project_bank_repack) */
@@ -149,7 +149,7 @@ static void upgrade_v9(project_t *p)
     for (t = 0; t < V9_TRACKS; t++) {
         track_t *x = &p->trk[t];
         x->kit22 = 0;
-        x->rsv[0] = x->rsv[1] = 0;
+        x->swtype = x->lock = 0;
         for (k = 0; k < 2u; k++) {    /* DUCK SOURCE: a kit sound's number past the 4 new tracks */
             int16_t *v = &x->p[k ? PID_INS2 : PID_INS1];
             if (v[0] == FX_DUCK && v[1 + DUCK_SOURCE] >= DUCK_SRC_KIT_V9)
@@ -227,6 +227,14 @@ int projfile_read(project_t *p, const uint8_t *b, uint32_t len)
     if (ver < 21u)                    /* version 2 to 20: a track may be on the retired engine 14 (WAVETABLE): to VA
                                        * by core_reload, with every pattern's locks (core.c old_migrate) */
         p->chain.mig |= PRJ_MIG_RETIRED;
+    if (ver < 22u) {                  /* version 2 to 21: no SWING TYPE (STRAIGHT, GLB) and no LOCK (OFF, no seed):
+                                       * the bytes were spare, every one 0 (here for a file that says otherwise) */
+        p->lofi.swtype = SWT_STRAIGHT;
+        for (i = 0; i < GROOVE_TRACKS; i++) {
+            p->trk[i].swtype = p->trk[i].lock = 0;
+            project_set_lock_seed(p, i, 0);
+        }
+    }
     if (ver != PROJECT_VERSION) {
         p->version = PROJECT_VERSION;
         p->size = (uint16_t)(sizeof *p & 0xFFFFu);

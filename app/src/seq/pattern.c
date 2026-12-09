@@ -17,7 +17,7 @@ uint32_t cond_ab(uint32_t a, uint32_t b)
 int cond_ab_parts(uint32_t cond, uint32_t *a, uint32_t *b)
 {
     uint32_t k, base = COND_AB;
-    if (cond < COND_AB || cond >= COND_COUNT)
+    if (cond < COND_AB || cond >= COND_LAST)
         return 0;
     for (k = 2; k <= COND_AB_MAX; k++) {
         if (cond < base + k) {
@@ -40,9 +40,42 @@ void cond_text(uint32_t cond, char *o)
         o[i] = 0;
     } else if (cond_ab_parts(cond, &a, &b)) {
         o[0] = (char)('0' + a), o[1] = ':', o[2] = (char)('0' + b), o[3] = 0;
+    } else if (cond == COND_LAST || cond == COND_NLAST) {   /* (0.5.3) */
+        const char *t = cond == COND_LAST ? "LAST" : "!LAST";
+        for (i = 0; t[i]; i++)
+            o[i] = t[i];
+        o[i] = 0;
     } else {
         o[0] = '?', o[1] = 0;
     }
+}
+
+/* SWING TYPE's templates (docs/DESIGN.md § Sequencer): ticks of 1/24 16th at full amount, a period each. STRAIGHT's
+ * row is what seq.c's own expression plays (0, then half a step at 75 %) */
+const char *const SWT_NAMES[SWT_COUNT] = {"STRAIGHT", "16 SHUF", "8 SHUF", "TRIPLET", "LAZY", "DRUNK"};
+static const int8_t SWT_16T[4] = {0, 10, 2, 14};           /* rolling: both off 16ths late, the beat's last the most */
+static const int8_t SWT_8T[4] = {0, 12, 24, 12};           /* the 8ths swing, the 16ths between follow */
+static const int8_t SWT_3T[4] = {0, 8, 16, 8};             /* at full: the beat's 0, 1/3, 2/3 (the last on 5/6) */
+static const int8_t SWT_LAZYT[8] = {0, -2, -4, -2, 8, -2, -4, -2};   /* late snare on 2 and 4, early hats */
+static const int8_t SWT_DRUNKT[32] = {0, -1, -2, 1, 6, -4, -5, -3, -2, 4, 5, 2, 5, -3, 5, -3,   /* (a fixed seeded */
+                                      6, -2, -1, -5, -4, -4, -5, 6, -3, 5, 5, -3, -2, 5, 3, -2};  /* table: 2 bars) */
+
+int32_t swt_ticks(uint32_t type, uint32_t k)
+{
+    switch (type) {
+    case SWT_16: return SWT_16T[k & 3u];
+    case SWT_8: return SWT_8T[k & 3u];
+    case SWT_TRIPLET: return SWT_3T[k & 3u];
+    case SWT_LAZY: return SWT_LAZYT[k & 7u];
+    case SWT_DRUNK: return SWT_DRUNKT[k & 31u];
+    default: return k & 1u ? 12 : 0;
+    }
+}
+
+float swt_steps(uint32_t type, uint32_t k, uint32_t sw)
+{
+    int32_t a = (int32_t)(sw < 50u ? 50u : sw > 75u ? 75u : sw) - 50;
+    return (float)(swt_ticks(type, k) * a) * (1.0f / (25.0f * (float)PTICKS));
 }
 
 float arp_rate_iv(uint32_t r)

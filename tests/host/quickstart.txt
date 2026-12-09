@@ -265,10 +265,10 @@ wait 50
 expect pagebank 3
 tap GLO
 wait 50
-expect pagebank 8
+expect pagebank 9
 tap GLO
 wait 50
-expect pagebank 15
+expect pagebank 16
 expect chain_n 0
 # 9.3 turn PRESETS one click left, then KNOB2 one click right: CHAIN ADD A1
 spin PRESET -1

@@ -230,9 +230,10 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
     return out;
   }
   const isG = (c, id) => c.k === NV.GLOBAL && c.id === id;
-  const GV = { BPM: 0, SWING: 1, SCALE: 2, ROOT: 3, BEND: 16, SCOPE: 21, BEATS: 22, UNIT: 23, CHAIN: 25 };
-  // the selected track's pages: SOUND ENV LFO FX (its inserts) ARP TRACK (LEN RESET SPEED, its swing, ENGINE OUT
-  // CHAN, its LO-FI)
+  const GV = { BPM: 0, SWING: 1, SCALE: 2, ROOT: 3, BEND: 16, SCOPE: 21, BEATS: 22, UNIT: 23, CHAIN: 25, CHPAT: 28,
+    SWTYPE: 29 };
+  // the selected track's pages: SOUND ENV LFO FX (its inserts) ARP TRACK (LEN RESET SPEED, its swing, its SWING TYPE
+  // and LOCK (FEEL), ENGINE OUT CHAN, its LO-FI)
   E.trackPages = () => memo("tpages", () => {
     const out = [];
     for (const name of ["SOUND", "ENV", "LFO", "FX", "ARP"]) {
@@ -244,7 +245,7 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
       if (g.length) out.push({ name, colour: PAGE_COLOUR[name], groups: g });
     }
     const glo = page("GLOBAL").banks;
-    const tg = groups(glo.filter((b) => ["TRACK", "ENGINE", "LO-FI", "GROOVE"].includes(b.title)),
+    const tg = groups(glo.filter((b) => ["TRACK", "ENGINE", "LO-FI", "GROOVE", "FEEL"].includes(b.title)),
       (c) => (c.k === NV.TRACK || c.k === NV.PARAM) && !(c.k === NV.TRACK && (c.id === TV.LEN || c.id === TV.SPEED)));   // (LEN, SPEED: the grid's rows)
     for (const g of tg) if (g.title === "GROOVE") g.title = "SWING";
     if (tg.length) out.push({ name: "TRACK", colour: PAGE_COLOUR.TRACK, groups: tg });
@@ -256,13 +257,14 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   // the project's settings (PATTERNS): TEMPO GROOVE PERFORM MIDI and the global LO-FI; BPM SWING KEY and SCALE are the
   // transport's, BEATS and UNIT the grid's, the chain its own editor
   E.songBanks = () => memo("song.b", () => {
-    const at = { TEMPO: "TEMPO", GROOVE: "GROOVE", "KEY+TIME": "KEY", PERFORM: "PERFORM", TRACK: "PERFORM", MIDI: "MIDI",
+    const at = { TEMPO: "TEMPO", GROOVE: "GROOVE", FEEL: "GROOVE", "KEY+TIME": "KEY", PERFORM: "PERFORM", TRACK: "PERFORM", MIDI: "MIDI",
       ENGINE: "MIDI", "LO-FI": "LO-FI" }, order = ["TEMPO", "GROOVE", "KEY", "PERFORM", "MIDI", "LO-FI"], by = {};
     for (const b of page("GLOBAL").banks) {
       const title = at[b.title];
       if (!title) continue;
       for (const c of b.cells)
-        if (live(c) && c.k === NV.GLOBAL && ![GV.BPM, GV.SWING, GV.SCALE, GV.ROOT, GV.BEATS, GV.UNIT].includes(c.id) && c.id < GV.CHAIN)
+        if (live(c) && c.k === NV.GLOBAL && ![GV.BPM, GV.SWING, GV.SCALE, GV.ROOT, GV.BEATS, GV.UNIT].includes(c.id)
+          && !(c.id >= GV.CHAIN && c.id <= GV.CHPAT))   // (the chain: its own editor)
           (by[title] ||= []).push(c);
     }
     return order.filter((t) => by[t]).map((title) => ({ title, cells: by[title] }));

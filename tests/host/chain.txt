@@ -8,7 +8,7 @@ demo
 wait 600
 listen
 tap GLO
-spin SELECT 15
+spin SELECT 16
 wait 100
 expect chain 0
 expect chain_n 0
@@ -94,7 +94,7 @@ midi C0 03 00
 wait 100
 expect pattern 1
 tap GLO
-spin SELECT 7
+spin SELECT 8
 spin K4 3
 wait 300
 expect prg 3
