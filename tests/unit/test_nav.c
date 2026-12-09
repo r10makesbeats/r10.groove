@@ -2133,9 +2133,9 @@ void test_nav(void)
     CHECK(N.bank[PAGE_GLO] == NAV_GLO_ENGINE);
     nav_turn(&N, EN_ALGO, 4);
     CHECK(N.track == 4u && F_core.sel_track == 4u);
-    nav_turn(&N, EN_K1, 4);                            /* the grouped list's order: FM2 -> WAVETABLE -> HORN ->
-                                                        * STRINGS -> ENSEMBLE, under the cursor only (browse, then
-                                                        * confirm) */
+    nav_turn(&N, EN_K1, 3);                            /* the grouped list's order: FM2 -> HORN -> STRINGS ->
+                                                        * ENSEMBLE, under the cursor only (browse, then confirm;
+                                                        * WAVETABLE, between FM2 and HORN, went in 0.5.2) */
     CHECK(F_prj.trk[4].engine == ENG_FM2 && N.br == NB_ENGINE);
     {
         nav_pick_t pk;
@@ -2146,7 +2146,7 @@ void test_nav(void)
             heads += pk.group[i][0] != 0;
         CHECK(heads >= 2u);                            /* (SYNTH, ORCH: headings over their engines) */
     }
-    nav_turn(&N, EN_K1, -6);                           /* ENSEMBLE -> STRINGS HORN WAVETABLE FM2 VA MALLETS */
+    nav_turn(&N, EN_K1, -5);                           /* ENSEMBLE -> STRINGS HORN FM2 VA MALLETS */
     CHECK(F_prj.trk[4].engine == ENG_FM2);
     tapb(B_GLO);                                       /* the page's button confirms (its bank stays) */
     CHECK(F_prj.trk[4].engine == ENG_MALLETS && !N.br && N.page == PAGE_GLO && N.bank[PAGE_GLO] == NAV_GLO_ENGINE);

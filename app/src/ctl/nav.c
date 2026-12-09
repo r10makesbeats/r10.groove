@@ -544,13 +544,13 @@ uint32_t nav_fx_order(uint32_t type)
     return 0;
 }
 
-/* the grouped list of the engines (ids are stored: this order is the UI's only) */
-static const uint8_t ENG_ORDER[ENG_COUNT] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_PIANO, ENG_KEYS, ENG_ORGAN, ENG_MALLETS,
-                                             ENG_VA, ENG_FM2, ENG_WAVETABLE, ENG_HORN, ENG_STRINGS, ENG_ENSEMBLE,
-                                             ENG_BRASS, ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
-static const char *const ENG_GROUPS[ENG_COUNT] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH",
-                                                  "SYNTH", "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH",
-                                                  "ORCH", "OTHER", "OTHER"};
+/* the grouped list of the engines (ids are stored: this order is the UI's only; the retired id 14 is in no list) */
+static const uint8_t ENG_ORDER[ENG_LISTED] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_PIANO, ENG_KEYS, ENG_ORGAN, ENG_MALLETS,
+                                              ENG_VA, ENG_FM2, ENG_HORN, ENG_STRINGS, ENG_ENSEMBLE, ENG_BRASS,
+                                              ENG_FLUTE, ENG_CHOIR, ENG_TEXTURE, ENG_MIDI};
+static const char *const ENG_GROUPS[ENG_LISTED] = {"DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH",
+                                                   "SYNTH", "SYNTH", "ORCH", "ORCH", "ORCH", "ORCH", "ORCH",
+                                                   "OTHER", "OTHER"};
 
 uint32_t nav_chord_at(uint32_t pos) { return CHORD_ORDER[pos < CHD_COUNT ? pos : 0u]; }
 uint32_t nav_chord_order(uint32_t chord)
@@ -562,11 +562,11 @@ uint32_t nav_chord_order(uint32_t chord)
     return 0;
 }
 
-uint32_t nav_eng_at(uint32_t pos) { return ENG_ORDER[pos < ENG_COUNT ? pos : 0u]; }
+uint32_t nav_eng_at(uint32_t pos) { return ENG_ORDER[pos < ENG_LISTED ? pos : 0u]; }
 uint32_t nav_eng_order(uint32_t engine)
 {
     uint32_t i;
-    for (i = 0; i < ENG_COUNT; i++)
+    for (i = 0; i < ENG_LISTED; i++)
         if (ENG_ORDER[i] == engine)
             return i;
     return 0;
@@ -705,7 +705,7 @@ static void br_close(nav_t *n)
 
 static void br_turn(nav_t *n, int32_t det)
 {
-    int32_t cnt = n->br == NB_ENGINE ? (int32_t)ENG_COUNT : n->br == NB_MODEL ? (int32_t)DRUM_COUNT
+    int32_t cnt = n->br == NB_ENGINE ? (int32_t)ENG_LISTED : n->br == NB_MODEL ? (int32_t)DRUM_COUNT
                                                                                : (int32_t)FX_INSERT_COUNT;
     int32_t p = n->br_pos + det;
     const param_def_t *d = br_def(n);
@@ -3265,7 +3265,7 @@ void nav_select(nav_t *n, uint32_t track, uint32_t sound)
 int nav_set_engine(nav_t *n, uint32_t track, uint32_t engine)
 {
     int r;
-    if (track >= GROOVE_TRACKS || engine >= ENG_COUNT)
+    if (track >= GROOVE_TRACKS || !ENG_TAKES(engine))
         return -1;
     if (engine == n->c->prj->trk[track].engine)
         return 0;
@@ -3297,7 +3297,7 @@ static const char *const FX_LIST_NAMES[FX_INSERT_COUNT] = FX_INSERT_NAMES;
 const char *nav_list_name(uint32_t list, uint32_t i)
 {
     if (list == NAV_PICK_ENGINE)
-        return i < ENG_COUNT ? ENG_NAMES[ENG_ORDER[i]] : 0;
+        return i < ENG_LISTED ? ENG_NAMES[ENG_ORDER[i]] : 0;
     if (list == NAV_PICK_FX)
         return i < FX_INSERT_COUNT ? FX_LIST_NAMES[FX_ORDER[i]] : 0;
     if (list == NAV_PICK_CHORD)
@@ -3308,7 +3308,7 @@ const char *nav_list_name(uint32_t list, uint32_t i)
 const char *nav_list_group(uint32_t list, uint32_t i)
 {
     if (list == NAV_PICK_ENGINE)
-        return i < ENG_COUNT ? ENG_GROUPS[i] : 0;
+        return i < ENG_LISTED ? ENG_GROUPS[i] : 0;
     if (list == NAV_PICK_FX)
         return i < FX_INSERT_COUNT ? FX_GROUPS[i] : 0;
     if (list == NAV_PICK_CHORD)
@@ -3567,7 +3567,7 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
     if (!d->labels)
         return;
     copy_txt(o->title, d->name, sizeof o->title);
-    cnt = d->max - d->min + 1;
+    cnt = n->pick_grouped == NAV_PICK_ENGINE ? (int32_t)ENG_LISTED : d->max - d->min + 1;
     sel = n->pick_grouped == NAV_PICK_FX       ? (int32_t)nav_fx_order((uint32_t)n->pick_val)
           : n->pick_grouped == NAV_PICK_ENGINE ? (int32_t)nav_eng_order((uint32_t)n->pick_val)
           : n->pick_grouped == NAV_PICK_CHORD  ? (int32_t)nav_chord_order((uint32_t)n->pick_val)

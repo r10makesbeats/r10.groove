@@ -217,6 +217,7 @@ int sset_unpack(project_t *w, const project_t *d, const uint8_t *in, uint32_t le
         if (!project_set_valid(w))
             goto bad;
         project_clamp(w);
+        project_retired(w);           /* (0.5.2: a set the load's migration could not rewrite still plays) */
     }
     return 0;
 bad:

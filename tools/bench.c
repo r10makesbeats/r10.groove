@@ -25,7 +25,6 @@
 #include "engines/mallets.h"
 #include "engines/ensemble.h"
 #include "engines/flute.h"
-#include "engines/wavetable.h"
 #include "engines/texture.h"
 #include "engines/kit.h"
 
@@ -565,8 +564,7 @@ static void s_ensemble(void)
 }
 
 /* the slice-3 engines on track 4: FLUTE (POLY, 4 held, vibrato on), CHOIR (4 held: one singer, a section of four),
- * WAVETABLE (4 held: the default; the dearest: three in unison, MIRROR, the sub), TEXTURE (one bed held, each at
- * DENSITY 100) */
+ * TEXTURE (one bed held, each at DENSITY 100) */
 static void s_flute(void)
 {
     eng3(ENG_FLUTE);
@@ -585,36 +583,6 @@ static void s_choir4(void)
 {
     eng3(ENG_CHOIR);
     set(3, PID_ENGINE + CHR_SIZE, 4);
-    hold(3, 4);
-}
-static void s_wt(void)
-{
-    eng3(ENG_WAVETABLE);
-    set(3, PID_ENGINE + WT_POS, 50);
-    hold(3, 4);
-}
-static void s_wt_uni3(void)
-{
-    eng3(ENG_WAVETABLE);
-    set(3, PID_ENGINE + WT_POS, 50);
-    set(3, PID_ENGINE + WT_UNISON, 3);
-    hold(3, 4);
-}
-static void s_wt_mirror(void)
-{
-    eng3(ENG_WAVETABLE);
-    set(3, PID_ENGINE + WT_POS, 50);
-    set(3, PID_ENGINE + WT_WMODE, WT_MIRROR);
-    set(3, PID_ENGINE + WT_WARP, 60);
-    hold(3, 4);
-}
-static void s_wt_worst(void)
-{
-    eng3(ENG_WAVETABLE);
-    set(3, PID_ENGINE + WT_UNISON, 3);
-    set(3, PID_ENGINE + WT_WMODE, WT_MIRROR);
-    set(3, PID_ENGINE + WT_WARP, 60);
-    set(3, PID_ENGINE + WT_SUB, 50);
     hold(3, 4);
 }
 /* PIANO: four struck every 186 ms (C3 F3 A#3 D#4: twelve modes a voice there, the most); bare hammers and every
@@ -794,10 +762,6 @@ int main(void)
         {"HORN three reeds, 4 held", s_horn, 0},
         {"CHOIR one singer, 4 held", s_choir1, 0},
         {"CHOIR four singers, 4 held", s_choir4, 0},
-        {"WAVETABLE default, 4 held", s_wt, 0},
-        {"WAVETABLE unison 3, 4 held", s_wt_uni3, 0},
-        {"WAVETABLE MIRROR 60, 4 held", s_wt_mirror, 0},
-        {"WAVETABLE worst (unison 3, MIRROR, sub), 4", s_wt_worst, 0},
         {"TEXTURE vinyl (DENSITY 100)", s_vinyl, 0},
         {"TEXTURE tape", s_tape, 0},
         {"TEXTURE rain (DENSITY 100)", s_rain, 0},
@@ -909,7 +873,6 @@ int main(void)
             {"ENSEMBLE (+ its post / 4: full rate)", s_ensemble, 0},
             {"FLUTE POLY", s_flute, 0},
             {"CHOIR four singers", s_choir4, 0},
-            {"WAVETABLE worst", s_wt_worst, 0},
             {"TEXTURE rain", s_rain, 0},
             {"PIANO", s_piano, a_t3},
             {"HORN", s_horn, 0},

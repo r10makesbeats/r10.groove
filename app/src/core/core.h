@@ -221,7 +221,7 @@ typedef struct core {
     uint8_t q_set;                    /* the pattern queued has a set of its own (the stage's): stage_on as queued */
     uint8_t legacy;                   /* the bank holds patterns from before 0.4.0 it had no room to give sounds:
                                        * they play with the sounds at hand and are written as that firmware's */
-    uint16_t rel_moved, rel_dropped;  /* the last load's release carry-over (0.5.0, core.c rel_migrate): locks moved
+    uint16_t rel_moved, rel_dropped;  /* the last load's release carry-over (0.5.0, core.c old_migrate): locks moved
                                        * to REL, locks dropped (a step whose STRINGS MODE is locked: which release
                                        * it had is not known); app.c logs them */
     volatile uint8_t set_gen;         /* times the working set was replaced whole (wraps): the UI follows it */

@@ -44,6 +44,25 @@ commit (`fm1-base/`, with felucca-bsp at `fm1-base/bsp/`).
 
 ### RAM and flash
 
+**0.5.2 (headroom: WAVETABLE out, the mirror's hashes coarser)**, measured by `./build.sh`: image **629,880 B**
+(-75,704: **107,332 B left** in the app slot; 0.5.1: 705,584, 31,628 left); SRAM **467,880 B of 491,264 used,
+23,384 B free** (+9,248: 15,192 above the 8 KB spare; 0.5.1: 14,136). Two changes:
+- **The WAVETABLE engine is gone** (r10, 2026-12-09: the flash and RAM go to the generators, chord follow, the ACID
+  engine and the CIRCUIT drums; r10.beat keeps its own WTABLE). Its tables (`engines/wt_tables.c`, 70,464 B), its
+  render, note-on and control hook, its picture, its bench rows and its cost terms: -75,704 B of flash; its RAM code
+  (`wt_render`'s still and moving loops, `ram_code_allow` now VA's alone): +4,896 B of SRAM. Id 14 is retired, never
+  reused (`ENG_RETIRED14`, § Engines); a project's track on it loads on VA (§ Projects, PROJECT_VERSION 21).
+- **The screen mirror's row hashes at 60-pixel segments** (app.h `MR_SEGW 60`, fm1-base device/mirror.c; 30 until
+  now): `mr_seg` 7,680 -> 3,840 B of the pool, the frame's `mr_mh` 1,024 -> 512 B of .bss: +4,352 B. The picture
+  the viewer gets is the same; a row drawn again sends the segments that changed, 60 px each instead of 30 (a
+  playhead's step: one more 30-px run, a few dozen bytes on the USB).
+Nothing else a player hears, sees or saves moved: the host bench's render hashes (`BENCH_HASH=1`) are 0.5.1's to
+the bit, 351 of 351 (its seven WAVETABLE rows are gone); a 0.5.1 file of the starter, LOFI, SOUL and DENSE BEAT
+renders the same bytes through 0.5.2's load and renderer (171 WAVs and their MIDI files); the export's null tests pass; the
+goldens pass as they were but the ENGINE list's HORN shot (WAVETABLE gone from the window; its own two shots are
+gone). `tools/check_size_pass.sh` and
+`tools/target_budget.sh` hold (the WAVETABLE row is gone from `tests/target_budget.txt`).
+
 **0.4.3 (the flash pass's second round: the dev tools out of releases, the fonts packed)**, measured by `./build.sh
 --release 0.4.3`: image **679,804 B** (-47,572: **57,408 B left** in the app slot; 0.4.2: 727,376); SRAM **475,636 B
 of 491,264 used, 15,628 B free** (+2,004: 7,436 above the 8 KB spare); `PLAT_SPARE` 52 B left as before. With
@@ -457,7 +476,7 @@ loops out of line (17,136 B more; the same bench); note-on and control code buil
 note-ons); the lock-held pattern operations built for size but for the unpack and the paste (about 3,000 B,
 estimated; a quantise or a DOUBLE holds the render a little longer); the platform's two fonts (10,588 B; the splash
 name smaller); the parameter tables with one-byte indexes (about 13,700 B, estimated before the byte ranges took
-3,776 of it); equal wavetable frames stored once (about 3,200 B; RAM code touched); lower case out of three faces
+3,776 of it); lower case out of three faces
 (2,850 B); `-fdata-sections` once fm1-base passes it on (196 B); and the test voice, a dev tool (2,793 B). Done in
 0.4.3: the bench and the Bluetooth diagnostics out of releases, the fonts packed, the maths' twins (above).
 Still there: the unity build's `fm_exp2f` `fm_log2f` `fm_powf` (644 B, the shared copies' twins: fm1-base's touch
@@ -522,9 +541,10 @@ they were, no format or flash layout change. What moved:
   loop's stack room (the 0.3.3 package's log line printed -1: the call above was corrected after it was built).
 
 Still available (measured 2026-12-03, not done): the canvas at 240 x 64 or 240 x 48 drawn in bands (26,880 / 34,560
-B; the main loop waits 13-26 ms more on a whole-box redraw); the screen mirror's tables at `MR_SEGW 60` and `MRQ
-2048` (6,400 B); four RAM functions back in the flash (`kit_render_classic`, `wt_render`, `fm2_render`, `svf_run`:
-9,810 B; needs a mixed-engine device bench first); the undo snapshot in the bank's unused tail (8,192 B); steps of 6
+B; the main loop waits 13-26 ms more on a whole-box redraw); the screen mirror's ring at `MRQ 2048` (2,048 B; its
+row hashes at `MR_SEGW 60` are done, 0.5.2); three RAM functions back in the flash (`kit_render_classic`,
+`fm2_render`, `svf_run`; with `wt_render`, gone in 0.5.2, they were 9,810 B; needs a mixed-engine device bench
+first); the undo snapshot in the bank's unused tail (8,192 B); steps of 6
 and 7 bytes (7,168 B); the lane cache split by kind with integer change keys (about 2,500 B more); `OSC_SINE` as a
 const table (4,100 B of RAM for 4,100 B of flash); the project head's values as bytes (about 1,800 B; it would hold
 every later parameter to one byte).
@@ -1664,8 +1684,8 @@ family (CLASSIC 686, ANALOG 3,580, FM DRUM 13,128 (its 16-frame envelope segment
 load), MODAL 462).
 
 Caps (`VPOOL_CAP`): KIT 16 (one hit a sound plus the 5 ms fade of the one before; the -80 dB end of a drum), BASS
-2 (`GROOVE_BASS_LINES`: one string each), VA, FM2, SUB (POLY), FLUTE (POLY), WAVETABLE and HORN 6 (0.4.2: a six-note chord
-whole; 4 until then: their voices are in the pool's own state, so the cap costs no RAM), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`: a slot is 4,436 B, and two more would not fit above the 8 KB kept spare, § RAM and flash: a chord's fifth and sixth notes take its oldest voices there; the cost of a held six-note chord is six voices' estimates like any others, 43 % of a core on VA and 77 % on WAVETABLE at its dearest, and the governor's admission and shed treat them as before: no table is by cap), BRASS 6 (`GROOVE_BRASS_SLOTS`), PIANO 6 (`GROOVE_PIANO_SLOTS`, 0.2.20). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
+2 (`GROOVE_BASS_LINES`: one string each), VA, FM2, SUB (POLY), FLUTE (POLY) and HORN 6 (0.4.2: a six-note chord
+whole; 4 until then: their voices are in the pool's own state, so the cap costs no RAM), KEYS 6, STRINGS 4 (`GROOVE_STRINGS_SLOTS`: a slot is 4,436 B, and two more would not fit above the 8 KB kept spare, § RAM and flash: a chord's fifth and sixth notes take its oldest voices there; the cost of a held six-note chord is six voices' estimates like any others, 43 % of a core on VA (77 % on WAVETABLE at its dearest until 0.5.2), and the governor's admission and shed treat them as before: no table is by cap), BRASS 6 (`GROOVE_BRASS_SLOTS`), PIANO 6 (`GROOVE_PIANO_SLOTS`, 0.2.20). The governor's estimate (`vpool_cpu_pm`, and the core split's weights) takes each voice's cost at its note-on from `vpool_voice_pm`: KIT by its sound's model, KEYS by its model, STRINGS by its mode, VA and FM2 lean or not, SUB in POLY (since 0.1.7 every figure is the on-device bench's, `voice/cost_tables.h`, below), so no model is underestimated; every other engine, and an out-of-range model, costs its `VPOOL_COST_PM`, the engine's dearest model, each at its rate (`VPOOL_RATE_PCT`, § Lo-fi rate) and a lowered track's interpolators once (`VPOOL_SET_PM`). The per-model figures quoted in this paragraph are the host bench's (before 0.1.7). KEYS' target was 2.8 % a voice (the tine before the 2026-11-29 re-voice): the reed is over it at 3.3 % (its eight pickup harmonics) and the clav at 3.1 % (4.9 before the CPU pass); the tine (2.8) and the toy (2.0) are on or under it. The target was <= 70 % of one core
 for a busy pattern: the busy pattern above is at about 76 %, and the dearest settings at about 119 %, so slice 7's
 second core is needed for a full pattern, not a margin. Lower caps were the other lever; a chord-breaking cap on
 VA / FM2 was judged worse (open for review). The slice-2 engines (2026-11-29): SUB 4 in POLY, one voice in LEGATO
@@ -1675,7 +1695,7 @@ post 29 a track). The posts' `pm` (ORGAN 17, ENSEMBLE 29) joins the FX's estimat
 FLUTE 4 in POLY, one voice in LEGATO (43); CHOIR 6 (`GROOVE_CHOIR_SLOTS`; by `vpool_voice_pm` 46 + 4 a singer: 50 ..
 62); WAVETABLE 4 (by `vpool_voice_pm` 13 + 18 an oscillator, 37 with MIRROR's second read, + 9 with the SUB: 31 ..
 133; its dearest, 4 x 133, is half a core for one track, which the governor sheds from: a pad keeps UNISON or MIRROR,
-rarely both); TEXTURE 1 (46: one bed a track, a new note crossfades over the steal's fade). KIT and BASS figures include their engines' own costs (their builder
+rarely both; the engine went in 0.5.2, its id 14 a cap of 0); TEXTURE 1 (46: one bed a track, a new note crossfades over the steal's fade). KIT and BASS figures include their engines' own costs (their builder
 measured them at 0.6x and 0.71x a two-oscillator voice).
 
 An estimate, and a rough one: ANALOG is fixed point and ours float (the device's single-precision FPU may cost more
@@ -1771,8 +1791,8 @@ the empty pool 22.5 (9), the master 34-59 (22-37), a VA voice 68-98 (33), eight 
 - **Calibration, one command:** `tools/calibrate.py build/device_bench.txt` writes `app/src/voice/cost_tables.h`
   (generated, "do not edit"), every table the estimate reads: `VPOOL_COST_PM` (each engine's dearest variant),
   KIT by the sound's model, KEYS by model, STRINGS by mode, VA and FM2 lean or not (VA two saws without sync, sub or
-  noise; FM2 no feedback and a sine modulator), SUB in POLY, ORGAN low, CHOIR's base and singer, WAVETABLE's terms
-  (two rows for four terms: split as the host bench splits them), the filter, `VPOOL_RATE_PCT` (the marginal voice
+  noise; FM2 no feedback and a sine modulator), SUB in POLY, ORGAN low, CHOIR's base and singer (and until 0.5.2
+  WAVETABLE's terms; the retired id 14 costs 0 now), the filter, `VPOOL_RATE_PCT` (the marginal voice
   at 22 / 11 over 44: (4 v4 - v1) / 3), `VPOOL_SET_PM` (a lowered track's interpolators, once a track and rate: why
   one voice at 22 kHz cost more than at 44), the inserts (each type's dearer of typical and dearest; EQ3 a band),
   the punch-ins, DELAY (and LOFI), REVERB, the master (base and a band), the post hooks and `MIX_BASE_PM` (the empty
@@ -1784,8 +1804,8 @@ the empty pool 22.5 (9), the master 34-59 (22-37), a VA voice 68-98 (33), eight 
 - **RAM code** (`groove.h` `GRV_RAM`: fm1-base's `.app_ram`, copied at boot, out of the flash cache's misses; it
   calls only RAM code, flash code reaches it through `GRV_FAR`, the build checks it): 16,024 B of the app's, 20,068 B
   with the platform's of 32,768. In it: the chain's filter loop (`svf_run`, a loop a type), a voice's gains into its
-  track (`add_mono`, `add_stereo`), the lo-fi interpolators (`up2_a`, `up2_b`, `up_add`), VA's render, KIT's, FM2's
-  and WAVETABLE's (its unison increments' `fm_exp2f` once a call through a pointer: `ram_code_allow`), the master's
+  track (`add_mono`, `add_stereo`), the lo-fi interpolators (`up2_a`, `up2_b`, `up_add`), VA's render (its glide
+  step's `fm_exp2f` once a call through a pointer: `ram_code_allow`), KIT's, FM2's (and WAVETABLE's until 0.5.2), the master's
   LIMITER and its silence check, the mix's fader, sends, returns and meter loops, the app's 24-bit conversion. The
   fastmath one-liners are re-spelt forced-inline for those units (`ram_math.h`: the compiler kept `fm_minf` out of
   line in flash). BASS, BRASS and CHOIR stay in flash for now (per-call `fm_powf`, `fm_sqrtf`, `fm_exp2f` inside their
@@ -2204,7 +2224,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
   the engine the amp REL in ms with the note, `engine_note_t.rel`): the level heard is the chain's envelope (the
   breath has fallen 3 dB half way through it, 8 dB at its end) and the tone darkens under it, as a player's does
   letting a note go. Read at the note-on: a REL turned under a held note counts from the next one. Nothing else
-  had a release of its own: VA, SUB, WAVETABLE, ENSEMBLE, ORGAN and TEXTURE sound until the chain ends them; FM2's
+  had a release of its own: VA, SUB, ENSEMBLE, ORGAN and TEXTURE sound until the chain ends them; FM2's
   own envelope is its modulation index (the tone, not the level). ATK, DEC and SUS are the chain's alone
   everywhere (an engine's breath or bow onset is slower than a fast ATK: the instrument's nature).
 - **The amp REL is the only release, on every melodic engine (0.5.0; `engines/engine.h` `engine_rel_q`,
@@ -2309,7 +2329,7 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 | ENSEMBLE | (id 11) a 70s divide-down string machine: 8' and 4' saws with a VIOLIN / VIOLA / CELLO tone balance and TONE, the chain's slow envelope, and per track (the post hook) BODY and the three-phase ensemble (DEPTH, RATE) |
 | FLUTE | (id 12) the breath-driven flute family, a source-filter model: FLUTE, ALTO (low flute), PAN pipe, RECORDER, WHISTLE; BREATH, TONE, OVERBL (to the octave register, always clean), CHIFF, breath VIB (V RATE, V DLY), MODE LEGATO (slurs over SLUR) / POLY |
 | CHOIR | (id 13) a small section of formant voices: VOWEL (OO OH AH EH EE MM), GENDER (bass .. soprano formants), SIZE 1-4 singers with SPREAD (detune, entry), BREATH, VIB / V RATE, SOFT (the onset), TONE |
-| WAVETABLE | (id 14) 12 morphing tables of 8 frames in flash, mip-mapped by octave: POS, WARP (BEND / SYNC / MIRROR), UNISON 1-3 with DETUNE (to +-80 cents), SUB |
+| (retired) | (id 14) WAVETABLE until 0.5.2: removed for the flash (r10, 2026-12-09); the id is never reused (`ENG_RETIRED14`, in no list); a project's track on it loads on VA (below) |
 | TEXTURE | (id 15) a played lo-fi bed: VINYL, TAPE, RAIN, ROOM, RADIO, FIRE; DENSITY, TONE, LEVEL, MOTION, MIX; a held note is a running bed |
 | PIANO | (id 16, 0.2.20) a felt upright: a bank of up to twelve damped phasors a voice (the string's stretched partials, the twins of a second string, the case's knock); FELT, TONE, DECAY, STRIKE (0.5.0, RELEASE's place: where the hammer meets the string), AGE, HAMMER and PEDAL (the mechanism's noise, mix-ins), VEL, OCT: below |
 | HORN | (id 17, 0.4.0) a horn section as a synth, the KIT's old horn sound effect pitched from the note: one to three polyBLEP reeds (VOICES; each a saw to a narrow pulse: REED) SPREAD from a unison to a chord (a fifth over, a fourth under) and DETUNEd against each other, a band two octaves or so over the note mixed over them (BODY: the honk), a low-pass (BRIGHT); BLOOM starts the pitch under the note while the tone opens, DROOP lets it fall and close through the chain's release. 8 parameters, 124 B a voice, no slot, 4 voices |
@@ -2335,7 +2355,7 @@ default's ms / Hz kept, so the screen shows the real value: SUB C TONE 40 Hz-17.
 BASS TONE 60 Hz-32 kHz (held under the voice's Nyquist), KEYS T RATE 0.1-24.5 Hz, MALLETS T RATE 0.3-26.7 Hz (and
 until 0.5.0 BASS RELEASE 4 ms-1.75 s, KEYS RELEASE 3 ms-11.4 s, MALLETS DAMP 3 ms-11.6 s: the amp REL's now). Re-curved: VA DETUNE (+-3 semitones at the ends) and
 SHAPE (the saw's second saw half a cycle on at the ends: an octave up), FM2 KEY (+-3 octaves of index per 2
-octaves), WAVETABLE DETUNE (+-80 cents), SUB CLICK (rings to 320 ms; a lower C TONE rings longer), BASS NOISE (x5,
+octaves), SUB CLICK (rings to 320 ms; a lower C TONE rings longer), BASS NOISE (x5,
 to a 92 ms scrape), KEYS TONE (-1.4 .. +2.9 dB a harmonic, past the old top held to its sum: brighter, not louder),
 HAMMER, BARK (struck models; the clav's BARK as it was), BELL, ORGAN P LVL (x4), CLICK (to 64 ms and 6 kHz, its
 level down by the fourth root), LEAK (x10: -10 dB), MALLETS HARD, TEXTURE DENSTY (x3.6 the events, past the old top
@@ -2380,12 +2400,12 @@ C7: units `rate`, `horn`), the chain's amp envelope, filter, velocity and pan. S
 and DROOP are the note's; BRIGHT, BODY and the track's tuning are read in the control hook and ramped a frame (the
 pitch steps once a 16-frame pass, phase continuous). The level is normalised by the reeds' count and the band's
 share: every knob's ends and 200 random mixes stay under 0.95. Named HORN on the screen (short: HRN), in the ENGINE
-list's SYNTH group after WAVETABLE; BRASS, the modelled trumpet / horn / trombone, is another engine. Its picture:
+list's SYNTH group after FM2 (after WAVETABLE until 0.5.2); BRASS, the modelled trumpet / horn / trombone, is another engine. Its picture:
 the KIT's horn kind, one a reed (§ UI). No factory presets (presets are kits only). Its cost is a host placeholder
 (`HOST_ENG`: 6.6 % of a core a voice with three reeds, x 1.5) until a device bench times it; the on-device bench has
 its `eng HORN` and `noteon HORN` rows (the bench's end frame is `11 29` now).
 
-Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE). Id 16 is PIANO (0.2.20): `ENGINE_IDS` went from 16 to
+Ids 12-15 are slice 3's (FLUTE, CHOIR, WAVETABLE, TEXTURE; 14, WAVETABLE, retired in 0.5.2). Id 16 is PIANO (0.2.20): `ENGINE_IDS` went from 16 to
 32 for it (the ENGINE group is keyed per engine, `PARAM_KEYS` 48 then, 56 since 0.3.12; the core keeps a bit an engine in a 32-bit word;
 the 16 was the preset store's, which had a bank for every id but MIDI's until 2026-12-01). An engine id and its
 parameter ids are stored: appended, `PROJECT_VERSION` unchanged (a project from before has no track with id 16;
@@ -2557,17 +2577,21 @@ The slice-2 engines (2026-11-29), in detail:
   0.8 (the saw's fall), the width held to Q 14 at most (no whistle). A note over F1 lifts F1 above it (as a trained
   singer tunes it). SOFT is the onset (20..350 ms). The section's state lives in slots (`choir_attach`, 292 B,
   `GROOVE_CHOIR_SLOTS` 6, a class in pool.c ENG_CLASS), as BRASS does.
-- **WAVETABLE** (`engines/wavetable.c`, id 14): 12 tables x 8 frames in flash, generated by `tools/gen_wavetables.py`
-  from first principles (BASIC sine -> triangle -> saw -> square, PWM, FORMNT a sweeping resonance, VOCAL sung vowels on
-  a 110 Hz voice, ORGAN registrations, HARMS added one by one, ODDS toward a square, DIGI a quantised sine, FM, hard
-  SYNC, WARM soft spectra, GLASS sparse partials). Each frame is mip-mapped by octave: level l keeps harmonics
-  1..64 >> l, the top half of them tapered, stored 2x oversampled (4 x H samples) as int16 with guard samples; a table
-  whose content stops lower starts at a lower level (ORGAN at 16 harmonics, six tables at 32, five at 64): 70,464 B.
-  A call reads the level whose harmonics sit under 0.48 of the voice's rate at its fastest oscillator (WARP's
-  bandwidth counted; down at once, up with a 20 % margin), with a Catmull-Rom cubic over the two frames under POS
-  crossfaded. Measured (test_wavetable.c): CLEAN aliasing under -40 dB for the bright tables at C5 and C6 at 44 kHz
-  (C4, C5 at 22), -37 dB at C7; the warps (phase maps: a bend's corner, a mirror's turn, a sync's window) under
-  -25 dB to C6. UNISON 1-3 (DETUNE to +-25 cents), SUB a sine an octave under. 72 B a voice.
+- **WAVETABLE** (id 14, 2026-11-29 to 0.5.2): removed (r10, 2026-12-09) for the flash its generated tables took
+  (70,464 B of 12 tables x 8 frames, mip-mapped) and the RAM its render loops took; the later slices need both.
+  `engines/wavetable.c`, `wt_tables.c`, `tools/gen_wavetables.py` and its tests are gone (git history keeps them).
+  The id stays as `ENG_RETIRED14`: stored ids are append-only, so it is never reused, sits in no list
+  (`ENG_LISTED` 17 of the 18 ids; `ENG_TAKES` refuses it in `project_set_engine`, `nav_set_engine` and the
+  editor's ENGINE verb) and has no voice (cap 0, cost 0). **Old projects:** a track saved on it loads on VA
+  (`seq/project.h` `project_retired`, the precedent Wavecraftr's own engine removal): VA's defaults (two saws: the
+  nearest plain sound to the default table's), the track's OCT carried to VA's OCT, everything else the track holds
+  kept: level, pan, sends, inserts, filter, envelopes, LFOs, tuning, strum, steps and notes. Its locks on the old
+  engine's knobs go (on OCT: to VA's OCT), an LFO on one of them turns OFF (on OCT: VA's OCT); a lock with the same
+  id on a track that never was on it stays (core.c `old_migrate` reads each pattern's set as stored before it moves
+  anything). A pattern the bank has no room to rewrite keeps such locks, its set still read as VA (`sset_unpack`).
+  The player's defaults record (`udefs_fix`) and the DEFAULTS page read a 14 as VA. Unit `wtmig`
+  (`tests/unit/v20_project.h`, written by 0.5.1's own code); listening pair in r10.groove-listen/10-wavetable-
+  removal-2026-12.
 - **TEXTURE** (`engines/texture.c`, id 15): a played bed. Per sample a noise through three one-poles (the hiss: the
   TONE corner less a low one; the rumble), events struck at random into one damped rotating phasor retuned per event
   (vinyl's clicks, rain's drops, radio's crackle, fire's crackles and pops), the hum's and the whistle's unit phasors;
@@ -2580,7 +2604,7 @@ The slice-2 engines (2026-11-29), in detail:
   float: an LFO is a vibrato), worked out by the pool for the voice's lane at its note-on and every time its control
   hook runs (round 3's skip re-runs the hook while PITCH or FINE move, and every tick while an LFO is on them:
   `eng_gen` counts them with the engine's 16 values). Each engine adds it where it makes its pitch, at the note-on and
-  in the hook, phase continuous and stepped once a tick at most (as a glide): VA, FM2 and WAVETABLE in their pitch
+  in the hook, phase continuous and stepped once a tick at most (as a glide): VA and FM2 in their pitch
   sums; SUB and FLUTE on top of note, glide / slur and drop (SUB's glide runs between notes, the tuning on top);
   KEYS, ORGAN and MALLETS turn their phasors' rotations (the partials' decays kept; a partial pushed past the top
   goes); BASS's string period eases there over about 1 ms (a slide under way keeps its pace), STRINGS' and BRASS'
@@ -2599,7 +2623,7 @@ The slice-2 engines (2026-11-29), in detail:
   BELL KEYTRK VEL (KEYS), MODE ONSET V DLY and plucked POS ENSEM NOISE (STRINGS), INSTR MUTE ATTACK SCOOP V DLY
   (BRASS), MODE DROP D TIME GLIDE CLICK C TONE VELO and OCT (SUB), PERC P DEC P LVL CLICK (ORGAN), MODEL HARD POS
   RESON VEL (MALLETS: RESON would have to create the resonator's mode or renormalise the level), MODEL MODE CHIFF
-  V DLY SLUR OCT (FLUTE), SIZE SOFT (CHOIR), TABLE WARP's mode UNISON (WAVETABLE), MODEL (TEXTURE).
+  V DLY SLUR OCT (FLUTE), SIZE SOFT (CHOIR), MODEL (TEXTURE).
 - **Legato** (`engine_note_t.legato`, set by the pool: § Voices): NONE a fresh voice; HELD a fresh voice while another
   note of the track is held and sounding (the notes of one chord all come as NONE: ORGAN's single-trigger percussion);
   SLIDE the sounding voice moved to the new note, no new attack (BASS with GLIDE, SUB LEGATO, FLUTE LEGATO); RETRIG the sounding
@@ -3348,7 +3372,7 @@ panel.
     or the time-out put back the old model and its 8 values exactly as they were (`nav_t.br_keep`).
   - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
     CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB; KEYS: PIANO KEYS ORGAN MALLETS;
-    SYNTH: VA FM2 WAVETABLE HORN (0.4.0); ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
+    SYNTH: VA FM2 HORN (0.4.0; WAVETABLE between FM2 and HORN until 0.5.2); ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
   - The ENGINE picker has two doors: GLO's ENGINE bank, K1; and SEL + PRESETS on the track itself (a melodic or MIDI
     track: the list at once; a KIT track: the kits as before, and turning back past the first kit and EDITED reaches
@@ -3702,9 +3726,7 @@ panel.
     a STRUM is seen crossing. CHOIR: SIZE singers, GENDER how many are women, VOWEL the mouths' shape, as open as
     the level sounding (every singer's eyes on one row). ORGAN: the nine drawbars pulled as far as their values
     with their footages (bright: the bank on the knobs), and the wave the registration makes, as tall as the
-    level. WAVETABLE: the table's 8 frames on a steady stack, read from the engine's own tables and bent by its
-    own W MODE, the frame sounding over them where POS and WARP are for the voice now (locks and LFOs in:
-    `vpool_value`), POS's handle where the knob is. KIT: the kit as one row of pads (the one on the knobs in the
+    level. (WAVETABLE's, its table's frames on a stack, went with the engine in 0.5.2.) KIT: the kit as one row of pads (the one on the knobs in the
     page's colour, white while it sounds, outlined in voice 2 with trigs on the page), the selected sound's name in
     the title, and its picture: its instrument (below), whose size is TUNE and whose struck part lights with each
     hit as far as the level left, beside the curves its knobs make on a steady 1.5 s axis: the level (DECAY as a
@@ -4221,6 +4243,13 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 - PROJECT_VERSION 2 (slice 5B): `project_fx_t fx` (88 B) after the kit sounds: the DELAY's 8 and the REVERB's 7 raw
   values, the master's 12 (EQ, glue COMP, LIMITER) and its two slots (TYPE + 7 each), the punch-in target; the
   tracks' inserts and mixer were already their parameters (ids 64-87). The patterns' step-FX lane is in the bank.
+- PROJECT_VERSION 21 (0.5.2): the same layout and size (43,996 B), the same PATTERN_VERSION 12; **a 14 to 20 loads
+  as it is** and then has its tracks on the retired engine id 14 (WAVETABLE) moved to VA (§ Engines, WAVETABLE):
+  `chain.mig` bit 2 (`PRJ_MIG_RETIRED`, with bit 1 `PRJ_MIG_REL` for a 19 or older) is the note for `core_reload`,
+  whose `old_migrate` reads each pattern's set as stored, moves its tracks and their locks and writes it back (one
+  pass with the releases' carry-over). `project_clamp` leaves a retired track's engine values for that move (its OCT
+  carries). Older firmware refuses a 21 (OLD PROJECT) rather than play a track on a missing engine. Proven by
+  `tests/unit/v20_project.h` (unit `wtmig`).
 - PROJECT_VERSION 20 (0.5.0): the same layout and size (43,996 B), the same PATTERN_VERSION 12; **a 14 to 19 loads
   as it is** and then has its struck and plucked tracks' releases carried to the amp REL (§ Per-track voice chain,
   old projects keep their releases: `chain.mig`, the old `project_chain_t.rsv[0]`, is the note for `core_reload`).

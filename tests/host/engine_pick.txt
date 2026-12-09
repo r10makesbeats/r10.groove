@@ -48,7 +48,7 @@ wait 50
 expect browse 0
 expect engine 3
 said FM2
-# GLO's ENGINE K1: the same list, a white key confirms (no trig): WAVETABLE
+# GLO's ENGINE K1: the same list, a white key confirms (no trig): HORN (WAVETABLE, between FM2 and HORN, went in 0.5.2)
 tap GLO
 spin SELECT 1
 spin K1 1
@@ -58,7 +58,7 @@ expect engine 3
 tapkey w0
 wait 50
 expect browse 0
-expect engine 14
+expect engine 17
 expect trig1 0
 # a live list: QUANT (GLO's GROOVE bank, K3) applies each detent, up 1.5 s after the last one
 spin SELECT 3

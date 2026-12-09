@@ -19,6 +19,9 @@
 #define APP_CANVAS_PX (240u * 120u)     /* the biggest region the UI draws is the main box, 240 x 120 (src/ui/screen.c
                                           * grv_region: head 24, main 120, steps 48, knobs 48 rows); fm1-base's own
                                           * screens draw in strips (gfx.c draw_text_box). 11,520 B less pool than 240 x 144 */
+#define MR_SEGW 60u                      /* (0.5.2) the screen mirror skips what the viewer has in 60-pixel segments of a
+                                          * row, not 30 (fm1-base device/mirror.c: its row hashes 3,840 B of the pool,
+                                          * not 7,680): the same picture, a changed segment sends up to 30 px more */
 #define APP_STORE_BOUNCE 1               /* the store keeps one 256-byte page, not a whole payload (3,584 B of .bss
                                           * back): a load checks its payload (12..208 B here) page by page, then reads
                                           * it again into the caller's buffer (fm1-base device/storage.c) */

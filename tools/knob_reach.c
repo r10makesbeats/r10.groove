@@ -119,7 +119,7 @@ typedef struct { float peak; int bad, sounding; } rstat_t;
 static const uint8_t ENOTE[ENG_COUNT] = {[ENG_BASS] = 36, [ENG_VA] = 48, [ENG_FM2] = 48, [ENG_STRINGS] = 60,
                                          [ENG_BRASS] = 60, [ENG_KEYS] = 60, [ENG_SUB] = 36, [ENG_ORGAN] = 60,
                                          [ENG_MALLETS] = 72, [ENG_ENSEMBLE] = 60, [ENG_FLUTE] = 72,
-                                         [ENG_CHOIR] = 60, [ENG_WAVETABLE] = 48, [ENG_TEXTURE] = 60,
+                                         [ENG_CHOIR] = 60, [ENG_TEXTURE] = 60,
                                          [ENG_PIANO] = 60, [ENG_HORN] = 60};
 static int note_override = -1;
 
@@ -759,7 +759,7 @@ int main(int argc, char **argv)
     for (e = 0; e < ENG_COUNT; e++) {
         ctx_t c;
         int pick = eng_f || mod_f || nwav ? in_list(eng_f, ENAMES[e]) || wav_wanted(ENAMES[e], 0) : 1;
-        if (e == ENG_KIT || e == ENG_MIDI || !pick)
+        if (e == ENG_KIT || e == ENG_MIDI || !ENG_TAKES(e) || !pick)
             continue;
         fresh();
         base_ctx(0, e, &c);

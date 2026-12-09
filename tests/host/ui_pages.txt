@@ -178,7 +178,7 @@ spin ALGO 4
 wait 40
 expect track 6
 spin SELECT -1
-spin K1 -11
+spin K1 -10
 wait 60
 expect pick 6
 expect browse 1
@@ -219,35 +219,17 @@ tap SEL
 wait 100
 shot sel_mallets.png
 tap GLO
-spin K1 6
+spin K1 5
 tap GLO
 wait 1620
 tap SEL
 wait 100
 shot sel_ensemble.png
+# (WAVETABLE's SEL page and picture stood here until 0.5.2: their time kept, the shots after it frame-phase
+# sensitive)
+wait 5233
 tap GLO
-spin K1 -3
-tap GLO
-wait 1620
-tap SEL
-wait 100
-shot sel_wavetable.png
-# its picture with keys down (play mode; the PLAY KEYS message gone first)
-tap SEQ
-wait 1400
-key 7 down
-key 11 down
-key 14 down
-wait 300
-expect picn >2
-shot pic_wavetable.png
-key 7 up
-key 11 up
-key 14 up
-tap SEQ
-wait 1400
-tap GLO
-spin K1 5
+spin K1 2
 tap GLO
 wait 1620
 tap SEL
@@ -564,7 +546,7 @@ wait 1800
 # chord down: the keys down and dark, the strike on the newest, their strings sounding, their dampers lifted
 tap GLO
 spin SELECT -5
-spin K1 -8
+spin K1 -7
 wait 60
 expect browse 1
 shot pick_piano.png
@@ -1272,7 +1254,7 @@ tap GLO
 spin SELECT -20
 spin SELECT 1
 spin K1 -40
-spin K1 10
+spin K1 9
 wait 60
 expect browse 1
 shot pick_horn.png

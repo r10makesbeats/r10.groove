@@ -561,45 +561,12 @@ redraw
 shot kotooff1_full.png
 spin K1 -6
 wait 1800
-# the track as a WAVETABLE (GLO's ENGINE bank: K1 browses the engines, GLO confirms), a CHOIR, an ORGAN: keys down,
-# then let go
+# the track as a CHOIR (GLO's ENGINE bank: K1 browses the engines, GLO confirms), an ORGAN: keys down, then let go
+# (a WAVETABLE came first until 0.5.2)
 tap GLO
 spin SELECT -20
 spin SELECT 1
-spin K1 -2
-tap GLO
-wait 1620
-expect engine 14
-tap SEL
-wait 100
-key 7 down
-key 11 down
-key 14 down
-wait 139
-shot wave0.png
-redraw
-shot wave0_full.png
-wait 211
-shot wave1.png
-redraw
-shot wave1_full.png
-wait 97
-shot wave2.png
-redraw
-shot wave2_full.png
-key 7 up
-key 11 up
-key 14 up
-wait 97
-shot waveoff0.png
-redraw
-shot waveoff0_full.png
-wait 113
-shot waveoff1.png
-redraw
-shot waveoff1_full.png
-tap GLO
-spin K1 6
+spin K1 4
 tap GLO
 wait 1620
 expect engine 13
@@ -632,7 +599,7 @@ shot choiroff1.png
 redraw
 shot choiroff1_full.png
 tap GLO
-spin K1 -10
+spin K1 -9
 tap GLO
 wait 1620
 expect engine 9
@@ -665,7 +632,7 @@ shot organoff1.png
 redraw
 shot organoff1_full.png
 tap GLO
-spin K1 6
+spin K1 5
 tap GLO
 wait 1620
 expect engine 4
@@ -721,7 +688,7 @@ expect track 5
 tap GLO
 spin SELECT -20
 spin SELECT 1
-spin K1 -8
+spin K1 -7
 tap GLO
 wait 1620
 expect engine 16
@@ -912,7 +879,7 @@ tap GLO
 spin SELECT -20
 spin SELECT 1
 spin K1 -40
-spin K1 10
+spin K1 9
 tap GLO
 wait 1620
 expect engine 17

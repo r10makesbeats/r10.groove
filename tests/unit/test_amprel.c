@@ -64,7 +64,7 @@ void test_amprel(void)
         {ENG_VA, -1, 1, "VA"},           {ENG_FM2, -1, 1, "FM2"},          {ENG_STRINGS, STR_BOWED, 1, "STRINGS bowed"},
         {ENG_BRASS, -1, 1, "BRASS"},     {ENG_SUB, -1, 1, "SUB"},          {ENG_ORGAN, -1, 1, "ORGAN"},
         {ENG_ENSEMBLE, -1, 1, "ENSEMBLE"}, {ENG_FLUTE, -1, 1, "FLUTE"},    {ENG_CHOIR, -1, 1, "CHOIR"},
-        {ENG_WAVETABLE, -1, 1, "WAVETABLE"}, {ENG_BASS, -1, 0, "BASS"},    {ENG_KEYS, -1, 0, "KEYS"},
+        {ENG_BASS, -1, 0, "BASS"},       {ENG_KEYS, -1, 0, "KEYS"},
         {ENG_MALLETS, -1, 0, "MALLETS"}, {ENG_STRINGS, STR_NYLON, 0, "STRINGS plucked"},
         {ENG_PIANO, -1, 0, "PIANO"},     {ENG_HORN, -1, 1, "HORN"}};
     uint32_t i, v;

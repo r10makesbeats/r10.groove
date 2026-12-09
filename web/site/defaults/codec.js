@@ -30,9 +30,10 @@ export const TRACKS = 12, KIT = 0, KITS_MAX = 2;
 
 // the firmware's lists (engines/engine.h ENGINE_NAMES by id; ctl/nav.c ENG_ORDER + ENG_GROUPS: the ENGINE picklist)
 export const ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS",
-                        "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"];
-export const ENGINE_ORDER = [0, 1, 8, 16, 6, 9, 10, 2, 3, 14, 17, 4, 11, 5, 12, 13, 15, 7];
-export const ENGINE_GROUPS = ["DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH", "SYNTH", "SYNTH", "SYNTH",
+                        "ENSEMBLE", "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"];   // (14: retired, 0.5.2)
+export const RETIRED = 14, VA = 2;   // (WAVETABLE's id until 0.5.2: a record that holds it means VA, as udefs_fix)
+export const ENGINE_ORDER = [0, 1, 8, 16, 6, 9, 10, 2, 3, 17, 4, 11, 5, 12, 13, 15, 7];
+export const ENGINE_GROUPS = ["DRUMS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH", "SYNTH", "SYNTH",
                               "ORCH", "ORCH", "ORCH", "ORCH", "ORCH", "OTHER", "OTHER"];
 export const SCALES = ["OFF", "MAJOR", "MINOR", "DORIAN", "PHRYG", "MIXO", "HMINOR", "MPENTA", "PENTA", "BLUES"];
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -55,6 +56,7 @@ export function fix(values) {
   let kits = 0;
   for (let t = 1; t <= TRACKS; t++) {
     const id = `engine_${t}`;
+    if (v[id] === RETIRED) v[id] = VA;
     if (v[id] !== KIT || kits++ < KITS_MAX) continue;
     v[id] = field(id).def !== KIT ? field(id).def : 2;
   }

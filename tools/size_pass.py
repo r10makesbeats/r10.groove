@@ -69,7 +69,7 @@ GM_UNIT = "src/voice/gmath.c"         # the shared copies: never given to the ma
 DEV = "src/dev/"                      # the dev units (0.4.3, app/fm1.toml): what they reach elsewhere does not count,
 # and their code goes after the program's constants: fm1-base's script lays the flash out as every unit's code, then
 # every unit's constants (device/app_packed.ld: *(.text*) *(.rodata*)), so a dev unit's code among the code would move
-# every table (the wavetables, the fonts, the parameters) by its size. In a section the constants' rule takes, last
+# every table (the fonts, the parameters) by its size. In a section the constants' rule takes, last
 # because the dev units are the last ones linked, it moves nothing: a dev build and a release read their tables at
 # the same addresses too. (Code in a .rodata section: the flash runs it in place as any other; the build's listing
 # and checks cover the whole .text output section)

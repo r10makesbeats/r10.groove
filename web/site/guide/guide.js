@@ -583,12 +583,6 @@ const ENGINES = [
             [["VEL", "velocity to index"], ["KEY", "index across keys"]]],
     tips: ["Move M FINE off 0 for bells and metal.",
            "For a pluck, keep E DEC short and raise ENV."] },
-  { id: "wavetable", nm: "WAVETABLE", grp: "SYNTH", voices: "6", cpu: "12.8", img: ["fw/pic_wavetable", "The SEL page on WAVETABLE: its picture and its first four values"],
-    what: "A wavetable synth that morphs through 12 tables, for leads and pads.",
-    banks: [[["TABLE", "12 tables"], ["OCT", "-2 to +2 octaves"], ["POS", "through the frames"], ["WARP", "warp amount"]],
-            [["W MODE", "BEND SYNC MIRROR"], ["UNISON", "1-3 oscillators"], ["DETUNE", "unison spread"], ["SUB", "octave-down sine"]]],
-    tips: ["Put an LFO on POS for movement.",
-           "UNISON 3 with MIRROR and SUB is the most CPU any single voice uses."] },
   { id: "horn", nm: "HORN", grp: "SYNTH", voices: "6", cpu: "~11", img: ["fw/pic_horn", "The SEL page on HORN: three horns, one for each reed, their mouths lit by the notes held"],
     what: "A horn section as a synth: one to three reedy voices through a horn's body, for stabs, chords and leads.",
     banks: [[["SPREAD", "unison to a chord"], ["BRIGHT", "dark to bright"], ["REED", "smooth to nasal"], ["VOICES", "1 to 3 reeds"]],
@@ -1804,7 +1798,7 @@ export function mountGuide(el, { section } = {}) {
           <h2 id="${sid("h-start")}">Quick start</h2>
           <p>Ten steps from a fresh start to a small saved song: drums, a bass line, a recorded keys part, two patterns in a row. Each step builds on the one before. Not installed yet? Press ${fmt("[UPDATE]")} on this page first.</p>
         </div>
-        <div class="chips">${["12 TRACKS", "18 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
+        <div class="chips">${["12 TRACKS", "17 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
       </div>
       ${STEPS.map((s, i) => item("start", String(i + 1), `<article class="plate g-step" data-step="${i + 1}" aria-labelledby="${sid("st" + (i + 1))}">
         <header class="g-stephead">${num(i + 1, "g-n-big")}<div><h3 id="${sid("st" + (i + 1))}">${esc(s.t)}</h3><p class="g-sub">${esc(s.sub)}</p></div></header>

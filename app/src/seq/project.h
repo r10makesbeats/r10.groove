@@ -24,13 +24,17 @@
  * defaults; 6 has a spare byte where BEND RANGE is: 2 semitones; 5 lacks project_live_t, 4 project_perf_t too, 3
  * project_lofi_t too, 2 project_rec_t too). Keep the bank the last field (a save writes the struct up to the bank's
  * used bytes). */
-#define PROJECT_VERSION 20u           /* 20 (0.5.0): the struck and plucked engines' own release knobs went (BASS
+#define PROJECT_VERSION 21u           /* 21 (0.5.2): the WAVETABLE engine went (id 14 retired: engines/engine.h
+                                       * ENG_RETIRED14); a track on it moves to VA (project_retired, its locks
+                                       * too: core.c old_migrate). The same layout and size: a 14 to 20 loads as
+                                       * it is; older firmware refuses a 21 (OLD PROJECT);
+                                       * 20 (0.5.0): the struck and plucked engines' own release knobs went (BASS
                                        * RELEASE, KEYS RELEASE, PIANO RELEASE, MALLETS DAMP: engines/engine.h
                                        * engine_damp), the amp REL is their release; their places hold new knobs
                                        * (BODY, RING, STRIKE, SPREAD). The same layout and size: a 14 to 19 loads as
                                        * it is and core_reload carries each such track's release to the REL that
                                        * plays it (project_rel_track; its locks and every pattern's sounds too: core.c
-                                       * rel_migrate); older firmware refuses a 20 rather than read BODY as RELEASE;
+                                       * old_migrate); older firmware refuses a 20 rather than read BODY as RELEASE;
                                        * 19 (0.4.2): the bank's patterns in PATTERN_VERSION 12 (a step's 6 notes),
                                        * NOTES in the high bits of project_live_t.voicing, the tracks' STRUM in the
                                        * TRACK ids 97..101 (all 0 in an 18: every note, no strum) and STRINGS
@@ -230,10 +234,12 @@ typedef struct {
     uint8_t n, on;                    /* entries used, 0..PRJ_CHAIN; CHAIN ON */
     uint8_t pat[PRJ_CHAIN];           /* each a pattern, 0..GROOVE_PATTERNS - 1 */
     uint8_t mig;                      /* (0.5.0) a load's note to core_reload: PRJ_MIG_REL, the releases still to
-                                       * carry over (an older file); 0 in every file saved (core_reload clears it) */
+                                       * carry over, PRJ_MIG_RETIRED (0.5.2) the retired engine's tracks (an older
+                                       * file); 0 in every file saved (core_reload clears it) */
     uint8_t rsv;
 } project_chain_t;
 #define PRJ_MIG_REL 1u
+#define PRJ_MIG_RETIRED 2u            /* (0.5.2) the tracks on the retired engine id 14 still to move to VA */
 
 typedef struct {
     uint32_t magic;
@@ -311,8 +317,17 @@ void project_strum_old(project_t *p);
 /* (0.5.0) a track of a project from before (or a head) whose engine had a release of its own (engines/engine.h
  * engine_damp): its amp REL set to the one that plays the release it had (engine_rel_match, from its REL and the old
  * knob's value), the old knob's place at the new knob's default, an LFO that went to the old knob sent to REL. 1:
- * something changed. Run once, on the load of an older file (core.c rel_migrate) */
+ * something changed. Run once, on the load of an older file (core.c old_migrate) */
 int project_rel_track(project_t *p, uint32_t t);
+/* (0.5.2) the retired engine id 14 (WAVETABLE until 0.5.2: engines/engine.h ENG_RETIRED14): each track on it moves
+ * to VA at VA's defaults (two saws) but OCT, which carries; its level, pan, sends, inserts, filter, envelopes, LFOs
+ * and tuning stay, an LFO on one of its other knobs turns OFF. The tracks moved, a bit each. project_clamp keeps such
+ * a track's engine ids as they are for this. Run by core_reload on an older file (core.c old_migrate, which moves
+ * the patterns' locks too: project_retired_id) and on every sound set read from the bank */
+uint32_t project_retired(project_t *p);
+/* a lock's or an LFO's id on a track that left the retired engine: VA's OCT for its OCT (*v held to -2..+2), -1 for
+ * its other knobs (the lock goes, the LFO turns OFF), any other id as it is */
+int32_t project_retired_id(uint32_t id, int32_t *v);
 /* a project from before version 18: its FX-family sounds (models 46-52, reworked in 0.4.0 and never released) get
  * their model's twelve parameters at the new defaults; LEVEL, PAN and the sends stay (store/projfile.c) */
 void project_fx_sounds_old(project_t *p);

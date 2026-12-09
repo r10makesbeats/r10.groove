@@ -25,7 +25,6 @@
 #include "engines/choir.h"
 #include "engines/piano.h"
 #include "engines/horn.h"
-#include "engines/wavetable.h"
 #include "engines/texture.h"
 
 typedef struct { int16_t p[PID_COUNT]; } rctx_t;
@@ -171,10 +170,6 @@ static void test_tune(void)
          "FLUTE pan"},
         {ENG_CHOIR, CHOIR_PARAMS, CHOIR_NPARAMS, 57, {{CHR_VIB, 0}, {CHR_SPREAD, 0}, {CHR_BREATH, 0}, {-1, 0}}, 3.0,
          "CHOIR"},
-        {ENG_WAVETABLE, WAVETABLE_PARAMS, WT_NPARAMS, 57, {{WT_POS, 67}, {-1, 0}, {-1, 0}, {-1, 0}}, 3.0,
-         "WAVETABLE saw"},
-        {ENG_WAVETABLE, WAVETABLE_PARAMS, WT_NPARAMS, 57, {{WT_TABLE, 3}, {WT_POS, 50}, {WT_SUB, 50}, {-1, 0}}, 3.0,
-         "WAVETABLE vocal"},
         {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_HAMMER, 0}, {-1, 0}, {-1, 0}}, 3.0, "PIANO"},
         {ENG_PIANO, PIANO_PARAMS, PIANO_NPARAMS, 57, {{PNO_AGE, 0}, {PNO_FELT, 0}, {-1, 0}, {-1, 0}}, 3.0,
          "PIANO bare"},

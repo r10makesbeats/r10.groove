@@ -431,29 +431,68 @@ static uint32_t rel_locks(core_t *c, pattern_t *pt, const track_t *o, uint32_t l
 
 static int commit_from(core_t *c, const pattern_t *pat, uint32_t idx, const project_t *w);
 
-/* A project from before 0.5.0 (projfile_read's PRJ_MIG_REL): every pattern's sounds and locks, then the working set,
- * carried to the amp REL (seq/project.h project_rel_track, rel_locks), each pattern written back as it was written
+/* a lock of a track that left the retired engine (seq/project.h project_retired_id) */
+static int32_t retired_lock(void *ctx, uint32_t id, int32_t *v)
+{
+    (void)ctx;
+    return project_retired_id(id, v);
+}
+
+static uint32_t retired_mask(const project_t *w)
+{
+    uint32_t t, m = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        m |= (uint32_t)(w->trk[t].engine == ENG_RETIRED14) << t;
+    return m;
+}
+
+/* pattern idx's own sounds as the bank holds them (none moved): its tracks on the retired engine, a bit each */
+static uint32_t retired_of(const core_t *c, uint32_t idx, project_t *w)
+{
+    sentry_t e;
+    const uint8_t *b = entry(c, idx, &e);
+    if (e.kind == SSK_REF)
+        b = entry(c, e.ref, &e);
+    if (e.kind != SSK_LIT || sset_unpack(w, c->defs, b + e.plen, e.slen, 0))
+        return 0;                     /* (a stock or a player's default set: no such track) */
+    return retired_mask(w);
+}
+
+/* A project from before 0.5.2 (projfile_read's chain.mig): every pattern's sounds and locks, then the working set,
+ * moved. PRJ_MIG_RETIRED (0.5.2): a track on the retired engine id 14 goes to VA (seq/project.h project_retired),
+ * its locks on that engine's knobs with it (project_retired_id: OCT to VA's, the others gone). PRJ_MIG_REL (0.5.0):
+ * the releases carried to the amp REL (project_rel_track, rel_locks). Each pattern is written back as it was written
  * (its sounds written out, named or the default: commit_from). Stopped, at a load: the spare slot is the scratch, the
  * stage the pattern's sounds. A pattern the bank has no room for stays as it was (its release plays a little
- * differently) */
-static void rel_migrate(core_t *c)
+ * differently; its sounds move as they are read, sset_unpack, its locks on the retired engine's knobs stay) */
+static void old_migrate(core_t *c)
 {
     project_t *P = c->prj, *w = c->stage;
     pattern_t *s = c->slot[1];
-    uint32_t i, t;
+    uint32_t i, t, mig = P->chain.mig;
     c->rel_moved = c->rel_dropped = 0;
-    if (!(P->chain.mig & PRJ_MIG_REL))
+    if (!mig) {
+        project_retired(P);           /* (none in a file of this version: one the editor wrote, say) */
         return;
+    }
     P->chain.mig = 0;
     for (i = 0; i < GROOVE_PATTERNS; i++) {
-        uint32_t ch = 0;
+        uint32_t ch = 0, rt = 0;
         int own;
         if (!P->bank_len[i] || unpack_into(c, s, i))
             continue;                 /* (never used: the default sounds, no locks) */
-        own = set_of(c, i, w);
-        if (!own)
-            sset_copy(w, P);          /* (a pattern from before 0.4.0: the working set's sounds, not yet moved) */
-        for (t = 0; t < GROOVE_TRACKS; t++) {
+        if (mig & PRJ_MIG_RETIRED)
+            rt = retired_of(c, i, w);
+        own = set_of(c, i, w);        /* (its tracks on VA now: sset_unpack) */
+        if (!own) {                   /* (a pattern from before 0.4.0: the working set's sounds, not yet moved) */
+            sset_copy(w, P);
+            rt = (mig & PRJ_MIG_RETIRED) ? retired_mask(w) : 0u;
+            project_retired(w);
+        }
+        for (t = 0; t < GROOVE_TRACKS; t++)
+            if (rt >> t & 1u)
+                ch += 1u + pattern_lock_map(s, project_track_lane(w, t, 0), retired_lock, 0);
+        for (t = 0; (mig & PRJ_MIG_REL) && t < GROOVE_TRACKS; t++) {
             track_t o = w->trk[t];
             ch += (uint32_t)project_rel_track(w, t);
             ch += rel_locks(c, s, &o, project_track_lane(w, t, 0), w->trk[t].p[PID_AENV + CH_REL]);
@@ -462,7 +501,8 @@ static void rel_migrate(core_t *c)
             commit_from(c, s, i, own ? w : 0);
     }
     pattern_clear(s);
-    for (t = 0; t < GROOVE_TRACKS; t++)   /* the working set: the playing pattern's sounds */
+    project_retired(P);               /* the working set: the playing pattern's sounds */
+    for (t = 0; (mig & PRJ_MIG_REL) && t < GROOVE_TRACKS; t++)
         project_rel_track(P, t);
     if (unpack_into(c, c->slot[0], c->pat_cur))   /* (its locks as the bank now holds them) */
         pattern_clear(c->slot[0]);
@@ -666,7 +706,8 @@ void core_reload(core_t *c)
     c->prg = prg;
     core_attach(c, fxmem, fxbytes, bufs);
     sets_migrate(c);                  /* (a project from before 0.4.0: its one sound set to each of its patterns) */
-    rel_migrate(c);                   /* (a project from before 0.5.0: the releases to the amp REL) */
+    old_migrate(c);                   /* (a project from before 0.5.2: the retired engine's tracks to VA; from
+                                       * before 0.5.0: the releases to the amp REL) */
     {   /* the saved mutes and solos, as they play (stopped: nothing waits) */
         uint32_t i;
         uint16_t m[SM_N];

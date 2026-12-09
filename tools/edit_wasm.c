@@ -911,7 +911,8 @@ EW_KEEP uint32_t ew_nlock(void) { return core_pat(&core)->nlock; }
 static void jlist(const param_def_t *d, int32_t grouped, uint32_t t, uint32_t s, const uint8_t *ids, uint32_t nids)
 {
     nav_pick_t o;
-    int32_t cnt = grouped == NAV_PICK_DEST ? (int32_t)nids + 1 : d->max - d->min + 1, w, i, first = 0;
+    int32_t cnt = grouped == NAV_PICK_DEST ? (int32_t)nids + 1 : grouped == NAV_PICK_ENGINE ? (int32_t)ENG_LISTED
+                                                                : d->max - d->min + 1, w, i, first = 0;
     char grp[12] = "";
     select_on(t, s, -1);
     jc(",\"list\":[");

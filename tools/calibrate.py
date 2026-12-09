@@ -16,7 +16,7 @@ new tables say beside every row, and the whole-mix check (mix 8va). The measured
 
 Which rows: a voice is its engine's v4 row (4 voices held, a block's time over the 4: its per-voice share of the
 track's fixed cost in it), or the engine's largest count where its cap is lower; an engine's dearest model is its
-VPOOL_COST_PM; VA, FM2, KEYS, STRINGS, KIT, MALLETS, ORGAN, CHOIR and WAVETABLE have their own tables or terms (pool.c
+VPOOL_COST_PM; VA, FM2, KEYS, STRINGS, KIT, MALLETS, ORGAN and CHOIR have their own tables or terms (pool.c
 full_pm). A lowered rate's factor is its v4 row over the 44 kHz one; what one voice at that rate costs above that
 (the interpolators: a track's, not a voice's) is VPOOL_SET_PM.
 
@@ -40,7 +40,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"]
+           "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"]   # ("-": id 14, WAVETABLE until 0.5.2, retired: no voice)
 # PLACEHOLDERS: an engine no device bench has timed yet (PIANO, 0.2.20) costs an estimate (% of a core a voice, then
 # its 22 and 11 kHz cost as % of that) x HOST_ENG_X, until a device bench holds its rows ("eng PIANO m0 r44 v1 / v4",
 # and r22, r11); measured rows always win. PIANO's is not the host bench's figure (tools/bench.sh "PIANO, 4 struck":
@@ -97,11 +97,7 @@ HOST_KIT = {21: 4.05, 22: 3.38, 23: 3.43, 24: 3.71, 25: 3.64, 26: 2.52, 27: 3.45
             31: 3.70, 32: 3.71, 33: 3.72, 34: 3.49, 35: 4.20, 36: 3.68, 37: 2.47, 38: 4.26, 39: 4.80, 40: 3.19,
             41: 4.22, 42: 3.83, 43: 3.63, 44: 3.50, 45: 3.00,
             46: 4.94, 47: 5.02, 48: 6.98, 49: 4.90, 50: 4.67, 51: 4.24, 52: 5.11}   # (46-52: 0.4.0's rework)
-# WAVETABLE's terms (pool.c: BASE + UNISON x (OSC, or MIRROR when warped) + SUB) have two bench rows (the default,
-# the dearest) for four unknowns: their split is the host bench's (tools/bench.sh 2026-11-29: default 3.18, UNISON 3
-# 6.78, MIRROR 60 5.05, the dearest 13.29 %), the default row scaling BASE and OSC, the dearest MIRROR and SUB
 OLD_MIX = False                       # (main: the bench's firmware ran the master in "mix empty")
-WT_HOST = {"BASE": 1.38, "OSC": 1.80, "MIRROR": 3.67, "SUB": 0.90}
 
 
 def parse(path):
@@ -206,10 +202,10 @@ def tables(c):
     full = {
         # KIT: (an out-of-range model) the dearest the device has timed
         "KIT": max(kit[m] for m in timed), "BASS": max(c.voice("BASS", m) for m in range(3)), "VA": va_worst, "FM2": fm_worst,
-        "STRINGS": max(strs), "BRASS": max(c.voice("BRASS", m) for m in range(5)), "KEYS": max(keys), "MIDI": 0.0,
+        "STRINGS": max(strs), "BRASS": max(c.voice("BRASS", m) for m in range(5)), "KEYS": max(keys), "MIDI": 0.0, "-": 0.0,
         "SUB": max(c.voice("SUB", 0), c.voice("SUB", 1)), "ORGAN": c.voice("ORGAN", 1),
         "MALLETS": max(c.voice("MALLETS", m) for m in range(8)), "ENSEMBLE": c.voice("ENSEMBLE", 0),
-        "FLUTE": c.voice("FLUTE", 0), "CHOIR": c.voice("CHOIR", 1), "WAVETABLE": c.voice("WAVETABLE", 1),
+        "FLUTE": c.voice("FLUTE", 0), "CHOIR": c.voice("CHOIR", 1),
         "TEXTURE": max(c.voice("TEXTURE", m) for m in range(6)),
     }
     for e, h in HOST_ENG.items():
@@ -231,18 +227,12 @@ def tables(c):
     one, four = c.voice("CHOIR", 0), c.voice("CHOIR", 1)
     singer = max(0.0, (four - one) / 3.0)
     t["CHOIR_PM_BASE"], t["CHOIR_PM_SINGER"] = c.up(one - singer), c.up(singer)
-    d0, d1 = c.voice("WAVETABLE", 0), c.voice("WAVETABLE", 1)
-    k0 = d0 / (WT_HOST["BASE"] + WT_HOST["OSC"])
-    base = WT_HOST["BASE"] * k0
-    k1 = max(0.0, d1 - base) / (3.0 * WT_HOST["MIRROR"] + WT_HOST["SUB"])
-    t["WT_PM_BASE"], t["WT_PM_OSC"] = c.up(base), c.up(WT_HOST["OSC"] * k0)
-    t["WT_PM_MIRROR"], t["WT_PM_SUB"] = c.up(WT_HOST["MIRROR"] * k1), c.up(WT_HOST["SUB"] * k1)
     # the lo-fi rate: each engine's factor (its dearest variant's v4 at 22 / 11 over 44), and a track's set cost
     pct, extra = [], {22: [], 11: []}
-    dear = {"KIT": None, "VA": 1, "FM2": 1, "STRINGS": 1, "CHOIR": 1, "WAVETABLE": 1, "ORGAN": 1, "SUB": 1,
+    dear = {"KIT": None, "VA": 1, "FM2": 1, "STRINGS": 1, "CHOIR": 1, "ORGAN": 1, "SUB": 1,
             "KEYS": 1}
     for e in ENGINES:
-        if e == "MIDI":
+        if e in ("MIDI", "-"):
             pct.append([100, 100, 100])
             continue
         if e in c.eng_placeholders:
@@ -385,8 +375,6 @@ def predict(t, w):
                 full = t["ORGAN_LOW_PM"]
             elif e == "CHOIR":
                 full = t["CHOIR_PM_BASE"] + t["CHOIR_PM_SINGER"] * (4 if m else 1)
-            elif e == "WAVETABLE":
-                full = t["WT_PM_BASE"] + (3 * t["WT_PM_MIRROR"] + t["WT_PM_SUB"] if m else t["WT_PM_OSC"])
             elif e == "VA" and m != 1:
                 full = t["VA_LEAN_PM"]
             elif e == "FM2" and not m:
@@ -450,11 +438,11 @@ def main(argv):
     # a note-on's own cost (the module's note): cold and warm by engine; MIDI strikes no voice
     nsrc = a.noteon or a.bench
     non = parse_noteon(nsrc)
-    nmiss = [e for e in ENGINES if e not in non and e != "MIDI"] if non else []
+    nmiss = [e for e in ENGINES if e not in non and e not in ("MIDI", "-")] if non else []
     top = (max(v[0] for v in non.values()), max(v[1] for v in non.values())) if non else (0.0, 0.0)
     near = {e: non[NOTEON_NEAR[e]] for e in nmiss if NOTEON_NEAR.get(e) in non}
     for i, name in enumerate(("NOTEON_COLD_PM", "NOTEON_WARM_PM")):
-        t[name] = [0 if e == "MIDI" else c.up(non.get(e, near.get(e, top))[i]) for e in ENGINES]
+        t[name] = [0 if e in ("MIDI", "-") else c.up(non.get(e, near.get(e, top))[i]) for e in ENGINES]
     if not non:
         print(f"calibrate: no noteon rows in {nsrc}: CT_NOTEON_* are 0 (a note-on's own cost is not counted)")
     if c.missing:

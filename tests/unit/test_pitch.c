@@ -326,6 +326,8 @@ static void dest_lists(void)
     fx_reset();
     for (e = 1; e < ENG_COUNT; e++) {
         param_sel_t sel;
+        if (!ENG_TAKES(e))
+            continue;                 /* (14: retired) */
         CHECK(core_set_engine(&F_core, 3, e) == 0);
         n = core_dests(&F_prj, 3, 0, ids);
         sel = project_sel(&F_prj, 3, 0);

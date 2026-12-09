@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 r10makesbeats */
-/* A probe the slice-3 engines' tests share (test_flute.c, test_choir.c, test_wavetable.c, test_texture.c): a note
+/* A probe the slice-3 engines' tests share (test_flute.c, test_choir.c, test_texture.c): a note
  * played through an engine's ops and control hook alone (as the pool calls them: the hook once a tick), the output
  * captured, and the measurements (a Hann-windowed DFT at a frequency, the frequency near one by the phase advance,
  * the knob-moved difference). Host only, double maths. Each test file includes it once (static: its own copy). */

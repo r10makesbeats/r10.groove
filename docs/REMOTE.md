@@ -602,7 +602,7 @@ output; TICK, 0.2.6, a read of the clock through the hook, the stage profile's u
 at 360 MHz (the loop's own included: LOOP's). `stage` runs an engine item (r44, its
 v4 count) with the render's stage profile on (`vpool_prof`) and gives one stage a voice: zero (the buffer's clear),
 eng, svf, add (the gains into the track), ctl (the control tick of a voice) and tick (the whole tick, the LFOs and the
-walk too); for VA m0 and m1, FM2 m1, STRINGS m0, BRASS m0, CHOIR m1, WAVETABLE m1, ORGAN m1, KIT m0 and m6, BASS m0,
+walk too); for VA m0 and m1, FM2 m1, STRINGS m0, BRASS m0, CHOIR m1, ORGAN m1, KIT m0 and m6, BASS m0,
 KEYS m1, MALLETS m0, ENSEMBLE m0. 0.4.4: one VA m0 voice at each rate too, `stage VA m0 v1 r44|r22|r11 STAGE`, and at
 22 and 11 kHz three more stages, the lowered set's: set (render_set's own work before its voices: the two scans,
 the histories' starts, the channels' clear), loadd (the voice's gains into the set's channels) and up (the
@@ -660,7 +660,7 @@ panel does while stopped (the pattern that played goes back into the bank), then
 rows play it. It stays picked afterwards (nothing is put back), and the answer's head ends in ` pat N`.
 
 The note-on rows (0.2.10, kind `noteon`, after the cache rows; `--only noteon`, about 25 s). What one
-`vpool_note_on` costs, for KIT, BASS, KEYS, SUB, FM2, STRINGS, FLUTE, CHOIR, MALLETS, TEXTURE, VA and WAVETABLE: the
+`vpool_note_on` costs, for KIT, BASS, KEYS, SUB, FM2, STRINGS, FLUTE, CHOIR, MALLETS, TEXTURE and VA (WAVETABLE until 0.5.2): the
 engine on track 1 at its defaults, with the cache rows' eight engines holding a voice each on tracks 2-9 (the one
 under test's place taken by VA). Each timed block first renders 224 frames of all of them (the caches as a song
 leaves them, and the note then lands mid-tick: a note-on on a tick's first frame ticks its whole group inside
@@ -724,8 +724,8 @@ Variants (`m`): KIT the drum model id (0..20, `engines/engine.h`); BASS the styl
 default, 1 worst (feedback, half-sine, the filter); STRINGS 0 bowed, 1 plucked; BRASS the instrument (trumpet, horn,
 trombone, tuba, sax); KEYS the model (tine, reed, clav, toy); SUB 0 POLY, 1 RETRIG with everything on (one voice);
 ORGAN 0 default, 1 full (every drawbar, percussion, leakage, click, scanner C3); MALLETS the model (marimba, vibes,
-kalimba, steel pan, glock, xylo); ENSEMBLE 0 (DEPTH 100); FLUTE 0 (POLY); CHOIR 0 one singer, 1 four; WAVETABLE 0
-default, 1 dearest (UNISON 3, MIRROR warp 60, SUB 50); TEXTURE the bed (vinyl, tape, rain, room, radio, fire) at
+kalimba, steel pan, glock, xylo); ENSEMBLE 0 (DEPTH 100); FLUTE 0 (POLY); CHOIR 0 one singer, 1 four (the
+retired id 14, WAVETABLE until 0.5.2, has none); TEXTURE the bed (vinyl, tape, rain, room, radio, fire) at
 DENSITY 100. Rates 44 / 22 / 11 kHz CLEAN; voices 1 and 4 (the engine's cap where lower: BASS 2, SUB RETRIG 1,
 TEXTURE 1). One-shots (KIT, BASS, KEYS, MALLETS, STRINGS plucked, SUB RETRIG) are struck
 again every 32 blocks; a block's time is divided by the voices sounding in it.

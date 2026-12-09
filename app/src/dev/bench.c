@@ -31,7 +31,6 @@ bench_io_t bench_io;
 #include "../engines/ensemble.h"
 #include "../engines/flute.h"
 #include "../engines/choir.h"
-#include "../engines/wavetable.h"
 #include "../engines/texture.h"
 #include "../engines/osc.h"
 
@@ -40,7 +39,7 @@ typedef char grv_bench_snap[BENCH_SNAP_BYTES == offsetof(project_t, bank_len) ? 
 /* ---------------------------------------------------------------- the items --- */
 /* each engine's variants whose cost differs (bench.h), by engine id; MIDI has no voice */
 static const uint8_t NVAR[ENG_COUNT] = {DRUM_COUNT, 3, 3, 2, 2, BR_NINSTR, KEYS_MODELS, 0, 2, 2, MAL_MODELS, 1,
-                                        1, 2, 2, TX_MODELS, 1, 1};
+                                        1, 2, 0, TX_MODELS, 1, 1};   /* (id 14 retired, 0.5.2: none) */
 static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
 static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",   "SAT",    "CLIP",  "COMP",    "CHORUS",
                                                      "EQ3",    "DJFILT", "CRUSH", "TAPE",    "VINYL",
@@ -56,7 +55,7 @@ static const char *const MI_NAME[MI_COUNT] = {"LOOP", "FADD", "FMUL", "FMAC", "F
                                              "EXP2", "SINT", "OSCSIN", "CONV24", "TICK"};
 /* the engines whose voice the stage items split (engine, variant): the dear ones and a cheap one (the floor) */
 static const uint8_t STAGE_ITEMS[][2] = {{ENG_VA, 0},     {ENG_VA, 1},      {ENG_FM2, 1},     {ENG_STRINGS, 0},
-                                         {ENG_BRASS, 0},  {ENG_CHOIR, 1},   {ENG_WAVETABLE, 1}, {ENG_ORGAN, 1},
+                                         {ENG_BRASS, 0},  {ENG_CHOIR, 1},   {ENG_ORGAN, 1},
                                          {ENG_KIT, 0},    {ENG_KIT, 6},     {ENG_BASS, 0},    {ENG_KEYS, 1},
                                          {ENG_MALLETS, 0}, {ENG_ENSEMBLE, 0}};
 #define STAGE_N (sizeof STAGE_ITEMS / sizeof STAGE_ITEMS[0])
@@ -82,8 +81,8 @@ static const uint8_t LIVE_GROUP[BENCH_LIVE_GROUPS][4] = {{CP_BEGIN, CP_SEQ, CP_S
 static const char *const CJ_WORD[CP_N - CP_CORE1] = {"c2hand", "c2voices", "c2tracks", "c2tail", "c2total"};
 /* the noteon rows' engines (bench.h BK_NOTEON): what LOFI plays, and the heavy ones */
 static const uint8_t NO_ENG[] = {ENG_KIT,    ENG_BASS,  ENG_KEYS,    ENG_SUB,     ENG_FM2,   ENG_STRINGS,
-                                 ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,    ENG_WAVETABLE,
-                                 ENG_PIANO,  ENG_HORN,  ENG_BRASS,   ENG_ORGAN,   ENG_ENSEMBLE};   /* (0.4.4: the
+                                 ENG_FLUTE,  ENG_CHOIR, ENG_MALLETS, ENG_TEXTURE, ENG_VA,    ENG_PIANO,
+                                 ENG_HORN,   ENG_BRASS, ENG_ORGAN,   ENG_ENSEMBLE};   /* (0.4.4: the
                                                                            * last three, every engine timed) */
 #define NO_N (sizeof NO_ENG / sizeof NO_ENG[0])
 static const char *const NP_NAME[NP_N] = {"scan", "zero", "cost", "lfo", "eng", "lane", "ctl"};
@@ -750,14 +749,6 @@ static int variant(core_t *c, uint32_t e, uint32_t v)
     case ENG_CHOIR:                   /* one singer, a full section of four */
         set0(c, PID_ENGINE + CHR_SIZE, v ? 4 : 1);
         return 0;
-    case ENG_WAVETABLE:               /* the default; the dearest: three in unison, MIRROR (two reads each), the sub */
-        if (v) {
-            set0(c, PID_ENGINE + WT_UNISON, 3);
-            set0(c, PID_ENGINE + WT_WMODE, WT_MIRROR);
-            set0(c, PID_ENGINE + WT_WARP, 60);
-            set0(c, PID_ENGINE + WT_SUB, 50);
-        }
-        return 0;
     case ENG_TEXTURE:                 /* each bed, its events at full density */
         set0(c, PID_ENGINE + TX_MODEL, (int32_t)v);
         set0(c, PID_ENGINE + TX_DENSITY, 100);
@@ -826,9 +817,11 @@ static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
 
 /* ------------------------------------------------------------ the chip's primitives --- */
 /* BK_MICRO: MI_N passes of one operation (bench.h MI_*), in flash code as most of the render is. x, y: the mix's
- * block buffers (.bss), h one as 16-bit words, fl the wavetables (the flash's data, through its cache), pool a part of
- * the FX lines (the pool) */
+ * block buffers (.bss), h one as 16-bit words, fl a table in the flash (read through its cache: MI_FL, the dev
+ * build's own since 0.5.2 took the wavetables out, the same size the reads span), pool a part of the FX lines (the
+ * pool) */
 #define MI_N 256u
+static const int16_t MI_FL[MI_N * 37u] = {1};
 static volatile float grv_mi_sink;    /* (the result kept: the loop is not optimised away) */
 static __attribute__((noinline)) float mi_call1(float x) { return x * 1.0001f; }
 static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int16_t *h, const int16_t *fl, float *pool,
@@ -887,7 +880,7 @@ static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int
         for (i = 0; i < MI_N; i++)
             s += x[i];
         break;
-    case MI_FLASH16:                  /* .. 16-bit words from the flash (a wavetable's) */
+    case MI_FLASH16:                  /* .. 16-bit words from the flash (MI_FL) */
         for (i = 0; i < MI_N; i++)
             s += (float)fl[i * 37u];
         break;
@@ -1834,7 +1827,7 @@ static int step(bench_t *b, core_t *c, float *l, float *r, uint32_t n)
         break;
     case BK_MICRO:
         t0 = tk(b);
-        micro(it->id, B->trk[0], B->trk[1], (int16_t *)(void *)B->trk[2], WT_DATA, (float *)c->fxmem, b->hk.ticks);
+        micro(it->id, B->trk[0], B->trk[1], (int16_t *)(void *)B->trk[2], MI_FL, (float *)c->fxmem, b->hk.ticks);
         t1 = tk(b);
         break;
     case BK_C2JOB:

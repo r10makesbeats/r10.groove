@@ -10,7 +10,6 @@
 #include "../engines/flute.h"
 #include "../engines/choir.h"
 #include "../engines/piano.h"
-#include "../engines/wavetable.h"
 #include "../engines/va.h"
 #include "../engines/fm2.h"
 #include "../engines/mallets.h"
@@ -18,16 +17,17 @@
 #include "cost_tables.h"
 
 /* caps and costs: docs/DESIGN.md § Voices (the CPU bench, tools/bench.sh). Caps: every chord engine holds a six-note
- * chord (0.4.2: VA, FM2, SUB, FLUTE, WAVETABLE and HORN went from 4 to 6) but STRINGS, a slot each: 4, groove.h;
+ * chord (0.4.2: VA, FM2, SUB, FLUTE and HORN went from 4 to 6) but STRINGS, a slot each: 4, groove.h;
  * BASS has a string each; SUB 6 in POLY (one voice in LEGATO and RETRIG: cap_of); ORGAN 8 (gospel chords). Costs: a
- * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM */
+ * voice with the filter bypassed, per mille of one device core (an estimate); the filter on adds VPOOL_FILTER_PM.
+ * The retired id 14 (WAVETABLE until 0.5.2) has no voice: cap 0 */
 const uint8_t VPOOL_CAP[ENG_COUNT] = {16, GROOVE_BASS_LINES, 6, 6, GROOVE_STRINGS_SLOTS, GROOVE_BRASS_SLOTS, 6, 0,
-                                      6, 8, 6, 6, 6, GROOVE_CHOIR_SLOTS, 6, 1, GROOVE_PIANO_SLOTS, 6};
+                                      6, 8, 6, 6, 6, GROOVE_CHOIR_SLOTS, 0, 1, GROOVE_PIANO_SLOTS, 6};
 const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest model (voice/cost_tables.h, measured on
                                                 * the FM-1: tools/calibrate.py): STRINGS plucked, KEYS reed, ORGAN with
                                                 * a drawbar above 2' out, SUB with all on re-struck (a lone voice: its
-                                                * track's share in it), CHOIR four singers, WAVETABLE three in unison with
-                                                * MIRROR and the sub, TEXTURE (one voice: its track's share in it) */
+                                                * track's share in it), CHOIR four singers, TEXTURE (one voice: its
+                                                * track's share in it) */
 /* the models' own (the on-device bench's rows, docs/DESIGN.md § CPU budget): KIT by the sound's MODEL, KEYS by
  * KEYS_MODEL, STRINGS by STR_MODE, ORGAN by its top drawbar (up to 2': the recurrence stops at harmonic 8 of f / 2),
  * VA and FM2 lean (VA two saws, no sync, sub or noise; FM2 no feedback, a sine modulator) or not, SUB in POLY */
@@ -38,10 +38,6 @@ static const uint8_t MAL_PM[MAL_MODELS] = CT_MALLETS_PM;       /* (0.4.4: CHIMES
 #define ORGAN_LOW_PM CT_ORGAN_LOW_PM                           /* no 1 3/5', 1 1/3' or 1' out */
 #define CHOIR_PM_BASE CT_CHOIR_PM_BASE                         /* CHOIR: + CHOIR_PM_SINGER a singer (SIZE) */
 #define CHOIR_PM_SINGER CT_CHOIR_PM_SINGER
-#define WT_PM_BASE CT_WT_PM_BASE                               /* WAVETABLE: + an oscillator's (UNISON), MIRROR's */
-#define WT_PM_OSC CT_WT_PM_OSC                                 /* (warped: two reads), + the sub's */
-#define WT_PM_MIRROR CT_WT_PM_MIRROR
-#define WT_PM_SUB CT_WT_PM_SUB
 
 /* a voice's cost at 22 / 11 kHz, % of its full rate's, by engine (the bench's marginal voice at each rate); and a
  * track's lowered set's own (its interpolators), per mille a tick's block, once a track and rate with CLEAN voices */
@@ -86,14 +82,6 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
     if (engine == ENG_CHOIR) {
         m = seq_value(s, t, lane, PID_ENGINE + CHR_SIZE);
         return CHOIR_PM_BASE + CHOIR_PM_SINGER * (uint32_t)(m >= 1 && m <= 4 ? m : 4);
-    }
-    if (engine == ENG_WAVETABLE) {
-        int32_t u = seq_value(s, t, lane, PID_ENGINE + WT_UNISON);
-        int mir = seq_value(s, t, lane, PID_ENGINE + WT_WMODE) == WT_MIRROR
-                  && seq_value(s, t, lane, PID_ENGINE + WT_WARP) > 0;
-        u = u >= 1 && u <= 3 ? u : 3;
-        return WT_PM_BASE + (uint32_t)u * (mir ? WT_PM_MIRROR : WT_PM_OSC)
-               + (seq_value(s, t, lane, PID_ENGINE + WT_SUB) > 0 ? WT_PM_SUB : 0u);
     }
     if (engine == ENG_MALLETS) {
         m = seq_value(s, t, lane, PID_ENGINE + MAL_MODEL);

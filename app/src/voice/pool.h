@@ -187,8 +187,8 @@ typedef struct {
 
 /* per-track voice caps by engine, and the estimated cost of a voice, its filter bypassed (per mille of one 360 MHz
  * core; the filter on adds about 28): VPOOL_COST_PM the engine's dearest model, vpool_voice_pm a note's own (KEYS
- * and STRINGS by the track's model / mode at the note, ORGAN by its top drawbar, CHOIR by SIZE, WAVETABLE by UNISON,
- * MIRROR and SUB, every other engine its VPOOL_COST_PM). VPOOL_CAP[ENG_SUB] is its POLY cap (one voice in LEGATO, RETRIG) */
+ * and STRINGS by the track's model / mode at the note, ORGAN by its top drawbar, CHOIR by SIZE, every other engine
+ * its VPOOL_COST_PM). VPOOL_CAP[ENG_SUB] is its POLY cap (one voice in LEGATO, RETRIG) */
 extern const uint8_t VPOOL_CAP[ENG_COUNT];
 extern const uint16_t VPOOL_COST_PM[ENG_COUNT];
 /* a voice's cost at 22 and 11 kHz by engine, % of its full-rate cost (the bench: the engine and the chain at that

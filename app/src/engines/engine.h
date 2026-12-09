@@ -46,7 +46,8 @@ typedef enum {
     ENG_ENSEMBLE,                    /* 11: a divide-down string-machine pad with its three-phase ensemble */
     ENG_FLUTE,                       /* 12: the breath-driven flute family (flute, alto, pan pipe, recorder, whistle) */
     ENG_CHOIR,                       /* 13: a small section of formant voices (vowels, gender, size) */
-    ENG_WAVETABLE,                   /* 14: morphing mip-mapped wavetables (position, warp, unison, sub) */
+    ENG_RETIRED14,                   /* 14: retired, never reused (WAVETABLE until 0.5.2: removed for the flash, r10's
+                                      * call; a project's track on it loads on VA, seq/project.h project_retired) */
     ENG_TEXTURE,                     /* 15: a played lo-fi bed (vinyl, tape, rain, room, radio, fire) */
     ENG_PIANO,                       /* 16: a felt upright (a modal bank: partials, twins, the hammer's thump) */
     ENG_HORN,                        /* 17: a horn section as a synth (one to three reeds through a band: 0.4.0) */
@@ -58,12 +59,15 @@ typedef enum {
  * for every id but MIDI's (until 2026-12-01: presets are kits only) */
 #define ENGINE_IDS 32u
 typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
+/* an id a track can take: every one below ENG_COUNT but the retired 14; the ENGINE list has ENG_LISTED of them */
+#define ENG_TAKES(e) ((uint32_t)(e) < ENG_COUNT && (uint32_t)(e) != ENG_RETIRED14)
+#define ENG_LISTED (ENG_COUNT - 1u)
 
 #define ENGINE_NAMES {"KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", \
-                      "ENSEMBLE", "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"}
+                      "ENSEMBLE", "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"}
 /* .. by three letters: the mixer's strips and knobs, the header when the room is short */
 #define ENGINE_SHORT {"KIT", "BAS", "VA", "FM2", "STR", "BRS", "KEY", "MID", "SUB", "ORG", "MAL", "ENS", "FLU", "CHO", \
-                      "WAV", "TEX", "PNO", "HRN"}
+                      "-", "TEX", "PNO", "HRN"}
 
 /* the kit's drum models (a kit sound's MODEL), stored in projects: append only. Five families (the MODEL picklist's
  * groups, drum_group): CLASSIC (0-20, engines/kit.c), ANALOG (21-33, circuit-style drums, engines/kit_analog.c), FM
@@ -148,7 +152,7 @@ typedef struct {
  * breath engines read theirs: a REL turned under a held note counts from the next one */
 float engine_rel_q(const engine_note_t *n, uint32_t engine);
 /* the damper a struck or plucked engine's track has at the note-off, for the migration of an old project (0.5.0,
- * core.c rel_migrate) and engine_rel_q: t_def the damper's T60 at the start REL rel_def (ms); cap the instrument's
+ * core.c old_migrate) and engine_rel_q: t_def the damper's T60 at the start REL rel_def (ms); cap the instrument's
  * own ring after the note-off where it is shorter (a plucked string's: STRINGS; else a large number); old the knob
  * a project from before 0.5.0 held in slot (BASS RELEASE, KEYS RELEASE, PIANO RELEASE, MALLETS DAMP: its curve, to
  * read the stored value; NULL: plucked STRINGS, which had none). p: the track's values (STRINGS' MODE and DECAY).

@@ -1024,9 +1024,6 @@ static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt
             grv_page.pic.bow = 0;
         grv_page.pic.bow = (uint16_t)(pic_piano_win(&v->main, pc, (int32_t)grv_page.pic.bow - 1) + 1);
         pc->x = (uint8_t)(grv_page.pic.bow - 1u);
-    } else if (eng == ENG_WAVETABLE && pc->n) {   /* POS and WARP as the voice has them (locks and LFOs in) */
-        pc->x = (uint8_t)((int32_t)(vpool_value(&core.vp, t, t, PID_ENGINE + WT_POS) * 0.35f + 0.5f) * 255 / 35);
-        pc->y = (uint8_t)((int32_t)(vpool_value(&core.vp, t, t, PID_ENGINE + WT_WARP) * 0.16f + 0.5f) * 255 / 16);
     }
 }
 

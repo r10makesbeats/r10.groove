@@ -137,7 +137,7 @@ turn. RAMP is dim while RATCH is x1. Each page draws what its knobs do, and what
 
 | | |
 | --- | --- |
-| ![SEL](img/page-sel.png) | **SEL:** a picture of the instrument that moves with the sound (BASS, STRINGS in every MODE, CHOIR, ORGAN, WAVETABLE, the KIT and, 0.2.20, the PIANO; the other engines still show their four banks and the notes sounding). The knobs change the picture: where the string is plucked, how wide the bow lies, how far each drawbar is out |
+| ![SEL](img/page-sel.png) | **SEL:** a picture of the instrument that moves with the sound (BASS, STRINGS in every MODE, CHOIR, ORGAN, the KIT and, 0.2.20, the PIANO; the other engines still show their four banks and the notes sounding). The knobs change the picture: where the string is plucked, how wide the bow lies, how far each drawbar is out |
 | ![ENV](img/page-env.png) | **ENV:** the filter's curve, then the filter and amp envelopes; the dot is where the last note is |
 | ![LFO](img/page-lfo.png) | **LFO:** the shape at its depth, what it moves, the dot at the LFO's real phase |
 | ![FX](img/page-fx.png) | **FX:** the track's insert chain, the delay's repeats, the reverb's tail |
@@ -589,7 +589,7 @@ a slot to stress the FM-1, or to hear whether everyday use runs clean (projects 
 name says which):
 
 - `cpu-max.r10g`: all 12 tracks on internal engines (a 22-sound kit, BASS, SUB, KEYS, ORGAN, MALLETS, VA, FM2,
-  WAVETABLE with unison, STRINGS, CHOIR, BRASS), 4-note chords held over each other, two inserts a track, both sends
+  a second VA with sync, sub and noise, STRINGS, CHOIR, BRASS), 4-note chords held over each other, two inserts a track, both sends
   up, the master's slots, EQ, COMP and LIMITER busy, 44 kHz, 95 BPM: far over a core on purpose, to watch the
   governor steal and shed voices, the meter flash and the XR count.
 - `dense-beat.r10g`: a busy boom-bap / trap beat in C minor (90 BPM, swing 58): hat ratchets, ghost snares,
@@ -609,7 +609,7 @@ come and go, chords of 3-4 notes and 4-5 inserts:
   line, choir oohs, a sub under the bass and bells. COMP on the kit, SAT on the bass, SAMPLER on the master. 2 x 32.
 - `trap.r10g`: trap in F harmonic minor, 140 BPM half time: a SUB 808 that slides (LEGATO, GLIDE, PITCH locks), hat
   rolls of 2-4, bells over a choir pad ducked by the kick, keys arp; B brings a flute line, trombone stabs, a
-  wavetable pad and glock. SAT on the 808, CLIP on the kit, CHORUS on the lead, the master's COMP harder; a ROLL
+  VA pad and glock. SAT on the 808, CLIP on the kit, CHORUS on the lead, the master's COMP harder; a ROLL
   punch-in in A, a TAPE STOP at B's end. 2 x 32.
 - `soul.r10g`: soul / jazz sample-style in Eb major, 92 BPM: verse (64 steps: keys, organ, upright bass, flute),
   hook (64: strings, choir oohs, trumpet stabs, vibes, the sub doubling the bass, a cabasa), break (32: organ stabs,
@@ -621,7 +621,7 @@ One stress test that is still a song (0.4.4), to measure the CPU with everything
 - `stress-12.r10g`: F minor, 88 BPM, swing 54: Fm9, Dbmaj9, Bbm9, C7b9, three patterns of 32 that switch engines
   through their own sounds. A: a 22-sound kit (the FX family, SHELL and EDGE among them), BASS, SUB at 22 kHz, tine
   keys at 22 kHz GRIT and PIANO in six-note chords strummed up and down, bowed STRINGS, CHOIR at 22 kHz, HORN stabs
-  with PITCH ENV, a WAVETABLE lead at its dearest (three in unison, MIRROR, the sub), ENSEMBLE, MALLETS and a vinyl
+  with PITCH ENV, a VA lead at its dearest (sync, the sub, noise), ENSEMBLE, MALLETS and a vinyl
   bed at 11 kHz. B: ORGAN, CHIMES, a strummed HARP, muted BRASS, an FM2 lead, a VA pad, FLUTE and two kits of 11.
   C: A's sounds with the punch-ins on the keys' track. Inserts on every track (SAMPLER, TAPE, PHASER, VINYL, CRUSH,
   GATE, DJ FILTER among them), both sends busy, SAMPLER and TAPE on the master, step-FX punch-ins from both pages,
@@ -636,7 +636,7 @@ ROUTE at MIDI after you pick an engine: turn ROUTE to INT to hear it (the genera
 ## More engines
 
 **Switching a track's engine:** hold SEL and turn PRESETS on the track (or GLO's ENGINE bank, K1 ENGINE). A grouped
-list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, WAVETABLE, HORN (0.4.0: one to
+list opens (DRUMS: KIT; BASS: BASS, SUB; KEYS: PIANO, KEYS, ORGAN, MALLETS; SYNTH: VA, FM2, HORN (0.4.0: one to
 three reeds through a horn's body, SPREAD from a unison to a chord); ORCH: STRINGS,
 ENSEMBLE, BRASS, FLUTE, CHOIR; OTHER: TEXTURE, MIDI). Turning only moves the cursor: nothing changes yet, and you can
 let go of SEL. **Confirm** with SEL, the page's button (GLO) or any white key (SEL/KEY = OK on the screen); turn
@@ -680,8 +680,10 @@ KIT is refused (KIT SLOTS FULL: 2 kit slots, and a 22-sound kit takes both).
   LEGATO), BREATH is the air, OVERBL lifts it to the octave, CHIFF the attack's spit, VIB the breath vibrato.
 - **CHOIR:** sung pads: VOWEL from OO through AH to EE and a closed MM hum, GENDER from a men's section to a women's,
   SIZE 1-4 singers, SOFT for a slow, breathy entry.
-- **WAVETABLE:** morphing wavetables for leads and pads: TABLE picks one of 12, POS morphs through its frames (put an
-  LFO on it: the pads do), WARP bends, syncs or mirrors it, UNISON thickens, SUB adds an octave under.
+- **WAVETABLE** went in 0.5.2 (its tables were a tenth of the flash, needed for what comes next). A project saved
+  with a WAVETABLE track loads with that track on **VA** (two saws, VA's other values at their defaults, OCT kept),
+  keeping its level, pan, sends, inserts, envelopes, filter, LFOs and steps; its locks and LFOs on WAVETABLE's own
+  knobs go (OCT's move to VA's OCT). Save it again to keep it that way.
 - **STRINGS** (0.2.15): MODE picks the instrument: **BOWED** (a section or a solo), **PIZZ** (the plucked mode it
   always had), and five plucked ones: **NYLON** and **STEEL** guitars, a clean **ELECTRIC**, a **HARP** (it rings
   on after you let go) and a **KOTO** (a hard pluck bends the note; VIB is its wide vibrato). The knobs mean the

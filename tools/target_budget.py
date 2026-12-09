@@ -65,7 +65,6 @@ REPORT = [
     ("engine", "ENSEMBLE, a voice", ["ensemble_render"], 0, 1),
     ("engine", "FLUTE, a voice", ["fl_render"], 0, 1),
     ("engine", "CHOIR, a voice (four singers)", ["cr_render"], 0, 1),
-    ("engine", "WAVETABLE, a voice (every warp's loop summed, one oscillator)", ["wt_render"], 0, 1),
     ("engine", "TEXTURE, a voice", ["tx_render"], 0, 1),
     # (0.2.20: the modes turn in passes of two, a loop over the frames inside one over the pairs: the count takes the
     # pairs' loop for the frames' and the pass for NEST of it, so it reads 4 pairs = 8 modes a frame (a twelve-mode

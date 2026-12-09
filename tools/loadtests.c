@@ -16,7 +16,7 @@
  *   SOUL         Eb major, 92 BPM: verse / hook / break (64, 64, 32): upright, keys, organ, strings, brass, choir
  * and one for the CPU's measure that is still a song (0.4.4):
  *   STRESS 12    F minor, 88 BPM: all 12 tracks busy, three patterns whose own sounds switch engines (every engine
- *                family: PIANO, HORN, ENSEMBLE, CHOIR, STRINGS bowed and plucked, WAVETABLE at its dearest, two kits,
+ *                family: PIANO, HORN, ENSEMBLE, CHOIR, STRINGS bowed and plucked, a VA lead at its dearest, two kits,
  *                one of 22 sounds with the FX family and the modal SHELL / EDGE), six-note chords strummed, PITCH
  *                ENV, inserts on every track, both sends, a SAMPLER on the master, step FX from both pages, stacked,
  *                on the master and on a track, 22 and 11 kHz tracks */
@@ -27,7 +27,7 @@
 #include "voice/chain.h"
 #include "engines/texture.h"
 #include "engines/strings.h"
-#include "engines/wavetable.h"
+#include "engines/va.h"
 #include "engines/brass.h"
 #include "engines/mallets.h"
 
@@ -246,7 +246,8 @@ static void mix(uint32_t t, int32_t vol, int32_t pan, int32_t sa, int32_t sb)
 static void build_cpu_max(void)
 {
     static const uint8_t ENG[GROOVE_TRACKS] = {ENG_KIT, ENG_BASS, ENG_SUB, ENG_KEYS, ENG_ORGAN, ENG_MALLETS, ENG_VA,
-                                               ENG_FM2, ENG_WAVETABLE, ENG_STRINGS, ENG_CHOIR, ENG_BRASS};
+                                               ENG_FM2, ENG_VA, ENG_STRINGS, ENG_CHOIR, ENG_BRASS};   /* (track 9 was
+                                                                      * WAVETABLE until 0.5.2: a second VA) */
     /* 22 sounds from all four families, the dear ones (modal, FM) all in */
     static const uint8_t KIT[GROOVE_KIT_MAX] = {DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_SHAKER,
                                                 DRUM_CONGA, DRUM_TAMB, DRUM_GUIRO, DRUM_CABASA, DRUM_COWBELL,
@@ -305,8 +306,9 @@ static void build_cpu_max(void)
             set(t, PG_LFO3, "DEST", PID_SEND_A);
         }
     }
-    set(8, PG_ENGINE, "UNISON", 3);   /* WAVETABLE at its widest */
-    set(8, PG_ENGINE, "DETUNE", 40);
+    set(8, PG_ENGINE, "SYNC", 1);     /* the second VA at its dearest: sync, the sub, noise */
+    set(8, PG_ENGINE, "SUB", 40);
+    set(8, PG_ENGINE, "NOISE", 10);
     set(9, PG_ENGINE, "MODE", 0);     /* STRINGS bowed: the pad */
     set(10, PG_ENGINE, "SIZE", 4);    /* CHOIR: the biggest section */
     set(2, PG_ENGINE, "MODE", 2);     /* SUB POLY: chords too */
@@ -784,7 +786,8 @@ static void build_seq_torture(void)
 {
     static const uint8_t LEN[GROOVE_TRACKS] = {5, 7, 9, 11, 13, 15, 16, 17, 23, 31, 48, 64};
     static const uint8_t ENG[GROOVE_TRACKS] = {ENG_KIT, ENG_BASS, ENG_KEYS, ENG_VA, ENG_FM2, ENG_MALLETS, ENG_SUB,
-                                               ENG_VA, ENG_ORGAN, ENG_FM2, ENG_WAVETABLE, ENG_MIDI};
+                                               ENG_VA, ENG_ORGAN, ENG_FM2, ENG_VA, ENG_MIDI};   /* (track 11:
+                                                                      * WAVETABLE until 0.5.2) */
     static const uint8_t CHORD[4][4] = {{45, 52, 55, 60}, {48, 55, 59, 64}, {43, 50, 57, 59}, {41, 48, 52, 57}};
     project_t *P = C->prj;
     uint32_t t, k, s, cond = 1;
@@ -1272,7 +1275,7 @@ static void build_trap(void)
     engine(TR_808, ENG_SUB);
     engine(TR_PAD, ENG_CHOIR);
     engine(TR_PERC, ENG_KIT);
-    engine(TR_PAD2, ENG_WAVETABLE);
+    engine(TR_PAD2, ENG_VA);          /* (WAVETABLE until 0.5.2) */
     engine(TR_GLOCK, ENG_MALLETS);
     engine(TR_FLUTE, ENG_FLUTE);
     kit_size_11(TR_KIT, KIT);
@@ -1309,8 +1312,8 @@ static void build_trap(void)
     set(TR_PAD, PG_ENGINE, "SIZE", 2);
     set(TR_PAD, PG_AENV, "ATK", 50);
     set(TR_PAD, PG_AENV, "REL", 70);
-    set(TR_PAD2, PG_ENGINE, "TABLE", 1);
-    set(TR_PAD2, PG_ENGINE, "POS", 40);
+    set(TR_PAD2, PG_ENGINE, "WAVE 2", VA_PULSE);   /* a soft saw and pulse pad */
+    set(TR_PAD2, PG_ENGINE, "SHAPE", 40);
     set(TR_PAD2, PG_FILTER, "CUTOFF", 70);
     set(TR_PAD2, PG_AENV, "ATK", 70);
     set(TR_PAD2, PG_AENV, "REL", 70);
@@ -1592,7 +1595,7 @@ static void build_soul(void)
 
 /* ======================================================================================== STRESS 12 === */
 /* F minor, 88 BPM, swing 54: Fm9 | Dbmaj9 | Bbm9 | C7b9, a chord each 8 steps over 32. Three patterns, each with its
- * own sounds: A (keys, piano, bowed strings, choir, horn, the wavetable lead, the ensemble, vinyl), B (organ,
+ * own sounds: A (keys, piano, bowed strings, choir, horn, the VA lead, the ensemble, vinyl), B (organ,
  * chimes, a harp, muted brass, an FM lead, a VA pad, a flute, and two kits of 11), C (A's sounds again, the
  * punch-ins on the keys' track). Every track sounds in every pattern. A and C's kit of 22 (both kit slots: the FM-1
  * has two) carries the FX family's models and the modal SHELL and EDGE; in B it keeps its first 11 and track 11 is
@@ -1781,7 +1784,8 @@ static void stress_sounds_a(void)
                                                 DRUM_BRONZE, DRUM_CONGA};
     static const uint8_t ENG[GROOVE_TRACKS] = {ENG_KIT,   ENG_BASS,      ENG_SUB,      ENG_KEYS,
                                                ENG_PIANO, ENG_STRINGS,   ENG_CHOIR,    ENG_HORN,
-                                               ENG_WAVETABLE, ENG_ENSEMBLE, ENG_MALLETS, ENG_TEXTURE};
+                                               ENG_VA,    ENG_ENSEMBLE,  ENG_MALLETS,  ENG_TEXTURE};   /* (the lead
+                                                                      * was WAVETABLE until 0.5.2) */
     static const uint8_t INS[GROOVE_TRACKS][2] = {
         {FX_COMP, FX_SAMPLER}, {FX_DJFILTER, FX_SAT}, {FX_CRUSH, FX_NONE},   {FX_CHORUS, FX_TAPE},
         {FX_PHASER, FX_NONE},  {FX_TAPE, FX_NONE},    {FX_VINYL, FX_NONE},   {FX_GATE, FX_EQ3},
@@ -1846,12 +1850,10 @@ static void stress_sounds_a(void)
     set(SX_HORN, PG_INS2, "HIGH", 3);
     project_set_base(P, SX_HORN, 0, PID_PENV, -3);   /* PITCH ENV: a scoop up into each stab */
     project_set_base(P, SX_HORN, 0, PID_PENV + 2, 40);
-    set(SX_LEAD, PG_ENGINE, "UNISON", 3);     /* the wavetable at its dearest: three in unison, MIRROR, the sub */
-    set(SX_LEAD, PG_ENGINE, "DETUNE", 30);
-    set(SX_LEAD, PG_ENGINE, "W MODE", WT_MIRROR);
-    set(SX_LEAD, PG_ENGINE, "WARP", 40);
+    set(SX_LEAD, PG_ENGINE, "SYNC", 1);       /* the VA lead at its dearest: sync, the sub, a little noise */
+    set(SX_LEAD, PG_ENGINE, "OCT 2", 1);
     set(SX_LEAD, PG_ENGINE, "SUB", 30);
-    set(SX_LEAD, PG_ENGINE, "POS", 35);
+    set(SX_LEAD, PG_ENGINE, "NOISE", 8);
     set(SX_LEAD, PG_INS1, "FILTER", 25);
     set(SX_LEAD, PG_INS2, "MIX", 50);
     project_set_base(P, SX_LEAD, 0, PID_PENV, 12);   /* a pitch drop into each note */

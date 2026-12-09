@@ -143,8 +143,8 @@ typedef struct {
     uint8_t note[6], lvl[6];
     uint8_t hit;                      /* the newest began less than 100 ms ago */
     uint8_t alt;                      /* a bit that turns over with every new note (fingers taking turns) */
-    uint8_t x, y;                     /* STRINGS: the bow's place along itself, the note plucked last; WAVETABLE:
-                                       * POS and WARP as the voice has them; KIT: the hit's age, 20 ms a step */
+    uint8_t x, y;                     /* STRINGS: the bow's place along itself, the note plucked last; KIT: the
+                                       * hit's age, 20 ms a step */
     uint8_t rsv;
 } scr_pic_t;
 

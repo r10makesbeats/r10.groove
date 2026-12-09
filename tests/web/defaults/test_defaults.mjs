@@ -34,9 +34,9 @@ const eng = read("app/src/engines/engine.h"), nav = read("app/src/ctl/nav.c"), p
 ok(hex(strings(/#define ENGINE_NAMES \{([^}]*)\}/s.exec(eng)[1]).join()) === hex(C.ENGINES.join()), "engine names");
 const ids = [...eng.matchAll(/^\s*(ENG_[A-Z0-9]+),/gm)].map((m) => m[1]);
 ok(ids.length === C.ENGINES.length && ids[0] === "ENG_KIT" && C.KIT === 0, "engine ids");
-const order = /ENG_ORDER\[ENG_COUNT\] = \{([^}]*)\}/s.exec(nav)[1].split(",").map((s) => ids.indexOf(s.trim()));
+const order = /ENG_ORDER\[ENG_LISTED\] = \{([^}]*)\}/s.exec(nav)[1].split(",").map((s) => ids.indexOf(s.trim()));
 ok(order.join() === C.ENGINE_ORDER.join(), "the ENGINE list's order");
-ok(strings(/ENG_GROUPS\[ENG_COUNT\] = \{([^}]*)\}/s.exec(nav)[1]).join() === C.ENGINE_GROUPS.join(), "the ENGINE list's groups");
+ok(strings(/ENG_GROUPS\[ENG_LISTED\] = \{([^}]*)\}/s.exec(nav)[1]).join() === C.ENGINE_GROUPS.join(), "the ENGINE list's groups");
 ok(strings(/SCALE_NAMES\[SCALE_COUNT\] = \{([^}]*)\}/s.exec(prj)[1]).join() === C.SCALES.join(), "scale names");
 ok(strings(/ROOT_NAMES\[12\] = \{([^}]*)\}/s.exec(prj)[1]).join() === C.ROOTS.join(), "root names");
 for (const [id, list] of Object.entries(C.CHOICES)) ok(list.length === C.field(id).max - C.field(id).min + 1, `choices of ${id}`);
@@ -55,6 +55,7 @@ ok(wild.bpm === 300 && wild.swing === 50 && wild.len === 64 && wild.key_lvl === 
 const kits = C.fix({ ...s, engine_1: 0, engine_4: 0, engine_6: 0, engine_7: 0 });
 ok(kits.engine_1 === 0 && kits.engine_4 === 0 && kits.engine_6 === s.engine_6 && kits.engine_7 === s.engine_7, "a third KIT is the track's stock engine");
 ok(C.fix({ ...s, engine_1: 2, engine_2: 0, engine_3: 0, engine_4: 0 }).engine_4 === s.engine_4, "a third KIT, track 1 another engine");
+ok(C.fix({ ...s, engine_5: 14 }).engine_5 === 2 && !C.ENGINE_ORDER.includes(14), "the retired engine 14 is VA (0.5.2)");
 const v2 = C.encode(mine); v2[0] = 2;
 ok(C.decode(v2) === null && C.decode(new Uint8Array(10)) === null, "another version, a short record: none");
 

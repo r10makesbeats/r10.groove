@@ -70,7 +70,7 @@ def bench_request(core2=False, mask=0, pattern=0):
     return [1] if core2 else []
 
 ENGINES = ["KIT", "BASS", "VA", "FM2", "STRINGS", "BRASS", "KEYS", "MIDI", "SUB", "ORGAN", "MALLETS", "ENSEMBLE",
-           "FLUTE", "CHOIR", "WAVETABLE", "TEXTURE", "PIANO", "HORN"]
+           "FLUTE", "CHOIR", "-", "TEXTURE", "PIANO", "HORN"]   # (id 14: WAVETABLE until 0.5.2, retired)
 FLAG_PLAYING, FLAG_BENCH, FLAG_MIRROR, FLAG_LOWLAT = 1, 2, 4, 8   # LOWLAT: CPU MODE LOW LAT (0.2.5; clear: POWER)
 FLAG_DEV = 16                         # (0.4.3) a dev build: the bench is built in (releases leave it out)
 NO_BENCH = ("this FM-1's firmware has no bench: r10.groove 0.4.3 and later leave it out of releases. Build a dev\n"

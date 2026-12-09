@@ -2,6 +2,7 @@
  * Copyright (C) 2026 r10makesbeats */
 #include "project.h"
 #include "../engines/engine.h"
+#include "../engines/va.h"
 #include "../fx/fx.h"
 #include "../voice/chain.h"
 
@@ -317,7 +318,7 @@ int project_set_engine(project_t *p, uint32_t track, uint32_t engine)
 {
     track_t *t = &p->trk[GROOVE_TRK(track)];
     uint32_t slot, was = t->engine;
-    if (engine >= ENG_COUNT)
+    if (!ENG_TAKES(engine))
         return -1;
     if (engine == ENG_KIT && t->kit >= GROOVE_KIT_SLOTS) {
         slot = kit_slot_for(p, t);
@@ -753,6 +754,42 @@ int project_rel_track(project_t *p, uint32_t t)
     return (int)ch;
 }
 
+/* the retired engine's OCT (WAVETABLE's id 1, -2..+2) is VA's OCT; its other ids name nothing on VA */
+#define RT_OCT 1u
+
+int32_t project_retired_id(uint32_t id, int32_t *v)
+{
+    if (id >= 16u)
+        return (int32_t)id;
+    if (id != RT_OCT)
+        return -1;
+    *v = *v < -2 ? -2 : *v > 2 ? 2 : *v;
+    return PID_ENGINE + VA_OCT;
+}
+
+uint32_t project_retired(project_t *p)
+{
+    uint32_t t, i, m = 0;
+    for (t = 0; t < GROOVE_TRACKS; t++) {
+        track_t *k = &p->trk[t];
+        int32_t oct = k->p[PID_ENGINE + RT_OCT];
+        if (k->engine != ENG_RETIRED14)
+            continue;
+        k->engine = ENG_VA;           /* (its kit fields are a melodic track's already: project_set_valid) */
+        project_reset_engine(p, t);   /* VA's defaults: two saws */
+        project_retired_id(RT_OCT, &oct);
+        k->p[PID_ENGINE + VA_OCT] = (int16_t)oct;
+        for (i = 0; i < 3u; i++) {    /* an LFO on its OCT goes to VA's, on another of its knobs OFF */
+            int16_t *dst = &k->p[PID_LFO1 + i * (PID_LFO2 - PID_LFO1) + CH_DEST];
+            int32_t x = 0;
+            if (*dst >= 0 && *dst < 16)
+                *dst = (int16_t)project_retired_id((uint32_t)*dst, &x);
+        }
+        m |= 1u << t;
+    }
+    return m;
+}
+
 void project_clamp(project_t *p)
 {
     uint32_t t, s, id;
@@ -766,7 +803,8 @@ void project_clamp(project_t *p)
                 p->pin[t][s] = (uint8_t)(FXP_PARAMS[t][s].def - FXP_PARAMS[t][s].min);
     for (t = 0; t < GROOVE_TRACKS; t++) {
         param_sel_t sel = project_sel(p, t, 0);
-        for (id = 0; id < PID_TRACK_COUNT; id++) {
+        for (id = p->trk[t].engine == ENG_RETIRED14 ? 16u : 0u; id < PID_TRACK_COUNT; id++) {   /* (a retired
+                                       * engine's ids are kept for project_retired: its OCT moves to VA's) */
             const param_def_t *d = params_def(&sel, id);
             p->trk[t].p[id] = (int16_t)(d ? params_clamp(d, p->trk[t].p[id]) : 0);
         }

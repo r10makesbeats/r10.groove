@@ -276,6 +276,7 @@ uint32_t ed_poke(core_t *c, uint32_t r, uint32_t off, uint8_t *b, uint32_t n)
             for (i = 0; i < n; i++)   /* (b: what was asked for) */
                 b[i] = dst[off + i];
             project_clamp(c->prj);
+            project_retired(c->prj);  /* (the retired engine id 14 is VA's place) */
             for (i = 0; i < n; i++)
                 clamped |= b[i] != dst[off + i];
         }
@@ -376,7 +377,7 @@ uint32_t ed_verb(core_t *c, nav_t *nv, const uint8_t *b, uint32_t n)
         return ED_A_BAD;              /* (a track 0..11; an insert's 12: the master's) */
     switch (v) {
     case ED_V_ENGINE:
-        r = x < ENG_COUNT ? nav_set_engine(nv, a, x) : -3;
+        r = ENG_TAKES(x) ? nav_set_engine(nv, a, x) : -3;
         return !r ? ED_A_OK : r == -1 ? ED_A_KIT_FULL : r == -2 ? ED_A_MEMORY_FULL : ED_A_BAD;
     case ED_V_INSERT:
         if (x > 1u || y >= FX_INSERT_COUNT)

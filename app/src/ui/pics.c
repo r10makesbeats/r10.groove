@@ -24,7 +24,6 @@
 #include "engines/choir.h"
 #include "engines/piano.h"
 #include "engines/horn.h"
-#include "engines/wavetable.h"
 
 #define PIC_VOICES 6u
 #define PIC_HELD 0x80u                /* scr_pic_t.lvl: the voice's key is down */
@@ -465,58 +464,6 @@ static void pic_choir(const scr_main_t *m, const scr_pic_t *l)
                 cnt++, f |= FEM[j] == i;
         pic_singer(120 - n * 26 + i * 52 + 26, f, GRV_C[HAIR[i]], GRV_C[SKIN[i]], mw, mh, pv > 320 && pv <= 460);
     }
-}
-
-/* --------------------------------------------------------------- WAVETABLE --- */
-/* The table's 8 frames on a steady stack (the ones near POS solid, the others dotted), and the frame sounding now
- * over them (scr_pic_t.x: POS as the voice has it, LFOs and locks in; .y: WARP likewise), read from the engine's
- * own tables and bent by its own W MODE. POS's handle is where the knob is */
-static int32_t pic_wt_at(const int16_t *a, int32_t fr, int32_t ph)   /* frames a, a + 1 at fr / 256, phase ph / 4096 */
-{
-    int32_t i = (ph >> 6) & 63;
-    return (a[i] * (256 - fr) + a[i + 67] * fr) >> 8;
-}
-
-static void pic_wave(const int16_t *a, int32_t fr, int32_t x0, int32_t y0, int32_t mode, int32_t w, uint16_t c,
-                     int dotted)
-{
-    int32_t i, py = 0;
-    for (i = 0; i <= 130; i += 2) {
-        int32_t ph = i * 4095 / 130, s, y;
-        if (mode == WT_BEND) {                        /* the first half of the cycle squeezed (wavetable.c bend) */
-            int32_t kb = 2048 - 1434 * w / 256;
-            ph = ph < kb ? ph * 2048 / kb : 2048 + (ph - kb) * 2048 / (4096 - kb);
-        } else if (mode == WT_SYNC) {                 /* up to four cycles in one */
-            ph = ph * (256 + 3 * w) >> 8;
-        }
-        s = pic_wt_at(a, fr, ph);
-        if (mode == WT_MIRROR)                        /* forward then back, blended in */
-            s += (pic_wt_at(a, fr, ph < 2048 ? ph * 2 : 8190 - ph * 2) - s) * w >> 8;
-        y = y0 - PS(s * 8 / 32768 + 64) + 64;
-        if (!dotted)
-            grv_vrun(x0 + i, i ? py : y, y, c);
-        else if (!(i & 2))
-            grv_rect(x0 + i, y & ~1, 2, 2, c);
-        py = y;
-    }
-}
-
-static void pic_wavetable(const scr_main_t *m, const scr_pic_t *l)
-{
-    const int16_t *p = m->u.snd.x.p;
-    uint32_t tb = (uint32_t)p[WT_TABLE] % WT_TABLES;
-    const int16_t *base = WT_DATA + WT_OFF[tb][2] + 1;   /* its 16-harmonic level: 64 samples a frame, 3 guards */
-    int32_t pos = l->n ? l->x : p[WT_POS] * 255 / 100, w = l->n ? l->y : p[WT_WARP] * 256 / 100;
-    int32_t f7 = pos * 7, fi = f7 >= 6 * 255 ? 6 : f7 / 255, j;
-    for (j = 7; j >= 0; j--) {
-        int32_t d = j * 255 - f7;
-        d = d < 0 ? -d : d;
-        pic_wave(base + (j < 7 ? j : 6) * 67, j < 7 ? 0 : 256, 16 + j * 10, 114 - j * 8, p[WT_WMODE], w,
-                 d < 383 ? GC(MUTED) : GC(CAP), d >= 383);
-    }
-    pic_wave(base + fi * 67, (f7 - fi * 255) * 256 / 255, 16 + PS(f7 * 10 / 255), 114 - PS(f7 * 8 / 255), p[WT_WMODE], w,
-             l->n ? GC(GLOW) : GC(TEXT), 0);
-    grv_rect(10 + PS(p[WT_POS] * 70 / 100), 112 - PS(p[WT_POS] * 56 / 100), 4, 4, GC(TEXT));
 }
 
 /* ------------------------------------------------------------------- ORGAN --- */
@@ -962,5 +909,5 @@ static void pic_horn(const scr_main_t *m, const scr_pic_t *l)
 /* each engine's picture (0: none yet: its page shows its banks' map and the keyboard) */
 typedef void (*pic_fn)(const scr_main_t *m, const scr_pic_t *l);
 static const pic_fn PIC_FN[ENG_COUNT] = {[ENG_BASS] = pic_bass, [ENG_STRINGS] = pic_strings, [ENG_CHOIR] = pic_choir,
-                                         [ENG_ORGAN] = pic_organ, [ENG_WAVETABLE] = pic_wavetable,
+                                         [ENG_ORGAN] = pic_organ,
                                          [ENG_PIANO] = pic_piano, [ENG_HORN] = pic_horn};

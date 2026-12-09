@@ -712,7 +712,7 @@ static void strum(void)
     }
     /* a six-note chord sounds in full on the engines that held four until 0.4.2 (STRINGS: its slots) */
     {
-        static const uint8_t SIX[] = {ENG_VA, ENG_FM2, ENG_SUB, ENG_FLUTE, ENG_WAVETABLE, ENG_HORN, ENG_KEYS};
+        static const uint8_t SIX[] = {ENG_VA, ENG_FM2, ENG_SUB, ENG_FLUTE, ENG_HORN, ENG_KEYS};
         strum_take_t a = strum_take(3, 0, 0, 6);
         CHECK(a.first == 6u && !a.steals);
         for (e = 0; e < sizeof SIX; e++)

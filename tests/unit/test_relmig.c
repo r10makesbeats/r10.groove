@@ -60,7 +60,7 @@ void test_relmig(void)
     /* the load: the note to carry the releases, then each track's values carried */
     fx_reset();
     CHECK(V19_PROJECT[4] == 19u && projfile_read(&F_prj, V19_PROJECT, V19_PROJECT_BYTES) == 0);
-    CHECK(F_prj.version == PROJECT_VERSION && F_prj.chain.mig == PRJ_MIG_REL);
+    CHECK(F_prj.version == PROJECT_VERSION && F_prj.chain.mig == (PRJ_MIG_REL | PRJ_MIG_RETIRED));
     core_reload(&F_core);
     CHECK(!F_prj.chain.mig && F_core.rel_moved >= 6u && !F_core.rel_dropped);
     v = F_prj.trk[1].p;               /* A1's sounds: BASS's RELEASE 298 ms under REL 517 ms */

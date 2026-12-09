@@ -82,6 +82,10 @@ int udefs_fix(uint8_t *r)
         }
     }
     for (i = 0; i < GROOVE_TRACKS; i++) {   /* the kit slots are two (seq/project.h project_set_engine) */
+        if (r[UD_ENG + i] == ENG_RETIRED14) {   /* (0.5.2: WAVETABLE's id, retired: VA, as a project's track) */
+            r[UD_ENG + i] = ENG_VA;
+            n++;
+        }
         if (r[UD_ENG + i] != ENG_KIT || kits++ < GROOVE_KIT_SLOTS)
             continue;
         r[UD_ENG + i] = (uint8_t)(project_default_engine(i) != ENG_KIT ? project_default_engine(i) : ENG_VA);

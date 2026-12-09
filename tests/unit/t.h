@@ -45,7 +45,7 @@ void test_mallets(void);
 void test_ensemble(void);
 void test_flute(void);
 void test_choir(void);
-void test_wavetable(void);
+void test_wtmig(void);
 void test_texture(void);
 void test_piano(void);
 void test_horn(void);
