@@ -1717,6 +1717,19 @@ its written notes stay as they are, and the sequencer moves them as they play.
     7.0 % a voice (CHICK and SWISH timed two at a time: the blocks; the dearest kit model before was AIRHORN's 6.7,
     the gate 7.5); before the square-by-square bank SWISH read 8.1 %. Target budget: 111 (SNICK, FIZZ), 817 (CHICK,
     SWISH: the span and the bank). The governor's placeholders: `HOST_KIT` 67-70 (CT_KIT_PM 78, 78, 104, 193 per mille).
+  - **The level (0.5.10).** r10 on the FM-1: "chick and swish are way too loud at their default 100, i turned it down
+    to 6" (LEVEL is linear, raw / 100: 6 is 24.4 dB down). His projects play at RATE 22K, and the two differences'
+    rate scaling was upside down (`44100 / sr` each, so x 16 at 22 kHz and x 256 at 11: the output guard squashed it
+    near full scale, -1 dBFS through the master); the host renders were at 44.1 kHz, where it is x 1. Each difference
+    is now scaled by `sr / 44100`. At 22 kHz CHICK then loses about 7 dB to 44.1 kHz (its band, 5-20 kHz, is half over
+    the Nyquist, as the CLASSIC C HAT's 6), SWISH 0.5. The rest: 5 dB off both after DRIVE (`KC_H8_OUT`, DRIVE's input
+    as before, so it bites the same), the pair's balance kept. Max 50 ms RMS of four hits (56, 98, 100, 127
+    accented) at the defaults, 44.1 / 22 kHz: CHICK -30.9 / -38.2 dB (0.5.9: -25.9 / -13.4; r10's LEVEL 6 on 0.5.9 at
+    22 kHz: -35.7), SWISH -26.1 / -26.5 (-21.1 / -9.1; LEVEL 6: -30.0); among the other families' hats at 44.1 kHz:
+    C HAT -34.8, TIGHT -30.8, CHIP -25.0, SNICK -28.0; O HAT -29.5, LOOSE -25.9, GLASS -17.2, FIZZ -23.5. SNICK and
+    FIZZ are unchanged (the same at every rate). A project saved with these hats plays them quieter at the same LEVEL.
+    Unit suite kit families: a model at 22 kHz is never over 1.4 x its 44.1 kHz peak (0.5.9's CHICK and SWISH: 1.5,
+    the guard's ceiling); CHICK's floor there is 0.3 x (0.4 the others').
   - **Image and RAM:** release image 681,824 -> 705,956 B (31,256 B left in the app slot); SRAM free 22,740 ->
     22,292 B (the 8 KB spare kept). The dev build (`./build.sh --dev`) no longer fitted at first (759,068 B: the
     bench's own 18.9 KB flash table on top): its FLASH16 row now reads the recording (`dev/bench.c` MI_FL, 16-bit

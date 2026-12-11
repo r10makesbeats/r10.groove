@@ -1574,7 +1574,11 @@ static const float K8_OSC[6] = {206.1f, 368.2f, 305.9f, 521.0f, 803.1f, 541.7f};
 #define K8_DUTY 2060725309u           /* phase < 0.4798 */
 #define K8_VON 0.5899f                /* the diode's forward drop */
 #define KC_H8_BLOCKS 2u               /* the shared blocks (SRAM: about 210 B each) */
-static const float H8_L[2] = {0.0035f, 0.067f};   /* (CHICK SWISH: each default accented hit near 0.6) */
+static const float H8_L[2] = {0.0035f, 0.067f};   /* (CHICK SWISH: each default accented hit near 0.6 into DRIVE) */
+/* the output's level after DRIVE, 5 dB down (0.5.10, r10 on a 22 kHz project: "way too loud at their default 100, i
+ * turned it down to 6"; most of that was the differences' rate bug, h8_on; the rest puts them among the other
+ * families' hats). DRIVE's input keeps H8_L, so it bites as it did */
+#define KC_H8_OUT 0.5623f
 
 typedef struct {                      /* a block: the bank and the hat's filters */
     uint32_t ph[6], inc[6], dt[6];    /* the squares' phases, their steps at the tune, with the drift and jitter */
@@ -1719,17 +1723,25 @@ static void h8_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
     }
     h->lpc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf((open ? 5900.0f : 10500.0f) * tone, 0.45f * sr) / sr);
     h->out = open ? 5.0f : 8.0f;
-    h->diff = 30.0f * (44100.0f / sr) * (44100.0f / sr);   /* (two differences: the same slopes at any rate) */
+    {   /* (two differences: the same slopes at any rate. A difference grows with the step between samples, so each
+         * is scaled by sr / 44.1 kHz; until 0.5.10 by its inverse: 24 dB too loud at 22 kHz, 48 at 11, the guard
+         * squashing it) */
+        const float rr = sr * (1.0f / 44100.0f);
+        h->diff = 30.0f * rr * rr;
+    }
     h->bdc = body > 0.0f ? fm_expf(-FM_TWO_PI * 9000.0f * kit_pow(0.1f, body) / sr) : 0.0f;
     h->dca = fm_expf(-FM_TWO_PI * 200.0f / sr);
     h->quiet = 0u, h->lo = 0.0f;
     kc_drive(n, m, &h->dk, &h->dg);
+    if (h->dk > 0.0f)                 /* (KC_H8_OUT after DRIVE: its input as before) */
+        h->dk *= 1.0f / KC_H8_OUT, h->dg *= KC_H8_OUT;
     {   /* (the level held over TONE: the poles' passing of the metal's middle, 7 kHz, against the default's; else TONE's
          * dark end is 20 dB quieter on the open hat's five. The closed hat's one pole made up half: its TONE then
          * still darkens and quietens a little, as a knob a player hears) */
         const float f0 = open ? 5900.0f : 10500.0f, fc = fm_minf(f0 * tone, 0.45f * sr), np = open ? 5.0f : 1.0f;
         const float now = 1.0f + 49e6f / (fc * fc), def = 1.0f + 49e6f / (f0 * f0);   /* (|H|^-2 of one pole at 7 kHz) */
-        h->lvl = H8_L[open] * g * kit_pow(now / def, open ? 0.5f * np : 0.25f);   /* (the closed hat's one pole: half) */
+        h->lvl = H8_L[open] * KC_H8_OUT * g * kit_pow(now / def, open ? 0.5f * np : 0.25f);   /* (the closed hat's one
+                                                                                          * pole: half) */
     }
 }
 

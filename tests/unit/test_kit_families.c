@@ -148,9 +148,13 @@ static void family(const char *name, uint32_t m0, uint32_t m1, uint32_t kits)
             float lr;
             b = frun(&c, j, grv_fb);
             lr = (float)(b.frames << j) / (float)a.frames;
-            /* (at 11 kHz a hat's or a shaker's band is mostly over the Nyquist: only a sound there, not its level) */
-            if (b.bad || !b.ended || b.peak < (j == 1u ? 0.4f * a.peak : 0.01f) || b.peak >= 1.0f || lr < 0.75f
-                || lr > 1.33f) {
+            /* (at 11 kHz a hat's or a shaker's band is mostly over the Nyquist: only a sound there, not its level;
+             * CHICK's, a closed hat's from 5 to 20 kHz, is half over it at 22 kHz already: 0.3 there. At 22 kHz
+             * never 3 dB louder: 0.5.9's CHICK and SWISH were 24 dB louder there, the guard squashing it to x 1.5
+             * the peak, 0.5.10) */
+            const float lo = j == 1u ? (m == DRUM_CHICK ? 0.3f : 0.4f) * a.peak : 0.01f;
+            if (b.bad || !b.ended || b.peak < lo || (j == 1u && b.peak > 1.4f * a.peak) || b.peak >= 1.0f
+                || lr < 0.75f || lr > 1.33f) {
                 rate++;
                 printf("  %s: %s at rate %u: peak %g (%g at 44 kHz), length x%.2f\n", name, DRUM_NAMES[m],
                        (unsigned)j, (double)b.peak, (double)a.peak, (double)lr);

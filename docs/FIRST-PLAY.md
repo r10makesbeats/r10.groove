@@ -616,6 +616,8 @@ across projects.
   you save it with 0.5.8, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
 - **0.5.9:** no change to a save. A kit sound on one of the four new hats (SNICK, FIZZ, CHICK, SWISH) plays a KICK
   on older firmware.
+- **0.5.10:** no change to a save. CHICK and SWISH play quieter at the same LEVEL: about 5 dB at 44K, and far
+  quieter at 22K and 11K, where 0.5.9 played them much too loud. If you turned them down to fit, turn them back up.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (9 factory kits, then your own); each

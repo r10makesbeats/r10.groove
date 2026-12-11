@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.5.9): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.5.10): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -1683,7 +1683,7 @@ const COMBOS = [
  * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
 const ED_OPEN = [
   ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
-  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.9."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.10."],
   ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
   ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
 ];
@@ -2060,7 +2060,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.5.9</div>
+      <div class="lcd g-fw">FW 0.5.10</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -2235,7 +2235,7 @@ export function mountGuide(el, { section } = {}) {
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
-                 "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone. 0.5.9 adds four drum models (SNICK, FIZZ, CHICK, SWISH): a kit sound on one of them plays a KICK on firmware older than 0.5.9.",
+                 "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone. 0.5.9 adds four drum models (SNICK, FIZZ, CHICK, SWISH): a kit sound on one of them plays a KICK on firmware older than 0.5.9. 0.5.10 plays CHICK and SWISH quieter at the same LEVEL: about 5 dB at 44K, and far quieter at 22K and 11K, where 0.5.9 played them much too loud.",
                  "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
