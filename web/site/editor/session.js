@@ -5,7 +5,7 @@
 //   const s = createSession({ device, model });     // device: the site's device.js (or a stand-in); model: model.js
 //   await s.connect()                -> s.state: { status, reason }  (status: "off" "connecting" "syncing" "ready"
 //                                       "readonly"; readonly: reason "update" (no editor in the FM-1's firmware, or
-//                                       another firmware's layout: UPDATE to 0.5.8; 0.5.5 changed the pattern's) or "nomidi")
+//                                       another firmware's layout: UPDATE to 0.5.9; 0.5.5 changed the pattern's, 0.5.9 the drum models') or "nomidi")
 //   s.on("state" | "changed" | "follow" | "notice" | "synced", cb) -> off()
 //       changed  { regions }  the copy changed (an edit here, or the FM-1's own: a view reads the model again)
 //       follow   the FM-1's selection, pattern, transport, each track's step, mutes and meters (telemetry, 10 a second)

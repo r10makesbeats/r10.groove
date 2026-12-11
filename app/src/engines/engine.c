@@ -32,7 +32,8 @@ const char *const DRUM_NAMES[DRUM_COUNT] = {"KICK", "SNARE", "CLAP", "C HAT", "O
                                             "SKIN", "SHELL", "TAUT", "SEEDS", "EDGE", "BRONZE",
                                             "LASER", "SIREN", "AIRHORN", "RISER", "ARCADE", "ALARM", "IMPACT",
                                             "PUNCH", "BITE", "SLAP", "SWOOP", "STICK", "PUCK", "SNIP",
-                                            "BONK", "BLOOM", "SHOT", "CROWD", "DONK", "PLUNK", "PALM"};
+                                            "BONK", "BLOOM", "SHOT", "CROWD", "DONK", "PLUNK", "PALM",
+                                            "SNICK", "FIZZ", "CHICK", "SWISH"};
 const char *const DRUM_GROUP_NAMES[DRUM_GROUPS] = {"CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX", "CIRCUIT"};
 const uint8_t DRUM_GM_NOTE[DRUM_COUNT] = {36, 38, 39, 42, 46, 70, 45, 47, 50, 63, 60, 56, 75, 37, 54, 65, 73, 69, 81,
                                           76, 39,
@@ -41,11 +42,13 @@ const uint8_t DRUM_GM_NOTE[DRUM_COUNT] = {36, 38, 39, 42, 46, 70, 45, 47, 50, 63
                                           35, 47, 38, 70, 37, 51,
                                           27, 72, 71, 52, 32, 34, 41,
                                           36, 38, 39, 45, 37, 35, 40,
-                                          43, 36, 38, 39, 56, 47, 63};
+                                          43, 36, 38, 39, 56, 47, 63,
+                                          42, 46, 42, 46};
 const uint8_t KIT_DEFAULT_MODELS[11] = {DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_LTOM,
                                         DRUM_MTOM, DRUM_HTOM, DRUM_RIM, DRUM_COWBELL, DRUM_SHAKER};
 const uint8_t DRUM_CHOKE[DRUM_COUNT] = {[DRUM_CHAT] = 1, [DRUM_OHAT] = 1, [DRUM_TIGHT] = 1, [DRUM_LOOSE] = 1,
-                                        [DRUM_CHIP] = 1, [DRUM_GLASS] = 1};
+                                        [DRUM_CHIP] = 1, [DRUM_GLASS] = 1, [DRUM_SNICK] = 1, [DRUM_FIZZ] = 1,
+                                        [DRUM_CHICK] = 1, [DRUM_SWISH] = 1};
 
 const float ENGINE_SR[ENGINE_RATES] = {GROOVE_SR, GROOVE_SR * 0.5f, GROOVE_SR * 0.25f};
 const float ENGINE_DT[ENGINE_RATES] = {1.0f / GROOVE_SR, 2.0f / GROOVE_SR, 4.0f / GROOVE_SR};

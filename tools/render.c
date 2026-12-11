@@ -81,7 +81,8 @@ static const char *const DRUM[] = {"kick", "snare", "clap", "closed hat", "open 
                                              "laser", "siren", "airhorn", "riser", "arcade", "alarm", "impact",
                                              "punch kick", "bite snare", "slap clap", "swoop tom",
                                              "stick rim", "puck kick", "snip snare", "bonk tom", "bloom kick", "shot snare",
-                                             "crowd clap", "donk cowbell", "plunk tom", "palm conga"};
+                                             "crowd clap", "donk cowbell", "plunk tom", "palm conga",
+                                             "snick hat", "fizz hat", "chick hat", "swish hat"};
 typedef char render_drum_names[sizeof DRUM / sizeof *DRUM == DRUM_COUNT ? 1 : -1];
 /* the export's drum notes (General MIDI percussion): the firmware's MIDI-out table (engines/engine.c DRUM_GM_NOTE)
  * but for the toms, spread over the usual three (41 / 45 / 48) */

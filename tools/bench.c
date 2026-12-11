@@ -346,6 +346,9 @@ static int32_t ke_get(const void *c, uint32_t id)
                                                      ? KIT_TABLES[kit_model][pid_drum_k(id)].def : 0;
 }
 static float ke_sink;
+/* (0.5.9) the voices struck: 4, but 2 of the CIRCUIT hats that share blocks (kit_circuit.c KC_H8_BLOCKS: a third would
+ * take one, and the row would time a voice falling away) */
+static uint32_t ke_voices(void) { return kit_model == DRUM_CHICK || kit_model == DRUM_SWISH ? 2u : 4u; }
 static void run_kit_engine(void)
 {
     static uint32_t st[4][ENGINE_VOICE_BYTES / 4u];
@@ -358,9 +361,9 @@ static void run_kit_engine(void)
     engine_note_rate(&n, 0);
     for (b = 0; b < KE_BLOCKS; b++) {
         if (!(b & 31u))
-            for (v = 0; v < 4u; v++)
+            for (v = 0; v < ke_voices(); v++)
                 KIT_OPS.note_on(st[v], &n);
-        for (v = 0; v < 4u; v++)
+        for (v = 0; v < ke_voices(); v++)
             for (c = 0; c < GROOVE_BLOCK / GROOVE_CTL; c++) {
                 for (i = 0; i < GROOVE_CTL; i++)
                     x[i] = 0.0f;
@@ -814,7 +817,7 @@ int main(void)
         uint32_t a, b2, nc = 0;
         for (kit_model = 0; kit_model < DRUM_COUNT; kit_model++) {
             double t, avg;
-            eng[kit_model] = best(run_kit_engine) / (4.0 * KE_BLOCKS) / fe * ANALOG_DEVICE_PCT;
+            eng[kit_model] = best(run_kit_engine) / ((double)ke_voices() * KE_BLOCKS) / fe * ANALOG_DEVICE_PCT;
             setup = s_kit_model;
             again = km_hits;
             t = best(run_core) / BLOCKS;

@@ -207,8 +207,8 @@ try {
   await p.ev("location.hash = 'guide/engines/piano'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=engines][data-item=piano]').getBoundingClientRect().top) < 120"), "deep link #guide/engines/piano");
   // the Drum kit section: the kit, the kits, then one block a kind of drum holding all 67 models
-  check(await p.ev("(l => l.length === 67 && l.every((e) => e.querySelectorAll('.g-dk tbody tr').length > 0 && [...e.querySelectorAll('.g-dk tbody tr')].every((r) => r.cells[0].textContent.trim() && r.cells[1].textContent.trim())))([...document.querySelectorAll('#view .g-item[data-sec=kit] .g-drum')])"), "Drum kit: 67 model entries (0.5.7: CIRCUIT's 14), each with its knob list");
-  check(await p.ev("document.querySelectorAll('#view .g-toc .g-ts[data-sec=kit]').length === 69 && document.querySelectorAll('#view .g-toc .g-tsh').length === 6"), "TOC: the kit, kits, 6 family headers and 67 models (0.5.7: CIRCUIT)");
+  check(await p.ev("(l => l.length === 71 && l.every((e) => e.querySelectorAll('.g-dk tbody tr').length > 0 && [...e.querySelectorAll('.g-dk tbody tr')].every((r) => r.cells[0].textContent.trim() && r.cells[1].textContent.trim())))([...document.querySelectorAll('#view .g-item[data-sec=kit] .g-drum')])"), "Drum kit: 71 model entries (0.5.7: CIRCUIT's 14; 0.5.9: its 4 hats), each with its knob list");
+  check(await p.ev("document.querySelectorAll('#view .g-toc .g-ts[data-sec=kit]').length === 73 && document.querySelectorAll('#view .g-toc .g-tsh').length === 6"), "TOC: the kit, kits, 6 family headers and 71 models (0.5.7: CIRCUIT; 0.5.9: its hats)");
   await p.ev("location.hash = 'guide/kit/thump'"); await sleep(1500);
   check(await p.ev("Math.abs(document.querySelector('#view .g-item[data-sec=kit][data-item=thump]').getBoundingClientRect().top) < 120"), "deep link #guide/kit/thump");
   check(await p.ev("document.querySelector('#view .g-toc .g-ts[data-sec=kit][data-item=thump]').classList.contains('g-now')"), "TOC: THUMP highlighted");
@@ -333,7 +333,7 @@ try {
     const hex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join(" ");
     const ctl = (name) => `[...document.querySelectorAll('#view .r10r svg [role=button]')].find(g => g.getAttribute('aria-label') === ${JSON.stringify(name)})`;
     const ptr = (name, type, shift = false) => `${ctl(name)}.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, shiftKey: ${shift} }))`;
-    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 0.5.8') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 0.5.8, with UPDATE");
+    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 0.5.9') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 0.5.9, with UPDATE");
     check(await m.ev("document.querySelector('#view [data-view=panel]').classList.contains('on') && document.querySelector('#view [data-view=grid]').disabled"), "REMOTE on older firmware: the PANEL shows, the editor's views are off");
     check(await m.until(sent(hex(mirrorRequest(2))), 4000), "REMOTE: linked, it asks the FM-1 for its whole screen");
     check(await m.until("(c => { const d = c.getContext('2d').getImageData(60, 70, 1, 1).data; return d[0] > 100 && d[1] > 200; })(document.querySelector('#view .r10r canvas'))", 4000), "REMOTE: the mirrored screen is drawn");

@@ -27,6 +27,10 @@ if [ "$what" = all ] || [ "$what" = unit ]; then
     if ! grep -q '^audio_ahead = true' app/fm1.toml; then
         echo "  FAIL app/fm1.toml has no audio_ahead = true: groove.h's host default (GROOVE_AHEAD 1) is not the device's"; FAIL=1
     fi
+    # (0.5.9) the CIRCUIT hats' recording as tools/gen_hat_sample.py writes it from assets/hat/hh.wav (checked in)
+    if ! python3 tools/gen_hat_sample.py --check; then
+        echo "  FAIL app/src/engines/kit_hat_smp.c / .h: run tools/gen_hat_sample.py"; FAIL=1
+    fi
     # the modules the unit tests cover: every pure-C file in app/src but the UI (which needs the platform's gfx).
     # -Wdouble-promotion -Wfloat-conversion: the device has no double FPU (and links no soft-double), so the modules
     # stay float-only (test_theme.c alone turns them off for its own host-only double maths). GROOVE_DEV=1: the dev

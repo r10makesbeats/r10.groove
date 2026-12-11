@@ -75,7 +75,7 @@ typedef char grv_engine_ids[ENG_COUNT <= ENGINE_IDS ? 1 : -1];
  * DRUM (34-39, engines/kit_fm.c), MODAL (40-45, physical modal drums, engines/kit_modal.c) and FX (46-52, sound
  * effects, engines/kit_fx.c: 0.3.12; reworked in 0.4.0: DRUM_HORN, id 48, is the AIRHORN, and the horn it was is
  * the HORN engine); 0.5.7: CIRCUIT (53-66, component-level drum circuits ported from GPL-3.0 modules,
- * engines/kit_circuit.c) */
+ * engines/kit_circuit.c; 0.5.9: its four hats, 67-70) */
 typedef enum {
     DRUM_KICK, DRUM_SNARE, DRUM_CLAP, DRUM_CHAT, DRUM_OHAT, DRUM_SHAKER, DRUM_LTOM, DRUM_MTOM, DRUM_HTOM, DRUM_CONGA,
     DRUM_BONGO, DRUM_COWBELL, DRUM_CLAVE, DRUM_RIM, DRUM_TAMB, DRUM_TIMBALE, DRUM_GUIRO, DRUM_CABASA, DRUM_TRIANGLE,
@@ -93,6 +93,8 @@ typedef enum {
     DRUM_PUNCH, DRUM_BITE, DRUM_SLAP, DRUM_SWOOP, DRUM_STICK, DRUM_PUCK, DRUM_SNIP,
     /* the second kit's tom; the third kit's kick, snare, clap, cowbell, tom and conga */
     DRUM_BONK, DRUM_BLOOM, DRUM_SHOT, DRUM_CROWD, DRUM_DONK, DRUM_PLUNK, DRUM_PALM,
+    /* (0.5.9) the first kit's closed and open hat (its recording), the third kit's closed and open hat (its circuit) */
+    DRUM_SNICK, DRUM_FIZZ, DRUM_CHICK, DRUM_SWISH,
     DRUM_COUNT
 } drum_model_t;
 #define DRUM_CLASSIC_N DRUM_THUMP     /* the first family's models: 0 .. DRUM_CLASSIC_N - 1 */
@@ -132,7 +134,9 @@ enum { ENGINE_LEGATO_NONE, ENGINE_LEGATO_HELD, ENGINE_LEGATO_SLIDE, ENGINE_LEGAT
 typedef struct {
     uint8_t note, vel, accent;
     uint8_t kit, lane;                /* a kit sound (lane: which, 0..10), else a melodic note */
-    uint8_t legato, rsv[2];           /* ENGINE_LEGATO_* */
+    uint8_t legato, rsv[2];           /* ENGINE_LEGATO_*; rsv[0] (0.5.9): the voice's track + 1 (0: not told), by
+                                       * which the KIT's CIRCUIT hats lend their shared blocks (a block of the same
+                                       * track's hat is the one this hit chokes); rsv[1] 0 */
     int32_t (*get)(const void *ctx, uint32_t pid);   /* a parameter's value for this note (locks applied) */
     const void *ctx;
     float (*getf)(const void *ctx, uint32_t pid);    /* the same unrounded (LFO moves between raw steps) */

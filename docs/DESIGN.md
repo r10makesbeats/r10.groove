@@ -1631,7 +1631,7 @@ its written notes stay as they are, and the sequencer moves them as they play.
 | FM DRUM (34-39) | ZAP (FM kick, waveshaper), BEND (FM tom, low-pass), SPARK (tone + resonant-band noise snare), CHIP / GLASS (carrier modulated by a sine and by noise, resonant high-pass), SHEEN (three-operator cymbal) | kit_fm.c: a modified GPL-3.0-only port (NOTICE), sampled transients replaced by a procedural click |
 | MODAL (40-45) | SKIN (two head modes stretched at the strike), SHELL (head modes over two tube modes), TAUT (head modes, RING's longer mode, wires), SEEDS (seeds ringing in a shell band), EDGE (rim modes over a head mode, a crack), BRONZE (ten partials struck afresh, GRAB) | kit_modal.c: three loops, sound-alike from the same MIT project's notes |
 | FX (46-52, 0.3.12; reworked 0.4.0) | the seven sound effects, 10 to 12 knobs each: the table below | kit_fx.c: three loops (TONE, REEDS, NOISE) in passes over 16-frame segments, written new |
-| CIRCUIT (53-66, 0.5.7) | the first kit: PUNCH (kick: a diode-rounded triangle on a sweep, a hold, a beater click, SUB), BITE (snare: two triangle shells, SNAPPY noise), SLAP (clap: spaced bursts and a room), SWOOP (tom: three partials on a sweep, a stick, SUB), STICK (rim: two resonators struck by a pulse); the second kit: PUCK (kick: a swept sine, click and impulse, soft-clipped), SNIP (snare: a bent shell, wires from two noise bands, gated), BONK (tom: a glide onto its note, a strike, noise bands); the third kit: BLOOM (kick: a bridged-T resonator whose feedback is the boom; six knobs), SHOT (snare: two bridged-T shells, gated noise; seven), CROWD (clap: quick hands, a main clap, a room), DONK (cowbell: two drifting squares through a band), PLUNK and PALM (tom and conga: one resonator circuit; seven) | kit_circuit.c: one loop a model (PLUNK and PALM share one), a modified port of three GPL-3.0 drum modules (below, NOTICE) |
+| CIRCUIT (53-70; 0.5.7, its hats 0.5.9) | the first kit: PUNCH (kick: a diode-rounded triangle on a sweep, a hold, a beater click, SUB), BITE (snare: two triangle shells, SNAPPY noise), SLAP (clap: spaced bursts and a room), SWOOP (tom: three partials on a sweep, a stick, SUB), STICK (rim: two resonators struck by a pulse); the second kit: PUCK (kick: a swept sine, click and impulse, soft-clipped), SNIP (snare: a bent shell, wires from two noise bands, gated), BONK (tom: a glide onto its note, a strike, noise bands); the third kit: BLOOM (kick: a bridged-T resonator whose feedback is the boom; six knobs), SHOT (snare: two bridged-T shells, gated noise; seven), CROWD (clap: quick hands, a main clap, a room), DONK (cowbell: two drifting squares through a band), PLUNK and PALM (tom and conga: one resonator circuit; seven); the hats (0.5.9): SNICK and FIZZ (the first kit's closed and open hat: its recording, mu-law in flash; six knobs), CHICK and SWISH (the third kit's closed and open hat: six Schmitt squares through the hat circuit, in shared blocks) | kit_circuit.c: one loop a model (PLUNK and PALM share one, each kit's two hats one), a modified port of three GPL-3.0 drum modules (below, NOTICE); kit_hat_smp.c the recording (tools/gen_hat_sample.py) |
 
 - **CIRCUIT (0.5.7)** is the family of component-level drum circuits, apart from ANALOG's sound-alikes: a modified
   port of three GPL-3.0 drum modules (NOTICE carries their terms):
@@ -1655,9 +1655,9 @@ its written notes stay as they are, and the sequencer moves them as they play.
   PLUNK and PALM seven; their last places are blank (`kit_params`). PUCK's ATTACK and CLICK run the module's transient
   0 .. 1.5 (its 0.945 at 63 %); under 120/127 of it ATTACK fades the hit in over up to 20 ms, as 6W6 does. BONK is
   the second kit's low-tom spec without its three quietest layers (24-40 dB under the rest) to fit the voice.
-  No choke group, no held model, no beat lengths; each model's General MIDI note picks its part for GEN's MAP and
-  BREAK (PUNCH 36, BITE 38, SLAP 39, SWOOP 45, STICK 37, PUCK 35, SNIP 40, BONK 43, BLOOM 36, SHOT 38, CROWD 39,
-  DONK 56, PLUNK 47, PALM 63). No factory kit (a new one would move `KIT_FACTORY` and every user kit's place).
+  No choke group but the hats' (below), no held model, no beat lengths; each model's General MIDI note picks its part
+  for GEN's MAP and BREAK (PUNCH 36, BITE 38, SLAP 39, SWOOP 45, STICK 37, PUCK 35, SNIP 40, BONK 43, BLOOM 36, SHOT 38,
+  CROWD 39, DONK 56, PLUNK 47, PALM 63; SNICK 42, FIZZ 46, CHICK 42, SWISH 46). No factory kit (a new one would move `KIT_FACTORY` and every user kit's place).
   **The gate, model by model (r10: "if it doesn't fit on r10.groove, then it doesn't fit"):** each model had to fit
   the flash (`check_size_pass`), the 8 KB SRAM spare, the target budget's rows (+10 %), the KIT's 104-byte voice
   without growing any other voice, and a voice no dearer than the dearest kit model already there plus 10 % (the
@@ -1669,10 +1669,64 @@ its written notes stay as they are, and the sequencer moves them as they play.
   six-square metal bank, its drift and jitter, under three and two filter banks: about 400 and 270 B of state against
   the voice's 104). The third kit's tom and conga first measured 11-14 % (the rail's tanh and a range check inside the
   resonator's loop): the Pade, its linear region and the check moved to the block's end brought them to 4.6 %.
+- **The CIRCUIT hats (0.5.9, ids 67-70; r10 asked for both kits' pairs, "the 808s w/ the cheaper math").** Two pairs,
+  appended (no format change: a sound's model is a byte; `DRUM_COUNT` 71 under `PARAM_KEYS` 72). All four are in
+  choke group 1 with every family's hats (`DRUM_CHOKE`): one kit has one hi-hat, the closed hat cuts the open one
+  (and any hat cuts the others, as the existing hats do; the pool's 5 ms choke fade). No factory kit (it would move
+  every user kit's place).
+  - **SNICK and FIZZ** (the first kit's closed and open hat). The module's hats are a recording, not a circuit (its
+    sampled cymbals, ER-99's, as 9W9 ships them): `assets/hat/hh.wav` (20,250 frames, 44.1 kHz, 24-bit) is checked in
+    with its source and terms (`assets/hat/README.txt`), and `tools/gen_hat_sample.py` writes `engines/kit_hat_smp.c`
+    / `.h` (checked in; `tools/test.sh` runs its `--check`): 8-bit mu-law (G.711), 37.4 dB under the signal, as
+    fm1-x0x stores it but decoded by the expansion's few integer steps (`kc_mu`) in place of its 512 B table; its first
+    17,408 frames (395 ms), the last 1,024 faded out from -36 dB (what follows is under -38 dB: those 2,842 B are the
+    room a dev build needs, below), and a 100-window peak table (int8 eighths of log2, 100 B) for the level. The voice
+    (in the KIT's 104 B) reads it on a 16.16 step, one sample a frame at the full rate at TUNE 0 as the modules play it
+    (no interpolation there: the default open hat matches fm1-x0x's render within 0.06 dB in every third-octave
+    1-20 kHz), linear between samples elsewhere, under the module's envelope (an exponential to -100 dB over DECAY).
+    Six knobs: TUNE (-24 .. +24 st), DECAY (SNICK 10-500 ms, default 70: the module's 110 was told apart from FIZZ's
+    450 too little once their levels are made up; FIZZ 20 ms-2 s, default 450), TONE (under 50 % a 1.5 kHz low-pass
+    mixed in, over it the lows under 5 kHz taken out), START (into the first 60 % of the recording, squared; a 0.5 ms
+    rise), HOLD (full level up to 250 ms before DECAY), DRIVE (the family's cubic). The level: each note-on finds the
+    hit's peak from the recording's window peaks under its envelope (START, rate, HOLD, DECAY: `h9_peak`, 18 dB of
+    make-up at most) and TONE's rough loss, into about 0.6 at an accent (the module's 0.95 / 0.85 between them).
+  - **CHICK and SWISH** (the third kit's closed and open hat), r10.beat's names and knob set: TUNE (two octaves each
+    way here, the bank's whole range; r10.beat's one was subtle), DECAY, TONE, HPF, RES, ATTACK (CHICK) / HOLD
+    (SWISH), BODY, DRIVE. The circuit: six Schmitt squares (the module's frequencies, duty 0.4798, two-sample
+    band-limited edges, a bounded drift every 256 samples, a jitter at every cycle; each hit its own bank, started at
+    the module's staggered phases plus a draw of the hit's), two differentiators, the diode-gated envelope, the two
+    Sallen-Key walls, one (closed) or five (open) flattening poles, the 200 Hz coupling. TONE's level is held at the
+    metal's middle (7 kHz: fully on the open hat's five poles, half on the closed hat's one).
+  - **Shared blocks.** Their state is about 300 B; a voice holds 104. A voice keeps its envelope and constants (64 B)
+    and borrows the bank and filters (208 B) from `KC_H8_BLOCKS` (2) static blocks (448 B with their records): the
+    KIT's tracks render on one core (`VPOOL_CLASS_KIT`), so a static needs no class of its own. A note-on takes a free
+    block; with none, a block whose voice the pool ended or reused (its record's voice no longer holds it), then one
+    of its own track's (`engine_note_t.rsv[0]`, the track + 1, 0.5.9: the hit has just choked that hat), then the one
+    lent longest ago. A voice whose block was taken plays its last sample out on a 1.5 ms fall (no step, no click) and
+    ends; a hit that ends gives its block back; `kit_seed_reset` frees them all (`kci_reset`). Unit suite kit circuit:
+    a taken block's voice falls from where it was and ends within two blocks while the other plays to the bit as
+    alone; a block whose voice was reused goes first.
+  - **The cheaper maths** (each the same circuit): DRIVE through the family's cubic, not tanh; the Sallen-Key walls in
+    the 5-coefficient form with the numerator folded (two multiplies fewer); the bank square by square over the chunk
+    with phase and step in registers and the edge test as two wrapped compares (after Optimist, as fm1-x0x's
+    bank_run); the KIT's one-word noise for the module's three-word generator; the open hat's discharge as a running
+    subtraction; set-time constants in plain float (no float-float); the family's output guard. Measured against
+    fm1-x0x's own render of the source at the defaults (third-octave bands 1-20 kHz, levels matched): CHICK within
+    0.55 dB on average (2.4 at most), T-40 63 ms against 64; SWISH within 0.33 dB (0.6 at most), T-40 331 against
+    343 ms. Host bench (engine with the chain's share, `tools/bench.sh`): SNICK 2.8 %, FIZZ 2.8 %, CHICK 3.8 %, SWISH
+    7.0 % a voice (CHICK and SWISH timed two at a time: the blocks; the dearest kit model before was AIRHORN's 6.7,
+    the gate 7.5); before the square-by-square bank SWISH read 8.1 %. Target budget: 111 (SNICK, FIZZ), 817 (CHICK,
+    SWISH: the span and the bank). The governor's placeholders: `HOST_KIT` 67-70 (CT_KIT_PM 78, 78, 104, 193 per mille).
+  - **Image and RAM:** release image 681,824 -> 705,956 B (31,256 B left in the app slot); SRAM free 22,740 ->
+    22,292 B (the 8 KB spare kept). The dev build (`./build.sh --dev`) no longer fitted at first (759,068 B: the
+    bench's own 18.9 KB flash table on top): its FLASH16 row now reads the recording (`dev/bench.c` MI_FL, 16-bit
+    words 68 B apart, 74 before: each read still a new cache line), the recording was cut to 395 ms and the hats'
+    rare paths went out of line; the dev image is 735,708 B (1,504 B left), SRAM free 20,208 B. The next flash a
+    release takes comes out of the dev build's 1.5 KB first.
 - Each model has 8 parameters (ids 112-119; 0 is always TUNE, 1 DECAY but on the two models the note holds), the FX
   family's up to 12 (0.4.0: 9-12 are ids 120, 125, 126, 127; `kit_params`, § Parameters), plus the sound's own MODEL
-  (a field, not a parameter), LEVEL, PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 72: 67
-  models).
+  (a field, not a parameter), LEVEL, PAN, DLY SEND, REV SEND. The registry keys a table per model (`PARAM_KEYS` 72: 71
+  models since 0.5.9).
 - **The FX family (0.4.0).** The owner's verdict on 0.3.12's: TONE was a low-value knob on every model, and the
   palette should be wider. The rework takes the parameter set of the classic retro game sound-effect generators (its
   design, none of their code): a pitch path with its own attack and decay, a pitch jump after a time, a retrigger

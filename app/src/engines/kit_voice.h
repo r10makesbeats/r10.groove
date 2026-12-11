@@ -138,3 +138,5 @@ extern const uint8_t KFX_N[DRUM_FX_END - DRUM_FX0];
 void kci_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float hv);
 int kci_run(kit_voice_t *v, float *out, uint32_t n);
 extern const param_def_t KCI_TABLES[DRUM_COUNT - DRUM_CIRC0][KIT_PARAMS];
+/* (0.5.9) the third kit's hats' shared blocks (kit_circuit.c), all given back: kit_seed_reset */
+void kci_reset(void);

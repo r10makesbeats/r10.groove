@@ -328,7 +328,7 @@ void test_kit_fx(void)
     for (m = 0; m < DRUM_COUNT; m++) {
         param_sel_t sel = {0, 0, {0, 0}};
         sel.drum = (uint8_t)m;
-        CHECK(kit_params(m) == (m >= DRUM_FX0 && m < DRUM_FX_END ? COUNT[m - DRUM_FX0] : m == DRUM_BLOOM ? 6u : m == DRUM_SHOT
+        CHECK(kit_params(m) == (m >= DRUM_FX0 && m < DRUM_FX_END ? COUNT[m - DRUM_FX0] : m == DRUM_BLOOM || m == DRUM_SNICK || m == DRUM_FIZZ ? 6u : m == DRUM_SHOT
                                                                                 || m == DRUM_PLUNK || m == DRUM_PALM ? 7u : 8u));
         for (k = 0; k < PID_DRUM_N; k++) {
             const param_def_t *d = params_def(&sel, pid_drum(k));
@@ -547,6 +547,84 @@ void test_kit_fx(void)
     }
 }
 
+/* (0.5.9) the third kit's hats' shared blocks (kit_circuit.c KC_H8_BLOCKS, two): a hit takes a free one; with
+ * none free, the block of its own track's hat (the hit chokes it) before another track's, and the voice whose block
+ * was taken falls away from its last sample (no step) and ends within a few ms, while the other plays on as if alone;
+ * a block whose voice the pool reused is taken first; a hit that ends gives its block back */
+static uint32_t hb_run(uint32_t *st, float *b, uint32_t n)
+{
+    uint32_t i;
+    for (i = 0; i < n; i++)
+        b[i] = 0.0f;
+    return (uint32_t)KIT_OPS.render(st, b, n);
+}
+static void hb_on(uint32_t *st, fctx_t *c, uint32_t m, uint32_t trk)
+{
+    engine_note_t n;
+    uint32_t i;
+    for (i = 0; i < ENGINE_VOICE_BYTES / 4u; i++)
+        st[i] = 0;
+    fdefaults(c, m);
+    n.note = 0, n.vel = 127, n.accent = 1, n.kit = 1, n.lane = 0, n.legato = 0;
+    n.rsv[0] = (uint8_t)trk, n.rsv[1] = 0;
+    n.get = fget, n.getf = 0, n.ctx = c;
+    engine_note_rate(&n, 0);
+    n.pitch = 0.0f, n.rel = 0.0f;
+    KIT_OPS.note_on(st, &n);
+}
+static void hat_blocks(void)
+{
+    static uint32_t A[ENGINE_VOICE_BYTES / 4u], B[ENGINE_VOICE_BYTES / 4u], C[ENGINE_VOICE_BYTES / 4u];
+    static float a[256], b[256], ref[256 * 8];
+    fctx_t ca, cb, cc;
+    uint32_t i, k, ends = 0;
+    float last, jump = 0.0f, dev = 0.0f;
+    /* B alone: what it plays undisturbed (8 blocks from its hit; A struck first and silent, for the same noise) */
+    kit_seed_reset();
+    hb_on(A, &ca, DRUM_SWISH, 1u);
+    hb_on(B, &cb, DRUM_SWISH, 2u);
+    for (k = 0; k < 8u; k++)
+        hb_run(B, ref + 256u * k, 256u);
+    /* A (track 1) and B (track 2) on the two blocks, 4 blocks in; then C, track 1's closed hat: it takes A's */
+    kit_seed_reset();
+    hb_on(A, &ca, DRUM_SWISH, 1u);
+    hb_on(B, &cb, DRUM_SWISH, 2u);
+    for (k = 0; k < 4u; k++) {
+        hb_run(A, a, 256u);
+        CHECK(hb_run(B, b, 256u));
+        for (i = 0; i < 256u; i++)
+            dev = fm_maxf(dev, fm_fabsf(b[i] - ref[256u * k + i]));
+    }
+    last = a[255];
+    CHECK(fm_fabsf(last) > 1e-4f);   /* (A is sounding when its block goes) */
+    hb_on(C, &cc, DRUM_CHICK, 1u);
+    for (k = 4; k < 8u; k++) {
+        uint32_t alive = hb_run(A, a, 256u);
+        if (k == 4u)
+            jump = fm_fabsf(a[0] - last);
+        ends += !alive;
+        CHECK(hb_run(B, b, 256u));
+        for (i = 0; i < 256u; i++)
+            dev = fm_maxf(dev, fm_fabsf(b[i] - ref[256u * k + i]));
+        hb_run(C, a, 256u);
+    }
+    CHECK(jump < 0.05f * fm_fabsf(last) + 1e-6f);   /* A falls from where it was */
+    CHECK(ends >= 2u && !hb_run(A, a, 256u));   /* .. and is over within its next two blocks */
+    CHECK(dev == 0.0f);               /* B never heard any of it */
+    /* B's voice memory taken by a new note (the pool reused it): its block is the next hit's, not C's */
+    hb_on(B, &cb, DRUM_KICK, 2u);
+    hb_on(A, &ca, DRUM_CHICK, 3u);
+    CHECK(hb_run(C, a, 256u));        /* C plays on */
+    while (hb_run(A, a, 256u))
+        ;
+    for (k = 0; k < 4000u && hb_run(C, a, 256u); k++)
+        ;
+    CHECK(k < 4000u);
+    printf("  CIRCUIT hats' blocks: a taken block's voice falls %.5f from %.4f and ends; the other off by %g\n",
+           (double)jump, (double)last, (double)dev);
+    kit_seed_reset();
+}
+
 /* CIRCUIT (0.5.7): the family's sweep (every knob's ends, audible, the rate contract, the models told apart), the
  * ids appended after FX's as stored, its picklist group, a part for each by its General MIDI note, eight knobs a
  * model, no choke, no held model and no beat length; and each knob, at one end or the other, moves the render away from
@@ -556,10 +634,13 @@ void test_kit_circuit(void)
     fctx_t c;
     uint32_t m, i, moved = 0;
     family("CIRCUIT", DRUM_CIRC0, DRUM_COUNT, 0);
-    CHECK(DRUM_CIRC0 == 53 && DRUM_PUNCH == 53 && DRUM_SNIP == 59 && DRUM_BONK == 60 && DRUM_PALM == 66 && DRUM_COUNT == 67);   /* appended: stored ids */
+    CHECK(DRUM_CIRC0 == 53 && DRUM_PUNCH == 53 && DRUM_SNIP == 59 && DRUM_BONK == 60 && DRUM_PALM == 66);   /* appended: stored ids */
+    CHECK(DRUM_SNICK == 67 && DRUM_FIZZ == 68 && DRUM_CHICK == 69 && DRUM_SWISH == 70 && DRUM_COUNT == 71);   /* (0.5.9) */
     CHECK(DRUM_COUNT <= PARAM_KEYS);
     for (m = DRUM_CIRC0; m < DRUM_COUNT; m++) {
-        CHECK(drum_group(m) == DRUM_GRP_CIRCUIT && kit_params(m) >= KIT_PARAMS - 2u && !DRUM_CHOKE[m]);
+        /* (0.5.9: the four hats in the kit's one hi-hat group, as every family's are) */
+        CHECK(drum_group(m) == DRUM_GRP_CIRCUIT && kit_params(m) >= KIT_PARAMS - 2u
+              && DRUM_CHOKE[m] == (m >= DRUM_SNICK ? 1u : 0u));
         CHECK(!kit_held(m) && !kit_decay_beats(m) && DRUM_GM_NOTE[m] >= 35u && DRUM_GM_NOTE[m] <= 81u);
         CHECK(KIT_TABLES[m][0].name[0] == 'T' && KIT_TABLES[m][kit_params(m) - 1u].name[0]);
         for (i = 0; i < kit_params(m); i++) {   /* each knob, from its default to an end, changes what plays */
@@ -603,4 +684,5 @@ void test_kit_circuit(void)
         }
         CHECK(ks_get(B.ks[0][2].p, pid_drum(2)) == KIT_TABLES[DRUM_SLAP][2].max);
     }
+    hat_blocks();
 }

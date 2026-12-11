@@ -20,7 +20,11 @@ static const uint8_t FAMILY[DRUM_CLASSIC_N] = {
 #define KIT_SEED0 0x9E3779B9u
 static uint32_t grv_kit_seed = KIT_SEED0;      /* advances per hit: VARY and the noise differ hit to hit */
 
-void kit_seed_reset(void) { grv_kit_seed = KIT_SEED0; }
+void kit_seed_reset(void)
+{
+    grv_kit_seed = KIT_SEED0;
+    kci_reset();                      /* (0.5.9: the CIRCUIT hats' shared blocks all free: a fresh machine's hits alike) */
+}
 
 #define kp kit_kp
 

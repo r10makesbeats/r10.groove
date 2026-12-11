@@ -1413,7 +1413,7 @@ shot edit_slide.png
 tap SEQ
 wait 100
 # the CIRCUIT family (0.5.7): track 1's first sound (ARCADE here: five banks) picked PUNCH on the KIT bank's MODEL (the picklist's last group:
-# K1 all the way down, then up to its first), confirmed, back on DRUM 1-4: the family's picture on the SEL page
+# K1 all the way down, then up to its first: 17 since 0.5.9), confirmed, back on DRUM 1-4: the family's picture on the SEL page
 spin ALGO -12
 wait 40
 expect track 0
@@ -1423,7 +1423,7 @@ wait 2000
 spin SELECT -5
 spin SELECT 4
 spin K1 80
-spin K1 -13
+spin K1 -17
 wait 60
 expect browse 3
 shot pick_circuit.png

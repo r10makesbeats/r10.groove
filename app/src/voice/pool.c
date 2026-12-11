@@ -390,7 +390,7 @@ static void engine_note(vc_voice_t *v, engine_note_t *n, vc_ctx_t *x, const vpoo
     n->accent = v->accent;
     n->kit = v->kit;
     n->lane = (uint8_t)(v->kit ? (v->lane - GROOVE_TRACKS) % GROOVE_KIT_SOUNDS : 0u);
-    n->legato = ENGINE_LEGATO_NONE, n->rsv[0] = n->rsv[1] = 0;
+    n->legato = ENGINE_LEGATO_NONE, n->rsv[0] = (uint8_t)(v->track + 1u), n->rsv[1] = 0;
     n->get = ctx_get;
     n->getf = ctx_getf;
     n->ctx = x;

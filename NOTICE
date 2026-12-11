@@ -151,8 +151,8 @@ The KIT's CIRCUIT family (0.5.7; docs/DESIGN.md § Kit track):
   (src/dsp/9w9_engine.c, 9w9_circuit.h, 9w9_tom909.h, 9w9_perc909.h, 9w9_pots.h), Copyright (C) 2026 A Thousand
   Details, GPL-3.0 with additional terms; taken through fm1-x0x's C port of it for the FM-1,
   https://github.com/charlesvestal/fm1-x0x at commit 37dbb026c7445a04f01b1c77e23fbdf8d362450e
-  (firmware/src/dsp/drum909.c, drum909_dsp.h), by the fm1-x0x contributors, GPL-3.0-only. The module's sampled
-  hats, ride and crash are neither used nor ported. That module itself grew out of ER-99 by Matthew Cieplak
+  (firmware/src/dsp/drum909.c, drum909_dsp.h), by the fm1-x0x contributors, GPL-3.0-only. The module's ride and
+  crash are neither used nor ported (its hats: below, 0.5.9). That module itself grew out of ER-99 by Matthew Cieplak
   (GPL-3.0).
 - app/src/engines/kit_circuit.c, the second kit's two models (PUCK, SNIP): a modified port of the kick and snare
   voices of 6W6, https://github.com/athousanddetails/schwung-6W6 at commit
@@ -220,6 +220,25 @@ The KIT's CIRCUIT family (0.5.7; docs/DESIGN.md § Kit track):
   service notes and Werner, Abel and Smith's analysis of the bass drum (DAFx-14). Modified for r10.groove as the
   others (the voice's rate, the KIT's noise, the rails' tanh as a Pade, the voices in 104 bytes, an output guard only
   the knobs' far corners reach) and marked as changed in the same places.
+- (0.5.9) assets/hat/hh.wav, app/src/engines/kit_hat_smp.c (generated from it by tools/gen_hat_sample.py) and
+  kit_circuit.c's first-kit hats (SNICK, FIZZ): the hi-hat recording of ER-99 by Matthew Cieplak,
+  https://github.com/matthewcieplak/er-99, GPL-3.0, as 9W9 ships it unchanged (src/samples/hh.wav at the commit
+  above) and fm1-x0x after it (assets/909/hh.wav, the same file to the byte), stored as 8-bit mu-law the way
+  fm1-x0x's tools/gen_drum_samples.py stores it (its first 395 ms, the end faded), and played as 9W9's sampler plays its closed and open
+  hat (the same recording, an exponential envelope over DECAY: drum909.c d9_render_smp and the hats' trigger, at the
+  commit above). 9W9's additional terms (above) apply to it. Modified for r10.groove and marked as changed (TONE,
+  START, HOLD, the family's drive stage and output guard, a level made up from the recording's peaks;
+  assets/hat/README.txt).
+- (0.5.9) kit_circuit.c's third-kit hats (CHICK, SWISH): a modified port of 8W8's metal bank and hat circuit
+  (src/dsp/w8_mt_circuit.h at the commit above: the six Schmitt squares, their measured frequencies, duty, drift and
+  jitter, the differentiators, the diode-gated envelopes, the Sallen-Key walls, the flattening poles), taken through
+  fm1-x0x's C port of it (drum808.c d8_bank_t, bank_*, d8_hat_t, hat_init / hat_trigger / hat_choke / hat_tick,
+  drum808.h, at the commit above), and through r10.beat's port of that (r10makesbeats, GPL-3.0-only: the knob set
+  TUNE DECAY TONE HPF RES ATTACK / HOLD BODY DRIVE and the names). The bank's edge test and its square-by-square run
+  are after Optimist (https://github.com/w0ts/optimist, henri / hdavid, a fork of fm1-x0x, GPL-3.0-only), as fm1-x0x
+  credits it. 8W8's additional terms (above) apply. Modified for r10.groove (the voice's rate, the KIT's noise, the
+  drive stage as the family's cubic, a state block shared by the hits and lent at the note-on, the output guard) and
+  marked as changed in the same places.
 - Not ported (each skipped for not fitting, docs/DESIGN.md § Kit track): the second kit's hats and cymbal (6W6's
-  32-partial bank), the third kit's cymbal and hats (8W8's six-square metal bank under its filter banks). No code of
-  theirs is in r10.groove.
+  32-partial bank), the third kit's cymbal (8W8's metal bank under its three filter banks), the first kit's ride
+  and crash recordings. No code of theirs is in r10.groove.

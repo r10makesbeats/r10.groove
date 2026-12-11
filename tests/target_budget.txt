@@ -21,6 +21,8 @@
 158	KIT CIRCUIT CROWD, a voice
 237	KIT CIRCUIT DONK, a voice
 399	KIT CIRCUIT PLUNK and PALM, a voice
+111	KIT CIRCUIT SNICK and FIZZ, a voice
+817	KIT CIRCUIT CHICK and SWISH (the span and the bank), a voice
 367	BASS, a voice
 5982	VA, a voice
 138	FM2, a voice

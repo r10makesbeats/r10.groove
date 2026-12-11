@@ -8,7 +8,7 @@
  * 8W8 by A Thousand Details - https://github.com/athousanddetails/schwung-8W8
  *
  * Modified by r10makesbeats, 2026: this is not the original, and it is not made or endorsed by A Thousand Details.
- * The KIT's CIRCUIT family (kit.h, engine.h DRUM_PUNCH .. DRUM_PALM): component-level drum circuits ported from three
+ * The KIT's CIRCUIT family (kit.h, engine.h DRUM_PUNCH .. DRUM_SWISH): component-level drum circuits ported from three
  * GPL-3.0 drum modules (their additional terms under section 7: the attribution above, kept in NOTICE too), the first
  * and the third through charlesvestal/fm1-x0x's C ports for the same chip (GPL-3.0-only). Their circuit models, fitted constants
  * and defaults are kept; what changed is the substrate: every coefficient from the voice's rate, the envelopes as
@@ -17,8 +17,9 @@
  * eight knobs a model. The second kit's kick and snare voices come from the MIT-licensed drum voices that module
  * vendors (NOTICE); their closed forms (exp, pow a sample) are recursions here.
  *
- * Thirteen loops, one a model but the third kit's tom and conga (each its own function, so the target budget reads
- * each); the third kit's six are described at their section. The first kit's PUNCH (a
+ * Fifteen loops, one a model but the third kit's tom and conga and each kit's two hats (each its own function, so the
+ * target budget reads each); the third kit's six and the four hats (0.5.9: the first kit's recording, the third kit's
+ * circuit in shared blocks) are described at their sections. The first kit's PUNCH (a
  * diode-rounded triangle on an exponential sweep with a hold, a beater click), BITE (two triangle shells, high- and
  * low-passed noise gated by its own envelope), SLAP (band-passed noise in spaced bursts and a room tail), SWOOP (three
  * triangle partials on a sweep and a stick) and STICK (two resonators struck by a pulse); the second kit's PUCK (a
@@ -32,6 +33,7 @@
  * STICK's high-pass sits before the stage, PUCK's DC block before its soft clip (bounded); a little make-up comes off
  * as DRIVE rises. Levels: each note-on divides its parts' worst-case peaks into about 0.9. Flash code. */
 #include "kit_voice.h"
+#include "kit_hat_smp.h"
 
 #define S_ KIT_SILENT
 #define VT 0.0002f                    /* the first kit's VCA threshold (an envelope under it is silent) */
@@ -138,6 +140,35 @@ const param_def_t KCI_TABLES[DRUM_COUNT - DRUM_CIRC0][KIT_PARAMS] = {
     {
         HZ("TUNE", 66, 120.0f, 700.0f), MS("DECAY", 45, 40.0f, 2000.0f), PCT("PITCH", 50), PCT("SKIN", 0),
         PCT("STRIKE", 50), PCT("TONE", 50), DRV(0), {0},
+    },
+    /* (0.5.9) SNICK: the first kit's closed hat, its recording played short: TUNE the playback's pitch, DECAY the
+     * envelope over it (to -100 dB), TONE darker under 50 % (a low-pass mixed in) and thinner over it (its lows taken
+     * out), START how far into the recording the hit begins (a softer, later edge), HOLD full level before DECAY,
+     * DRIVE (six: a recording has no more to turn). DECAY's default 70 ms (the module's 110: shorter, so the closed
+     * and the open hat are told apart at their defaults once their levels are made up) */
+    {
+        ST("TUNE", -24, 24, 0), MS("DECAY", 63, 10.0f, 500.0f), PCT("TONE", 50), PCT("START", 0), PCT("HOLD", 0), DRV(0),
+        {0}, {0},
+    },
+    /* FIZZ: its open hat, the same recording let ring: the same six knobs */
+    {
+        ST("TUNE", -24, 24, 0), MS("DECAY", 86, 20.0f, 2000.0f), PCT("TONE", 50), PCT("START", 0), PCT("HOLD", 0),
+        DRV(0), {0}, {0},
+    },
+    /* CHICK: the third kit's closed hat (r10.beat's knobs, its names; TUNE two octaves each way, the bank's whole
+     * range, where r10.beat's one was subtle: the same semitones a raw value): TUNE the six squares, DECAY the
+     * envelope (its pot's seconds), TONE the flattening pole, HPF the wall under the voice, RES the wall's resonant top,
+     * ATTACK the envelope's rise, BODY the coupling sections' corner (from above the band, the circuit's, down into it),
+     * DRIVE */
+    {
+        ST("TUNE", -24, 24, 0), MS("DECAY", 47, 30.0f, 500.0f), PCT("TONE", 50), PCT("HPF", 50), PCT("RES", 50),
+        MS("ATTACK", 0, 0.1f, 20.0f), PCT("BODY", 0), DRV(0),
+    },
+    /* SWISH: its open hat: TUNE, DECAY, TONE the five poles over its peak, HPF, RES, HOLD the plateau before the
+     * discharge (the circuit's 30 % at 50), BODY, DRIVE */
+    {
+        ST("TUNE", -24, 24, 0), MS("DECAY", 74, 80.0f, 1500.0f), PCT("TONE", 50), PCT("HPF", 50), PCT("RES", 50),
+        PCT("HOLD", 50), PCT("BODY", 0), DRV(0),
     },
 };
 
@@ -908,8 +939,9 @@ __attribute__((noinline)) static int kc_bk_run(kit_voice_t *v, float *out, uint3
 /* ======================================================= the third kit (BLOOM .. PALM) ===
  * A modified port of 8W8's circuits through fm1-x0x's C port of them: the trigger's pulse shaper, the
  * bridged-T resonators in their delta form, the op-amp rails and each circuit's constants, moved to the voice's
- * rate (the 44.1 kHz poles as powers, the corners from sr), the noise from the KIT's generator. The kit's cymbal and
- * hats (a six-square metal bank under banks of filters) do not fit a voice: not here. */
+ * rate (the 44.1 kHz poles as powers, the corners from sr), the noise from the KIT's generator. The kit's hats (a
+ * six-square metal bank under banks of filters) need more than a voice: theirs is a shared block (0.5.9, CHICK and
+ * SWISH below); its cymbal is not here. */
 
 /* the trigger pulse through the high shelf and the diode that holds its negative swing at one drop (PulseShaper) */
 GRV_INLINE float k8_shaper(float *st, float gate, float a)
@@ -1410,6 +1442,465 @@ __attribute__((noinline)) static int kc_t8_run(kit_voice_t *v, float *out, uint3
     return alive;
 }
 
+/* ============================================================ SNICK, FIZZ (0.5.9) ===
+ * The first kit's hats are a recording in the module, not a circuit (its sampled cymbals: ER-99's, as 9W9 ships them):
+ * one hit (kit_hat_smp.c, 8-bit mu-law in flash, its first 395 ms: tools/gen_hat_sample.py), read at TUNE's rate with a linear step
+ * between samples, under the module's envelope (an exponential to -100 dB over DECAY; the closed hat is the same
+ * recording with a short DECAY, as the module's is). Changed so that every knob is heard: TONE (a one-pole mixed in
+ * or taken out), START, HOLD; DRIVE through the family's cubic. Levels: the recording's peak into about 0.6. */
+#define H9_L 0.62f                    /* the level a default accented hit peaks near (over the recording's peak) */
+
+typedef struct {
+    uint32_t pos, step, end, hold;    /* the place in the recording and its step (16.16), its last sample, HOLD left */
+    float lz, lc, ta, tb;             /* TONE: a one-pole low-pass, and the mix of the input and it */
+    float on, ok;                     /* START's onset (a 0.5 ms rise into a later place: no click) */
+    float dk, dg, lvl, tg;            /* (tg: TONE's make-up, into lvl) */
+} kc_h9_t;
+typedef char grv_kc_h9[sizeof(kc_h9_t) <= KIT_U_BYTES ? 1 : -1];
+
+/* a mu-law byte back to int16 units (G.711's expansion: a few integer steps, where a 512 B table took flash) */
+GRV_INLINE float kc_mu(uint32_t u)
+{
+    int32_t x;
+    u = ~u & 0xFFu;
+    x = (int32_t)((((u & 0x0Fu) << 3) + 0x84u) << ((u >> 4) & 7u)) - 0x84;
+    return (float)(u & 0x80u ? -x : x);
+}
+
+/* the hit's peak as it will play (in the recording's units, of 32768): the recording's window peaks (KCI_HH_ENV) under
+ * the envelope where the playback meets them (from START, at its rate, after HOLD), so a short DECAY or a late START
+ * is made up to the level a default hit has (by 18 dB at most: the recording's hiss is never brought up as a hit) */
+__attribute__((noinline)) static float h9_peak(const kc_h9_t *s, float k, float rate)
+{
+    const float lk = fm_log2f(k), from = (float)(s->pos >> 16), ir = 1.0f / rate, hold = (float)s->hold;
+    float best = -30.0f;
+    uint32_t w;
+    for (w = 0; w < KCI_HH_ENV_N; w++) {
+        const float f = (float)((w + 1u) * KCI_HH_ENV_W);   /* (the window's end: its peak is reached by then) */
+        float t, e;
+        if (f <= from)
+            continue;
+        t = fm_maxf((f - (float)KCI_HH_ENV_W - from) * ir - hold, 0.0f);
+        e = (float)KCI_HH_ENV[w] * 0.125f + t * lk;
+        best = e > best ? e : best;
+    }
+    return fm_maxf(kit_exp2(best) * 32768.0f, 0.125f * KCI_HH_PEAK);   /* (in the recording's units) */
+}
+
+static void h9_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
+{
+    kc_h9_t *s = (kc_h9_t *)v->u.f;
+    const float sr = v->sr, tone = kit_kp(n, m, 2), start = kit_kp(n, m, 3), hold = kit_kp(n, m, 4);
+    /* (a sample a frame at the full rate, as the modules play it: at TUNE 0 the read stays on the samples, no
+     * interpolation's dulling; the 44.1 kHz recording 0.04 % sharp) */
+    const float rate = fm_clampf(kit_exp2(kit_kp(n, m, 0) * (1.0f / 12.0f)), 0.125f, 8.0f) * (ENGINE_SR[0] / sr);
+    float d;
+    s->step = (uint32_t)(rate * 65536.0f + 0.5f);
+    s->pos = (uint32_t)(start * start * 0.6f * (float)KCI_HH_LEN) << 16;   /* (START squared: into its first 60 %) */
+    s->end = (KCI_HH_LEN - 1u) << 16;
+    s->hold = (uint32_t)(hold * hold * 0.25f * sr);   /* (HOLD: up to 250 ms) */
+    v->env = 1.0f;
+    v->k = kc_ramp(kit_kp(n, m, 1), sr);
+    s->on = start > 0.0f ? 0.0f : 1.0f;
+    s->ok = 1.0f - kc_tau(0.0005f, sr);
+    if (tone < 0.5f) {                /* darker: a 1.5 kHz low-pass mixed in, all of it at 0 */
+        d = (0.5f - tone) * 2.0f;
+        s->lc = 1.0f - fm_expf(-FM_TWO_PI * 1500.0f / sr);
+        s->ta = 1.0f - d, s->tb = d;
+    } else {                          /* thinner: what is under 5 kHz taken out, all of it at 100 % */
+        d = (tone - 0.5f) * 2.0f;
+        s->lc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(5000.0f, 0.45f * sr) / sr);
+        s->ta = 1.0f, s->tb = -d;
+    }
+    s->lz = 0.0f;
+    s->tg = 1.0f / (1.0f - (tone < 0.5f ? 0.6f : 0.5f) * d);   /* (the level held over TONE, roughly: + 8 dB dark, + 6 thin) */
+    s->dk = k8_dk(n, m);
+    s->dg = k8_dg(s->dk);
+    s->lvl = (m == DRUM_SNICK ? 0.95f : 0.85f) * H9_L * g * s->tg / h9_peak(s, v->k, rate);   /* (the module's 0.95, 0.85) */
+}
+
+__attribute__((noinline)) static int kc_h9_run(kit_voice_t *v, float *out, uint32_t n)
+{
+    kc_h9_t *s = (kc_h9_t *)v->u.f;
+    const uint32_t step = s->step, end = s->end;
+    const float k = v->k, lc = s->lc, ta = s->ta, tb = s->tb, ok = s->ok, dk = s->dk, dg = s->dg, lvl = s->lvl;
+    uint32_t i, pos = s->pos, hold = s->hold;
+    float env = v->env, lz = s->lz, on = s->on;
+    for (i = 0; i < n && pos < end; i++) {
+        const uint32_t j = pos >> 16;
+        const float a = kc_mu(KCI_HH[j]), b = kc_mu(KCI_HH[j + 1u]);
+        float x = a + (b - a) * (float)(pos & 0xFFFFu) * (1.0f / 65536.0f), y;
+        pos += step;
+        lz += (x - lz) * lc;
+        y = (ta * x + tb * lz) * (env * on * lvl);
+        on += (1.0f - on) * ok;
+        if (hold)
+            hold--;
+        else
+            env *= k;
+        y = k8_guard(y);
+        if (dk > 0.0f)
+            y = kc_cub(dk * y) * dg;
+        out[i] += y;
+    }
+    s->pos = pos, s->hold = hold, s->lz = fm_flush(lz), s->on = on;
+    v->env = fm_flush(env);
+    return env > S_ && pos < end;
+}
+
+/* =========================================================== CHICK, SWISH (0.5.9) ===
+ * A modified port of 8W8's hats (its metal bank and hat circuit) through fm1-x0x's C port of them (drum808.c
+ * d8_bank_t, bank_*, d8_hat_t, hat_init / hat_trigger / hat_choke / hat_tick), and r10.beat's port of that (its
+ * CHICK and SWISH: the same knobs, the same names): a bank of six Schmitt squares (the module's measured
+ * frequencies, duty 0.4798, two-sample band-limited edges, a bounded drift every 256 samples, a jitter at every
+ * cycle), the circuit's two differentiators, the diode-gated envelope (a swing VCA's knee), the junk wall (two
+ * Sallen-Key high-passes), the flattening poles and the 200 Hz coupling at the output. A voice runs a bank of its
+ * own, started at the module's staggered phases plus a draw of the hit's (the module's bank never stops: no two
+ * hits alike).
+ *
+ * Their state (about 200 bytes past what the KIT's 104-byte voice holds) is in a shared block (KC_H8_BLOCKS of them,
+ * static: the KIT's tracks render on one core, pool.c VPOOL_CLASS_KIT), lent at the note-on and given back at the
+ * hit's end. With none free the hit takes, in this order: one whose voice the pool has ended or reused, one of its
+ * own track's (the hit has just choked it: every hat is in choke group 1), the one lent longest ago. A voice whose
+ * block was taken plays out its last sample on a 1.5 ms fall (no step, no click) and ends.
+ *
+ * The cheaper maths for the FM-1 (each the same circuit; the measured difference to the source is in DESIGN):
+ * DRIVE through the family's cubic (no tanh); the Sallen-Key high-passes in the 5-coefficient form whose numerator
+ * is folded (n1 = -2 n0, n2 = n0: two multiplies fewer); the edge test as two wrapped compares (after Optimist,
+ * a fork of fm1-x0x: one per edge); the KIT's one-word noise in place of the module's three-word generator; the
+ * open hat's linear discharge as a running subtraction; every set-time constant in plain float (no float-float);
+ * the output's guard (k8_guard) in place of r10.beat's knee. */
+static const float K8_OSC[6] = {206.1f, 368.2f, 305.9f, 521.0f, 803.1f, 541.7f};
+#define K8_DUTY 2060725309u           /* phase < 0.4798 */
+#define K8_VON 0.5899f                /* the diode's forward drop */
+#define KC_H8_BLOCKS 2u               /* the shared blocks (SRAM: about 210 B each) */
+static const float H8_L[2] = {0.0035f, 0.067f};   /* (CHICK SWISH: each default accented hit near 0.6) */
+
+typedef struct {                      /* a block: the bank and the hat's filters */
+    uint32_t ph[6], inc[6], dt[6];    /* the squares' phases, their steps at the tune, with the drift and jitter */
+    float dr[6], jm[6];               /* their drift and this cycle's jitter */
+    uint32_t dcnt;                    /* samples to the next drift */
+    float h1, h2, bz1, bz2, dz, dy;   /* the differentiators (BODY's leaks), the 200 Hz coupling */
+    k8_bp_t ska, skb;                 /* the junk wall */
+    float lp[5];                      /* the flattening poles (the closed hat one, the open five) */
+} kc_h8b_t;
+
+typedef struct {                      /* a voice: its block, its envelope and constants */
+    uint8_t slot, open;               /* the block + 1 (0: none); SWISH */
+    uint16_t gen;                     /* the block's generation when lent */
+    float lvl, dk, dg, lo;            /* the level, DRIVE, the last sample out (a taken block's fall) */
+    float e, et, eu, ed;              /* CHICK: the envelope, its target, rise, fall; SWISH: the level, target, rise, step */
+    uint32_t lhold, quiet;            /* SWISH's plateau left; samples in a row under the quiet line */
+    float lpc, out, diff, bdc, dca;   /* the poles' coefficient, the output's scale, the differences', BODY's, 200 Hz */
+} kc_h8v_t;
+typedef char grv_kc_h8v[sizeof(kc_h8v_t) <= KIT_U_BYTES ? 1 : -1];
+
+static kc_h8b_t kc_h8m[KC_H8_BLOCKS];
+static struct {
+    const kit_voice_t *own;           /* the voice lent it */
+    uint32_t born;                    /* when (kc_h8_clk) */
+    uint16_t gen;
+    uint8_t busy, trk;                /* lent; its voice's track + 1 */
+} kc_h8l[KC_H8_BLOCKS];
+static uint32_t kc_h8_clk;
+
+void kci_reset(void)
+{
+    uint32_t i;
+    for (i = 0; i < KC_H8_BLOCKS; i++)
+        kc_h8l[i].busy = 0, kc_h8l[i].own = 0;
+    kc_h8_clk = 0;
+}
+
+static int kc_h8_mine(const kit_voice_t *v, uint32_t i)   /* the voice still holds block i */
+{
+    const kc_h8v_t *h = (const kc_h8v_t *)v->u.f;
+    return (v->model == DRUM_CHICK || v->model == DRUM_SWISH) && h->slot == i + 1u && h->gen == kc_h8l[i].gen;
+}
+
+/* a block for voice v of track trk (+ 1), zeroed */
+static kc_h8b_t *kc_h8_take(kit_voice_t *v, kc_h8v_t *h, uint32_t trk)
+{
+    uint32_t i, best = KC_H8_BLOCKS, rank = 4u;
+    uint8_t *b;
+    for (i = 0; i < KC_H8_BLOCKS; i++) {
+        /* 0 free, 1 its voice gone (ended by the pool, or its memory a new note's), 2 its track's (choked by this
+         * hit), 3 another's: the lowest rank, then the one lent first */
+        const uint32_t r = !kc_h8l[i].busy ? 0u : !kc_h8l[i].own || !kc_h8_mine(kc_h8l[i].own, i) ? 1u
+                         : trk && kc_h8l[i].trk == trk ? 2u : 3u;
+        if (r < rank || (r == rank && kc_h8l[i].born < kc_h8l[best].born))
+            best = i, rank = r;
+    }
+    b = (uint8_t *)&kc_h8m[best];
+    for (i = 0; i < (uint32_t)sizeof kc_h8m[0]; i++)
+        b[i] = 0;
+    kc_h8l[best].gen = (uint16_t)(kc_h8l[best].gen + 1u ? kc_h8l[best].gen + 1u : 1u);
+    kc_h8l[best].busy = 1, kc_h8l[best].own = v, kc_h8l[best].trk = (uint8_t)trk, kc_h8l[best].born = ++kc_h8_clk;
+    h->slot = (uint8_t)(best + 1u), h->gen = kc_h8l[best].gen;
+    return &kc_h8m[best];
+}
+
+/* the Sallen-Key high-pass (RBJ with its Q, unity gain) in k8_hp's form */
+__attribute__((noinline)) static void k8_sk_set(k8_bp_t *f, float hz, float q, float sr)
+{
+    float w = FM_TWO_PI * fm_clampf(hz, 10.0f, 0.45f * sr) / sr, s = fm_sinf(w), sh = fm_sinf(0.5f * w);
+    float al = s / (2.0f * q), inv = 1.0f / (1.0f + al);
+    f->b0 = (2.0f - 2.0f * sh * sh) * 0.5f * inv;
+    f->e1 = (2.0f * al + 4.0f * sh * sh) * inv;
+    f->e2 = -2.0f * al * inv;
+}
+GRV_INLINE float k8_knee(float e)     /* the swing VCA's diode, knee 1.2 */
+{
+    float over = e - K8_VON;
+    if (over <= 0.0f)
+        return 0.0f;
+    if (over < 1.2f)
+        return over * over * (1.0f / 2.4f);
+    return over - 0.6f;
+}
+/* the two-sample polyBLEP edge correction on 32-bit phases (out of line: an edge is a sample in hundreds) */
+__attribute__((noinline)) static float k8_blep(uint32_t t, uint32_t dt)
+{
+    float x;
+    uint32_t r;
+    if (t < dt) {
+        x = (float)t / (float)dt;
+        return x + x - x * x - 1.0f;
+    }
+    r = 0u - t;
+    if (t != 0u && r < dt) {
+        x = -(float)r / (float)dt;
+        return x * x + x + x + 1.0f;
+    }
+    return 0.0f;
+}
+/* a square's step with its drift and this cycle's jitter (made again only when either changes: out of line) */
+__attribute__((noinline)) static uint32_t k8_dt(const kc_h8b_t *s, uint32_t i)
+{
+    const float f = s->dr[i] + s->jm[i] + s->dr[i] * s->jm[i];
+    return s->inc[i] + (uint32_t)(int32_t)((float)s->inc[i] * f);
+}
+
+static void h8_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
+{
+    kc_h8v_t *h = (kc_h8v_t *)v->u.f;
+    kc_h8b_t *s = kc_h8_take(v, h, n->rsv[0]);
+    const uint32_t open = m == DRUM_SWISH;
+    const float sr = v->sr, ratio = fm_clampf(kit_exp2(kit_kp(n, m, 0) * (1.0f / 12.0f)), 0.25f, 4.0f);
+    const float t = kit_kp(n, m, 1) * 0.001f;
+    const float tone = kit_pow(open ? 2.0f : 6.0f, 2.0f * kit_kp(n, m, 2) - 1.0f);   /* (x 1/6 .. 6 on the closed hat's
+                                                                                     * one pole: r10.beat's x 0.5 .. 2 was
+                                                                                     * subtle under 5 dB) */
+    const float wall = kit_pow(2.0f, 2.0f * kit_kp(n, m, 3) - 1.0f), res = kit_pow(4.0f, 2.0f * kit_kp(n, m, 4) - 1.0f);
+    const float tt = fm_maxf(t, 0.02f), body = kit_kp(n, m, 6);
+    uint32_t i, r = v->rng;
+    for (i = 0; i < 6u; i++) {
+        s->inc[i] = (uint32_t)(fm_minf(K8_OSC[i] * ratio, 0.45f * sr) / sr * 4294967296.0f);
+        (void)dsp_noise(&r);
+        s->ph[i] = 0x40000000u * i + r;
+        s->dt[i] = s->inc[i];
+    }
+    v->rng = r;
+    h->open = (uint8_t)open;
+    if (!open) {
+        k8_sk_set(&s->ska, 5200.0f * wall, 1.6f * res, sr);
+        k8_sk_set(&s->skb, 2700.0f * wall, 0.75f, sr);
+        h->et = 4.0f, h->e = 0.0f;    /* (the module's 8 V x 0.5: velocity is the chain's gain) */
+        h->eu = fm_expf(-1.0f / (kit_kp(n, m, 5) * 0.001f * sr));
+        h->ed = fm_expf(-1.0f / ((tt * 0.5f) * sr));
+    } else {                          /* C62: a charge, a plateau (HOLD), a linear discharge */
+        const float hold = 0.6f * kit_kp(n, m, 5);
+        k8_sk_set(&s->ska, 6200.0f * wall, 0.9f * res, sr);
+        k8_sk_set(&s->skb, 5200.0f * wall, 0.8f, sr);
+        h->et = 4.0f, h->e = 0.0f;
+        h->eu = 1.0f - fm_expf(-1.0f / (0.006f * sr));
+        h->lhold = (uint32_t)(hold * tt * sr);
+        h->ed = h->et / (fm_maxf(1.0f - hold, 0.2f) * tt * sr);
+    }
+    h->lpc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf((open ? 5900.0f : 10500.0f) * tone, 0.45f * sr) / sr);
+    h->out = open ? 5.0f : 8.0f;
+    h->diff = 30.0f * (44100.0f / sr) * (44100.0f / sr);   /* (two differences: the same slopes at any rate) */
+    h->bdc = body > 0.0f ? fm_expf(-FM_TWO_PI * 9000.0f * kit_pow(0.1f, body) / sr) : 0.0f;
+    h->dca = fm_expf(-FM_TWO_PI * 200.0f / sr);
+    h->quiet = 0u, h->lo = 0.0f;
+    kc_drive(n, m, &h->dk, &h->dg);
+    {   /* (the level held over TONE: the poles' passing of the metal's middle, 7 kHz, against the default's; else TONE's
+         * dark end is 20 dB quieter on the open hat's five. The closed hat's one pole made up half: its TONE then
+         * still darkens and quietens a little, as a knob a player hears) */
+        const float f0 = open ? 5900.0f : 10500.0f, fc = fm_minf(f0 * tone, 0.45f * sr), np = open ? 5.0f : 1.0f;
+        const float now = 1.0f + 49e6f / (fc * fc), def = 1.0f + 49e6f / (f0 * f0);   /* (|H|^-2 of one pole at 7 kHz) */
+        h->lvl = H8_L[open] * g * kit_pow(now / def, open ? 0.5f * np : 0.25f);   /* (the closed hat's one pole: half) */
+    }
+}
+
+/* the bank's drift, every 256 samples at 44.1 kHz */
+__attribute__((noinline)) static void kc_h8_drift(kc_h8b_t *s, uint32_t per, uint32_t *r)
+{
+    uint32_t k;
+    s->dcnt = per;
+#pragma clang loop unroll(disable)    /* (once in 256 samples: its flash, not its speed) */
+    for (k = 0; k < 6u; k++) {
+        s->dr[k] = (s->dr[k] + 2.5e-4f * dsp_noise(r)) * 0.98f;
+        s->dt[k] = k8_dt(s, k);
+    }
+}
+/* the bank into bus, n samples on (no drift among them): square by square, each phase and step in registers (after
+ * Optimist, as fm1-x0x's bank_run: the same squares, the edges' corrections and the jitter at each wrap) */
+__attribute__((noinline)) static void kc_h8_bank(kc_h8b_t *s, float *bus, uint32_t n, uint32_t *r)
+{
+    uint32_t k, i;
+    for (k = 0; k < 6u; k++) {
+        uint32_t ph = s->ph[k], dt = s->dt[k];
+        for (i = 0; i < n; i++) {
+            const uint32_t old = ph, pd = (ph = old + dt) - K8_DUTY;
+            float q = ph < K8_DUTY ? 2.5f : -2.5f;
+            if (ph + dt < dt + dt || pd + dt < dt + dt) {   /* (within a step of an edge: rare) */
+                q += 2.5f * (k8_blep(ph, dt) - k8_blep(pd, dt));
+                if (ph < old) {       /* a wrap: the next cycle's jitter */
+                    s->jm[k] = 0.0052f * dsp_noise(r);
+                    dt = k8_dt(s, k);
+                }
+            }
+            bus[i] += q;
+        }
+        s->ph[k] = ph, s->dt[k] = dt;
+    }
+}
+
+__attribute__((noinline)) static int kc_h8_span(kit_voice_t *v, float *out, uint32_t n)   /* n <= GROOVE_CTL */
+{
+    kc_h8v_t *h = (kc_h8v_t *)v->u.f;
+    const uint32_t b = (uint32_t)h->slot - 1u;
+    kc_h8b_t *s;
+    uint32_t i, r = v->rng, done = 0;
+    if (!h->slot || b >= KC_H8_BLOCKS || !kc_h8l[b].busy || kc_h8l[b].gen != h->gen) {
+        /* its block lent on: the last sample falls away over 1.5 ms */
+        const float tk = kc_tau(0.0015f, v->sr);
+        float lo = h->lo;
+        if (lo < 1e-5f && lo > -1e-5f) {
+            h->lo = 0.0f, h->slot = 0;
+            return 0;
+        }
+        for (i = 0; i < n; i++) {
+            out[i] += lo;
+            lo *= tk;
+        }
+        h->lo = fm_flush(lo), h->slot = 0;
+        return lo > 1e-5f || lo < -1e-5f;
+    }
+    s = &kc_h8m[b];
+    {
+        const uint32_t per = 256u >> v->rsh, qn = 400u >> v->rsh, open = h->open;
+        const float lvl = h->lvl, dk = h->dk, dg = h->dg, lpc = h->lpc, sc = h->out, diff = h->diff, bdc = h->bdc;
+        const float dca = h->dca, eu = h->eu, ed = h->ed;
+        float e = h->e, et = h->et, y = h->lo;
+        uint32_t lhold = h->lhold, quiet = h->quiet;
+        float bus[GROOVE_CTL];        /* (n <= GROOVE_CTL: the pool's chunk) */
+        uint32_t seg;
+        for (i = 0; i < n; i++)
+            bus[i] = 0.0f;
+        /* the bank up to the next drift, then (n <= GROOVE_CTL <= 256 >> rsh: once at most) the rest after it */
+        if (!s->dcnt)
+            kc_h8_drift(s, per, &r);
+        seg = n < s->dcnt ? n : s->dcnt;
+        kc_h8_bank(s, bus, seg, &r);
+        s->dcnt -= seg;
+        if (seg < n) {
+            kc_h8_drift(s, per, &r);
+            kc_h8_bank(s, bus + seg, n - seg, &r);
+            s->dcnt -= n - seg;
+        }
+        {
+            float h1 = s->h1, h2 = s->h2, bz1 = s->bz1, bz2 = s->bz2, dz = s->dz, dy = s->dy;
+            float l0 = s->lp[0], l1 = s->lp[1], l2 = s->lp[2], l3 = s->lp[3], l4 = s->lp[4];
+            k8_bp_t fa = s->ska, fb = s->skb;
+            for (i = 0; i < n; i++) {
+                float sum = bus[i] * (1.0f / 21.0f), t1, hp, g, sv;   /* (the six through their 120 k legs into
+                                                                     * the 1 k bus) */
+                t1 = sum - h1;
+                h1 = sum;
+                if (bdc > 0.0f) {     /* BODY: the sections leak (a corner in the band, not above it) */
+                    t1 = (bz1 = bdc * bz1 + t1);
+                    hp = (bz2 = bdc * bz2 + (t1 - h2)) * diff;
+                } else {
+                    hp = (t1 - h2) * diff;
+                }
+                h2 = t1;
+                if (!open) {
+                    if (et > 0.0f) {
+                        e = et + (e - et) * eu;
+                        if (e >= et * 0.995f)
+                            et = 0.0f;
+                    } else {
+                        e *= ed;
+                    }
+                    g = k8_knee(e);
+                } else {
+                    g = k8_knee(e);   /* (the level before this sample's move, as the module's) */
+                    if (et > 0.0f) {
+                        e += (et - e) * eu;
+                        if (e > et * 0.99f)
+                            et = 0.0f;
+                    } else if (lhold) {
+                        lhold--;
+                    } else if (e > 0.0f) {
+                        e -= ed;
+                        if (e < 0.0f)
+                            e = 0.0f;
+                    }
+                }
+                sv = k8_hp(&fb, k8_hp(&fa, hp * g));
+                l0 += (sv - l0) * lpc;
+                sv = l0;
+                if (open) {           /* (the open hat's four more poles) */
+                    l1 += (sv - l1) * lpc;
+                    l2 += (l1 - l2) * lpc;
+                    l3 += (l2 - l3) * lpc;
+                    l4 += (l3 - l4) * lpc;
+                    sv = l4;
+                }
+                dy = dca * (dy + sv * sc - dz), dz = sv * sc;
+                y = dy;
+                if (y > 3.2e-5f || y < -3.2e-5f)
+                    quiet = 0u;
+                else if (++quiet > qn && (open ? e <= 0.0f && !lhold && et <= 0.0f : et <= 0.0f && e < K8_VON))
+                    done = 1;         /* (the closed hat's gate shut: the module waits for half the drop, past a sound) */
+                y = k8_guard(y * lvl);
+                if (dk > 0.0f)
+                    y = kc_cub(dk * y) * dg;
+                out[i] += y;
+                if (done)
+                    break;
+            }
+            k8_flush(&fa), k8_flush(&fb);
+            s->ska = fa, s->skb = fb;
+            s->lp[0] = fm_flush(l0), s->lp[1] = fm_flush(l1), s->lp[2] = fm_flush(l2), s->lp[3] = fm_flush(l3);
+            s->lp[4] = fm_flush(l4);
+            s->h1 = h1, s->h2 = h2, s->bz1 = fm_flush(bz1), s->bz2 = fm_flush(bz2), s->dz = dz, s->dy = fm_flush(dy);
+        }
+        h->e = fm_flush(e), h->et = et, h->lhold = lhold, h->quiet = quiet, h->lo = y;
+    }
+    v->rng = r;
+    if (done) {                       /* the hit's end: its block back */
+        kc_h8l[b].busy = 0, kc_h8l[b].own = 0;
+        h->slot = 0, h->lo = 0.0f;
+        return 0;
+    }
+    return 1;
+}
+
+/* (the pool's chunks are GROOVE_CTL at most: a longer call, a tool's, in those) */
+static int kc_h8_run(kit_voice_t *v, float *out, uint32_t n)
+{
+    uint32_t i, m;
+    for (i = 0; i < n; i += m) {
+        m = n - i < GROOVE_CTL ? n - i : GROOVE_CTL;
+        if (!kc_h8_span(v, out + i, m))
+            return 0;
+    }
+    return 1;
+}
+
 float kit_decay_ms(uint32_t model, float u)
 {
     u = fm_clampf(u, 0.0f, 1.0f);
@@ -1432,6 +1923,8 @@ void kci_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g, float h
     case DRUM_SHOT: s8_on(v, n, m, g, hv); break;
     case DRUM_CROWD: c8_on(v, n, m, g, hv); break;
     case DRUM_DONK: k8c_on(v, n, m, g, hv); break;
+    case DRUM_SNICK: case DRUM_FIZZ: h9_on(v, n, m, g); break;
+    case DRUM_CHICK: case DRUM_SWISH: h8_on(v, n, m, g); break;
     default: t8_on(v, n, m, g, hv); break;   /* PLUNK, PALM */
     }
 }
@@ -1451,6 +1944,8 @@ int kci_run(kit_voice_t *v, float *out, uint32_t n)
     case DRUM_SHOT: return kc_s8_run(v, out, n);
     case DRUM_CROWD: return kc_c8_run(v, out, n);
     case DRUM_DONK: return kc_k8_run(v, out, n);
+    case DRUM_SNICK: case DRUM_FIZZ: return kc_h9_run(v, out, n);
+    case DRUM_CHICK: case DRUM_SWISH: return kc_h8_run(v, out, n);
     default: return kc_t8_run(v, out, n);
     }
 }

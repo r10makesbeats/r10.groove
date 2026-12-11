@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.5.8): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.5.9): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -579,7 +579,7 @@ const ENGINES = [
     banks: [[["TUNE", "the drum's pitch"], ["DECAY", "how long it rings"], ["PITCH", "sweep depth"], ["PTIME", "sweep time"]],
             [["CLICK", "beater click"], ["TONE", "click brightness"], ["PUNCH", "full-level hold"], ["KNOCK", "mid knock"]],
             [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]],
-            [["MODEL", "67 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
+            [["MODEL", "71 drum models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]]],
     bn: ["DRUM 1-4", "DRUM 5-8", "MIX", "KIT"],
     tips: ["The first two banks hold the eight knobs of the selected sound's model; KICK's are shown here. Nearly every model starts with TUNE and DECAY.",
            "A sound effect (the FX models) has up to twelve knobs: turn SELECT one bank further and the title says DRUM 9-12.",
@@ -718,7 +718,7 @@ const EGROUPS = ["DRUMS", "BASS", "KEYS", "SYNTH", "ORCH", "OTHER"];
 const DEFAULT_TRACKS = ["KIT", "BASS", "KEYS", "VA", "FM2", "STRINGS", "BRASS", "MIDI", "ORGAN", "MALLETS", "TEXTURE", "MIDI"];
 
 /* ------------------------------------------------------------------ DRUM KIT, by component
- * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 67 drum models in
+ * KIT_KEYS: a new kit's sound on each black key (engines/engine.c KIT_DEFAULT_MODELS). DMODELS: the 71 drum models in
  * the MODEL picker's order (by family), each on its own: name, family, a picture (its kind's capture, or its family's),
  * what it is, and its knobs (eight; an FX model's ten to twelve) [name as on the screen, what it does on this model, range as the screen shows it
  * (plain-number knobs with their real range after)]: generated from the parameter tables (engines/kit_tables.c,
@@ -1479,6 +1479,46 @@ const DMODELS = [
       ["STRIKE", "How hard the strike is.", "0-100 %"],
       ["TONE", "The strike's brightness.", "0-100 %"],
       ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "SNICK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A closed hi-hat: a recorded hit from the first kit, played short. Six knobs. It and the open hats cut each other as one hi-hat.",
+    knobs: [
+      ["TUNE", "The recording's pitch (and its speed).", "-24 to +24 semitones"],
+      ["DECAY", "How long it rings before it is gone.", "10 ms to 500 ms"],
+      ["TONE", "Under 50 %: darker. Over 50 %: thinner, the lows taken out.", "0-100 %"],
+      ["START", "Starts the hit later in the recording: a softer edge.", "0-100 %"],
+      ["HOLD", "Holds full level for up to 0.25 s before DECAY.", "0-100 %"],
+      ["DRIVE", "Saturation. Clean at 0.", "0-100 %"]] },
+  { n: "FIZZ", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "An open hi-hat: the same recording as SNICK, let ring. Six knobs.",
+    knobs: [
+      ["TUNE", "The recording's pitch (and its speed).", "-24 to +24 semitones"],
+      ["DECAY", "How long it rings before it is gone.", "20 ms to 2 s"],
+      ["TONE", "Under 50 %: darker. Over 50 %: thinner, the lows taken out.", "0-100 %"],
+      ["START", "Starts the hit later in the recording: a softer edge.", "0-100 %"],
+      ["HOLD", "Holds full level for up to 0.25 s before DECAY.", "0-100 %"],
+      ["DRIVE", "Saturation. Clean at 0.", "0-100 %"]] },
+  { n: "CHICK", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit closed hi-hat from the third kit: six square tones through the circuit's filters, gated by its envelope.",
+    knobs: [
+      ["TUNE", "The pitch of the six tones.", "-24 to +24 semitones"],
+      ["DECAY", "How long the hat rings.", "30 ms to 500 ms"],
+      ["TONE", "The top's brightness.", "0-100 %"],
+      ["HPF", "The high-pass under the hat: higher is thinner.", "0-100 %"],
+      ["RES", "The ring at that high-pass's corner.", "0-100 %"],
+      ["ATTACK", "How fast the hat rises: up for a softer start.", "0.1 ms to 20 ms"],
+      ["BODY", "Lets lower metal through: a fuller hat.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
+  { n: "SWISH", fam: "CIRCUIT", pic: ["fw/sel_kit_circuit", "The family's picture: PUNCH, a CIRCUIT model, on the SEL page"],
+    what: "A circuit open hi-hat: CHICK's tones, held, then let go in a straight fade.",
+    knobs: [
+      ["TUNE", "The pitch of the six tones.", "-24 to +24 semitones"],
+      ["DECAY", "How long the hat rings.", "80 ms to 1.5 s"],
+      ["TONE", "The top's brightness.", "0-100 %"],
+      ["HPF", "The high-pass under the hat: higher is thinner.", "0-100 %"],
+      ["RES", "The ring at that high-pass's corner.", "0-100 %"],
+      ["HOLD", "How much of DECAY it stays at full level before the fade.", "0-100 %"],
+      ["BODY", "Lets lower metal through: a fuller hat.", "0-100 %"],
+      ["DRIVE", "The circuit's own saturation. Clean at 0.", "0-100 %"]] },
 ];
 const DFAMS = ["CLASSIC", "ANALOG", "FM DRUM", "MODAL", "FX", "CIRCUIT"];
 
@@ -1643,7 +1683,7 @@ const COMBOS = [
  * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
 const ED_OPEN = [
   ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
-  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.8."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.9."],
   ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
   ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
 ];
@@ -2020,7 +2060,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.5.8</div>
+      <div class="lcd g-fw">FW 0.5.9</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -2096,7 +2136,7 @@ export function mountGuide(el, { section } = {}) {
     <section class="g-sec" data-sec="kit" id="${sid("kit")}" aria-labelledby="${sid("h-kit")}">
       ${item("kit", "layout", `<div class="plate g-stack">
         <h2 id="${sid("h-kit")}">Drum kit</h2>
-        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 67 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
+        <p>A KIT track plays a drum kit: 11 sounds, one on each black key. Press a black key to hear its sound and select it: the white keys then set that sound's steps, and the SEL page shows its knobs. Each sound can play any of the 71 drum models below, listed by family in the order the MODEL list shows them, each with its own knobs.</p>
         ${go([["All engines", "engines"], ["The KIT engine", "engines/kit"]])}
         <div class="g-anat">
           ${img("fw/kit", "The KIT page: the 11 sounds as pads, the kick selected, its drum and its curves")}
@@ -2105,7 +2145,7 @@ export function mountGuide(el, { section } = {}) {
             <div class="g-tablebox"><table class="g-ktab"><thead><tr><th>Key</th><th>Sound</th></tr></thead><tbody>${KIT_KEYS.map((k, i) => `<tr><td>Black ${i + 1}</td><td>${esc(k)}</td></tr>`).join("")}</tbody></table></div>
           </div>
         </div>
-        <div class="g-bks">${bank("DRUM", [["8-12 KNOBS", "the model's own, on two or three banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "67 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
+        <div class="g-bks">${bank("DRUM", [["8-12 KNOBS", "the model's own, on two or three banks"], null, null, null])}${bank("MIX", [["LEVEL", "the sound's level"], ["PAN", "left to right"], ["DLY SEND", "to the delay"], ["REV SEND", "to the reverb"]])}${bank("KIT", [["MODEL", "71 models"], ["PITCH", "the whole kit"], ["FINE", "the whole kit"], ["SIZE", "11 or 22 sounds"]])}</div>
         ${notes(["The SEL page of a KIT has four banks in three sections: DRUM 1-4 and DRUM 5-8, MIX, and KIT. The bank's name stands beside the dots. Turn [SELECT] to walk them, or press [SEL] again to jump to the next section.",
           "A sound effect (the FX models: LASER, SIREN, AIRHORN, RISER, ARCADE, ALARM, IMPACT) has up to twelve knobs. Select it and turn [SELECT] to the third bank: the title says DRUM 9-12 and a fifth dot appears. Select another drum and the bank is gone.",
           "To roll a new sound effect, select it, hold {SEL} and press [OCT+]: the screen says ROLL and its name, and every knob of that sound has a new setting. Do it again for another one. Hold {SEL} and press [OCT-] and the sound from before the last roll is back.",
@@ -2195,7 +2235,7 @@ export function mountGuide(el, { section } = {}) {
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
-                 "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone.",
+                 "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone. 0.5.9 adds four drum models (SNICK, FIZZ, CHICK, SWISH): a kit sound on one of them plays a KICK on firmware older than 0.5.9.",
                  "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
@@ -2241,8 +2281,8 @@ export function mountGuide(el, { section } = {}) {
         <h2 id="${sid("h-editor")}">Edit in your browser</h2>
         <p>The ${fmt("[REMOTE]")} pad on this page is an editor for the pattern the FM-1 plays: every track's steps, the notes on a piano roll, every knob, the mixer, the patterns and the punch-ins. A change in the editor happens on the FM-1 at once, and a change on the FM-1 shows in the editor.</p>
         <div class="g-facts">
-          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.8 or newer on the FM-1.")}
-          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.8 and shows only the PANEL. Press UPDATE on this page first.")}
+          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.9 or newer on the FM-1.")}
+          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.9 and shows only the PANEL. Press UPDATE on this page first.")}
         </div>
       </div>`)}
       ${item("editor", "open", `<article class="plate g-stack g-ed">

@@ -80,7 +80,10 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
     tom (GLIDE, SNAP); then BLOOM, a deep kick whose own feedback is the boom (DECAY), SHOT snare, CROWD clap
     (COUNT quick hands, then the main clap and a TAIL), DONK cowbell (two square tones, CLANK, EDGE, DETUNE), PLUNK
     tom and PALM conga (PITCH, SKIN, STRIKE). DRIVE is each circuit's own saturation, clean at 0; BLOOM has six
-    knobs, SHOT, PLUNK and PALM seven.
+    knobs, SHOT, PLUNK and PALM seven. Since 0.5.9 two pairs of hats: SNICK (closed) and FIZZ (open), a recorded hat
+    played short or let ring (TUNE, DECAY, TONE, START a softer edge, HOLD; six knobs), and CHICK (closed) and SWISH
+    (open), the third kit's hat circuit (TONE, HPF and RES its filters, ATTACK or HOLD its envelope, BODY lower
+    metal). Like every family's hats they cut each other as one hi-hat.
   - **FX** (0.3.12; reworked in 0.4.0 with up to twelve knobs a model): sound effects as kit sounds, with steps,
     locks, LEVEL, PAN and sends like any drum: LASER (a zap: DIVE is where the pitch goes, P ATK and P DEC how it
     gets there and back, REPEAT a stutter), SIREN (a dub siren: RATE, DEPTH, SHAPE, SKEW from a yelp to a wail, SLIDE
@@ -611,6 +614,8 @@ across projects.
 - **0.5.8:** a project saved by 0.5.1 or older opens and plays as it did (a WAVETABLE track on VA, see More
   engines). The swing shapes start on STRAIGHT, LOCK and FOLLOW OFF, no step has a SLIDE, no pattern a COND. After
   you save it with 0.5.8, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
+- **0.5.9:** no change to a save. A kit sound on one of the four new hats (SNICK, FIZZ, CHICK, SWISH) plays a KICK
+  on older firmware.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (9 factory kits, then your own); each

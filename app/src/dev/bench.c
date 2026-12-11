@@ -24,6 +24,7 @@ bench_io_t bench_io;
 #include "../engines/bass.h"
 #include "../engines/strings.h"
 #include "../engines/brass.h"
+#include "../engines/kit_hat_smp.h"   /* (MI_FL: the CIRCUIT hats' recording, read as words) */
 #include "../engines/keys.h"
 #include "../engines/sub.h"
 #include "../engines/organ.h"
@@ -823,11 +824,14 @@ static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
 
 /* ------------------------------------------------------------ the chip's primitives --- */
 /* BK_MICRO: MI_N passes of one operation (bench.h MI_*), in flash code as most of the render is. x, y: the mix's
- * block buffers (.bss), h one as 16-bit words, fl a table in the flash (read through its cache: MI_FL, the dev
- * build's own since 0.5.2 took the wavetables out, the same size the reads span), pool a part of the FX lines (the
- * pool) */
+ * block buffers (.bss), h one as 16-bit words, fl a table in the flash (read through its cache: MI_FL; the dev
+ * build's own 18.9 KB from 0.5.2, when the wavetables went, to 0.5.8; since 0.5.9 the CIRCUIT hats' recording, read
+ * as 16-bit words MI_FL_STEP apart (68 B, 74 before: each read still a new cache line), so the dev build fits the app
+ * slot), pool a part of the FX lines (the pool) */
 #define MI_N 256u
-static const int16_t MI_FL[MI_N * 37u] = {1};
+#define MI_FL ((const int16_t *)(const void *)KCI_HH)
+#define MI_FL_STEP 34u
+typedef char grv_mi_fl[KCI_HH_LEN >= 2u * (MI_N - 1u) * MI_FL_STEP + 2u ? 1 : -1];
 static volatile float grv_mi_sink;    /* (the result kept: the loop is not optimised away) */
 static __attribute__((noinline)) float mi_call1(float x) { return x * 1.0001f; }
 static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int16_t *h, const int16_t *fl, float *pool,
@@ -888,7 +892,7 @@ static __attribute__((noinline)) void micro(uint32_t id, float *x, float *y, int
         break;
     case MI_FLASH16:                  /* .. 16-bit words from the flash (MI_FL) */
         for (i = 0; i < MI_N; i++)
-            s += (float)fl[i * 37u];
+            s += (float)fl[i * MI_FL_STEP];
         break;
     case MI_DENORM:                   /* FMUL on denormal inputs (x filled with 1e-40) */
         for (i = 0; i < MI_N; i++)

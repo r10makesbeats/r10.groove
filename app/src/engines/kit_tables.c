@@ -79,8 +79,9 @@ const param_def_t *const KIT_TABLES[DRUM_COUNT] = {
     KFX_LASER, KFX_SIREN, KFX_AIRHORN, KFX_RISER, KFX_ARCADE, KFX_ALARM, KFX_IMPACT,
     KCI_TABLES[0], KCI_TABLES[1], KCI_TABLES[2], KCI_TABLES[3], KCI_TABLES[4], KCI_TABLES[5], KCI_TABLES[6],
     KCI_TABLES[7], KCI_TABLES[8], KCI_TABLES[9], KCI_TABLES[10], KCI_TABLES[11], KCI_TABLES[12], KCI_TABLES[13],
+    KCI_TABLES[14], KCI_TABLES[15], KCI_TABLES[16], KCI_TABLES[17],
 };
-typedef char grv_kit_tables[DRUM_COUNT - DRUM_CIRC0 == 14 && DRUM_FX_END - DRUM_FX0 == 7 && DRUM_FX0 - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
+typedef char grv_kit_tables[DRUM_COUNT - DRUM_CIRC0 == 18 && DRUM_FX_END - DRUM_FX0 == 7 && DRUM_FX0 - DRUM_MODAL0 == 6 && DRUM_MODAL0 - DRUM_FM0 == 6 && DRUM_FM0 - DRUM_ANALOG0 == 13
                             ? 1 : -1];
 
 float kit_tune(const param_def_t *d, float x, float st)
@@ -133,7 +134,7 @@ float kit_bp_gain(float hz, float q, float sr) { return dsp_bp_noise_gain(hz, q,
 uint32_t kit_params(uint32_t model)
 {
     /* (the third kit's kick has six knobs, its snare, tom and conga seven: they have no more to turn) */
-    if (model == DRUM_BLOOM)
+    if (model == DRUM_BLOOM || model == DRUM_SNICK || model == DRUM_FIZZ)   /* (0.5.9: the first kit's hats, six) */
         return KIT_PARAMS - 2u;
     if (model == DRUM_SHOT || model == DRUM_PLUNK || model == DRUM_PALM)
         return KIT_PARAMS - 1u;

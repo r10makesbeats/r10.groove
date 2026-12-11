@@ -63,6 +63,10 @@ REPORT = [
     ("engine", "KIT CIRCUIT CROWD, a voice", ["kc_c8_run"], 0, 1),
     ("engine", "KIT CIRCUIT DONK, a voice", ["kc_k8_run"], 0, 1),
     ("engine", "KIT CIRCUIT PLUNK and PALM, a voice", ["kc_t8_run"], 0, 1),
+    # (0.5.9: the four hats: the recording's loop; the circuit's span and its bank, whose squares' loop holds the frames'
+    # (6 passes counted as NEST: a bound a little under, the hat's own loop as it is))
+    ("engine", "KIT CIRCUIT SNICK and FIZZ, a voice", ["kc_h9_run"], 0, 1),
+    ("engine", "KIT CIRCUIT CHICK and SWISH (the span and the bank), a voice", ["kc_h8_span"], 0, 1),
     ("engine", "BASS, a voice", ["bass_render"], 0, 1),
     ("engine", "VA, a voice", ["va_render"], 0, 1),
     ("engine", "FM2, a voice", ["fm2_render"], 0, 1),
