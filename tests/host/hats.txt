@@ -1,0 +1,39 @@
+# A fresh KIT, black key 4 (closed hat). Hear the preview on its own for two bars at 120 BPM.
+wait 600
+expect track 0
+expect bpm 120
+tapkey b3
+wait 40
+expect sound 3
+tap EDIT
+spin SELECT 5
+wait 1500
+expect pagebank 5
+expect ltrigs 0
+spin K3 35
+wait 100
+expect vel1 100
+expect vel2 35
+expect vel3 70
+expect vel4 35
+expect ltrigs 16
+shot hats_preview.png
+master 4096
+peakreset
+wav hats.wav
+tap PLAY
+wait 3900
+wavstop
+expect playing 1
+expect peak_db_min -30
+expect peak_db_max -0.1
+expect drops 0
+tap PLAY
+wait 100
+# Leave without committing. The empty lane comes back.
+listen
+spin SELECT -3
+wait 40
+said NOT COMMITTED GEN UNDONE
+expect ltrigs 0
+expect store_writes 0

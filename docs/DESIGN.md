@@ -1144,7 +1144,7 @@ A new project takes every registered default (`project_defaults`); a new engine 
   Knob moves on a parameter page while recording are written as p-locks on the steps with a trig the turn passes
   (0.3.11, § Live record: never on a step without one, never a new trig). MIDI notes in record
   the same way.
-- **GEN (EDIT's banks 3-5; `seq/gen.c`, `nav.c` `turn_gen`, `core_gen`): tools that rewrite the selected lane at
+- **GEN (EDIT's last three banks; `seq/gen.c`, `nav.c` `turn_gen`, `core_gen`): tools that rewrite the selected lane at
   once.** The lane: the track's, or on a KIT the selected sound's own, over steps 1 .. the track's LEN (never the
   playing position). A turn is heard at once as a preview, kept only when COMMITted (below); afterwards they are
   ordinary steps: nothing of a tool is stored, no format changed (the values are this boot's only; GEN 1's and MOVE's
@@ -1191,15 +1191,19 @@ A new project takes every registered default (`project_defaults`); a new engine 
     random steps, a trig and a rest change places (the trig with its data), else the first flips. SHIFT and MUTATE act
     once a detent, REVERSE and INVERT once a turn of an odd count. The readouts: SHIFT's net steps this visit, REVERSE and
     INVERT ON / OFF, MUTATE's count.
-  - **GEN 3 NOTES.** K1 **TYPE** (0.5.4) RANDOM / LOOP / LEARN, a plain knob, RANDOM again each visit; K2-K4
+  - **GEN 3 HATS** (a KIT). K1 **STRONG** and K2 **SOFT** alternate on steps 1, 3, 5, 7 and so on. Each sets
+    velocity from 1 to 127, starting at 100 and 70. K3 **GHOST** sets the intervening steps to rests (OFF, the
+    default) or hits at velocity 1 to 127. Turn any of these three to write the rhythm on the selected sound only.
+    The cycle starts at step 1, stops at LEN and keeps each step's other edits. The grid shows velocity by height.
+    K4 **ACCENT** still works independently on the current hits. These values carry over between visits this boot.
+  - **GEN 3 NOTES** (a melodic track). K1 **TYPE** (0.5.4) RANDOM / LOOP / LEARN, a plain knob, RANDOM again each visit; K2-K4
     follow it. **RANDOM**: K2 **RANDOM**, K3 **RANGE**, K4 **ACCENT** (until 0.5.4 K1-K3, K4 blank). K2 **RANDOM** 1-99 (NOTES until 0.5.1: renamed so it is plain where notes are randomized), a
     roll: each trig's note from the project's KEY + SCALE (OFF: the major scale on KEY, as KEYS SCALE), degree
     hash(RANDOM, i) mod (the scale's degrees x RANGE) up from the lane's lowest note (found at the visit's first roll,
     so rolls do not climb; the track's note when no trig has one), snapped into the scale; only trigs change, a chord
     keeps its shape (its lowest note goes there), a NOTE lock follows. K3 **RANGE** 1-4 octaves (rolls RANDOM's value
     again over the new range). K4 **ACCENT** OFF, 2 .. 16 (a number, not a picklist): every Nth note from the lane's
-    first trig (a chord is one note) gets the accent, the others lose it; OFF clears the lane's. On a KIT TYPE,
-    RANDOM and RANGE have nothing to do: dimmed, turning nothing (ACCENT live; a KIT shows RANDOM's knobs).
+    first trig (a chord is one note) gets the accent, the others lose it; OFF clears the lane's.
     **LOOP** (0.5.4, a shift-register melody): K2 **LENGTH** 2-16 (default 8), K3 **CHANGE** 0-50 % (default 0), K4
     **SEED** 1-99. A 16-bit register starts from SEED's hash and goes round LENGTH 16 times unchanged (so its history
     is the loop's own); then a step at a time its low byte picks the trig's degree, 0-255 over the scale's degrees x
@@ -1221,7 +1225,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
     few multiply-xorshift rounds of (seed, step): no table, the same roll every time.
   - **Preview, then COMMIT** (0.5.1, r10: "you should be able to commit the sequencer, so you can change things
     without worrying about messing with the settings accidentally"). The first GEN turn takes an UNDO mark: its
-    snapshot is the preview's base (`core_t.gen_pend`). The lane plays and shows the preview; the title says
+    snapshot is the preview's base (`core_t.gen_pend`). If the pattern exceeds the undo buffer, the turn leaves
+    the pattern unchanged and shows TOO BIG / NO PREVIEW. The lane plays and shows the preview; the title says
     PREVIEW: SAVE = COMMIT and SAVE blinks. **A tap of SAVE on a GEN bank COMMITs it** (COMMITTED; the project is not
     saved): the committed lane is the next base, the knobs' values stay, and the next turn marks again, so one UNDO
     takes back one commit (until that next turn: one level of undo). With nothing pending SAVE is the project's as
@@ -3600,10 +3605,10 @@ panel.
     KIT: its ACCENT is the first bank's K1; § Sequencer, ACCENT and SLIDE). Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM / MAP / BREAK), its
     knobs following it (its amount, its ROTATE, SEED; MAP: X Y DENSITY; BREAK: STYLE BUSY GHOST), **GEN 2 MOVE** SHIFT
     REVERSE INVERT MUTATE, **GEN 3 NOTES** TYPE (RANDOM / LOOP / LEARN) and its knobs (RANDOM RANGE ACCENT; LENGTH
-    CHANGE SEED; SEED): each knob one tool on the selected lane (MAP and BREAK: the KIT's kick, snare and hat lanes), played at once as a preview that a tap of SAVE
+    CHANGE SEED; SEED), or **GEN 3 HATS** on a KIT (STRONG SOFT GHOST ACCENT). Each knob acts on the selected lane (MAP and BREAK: the KIT's kick, snare and hat lanes), played at once as a preview that a tap of SAVE
     COMMITs and leaving takes back. The page's sections are NOTE, PROB, ACCENT+SLIDE and GEN (EDIT again walks them; 0.5.0 and
     before: each bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
-    text colour, a rest outlined). The browser's editor lists the first two banks only (GEN is the FM-1's, with its
+    text colour, a rest outlined, height by velocity on HATS). The browser's editor lists the first three banks only (GEN is the FM-1's, with its
     UNDO).
   - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, 0.5.5 five, each its own section, the page's button walks them): **LIVE
   CHORD** (CHORD: a grouped picklist, the knob in the list's order: OFF; IN KEY TRIAD 7TH 9TH 11TH 13TH; TRIADS MAJ

@@ -117,9 +117,9 @@ typedef struct {                      /* the main box (what does not move by its
         struct { uint8_t val[GROOVE_TRACKS], pan[GROOVE_TRACKS]; uint16_t mute, solo, midi; uint8_t sel, row; } mix;
         /* EDIT: the selected step; note: its lowest note (a NOTE lock's, else as entered; 0xFF: a KIT's sound). The
          * GEN banks: the lane's trigs and accents (a bit a step) over its glen steps, pend: a preview waits for SAVE;
-         * slide: the step's SLIDE (0.5.6) */
+         * gvel: velocities on HATS only, slide: the step's SLIDE (0.5.6) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note, glen,
-                 pend, slide; uint32_t gt[2], ga[2]; } edit;
+                 pend, slide, hats, gvel[GROOVE_MAX_STEPS]; uint32_t gt[2], ga[2]; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, fol, fit; uint16_t lpc; uint8_t lroot, bank; } arp;
                                       /* the track's LIVE CHORD and ARP; (0.5.5) FOLLOW, FIT, the leader's chord now
                                        * (its pitch classes, 0: none; its root), the bank on show */
@@ -1552,16 +1552,18 @@ static void grv_page_edit(const scr_main_t *m)
 {
     char t[4];
     int32_t k, n = m->u.edit.ratch ? m->u.edit.ratch : 1, x0 = 36 + m->u.edit.micro * 2;
-    grv_title("EDIT", m->u.edit.pend ? "PREVIEW: SAVE = COMMIT" : GRV_BANKS[PAGE_EDIT][m->bank % NAV_EDIT_BANKS],
+    const char *bank = m->u.edit.hats ? "GEN 3 HATS" : GRV_BANKS[PAGE_EDIT][m->bank % NAV_EDIT_BANKS];
+    grv_title("EDIT", m->u.edit.pend ? "PREVIEW: SAVE = COMMIT" : bank,
               m->bank, m->nbanks, nav_page_sections(PAGE_EDIT, 0));
     if (m->bank >= NAV_EDIT_GEN) {    /* GEN: the whole lane, 16 steps a row, a trig filled (an accent in the text
                                        * colour), a rest outlined */
         for (k = 0; k < m->u.edit.glen; k++) {
             int32_t x = 12 + (k & 15) * 14, y = 50 + (k >> 4) * 20;
             uint32_t b = 1u << (k & 31);
-            if (m->u.edit.gt[k >> 5] & b)
-                grv_rect(x, y, 10, 14, m->u.edit.ga[k >> 5] & b ? GC(TEXT) : GC(V2));
-            else
+            if (m->u.edit.gt[k >> 5] & b) {
+                int32_t h = m->u.edit.hats ? 2 + 2 * (m->u.edit.gvel[k] * 7 >> 7) : 14;
+                grv_rect(x, y + 14 - h, 10, h, m->u.edit.ga[k >> 5] & b ? GC(TEXT) : GC(V2));
+            } else
                 grv_outline(x, y, 10, 14, GC(DIM));
         }
         return;

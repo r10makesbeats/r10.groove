@@ -1739,6 +1739,34 @@ static void test_nav_arp(void)
     nav_init(&N, &F_core);
 }
 
+/* Even a dense pattern can be edited by hand. A GEN preview needs a snapshot for cancel and UNDO. */
+static void test_gen_full(void)
+{
+    static pattern_t keep;
+    pattern_t *p;
+    uint32_t lane, i;
+    fx_reset();
+    nav_init(&N, &F_core);
+    p = fx_pat();
+    for (lane = 0; lane < GROOVE_LANES; lane++)
+        for (i = 0; i < GROOVE_MAX_STEPS; i++) {
+            step_t *st = pattern_step(p, lane, i);
+            st->flags = SF_TRIG;
+            st->vel = (uint8_t)(i + 1u);
+            st->len = (uint8_t)(64u - i);
+            st->micro = (int8_t)((int32_t)(i % 25u) - 12);
+            st->prob = (uint8_t)(i + 20u);
+            st->ramp = (int8_t)i;
+        }
+    CHECK(pattern_packed_size(p) > (int)GROOVE_UNDO_BYTES);
+    keep = *p;
+    tapb(B_EDIT);
+    nav_turn(&N, EN_SELECT, NAV_EDIT_GEN3);
+    nav_turn(&N, EN_K2, -15);
+    CHECK(streq(N.msg[0], "TOO BIG") && streq(N.msg[1], "NO PREVIEW"));
+    CHECK(!N.dirty && !F_core.gen_pend && !F_core.undo_len && !memcmp(p, &keep, sizeof keep));
+}
+
 void test_nav(void)
 {
     pattern_t *p;
@@ -1746,6 +1774,7 @@ void test_nav(void)
     nav_leds_t l;
     uint32_t kl, i;
 
+    test_gen_full();
     fx_reset();
     nav_init(&N, &F_core);
     p = fx_pat();
@@ -1934,10 +1963,31 @@ void test_nav(void)
         tapk(BK[HK_UNDO]);
         release(B_HOME);
         CHECK(!F_core.gen_pend && !memcmp(core_pat(&F_core), &keep, sizeof keep));
-        nav_turn(&N, EN_SELECT, 2);                    /* GEN 3 on a KIT: TYPE and its notes dimmed, ACCENT live */
+        nav_turn(&N, EN_SELECT, 2);                    /* GEN 3 HATS: only the selected lane */
         nav_cells(&N, c);
-        CHECK(streq(c[0].label, "TYPE") && !c[0].used && !c[1].used && !c[2].used && c[3].used);
-        CHECK(streq(c[3].label, "ACCENT"));
+        CHECK(streq(c[0].label, "STRONG") && streq(c[0].value, "100"));
+        CHECK(streq(c[1].label, "SOFT") && streq(c[1].value, "70"));
+        CHECK(streq(c[2].label, "GHOST") && streq(c[2].value, "OFF"));
+        CHECK(streq(c[3].label, "ACCENT") && c[0].used && c[1].used && c[2].used && c[3].used);
+        nav_turn(&N, EN_K1, 150);
+        nav_turn(&N, EN_K2, -150);
+        CHECK(F_core.gen_pend && lane_trigs(gl) == 8u);
+        CHECK(pattern_step_c(p, gl, 0)->vel == 127u && pattern_step_c(p, gl, 2)->vel == 1u);
+        nav_turn(&N, EN_K3, 35);
+        CHECK(lane_trigs(gl) == 16u && pattern_step_c(p, gl, 1)->vel == 35u);
+        nav_turn(&N, EN_K4, 1);                        /* ACCENT is independent */
+        CHECK((pattern_step_c(p, gl, 0)->flags & SF_ACCENT) && !(pattern_step_c(p, gl, 1)->flags & SF_ACCENT));
+        tapb(B_SAVE);
+        CHECK(!F_core.gen_pend && streq(N.msg[0], "COMMITTED"));
+        CHECK(!core_undo(&F_core) && !memcmp(p, &keep, sizeof keep));
+        nav_turn(&N, EN_K3, -100);
+        CHECK(F_core.gen_pend && lane_trigs(gl) == 8u);
+        nav_turn(&N, EN_ALGO, 1);                     /* no nav_frame before the next turn: cancel the KIT preview */
+        nav_turn(&N, EN_K1, 1);
+        CHECK(F_core.gen_pend && !memcmp(p->kit, keep.kit, sizeof p->kit));
+        nav_turn(&N, EN_ALGO, -1);
+        nav_frame(&N);
+        CHECK(!F_core.gen_pend && !memcmp(p, &keep, sizeof keep));
         nav_turn(&N, EN_SELECT, -4);
         nav_frame(&N);
         *core_pat(&F_core) = keep;

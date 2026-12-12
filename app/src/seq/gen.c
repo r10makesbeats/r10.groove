@@ -6,11 +6,6 @@
 #include "project.h"
 
 const uint8_t GEN_EVERY_N[GEN_EVERY_PLACES] = {2, 3, 4, 6, 8, 16};
-const uint8_t GEN_VIEW[GT_COUNT + 1u + GN_COUNT][3] = {
-    {GK_HITS, GK_EROT, GK_SEED}, {GK_EVERY, GK_VROT, GK_SEED}, {GK_DENSITY, GK_RROT, GK_SEED}, {GK_X, GK_Y, GK_MDENS},
-    {GK_STYLE, GK_BUSY, GK_GHOST}, {GK_SHIFT, GK_REVERSE, GK_INVERT},   /* (GEN 2's K4 MUTATE: its slot + 1) */
-    {GK_ROLL, GK_RANGE, GK_ACCENT}, {GK_LENGTH, GK_CHANGE, GK_NSEED}, {GK_NSEED, GEN_NONE, GEN_NONE}};
-
 /* BREAK's styles: each part's 16 steps from beat 1, a weight a step: 9 always (the style's core), 1-8 a candidate,
  * heard at BUSY (kick, hats) or GHOST (the snare's ghost row) x weight / 8, 0 never. Rows: KICK, SNARE, GHOST, HATS.
  * The kick never lands on the snare's core (the backbeat's own space) */
@@ -158,8 +153,8 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
     every = GEN_EVERY_N[K[GK_EVERY]]; /* (the places as nav keeps them: 0 .. GEN_EVERY_PLACES - 1) */
     acc = K[GK_ACCENT] ? K[GK_ACCENT] + 1u : 0u;
     rot = ty < GT_MAP ? len - K[GK_EROT + 2u * ty] % len : 0u;   /* (the type's ROTATE: step s plays what s - rot would) */
-    if (op >= GK_COUNT || (op == GK_ROLL && !mel))
-        return 0;                     /* (a KIT's sounds have no notes) */
+    if (op >= GK_COUNT || (op == GK_ROLL && !mel) || (op == GK_STRONG && mel))
+        return 0;                     /* (NOTES is melodic, HATS a KIT sound) */
     for (s = 0; s < GROOVE_MAX_STEPS; s++)
         o->map[s] = (int8_t)s;
     if (op == GK_MUTATE) {            /* two random steps: a trig and a rest change places (the trig moves with its
@@ -209,6 +204,15 @@ uint32_t gen_run(pattern_t *p, uint32_t lane, uint32_t len, gen_t *g, gen_lane_t
         uint32_t i = (s + rot) % len, on;
         step_t *st = &o->st.s[s];
         uint8_t *n = o->nt.n[s];
+        if (op == GK_STRONG) {        /* HATS: change only the trig and its velocity, even on an odd LEN */
+            uint8_t vel = K[s & 1u ? GK_HGHOST : s & 2u ? GK_SOFT : GK_STRONG];
+            if (vel) {
+                st->vel = vel;
+                st->flags |= SF_TRIG;
+            } else
+                st->flags &= (uint8_t)~SF_TRIG;
+            continue;
+        }
         if (op == GK_ACCENT) {        /* every Nth note from the lane's first (a chord is one), the others none */
             if (st->flags & SF_TRIG)
                 st->flags = (uint8_t)(acc && n1++ % acc == 0u ? st->flags | SF_ACCENT : st->flags & ~SF_ACCENT);

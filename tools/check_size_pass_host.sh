@@ -7,6 +7,8 @@
 # functions built for size, the same maths calls moved to the shared copies: SIZE_PASS_PLAN), then the code from that.
 # Both renderers then render the load-test projects, and every file they write is compared byte for byte.
 #   tools/check_size_pass_host.sh [PROJECT.r10g ...]
+# Matching renders are removed after each comparison. KEEP_RENDERS=1 keeps them for listening. Failures stay
+# in build/size_pass_host/pair-N/ (N in input order) until the next run.
 # Needs: clang (the IR), a device build in app/build (./build.sh: its build/size_pass.cache.json is the plan) and the
 # host build (./build.sh --host: the plain renderer). The projects: the ones given, else the eight of
 # ~/Music/r10.groove exports/load-tests, else made here (tools/make_loadtests.sh). Output: build/size_pass_host/
@@ -22,7 +24,7 @@ command -v "$CLANG" > /dev/null || { echo "check_size_pass_host: no clang (it ma
 [ -f "$PLAN" ] || { echo "check_size_pass_host: no $PLAN: run ./build.sh first"; exit 1; }
 [ -x app/build/host/r10.groove_render ] || ./build.sh --host > /dev/null
 rm -rf "$OUT"
-mkdir -p "$OUT/build/o2" "$OUT/a" "$OUT/b"
+mkdir -p "$OUT/build/o2"
 FLAGS="-std=c99 -O2 -ffp-contract=off -Wall -Wextra -Iapp/src -Ifm1-base/include"
 objs=""
 for f in $(find app/src -name '*.c' ! -path 'app/src/ui/*' | sort); do
@@ -58,15 +60,24 @@ else
     set -- "$OUT/loadtests/"*.r10g
 fi
 fail=0
+i=0
 for p in "$@"; do
-    n=$(basename "$p" .r10g)
-    app/build/host/r10.groove_render "$p" "$OUT/a/$n" --source "$n" > /dev/null
-    "$OUT/r10.groove_render_pass" "$p" "$OUT/b/$n" --source "$n" > /dev/null
-    files=$(find "$OUT/a/$n" -type f | wc -l | tr -d ' ')
-    if diff -rq "$OUT/a/$n" "$OUT/b/$n" > "$OUT/$n.diff" 2>&1; then
-        echo "  ok   $n: $files files, the same bytes"
+    # Use only the input number for scratch paths. Two projects can have the same name.
+    i=$((i + 1))
+    pair="$OUT/pair-$i"
+    mkdir "$pair"
+    n=${p##*/}
+    n=${n%.r10g}
+    app/build/host/r10.groove_render "$p" "$pair/a" --source "$n" > /dev/null
+    "$OUT/r10.groove_render_pass" "$p" "$pair/b" --source "$n" > /dev/null
+    files=$(find "$pair/a" -type f | wc -l | tr -d ' ')
+    if diff -rq "$pair/a" "$pair/b" > "$pair/render.diff" 2>&1; then
+        echo "  ok   $n: $files files, the same bytes (pair-$i)"
+        if [ "${KEEP_RENDERS:-0}" != 1 ]; then
+            rm -rf "$pair"
+        fi
     else
-        echo "  FAIL $n: $(wc -l < "$OUT/$n.diff" | tr -d ' ') of $files files differ ($OUT/$n.diff)"; fail=1
+        echo "  FAIL $n: $(wc -l < "$pair/render.diff" | tr -d ' ') of $files files differ ($pair/render.diff)"; fail=1
     fi
 done
 [ $fail = 0 ] && echo "check_size_pass_host: ok" || echo "check_size_pass_host: FAILED"

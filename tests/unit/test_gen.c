@@ -525,5 +525,35 @@ void test_gen(void)
     run(GROOVE_TRACKS + 3, 16, &g, GK_ROLL);
     CHECK(same());
     CHECK(gen_hash(1, 2) == gen_hash(1, 2) && gen_hash(1, 2) != gen_hash(2, 1));
+    /* HATS runs only on one KIT lane and changes only trig and velocity, with no rounding up at short LEN. */
+    g.k[GK_STRONG] = 110;
+    g.k[GK_SOFT] = 65;
+    for (h = 1; h <= GROOVE_MAX_STEPS; h++) {
+        uint32_t l = GROOVE_TRACKS + 3u;
+        pattern_clear(&P);
+        P.kit[0][0][0].flags = SF_TRIG;   /* other lane */
+        P.kit[0][3][63].flags = SF_TRIG;
+        P.kit[0][3][2].flags = SF_TRIG | SF_ACCENT;
+        P.kit[0][3][2].micro = -4;
+        step_set_ratchet(&P.kit[0][3][2], 3);
+        CHECK(!pattern_lock_set(&P, l, 2, PID_DRUM, 7));
+        Q = P;
+        for (k = 0; k < 3u; k++) {    /* OFF, 35, OFF again */
+            g.k[GK_HGHOST] = k == 1u ? 35 : 0;
+            run(l, h, &g, GK_STRONG);
+            for (s = 0; s < h; s++) {
+                step_t *st = &Q.kit[0][3][s];
+                if (s % 2u && k != 1u)
+                    st->flags &= (uint8_t)~SF_TRIG;
+                else {
+                    st->flags |= SF_TRIG;
+                    st->vel = (uint8_t)(s % 2u ? 35 : s % 4u ? 65 : 110);
+                }
+            }
+            CHECK(same());
+        }
+        run(1, h, &g, GK_STRONG);     /* melodic lanes have NOTES instead */
+        CHECK(same());
+    }
     test_gen054(&g);
 }

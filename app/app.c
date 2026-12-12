@@ -120,10 +120,9 @@ PLAT_RAM_CODE static float grv_to24(int32_t *lr, const float *l, const float *r,
 
 static void grv_render_block(int32_t *lr, uint32_t n, float gain)
 {
-    uint32_t i;
     core_render(&core, bufl, bufr, n);
 #ifdef PLAT_HOST
-    for (i = 0; i < n; i++)
+    for (uint32_t i = 0; i < n; i++)
         if (!(bufl[i] == bufl[i]) || !(bufr[i] == bufr[i]) || fm_fabsf(bufl[i]) > 4.0f || fm_fabsf(bufr[i]) > 4.0f) {
             grv_bad++;
             break;
@@ -1397,7 +1396,8 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         break;
     }
     case PAGE_EDIT: {
-        const step_t *st = pattern_step_c(core_pat(&core), nav_lane(&nav), nav.sel_step);
+        uint32_t lane = nav_lane(&nav);
+        const step_t *st = pattern_step_c(core_pat(&core), lane, nav.sel_step);
         m->u.edit.step = nav.sel_step;
         m->u.edit.trig = (st->flags & SF_TRIG) != 0u, m->u.edit.accent = (st->flags & SF_ACCENT) != 0u;
         m->u.edit.slide = (uint8_t)(!kit && (st->flags & SF_SLIDE) != 0u);
@@ -1406,17 +1406,20 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         m->u.edit.note = 0xFF;
         if (nav.bank[PAGE_EDIT] >= NAV_EDIT_GEN) {   /* GEN: the lane's trigs and accents over its LEN */
             m->u.edit.glen = core_pat(&core)->trk[t].len;
+            m->u.edit.hats = (uint8_t)(kit && nav.bank[PAGE_EDIT] == NAV_EDIT_GEN3);
             m->u.edit.pend = (uint8_t)(core.gen_pend && core.undo_len);
             for (i = 0; i < m->u.edit.glen; i++) {
-                const step_t *g = pattern_step_c(core_pat(&core), nav_lane(&nav), i);
+                const step_t *g = pattern_step_c(core_pat(&core), lane, i);
+                if (m->u.edit.hats && (g->flags & SF_TRIG))
+                    m->u.edit.gvel[i] = g->vel;
                 m->u.edit.gt[i >> 5] |= (uint32_t)(g->flags & SF_TRIG) << (i & 31u);
                 m->u.edit.ga[i >> 5] |= (uint32_t)((g->flags & SF_TRIG) && (g->flags & SF_ACCENT)) << (i & 31u);
             }
         }
         if (!kit) {                   /* its note: the NOTE lock's, else its lowest as entered */
-            int li = pattern_lock_find(core_pat(&core), nav_lane(&nav), nav.sel_step, PID_NOTE);
+            int li = pattern_lock_find(core_pat(&core), lane, nav.sel_step, PID_NOTE);
             int32_t low = li >= 0 ? lock_value(core_pat(&core)->lock[li])
-                                  : pattern_low_note(core_pat(&core), nav_lane(&nav), nav.sel_step);
+                                  : pattern_low_note(core_pat(&core), lane, nav.sel_step);
             m->u.edit.note = (uint8_t)(low >= 0 ? low : 0xFF);
         }
         l->hits = 0;

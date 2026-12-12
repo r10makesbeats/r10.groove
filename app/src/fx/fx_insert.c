@@ -350,14 +350,6 @@ void fxk_eq_set(fxk_eq_t *e, float low, float lf, float mid, float mf, float mq,
     e->on[2] = fm_fabsf(high) > 0.05f;
 }
 
-void fxk_eq_reset(fxk_eq_t *e)
-{
-    uint32_t b, c;
-    for (b = 0; b < 3u; b++)
-        for (c = 0; c < 2u; c++)
-            e->z[b][c][0] = e->z[b][c][1] = 0.0f;
-}
-
 FXI_INL void eq_loop(fxk_bq_t *q, float (*z)[4], float *l, float *r, uint32_t n, const int st, const uint32_t nb)
 {
     uint32_t i, b;

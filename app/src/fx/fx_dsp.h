@@ -149,6 +149,5 @@ typedef struct {
     uint8_t on[3];
 } fxk_eq_t;
 void fxk_eq_set(fxk_eq_t *e, float low_db, float lf, float mid_db, float mf, float mq, float high_db, float hf);
-void fxk_eq_reset(fxk_eq_t *e);
 void fxk_eq_run(fxk_eq_t *e, float *l, float *r, uint32_t n);
 void fxk_eq_run1(fxk_eq_t *e, float *x, uint32_t n);   /* mono */

@@ -1433,3 +1433,13 @@ expect browse 0
 spin SELECT -3
 wait 100
 shot sel_kit_circuit.png
+# EDIT on the KIT, black key 4. GEN 3 HATS shows velocity as the height of each hit.
+tapkey b3
+tap EDIT
+spin SELECT 10
+wait 1600
+expect pagebank 5
+spin K3 35
+tap SAVE
+wait 1600
+shot gen_hats.png

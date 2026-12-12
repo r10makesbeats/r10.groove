@@ -2,7 +2,7 @@
 # preview; SAVE on a GEN bank COMMITs it (no project save), leaving the GEN banks with one pending puts the lane back
 # (NOT COMMITTED), a step tapped by hand keeps it. GEN 1 is one fill, TYPE's (EUCLID / EVERY / RANDOM): K2 its amount,
 # K3 its own ROTATE, K4 SEED (RANDOM's only). On the BASS: HITS 4, SHIFT, one UNDO takes the preview back; on a KIT
-# sound: EVERY 8 + ROTATE 4 is the backbeat, COMMITTED; GEN 3's RANDOM and RANGE dimmed; RANDOM with its ROTATE and
+# sound: EVERY 8 + ROTATE 4 is the backbeat, COMMITTED; GEN 3 HATS committed then undone; RANDOM with its ROTATE and
 # SEED, left uncommitted: back to the backbeat. On the BASS again: GEN 3's RANDOM notes, RANGE, a hand tap that
 # commits, and SAVE with nothing pending saves the project. 0.5.4: GEN 3's TYPE (K1; RANDOM's knobs K2-K4): LOOP left
 # uncommitted goes back, LEARN committed and taken back by one UNDO, LEARN on a lane of under 3 notes plays LOOP and
@@ -80,19 +80,42 @@ wait 40
 said COMMITTED
 expect store_writes 0
 expect dirty 1
-# GEN 3 NOTES on a KIT: TYPE, RANDOM and RANGE dimmed and turning nothing, ACCENT live (K4)
+# GEN 3 HATS on a KIT. K1 and K2 alternate every second step. K3 adds ghost notes and takes them out.
 spin SELECT 2
 expect pagebank 5
-expect klive1 0
-expect klive2 0
-expect klive3 0
+expect klive1 1
+expect klive2 1
+expect klive3 1
 expect klive4 1
 spin K1 1
 spin K2 3
-spin K3 2
+wait 40
+expect ltrigs 8
+expect vel1 101
+expect vel3 73
+expect trig2 0
+spin K3 35
+wait 40
+expect ltrigs 16
+expect vel2 35
+expect vel16 35
+spin K3 -35
+wait 40
+expect ltrigs 8
+expect trig16 0
+listen
+tap SAVE
+wait 40
+said COMMITTED
+expect store_writes 0
+press HOME
+tapkey b4
+wait 50
+release HOME
 wait 40
 expect ltrigs 2
 expect trig5 1
+expect trig13 1
 # GEN 1 again: TYPE RANDOM, a roll at DENSITY 50 %; its ROTATE and SEED (K4, live on RANDOM) roll it again
 spin SELECT -2
 spin K1 1

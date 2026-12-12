@@ -47,9 +47,8 @@
  *                pressed meanwhile). REC lit while playing, a parameter's knob: a lock on each step with a trig the
  *                turn passes (REC LOCK and its name, once a turn; never a new trig)
  *   EDIT page    NOTE (a KIT: ACCENT) VEL NOTE LEN MICRO, then PROB COND RATCH RAMP: the held steps', else the selected
- *                step's. NOTE is a NOTE lock (heard while stopped; a KIT's sounds have no note). Then GEN 1 RHYTHM
- *                (EUCLID EVERY ROTATE DENSITY), GEN 2 MOVE (SHIFT REVERSE INVERT MUTATE), GEN 3 NOTES (SEED NOTES RANGE
- *                ACCENT): the selected lane rewritten at once, one UNDO a visit
+ *                step's. NOTE is a NOTE lock (heard while stopped). Then ACCENT+SLIDE on melodic tracks, then GEN 1
+ *                RHYTHM, GEN 2 MOVE, GEN 3 NOTES (a KIT: HATS). SAVE keeps a preview, one UNDO takes it back.
  *   SEL page     the engine's banks, then TUNE (PITCH FINE). A KIT: DRUM 1-4, DRUM 5-8, MIX, KIT (NAV_KIT_BANKS)
  *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
  *                (CLEAR destroys saved work: the first SAVE asks, "CLEAR 03?" / "SAVE = YES", the second does it;
@@ -96,10 +95,11 @@ enum { NV_NONE, NV_PARAM, NV_STEP, NV_TRACK, NV_GLOBAL, NV_HOME, NV_FXG, NV_LIVE
        NV_MIX,                        /* the MIXER's knob k: the row's value of track nav_mix_track(k) */
        NV_GEN };                      /* EDIT's GEN banks: a tool on the selected lane (GK_*; seq/gen.h) */
 /* EDIT's banks: NOTE VEL NOTE LEN MICRO, PROB COND RATCH RAMP, ACCENT SLIDE (0.5.6: a melodic or MIDI track's; a
- * KIT's ACCENT stays its first bank's K1, SLIDE blank there), then GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES (each knob
+ * KIT's ACCENT stays its first bank's K1, SLIDE blank there), then GEN 1 RHYTHM, GEN 2 MOVE, GEN 3 NOTES or HATS (each knob
  * one tool on the selected lane, written into its steps at once: nav.c turn_gen; the knobs: seq/gen.h GK_*) */
 #define NAV_EDIT_ACC 2u
 #define NAV_EDIT_GEN 3u
+#define NAV_EDIT_GEN3 (NAV_EDIT_GEN + 2u)
 #define NAV_EDIT_BANKS 6u
 /* NV_FXG ids: a project-level FX value, group << 4 | index (seq/project.h project_fx_t) */
 enum { FXG_DLY, FXG_REV, FXG_MST, FXG_MINS1, FXG_MINS2 };
@@ -391,9 +391,7 @@ int nav_set_engine(nav_t *n, uint32_t track, uint32_t engine);   /* as the ENGIN
 void nav_set_model(nav_t *n, uint32_t track, uint32_t sound, uint32_t model);   /* a kit sound's MODEL, its mix kept */
 void nav_fit(nav_t *n);               /* after an edit from elsewhere: the sounds, the banks, the step page in range */
 #ifdef GRV_EDIT_VIEW
-/* the browser's copy only (tools/edit_wasm.c): the lists the knobs step along, for its picklists */
-const char *nav_list_name(uint32_t list, uint32_t i);    /* NAV_PICK_ENGINE / FX / CHORD: item i in list order, 0 */
-const char *nav_list_group(uint32_t list, uint32_t i);
+/* the browser's copy only (tools/edit_wasm.c): definitions for the editor's picklists */
 const param_def_t *nav_def(uint32_t which);              /* QUANT, CHORD, MODE, RATE, SPEED, ENGINE's lending defs,
                                                           * then (0.5.3) TYPE's, TRK TYPE's */
 #endif

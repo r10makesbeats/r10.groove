@@ -133,7 +133,7 @@ knobs and SAVE do while it is held, for the track and page you are on.
 | **LFO** | LFO 1, then 2, then 3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1, then INSERT 2 (TYPE from a grouped list, then its values), then DELAY, then REVERB |
 | **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), FEEL (TYPE TRK TYPE LOCK), KEY+TIME (SCALE ROOT BEATS UNIT), COND (CHORD ROOT TYPE LEN), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
-| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP, then ACCENT+SLIDE (a melodic track's), then the generators GEN 1 RHYTHM, GEN 2 MOVE and GEN 3 NOTES |
+| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP, then ACCENT+SLIDE (a melodic track's), then the generators GEN 1 RHYTHM, GEN 2 MOVE and GEN 3 NOTES (on a KIT, GEN 3 HATS) |
 | **ARP** | chords, strum and arps on melodic tracks: the track's LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN), LIVE ARP (ARP MODE RATE OCTAVES), GATE+TAPER, then FOLLOW (FOLLOW FIT: see Chord follow and COND) |
 | **HOME** (tap) | the MIXER: every track's LEVEL, PAN, DLY SEND and REV SEND (see The mixer) |
 
@@ -418,7 +418,7 @@ After ACCENT+SLIDE the EDIT page has three GEN banks. Each turn rewrites the sel
 the selected sound's) at once and plays it as a **preview**: the title says PREVIEW: SAVE = COMMIT and SAVE blinks.
 **Tap SAVE to keep it** (COMMITTED; the project itself is not saved). Leave the GEN banks (another page, track or
 sound, a pattern change) and the lane goes back as it was (NOT COMMITTED). HOME + black 5 (UNDO) takes back one
-commit.
+commit. If you see TOO BIG / NO PREVIEW, the pattern won't fit in undo memory and GEN leaves it alone.
 
 - **GEN 1 RHYTHM:** K1 **TYPE** (a picklist) picks one fill, and K2-K4 follow it. **EUCLID**: HITS spread evenly,
   ROTATE. **EVERY**: a trig EVERY 2, 3, 4, 6, 8 or 16 steps, ROTATE (EVERY 8, ROTATE 4: the backbeat). **RANDOM**:
@@ -429,6 +429,12 @@ commit.
   ghost snares. On a melodic track MAP and BREAK write the kick's part.
 - **GEN 2 MOVE:** **SHIFT** moves the lane a step later or earlier, **REVERSE** mirrors it, **INVERT** swaps trigs
   and rests, **MUTATE** makes a small change each detent (also the way to vary MAP and BREAK).
+- **GEN 3 HATS** on a KIT writes just the selected sound. Try black key 4 for the closed hat on a fresh kit.
+  Press EDIT until GEN 1 RHYTHM, then turn SELECT two clicks right. Turn K3 **GHOST** to 35 and press PLAY.
+  The bars show how hard each hit plays. K1 **STRONG** and K2 **SOFT** alternate on steps 1, 3, 5, 7 and so on
+  (100 and 70 at first). K3 sets the velocity between those hits, or OFF for rests. All three go up to 127.
+  Each turn writes that rhythm through LEN and keeps your timing, ratchets and locks. K4 **ACCENT** marks every
+  Nth hit independently. Tap SAVE to keep the preview or leave the GEN banks to cancel.
 - **GEN 3 NOTES** (a melodic track): K1 **TYPE**. **RANDOM**: new notes from the project's key and scale (RANDOM is
   the roll, RANGE 1-4 octaves, ACCENT every Nth note). **LOOP** (0.5.4): a short looping line, LENGTH 2-16 steps
   long; CHANGE (0-50 %) lets it drift each time round, SEED picks another line. LOOP uses the RANGE set on RANDOM.
