@@ -333,7 +333,7 @@ try {
     const hex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join(" ");
     const ctl = (name) => `[...document.querySelectorAll('#view .r10r svg [role=button]')].find(g => g.getAttribute('aria-label') === ${JSON.stringify(name)})`;
     const ptr = (name, type, shift = false) => `${ctl(name)}.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, shiftKey: ${shift} }))`;
-    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 0.5.9') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 0.5.9, with UPDATE");
+    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 0.5.11') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 0.5.11, with UPDATE");
     check(await m.ev("document.querySelector('#view [data-view=panel]').classList.contains('on') && document.querySelector('#view [data-view=grid]').disabled"), "REMOTE on older firmware: the PANEL shows, the editor's views are off");
     check(await m.until(sent(hex(mirrorRequest(2))), 4000), "REMOTE: linked, it asks the FM-1 for its whole screen");
     check(await m.until("(c => { const d = c.getContext('2d').getImageData(60, 70, 1, 1).data; return d[0] > 100 && d[1] > 200; })(document.querySelector('#view .r10r canvas'))", 4000), "REMOTE: the mirrored screen is drawn");

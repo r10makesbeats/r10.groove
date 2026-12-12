@@ -1,0 +1,70 @@
+# Track insert 1. Previewing CODEC at the end of LO-FI leaves the kit untouched until FX confirms.
+demo
+wait 600
+expect track 0
+tap FX
+spin K1 17
+wait 40
+expect browse 2
+expect base64 0
+shot codec_pick.png
+tap FX
+wait 40
+expect browse 0
+expect base64 17
+expect base65 60
+expect base66 0
+expect base67 100
+spin K2 20
+spin K3 35
+spin K4 -40
+wait 1700
+expect base65 80
+expect base66 35
+expect base67 60
+shot codec_track.png
+expect meterreset 0
+tap PLAY
+wait 920
+expect trkpeak1 >1
+expect outpeak <100
+expect drops 0
+tap PLAY
+
+# Same two bars of the starter heard dry, fully wet, then wet with glitches. One continuous take.
+demo
+wait 600
+expect bpm 120
+expect base64 0
+tap GLO
+spin SELECT 10
+expect glo 10
+spin K1 17
+expect browse 2
+tap GLO
+wait 40
+expect browse 0
+spin K2 20
+spin K4 -100
+wait 1700
+expect meterreset 0
+wav codec.wav
+tap PLAY
+wait 3920
+expect outpeak >5
+expect outpeak <100
+expect meterreset 0
+spin K4 100
+wait 3999
+expect outpeak >5
+expect outpeak <100
+shot codec_master.png
+expect meterreset 0
+spin K3 75
+wait 3999
+wavstop
+expect outpeak >5
+expect outpeak <100
+expect drops 0
+expect cv_cuts 0
+tap PLAY

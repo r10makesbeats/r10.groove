@@ -46,7 +46,7 @@ static const char *const ENG_NAME[ENG_COUNT] = ENGINE_NAMES;
 static const char *const INS_NAME[FX_INSERT_COUNT] = {"NONE",   "SAT",    "CLIP",  "COMP",    "CHORUS",
                                                      "EQ3",    "DJFILT", "CRUSH", "TAPE",    "VINYL",
                                                      "DUCK",   "PHASER", "GATE",  "FUZZ",    "SAMPLER",
-                                                     "TRANSIENT", "RING"};
+                                                     "TRANSIENT", "RING", "CODEC"};
 static const char *const PIN_NAME[FXP_COUNT] = {
     "STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE",  "CHOP",  "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
     "PUMP",    "OCTDOWN",  "WOBBLE",  "HALFTIME", "ROLL", "SCRATCH", "BACKSPIN", "SPINUP", "THROW", "WASH",
@@ -799,10 +799,7 @@ static float bget(const void *ctx, uint32_t pid) { return (float)project_base((c
 
 /* the inserts' settings (bench.h): typical where the default is free, and the dearest; raw values, the FX's own
  * indices (fx/fx.h), -1 ends */
-typedef struct { int8_t i; int16_t v; } fxset_t;
-static const fxset_t INS_TYP[FX_INSERT_COUNT][2] = {
-    {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{EQ_LOW, 6}, {-1, 0}}, {{DJ_FILTER, -50}, {-1, 0}},
-    {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, {{-1, 0}}};
+typedef struct { int8_t i, v; } fxset_t;
 static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
     {{-1, 0}},
     {{SAT_MODE, SAT_TUBE}, {SAT_DRIVE, 100}, {SAT_TONE, 60}, {SAT_BIAS, 80}, {-1, 0}},
@@ -820,7 +817,22 @@ static const fxset_t INS_MAX[FX_INSERT_COUNT][7] = {
     {{FZ_MODE, FZ_FOLD}, {FZ_DRIVE, 100}, {FZ_GATE, 60}, {FZ_TONE, 80}, {FZ_MIX, 70}, {-1, 0}},
     {{VS_DRIVE, 100}, {VS_NOISE, 100}, {VS_MIX, 70}, {-1, 0}},
     {{TR_SUSTAIN, 100}, {TR_CLIP, 100}, {TR_MIX, 70}, {-1, 0}},
-    {{RM_SHAPE, RM_TRI}, {RM_SWEEP, 100}, {RM_KEY, 2}, {RM_MIX, 70}, {-1, 0}}};
+    {{RM_SHAPE, RM_TRI}, {RM_SWEEP, 100}, {RM_KEY, 2}, {RM_MIX, 70}, {-1, 0}},
+    {{CX_AMOUNT, 100}, {CX_GLITCH, 100}, {CX_MIX, 70}, {-1, 0}}};
+
+static void ins_setup(fxi_t *f, uint32_t type, uint32_t max)
+{
+    uint32_t i;
+    fxi_type(f, type);
+    if (max) {
+        const fxset_t *s = INS_MAX[type];
+        for (i = 0; i < 7u && s[i].i >= 0; i++)
+            fxi_set(f, (uint32_t)s[i].i, (float)s[i].v);
+    } else if (type == FX_EQ3)
+        fxi_set(f, EQ_LOW, 6.0f);
+    else if (type == FX_DJFILTER)
+        fxi_set(f, DJ_FILTER, -50.0f);
+}
 
 /* ------------------------------------------------------------ the chip's primitives --- */
 /* BK_MICRO: MI_N passes of one operation (bench.h MI_*), in flash code as most of the render is. x, y: the mix's
@@ -1027,7 +1039,6 @@ static void cont_setup(bench_t *b, core_t *c)
 {
     mix_t *m = &c->mix;
     uint32_t i, t, t0, t1;
-    const fxset_t *s = INS_MAX[FX_TAPE];
     for (t = 0; t < GROOVE_TRACKS; t++)
         bench_track(c, t, ENG_VA, 0);
     if (b->it.id == BW_VOICES)
@@ -1045,9 +1056,7 @@ static void cont_setup(bench_t *b, core_t *c)
         for (i = 0; i < REV_N; i++)
             fxr_set(&m->rev, i, (float)FXR_PARAMS[i].def);
     }
-    fxi_type(&m->ins[HOG_SLOT][1], FX_TAPE);
-    for (i = 0; i < 7u && s[i].i >= 0; i++)
-        fxi_set(&m->ins[HOG_SLOT][1], (uint32_t)s[i].i, (float)s[i].v);
+    ins_setup(&m->ins[HOG_SLOT][1], FX_TAPE, 1);
     noise(b, c->bufs->trk[HOG_SLOT], GROOVE_BLOCK);
     noise(b, c->bufs->rt[HOG_SLOT], GROOVE_BLOCK);
     noise(b, hog_mem(c), HOG_FLOATS);
@@ -1409,13 +1418,8 @@ static void cache_setup(bench_t *b, core_t *c)
         if (variant(c, e, b->it.id == BC_VA8 ? 1u : 0u))
             b->oneshot8 = (uint8_t)(b->oneshot8 | 1u << t);
         grv_vt = 0;
-        if (b->it.id == BC_MIXED8FX) {
-            const fxset_t *s = INS_TYP[BC_INS[t]];
-            uint32_t i;
-            fxi_type(&c->mix.ins[t][0], BC_INS[t]);
-            for (i = 0; i < 2u && s[i].i >= 0; i++)
-                fxi_set(&c->mix.ins[t][0], (uint32_t)s[i].i, (float)s[i].v);
-        }
+        if (b->it.id == BC_MIXED8FX)
+            ins_setup(&c->mix.ins[t][0], BC_INS[t], 0);
         vpool_note_on(&c->vp, t, t, 48u + 5u * t, 100, 0);
     }
     if (b->it.id == BC_SENDS) {       /* the send FX from rest, at the project's defaults (their runner reads it) */
@@ -1669,13 +1673,9 @@ static void setup(bench_t *b, core_t *c)
             engine_post(it->id)->reset(m->post_mem[0]);
         m->post_eng[0] = 0xFFu;       /* (the mix resets it again after the bench) */
         break;
-    case BK_INS: {
-        const fxset_t *s = it->var ? INS_MAX[it->id] : INS_TYP[it->id];
-        fxi_type(&m->ins[0][0], it->id);
-        for (i = 0; i < 7u && s[i].i >= 0; i++)
-            fxi_set(&m->ins[0][0], (uint32_t)s[i].i, (float)s[i].v);
+    case BK_INS:
+        ins_setup(&m->ins[0][0], it->id, it->var);
         break;
-    }
     case BK_SEND:
         if (it->id) {
             fxr_reset(&m->rev);

@@ -101,7 +101,7 @@ export function mountEditor(el, { device } = {}) {
   function say() {
     const [t, cls] = line();
     const box = msg.parentElement;
-    if (t === null) msg.innerHTML = `This editor needs r10.groove 0.5.9 — <a href="#update" class="r10e-upd">UPDATE</a>`;
+    if (t === null) msg.innerHTML = `This editor needs r10.groove 0.5.11 — <a href="#update" class="r10e-upd">UPDATE</a>`;
     else { msg.textContent = t || " "; msg.title = t || ""; }   // (cut short on a narrow window: the whole line on hover)
     box.className = "lcd one r10e-msg" + (cls ? " " + cls : "") + (t === "" ? " quiet" : "");
   }

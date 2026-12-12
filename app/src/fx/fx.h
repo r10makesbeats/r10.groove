@@ -14,7 +14,7 @@
  *   X_reset(x)                silence the state (clear the lines) and keep the parameters and the memory
  *
  * Placements:
- *   INSERT   fxi_t: one slot, any insert type (SAT .. RING); 2 per track (parameter ids 64-71 and 72-79, the slot's
+ *   INSERT   fxi_t: one slot, any insert type (SAT .. CODEC); 2 per track (parameter ids 64-71 and 72-79, the slot's
  *            TYPE in the first: fxi_control reads them), 2 free on the master (fxm_t holds them).
  *   SEND     fxd_t DELAY and fxr_t REVERB: one each, on the send buses, 100 % wet (the bus in, the return out).
  *   MASTER   fxm_t: its 2 insert slots, then a fixed EQ3, glue COMP and LIMITER (always last).
@@ -75,11 +75,12 @@ typedef enum {                       /* insert slots: 2 per track, 2 free on the
     FX_SAMPLER,                       /* the vintage sampler's colour */
     FX_TRANSIENT,
     FX_RING,                          /* RING MOD / AM */
+    FX_CODEC,                         /* lossy bands and packet dropouts */
     FX_INSERT_COUNT
 } fx_insert_t;
 
 #define FX_INSERT_NAMES {"NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJ FILTER", "CRUSH", "TAPE", "VINYL", "DUCK", \
-                         "PHASER", "GATE/TREM", "FUZZ/FOLD", "SAMPLER", "TRANSIENT", "RING MOD"}
+                         "PHASER", "GATE/TREM", "FUZZ/FOLD", "SAMPLER", "TRANSIENT", "RING MOD", "CODEC"}
 
 typedef enum { FX_SEND_DELAY, FX_SEND_REVERB, FX_SEND_COUNT } fx_send_t;   /* the two send buses */
 
@@ -101,6 +102,7 @@ enum { FZ_MODE, FZ_DRIVE, FZ_SHAPE, FZ_TONE, FZ_GATE, FZ_MIX, FZ_LEVEL, FZ_N };
 enum { VS_BITS, VS_RATE, VS_SPEED, VS_DRIVE, VS_NOISE, VS_MIX, VS_N };
 enum { TR_ATTACK, TR_SUSTAIN, TR_SPEED, TR_CLIP, TR_MIX, TR_OUT, TR_N };
 enum { RM_FREQ, RM_FINE, RM_KEY, RM_MODE, RM_SHAPE, RM_SWEEP, RM_MIX, RM_N };
+enum { CX_AMOUNT, CX_GLITCH, CX_MIX, CX_N };
 enum { SAT_TAPE, SAT_TUBE };          /* SAT MODE */
 enum { CLIP_SMOOTH, CLIP_GRIT };      /* CLIP MODE: antiderivative anti-aliasing, or the raw clip (aliasing grit) */
 enum { COMP_PEAK, COMP_RMS, COMP_PUNCH };   /* COMP MODE (PUNCH: peak with a dual release) */

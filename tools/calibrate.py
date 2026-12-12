@@ -67,8 +67,8 @@ NOTEON_NEAR = {"BRASS": "STRINGS", "ORGAN": "KEYS", "ENSEMBLE": "VA", "ACID": "S
 HOST_ENG_X = 1.5
 HOST_ENG = {"PIANO": (3.4, 66, 44), "HORN": (6.63, 69, 48), "ACID": (8.0, 56, 32)}
 FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK", "PHASER", "GATE",
-      "FUZZ", "SAMPLER", "TRANSIENT", "RING"]
-# PLACEHOLDERS: the insert types no device bench has timed yet (2026-11-30: PHASER .. RING) cost their host bench
+      "FUZZ", "SAMPLER", "TRANSIENT", "RING", "CODEC"]
+# PLACEHOLDERS: the insert types no device bench has timed yet cost their host bench
 # figure (tools/bench.sh "inserts", the dearer of the defaults and every value at its dearest, % of a core; mono,
 # stereo) x HOST_FXI_X, until a device bench holds their rows ("fx NAME typ|max mono|st"); measured rows always win.
 # PHASER and SAMPLER are chains of recursive filters (each stage waits on the last), which the host runs dear: the
@@ -78,7 +78,7 @@ FXI_TYPICAL = ("SAT", "CLIP")       # the inserts counted at their typical row (
 HOST_FXI_X = 2.5
 HOST_FXI_CHAIN_X = 1.0
 HOST_FXI = {"PHASER": (18.82, 21.54), "GATE": (1.57, 2.07), "FUZZ": (3.62, 7.25), "SAMPLER": (3.07, 4.98),
-            "TRANSIENT": (2.77, 3.68), "RING": (1.44, 1.44)}
+            "TRANSIENT": (2.77, 3.68), "RING": (1.44, 1.44), "CODEC": (3.95, 5.74)}
 PIN = ["STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE", "CHOP", "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
        "PUMP", "OCTDOWN", "WOBBLE", "HALFTIME", "ROLL", "SCRATCH", "BACKSPIN", "SPINUP", "THROW", "WASH", "ECHOOUT",
        "RISER", "KILLLO", "KILLMID", "KILLHI", "JET", "VOWEL", "RING", "GRAIN", "OCTUP", "DOUBLE"]
@@ -350,8 +350,8 @@ def header(t, src, fw, margin, stamp, placeholders=(), pins=(), fxis=(), noteon=
         lines[-2:-2] = [f"/* PLACEHOLDER: CT_FXP_GUARD_PM (the punch-ins' guard) has no device row: host bench x "
                         f"{HOST_PIN_X:g} (calibrate.py HOST_PIN_GUARD) */"]
     if fxis:
-        lines[-2:-2] = [f"/* PLACEHOLDERS in CT_FXI_COST_PM: inserts {fxis[0]} .. {fxis[-1]} have no device row: host bench x "
-                        f"{HOST_FXI_X:g}, PHASER SAMPLER x {HOST_FXI_CHAIN_X:g} (calibrate.py HOST_FXI) */"]
+        costs = ", ".join(f"{f} x {HOST_FXI_CHAIN_X if f in ('PHASER', 'SAMPLER') else HOST_FXI_X:g}" for f in fxis)
+        lines[-2:-2] = [f"/* PLACEHOLDERS in CT_FXI_COST_PM: no device rows, host bench {costs} (calibrate.py HOST_FXI) */"]
     if engs:
         lines[-2:-2] = [f"/* PLACEHOLDERS in CT_VPOOL_COST_PM and CT_VPOOL_RATE_PCT: {', '.join(engs)} has no device row: an "
                         f"estimate x {HOST_ENG_X:g} (calibrate.py HOST_ENG) */"]

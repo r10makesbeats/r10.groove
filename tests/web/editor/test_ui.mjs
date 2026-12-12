@@ -273,6 +273,26 @@ async function up(o = {}) {
   r.s.close(true);
 }
 {
+  // ---- CODEC on a track and the master. Each slot has its own controls and must match the device.
+  const r = await up(), { E } = r;
+  const track = () => E.trackPages().find((p) => p.name === "FX").groups.find((g) => g.title === "INSERT 1").cells;
+  const master = () => E.masterBanks().find((g) => g.title === "MASTER 2").cells;
+  for (const [where, cells, values] of [["track", track, [33, 10, 80]], ["master", master, [70, 25, 50]]]) {
+    const type = cells()[0];
+    eq(`${where} CODEC at the end of LO-FI`, type.list.at(-1), [17, "CODEC", "LO-FI"]);
+    await r.drive(E.setCell(type, 17, E.gesture()));
+    await r.settle();
+    eq(`${where} CODEC controls and defaults`, cells().map((c) => [c.label, c.v]),
+      [["TYPE", 17], ["AMOUNT", 60], ["GLITCH", 0], ["MIX", 100]]);
+    for (const [i, v] of values.entries()) await r.drive(E.setCell(cells()[i + 1], v, E.gesture()));
+    await r.settle();
+    eq(`${where} CODEC values`, cells().map((c) => c.v), [17, ...values]);
+    ok(`${where} CODEC on the FM-1 and in the editor`, r.synced());
+  }
+  eq("master changes leave the track alone", track().map((c) => c.v), [17, 33, 10, 80]);
+  r.s.close(true);
+}
+{
   // ---- 0.5.0 follow-ups: MICRO from the grid, the kit's drums in the mixer, drags that never freeze the view, locks
   // taken off, LEN in the row and its bar, pages of 16, the piano roll
   const mem = new Map(), store = { get: (k) => mem.get(k) ?? null, set: (k, v) => mem.set(k, v) };

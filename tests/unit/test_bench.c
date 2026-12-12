@@ -46,6 +46,7 @@ void test_bench(void)
     int seen_cont = 0, seen_song = 0, seen_mixd = 0, seen_cache = 0, mix_sends = 0;
     uint32_t live_rows[2] = {0, 0}, live_head = 0, live_st = 0, live_fed = 0, live_on2 = 0, out_calls = 0;
     uint32_t live_an = 0, seen_no = 0, seen_part = 0, seen_x = 0, seen_span = 0, over = 0;
+    uint32_t codec = 0;
     int was_live;
     fx_reset();
     core_demo(&F_core);
@@ -187,6 +188,10 @@ void test_bench(void)
             seen_va |= starts(row, "eng VA m0 r44 v1 pm ") && strstr(row, " c2 ") != 0;
             seen_kit |= starts(row, "eng KIT m20 r11 v4 pm ");
             seen_fx |= !strcmp(row, "fx TAPE max st pm 5.0");
+            if (starts(row, "fx CODEC ")) {
+                CHECK(res.kind == BK_INS && res.id == FX_CODEC);
+                codec |= 1u << (2u * !!(res.flags & BR_MAX) + !!(res.flags & BR_STEREO));
+            }
             seen_mix |= starts(row, "mix 8va pm ");   /* (the stage profile reads the clock inside the render) */
             seen_c2 |= !strcmp(row, "c2 job pm 5.0");
             seen_st |= starts(row, "stage VA m0 v4 eng pm ") || starts(row, "stage VA m0 v4 eng none");
@@ -211,6 +216,7 @@ void test_bench(void)
     CHECK(live_fed > 2u * BENCH_LIVE_BLOCKS - 8u && live_on2 > 200u && out_calls >= 2u * BENCH_LIVE_BLOCKS);
     CHECK(seen_song == 1 + GROOVE_TRACKS && seen_mixd == 4 && seen_cache == BC_COUNT);
     CHECK(seen_va && seen_kit && seen_fx && seen_mix && seen_c2 && seen_st && seen_mi && seen_ms && seen_cont == 2);
+    CHECK(codec == 15u);              /* typical and maximum, mono and stereo */
     CHECK(c2rows > 40u);              /* the 44 kHz engine rows */
     CHECK(over == 0u);
     CHECK(mix_sends == 0);

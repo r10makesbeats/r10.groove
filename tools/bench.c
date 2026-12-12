@@ -692,18 +692,19 @@ static void run_pin(void)
     hdone("pin");
 }
 
-/* an insert slot alone (fx/fx_insert.c) on noise, mono or stereo, at its defaults or the six new types' dearest
- * settings (as core/bench.c INS_MAX): tools/calibrate.py's HOST_FXI placeholders until a device bench */
+/* an insert slot alone (fx/fx_insert.c) on noise, mono or stereo, at its defaults or the newer types' dearest
+ * settings (as dev/bench.c INS_MAX): tools/calibrate.py's HOST_FXI placeholders until a device bench */
 static fxi_t ins_b;
 static int16_t ins_mem[FXI_MEM_BYTES / 2u];
 static uint32_t ins_type, ins_max, ins_st;
-static const int16_t INS_DEAR[6][5][2] = {
+static const int16_t INS_DEAR[FX_INSERT_COUNT - FX_PHASER][5][2] = {
     {{PH_STAGES, PH_12}, {PH_FDBK, 100}, {PH_STEREO, 100}, {PH_RATE, 100}, {-1, 0}},
     {{GT_MODE, GT_PAN}, {GT_RATE, GT_RATES - 1}, {GT_SWING, 75}, {GT_SHAPE, 100}, {-1, 0}},
     {{FZ_MODE, FZ_FOLD}, {FZ_DRIVE, 100}, {FZ_GATE, 60}, {FZ_TONE, 80}, {FZ_MIX, 70}},
     {{VS_DRIVE, 100}, {VS_NOISE, 100}, {VS_MIX, 70}, {-1, 0}, {-1, 0}},
     {{TR_SUSTAIN, 100}, {TR_CLIP, 100}, {TR_MIX, 70}, {-1, 0}, {-1, 0}},
-    {{RM_SHAPE, RM_TRI}, {RM_SWEEP, 100}, {RM_KEY, 2}, {RM_MIX, 70}, {-1, 0}}};
+    {{RM_SHAPE, RM_TRI}, {RM_SWEEP, 100}, {RM_KEY, 2}, {RM_MIX, 70}, {-1, 0}},
+    {{CX_AMOUNT, 100}, {CX_GLITCH, 100}, {CX_MIX, 70}, {-1, 0}}};
 static void run_ins(void)
 {
     uint32_t b, i, s = 1u;

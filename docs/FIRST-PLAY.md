@@ -479,7 +479,7 @@ K2 **SLIDE** to ON. On a KIT the bank is blank: a drum's ACCENT is the first ban
 FX page, the INSERT 1 section's first bank (press FX again for INSERT 2): K1 picks the slot's TYPE from a grouped list (browse, then confirm with FX, SEL
 or a white key, like the engine list below; the master's slots, in GLO's MASTER section, confirm with GLO), the other knobs and the
 next bank are its values. Besides SAT CLIP CRUSH (DRIVE), COMP DUCK (DYNAMICS), EQ3 DJ FILTER (TONE), CHORUS (MOTION), TAPE
-VINYL (LO-FI), six more:
+VINYL (LO-FI), seven more:
 
 - **FUZZ / FOLD** (DRIVE): MODE FUZZ (up to 48 dB), RECTFY (the octave up: SHAPE half .. full wave) or FOLD (a
   wavefolder); SHAPE, TONE, GATE (a gate before the fuzz: dying notes sputter), MIX, LEVEL.
@@ -492,6 +492,10 @@ VINYL (LO-FI), six more:
   MODE RING / AM, SHAPE, SWEEP (+-2 octaves a bar), MIX.
 - **SAMPLER** (LO-FI): an old sampler's colour: BITS (12 by default), RATE 39K .. 8K with its filters' darkness,
   SPEED (+N semitones: as if sampled fast and played back down, the pitch kept), DRIVE, NOISE, MIX.
+- **CODEC** (LO-FI) gives a beat the sound of a low-bitrate stream. Play a beat with busy hats. Pick CODEC
+  just after SAMPLER on the kit track, or in GLO → MASTER 1 to hear it on the whole mix. Turn K2 **AMOUNT**
+  up from 60 % to hear the highs break up. Raise K3 **GLITCH** from 0 % for short dropouts. Lower K4 **MIX**
+  from 100 % to bring the clean attacks back. Set MIX to 0 % to compare with the original.
 
 ## Punch-in FX (hold FX)
 
@@ -624,6 +628,7 @@ across projects.
   on older firmware.
 - **0.5.10:** no change to a save. CHICK and SWISH play quieter at the same LEVEL: about 5 dB at 44K, and far
   quieter at 22K and 11K, where 0.5.9 played them much too loud. If you turned them down to fit, turn them back up.
+- **0.5.11** adds CODEC without changing the save format. Use 0.5.11 or later to hear CODEC on a saved beat.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (9 factory kits, then your own); each

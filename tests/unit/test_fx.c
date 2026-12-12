@@ -148,12 +148,12 @@ static void t_inserts(void)
  * reads 0 at the neutral settings */
 static void t_mono(void)
 {
-    static const uint8_t T[12] = {FX_SAT,    FX_CLIP, FX_COMP, FX_EQ3,       FX_DJFILTER, FX_CRUSH,
-                                  FX_DUCK,   FX_PHASER, FX_GATE, FX_FUZZ, FX_TRANSIENT, FX_RING};
+    static const uint8_t T[] = {FX_SAT, FX_CLIP, FX_COMP, FX_EQ3, FX_DJFILTER, FX_CRUSH, FX_DUCK,
+                                FX_PHASER, FX_GATE, FX_FUZZ, FX_TRANSIENT, FX_RING, FX_CODEC};
     static fxi_t a, b;
     uint32_t k, i, blk, j;
     float worst = 0.0f, m[N];
-    for (k = 0; k < 12u; k++) {
+    for (k = 0; k < sizeof T / sizeof T[0]; k++) {
         fxi_init(&a, grv_tmem[0], FXI_MEM_BYTES);
         fxi_init(&b, grv_tmem[1], FXI_MEM_BYTES);
         fxi_type(&a, T[k]);
@@ -1079,8 +1079,9 @@ static void t_sat_alias(void)
 }
 
 
-/* ---- 2026-11-30: PHASER GATE FUZZ SAMPLER TRANSIENT RING ------------------------------------------------------ */
-static const uint8_t NEW_T[6] = {FX_PHASER, FX_GATE, FX_FUZZ, FX_SAMPLER, FX_TRANSIENT, FX_RING};
+/* ---- PHASER GATE FUZZ SAMPLER TRANSIENT RING CODEC ------------------------------------------------------------- */
+static const uint8_t NEW_T[] = {FX_PHASER, FX_GATE, FX_FUZZ, FX_SAMPLER, FX_TRANSIENT, FX_RING, FX_CODEC};
+#define NEW_COUNT (sizeof NEW_T / sizeof NEW_T[0])
 
 /* run a type with its defaults and value j at v over the test signal (a fresh state, the same input each time):
  * the output into out (n frames, both sides interleaved) */
@@ -1105,12 +1106,12 @@ static void nv_run(uint32_t type, int32_t j, float v, float *out, float amp)
     }
 }
 
-/* every value of the six is audible: at its minimum and at its maximum (the others at their defaults) the outputs
+/* every value is audible: at its minimum and at its maximum (the others at their defaults) the outputs
  * differ by more than -50 dB of the signal (SAMPLER's BITS 8 against 16 on a 0.6 signal: -45) */
 static void t_new_audible(void)
 {
     uint32_t k, j, i, quiet = 0;
-    for (k = 0; k < 6u; k++) {
+    for (k = 0; k < NEW_COUNT; k++) {
         const param_def_t *d = FXI_PARAMS[NEW_T[k]];
         for (j = 0; j + 1u < FXI_COUNT[NEW_T[k]]; j++) {
             double e = 0.0, s = 0.0;
@@ -1161,12 +1162,12 @@ static float nv_steps(uint32_t type, int32_t j, float a, float b, int move)
     return worst;
 }
 
-/* the six switch in and out without a click (NONE -> type -> NONE on a low tone), and a value's jump end to end
+/* switch in and out without a click (NONE -> type -> NONE on a low tone), and a value's jump end to end
  * adds no step beyond what its two settings make themselves (choices left out: they switch) */
 static void t_new_clicks(void)
 {
     uint32_t k, j, b, i, bad = 0;
-    for (k = 0; k < 6u; k++) {
+    for (k = 0; k < NEW_COUNT; k++) {
         float last = 0.0f, worst = 0.0f, ph = 0.0f;
         const param_def_t *d = FXI_PARAMS[NEW_T[k]];
         fxi_init(&grv_ti, grv_tmem[0], FXI_MEM_BYTES);
@@ -1407,7 +1408,82 @@ static void t_sampler_band(void)
     CHECK(a > -3.0f && b < -15.0f && c > -3.0f && d < -12.0f && e < -12.0f);
 }
 
-/* the six's cost meter: 0 at their neutral settings, more on the stereo path; PHASER STEREO and GATE PAN widen */
+/* CODEC's bass passes at full AMOUNT. At the default, a steady upper tone changes level even without GLITCH. */
+static void t_codec(void)
+{
+    static float x[N * NV_BLK], y[N * NV_BLK];
+    float v[CX_N] = {100, 0, 100}, low, high, lo = 1.0f, hi = 0.0f;
+    uint32_t i, j, b, gaps = 0;
+    fxi_t a;
+    fxi_init(&grv_ti, 0, 0);
+    low = tgain(FX_CODEC, v, CX_N, 70.0f, 0.25f);
+    high = tgain(FX_CODEC, v, CX_N, 12000.0f, 0.25f);
+    CHECK(fm_fabsf(low) < 1.0f && high < -8.0f);
+    fxi_init(&a, 0, 0);
+    fxi_type(&a, FX_CODEC);
+    CHECK(a.p[CX_AMOUNT] == 60 && a.p[CX_GLITCH] == 0 && a.p[CX_MIX] == 100 && !fxi_widens(&a));
+    for (b = 0; b < NV_BLK; b++) {
+        for (i = 0; i < N; i++)
+            grv_tl[i] = 0.5f * fm_sin_turns((float)(i & 7u) * 0.125f);
+        fxi_process_mono(&a, grv_tl, N);
+        for (i = 0; b && i < N; i += 32u) {
+            float peak = 0.0f;
+            for (j = 0; j < 32u; j++)
+                peak = fm_maxf(peak, fm_fabsf(grv_tl[i + j]));
+            lo = fm_minf(lo, peak), hi = fm_maxf(hi, peak);
+        }
+    }
+    CHECK(hi > lo * 2.0f && hi <= 0.51f && lo > 0.0f);
+    CHECK(fxi_cost_pm(&a, 0) > 0u && fxi_cost_pm(&a, 1) >= fxi_cost_pm(&a, 0));
+
+    /* GLITCH alone: linked dropouts. Reset and change the buffer sizes, including a split inside an edge. */
+    fxi_set(&a, CX_AMOUNT, 0);
+    fxi_set(&a, CX_GLITCH, 100);
+    fxi_reset(&a);
+    for (i = 0; i < N * NV_BLK; i++)
+        x[i] = 0.5f, y[i] = -0.25f;
+    fxi_process(&a, x, y, N * NV_BLK);
+    fxi_reset(&a);
+    for (i = 0; i < N * NV_BLK;) {
+        uint32_t n = 1u + i % 193u;
+        if (n > N * NV_BLK - i)
+            n = N * NV_BLK - i;
+        for (j = 0; j < n; j++)
+            grv_tl[j] = 0.5f, grv_tr[j] = -0.25f;
+        fxi_process(&a, grv_tl, grv_tr, n);
+        for (j = 0; j < n; j++, i++) {
+            CHECK(x[i] == grv_tl[j] && y[i] == grv_tr[j] && y[i] == -0.5f * x[i]);
+            gaps += x[i] == 0.0f;
+        }
+    }
+    CHECK(gaps > N && gaps < N * NV_BLK / 2u);
+    /* With input still sounding, settle to dry and free at either neutral setting. */
+    for (b = 0; b < 2u; b++) {
+        fxi_set(&a, CX_AMOUNT, 100);
+        fxi_set(&a, CX_MIX, 100);
+        fxi_process(&a, x, y, N);
+        fxi_set(&a, CX_MIX, b ? 100 : 0);
+        fxi_set(&a, CX_AMOUNT, b ? 0 : 100);
+        fxi_set(&a, CX_GLITCH, b ? 0 : 100);
+        for (i = 0; i < N; i++)
+            grv_tl[i] = 0.125f, grv_tr[i] = -0.25f;
+        fxi_process(&a, grv_tl, grv_tr, N);
+        CHECK(fxi_cost_pm(&a, 1) == 0u);
+        for (i = N / 2u; i < N; i++)
+            CHECK(grv_tl[i] == 0.125f && grv_tr[i] == -0.25f);
+        fxi_set(&a, CX_MIX, 100);
+        fxi_set(&a, CX_AMOUNT, 100);
+        for (i = 0; i < N; i++)
+            grv_tl[i] = grv_tr[i] = 0.0f;
+        fxi_process(&a, grv_tl, grv_tr, N);
+        for (i = 0; i < N; i++)
+            CHECK(grv_tl[i] == 0.0f && grv_tr[i] == 0.0f);
+    }
+    printf("     CODEC: 70 Hz %+.1f dB, 12 kHz %+.1f dB, upper tone peak %.3f..%.3f, %u silent frames\n",
+           (double)low, (double)high, (double)lo, (double)hi, (unsigned)gaps);
+}
+
+/* cost meter: 0 at the neutral settings, more on the stereo path; PHASER STEREO and GATE PAN widen */
 static void t_new_cost(void)
 {
     static fxi_t a;
@@ -1450,7 +1526,7 @@ static void t_new_cost(void)
     fxi_set(&a, RM_MIX, 0);
     fxi_process_mono(&a, m, N);
     CHECK(fxi_cost_pm(&a, 0) == 0u);
-    for (i = 0; i < 6u; i++)
+    for (i = 0; i < NEW_COUNT; i++)
         CHECK(fx_cost_est(NEW_T[i]) > 0u);
 }
 
@@ -1607,6 +1683,7 @@ void test_fx(void)
     t_phaser_notches();
     t_transient();
     t_sampler_band();
+    t_codec();
     t_new_cost();
     t_delay();
     t_send_lag();

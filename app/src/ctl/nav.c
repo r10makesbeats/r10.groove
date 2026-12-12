@@ -587,11 +587,11 @@ static int32_t base_of(const nav_t *n, uint32_t id)
 static const uint8_t FX_ORDER[FX_INSERT_COUNT] = {FX_NONE,   FX_SAT,  FX_CLIP,      FX_CRUSH, FX_FUZZ,
                                                   FX_COMP,   FX_DUCK, FX_TRANSIENT, FX_EQ3,   FX_DJFILTER,
                                                   FX_CHORUS, FX_PHASER, FX_GATE,    FX_RING,  FX_TAPE,
-                                                  FX_VINYL,  FX_SAMPLER};
+                                                  FX_VINYL,  FX_SAMPLER, FX_CODEC};
 static const char *const FX_GROUPS[FX_INSERT_COUNT] = {"",       "DRIVE",  "DRIVE",    "DRIVE",  "DRIVE",
                                                        "DYNAMICS", "DYNAMICS", "DYNAMICS", "TONE", "TONE",
                                                        "MOTION", "MOTION", "MOTION",   "MOTION", "LO-FI",
-                                                       "LO-FI",  "LO-FI"};
+                                                       "LO-FI",  "LO-FI", "LO-FI"};
 
 uint32_t nav_fx_at(uint32_t pos) { return FX_ORDER[pos < FX_INSERT_COUNT ? pos : 0u]; }
 uint32_t nav_fx_order(uint32_t type)

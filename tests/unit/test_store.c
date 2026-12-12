@@ -1355,6 +1355,19 @@ static void test_projfile(void)
     CHECK(offsetof(project_v9_t, live) == 2692u && offsetof(project_v9_t, bank_len) == 2884u);
     CHECK(offsetof(project_v9_t, bank) == 2916u && offsetof(project_v9_t, mute) == 17u);
 
+    /* The new type occupies an ordinary persisted slot, including its values in the pattern's sound set. */
+    fx_reset();
+    CHECK(core_set_insert(&F_core, 0, 1, FX_CODEC) == 0);
+    CHECK(core_set_insert(&F_core, GROOVE_TRACKS, 0, FX_CODEC) == 0);
+    F_prj.trk[0].p[PID_INS2 + 1 + CX_GLITCH] = 29;
+    F_prj.fx.mins[0][1 + CX_MIX] = 54;
+    CHECK(core_commit(&F_core) == 0);
+    len = projfile_len(&F_prj);
+    CHECK(projfile_read(&P2, (const uint8_t *)&F_prj, len) == 0);
+    CHECK(P2.trk[0].p[PID_INS2] == FX_CODEC && P2.trk[0].p[PID_INS2 + 1 + CX_GLITCH] == 29);
+    CHECK(P2.fx.mins[0][0] == FX_CODEC && P2.fx.mins[0][1 + CX_MIX] == 54);
+    CHECK(!memcmp(&P2, &F_prj, len));
+
     busy_project();
     len = projfile_len(&F_prj);
     CHECK(len == sizeof(project_t) - GROOVE_BANK_BYTES + project_bank_used(&F_prj) && len < PROJFILE_MAX);

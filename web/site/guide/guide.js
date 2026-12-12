@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.5.10): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.5.11): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -1552,7 +1552,8 @@ const INSERTS = [
               ["RING", "A ring modulator for metallic, bell-like tones; MODE AM keeps the original under it. At a low FREQ it becomes a tremolo.", "FREQ FINE KEY MODE SHAPE SWEEP MIX"]]],
   ["LO-FI", [["TAPE", "Tape character: wow, flutter, saturation and hiss. AGE darkens the sound and thins the lows.", "WOW FLUTTR SAT HISS AGE MIX"],
              ["VINYL", "Record noise: crackle, pops and rumble. WEAR narrows and dulls the sound.", "CRACKL POPS WEAR RUMBLE HISS"],
-             ["SAMPLER", "The colour of an old sampler: fewer bits and a lower rate, filtered dark rather than aliased. SPEED darkens it further and keeps the pitch.", "BITS RATE SPEED DRIVE NOISE MIX"]]],
+             ["SAMPLER", "The colour of an old sampler: fewer bits and a lower rate, filtered dark rather than aliased. SPEED darkens it further and keeps the pitch.", "BITS RATE SPEED DRIVE NOISE MIX"],
+             ["CODEC", "Try it on a kit or on the master. Raise AMOUNT from 60 % to hear the highs break up like a low-bitrate stream. GLITCH adds short dropouts. Lower MIX to bring the clean attacks back.", "AMOUNT GLITCH MIX"]]],
 ];
 /* the names as the FM-1 spells them (fx.h FXP_NAMES); the values in the order the knobs show them (closed up: a
  * punch-in with three values has them on KNOB1-KNOB3) */
@@ -1685,7 +1686,7 @@ const COMBOS = [
  * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
 const ED_OPEN = [
   ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
-  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.10."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.11."],
   ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
   ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
 ];
@@ -2062,7 +2063,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.5.10</div>
+      <div class="lcd g-fw">FW 0.5.11</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -2185,7 +2186,7 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("fx", "inserts", `<div class="plate g-stack">
         <h2>Inserts</h2>
-        <p>An insert is an effect on one track. On the FX page INSERT 1 is the first section; press ${fmt("[FX]")} again for INSERT 2. ${fmt("[KNOB1]")} (TYPE) opens a list of types; confirm with ${fmt("[FX]")}, ${fmt("[SEL]")} or a white key. The other knobs, and the next bank, set its values. The types:</p>
+        <p>On a track, press ${fmt("[FX]")} for INSERT 1 and again for INSERT 2. For the whole mix, press ${fmt("[GLO]")} until MASTER 1 appears. Turn ${fmt("[KNOB1]")} (TYPE) to pick an effect. Confirm with the page button, ${fmt("[SEL]")} or a white key. The other knobs and the next bank set its values.</p>
         ${INSERTS.map(([g, l]) => `<h3 class="g-grp">${esc(g)}</h3><div class="g-mgrid">${l.map(([n, w, v]) => card("fx", "ins-" + slug(n), n, "", w, v.split(" ").reduce((a, x) => { if (x === "Q" && a.length) a[a.length - 1] += " Q"; else a.push(x); return a; }, []))).join("")}</div>`).join("")}
       </div>`)}
       ${item("fx", "sends", `<div class="plate g-stack">
@@ -2237,6 +2238,7 @@ export function mountGuide(el, { section } = {}) {
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
+                 "0.5.11 adds the CODEC insert. Use 0.5.11 or newer to hear it on a saved beat.",
                  "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone. 0.5.9 adds four drum models (SNICK, FIZZ, CHICK, SWISH): a kit sound on one of them plays a KICK on firmware older than 0.5.9. 0.5.10 plays CHICK and SWISH quieter at the same LEVEL: about 5 dB at 44K, and far quieter at 22K and 11K, where 0.5.9 played them much too loud.",
                  "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
@@ -2283,8 +2285,8 @@ export function mountGuide(el, { section } = {}) {
         <h2 id="${sid("h-editor")}">Edit in your browser</h2>
         <p>The ${fmt("[REMOTE]")} pad on this page is an editor for the pattern the FM-1 plays: every track's steps, the notes on a piano roll, every knob, the mixer, the patterns and the punch-ins. A change in the editor happens on the FM-1 at once, and a change on the FM-1 shows in the editor.</p>
         <div class="g-facts">
-          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.9 or newer on the FM-1.")}
-          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.9 and shows only the PANEL. Press UPDATE on this page first.")}
+          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.11 or newer on the FM-1.")}
+          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.11 and shows only the PANEL. Press UPDATE on this page first.")}
         </div>
       </div>`)}
       ${item("editor", "open", `<article class="plate g-stack g-ed">

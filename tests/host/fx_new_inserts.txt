@@ -9,7 +9,7 @@ tap FX
 wait 1700
 expect page 3
 spin SELECT -9
-# insert 1: TRANSIENT (the grouped list's 8th), insert 2 (bank 2): SAMPLER (the last)
+# insert 1: TRANSIENT (the grouped list's 8th), insert 2 (bank 2): SAMPLER (17th)
 spin K1 7
 tap FX
 wait 40
@@ -40,12 +40,16 @@ expect base78 60
 # the master's slots (GLO: M INS 1 / 2): RING MOD, FUZZ / FOLD
 tap GLO
 wait 100
-spin SELECT 11
+spin SELECT 10
+expect glo 10
 spin K1 13
+expect browse 2
 tap GLO
 wait 40
 spin SELECT 2
+expect glo 12
 spin K1 4
+expect browse 2
 tap GLO
 wait 1700
 shot glo_mins_new.png

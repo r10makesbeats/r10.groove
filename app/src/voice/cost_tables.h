@@ -4,6 +4,7 @@
  * edit; run it again on a new bench (docs/DESIGN.md § CPU budget). Per mille of one device core a 5.8 ms
  * block: a voice's (its engine and the chain, the filter apart), an FX's while it runs, the machine's. */
 /* PLACEHOLDERS in CT_KIT_PM: drum models 53-70 have no device row: host bench x 2.5 (calibrate.py HOST_KIT) */
+/* PLACEHOLDERS in CT_FXI_COST_PM: no device rows, host bench CODEC x 2.5 (calibrate.py HOST_FXI) */
 /* PLACEHOLDERS in CT_VPOOL_COST_PM and CT_VPOOL_RATE_PCT: ACID has no device row: an estimate x 1.5 (calibrate.py HOST_ENG) */
 /* CT_FXP_GUARD_PM 0: the punch-ins' rows time the guard with each (calibrate.py) */
 /* CT_NOTEON_*: a note-on's own cost by engine, cold (its engine's first in a block) and warm, from
@@ -24,7 +25,7 @@
 #define CT_CHOIR_PM_SINGER 10u
 #define CT_VPOOL_RATE_PCT {{100, 59, 36}, {100, 76, 54}, {100, 57, 32}, {100, 71, 52}, {100, 59, 34}, {100, 59, 35}, {100, 66, 45}, {100, 100, 100}, {100, 100, 90}, {100, 63, 39}, {100, 69, 44}, {100, 66, 42}, {100, 64, 42}, {100, 60, 37}, {100, 100, 100}, {100, 100, 100}, {100, 64, 40}, {100, 58, 34}, {100, 56, 32}}
 #define CT_VPOOL_SET_PM {0, 23, 24}
-#define CT_FXI_COST_PM {{0, 15, 12, 11, 30, 16, 12, 12, 45, 31, 22, 47, 12, 31, 48, 25, 16}, {0, 27, 20, 14, 44, 32, 20, 14, 79, 52, 24, 87, 13, 57, 73, 34, 17}}
+#define CT_FXI_COST_PM {{0, 15, 12, 11, 30, 16, 12, 12, 45, 31, 22, 47, 12, 31, 48, 25, 16, 99}, {0, 27, 20, 14, 44, 32, 20, 14, 79, 52, 24, 87, 13, 57, 73, 34, 17, 144}}
 #define CT_FXI_EQ_BAND_PM {6, 11}
 #define CT_FXP_COST_PM {67, 90, 92, 94, 64, 85, 61, 107, 53, 54, 71, 71, 111, 68, 88, 66, 76, 77, 92, 56, 61, 111, 138, 84, 107, 80, 88, 89, 69, 112, 126, 74}
 #define CT_FXP_GUARD_PM 0u

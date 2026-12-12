@@ -3057,7 +3057,7 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 
 - Per track: 2 insert slots, each one of SAT, CLIP, COMP, CHORUS, EQ3, DJ FILTER, CRUSH (bit / rate), TAPE (wow,
   flutter, saturation), VINYL (crackle, wear), DUCK (sidechain from any track or kit sound), and since 2026-11-30
-  PHASER, GATE / TREM, FUZZ / FOLD, SAMPLER, TRANSIENT, RING MOD (below).
+  PHASER, GATE / TREM, FUZZ / FOLD, SAMPLER, TRANSIENT, RING MOD, plus CODEC (0.5.11).
 - 2 send buses: DELAY (tempo-synced, ping-pong, filtered feedback; may run at a reduced rate to save RAM) and REVERB.
   Delay and reverb are sends only, because of RAM.
 - Master: 2 free insert slots, then a fixed EQ, COMP (glue) and LIMITER (always last).
@@ -3189,6 +3189,12 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     RING 1.4. Their device figures (0.2.0's bench, § CPU budget) are in `CT_FXI_COST_PM` since 0.2.1: PHASER 24 /
     46 per mille (74 at 12 stages stereo), SAMPLER 39 / 63, FUZZ 21 / 41, TRANSIENT 14-27, GATE ~7, RING ~10. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
     copy each); RAM and pool: none.
+  - CODEC (0.5.11, id 17, last in LO-FI). The track and master slots share three controls, all 0–100 %.
+    AMOUNT (60) imitates the loss of detail in a low-bitrate stream. Four bands let the top end break up while
+    the low end stays steady. GLITCH (0) adds short dropouts to the wet signal. The two stereo channels share
+    the timing. MIX (100) blends the result with the dry input. MIX at 0, or AMOUNT and GLITCH both at 0,
+    passes the dry input. The existing slot holds the state. The insert id and its three values fit the existing
+    project format. The extra TYPE changes the editor's parameter fingerprint.
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
   ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for
   the line halves until it fits (still in time); a time change glides like tape. MODE: MONO, PING (left at T, right
@@ -3677,7 +3683,7 @@ panel.
     the pattern, with its own 8 values (the sound's mix kept); a confirm keeps it; a cancel, another sound's black key
     or the time-out put back the old model and its 8 values exactly as they were (`nav_t.br_keep`).
   - The TYPE list: NONE; DRIVE: SAT CLIP CRUSH FUZZ; DYNAMICS: COMP DUCK TRANSIENT; TONE: EQ3 DJ FILTER; MOTION:
-    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB ACID (0.5.6); KEYS: PIANO KEYS ORGAN MALLETS;
+    CHORUS PHASER GATE RING; LO-FI: TAPE VINYL SAMPLER CODEC (`nav.c` FX_ORDER). The ENGINE list: DRUMS: KIT; BASS: BASS SUB ACID (0.5.6); KEYS: PIANO KEYS ORGAN MALLETS;
     SYNTH: VA FM2 HORN (0.4.0; WAVETABLE between FM2 and HORN until 0.5.2); ORCH: STRINGS ENSEMBLE BRASS FLUTE CHOIR; OTHER: TEXTURE MIDI (`nav.c` ENG_ORDER, the
     UI's order only: the ids are stored).
   - The ENGINE picker has two doors: GLO's ENGINE bank, K1; and SEL + PRESETS on the track itself (a melodic or MIDI

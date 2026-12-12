@@ -64,6 +64,7 @@ static void hold_fx(uint32_t for_ms)
  * another button or 8 s untouched cancels */
 static void test_nav_browse(void)
 {
+    nav_cell_t c[4];
     nav_pick_t pk;
     uint32_t was;
     fx_reset();
@@ -151,6 +152,22 @@ static void test_nav_browse(void)
     nav_turn(&N, EN_K1, -1);          /* (back as it was) */
     tapb(B_GLO);
     CHECK((uint32_t)F_prj.fx.mins[0][0] == was);
+    /* The stored IDs and SAMPLER's place stay put. CODEC completes LO-FI, all three controls on the TYPE bank. */
+    CHECK(FX_RING == 16 && FX_CODEC == 17 && nav_fx_at(16) == FX_SAMPLER && nav_fx_at(17) == FX_CODEC);
+    nav_turn(&N, EN_K1, 17 - (int32_t)nav_fx_order(was));
+    nav_pick(&N, &pk);
+    CHECK(N.br == NB_TYPE && pk.sel >= 3u && streq(pk.group[pk.sel - 3u], "LO-FI") && streq(pk.item[pk.sel], "CODEC"));
+    tapb(B_GLO);
+    nav_cells(&N, c);
+    CHECK(!N.br && F_prj.fx.mins[0][0] == FX_CODEC && streq(c[0].value, "CODEC"));
+    CHECK(streq(c[1].label, "AMOUNT") && streq(c[1].value, "60%"));
+    CHECK(streq(c[2].label, "GLITCH") && streq(c[2].value, "0%"));
+    CHECK(streq(c[3].label, "MIX") && streq(c[3].value, "100%"));
+    nav_turn(&N, EN_K2, 20);
+    nav_turn(&N, EN_K3, 35);
+    nav_turn(&N, EN_K4, -40);
+    CHECK(F_prj.fx.mins[0][1 + CX_AMOUNT] == 80 && F_prj.fx.mins[0][1 + CX_GLITCH] == 35
+          && F_prj.fx.mins[0][1 + CX_MIX] == 60);
 }
 
 /* the edit-time CPU warning (0.2.4, core_cpu_high): an insert TYPE under the cursor that would put a core's fixed cost

@@ -15,7 +15,7 @@
 /* ---- the tables ------------------------------------------------------------------------------------------------ */
 static const char *const TYPES[FX_INSERT_COUNT] = {"NONE", "SAT",   "CLIP",   "COMP",  "CHORUS", "EQ3",
                                                    "DJFILT", "CRUSH", "TAPE", "VINYL", "DUCK", "PHASER",
-                                                   "GATE",  "FUZZ",  "SAMPLR", "TRANS", "RING"};
+                                                   "GATE",  "FUZZ",  "SAMPLR", "TRANS", "RING", "CODEC"};
 static const char *const SATM[2] = {"TAPE", "TUBE"};
 static const char *const CLIPM[2] = {"SMOOTH", "GRIT"};
 static const char *const COMPM[3] = {"PEAK", "RMS", "PUNCH"};
@@ -194,12 +194,19 @@ static const param_def_t T_RING[1 + RM_N] = {
     {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
 };
 
+static const param_def_t T_CODEC[1 + CX_N] = {
+    TYPEDEF,
+    {"AMOUNT", 0, 100, 60, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"GLITCH", 0, 100, 0, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+    {"MIX", 0, 100, 100, PF_PCT, PC_LIN, 0, 0, 0, 0.0f, 1.0f},
+};
+
 const param_def_t *const FXI_PARAMS[FX_INSERT_COUNT] = {T_NONE,   T_SAT,     T_CLIP,  T_COMP, T_CHO,    T_EQ,
                                                         T_DJ,     T_CRUSH,   T_TAPE,  T_VINYL, T_DUCK,  T_PHASER,
-                                                        T_GATE,   T_FUZZ,    T_SAMPLER, T_TRANS, T_RING};
+                                                        T_GATE,   T_FUZZ,    T_SAMPLER, T_TRANS, T_RING, T_CODEC};
 const uint8_t FXI_COUNT[FX_INSERT_COUNT] = {1,           1 + SAT_N, 1 + CLIP_N, 1 + COMP_N, 1 + CHO_N, 1 + EQ_N,
                                             1 + DJ_N,    1 + CR_N,  1 + TAPE_N, 1 + VIN_N,  1 + DUCK_N, 1 + PH_N,
-                                            1 + GT_N,    1 + FZ_N,  1 + VS_N,   1 + TR_N,   1 + RM_N};
+                                            1 + GT_N,    1 + FZ_N,  1 + VS_N,   1 + TR_N,   1 + RM_N, 1 + CX_N};
 
 void fx_register_params(void)
 {
@@ -508,6 +515,12 @@ typedef struct {
     float c, s, ph, fpos, mix, mixc, sweep, base, fine;   /* the carrier (a rotating pair, and its phase for TRI) */
     uint32_t mode, shape, key, live;
 } ring_t;
+typedef struct {
+    float lp[2][3], peak[3];         /* the split on each side, and the loudest of either side in each upper band */
+    float loss[4], target[4];        /* the bands to subtract, then the whole packet */
+    float amount, glitch, mix, mixc;
+    uint32_t rng, left;
+} codec_t;
 
 typedef union {
     sat_t sat;
@@ -526,6 +539,7 @@ typedef union {
     vsamp_t vs;
     trans_t tr;
     ring_t rm;
+    codec_t cx;
 } fxi_state_t;
 typedef char grv_fxi_state_fits[sizeof(fxi_state_t) <= FXI_STATE_WORDS * 4u ? 1 : -1];
 
@@ -858,6 +872,11 @@ static void recompute(fxi_t *f, int first)
             a->c = 1.0f, a->s = 0.0f, a->mixc = a->mix;
         break;
     }
+    case FX_CODEC:
+        s->cx.amount = P(f, CX_AMOUNT);
+        s->cx.glitch = P(f, CX_GLITCH) * 0.25f;
+        s->cx.mix = s->cx.amount > 0.0f || s->cx.glitch > 0.0f ? P(f, CX_MIX) : 0.0f;
+        break;
     default:
         break;
     }
@@ -1977,6 +1996,61 @@ static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uin
     a->c = c * nr, a->s = s * nr, a->ph = ph, a->mixc = a->mix;
 }
 
+/* CODEC: the bass always gets through. Each 384-frame packet (8.7 ms) spends less on high bands and those masked
+ * in the last packet. A one-bit decision per band, eased over the edge, so a steady sound shimmers. GLITCH loses
+ * the entire packet. The same draws and edges on both sides, independent of the block boundaries. */
+static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r, uint32_t n, int st)
+{
+    /* Parallel low passes at about 450 Hz, 2 kHz and 6 kHz. Adjacent differences and the bass sum to the input. */
+    static const float K[3] = {0.062f, 0.248f, 0.575f};
+    uint32_t i, b, ch;
+    if (a->mix == 0.0f && a->mixc == 0.0f)
+        return;
+    for (i = 0; i < n; i++) {
+        a->mixc += fm_clampf(a->mix - a->mixc, -1.0f / 64.0f, 1.0f / 64.0f);
+        if (a->mixc == 0.0f) {        /* no frozen filter tail or lost packet follows the next fade-in */
+            for (b = 0; b < 3u; b++)
+                a->lp[0][b] = a->lp[1][b] = a->peak[b] = a->loss[b] = 0.0f;
+            a->loss[3] = 0.0f;
+            a->left = 0;
+            return;
+        }
+        if (!a->left) {
+            float weak = (a->peak[0] + a->peak[1] + a->peak[2]) * 0.18f;
+            float depth = fm_minf(1.5f * a->amount, 1.0f);
+            for (b = 0; b < 3u; b++) {
+                float p = 0.4f * (float)(b + 1u) + (a->peak[b] < weak ? 0.25f : 0.0f);
+                a->target[b] = fxu_uni(&a->rng) < a->amount * p ? depth : 0.0f;
+                a->peak[b] = 0.0f;
+            }
+            a->target[3] = fxu_uni(&a->rng) < a->glitch ? 1.0f : 0.0f;
+            a->left = 384u;
+        }
+        a->left--;
+        if (a->left >= 192u)
+            for (b = 0; b < 4u; b++)
+                a->loss[b] += (a->target[b] - a->loss[b]) * 0.05f;
+        else if (a->left == 191u)
+            for (b = 0; b < 4u; b++)
+                a->loss[b] = a->target[b];
+        for (ch = 0; ch <= (uint32_t)st; ch++) {
+            float *x = (ch ? r : l) + i, hi = *x, drop = 0.0f;
+            for (b = 3u; b--;) {
+                float *lp = &a->lp[ch][b], band;
+                *lp = fm_flush(*lp + K[b] * (*x - *lp));
+                band = hi - *lp;
+                hi = *lp;
+                a->peak[b] = fm_maxf(a->peak[b], fm_fabsf(band));
+                drop += a->loss[b] * band;
+            }
+            *x -= a->mixc * (drop + a->loss[3] * (*x - drop));
+        }
+    }
+    if (!st)                          /* an earlier slot may widen the track on the next block */
+        for (b = 0; b < 3u; b++)
+            a->lp[1][b] = a->lp[0][b];
+}
+
 /* ---- idle (fx.h FXI_IDLE_FRAMES) ------------------------------------------------------------------------------ */
 /* 1: every frame of l (and r) is under FXI_SILENT (-90 dBFS: silence, for the idle rule) */
 static uint32_t slot_silent(const float *l, const float *r, uint32_t n, const int st)
@@ -2173,6 +2247,9 @@ FXI_INL void slot_run(fxi_t *f, float *l, float *r, uint32_t n, const int st)
         if (s->rm.mix > 0.0f || s->rm.mixc > 0.0f)
             rm_core(&s->rm, l, r, n, st);
         break;
+    case FX_CODEC:
+        codec_core(&s->cx, l, r, n, st);
+        break;
     default:
         break;
     }
@@ -2210,7 +2287,7 @@ int fxi_widens(const fxi_t *f)
 /* the cost estimates (per mille of one device core a block; docs/DESIGN.md § CPU budget) */
 static const uint8_t COST_PM[2][FX_INSERT_COUNT] = CT_FXI_COST_PM;   /* mono, stereo: NONE SAT CLIP COMP CHORUS EQ3
                                                                       * DJ CRUSH TAPE VINYL DUCK PHASER GATE FUZZ
-                                                                      * SAMPLER TRANSIENT RING (voice/cost_tables.h:
+                                                                      * SAMPLER TRANSIENT RING CODEC (voice/cost_tables.h:
                                                                       * the on-device bench, tools/calibrate.py) */
 static const uint8_t EQ_BAND_PM[2] = CT_FXI_EQ_BAND_PM;   /* EQ3 a band on, mono / stereo */
 uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0][type] : 0u; }
@@ -2234,7 +2311,8 @@ uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
         (f->type == FX_SAMPLER && s->vs.mix == 0.0f && s->vs.mixc == 0.0f) ||
         (f->type == FX_TRANSIENT && ((s->tr.mix == 0.0f && s->tr.mixc == 0.0f) ||
                                      (s->tr.att == 0.0f && s->tr.sus == 0.0f && s->tr.clip == 0.0f && s->tr.g == 1.0f))) ||
-        (f->type == FX_RING && s->rm.mix == 0.0f && s->rm.mixc == 0.0f))
+        (f->type == FX_RING && s->rm.mix == 0.0f && s->rm.mixc == 0.0f) ||
+        (f->type == FX_CODEC && s->cx.mix == 0.0f && s->cx.mixc == 0.0f))
         return 0u;                    /* at their neutral settings: free */
     return COST_PM[stereo ? 1 : 0][f->type < FX_INSERT_COUNT ? f->type : 0u];
 }
