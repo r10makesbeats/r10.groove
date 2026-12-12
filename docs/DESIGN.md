@@ -3190,12 +3190,13 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     46 per mille (74 at 12 stages stereo), SAMPLER 39 / 63, FUZZ 21 / 41, TRANSIENT 14-27, GATE ~7, RING ~10. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
     copy each); RAM and pool: none.
   - CODEC (0.5.11, id 17, last in LO-FI). The track and master slots share three controls, all 0–100 %.
-    AMOUNT (60) rolls off the highs and softens quiet details masked by louder bands. The bass passes through.
-    In 0.5.13 the upper bands also drift in level and a coarse quantizer follows the upper mids to add grain.
-    Both channels share the gain changes, which ease in over each packet (384 frames, about 8.7 ms).
-    The drift uses its own random sequence to preserve the timing of 0.5.12's dropouts. Only GLITCH (0) adds
-    random dropouts to the wet signal. MIX (100) blends the result with the dry input. MIX at 0, or AMOUNT and
-    GLITCH both at 0, passes the dry input. The existing slot holds the state. The insert id and its three values
+    In 0.5.14, AMOUNT up to its default of 60 % restores the 0.5.11 sound. Once per packet (384 frames,
+    about 8.7 ms), the effect makes one random draw for each of three upper bands. Highs and details masked
+    by louder bands are more likely to fade out. Above 60 %, the top two bands get a boost when they come
+    through, and the remaining detail is quantized more coarsely. The bass passes through. Both channels
+    share the decisions and the fades. GLITCH (0) uses the fourth draw for a whole packet dropout, restoring
+    the timing of 0.5.11. MIX (100) blends the result with the dry input. MIX at 0, or AMOUNT and GLITCH
+    both at 0, passes the dry input. The existing slot holds the state. The insert id and its three values
     fit the existing project format. The extra TYPE changed the editor's parameter fingerprint in 0.5.11.
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
   ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for

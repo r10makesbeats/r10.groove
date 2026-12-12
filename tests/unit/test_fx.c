@@ -1422,7 +1422,7 @@ static void t_codec(void)
     mid = tgain(FX_CODEC, v, CX_N, 12000.0f, 0.25f);
     v[CX_AMOUNT] = 30;
     light = tgain(FX_CODEC, v, CX_N, 12000.0f, 0.25f);
-    CHECK(fm_fabsf(low) < 1.0f && light < -1.0f && mid < light - 2.0f && high < mid - 3.0f && high < -10.0f);
+    CHECK(fm_fabsf(low) < 0.5f && light < -0.5f && mid < light - 3.0f && high < mid - 3.0f && high < -9.0f);
     fxi_init(&a, 0, 0);
     fxi_type(&a, FX_CODEC);
     CHECK(a.p[CX_AMOUNT] == 60 && a.p[CX_GLITCH] == 0 && a.p[CX_MIX] == 100 && !fxi_widens(&a));
@@ -1450,8 +1450,21 @@ static void t_codec(void)
             }
         }
         grain /= (float)((N - 2u) * (NV_BLK - 6u));
-        CHECK(grain > 0.0005f && grain < 0.01f);
-        CHECK(hi > lo * 1.3f && hi < lo * 2.6f && hi <= 0.51f && lo > 0.05f);
+        if (!k) {
+            /* 0.5.11 at 60%, frame 202 of each of the first 16 packets. Pins the original band
+             * decisions, not just the long-term gain of this tone. */
+            static const float ref[] = {0.20470327f, 0.36227620f, 0.50000006f, 0.36227620f,
+                                        0.15409508f, 0.36227620f, 0.20470318f, 0.15409508f,
+                                        0.29181892f, 0.29181892f, 0.06697935f, 0.06697935f,
+                                        0.36227620f, 0.15409508f, 0.36227620f, 0.27516046f};
+            for (i = 0; i < sizeof ref / sizeof ref[0]; i++)
+                CHECK(fm_fabsf(x[384u * i + 202u] - ref[i]) < 1e-5f);
+            CHECK(grain < 0.0005f && hi > lo * 6.0f);
+        } else {
+            /* At full AMOUNT the surviving bands still break through, with more contrast and grain. */
+            CHECK(grain > 0.003f && grain < 0.01f && hi > lo * 10.0f && hi > 0.4f);
+        }
+        CHECK(hi <= 0.6f && lo > 0.03f);
         /* Same movement and grain with whole-take stereo processing as with mono blocks. */
         fxi_reset(&a);
         for (i = 0; i < N * NV_BLK; i++)
@@ -1460,13 +1473,18 @@ static void t_codec(void)
         for (i = 0; i < N * NV_BLK; i++)
             CHECK(x[i] == y[i] && y[i] == grv_nv[0][i]);
     }
-    fxi_reset(&a);   /* start the impulse train without the tone's filter tail */
-    for (b = 0; b < NV_BLK; b++) {
-        float hit = b & 1u ? 0.025f : 0.5f;
-        for (i = 0; i < N; i++)
-            grv_tl[i] = i == 0u ? hit : 0.0f;
-        fxi_process_mono(&a, grv_tl, N);
-        CHECK(grv_tl[0] > hit * 0.1f && grv_tl[0] <= hit);
+    /* Ghost hits keep at least the 450 Hz low band's attack even if every upper band drops.
+     * A surviving transient gets at most the two upper bands' 20% lift. */
+    for (k = 60u; k <= 100u; k++) {
+        fxi_set(&a, CX_AMOUNT, (float)k);
+        fxi_reset(&a);
+        for (b = 0; b < NV_BLK; b++) {
+            float hit = b & 1u ? 0.025f : 0.5f;
+            for (i = 0; i < N; i++)
+                grv_tl[i] = i == 0u ? hit : 0.0f;
+            fxi_process_mono(&a, grv_tl, N);
+            CHECK(grv_tl[0] >= hit * 0.061f && grv_tl[0] <= hit * 1.2f);
+        }
     }
     CHECK(fxi_cost_pm(&a, 0) > 0u && fxi_cost_pm(&a, 1) >= fxi_cost_pm(&a, 0));
 

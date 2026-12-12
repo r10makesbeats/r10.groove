@@ -78,7 +78,7 @@ FXI_TYPICAL = ("SAT", "CLIP")       # the inserts counted at their typical row (
 HOST_FXI_X = 2.5
 HOST_FXI_CHAIN_X = 1.0
 HOST_FXI = {"PHASER": (18.82, 21.54), "GATE": (1.57, 2.07), "FUZZ": (3.62, 7.25), "SAMPLER": (3.07, 4.98),
-            "TRANSIENT": (2.77, 3.68), "RING": (1.44, 1.44), "CODEC": (3.41, 5.78)}
+            "TRANSIENT": (2.77, 3.68), "RING": (1.44, 1.44), "CODEC": (3.69, 5.43)}
 PIN = ["STUTTER", "TAPESTOP", "SWEEPLP", "SWEEPHP", "CRUSH", "BRAKE", "CHOP", "PITCHDROP", "FREEZE", "REVERSE", "RADIO",
        "PUMP", "OCTDOWN", "WOBBLE", "HALFTIME", "ROLL", "SCRATCH", "BACKSPIN", "SPINUP", "THROW", "WASH", "ECHOOUT",
        "RISER", "KILLLO", "KILLMID", "KILLHI", "JET", "VOWEL", "RING", "GRAIN", "OCTUP", "DOUBLE"]

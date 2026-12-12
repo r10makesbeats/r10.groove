@@ -517,11 +517,10 @@ typedef struct {
 } ring_t;
 typedef struct {
     float lp[2][3], peak[3];         /* the split on each side, and the loudest of either side in each upper band */
-    float loss[3], step[3];          /* the fraction lost in each upper band, ramped across the packet */
-    float quantum, inv, grain[2];    /* upper-mid quantiser step and its softened error on each side */
-    float gap, target;               /* GLITCH, shared by the two sides */
+    float quantum, inv, grain[2];    /* granularity of the surviving detail above AMOUNT 60 */
+    float loss[4], target[4];        /* the bands to subtract, then the whole packet */
     float amount, glitch, mix, mixc;
-    uint32_t rng, colour, left;
+    uint32_t rng, left;
 } codec_t;
 
 typedef union {
@@ -568,8 +567,6 @@ static void state_clear(fxi_t *f)
         ST(f)->vin.rng = 0x9E3779B9u;
     if (f->type == FX_SAMPLER)
         ST(f)->vs.rng = 0x7F4A7C15u;
-    if (f->type == FX_CODEC)
-        ST(f)->cx.colour = 0x4B56DB77u;   /* separate from GLITCH so its gaps keep their timing */
     if (f->type == FX_PHASER || f->type == FX_GATE || f->type == FX_RING)
         ST(f)->gt.clk.sw = 50u, ST(f)->gt.clk.note = 48u;   /* (the common first member) */
     /* a new type or a reset: a fresh state is silent, so it starts asleep (fx.h; a load costs nothing until sound
@@ -2000,10 +1997,11 @@ static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uin
     a->c = c * nr, a->s = s * nr, a->ph = ph, a->mixc = a->mix;
 }
 
-/* CODEC: spend less on the highs as AMOUNT rises. A band carrying under 40% of the last packet's upper detail
- * is partly masked by the others. Keep three bits of its relative strength and ease to that colour over the
- * next 384 frames (8.7 ms). Let the detail budget drift across packets, mostly above 2 kHz. Both sides
- * share that motion and the quantiser scale. Only GLITCH loses whole packets. */
+/* CODEC: the bass always gets through. Each 384-frame packet (8.7 ms) spends less on high bands and those masked
+ * in the last packet. A one-bit decision per band, eased over the edge, so a steady sound shimmers. GLITCH loses
+ * the entire packet. The same draws and edges on both sides, independent of the block boundaries.
+ * Keep the 0.5.11 sound through 60%. Above that, let even the top band break through on some packets,
+ * lift the two upper bands when they survive, and spend fewer levels on the remaining detail. */
 static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r, uint32_t n, int st)
 {
     /* Parallel low passes at about 450 Hz, 2 kHz and 6 kHz. Adjacent differences and the bass sum to the input. */
@@ -2016,32 +2014,32 @@ static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r,
         if (a->mixc == 0.0f) {        /* no frozen filter tail or lost packet follows the next fade-in */
             for (b = 0; b < 3u; b++)
                 a->lp[0][b] = a->lp[1][b] = a->peak[b] = a->loss[b] = 0.0f;
-            a->gap = a->grain[0] = a->grain[1] = 0.0f;
+            a->loss[3] = a->grain[0] = a->grain[1] = 0.0f;
             a->left = 0;
             return;
         }
         if (!a->left) {
-            float m = a->amount, tilt[3] = {0.34f * m * m, 0.78f * m, m * (1.6f - 0.6f * m)};
-            float total = a->peak[0] + a->peak[1] + a->peak[2];
-            float scale = 17.5f / (total + 1e-12f);   /* 7 levels above zero at 40% */
-            float drift = 0.9f * m * fxu_noise(&a->colour);
-            a->quantum = 0.18f * m * m * (a->peak[1] + a->peak[2]);
+            float weak = (a->peak[0] + a->peak[1] + a->peak[2]) * 0.18f;
+            float depth = fm_minf(1.5f * a->amount, 1.0f);
+            float extra = fm_maxf(0.0f, a->amount - 0.6f) * 2.5f;
+            a->quantum = extra * 0.23f * (a->peak[1] + a->peak[2]);
             a->inv = 1.0f / (a->quantum + 1e-12f);
             for (b = 0; b < 3u; b++) {
-                float level = (float)(uint32_t)fm_minf(7.0f, a->peak[b] * scale + 0.5f);
-                float mask = total > 1e-9f ? (7.0f - level) * (0.68f / 7.0f) : 0.0f;
-                float target = tilt[b] + (1.0f - tilt[b]) * m * mask;
-                target = fm_clampf(target + (1.0f - target) * drift * (b ? 1.0f : 0.3f), 0.0f, 0.98f);
-                a->step[b] = (target - a->loss[b]) * (1.0f / 384.0f);
+                float p = 0.4f * (float)(b + 1u) + (a->peak[b] < weak ? 0.25f : 0.0f);
+                float keep = b ? -0.20f * extra : 0.0f;   /* subtracted below, at most +1.59 dB */
+                a->target[b] = fxu_uni(&a->rng) < fm_minf(a->amount * p, 0.92f) ? depth : keep;
                 a->peak[b] = 0.0f;
             }
-            a->target = fxu_uni(&a->rng) < a->glitch ? 1.0f : 0.0f;
+            a->target[3] = fxu_uni(&a->rng) < a->glitch ? 1.0f : 0.0f;
             a->left = 384u;
         }
         a->left--;
-        for (b = 0; b < 3u; b++)
-            a->loss[b] += a->step[b];
-        a->gap = a->left >= 192u ? a->gap + (a->target - a->gap) * 0.05f : a->target;
+        if (a->left >= 192u)
+            for (b = 0; b < 4u; b++)
+                a->loss[b] += (a->target[b] - a->loss[b]) * 0.05f;
+        else if (a->left == 191u)
+            for (b = 0; b < 4u; b++)
+                a->loss[b] = a->target[b];
         for (ch = 0; ch <= (uint32_t)st; ch++) {
             float *x = (ch ? r : l) + i, hi = *x, drop = 0.0f;
             for (b = 3u; b--;) {
@@ -2052,13 +2050,16 @@ static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r,
                 a->peak[b] = fm_maxf(a->peak[b], fm_fabsf(band));
                 drop += a->loss[b] * band;
             }
-            /* Truncation leaves a small dead zone around zero. Skip the conversion on an attack after
-             * silence (the previous packet's step is tiny). Low-pass the error to soften its fizz. */
-            float detail = a->lp[ch][2] - a->lp[ch][1], z = detail * a->inv;
-            float err = a->quantum > 0.0f && fm_fabsf(z) < 65536.0f ? detail - (float)(int32_t)z * a->quantum : 0.0f;
-            a->grain[ch] = fm_flush(a->grain[ch] + 0.28f * (err - a->grain[ch]));
-            drop += 0.42f * a->grain[ch];
-            *x -= a->mixc * (drop + a->gap * (*x - drop));
+            if (a->quantum > 0.0f) {
+                /* Leave the bass alone. Keep some of the quietest detail even in the dead zone, and
+                 * pass a fresh attack after a very quiet packet without overflowing the conversion. */
+                float detail = *x - a->lp[ch][0] - drop, z = detail * a->inv;
+                float err = fm_fabsf(z) < 65536.0f ? detail - (float)(int32_t)z * a->quantum : 0.0f;
+                a->grain[ch] = fm_flush(a->grain[ch] + 0.32f * (err - a->grain[ch]));
+                drop += 0.55f * a->grain[ch];
+            } else
+                a->grain[ch] = 0.0f;
+            *x -= a->mixc * (drop + a->loss[3] * (*x - drop));
         }
     }
     if (!st) {                        /* an earlier slot may widen the track on the next block */

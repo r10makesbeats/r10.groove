@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.5.13): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 0.5.14): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -1553,7 +1553,7 @@ const INSERTS = [
   ["LO-FI", [["TAPE", "Tape character: wow, flutter, saturation and hiss. AGE darkens the sound and thins the lows.", "WOW FLUTTR SAT HISS AGE MIX"],
              ["VINYL", "Record noise: crackle, pops and rumble. WEAR narrows and dulls the sound.", "CRACKL POPS WEAR RUMBLE HISS"],
              ["SAMPLER", "The colour of an old sampler: fewer bits and a lower rate, filtered dark rather than aliased. SPEED darkens it further and keeps the pitch.", "BITS RATE SPEED DRIVE NOISE MIX"],
-             ["CODEC", "Try it on a kit or on the master. Leave GLITCH at 0 % and start with AMOUNT at 60 %. Listen for a watery shimmer on chords and a little grain on the hats. Push AMOUNT toward 90 % for a rougher sound. Raise GLITCH for short dropouts. Lower MIX from 100 % to bring back the clean attacks.", "AMOUNT GLITCH MIX"]]],
+             ["CODEC", "Try it on a kit or on the master. Start at AMOUNT 60 %, GLITCH 0 % and MIX 100 % for the original 0.5.11 shimmer. Turn AMOUNT up to 80 %, then 100 %, for more grain and sharper flashes of treble. Raise GLITCH for short dropouts. Lower MIX to bring back the clean attacks.", "AMOUNT GLITCH MIX"]]],
 ];
 /* the names as the FM-1 spells them (fx.h FXP_NAMES); the values in the order the knobs show them (closed up: a
  * punch-in with three values has them on KNOB1-KNOB3) */
@@ -1686,7 +1686,7 @@ const COMBOS = [
  * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
 const ED_OPEN = [
   ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
-  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.13."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.14."],
   ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
   ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
 ];
@@ -2063,7 +2063,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.5.13</div>
+      <div class="lcd g-fw">FW 0.5.14</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -2240,6 +2240,7 @@ export function mountGuide(el, { section } = {}) {
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
                  "0.5.11 adds the CODEC insert. Use 0.5.11 or newer to hear it on a saved beat. 0.5.12 keeps your CODEC settings and makes AMOUNT sound smoother. Only GLITCH adds random dropouts.",
                  "0.5.13 adds movement and grain to CODEC even with GLITCH at 0 %. Saved settings stay the same. Lower AMOUNT or MIX for a smoother sound.",
+                 "0.5.14 restores the original CODEC sound through 60 % AMOUNT and pushes it harder above 60 %. Saved settings stay the same. GLITCH follows the timing of 0.5.11 again.",
                  "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone. 0.5.9 adds four drum models (SNICK, FIZZ, CHICK, SWISH): a kit sound on one of them plays a KICK on firmware older than 0.5.9. 0.5.10 plays CHICK and SWISH quieter at the same LEVEL: about 5 dB at 44K, and far quieter at 22K and 11K, where 0.5.9 played them much too loud.",
                  "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
                  "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",

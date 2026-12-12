@@ -493,10 +493,11 @@ VINYL (LO-FI), seven more:
 - **SAMPLER** (LO-FI): an old sampler's colour: BITS (12 by default), RATE 39K .. 8K with its filters' darkness,
   SPEED (+N semitones: as if sampled fast and played back down, the pitch kept), DRIVE, NOISE, MIX.
 - **CODEC** (LO-FI) gives a beat the sound of a low-bitrate MP3. Pick it after SAMPLER on a track, or in
-  GLO → MASTER 1 for the whole mix. Leave K3 **GLITCH** at 0 % and try K2 **AMOUNT** at 60 %. Listen for
-  a watery shimmer on sustained chords and a little grain on the hats. The bass stays steady. Push AMOUNT
-  toward 90 % for a rougher sound. Turn up GLITCH for short dropouts. Lower K4 **MIX** from 100 % to bring
-  back the clean attacks, or set it to 0 % to hear the original.
+  GLO → MASTER 1 for the whole mix. Leave K3 **GLITCH** at 0 % and K4 **MIX** at 100 %. Start with K2
+  **AMOUNT** at 60 % for the original 0.5.11 sound. Listen for the shimmer on held chords and the way the
+  hats break up while the bass stays steady. Turn AMOUNT up to 80 %, then 100 %, for more grain and
+  sharper flashes of treble. Raise GLITCH for short dropouts. Lower MIX to bring back the clean attacks,
+  or set it to 0 % to hear the dry signal.
 
 ## Punch-in FX (hold FX)
 
@@ -634,6 +635,9 @@ across projects.
   random dropouts.
 - **0.5.13** adds movement and grain to CODEC even with GLITCH at 0 %. Saved settings stay the same.
   For a smoother sound on an existing beat, lower AMOUNT or MIX.
+- **0.5.14** restores the original CODEC sound through 60 % AMOUNT and pushes it harder above 60 %.
+  Saved values stay the same. Beats from 0.5.12 and 0.5.13 can sound rougher, and GLITCH uses the original
+  dropout timing again.
 
 ![The project picker](img/overlay-picker.png)
 - **SEL + PRESETS** (hold SEL, turn PRESETS) on a KIT track: browse the kits (9 factory kits, then your own); each
