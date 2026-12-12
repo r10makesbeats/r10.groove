@@ -1408,32 +1408,48 @@ static void t_sampler_band(void)
     CHECK(a > -3.0f && b < -15.0f && c > -3.0f && d < -12.0f && e < -12.0f);
 }
 
-/* CODEC's bass passes at full AMOUNT. At the default, a steady upper tone changes level even without GLITCH. */
+/* CODEC spends less on the highs as AMOUNT rises. No flutter on a held tone and no missing ghost hits. */
 static void t_codec(void)
 {
     static float x[N * NV_BLK], y[N * NV_BLK];
-    float v[CX_N] = {100, 0, 100}, low, high, lo = 1.0f, hi = 0.0f;
-    uint32_t i, j, b, gaps = 0;
+    float v[CX_N] = {100, 0, 100}, low, high, mid, light;
+    uint32_t i, j, b, k, gaps = 0;
     fxi_t a;
     fxi_init(&grv_ti, 0, 0);
     low = tgain(FX_CODEC, v, CX_N, 70.0f, 0.25f);
     high = tgain(FX_CODEC, v, CX_N, 12000.0f, 0.25f);
-    CHECK(fm_fabsf(low) < 1.0f && high < -8.0f);
+    v[CX_AMOUNT] = 60;
+    mid = tgain(FX_CODEC, v, CX_N, 12000.0f, 0.25f);
+    v[CX_AMOUNT] = 30;
+    light = tgain(FX_CODEC, v, CX_N, 12000.0f, 0.25f);
+    CHECK(fm_fabsf(low) < 1.0f && light < -1.0f && mid < light - 2.0f && high < mid - 3.0f && high < -10.0f);
     fxi_init(&a, 0, 0);
     fxi_type(&a, FX_CODEC);
     CHECK(a.p[CX_AMOUNT] == 60 && a.p[CX_GLITCH] == 0 && a.p[CX_MIX] == 100 && !fxi_widens(&a));
-    for (b = 0; b < NV_BLK; b++) {
-        for (i = 0; i < N; i++)
-            grv_tl[i] = 0.5f * fm_sin_turns((float)(i & 7u) * 0.125f);
-        fxi_process_mono(&a, grv_tl, N);
-        for (i = 0; b && i < N; i += 32u) {
-            float peak = 0.0f;
-            for (j = 0; j < 32u; j++)
-                peak = fm_maxf(peak, fm_fabsf(grv_tl[i + j]));
-            lo = fm_minf(lo, peak), hi = fm_maxf(hi, peak);
+    for (k = 0; k < 2u; k++) {
+        float lo = 1.0f, hi = 0.0f;
+        fxi_set(&a, CX_AMOUNT, k ? 100 : 60);
+        for (b = 0; b < NV_BLK; b++) {
+            for (i = 0; i < N; i++)
+                grv_tl[i] = 0.5f * fm_sin_turns((float)(i & 7u) * 0.125f);
+            fxi_process_mono(&a, grv_tl, N);
+            for (i = 0; b >= 6u && i < N; i += 32u) {
+                float peak = 0.0f;
+                for (j = 0; j < 32u; j++)
+                    peak = fm_maxf(peak, fm_fabsf(grv_tl[i + j]));
+                lo = fm_minf(lo, peak), hi = fm_maxf(hi, peak);
+            }
         }
+        CHECK(hi < lo * 1.01f && hi <= 0.51f && lo > 0.05f);
     }
-    CHECK(hi > lo * 2.0f && hi <= 0.51f && lo > 0.0f);
+    fxi_reset(&a);   /* start the impulse train without the tone's filter tail */
+    for (b = 0; b < NV_BLK; b++) {
+        float hit = b & 1u ? 0.025f : 0.5f;
+        for (i = 0; i < N; i++)
+            grv_tl[i] = i == 0u ? hit : 0.0f;
+        fxi_process_mono(&a, grv_tl, N);
+        CHECK(grv_tl[0] > hit * 0.1f && grv_tl[0] <= hit);
+    }
     CHECK(fxi_cost_pm(&a, 0) > 0u && fxi_cost_pm(&a, 1) >= fxi_cost_pm(&a, 0));
 
     /* GLITCH alone: linked dropouts. Reset and change the buffer sizes, including a split inside an edge. */
@@ -1479,8 +1495,8 @@ static void t_codec(void)
         for (i = 0; i < N; i++)
             CHECK(grv_tl[i] == 0.0f && grv_tr[i] == 0.0f);
     }
-    printf("     CODEC: 70 Hz %+.1f dB, 12 kHz %+.1f dB, upper tone peak %.3f..%.3f, %u silent frames\n",
-           (double)low, (double)high, (double)lo, (double)hi, (unsigned)gaps);
+    printf("     CODEC: 70 Hz %+.1f dB, 12 kHz at 30/60/100 %+.1f/%+.1f/%+.1f dB, GLITCH %u silent frames\n",
+           (double)low, (double)light, (double)mid, (double)high, (unsigned)gaps);
 }
 
 /* cost meter: 0 at the neutral settings, more on the stereo path; PHASER STEREO and GATE PAN widen */

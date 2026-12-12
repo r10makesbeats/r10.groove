@@ -517,7 +517,8 @@ typedef struct {
 } ring_t;
 typedef struct {
     float lp[2][3], peak[3];         /* the split on each side, and the loudest of either side in each upper band */
-    float loss[4], target[4];        /* the bands to subtract, then the whole packet */
+    float loss[3], step[3];          /* the fraction lost in each upper band, ramped across the packet */
+    float gap, target;               /* GLITCH, shared by the two sides */
     float amount, glitch, mix, mixc;
     uint32_t rng, left;
 } codec_t;
@@ -1996,9 +1997,9 @@ static __attribute__((noinline)) void rm_core(ring_t *a, float *l, float *r, uin
     a->c = c * nr, a->s = s * nr, a->ph = ph, a->mixc = a->mix;
 }
 
-/* CODEC: the bass always gets through. Each 384-frame packet (8.7 ms) spends less on high bands and those masked
- * in the last packet. A one-bit decision per band, eased over the edge, so a steady sound shimmers. GLITCH loses
- * the entire packet. The same draws and edges on both sides, independent of the block boundaries. */
+/* CODEC: spend less on the highs as AMOUNT rises. A band carrying under 40% of the last packet's upper detail
+ * is partly masked by the others. Keep three bits of its relative strength and ease to that colour over the
+ * next 384 frames (8.7 ms). Both sides share the balance. Only GLITCH loses packets at random. */
 static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r, uint32_t n, int st)
 {
     /* Parallel low passes at about 450 Hz, 2 kHz and 6 kHz. Adjacent differences and the bass sum to the input. */
@@ -2011,28 +2012,28 @@ static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r,
         if (a->mixc == 0.0f) {        /* no frozen filter tail or lost packet follows the next fade-in */
             for (b = 0; b < 3u; b++)
                 a->lp[0][b] = a->lp[1][b] = a->peak[b] = a->loss[b] = 0.0f;
-            a->loss[3] = 0.0f;
+            a->gap = 0.0f;
             a->left = 0;
             return;
         }
         if (!a->left) {
-            float weak = (a->peak[0] + a->peak[1] + a->peak[2]) * 0.18f;
-            float depth = fm_minf(1.5f * a->amount, 1.0f);
+            float m = a->amount, tilt[3] = {0.34f * m * m, 0.78f * m, m * (1.6f - 0.6f * m)};
+            float total = a->peak[0] + a->peak[1] + a->peak[2];
+            float scale = 17.5f / (total + 1e-12f);   /* 7 levels above zero at 40% */
             for (b = 0; b < 3u; b++) {
-                float p = 0.4f * (float)(b + 1u) + (a->peak[b] < weak ? 0.25f : 0.0f);
-                a->target[b] = fxu_uni(&a->rng) < a->amount * p ? depth : 0.0f;
+                float level = (float)(uint32_t)fm_minf(7.0f, a->peak[b] * scale + 0.5f);
+                float mask = total > 1e-9f ? (7.0f - level) * (0.68f / 7.0f) : 0.0f;
+                float target = tilt[b] + (1.0f - tilt[b]) * m * mask;
+                a->step[b] = (target - a->loss[b]) * (1.0f / 384.0f);
                 a->peak[b] = 0.0f;
             }
-            a->target[3] = fxu_uni(&a->rng) < a->glitch ? 1.0f : 0.0f;
+            a->target = fxu_uni(&a->rng) < a->glitch ? 1.0f : 0.0f;
             a->left = 384u;
         }
         a->left--;
-        if (a->left >= 192u)
-            for (b = 0; b < 4u; b++)
-                a->loss[b] += (a->target[b] - a->loss[b]) * 0.05f;
-        else if (a->left == 191u)
-            for (b = 0; b < 4u; b++)
-                a->loss[b] = a->target[b];
+        for (b = 0; b < 3u; b++)
+            a->loss[b] += a->step[b];
+        a->gap = a->left >= 192u ? a->gap + (a->target - a->gap) * 0.05f : a->target;
         for (ch = 0; ch <= (uint32_t)st; ch++) {
             float *x = (ch ? r : l) + i, hi = *x, drop = 0.0f;
             for (b = 3u; b--;) {
@@ -2043,7 +2044,7 @@ static __attribute__((noinline)) void codec_core(codec_t *a, float *l, float *r,
                 a->peak[b] = fm_maxf(a->peak[b], fm_fabsf(band));
                 drop += a->loss[b] * band;
             }
-            *x -= a->mixc * (drop + a->loss[3] * (*x - drop));
+            *x -= a->mixc * (drop + a->gap * (*x - drop));
         }
     }
     if (!st)                          /* an earlier slot may widen the track on the next block */

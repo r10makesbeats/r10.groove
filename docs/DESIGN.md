@@ -3190,11 +3190,12 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     46 per mille (74 at 12 stages stereo), SAMPLER 39 / 63, FUZZ 21 / 41, TRANSIENT 14-27, GATE ~7, RING ~10. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
     copy each); RAM and pool: none.
   - CODEC (0.5.11, id 17, last in LO-FI). The track and master slots share three controls, all 0–100 %.
-    AMOUNT (60) imitates the loss of detail in a low-bitrate stream. Four bands let the top end break up while
-    the low end stays steady. GLITCH (0) adds short dropouts to the wet signal. The two stereo channels share
-    the timing. MIX (100) blends the result with the dry input. MIX at 0, or AMOUNT and GLITCH both at 0,
-    passes the dry input. The existing slot holds the state. The insert id and its three values fit the existing
-    project format. The extra TYPE changes the editor's parameter fingerprint.
+    As of 0.5.12, AMOUNT (60) rolls off the highs and softens quiet details masked by louder bands. The bass
+    passes through. Gain changes in the three upper bands follow the signal, with both stereo channels linked
+    and the transitions smoothed across packet boundaries (384 frames, about 8.7 ms). Only GLITCH (0) adds
+    random dropouts to the wet signal. MIX (100) blends the result with the dry input. MIX at 0, or AMOUNT and
+    GLITCH both at 0, passes the dry input. The existing slot holds the state. The insert id and its three values
+    fit the existing project format. The extra TYPE changed the editor's parameter fingerprint in 0.5.11.
 - DELAY (`fxd_t`, 40,956 B): one 12-bit line at half rate (22 kHz: 1.24 s), truncated toward zero (a dying loop
   ends in silence). TIME: FREE (5 ms - 1.2 s) or 1/32 .. 1 BAR with dotted and triplet values; a division too long for
   the line halves until it fits (still in time); a time change glides like tape. MODE: MONO, PING (left at T, right
