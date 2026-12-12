@@ -3190,9 +3190,10 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
     46 per mille (74 at 12 stages stereo), SAMPLER 39 / 63, FUZZ 21 / 41, TRANSIENT 14-27, GATE ~7, RING ~10. Flash: about 21 KB (PHASER's stages specialised mono / stereo, the other five one
     copy each); RAM and pool: none.
   - CODEC (0.5.11, id 17, last in LO-FI). The track and master slots share three controls, all 0–100 %.
-    As of 0.5.12, AMOUNT (60) rolls off the highs and softens quiet details masked by louder bands. The bass
-    passes through. Gain changes in the three upper bands follow the signal, with both stereo channels linked
-    and the transitions smoothed across packet boundaries (384 frames, about 8.7 ms). Only GLITCH (0) adds
+    AMOUNT (60) rolls off the highs and softens quiet details masked by louder bands. The bass passes through.
+    In 0.5.13 the upper bands also drift in level and a coarse quantizer follows the upper mids to add grain.
+    Both channels share the gain changes, which ease in over each packet (384 frames, about 8.7 ms).
+    The drift uses its own random sequence to preserve the timing of 0.5.12's dropouts. Only GLITCH (0) adds
     random dropouts to the wet signal. MIX (100) blends the result with the dry input. MIX at 0, or AMOUNT and
     GLITCH both at 0, passes the dry input. The existing slot holds the state. The insert id and its three values
     fit the existing project format. The extra TYPE changed the editor's parameter fingerprint in 0.5.11.

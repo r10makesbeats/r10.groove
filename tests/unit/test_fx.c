@@ -1408,7 +1408,7 @@ static void t_sampler_band(void)
     CHECK(a > -3.0f && b < -15.0f && c > -3.0f && d < -12.0f && e < -12.0f);
 }
 
-/* CODEC spends less on the highs as AMOUNT rises. No flutter on a held tone and no missing ghost hits. */
+/* CODEC spends less on the highs as AMOUNT rises. A held tone moves without gaps, even at full AMOUNT. */
 static void t_codec(void)
 {
     static float x[N * NV_BLK], y[N * NV_BLK];
@@ -1427,20 +1427,38 @@ static void t_codec(void)
     fxi_type(&a, FX_CODEC);
     CHECK(a.p[CX_AMOUNT] == 60 && a.p[CX_GLITCH] == 0 && a.p[CX_MIX] == 100 && !fxi_widens(&a));
     for (k = 0; k < 2u; k++) {
-        float lo = 1.0f, hi = 0.0f;
+        float lo = 1.0f, hi = 0.0f, grain = 0.0f;
         fxi_set(&a, CX_AMOUNT, k ? 100 : 60);
+        fxi_reset(&a);
         for (b = 0; b < NV_BLK; b++) {
             for (i = 0; i < N; i++)
                 grv_tl[i] = 0.5f * fm_sin_turns((float)(i & 7u) * 0.125f);
             fxi_process_mono(&a, grv_tl, N);
-            for (i = 0; b >= 6u && i < N; i += 32u) {
+            for (i = 0; i < N; i++)
+                x[b * N + i] = grv_tl[i];
+            if (b < 6u)
+                continue;
+            /* An eight-sample sine obeys y[i] + y[i-2] = sqrt(2) y[i-1]. The residue here catches
+             * the grain, which a slowly changing EQ alone can't produce. */
+            for (i = 2u; i < N; i++)
+                grain += fm_fabsf(grv_tl[i] + grv_tl[i - 2u] - 1.41421356f * grv_tl[i - 1u]);
+            for (i = 0; i < N; i += 32u) {
                 float peak = 0.0f;
                 for (j = 0; j < 32u; j++)
                     peak = fm_maxf(peak, fm_fabsf(grv_tl[i + j]));
                 lo = fm_minf(lo, peak), hi = fm_maxf(hi, peak);
             }
         }
-        CHECK(hi < lo * 1.01f && hi <= 0.51f && lo > 0.05f);
+        grain /= (float)((N - 2u) * (NV_BLK - 6u));
+        CHECK(grain > 0.0005f && grain < 0.01f);
+        CHECK(hi > lo * 1.3f && hi < lo * 2.6f && hi <= 0.51f && lo > 0.05f);
+        /* Same movement and grain with whole-take stereo processing as with mono blocks. */
+        fxi_reset(&a);
+        for (i = 0; i < N * NV_BLK; i++)
+            grv_nv[0][i] = y[i] = 0.5f * fm_sin_turns((float)(i & 7u) * 0.125f);
+        fxi_process(&a, y, grv_nv[0], N * NV_BLK);
+        for (i = 0; i < N * NV_BLK; i++)
+            CHECK(x[i] == y[i] && y[i] == grv_nv[0][i]);
     }
     fxi_reset(&a);   /* start the impulse train without the tone's filter tail */
     for (b = 0; b < NV_BLK; b++) {

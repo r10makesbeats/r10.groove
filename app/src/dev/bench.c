@@ -269,6 +269,23 @@ static void cat_rate(char *t, uint32_t *k, uint32_t max, uint32_t rsh)
     rg_cat(t, k, max, rsh == 2u ? " r11" : rsh == 1u ? " r22" : " r44");
 }
 
+/* Shared by the row formats to keep the dev image in the same slot as the release. */
+static __attribute__((noinline)) void cat_pm(char *t, uint32_t *k, uint32_t max, float pm)
+{
+    rg_cat(t, k, max, " pm ");
+    rg_cat_dec1(t, k, max, pm);
+}
+
+static __attribute__((noinline)) void cat_ratio(char *t, uint32_t *k, uint32_t max, float a, float b)
+{
+    int32_t f = b > 0.0f ? (int32_t)(a / b * 100.0f + 0.5f) : 0;
+    rg_cat(t, k, max, " x");
+    rg_cat_int(t, k, max, f / 100);
+    rg_cat(t, k, max, ".");
+    rg_cat_int(t, k, max, f % 100 / 10);
+    rg_cat_int(t, k, max, f % 10);
+}
+
 uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
 {
     uint32_t k = 0;
@@ -346,8 +363,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        rg_cat(t, &k, max, " pm ");
-        rg_cat_dec1(t, &k, max, r->pm);
+        cat_pm(t, &k, max, r->pm);
         rg_cat(t, &k, max, " max ");
         rg_cat_dec1(t, &k, max, r->pm3);
         if (r->id) {
@@ -423,8 +439,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
                 }
             }
         } else if (r->rate == 0u) {
-            rg_cat(t, &k, max, " pm ");
-            rg_cat_dec1(t, &k, max, r->pm);
+            cat_pm(t, &k, max, r->pm);
             rg_cat(t, &k, max, " p50 ");
             rg_cat_int(t, &k, max, (int32_t)(r->pm2 + 0.5f));
             rg_cat(t, &k, max, " p90 ");
@@ -472,8 +487,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
         } else {                      /* "live LOWLAT c2 voices pm 570.2 max 1100.3" */
             rg_cat(t, &k, max, st < CP_CORE1 ? " " : " c2 ");
             rg_cat(t, &k, max, st < CP_CORE1 ? CP_NAME[st] : CJ_NAME[st < CP_N ? st - CP_CORE1 : 0u]);
-            rg_cat(t, &k, max, " pm ");
-            rg_cat_dec1(t, &k, max, r->pm);
+            cat_pm(t, &k, max, r->pm);
             rg_cat(t, &k, max, " max ");
             rg_cat_dec1(t, &k, max, r->pm2);
         }
@@ -493,8 +507,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        rg_cat(t, &k, max, " pm ");
-        rg_cat_dec1(t, &k, max, r->pm);
+        cat_pm(t, &k, max, r->pm);
         if (r->var == 0u) {
             rg_cat(t, &k, max, " warm ");
             rg_cat_dec1(t, &k, max, r->pm2);
@@ -508,8 +521,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        rg_cat(t, &k, max, " pm ");
-        rg_cat_dec1(t, &k, max, r->pm);
+        cat_pm(t, &k, max, r->pm);
         rg_cat(t, &k, max, " s2 ");
         rg_cat_dec1(t, &k, max, r->pm2);
         rg_cat(t, &k, max, " s4 ");
@@ -526,8 +538,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        rg_cat(t, &k, max, " pm ");
-        rg_cat_dec1(t, &k, max, r->pm);
+        cat_pm(t, &k, max, r->pm);
         if (r->kind == BK_MIXQ) {
             rg_cat(t, &k, max, " p90 ");
             rg_cat_dec1(t, &k, max, r->pm2);
@@ -542,18 +553,10 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        rg_cat(t, &k, max, " pm ");
-        rg_cat_dec1(t, &k, max, r->pm);
+        cat_pm(t, &k, max, r->pm);
         rg_cat(t, &k, max, " sum ");
         rg_cat_dec1(t, &k, max, r->pm4);
-        {
-            int32_t f = r->pm4 > 0.0f ? (int32_t)(r->pm / r->pm4 * 100.0f + 0.5f) : 0;
-            rg_cat(t, &k, max, " x");
-            rg_cat_int(t, &k, max, f / 100);
-            rg_cat(t, &k, max, ".");
-            rg_cat_int(t, &k, max, f % 100 / 10);
-            rg_cat_int(t, &k, max, f % 10);
-        }
+        cat_ratio(t, &k, max, r->pm, r->pm4);
         return k;
     case BK_CONT:                     /* "cont 4va c1 pm 120.3 busy 168.2 x1.40": alone, beside the other core's hog */
         rg_cat(t, &k, max, "cont ");
@@ -563,18 +566,10 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
             rg_cat(t, &k, max, " none");
             return k;
         }
-        rg_cat(t, &k, max, " pm ");
-        rg_cat_dec1(t, &k, max, r->pm);
+        cat_pm(t, &k, max, r->pm);
         rg_cat(t, &k, max, " busy ");
         rg_cat_dec1(t, &k, max, r->pm2);
-        {   /* the slowdown, two decimals (the row's point) */
-            int32_t f = r->pm > 0.0f ? (int32_t)(r->pm2 / r->pm * 100.0f + 0.5f) : 0;
-            rg_cat(t, &k, max, " x");
-            rg_cat_int(t, &k, max, f / 100);
-            rg_cat(t, &k, max, ".");
-            rg_cat_int(t, &k, max, f % 100 / 10);
-            rg_cat_int(t, &k, max, f % 10);
-        }
+        cat_ratio(t, &k, max, r->pm2, r->pm);
         return k;
     default:
         rg_cat(t, &k, max, r->id ? "mix 8va" : "mix empty");
@@ -584,8 +579,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max)
         rg_cat(t, &k, max, r->kind == BK_C2JOB ? " off" : " none");
         return k;
     }
-    rg_cat(t, &k, max, " pm ");
-    rg_cat_dec1(t, &k, max, r->pm);
+    cat_pm(t, &k, max, r->pm);
     if (r->flags & BR_C2) {
         rg_cat(t, &k, max, " c2 ");
         rg_cat_dec1(t, &k, max, r->pm2);
