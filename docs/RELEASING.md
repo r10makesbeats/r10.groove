@@ -5,9 +5,35 @@
 For the owner and for coding sessions. A release is a git tag: GitHub builds it from source with the shared FM-1
 builder, tests it, signs it, and leaves a draft; the owner publishes the draft; publishing deploys the site.
 
-Versions are plain `0.x.y` (`v0.3.0`, `v0.3.1` ...): normal releases, not pre-releases. Under 1.0 is the open beta.
+Use numeric tags such as `v1.0.0` for stable releases or `v1.0.0-rc1` for test candidates.
+The installer sorts RC numbers numerically and offers stable releases by default. For 1.0.0 the product
+ID is `FM-1_4770010000`. Confirm the full HELLO string to distinguish candidates from the stable build.
 Nothing is bumped by hand: the version comes from the tag (`fm1-base/tools/build.py --release` puts it in the
 package, `FM-1_4770000310` for 0.3.10). A tag with a suffix (`v0.3.1-rc1`) becomes a pre-release instead.
+
+## 1.0 acceptance checklist
+
+Record the commit, artifact SHA-256, FM-1 hardware revision, power source, CPU mode, firmware version,
+tester and result for each run. Leave hardware items open until actually performed with permission.
+
+- [ ] Run `sh tools/test.sh` and `tests/web/test_companion.sh` with Emscripten 6.0.10 and Node 24.
+  Build the candidate and run `tools/target_budget.sh` on the production disassembly. Build all three
+  diagnostic variants. Keep diagnostic images and generated .r10g examples out of the release assets.
+- [ ] Build the site with `tools/make_pages.sh`, run `tools/check_public.sh --site` against its output,
+  then exercise `web/site/tests/page_check.mjs` in headless Chrome with a locally generated example.
+- [ ] On a test unit, preserve the stock package and back up current RAM and every used slot. Upgrade
+  from 0.5.14, verify full identity, reconnect USB and power-cycle. Check existing projects, hats,
+  CODEC, defaults and kits. Save a named copy elsewhere, reload and compare against the original.
+- [ ] Follow the guide from empty boot. Check knob pickup, hints, GEN preview cancel/commit, SAVE at stop,
+  live record, MIDI in/out and external clock. Compare LOW LAT and POWER under a dense arrangement.
+  Record GLO → DEVICE diagnostics, telemetry, any dropouts and any unexpected steals.
+- [ ] Audition all three examples and the new instrument sounds on headphones and line out. Listen for
+  note clicks, runaway tails, punch-in level jumps and audible differences after saving and reopening.
+- [ ] Exercise PROJECTS with a spare slot. Cancel replacement, restore while playing (refused), then
+  stop, restore, verify readback and LOAD. Test unplug recovery during project transfer on a spare slot.
+  Confirm editor reconnect and stable update, rollback warnings and stock recovery per FLASHING.md.
+- [ ] Review the draft, checksums, provenance, licence notices, compatibility notes and recovery path.
+  Only publish after owner approval.
 
 ## Each release
 
@@ -83,8 +109,8 @@ The Hub (thefirmwarehub.com) lists a firmware after a submission, not automatica
 
   `what` is plain text up to 300 characters; `kinds` is one of synth, groove, drums, chords, tracker, other;
   `image` a square PNG of 240 to 1024 px, at most 300 KB; `sounds` says where any samples, banks or recordings come
-  from (r10.groove has no samples and, since 0.5.2 took the WAVETABLE engine's generated tables out, no data
-  bank either: `"own"`). Optional: `color`
+  from. Since 0.5.9 SNICK and FIZZ use Matthew Cieplak's ER-99 hi-hat recording under GPL-3.0.
+  Keep the licensed source in `fmhub.json` and the provenance and processing details in NOTICE. Optional: `color`
   (`#RRGGBB`, bright), `video`, `play`, `editor`, `cheat` (https links).
 - It must have run on a real FM-1, and leaving it again (back to stock) must work: the form asks how it was tested.
 
@@ -110,10 +136,6 @@ attestations (signed by `zvenson/fm1-build/.github/workflows/build.yml@v1`); che
   recognises that builder at that tag).
 - A local release build (`./build.sh --release X.Y.Z`, copied to `dist/`) is for flashing a test FM-1 only; the
   published packages are always the ones GitHub built.
-- Releases have no on-device bench (0.4.3): `./build.sh` and `./build.sh --release X.Y.Z` leave it out (29.3 KB of
-  flash, 2 KB of RAM); `./build.sh --dev --release X.Y.Z` builds the same version with it,
-  `app/build/r10.groove-X.Y.Z-dev.fwsc`, for `tools/device_bench.sh` on a test FM-1 (docs/REMOTE.md § The bench).
-  Never publish a `-dev` package. It keeps the release's version and identity, and every function and constant in
-  the flash where the release has them; it replaces a release package of the same version in `app/build/` (copy
-  the release to `dist/` first). The size checks (`tools/check_size_pass.sh`, `tools/check_size_pass_host.sh`,
-  `tools/target_budget.sh`) are run on the release build.
+- Releases exclude the on-device bench. Use `--dev` for calibration, `--dev-live` for song/live/livex
+  and `--dev-lab` for micro/cache/cont. Build production last. Run the size checks and budget on that build.
+  Never publish a diagnostic image. All three share the numeric identity of the corresponding release.

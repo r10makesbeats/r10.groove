@@ -163,6 +163,8 @@ static void bass_on(void *vv, const engine_note_t *n)
 
     if (L && L->gate && glide > 0.5f) {   /* legato on a held string: slide there, no new pluck */
         set_pitch(L, hz, harm);
+        L->hk = hk;                   /* the new velocity and style also apply to later BRIGHT turns */
+        L->kd = -1.0f;                /* recalculate loss per period for the new pitch on this tick */
         L->gk = 1.0f - dsp_tau(glide * 0.33f, L->sr);
         L->fe = fm_maxf(L->fe, L->flev * 0.35f);   /* the finger's squeak along the string */
         L->fk = dsp_tau(glide * 0.5f + 10.0f, L->sr);

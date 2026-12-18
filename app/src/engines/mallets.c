@@ -24,6 +24,7 @@ typedef struct {
     uint8_t model, gate, nm, rsh;     /* nm: live modes (packed at the front); rsh: the voice's rate */
     uint16_t src;                     /* which of the model's modes each live one is (3 bits each, MAL_SRC): a retune
                                        * finds its ratio, a new DECAY its ring */
+    uint16_t spread;                  /* raw SPREAD in Q8, including fractional modulation */
     float kd;                         /* DECAY (0..1) the modes' rings were set from */
 } mal_t;
 #define MAL_SRC(v, i) (((v)->src >> (3u * (i))) & 7u)
@@ -123,6 +124,10 @@ static float fraw(const engine_note_t *n, uint32_t id)
 {
     return n->getf ? n->getf(n->ctx, PID_ENGINE + id) : (float)n->get(n->ctx, PID_ENGINE + id);
 }
+static uint16_t spread_q8(const engine_note_t *n)
+{
+    return (uint16_t)(fm_clampf(fraw(n, MAL_SPREAD), 0.0f, 127.0f) * 256.0f);
+}
 static float fpar(const engine_note_t *n, uint32_t id) { return params_physf(&MALLETS_PARAMS[id], fraw(n, id)); }
 static float ipar(const engine_note_t *n, uint32_t id)
 {
@@ -178,7 +183,8 @@ static void mal_on(void *vv, const engine_note_t *n)
     kf = fm_exp2f(-(p - 60.0f) * (1.0f / 15.0f));     /* higher bars ring shorter */
     res = ipar(n, MAL_RESON);
     v->relt = params_phys(&MALLETS_DAMP_OLD, MALLETS_DAMP_OLD.def) * engine_rel_q(n, ENG_MALLETS);   /* (note-off's) */
-    sp = mal_spread((float)params_clamp(&MALLETS_PARAMS[MAL_SPREAD], n->get(n->ctx, PID_ENGINE + MAL_SPREAD)));
+    v->spread = spread_q8(n);
+    sp = mal_spread((float)v->spread / 256.0f);
     v->tdep = v->ttdep = fpar(n, MAL_TREM);
     v->tinc = fpar(n, MAL_TRATE) * n->dt;
     v->tph = grv_mal_tph;
@@ -265,9 +271,13 @@ void mallets_control(void *vv, const engine_note_t *n)
 {
     mal_t *v = (mal_t *)vv;
     float f0 = 440.0f * fm_exp2f((mal_note(n) - 69.0f) * (1.0f / 12.0f)), kd = fpar(n, MAL_DECAY);
+    uint16_t spread = spread_q8(n);
+    float sp = mal_spread((float)spread / 256.0f);
+    int retune = spread != v->spread;
+    v->spread = spread;
     v->ttdep = fpar(n, MAL_TREM);
     v->tinc = fpar(n, MAL_TRATE) * n->dt;
-    if (v->gate && v->nm && kd != v->kd) {   /* DECAY under a held bar: each mode's ring from now on (its phase and
+    if (v->gate && v->nm && (kd != v->kd || retune)) {   /* DECAY under a held bar: each mode's ring from now on (its phase and
                                               * level kept); the mallet's click is its own */
         const mal_model_t *M = &grv_mal_models[v->model];
         float dmul = fm_exp2f(4.0f * (kd - 0.5f)), kf = fm_exp2f(-(mal_note(n) - 60.0f) * (1.0f / 15.0f));
@@ -280,8 +290,12 @@ void mallets_control(void *vv, const engine_note_t *n)
             float t60, r, rr;
             if (k > 3u && M->cdec <= 0.0f)
                 continue;
-            t60 = k == 3u ? fm_clampf(M->rdec * dmul * kf, 0.05f, 40.0f)
-                          : fm_clampf((k > 3u ? M->cdec : M->dec[k]) * dmul * kf, 0.008f, t0);
+            if (k == 3u)
+                t60 = fm_clampf(M->rdec * dmul * kf, 0.05f, 40.0f);
+            else {
+                float damp = k >= 3u || sp == 1.0f ? 1.0f : M->ratio[k] / mal_ratio(M, M->ratio[k], sp);
+                t60 = fm_clampf((k > 3u ? M->cdec : M->dec[k]) * dmul * kf * damp, 0.008f, t0);
+            }
             r = fm_sqrtf(m->kr * m->kr + m->ki * m->ki);
             rr = dsp_t60(t60 * 1000.0f, n->sr);
             if (r > 0.0f) {
@@ -290,11 +304,10 @@ void mallets_control(void *vv, const engine_note_t *n)
             }
         }
     }
-    if (v->nm && fm_fabsf(f0 - v->f0) > 1e-4f * v->f0) {   /* the track's tuning moved: the modes turn at the new
+    if (v->nm && (retune || fm_fabsf(f0 - v->f0) > 1e-4f * v->f0)) {   /* the track's tuning moved: the modes turn at the new
                                                              * pitch, their decays and phases kept (the click is the
                                                              * mallet's, not the bar's: it stays) */
         const mal_model_t *M = &grv_mal_models[v->model];
-        float sp = mal_spread(fraw(n, MAL_SPREAD));
         uint32_t i;
         v->f0 = f0;
         for (i = 0; i < v->nm; i++) {

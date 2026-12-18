@@ -1117,7 +1117,8 @@ A new project takes every registered default (`project_defaults`); a new engine 
   step at x4 is 3 notes; before 2026-11-29 a float rounding dropped the third). An arp step ignores the ratchet.
 - Per step: accent (+20 velocity on MIDI, louder on the voices), velocity, note length (1/8 step to 16 steps).
 - **ACCENT and SLIDE on melodic steps (0.5.6, shared spec § 4).** EDIT's third bank ACCENT+SLIDE (K1 ACCENT, K2
-  SLIDE; on a KIT the bank is blank: its ACCENT is the first bank's K1, a drum has no slide). ACCENT is `SF_ACCENT`
+  SLIDE) applies to melodic and MIDI tracks. Kits used to show a blank bank here. Since 1.0 they skip it and
+  go straight from PROB to GEN. Drum ACCENT stays on K1 of the first bank. ACCENT is `SF_ACCENT`
   as it always was: ACID louder with a sharper sweep that stacks; the engines that had an accent of their own keep it
   (BASS BRASS STRINGS SUB KEYS MALLETS PIANO VA FM2 ENSEMBLE: louder or brighter); ORGAN FLUTE CHOIR TEXTURE HORN,
   which had none, hear it as +20 velocity (`pool.c` `ACC_VEL_ENGINES`: a 0.5.1-0.5.5 GEN 3 ACCENT on those five is now
@@ -2586,6 +2587,14 @@ Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound
 
 ## Engines
 
+**1.0** keeps the registered defaults. MALLETS follows SPREAD while a bar rings, preserving
+phase and calculating each upper mode's damping from its shifted frequency on a DECAY turn.
+A SUB click can ring into a retrigger but its stored energy is bounded. A BASS slide updates
+the string's damping at the new pitch. Above its default, HORN DROOP bends sooner in the release.
+At reduced rates, the CIRCUIT hats keep their filters inside the available band so CHICK
+and SWISH still have a distinct high end and a bright TONE keeps SNICK and FIZZ audible.
+The listening checks cover all three engine rates.
+
 | Engine | What it is |
 | --- | --- |
 | KIT | 11 drum sounds, one per black key (above) |
@@ -2999,6 +3008,10 @@ and should refresh `CT_STR_PM`, which still charges a bowed voice 89). Not appli
 
 ## Lo-fi rate
 
+**1.0** fixes the project ceiling at voice start. The admission estimate and the trigger
+resolve the current locked and modulated RATE through the same ceiling. Sustaining notes keep
+their starting rate. The screen uses the same ceiling on the unmodulated settings.
+
 A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `voice/pool.c` (the voices, the sets),
 `voice/chain.c` (RATE, GRIT), `seq/project.h` (`project_lofi_t`), the engines (the rate contract, § Engines).
 
@@ -3054,6 +3067,15 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 | all of them, summed | | 0.69 / 0.50 |
 
 ## FX
+
+**1.0** leaves headroom for DUB THROW and WASH returns while held. Compensation follows
+the send amount with the existing block ramps. On MASTER, the two channels share a
+peak ceiling from the dry sum since the throw began, before the master chain. It
+releases back to unity when the throw ends so the tail can ring out. Track sends
+leave room on the target itself without ducking other tracks.
+The target timing check measures independent insert kernels separately from dispatch.
+The three bench builds use the same production render path. See CPU-STATUS.md for
+the calibration and diagnostic groups.
 
 - Per track: 2 insert slots, each one of SAT, CLIP, COMP, CHORUS, EQ3, DJ FILTER, CRUSH (bit / rate), TAPE (wow,
   flutter, saturation), VINYL (crackle, wear), DUCK (sidechain from any track or kit sound), and since 2026-11-30
@@ -3507,6 +3529,21 @@ frame late (the rest 65 dB under it: its lines' slow wobble updates every 16 sam
 
 ## Controls
 
+**1.0 panel.** GLO identifies the section and position. Hold EDIT, GLO or ARP for a short reference.
+FX keeps its immediate performance layer with key hints. On KIT the blank ACCENT+SLIDE bank is skipped,
+and MAP and BREAK identify the affected drum lanes. DEVICE shows audio diagnostics. The SAVE hint follows
+the same priority as the button. A GEN preview can only reach flash after commitment. If a queued save
+comes due during preview, revert the preview and save the committed pattern. A held SAVE commits the
+preview on release and leaves a previously queued save active. The two operations have distinct labels.
+SAVE blinks twice as fast during a preview. If a protected queued save reaches a stop with the picker
+open, keep the draft name and destination and ask the player to finish the save explicitly.
+
+An insert TYPE browse uses the render's own declicked switch to hear factory defaults until confirmation.
+Only the selected insert is overridden. CPU HIGH choices are silent in the picker, with the previous
+insert still in place. Cancelling restores the project values, locks and modulation on the next block.
+The old effect's audio tail is lost when switching. No project bytes or undo data are changed by audition.
+An edit from the computer, a stop or a sound set handover ends the audition.
+
 The panel: 7 detented endless encoders without push (SELECT, ALGORITHM, PRESETS, K1-K4), MASTER (a pot), 14 buttons
 (FX SEL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC OCT- OCT+), 27 keys F3..G5 (16 white + 11 black) with velocity
 from `touch.h`.
@@ -3543,8 +3580,9 @@ panel.
 - **A page's button again goes to its next section's first bank, and wraps; SELECT walks every bank** (0.3.11, one
   rule on every page; until then the button stepped one bank). The sections (`nav_page_sections`): SEL: the engine's
   banks > TUNE (a KIT: DRUM > MIX > KIT); ENV: FILTER > F ENV > AMP ENV > PITCH ENV (0.3.13, where the track has it); LFO: LFO 1 > 2 > 3; FX: INSERT 1 > INSERT 2
-  > DELAY > REVERB; GLO: TRACK > SONG > MASTER > CHAIN > DEVICE; EDIT and ARP: each bank its own. The title's bank
-  dots stand in those groups (§ UI).
+  > DELAY > REVERB. GLO shows TRACK > SONG > MASTER > CHAIN > DEVICE and the position within each multi-bank
+  section. EDIT groups the three GEN banks into one section. Each ARP bank is its own section. The other
+  pages show the groups as dots (§ UI).
 - Pages (banks of 4):
   - **SEL** = the engine's parameters (up to 4 banks), then TUNE: the track's PITCH and FINE and two blank places.
     A KIT has four banks (0.3.11, `NAV_KIT_BANKS`), named beside the dots: DRUM 1-4 and DRUM 5-8 (the selected
@@ -3610,15 +3648,16 @@ panel.
     mode; with none held it locks the selected step's, makes no trig for it, and is the note the next tapped step
     gets; while stopped each new value is heard on the track at the step's velocity for `NAV_AUD_MS` (250 ms; the
     next value ends the last one first; silent while playing). EDIT's knobs never write at the playhead, REC lit or
-    not. Then (0.5.6) **ACCENT+SLIDE** = ACCENT SLIDE and two blank places, a melodic or MIDI track's (blank on a
+    not. Then (0.5.6) **ACCENT+SLIDE** = ACCENT SLIDE and two blank places, a melodic or MIDI track's (skipped on a
     KIT: its ACCENT is the first bank's K1; § Sequencer, ACCENT and SLIDE). Then three GEN banks (§ Sequencer, GEN): **GEN 1 RHYTHM** TYPE (EUCLID / EVERY / RANDOM / MAP / BREAK), its
     knobs following it (its amount, its ROTATE, SEED; MAP: X Y DENSITY; BREAK: STYLE BUSY GHOST), **GEN 2 MOVE** SHIFT
     REVERSE INVERT MUTATE, **GEN 3 NOTES** TYPE (RANDOM / LOOP / LEARN) and its knobs (RANDOM RANGE ACCENT; LENGTH
     CHANGE SEED; SEED), or **GEN 3 HATS** on a KIT (STRONG SOFT GHOST ACCENT). Each knob acts on the selected lane (MAP and BREAK: the KIT's kick, snare and hat lanes), played at once as a preview that a tap of SAVE
-    COMMITs and leaving takes back. The page's sections are NOTE, PROB, ACCENT+SLIDE and GEN (EDIT again walks them; 0.5.0 and
-    before: each bank its own). The box shows the whole lane on the GEN banks, 16 steps a row (a trig filled, an accent in the
-    text colour, a rest outlined, height by velocity on HATS). The browser's editor lists the first three banks only (GEN is the FM-1's, with its
-    UNDO).
+    COMMITs and leaving takes back. Pressing EDIT walks the sections NOTE, PROB, ACCENT+SLIDE (melodic and MIDI
+    only) and GEN. Through 0.5.0 each bank was its own section. On a KIT, MAP and BREAK show the current 16
+    steps for kick, snare and hats together. Other GEN views show the whole lane with 16 steps per row.
+    A trig is filled, an accent uses the text colour and a rest is outlined. On HATS, height shows velocity.
+    The browser editor lists the first three banks (two on a KIT). GEN and its UNDO stay on the FM-1.
   - **ARP** (melodic and MIDI tracks; 0.4.2: four banks, 0.5.5 five, each its own section, the page's button walks them): **LIVE
   CHORD** (CHORD: a grouped picklist, the knob in the list's order: OFF; IN KEY TRIAD 7TH 9TH 11TH 13TH; TRIADS MAJ
   MIN SUS2 SUS4 POWER OCT; 6 + 7: 6 MIN6 MAJ7 MIN7 DOM7; 9THS ADD9 MIN ADD9 MAJ9 MIN9 DOM9; 11 + 13: DOM11 MIN11
@@ -3659,8 +3698,9 @@ panel.
   sweep: it goes on from the value it has reached, not from each step's own; it says REC LOCK and the parameter's
   name once, and the strip shows its value in glow meanwhile. A lane with no trig at all: NO NOTES / NOTHING TO LOCK,
   nothing written.
-- A tap of SAVE (no turn) saves the project; while playing it says SAVES AT STOP and the save happens when PLAY stops
-  (SAVE blinks until then; SAVE again: SAVE / CANCELLED. 0.3.11; STOP FIRST and nothing saved until then). HOME +
+- SAVE commits a pending GEN preview first. Otherwise a plain tap saves the project or, while playing,
+  queues a save for the stop (SAVES AT STOP). A second tap with no preview cancels the queue.
+  Before 0.3.11 the player had to stop first. Protected slots still require confirmation (§ Storage). HOME +
   SAVE the project picker, SEL + PRESETS browses kits and SEL + SAVE saves one on a KIT track (SEL + SAVE on other
   tracks: NO PRESETS, § Storage; neither leaves SEL's own bank step behind); on a melodic or MIDI track SEL + PRESETS
   is the ENGINE picker (below). **SEL + white 1-12** = that track, on its SOUND page (0.3.11: no trig, no note, the
@@ -3673,9 +3713,10 @@ panel.
   1.5 s after the last one (`NAV_PICK_MS`, by the clock: 0.2.2 counted it in input polls, which run between frames
   too, and the list vanished in under 0.2 s).
 - Browse, then confirm (2026-12-01, r10): the big changes, the track's ENGINE and an insert's TYPE (the track's on the
-  FX page, the master's on GLO), go through their grouped list under a cursor, and nothing changes until a confirm.
+  FX page, the master's on GLO), use a grouped list. An insert can be heard while browsing. Confirm to change the project.
   Turning opens the list (cursor on the value in place, moved by the turn) and moves the cursor; the title row says
-  SEL/KEY = OK. Confirm: SEL, the current page's button (GLO, FX) or a white key (the press does only that: no bank
+  SEL/KEY = OK, HEAR SEL=OK during insert audition, or CPU HIGH when the candidate exceeds the budget.
+  Confirm with SEL, the current page's button (GLO, FX) or a white key (the press does only that: no bank
   step, no trig, no note); the list closes and a toast names the new engine or type. Cancel, nothing changed: a turn
   of another knob (which then does its own), any other button (which then does its own) or 8 s untouched
   (`NAV_BROWSE_MS`; 4 s until 0.3.11: too short to listen). The black keys still play meanwhile. A refused ENGINE (a
@@ -3744,7 +3785,7 @@ panel.
     layer), puts a list in the main box of what the other controls do meanwhile, only what works on the track and
     page on show. SEL: PRESETS BROWSE KITS (a KIT) or PICK ENGINE (any other track), WHITE 1-12 GO TO TRACK, and on
     a KIT SAVE NAME + SAVE KIT. SAVE: K1-K4 CLEAR A LOCK (where a knob on show is a lockable value), and what
-    letting go does: SAVE PROJECT, SAVE AT STOP while playing, CANCEL THE SAVE while one waits. The time is kept in
+    letting go does, with COMMIT PREVIEW first, then CANCEL THE SAVE, SAVE AT STOP or SAVE PROJECT. The time is kept in
     `home_ms` (HOME's own only while HOME is down): no new state. Goldens `hint_sel` (0.4.0: on an FX sound, with
     ROLL's line), `hint_save`.
 - Hold HOME = the shift layer (on the screen once it is used or held 200 ms, `NAV_HOME_SHOW_MS`, so a tap, the MIXER,
@@ -4166,6 +4207,19 @@ panel.
 
 ## Storage
 
+**1.0 projects.** Version 25 inserts an eight-byte name (space, A-Z, 0-9, hyphen, zero padded) at byte
+3,996 before the bank. The head is 4,004 bytes and a full project is 44,004 bytes. Version 2–24 projects
+load unnamed. The pattern bank, slot addresses, previous sound sets and stable parameter IDs stay intact.
+In HOME + SAVE, choose SAVE, set the name with K3 (position) and K4 (letter), then SAVE. Leaving cancels
+the proposed name. Show the selected saved slot's tempo, stored pattern count and free bank bytes.
+Replacing another occupied slot or a saved slot that failed to load needs explicit confirmation.
+The same protection follows NEW or a remote RESTORE to the current slot until a successful save or load.
+The picker keeps the draft in the existing preset-name scratch buffer. On a failed write the old name
+stays in RAM. DUMP CURRENT refuses a pending GEN preview or a temporary kit MODEL. A queued save
+cancels either preview before writing and checks the sound set generation before reverting a model.
+Validate restored project headers with the same migration and range checks as LOAD before committing the
+journal entry. Use only the first extent for the header and check the CRC over both extents.
+
 Slice 6A: projects, sound presets per engine, kit presets, and factory sounds and kits (`app/src/store/`). The sound
 presets (factory and user) went on 2026-12-01 (r10's call): projects and kits stay.
 
@@ -4177,7 +4231,7 @@ presets (factory and user) went on 2026-12-01 (r10's call): projects and kits st
   the project has unsaved changes (`nav.dirty`: set by any edit, a knob turn, a step, a record, a preset, a mute;
   cleared by a save or a load).
 - Records follow the settings pattern: a magic + version, a validate step that rejects anything out of range,
-  defaults (or an empty project) when it fails. Pre-release: no migration, another version is refused cleanly.
+  defaults (or an empty project) when it fails. The reader migrates supported older versions and refuses newer ones.
 
 ### The slot store (journaled)
 
@@ -4228,8 +4282,8 @@ tails, 0xF9000 left free). `jstore_tail` tells the store; a store without tails 
   keep bytes 0xF00..0xF07 erased. The tails keep all 80 erased, 72 bytes a sector more than the rule: then the
   bytes a loader, or the chip's own boot code that looks for the same record, reads at that place are those of an
   unused sector, whatever check it applies (an erased record's CRC-16 does not hold: 0xB613 against 0xFFFF). The
-  head extents are in the data area, where the loader does not look. The price is 288 B of a region's room (708 B
-  spare instead of 996).
+  head extents are in the data area, where the loader does not look. The price is 288 B of a region's room (700 B
+  spare instead of 988).
 - **The old kit bank.** 0.2.2 kept its presets where the tails are. A start still reads that store once for the
   KIT's bank when the kit store is empty (`preset_migrate`, in `app_init`), which is before anything can save, so
   the read comes before the first erase there. A tail's bytes are not taken for such a bank by chance: that needs
@@ -4689,10 +4743,10 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
   defaults): its quant 1 / 0 reads as 1/16 / OFF (the same numbers) at 100 %.
 - Growing `project_t`: change `PROJECT_VERSION` and `PROJECT_BYTES` together in
   `seq/project.h`, the one place. `store/projfile.c` fails the build when `sizeof (project_t) != PROJECT_BYTES` or
-  the bank is not last or the biggest project no longer fits a region's two extents with 512 B to spare (708 B
+  the bank is not last or the biggest project no longer fits a region's two extents with 512 B to spare (700 B
   today); `tests/unit/test_store.c` pins the field offsets of the version. A new field before the bank moves the
   bank: the reader then needs that version's gap, as for version 10.
-- Projects have slot numbers, no names (01-04). The settings record (version 2: the tempo moved into the project)
+- Projects keep their slot numbers (01-04) and may have an eight-character name. The settings record (version 2: the tempo moved into the project)
   keeps the slot that loads at boot; an empty slot boots an empty project.
 
 ### Presets (`store/preset.c`, `store/factory.c`): kits only
@@ -4715,11 +4769,12 @@ Unit suite `bankfull` (`tests/unit/test_bankfull.c`): each case with the bank fi
 
 ### The gestures (docs § Controls)
 
-- SAVE tap: save the project to its slot; while playing it waits for the stop (0.3.11: SAVES AT STOP, SAVE blinking;
-  SAVE again: SAVE / CANCELLED; `nav_t.save_wait`. Until then: STOP FIRST, and nothing saved). On EDIT's GEN banks
-  with a preview pending (SAVE blinking) the tap COMMITs it instead and saves nothing (0.5.1, § Sequencer, GEN). HOME + SAVE: the project picker (PRESETS or K1 the slot, K2 LOAD / SAVE /
-  NEW / CLEAR; the main box shows the 4 slots, used or empty, and the one in use; SAVE does it; a page button or
-  HOME cancels). Projects are empty (0.2.14), so NEW and CLEAR differ only in the saved slot: NEW starts an empty
+- A fast blink means SAVE commits the current GEN preview and leaves any queued save in place. A slow blink
+  means a save is waiting for the stop (`nav_t.save_wait`). Tap SAVE again to cancel that queue. At the stop,
+  the machine rolls back any uncommitted preview before saving. A protected slot still needs confirmation.
+- HOME + SAVE opens the project picker. PRESETS or K1 selects the slot. K2 selects LOAD, SAVE, NEW or CLEAR.
+  On SAVE, K3 selects a position and K4 selects a character. The main box shows all four slots. SAVE runs
+  the action. A page button or HOME cancels. Projects are empty (0.2.14), so NEW and CLEAR differ only in the saved slot: NEW starts an empty
   project in that slot and leaves its saved copy until a SAVE ("NEW PROJECT 03" / "NOT SAVED YET"); CLEAR empties
   the saved slot at once, and on the slot in use also what plays ("CLEARED 01" / "SLOT AND PROJECT EMPTY": every
   default, every pattern empty; the old project's undo and clipboard go with it), on another slot nothing but the
@@ -5019,6 +5074,11 @@ removes them.
 
 ## The editor
 
+1.0.0 adds a library to PAGES. Each sound is a small recipe of engine knob values, applied deliberately to
+a matching internal engine. The selected track keeps its engine, notes, locks, mix and FX. The browser uses
+the editor's acknowledged edits, stops on a stale selection or error and leaves SAVE to the player. Changing
+the project layout requires a matching firmware and editor. A version string alone never enables writes.
+
 0.5.0 (the owner's decisions: "look and feel more like a DAW-type setup and less like a clone of the device;
 navigation much easier"). A DAW-style editor in a browser edits the pattern the FM-1 is on: a step grid of the 12
 tracks (a kit opens into its sounds), the selected track's pages laid out at once with the FM-1's own names and
@@ -5034,9 +5094,9 @@ the site's modules and a test page (`web/site/editor/debug.html`). Part 2 builds
   shows. An edit runs the very `core_*` / `project_*` call on the copy; what changed goes as bytes, or the call
   itself goes when it must stay a call.
 - **Three regions** (`core/edit.h`): HEAD, `project_t` before the bank (the playing pattern's sound set, the tracks,
-  the bank's lengths, the chain: 3,996 B); PAT, the playing pattern as it is in RAM (`pattern_t`, 24,032 B since 0.5.5; 23,996 B before); BANK,
+  the bank's lengths, the chain and name, 4,004 B in version 25), PAT, the playing pattern as it is in RAM (`pattern_t`, 24,032 B since 0.5.5; 23,996 B before); BANK,
   the packed patterns (read only: a pick, a hand-over or a save writes it; the copy uses it to tell MEMORY FULL
-  ahead). `PROJECT_VERSION` and `PATTERN_VERSION` are unchanged: the protocol reads and writes the existing layout.
+  ahead). The version and layout fingerprint must match before editing.
 - **Pull, then follow.** On connect the browser asks for each region; afterwards a change scan in `app_loop` hashes
   HEAD and PAT 128 B at a time (220 chunks, a sweep at most every 20 ms, 8 chunks a pass, only while an editor holds
   the lease) and sends a chunk whose hash moved since it was last sent: the panel's edits, MIDI's, a recording's and a
@@ -5072,6 +5132,15 @@ the site's modules and a test page (`web/site/editor/debug.html`). Part 2 builds
   of the same WebAssembly); expect keys `edon`, `edgen`, `edforce`.
 
 ## Export
+
+In 1.0.0 PROJECTS can also create original examples locally from recipes through the editor's WebAssembly
+model and pack them with core_commit. They open like any other project for preview, export or download.
+Nothing is installed at boot. No project backups are distributed with the site.
+
+RESTORE has an explicit destination and a separate confirmation. Open the file in the renderer first.
+Check the slot over USB and offer the previous copy before replacement, recheck it at confirmation, then
+write only on stopped 1.0 firmware. Wait for each acknowledgement and compare a complete DUMP byte for
+byte before showing success. An interrupted verification leaves the result unknown. LOAD stays on the FM-1.
 
 0.1.6 (r10's decisions). A project leaves the FM-1 as a backup and comes back from one; the computer turns it into
 stems and MIDI with the firmware's own code.

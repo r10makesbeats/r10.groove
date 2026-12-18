@@ -82,11 +82,16 @@ jobs:
         "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
         set +u; source "$RUNNER_TEMP/emsdk/emsdk_env.sh"; set -u
         emcc --version
+        # Diagnostic builds are compile checks only. Always rebuild production last.
+        ./build.sh --dev
+        ./build.sh --dev-live
+        ./build.sh --dev-lab
         mkdir -p build/release-assets
         # always ./build.sh (it sets X0X_FONTSET=terminus, the pixel fonts), never fm1-base/tools/build.py directly
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           version=${GITHUB_REF_NAME#v}
           ./build.sh --release "$version"
+          tools/target_budget.sh
           cp "app/build/$pkg-$version.fwsc" build/release-assets/
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-$version-app.bin"
           cp "app/build/$pkg-$version.fwsc" "app/build/$pkg.fwsc"
@@ -95,6 +100,7 @@ jobs:
           cp "app/build/$pkg-$version.rfm1" build/release-assets/
         else
           ./build.sh
+          tools/target_budget.sh
           cp "app/build/$pkg.fwsc" build/release-assets/
           cp "app/build/$pkg.bin" "build/release-assets/$pkg-app.bin"
           ./build.sh --rfm1
@@ -109,6 +115,8 @@ jobs:
         # numpy for the export's end-to-end test (tests/export/test_export.sh skips without it)
         python3 -m pip install -q numpy
         sh tools/test.sh
+        set +u; source "$RUNNER_TEMP/emsdk/emsdk_env.sh"; set -u
+        tests/web/test_companion.sh
       packages: build/release-assets/*
 
   verify:

@@ -15,6 +15,15 @@ t("parseVersion", () => {
   assert.equal(R.parseVersion("0.2.x"), null);
   assert.equal(R.parseVersion(""), null);
 });
+t("RCs share the numeric product ID, stable sorts last", () => {
+  assert.equal(R.productFor("1.0.0-rc1"), R.productFor("1.0.0"));
+  assert.equal(R.cmpVersion("1.0.0-RC10", "1.0.0-rc2"), 1);
+  assert.equal(R.cmpVersion("1.0.0-RC1", "1.0.0"), -1);
+  assert.deepEqual(R.parseReleases([{ version: "1.0.0-dev", file: "test.fwsc" }]), []);
+  assert.ok(R.parseReleases([{ version: "1.0.0-rc1", file: "test.fwsc" }])[0].prerelease);
+  assert.match(R.rollbackWarning([{version:"0.5.14", project:24}], "0.5.14", {version:"0.5.8", project:24}), /CODEC.*hat/);
+  assert.match(R.rollbackWarning([], "1.0.0", {version:"0.5.14"}), /can't open/);
+});
 t("cmpVersion", () => {
   assert.equal(R.cmpVersion("0.2.10", "0.2.9"), 1);
   assert.equal(R.cmpVersion("0.1.11", "0.2.0"), -1);

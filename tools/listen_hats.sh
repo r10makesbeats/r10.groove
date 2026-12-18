@@ -4,6 +4,7 @@
 # Listening material for 0.5.9's CIRCUIT hats (tools/listen_hats.c): WAVs, the projects
 # (.r10g) and LISTEN.html in OUTDIR, each clip's peak on the console. Host only.
 #   tools/listen_hats.sh OUTDIR
+# Optional GROOVE_RATE=44, 22 or 11 sets the project RATE ceiling.
 set -eu
 cd "$(dirname "$0")/.."
 out="${1:?usage: tools/listen_hats.sh OUTDIR}"

@@ -83,7 +83,7 @@ enum { ED_V_ENGINE = 1,               /* t e: core_set_engine as the ENGINE list
 #define ED_SWEEP_MS 20u               /* a sweep of the scan starts this long after the last one did, at most */
 #define ED_SCAN_CHUNKS 8u             /* chunks hashed a main-loop pass */
 #define ED_LOCKS_MAX 96u              /* LOCKS entries a frame */
-#define ED_HEAD_BYTES 3996u           /* PROJFILE_HEAD_BYTES (edit.c checks) */
+#define ED_HEAD_BYTES 4004u           /* PROJFILE_HEAD_BYTES (edit.c checks) */
 #define ED_PAT_BYTES 24032u           /* sizeof (pattern_t) (edit.c checks) */
 #define ED_NCHUNK ((ED_HEAD_BYTES + ED_CHUNK - 1u) / ED_CHUNK + (ED_PAT_BYTES + ED_CHUNK - 1u) / ED_CHUNK)
 #define ED_HEAD_CHUNKS ((ED_HEAD_BYTES + ED_CHUNK - 1u) / ED_CHUNK)

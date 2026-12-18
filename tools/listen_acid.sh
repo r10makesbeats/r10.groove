@@ -4,6 +4,7 @@
 # Listening material for 0.5.6's ACID engine and a step's ACCENT / SLIDE (tools/listen_acid.c): WAVs, the projects
 # (.r10g) and LISTEN.html in OUTDIR, each clip's peak on the console. Host only.
 #   tools/listen_acid.sh OUTDIR
+# Optional GROOVE_RATE=44, 22 or 11 sets the project RATE ceiling.
 set -eu
 cd "$(dirname "$0")/.."
 out="${1:?usage: tools/listen_acid.sh OUTDIR}"

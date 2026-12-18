@@ -53,6 +53,18 @@ async function up(o = {}) {
 {
   const r = await up();
   const { E } = r;
+  eq("KIT has no synth programs", E.sounds(), []);
+  await r.drive(E.select(1, 0));
+  eq("BASS offers its own pair", E.sounds().map(s => s[0]), ["Felt pick", "Wire"]);
+  const before = r.dev.m._ew_dev_base(1, 0, 16);
+  const ack = await r.drive(E.applySound(1));
+  eq("linked sound ACK", ack.code, 0);
+  eq("the whole sound on the device", E.sounds()[1][1].map((v, i) => r.dev.m._ew_dev_base(1, 0, i)), E.sounds()[1][1]);
+  eq("filter kept", r.dev.m._ew_dev_base(1, 0, 16), before);
+}
+{
+  const r = await up();
+  const { E } = r;
   eq("ready", E.status, "ready");
   // ---- the places each bank goes: no parameter shown twice
   const seen = new Map(), dup = [];

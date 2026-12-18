@@ -6,9 +6,9 @@ tapkey b3
 wait 40
 expect sound 3
 tap EDIT
-spin SELECT 5
+spin SELECT 4
 wait 1500
-expect pagebank 5
+expect pagebank 4
 expect ltrigs 0
 spin K3 35
 wait 100

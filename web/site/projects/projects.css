@@ -33,8 +33,8 @@
 .r10p .lcd::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(180deg, rgba(0,0,0,0.28) 0 1px, transparent 1px 3px); pointer-events: none; }
 .r10p .lcd .dim { color: var(--p-lcd-dim); }
 .r10p .lcd .hot { color: var(--p-hot); }
-.r10p .r10p-lcd { flex: 1 1 220px; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
-.r10p .r10p-msg { display: block; overflow: hidden; text-overflow: ellipsis; }
+.r10p .r10p-lcd { flex: 1 1 220px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.r10p .r10p-msg { display: block; }
 
 /* pads + LEDs */
 .r10p .pad { position: relative; background: linear-gradient(180deg, var(--p-pad-hi) 0 3px, var(--p-pad) 3px calc(100% - 4px), var(--p-pad-lo) 0);
@@ -97,3 +97,11 @@
   .r10p .plate { padding: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .r10p .pad { transition: none; } }
+/* Examples and destinations keep a regular grid and a full touch target on phones. */
+.r10p .r10p-restore .lab { overflow-wrap: anywhere; }
+.r10p .r10p-examples .pad, .r10p .r10p-restore .pad { flex: 1 1 auto; min-height: 36px; }
+@media (max-width: 740px) {
+  .r10p .r10p-examples, .r10p .r10p-restore { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .r10p .r10p-examples > *, .r10p .r10p-restore .lab, .r10p #r10p-old { grid-column: 1 / -1; }
+  .r10p .r10p-examples .pad, .r10p .r10p-restore .pad { min-height: 42px; }
+}

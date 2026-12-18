@@ -5,7 +5,7 @@
 //   const s = createSession({ device, model });     // device: the site's device.js (or a stand-in); model: model.js
 //   await s.connect()                -> s.state: { status, reason }  (status: "off" "connecting" "syncing" "ready"
 //                                       "readonly"; readonly: reason "update" (no editor in the FM-1's firmware, or
-//                                       another firmware's layout: UPDATE to 0.5.11 after the CODEC insert changed the parameter fingerprint) or "nomidi")
+//                                       another firmware's layout: UPDATE to 1.0.0 for named projects) or "nomidi")
 //   s.on("state" | "changed" | "follow" | "notice" | "synced", cb) -> off()
 //       changed  { regions }  the copy changed (an edit here, or the FM-1's own: a view reads the model again)
 //       follow   the FM-1's selection, pattern, transport, each track's step, mutes and meters (telemetry, 10 a second)
@@ -229,6 +229,7 @@ export function createSession({ device, model, timers = {}, check = CHECK_MS, te
     // ---- edits
     toggle: (t, s, step, { vel = 100, mark = 1 } = {}) => go(() => model.toggle(t, s, step, vel, mark), "step"),
     set: (kind, id, t, s, step, v, { mark = 0 } = {}) => go(() => model.set(kind, id, t, s, step, v, mark), "value"),
+    applySound: (t, engine, values) => go(() => model.applySound(t, engine, values), "sound"),
     param: (t, s, pid, step, v, { mark = 0 } = {}) => go(() => model.param(t, s, pid, step, v, mark), "value"),
     step: (t, s, step, field, v, { mark = 0 } = {}) => go(() => model.step(t, s, step, field, v, mark), "step"),
     note: (t, step, k, note, { mark = 0 } = {}) => go(() => model.note(t, step, k, note, mark), "note"),

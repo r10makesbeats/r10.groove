@@ -91,7 +91,9 @@ static void horn_on(void *vv, const engine_note_t *n)
     v->bl = 0.14f * bl;
     v->blr = 1.0f / ((3.0f + 140.0f * bl * bl) * 0.001f * n->sr);
     v->dr = 0.5f * dr;
-    v->drr = 1.0f / (ENGINE_REL_MS(n, 150.0f) * 0.001f * n->sr);
+    /* At large DROOP the bend must arrive before the amp envelope dies away.
+     * Keep the original trajectory through the default (30 %). */
+    v->drr = (1.0f + 3.0f * fm_maxf(dr - 0.30f, 0.0f)) / (ENGINE_REL_MS(n, 150.0f) * 0.001f * n->sr);
     horn_control(vv, n);
     hz = v->inc * n->sr;
     dsp_bp_set(&v->bp, fm_minf(hz * 2.0f + 500.0f + 900.0f * fpar(n, HORN_BRIGHT), 0.4f * n->sr), 2.2f, n->sr);

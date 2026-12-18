@@ -24,7 +24,7 @@ const VIEW_TIPS = { grid: "Every track's steps, the selected track's sound below
   panel: "The FM-1's own screen and panel, to play by hand." };
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) { /* this visit only */ } } };
 // the attributes that name a control again after a redraw (the focus goes back to it)
-const FOCUS_ATTRS = ["data-rolltrack", "data-ci", "data-sel", "data-ms", "data-kind", "data-view", "data-dock", "data-open", "data-mixopen", "data-act", "data-lenjump", "data-p", "data-pin", "data-ppage", "data-latch", "data-sfx"];
+const FOCUS_ATTRS = ["data-sound", "data-rolltrack", "data-ci", "data-sel", "data-ms", "data-kind", "data-view", "data-dock", "data-open", "data-mixopen", "data-act", "data-lenjump", "data-p", "data-pin", "data-ppage", "data-latch", "data-sfx"];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const typing = (t) => !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
 const BANKS = ["A", "B", "C", "D"];
@@ -101,7 +101,7 @@ export function mountEditor(el, { device } = {}) {
   function say() {
     const [t, cls] = line();
     const box = msg.parentElement;
-    if (t === null) msg.innerHTML = `This editor needs r10.groove 0.5.11 — <a href="#update" class="r10e-upd">UPDATE</a>`;
+    if (t === null) msg.innerHTML = `This editor needs r10.groove 1.0.0 — <a href="#update" class="r10e-upd">UPDATE</a>`;
     else { msg.textContent = t || " "; msg.title = t || ""; }   // (cut short on a narrow window: the whole line on hover)
     box.className = "lcd one r10e-msg" + (cls ? " " + cls : "") + (t === "" ? " quiet" : "");
   }
@@ -645,7 +645,13 @@ export function mountEditor(el, { device } = {}) {
   function pagesView() {
     const pages = E.trackPages(), steps = E.stepBanks(), tr = E.tracks()[E.sel.t];
     const who = tr.kit ? `${E.sel.t + 1} ${tr.name} · ${tr.sounds[E.sel.s].name}` : `${E.sel.t + 1} ${tr.name}`;
-    let h = `<div class="plate r10e-dock r10e-phd">${dockHead(pages, who, true)}</div><div class="r10e-pages">`;
+    const choices = E.sounds();
+    let h = `<div class="plate r10e-dock r10e-phd">${dockHead(pages, who, true)}</div>`;
+    if (choices.length) h += `<section class="plate r10e-sounds" aria-label="${esc(tr.name)} sounds">
+      <strong>${esc(tr.name)} sounds</strong>
+      ${choices.map(([name], i) => `<button type="button" class="pad" data-sound="${i}" ${E.hold ? "disabled" : ""}>${esc(name)}</button>`).join("")}
+      <span>${E.hold ? "Release the step to change sounds." : "Replaces engine settings immediately. Keeps notes, locks, filters and FX."}</span></section>`;
+    h += '<div class="r10e-pages">';
     if (steps) h += `<div class="r10e-page">${stepPanel(steps)}</div>`;
     for (const p of pages)
       h += `<div class="r10e-page" data-page-name="${p.name}" style="--pc:${p.colour}"><h2 class="r10e-ptitle"><span>${p.name}</span>${p.name === "SOUND" ? `<i>${esc(tr.kit ? tr.sounds[E.sel.s].name : tr.name)}</i>` : ""}</h2>${p.groups.map((g) => groupHtml(g, p.colour)).join("")}</div>`;
@@ -736,6 +742,7 @@ export function mountEditor(el, { device } = {}) {
     if (b.classList.contains("r10e-upd")) return;           // (the link to UPDATE: the deck follows the address)
     if (d.view) { E ? E.setView(d.view) : null; if (!E) draw(); return; }
     if (!E) return;
+    if (d.sound !== undefined) return E.applySound(+d.sound);
     if (d.act === "play") return E.play();
     if (d.act === "undo") return E.undo();
     if (d.unhold) return E.release();

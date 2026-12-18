@@ -15,7 +15,7 @@
  *   tails     0xE5000..0xF8FFF  0.3.5: each project region's second extent, 4 sectors (region k's at 0xE5000 +
  *                               k * 0x4000) in PLAT_XDATA1, for the part of a project past its region's 28,640 B
  *                               (the 40,000-byte bank). A tail sector takes 4,016 B: its bytes 0xF00..0xF4F stay
- *                               erased (below). A region's room is 28,640 + 4 * 4,016 = 44,704 B, project_t 43,996.
+ *                               erased (below). A region's room is 28,640 + 4 * 4,016 = 44,704 B, project_t 44,004.
  *                               Up to 0.3.4 nothing used these sectors but 0.2.2's preset store (its 16 regions of 1
  *                               sector at 0xE5000..0xF4FFF: a bank per engine id but MIDI, the KIT's slot 0, + 1
  *                               spare), which a start still reads once for the KIT's bank (store/preset.h

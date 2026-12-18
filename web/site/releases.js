@@ -6,7 +6,7 @@
 
 // "0.2.24" -> [0, 2, 24]; anything else -> null
 export function parseVersion(v) {
-  const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v || "").trim());
+  const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-[A-Za-z0-9]+)?$/.exec(String(v || "").trim());
   return m ? [+m[1], +m[2], +(m[3] || 0)] : null;
 }
 
@@ -15,7 +15,10 @@ export function cmpVersion(a, b) {
   const x = parseVersion(a), y = parseVersion(b);
   if (!x || !y) return (x ? 1 : 0) - (y ? 1 : 0);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  return 0;
+  const tag = (v) => String(v).trim().split("-")[1] || "";
+  const l = tag(a), r = tag(b);
+  if (!l || !r) return Number(!l) - Number(!r);
+  return Math.sign(l.localeCompare(r, "en", { numeric: true, sensitivity: "base" }));
 }
 
 // the package identity of a release (app/fm1.toml id_prefix "FM-1_4770", releases FM-1_4770XXYYZZ) <-> its version.
@@ -41,7 +44,7 @@ export function versionOfProduct(text) {
 //   kind: "groove" (r10.groove X.Y.Z), "dev" (an r10.groove dev build, FM-1_477000 or the old FM-1_4700), "stock", "loader" (update mode),
 //   "other" (another firmware)
 export function describeFirmware({ hello = "", id = "" } = {}) {
-  const h = /^r10\.groove\s+(\S+)/i.exec(hello);
+  const h = /^r10\.groove\s+(\S+)\s*$/i.exec(hello);
   if (h) return { kind: parseVersion(h[1]) ? "groove" : "dev", version: parseVersion(h[1]) ? h[1] : null, label: `r10.groove ${h[1]}` };
   const v = versionOfProduct(id);
   if (v) return { kind: "groove", version: v, label: `r10.groove ${v}` };
@@ -56,10 +59,10 @@ export function describeFirmware({ hello = "", id = "" } = {}) {
 export function parseReleases(json) {
   const list = Array.isArray(json) ? json : [];
   return list
-    .filter((r) => r && parseVersion(r.version) && typeof r.file === "string" && /^[\w.\-]+\.fwsc$/.test(r.file))
+    .filter((r) => r && parseVersion(r.version) && !/-dev(?:$|-|\.)/i.test(r.version + "." + r.file) && typeof r.file === "string" && /^[\w.\-]+\.fwsc$/.test(r.file))
     .map((r) => ({
       tag: r.tag || `v${r.version}`, version: String(r.version), name: r.name || `r10.groove ${r.version}`,
-      date: r.date || "", prerelease: !!r.prerelease, notes: r.notes || "", file: r.file,
+      date: r.date || "", prerelease: !!r.prerelease || String(r.version).includes("-"), notes: r.notes || "", file: r.file,
       sha256: /^[0-9a-f]{64}$/.test(r.sha256 || "") ? r.sha256 : "", size: r.size | 0,
       res: r.res && typeof r.res.file === "string" ? { file: r.res.file, sha256: r.res.sha256 || "", size: r.res.size | 0 } : null,
       project: Number.isInteger(r.project) ? r.project : null,
@@ -86,11 +89,16 @@ export function groupBySeries(rels) {
 //   rollback across a project format change: the older firmware cannot open the newer projects
 export function rollbackWarning(rels, from, to) {
   if (!from || !to || cmpVersion(to.version, from) >= 0) return "";
-  const cur = rels.find((r) => r.version === from);
-  if (cur && cur.project != null && to.project != null) {
-    return to.project < cur.project ? `r10.groove ${to.version} can't open projects saved by ${from}. Keep a backup of your projects before you roll back.` : "";
-  }
-  return `Older firmware may not open projects saved by newer firmware. Keep a backup of your projects before you roll back.`;
+  const cur = rels.find((r) => cmpVersion(r.version, from) === 0);
+  const crosses = (v) => cmpVersion(from, v) >= 0 && cmpVersion(to.version, v) < 0;
+  const warnings = [];
+  if (crosses("1.0.0-rc1") || (cur?.project != null && to.project != null && to.project < cur.project))
+    warnings.push(`r10.groove ${to.version} can't open projects saved by ${from}.`);
+  else if (cur?.project == null || to.project == null)
+    warnings.push("Older firmware may not open projects saved by newer firmware.");
+  if (crosses("0.5.11")) warnings.push("CODEC is unavailable.");
+  if (crosses("0.5.9")) warnings.push("New hat models are unavailable.");
+  return warnings.length ? warnings.join(" ") + " Keep a backup before rolling back." : "";
 }
 
 // release notes markdown -> safe HTML: paragraphs, "- " / "* " lists, **bold**, `code`, [text](https://...)

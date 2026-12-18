@@ -28,6 +28,18 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 cp "$ROOT"/web/remote/* "$OUT"/
 cp "$ROOT/web/site/remote/frames.js" "$OUT/frames.js"      # (one copy of the frame code: the site's)
+mkdir -p "$OUT/projects" "$OUT/remote"
+cp "$OUT/frames.js" "$OUT/remote/frames.js"
+cp "$ROOT/web/site/releases.js" "$OUT/"
+cp "$ROOT/web/site/projects/"{dump,restore,render_core}.js "$OUT/projects/"
+# Keep the local control panel usable without the toolchain. Never write an unchecked backup.
+if command -v emcc >/dev/null 2>&1; then
+  "$ROOT/tools/build_wasm.sh" "$OUT/projects" >&2
+  echo 'export const canValidate = true;' > "$OUT/validator.js"
+else
+  echo 'export const canValidate = false;' > "$OUT/validator.js"
+  echo "Remote: no emcc. For verified restore use PROJECTS on the companion site." >&2
+fi
 for f in fm1panel.js fm1ports.js; do
   [[ -f "$ROOT/fm1-base/web/$f" ]] || { echo "No fm1-base/web/$f: git submodule update --init --recursive" >&2; exit 1; }
   cp "$ROOT/fm1-base/web/$f" "$OUT/$f"

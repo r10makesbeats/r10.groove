@@ -1,0 +1,66 @@
+# A queued SAVE must never persist a later uncommitted preview, even if the player stays in GEN.
+wait 600
+spin ALGO 1
+wait 40
+tapkey w2
+wait 80
+expect trig3 1
+tap SAVE
+wait 300
+expect dirty 0
+tap PLAY
+wait 200
+tap SAVE
+wait 50
+expect savewait 1
+tap EDIT
+spin SELECT 3
+spin K2 -1
+wait 100
+expect ltrigs 4
+sysex_out
+sysex F0 7D 52 47 04 7F F7
+wait 50
+expect_sysex F0 7D 52 47 10 64 75 6D 70 3A 20 62 75 73 79 F7
+expect dumping 0
+tap PLAY
+wait 400
+expect dirty 0
+expect savewait 0
+expect ltrigs 1
+tap ENV
+wait 100
+expect ltrigs 1
+expect trig3 1
+expect dirty 0
+reboot
+wait 600
+spin ALGO 1
+wait 40
+expect ltrigs 1
+expect trig3 1
+# Explicitly commit the next preview before stopping. SAVE kept the queue alive.
+tap PLAY
+tap SAVE
+tap EDIT
+spin SELECT 3
+spin K2 -1
+wait 100
+expect ltrigs 4
+listen
+press SAVE
+wait 650
+release SAVE
+wait 100
+said COMMITTED
+expect savewait 1
+tap PLAY
+wait 400
+expect dirty 0
+expect savewait 0
+reboot
+wait 600
+spin ALGO 1
+wait 40
+expect ltrigs 4
+expect trig3 0

@@ -599,10 +599,16 @@ static void test_repack_empty(void)
             if (way == 2u) {          /* (version 10: this layout without the chain, the bank its bytes lower) */
                 n = (uint32_t)sizeof(project_chain_t);
                 memmove(blob + offsetof(project_t, chain), blob + offsetof(project_t, bank), used0);
-                len -= n;
+                len -= n + PROJECT_NAME;
                 blob[offsetof(project_t, version)] = 10;
                 blob[offsetof(project_t, size)] = (uint8_t)((PROJFILE_V13_BYTES - n) & 255u);
                 blob[offsetof(project_t, size) + 1] = (uint8_t)((PROJFILE_V13_BYTES - n) >> 8);
+            } else {
+                uint32_t size = PROJECT_BYTES - PROJECT_NAME;
+                blob[offsetof(project_t, size)] = (uint8_t)size;
+                blob[offsetof(project_t, size) + 1] = (uint8_t)(size >> 8);
+                memmove(blob + offsetof(project_t, name), blob + offsetof(project_t, bank), used0);
+                len -= PROJECT_NAME;
             }
             CHECK(projfile_check(blob, len) == 0 && projfile_read(&Q, blob, len) == 0);
             CHECK(Q.version == PROJECT_VERSION && project_bank_used(&Q) == used0 && fx_bank_old(&Q) == 12u);
@@ -668,7 +674,7 @@ static void test_v14(void)
     uint32_t i, used7, l1, l2, n = 0, pl[3] = {0, 0, 0}, sets = 0;
     CHECK(V14_PROJECT[4] == 14u && !V14_PROJECT[5] && projfile_check(V14_PROJECT, V14_PROJECT_BYTES) == 0);
     CHECK(projfile_read(&P, V14_PROJECT, V14_PROJECT_BYTES) == 0 && P.version == PROJECT_VERSION);
-    CHECK(P.size == sizeof P && projfile_len(&P) == V14_PROJECT_BYTES);   /* (the bank as it was: the load repacks) */
+    CHECK(P.size == sizeof P && projfile_len(&P) == V14_PROJECT_BYTES + PROJECT_NAME);   /* (the bank as it was: the load repacks) */
     used7 = project_bank_used(&P);
     CHECK(used7 == 1915u && P.bank[2] == 7u);
     fx_reset();

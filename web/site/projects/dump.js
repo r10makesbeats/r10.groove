@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
 // Pulling a project off the FM-1: r10.groove's DUMP (firmware 0.1.6 on; app/src/core/xfer.h, docs/REMOTE.md § Backup
-// and restore), the same frames tools/export_project.py sends and reads. Read-only: this panel never sends RESTORE.
+// and restore), the same frames tools/export_project.py sends and reads. See restore.js for RESTORE.
 //   F0 7D 52 47 04 src F7                    DUMP: src 0..3 a saved slot, 7F the project in RAM
 //   F0 7D 52 47 04 00 src len5 crc5 F7       the head; then pieces  04 01 off5 packed  and the end  04 02 crc5
 //   F0 7D 52 47 10 <ASCII> F7                a text line ("dump: empty slot 2" ...)
@@ -16,6 +16,13 @@ export const MAGIC = [0x31, 0x47, 0x52, 0x50];   // "1GRP": a project's first by
 
 export const dumpRequest = (src) => Uint8Array.of(0xF0, ...RG, DUMP, src & 0x7F, 0xF7);
 export const isProject = (b) => b && b.length >= 4 && MAGIC.every((m, i) => b[i] === m);
+
+// Project v25 appends an eight-byte name to the old header. Never infer a name from an older pattern bank.
+export function projectName(bytes) {
+  if (!isProject(bytes) || bytes.length < 4004 || bytes[4] !== 25 || bytes[5]) return "";
+  const name = String.fromCharCode(...bytes.slice(3996, 4004)).replace(/\0+$/, "").trim();
+  return /^[A-Z0-9 -]+$/.test(name) ? name : "";
+}
 
 export function unpack7(src) {
   const out = [];
@@ -64,7 +71,7 @@ export function appFrame(msg) {
 }
 
 // a dump's frames gathered: feed(msg) every SysEx message; then .done (bytes ready, CRC checked) or .error
-export function createDump() {
+export function createDump(source) {
   const st = { len: -1, crc: 0, bytes: null, got: 0, done: false, error: "" };
   st.feed = (msg) => {
     const f = appFrame(msg);
@@ -77,6 +84,8 @@ export function createDump() {
     if (f.cmd !== DUMP || !f.body.length) return false;
     const b = f.body, sub = b[0];
     if (sub === HEAD && b.length >= 12) {
+      if (source != null && source !== b[1]) { st.error = "Unexpected slot in the reply"; return true; }
+      if (get35(b, 2) > 65535) { st.error = "Project is too large"; return true; }
       st.len = get35(b, 2); st.crc = get35(b, 7); st.bytes = new Uint8Array(st.len); st.got = 0;
     } else if (sub === DATA && st.bytes && b.length >= 6) {
       const off = get35(b, 1), d = unpack7(b.subarray(6));
@@ -84,7 +93,7 @@ export function createDump() {
       st.bytes.set(d, off);
       st.got = Math.max(st.got, off + d.length);
     } else if (sub === FIN && st.bytes && b.length >= 6) {
-      if (get35(b, 1) !== st.crc || crc32(st.bytes) !== st.crc) st.error = "the project arrived damaged (its checksum does not match); try again";
+      if (st.got !== st.len || get35(b, 1) !== st.crc || crc32(st.bytes) !== st.crc) st.error = "the project arrived damaged (its checksum does not match); try again";
       else if (!isProject(st.bytes)) st.error = "not an r10.groove project";
       else st.done = true;
     } else return false;
@@ -107,8 +116,8 @@ export function dumpFrames(bytes, src, piece = 196) {
 export async function pullProject(device, src, { onProgress = () => {}, tries = 3, timeout = 15000 } = {}) {
   let last = "no answer";
   for (let k = 0; k < tries; k++) {
-    const d = createDump();
-    const r = await new Promise((resolve) => {
+    const d = createDump(src);
+    const r = await new Promise((resolve, reject) => {
       let t = 0;
       const arm = () => { clearTimeout(t); t = setTimeout(() => { off(); resolve(null); }, timeout); };
       const off = device.onSysex((msg) => {
@@ -118,7 +127,7 @@ export async function pullProject(device, src, { onProgress = () => {}, tries = 
         if (d.done || d.error) { clearTimeout(t); off(); resolve(d); }
       });
       arm();
-      device.send(dumpRequest(src));
+      try { device.send(dumpRequest(src)); } catch (e) { clearTimeout(t); off(); reject(e); }
     });
     if (r && r.done) return r.bytes;
     if (r && r.error.startsWith("dump:")) throw new Error(r.error.replace(/^dump: /, ""));

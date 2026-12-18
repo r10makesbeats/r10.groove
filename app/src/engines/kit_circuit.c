@@ -1507,9 +1507,9 @@ static void h9_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
         d = (0.5f - tone) * 2.0f;
         s->lc = 1.0f - fm_expf(-FM_TWO_PI * 1500.0f / sr);
         s->ta = 1.0f - d, s->tb = d;
-    } else {                          /* thinner: what is under 5 kHz taken out, all of it at 100 % */
+    } else {                          /* thinner: take out lows, with a lower corner on a lowered track */
         d = (tone - 0.5f) * 2.0f;
-        s->lc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(5000.0f, 0.45f * sr) / sr);
+        s->lc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf(5000.0f, 0.13f * sr) / sr);
         s->ta = 1.0f, s->tb = -d;
     }
     s->lz = 0.0f;
@@ -1695,7 +1695,11 @@ static void h8_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
     const float tone = kit_pow(open ? 2.0f : 6.0f, 2.0f * kit_kp(n, m, 2) - 1.0f);   /* (x 1/6 .. 6 on the closed hat's
                                                                                      * one pole: r10.beat's x 0.5 .. 2 was
                                                                                      * subtle under 5 dB) */
-    const float wall = kit_pow(2.0f, 2.0f * kit_kp(n, m, 3) - 1.0f), res = kit_pow(4.0f, 2.0f * kit_kp(n, m, 4) - 1.0f);
+    /* Scale the high-pass pair together before it runs into Nyquist. Keep
+     * room above the closed hat's TONE midpoint for its bright settings. */
+    const float band = v->rsh == 2u ? 0.45f : v->rsh == 1u ? 0.80f : 1.0f;
+    const float wall = band * kit_pow(2.0f, 2.0f * kit_kp(n, m, 3) - 1.0f);
+    const float res = kit_pow(4.0f, 2.0f * kit_kp(n, m, 4) - 1.0f);
     const float tt = fm_maxf(t, 0.02f), body = kit_kp(n, m, 6);
     uint32_t i, r = v->rng;
     for (i = 0; i < 6u; i++) {
@@ -1721,7 +1725,7 @@ static void h8_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
         h->lhold = (uint32_t)(hold * tt * sr);
         h->ed = h->et / (fm_maxf(1.0f - hold, 0.2f) * tt * sr);
     }
-    h->lpc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf((open ? 5900.0f : 10500.0f) * tone, 0.45f * sr) / sr);
+    h->lpc = 1.0f - fm_expf(-FM_TWO_PI * fm_minf((open ? 5900.0f : 10500.0f) * tone * band, 0.45f * sr) / sr);
     h->out = open ? 5.0f : 8.0f;
     {   /* (two differences: the same slopes at any rate. A difference grows with the step between samples, so each
          * is scaled by sr / 44.1 kHz; until 0.5.10 by its inverse: 24 dB too loud at 22 kHz, 48 at 11, the guard
@@ -1738,10 +1742,14 @@ static void h8_on(kit_voice_t *v, const engine_note_t *n, uint32_t m, float g)
     {   /* (the level held over TONE: the poles' passing of the metal's middle, 7 kHz, against the default's; else TONE's
          * dark end is 20 dB quieter on the open hat's five. The closed hat's one pole made up half: its TONE then
          * still darkens and quietens a little, as a knob a player hears) */
-        const float f0 = open ? 5900.0f : 10500.0f, fc = fm_minf(f0 * tone, 0.45f * sr), np = open ? 5.0f : 1.0f;
+        const float f0 = open ? 5900.0f : 10500.0f, fc = fm_minf(f0 * tone, 0.45f * sr / band);
+        const float np = open ? 5.0f : 1.0f;
         const float now = 1.0f + 49e6f / (fc * fc), def = 1.0f + 49e6f / (f0 * f0);   /* (|H|^-2 of one pole at 7 kHz) */
-        h->lvl = H8_L[open] * KC_H8_OUT * g * kit_pow(now / def, open ? 0.5f * np : 0.25f);   /* (the closed hat's one
-                                                                                          * pole: half) */
+        /* The two differences and the anti-aliased bank lose much more top end
+         * on CHICK than SWISH. Match each to its full-rate hit before DRIVE.
+         * Keep the slope scaling above intact, including BODY at its extremes. */
+        static const float level[2][ENGINE_RATES] = {{1.0f, 2.4f, 9.0f}, {1.0f, 1.3f, 3.5f}};
+        h->lvl = H8_L[open] * KC_H8_OUT * g * kit_pow(now / def, open ? 0.5f * np : 0.25f) * level[open][v->rsh];
     }
 }
 

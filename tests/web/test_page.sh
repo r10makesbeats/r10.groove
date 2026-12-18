@@ -15,6 +15,17 @@ CHROME="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 OUT="$ROOT/build/remote_web"
 cp "$ROOT/tests/web/page_harness.html" "$OUT/harness.html"
 PROFILE="$(mktemp -d)"
+if [[ -f "$OUT/projects/render.wasm" ]]; then
+  R="$ROOT/app/build/host/r10.groove_render"
+  [[ -x "$R" ]] || "$ROOT/build.sh" --host >/dev/null
+  "$R" --starter "$PROFILE/test.r10g"
+  python3 - "$PROFILE/test.r10g" "$OUT/harness.html" <<'PY2'
+from pathlib import Path
+import sys
+test, html = map(Path, sys.argv[1:])
+html.write_text(html.read_text().replace('window.fixture ||', str(list(test.read_bytes())) + ' ||'))
+PY2
+fi
 PORT=8790
 while lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; do PORT=$((PORT + 1)); done
 python3 -m http.server --bind 127.0.0.1 "$PORT" --directory "$OUT" >/dev/null 2>&1 &
@@ -33,7 +44,7 @@ if not text.startswith("{"):
 r = json.loads(text)
 sent = r["sent"]
 want = [
-    ("status", r["status"] == "Connected: r10.groove"), ("firmware from HELLO", r["fw"] == "r10.groove 0.1.3"),
+    ("status", r["status"] == "Connected: r10.groove"), ("firmware from HELLO", r["fw"] == "r10.groove 1.0.0"),
     ("readout cpu", r["cpu"] == "41%"), ("readout est", r["est"] == "38/35"), ("readout xruns", r["xruns"] == "2"),
     ("readout cores", r["cores"] == "2"), ("readout voices", r["voices"] == "9"),
     ("SAY printed", "screen: TRACK 1 KIT STOPPED" in r["say"]),
@@ -46,10 +57,10 @@ want = [
     ("playing: bench held back", "stop it" in r["playSay"] and r["playState"] == "PLAYING"),
     ("bench asked once", sum(s.startswith("f0 7d 52 47 03") for s in sent) == 1),
     ("backup downloaded", r["dlName"] == "current.r10g" and r["dlSame"] and "CRC ok" in r["backupSay"]),
-    ("restore: begin, 2 pieces, commit", r["restoreOps"] == [0, 1, 1, 2]),
-    ("restore done said", "restore: done slot 2" in r["restoreSay"]),
-    ("playing: restore held back", "stop it first" in r["restorePlaySay"]),
-    ("restore begun once", sum(s.startswith("f0 7d 52 47 05 00") for s in sent) == 1),
+    ("shared verifier", r["restoreOps"][:1] == [0] and r["restoreOps"][-1:] == [2]
+      and r["restoreOps"][1:-1] and all(op == 1 for op in r["restoreOps"][1:-1])
+      and "done slot 2, verified" in r["restoreSay"] and "stop it first" in r["restorePlaySay"]
+      if r["available"] else not r["restoreOps"]),
     ("no script error", not r["errors"]),
 ]
 seq = [
@@ -66,7 +77,6 @@ seq = [
     "f0 7d 52 47 01 0a f7",                                        # TELEMETRY on, 10 a second
     "f0 7d 52 47 03 01 f7",                                        # BENCH (stopped), CORE 2 ticked
     "f0 7d 52 47 04 7f f7",                                        # BACKUP: DUMP of the current project
-    "f0 7d 52 47 05 00 01 3c 05 00 00 00",                         # RESTORE begin: slot 2, 700 bytes (then the CRC)
     "f0 7d 52 47 01 00 f7", "f0 7d 52 47 01 0a f7",                # TELEMETRY off, on
 ]
 pos = 0

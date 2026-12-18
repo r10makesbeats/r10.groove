@@ -331,9 +331,16 @@ expect mode 1
 # (the messages last 1.3 s: the site's pictures wait them out)
 wait 1400
 shot site_save.png
-# 10.4 press HOME: the list closes, nothing saved again (and that press is not the MIXER's tap)
-tap HOME
+# 10.4 name the project AB. K4 chooses A, K3 moves, K4 chooses B. SAVE applies the name.
+spin K4 1
+spin K3 1
+spin K4 2
 wait 50
+expect name1 0
+tap SAVE
+wait 300
+expect name1 65
+expect name2 66
 expect mode 0
 expect page 4
 expect prj_used 1
@@ -341,5 +348,7 @@ expect prj_used 1
 reboot
 wait 600
 expect prj_slot 0
+expect name1 65
+expect name2 66
 expect chain_n 2
 expect drops 0

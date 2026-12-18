@@ -105,8 +105,17 @@ python3 - "$ROOT" "$FWSC" "$OUT/firmware" "$RELEASES" <<'PY'
 import hashlib, json, os, re, shutil, subprocess, sys, datetime
 
 root, fwsc, out, releases = sys.argv[1:5]
-NAME = re.compile(r"^r10\.groove-(\d+\.\d+\.\d+)\.fwsc$")
-vt = lambda v: tuple(int(x) for x in v.split("."))
+NAME = re.compile(r"^r10\.groove-(\d{1,2}\.\d{1,2}(?:\.\d{1,2})?(?:-[A-Za-z0-9]+)?)\.fwsc$")
+def package(v, name):
+    # Diagnostic images share the numeric product ID. Never offer them as updates.
+    return (bool(NAME.fullmatch(name)) and name == f"r10.groove-{v}.fwsc"
+            and not re.search(r"-dev(?:$|-)", v, flags=re.I))
+
+def vt(v):
+    version, _, suffix = v.lower().partition("-")
+    nums = [int(n) for n in version.split(".")]
+    return (*nums, *([0] * (3 - len(nums))), not suffix,
+            [(0, int(s)) if s.isdigit() else (1, s) for s in re.findall(r"[0-9]+|[a-z]+", suffix)])
 
 def sha(path):
     h = hashlib.sha256()
@@ -146,7 +155,11 @@ def from_git(v):
     notes = "\n".join("- " + n for n in (clean(c[2], v) for c in reversed(real)) if n)
     pick = (real or cs)
     first = pick[-1] if pick else None      # (log is newest first: the release's own commit is the oldest match)
-    return {"date": first[1] if first else "", "notes": notes, "project": project_at(first[0]) if first else None}
+    project = project_at("v" + v) or (project_at(first[0]) if first else None)
+    # The local v1 candidate is assembled before a release tag exists.
+    if project is None and v.split("-")[0] in ("1.0", "1.0.0"):
+        project = 25
+    return {"date": first[1] if first else "", "notes": notes, "project": project}
 
 def file_info(name):
     p = os.path.join(fwsc, name)
@@ -160,7 +173,7 @@ if releases:
     keep = []
     for r in rels:
         v, name = str(r.get("version", "")).lstrip("v"), r.get("file") or ""
-        if not re.fullmatch(r"\d+\.\d+\.\d+", v) or not os.path.isfile(os.path.join(fwsc, os.path.basename(name))):
+        if not package(v, name) or not os.path.isfile(os.path.join(fwsc, os.path.basename(name))):
             print(f"make_pages.sh: skipping release {r.get('version')!r}: no file {name!r} in {fwsc}", file=sys.stderr)
             continue
         r["version"], r["file"] = v, os.path.basename(name)
@@ -174,7 +187,7 @@ if releases:
         else:
             r["res"] = None
         r.setdefault("tag", "v" + v); r.setdefault("name", "r10.groove " + v)
-        r.setdefault("date", ""); r.setdefault("prerelease", False); r.setdefault("notes", "")
+        r.setdefault("date", ""); r["prerelease"] = bool(r.get("prerelease") or "-" in v); r.setdefault("notes", "")
         if r.get("project") is None:
             r["project"] = from_git(v)["project"]
         keep.append(r)
@@ -183,13 +196,13 @@ else:
     rels = []
     for name in os.listdir(fwsc):
         m = NAME.match(name)
-        if not m:
+        if not m or not package(m.group(1), name):
             continue
         v = m.group(1)
         g = from_git(v)
         date = g["date"] or datetime.datetime.utcfromtimestamp(os.path.getmtime(os.path.join(fwsc, name))).strftime("%Y-%m-%d")
         res = f"r10.groove-{v}-res.bin"
-        rels.append({"tag": "v" + v, "version": v, "name": "r10.groove " + v, "date": date, "prerelease": False,
+        rels.append({"tag": "v" + v, "version": v, "name": "r10.groove " + v, "date": date, "prerelease": "-" in v,
                      "notes": g["notes"], **file_info(name),
                      "res": file_info(res) if os.path.isfile(os.path.join(fwsc, res)) else None,
                      "project": g["project"]})

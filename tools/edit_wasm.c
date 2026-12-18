@@ -685,6 +685,45 @@ EW_KEEP int ew_set(uint32_t k, uint32_t id, uint32_t t, uint32_t s, int32_t step
     r = set_slot(k, id, t, s, step, v);
     return finish(r, mark);
 }
+EW_KEEP int ew_variation(void)
+{
+    return core_copy_pattern(&core) || core_pick_pattern(&core, 1) || core_paste(&core, 0, 0, 0, 0);
+}
+EW_KEEP int ew_home(void) { return core_pick_pattern(&core, 0); }
+
+/* Local example projects use the same bank writer as a hardware save. */
+EW_KEEP uint32_t ew_pack(void)
+{
+    if (core_commit(&core))
+        return 0;
+    core_store_mutes(&core);
+    return ED_HEAD_BYTES + project_bank_used(&prj);
+}
+
+/* Replace the oscillator/model controls as a single checked POKE. The rest
+ * of the sound, mixer and locks stay put. */
+static int16_t program[PID_FILTER];
+EW_KEEP int16_t *ew_program(void) { return program; }
+EW_KEEP int ew_apply(uint32_t t, uint32_t engine, uint32_t n)
+{
+    uint8_t body[48];
+    uint32_t off, i;
+    nout = 0;
+    if (t >= GROOVE_TRACKS || !n || n > PID_FILTER || prj.trk[t].engine != engine || project_is_kit(&prj, t)
+        || engine == ENG_MIDI || prj.trk[t].route == ROUTE_MIDI)
+        return -ED_A_DENIED;
+    for (i = 0; i < n; i++) {
+        const param_def_t *d = pdef(t, 0, i);
+        if (!d || params_clamp(d, program[i]) != program[i])
+            return -ED_A_BAD;
+    }
+    off = (uint32_t)((uint8_t *)prj.trk[t].p - (uint8_t *)&prj);
+    memcpy(prj.trk[t].p, program, n * 2u);
+    body[0] = ED_R_HEAD, body[1] = off & 127u, body[2] = off >> 7 & 127u, body[3] = off >> 14;
+    mark_next = 0;
+    frame(ED_POKE, body, 4u + xf_pack7((const uint8_t *)program, n * 2u, body + 4));
+    return (int)nout;
+}
 EW_KEEP int ew_param(uint32_t t, uint32_t s, uint32_t pid, int32_t step, int32_t v, uint32_t mark)
 {
     return ew_set(NV_PARAM, pid, t, s, step, v, mark);

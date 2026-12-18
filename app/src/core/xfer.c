@@ -248,7 +248,7 @@ int xf_restore(xf_rx_t *r, jstore_t *js, const uint8_t *p, uint32_t n, int playi
             say(ans, r->tx.got != r->tx.len ? "short" : "bad crc", 0, 0);
             return 0;
         }
-        chk = projfile_check(d, r->tx.len);   /* (it reads the bytes before the bank: the first extent's) */
+        chk = projfile_validate(d, r->tx.len, 0);   /* (it reads the bytes before the bank: the first extent's) */
         if (chk) {                    /* (whole and intact, but not a project this firmware loads) */
             r->tx.on = 0;
             say(ans, chk == -2 ? "other version" : "not a project", 0, 0);

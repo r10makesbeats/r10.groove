@@ -3,6 +3,10 @@
 #include "nav.h"
 #include "plat.h"                     /* (the panel's enums and key layout only) */
 #include "../voice/chain.h"
+#include "../engines/sub.h"
+#include "../engines/organ.h"
+#include "../engines/mallets.h"
+#include "../engines/flute.h"
 #include "../seq/live.h"
 #include "../engines/kit.h"                /* (kit_params, kit_roll: ROLL) */
 
@@ -235,6 +239,12 @@ static uint32_t gen_val(const nav_t *n, uint32_t slot)
     return v == GK_MDENS ? v + core_gen_parts(n->c, n->track, nav_lane(n), to) : v;
 }
 
+int nav_gen_multi(const nav_t *n)
+{
+    return is_kit(n) && n->bank[PAGE_EDIT] == NAV_EDIT_GEN
+           && (GN.g.k[GK_TYPE] == GT_MAP || GN.g.k[GK_TYPE] == GT_BREAK);
+}
+
 static int gen_pend(const nav_t *n) { return n->c->gen_pend && n->c->undo_len; }   /* a preview pending */
 
 static uint32_t gen_key(const nav_t *n) { return (nav_lane(n) + 1u) | (uint32_t)n->c->prj->pattern << 8; }
@@ -249,6 +259,7 @@ void nav_init(nav_t *n, core_t *c)
     for (i = 0; i < (uint32_t)sizeof *n; i++)
         p[i] = 0;
     n->c = c;
+    n->set_gen = c->set_gen;
     n->stepmode = 1;
     n->rl_pid = 0xFF;
     n->aud_note = 0xFF;
@@ -274,8 +285,10 @@ void nav_loaded(nav_t *n)
     n->held_used = 0;
     fit_sound(n);                     /* (the track on show may be another kind now: its SEL and ENV banks) */
     n->mode = NM_NONE;
+    n->c->mix.audition = 0;
     n->br = NB_NONE;                  /* (a browse open: cancelled) */
     n->pick_on = 0;
+    n->prj_guard = n->prj_ask = 0;
     n->reset_ask = n->save_wait = n->kit_keep = 0;
     home_unlatch(n);                  /* (a project loaded or begun: both latches open, the panel as at a start;
                                        * a button still down keeps its layer while it is held) */
@@ -338,6 +351,8 @@ uint32_t nav_bank(const nav_t *n)
 {
     if (n->page == PAGE_ENV && env_midi(n))
         return nav_env_bank(n) == NAV_ENV_AMP;
+    if (n->page == PAGE_EDIT && is_kit(n) && n->bank[PAGE_EDIT] >= NAV_EDIT_GEN)
+        return n->bank[PAGE_EDIT] - 1u;   /* the kit has no ACCENT + SLIDE bank */
     return n->page == PAGE_SOUND && is_kit(n) ? kit_pos(n) : n->bank[n->page];
 }
 
@@ -354,6 +369,8 @@ uint32_t nav_banks(const nav_t *n)
         return 2u;                    /* (a MIDI track: FILTER and AMP ENV, their CC banks: env_midi) */
     if (n->page == PAGE_ENV && !env_pitch(n))
         return NAV_ENV_PITCH;         /* (no PITCH ENV: a KIT's drums have none) */
+    if (n->page == PAGE_EDIT && is_kit(n))
+        return EDIT_SHOWN - 1u;
     return n->page == PAGE_SOUND && is_kit(n) ? NAV_KIT_BANKS + (uint32_t)kit_wide(n) : BANKS[n->page];
 }
 
@@ -372,6 +389,8 @@ uint32_t nav_page_sections(uint32_t page, int kit)
                                              0xFu, 0x1Fu, 0xFu};
     if (page == PAGE_SOUND && kit)    /* (2: with DRUM 9-12 in the DRUM section) */
         return kit > 1 ? 1u | 1u << 3 | 1u << 4 : 1u | 1u << 2 | 1u << 3;
+    if (page == PAGE_EDIT && kit)
+        return 7u;
     return SEC[page < PAGE_COUNT ? page : 0u];
 }
 
@@ -380,6 +399,8 @@ uint32_t nav_page_sections(uint32_t page, int kit)
 static void fit_sound(nav_t *n)
 {
     uint32_t max = is_kit(n) ? NAV_KIT_BANKS + (uint32_t)kit_wide(n) : NAV_SND_TUNE + 1u;
+    if (n->bank[PAGE_EDIT] == NAV_EDIT_GEN - 1u && is_kit(n))
+        n->bank[PAGE_EDIT] = 1;
     if (n->bank[PAGE_SOUND] >= max)
         n->bank[PAGE_SOUND] = (uint8_t)(is_kit(n) ? NAV_KIT_BANKS - 1u : max - 1u);
     if (n->bank[PAGE_ENV] >= NAV_ENV_PITCH && !env_pitch(n))   /* (and ENV's: no PITCH ENV on this track) */
@@ -387,15 +408,25 @@ static void fit_sound(nav_t *n)
     n->bank[PAGE_ENV] = (uint8_t)nav_env_bank(n);   /* (a MIDI track: one of its two) */
 }
 
+/* Keep stable IDs for the editor and slot_at, but skip banks with no controls on this track. */
+static uint8_t bank_at(const nav_t *n, uint32_t b)
+{
+    if (n->page == PAGE_EDIT && is_kit(n) && b >= NAV_EDIT_GEN - 1u)
+        return (uint8_t)(b + 1u);
+    if (n->page == PAGE_SOUND && is_kit(n))
+        return (uint8_t)kit_at(n, b);
+    return (uint8_t)(n->page == PAGE_ENV && env_midi(n) ? b * NAV_ENV_AMP : b);
+}
+
 /* a page's button pressed again: the next section's first bank, the first one after the last */
 static void next_section(nav_t *n)
 {
-    int kit = n->page == PAGE_SOUND && is_kit(n), em = n->page == PAGE_ENV && env_midi(n);
+    int em = n->page == PAGE_ENV && env_midi(n);
     uint32_t sec = em ? 3u : nav_page_sections(n->page, is_kit(n) ? 1 + kit_wide(n) : 0), b;
     for (b = nav_bank(n) + 1u; b < nav_banks(n) && !(sec >> b & 1u); b++)
         ;
     b = b < nav_banks(n) ? b : 0u;
-    n->bank[n->page] = (uint8_t)(kit ? kit_at(n, b) : em ? b * NAV_ENV_AMP : b);
+    n->bank[n->page] = bank_at(n, b);
 }
 
 /* the value on knob k; home: HOME's four instead (nav_slot: while it is held; the knob strip: while it shows) */
@@ -763,11 +794,18 @@ static void model_put(nav_t *n, uint32_t t, uint32_t sound, int32_t model, const
  * as it was browsed: the sound gets back the model and the 8 values the list found */
 static void br_close(nav_t *n)
 {
-    if (n->br == NB_MODEL)
+    if (n->br == NB_MODEL && n->set_gen == n->c->set_gen)
         model_put(n, n->br_track, n->br_slot, n->br_keep[PID_DRUM_N], n->br_keep);
+    n->c->mix.audition = 0;
     n->br = NB_NONE;
     n->br_hot = 0;
     n->pick_on = 0;
+}
+
+void nav_cancel_audition(nav_t *n)
+{
+    if (n->br == NB_TYPE)
+        br_close(n);
 }
 
 static void br_turn(nav_t *n, int32_t det)
@@ -786,6 +824,11 @@ static void br_turn(nav_t *n, int32_t det)
      * ~70 % (still allowed: the hint says CPU HIGH, the confirm too) */
     n->br_hot = (uint8_t)(n->br != NB_MODEL && br_at(n) != br_now(n)
                           && core_cpu_high(n->c, n->br_track, n->br == NB_ENGINE ? -1 : (int32_t)n->br_slot, br_at(n)));
+    if (n->br == NB_TYPE) {
+        uint32_t a = (uint32_t)br_at(n) | (1u + n->br_track * 2u + n->br_slot) << 8
+                   | (uint32_t)n->set_gen << 16 | (uint32_t)n->c->seq.tp.playing << 24;
+        n->c->mix.audition = !n->br_hot && br_at(n) != br_now(n) ? a : 0;
+    }
     pick_show(n, d, br_at(n), n->br == NB_ENGINE ? NAV_PICK_ENGINE : n->br == NB_MODEL ? NAV_PICK_DRUM : NAV_PICK_FX);
     if (n->br == NB_MODEL && br_at(n) != project_base(n->c->prj, n->br_track, n->br_slot, KP_MODEL))
         model_put(n, n->br_track, n->br_slot, br_at(n), br_at(n) == n->br_keep[PID_DRUM_N] ? n->br_keep : 0);   /* heard now */
@@ -1056,7 +1099,9 @@ static void mode_turn(nav_t *n, uint32_t enc, int32_t det)
             n->prj_slot = (uint8_t)nclamp(n->prj_slot + det, 0, NAV_PRJ_SLOTS - 1);
         else if (enc == EN_K2)
             n->prj_action = (uint8_t)nclamp(n->prj_action + det, 0, PA_COUNT - 1);
-        return;
+        if (n->prj_action != PA_SAVE || (enc != EN_K3 && enc != EN_K4))
+            return;
+        enc = enc == EN_K3 ? EN_K1 : EN_K2;
     }
     if (enc == EN_K1) {
         n->name_pos = (uint8_t)nclamp(n->name_pos + det, 0, PRESET_NAME - 1);
@@ -1088,13 +1133,17 @@ static void mode_cells(const nav_t *n, nav_cell_t out[4])
         slot_text(v, n->prj_slot);
         put_name(out[0].label, "SLOT"), put_name(out[0].value, v);
         put_name(out[1].label, "DO"), put_name(out[1].value, PA_NAMES[n->prj_action % PA_COUNT]);
-        out[2].used = 0;
-        return;
+        out[2].used = out[3].used = n->prj_action == PA_SAVE;
+        if (!out[2].used)
+            return;
+        out += 2;
     }
     params_int_text(n->name_pos + 1, v);
     put_name(out[0].label, "PLACE"), put_name(out[0].value, v);
     v[0] = n->name[n->name_pos] == ' ' ? '_' : n->name[n->name_pos], v[1] = 0;
     put_name(out[1].label, "LETTER"), put_name(out[1].value, v);
+    if (n->mode == NM_PROJECT)
+        return;
     slot_text(v, n->name_slot);
     put_name(out[2].label, "SLOT"), put_name(out[2].value, v);
 }
@@ -1113,7 +1162,7 @@ int nav_mode_text(const nav_t *n, char *a, char *b)
             a[k++] = '?';
         a[k] = 0;
         {
-            const char *w = !n->prj_ask ? "TAP SAVE" : n->prj_action == PA_CLEAR ? "SAVE = YES" : "UNSAVED SAVE = YES";
+            const char *w = !n->prj_ask ? "TAP SAVE" : n->prj_action == PA_CLEAR ? "SAVE = YES" : n->prj_action == PA_SAVE ? "REPLACE SAVE = YES" : "UNSAVED SAVE = YES";
             for (i = 0; w[i]; i++)
                 b[i] = w[i];
             b[i] = 0;
@@ -1145,7 +1194,24 @@ uint32_t nav_hint(const nav_t *n, uint8_t ids[NAV_HINTS])
     int sel = n->btn == 1u << B_SEL, save = n->btn == 1u << B_SAVE;
     for (i = 0; i < NAV_HINTS; i++)
         ids[i] = NI_END;
-    if ((!sel && !save) || n->mode || n->br || nav_pin_layer(n) || nav_home(n) || n->ms - n->home_ms < NAV_HINT_MS)
+    if (n->mode || n->br || nav_pin_layer(n) || nav_home(n) || n->ms - n->home_ms < NAV_HINT_MS)
+        return NAV_HINT_NONE;
+    if (n->btn == 1u << B_EDIT) {
+        ids[0] = NI_SELECT, ids[1] = NI_EDIT, ids[2] = NI_LOCK, ids[3] = NI_GEN;
+        return NAV_HINT_EDIT;
+    }
+    if (n->btn == 1u << B_GLO) {
+        ids[0] = NI_SELECT, ids[1] = NI_GLO, ids[2] = NI_SONG, ids[3] = NI_DEVICE;
+        return NAV_HINT_GLO;
+    }
+    if (n->btn == 1u << B_ARP) {
+        if (is_kit(n))
+            ids[0] = NI_ARP_KIT;
+        else
+            ids[0] = NI_SELECT, ids[1] = NI_ARP, ids[2] = NI_ARP_PLAY, ids[3] = NI_ARP_KEYS;
+        return NAV_HINT_ARP;
+    }
+    if (!sel && !save)
         return NAV_HINT_NONE;
     if (sel) {
         if (n->sel_browsed)
@@ -1168,8 +1234,41 @@ uint32_t nav_hint(const nav_t *n, uint8_t ids[NAV_HINTS])
             break;
         }
     }
-    ids[k++] = n->save_wait ? NI_SAVENOT : n->c->seq.tp.playing ? NI_SAVEWAIT : NI_SAVE;   /* (what its release does) */
+    ids[k++] = gen_pend(n) ? NI_COMMIT : n->save_wait ? NI_SAVENOT : n->c->seq.tp.playing ? NI_SAVEWAIT : NI_SAVE;   /* (what its release does) */
     return NAV_HINT_SAVE;
+}
+
+static void project_open(nav_t *n)
+{
+    uint32_t i;
+    n->mode = NM_PROJECT;
+    n->prj_slot = n->prj_cur;
+    n->prj_action = PA_SAVE;
+    n->prj_ask = n->held = n->name_pos = 0;
+    for (i = 0; i < PROJECT_NAME; i++) {
+        char c = n->c->prj->name[i];
+        n->name[i] = c ? c : ' ';
+    }
+    n->name[i] = 0;
+}
+
+static int replace_slot(const nav_t *n, uint32_t slot)
+{
+    return (n->prj_guard || slot != n->prj_cur) && (n->prj_used >> slot & 1u);
+}
+
+static void quick_save(nav_t *n)
+{
+    if (replace_slot(n, n->prj_cur)) {
+        if (n->mode) {
+            say(n, "NOT SAVED", "CHECK SLOT");
+            return;
+        }
+        project_open(n);
+        n->prj_ask = 1;
+        say(n, "REPLACE SLOT?", "SAVE = YES");
+    } else
+        n->want_save = 1;
 }
 
 static void save_tap(nav_t *n)
@@ -1191,6 +1290,7 @@ static void save_tap(nav_t *n)
         /* CLEAR destroys saved work (0.2.14: the slot in use's clears what plays too), LOAD and NEW what was not
          * saved (0.3.11): asked once, on the screen and to the screen reader; the next SAVE does it */
         if (!n->prj_ask && (n->prj_action == PA_CLEAR
+                            || (n->prj_action == PA_SAVE && replace_slot(n, n->prj_slot))
                             || (n->dirty && (n->prj_action == PA_LOAD || n->prj_action == PA_NEW)))) {
             char a[24], b[24];
             uint32_t i, k = 7;
@@ -1201,7 +1301,7 @@ static void save_tap(nav_t *n)
                 for (i = 0; a[i] && a[i] != '?'; i++)
                     b[k++] = a[i];
                 b[k] = 0;
-                copy_txt(a, "UNSAVED", sizeof a);
+                copy_txt(a, n->prj_action == PA_SAVE ? "REPLACE SLOT?" : "UNSAVED", sizeof a);
             }
             say(n, a, b);
             return;
@@ -1226,11 +1326,7 @@ static void save_tap(nav_t *n)
         n->mode = NM_NONE;
     } else if (nav_home(n)) {
         home_unlatch(n);              /* (the picker is a mode of its own: a latched HOME ends with it) */
-        n->mode = NM_PROJECT;
-        n->prj_slot = n->prj_cur;
-        n->prj_action = PA_SAVE;
-        n->prj_ask = 0;
-        n->held = 0;                  /* (the keys do nothing under the list: a step held into it is let go) */
+        project_open(n);
     } else if (n->btn >> B_SEL & 1u) {
         if (!n->sel_browsed && n->page == PAGE_SOUND)
             n->bank[PAGE_SOUND] = n->sel_bank0;   /* (SEL's press stepped the bank: put back, as a browse does) */
@@ -1242,7 +1338,7 @@ static void save_tap(nav_t *n)
         n->save_wait ^= 1u;
         say(n, n->save_wait ? "SAVES AT STOP" : "SAVE", n->save_wait ? "" : "CANCELLED");
     } else {
-        n->want_save = 1;             /* a plain tap: the app saves the project */
+        quick_save(n);
     }
 }
 
@@ -2465,6 +2561,26 @@ static void turn_pin(nav_t *n, uint32_t k, int32_t det)
     pick_show(n, d, v, 0);
 }
 
+/* The dependent control is still editable. Point out its source while adjusting the base sound. */
+static void sound_hint(nav_t *n, uint32_t id)
+{
+    uint32_t e = track_engine(n);
+    const int16_t *v = n->c->prj->trk[n->track].p + PID_ENGINE;
+    if (n->page != PAGE_SOUND || n->held || (n->btn >> B_SAVE & 1u))
+        return;
+    id -= PID_ENGINE;
+    if (e == ENG_SUB && id == SUB_DTIME && !v[SUB_DROP])
+        say(n, "D TIME", "RAISE DROP");
+    if (e == ENG_SUB && id == SUB_CTONE && !v[SUB_CLICK])
+        say(n, "CLICK TONE", "RAISE CLICK");
+    if (e == ENG_ORGAN && (id == ORGAN_PDEC || id == ORGAN_PLVL) && !v[ORGAN_PERC])
+        say(n, "PERC OFF", "TURN ON PERC");
+    if (e == ENG_MALLETS && id == MAL_TRATE && !v[MAL_TREM])
+        say(n, "T RATE", "RAISE TREM");
+    if (e == ENG_FLUTE && (id == FL_VRATE || id == FL_VDELAY) && !v[FL_VIB])
+        say(n, "VIB OFF", "RAISE VIB");
+}
+
 void nav_turn(nav_t *n, uint32_t enc, int32_t det)
 {
     nav_slot_t s;
@@ -2530,8 +2646,7 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         return;
     case EN_SELECT:
         det = clampi((int32_t)nav_bank(n) + det, 0, (int32_t)nav_banks(n) - 1);
-        n->bank[n->page] = (uint8_t)(n->page == PAGE_SOUND && is_kit(n) ? kit_at(n, (uint32_t)det)
-                                     : n->page == PAGE_ENV && env_midi(n) ? (uint32_t)det * NAV_ENV_AMP : (uint32_t)det);
+        n->bank[n->page] = bank_at(n, (uint32_t)det);
         return;
     default:
         break;
@@ -2540,12 +2655,14 @@ void nav_turn(nav_t *n, uint32_t enc, int32_t det)
         return;
     s = nav_slot(n, enc - EN_K1);
     if (s.kind != NV_NONE && s.kind != NV_GEN
+        && !(s.kind == NV_PARAM && (s.id == PID_INS1 || s.id == PID_INS2))
+        && !(s.kind == NV_FXG && (s.id == FXG(FXG_MINS1, 0) || s.id == FXG(FXG_MINS2, 0)))
         && !(s.kind == NV_GLOBAL && (s.id == GV_CPU || s.id == GV_CLKOFS || s.id == GV_PRG || s.id == GV_CHSTEP)))
         n->dirty = 1;                 /* (a turn that moved nothing counts too: SAVE lights a little early; CPU MODE,
                                        * CLK OFS and PRG CHG are the device's, not the project's; the chain's ENTRY is
                                        * a cursor) */
     switch (s.kind) {
-    case NV_PARAM: turn_param(n, s.id, det); break;
+    case NV_PARAM: turn_param(n, s.id, det); sound_hint(n, s.id); break;
     case NV_STEP: turn_step(n, s.id, det); break;
     case NV_TRACK: turn_track(n, s.id, det); break;
     case NV_GLOBAL: turn_global(n, s.id, det); break;
@@ -2626,7 +2743,7 @@ void nav_buttons(nav_t *n, uint32_t held)
                 n->sel_browsed = 0;
                 n->kit_keep = 0;      /* (a browse keeps the kit of this hold, never an earlier one's) */
             }
-            if ((b == B_SEL || b == B_SAVE) && !nav_home(n))
+            if ((b == B_SEL || b == B_SAVE || b == B_EDIT || b == B_GLO || b == B_ARP) && !nav_home(n))
                 n->home_ms = n->ms;   /* (its hints count from here: nav_hint; HOME's own time is its press) */
             if (b == B_HOME && n->held)
                 n->held_used = 1;     /* (steps held into HOME's layer are its targets, COPY's and PASTE's too:
@@ -3354,6 +3471,8 @@ void nav_frame(nav_t *n)
     n->tick = n->ms / 16u;            /* (a blink's frames by the clock: the app polls the input between frames too) */
     if (n->pick_on && n->ms - n->pick_ms >= NAV_PICK_MS)
         n->pick_on = 0;
+    if (n->br == NB_TYPE && (c->mix.audition >> 24) && !c->seq.tp.playing)
+        br_close(n);
     if (n->br && n->ms - n->br_ms >= NAV_BROWSE_MS)
         br_close(n);                  /* untouched: cancelled, nothing changed */
     if (n->fx_held && !n->fx_latched && !n->fx_was_latched && n->ms - n->fx_down_ms > NAV_LATCH_MS) {
@@ -3387,7 +3506,11 @@ void nav_frame(nav_t *n)
         n->held_long |= (uint16_t)(n->held | n->sfx_held);   /* held, not tapped (before step_ms's 16 bits wrap) */
     if (n->save_wait && !c->seq.tp.playing) {   /* SAVES AT STOP: stopped now */
         n->save_wait = 0;
-        n->want_save = 1;
+        if (n->br == NB_MODEL)        /* a MIDI stop can arrive with the temporary model still sounding */
+            br_close(n);
+        if (core_gen_back(c))         /* never write a preview the player has not committed */
+            gen_end();
+        quick_save(n);
     }
     /* the capture's pre-roll while the layer is open (bit 1: the editor's punch-in pads on show, core/edit.c) */
     c->mix.pin.arm = (uint32_t)nav_pin_layer(n) | (c->mix.pin.arm & 2u);
@@ -3404,6 +3527,7 @@ void nav_frame(nav_t *n)
                                        * go, a kit's name too; the page fits the track's kind as after a load */
         uint32_t i;
         n->set_gen = c->set_gen;
+        nav_cancel_audition(n);
         n->br = NB_NONE;
         n->kit_keep = n->kit_edit = 0;
         n->roll = 0;
@@ -3743,7 +3867,7 @@ void nav_pick(const nav_t *n, nav_pick_t *o)
     if ((!n->pick_on && !n->br) || !d || n->mode)
         return;
     if (n->br) {
-        copy_txt(o->hint, n->br_hot ? "CPU HIGH" : "SEL/KEY = OK", sizeof o->hint);
+        copy_txt(o->hint, n->br_hot ? "CPU HIGH" : n->c->mix.audition ? "HEAR  SEL=OK" : "SEL/KEY = OK", sizeof o->hint);
         o->warn = n->br_hot;
     }
     if (n->pick_grouped == NAV_PICK_DEST) {

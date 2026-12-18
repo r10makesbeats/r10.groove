@@ -41,9 +41,30 @@
 209	HORN, a voice (its reeds' pass and the band's; the outer loop is the 16-frame segments')
 334	ACID, a voice (its pass; the outer loop is the 16-frame segments')
 528	engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)
-48746	insert, stereo (every type's loops summed: the bound of all)
-62969	insert, mono (every type's loops summed)
+1066	insert dispatch stereo
+765	insert dispatch mono
+20543	insert SAT stereo
+10796	insert SAT mono
+2777	insert CLIP
+730	insert CHORUS
+793	insert DJFILT
+130	insert CRUSH
+843	insert TAPE
+820	insert VINYL
+519	insert DUCK
+870	insert PHASER
+418	insert GATE
+530	insert FUZZ
+962	insert SAMPLER
+1028	insert TRANSIENT
+64	insert RING
+635	insert CODEC
+215	insert EQ3 stereo
+85	insert EQ3 mono
+507	insert COMP stereo
+391	insert COMP mono
 722	EQ3 kernel + COMP kernel (stereo)
+185	send punch-ins, stereo peak guard
 845	DELAY bus
 859	REVERB bus
 225	master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)

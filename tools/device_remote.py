@@ -11,12 +11,12 @@ bench) and fm1-base's screen-reader HELLO (to find the port): never a button, a 
 
 --only KINDS (firmware 0.2.9): a comma list of the rows' first words (pool c2 eng post fx send master pin mix micro
 stage mixst cont song mixq mixp mixn mixcp cache live livex): the bench runs those items only (and what they stand on:
-the empty pool for eng and cache, the cache rows' own single eng and fx rows), e.g. --only live,livex,song,cache,mix
-in under a minute. --load N (0.2.9): first load saved slot N (1..4) into the stopped FM-1, as its LOAD does (the
+the empty pool for eng and cache, the cache rows' own single eng and fx rows). In 1.0 use --dev-live for
+live,livex,song, --dev-lab for cache,cont,micro, and --dev for calibration including noteon and span. --load N (0.2.9): first load saved slot N (1..4) into the stopped FM-1, as its LOAD does (the
 project in RAM is replaced; N becomes the slot SAVE writes and the FM-1 starts with). --pattern P (0.2.10): the
 pattern the song and live rows play, picked first as the panel picks one while stopped: its number 1..64 or its name
 on the screen (A1 = 1 .. A16 = 16, B1 = 17 .. D16 = 64); it stays picked after the bench. 0.2.10 adds the kind noteon
-(what a note-on costs for 13 engines, cold, warm, a chord, by part; and the span row).
+(what a note-on costs for 17 engines, cold, warm, a chord, by part; and the span row).
 The bench is a dev build's only since 0.4.3 (./build.sh --dev): on a release it refuses before sending anything, by
 the telemetry's DEV flag; --old runs it on firmware 0.4.2 or older (which has no such flag and the bench in every build).
 """
@@ -295,7 +295,7 @@ def bench(args):
                 rows.append(text)
                 if text.startswith("bench: "):
                     print(text)
-                    if "not in this build" in text:
+                    if "not in this build" in text and "choose --dev" not in text:
                         print(NO_BENCH)
                 elif (len(rows) % 25 == 0 or text.startswith("bench ") or text.startswith("live")
                       or text.startswith("noteon") or text.startswith("span")):

@@ -1438,8 +1438,62 @@ tapkey b3
 tap EDIT
 spin SELECT 10
 wait 1600
-expect pagebank 5
+expect pagebank 4
 spin K3 35
 tap SAVE
 wait 1600
 shot gen_hats.png
+# A named project. The draft belongs to SAVE, the stored name and numbers to the selected slot.
+press HOME
+tap SAVE
+release HOME
+spin K4 12
+spin K3 1
+spin K4 15
+spin K3 1
+spin K4 15
+spin K3 1
+spin K4 16
+tap SAVE
+wait 1600
+expect name1 76
+press HOME
+tap SAVE
+release HOME
+wait 100
+shot project_named.png
+tap HOME
+tap ENV
+press EDIT
+wait 650
+shot hint_edit.png
+release EDIT
+spin SELECT -8
+spin SELECT 2
+expect banks 5
+expect pagebank 2
+spin K1 3
+wait 1600
+shot gen_map.png
+spin K1 1
+wait 1600
+shot gen_break.png
+press SAVE
+wait 650
+shot hint_commit.png
+release SAVE
+wait 1600
+press GLO
+wait 650
+shot hint_glo.png
+release GLO
+spin ALGO 1
+press ARP
+wait 650
+shot hint_arp.png
+release ARP
+tap FX
+spin SELECT -8
+spin K1 3
+wait 100
+shot insert_preview.png

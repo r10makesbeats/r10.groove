@@ -1729,7 +1729,7 @@ void fxp_process(fxp_t *p, float *l, float *r, uint32_t n, float sp)
 void fxp_sends(fxp_t *p, uint32_t n, float sp, fxp_send_t *o)
 {
     pin_t *s = PS(p);
-    float step = FADE * (float)n, rel = 1.0f - TAIL_K * (float)n, gt, ge, gw, env;
+    float step = FADE * (float)n, rel = 1.0f - TAIL_K * (float)n, gt, ge, gw, env, dub, wash;
     uint32_t j;
     sp = fm_maxf(sp, 64.0f);
     o->thr0[0] = s->thr0[0], o->thr0[1] = s->thr0[1];
@@ -1753,9 +1753,14 @@ void fxp_sends(fxp_t *p, uint32_t n, float sp, fxp_send_t *o)
     gt = s->g[FXP_THROW], gw = s->g[FXP_WASH], ge = s->g[FXP_ECHOOUT];
     env = (float)s->tt[FXP_ECHOOUT] < S_ETHR[ci(p, FXP_ECHOOUT, 1)] * sp ? 1.0f : 0.0f;   /* ECHO OUT's throw */
     /* (into a bus at unity at most, two of them together too: 0.3.8, never louder than what is thrown in) */
-    o->thr[0] = fm_minf(1.0f, gt * U(FXP_THROW, 0) * U(FXP_THROW, 0) + ge * env * (1.0f - U(FXP_ECHOOUT, 2)));
-    o->thr[1] = fm_minf(1.0f, gw * U(FXP_WASH, 0) * U(FXP_WASH, 0) + ge * env * U(FXP_ECHOOUT, 2));
+    dub = gt * U(FXP_THROW, 0) * U(FXP_THROW, 0);
+    wash = gw * U(FXP_WASH, 0) * U(FXP_WASH, 0);
+    o->thr[0] = fm_minf(1.0f, dub + ge * env * (1.0f - U(FXP_ECHOOUT, 2)));
+    o->thr[1] = fm_minf(1.0f, wash + ge * env * U(FXP_ECHOOUT, 2));
     o->dry = (1.0f - gw * (1.0f - U(FXP_WASH, 3))) * (1.0f - ge * U(FXP_ECHOOUT, 3));
+    /* Make room for the returns while throwing. The mix ramps dry0 to dry
+     * with the sends. A zero SEND leaves the dry level exactly alone. */
+    o->dry *= (1.0f - 0.20f * dub) * (1.0f - 0.35f * wash);
     o->bus = 1.0f - ge * U(FXP_ECHOOUT, 3);
     o->wd = fm_maxf(s->tw[0], s->tw[2]);
     o->fdbk = s->tw[0] >= s->tw[2] ? RAW(FXP_THROW, 1) : RAW(FXP_ECHOOUT, 0);

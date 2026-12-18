@@ -55,7 +55,8 @@ spin ALGO -1
 wait 40
 expect track 0
 spin SELECT -1
-expect pagebank 3
+expect pagebank 2
+expect banks 5
 spin K1 1
 wait 40
 expect ltrigs 4
@@ -82,7 +83,7 @@ expect store_writes 0
 expect dirty 1
 # GEN 3 HATS on a KIT. K1 and K2 alternate every second step. K3 adds ghost notes and takes them out.
 spin SELECT 2
-expect pagebank 5
+expect pagebank 4
 expect klive1 1
 expect klive2 1
 expect klive3 1

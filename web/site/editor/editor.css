@@ -510,3 +510,6 @@ button.r10e-lockbar.sfx:hover, button.r10e-lockbar.sfx:focus-visible { backgroun
   .r10e-rtabs { grid-template-columns: repeat(6, minmax(0, 1fr)); height: 86px; }
   .r10e-rt .r10e-rtn { display: none; }
 }
+.r10e .r10e-sounds { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:10px 0; }
+.r10e .r10e-sounds strong { text-transform:uppercase; color:var(--cool); }
+.r10e .r10e-sounds span { flex:1 1 230px; line-height:1.2; }

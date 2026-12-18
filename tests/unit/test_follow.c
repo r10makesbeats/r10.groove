@@ -216,9 +216,7 @@ static void v22(void)
     note(MT, 8, 50, 0, 0);
     note(CHORDS, 8, 65, 69, 72);
     CHECK(core_commit(&F_core) == 0);
-    len = projfile_len(&F_prj);
-    memcpy(b, &F_prj, len);
-    b[4] = 22, b[5] = 0;
+    len = fx_unnamed(b, &F_prj, 22);
     fx_play();
     run(200);
     n = F_nmidi;
@@ -227,7 +225,7 @@ static void v22(void)
     fx_reset();
     CHECK(projfile_read(&F_prj, b, len) == 0);
     core_reload(&F_core);
-    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 24u && !F_prj.trk[MT].p[PID_FOLLOW]);
+    CHECK(F_prj.version == PROJECT_VERSION && PROJECT_VERSION == 25u && !F_prj.trk[MT].p[PID_FOLLOW]);
     fx_play();
     run(200);
     CHECK(F_nmidi == n && !memcmp(F_midi, mid, n * sizeof mid[0]));

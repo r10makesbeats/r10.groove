@@ -3,6 +3,7 @@
 # Listening material for 0.4.2's six-note chords, NOTES and STRUM (tools/listen_chords.c): WAVs and LISTEN.html in
 # OUTDIR, each clip's peak and the frames its first chord's notes started at on the console. Host only.
 #   tools/listen_chords.sh OUTDIR
+# Optional GROOVE_RATE=44, 22 or 11 sets the project RATE ceiling.
 set -eu
 cd "$(dirname "$0")/.."
 out="${1:?usage: tools/listen_chords.sh OUTDIR}"

@@ -219,7 +219,8 @@ th { font: 11px var(--pixel); color: var(--muted); font-weight: 400; }
       <button id="backupBtn" title="Download the project as a .r10g backup (render it: tools/export_project.sh --file)">BACKUP</button>
       <input type="file" id="restoreFile" accept=".r10g" aria-label="A backup to restore">
       <select id="xfSlot" aria-label="Restore into" title="The slot RESTORE writes"><option value="0">SLOT 1</option><option value="1">SLOT 2</option><option value="2">SLOT 3</option><option value="3">SLOT 4</option></select>
-      <button id="restoreBtn" title="Write the backup into the slot (stopped only; cut off, the slot stays as it was)">RESTORE</button>
+      <button id="restoreBtn" disabled title="Check the file, confirm the slot and verify the saved copy">RESTORE</button>
+      <span id="restoreHint">For verified restore use <a href="https://r10makesbeats.github.io/r10.groove/#projects">PROJECTS</a> or rebuild the local remote with emcc.</span>
     </div>
     <div class="readout" style="margin-top:8px" aria-label="Telemetry">
       <div class="cell"><div class="k">STATE</div><div class="v" id="t-state">-</div></div>

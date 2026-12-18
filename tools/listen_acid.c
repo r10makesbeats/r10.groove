@@ -9,7 +9,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "fixture.h"
+#include "listen_rate.h"
 #include "engines/acid.h"
 #include "engines/va.h"
 #include "store/projfile.h"
@@ -100,7 +100,7 @@ static void clip(FILE *html, const clip_t *c)
     uint32_t s, len, from = 0;
     double peak;
     FILE *f;
-    fx_reset();
+    listen_reset();
     F_prj.bpm = BPM;
     F_prj.clock_out = 0;
     core_set_engine(&F_core, T, c->engine);

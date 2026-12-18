@@ -35,6 +35,20 @@ export class Model {
     mod._ew_init(role);
     this.len = [0, 1, 2].map((r) => mod._ew_region_len(r));
   }
+  variation() { return !this.m._ew_variation(); }
+  home() { return !this.m._ew_home(); }
+  pack(name) {
+    if (!/^[A-Z0-9 -]{1,8}$/.test(name)) throw new Error("Invalid example name");
+    const n = this.m._ew_pack(), start = this.m._ew_region(0);
+    if (!n) throw new Error("Example exceeds project memory");
+    const bytes = this.heap().slice(start, start + n);
+    bytes.set(new TextEncoder().encode(name), this.len[0] - 8);
+    return bytes;
+  }
+  applySound(t, engine, values) {
+    new Int16Array(this.heap().buffer, this.m._ew_program(), 16).set(values);
+    return this.done(this.m._ew_apply(t, engine, values.length));
+  }
   heap() { return this.m.HEAPU8; }
   // ---- the regions (core/edit.h ED_R_*: the head, the playing pattern, the bank)
   write(r, off, bytes) {

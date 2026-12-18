@@ -151,6 +151,9 @@ typedef struct {
 } mix_snd_t;
 
 typedef struct {
+    /* One aligned panel -> render word. Bits 0..7 type, 8..15 1 + track*2 + slot (0 off),
+     * 16..23 sound set generation, bit 24 cancel on stop. The master follows the tracks. */
+    volatile uint32_t audition;
     fxi_t ins[GROOVE_TRACKS][2];
     fxd_t dly;
     fxr_t rev;
@@ -193,6 +196,7 @@ typedef struct {
     mix_pev_t pev[MIX_PEV];
     uint8_t npev, rsv2[3];
     fxp_send_t ps;                    /* the send punch-ins' work this block on a track (fxp_sends, mix_end) */
+    float throw_peak, throw_gain;     /* MASTER send punch-ins, owned by the tail */
     mix_tail_t tl;                    /* the tail's block (LOW LAT: this one's; POWER: the last one's, stashed) */
     mix_mkey_t mk;                    /* this block's master keys so far (mix_note), until the tail takes them */
     uint32_t arm_req;                 /* the step-FX lane's pre-roll wish this block (mix_step; mix_end hands it on) */

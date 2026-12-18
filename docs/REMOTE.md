@@ -15,6 +15,10 @@ asks (once: after that the page connects by itself). Nothing leaves the computer
 `web/site/remote/frames.js` (the frame code, one copy shared with the site's REMOTE pad) and fm1-base's
 `web/fm1panel.js` (the panel drawing) and `web/fm1ports.js` (the port search) into `build/remote_web/`.
 
+The local remote uses the PROJECTS restore code and the firmware renderer to check backups. With
+`emcc` on PATH, the launcher builds this validator. Otherwise BACKUP and the controls stay available
+and RESTORE links to the site's PROJECTS panel. Restores require a matching 1.0 device.
+
 ## Using it
 
 - **Finding the FM-1.** The page sends the screen reader's HELLO to every MIDI port three times (fm1-base's own way,
@@ -134,7 +138,7 @@ and the grid scrolls sideways.
   `session.js`, `protocol.js`, `model.js` and the WebAssembly copy `edit.js` + `edit.wasm`.
 - **Linking.** No FM-1: the line says to LINK, the PANEL shows. A linked FM-1 whose firmware does not answer HELLO
   with this editor's fingerprint (0.5.5 changed the pattern layout, 0.5.9 the drum models and 0.5.11 the insert
-  types) shows the line "This editor needs r10.groove 0.5.11 —
+  types, 1.0.0 adds the project name) shows the line "This editor needs r10.groove 1.0.0 —
   UPDATE" (a link to the UPDATE pad) and the PANEL; GRID, PAGES, MIXER and PATTERNS are off. Unplugged and back: the
   pad connects again by itself. While the copy catches up after the FM-1 moves on (another pattern, a load) the bar says
   SYNCING and the last copy stays on screen; an edit refused meanwhile, or by the FM-1 (LOCKS FULL, MEMORY FULL, STALE),
@@ -527,6 +531,10 @@ touches nothing; its telemetry's flags have no DEV bit (16). To bench a version,
 
     ./build.sh --dev --release X.Y.Z      # app/build/r10.groove-X.Y.Z-dev.fwsc: the release's version and identity
 
+In 1.0 choose one bench per target build. `--dev` includes the calibration rows, noteon and span.
+`--dev-live` selects song, live and livex. `--dev-lab` selects micro, cache and cont with prerequisites.
+The host keeps all rows. A request outside the selected build reports which flags to use.
+
 `--dev` sets `GROOVE_DEV=1`, which `tools/gen_dev.py` (app/fm1.toml `gen`) writes into the build's `grv_dev.h`; only
 `app/src/dev/` reads it (`bench.c`: the bench, or with 0 a stub). The dev units are the last ones linked (fm1.toml
 `o2`, `src/dev/*.c` last) and the flash pass (`tools/size_pass.py`, `DEV`) puts their code and constants after
@@ -752,6 +760,17 @@ default to `~/fm1-venv/bin/python` when it exists (0.2.9), else `python3`.
 
 ### Backup and restore (`04`, `05`, firmware 0.1.6)
 
+In PROJECTS, use Current or a saved slot and Save .r10g. File and the three examples also work without
+MIDI. For an occupied destination, download the old copy before Replace. PROJECTS checks the destination
+again before writing. Both browser and CLI validate every pattern and sound-set reference with the renderer,
+require each exact acknowledgement, then read the slot back and compare the full file. A lost commit reply
+means the result is unknown. Read the slot before trying again. Neither client automatically loads it.
+The CLI uses `r10.groove_render --validate FILE`, so rebuild with `./build.sh --host` after upgrading.
+The hardware validates the header and CRC before commit. Direct protocol clients must also check the bank.
+
+In REMOTE → PAGES, the two sounds per melodic engine change its base engine controls with one acknowledged
+POKE. Filter, envelopes, notes, locks, mix and FX are kept. Save a copy before changing a sound.
+
 `app/src/core/xfer.h` has the design, `tools/export_project.py` and `web/site/remote/frames.js` speak it (the export:
 docs/DESIGN.md § Export). A project travels as the bytes a save writes (`.r10g`). Its bytes are 7-bit packed in groups
 of 7: a byte of the group's top bits (bit i: byte i's), then the 7 bytes' low 7 bits (n bytes take n + ceil(n / 7)).
@@ -762,7 +781,7 @@ Numbers (offsets, lengths, CRC-32s: the usual CRC-32, `jstore_crc32`) go as 5 by
   the computer) and an end `04 02 crc5`. src 7F, the project in RAM: the playing pattern is packed back into the bank
   and the mutes stored first, as SAVE does, and no flash is touched, so it works while playing; the CRC is taken at
   the start (an edit during the dump fails the computer's check: ask again). src 0..3: that slot's saved copy, read
-  from the flash a piece at a time (0.3.5: a project up to 43,996 bytes, 225 pieces; a save past 28,640 bytes lies in
+  from the flash a piece at a time (1.0.0: a project up to 44,004 bytes, 225 pieces; a save past 28,640 bytes lies in
   two parts of the flash). Refused: "dump: no slot N", "dump: empty slot N", "dump: memory full" (the playing pattern
   does not pack back), "dump: busy" (a dump, a restore or the bench under way). A save, load or clear from the panel
   stops a slot's dump (the computer sees no end and asks again).

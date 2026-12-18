@@ -287,9 +287,7 @@ static void t_store(void)
     put(2, 2, 60, 0);
     put(2, 10, 64, SF_ACCENT);
     CHECK(core_commit(&F_core) == 0);
-    len = projfile_len(&F_prj);
-    memcpy(b, &F_prj, len);
-    b[4] = 23, b[5] = 0;
+    len = fx_unnamed(b, &F_prj, 23);
     fx_play();
     fx_run((uint32_t)(fx_spp() * 32.0f), GROOVE_BLOCK);
     n = F_nev < 512u ? F_nev : 512u;
@@ -297,7 +295,7 @@ static void t_store(void)
     fx_reset();
     CHECK(projfile_read(&F_prj, b, len) == 0);
     core_reload(&F_core);
-    CHECK(F_prj.version == 24u && PROJECT_VERSION == 24u);
+    CHECK(F_prj.version == 25u && PROJECT_VERSION == 25u);
     fx_play();
     fx_run((uint32_t)(fx_spp() * 32.0f), GROOVE_BLOCK);
     CHECK(n > 10u && F_nev >= n && !memcmp(F_ev, ev, n * sizeof ev[0]));

@@ -3,6 +3,35 @@
 Where the CPU investigation stands after 0.2.4 → 0.2.13. Read this before changing anything in the render, the voice
 pool or the governor. The numbers are per mille of one core (1000 = a whole 5.8 ms block of 256 frames).
 
+## 1.0 release checks
+
+There are three on-device bench builds. The production image omits them. Each one
+places the bench after the render code, uses the same wire format, and runs all of
+its own rows when no `--only` list is given.
+
+| Build | Rows | Use |
+| --- | --- | --- |
+| `./build.sh --dev` | Pool, engines, inserts, buses, master, punch-ins, mix and stages, noteon and span | Full input to `tools/calibrate.py` |
+| `./build.sh --dev-live` | `song,live,livex` | Play the loaded project, including the governed and unrestricted runs |
+| `./build.sh --dev-lab` | `micro,cont,cache` and the cache prerequisites | Measure chip primitives, contention and cache effects |
+
+A request spanning builds is rejected before changing the selected pattern.
+The host simulator includes the union. `tools/check_bench_groups.sh` runs the
+three selections separately on the host and checks for silent output, valid rows,
+completion and project restoration. Its stand-in clock cannot calibrate a device.
+
+The static target budget now checks each insert independently. The old stereo total
+counted several mutually exclusive kernels inside the dispatcher's backward branches.
+The dispatchers retain their own rows. A missing insert symbol or missing budget row
+fails the check. Keep the engine and governor tables on their previous figures until
+a fresh FM-1 calibration, including the cost of DUB THROW and WASH with live returns.
+Use `tools/check_size_pass.sh` and `tools/check_size_pass_host.sh` on the same tree.
+For listening, run `tools/listen_acid.sh`, `tools/listen_chords.sh` and
+`tools/listen_hats.sh` with `GROOVE_RATE=44`, `22` or `11` and separate output
+directories. Each rate is the project ceiling. The output stays at the DAC rate.
+
+The following sections record earlier measurements and the versions they apply to.
+
 ## The answer so far
 
 **A song with many different engines costs about 1.7x the sum of its parts because the chip's instruction cache

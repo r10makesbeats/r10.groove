@@ -193,10 +193,10 @@ static void test_nav_cpu_high(void)
     CHECK(!core_cpu_high(&F_core, 1, 0, FX_GATE));
     nav_turn(&N, EN_K1, (int32_t)nav_fx_order(FX_GATE) - (int32_t)nav_fx_order(0u));
     nav_pick(&N, &pk);
-    CHECK(N.br == NB_TYPE && !N.br_hot && !pk.warn && streq(pk.hint, "SEL/KEY = OK"));
+    CHECK(N.br == NB_TYPE && !N.br_hot && !pk.warn && streq(pk.hint, "HEAR  SEL=OK") && F_core.mix.audition);
     nav_turn(&N, EN_K1, (int32_t)nav_fx_order(FX_PHASER) - (int32_t)nav_fx_order(FX_GATE));
     nav_pick(&N, &pk);
-    CHECK(N.br == NB_TYPE && N.br_hot && pk.warn && streq(pk.hint, "CPU HIGH") && streq(pk.item[pk.sel], "PHASER"));
+    CHECK(N.br == NB_TYPE && N.br_hot && !F_core.mix.audition && pk.warn && streq(pk.hint, "CPU HIGH") && streq(pk.item[pk.sel], "PHASER"));
     tapb(B_FX);                       /* still allowed: it confirms, and the message says CPU HIGH */
     CHECK(!N.br && project_base(&F_prj, 1, 0, PID_INS1) == FX_PHASER && streq(N.msg[0], "CPU HIGH")
           && streq(N.msg[1], "PHASER") && core_cpu_high(&F_core, CORE_NONE, 0, 0));
@@ -584,6 +584,19 @@ static void test_nav_model(void)
     nav_turn(&N, EN_K1, 1);
     nav_key(&N, W[2], 0, 0, ms += 50);
     CHECK(!N.br && streq(N.msg[0], "NO LOCK") && fx_pat()->nlock == 0);
+    /* No panel button on a remote stop. Undo the audition before the queued write. */
+    nav_turn(&N, EN_K1, 2);
+    N.save_wait = 1;
+    nav_frame(&N);
+    CHECK(N.want_save && !N.br && project_base(&F_prj, 0, 1, KP_MODEL) == was);
+    CHECK(project_base(&F_prj, 0, 1, PID_DRUM) == tune);
+    /* A sound set handover wins over the old picker's snapshot. */
+    nav_turn(&N, EN_K1, 2);
+    F_core.set_gen++;
+    project_set_base(&F_prj, 0, 1, PID_DRUM, tune - 3);
+    N.save_wait = 1;
+    nav_frame(&N);
+    CHECK(!N.br && project_base(&F_prj, 0, 1, PID_DRUM) == tune - 3);
 }
 
 /* 0.3.11's shortcuts and safety: HOME + white 13-16 the pattern's bank, SEL + white 1-12 a track on its SOUND page,
@@ -1885,13 +1898,8 @@ void test_nav(void)
     nav_turn(&N, EN_K2, (int32_t)COND_AB);             /* 1:2 */
     nav_cells(&N, c);
     CHECK(streq(c[1].value, "1:2") && streq(c[2].value, "x4"));
-    tapb(B_EDIT);                                      /* the same page again: the next section, ACCENT+SLIDE (a
-                                                        * KIT's: blank), GEN, then wraps */
-    CHECK(N.bank[PAGE_EDIT] == NAV_EDIT_ACC);
-    nav_cells(&N, c);
-    CHECK(!c[0].used && !c[1].used);
-    tapb(B_EDIT);
-    CHECK(N.bank[PAGE_EDIT] == NAV_EDIT_GEN);
+    tapb(B_EDIT);                                      /* a KIT goes straight to GEN, with stable bank IDs */
+    CHECK(N.bank[PAGE_EDIT] == NAV_EDIT_GEN && nav_bank(&N) == 2u && nav_banks(&N) == 5u);
     tapb(B_EDIT);
     CHECK(N.bank[PAGE_EDIT] == 0u);
 
@@ -1908,7 +1916,7 @@ void test_nav(void)
         uint32_t gl = nav_lane(&N), n0 = lane_trigs(gl);
         keep = *core_pat(&F_core);
         N.want_save = N.save_wait = 0;
-        nav_turn(&N, EN_SELECT, (int32_t)NAV_EDIT_GEN);
+        nav_turn(&N, EN_SELECT, (int32_t)NAV_EDIT_GEN - 1);
         nav_turn(&N, EN_K2, 1);                        /* EUCLID HITS 5 -> 6: a preview */
         CHECK(F_core.gen_pend && lane_trigs(gl) == 6u);
         tapb(B_SAVE);
@@ -1951,7 +1959,7 @@ void test_nav(void)
         keep = *core_pat(&F_core);
         CHECK(to[part] == gl && to[GP_KICK] < GROOVE_LANES && to[GP_SNARE] < GROOVE_LANES && to[GP_HATS] < GROOVE_LANES);
         CHECK(to[0] != to[1] && to[1] != to[2] && to[0] != to[2]);
-        nav_turn(&N, EN_SELECT, (int32_t)NAV_EDIT_GEN);
+        nav_turn(&N, EN_SELECT, (int32_t)NAV_EDIT_GEN - 1);
         nav_turn(&N, EN_K1, (int32_t)GT_MAP);          /* TYPE MAP: X Y DENSITY at once (50 50 50 %) */
         nav_cells(&N, c);
         CHECK(F_core.gen_pend && streq(c[0].value, "MAP") && streq(c[1].label, "X") && streq(c[3].label, "DENSITY"));

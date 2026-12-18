@@ -108,6 +108,7 @@ typedef struct {                      /* the main box (what does not move by its
                  int16_t mins[2], eq[4], thresh, ratio, ceil;
                  uint8_t ch_n, ch_on, ch_pos, ch_cur, ch_add, ch_pat[PRJ_CHAIN];
                  uint8_t swt, tswt; uint16_t locks;
+                 uint16_t steals, xruns; uint8_t cores, reason;
                  uint8_t cn, ccur, cpos, crsv; uint8_t cc[CND_MAX][2]; } glo;   /* (FEEL: the project's SWING TYPE,
                                                               * the track's (0 GLB, else 1 + SWT_*), the tracks' LOCKs;
                                                               * COND: its chords, CHORD's, the one sounding (0xFF none),
@@ -119,7 +120,7 @@ typedef struct {                      /* the main box (what does not move by its
          * GEN banks: the lane's trigs and accents (a bit a step) over its glen steps, pend: a preview waits for SAVE;
          * gvel: velocities on HATS only, slide: the step's SLIDE (0.5.6) */
         struct { int16_t step; uint8_t trig, accent, ratch, prob, cond, vel, len; int8_t micro, ramp; uint8_t note, glen,
-                 pend, slide, hats, gvel[GROOVE_MAX_STEPS]; uint32_t gt[2], ga[2]; } edit;
+                 pend, slide, hats, parts, selected, gvel[GROOVE_MAX_STEPS]; uint16_t row[GP_COUNT]; uint32_t gt[2], ga[2]; } edit;
         struct { uint8_t kit, lo, larp, lmode, loct, lgate, fol, fit; uint16_t lpc; uint8_t lroot, bank; } arp;
                                       /* the track's LIVE CHORD and ARP; (0.5.5) FOLLOW, FIT, the leader's chord now
                                        * (its pitch classes, 0: none; its root), the bank on show */
@@ -134,7 +135,8 @@ typedef struct {                      /* the main box (what does not move by its
         struct { char target[10]; uint8_t rec, writing, page, latched, sel, cur, edit, s0, len; int8_t ph;
                  uint16_t mine, other, held; } punch;   /* sel: on this page; edit: the lane editor (s0 its page's
                                                            * first step, ph the playhead there, -1 none) */
-        struct { uint8_t slot, action, cur, ask; uint32_t used; } prj;   /* ask: its CLEAR waits for a second SAVE */
+        struct { uint8_t slot, action, cur, ask, pos; uint32_t used;
+                 char draft[PROJECT_NAME + 1u]; projfile_info_t saved; } prj;   /* ask: its CLEAR waits for a second SAVE */
         struct { char name[10]; uint8_t pos, slot, nslots, rsv; uint32_t used; } name;
         struct { uint8_t which, ids[NAV_HINTS]; } hint;   /* NAV_HINT_*, its entries (NI_*) */
         struct { uint8_t left, beats, bar, rsv; } count;   /* the count-in: beats left (1: the last), of beats; a
@@ -1227,7 +1229,15 @@ static void grv_page_glo(const scr_main_t *m)
     char t[8];
     int32_t i;
     int32_t f0 = m->u.glo.sel >= 8u ? (int32_t)GROOVE_TRACKS - 8 : 0;   /* 8 strips: tracks 1-8, or 5-12 */
-    grv_title("GLO", GRV_BANKS[PAGE_GLO][b % NAV_GLO_BANKS], (int32_t)b, m->nbanks, nav_page_sections(PAGE_GLO, 0));
+    grv_title("GLO", GRV_BANKS[PAGE_GLO][b % NAV_GLO_BANKS], 0, 0, 0);
+    if (b < NAV_GLO_CHAIN) {
+        uint32_t first = b < NAV_GLO_TEMPO ? 0 : b < NAV_GLO_MASTER0 ? NAV_GLO_TEMPO : NAV_GLO_MASTER0;
+        const char *section = !first ? "TRACK" : first == NAV_GLO_TEMPO ? "SONG" : "MASTER";
+        t[0] = (char)('1' + b - first), t[1] = '/', t[2] = first ? '7' : '3', t[3] = 0;
+        grv_text(204 - text_w(&FONT_XS, section), 32, &FONT_XS, section, GC(MUTED));
+        grv_text(212, 32, &FONT_XS, t, GP);
+    } else
+        grv_text(158, 32, &FONT_XS, "GLO = NEXT", GC(MUTED));
     if (b == NAV_GLO_TRACK) {                         /* TRACK: each track's LEN as a number and a bar on 64 steps,
                                                        * its RESET a rule across the bar (where its steps start over)
                                                        * and a number under it, its SPEED at the foot; SCOPE ALL: every
@@ -1506,8 +1516,15 @@ static void grv_page_glo(const scr_main_t *m)
         grv_text(12, 50, &FONT_XS, "CPU MODE", GC(MUTED));
         grv_cells(68, 46, 78, CM, 2, m->u.glo.cpu ? 1 : 0);
         grv_text(12, 76, &FONT_XS, m->u.glo.cpu ? "THE SOUND LEAVES AT ONCE" : "MORE ROOM FOR FX, 6 MS LATER", GC(TEXT));
-        grv_text(12, 100, &FONT_XS, "THE DEVICE'S OWN SETTING:", GC(MUTED));
-        grv_text(12, 112, &FONT_XS, "THE SAME FOR EVERY PROJECT", GC(MUTED));
+        grv_int(t, m->u.glo.xruns, 1);
+        grv_kv(12, 94, "XRUN", t, m->u.glo.xruns ? GC(HOT) : GC(TEXT));
+        grv_int(t, m->u.glo.steals, 1);
+        grv_kv(86, 94, "STEAL", t, GC(TEXT));
+        grv_kv(168, 94, "CORES", m->u.glo.cores == 2 ? "2" : "1", GC(TEXT));
+        grv_text(12, 114, &FONT_XS, m->u.glo.reason == 3 ? "XRUN: TRY POWER OR FEWER FX"
+            : m->u.glo.reason == 2 ? "FX LOAD: BYPASS AN INSERT"
+            : m->u.glo.reason ? "OVERLOAD: USE FEWER NOTES" : "CPU MODE APPLIES TO EVERY PROJECT",
+            m->u.glo.reason ? GC(HOT) : GC(MUTED));
     } else {                                          /* the master chain (its banks from NAV_GLO_MASTER0) */
         static const char *const ST[3] = {"EQ", "COMP", "LIMIT"};
         b = b - NAV_GLO_MASTER0 + 4u;
@@ -1554,7 +1571,29 @@ static void grv_page_edit(const scr_main_t *m)
     int32_t k, n = m->u.edit.ratch ? m->u.edit.ratch : 1, x0 = 36 + m->u.edit.micro * 2;
     const char *bank = m->u.edit.hats ? "GEN 3 HATS" : GRV_BANKS[PAGE_EDIT][m->bank % NAV_EDIT_BANKS];
     grv_title("EDIT", m->u.edit.pend ? "PREVIEW: SAVE = COMMIT" : bank,
-              m->bank, m->nbanks, nav_page_sections(PAGE_EDIT, 0));
+              m->bank - (m->bank >= NAV_EDIT_GEN && m->nbanks < NAV_EDIT_BANKS), m->nbanks,
+              nav_page_sections(PAGE_EDIT, m->nbanks < NAV_EDIT_BANKS));
+    if (m->u.edit.parts) {
+        static const char *const part[GP_COUNT] = {"KICK", "SNARE", "HATS"};
+        int32_t s;
+        for (k = 0; k < GP_COUNT; k++) {
+            int32_t y = 52 + k * 28;
+            uint16_t ink = k == m->u.edit.selected ? GP : GC(TEXT);
+            grv_text(10, y + 2, &FONT_XS, part[k], ink);
+            if (!(m->u.edit.parts >> k & 1u)) {
+                grv_text(58, y + 2, &FONT_XS, "NO LANE", GC(MUTED));
+                continue;
+            }
+            for (s = 0; s < m->u.edit.glen; s++) {
+                int32_t x = 58 + 10 * s + (s >> 2) * 4;
+                if (m->u.edit.row[k] >> s & 1u)
+                    grv_rect(x, y, 8, 16, ink);
+                else
+                    grv_outline(x, y, 8, 16, GC(DIM));
+            }
+        }
+        return;
+    }
     if (m->bank >= NAV_EDIT_GEN) {    /* GEN: the whole lane, 16 steps a row, a trig filled (an accent in the text
                                        * colour), a rest outlined */
         for (k = 0; k < m->u.edit.glen; k++) {
@@ -1851,9 +1890,14 @@ static void grv_page_hint(const scr_main_t *m)
     static const char *const H[NI_COUNT][2] = {
         {"", ""}, {"PRESETS", "BROWSE KITS"}, {"PRESETS", "PICK ENGINE"}, {"WHITE 1-12", "GO TO TRACK"},
         {"SAVE", "NAME + SAVE KIT"}, {"K1-K4", "CLEAR A LOCK"}, {"LET GO", "SAVE PROJECT"},
-        {"LET GO", "SAVE AT STOP"}, {"LET GO", "CANCEL THE SAVE"}, {"OCT+  OCT-", "ROLL / BACK"}};
+        {"LET GO", "SAVE AT STOP"}, {"LET GO", "CANCEL THE SAVE"}, {"OCT+  OCT-", "ROLL / BACK"},
+        {"LET GO", "COMMIT PREVIEW"}, {"SELECT", "CHANGE BANK"}, {"GEN", "SAVE TO COMMIT"},
+        {"STEP + K", "LOCK A VALUE"}, {"TAP STEP", "TOGGLE TRIG"}, {"TAP GLO", "NEXT SECTION"},
+        {"SONG", "TEMPO AND GROOVE"}, {"DEVICE", "CHECK CPU LOAD"}, {"CHORD", "K1 PICKS CHORD"},
+        {"LIVE ARP", "K1 ON OR LATCH"}, {"FOLLOW", "K1 PICKS LEADER"}, {"KIT", "PICK A MELODIC TRACK"}};
+    static const char *const title[] = {"", "SEL", "SAVE", "EDIT", "GLO", "ARP"};
     uint32_t i;
-    grv_title(m->u.hint.which == NAV_HINT_SEL ? "SEL" : "SAVE", "HELD +", 0, 0, 0u);
+    grv_title(title[m->u.hint.which], m->u.hint.which <= NAV_HINT_SAVE ? "HELD +" : "TIPS", 0, 0, 0u);
     for (i = 0; i < NAV_HINTS && m->u.hint.ids[i] && m->u.hint.ids[i] < NI_COUNT; i++) {
         grv_text(10, 50 + (int32_t)i * 18, &FONT_XS, H[m->u.hint.ids[i]][0], GC(MUTED));
         grv_text(84, 50 + (int32_t)i * 18, &FONT_XS, H[m->u.hint.ids[i]][1], GC(TEXT));
@@ -2031,6 +2075,8 @@ static void grv_page_punch(const scr_main_t *m, const scr_live_t *l)
     x = grv_hint(8, 122, m->u.punch.page ? "OCT-" : "OCT+", m->u.punch.page ? "PAGE 1" : "PAGE 2");
     if (m->u.punch.latched)
         grv_hint(x, 122, "FX", "CLOSE");
+    else
+        grv_hint(x, 122, "HOLD FX", "LATCH");
 }
 
 static void grv_page_project(const scr_main_t *m)
@@ -2066,11 +2112,30 @@ static void grv_page_project(const scr_main_t *m)
         if (i == m->u.prj.cur)
             grv_text(x + 26, y + 6, &FONT_XS, "NOW", sel ? GC(BLACK) : GC(GLOW));
     }
-    /* 4 slots since 0.1.6 (docs/DESIGN.md § Storage): more live on the computer */
+    if (m->u.prj.saved.bpm) {
+        const projfile_info_t *p = &m->u.prj.saved;
+        char buf[8];
+        grv_text(10, 90, &FONT_XS, p->name[0] ? p->name : "UNTITLED", GC(TEXT));
+        grv_int(buf, p->bpm, 1);
+        grv_kv(78, 90, "BPM", buf, GC(TEXT));
+        project_pattern_name(p->pat, buf);
+        grv_kv(154, 90, "PLAY", buf, GC(TEXT));
+        grv_int(buf, p->count, 1);
+        grv_kv(10, 104, "PATTERNS", buf, GC(TEXT));
+        grv_int(buf, p->free, 1);
+        grv_kv(106, 104, "FREE BYTES", buf, GC(TEXT));
+    } else
+        grv_text(10, 94, &FONT_XS, m->u.prj.used >> m->u.prj.slot & 1u ? "CHECK BACKUP BEFORE REPLACING" :
+                 "EMPTY SLOT", GC(MUTED));
     if (lose)
-        grv_text(10, 96, &FONT_XS, "UNSAVED CHANGES WILL BE LOST", GC(HOT));
-    else
-        grv_text(10, 96, &FONT_XS, "BACKUP AND EXPORT: ON A COMPUTER", GC(MUTED));
+        grv_text(10, 122, &FONT_XS, m->u.prj.action == PA_SAVE ? "REPLACE THIS SAVED PROJECT?" :
+                 "UNSAVED CHANGES WILL BE LOST", GC(HOT));
+    else if (m->u.prj.action == PA_SAVE) {
+        grv_kv(10, 122, "NAME", m->u.prj.draft, GP);
+        grv_rect(40 + m->u.prj.pos * 6, 134, 6, 2, GP);
+        grv_text(114, 122, &FONT_XS, "K3 MOVE  K4 LETTER", GC(MUTED));
+    } else
+        grv_text(10, 122, &FONT_XS, "BACKUP AND EXPORT: ON A COMPUTER", GC(MUTED));
 }
 
 static void grv_page_name(const scr_main_t *m)

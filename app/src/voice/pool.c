@@ -45,17 +45,28 @@ static const uint8_t MAL_PM[MAL_MODELS] = CT_MALLETS_PM;       /* (0.4.4: CHIMES
 const uint8_t VPOOL_RATE_PCT[ENG_COUNT][ENGINE_RATES] = CT_VPOOL_RATE_PCT;
 const uint8_t VPOOL_SET_PM[ENGINE_RATES] = CT_VPOOL_SET_PM;
 
+/* RATE is a ceiling even for an explicit track setting, a lock or a modulation.
+ * Keep it here so admission and the render cannot disagree about the rule. */
+static uint32_t resolve_rate(const project_t *P, uint32_t raw)
+{
+    uint32_t ceiling = P->lofi.rate < ENGINE_RATES ? P->lofi.rate : 0u;
+    uint32_t sh = raw > TRATE_GLOBAL && raw < TRATE_N ? raw - TRATE_44 : ceiling;
+    return sh > ceiling ? sh : ceiling;
+}
+
+static uint32_t note_rate(const vpool_t *p, uint32_t t, uint32_t lane)
+{
+    float raw = vpool_value(p, t, lane, PID_RATE);
+    return resolve_rate(p->seq->prj, (uint32_t)fm_clampf(raw + 0.5f, 0.0f, (float)(TRATE_N - 1)));
+}
+
 uint32_t vpool_rate(const seq_t *s, uint32_t t, uint32_t lane, uint32_t *grit)
 {
-    const project_t *P = s->prj;
-    int32_t r = seq_value(s, t, lane, PID_RATE), g = seq_value(s, t, lane, PID_GRIT);
-    uint32_t sh = r > TRATE_GLOBAL && r < TRATE_N ? (uint32_t)(r - TRATE_44) : P->lofi.rate;
-    if (P->lofi.rate > sh && P->lofi.rate < ENGINE_RATES)   /* the project's RATE is a ceiling (r10, 0.2.4): a track
-                                                             * plays at the lower of its own and it */
-        sh = P->lofi.rate;
-    if (grit)
-        *grit = g > TGRIT_GLOBAL && g < TGRIT_N ? g == TGRIT_GRIT : P->lofi.grit == LG_GRIT;
-    return sh < ENGINE_RATES ? sh : 0u;
+    if (grit) {
+        int32_t g = seq_value(s, t, lane, PID_GRIT);
+        *grit = g > TGRIT_GLOBAL && g < TGRIT_N ? g == TGRIT_GRIT : s->prj->lofi.grit == LG_GRIT;
+    }
+    return resolve_rate(s->prj, (uint32_t)seq_value(s, t, lane, PID_RATE));
 }
 
 static uint32_t rate_pm(uint32_t pm, uint32_t engine, uint32_t sh)
@@ -135,7 +146,7 @@ static uint32_t lane_full(vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine
 
 uint32_t vpool_note_pm(vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
 {
-    return rate_pm(lane_full(p, t, lane, engine), engine, vpool_rate(p->seq, t, lane, 0));
+    return rate_pm(lane_full(p, t, lane, engine), engine, note_rate(p, t, lane));
 }
 #define VPOOL_FILTER_PM CT_VPOOL_FILTER_PM
 vpool_prof_t *vpool_prof;             /* (the bench's stage profile: pool.h) */
@@ -899,12 +910,9 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
     PROF_ADD(PF_NO_ZERO, pt);
     pt = PROF_T();
     {   /* its rate and GRIT (a lock: this note's), and its cost there */
-        uint32_t g, sh = (uint32_t)fm_clampf(vpool_value(p, t, lane, PID_RATE) + 0.5f, 0.0f, (float)(TRATE_N - 1));
         uint32_t gr = (uint32_t)fm_clampf(vpool_value(p, t, lane, PID_GRIT) + 0.5f, 0.0f, (float)(TGRIT_N - 1));
-        sh = sh == TRATE_GLOBAL ? P->lofi.rate : sh - TRATE_44;
-        g = gr == TGRIT_GLOBAL ? P->lofi.grit == LG_GRIT : gr == TGRIT_GRIT;
-        v->rsh = (uint8_t)(sh < ENGINE_RATES ? sh : 0u);
-        v->grit = (uint8_t)g;
+        v->rsh = (uint8_t)note_rate(p, t, lane);
+        v->grit = (uint8_t)(gr == TGRIT_GLOBAL ? P->lofi.grit == LG_GRIT : gr == TGRIT_GRIT);
     }
     {
         uint32_t c = rate_pm(lane_full(p, t, lane, engine), engine, v->rsh);

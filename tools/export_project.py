@@ -11,8 +11,8 @@ Export: the project is pulled from the FM-1 (the one in RAM with --current, the 
 as <name>.r10g (the bytes a save writes) first; then the computer renders it with the firmware's own code
 (app/build/host/r10.groove_render, built by ./build.sh --host): per pattern a folder of WAV stems, master.wav and
 pattern.mid, and a README.txt. --file renders a .r10g already on disk (no FM-1 needed). --backup-only stops after the
-.r10g. Restore: a .r10g written into slot N of the FM-1 (stopped only: it refuses while playing; a restore cut off
-leaves the slot's old copy as it was).
+.r10g. Restore: a .r10g written into slot N of the FM-1 (stopped only: it refuses while playing; the slot is read back
+after the commit. If the acknowledgement is lost, check the slot before trying again).
 
 Talks to the FM-1 only with r10.groove's own frames (F0 7D 52 47: one telemetry frame, DUMP, RESTORE) and the screen
 reader's HELLO that finds the port; never a button, a key or an update. Needs mido + python-rtmidi for the FM-1
@@ -23,6 +23,7 @@ import datetime
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 
@@ -74,7 +75,8 @@ def crc32(data):
 class Dump:
     """a dump's frames (the bytes after 7D 52 47) gathered into the project's bytes"""
 
-    def __init__(self):
+    def __init__(self, src=None):
+        self.src = src
         self.len = self.crc = None
         self.buf = bytearray()
         self.done = False
@@ -82,22 +84,36 @@ class Dump:
 
     def feed(self, body):
         """body: the frame from its command byte on"""
+        if not body or self.done or self.error:
+            return
         if body[0] == TEXT:
-            self.error = bytes(body[1:]).decode("ascii", "replace")
+            line = bytes(body[1:]).decode("ascii", "replace")
+            if line.startswith("dump:"):
+                self.error = line
             return
         if body[0] != DUMP or len(body) < 2:
             return
         sub = body[1]
         if sub == HEAD:
+            if len(body) != 13 or (self.src is not None and body[2] != self.src) or get35(body, 3) > 65535:
+                self.error = "unexpected dump source or size"
+                return
             self.len, self.crc = get35(body, 3), get35(body, 8)
             self.buf = bytearray(self.len)
         elif sub == DATA and self.len is not None:
-            off = get35(body, 2)
-            chunk = unpack7(bytes(body[7:]))
+            try:
+                off = get35(body, 2)
+                chunk = unpack7(bytes(body[7:]))
+            except (IndexError, ValueError):
+                self.error = "invalid dump frame"
+                return
+            if not chunk or off + len(chunk) > self.len:
+                self.error = "invalid dump offset"
+                return
             self.buf[off:off + len(chunk)] = chunk
         elif sub == FIN and self.len is not None:
             self.done = True
-            if get35(body, 2) != self.crc or crc32(bytes(self.buf)) != self.crc:
+            if len(body) != 7 or get35(body, 2) != self.crc or crc32(bytes(self.buf)) != self.crc:
                 self.error = "the dump's CRC does not hold"
 
     def data(self):
@@ -176,7 +192,7 @@ class FM1:
         for _ in range(tries):
             self.frames()                 # (what was waiting)
             self.send([*RG, DUMP, src])
-            d = Dump()
+            d = Dump(src)
             end = time.monotonic() + 15.0
             while time.monotonic() < end and not d.done and not d.error:
                 for c, body in self.frames():
@@ -192,25 +208,49 @@ class FM1:
     def restore(self, data, slot):
         if not self.stopped():
             sys.exit("export: the FM-1 is playing: stop it first (the restore writes the flash)")
-        for fr in restore_frames(data, slot):
-            self.send(fr)
-            a = self.answer("restore:", 10.0 if fr[4] == HEAD else 5.0)
-            if a is None:
+        committing = False
+        try:
+            for i, fr in enumerate(restore_frames(data, slot)):
+                committing = fr[4] == FIN
+                expected = (f"ready {len(data)}" if fr[4] == HEAD else f"done slot {slot + 1}" if committing
+                            else f"got {min(i * RX_MAX, len(data))}")
+                self.send(fr)
+                reply = self.answer("restore:", 10.0 if fr[4] == HEAD else 5.0)
+                if reply != "restore: " + expected:
+                    raise ValueError(reply or "no answer")
+            if self.dump(slot, tries=1) != data:
+                raise ValueError("the saved copy differs from the source")
+        except (Exception, SystemExit, KeyboardInterrupt) as exc:
+            if committing:
+                sys.exit(f"export: restore unverified ({exc}). Read slot {slot + 1} before trying again.")
+            try:
                 self.send([*RG, RESTORE, ABORT])
-                sys.exit("export: no answer from the FM-1: the slot's old copy is as it was")
-            ok = a.startswith("restore: ready") or a.startswith("restore: got") or a.startswith("restore: done")
-            if not ok:
-                self.send([*RG, RESTORE, ABORT])
-                sys.exit(f"export: the FM-1 says {a}: the slot's old copy is as it was")
-        return a
+            except Exception:
+                pass  # disconnected
+            sys.exit(f"export: restore interrupted before commit ({exc})")
+        return f"restore: slot {slot + 1} verified"
 
 
 # ------------------------------------------------------------------------------------------------------ the render
-def render(backup, outdir, args, source):
+def ensure_renderer():
     if not os.path.exists(RENDER):
         print("export: building the renderer (./build.sh --host)")
         subprocess.run([os.path.join(ROOT, "build.sh"), "--host"], check=True, cwd=ROOT,
                        stdout=subprocess.DEVNULL)
+
+
+def validate_backup(data):
+    ensure_renderer()
+    # Validate the actual bytes we will send, even if the user changes the file.
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        if subprocess.run([RENDER, "--validate", f.name]).returncode:
+            sys.exit("export: cannot validate this project. Check its format and rebuild with ./build.sh --host.")
+
+
+def render(backup, outdir, args, source):
+    ensure_renderer()
     cmd = [RENDER, backup, outdir, "--loops", str(args.loops), "--master", args.master, "--rate", str(args.rate),
            "--source", source]
     if args.seed is not None:
@@ -263,6 +303,7 @@ def main():
             data = f.read()
         if data[:4] != PROJECT_MAGIC:
             sys.exit(f"export: {args.restore} is not an r10.groove project backup")
+        validate_backup(data)
         dev = FM1(args.port)
         print(f"FM-1 on {dev.name}: restoring {os.path.basename(args.restore)} ({len(data)} bytes) into slot {args.slot}")
         print(dev.restore(data, args.slot - 1))

@@ -54,3 +54,6 @@ uint32_t fx_pattern_v10(const pattern_t *p, uint8_t *out, uint32_t max);
 /* a pattern as PATTERN_VERSION 11's bytes (pack_v11.c: the packer of 0.4.0 and 0.4.1, version 10's with its number;
  * a step's fifth and sixth notes are not in it) */
 uint32_t fx_pattern_v11(const pattern_t *p, uint8_t *out, uint32_t max);
+
+/* Project versions 11–24 predate the name field immediately before the bank. */
+uint32_t fx_unnamed(uint8_t *bytes, const project_t *p, uint8_t version);

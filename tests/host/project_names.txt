@@ -1,0 +1,133 @@
+# Name A-----9Z partially with spaces, save, copy, rename and reboot. The two slots are independent.
+wait 600
+tapkey w2
+press HOME
+tap SAVE
+release HOME
+spin K4 1
+spin K3 5
+spin K4 -1
+spin K3 1
+spin K4 -2
+spin K3 1
+spin K4 26
+tap SAVE
+wait 300
+expect name1 65
+expect name2 32
+expect name6 45
+expect name7 57
+expect name8 90
+expect dirty 0
+press HOME
+tap SAVE
+release HOME
+spin K1 1
+spin K4 1
+tap SAVE
+wait 300
+expect name1 66
+expect name8 90
+expect prj_slot 1
+reboot
+wait 600
+expect name1 66
+expect name8 90
+# Discard a rename. Prompt before replacing the other slot, then back out.
+press HOME
+tap SAVE
+release HOME
+spin K4 1
+spin K1 -1
+tap SAVE
+wait 150
+expect replace 1
+expect name1 66
+tap HOME
+expect mode 0
+expect name1 66
+press HOME
+tap SAVE
+release HOME
+spin K1 -1
+spin K2 -1
+tap SAVE
+wait 300
+expect name1 65
+expect name8 90
+# NEW over an occupied slot starts unnamed. A quick save must ask, including a queued save.
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+tap SAVE
+wait 300
+expect guard 1
+expect name1 0
+expect name8 0
+tap SAVE
+wait 300
+expect mode 1
+expect replace 1
+tap HOME
+tap PLAY
+tap SAVE
+wait 100
+expect savewait 1
+tap PLAY
+wait 300
+expect mode 1
+expect replace 1
+reboot
+wait 600
+expect guard 0
+expect name1 65
+expect trig3 1
+# Confirm the cross-slot save. Subsequent quick saves are safe in that slot.
+press HOME
+tap SAVE
+release HOME
+spin K1 1
+tap SAVE
+wait 100
+expect replace 1
+tap SAVE
+wait 300
+expect name1 65
+expect prj_slot 1
+expect mode 0
+tap SAVE
+wait 300
+expect mode 0
+expect dirty 0
+reboot
+wait 600
+expect name1 65
+expect name8 90
+# A pending guarded SAVE and a second project's draft. Stopping preserves the draft and target.
+press HOME
+tap SAVE
+release HOME
+spin K2 1
+tap SAVE
+wait 300
+expect guard 1
+tap PLAY
+tap SAVE
+expect savewait 1
+press HOME
+tap SAVE
+release HOME
+spin K1 1
+spin K4 3
+tap PLAY
+wait 300
+expect mode 1
+expect savewait 0
+expect replace 0
+tap SAVE
+wait 300
+expect prj_slot 2
+expect name1 67
+expect name2 0
+expect guard 0

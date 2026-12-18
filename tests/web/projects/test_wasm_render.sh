@@ -46,4 +46,6 @@ if find "$k1" | grep -q '(null)\|T11 TEXTURE'; then
 fi
 for f in "$@"; do check "$f"; done
 NODE_NO_WARNINGS=1 node tests/web/projects/test_dump.mjs || fail=1
+NODE_NO_WARNINGS=1 node tests/web/projects/test_restore.mjs || fail=1
+python3 tests/web/projects/test_cli_restore.py || fail=1
 exit $fail

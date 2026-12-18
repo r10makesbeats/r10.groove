@@ -547,8 +547,47 @@ static void test_wide_edges(void)
     CHECK(fails == 0);
 }
 
+/* Charge the voice that actually started, including a live lock and the
+ * fractional LFO offset on it. A faster request must never escape the ceiling. */
+static void test_admission_rate(void)
+{
+    uint32_t global, rate, mode, i;
+    for (global = 0; global < ENGINE_RATES; global++)
+        for (rate = 0; rate < TRATE_N; rate++)
+            for (mode = 0; mode < 3; mode++) {
+                vpool_t *p = &F_core.vp;
+                uint32_t sh = rate ? rate - TRATE_44 : global, pm, found = 0;
+                fx_reset();
+                F_prj.lofi.rate = (uint8_t)global;
+                mset(3, PID_RATE, (int32_t)(mode ? TRATE_GLOBAL : rate));
+                if (mode) {
+                    F_core.seq.nact[3] = 1;
+                    F_core.seq.act[3][0] = (uint16_t)(PID_RATE << 9 | rate);
+                }
+                if (mode == 2) {
+                    float l[1], r[1];
+                    mset(3, PID_LFO1 + CH_DEST, PID_RATE);
+                    mset(3, PID_LFO1 + CH_SHAPE, LFO_SQUARE);
+                    mset(3, PID_LFO1 + CH_DEPTH, rate == TRATE_11 ? -63 : 100);
+                    core_render(&F_core, l, r, 1);   /* one real LFO tick before the note */
+                    CHECK(p->mod[3][0].on);
+                    sh = rate == TRATE_11 ? LR_44 : LR_11;
+                }
+                pm = vpool_note_pm(p, 3, 3, ENG_VA);
+                vpool_note_on(p, 3, 3, 60, 100, 0);
+                for (i = 0; i < GROOVE_VOICES; i++)
+                    if (p->v[i].on) {
+                        CHECK(p->v[i].rsh == (sh > global ? sh : global));
+                        CHECK(p->v[i].cpm == pm);
+                        found++;
+                    }
+                CHECK(found == 1);
+            }
+}
+
 void test_rate(void)
 {
+    test_admission_rate();
     test_wide_edges();
     test_tune();
     test_env();

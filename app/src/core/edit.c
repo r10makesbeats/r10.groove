@@ -660,6 +660,7 @@ void ed_sysex(ed_t *e, const uint8_t *p, uint32_t n)
     else if ((p[7] != e->gen || p[8] != c->pat_cur) && !(sub == ED_VERB && n > 9u && ed_verb_any_gen(p[9])))
         code = ED_A_STALE;
     else {
+        nav_cancel_audition(e->n);
         if (p[6] & 1u)                /* the first frame of a gesture: what UNDO goes back to */
             core_undo_mark(c);
         c->gen_pend = 0;              /* (a GEN preview on the panel: an edit from here keeps it, committed) */

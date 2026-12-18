@@ -7,6 +7,7 @@
 #include <string.h>
 #include "t.h"
 #include "fixture.h"
+#include "plat.h"
 #include "core/edit.h"
 #include "core/xfer.h"
 #include "store/projfile.h"
@@ -394,7 +395,11 @@ static void test_link(void)
         st.flags |= SF_TRIG;
         memcpy(shadow[ED_R_PAT] + off, &st, sizeof st);   /* (the computer's copy has it: it made it) */
         from = nsent;
+        nv.page = PAGE_FX;
+        nav_turn(&nv, EN_K1, 3);
+        CHECK(nv.br == NB_TYPE && F_core.mix.audition && F_prj.trk[nv.track].p[PID_INS1] == FX_NONE);
         CHECK(poke(1, 1, ED_R_PAT, off, &st, sizeof st) == ED_A_OK && (fx_pat()->mel[4][2].flags & SF_TRIG));
+        CHECK(!nv.br && !F_core.mix.audition);
         CHECK(F_core.undo_len > 0u);  /* (the gesture's first frame: UNDO's mark) */
         pump(60);
         (void)last_of(from, ED_DATA, &c);

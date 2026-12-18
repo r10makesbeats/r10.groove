@@ -402,9 +402,7 @@ static void t_v21(void)
     F_prj.swing = 66;
     fx_pat()->trk[2].swing = 58;
     CHECK(core_commit(&F_core) == 0);
-    len = projfile_len(&F_prj);
-    memcpy(b21, &F_prj, len);
-    b21[4] = 21, b21[5] = 0;          /* (version 21: this layout, the same bytes) */
+    len = fx_unnamed(b21, &F_prj, 21);
     fx_play();
     run_passes(0.0f, 4.0f);
     n = F_nev;
@@ -413,7 +411,7 @@ static void t_v21(void)
     fx_reset();
     CHECK(projfile_read(&F_prj, b21, len) == 0);
     core_reload(&F_core);
-    CHECK(F_prj.version == 24u && PROJECT_VERSION == 24u && F_prj.lofi.swtype == SWT_STRAIGHT);
+    CHECK(F_prj.version == 25u && PROJECT_VERSION == 25u && F_prj.lofi.swtype == SWT_STRAIGHT);
     for (t = 0; t < GROOVE_TRACKS; t++)
         CHECK(!F_prj.trk[t].swtype && !F_prj.trk[t].lock && !project_lock_seed(&F_prj, t));
     fx_play();

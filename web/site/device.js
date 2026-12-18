@@ -44,7 +44,7 @@ async function midi() {
   return access;
 }
 
-const versionOf = (fw) => { const m = /\s(\d+\.\d+(?:\.\d+)?)\s*$/.exec(fw || ""); return m ? m[1] : null; };
+const versionOf = (fw) => { const m = /\s(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9]+)?)\s*$/.exec(fw || ""); return m ? m[1] : null; };
 
 export const device = {
   get connected() { return !!port && port.input.state !== "disconnected" && port.output.state !== "disconnected"; },

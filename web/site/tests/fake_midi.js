@@ -9,13 +9,15 @@
 // device role, a demo project on it, run on the page's clock); window.__fakeEd is its model (the test's hand on it).
 (() => {
   const FROM = window.__fakeFrom || "0.2.20", TO = window.__fakeTo || "0.2.24";
-  const pid = (v) => { const n = v.split(".").map(Number); return (n[0] * 10000 + n[1] * 100 + n[2] > 309 ? "FM-1_4770" : "FM-1_47") + n.map((x) => String(x).padStart(2, "0")).join(""); };   // releases.js productFor
+  const pid = (v) => { const n = v.split("-")[0].split(".").map(Number); return (n[0] * 10000 + n[1] * 100 + n[2] > 309 ? "FM-1_4770" : "FM-1_47") + n.map((x) => String(x).padStart(2, "0")).join(""); };   // releases.js productFor
   const pack7 = (data) => { const out = []; let acc = 0, nb = 0; for (const b of data) { acc |= b << nb; nb += 8; while (nb >= 7) { out.push(acc & 0x7F); acc >>>= 7; nb -= 7; } } if (nb) out.push(acc & 0x7F); return out; };
   const unpack7 = (s) => { const out = []; let acc = 0, nb = 0; for (const b of s) { acc |= (b & 0x7F) << nb; nb += 7; while (nb >= 8) { out.push(acc & 0xFF); acc >>>= 8; nb -= 8; } } return out; };
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = (b) => { let c = 0xFFFFFFFF; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const u35 = (v) => [0, 1, 2, 3, 4].map((i) => Math.floor(v / 2 ** (7 * i)) & 0x7F);
   const xp7 = (b) => { const out = []; for (let i = 0; i < b.length; i += 7) { const g = b.slice(i, i + 7); out.push(g.reduce((t, x, j) => t | (((x >> 7) & 1) << j), 0), ...g.map((x) => x & 0x7F)); } return out; };
+  const slots = new Map();
+  let rx;
   const project = window.__fakeProject ? Uint8Array.from(atob(window.__fakeProject), (c) => c.charCodeAt(0)) : (() => { const b = new Uint8Array(3000); b.set([0x31, 0x47, 0x52, 0x50]); for (let i = 4; i < b.length; i++) b[i] = (i * 37) & 255; return b; })();
 
   const st = { mode: "app", ver: FROM, reads: null, log: [] };
@@ -42,7 +44,7 @@
     say(request(a, n), 6);
   }
   // the editor's FM-1 (0.5.0 on): the WebAssembly stand-in, loaded at the first 08 frame
-  const vnum = (v) => v.split(".").map(Number).reduce((a, x) => a * 100 + x, 0);
+  const vnum = (v) => v.split("-")[0].split(".").map(Number).reduce((a, x) => a * 100 + x, 0);
   let ed = null, telHz = 0, telAt = 0, telT = 0;
   function edDev() {
     if (ed) return ed;
@@ -96,12 +98,32 @@
         edDev().then((dev) => dev.devIn(Uint8Array.from(d)));
         return;
       }
+      if (hex.startsWith("f0 7d 52 47 05 ")) {
+        const ack = (line) => say([0xF0,0x7D,0x52,0x47,0x10,...new TextEncoder().encode("restore: " + line),0xF7]);
+        const read = (i) => d.slice(i, i + 5).reduceRight((n, x) => n * 128 + x, 0);
+        if (d[5] === 0) {
+          rx = { slot: d[6], len: read(7), crc: read(12), data: [] };
+          return ack("ready " + rx.len);
+        }
+        if (!rx || d[5] === 3) { rx = null; return ack("abandoned"); }
+        if (d[5] === 1) {
+          if (read(6) !== rx.data.length) return ack("out of order");
+          for (let i = 11; i < d.length - 1; i += 8)
+            for (let j = 0; j < 7 && i + j + 1 < d.length - 1; j++)
+              rx.data.push(d[i + j + 1] | ((d[i] >> j & 1) << 7));
+          return ack("got " + rx.data.length);
+        }
+        if (rx.data.length !== rx.len || crc32(rx.data) !== rx.crc) return ack("bad crc");
+        slots.set(rx.slot, Uint8Array.from(rx.data));
+        ack("done slot " + (rx.slot + 1)); rx = null;
+        return;
+      }
       if (d[0] === 0xF0 && d[1] === 0x7D && d[2] === 0x52 && d[3] === 0x47 && d[4] === 0x04) {   // DUMP
         const src = d[5];
-        if (src !== 0x7F && src !== 0) { say([0xF0, 0x7D, 0x52, 0x47, 0x10, ...[...`dump: empty slot ${src + 1}`].map((c) => c.charCodeAt(0)), 0xF7]); return; }
-        const c = crc32(project);
-        const frames = [[0xF0, 0x7D, 0x52, 0x47, 0x04, 0, src, ...u35(project.length), ...u35(c), 0xF7]];
-        for (let off = 0; off < project.length; off += 196) frames.push([0xF0, 0x7D, 0x52, 0x47, 0x04, 1, ...u35(off), ...xp7(Array.from(project.subarray(off, off + 196))), 0xF7]);
+        if (src !== 0x7F && src !== 0 && !slots.has(src)) { say([0xF0, 0x7D, 0x52, 0x47, 0x10, ...[...`dump: empty slot ${src + 1}`].map((c) => c.charCodeAt(0)), 0xF7]); return; }
+        const bytes = slots.get(src) || project, c = crc32(bytes);
+        const frames = [[0xF0, 0x7D, 0x52, 0x47, 0x04, 0, src, ...u35(bytes.length), ...u35(c), 0xF7]];
+        for (let off = 0; off < bytes.length; off += 196) frames.push([0xF0, 0x7D, 0x52, 0x47, 0x04, 1, ...u35(off), ...xp7(Array.from(bytes.subarray(off, off + 196))), 0xF7]);
         frames.push([0xF0, 0x7D, 0x52, 0x47, 0x04, 2, ...u35(c), 0xF7]);
         frames.forEach((f, i) => say(f, 5 + i * 3));
         return;
@@ -113,7 +135,7 @@
         const line = (t) => { say([0xF0, 0x7D, 0x52, 0x47, 0x10, ...[...t].map((c) => c.charCodeAt(0)), 0xF7]); say([0xF0, 0x7D, 0x52, 0x47, 0x11, 1, 0xF7], 8); };
         const un7 = (s) => { const out = []; for (let i = 0; i < s.length;) { const top = s[i++], n = Math.min(7, s.length - i); for (let j = 0; j < n; j++) out.push((s[i + j] & 0x7F) | (((top >> j) & 1) << 7)); i += n; } return out; };
         const le = (c) => [c & 255, (c >>> 8) & 255, (c >>> 16) & 255, (c >>> 24) & 255];
-        if (st.ver.split(".").map(Number).reduce((a, x) => a * 100 + x, 0) < 401) return;   // (older firmware: no answer)
+        if (st.ver.split("-")[0].split(".").map(Number).reduce((a, x) => a * 100 + x, 0) < 401) return;   // (older firmware: no answer)
         if (d[5] === 1) { const r = st.defs || STOCK; say([0xF0, 0x7D, 0x52, 0x47, 0x07, 1, st.defs ? 1 : 0, ...xp7([...r, ...le(crc32(r))]), 0xF7]); return; }
         if (window.__fakePlaying) { line("defaults: stop first"); return; }
         if (d[5] === 2) { st.defs = null; line("defaults: cleared"); return; }

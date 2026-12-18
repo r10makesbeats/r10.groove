@@ -69,7 +69,7 @@ $("#link").addEventListener("click", async () => {
   if (s) s.close(true);
   s = createSession({ device, model });
   s.on("state", (x) => {
-    $("#status").textContent = x.status === "readonly" ? "This FM-1 cannot be edited from here: UPDATE it to r10.groove 0.5.11."
+    $("#status").textContent = x.status === "readonly" ? "This FM-1 cannot be edited from here: UPDATE it to r10.groove 1.0.0."
       : `${x.status}${x.text ? ` (firmware ${x.text})` : ""}`;
     log(`state ${x.status}${x.reason ? " " + x.reason : ""}`);
   });

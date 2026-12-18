@@ -10,3 +10,4 @@ cd "$(dirname "$0")/../../.."
 tools/build_wasm.sh --edit build/edit_test >/dev/null
 NODE_NO_WARNINGS=1 node tests/web/editor/test_editor.mjs build/edit_test
 NODE_NO_WARNINGS=1 node tests/web/editor/test_ui.mjs build/edit_test
+NODE_NO_WARNINGS=1 node tests/web/editor/test_examples.mjs

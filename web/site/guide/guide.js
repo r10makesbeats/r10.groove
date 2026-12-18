@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-/* The r10.groove user guide (firmware 0.5.14): one long page in the site's GUIDE panel, with a table of contents
+/* The r10.groove user guide (firmware 1.0.0): one long page in the site's GUIDE panel, with a table of contents
  * (a sticky column on a wide screen; a sticky CONTENTS bar that opens a grouped list on a phone). Everything is on the
  * page: every quick-start step, every Controls layer, every engine, drum model, insert and punch-in; the contents
  * only fold their own sub-entries. mountGuide(el, { section }) renders it into el and returns { show(section),
@@ -138,8 +138,8 @@ const STEPS = [
             "The screen says SAVED PROJECT 01 and the SAVE light goes out. The next time you switch on, this project loads."],
            ["Hold {HOME} and press [SAVE].", { p: ["HOME", "SAVE"], s: [8, 48, 56, 38] },
             "The project list opens: four slots, NOW marks the one you are in. To keep a copy in another slot, turn KNOB1 to it and press SAVE."],
-           ["Press [HOME] to close the list.", { p: ["HOME"] },
-            "The list closes and nothing is saved again."]] },
+           ["Turn [KNOB4] one click right for A. Turn [KNOB3] one click right, then [KNOB4] two clicks right for B. Press [SAVE].", { p: ["K4", "K3", "SAVE"] },
+            "The name AB is saved in the selected slot. To leave without renaming, use HOME instead."]] },
 ];
 /* the screen's anatomy on fw/step: [name, text, box] */
 const ANAT = [["HEADER", "The selected track's number and engine, the pattern, the tempo, the play and record lamps, the CPU load, and after the thin line the battery with its charge in %.", [0, 0, 240, 22]],
@@ -226,7 +226,7 @@ const LAYERS = [
   { id: "accent", grp: "EDIT", tab: "Accent + slide", how: "Hold steps, then EDIT until the title says ACCENT+SLIDE", hold: ["W1"], shot: "fw/edit_slide",
     intro: "On a melodic or MIDI track each step can have an ACCENT (it plays harder) and a SLIDE (its note holds into the next one).",
     b: { EDIT: "Opens the EDIT page. Press it again until the title says ACCENT+SLIDE, the third section." },
-    k: { ALGORITHM: ["TRACK", "Picks the track. On a KIT the bank is blank: a drum's ACCENT is KNOB1 of EDIT's first bank."],
+    k: { ALGORITHM: ["TRACK", "Picks the track. On a KIT this bank is skipped. A drum's ACCENT is KNOB1 of EDIT's first bank."],
          KNOB1: ["ACCENT", "Turn to ON: the held steps play harder. With no step held it sets the last step you touched."],
          KNOB2: ["SLIDE", "Turn to ON: the step's note holds into the next trig and glides there."] },
     w: nums(16, i => i === 1 ? ["HELD", "The held steps take ACCENT and SLIDE."] : null),
@@ -245,7 +245,8 @@ const LAYERS = [
          KNOB1: ["TYPE", "GEN 1: EUCLID, EVERY, RANDOM, MAP or BREAK. GEN 3 plays STRONG on a KIT. On a melodic track it picks RANDOM, LOOP or LEARN."],
          KNOB2: ["VALUE", "GEN 3 HATS sets SOFT here."], KNOB3: ["VALUE", "GEN 3 HATS sets GHOST here."], KNOB4: ["VALUE", "GEN 3 HATS sets ACCENT here."] },
     bl: KIT.map((s, i) => [s, i === 0 ? "On a KIT track, picks the sound whose lane GEN writes." : ""]),
-    notes: ["Turn KNOB1 on GEN 1 RHYTHM. The title says PREVIEW: SAVE = COMMIT, SAVE blinks, and the lane plays the new fill at once.",
+    notes: ["On a KIT the generator banks follow PROB directly. MAP and BREAK show kick, snare and hats together. A save queued during playback cancels an uncommitted preview when you stop.",
+            "Turn KNOB1 on GEN 1 RHYTHM. The title says PREVIEW: SAVE = COMMIT, SAVE blinks quickly, and the lane plays the new fill at once.",
             "Tap [SAVE]. The screen says COMMITTED and the lane is yours. Leave the GEN banks without SAVE (another page, track, sound or pattern) and the screen says NOT COMMITTED: the lane is back as it was.",
             "EUCLID: KNOB2 HITS spread as evenly as they go, KNOB3 ROTATE. EVERY: a trig every 2, 3, 4, 6, 8 or 16 steps, KNOB3 ROTATE (EVERY 8 with ROTATE 4 is the backbeat). RANDOM: KNOB2 DENSITY, KNOB3 ROTATE, KNOB4 SEED (a new roll).",
             "MAP: KNOB2 X and KNOB3 Y walk a map of drum grooves. KNOB4 DENSITY is how many of the selected sound's part's hits play. On a KIT it writes the kick, the snare and the hats at once, with accents and pushed 32nds: select a sound to point its part at that sound.",
@@ -509,10 +510,10 @@ const LAYERS = [
     notes: ["While the chain plays, PRESETS picks the next pattern and the chain carries on from it.",
             "A pattern that is not in the chain stops it moving on, and the screen says CHAIN PAUSED. Pick one that is in it to carry on."] },
   { id: "save", grp: "SONG", tab: "Save", how: "Tap SAVE. Nothing saves by itself.", shot: "fw/project",
-    intro: "SAVE lights up while there are unsaved changes. A save happens while stopped. Tap SAVE while playing and the screen says SAVES AT STOP: SAVE blinks, and the project is saved the moment you stop.",
+    intro: "SAVE lights up while there are unsaved changes. A save happens while stopped. Tap SAVE while playing and the screen says SAVES AT STOP: SAVE blinks slowly, and the project is saved the moment you stop.",
     b: { SAVE: "Tap to save the project to its slot. While it blinks (a save waiting for the stop), tap again to cancel. In the picker, tap to carry out the action.", HOME: "Hold HOME and tap SAVE to open the project picker, with SAVE chosen.",
          PLAY: "Stop, and a waiting save happens at once." },
-    k: { PRESETS: ["SLOT", "Also picks the slot."], KNOB1: ["SLOT", "Picks the slot, 01 to 04."], KNOB2: ["DO", "Picks the action: LOAD, SAVE, NEW or CLEAR."] },
+    k: { PRESETS: ["SLOT", "Also picks the slot."], KNOB1: ["SLOT", "Picks the slot, 01 to 04."], KNOB2: ["DO", "Picks the action: LOAD, SAVE, NEW or CLEAR."], KNOB3: ["POS", "On SAVE, pick a character."], KNOB4: ["NAME", "Change the character."] },
     notes: ["CLEAR asks first: tap [SAVE] again to confirm. Anything else takes the question back.",
             "LOAD and NEW ask first when you have unsaved changes: the screen says UNSAVED, and the list says UNSAVED CHANGES WILL BE LOST. Tap [SAVE] again to go on, anything else to take the question back.",
             "In the picker while playing, the screen says STOP FIRST and the list stays open: stop, then tap [SAVE] again.",
@@ -564,7 +565,7 @@ const PAGECARDS = [
    "GLO's MIDI bank: CLOCK INT, CLK OUT ON, CLK OFS 0 ms, PRG CHG BOTH"],
   ["fw/chain", "GLO: CHAIN BANK", "The song's chain of patterns. While it plays, the playing entry lights up.", "CHAIN · LENGTH · ENTRY · PATTERN",
    "GLO's CHAIN bank: CHAIN ON, entries A1 A2 A2 A4, entry 3 selected"],
-  ["fw/glo_device", "GLO: DEVICE BANK", "The FM-1's own setting, the same for every project. One knob; the other places are empty.", "CPU MODE",
+  ["fw/glo_device", "GLO: DEVICE BANK", "The CPU setting and device diagnostics apply across projects.", "CPU MODE",
    "GLO's DEVICE bank: CPU MODE LOW LAT, the sound leaves at once"],
   ["fw/home", "HOME", "Shown while HOME is held: the mute keys, the pattern's bank A to D, and the names of the tools.", "BPM · SWING · LEN · RESET",
    "HOME held: mute keys 1-12, bank keys A to D, and the black keys' tool names"],
@@ -1631,7 +1632,7 @@ const COMBOS = [
     ["[SELECT] to DRUM 9-12 (KIT, an FX sound)", "Four more knobs of a sound effect, on a third DRUM bank. Other drums do not have it."],
     ["[SEL] KIT bank (KIT)", "The selected sound's MODEL (a list, chosen by ear), the whole kit's PITCH and FINE, and its SIZE (11 or 22 sounds)."],
     ["[SEL] MIX bank (KIT)", "The selected sound's LEVEL, PAN, DLY SEND (delay) and REV SEND (reverb)."],
-    ["[FX] INSERT 1 or INSERT 2, [KNOB1]", "Picks the insert's TYPE from a list."]]],
+    ["[FX] INSERT 1 or INSERT 2, [KNOB1]", "Browses TYPE. HEAR previews the insert. Press SEL to keep it."]]],
   ["RECORD", [["[REC], then [PLAY] (stopped)", "Plays the count-in, then records from step 1."], ["[REC] (playing)", "Starts recording at once, with no count-in."],
     ["[GLO] TEMPO bank", "BPM, the CLICK, its LEVEL and COUNT-IN."], ["[GLO] GROOVE bank", "SWING, the track's TRK SWING, QUANT and STRENGTH."],
     ["{HOME} + [black 10]", "Moves the selected track's notes toward the QUANT grid."]]],
@@ -1678,7 +1679,7 @@ const COMBOS = [
     ["[GLO] MIDI bank", "CLOCK, CLK OUT, CLK OFS and PRG CHG."],
     ["[GLO] MASTER 1 to COMP + LIMIT", "The master's two inserts, its EQ, its compressor and its limiter: seven banks."],
     ["[GLO] CHAIN bank", "CHAIN, LENGTH, ENTRY and PATTERN: the song's chain."],
-    ["[GLO] DEVICE bank", "CPU MODE, the FM-1's own setting."]]],
+    ["[GLO] DEVICE bank", "CPU MODE plus XRUN, STEAL, CORES and the most recent warning."]]],
 ];
 
 /* ------------------------------------------------------------------ EDIT IN YOUR BROWSER (the REMOTE pad, web/site/editor)
@@ -1686,7 +1687,7 @@ const COMBOS = [
  * or null, its alt, steps [what you do, what happens]]; ED_KEYS: the keyboard. Words as editor.js prints them. */
 const ED_OPEN = [
   ["Plug the FM-1 into the computer with a USB data cable and switch it on.", "It plays as always: the editor never stops it."],
-  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 0.5.14."],
+  ["Press [LINK] at the top of this page.", "The line beside it says The FM-1 is linked and runs r10.groove 1.0.0."],
   ["Press the [REMOTE] pad.", "The editor opens on GRID. The top bar says LINKED once it has read the FM-1."],
   ["Press [SAVE] on the FM-1 when you want to keep your edits.", "The editor changes the FM-1's project as its own keys do; saving stays on the FM-1."],
 ];
@@ -2063,7 +2064,7 @@ export function mountGuide(el, { section } = {}) {
     <div class="g-body">
     <div class="plate g-bar">
       <h2 class="g-title px">r10.groove <span>guide</span></h2>
-      <div class="lcd g-fw">FW 0.5.14</div>
+      <div class="lcd g-fw">FW 1.0.0</div>
     </div>
 
     <section class="g-sec" data-sec="start" id="${sid("start")}" aria-labelledby="${sid("h-start")}">
@@ -2161,7 +2162,7 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("kit", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
-        <p>A kit is the whole set of a KIT track's sounds: each sound's model and its knobs, level, pan and sends. Kits are the only presets on r10.groove: every other sound lives in its project. Loading a kit changes the sounds, never the steps.</p>
+        <p>A kit is the whole set of a KIT track's sounds: each sound's model and its knobs, level, pan and sends. Kits are the presets on the device. In the editor, PAGES has synth sounds too. On the FM-1, every other sound lives in its project. Loading a kit changes the sounds, never the steps.</p>
         ${notes(["Browse: on a KIT track, hold [SEL] and turn [PRESETS]. Each click loads the next kit at once: the 9 factory kits, then your own.",
           "EDITED: your kit as it was when you started turning is kept as the entry before the first kit, unless it is a kit exactly as loaded. Turn back to it and the screen says KIT EDITED: nothing is lost by browsing. Before EDITED is ENGINE..., the engine list.",
           "Save your own: on a KIT track, hold [SEL] and press [SAVE]. Name it (8 characters): [KNOB1] picks the letter's place, [KNOB2] the letter (A-Z, 0-9, - or a space), [KNOB3] or [PRESETS] the slot, 01 to 10. Press [SAVE] to store it; HOME or a page button cancels.",
@@ -2187,6 +2188,7 @@ export function mountGuide(el, { section } = {}) {
       ${item("fx", "inserts", `<div class="plate g-stack">
         <h2>Inserts</h2>
         <p>On a track, press ${fmt("[FX]")} for INSERT 1 and again for INSERT 2. For the whole mix, press ${fmt("[GLO]")} until MASTER 1 appears. Turn ${fmt("[KNOB1]")} (TYPE) to pick an effect. Confirm with the page button, ${fmt("[SEL]")} or a white key. The other knobs and the next bank set its values.</p>
+        <p>With a beat playing, watch for HEAR while browsing. Press SEL to keep the effect. CPU HIGH skips the preview. To cancel, turn a different knob, switch pages, stop playback or wait eight seconds. Your saved settings stay intact, but switching effects clears the previous tail.</p>
         ${INSERTS.map(([g, l]) => `<h3 class="g-grp">${esc(g)}</h3><div class="g-mgrid">${l.map(([n, w, v]) => card("fx", "ins-" + slug(n), n, "", w, v.split(" ").reduce((a, x) => { if (x === "Q" && a.length) a[a.length - 1] += " Q"; else a.push(x); return a; }, []))).join("")}</div>`).join("")}
       </div>`)}
       ${item("fx", "sends", `<div class="plate g-stack">
@@ -2204,7 +2206,7 @@ export function mountGuide(el, { section } = {}) {
         <div class="g-pair">${img("fw/punch_latched", "The punch-in layer, latched, page 1: LOWPASS touched, its values on the knobs")}${img("fw/punch_page2", "The punch-in layer, page 2: SCRATCH touched, its values on the knobs")}</div>
         ${PINS.map(([pg, l]) => `<h3 class="g-grp">${esc(pg)}</h3><div class="g-mgrid">${l.map(([n, w, v], i) => card("fx", "pin-" + slug(n), n, "W" + (i + 1), w, v.split(" "))).join("")}</div>`).join("")}
         ${notes(["With REC on while playing, the punch-ins you play are recorded into the pattern, with their values.", "To place one on steps instead: touch its key, then press [SEQ]. The white keys become the steps of that punch-in; tap a step to put it there. SEQ again goes back.",
-                 "A punch-in never makes the sound louder. While you hold one, the FM-1 keeps its output at or under the level of the sound it plays on. A filter or a band that takes sound away is quieter.",
+                 "DUB THROW and WASH lower the dry sound as you turn SEND up. When you let go, the dry sound returns and the tail rings on. Filters can make the signal quieter.",
                  "A punch-in with fewer than four values shows them side by side from KNOB1; the places after them are empty. LOWPASS, HIPASS and RADIO had a DRIVE knob before 0.3.8. No punch-in has a DRIVE or a volume boost.",
                  "From MASTER, the first click of ALGORITHM right picks the track you are on; further clicks go on by one, and left goes down to track 1, then MASTER."])}
       </div>`)}
@@ -2223,8 +2225,8 @@ export function mountGuide(el, { section } = {}) {
           ${img("fw/project", "The project picker: slot 01 in use, 02-04 empty")}
           <div class="g-stack">
             <p>The FM-1 keeps 4 projects, one per slot. Hold ${fmt("{HOME}")} and press ${fmt("[SAVE]")} to open the project list. Press HOME or a page button to close it.</p>
-            <div class="g-bks">${bank("PICK", [["KNOB1", "the slot, 01-04"], ["KNOB2", "LOAD, SAVE, NEW or CLEAR"], ["SAVE", "does it"], null])}</div>
-            ${notes(["NEW starts an empty project in the chosen slot. The slot keeps its saved copy until you save.", "CLEAR empties the saved slot at once. It asks first: press SAVE again to confirm.",
+            <div class="g-bks">${bank("PICK", [["KNOB1", "the slot, 01-04"], ["KNOB2", "LOAD, SAVE, NEW or CLEAR"], ["KNOB3", "SAVE • name position"], ["KNOB4", "SAVE • character"]])}</div>
+            ${notes(["On SAVE you can name the destination with up to eight letters, digits, spaces or hyphens. Press SAVE to write it or a page button to cancel.", "NEW starts an empty project in the chosen slot. The slot keeps its saved copy until you save.", "CLEAR empties the saved slot at once. It asks first: press SAVE again to confirm.",
               "LOAD and NEW ask first when you have unsaved changes: the screen says UNSAVED and the list says UNSAVED CHANGES WILL BE LOST. Press SAVE again to go on, anything else to take the question back.",
               "Stop first: while playing, the picker says STOP FIRST and stays open."])}
           </div>
@@ -2238,6 +2240,8 @@ export function mountGuide(el, { section } = {}) {
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
                  "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
+                 "1.0.0 lets you hear inserts before applying them. DUB THROW and WASH make room for their returns while held, then let the tails ring. At reduced rates, the CIRCUIT hats keep more of their high end. Try CHICK or SWISH, or turn TONE up on SNICK and FIZZ.",
+                 "1.0.0 adds project names. Keep your original backups. Earlier firmware cannot read a 1.0.0 save, and versions before 0.5.9 lack the new hats.",
                  "0.5.11 adds the CODEC insert. Use 0.5.11 or newer to hear it on a saved beat. 0.5.12 keeps your CODEC settings and makes AMOUNT sound smoother. Only GLITCH adds random dropouts.",
                  "0.5.13 adds movement and grain to CODEC even with GLITCH at 0 %. Saved settings stay the same. Lower AMOUNT or MIX for a smoother sound.",
                  "0.5.14 restores the original CODEC sound through 60 % AMOUNT and pushes it harder above 60 %. Saved settings stay the same. GLITCH follows the timing of 0.5.11 again.",
@@ -2255,11 +2259,12 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
-        <p>Kits are the only presets: 9 factory kits and 10 slots for your own. Every other sound is saved in its project. Browsing, saving and the factory kits are in the Drum kit section.</p>
+        <p>The FM-1 has 9 factory kits and 10 slots for your own. Every other sound is saved in its project. Browsing, saving and the factory kits are in the Drum kit section.</p>
         ${go([["Kits", "kit/kits"], ["Drum kit", "kit"]])}
       </div>`)}
       ${item("projects", "own", `<div class="plate g-stack">
         <h2>The FM-1's own</h2>
+        <p>Hold EDIT, GLO or ARP for half a second to see the shortcuts. Hold FX to see the latch shortcut. GLO → DEVICE shows XRUN, STEAL, CORES and the last warning with a suggested action.</p>
         <p>Three settings belong to the FM-1 itself, not to a project. They are kept for every project and when you switch off.</p>
         <div class="g-bks">${bank("GLO", [["CPU MODE", "DEVICE bank, KNOB1"], ["CLK OFS", "MIDI bank, KNOB3"], ["PRG CHG", "MIDI bank, KNOB4"], null])}</div>
         ${notes(["CPU MODE: LOW LAT (the default) plays with no added delay. POWER moves the effects to the second core and plays 5.8 ms later; it is an experiment.", "CLK OFS moves MIDI sync earlier or later, -50 to +50 ms. When the FM-1 follows another clock, -15 lines it up.", "PRG CHG: IN lets a program change 0-63 pick patterns A1-D16; OUT sends one on channel 16 when the pattern changes; BOTH does both."])}
@@ -2276,7 +2281,9 @@ export function mountGuide(el, { section } = {}) {
                  "This needs r10.groove 0.4.1 or newer on the FM-1."])}
       </div>`)}
       ${item("projects", "backup", `<div class="plate g-stack">
-        <h2>Backup + stems</h2>
+        <h2>Backup, restore + stems</h2>
+        <p>In PROJECTS, open Current or a saved slot and press Save .r10g. Keep one file per project. To listen without an FM-1, open File or pick NIGHTBUS, RIPPLE or EMBER, then Preview. NIGHTBUS plays A1 three times and a fill on A2 when loaded on the FM-1.</p>
+        <p>To restore, use File to open a .r10g (unzip an UPDATE backup first). Stop playback and choose Check slot. Download the previous copy before replacing it. Choose Write or Replace and wait for verification. If interrupted, read the slot before trying again. On the FM-1 open HOME + SAVE, choose the slot and LOAD, then press SAVE. Save any unsaved work first.</p>
         <p>The ${fmt("[PROJECTS]")} pad on this page copies a project off the FM-1 over USB and renders each pattern as audio files: the full mix and each track alone. ${fmt("[UPDATE]")} backs up your projects before it installs, when the FM-1 runs r10.groove 0.1.6 or newer.</p>
         ${notes(["A backup is a .r10g file on your computer.", "The audio is rendered with the firmware's own code, so it sounds as the FM-1 plays it."])}
       </div>`)}
@@ -2287,8 +2294,9 @@ export function mountGuide(el, { section } = {}) {
         <h2 id="${sid("h-editor")}">Edit in your browser</h2>
         <p>The ${fmt("[REMOTE]")} pad on this page is an editor for the pattern the FM-1 plays: every track's steps, the notes on a piano roll, every knob, the mixer, the patterns and the punch-ins. A change in the editor happens on the FM-1 at once, and a change on the FM-1 shows in the editor.</p>
         <div class="g-facts">
-          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 0.5.11 or newer on the FM-1.")}
-          ${fact("Older firmware", "The pad says This editor needs r10.groove 0.5.11 and shows only the PANEL. Press UPDATE on this page first.")}
+          ${fact("You need", "A computer with a browser that has Web MIDI, a USB data cable, and r10.groove 1.0.0 or newer on the FM-1.")}
+          ${fact("Sounds", "Select an instrument in PAGES. The two sounds replace the engine controls immediately and keep your notes, locks, filter, mixer and effects. Save a copy first to preserve the original sound.")}
+          ${fact("Older firmware", "The pad says This editor needs r10.groove 1.0.0 and shows only the PANEL. Press UPDATE on this page first.")}
         </div>
       </div>`)}
       ${item("editor", "open", `<article class="plate g-stack g-ed">

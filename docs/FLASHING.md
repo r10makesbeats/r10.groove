@@ -24,6 +24,28 @@ install (no Web MIDI).
 - Sounds you saved under the stock firmware may not survive: r10.groove keeps its projects and kits in the FM-1's
   data area. If they matter, note them down first.
 
+### Project compatibility and recovery
+
+Back up **Current** and each used slot separately in PROJECTS using **Save .r10g**. A current project can
+have edits missing from its saved slot. Keep the original files, including an unmodified copy of the ZIP from
+UPDATE. Projects do not include the FM-1's own settings, defaults or separate kit library.
+
+| Firmware | What to keep in mind |
+| --- | --- |
+| 1.0.0 | Reads project formats 2 through 25. Older projects open unnamed. A new save uses format 25 with an eight-character name. |
+| Before 1.0.0 | Cannot read a format 25 save. To roll back, use files saved before upgrading. |
+| Before 0.5.11 | Lacks CODEC. Older firmware can change or discard insert settings even with the same project format. |
+| Before 0.5.9 | Lacks the four new hats. Keep a compatible backup before saving on an older build. |
+
+If the installer cannot verify the restart, reconnect after the write and check LINK. A full USB product ID
+and a matching firmware name and version are required for success. A release candidate and its final build
+share a product ID, so check the suffix too. For a unit stuck in update mode see section 4.
+
+On 1.0, unzip any UPDATE backup, then choose **PROJECTS → File** and open one .r10g. Stop playback.
+Choose **Check slot**, then **Download previous** if occupied. Confirm **Write** or **Replace** and wait
+for a verified readback. Save any current edits elsewhere before HOME + SAVE → LOAD. An interrupted
+confirmation can leave either copy in the slot. Read it first and compare before repeating the write.
+
 ## 2. Install
 
 **From the site (the easy path):** open the site, plug the FM-1 in, press Install and allow MIDI when the browser

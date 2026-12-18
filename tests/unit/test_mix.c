@@ -824,8 +824,35 @@ static void t_punch_guard_mix(void)
     CHECK(worked == 48u);             /* (every one of them changed the sound: none ran on silence) */
 }
 
+/* Measure the complete send + return path. The insert guard alone never sees
+ * these returns. Leave the natural tail outside the held-key interval. */
+static void t_send_levels(void)
+{
+    uint32_t id, i, c, power;
+    for (power = 0; power < 2; power++) {
+        gm_render((int)power, 0, -1, 0, 0, gm_d);
+        for (id = FXP_THROW; id <= FXP_WASH; id++) {
+            uint8_t v[FXP_NPAR];
+            float ed = 0, eo = 0, pd = 0, po = 0, change = 0;
+            fxp_defaults(id, v);
+            gm_render((int)power, 0, (int)id, v, 0, gm_o);
+            for (i = GM_ON * GROOVE_BLOCK + 4096; i < GM_OFF * GROOVE_BLOCK; i++)
+                for (c = 0; c < 2; c++) {
+                    float x = gm_d[c][i], y = gm_o[c][i];
+                    pd = fm_maxf(pd, fm_fabsf(x)), po = fm_maxf(po, fm_fabsf(y));
+                    ed += x * x, eo += y * y, change += (x - y) * (x - y);
+                }
+            printf("  mix: %s %s held RMS %.3f peak %.3f of dry\n", id == FXP_THROW ? "DUB" : "WASH",
+                   power ? "POWER" : "LOW LAT", sqrt((double)eo / (double)ed), (double)(po / pd));
+            CHECK(change > 0.01f * ed && ed > 0.0f);
+            CHECK(eo <= ed && po <= pd);
+        }
+    }
+}
+
 void test_mix(void)
 {
+    t_send_levels();
     t_punch_guard_mix();
     t_faders_rest();
     t_sends_behind();

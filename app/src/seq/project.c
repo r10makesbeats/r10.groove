@@ -547,6 +547,11 @@ int project_valid(const project_t *p)
         || (p->mute | p->solo) >> GROOVE_TRACKS || p->chain.n > PRJ_CHAIN || p->chain.on > 1u
         || p->scope >= SCOPE_COUNT || p->mutes >= MM_COUNT)
         return 0;
+    for (t = 0; t < PROJECT_NAME; t++) {
+        char c = p->name[t];
+        if (c && c != ' ' && c != '-' && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9'))
+            return 0;
+    }
     for (t = 0; t < p->chain.n; t++)
         if (p->chain.pat[t] >= GROOVE_PATTERNS)
             return 0;

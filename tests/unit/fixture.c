@@ -261,3 +261,16 @@ uint32_t fx_project_v9(const project_t *p, uint8_t *out)
     }
     return (uint32_t)offsetof(project_v9_t, bank) + used;
 }
+
+uint32_t fx_unnamed(uint8_t *bytes, const project_t *p, uint8_t version)
+{
+    uint32_t head = offsetof(project_t, name), len = project_bank_used(p);
+    uint32_t size = version < 14u ? PROJFILE_V13_BYTES : PROJECT_BYTES - PROJECT_NAME;
+    memcpy(bytes, p, head);
+    memcpy(bytes + head, p->bank, len);
+    bytes[4] = version;
+    bytes[5] = 0;
+    bytes[6] = (uint8_t)size;
+    bytes[7] = (uint8_t)(size >> 8);
+    return head + len;
+}

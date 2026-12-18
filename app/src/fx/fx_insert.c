@@ -219,7 +219,7 @@ void fx_register_params(void)
 
 /* ---- the shared kernels ---------------------------------------------------------------------------------------- */
 #define DB_PER_LOG2 6.0206f
-#define FXI_INL static inline __attribute__((always_inline))   /* (a mono and a stereo copy of each core) */
+#define FXI_INL static inline __attribute__((always_inline))   /* force specialisation where it matters */
 
 void fxk_comp_set(fxk_comp_t *c, float thr, float ratio, float att, float rel, float mk, float mix, uint32_t mode)
 {
@@ -993,7 +993,7 @@ static int sat_steady(const sat_t *a)
 }
 /* the steady paths: TONE on, or off and then by MODE (TAPE's symmetric curve folded in: the common case); a moving
  * value takes the general one */
-static void p_sat(sat_t *a, float *l, float *r, uint32_t n)
+static __attribute__((noinline)) void p_sat(sat_t *a, float *l, float *r, uint32_t n)
 {
     int tn = a->tone.c != 0.0f || a->tone.t != 0.0f;
     if (sat_steady(a)) {
@@ -1009,7 +1009,7 @@ static void p_sat(sat_t *a, float *l, float *r, uint32_t n)
         sat_core(a, l, r, n, 1, 1, 1, 1);
     }
 }
-static void p_sat1(sat_t *a, float *x, uint32_t n)
+static __attribute__((noinline)) void p_sat1(sat_t *a, float *x, uint32_t n)
 {
     int tn = a->tone.c != 0.0f || a->tone.t != 0.0f;
     if (sat_steady(a)) {
@@ -1064,7 +1064,7 @@ static inline float clip_adaa(float u0, float u1, float k)
     return (clip_F(u1, k) - clip_F(u0, k)) / d;
 }
 
-FXI_INL void clip_core(clip_t *a, float *l, float *r, uint32_t n, const int st)
+static __attribute__((noinline)) void clip_core(clip_t *a, float *l, float *r, uint32_t n, const int st)
 {
     float fn = 1.0f / (float)n, dg = rstep(&a->g, fn), dc = rstep(&a->ceil, fn), dm = rstep(&a->mix, fn), k = a->knee;
     uint32_t c, i;
@@ -1095,7 +1095,9 @@ FXI_INL void clip_core(clip_t *a, float *l, float *r, uint32_t n, const int st)
 #define CHO_LEN 256u
 #define CHO_BASE 143.0f               /* 6.5 ms at half rate */
 #define CHO_SWING 95.0f
-FXI_INL void cho_core(cho_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st)
+/* Keep a constant channel count in the inner loops that benefit from it.
+ * Each out-of-line wrapper selects the variant once per block. */
+FXI_INL void cho_loop(cho_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st)
 {
     float inc = a->rate * 32.0f / SRH_, norm = a->voices == 2u ? 0.7f : 1.0f, mix = a->mix, cx = fxu_lpc(160.0f, SR);
     float x0 = a->xo[0], x1 = a->xo[1], prev = a->prev, fbs = a->fbs, fb = a->fb;
@@ -1167,10 +1169,18 @@ FXI_INL void cho_core(cho_t *a, int16_t *m, float *l, float *r, uint32_t n, cons
     a->xo[1] = fm_flush(x1);
 }
 
+static __attribute__((noinline)) void cho_core(cho_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st)
+{
+    if (st)
+        cho_loop(a, m, l, r, n, 1);
+    else
+        cho_loop(a, m, l, r, n, 0);
+}
+
 /* DJ FILTER: one SVF; the knob's left half low-passes 20 kHz -> 40 Hz, the right high-passes 12 Hz -> 9 kHz; the
  * middle fades to dry (the type flips there with both ends transparent) and costs nothing once settled. The
  * coefficients move every 32 frames while the knob moves, and are kept while it rests. */
-FXI_INL void dj_core(dj_t *a, float *l, float *r, uint32_t n, const int st)
+FXI_INL void dj_loop(dj_t *a, float *l, float *r, uint32_t n, const int st)
 {
     uint32_t i, j, m;
     float k = 2.0f - 1.85f * a->reso, ing = 0.55f + 0.225f * k;
@@ -1228,7 +1238,15 @@ FXI_INL void dj_core(dj_t *a, float *l, float *r, uint32_t n, const int st)
     }
 }
 
-FXI_INL void crush_core(crush_t *a, float *l, float *r, uint32_t n, const int st)
+static __attribute__((noinline)) void dj_core(dj_t *a, float *l, float *r, uint32_t n, const int st)
+{
+    if (st)
+        dj_loop(a, l, r, n, 1);
+    else
+        dj_loop(a, l, r, n, 0);
+}
+
+static __attribute__((noinline)) void crush_core(crush_t *a, float *l, float *r, uint32_t n, const int st)
 {
     float fn = 1.0f / (float)n, db = rstep(&a->bits, fn), dm = rstep(&a->mix, fn), bits = a->bits.c, mix = a->mix.c;
     float L = fm_exp2f(bits - 1.0f), iL = 1.0f / L, ph = a->ph, ratio = a->ratio, h0 = a->hold[0], h1 = a->hold[1];
@@ -1256,7 +1274,7 @@ FXI_INL void crush_core(crush_t *a, float *l, float *r, uint32_t n, const int st
  * (both at control rate, every 32 frames, the head moving straight between); the dry of MIX comes off the same
  * line at the centre (no comb); SAT mixed in; AGE band-limits; HISS. Mono: the line's left half. */
 #define TAPE_LEN 128u
-FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st, float ng)
+FXI_INL void tape_loop(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st, float ng)
 {
     float aw = 50.0f * a->wow, af = 5.0f * a->flut, fw = (0.45f + 0.9f * a->wow) * 32.0f / SR;
     float ff = 6.5f * 32.0f / SR, g = 1.0f + 9.0f * a->sat, gc = fm_rsqrtf(g), sat = a->sat, mix = a->mix;
@@ -1345,6 +1363,14 @@ FXI_INL void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, co
     a->hp[0] = fm_flush(h0), a->hp[1] = fm_flush(h1);
 }
 
+static __attribute__((noinline)) void tape_core(tape_t *a, int16_t *m, float *l, float *r, uint32_t n, const int st, float ng)
+{
+    if (st)
+        tape_loop(a, m, l, r, n, 1, ng);
+    else
+        tape_loop(a, m, l, r, n, 0, ng);
+}
+
 /* VINYL: crackle (sparse random clicks, each a tiny differentiated burst), pops (rare thumps), hiss, all on the
  * record so worn with it; WEAR band-limits (and, in stereo, narrows); RUMBLE (low noise at control rate) after,
  * like the motor's. The clicks are events: the gap to the next is drawn (exponential), a burst runs ~48 frames. */
@@ -1357,7 +1383,7 @@ static uint32_t vin_gap(uint32_t *rng, float p)
     g = -fm_logf(u) / p;
     return g > 1e9f ? 1000000000u : 1u + (uint32_t)(int32_t)g;
 }
-FXI_INL void vinyl_core(vinyl_t *a, float *l, float *r, uint32_t n, const int st, float ng)
+FXI_INL void vinyl_loop(vinyl_t *a, float *l, float *r, uint32_t n, const int st, float ng)
 {
     float clp = fxu_lpc(20000.0f * fm_exp2f(-2.85f * a->wear), SR), chp = fxu_lpc(10.0f + 170.0f * a->wear, SR);
     float crb = fxu_lpc(28.0f, SR / 32.0f), rum = a->rum * 0.55f * ng, hiss = a->hiss * 0.02f * ng;   /* (ng: the
@@ -1429,9 +1455,17 @@ FXI_INL void vinyl_core(vinyl_t *a, float *l, float *r, uint32_t n, const int st
     a->rb = rb, a->rbd = rbd, a->pst = pst, a->plp = plp, a->rng = rng, a->pg = pg;
 }
 
+static __attribute__((noinline)) void vinyl_core(vinyl_t *a, float *l, float *r, uint32_t n, const int st, float ng)
+{
+    if (st)
+        vinyl_loop(a, l, r, n, 1, ng);
+    else
+        vinyl_loop(a, l, r, n, 0, ng);
+}
+
 /* DUCK: TRIG runs an attack - hold - release envelope from each key note; FOLLOW reads the key's level (-12 dBFS
  * of key ducks fully); either way the gain is 1 - DEPTH x the envelope bent by CURVE. Idle (no key): free. */
-FXI_INL void duck_core(duck_t *a, const uint16_t *hit, uint32_t nhit, const float *key, float *l, float *r,
+static __attribute__((noinline)) void duck_core(duck_t *a, const uint16_t *hit, uint32_t nhit, const float *key, float *l, float *r,
                        uint32_t n, const int st)
 {
     uint32_t i, h = 0;
@@ -1490,9 +1524,8 @@ FXI_INL void duck_core(duck_t *a, const uint16_t *hit, uint32_t nhit, const floa
     a->fol = a->fol < 1e-6f ? 0.0f : a->fol;
 }
 
-/* ---- 2026-11-30: PHASER, GATE, FUZZ, SAMPLER, TRANSIENT, RING (their state in fxi_t.st: no pool memory). PHASER's
- * stages are specialised for the mono and stereo paths like the older types; the other five are one copy each, the
- * path a steady branch (flash: about 25 KB for the six) ------------------------------------------------------------ */
+/* ---- 2026-11-30: PHASER, GATE, FUZZ, SAMPLER, TRANSIENT, RING (their state in fxi_t.st: no pool memory). The
+ * channel count is a steady branch in the shared paths. ---------------------------------------------------------- */
 /* the transport's place (16ths) at this call's first frame, frames a 16th (fxi_clock; none: 120 BPM); stopped, a
  * slot runs on from where it was at the tempo (fpos: its own place, kept while playing too) */
 static float clk_at(const fxclk_t *k, float *fpos, uint32_t n, float *spp)
@@ -1524,7 +1557,7 @@ static float ph_coef(float lc, float oct)
     float hz = fm_clampf(fm_exp2f(lc + oct), 20.0f, 0.42f * SR), t = fm_tanf(FM_PI * hz / SR);
     return (t - 1.0f) / (t + 1.0f);
 }
-FXI_INL void ph_core(phaser_t *a, float *l, float *r, uint32_t n, const int st)
+static __attribute__((noinline)) void ph_core(phaser_t *a, float *l, float *r, uint32_t n, const int st)
 {
     float spp, p = clk_at(&a->clk, &a->fpos, n, &spp), y0 = a->y1[0], y1 = a->y1[1], fb = a->fbc, dfb = (a->fb - fb) / (float)n;
     float mix = a->mixc, dm = (a->mix - a->mixc) / (float)n, in;

@@ -237,8 +237,12 @@ static const preset_bank_t *grv_bank(uint32_t engine)   /* a user preset bank, i
     return b && jstore_size(&grv_kit_js, (uint32_t)k) == (int)sizeof *b && preset_bank_valid(b, engine) ? b : 0;
 }
 
+/* A picker reads one saved header per selection. Invalidate even when RESTORE changes the same slot. */
+static uint8_t grv_info_slot;
+static projfile_info_t grv_info;
 static void grv_store_refresh(void)
 {
+    grv_info_slot = NAV_PRJ_SLOTS;
     nav.prj_cur = set.slot;
     nav.prj_used = jstore_used(&grv_prj_js);
 }
@@ -366,6 +370,7 @@ void app_init(void)
     if (r == -1 || r == -2 || r == -4)       /* nothing saved there (or another version's): an empty project */
         grv_empty();
     nav_init(&nav, &core);
+    nav.prj_guard = r != 0;
     nav.user = grv_bank;
     grv_store_refresh();
     grv_ed_init();
@@ -503,6 +508,7 @@ static struct {
     uint32_t keys;
     uint32_t cpu_at;                     /* the CPU readout's last update (4 a second) */
     int32_t cpu, cpu2, xruns, est, hot;  /* measured % (each core), underruns, the estimate (per mille), flashing */
+    uint8_t reason;                   /* DEVICE: last overload, fixed FX budget or underrun */
     int32_t fixed_hot;                /* the project's fixed FX over CORE_FIXED_HIGH_PM on a core: the readout warns */
     uint8_t redraw_all;
 } ui;
@@ -609,8 +615,10 @@ static void grv_xfer_cancel(void)    /* a save, load or clear from the panel: a 
         grv_dump.stage = 3;           /* (a slot's copy may move under it: the computer sees no end and retries) */
 }
 
-static void grv_save(uint32_t slot)
+static void grv_save(uint32_t slot, const char *name)
 {
+    char old[PROJECT_NAME];
+    uint32_t i, end = PROJECT_NAME;
     char t[16];
     if (!grv_stopped("TO SAVE"))
         return;
@@ -620,12 +628,23 @@ static void grv_save(uint32_t slot)
         return;
     }
     core_store_mutes(&core);
+    if (name) {
+        while (end && name[end - 1u] == ' ')
+            end--;
+        for (i = 0; i < PROJECT_NAME; i++) {
+            old[i] = prj.name[i];
+            prj.name[i] = i < end ? name[i] : 0;
+        }
+    }
     if (jstore_save(&grv_prj_js, slot, &prj, projfile_len(&prj))) {
+        if (name)
+            for (i = 0; i < PROJECT_NAME; i++)
+                prj.name[i] = old[i];
         app_say("SAVE", "FAILED");
         return;
     }
     grv_settings_slot(slot);
-    nav.dirty = 0;
+    nav.prj_guard = nav.dirty = 0;
     grv_store_refresh();
     slot_word(t, "PROJECT", slot);
     app_say("SAVED", t);
@@ -637,7 +656,7 @@ static void grv_project(uint32_t want, uint32_t slot)
     int r;
     slot_word(t, "PROJECT", slot);
     if (want == NW_PRJ_SAVE) {
-        grv_save(slot);
+        grv_save(slot, nav.name);
         return;
     }
     if (!grv_stopped(want == NW_PRJ_LOAD ? "TO LOAD" : want == NW_PRJ_NEW ? "FOR NEW" : "TO CLEAR"))
@@ -673,7 +692,7 @@ static void grv_project(uint32_t want, uint32_t slot)
         nav_loaded(&nav);
         ed_loaded(&grv_ed);
         grv_settings_slot(slot);
-        nav.dirty = 1;
+        nav.prj_guard = nav.dirty = 1;
         slot_word(w, "NEW PROJECT", slot);   /* "NEW PROJECT 03" / "NOT SAVED YET" */
         app_say(w, "NOT SAVED YET");
     } else {
@@ -684,6 +703,7 @@ static void grv_project(uint32_t want, uint32_t slot)
             app_say("OLD PROJECT", "NOT LOADED");
         else {
             nav_loaded(&nav);
+            nav.prj_guard = r != 0;
             ed_loaded(&grv_ed);
             grv_settings_slot(slot);
             app_say(r ? "BAD PROJECT" : "LOADED", r ? "STARTED EMPTY" : t);
@@ -750,7 +770,7 @@ static void input(void)
     nav_frame(&nav);
     if (nav.want_save) {
         nav.want_save = 0;
-        grv_save(set.slot);
+        grv_save(set.slot, 0);
     }
     if (nav.want) {
         uint32_t w = nav.want;
@@ -765,9 +785,10 @@ static void input(void)
         app_say(nav.msg[0], nav.msg[1]);
     }
     nav_leds(&nav, &l);
-    if (nav.dirty || nav.mode)           /* SAVE lit: the project has changes to save (or a mode waits for it) */
+    if (nav.dirty || nav.mode || nav.save_wait || (core.gen_pend && core.undo_len))           /* SAVE lit: the project has changes to save (or a mode waits for it) */
         l.btn |= 1u << B_SAVE;
-    if ((nav.save_wait || (core.gen_pend && core.undo_len)) && (nav.tick / NAV_BLINK_FRAMES & 1u))
+    if (core.gen_pend && core.undo_len ? nav.tick / (NAV_BLINK_FRAMES / 2u) & 1u
+                                        : nav.save_wait && (nav.tick / NAV_BLINK_FRAMES & 1u))
         /* SAVES AT STOP: it blinks until the stop; a GEN preview: until SAVE commits it or it goes back */
         l.btn &= ~(1u << B_SAVE);
     plat_lights(l.btn, l.keys, l.dim_btn & ~l.btn, l.dim_keys & ~l.keys, 1);
@@ -1029,6 +1050,42 @@ static void grv_view_pic(screen_view_t *v, uint32_t t, int32_t lane, uint32_t dt
 
 static uint8_t grv_q8(float x) { return (uint8_t)(x <= 0.0f ? 0 : x >= 1.0f ? 255 : (int32_t)(x * 255.0f)); }
 
+static void grv_view_project(scr_main_t *m)
+{
+    uint32_t i, slot = nav.prj_slot;
+    m->kind = GRV_MK_PROJECT;
+    m->u.prj.slot = nav.prj_slot, m->u.prj.action = nav.prj_action, m->u.prj.cur = nav.prj_cur;
+    m->u.prj.ask = nav.prj_ask;
+    m->u.prj.used = nav.prj_used;
+    m->u.prj.pos = nav.name_pos;
+    for (i = 0; i < PROJECT_NAME; i++)
+        m->u.prj.draft[i] = nav.name[i];
+    if (slot != grv_info_slot) {
+        const uint8_t *b = jstore_data(&grv_prj_js, slot);
+        int len = jstore_size(&grv_prj_js, slot);
+        grv_info_slot = (uint8_t)slot;
+        if (!b || len < 0 || projfile_validate(b, (uint32_t)len, &grv_info))
+            grv_info.bpm = 0;
+    }
+    m->u.prj.saved = grv_info;
+}
+
+static void grv_view_parts(scr_main_t *m, uint32_t track, uint32_t lane)
+{
+    uint8_t to[GP_COUNT];
+    uint32_t part, s, start = nav.steppage * GROOVE_PAGE_STEPS;
+    m->u.edit.selected = (uint8_t)core_gen_parts(&core, track, lane, to);
+    m->u.edit.glen = (uint8_t)grv_min(grv_max((int32_t)m->u.edit.glen - (int32_t)start, 0), GROOVE_PAGE_STEPS);
+    for (part = 0; part < GP_COUNT; part++) {
+        if (to[part] >= GROOVE_LANES)
+            continue;
+        m->u.edit.parts |= (uint8_t)(1u << part);
+        for (s = 0; s < m->u.edit.glen; s++)
+            if (pattern_step_c(core_pat(&core), to[part], start + s)->flags & SF_TRIG)
+                m->u.edit.row[part] |= (uint16_t)(1u << s);
+    }
+}
+
 static void grv_view_main(screen_view_t *v, uint32_t dt)
 {
     static const uint8_t KIND[PAGE_COUNT] = {GRV_MK_SOUND, GRV_MK_ENV, GRV_MK_LFO, GRV_MK_FX, GRV_MK_GLO, GRV_MK_EDIT,
@@ -1040,7 +1097,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
     int kit = project_is_kit(&prj, t);
     const vc_voice_t *vn;
     m->page = nav.page;
-    m->bank = (uint8_t)(nav.page == PAGE_ENV ? nav_env_bank(&nav) : nav_bank(&nav));   /* (ENV: the real bank, a MIDI
+    m->bank = (uint8_t)(nav.page == PAGE_ENV ? nav_env_bank(&nav) : nav.page == PAGE_EDIT ? nav.bank[PAGE_EDIT] : nav_bank(&nav));   /* (ENV: the real bank, a MIDI
                                                                                        * track's two among them) */
     m->nbanks = (uint8_t)nav_banks(&nav);
     nav_pick(&nav, &m->u.pick);
@@ -1054,10 +1111,7 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             z[i] = 0;
     }
     if (nav.mode == NM_PROJECT) {
-        m->kind = GRV_MK_PROJECT;
-        m->u.prj.slot = nav.prj_slot, m->u.prj.action = nav.prj_action, m->u.prj.cur = nav.prj_cur;
-        m->u.prj.ask = nav.prj_ask;
-        m->u.prj.used = nav.prj_used;
+        grv_view_project(m);
         return;
     }
     if (nav.mode == NM_NAME) {
@@ -1335,6 +1389,12 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
         }
         m->u.glo.bend = prj.bend;
         m->u.glo.cpu = (uint8_t)(core.cpu_mode == CORE_CPU_LOWLAT);
+        if (m->bank == NAV_GLO_DEVICE) {
+            m->u.glo.xruns = (uint16_t)(ui.xruns > 9999 ? 9999 : ui.xruns);
+            m->u.glo.steals = (uint16_t)(core.vp.steals > 9999u ? 9999u : core.vp.steals);
+            m->u.glo.cores = (uint8_t)core.mix.cores;
+            m->u.glo.reason = ui.reason;
+        }
         m->u.glo.bpm = (int16_t)prj.bpm;
         m->u.glo.click = prj.rec.click, m->u.glo.clvl = prj.rec.click_lvl, m->u.glo.cin = prj.rec.count_in;
         m->u.glo.swing = prj.swing, m->u.glo.tswing = gp->trk[t].swing;
@@ -1408,6 +1468,10 @@ static void grv_view_main(screen_view_t *v, uint32_t dt)
             m->u.edit.glen = core_pat(&core)->trk[t].len;
             m->u.edit.hats = (uint8_t)(kit && nav.bank[PAGE_EDIT] == NAV_EDIT_GEN3);
             m->u.edit.pend = (uint8_t)(core.gen_pend && core.undo_len);
+            if (nav_gen_multi(&nav)) {
+                grv_view_parts(m, t, lane);
+                break;
+            }
             for (i = 0; i < m->u.edit.glen; i++) {
                 const step_t *g = pattern_step_c(core_pat(&core), lane, i);
                 if (m->u.edit.hats && (g->flags & SF_TRIG))
@@ -1636,12 +1700,19 @@ void app_frame(void)
             ui.cpu = grv_cpu_host;
 #endif
         ui.cpu2 = core.mix.cores == 2u ? (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)) : -1;
-        ui.xruns = (int32_t)plat_xruns();
+        int32_t xruns = (int32_t)plat_xruns();
+        ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);
+        if (xruns > ui.xruns)
+            ui.reason = 3;
+        else if (ui.fixed_hot)
+            ui.reason = 2;
+        else if (core.mix.over || core.mix.warn)
+            ui.reason = 1;
+        ui.xruns = xruns;
         ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
         /* over the line with nothing left to shed, or the governor stole voices or muted (0.2.13: the admission, the
          * debt valve; mix_t.warn holds a quarter second so this look sees it): it flashes */
         ui.hot = core.mix.over || core.mix.warn ? !ui.hot : 0;
-        ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);   /* (steady: the edit-time warning, core.h) */
         grv_prof_take();
         {   /* the battery, on the same quarter second (core/batt.h BATT_STEP_MS): a message, not a stop */
             int usb, raw = grv_batt_read(&usb);
@@ -1726,7 +1797,8 @@ static void grv_dump_start(uint32_t src)
 {
     char t[RG_TEXT_MAX + 1u];
     uint32_t k = 0;
-    if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
+    if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on || (src == XF_CURRENT
+        && ((core.gen_pend && core.undo_len) || nav.br == NB_MODEL))) {
         grv_answer("dump: busy");
         return;
     }
@@ -1778,8 +1850,9 @@ int app_sysex(const uint8_t *p, uint32_t n)
             grv_answer(t);
             if (done) {               /* the slot's new copy is current: the picker shows it; LOAD plays it */
                 char w[16];
+                nav.prj_ask = 0;
                 if (slot == set.slot)
-                    nav.dirty = 1;    /* (what plays is not what that slot holds now) */
+                    nav.prj_guard = nav.dirty = 1;    /* (what plays is not what that slot holds now) */
                 grv_store_refresh();
                 slot_word(w, "PROJECT", slot);
                 app_say("RESTORED", w);
@@ -1848,6 +1921,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         } else {
             char w[16];
             nav_loaded(&nav);
+            nav.prj_guard = r != 0;
             ed_loaded(&grv_ed);
             grv_settings_slot(arg);
             slot_word(w, "PROJECT", arg);
@@ -1861,7 +1935,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         /* (the project's head into the preset save's copy: idle). arg bit 0: the second core too (opt-in); then the
          * kinds to run (0.2.9: rg_bench_only; none: all) */
         uint32_t pat = rg_bench_pattern(p, n);
-        r = bench_dev_built() ? BENCH_OK : BENCH_ABSENT;   /* (0.4.3: a release build has none, and touches nothing) */
+        r = bench_dev_supports(rg_bench_only(p, n)) ? BENCH_OK : BENCH_ABSENT;   /* (0.4.3: a release build has none, and touches nothing) */
         if (r == BENCH_OK && pat && pat <= GROOVE_PATTERNS && pat - 1u != core.pat_cur && !bench_io.active && !bench_io.done) {
             /* (0.2.10) the pattern its song and live rows play: picked first, as the panel's pick while stopped
              * (the one playing packed back into the bank; it stays picked after the bench) */
@@ -1873,7 +1947,8 @@ int app_sysex(const uint8_t *p, uint32_t n)
         if (r == BENCH_OK)
             r = bench_dev_start(&core, grv_spare.snap, sizeof grv_spare, arg & BENCH_CORE2, rg_bench_only(p, n));
         if (r == BENCH_ABSENT) {
-            grv_answer("bench: not in this build (a release build)");
+            grv_answer(bench_dev_built() ? "bench: not in this build (choose --dev, --dev-live or --dev-lab)"
+                                         : "bench: not in this build (a release build)");
         } else if (r == BENCH_PLAYING) {
             grv_answer("bench: stop first");
         } else if (r == BENCH_BUSY) {
@@ -2143,6 +2218,16 @@ int app_expect(const char *what, int *got)
         *got = (int)core.seq.tp.steps_fired;
     else if (!strcmp(what, "dirty"))           /* the project has unsaved changes */
         *got = nav.dirty;
+    else if (!strncmp(what, "name", 4) && what[4] >= '1' && what[4] <= '8')
+        *got = prj.name[what[4] - '1'];
+    else if (!strcmp(what, "heard"))
+        *got = core.mix.ins[nav.track][0].type;
+    else if (!strcmp(what, "masterheard"))
+        *got = core.mix.mst.ins[0].type;
+    else if (!strcmp(what, "guard"))
+        *got = nav.prj_guard;
+    else if (!strcmp(what, "replace"))
+        *got = nav.prj_ask && nav.prj_action == PA_SAVE;
     else if (!strcmp(what, "prj_slot"))        /* the project slot in use (0-based) */
         *got = set.slot;
     else if (!strcmp(what, "prj_used"))        /* a bit per project slot that holds a save */

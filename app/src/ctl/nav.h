@@ -50,7 +50,8 @@
  *                step's. NOTE is a NOTE lock (heard while stopped). Then ACCENT+SLIDE on melodic tracks, then GEN 1
  *                RHYTHM, GEN 2 MOVE, GEN 3 NOTES (a KIT: HATS). SAVE keeps a preview, one UNDO takes it back.
  *   SEL page     the engine's banks, then TUNE (PITCH FINE). A KIT: DRUM 1-4, DRUM 5-8, MIX, KIT (NAV_KIT_BANKS)
- *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR, SAVE does it
+ *   HOME + SAVE  the project picker (NM_PROJECT): PRESETS or K1 the slot, K2 LOAD / SAVE / NEW / CLEAR,
+ *                K3 position and K4 character on SAVE. Replacing an unrelated saved project asks first
  *                (CLEAR destroys saved work: the first SAVE asks, "CLEAR 03?" / "SAVE = YES", the second does it;
  *                LOAD and NEW over unsaved changes ask the same way, "UNSAVED" / "SAVE = LOAD 02"; a knob, a key or
  *                any other button takes the question back). Playing: STOP FIRST, the list stays. The keys do nothing
@@ -79,7 +80,7 @@
  *                melodic track's white keys; KEY VEL is one knob: PLAYED, then 1-127 (every key at that velocity).
  *                A list of more than 3 choices shows as a picklist while turned (NAV_PICK_MS after the last
  *                detent). The big changes, the track's ENGINE and an insert's TYPE (grouped), browse, then confirm
- *                (nav_t.br): a turn moves the list's cursor only; SEL, the page's button or a white key confirms;
+ *                (nav_t.br): a turn previews a safe TYPE. SEL, the page's button or a white key confirms;
  *                another knob, another button or NAV_BROWSE_MS untouched cancels (nothing changed). A kit sound's
  *                MODEL is such a list chosen by ear: the model under the cursor plays; a cancel puts back the old
  *                model and its 8 values (nav_t.br_keep) */
@@ -162,9 +163,10 @@ enum { NAV_MIX_LEVEL, NAV_MIX_PAN, NAV_MIX_DLY, NAV_MIX_REV, NAV_MIX_ROWS };
                                        * lock: letting it go changes nothing (0.3.13) */
 #define NAV_HINT_MS 500u              /* SEL or SAVE held alone and unused this long: its hints (nav_hint) */
 /* what the other controls do while SEL or SAVE is held (0.3.13): only what works on the track and page on show */
-enum { NAV_HINT_NONE, NAV_HINT_SEL, NAV_HINT_SAVE };
+enum { NAV_HINT_NONE, NAV_HINT_SEL, NAV_HINT_SAVE, NAV_HINT_EDIT, NAV_HINT_GLO, NAV_HINT_ARP };
 enum { NI_END, NI_KITS, NI_ENGINE, NI_TRACK, NI_KITSAVE, NI_UNLOCK, NI_SAVE, NI_SAVEWAIT, NI_SAVENOT,
        NI_ROLL,                       /* SEL + OCT+ / OCT-: ROLL an FX sound, take it back (0.4.0) */
+       NI_COMMIT, NI_SELECT, NI_GEN, NI_LOCK, NI_EDIT, NI_GLO, NI_SONG, NI_DEVICE, NI_ARP, NI_ARP_PLAY, NI_ARP_KEYS, NI_ARP_KIT,
        NI_COUNT };
 #define NAV_HINTS 4u
 #define NAV_ENV_PITCH 6u              /* ENV's seventh bank, PITCH ENV (0.3.13): only on a melodic track that plays
@@ -287,6 +289,7 @@ typedef struct {
                                        * list's EDITED entry (kit_keep: its track + 1, 0 none); kit_edit: the browse
                                        * stands on it */
     uint8_t prj_cur;                  /* the slot the project lives in (the app keeps it) */
+    uint8_t prj_guard;                /* RAM is unrelated to the saved current slot: ask before replacing it */
     uint32_t prj_used;                /* a bit per slot that holds a project (the app keeps it) */
     uint8_t name_pos, name_slot;      /* NM_NAME: the letter's place, the user slot */
     char name[PRESET_NAME + 1];
@@ -337,6 +340,8 @@ typedef struct {
     uint32_t eat_btn, eat_keys;       /* buttons / white keys whose press confirmed: their release does nothing */
 } nav_t;
 
+void nav_cancel_audition(nav_t *n);
+int nav_gen_multi(const nav_t *n);
 uint32_t nav_bank(const nav_t *n);    /* the page's bank as shown (a KIT's SEL: its place among the banks on show) */
 uint32_t nav_chain_cur(const nav_t *n);   /* the CHAIN bank's ENTRY inside the chain as it is (0: an empty one) */
 uint32_t nav_cnd_cur(const nav_t *n);     /* the COND bank's CHORD inside the conductor as it is (its count: the free

@@ -96,9 +96,20 @@ REPORT = [
     # (0.5.6: its pass, inside the render's loop over the 16-frame segments, as HORN's)
     ("engine", "ACID, a voice (its pass; the outer loop is the 16-frame segments')", ["acid_render"], 1, 1),
     ("fx", "engine post hooks, a track (ORGAN scanner + ENSEMBLE summed)", ["organ_post_run", "ens_post_run"], 0, 1),
-    ("fx", "insert, stereo (every type's loops summed: the bound of all)", ["fxi_process"], 0, 1),
-    ("fx", "insert, mono (every type's loops summed)", ["fxi_process_mono"], 0, 1),
+    # Each insert has a separate loop budget. Dispatch only selects a type, its
+    # branch layout must not multiply the costs of mutually exclusive kernels.
+    ("fx", "insert dispatch stereo", ["fxi_process"], 0, 0),
+    ("fx", "insert dispatch mono", ["fxi_process_mono"], 0, 0),
+    *(("fx", "insert " + label, kernels, 0, 1) for label, kernels in (
+        ("SAT stereo", ["p_sat"]), ("SAT mono", ["p_sat1"]), ("CLIP", ["clip_core"]),
+        ("CHORUS", ["cho_core"]), ("DJFILT", ["dj_core"]), ("CRUSH", ["crush_core"]),
+        ("TAPE", ["tape_core"]), ("VINYL", ["vinyl_core"]), ("DUCK", ["duck_core"]),
+        ("PHASER", ["ph_core"]), ("GATE", ["gt_core"]), ("FUZZ", ["fz_fuzz", "fz_fold", "fz_any"]),
+        ("SAMPLER", ["vs_core"]), ("TRANSIENT", ["tr_core"]), ("RING", ["rm_core"]),
+        ("CODEC", ["codec_core"]), ("EQ3 stereo", ["fxk_eq_run"]), ("EQ3 mono", ["fxk_eq_run1"]),
+        ("COMP stereo", ["fxk_comp_run"]), ("COMP mono", ["fxk_comp_run1"]))),
     ("fx", "EQ3 kernel + COMP kernel (stereo)", ["fxk_eq_run", "fxk_comp_run"], 0, 1),
+    ("fx", "send punch-ins, stereo peak guard", ["throw_guard"], 0, 1),
     ("fx", "DELAY bus", ["fxd_process"], 0, 1),
     ("fx", "REVERB bus", ["fxr_process"], 0, 1),
     ("fx", "master's LIMITER and its rest check (RAM; EQ and COMP: the kernels' row)", ["limiter", "fxm_silent"],
@@ -230,6 +241,7 @@ def main(argv):
           f"(Felucca: 8 voices 17 % of a core): {cpi:.3f} cycles a counted instruction")
     print(f"{'what':66s} {'count':>7s} {'cycles/block':>13s} {'% core':>7s}")
     got = {}
+    invalid = []
     defs = defines()
     for grp, label, names, outer, calls, *per in REPORT:
         missing = [n for n in names if n not in fns]
@@ -240,12 +252,17 @@ def main(argv):
             cyc = c * cpi
         else:
             cyc = c * cpi * FRAMES
+        if (label.startswith("insert ") or "throw_guard" in names) and (missing or not c):
+            invalid.append(label)
         got[label] = c
         note = f"  (not found: {', '.join(missing)}: inlined or renamed)" if missing else ""
         print(f"{grp + ': ' + label:66s} {c:7d} {cyc:13.0f} {100 * cyc / CORE_CYCLES:6.1f}%{note}")
     print("a voice = its engine + the chain. Every pass of a loop counts all of its instructions (both arms of an\n"
           "if): a bound, sensitive to the code's shape (a switch over models sums them). For regressions, not totals:\n"
           "the host bench (tools/bench.sh) stays the load estimate")
+    if invalid:
+        print("budget: missing or empty FX kernels: " + ", ".join(invalid))
+        return 1
     return budget(got)
 
 
@@ -264,9 +281,13 @@ def budget(got):
     try:
         lines = [l.rstrip("\n").split("\t", 1) for l in open(path) if l.strip() and not l.startswith("#")]
     except OSError:
-        print("budget: none yet (BUDGET_UPDATE=1 writes tests/target_budget.txt)")
-        return 0
+        print("budget: missing tests/target_budget.txt")
+        return 1
     fail = 0
+    expected = {k for _, k in lines}
+    if expected != set(got):
+        print("budget: report/baseline mismatch: " + ", ".join(sorted(expected ^ set(got))))
+        fail = 1
     for v, k in lines:
         if k in got and got[k] > int(v) * 1.10:
             print(f"budget: OVER {k}: {got[k]} > {v} + 10 %")

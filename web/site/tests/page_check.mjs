@@ -273,7 +273,11 @@ try {
   await r.go(URL0);
   check(await r.until("document.querySelector('#view').textContent.includes('This browser has no Web MIDI')", 4000), "no Web MIDI: UPDATE shows the one line");
   await r.ev("document.querySelector('[data-m=projects]').click()"); await sleep(400);
-  check(await r.ev("document.querySelector('#view').textContent.includes('This browser has no Web MIDI')"), "no Web MIDI: PROJECTS shows the one line");
+  check(await r.ev("!!document.querySelector('[data-example]') && document.querySelector('[data-src=cur]').disabled"), "no Web MIDI: file and examples available");
+  await r.ev("document.querySelector('[data-example]').click()");
+  check(await r.until("document.querySelectorAll('[data-pat]:enabled').length === 2 && !document.querySelector('#r10p-save').disabled", 12000), "NIGHTBUS and its fill load without MIDI");
+  await r.ev("document.querySelector('#r10p-save').click()"); await sleep(200);
+  check(r.downloads.includes("NIGHTBUS.r10g"), "no Web MIDI: download the generated project");
   await r.ev("document.querySelector('[data-m=remote]').click()"); await sleep(400);
   check(await r.ev("document.querySelector('#view').textContent.includes('This browser has no Web MIDI') && !document.querySelector('#view .r10r')"), "no Web MIDI: REMOTE shows the one line");
   await r.ev("document.querySelector('[data-m=defaults]').click()"); await sleep(600);
@@ -309,7 +313,7 @@ try {
   await f.close();
   // ---- PROJECTS on the real device.js against the fake FM-1: the current project pulled, its patterns listed
   for (const [w, h, tag] of [[1280, 900, "desk"], [390, 844, "phone"]]) {
-    const g = await page({ w, h, mobile: w < 600, init: PROJ });
+    const g = await page({ w, h, mobile: w < 600, init: PROJ + "window.__fakeFrom = '1.0.0';" });
     await g.go(URL0 + "#projects");
     await g.ev("document.querySelector('#link').click()");
     await g.until("document.querySelector('#devTxt').textContent.includes('r10.groove')", 6000);
@@ -320,6 +324,15 @@ try {
     await sleep(800);
     check(!(await g.ev(overflow)), `${tag} PROJECTS: no sideways overflow`);
     await g.shot(`${tag}-projects-pulled`);
+    if (R10G && pulled) {
+      await g.ev("document.querySelector('[data-check]').click()");
+      check(await g.until("!!document.querySelector('#r10p-old')", 5000), `${tag} PROJECTS: download before overwrite`);
+      await g.ev("document.querySelector('#r10p-cancel').click()");
+      await g.ev("document.querySelectorAll('[data-check]')[1].click()");
+      check(await g.until("document.querySelector('#r10p-confirm')?.textContent.includes('Write slot 2')", 5000), `${tag} PROJECTS: confirm empty slot`);
+      await g.ev("document.querySelector('#r10p-confirm').click()");
+      check(await g.until("document.querySelector('.r10p-msg')?.textContent.includes('Slot 2 verified')", 12000), `${tag} PROJECTS: write and verify`);
+    }
     check(g.errors.length === 0, `${tag} PROJECTS: no page errors${g.errors.length ? ": " + g.errors.join(" | ") : ""}`);
     await g.close();
   }
@@ -333,7 +346,7 @@ try {
     const hex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join(" ");
     const ctl = (name) => `[...document.querySelectorAll('#view .r10r svg [role=button]')].find(g => g.getAttribute('aria-label') === ${JSON.stringify(name)})`;
     const ptr = (name, type, shift = false) => `${ctl(name)}.dispatchEvent(new PointerEvent('${type}', { bubbles: true, button: 0, pointerId: 7, shiftKey: ${shift} }))`;
-    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 0.5.11') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 0.5.11, with UPDATE");
+    check(await m.until("document.querySelector('#view .r10e-msg').textContent.includes('This editor needs r10.groove 1.0.0') && document.querySelector('#view .r10e-msg a[href=\"#update\"]') !== null", 8000), "REMOTE on older firmware: one line says the editor needs 1.0.0, with UPDATE");
     check(await m.ev("document.querySelector('#view [data-view=panel]').classList.contains('on') && document.querySelector('#view [data-view=grid]').disabled"), "REMOTE on older firmware: the PANEL shows, the editor's views are off");
     check(await m.until(sent(hex(mirrorRequest(2))), 4000), "REMOTE: linked, it asks the FM-1 for its whole screen");
     check(await m.until("(c => { const d = c.getContext('2d').getImageData(60, 70, 1, 1).data; return d[0] > 100 && d[1] > 200; })(document.querySelector('#view .r10r canvas'))", 4000), "REMOTE: the mirrored screen is drawn");
@@ -366,12 +379,12 @@ try {
     const ESHOTS = process.env.EDITOR_SHOTS || SHOTS;
     mkdirSync(ESHOTS, { recursive: true });
     for (const [w, h, tag] of [[1440, 900, "desk"], [390, 844, "phone"]]) {
-      const e = await page({ w, h, mobile: w < 600, init: "window.__fakeFrom = '0.5.0';" });
+      const e = await page({ w, h, mobile: w < 600, init: "window.__fakeFrom = '1.0.0';" });
       const eshot = async (name, full = false) => { await e.shot(name, full); writeFileSync(join(ESHOTS, `editor-${tag}-${name}.png`), readFileSync(join(SHOTS, name + ".png"))); };
       await e.go(URL0 + "#remote");
       await e.ev("document.querySelector('#link').click()");
       const D = "window.__fakeEd.m";
-      check(await e.until("document.querySelectorAll('#view .r10e-lane[data-t]').length >= 23 && document.querySelector('#view .r10e-sync').textContent === 'LINKED'", 15000), `${tag} EDITOR: linked to 0.5.0, the grid shows 12 tracks and the kit's 11 sounds`);
+      check(await e.until("document.querySelectorAll('#view .r10e-lane[data-t]').length >= 23 && document.querySelector('#view .r10e-sync').textContent === 'LINKED'", 15000), `${tag} EDITOR: linked to 1.0.0, the grid shows 12 tracks and the kit's 11 sounds`);
       await sleep(1200);
       check(await e.ev("document.querySelector('#view [data-view=grid]').classList.contains('on') && !document.querySelector('#view .r10r')"), `${tag} EDITOR: GRID is the default view, no mirror running`);
       check(!(await e.ev(overflow)), `${tag} EDITOR: no sideways overflow`);
@@ -1128,6 +1141,10 @@ try {
         await e.ev("document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }))");
         check(await e.until(`${D}._ew_dev_playing() === 0`, 3000), "EDITOR: the space bar stops");
         await e.ev("document.querySelector('#view [data-view=pages]').click()"); await sleep(600);
+        await e.ev("document.querySelectorAll('#view [data-rolltrack]')[1].click()");
+        check(await e.until("document.querySelectorAll('#view [data-sound]').length === 2 && document.querySelector('.r10e-sounds').textContent.includes('Wire')", 3000), "EDITOR: PAGES offers both BASS sounds");
+        await e.ev("document.querySelectorAll('#view [data-sound]')[1].click()");
+        check(await e.until(`${D}._ew_dev_base(1, 0, 3) === 83`, 3000), "EDITOR: linked device received Wire");
         await eshot("pages");
         await e.ev("document.querySelector('#view [data-view=panel]').click()");
         check(await e.until("document.querySelector('#view .r10r svg .ctl') !== null", 4000), "EDITOR: PANEL shows the FM-1's panel");

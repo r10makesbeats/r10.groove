@@ -27,7 +27,7 @@ const output = { id: "out1", name: "r10.groove", state: "connected", type: "outp
   d = Array.from(d);
   sent.push(hex(d));
   const h = d.slice(1, 4).join(",");
-  if (h === "125,83,82" && d[4] === 1) reply([0xF0, 0x7D, 0x53, 0x52, 1, 1, ...ascii("r10.groove 0.1.3"), 0, 0xF7]);
+  if (h === "125,83,82" && d[4] === 1) reply([0xF0, 0x7D, 0x53, 0x52, 1, 1, ...ascii("r10.groove 1.0.0"), 0, 0xF7]);
   if (h === "125,83,82" && d[4] === 3) reply([0xF0, 0x7D, 0x53, 0x52, 16, 1, ...ascii("TRACK 1 KIT STOPPED"), 0xF7]);
   if (h === "125,76,71") {
     for (const l of ["supply 5v 4980", "groove cores 2 at start 2 gave_up 0 bad 0", "groove cpu 41 xruns 2 est 38/35",
@@ -40,6 +40,10 @@ const output = { id: "out1", name: "r10.groove", state: "connected", type: "outp
     3, 2, 4, 0, 0, 0, 0, 0, 0, 1, 6, 3, 2, 4, 5, 7, 6, 12, 18, 127, 127, 127, 127, 127, 3, 20, 127,
     36, 0, 79, 1, 30, 1, standPlaying ? 1 : 0, 127, 0xF7]);
   if (h === "125,82,71" && d[4] === 4) {
+    if (d[5] === 1 && !restored.includes(2)) {
+      reply([0xF0,0x7D,0x52,0x47,0x10,...ascii("dump: empty slot 2"),0xF7]);
+      return;
+    }
     const P = standProject;
     reply([0xF0, 0x7D, 0x52, 0x47, 4, 0, d[5], ...s35(P.length), ...s35(crc(P)), 0xF7]);
     for (let off = 0; off < P.length; off += 196) reply([0xF0, 0x7D, 0x52, 0x47, 4, 1, ...s35(off), ...p7(P.slice(off, off + 196)), 0xF7]);
@@ -47,7 +51,7 @@ const output = { id: "out1", name: "r10.groove", state: "connected", type: "outp
   }
   if (h === "125,82,71" && d[4] === 5) {
     restored.push(d[5]);
-    const t = standPlaying ? "restore: stop first" : d[5] === 0 ? `restore: ready ${700}` : d[5] === 1 ? "restore: got 448"
+    const t = standPlaying ? "restore: stop first" : d[5] === 0 ? `restore: ready ${standProject.length}` : d[5] === 1 ? `restore: got ${Math.min(standProject.length, 448 * restored.filter(x => x === 1).length)}`
             : `restore: done slot ${restoreSlot + 1}`;
     if (d[5] === 0) restoreSlot = d[6];
     reply([0xF0, 0x7D, 0x52, 0x47, 0x10, ...ascii(t), 0xF7]);
@@ -65,7 +69,8 @@ const origCreate = URL.createObjectURL;
 URL.createObjectURL = (blob) => { downloads.push(blob); return origCreate.call(URL, blob); };
 HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
 // backup and restore (firmware 0.1.6): a stand-in project dumped in pieces; a restore's frames answered one by one
-const standProject = Array.from({ length: 700 }, (_, i) => (i < 4 ? [0x31, 0x47, 0x52, 0x50][i] : (i * 37 + 11) & 255));
+window.confirm = () => true;
+const standProject = window.fixture || Array.from({ length: 700 }, (_, i) => (i < 4 ? [0x31, 0x47, 0x52, 0x50][i] : (i * 37 + 11) & 255));
 const p7 = (b) => { const o = []; for (let i = 0; i < b.length; i += 7) { const g = b.slice(i, i + 7);
   o.push(g.reduce((t, v, j) => t | (((v >> 7) & 1) << j), 0), ...g.map((v) => v & 127)); } return o; };
 const s35 = (v) => [0, 1, 2, 3, 4].map((i) => (v >>> (7 * i)) & 127);
@@ -131,6 +136,7 @@ Object.defineProperty(navigator, "permissions", { value: { query: async () => ({
   dt.items.add(new File([Uint8Array.from(standProject)], "current.r10g"));
   document.getElementById("restoreFile").files = dt.files;
   document.getElementById("xfSlot").value = "1";
+  const available = !document.getElementById("restoreBtn").disabled;
   document.getElementById("restoreBtn").click();
   for (let i = 0; i < 60 && !/restore: (done|the FM-1|no answer)/.test(document.getElementById("laterSay").textContent); i++) await wait(50);
   const restoreSay = document.getElementById("laterSay").textContent, restoreOps = restored.slice();
@@ -144,7 +150,7 @@ Object.defineProperty(navigator, "permissions", { value: { query: async () => ({
   for (let i = 0; i < 60 && !document.getElementById("laterSay").textContent.startsWith("restore"); i++) await wait(50);
   const restorePlaySay = document.getElementById("laterSay").textContent;
   document.getElementById("result").textContent = JSON.stringify({
-    tel, benchRows, benchSay, copied, playSay, playState, dlName, backupSay, restoreSay, restoreOps, restorePlaySay,
+    available, tel, benchRows, benchSay, copied, playSay, playState, dlName, backupSay, restoreSay, restoreOps, restorePlaySay,
     dlSame: dlBytes.length === standProject.length && dlBytes.every((b, i) => b === standProject[i]),
     status: document.getElementById("status").textContent, fw: document.getElementById("fw").textContent,
     ...logReadout,

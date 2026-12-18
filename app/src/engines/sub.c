@@ -142,7 +142,11 @@ static void attack(sub_t *v, const engine_note_t *n)
     dtime = ipar(n, SUB_DTIME);
     v->kr = r * cw;
     v->ki = r * sw;
-    v->cc += amp;                     /* the phasor's imaginary part is the output: it moves on from where it is */
+    /* During fast retriggers a low click can still be ringing. Keep its output
+     * (the imaginary part) continuous, limiting only the new excitation. */
+    v->cc += amp;
+    if (v->cc > 0.0f && v->cc * v->cc + v->cs * v->cs > SUB_CLICK_MAX * SUB_CLICK_MAX)
+        v->cc = fm_sqrtf(fm_maxf(0.0f, SUB_CLICK_MAX * SUB_CLICK_MAX - v->cs * v->cs));
     v->click = amp > 0.0f || v->click;
     v->doff = ipar(n, SUB_DROP);
     /* the drop settles to 5 % in D TIME (three time constants), as log2 a frame */

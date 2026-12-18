@@ -118,6 +118,8 @@ void mix_init(core_t *c)
     m->fm_g[0] = m->fm_g[1] = 0;
     m->fx1_pm = m->pre_pm = m->ser_pm = 0;
     m->tail_pm = m->tail_c2 = 0;
+    m->throw_peak = 0.0f;
+    m->throw_gain = 1.0f;
     m->lane_on = 0;
     m->npev = 0;
     m->key_on = 0;
@@ -230,13 +232,27 @@ static void click_run(mix_t *m, float *l, float *r, uint32_t n)
     m->click.c = c, m->click.s = s, m->click.env = e < 1e-4f ? 0.0f : e, m->click.peak = pk;
 }
 
+/* The picker changes only the running effect, never the project's type, locks or LFO destinations.
+ * Invalidate a stale request in the render too, before the next panel poll. */
+static uint32_t audition_word(const core_t *c)
+{
+    uint32_t a = c->mix.audition;
+    return a && ((uint8_t)(a >> 16) != c->set_gen || ((a >> 24) && !c->seq.tp.playing)) ? 0 : a;
+}
+
+static void audition_type(fxi_t *f, uint32_t a)
+{
+    if (f->type != (uint8_t)a)
+        fxi_type(f, (uint8_t)a);
+}
+
 /* -------------------------------------------------------------- block --- */
 void mix_begin(core_t *c, uint32_t n)
 {
     mix_t *m = &c->mix;
     const project_t *P = c->prj;
     vpool_bus_t *b = &m->bus;
-    uint32_t t, duck = 0;
+    uint32_t t, duck = 0, audition = audition_word(c), pick = (uint8_t)(audition >> 8);
     if (!m->buf)
         return;
     b->n = n;
@@ -248,7 +264,14 @@ void mix_begin(core_t *c, uint32_t n)
         m->trk_lvl[t] = m->trk_lvl[t] > 1e-4f ? m->trk_lvl[t] * MIX_METER_FALL : 0.0f;   /* (the meters' release) */
         b->x[t] = m->buf->trk[t];
         b->y[t] = P->trk[t].kit < GROOVE_KIT_SLOTS ? m->buf->rt[t] : 0;
-        if (trk_plain(c, t)) {        /* the project's own values: an empty slot that stays empty is two tests */
+        if (pick && (pick - 1u) / 2u == t) {
+            uint32_t slot = (pick - 1u) & 1u;
+            mctx_t x;
+            x.c = c;
+            x.t = t;
+            audition_type(&m->ins[t][slot], audition);
+            fxi_control(&m->ins[t][slot ^ 1u], tget, &x, slot ? PID_INS1 : PID_INS2);
+        } else if (trk_plain(c, t)) {        /* the project's own values: an empty slot that stays empty is two tests */
             if (tp[PID_INS1] != FX_NONE || m->ins[t][0].type != FX_NONE)
                 fxi_values(&m->ins[t][0], &tp[PID_INS1]);
             if (tp[PID_INS2] != FX_NONE || m->ins[t][1].type != FX_NONE)
@@ -321,8 +344,12 @@ static void master_values(core_t *c)
     mix_t *m = &c->mix;
     const project_t *P = c->prj;
     uint32_t i;
-    fxi_values(&m->mst.ins[0], P->fx.mins[0]);   /* (the project's own: no getter, 0.2.12) */
-    fxi_values(&m->mst.ins[1], P->fx.mins[1]);
+    uint32_t audition = audition_word(c);
+    for (i = 0; i < 2u; i++)
+        if ((uint8_t)(audition >> 8) == 1u + 2u * GROOVE_TRACKS + i)
+            audition_type(&m->mst.ins[i], audition);
+        else
+            fxi_values(&m->mst.ins[i], P->fx.mins[i]);
     for (i = 0; i < MST_N; i++)
         fxm_set(&m->mst, i, (float)P->fx.mst[i]);
 }
@@ -1143,6 +1170,49 @@ static void tail_ready(mix_tail_t *s)   /* the tail's buses ready to add into (z
     s->sends = 1;
 }
 
+/* Send punch-ins add a delayed copy outside the ordinary insert guard.
+ * Keep the dry peak since engage (a repeat belongs to an earlier beat).
+ * A linked gain sees one chunk ahead within the block, attacks before
+ * the peak, and recovers over ~35 ms. After release leave the tails alone. */
+static int throw_active(const mix_tail_t *s)
+{
+    return !s->tgt && (s->ps.thr[0] > 0.0f || s->ps.thr[1] > 0.0f);
+}
+
+static __attribute__((noinline)) void throw_guard(mix_t *m, mix_tail_t *s)
+{
+    float g = m->throw_gain, peak = 0.98f * m->throw_peak;   /* leave 0.18 dB for the master filters */
+    uint32_t i, n = s->n;
+    if (!throw_active(s) || peak <= 0.0f) {
+        m->throw_peak = 0.0f;
+        if (g < 1.0f)
+            gain_ramp(s->l, s->r, n, g, 1.0f);
+        m->throw_gain = 1.0f;
+        return;
+    }
+    if (g >= 1.0f && peak2(s->l, s->r, n) <= peak)
+        return;
+    /* Each chunk's gain ceiling bounds both its ends. Its start is also
+     * the preceding chunk's end, so the attack anticipates the peak. */
+    {
+        float pk = peak2(s->l, s->r, n < 16u ? n : 16u);
+        float limit = pk > peak ? peak / pk : 1.0f;
+        g = fm_minf(g, limit);
+        for (i = 0; i < n; i += 16u) {
+            uint32_t count = n - i < 16u ? n - i : 16u, left = n - i - count;
+            float next = fm_minf(limit, g + (1.0f - g) * ((float)count / 1544.0f));
+            if (left) {
+                pk = peak2(s->l + i + count, s->r + i + count, left < 16u ? left : 16u);
+                limit = pk > peak ? peak / pk : 1.0f;
+                next = fm_minf(next, limit);
+            }
+            gain_ramp(s->l + i, s->r + i, count, g, next);
+            g = next;
+        }
+    }
+    m->throw_gain = g;
+}
+
 /* the master on a tail's sum, in place: its values and keys, the punch-ins (target MASTER), its slots, EQ, glue
  * COMP, LIMITER and meter. Its core owns the master FX meanwhile (and the punch-ins when the MASTER is their target).
  * Its cost, per mille. st: the stage profile's punch-ins and master words (core.h CP_PINS, CP_MASTER; NULL: timed
@@ -1165,6 +1235,8 @@ static uint32_t tail_master(core_t *c, mix_tail_t *s, uint32_t *st)
     }
     s->mk.note = -1;
     if (!m->no_master) {              /* (the export's stems: the sum before the master chain; never on the FM-1) */
+        if (m->throw_peak > 0.0f || m->throw_gain < 1.0f)
+            throw_guard(m, s);
         if (!s->tgt && s->pin_live) {
             pin_run(m, s->pev, &s->npev, l, r, n, s->spp, s->bar,
                     s->play && s->spp > 0.0f && s->gpos >= 0.0f ? s->gpos : -1.0f);
@@ -1198,6 +1270,8 @@ static void tail_throws(mix_t *m, mix_tail_t *s)
     uint32_t n = s->n;
     if (s->tgt || m->no_master || !sends_busy(&s->ps))
         return;
+    if (throw_active(s))
+        m->throw_peak = fm_maxf(m->throw_peak, peak2(s->l, s->r, n));
     tail_ready(s);
     gain_ramp(s->sa[0], s->sa[1], n, s->ps.bus0, s->ps.bus);   /* (ECHO OUT: the tracks' sends cut too) */
     gain_ramp(s->sb[0], s->sb[1], n, s->ps.bus0, s->ps.bus);

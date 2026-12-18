@@ -3,8 +3,8 @@
 The FM-1 starts on an empty project (since 0.2.14: no starter beat): twelve tracks, each with a sound and no steps:
 a kit (1, KIT), a bass (2, BASS), keys (3, KEYS), a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7,
 BRASS), MIDI on channel 8 (8), an organ (9, ORGAN), mallets (10, MALLETS), a lo-fi bed (11, TEXTURE) and MIDI on
-channel 12 (12). Tap white keys to put steps in, then PLAY. Once you have saved a project, the FM-1 starts on the
-one you saved last. Nothing saves by itself: SAVE is lit while there are changes to keep.
+channel 12 (12). Tap white keys to put steps in, then PLAY. At power-on the FM-1 loads the saved copy
+of the last slot you used. SAVE lights up when you have changes to keep.
 
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
@@ -121,10 +121,13 @@ never adds notes. On a track with no notes yet it says NO NOTES, NOTHING TO LOCK
 
 ## Pages
 
-A page's banks stand in sections: the dots beside the page's name are grouped the same way. One rule on every page
-(0.3.11): **SELECT walks every bank; the page's button, pressed again, jumps to the next section** and comes round
-to the first. **Hold SEL or SAVE for half a second** (0.3.13) and the screen lists what PRESETS, the white keys, the
-knobs and SAVE do while it is held, for the track and page you are on.
+**Turn SELECT to move one bank at a time.** Tap the page button again to jump to the next section.
+The dots beside the page name show how the banks are grouped. On GLO, SONG 2/7 means the second bank in SONG.
+
+Hold SEL, SAVE, EDIT, GLO or ARP alone for half a second to see tips for the current track. Holding FX
+opens the punch-in keys straight away. Keep holding it for two seconds to latch the layer, then tap FX to close.
+Some knobs need a second control to make their effect audible. For example, on SUB you can set D TIME
+before you raise DROP. The screen reminds you which knob to turn.
 
 | Button | Its sections and banks (K1-K4 in order) |
 | --- | --- |
@@ -133,7 +136,7 @@ knobs and SAVE do while it is held, for the track and page you are on.
 | **LFO** | LFO 1, then 2, then 3 (shape, rate, depth, destination, sync, mode, phase); DEST is a grouped list of what the track has now (OFF, TRACK, ENGINE, FILTER ... MIXER, a kit's DRUM and KIT) |
 | **FX** (tap) | INSERT 1, then INSERT 2 (TYPE from a grouped list, then its values), then DELAY, then REVERB |
 | **GLO** | five sections. TRACK (the selected track's): TRACK (LEN RESET SPEED SCOPE), ENGINE (ENGINE OUT CHAN BEND RNG), LO-FI (RATE GRIT GLB RATE GLB GRIT). SONG: TEMPO (BPM CLICK LEVEL COUNT-IN), GROOVE (SWING TRK SWING QUANT STRENGTH), FEEL (TYPE TRK TYPE LOCK), KEY+TIME (SCALE ROOT BEATS UNIT), COND (CHORD ROOT TYPE LEN), PERFORM (MUTE AT MUTES KEY VEL KEYS), MIDI (CLOCK CLK OUT CLK OFS PRG CHG). MASTER: the master's two inserts, EQ, COMP, then MAKEUP GLUE CEIL LIM REL. CHAIN (CHAIN LENGTH ENTRY PATTERN). DEVICE (CPU MODE) |
-| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP, then ACCENT+SLIDE (a melodic track's), then the generators GEN 1 RHYTHM, GEN 2 MOVE and GEN 3 NOTES (on a KIT, GEN 3 HATS) |
+| **EDIT** | the step: NOTE VEL NOTE LEN MICRO (a KIT: ACCENT in NOTE's place), then PROB COND RATCH (ratchets) RAMP, then ACCENT+SLIDE (melodic and MIDI tracks only), then the generators GEN 1 RHYTHM, GEN 2 MOVE and GEN 3 NOTES (on a KIT, GEN 3 HATS) |
 | **ARP** | chords, strum and arps on melodic tracks: the track's LIVE CHORD (CHORD NOTES VOICING INVERT), STRUM (TIME MODE SHAPE HUMAN), LIVE ARP (ARP MODE RATE OCTAVES), GATE+TAPER, then FOLLOW (FOLLOW FIT: see Chord follow and COND) |
 | **HOME** (tap) | the MIXER: every track's LEVEL, PAN, DLY SEND and REV SEND (see The mixer) |
 
@@ -319,6 +322,10 @@ Each track's **SPEED** is on GLO's TRACK bank (K3, beside LEN and RESET). The pa
 - **The click** (GLO's TEMPO bank, K2 and K3): CLICK OFF, REC ONLY (the default: during the count-in and while recording) or
   ALWAYS, and its LEVEL. The first beat of each bar is higher. It goes straight to the output: not into the FX, the
   pattern or MIDI out. With CLICK OFF the count-in is silent (the screen still counts).
+- **Checking dropouts.** Turn SELECT to the last bank on GLO, DEVICE. XRUN counts missed audio blocks,
+  STEAL counts voices reused to play new notes and CORES shows how many cores ran the last block.
+  When XRUN increases, try fewer inserts. If notes cut short, try a smaller chord or shorter releases.
+  The message at the bottom suggests an adjustment for the last warning.
 - **CPU MODE** (GLO's DEVICE bank, the last one; the FM-1's own setting, kept for every project and across power-offs, saved
   when you stop): **LOW LAT** (the default since 0.2.6) plays with no added delay. **POWER** hands the sends and the
   whole master chain to the second core and plays everything 5.8 ms (one block) later; on the FM-1 it did not give
@@ -414,11 +421,17 @@ shows 16 steps where the selected track's swing puts them over the straight grid
 
 ## Generators: EDIT's GEN banks (0.5.1, 0.5.4)
 
-After ACCENT+SLIDE the EDIT page has three GEN banks. Each turn rewrites the selected lane (the track's, or on a KIT
-the selected sound's) at once and plays it as a **preview**: the title says PREVIEW: SAVE = COMMIT and SAVE blinks.
+On a KIT, GEN fills EDIT banks 3–5, directly after PROB. On melodic and MIDI tracks, GEN fills banks
+4–6 after ACCENT+SLIDE. A turn plays a **preview** on the selected lane. MAP and BREAK on a KIT can
+change three lanes together. The title says PREVIEW: SAVE = COMMIT and SAVE blinks.
 **Tap SAVE to keep it** (COMMITTED; the project itself is not saved). Leave the GEN banks (another page, track or
 sound, a pattern change) and the lane goes back as it was (NOT COMMITTED). HOME + black 5 (UNDO) takes back one
 commit. If you see TOO BIG / NO PREVIEW, the pattern won't fit in undo memory and GEN leaves it alone.
+
+A fast SAVE blink means the generator is previewing. A slow blink means a save is waiting for you to stop.
+If both are pending, tap SAVE to commit the preview and keep the queued save. Stop without committing
+and the machine saves the earlier pattern. On a KIT, MAP and BREAK show kick, snare and hats together
+for the current 16 steps. The highlighted row follows the selected sound.
 
 - **GEN 1 RHYTHM:** K1 **TYPE** (a picklist) picks one fill, and K2-K4 follow it. **EUCLID**: HITS spread evenly,
   ROTATE. **EVERY**: a trig EVERY 2, 3, 4, 6, 8 or 16 steps, ROTATE (EVERY 8, ROTATE 4: the backbeat). **RANDOM**:
@@ -463,7 +476,8 @@ as you wrote them; they move as they play.
 ## ACCENT and SLIDE (0.5.6)
 
 EDIT's third bank on a melodic or MIDI track, **ACCENT+SLIDE**: hold steps (or touch one) and turn K1 **ACCENT** or
-K2 **SLIDE** to ON. On a KIT the bank is blank: a drum's ACCENT is the first bank's K1.
+K2 **SLIDE** to ON. A KIT skips this bank and goes straight from PROB to GEN 1 RHYTHM.
+To accent a drum hit, use K1 on EDIT's first bank.
 
 - **ACCENT** plays the step harder. ACID sweeps sharper and louder, and accents in a row sweep higher each time;
   engines with an accent of their own keep it; ORGAN, FLUTE, CHOIR, TEXTURE and HORN play it 20 velocity louder;
@@ -475,6 +489,11 @@ K2 **SLIDE** to ON. On a KIT the bank is blank: a drum's ACCENT is the first ban
   strip, and GRID marks a slide.
 
 ## Inserts
+
+Turn TYPE while the beat plays to hear each effect at its factory settings. **HEAR  SEL=OK** means
+SEL will keep it. When CPU HIGH appears, the previous effect keeps playing. Turn a different knob,
+stop playback or wait eight seconds to cancel. Cancelling restores your settings and locks. Switching
+effects cuts off the earlier effect's tail.
 
 FX page, the INSERT 1 section's first bank (press FX again for INSERT 2): K1 picks the slot's TYPE from a grouped list (browse, then confirm with FX, SEL
 or a white key, like the engine list below; the master's slots, in GLO's MASTER section, confirm with GLO), the other knobs and the
@@ -594,9 +613,22 @@ across projects.
 
 ## Save and presets
 
-- **SAVE** (tap, stopped): saves the project to its slot. While playing it says SAVES AT STOP (0.3.11): SAVE blinks,
-  and the project is saved the moment you stop (saving silences the audio for a moment, so it waits). Tap SAVE
-  again to cancel (SAVE, CANCELLED).
+**Name a project.** Hold HOME and tap SAVE. K1 selects a slot and K2 selects SAVE.
+Turn K4 one click to enter A, K3 one click to move right and K4 two clicks to enter B.
+Tap SAVE to keep AB or HOME to cancel. A name has up to eight characters drawn from A–Z, 0–9,
+spaces and hyphens. The name travels with the backup. Older projects appear as UNTITLED.
+The picker shows the selected slot's saved name, tempo, starting pattern, number of stored patterns
+and free bank bytes. The NAME line is the name you'll save.
+
+**Before replacing a project**, check the slot and name. SAVE asks again when you choose another
+occupied slot, start NEW over a saved project, restore a backup to the slot you're using or boot
+without loading its contents. Press SAVE again to replace the saved copy, or HOME to leave it intact.
+After restoring to the current slot, choose LOAD to play the restored project.
+
+- **Tap SAVE** to save the project. If SAVE is blinking fast, that tap commits the GEN preview first.
+  If no save is already queued, tap again to save the project. During playback a save waits until you stop
+  because writing to flash briefly silences the audio. SAVE blinks slowly while it waits. Tap during
+  the slow blink to cancel. Protected slots still need confirmation at the stop.
 - **HOME + SAVE**: the project picker. PRESETS or K1 picks the slot (01-04), K2 the action (LOAD, SAVE, NEW, CLEAR),
   SAVE does it; a page button or HOME cancels. The keys do nothing while it is open. While playing it says STOP
   FIRST and stays open: stop, then press SAVE again. **LOAD and NEW ask first when you have unsaved changes**
@@ -621,8 +653,13 @@ across projects.
   with everything you put in, stopped or playing (the pattern chain waits on it); SAVE says MEMORY FULL and does
   not save; a new ENGINE or insert TYPE on a track with p-locks can say MEMORY FULL too (its p-locks in the other
   patterns need room), and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try
-  again. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6,
-  older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
+  again.
+- **1.0** adds project names. Saving writes format 25, even if you leave the name blank.
+  Keep a backup in the original format if you plan to return to earlier firmware.
+
+**Earlier releases**
+
+- **0.3.6** opened earlier projects in the same room or less. Firmware through 0.3.5 cannot open a 0.3.6 save.
 - **0.5.8:** a project saved by 0.5.1 or older opens and plays as it did (a WAVETABLE track on VA, see More
   engines). The swing shapes start on STRAIGHT, LOCK and FOLLOW OFF, no step has a SLIDE, no pattern a COND. After
   you save it with 0.5.8, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.
@@ -670,6 +707,10 @@ section has every gesture and key.
 
 ## Export and backup
 
+Finish a GEN preview or KIT model audition before backing up the current project. A backup of a
+saved slot still reads the saved copy. Keep an original backup before upgrading. Once saved by 1.0,
+a project uses format 25, which earlier firmware cannot open.
+
 On a Mac with the FM-1 on USB (r10.groove 0.1.6 or later; the FM-1 can keep playing for a backup or an export of
 the current project, a restore needs it stopped):
 
@@ -703,8 +744,8 @@ slot) too; the stems come from the command line.
 
 **Load-test projects** (0.2.3): `tools/make_loadtests.sh [OUTDIR] [--render]` builds eight backups on the Mac, with the
 firmware's own code (`tools/loadtests.c`), into `~/Music/r10.groove exports/load-tests/` by default; restore one into
-a slot to stress the FM-1, or to hear whether everyday use runs clean (projects keep no names on the FM-1: the file
-name says which):
+a slot to stress the FM-1 or to hear whether everyday use runs clean. The filenames below identify the
+tests. Use HOME + SAVE to give a restored project a short name on the FM-1.
 
 - `cpu-max.r10g`: all 12 tracks on internal engines (a 22-sound kit, BASS, SUB, KEYS, ORGAN, MALLETS, VA, FM2,
   a second VA with sync, sub and noise, STRINGS, CHOIR, BRASS), 4-note chords held over each other, two inserts a track, both sends

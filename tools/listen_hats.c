@@ -10,7 +10,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "fixture.h"
+#include "listen_rate.h"
 #include "engines/kit.h"
 #include "store/projfile.h"
 
@@ -59,7 +59,7 @@ static void render(FILE *html, const char *file, const char *text, const snd_t *
     uint32_t s, i, len, from = 0, play;
     double peak;
     FILE *f;
-    fx_reset();
+    listen_reset();
     F_prj.clock_out = 0;
     core_set_engine(&F_core, 0, ENG_KIT);
     core_set_bpm(&F_core, (int32_t)bpm);

@@ -689,6 +689,24 @@ static int project_load(const uint8_t *blob, size_t blen)
     int r = projfile_read(&prj, blob, (uint32_t)blen);
     if (r)
         return r;
+    /* A damaged silent pattern is easily missed in the export scan. Check every
+     * entry before core_reload can repair or discard anything, also for RESTORE. */
+    for (t = 0; t < GROOVE_PATTERNS; t++) {
+        sentry_t e, target;
+        uint32_t len;
+        const uint8_t *b = sset_bank_entry(&prj, t, &len, &e);
+        if (len != prj.bank_len[t] || e.kind == SSK_BAD || (e.plen && pattern_unpack(&scratch, b, e.plen)))
+            return -1;
+        if (e.kind == SSK_LIT) {
+            static project_t check;
+            if (sset_unpack(&check, core.defs, b + e.plen, e.slen, 1))
+                return -1;
+        } else if (e.kind == SSK_REF) {
+            sset_bank_entry(&prj, e.ref, &len, &target);
+            if (target.kind != SSK_LIT)
+                return -1;
+        }
+    }
     prj.chain.on = 0;                 /* (0.2.21: the export is a pattern a folder; with CHAIN on, PLAY would start
                                        * every pattern's render at the chain's first entry) */
     core_reload(&core);
@@ -828,6 +846,7 @@ static void usage(void)
     fputs("usage: r10.groove_render PROJECT.r10g OUTDIR [--loops N] [--master on|off] [--rate 44100|48000]\n"
           "                         [--seed N] [--jobs N] [--patterns 1,3] [--premaster] [--no-stems]\n"
           "                         [--source TEXT]\n"
+          "       r10.groove_render --validate PROJECT.r10g\n"
           "       r10.groove_render --starter FILE | --starter-time FILE | --starter-punch FILE | --starter-mutes FILE\n"
           "                         | --starter-kits FILE\n",
           stderr);
@@ -844,7 +863,7 @@ int main(int argc, char **argv)
     pat_t pt[GROOVE_PATTERNS];
     uint8_t *blob;
     size_t blen;
-    int r;
+    int r, validate = 0;
     char path[4096];
     FILE *rd;
     for (i = 1; i < (uint32_t)argc; i++) {
@@ -951,6 +970,8 @@ int main(int argc, char **argv)
                     usage();
             }
             i++;
+        } else if (!strcmp(a, "--validate")) {
+            validate = 1;
         } else if (!strcmp(a, "--premaster")) {
             o.premaster = 1;
         } else if (!strcmp(a, "--no-stems")) {
@@ -965,7 +986,7 @@ int main(int argc, char **argv)
             usage();
         }
     }
-    if (!in || !out || !o.loops || o.loops > 64u || (o.rate != 44100u && o.rate != 48000u))
+    if (!in || (!validate && !out) || !o.loops || o.loops > 64u || (o.rate != 44100u && o.rate != 48000u))
         usage();
     if (!o.jobs) {
         long n = sysconf(_SC_NPROCESSORS_ONLN);
@@ -976,6 +997,8 @@ int main(int argc, char **argv)
     r = project_load(blob, blen);
     if (r)
         die(r == -2 ? "another firmware version's project (not this build's): " : "not a project: ", in);
+    if (validate)
+        return 0;
     np = scan_patterns(want, o.loops, pt);
     mkdirs(out);
     write_readme(out, &o, source, pt, np);

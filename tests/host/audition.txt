@@ -1,0 +1,58 @@
+# Audition CRUSH live without changing the project. Closing the picker restores the saved effect.
+demo
+wait 600
+tap FX
+tap PLAY
+spin K1 3
+wait 300
+expect browse 2
+expect base64 0
+expect heard 7
+expect dirty 0
+tap PLAY
+wait 100
+expect heard 0
+expect browse 0
+spin K1 3
+tap FX
+spin K2 -2
+wait 50
+expect heard 7
+expect base64 7
+expect base65 6
+tap SAVE
+wait 300
+spin K1 -3
+wait 80
+expect heard 0
+expect dirty 0
+expect base64 7
+tap ENV
+wait 50
+expect heard 7
+expect base65 6
+expect dirty 0
+# The first master insert, then let it time out.
+tap GLO
+spin SELECT 10
+spin K1 3
+wait 200
+expect masterheard 7
+expect dirty 0
+wait 8100
+expect masterheard 0
+expect browse 0
+expect dirty 0
+# SAVE during an audition cancels it and saves the committed values.
+tap FX
+spin K1 -3
+wait 80
+expect heard 0
+tap SAVE
+wait 300
+expect heard 7
+reboot
+wait 600
+expect heard 7
+expect base65 6
+expect masterheard 0

@@ -4,6 +4,9 @@
 // keyboard, and prints what it answers. The bytes are frames.js's (web/site/remote/frames.js, shared with the site's
 // REMOTE pad); the panel drawing and the port search are fm1-base's web/fm1panel.js and web/fm1ports.js.
 // tools/remote_web.sh copies all three beside this file.
+import { canValidate } from "./validator.js";
+import { inspectSlot, restoreProject } from "./projects/restore.js";
+import { openRenderer } from "./projects/render_core.js";
 import * as F from "./frames.js";
 import { fm1Panel } from "./fm1panel.js";
 import { pairs, usualName, askAll, PORT_NAMES } from "./fm1ports.js";
@@ -175,6 +178,7 @@ function collect(kind, text) {
 let whereUntil = 0;
 function onMessage(e) {
   const d = e.data, c = F.classify(d);
+  xfReply?.(d);
   if (!c) return;
   switch (c.kind) {
     case "hello":
@@ -632,16 +636,13 @@ function benchLine(text) {
 // in RAM, or a saved slot) as a .r10g; RESTORE writes a .r10g into a slot, a piece at a time, each answered (stopped
 // only: the page holds it back while the telemetry says playing, and the FM-1 refuses anyway). Rendering the stems
 // stays on the command line: tools/export_project.sh --file BACKUP.r10g
-let xfDump = null, xfWait = null, xfBusy = false;
+let xfDump = null, xfReply = null, xfBusy = false;
 function xfText(text) {
-  if (xfWait && text.startsWith(xfWait.prefix)) { const w = xfWait; xfWait = null; clearTimeout(w.t); w.resolve(text); return true; }
   if (xfDump && text.startsWith("dump:")) { xfDump = null; laterSay(`backup: the FM-1 says ${text}`); return true; }
   return false;
 }
-const waitText = (prefix, ms) => new Promise((resolve) => {
-  xfWait = { prefix, resolve, t: setTimeout(() => { xfWait = null; resolve(null); }, ms) };
-});
 function backup() {
+  if (xfBusy) return;
   if (!port) { laterSay("connect the FM-1 first"); return; }
   const src = Number($("xfSrc").value);
   xfDump = F.createDump();
@@ -672,29 +673,29 @@ async function restore() {
   const file = $("restoreFile").files?.[0], slot = Number($("xfSlot").value);
   if (!port) { laterSay("connect the FM-1 first"); return; }
   if (!file) { laterSay("restore: pick a .r10g backup first"); return; }
-  if (xfBusy) return;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!F.PROJECT_MAGIC.every((b, i) => bytes[i] === b)) { laterSay(`restore: ${file.name} is not an r10.groove backup`); return; }
+  if (!canValidate || xfBusy || xfDump) return;
   if (lastTel?.playing) { laterSay("restore: the FM-1 is playing: stop it first"); return; }
+  const link = port;
+  const device = {
+    get name() { return firmware; },
+    get connected() { return port === link; },
+    onSysex(f) { xfReply = f; return () => { xfReply = null; }; },
+    send(frame) { if (port !== link || !send(frame)) throw new Error("Disconnected"); },
+  };
   xfBusy = true;
   try {
-    const frames = F.restoreFrames(bytes, slot);
-    let a = null;
-    for (const [i, fr] of frames.entries()) {
-      send(fr);
-      a = await waitText("restore:", i ? 5000 : 10000);
-      const ok = a && /^restore: (ready|got|done)/.test(a);
-      if (!ok) {
-        send(F.rgFrame(F.RG_RESTORE, F.XF_ABORT));
-        laterSay(`restore: ${a ? `the FM-1 says ${a}` : "no answer"}: slot ${slot + 1} is as it was`);
-        return;
-      }
-      if (i && i < frames.length - 1) laterSay(`restore: ${a.slice(9)} of ${bytes.length} bytes`);
-    }
-    laterSay(`${a}: HOME + SAVE, slot ${slot + 1}, LOAD plays it`);
-  } finally {
-    xfBusy = false;
-  }
+    if (file.size > 44004) throw new Error("Project too large");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const renderer = await openRenderer((await import("./projects/render.js")).default);
+    const validate = data => renderer.setup(data, { loops: 1 });
+    validate(bytes);
+    const previous = await inspectSlot(device, slot);
+    const action = previous ? "Replace the saved project? Back it up first. This cannot be undone." : "Write to this empty slot?";
+    if (!confirm(`Slot ${slot + 1} · ${file.name}\n${action}`)) return laterSay("restore: cancelled");
+    await restoreProject(device, slot, bytes, previous, validate, f => laterSay(`restore: ${Math.round(100*f)}%`));
+    laterSay(`restore: done slot ${slot + 1}, verified. HOME + SAVE, slot ${slot + 1}, LOAD plays it`);
+  } catch (e) { laterSay("restore: " + e.message); }
+  finally { xfBusy = false; }
 }
 
 function appFrame(c) {
@@ -746,6 +747,8 @@ $("telBtn").onclick = (e) => setTelemetry(e.currentTarget.getAttribute("aria-pre
 $("benchBtn").onclick = bench;
 $("benchCopy").onclick = copyBench;
 $("backupBtn").onclick = backup;
+$("restoreBtn").disabled = !canValidate;
+$("restoreHint").hidden = canValidate;
 $("restoreBtn").onclick = restore;
 window.addEventListener("pagehide", () => { if (port) { try { port.output.send(F.srByeFrame()); } catch { /* gone */ } } });
 

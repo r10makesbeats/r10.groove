@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 r10makesbeats
-// The site's PROJECTS panel: a project pulled off the FM-1 over Web MIDI (the current one or a saved slot: DUMP only,
-// never RESTORE here) or opened from a .r10g file, its patterns picked, one previewed, and a ZIP of WAV stems,
+// The site's PROJECTS panel: a project pulled off the FM-1 over Web MIDI (the current one or a saved slot: DUMP) with explicit verified RESTORE or opened from a .r10g file, its patterns picked, one previewed, and a ZIP of WAV stems,
 // master.wav and pattern.mid a pattern (plus the .r10g and README.txt), the same files tools/export_project.sh writes
 // (docs/FIRST-PLAY.md § Export and backup), rendered here by the firmware's own code in WebAssembly
 // (tools/build_wasm.sh puts render.js + render.wasm beside this file) in a few Web Workers.
 //   import { mountProjects } from "./projects/projects.js";
 //   mountProjects(panelEl, { device });     // device: the site's device.js (connect, connected, send, onSysex, onChange)
-import { pullProject, isProject, CURRENT } from "./dump.js";
+import { examples, exampleBytes } from "./examples.js";
+import { inspectSlot, restoreProject } from "./restore.js";
+import { pullProject, isProject, projectName, CURRENT } from "./dump.js";
 import { createZip, fileSink, blobSink } from "./zip.js";
 // an error's text as a sentence: its first letter up, a full stop at the end (messages are never all capitals)
 const sentence = (m) => { m = String(m).trim(); return m ? m[0].toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".") : ""; };
@@ -86,7 +87,8 @@ function download(blob, name) {
 }
 
 // ------------------------------------------------------------------------------------------------ the panel
-export function mountProjects(panelEl, { device } = {}) {
+export function mountProjects(panelEl, { device, support } = {}) {
+  if (support === "none") device = null;
   if (!document.querySelector("link[data-r10p]")) {
     const l = document.createElement("link");
     l.rel = "stylesheet";
@@ -119,15 +121,72 @@ export function mountProjects(panelEl, { device } = {}) {
   };
 
   // ---------------------------------------------------------------------------------------- loading a project
-  async function load(bytes, src, name, source) {
+  function clearSource() {
     stopPlay();
     st.cache.clear();
+    st.pending = st.bytes = st.src = null;
+    st.name = ""; st.cue = 0; st.pats = [];
+    vu(0);
+  }
+  const scan = (bytes) => pool.setup(0, `scan|${Math.random()}`, bytes,
+    { loops: 1, rate: 44100, master: false, source: "", patterns: null });
+  async function example(x) {
+    if (st.busy) return;
+    clearSource();
+    st.busy = "load"; say(`Building ${x.name}…`); draw();
+    try { await load(await exampleBytes(x), "file", x.name, x.name); }
+    catch (e) { st.busy = ""; say(sentence(e.message), true); draw(); }
+  }
+  async function restore(slot, confirmed = false) {
+    if (st.busy || !st.bytes || !device) return;
+    const pending = st.pending;
+    if (confirmed && pending?.slot !== slot) return;
+    stopPlay();
+    st.pending = null; st.busy = "restore"; vu(0);
+    say(`Checking slot ${slot + 1}…`); draw();
+    try {
+      if (!device.connected) {
+        if (confirmed) throw new Error("Link the FM-1 and check the slot again.");
+        await device.connect();
+      }
+      if (!confirmed) {
+        const previous = await inspectSlot(device, slot);
+        st.pending = { slot, previous };
+        say(previous ? `Slot ${slot + 1} contains ${projectName(previous) || "a saved project"}. Download it first. Replacing it cannot be undone.`
+          : `Slot ${slot + 1} is empty. Stop playback on the FM-1 before writing.`, !!previous);
+      } else {
+        say(`Restoring ${st.name} to slot ${slot + 1}… Keep the FM-1 connected.`);
+        await restoreProject(device, slot, st.bytes, pending.previous, scan, (f) => {
+          vu(f);
+          if (f >= 0.8) say(`Reading slot ${slot + 1} back to verify the copy…`);
+        });
+        st.slots[slot + 1] = { name: st.name, bpm: st.bpm };
+        vu(1);
+        say(`Slot ${slot + 1} verified. Your current project is unchanged. On the FM-1 use HOME + SAVE, slot ${slot + 1}, LOAD.`);
+      }
+    } catch (e) { say(sentence(e.message), true); vu(0); }
+    finally {
+      st.busy = ""; draw();
+      if (st.pending) $("#r10p-cancel")?.focus();
+    }
+  }
+  function restoreControls() {
+    if (!st.bytes || !device) return "";
+    const target = st.pending, dis = st.busy ? "disabled" : "";
+    return `<div class="row r10p-restore"><span class="lab">Restore · ${esc(st.name)}</span>${target ?
+      `${target.previous ? '<button type="button" class="pad" id="r10p-old">Download previous</button>' : ""}
+       <button type="button" class="pad" id="r10p-cancel">Cancel</button>
+       <button type="button" class="pad ${target.previous ? "warn" : ""}" id="r10p-confirm">${target.previous ? "Replace" : "Write"} slot ${target.slot + 1}</button>`
+      : [1,2,3,4].map(n => `<button type="button" class="pad sm" data-check="${n - 1}" ${dis}>Check slot ${n}</button>`).join("")}</div>`;
+  }
+  async function load(bytes, src, name, source) {
+    clearSource();
     st.busy = "load";
     say("Reading the project...");
     draw();
     try {
-      const opts = { loops: 1, rate: 44100, master: false, source: "", patterns: null };
-      const info = await pool.setup(0, `scan|${Math.random()}`, bytes, opts);
+      const info = await scan(bytes);
+      name = projectName(bytes) || name.replace(/[\\/]/g, "-").replace(/^\.+/, "") || "project";
       st.bytes = bytes; st.src = src; st.name = name; st.source = source;
       st.pats = info.pats.map((p) => ({ num: p.num, steps: p.steps }));
       st.bpm = info.bpm;
@@ -136,6 +195,7 @@ export function mountProjects(panelEl, { device } = {}) {
       st.slots[src] = { name, bpm: info.bpm };
       say(st.pats.length ? `${st.pats.length} pattern${st.pats.length === 1 ? "" : "s"} at ${info.bpm} BPM, all picked for export.` : "This project has no pattern with steps, so there is nothing to export.", !st.pats.length);
     } catch (e) {
+      pool.stop();
       st.slots[src] = { err: "unreadable" };
       say(sentence(e.message), true);
     }
@@ -145,6 +205,7 @@ export function mountProjects(panelEl, { device } = {}) {
   async function fromFM1(src) {
     if (st.busy) return;
     const slot = src === "cur" ? CURRENT : src - 1;
+    clearSource();
     st.busy = "pull";
     st.src = src;
     vu(0);
@@ -173,10 +234,14 @@ export function mountProjects(panelEl, { device } = {}) {
     inp.accept = ".r10g,application/octet-stream";
     inp.onchange = async () => {
       const f = inp.files && inp.files[0];
-      if (!f) return;
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      if (!isProject(bytes)) { say("That file is not an r10.groove project (.r10g).", true); return; }
-      await load(bytes, "file", f.name.replace(/\.r10g$/i, ""), `the file ${f.name}`);
+      if (!f || st.busy || !root.isConnected) return;
+      clearSource(); st.busy = "load"; draw();
+      try {
+        if (f.size > 65535) throw new Error("This file is too large for an FM-1 project.");
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        if (!isProject(bytes)) throw new Error("That file is not an r10.groove project (.r10g).");
+        await load(bytes, "file", f.name.replace(/\.r10g$/i, ""), `the file ${f.name}`);
+      } catch (e) { st.busy = ""; say(sentence(e.message), true); draw(); }
     };
     inp.click();
   }
@@ -379,14 +444,17 @@ export function mountProjects(panelEl, { device } = {}) {
     const banks = loaded ? [0, 1, 2, 3].filter((b) => st.pats.some((p) => (p.num - 1) >> 4 === b)) : [];
     root.innerHTML = `
     <div class="plate stack">
+      <div class="row r10p-examples"><span class="lab">Examples</span>${examples.map((x,i) =>
+        `<button type="button" class="pad sm" data-example="${i}" ${busy ? "disabled" : ""}>${x.name} · ${x.style} · ${x.bpm} BPM</button>`).join("")}</div>
       <div class="slots">${slotPad("cur", "Current")}${[1, 2, 3, 4].map((k) => slotPad(k, `Slot ${k}`)).join("")}${slotPad("file", "File")}</div>
       <div class="row">
-        <div class="lcd r10p-lcd"><span class="r10p-msg ${st.hot ? "hot" : ""}">${esc(st.msg || (device && device.connected ? "Pick the current project, one of the four saved slots, or a .r10g file." : "Link the FM-1 to get a project from it, or open a .r10g file."))}</span></div>
+        <div class="lcd r10p-lcd" role="status"><span class="r10p-msg ${st.hot ? "hot" : ""}">${esc(st.msg || (!device ? "Open a file or pick an example. USB transfers need a browser with Web MIDI." : device.connected ? "Pick the current project, one of the four saved slots, or a .r10g file." : "Link the FM-1 to get a project from it, or open a .r10g file."))}</span></div>
         <button type="button" class="pad" id="r10p-save" ${st.bytes && !busy ? "" : "disabled"}>Save .r10g</button>
       </div>
+      ${restoreControls()}
       <div class="vu r10p-vu">${"<i></i>".repeat(VU)}</div>
     </div>
-    ${loaded ? `<div class="plate stack">
+    ${loaded ? `<div class="plate stack" ${st.pending ? "inert" : ""}>
       <div class="row spread"><span class="lab">Patterns</span><span class="row">
         <button type="button" class="pad sm" id="r10p-all" ${busy ? "disabled" : ""}>All</button>
         <button type="button" class="pad sm" id="r10p-none" ${busy ? "disabled" : ""}>None</button></span></div>
@@ -410,6 +478,14 @@ export function mountProjects(panelEl, { device } = {}) {
     </div>` : ""}`;
     vu(st.prog);
     root.querySelectorAll("[data-src]").forEach((b) => { b.onclick = () => (b.dataset.src === "file" ? openFile() : fromFM1(b.dataset.src === "cur" ? "cur" : Number(b.dataset.src))); });
+    root.querySelectorAll("[data-example]").forEach(b => { b.onclick = () => example(examples[+b.dataset.example]); });
+    root.querySelectorAll("[data-check]").forEach(b => { b.onclick = () => restore(+b.dataset.check); });
+    if (st.pending) {
+      const { slot, previous } = st.pending;
+      $("#r10p-confirm").onclick = () => restore(slot, true);
+      $("#r10p-cancel").onclick = () => { st.pending = null; say("Restore cancelled. Nothing was written."); draw(); };
+      if (previous) $("#r10p-old").onclick = () => download(new Blob([previous]), `slot-${slot + 1}-before-${today()}.r10g`);
+    }
     $("#r10p-save").onclick = saveBackup;
     if (!loaded) return;
     root.querySelectorAll("[data-pat]").forEach((b) => {
@@ -436,7 +512,15 @@ export function mountProjects(panelEl, { device } = {}) {
     scope();
   }
 
-  if (device && device.onChange) device.onChange(() => { if (!st.busy) draw(); });
+  const off = device?.onChange?.(() => {
+    if (!device.connected && st.pending) { st.pending = null; say("Disconnected. Check the slot again.", true); }
+    if (!st.busy) draw();
+  });
+  const leaving = (e) => { if (st.busy === "restore") { e.preventDefault(); e.returnValue = ""; } };
+  window.addEventListener("beforeunload", leaving);
   draw();
-  return { unmount() { stopPlay(); pool.stop(); root.remove(); } };
+  return {
+    get busy() { return !!st.busy; },
+    unmount() { off?.(); window.removeEventListener("beforeunload", leaving); stopPlay(); pool.stop(); root.remove(); },
+  };
 }

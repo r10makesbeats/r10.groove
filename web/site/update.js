@@ -46,7 +46,8 @@ export function mountUpdate(el) {
   const support = midiSupport(navigator);
   const $ = (s) => el.querySelector(s);
 
-  window.addEventListener("beforeunload", (e) => { if (writing) { e.preventDefault(); e.returnValue = ""; } });
+  const leaving = (e) => { if (writing) { e.preventDefault(); e.returnValue = ""; } };
+  window.addEventListener("beforeunload", leaving);
 
   // ---------------------------------------------------------------- what the FM-1 runs
   function readDevice() {
@@ -63,7 +64,7 @@ export function mountUpdate(el) {
     const top = newest(st.rels), tgt = st.target || top, r = st.run, cur = st.cur;
     const curV = cur ? (cur.version || (cur.kind === "loader" ? "UPDATE MODE" : cur.kind === "stock" ? "STOCK" : cur.kind === "dev" ? "DEV" : "?.?")) : "--.--";
     const back = cur && cur.version && cmpVersion(tgt.version, cur.version) < 0;
-    const same = cur && cur.version === tgt.version;
+    const same = cur && cmpVersion(cur.version, tgt.version) === 0;
     const warn = cur && cur.version ? rollbackWarning(st.rels, cur.version, tgt) : "";
     const big = st.done ? `<span><small>OK</small><span class="cool">${esc(curV)}</span></span>`
       : r && r.fail ? `<span><small>ERROR</small><span class="hot">${Math.round(r.pct)}%</span></span>`
@@ -87,7 +88,7 @@ export function mountUpdate(el) {
         <div class="notes" id="updNotes">${notesHtml(tgt.notes) || `<p class="muted">This release has no notes.</p>`}</div>
         <label class="pick"><span class="lab">Version</span>
           <select id="updPick" ${writing ? "disabled" : ""} data-tip="Pick the release to install, older ones too.">
-            ${groupBySeries(st.rels).map((g) => `<optgroup label="${esc(g.label)}">${g.items.map((x) => `<option value="${esc(x.version)}" ${x === tgt ? "selected" : ""}>${esc(x.version)}${x === top ? " NEWEST" : ""}${cur && cur.version === x.version ? " ON FM-1" : ""}${x.prerelease ? " BETA" : ""}</option>`).join("")}</optgroup>`).join("")}
+            ${groupBySeries(st.rels).map((g) => `<optgroup label="${esc(g.label)}">${g.items.map((x) => `<option value="${esc(x.version)}" ${x === tgt ? "selected" : ""}>${esc(x.version)}${x === top ? " NEWEST" : ""}${cur && cmpVersion(cur.version, x.version) === 0 ? " ON FM-1" : ""}${x.prerelease ? " BETA" : ""}</option>`).join("")}</optgroup>`).join("")}
           </select></label>
       </div></div>`;
     paint();
@@ -100,7 +101,7 @@ export function mountUpdate(el) {
     if (warn) return `<span class="hot">${esc(warn)}</span>`;
     if (support === "firefox" && !device.connected) return `<span>This browser asks you to add a site-permission add-on before it allows MIDI. Allow it when it asks.</span>`;
     if (!st.cur) return `<span class="dim">Plug in the FM-1 by USB and press LINK to read its version, or press INSTALL.</span>`;
-    if (st.cur.kind === "groove" && st.cur.version === newest(st.rels).version && !st.target) return `<span>The FM-1 runs the newest release.</span>`;
+    if (st.cur.kind === "groove" && cmpVersion(st.cur.version, newest(st.rels).version) === 0 && !st.target) return `<span>The FM-1 runs the newest release.</span>`;
     return `<span class="dim">${esc(st.cur.label)}</span>`;
   }
 
@@ -145,7 +146,7 @@ export function mountUpdate(el) {
     const prog = (k, f) => { run.pct = Math.max(run.pct, pctOf(k, f)); paint(); };
     writing = true; device.hold = true;
     st.msg = ""; draw();
-    let wrote = false;
+    let wrote = false, installedId = "";
     try {
       // the package first: nothing touches the FM-1 before it checks
       setStep(0);
@@ -157,7 +158,10 @@ export function mountUpdate(el) {
       const image = logicalImage(raw);
       try { checkUfw(image); } catch (_) { throw code("badpkg"); }
       let res = null;
-      if (rel.res) res = await fetchBytes(`firmware/${rel.res.file}`).catch(() => null);
+      if (rel.res) {
+        res = await fetchBytes(`firmware/${rel.res.file}`);
+        if (rel.res.sha256 && await sha256hex(res) !== rel.res.sha256) throw code("badpkg");
+      }
 
       // CON
       say("Looking for the FM-1...");
@@ -203,7 +207,7 @@ export function mountUpdate(el) {
         if (k === "loader") say("The FM-1 is switching to update mode...");
         if (k === "write") { prog(2, Math.min(0.999, (CHECK + (pct == null ? b : (pct / 100) * WRITE)) / (CHECK + WRITE))); say("Writing the firmware. Don't unplug the FM-1."); }
         if (k === "reboot") { wrote = true; setStep(3); say("The FM-1 is restarting into the new firmware..."); }
-        if (k === "done") setStep(4);
+        if (k === "done") { installedId = a; setStep(4); }
       };
       say("Starting the install...");
       const ota = await up.find((id) => /^ota-/i.test(id.model));
@@ -215,10 +219,13 @@ export function mountUpdate(el) {
       }
       try { const names = [...up.answered].filter((n) => !picked.includes(n)); if (names.length) localStorage.setItem(PICKED, JSON.stringify([...picked, ...names])); } catch (_) { /* fine */ }
 
+      // The base updater also accepts a short prefix. Require its full reply
+      // before touching resources, then require HELLO including any RC suffix.
+      if (installedId !== product) throw Object.assign(code("mismatch"), { detail: installedId || "no product ID" });
       if (res) {
         say("Writing the firmware's extra data...");
         const c = await up.installRes(res, product, (p) => prog(3, p / 100)).catch(() => 99);
-        if (c) say(`The firmware is installed, but its extra data was not written (code ${c}). Install again.`, true);
+        if (c) throw code("resources");
       }
 
       // CHK: what it says it runs now
@@ -228,20 +235,22 @@ export function mountUpdate(el) {
       for (let t = 0; t < 8 && !back; t++) {
         try { back = await device.connect(); } catch (_) { await sleep(1500); }
       }
-      const v = back ? describeFirmware({ hello: back.name }) : describeFirmware({ id: product });
-      if (v.version !== rel.version) throw Object.assign(code("mismatch"), { detail: v.label });
+      if (!back) throw code("noreturn");
+      const v = describeFirmware({ hello: back.name });
+      if (!v.version || v.version.toLowerCase() !== rel.version.toLowerCase()) throw Object.assign(code("mismatch"), { detail: v.label });
       st.cur = v;
       run.leds = STEPS.map((_, i) => (run.leds[i] === "skip" ? "" : "on"));
       run.pct = 100;
       st.run = null; st.done = true; st.target = null;
-      st.msg = back ? `OK · The FM-1 now runs ${v.label}. You can unplug it.` : `OK · r10.groove ${rel.version} is installed. You can unplug the FM-1.`; st.hot = false;
+      st.msg = `OK · The FM-1 now runs ${v.label}. You can unplug it.`; st.hot = false;
     } catch (e) {
       console.error(e);
       run.fail = true;
       run.leds[run.step] = "fail";
       const c = e && e.code;
       st.msg = (FAILS[c] || `The install stopped with an error (${String((e && e.message) || e).slice(0, 60)}). Press RETRY.`) + (c === "mismatch" ? String(e.detail || "") + "." : "");
-      if (wrote && c !== "mismatch") st.msg = "The firmware was written, but the FM-1 did not answer afterwards. Switch it off and on, then press LINK to check its version.";
+      if (c === "resources") st.msg = "Firmware installed, but extra data could not be verified. Install again.";
+      else if (wrote && c !== "mismatch") st.msg = "The firmware was written, but the FM-1 did not answer afterwards. Switch it off and on, then press LINK to check its version.";
       st.hot = true;
     } finally {
       writing = false; device.hold = false;
@@ -262,7 +271,7 @@ export function mountUpdate(el) {
         files.push({ name: `${name}.r10g`, bytes });
       } catch (e) {
         const m = String((e && e.message) || e);
-        if (/empty slot|no slot/i.test(m)) continue;
+        if (src !== dump.CURRENT && (m === `empty slot ${src + 1}` || m === `no slot ${src + 1}`)) continue;
         return { fail: `${name} ${m}`.slice(0, 40) };
       }
       onProgress((i + 1) / srcs.length);
@@ -285,7 +294,7 @@ export function mountUpdate(el) {
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then((j) => { st.rels = parseReleases(j); if (!st.rels.length) st.err = "No releases are published yet. Check back later."; readDevice(); draw(); })
     .catch(() => { st.err = "The list of releases didn't load. Check the internet connection and reload the page."; draw(); });
-  return { destroy() { offChange(); el.innerHTML = ""; }, get busy() { return writing; } };
+  return { destroy() { window.removeEventListener("beforeunload", leaving); clearTimeout(confirmT); offChange(); el.innerHTML = ""; }, get busy() { return writing; } };
 }
 
 function code(c) { return Object.assign(new Error(c), { code: c }); }

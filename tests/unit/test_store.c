@@ -379,7 +379,7 @@ static void test_tails(void)
     CHECK(FMAP_TAIL_BASE == 0xE5000u && FMAP_TAIL_REGION == 0x4000u && FMAP_TAIL_END == 0xF9000u);
     CHECK(FMAP_TAIL_END <= FMAP_KIT_BASE && FMAP_TAIL_BASE >= 0xE5000u && FMAP_PRJ_END <= 0xDC000u);
     CHECK(JSTORE_HOLE_AT == 0xF00u && JSTORE_HOLE == 80u && JSTORE_TAIL_SEC == 4016u && FIRST == 28640u);
-    CHECK(FMAP_PRJ_ROOM == 44704u && PROJFILE_MAX == PROJECT_BYTES && FMAP_PRJ_ROOM - PROJECT_BYTES == 708u);
+    CHECK(FMAP_PRJ_ROOM == 44704u && PROJFILE_MAX == PROJECT_BYTES && FMAP_PRJ_ROOM - PROJECT_BYTES == 700u);
     CHECK(PROJFILE_V13_BYTES <= FIRST);   /* (whatever 0.3.4 saved lies in the first extent) */
     memset(FL, 0xFF, sizeof FL);
     prj_store();
@@ -596,12 +596,14 @@ static void test_v13(void)
         CHECK(projfile_check(jstore_data(&S, 1), n) == 0 && projfile_check(jstore_data(&S, 1), n - 1u) == -1);
         memset(&P2, 0x5A, sizeof P2);
         CHECK(projfile_read(&P2, jstore_data(&S, 1), n) == 0 && P2.version == PROJECT_VERSION && P2.size == sizeof P2);
-        memcpy(blob, file, n);
+        memcpy(blob, file, offsetof(project_t, name));
+        memcpy(B1.bank, file + offsetof(project_t, name), n - offsetof(project_t, name));
+        memset(B1.name, 0, PROJECT_NAME);
         B1.version = PROJECT_VERSION, B1.size = (uint16_t)sizeof B1;
         B1.chain.mig = PRJ_MIG_REL | PRJ_MIG_RETIRED;   /* (0.5.0: the note for core_reload, the releases to carry
                                        * over; 0.5.2: the retired engine's tracks) */
-        CHECK(!memcmp(&P2, blob, n) && projfile_len(&P2) == n && P2.bpm == 140u && P2.scale == SCALE_HARMMINOR);
-        for (i = n; i < sizeof P2; i++)
+        CHECK(!memcmp(&P2, blob, n + PROJECT_NAME) && projfile_len(&P2) == n + PROJECT_NAME && P2.bpm == 140u && P2.scale == SCALE_HARMMINOR);
+        for (i = n + PROJECT_NAME; i < sizeof P2; i++)
             if (((const uint8_t *)&P2)[i])
                 break;
         CHECK(i == sizeof P2);
@@ -616,8 +618,8 @@ static void test_v13(void)
         /* the player's next save: this version, in another region; 0.3.4's copy is not touched by it */
         CHECK(jstore_save(&S, 1, &P2, projfile_len(&P2)) == 0);
         prj_store();
-        CHECK(jstore_size(&S, 1) == (int)n && reg_of(1) != 3u && jstore_data(&S, 1)[4] == PROJECT_VERSION);
-        CHECK(slot_is(1, &P2, n) && !memcmp(&FL[at], V13_REGION, V13_REGION_BYTES));
+        CHECK(jstore_size(&S, 1) == (int)(n + PROJECT_NAME) && reg_of(1) != 3u && jstore_data(&S, 1)[4] == PROJECT_VERSION);
+        CHECK(slot_is(1, &P2, n + PROJECT_NAME) && !memcmp(&FL[at], V13_REGION, V13_REGION_BYTES));
     }
     /* 0.3.4's backup file (.r10g: the data alone) restored into a slot: kept as it is, loads as this version's */
     memset(FL, 0xFF, sizeof FL);
@@ -740,11 +742,14 @@ static void test_projfile_v17(void)
     const uint8_t *b;
     memset(&Q, 0, sizeof Q);
     memcpy(&Q, V17_PROJECT, V17_PROJECT_BYTES);
+    memmove(Q.bank, Q.name, V17_PROJECT_BYTES - offsetof(project_t, name));
+    memset(Q.name, 0, PROJECT_NAME);
+    Q.size = sizeof Q;
     CHECK(V17_PROJECT[4] == 17u && !V17_PROJECT[5] && projfile_check(V17_PROJECT, V17_PROJECT_BYTES) == 0);
     fx_reset();
     memset(&P2, 0x5A, sizeof P2);
     CHECK(projfile_read(&P2, V17_PROJECT, V17_PROJECT_BYTES) == 0 && P2.version == PROJECT_VERSION);
-    CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V17_PROJECT_BYTES && project_valid(&P2));
+    CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V17_PROJECT_BYTES + PROJECT_NAME && project_valid(&P2));
     for (s = 0; s < GROOVE_KIT_SOUNDS; s++) {
         const int16_t *was = Q.ks[V17_KIT_SLOT][s].p, *now = P2.ks[V17_KIT_SLOT][s].p;
         uint32_t m = (uint32_t)was[8];
@@ -761,8 +766,8 @@ static void test_projfile_v17(void)
     }
     CHECK(ks_get(P2.ks[V17_KIT_SLOT][0].p, KP_LEVEL) == 101 && ks_get(P2.ks[V17_KIT_SLOT][1].p, KP_PAN) == -17);
     CHECK(ks_get(P2.ks[V17_KIT_SLOT][3].p, PID_DRUM + 1) == 40);
-    for (i = 0; i < V17_PROJECT_BYTES; i++)   /* (the version, and the two FX sounds' words) */
-        diff += ((const uint8_t *)&P2)[i] != V17_PROJECT[i];
+    for (i = 0; i < V17_PROJECT_BYTES + PROJECT_NAME; i++)   /* (the version, and the two FX sounds' words) */
+        diff += ((const uint8_t *)&P2)[i] != ((const uint8_t *)&Q)[i];
     CHECK(diff >= 1u && diff <= 1u + 2u * (uint32_t)sizeof(ksound_t));
     CHECK(!memcmp(&P2.trk, &Q.trk, sizeof Q.trk) && !memcmp(&P2.fx, &Q.fx, sizeof Q.fx)
           && !memcmp(P2.bank_len, Q.bank_len, sizeof Q.bank_len));
@@ -840,13 +845,16 @@ static void test_projfile_v18(void)
     const int16_t *sp;
     memset(&Q, 0, sizeof Q);
     memcpy(&Q, V18_PROJECT, V18_PROJECT_BYTES);
+    memmove(Q.bank, Q.name, V18_PROJECT_BYTES - offsetof(project_t, name));
+    memset(Q.name, 0, PROJECT_NAME);
+    Q.size = sizeof Q;
     CHECK(V18_PROJECT[4] == 18u && !V18_PROJECT[5] && projfile_check(V18_PROJECT, V18_PROJECT_BYTES) == 0);
     fx_reset();
     memset(&P2, 0x5A, sizeof P2);
     CHECK(projfile_read(&P2, V18_PROJECT, V18_PROJECT_BYTES) == 0 && P2.version == PROJECT_VERSION);
-    CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V18_PROJECT_BYTES && project_valid(&P2));
-    for (i = 0; i < V18_PROJECT_BYTES; i++)
-        diff += ((const uint8_t *)&P2)[i] != V18_PROJECT[i];
+    CHECK(P2.size == sizeof P2 && projfile_len(&P2) == V18_PROJECT_BYTES + PROJECT_NAME && project_valid(&P2));
+    for (i = 0; i < V18_PROJECT_BYTES + PROJECT_NAME; i++)
+        diff += ((const uint8_t *)&P2)[i] != ((const uint8_t *)&Q)[i];
     CHECK(diff == 1u + 6u + 1u);      /* (the version; STRUM 60 and DIR 1 to 0, TIME 30, MODE DOWN, TAPER -35's two bytes;
                                        * 0.5.0's note to core_reload, chain.mig) */
     sp = P2.trk[5].p;
@@ -1103,10 +1111,10 @@ static void test_projfile_v11(void)
     Q.version = 11u;
     Q.size = (uint16_t)PROJFILE_V13_BYTES;   /* (sizeof (project_t) then: the 24,576-byte bank) */
     used5 = project_bank_used(&Q);
-    len = projfile_len(&Q);
-    CHECK(projfile_check((const uint8_t *)&Q, len) == 0);
+    len = fx_unnamed(blob, &Q, 11);
+    CHECK(projfile_check(blob, len) == 0);
     memset(&P2, 0x5A, sizeof P2);
-    CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
+    CHECK(projfile_read(&P2, blob, len) == 0 && P2.version == PROJECT_VERSION);
     CHECK(project_bank_used(&P2) == used5 && P2.bank[2] == 5u);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
@@ -1154,9 +1162,9 @@ static void test_projfile_v12(void)
     Q.version = 12u;
     Q.size = (uint16_t)PROJFILE_V13_BYTES;
     Q.scope = 0xA5u;                  /* (spare then: never read) */
-    len = projfile_len(&Q);
+    len = fx_unnamed(blob, &Q, 12);
     memset(&P2, 0x5A, sizeof P2);
-    CHECK(n > 0u && projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
+    CHECK(n > 0u && projfile_read(&P2, blob, len) == 0 && P2.version == PROJECT_VERSION);
     CHECK(P2.scope == SCOPE_TRACK && P2.mutes == MM_PROJECT);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
@@ -1171,7 +1179,8 @@ static void test_projfile_v12(void)
         CHECK(l1 == l2 && !memcmp(a, b, l1));
     }
     Q.version = 13u, Q.scope = SCOPE_COUNT;   /* (13 on: SCOPE is read; out of range: refused) */
-    CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == -3);
+    CHECK(projfile_read(&P2, blob, fx_unnamed(blob, &Q, 13)) == -3);
+    len = projfile_len(&Q);
     Q.version = PROJECT_VERSION, Q.size = (uint16_t)sizeof Q;
     CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == -3);
     Q.scope = SCOPE_ALL;
@@ -1209,10 +1218,10 @@ static void test_projfile_v15(void)
         }
     }
     Q.version = 15u;
-    len = projfile_len(&Q);
+    len = fx_unnamed(blob, &Q, 15);
     memset(&P2, 0x5A, sizeof P2);
-    CHECK(n > 0u && projfile_check((const uint8_t *)&Q, len) == 0);
-    CHECK(projfile_read(&P2, (const uint8_t *)&Q, len) == 0 && P2.version == PROJECT_VERSION);
+    CHECK(n > 0u && projfile_check(blob, len) == 0);
+    CHECK(projfile_read(&P2, blob, len) == 0 && P2.version == PROJECT_VERSION);
     memcpy(&F_prj, &P2, sizeof P2);
     core_reload(&F_core);
     CHECK(fx_bank_old(&F_prj) == 0u && plain_used(&F_prj) == project_bank_used(&Q) && !F_core.legacy);
@@ -1272,15 +1281,15 @@ static void test_projfile_v16(void)
     }
     Q.version = 16u;
     Q.mutes = 1;                                  /* (the spare byte, with something in it) */
-    len = projfile_len(&Q);
+    len = fx_unnamed(blob, &Q, 16);
     CHECK(n > 1u && len < projfile_len(&SRC) && SRC.mute == 0x22u && SRC.mutes == MM_PROJECT);   /* (0.4.0: this
                                        * version's has each pattern's sounds behind it) */
     for (pass = 0, nref = 0; pass < 2u; pass++) { /* the project itself, then its version 16 file */
         fx_reset();
         memset(&P2, 0x5A, sizeof P2);
         if (pass)
-            CHECK(projfile_check((const uint8_t *)&Q, len) == 0);
-        CHECK(projfile_read(&P2, (const uint8_t *)(pass ? &Q : &SRC), pass ? len : projfile_len(&SRC)) == 0
+            CHECK(projfile_check(blob, len) == 0);
+        CHECK(projfile_read(&P2, pass ? blob : (const uint8_t *)&SRC, pass ? len : projfile_len(&SRC)) == 0
               && P2.version == PROJECT_VERSION);
         CHECK(P2.mutes == MM_PROJECT);
         memcpy(&F_prj, &P2, sizeof P2);
@@ -1332,9 +1341,9 @@ static void test_projfile(void)
     const pattern_t *p;
     /* the layout of PROJECT_VERSION 17 (14's to 16's; 11's to 13's with a 40,000-byte bank; 13: SCOPE in the spare
      * byte, 17: MUTES in the one after it): bump the version (seq/project.h) when any of these move */
-    CHECK(PROJECT_VERSION == 24u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 43996u);
+    CHECK(PROJECT_VERSION == 25u && sizeof(project_t) == PROJECT_BYTES && PROJECT_BYTES == 44004u);
     CHECK(GROOVE_BANK_BYTES == 40000u && PROJFILE_V13_BANK == 24576u && PROJFILE_V13_BYTES == 28572u);
-    CHECK(PROJECT_BYTES - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
+    CHECK(PROJECT_BYTES - PROJECT_NAME - GROOVE_BANK_BYTES == PROJFILE_V13_BYTES - PROJFILE_V13_BANK);   /* (the same head) */
     CHECK(offsetof(project_t, scope) == 22u && offsetof(project_t, mutes) == 23u);   /* (13: SCOPE; 17: MUTES) */
     CHECK(offsetof(pattern_t, mute) == 6u && offsetof(pattern_t, kmute) == 8u && offsetof(pattern_t, trk) == 12u);
     CHECK(offsetof(project_t, bend) == 17u && offsetof(project_t, solo) == 20u && offsetof(track_t, kit22) == 5u);
@@ -1349,7 +1358,7 @@ static void test_projfile(void)
     CHECK(offsetof(project_t, pin) == 3720u && sizeof F_prj.pin == 128u);
     CHECK(offsetof(project_t, quant) == 15u && offsetof(project_t, bank_len) == 3848u);
     CHECK(offsetof(project_t, chain) == 3976u && sizeof(project_chain_t) == 20u);   /* (11: where 10's bank began) */
-    CHECK(offsetof(project_t, bank) == 3996u && PROJFILE_HEAD_BYTES == 3996u);
+    CHECK(offsetof(project_t, name) == 3996u && offsetof(project_t, bank) == 4004u && PROJFILE_HEAD_BYTES == 4004u);
     /* .. and version 9's, frozen (projfile.h project_v9_t: what versions 2 to 9 are read as) */
     CHECK(sizeof(project_v9_t) == 27492u && offsetof(project_v9_t, trk) == 24u && offsetof(project_v9_t, ks) == 1880u);
     CHECK(offsetof(project_v9_t, live) == 2692u && offsetof(project_v9_t, bank_len) == 2884u);
@@ -1453,7 +1462,8 @@ static void test_projfile(void)
     test_projfile_v18();
     test_projfile_old(len);
     /* a value past its parameter's range comes back clamped */
-    memcpy(blob2, blob, len);
+    B2 = F_prj;
+    len = projfile_len(&B2);
     B2.trk[2].p[PID_FILTER] = 5000;
     CHECK(projfile_read(&P2, blob2, len) == 0 && P2.trk[2].p[PID_FILTER] == 127);
 }
@@ -1557,13 +1567,15 @@ static void test_xfer(void)
         prj_store();
         CHECK(jstore_size(&S, 2) == (int)sizeof old && !memcmp(jstore_data(&S, 2), old, sizeof old));
     }
-    /* a piece out of order: dropped; a wrong CRC, another version's bytes: whole, but not committed */
-    for (k = 0; k < 3u; k++) {
+    /* a piece out of order: dropped; a wrong CRC, unknown version or invalid pattern index with a valid CRC */
+    for (k = 0; k < 4u; k++) {
         uint32_t off = 0;
         uint8_t *b = (uint8_t *)&B2;
         memcpy(b, &F_prj, len);
         if (k == 2u)
             b[offsetof(project_t, version)] = 99u;
+        if (k == 3u)
+            b[offsetof(project_t, pattern)] = GROOVE_PATTERNS;
         memset(&rx, 0, sizeof rx);
         n = rx_frame(in, XF_HEAD, 0, len, 2, k == 1u ? crc ^ 4u : jstore_crc32(0, b, len));
         CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0 && rx.on);
@@ -1580,7 +1592,7 @@ static void test_xfer(void)
         }
         n = rx_frame(in, XF_END, 0, 0, 0, 0);
         CHECK(xf_restore(&rx, &S, in, n, 0, ans) == 0);
-        CHECK(!strcmp(ans, k == 1u ? "restore: bad crc" : "restore: other version"));
+        CHECK(!strcmp(ans, k == 1u ? "restore: bad crc" : k == 2u ? "restore: other version" : "restore: not a project"));
         CHECK(jstore_size(&S, 2) == (int)sizeof old && !memcmp(jstore_data(&S, 2), old, sizeof old));
     }
     /* whole: committed, current across a reboot, and it loads as the project it was */
@@ -1623,6 +1635,23 @@ static void test_xfer(void)
         CHECK(P2.version == PROJECT_VERSION && !memcmp(P2.trk, F_prj.trk, 8u * sizeof(track_t)));
         CHECK(P2.trk[8].engine == ENG_ORGAN && P2.trk[11].engine == ENG_MIDI && !P2.bank_len[20]);
     }
+    /* Regression for both sides of the v24/v25 boundary, with every byte of the bank in use.
+     * Simulate the app's copy from two extents directly into the eventual project. */
+    {
+        uint32_t i;
+        project_defaults(&B2);
+        B2.pin[0][1] = 42;
+        project_clamp(&B2);
+        B2.bank_len[0] = GROOVE_BANK_BYTES;
+        for (i = 0; i < GROOVE_BANK_BYTES; i++)
+            B2.bank[i] = (uint8_t)(i * 37u + 1u);
+        len = fx_unnamed(blob, &B2, 24);
+        CHECK(len == PROJECT_BYTES - PROJECT_NAME && !projfile_validate(blob, len, 0));
+        CHECK(!projfile_read(&B1, blob, len) && !memcmp(&B1, &B2, sizeof B2));
+        memcpy(B1.name, "SIDE-A 1", PROJECT_NAME);
+        CHECK(!projfile_validate(blob, sizeof B1, 0) && !projfile_read(&B1, blob, sizeof B1));
+        CHECK(!memcmp(B1.name, "SIDE-A 1", PROJECT_NAME) && !memcmp(B1.bank, B2.bank, GROOVE_BANK_BYTES));
+    }
     /* a project past a region's first extent (0.3.5: the 40,000-byte bank), near the biggest there is: restored in
      * pieces across both extents; what 0.3.4 makes of that region (a valid record of the first extent's bytes, of a
      * project version it refuses: it leaves it alone); loaded as the app does (checked in place, copied from both
@@ -1631,6 +1660,7 @@ static void test_xfer(void)
         uint32_t off = 0, l34 = 0;
         uint8_t *b = (uint8_t *)&B2;
         big_project(PROJFILE_MAX - 3000u);
+        memcpy(F_prj.name, "NIGHT 01", PROJECT_NAME);
         len = projfile_len(&F_prj);
         CHECK(len > FIRST + 2u * JSTORE_TAIL_SEC && len <= PROJFILE_MAX);
         CHECK(project_bank_used(&F_prj) > PROJFILE_V13_BANK);

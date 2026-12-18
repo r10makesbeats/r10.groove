@@ -260,6 +260,7 @@ uint32_t bench_row(const bench_res_t *r, char *t, uint32_t max);
  * (app/fm1.toml o2), so either way every other function sits at the same address: the bench times the layout that
  * ships */
 int bench_dev_built(void);
+int bench_dev_supports(uint32_t only);   /* check before picking any requested pattern */
 int bench_dev_start(core_t *c, void *snap, uint32_t snap_bytes, uint32_t flags, uint32_t only);
 void bench_dev_render(core_t *c, float *l, float *r, uint32_t n);
 int bench_dev_pop(bench_res_t *r);

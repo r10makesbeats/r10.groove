@@ -12,7 +12,7 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const MODES = ["update", "projects", "remote", "defaults", "guide"];
 // the pads whose panel is a module of its own, loaded when first opened: [file, its mount function, needs Web MIDI].
 // Each mounts into a host element with { device } and returns { unmount() } (or nothing).
-const LAZY = { projects: ["./projects/projects.js", "mountProjects", true], remote: ["./editor/editor.js", "mountEditor", true],
+const LAZY = { projects: ["./projects/projects.js", "mountProjects", false], remote: ["./editor/editor.js", "mountEditor", true],
                defaults: ["./defaults/defaults.js", "mountDefaults", false] };
 const support = midiSupport(navigator);
 const view = $("#view");
@@ -80,7 +80,7 @@ const line = (text) => `<div class="plate"><div class="lcd one"><span class="hot
 
 async function open(m, sub = "", focus = false) {
   if (!MODES.includes(m)) m = "update";
-  if (panel && panel.busy && m !== mode) return;          // an install runs: stay
+  if (panel?.busy) { setHash(mode); return; }          // stay on the panel during a transfer
   $$("[data-m]").forEach((b) => { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
   $$("[data-led]").forEach((l) => l.classList.toggle("on", l.dataset.led === m));
   if (m === "guide" && mode === "guide" && guide) { if (sub) guide.show(sub); return; }

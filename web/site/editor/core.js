@@ -22,6 +22,7 @@
 //   E.fxLane(), E.sfxPick(step), E.sfxAdd(a, b, id), E.sfxMove(step, to), E.sfxResize(step, start, steps),
 //   E.sfxType(step, id), E.sfxDelete(step), E.sfxCells(step), E.targetCell()   the GRID's FX lane (the step-FX lane)
 //   E.punch(id, on), E.punchPress(id), E.punchRelease(id), E.setLatch(on), E.punchStop(), E.pinCells(id)   PUNCH
+import { sounds } from "./sounds.js";
 import { NV, SV, TV, PID, PAGE } from "./model.js";
 
 export const VIEWS = ["grid", "roll", "pages", "mixer", "patterns", "punch", "panel"];
@@ -207,6 +208,17 @@ export function createEditor({ session, timers = {}, noticeMs = 4000, store = nu
   E.idle = () => busy.size === 0;
 
   // ---------------------------------------------------------------- views
+  E.sounds = () => {
+    const tr = E.tracks()[E.sel.t];
+    return tr.midi || tr.kit ? [] : sounds[tr.name] || [];
+  };
+  E.applySound = async (i) => {
+    const patch = E.sounds()[i], t = E.sel.t, tr = E.tracks()[t];
+    if (!patch || E.hold || E.status !== "ready") return;
+    const r = await run(session.applySound(t, tr.engine, patch[1]));
+    if (r && (r.code === 0 || r.code === 1)) say(`Track ${t + 1} · ${tr.name} · ${patch[0]}`, "cool");
+    return r;
+  };
   E.tracks = () => memo("tracks", () => m.tracks());
   E.grid = () => memo("grid", () => m.grid());
   E.mixer = () => memo("mixer", () => m.mixer());

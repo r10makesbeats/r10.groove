@@ -400,6 +400,20 @@ static void test_retrig(void)
     printf("  sub: the 6 ms after a SLIDE x%.1f the calm's first-difference energy, after a RETRIG x%.0f\n",
            hit[0] / calm, hit[1] / calm);
     CHECK(hit[1] > 10.0 * calm && hit[0] < 3.0 * calm);
+    /* Several MIDI notes can share a timestamp. Even a long, low click
+     * must not accumulate a fresh click's worth of energy on every hit. */
+    sset(&c, SUB_CTONE, 0);
+    for (e = 0; e < ENGINE_RATES; e++) {
+        engine_note_t n = snote(&c, 33, 127, e, ENGINE_LEGATO_NONE);
+        uint32_t i;
+        sclear(st);
+        n.accent = 1;
+        SUB_OPS.note_on(st, &n);
+        n.legato = ENGINE_LEGATO_RETRIG;
+        for (i = 0; i < 12; i++)
+            SUB_OPS.note_on(st, &n);
+        CHECK(srun(st, &c, &n, grv_ts_cap, 4096).peak <= 0.951f);
+    }
 }
 
 /* WAVE thrown between its ends every tick (an LFO): the ramps keep it smooth */

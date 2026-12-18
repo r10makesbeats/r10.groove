@@ -184,7 +184,7 @@ static void t_store(void)
     blob[offsetof(project_t, version)] = 10;
     blob[offsetof(project_t, size)] = (uint8_t)(28552u & 255u);
     blob[offsetof(project_t, size) + 1] = (uint8_t)(28552u >> 8);
-    n10 = n - 20u;
+    n10 = n - 20u - PROJECT_NAME;
     memset(&P2, 0xA5, sizeof P2);
     CHECK(projfile_check(blob, n10) == 0 && projfile_read(&P2, blob, n10) == 0);
     CHECK(P2.version == PROJECT_VERSION && P2.size == sizeof P2 && P2.chain.n == 0u && P2.chain.on == 0u);

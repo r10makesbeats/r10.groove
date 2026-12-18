@@ -8,7 +8,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include "fixture.h"
+#include "listen_rate.h"
 #include "seq/live.h"
 
 int t_fail, t_checks;                 /* (fixture.c's runner counts) */
@@ -115,7 +115,7 @@ static void clip(FILE *html, uint32_t track, const char *eng, const clip_t *c)
     uint8_t ch[LIVE_CHORD_MAX];
     uint32_t n, i, len = frames(3.4f);
     double peak;
-    fx_reset();
+    listen_reset();
     F_core.sel_track = (uint8_t)track;
     F_prj.live[track].chord = c->chord;
     live_set_notes(&F_prj.live[track], c->notes);

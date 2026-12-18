@@ -457,8 +457,37 @@ static void t_audible(void)
     }
 }
 
+static void t_live_spread(void)
+{
+    uint32_t rate;
+    for (rate = 0; rate < ENGINE_RATES; rate++) {
+        uint32_t a[ENGINE_VOICE_BYTES / 4u] = {0}, b[ENGINE_VOICE_BYTES / 4u], i;
+        float x[GROOVE_CTL] = {0}, y[GROOVE_CTL] = {0}, d = 0;
+        engine_note_t n = {0};
+        mctx_t c;
+        mdefaults(&c, MAL_VIBES);
+        n.note = 48, n.vel = 110, n.get = mget, n.ctx = &c;
+        engine_note_rate(&n, rate);
+        MALLETS_OPS.note_on(a, &n);
+        MALLETS_OPS.render(a, x, GROOVE_CTL);
+        for (i = 0; i < ENGINE_VOICE_BYTES / 4u; i++)
+            b[i] = a[i];
+        for (i = 0; i < GROOVE_CTL; i++)
+            x[i] = 0;
+        mallets_control(a, &n);
+        c.p[PID_ENGINE + MAL_SPREAD] = 15;
+        mallets_control(b, &n);
+        MALLETS_OPS.render(a, x, GROOVE_CTL);
+        MALLETS_OPS.render(b, y, GROOVE_CTL);
+        for (i = 0; i < GROOVE_CTL; i++)
+            d += fabsf(x[i] - y[i]);
+        CHECK(d > 0.01f);
+    }
+}
+
 void test_mallets(void)
 {
+    t_live_spread();
     t_defaults();
     t_extremes();
     t_tune();

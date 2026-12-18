@@ -27,8 +27,8 @@ self.onmessage = async ({ data: m }) => {
   try {
     const x = await renderer();
     if (m.op === "setup") {
-      last = { bytes: m.bytes, opts: m.opts };
       const info = x.setup(m.bytes, m.opts);
+      last = { bytes: m.bytes, opts: m.opts };
       self.postMessage({ id: m.id, ok: true, ...info });
     } else if (m.op === "master") {
       const res = x.master(m.i), files = res.files.map(withCrc);

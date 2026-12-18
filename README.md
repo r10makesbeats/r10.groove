@@ -8,7 +8,15 @@ A free, open-source hip-hop groovebox firmware for the FM-1 pocket synth.
 choir, synths, organ, mallets, textures and MIDI out; 17 insert effects including CODEC, sends, a master chain and 32 punch-in FX.
 
 On a computer, the site's REMOTE pad edits the pattern the FM-1 plays, live over USB: a step grid, a piano roll,
-every knob, the mixer, the patterns and the punch-ins (r10.groove 0.5.11 or newer, a browser with Web MIDI).
+every knob, the mixer, the patterns and the punch-ins (matching 1.0 firmware and Web MIDI).
+Pick a synth track and open PAGES for two starting sounds per instrument. Each changes the engine controls
+immediately and keeps the pattern, locks, filter and FX.
+
+The 1.0 PROJECTS panel opens files and builds examples locally without MIDI. Pick NIGHTBUS for a swung beat with
+an A2 fill, RIPPLE for an acid line or EMBER for half-time drums and sub. Press Preview, then Save .r10g to
+download a copy. With an FM-1 linked, stop playback, check the destination slot and save its previous contents
+before confirming a restore. Wait for verification. To hear the new project, open HOME + SAVE and choose LOAD.
+New projects on the FM-1 still start empty.
 
 ## Learn it: the guide
 
@@ -39,10 +47,12 @@ The page installs the newest release, and has the way back to the stock firmware
 Then follow the [guide's quick start](https://r10makesbeats.github.io/r10.groove/#guide/start). Installing, recovery and
 going back to stock: [docs/FLASHING.md](docs/FLASHING.md).
 
-## Beta
+## Release status
 
-Versions under 1.0 are the open beta: it works, it is still changing, and a new version may change how a project
-sounds. Releases are on the [releases page](https://github.com/r10makesbeats/r10.groove/releases), each built and
+This source targets 1.0.0. Hardware checks and publication are pending. The public site may still serve the
+previous release. Before upgrading, keep your original .r10g backups. Earlier firmware cannot read a project
+saved by 1.0. See [compatibility and recovery](docs/FLASHING.md) and the [release checklist](docs/RELEASING.md).
+Published builds are on the [releases page](https://github.com/r10makesbeats/r10.groove/releases), each built and
 signed from this source on GitHub.
 
 **Found a bug?** [Open an issue](https://github.com/r10makesbeats/r10.groove/issues/new/choose) with the version, what
