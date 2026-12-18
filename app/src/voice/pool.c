@@ -33,6 +33,7 @@ const uint16_t VPOOL_COST_PM[ENG_COUNT] = CT_VPOOL_COST_PM;   /* the dearest mod
  * KEYS_MODEL, STRINGS by STR_MODE, ORGAN by its top drawbar (up to 2': the recurrence stops at harmonic 8 of f / 2),
  * VA and FM2 lean (VA two saws, no sync, sub or noise; FM2 no feedback, a sine modulator) or not, SUB in POLY */
 static const uint8_t KIT_PM[DRUM_COUNT] = CT_KIT_PM;
+static const uint8_t KIT_LOW_PM[ENGINE_RATES - 1][DRUM_COUNT] = CT_KIT_LOW_PM;
 static const uint8_t KEYS_PM[KEYS_MODELS] = CT_KEYS_PM;        /* TINE REED CLAV TOY */
 static const uint8_t STR_PM[2] = CT_STR_PM;                    /* BOWED PLUCKED */
 static const uint8_t MAL_PM[MAL_MODELS] = CT_MALLETS_PM;       /* (0.4.4: CHIMES and BELL a phasor more) */
@@ -74,7 +75,15 @@ static uint32_t rate_pm(uint32_t pm, uint32_t engine, uint32_t sh)
     return sh && engine < ENG_COUNT ? (pm * VPOOL_RATE_PCT[engine][sh] + 50u) / 100u : pm;
 }
 
-/* a voice's cost at the full rate, by its engine (and model) */
+/* The kit's measured rows already exclude the shared CLEAN set cost at the two lower rates. */
+static uint32_t kit_pm(uint32_t model, uint32_t sh)
+{
+    if (model >= DRUM_COUNT)
+        return VPOOL_COST_PM[ENG_KIT];
+    return sh ? KIT_LOW_PM[sh - 1u][model] : KIT_PM[model];
+}
+
+/* a melodic voice's cost at the full rate, by its engine (and model) */
 static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engine)
 {
     int32_t m;
@@ -99,10 +108,6 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
         m = seq_value(s, t, lane, PID_ENGINE + MAL_MODEL);
         return m >= 0 && m < MAL_MODELS ? MAL_PM[m] : VPOOL_COST_PM[ENG_MALLETS];
     }
-    if (engine == ENG_KIT) {
-        m = seq_value(s, t, lane, KP_MODEL);
-        return m >= 0 && m < (int32_t)DRUM_COUNT ? KIT_PM[m] : VPOOL_COST_PM[ENG_KIT];
-    }
     if (engine == ENG_VA)
         return seq_value(s, t, lane, PID_ENGINE + VA_WAVE1) == VA_SAW && seq_value(s, t, lane, PID_ENGINE + VA_WAVE2) == VA_SAW
                        && seq_value(s, t, lane, PID_ENGINE + VA_SYNC) == 0 && seq_value(s, t, lane, PID_ENGINE + VA_SUB) == 0
@@ -125,7 +130,10 @@ static uint32_t full_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engi
 
 uint32_t vpool_voice_pm(const seq_t *s, uint32_t t, uint32_t lane, uint32_t engine)
 {
-    return rate_pm(full_pm(s, t, lane, engine), engine, vpool_rate(s, t, lane, 0));
+    uint32_t sh = vpool_rate(s, t, lane, 0);
+    if (engine == ENG_KIT)
+        return kit_pm((uint32_t)seq_value(s, t, lane, KP_MODEL), sh);
+    return rate_pm(full_pm(s, t, lane, engine), engine, sh);
 }
 
 /* full_pm for this block's notes on the lane: once a block and lane (0.2.13: the split asked it for every note-on
@@ -146,7 +154,10 @@ static uint32_t lane_full(vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine
 
 uint32_t vpool_note_pm(vpool_t *p, uint32_t t, uint32_t lane, uint32_t engine)
 {
-    return rate_pm(lane_full(p, t, lane, engine), engine, note_rate(p, t, lane));
+    uint32_t sh = note_rate(p, t, lane);
+    if (engine == ENG_KIT)
+        return kit_pm((uint32_t)seq_value(p->seq, t, lane, KP_MODEL), sh);
+    return rate_pm(lane_full(p, t, lane, engine), engine, sh);
 }
 #define VPOOL_FILTER_PM CT_VPOOL_FILTER_PM
 vpool_prof_t *vpool_prof;             /* (the bench's stage profile: pool.h) */
@@ -915,7 +926,7 @@ void vpool_note_on(vpool_t *p, uint32_t t, uint32_t lane, uint32_t note, uint32_
         v->grit = (uint8_t)(gr == TGRIT_GLOBAL ? P->lofi.grit == LG_GRIT : gr == TGRIT_GRIT);
     }
     {
-        uint32_t c = rate_pm(lane_full(p, t, lane, engine), engine, v->rsh);
+        uint32_t c = kit ? kit_pm(v->model, v->rsh) : rate_pm(lane_full(p, t, lane, engine), engine, v->rsh);
         v->cpm = (uint8_t)(c > 255u ? 255u : c);
     }
     v->age = ++G->vage;

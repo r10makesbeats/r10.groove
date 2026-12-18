@@ -89,6 +89,8 @@
 #define MIX_CHORD_PM 950u
 #endif
 #define MIX_METER_FALL 0.98673f       /* the meters' release: 20 dB a second, a 256-frame block's share */
+#define MIX_OVER_BLOCKS 86u           /* display a measured overload for half a second */
+#define MIX_SHED_BLOCKS 4u            /* force shedding for the first 23 ms after each report */
 #define MIX_WARN_BLOCKS 43u           /* blocks (0.25 s) the CPU meter flashes after the governor stole or muted */
 #define MIX_PEV 24u                   /* step-FX engages / releases in one block, at most */
 
@@ -196,6 +198,7 @@ typedef struct {
     mix_pev_t pev[MIX_PEV];
     uint8_t npev, rsv2[3];
     fxp_send_t ps;                    /* the send punch-ins' work this block on a track (fxp_sends, mix_end) */
+    float throw_dry, throw_sum;      /* smoothed stereo energies before and after returns */
     float throw_peak, throw_gain;     /* MASTER send punch-ins, owned by the tail */
     mix_tail_t tl;                    /* the tail's block (LOW LAT: this one's; POWER: the last one's, stashed) */
     mix_mkey_t mk;                    /* this block's master keys so far (mix_note), until the tail takes them */

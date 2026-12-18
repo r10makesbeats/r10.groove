@@ -118,7 +118,7 @@ void mix_init(core_t *c)
     m->fm_g[0] = m->fm_g[1] = 0;
     m->fx1_pm = m->pre_pm = m->ser_pm = 0;
     m->tail_pm = m->tail_c2 = 0;
-    m->throw_peak = 0.0f;
+    m->throw_peak = m->throw_dry = m->throw_sum = 0.0f;
     m->throw_gain = 1.0f;
     m->lane_on = 0;
     m->npev = 0;
@@ -1173,34 +1173,63 @@ static void tail_ready(mix_tail_t *s)   /* the tail's buses ready to add into (z
 /* Send punch-ins add a delayed copy outside the ordinary insert guard.
  * Keep the dry peak since engage (a repeat belongs to an earlier beat).
  * A linked gain sees one chunk ahead within the block, attacks before
- * the peak, and recovers over ~35 ms. After release leave the tails alone. */
+ * the peak, and recovers over ~100 ms. After release leave the tails alone. */
 static int throw_active(const mix_tail_t *s)
 {
     return !s->tgt && (s->ps.thr[0] > 0.0f || s->ps.thr[1] > 0.0f);
 }
 
+/* The dry and the sum use the same 250 ms decay. Integrate both channels
+ * before taking the ratio, so a wide tail keeps its balance. */
+static float throw_meter(const mix_tail_t *s, float *energy)
+{
+    float peak = 0.0f, sum = 0.0f;
+    uint32_t i;
+    for (i = 0; i < s->n; i++) {
+        float l = s->l[i], r = s->r[i];
+        peak = fm_maxf(peak, fm_maxf(fm_fabsf(l), fm_fabsf(r)));
+        sum += l * l + r * r;
+    }
+    *energy += (sum - (float)s->n * *energy) * (4.0f / GROOVE_SR);
+    return peak;
+}
+
 static __attribute__((noinline)) void throw_guard(mix_t *m, mix_tail_t *s)
 {
-    float g = m->throw_gain, peak = 0.98f * m->throw_peak;   /* leave 0.18 dB for the master filters */
+    float g = m->throw_gain, peak = 0.95f * m->throw_peak;   /* leave 0.45 dB for the master filters */
+    float out, ref, target = 1.0f;
     uint32_t i, n = s->n;
     if (!throw_active(s) || peak <= 0.0f) {
-        m->throw_peak = 0.0f;
+        m->throw_peak = m->throw_dry = m->throw_sum = 0.0f;
         if (g < 1.0f)
             gain_ramp(s->l, s->r, n, g, 1.0f);
         m->throw_gain = 1.0f;
         return;
     }
-    if (g >= 1.0f && peak2(s->l, s->r, n) <= peak)
+    out = throw_meter(s, &m->throw_sum);
+    /* Reserve up to 0.9 dB as the returns build between hits. A repeating
+     * note can reinforce its delay even more than a diffuse reverb. */
+    ref = m->throw_dry * (1.0f - 0.18f * fm_maxf(s->ps.thr[0], s->ps.thr[1]));
+    if (m->throw_sum > ref && m->throw_sum > 1e-18f)
+        target = fm_sqrtf(ref / m->throw_sum);
+    if (target > g)
+        target = g + (target - g) * ((float)n * (10.0f / GROOVE_SR));
+    if (out <= peak) {
+        gain_ramp(s->l, s->r, n, g, target);
+        m->throw_gain = target;
         return;
+    }
     /* Each chunk's gain ceiling bounds both its ends. Its start is also
      * the preceding chunk's end, so the attack anticipates the peak. */
     {
+        float step = (target - g) / (float)n;
         float pk = peak2(s->l, s->r, n < 16u ? n : 16u);
         float limit = pk > peak ? peak / pk : 1.0f;
         g = fm_minf(g, limit);
         for (i = 0; i < n; i += 16u) {
             uint32_t count = n - i < 16u ? n - i : 16u, left = n - i - count;
-            float next = fm_minf(limit, g + (1.0f - g) * ((float)count / 1544.0f));
+            /* A peak may already have pulled g below the energy target. */
+            float next = fm_minf(limit, fm_maxf(fm_minf(g, target), g + step * (float)count));
             if (left) {
                 pk = peak2(s->l + i + count, s->r + i + count, left < 16u ? left : 16u);
                 limit = pk > peak ? peak / pk : 1.0f;
@@ -1271,7 +1300,7 @@ static void tail_throws(mix_t *m, mix_tail_t *s)
     if (s->tgt || m->no_master || !sends_busy(&s->ps))
         return;
     if (throw_active(s))
-        m->throw_peak = fm_maxf(m->throw_peak, peak2(s->l, s->r, n));
+        m->throw_peak = fm_maxf(m->throw_peak, throw_meter(s, &m->throw_dry));
     tail_ready(s);
     gain_ramp(s->sa[0], s->sa[1], n, s->ps.bus0, s->ps.bus);   /* (ECHO OUT: the tracks' sends cut too) */
     gain_ramp(s->sb[0], s->sb[1], n, s->ps.bus0, s->ps.bus);
@@ -1384,7 +1413,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     mix_bufs_t *B = m->buf;
     mix_tail_t *s = &m->tl;
     mix_snd_t *q = &m->snd;
-    int low = c->pmode == CORE_CPU_LOWLAT, pipe = !low && n == GROOVE_BLOCK;
+    int measured_hot, low = c->pmode == CORE_CPU_LOWLAT, pipe = !low && n == GROOVE_BLOCK;
     uint32_t fm, t1 = 0, t2, i, total, t0, k, snd1 = 0, snd2 = 0;
     if (!B)
         return;
@@ -1508,8 +1537,11 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     m->total_pm = (uint16_t)(total > 65535u ? 65535u : total);
     if (m->overload) {
         m->overload = 0;
-        m->over_hold = 86u;           /* 0.5 s */
+        m->over_hold = MIX_OVER_BLOCKS;
     }
+    /* The UI needs time to show even a single spike. Once the render has
+     * recovered, spare new releases while the meter is still flashing. */
+    measured_hot = m->over_hold > MIX_OVER_BLOCKS - MIX_SHED_BLOCKS;
     if (c->split) {                   /* two cores: each one's share (each its group's voices and tracks; the first the
                                        * faders, and the tail where it ran: LOW LAT here, POWER the job's) */
         /* (0.2.12, LOW LAT: each leg its group's faders too; the job the send FX it ran; the serial part the faders
@@ -1527,7 +1559,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         uint32_t qs = gov_scale(&c->gov, GOV_SER, ser) + (c->non_avg >> 4);   /* (0.2.13: and the note-ons' own cost a
                                                                               * block, averaged: core.h non_avg) */
         int hot0 = q0 + qs > MIX_CORE_PM, hot1 = q1 + qs > MIX_CORE_PM, s0 = 0, s1 = 0;
-        if (m->over_hold) {           /* measured over: shed on the longer leg */
+        if (measured_hot) {           /* measured over: shed on the longer leg */
             if (q1 > q0)
                 hot1 = 1;
             else
@@ -1556,7 +1588,7 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
         m->cores = 2;
     } else {
         uint32_t q = gov_scale(&c->gov, GOV_C1, total) + (c->non_avg >> 4);
-        if ((q > MIX_CORE_PM || m->over_hold) && !m->noshed)
+        if ((q > MIX_CORE_PM || measured_hot) && !m->noshed)
             m->over = (uint8_t)!vpool_shed(&c->vp);
         else
             m->over = 0;

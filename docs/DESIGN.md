@@ -2434,6 +2434,14 @@ CHOIR and BRASS read slower on the host (6.8 -> 13.3, 5.2 -> 6.3: the computer r
 side by side in its vector unit, which the chip has not): the device decides. Release image 691,380 B (45,832 B
 left), SRAM 14,780 B free (RAM code +724: WAVETABLE's one-frame loops, the LIMITER's; CHOIR's slots +72).
 
+**1.0 on-device calibration.** The full FM-1 run supplies ACID, CIRCUIT, CODEC and all sounding engines'
+note-on costs. The reduced-rate KIT rows price each model separately. Subtract the CLEAN interpolator once
+per track and rate before sharing out the measured cost. Four hits on mutually choking hats leave only one
+sounding voice. The split, admission and the triggered voice use the same model and rate. The lean VA estimate
+also covers eight separate tracks using the voice stage of the eight-VA mix. SAT and smooth CLIP interpolate
+between the typical and maximum costs as drive rises. SAT with TUBE or TONE uses the maximum. The live CPU correction,
+admission thresholds and debt valve remain in force.
+
 ## Per-track voice chain
 
 Engine -> SVF -> amp ADSR x velocity -> volume and pan (the track's, a kit sound's on top). Code: `app/src/voice/`.
@@ -3070,8 +3078,11 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 
 **1.0** leaves headroom for DUB THROW and WASH returns while held. Compensation follows
 the send amount with the existing block ramps. On MASTER, the two channels share a
-peak ceiling from the dry sum since the throw began, before the master chain. It
-releases back to unity when the throw ends so the tail can ring out. Track sends
+peak ceiling from the dry sum since the throw began. A second comparison follows
+the energy of that same sum and the mix with returns over 250 ms, before the
+master chain. A sustained return can raise the average even when every peak fits.
+The tighter of the two limits sets the gain. The gain recovers over 100 ms while
+held and ramps back to unity on release so the tail can ring out. Track sends
 leave room on the target itself without ducking other tracks.
 The target timing check measures independent insert kernels separately from dispatch.
 The three bench builds use the same production render path. See CPU-STATUS.md for
@@ -3264,13 +3275,10 @@ the calibration and diagnostic groups.
     FREEZE, REVERSE, HALF TIME, ROLL, SCRATCH, BACKSPIN, SPIN-UP, GRAIN, DOUBLE TIME: a repeat falls where the dry
     is between hits) is held to the dry's highest peak and short level since it was engaged, not to the last 70
     ms: the windows stop turning while it sounds. SCRATCH and BACKSPIN play what came before the engage, so the
-    reference also follows the target while the layer is open (the pre-roll's 372 ms, two windows of it). The
-    average is not asked of these: a repeat is as loud as the hit it was taken from, never louder, so a bar of
-    repeats of the kick reads over the bar it replaced on a meter; that is the effect, and holding it to the
-    bar's average would make each repeat quieter than its source. ECHO FREEZE plays its old sound on top of the
-    dry (`GD_SUM`): its sum is held to the dry's highest average since the engage as well. With nothing to add
-    (STUTTER, REVERSE, the stops) the guard changes little or nothing: only a slowed sound's longer hits can pass
-    the short level.
+    reference also follows the target while the layer is open (the pre-roll's 372 ms, two windows of it). Repeated
+    hits can fill gaps in the beat. STUTTER also follows the dry signal's 500 ms average to keep a train of
+    repeats from getting louder than its source. ECHO FREEZE plays its old sound on top of the dry and uses
+    the highest average since engagement. The other GD_HOLD effects retain the peak and short limits alone.
   - **What it holds down.** The ones that add: ECHO FREEZE's, OCTAVE DOWN's and OCTAVE UP's layer on top of the dry
     (LEVEL stays: it is how much of the layer is heard; the sum is what the guard holds), JET's feedback, VOWEL's
     and LOFI RADIO's make-up, a filter's resonance, BITCRUSH at one or two bits, RISER's noise and LOFI RADIO's
@@ -3287,8 +3295,8 @@ the calibration and diagnostic groups.
     its defaults) and `mix` (through the mix: MASTER and a track, a key and the lane, both CPU MODEs); host
     `tests/host/punch_loud.txt`.
   - **The send punch-ins** (DUB THROW, WASH, ECHO OUT) put the target into a bus at unity at most, together too
-    (`fxp_sends` caps the sum), and the DELAY's 95 % feedback cap stays: a tail does not come back louder than what
-    was thrown in. On the target itself they only cut.
+    (`fxp_sends` caps the sum). The DELAY caps feedback at 95 %. On MASTER, `throw_guard` measures the combined
+    signal including both returns. Repeats can fall between the original notes and tails continue after release.
   - **No DRIVE, GAIN or boost knob on a punch-in, from now on.** LP FILTER's and HP FILTER's DRIVE and LOFI RADIO's
     DRIVE are gone (0.3.8): they were the knobs that made a punch-in louder, and a knob whose job the guard takes
     back is a dead knob. Their slot is left empty (the stored values keep their places; since 0.3.11 the knobs close
@@ -3521,8 +3529,11 @@ frame late (the rest 65 dB under it: its lines' slow wobble updates every 16 sam
   governor: a block's path over `MIX_CORE_PM` (880 with render-ahead, 850 without, § CPU budget "0.2.13"; two cores, 0.2.9: the longer of the two parallel legs plus the
   first core's serial part, § CPU budget "0.2.9: the path"; one core: the whole), the long leg's oldest released
   voice fades out over 5 ms (`vpool_shed_grp`), one a block and leg; when none is left the header's CPU flashes in
-  the warning colour. `app_overload` (fm1-base's
-  APP_OVERLOAD: a render over 90 % of its time) does the same for 0.5 s. 0.2.13 (§ CPU budget): before a block with
+  the warning colour. A render over 90 % triggers `app_overload`. The next four blocks (23 ms) shed on the
+  longer leg even when the estimated path fits. Each new overload restarts that response. After four blocks
+  without another report, only the path estimate can trigger this shedding. The header keeps the measured
+  overload visible for half a second, independently of admission and the debt valve.
+  0.2.13 (§ CPU budget): before a block with
   new notes the admission steals the oldest voices to hold the lines, and after each block the debt valve steals or
   mutes by the clock; either flashes the CPU for a quarter second (`mix_t.warn`). The render's work stays bounded: no
   allocation, fixed loops over 12 tracks, 26 slots and 2 buses.

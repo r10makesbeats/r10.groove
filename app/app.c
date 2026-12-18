@@ -1701,18 +1701,19 @@ void app_frame(void)
 #endif
         ui.cpu2 = core.mix.cores == 2u ? (int32_t)(core.job_ticks / (PLAT_TICKS_PER_US * 58u)) : -1;
         int32_t xruns = (int32_t)plat_xruns();
+        /* Keep the half-second overload indication independent of the shorter
+         * shed response and the quarter-second steal / mute warning. */
+        int hot = core.mix.over || core.mix.over_hold || core.mix.warn;
         ui.fixed_hot = core_cpu_high(&core, CORE_NONE, 0, 0);
         if (xruns > ui.xruns)
             ui.reason = 3;
         else if (ui.fixed_hot)
             ui.reason = 2;
-        else if (core.mix.over || core.mix.warn)
+        else if (hot)
             ui.reason = 1;
         ui.xruns = xruns;
         ui.est = core.mix.core_pm[0] > core.mix.core_pm[1] ? core.mix.core_pm[0] : core.mix.core_pm[1];
-        /* over the line with nothing left to shed, or the governor stole voices or muted (0.2.13: the admission, the
-         * debt valve; mix_t.warn holds a quarter second so this look sees it): it flashes */
-        ui.hot = core.mix.over || core.mix.warn ? !ui.hot : 0;
+        ui.hot = hot ? !ui.hot : 0;
         grv_prof_take();
         {   /* the battery, on the same quarter second (core/batt.h BATT_STEP_MS): a message, not a stop */
             int usb, raw = grv_batt_read(&usb);

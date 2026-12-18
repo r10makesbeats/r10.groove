@@ -74,7 +74,7 @@ FX = ["NONE", "SAT", "CLIP", "COMP", "CHORUS", "EQ3", "DJFILT", "CRUSH", "TAPE",
 # PHASER and SAMPLER are chains of recursive filters (each stage waits on the last), which the host runs dear: the
 # device ran EQ3's and DJ FILTER's at 0.4-0.55 x their host figure (0.1.8), so theirs take x HOST_FXI_CHAIN_X (still
 # about 2 x what that ratio says). PHASER's row is its 12 stages: fx_insert.c scales it by (stages + 6) / 18
-FXI_TYPICAL = ("SAT", "CLIP")       # the inserts counted at their typical row (above, the mapping's note)
+FXI_DRIVE = ("SAT", "CLIP")       # separate high-drive costs, in CT_FXI_DRIVE_PM
 HOST_FXI_X = 2.5
 HOST_FXI_CHAIN_X = 1.0
 HOST_FXI = {"PHASER": (18.82, 21.54), "GATE": (1.57, 2.07), "FUZZ": (3.62, 7.25), "SAMPLER": (3.07, 4.98),
@@ -96,6 +96,8 @@ HOST_PIN = {16: 5.07, 17: 5.37, 18: 7.37, 19: 0.84, 20: 0.84, 21: 0.84, 22: 8.64
 # 523 ns for each % of a device core: 0.82 %
 HOST_PIN_GUARD = 0.82
 DRUMS = 71                            # (engines/engine.h DRUM_COUNT)
+# DRUM_CHOKE in engines/engine.c. Repeated hits on four lanes of the same hat leave one voice.
+CHOKED = (3, 4, 31, 32, 37, 38, 67, 68, 69, 70)
 # PLACEHOLDERS: the drum models no device bench has timed yet (the ANALOG, FM DRUM and MODAL families, 2026-11-29:
 # models 21-45; the FX family, 0.3.12: 46-52; the CIRCUIT family, 0.5.7: 53-66, its hats 0.5.9: 67-70) cost their host bench figure (tools/bench.sh "KIT per model", the engine with the chain's share, % of
 # a core) x HOST_KIT_X, until a device bench holds their rows ("eng KIT mN ..."); a model's measured rows always win.
@@ -231,7 +233,8 @@ def tables(c):
     t["STR_PM"] = [c.up(x) for x in strs]
     mal = [c.voice("MALLETS", m) if c.has("MALLETS", m) else None for m in range(8)]   # (an old bench: no CHIMES / BELL)
     t["MALLETS_PM"] = [c.up(x if x is not None else max(y for y in mal if y is not None)) for x in mal]
-    t["VA_LEAN_PM"] = c.up(c.voice("VA", 0))
+    # A single saw pair on each of eight tracks pays more lane overhead than a chord on one track.
+    t["VA_LEAN_PM"] = c.up(max(c.voice("VA", 0), c.rows.get("mixcp 8va voices", 0.0) / 8.0))
     t["FM2_LEAN_PM"] = c.up(c.voice("FM2", 0))
     t["SUB_POLY_PM"] = c.up(c.voice("SUB", 0))
     t["ORGAN_LOW_PM"] = c.up(c.voice("ORGAN", 0))
@@ -250,7 +253,8 @@ def tables(c):
             pct.append([100, HOST_ENG[e][1], HOST_ENG[e][2]])
             continue
         if e == "KIT":
-            m = max(timed, key=lambda i: kit[i])
+            # Rate fallback for older benches and the filter. A choked hat has no four-voice slope.
+            m = max((i for i in timed if i not in CHOKED), key=lambda i: kit[i])
         else:
             m = dear.get(e, 0) or 0
         r44 = c.marginal(e, m, 44)
@@ -278,9 +282,24 @@ def tables(c):
     t["VPOOL_SET_PM"] = [0] + [c.up(max(0.0, statistics.median(need[r]))) if need[r] else
                                c.up(max(0.0, statistics.median(extra[r]) * 4.0 / 3.0) if extra[r] else 0.0)
                                for r in (22, 11)]
+    # Per-model reduced costs. Remove the interpolator once from each measured group. The four-hit
+    # rows are per active voice, including hats where three strikes have already been choked.
+    t["KIT_LOW_PM"] = []
+    for j, rate in enumerate((22, 11), 1):
+        fixed = t["VPOOL_SET_PM"][j]
+        low = []
+        for m, full_pm in enumerate(t["KIT_PM"]):
+            measured = []
+            for n in (1, 4):
+                key = f"eng KIT m{m} r{rate} v{n}"
+                if key in c.rows:
+                    voices = 1 if m in CHOKED else n
+                    measured.append(c.up(c.rows[key] - fixed / (voices * c.k)))
+            fallback = (full_pm * pct[ENGINES.index("KIT")][j] + 50) // 100
+            low.append(max(1, max(measured, default=fallback)))
+        t["KIT_LOW_PM"].append(low)
     # the inserts: each type's dearer of its typical and dearest rows; EQ3 by its bands on (the three-band row / 3).
-    # SAT and CLIP by their typical row alone (0.2.4): their dearest is the top DRIVE (the anti-aliasing's crossings
-    # a call each), 2-2.7 x the typical, which made a project's estimate read their every slot at its worst
+    # SAT and CLIP keep the typical price at default settings. Their driven paths have separate rows.
     ins = [[0] * len(FX), [0] * len(FX)]
     for i, f in enumerate(FX[1:], 1):
         if f in HOST_FXI and not any(f"fx {f} {k} {p}" in c.rows for k in ("typ", "max") for p in ("mono", "st")):
@@ -291,8 +310,10 @@ def tables(c):
             continue
         for s, path in enumerate(("mono", "st")):
             typ = c.get(f"fx {f} typ {path}")
-            ins[s][i] = c.up(typ if f in FXI_TYPICAL else max(typ, c.get(f"fx {f} max {path}")))
+            ins[s][i] = c.up(typ if f in FXI_DRIVE else max(typ, c.get(f"fx {f} max {path}")))
     t["FXI_COST_PM"] = ins
+    t["FXI_DRIVE_PM"] = [[max(ins[s][FX.index(f)], c.up(c.get(f"fx {f} max {path}"))) for f in FXI_DRIVE]
+                         for s, path in enumerate(("mono", "st"))]
     t["FXI_EQ_BAND_PM"] = [c.up(c.get("fx EQ3 max mono") / 3.0), c.up(c.get("fx EQ3 max st") / 3.0)]
     pin = []
     for i, p in enumerate(PIN):
@@ -395,9 +416,15 @@ def predict(t, w):
             filt = t["VPOOL_FILTER_PM"] if (e == "VA" and m) or (e == "FM2" and m) else 0
             pm = (full + filt) * t["VPOOL_RATE_PCT"][i][r] / 100.0
             v = int(w[4][1:])
+            if e == "KIT" and r and "KIT_LOW_PM" in t:
+                pm = t["KIT_LOW_PM"][r - 1][m]
+                if m in CHOKED:
+                    v = 1
             return pm + (t["VPOOL_SET_PM"][r] / v if r else 0.0)
         if w[0] == "fx":
             s = 1 if w[3] == "st" else 0
+            if w[1] in FXI_DRIVE and w[2] == "max" and "FXI_DRIVE_PM" in t:
+                return t["FXI_DRIVE_PM"][s][FXI_DRIVE.index(w[1])]
             if w[1] == "EQ3":
                 return (3 if w[2] == "max" else 1) * t["FXI_EQ_BAND_PM"][s]
             return t["FXI_COST_PM"][s][FX.index(w[1])]
@@ -429,6 +456,8 @@ def main(argv):
     ap.add_argument("--margin", type=float, default=10.0, help="%% over each measured figure (default 10)")
     ap.add_argument("--noteon", help="the bench file with the noteon rows (default: the bench's own)")
     a = ap.parse_args(argv)
+    if not math.isfinite(a.margin) or a.margin < 0:
+        ap.error("margin must be finite and nonnegative")
     rows, fw = parse(a.bench)
     c = Cal(rows, a.margin)
     c.pins_guarded = version(fw) >= (0, 3, 8)

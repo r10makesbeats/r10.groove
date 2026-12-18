@@ -23,8 +23,24 @@ completion and project restoration. Its stand-in clock cannot calibrate a device
 The static target budget now checks each insert independently. The old stereo total
 counted several mutually exclusive kernels inside the dispatcher's backward branches.
 The dispatchers retain their own rows. A missing insert symbol or missing budget row
-fails the check. Keep the engine and governor tables on their previous figures until
-a fresh FM-1 calibration, including the cost of DUB THROW and WASH with live returns.
+fails the check.
+
+The 1.0 calibration used all 1,104 rows from one FM-1 with both cores enabled.
+Regenerate with `tools/calibrate.py build/device_bench.txt` after a complete
+`--dev` run. Keep the log local. At 44 kHz, the 10% margin gives ACID 53 per
+voice, CHICK 88, SWISH 90 and CODEC 45 mono or 74 stereo. All 17 sounding engines
+have measured note-on rows. Each reduced-rate drum uses its own timings after
+the shared CLEAN cost is removed. The eight-track VA mix measured 379 against
+the revised estimate of 407. SAT in TUBE mode or with tone engaged uses the
+higher estimate. Plain SAT and smooth CLIP interpolate between measured endpoints
+above the default drive, including CLIP’s lowered ceiling. Insert selection
+still uses the typical factory setting. These are estimates on one chip.
+
+Check DENSE BEAT across the pattern boundary with `--dev-live` in both CPU modes.
+Compare admission cuts, released voices, debt and underruns separately. Also test
+held THROW and WASH during ordinary playback. The isolated punch-in rows time the
+buses they wake but omit the mixer’s final comparison with the dry signal.
+
 Use `tools/check_size_pass.sh` and `tools/check_size_pass_host.sh` on the same tree.
 For listening, run `tools/listen_acid.sh`, `tools/listen_chords.sh` and
 `tools/listen_hats.sh` with `GROOVE_RATE=44`, `22` or `11` and separate output

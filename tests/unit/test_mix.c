@@ -732,7 +732,7 @@ static void t_sends_behind(void)
  * track (the bass, the other tracks muted: its sum is the output), from its key and from the step-FX lane, in both
  * CPU MODEs. Against the same render with no punch-in: no 16 frames of the output peak over the dry's highest of
  * the last 75 ms (STUTTER and ECHO FREEZE, which play old sound: since a block before the engage), and the level
- * while it is held is not over the dry's (0.5 dB: fx's tolerance for the average; not asked of a stutter) */
+ * while it is held is not over the dry's (0.5 dB: fx's tolerance for the average) */
 #define GM_N (GROOVE_BLOCK * 300u)    /* 1.74 s */
 #define GM_ON 90u                     /* the key: these blocks */
 #define GM_OFF 240u
@@ -812,7 +812,7 @@ static void t_punch_guard_mix(void)
                     }
                     lvl = fm_sqrtf((eo + 1e-12f) / (ed + 1e-12f));
                     worked += diff > 1e-3f;
-                    if (worst > 1.0012f || (ID[k] != FXP_STUTTER && lvl > 1.06f) || ed < 1e-4f) {
+                    if (worst > 1.0012f || lvl > 1.06f || ed < 1e-4f) {
                         printf("     guard in the mix: punch %u %s %s %s: peak x %.4f, level x %.4f of the dry (%g)\n",
                                (unsigned)ID[k], tg ? "on the bass" : "on the MASTER", lane ? "from the lane" : "from its key",
                                power ? "POWER" : "LOW LAT", (double)worst, (double)lvl, (double)ed);
@@ -850,9 +850,56 @@ static void t_send_levels(void)
     }
 }
 
+/* A repeated KEYS figure leaves room between hits for a growing send return.
+ * Check several seconds, including the release into silence. Zero SEND leaves
+ * the notes alone. Use no other sends, so only this gesture feeds the buses. */
+static void t_send_sustain(void)
+{
+    uint32_t power, id, pass, b, i;
+    for (power = 0; power < 2u; power++)
+        for (id = FXP_THROW; id <= FXP_WASH; id++) {
+            double dry = 0;
+            for (pass = 0; pass < 4u; pass++) {
+                double energy = 0;
+                float tail;
+                fx_reset();
+                F_core.cpu_mode = power ? CORE_CPU_POWER : CORE_CPU_LOWLAT;
+                if (pass) {
+                    if (pass != 2u)
+                        core_pin_value(&F_core, id, 0, pass == 1u ? 0 : 100);
+                    core_punch(&F_core, id, 1, 0);
+                }
+                CHECK(render(ms(80)) < 1e-6f);
+                for (b = 0; b < 900u; b++) {
+                    if (b % 60u == 0u || b % 60u == 30u)
+                        core_live(&F_core, TRK_KEYS, 0, 60, b % 60u ? 0 : 110);
+                    core_render(&F_core, L, R, GROOVE_BLOCK);
+                    if (b > 120u)
+                        for (i = 0; i < GROOVE_BLOCK; i++)
+                            energy += (double)(L[i] * L[i] + R[i] * R[i]);
+                }
+                if (!pass)
+                    dry = energy;
+                if (pass <= 1u)
+                    CHECK(energy == dry && dry > 0);
+                else
+                    CHECK(energy > 0.1 * dry && energy <= dry);
+                if (pass)
+                    core_punch(&F_core, id, 0, 0);
+                render(ms(500));
+                tail = render(ms(300));
+                CHECK(pass <= 1u ? tail < 1e-6f : tail > 1e-4f);
+                CHECK(F_core.mix.throw_gain == 1.0f && F_core.mix.throw_peak == 0.0f);
+                CHECK(F_core.mix.throw_dry == 0.0f && F_core.mix.throw_sum == 0.0f);
+                printf("  mix: %u power %u pass %u %.3f tail %.7f\n", id, power, pass, energy/dry, (double)tail);
+            }
+        }
+}
+
 void test_mix(void)
 {
     t_send_levels();
+    t_send_sustain();
     t_punch_guard_mix();
     t_faders_rest();
     t_sends_behind();

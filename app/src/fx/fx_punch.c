@@ -1152,9 +1152,8 @@ static const float VF2[5] = {1090.0f, 1840.0f, 2290.0f, 840.0f, 870.0f};
  *   the average: under the dry's own.
  * A punch-in that plays sound older than that in place of the dry (GD_HOLD: a stutter's repeat falls where the dry
  * is between hits) is held to the dry's highest peak and short mean square since its engage: the windows stop
- * turning while it sounds, and the average is not asked of it (a repeat is as loud as the hit it was taken from, so
- * a bar of repeats of the kick reads over the bar it replaced). ECHO FREEZE plays its old sound on top of the dry
- * (GD_SUM): its sum is held to the dry's highest average since the engage as well.
+ * turning while it sounds. Two also check the average. STUTTER follows the dry over 500 ms to catch the buildup
+ * of repeated hits in the gaps. ECHO FREEZE layers the loop on top and uses the highest average since engage.
  * The gain goes down at once (a chunk's gain is never over its own goal: the whole call's goals are known before
  * any is applied, so no lookahead and no latency; a call's first chunk ramps down from the last call's gain and
  * holds each frame to the peak reference meanwhile), back up over about 150 ms, straight between the chunks' ends.
@@ -1172,7 +1171,13 @@ static const float VF2[5] = {1090.0f, 1840.0f, 2290.0f, 840.0f, 870.0f};
 #define GD_HOLD (B(FXP_STUTTER) | B(FXP_TAPESTOP) | B(FXP_BRAKE) | B(FXP_FREEZE) | B(FXP_REVERSE) |                \
                  B(FXP_HALFTIME) | B(FXP_ROLL) | B(FXP_SCRATCH) | B(FXP_BACKSPIN) | B(FXP_SPINUP) | B(FXP_GRAIN) |  \
                  B(FXP_DOUBLE))       /* (the other six read 35 ms back at most: held like the stacking ones) */
-#define GD_SUM B(FXP_FREEZE)
+#define GD_AVG (B(FXP_FREEZE) | B(FXP_STUTTER))   /* exceptions within GD_HOLD */
+
+GRV_INLINE float gd_average_k(const pin_t *s)
+{
+    return s->bfx == FXP_STUTTER ? GD_KAV * 2.0f : GD_KAV;
+}
+
 typedef struct { float pk[GD_SPAN / GD_CHUNK], ms[GD_SPAN / GD_CHUNK], av[GD_SPAN / GD_CHUNK]; } gd_ref_t;
 
 /* m frames of the dry (their peak, their squares' sum over both sides) into the reference; hold: its windows stay */
@@ -1180,7 +1185,7 @@ static void gd_note(pin_t *s, float pk, float sq, uint32_t m, int hold, uint32_t
 {
     float k = GD_KMS * (1.0f / (float)GD_CHUNK) * (float)m, e = sq * (0.5f / (float)m);
     s->gmd += fm_minf(1.0f, k) * (e - s->gmd);
-    s->gad += GD_KAV * (1.0f / (float)GD_CHUNK) * (float)m * (e - s->gad);
+    s->gad += gd_average_k(s) * (1.0f / (float)GD_CHUNK) * (float)m * (e - s->gad);
     s->gn += m;
     if (!hold && s->gn >= win) {      /* the next window: the one before goes */
         s->gpp = s->gpc, s->gmp = s->gmc;
@@ -1211,6 +1216,8 @@ GRV_INLINE void gd_stats(const float *l, const float *r, uint32_t m, float *pk_o
 static __attribute__((noinline)) void guard_dry(pin_t *s, const float *l, const float *r, uint32_t n, gd_ref_t *g)
 {
     int hold = s->bfx >= 0 && (GD_HOLD >> (uint32_t)s->bfx & 1u);
+    /* Leave 0.8 dB at full MIX once the repeats begin. The first pass plays live. */
+    float room = s->bfx == FXP_STUTTER && (float)s->t >= s->L ? 1.0f - 0.17f * s->g[FXP_STUTTER] : 1.0f;
     uint32_t c, m;
     if (!s->gon) {                    /* it starts: from 1, the mean squares from rest; the reference from here on,
                                        * but for SCRATCH and BACKSPIN (what they play came before: the pre-roll's
@@ -1230,7 +1237,7 @@ static __attribute__((noinline)) void guard_dry(pin_t *s, const float *l, const 
         gd_note(s, pk, sq, m, hold, GD_WIN);
         g->pk[c] = fm_maxf(s->gpc, s->gpp);
         g->ms[c] = fm_maxf(s->gmc, s->gmp);
-        g->av[c] = s->gac;
+        g->av[c] = s->bfx == FXP_STUTTER ? s->gad * room : s->gac;
     }
 }
 
@@ -1241,15 +1248,14 @@ static __attribute__((noinline)) void guard_wet(pin_t *s, float *l, float *r, ui
     float tg[GD_SPAN / GD_CHUNK + 1u], gt = s->gt, g0 = s->gg, g1, dg;
     const float *pl = l, *pr = r;
     uint32_t c, nc, i, m, left;
-    /* the average is asked of everything but a punch-in that plays old sound in place of the dry */
-    int avg = s->bfx < 0 || !(GD_HOLD >> (uint32_t)s->bfx & 1u) || (GD_SUM >> (uint32_t)s->bfx & 1u);
+    int avg = s->bfx < 0 || !((GD_HOLD & ~GD_AVG) >> (uint32_t)s->bfx & 1u);
     for (nc = 0, left = n; left; left -= m, pl += m, pr += m, nc++) {
         float pk, sq, t = 1.0f, k, e;
         m = left < GD_CHUNK ? left : GD_CHUNK;
         gd_stats(pl, pr, m, &pk, &sq);
         k = (1.0f / (float)GD_CHUNK) * (float)m;
         e = sq * (0.5f / (float)m);
-        s->gaw += GD_KAV * k * (e - s->gaw);
+        s->gaw += gd_average_k(s) * k * (e - s->gaw);
         if (pk > g->pk[nc])           /* (pk > 0 here) */
             t = g->pk[nc] / pk;
         /* the short mean square is the output's own, as it leaves (gmw: with the gain on it): the most this chunk

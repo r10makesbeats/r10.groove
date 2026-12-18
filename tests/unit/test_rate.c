@@ -10,6 +10,7 @@
 #pragma GCC diagnostic ignored "-Wfloat-conversion"
 #include "fixture.h"
 #include "voice/chain.h"
+#include "voice/cost_tables.h"
 #include "engines/va.h"
 #include "engines/fm2.h"
 #include "engines/bass.h"
@@ -436,6 +437,28 @@ static void test_cost(void)
     CHECK(vpool_rate(&F_core.seq, 3, 3, 0) == 1u);
 }
 
+/* Model selection, admission and the triggered voice must agree at each rate, including choked hats. */
+static void test_kit_cost(void)
+{
+    static const uint8_t full[DRUM_COUNT] = CT_KIT_PM;
+    static const uint8_t low[ENGINE_RATES - 1][DRUM_COUNT] = CT_KIT_LOW_PM;
+    uint32_t sh, model, i;
+    for (sh = 0; sh < ENGINE_RATES; sh++)
+        for (model = 0; model < DRUM_COUNT; model++) {
+            uint32_t lane, expected = sh ? low[sh - 1u][model] : full[model];
+            fx_reset();
+            project_reset_sound(&F_prj, 0, 0, model);
+            F_prj.lofi.rate = (uint8_t)sh;
+            lane = project_lane0(&F_prj, 0);
+            CHECK(expected && vpool_voice_pm(&F_core.seq, 0, lane, ENG_KIT) == expected);
+            CHECK(vpool_note_pm(&F_core.vp, 0, lane, ENG_KIT) == expected);
+            vpool_note_on(&F_core.vp, 0, lane, 0, 110, 0);
+            for (i = 0; i < GROOVE_VOICES && !F_core.vp.v[i].on; i++)
+                ;
+            CHECK(i < GROOVE_VOICES && F_core.vp.v[i].model == model && F_core.vp.v[i].cpm == expected);
+        }
+}
+
 /* a kit at 22 kHz CLEAN with a panned sound and sends, then GRIT, then back: finite, stereo, and silent at the end */
 static void test_kit_lowered(void)
 {
@@ -593,5 +616,6 @@ void test_rate(void)
     test_env();
     test_images();
     test_cost();
+    test_kit_cost();
     test_kit_lowered();
 }

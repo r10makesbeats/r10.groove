@@ -194,7 +194,24 @@ static void t_mono(void)
     fxi_set(&a, EQ_LOW, 6);
     fxi_process_mono(&a, m, N);
     CHECK(fxi_cost_pm(&a, 0) > 0u);
+    fxi_type(&a, FX_CLIP);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 1) == fx_cost_est2(FX_CLIP, 1));
+    fxi_set(&a, CLIP_CEIL, -24);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) > fx_cost_est(FX_CLIP) && fxi_cost_pm(&a, 1) > fx_cost_est2(FX_CLIP, 1));
     fxi_type(&a, FX_SAT);
+    fxi_process_mono(&a, m, N);
+    CHECK(fxi_cost_pm(&a, 0) == fx_cost_est(FX_SAT));
+    fxi_set(&a, SAT_DRIVE, 45);
+    fxi_process_mono(&a, m, N);
+    {
+        uint32_t moderate = fxi_cost_pm(&a, 0);
+        fxi_set(&a, SAT_DRIVE, 100);
+        fxi_process_mono(&a, m, N);
+        CHECK(moderate > fx_cost_est(FX_SAT) && moderate < fxi_cost_pm(&a, 0));
+    }
+    CHECK(fxi_cost_pm(&a, 0) > fx_cost_est(FX_SAT) && fxi_cost_pm(&a, 1) > fx_cost_est2(FX_SAT, 1));
     fxi_set(&a, SAT_MIX, 0);
     fxi_process_mono(&a, m, N);
     CHECK(fxi_cost_pm(&a, 0) == 0u);
@@ -848,7 +865,7 @@ static void gq_run(uint32_t id, const uint8_t *v)
  * engage's block on (the average). The output's against the dry's reference: the dry's highest peak and short mean
  * square over the last 70 ms (the two 35 ms windows at their longest), and its average now; for a punch-in that
  * plays old sound in place of the dry (GQ_HOLD) the highest since the engage (SCRATCH, BACKSPIN: and over the
- * pre-roll's 0.75 s before it) and no average; for ECHO FREEZE the highest average since the engage. The worst
+ * pre-roll's 0.75 s before it) and no average except STUTTER (500 ms) and FREEZE (highest since engage). The worst
  * excess of each, dB (negative: under) */
 #define GQ_B(x) (1u << (x))
 #define GQ_HOLD (GQ_B(FXP_STUTTER) | GQ_B(FXP_TAPESTOP) | GQ_B(FXP_BRAKE) | GQ_B(FXP_FREEZE) | GQ_B(FXP_REVERSE)      \
@@ -866,6 +883,8 @@ static void gq_check(uint32_t id, gq_t *o)
     float kms = 1.0f - expf(-1.0f / (0.005f * GROOVE_SR)), kav = 1.0f - expf(-1.0f / (1.0f * GROOVE_SR));
     float md = 0.0f, mo = 0.0f, ad = 0.0f, ao = 0.0f, amax = 0.0f, eo = 0.0f, ed = 0.0f;
     uint32_t c, i, k, e0 = GQ_ENG / 256u * 256u / GQ_C, since = hist ? (e0 > 2068u ? e0 - 2068u : 0u) : e0;
+    if (id == FXP_STUTTER)
+        kav = 1.0f - expf(-1.0f / (0.5f * GROOVE_SR));
     o->pk = o->ms = o->av = -200.0f;
     for (c = 0; c < GQ_NC; c++) {
         float p = 0.0f, q = 0.0f, rp = 0.0f, rm = 0.0f, d;
@@ -894,7 +913,7 @@ static void gq_check(uint32_t id, gq_t *o)
         o->pk = fm_maxf(o->pk, d);
         d = 0.5f * gq_db(mo, rm);
         o->ms = fm_maxf(o->ms, d);
-        if (!hold || id == FXP_FREEZE) {
+        if (!hold || id == FXP_FREEZE || id == FXP_STUTTER) {
             d = 0.5f * gq_db(ao, id == FXP_FREEZE ? amax : ad);
             if (c > e0 + 300u)        /* (0.1 s in: an average of less says little) */
                 o->av = fm_maxf(o->av, d);
@@ -932,7 +951,7 @@ static void t_punch_guard(void)
         else
             gq_drums();
         for (id = 0; id < FXP_COUNT; id++) {
-            int avg = !(GQ_HOLD >> id & 1u) || id == FXP_FREEZE;
+            int avg = !(GQ_HOLD >> id & 1u) || id == FXP_FREEZE || id == FXP_STUTTER;
             for (c = 0; c < 17u; c++) {   /* the defaults, then the 16 corners */
                 fxp_defaults(id, v);
                 for (k = 0; c && k < FXP_NPAR; k++)

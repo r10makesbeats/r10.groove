@@ -547,10 +547,11 @@ points to the other page. Each has one name everywhere on the FM-1 (0.3.11): the
   and HOME + UNDO takes the last edit back.
 - LOWPASS and HIPASS are a DJ's filter: pressed, they glide in from open to CUTOFF; turn CUTOFF while holding to
   sweep. HALF and DOUBLE work on 8ths from the next beat (playing).
-- **A punch-in never makes the sound louder** (0.3.8): while one is held (or plays from the step-FX lane), its
-  output is kept at or under the level of the sound it plays on, on the MASTER or on a track. One that takes sound
-  away (a filter, a band, a KILL, a stop) is quieter, as it should be. FREEZE's, OCT DN's and OCT UP's LEVEL still set
-  how much of the added layer you hear; the sum stays under the dry level. A punch-in with fewer than four values
+- **Punch-in levels.** While you hold a key or play a step effect, the FM-1 uses the original sound as a
+  level reference. STUTTER follows the average level as it repeats. On MASTER, THROW and WASH include their
+  returns in the level check. You can still hear repeats between the notes and tails after release.
+  Filters, KILLs and stops can make the sound quieter. LEVEL on FREEZE, OCT DN and OCT UP sets how much of
+  the added layer you hear. A punch-in with fewer than four values
   shows them side by side from K1, and the places after them are blank (0.3.11: no empty knob in the middle).
   LOWPASS, HIPASS and RADIO had a DRIVE before 0.3.8 (RADIO keeps its old default drive inside); a project or a
   recorded punch-in from before plays as if it were at that default.

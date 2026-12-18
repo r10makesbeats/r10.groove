@@ -196,6 +196,49 @@ static void governor(void)
     timed = 0;
 }
 
+/* A single long render must not cut notes released much later just because the
+ * meter is still flashing. Renewed reports keep protecting the same workload. */
+static void overload_recovery(void)
+{
+    float l[GROOVE_BLOCK], r[GROOVE_BLOCK];
+    uint32_t two, repeat, i, b;
+    for (two = 0; two < 2u; two++)
+        for (repeat = 0; repeat < 2u; repeat++) {
+            fx_reset();
+            mode = two ? M_NOW : M_NONE;
+            F_core.hk.cpu2_on = on2;
+            F_core.hk.cpu2_run = run2;
+            F_core.hk.cpu2_wait = wait2;
+            for (i = 0; i < 6u; i++)
+                core_live(&F_core, i < 3u ? 2u : 4u, 0, 60u + i, 100);
+            for (b = 0; b < 8u; b++)
+                core_render(&F_core, l, r, GROOVE_BLOCK);
+            CHECK(F_core.mix.cores == two + 1u && F_core.mix.path_pm < MIX_CORE_PM);
+            CHECK(F_core.vp.sheds == 0u && F_core.admits == 0u);
+            core_live(&F_core, 2u, 0, 60u, 0);
+            core_overload(&F_core);
+            core_render(&F_core, l, r, GROOVE_BLOCK);
+            CHECK(F_core.vp.sheds == 1u && !F_core.mix.over);
+            for (b = 1; b < MIX_SHED_BLOCKS; b++) {
+                core_render(&F_core, l, r, GROOVE_BLOCK);
+                CHECK(F_core.mix.over);   /* no more releases to shed */
+            }
+            if (repeat)
+                core_overload(&F_core);
+            for (i = 1; i < 6u; i++)
+                core_live(&F_core, i < 3u ? 2u : 4u, 0, 60u + i, 0);
+            for (b = 0; b < 6u; b++) {
+                core_render(&F_core, l, r, GROOVE_BLOCK);
+                CHECK(F_core.mix.path_pm < MIX_CORE_PM && !F_core.mix.over);
+            }
+            CHECK(F_core.vp.sheds == (repeat ? 1u + MIX_SHED_BLOCKS : 1u));
+            CHECK(F_core.admits == 0u && F_core.mix.over_hold > MIX_WARN_BLOCKS);
+            for (b = 0; b < MIX_OVER_BLOCKS; b++)
+                core_render(&F_core, l, r, GROOVE_BLOCK);
+            CHECK(!F_core.mix.over_hold && !F_core.mix.over);
+        }
+}
+
 /* the timing's trim of the split (0.2.9): the legs' measured difference against the one the split dealt for. A
  * first core whose leg runs long past the job's end sends work to the second; a job that ends long after the first
  * core's leg sends it back; bounded; and with the legs timed as estimated it stays near nothing */
@@ -571,6 +614,7 @@ void test_cpu2(void)
     units();
     stopped_tails();
     governor();
+    overload_recovery();
     balance();
     legs();
     pipe_delay();

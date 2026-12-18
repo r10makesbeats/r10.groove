@@ -2340,6 +2340,7 @@ static const uint8_t COST_PM[2][FX_INSERT_COUNT] = CT_FXI_COST_PM;   /* mono, st
                                                                       * DJ CRUSH TAPE VINYL DUCK PHASER GATE FUZZ
                                                                       * SAMPLER TRANSIENT RING CODEC (voice/cost_tables.h:
                                                                       * the on-device bench, tools/calibrate.py) */
+static const uint8_t DRIVE_PM[2][2] = CT_FXI_DRIVE_PM;   /* SAT and CLIP at high gain, mono / stereo */
 static const uint8_t EQ_BAND_PM[2] = CT_FXI_EQ_BAND_PM;   /* EQ3 a band on, mono / stereo */
 uint32_t fx_cost_est(uint32_t type) { return type < FX_INSERT_COUNT ? COST_PM[0][type] : 0u; }
 uint32_t fx_cost_est2(uint32_t type, int stereo) { return type < FX_INSERT_COUNT ? COST_PM[stereo ? 1 : 0][type] : 0u; }
@@ -2365,5 +2366,18 @@ uint32_t fxi_cost_pm(const fxi_t *f, int stereo)
         (f->type == FX_RING && s->rm.mix == 0.0f && s->rm.mixc == 0.0f) ||
         (f->type == FX_CODEC && s->cx.mix == 0.0f && s->cx.mixc == 0.0f))
         return 0u;                    /* at their neutral settings: free */
+    /* More drive adds anti-aliasing crossings. Interpolate between the measured endpoints,
+     * including CLIP's ceiling. TUBE and TONE leave the cheap steady SAT path. */
+    if (f->type == FX_SAT || (f->type == FX_CLIP && s->clip.mode == CLIP_SMOOTH)) {
+        int sat = f->type == FX_SAT;
+        uint32_t lo = COST_PM[stereo ? 1 : 0][f->type], hi = DRIVE_PM[stereo ? 1 : 0][sat ? 0 : 1];
+        const param_def_t *d = sat ? &T_SAT[1 + SAT_DRIVE] : &T_CLIP[1 + CLIP_DRIVE];
+        float drive = sat ? f->p[SAT_DRIVE] : f->p[CLIP_DRIVE] - f->p[CLIP_CEIL];
+        if (drive >= d->max || (sat && (s->sat.mode == SAT_TUBE || s->sat.tone.t != 0.0f)))
+            return hi;
+        if (drive > d->def)
+            return lo + (uint32_t)((drive - d->def) * (float)(hi - lo) / (float)(d->max - d->def) + 0.5f);
+        return lo;
+    }
     return COST_PM[stereo ? 1 : 0][f->type < FX_INSERT_COUNT ? f->type : 0u];
 }
