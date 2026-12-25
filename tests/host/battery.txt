@@ -4,6 +4,8 @@
 # not read), "supply 1 / 0" USB power in / out; expect batt is the number the header shows (-1: none, the cell
 # alone), batt_usb its plug mark, batt_mv the average, batt_low whether LOW BATTERY was said. The simulator's own
 # cell is full.
+# Keep host CPU jitter from changing the other readout in the same header during the idle check.
+headcpu 0
 # the start: no number until the first 2 s of readings, then 100
 wait 100
 expect batt -1
@@ -21,6 +23,7 @@ unsaid USB POWER
 expect pxreset 0
 wait 20000
 expect px_head 0
+headcpu -1
 # on the cell the number only falls. 3.90 V for two minutes: 70, by steps of 5 on the way down
 battery 3900
 wait 120000
