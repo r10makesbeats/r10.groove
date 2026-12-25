@@ -1025,6 +1025,56 @@ void mix_fade(core_t *c, uint32_t g, float *l, float *r, uint32_t n)
     m->fad_g[g] = fm;
 }
 
+/* The dry and the sum use the same 250 ms decay. Integrate both channels
+ * before taking the ratio, so a wide tail keeps its balance. */
+static float throw_meter(const float *x, const float *y, uint32_t n, float *energy)
+{
+    float peak = 0.0f, sum = 0.0f;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float l = x[i], r = y[i];
+        peak = fm_maxf(peak, fm_maxf(fm_fabsf(l), fm_fabsf(r)));
+        sum += l * l + r * r;
+    }
+    *energy += (sum - (float)n * *energy) * (4.0f / GROOVE_SR);
+    return peak;
+}
+
+/* A track throw needs the same LEVEL and PAN ramps as the normal sends.
+ * The keyed fader path keeps that stereo pair. The sum is still dry here:
+ * measure it before backing just the target out of the sum and its sends. */
+static __attribute__((noinline)) void track_throws(mix_t *m, float *l, float *r, float *const *ss, uint32_t n,
+                                                    uint32_t t, float sa, float sb)
+{
+    const fxp_send_t *p = &m->ps;
+    float *x = m->buf->trk[t], *y = m->buf->rt[t], inv = 1.0f / (float)n;
+    float g = 1.0f - p->dry0, dg = (p->dry0 - p->dry) * inv;
+    float da = (m->g[t][2] - sa) * inv, db = (m->g[t][3] - sb) * inv;
+    uint32_t i;
+    if (!m->no_master && (p->thr[0] > 0.0f || p->thr[1] > 0.0f)
+        && (m->throw_peak > 0.0f || peak2(x, y, n) > 0.0f))
+        m->throw_peak = fm_maxf(m->throw_peak, throw_meter(l, r, n, &m->throw_dry));
+    set_ready(&m->bus, ss, n);
+    throw_into(ss[0], ss[1], x, y, n, p->thr0[0], p->thr[0]);
+    throw_into(ss[2], ss[3], x, y, n, p->thr0[1], p->thr[1]);
+    for (i = 0; i < n; i++) {
+        float a, b;
+        g += dg;
+        a = x[i] * g;
+        b = y[i] * g;
+        l[i] -= a;
+        r[i] -= b;
+        x[i] -= a;
+        y[i] -= b;
+        sa += da;
+        sb += db;
+        ss[0][i] -= a * sa;
+        ss[1][i] -= b * sa;
+        ss[2][i] -= a * sb;
+        ss[3][i] -= b * sb;
+    }
+}
+
 /* after both groups (the first core): the arm and the step FX handed on, the punch-ins on a track, and the faders
  * left to do here: all of them (POWER), or the punch-ins' target track's (LOW LAT: the others ran in the legs,
  * mix_fade), into l, r (the sum) and the first group's set of send buses; the tail's target and whether the
@@ -1037,7 +1087,8 @@ static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n, int all)
     float *const *ss = m->snd.set[m->snd.iw[0]];
     float spp = seq_spp(&c->seq), gpos = grid_pos(c, n);
     uint32_t t, i, fm = 0, tgt, pin_live, t0 = PROF_T(), play = c->seq.tp.playing != 0, live, wide;
-    uint32_t keyed = mix_keyed(m);
+    uint32_t keyed = mix_keyed(m), send_track = GROOVE_TRACKS;
+    float sa = 0.0f, sb = 0.0f;
     if (m->arm_req) {                 /* the lane's pre-roll wish (mix_step): the punch-ins' now (no tail runs) */
         m->pin.arm_lane = m->arm_req;
         m->arm_req = 0;
@@ -1078,16 +1129,20 @@ static uint32_t mix_sum(core_t *c, float *l, float *r, uint32_t n, int all)
             pin_run(m, m->pev, &m->npev, x, y, n, spp, seq_bar(&c->seq),
                     play && spp > 0.0f && gpos >= 0.0f ? gpos : -1.0f);
             fm += fxp_cost_pm(&m->pin);
-            if (sends_busy(&m->ps)) {   /* DUB THROW, WASH, ECHO OUT: into the buses, the dry kept or cut */
-                set_ready(bus, ss, n);
-                throw_into(ss[0], ss[1], x, y, n, m->ps.thr0[0], m->ps.thr[0]);
-                throw_into(ss[2], ss[3], x, y, n, m->ps.thr0[1], m->ps.thr[1]);
-                gain_ramp(x, y, n, m->ps.dry0, m->ps.dry);
+            if (sends_busy(&m->ps) && !(m->quiet & bit)) {
+                keyed |= bit;         /* keep this track's faded stereo pair */
+                send_track = t;
+                sa = m->g[t][2];
+                sb = m->g[t][3];
             }
         }
         fade_track(c, t, x, y, l, r, ss, bus, n, keyed);
         fm += MIX_FADER_PM;           /* (the fader's own cost: the first core's serial part, mix_end) */
     }
+    if (!all && m->dry1)              /* the second group's faded tracks (mix_fade) */
+        GRV_FAR(sum2_ram)(l, r, B->st.l, B->st.r, n);
+    if (send_track < GROOVE_TRACKS)
+        track_throws(m, l, r, ss, n, send_track, sa, sb);
     m->pin.arm_lane = m->pin.arm_lane > n ? m->pin.arm_lane - n : 0u;
     PROF_ADD(PF_TRACKS, t0);
     return fm;
@@ -1176,22 +1231,7 @@ static void tail_ready(mix_tail_t *s)   /* the tail's buses ready to add into (z
  * the peak, and recovers over ~100 ms. After release leave the tails alone. */
 static int throw_active(const mix_tail_t *s)
 {
-    return !s->tgt && (s->ps.thr[0] > 0.0f || s->ps.thr[1] > 0.0f);
-}
-
-/* The dry and the sum use the same 250 ms decay. Integrate both channels
- * before taking the ratio, so a wide tail keeps its balance. */
-static float throw_meter(const mix_tail_t *s, float *energy)
-{
-    float peak = 0.0f, sum = 0.0f;
-    uint32_t i;
-    for (i = 0; i < s->n; i++) {
-        float l = s->l[i], r = s->r[i];
-        peak = fm_maxf(peak, fm_maxf(fm_fabsf(l), fm_fabsf(r)));
-        sum += l * l + r * r;
-    }
-    *energy += (sum - (float)s->n * *energy) * (4.0f / GROOVE_SR);
-    return peak;
+    return s->ps.thr[0] > 0.0f || s->ps.thr[1] > 0.0f;
 }
 
 static __attribute__((noinline)) void throw_guard(mix_t *m, mix_tail_t *s)
@@ -1206,7 +1246,7 @@ static __attribute__((noinline)) void throw_guard(mix_t *m, mix_tail_t *s)
         m->throw_gain = 1.0f;
         return;
     }
-    out = throw_meter(s, &m->throw_sum);
+    out = throw_meter(s->l, s->r, n, &m->throw_sum);
     /* Reserve up to 0.9 dB as the returns build between hits. A repeating
      * note can reinforce its delay even more than a diffuse reverb. */
     ref = m->throw_dry * (1.0f - 0.18f * fm_maxf(s->ps.thr[0], s->ps.thr[1]));
@@ -1300,7 +1340,7 @@ static void tail_throws(mix_t *m, mix_tail_t *s)
     if (s->tgt || m->no_master || !sends_busy(&s->ps))
         return;
     if (throw_active(s))
-        m->throw_peak = fm_maxf(m->throw_peak, throw_meter(s, &m->throw_dry));
+        m->throw_peak = fm_maxf(m->throw_peak, throw_meter(s->l, s->r, n, &m->throw_dry));
     tail_ready(s);
     gain_ramp(s->sa[0], s->sa[1], n, s->ps.bus0, s->ps.bus);   /* (ECHO OUT: the tracks' sends cut too) */
     gain_ramp(s->sb[0], s->sb[1], n, s->ps.bus0, s->ps.bus);
@@ -1432,8 +1472,6 @@ void mix_end(core_t *c, float *l, float *r, uint32_t n)
     }
     t0 = CORE_T(c);
     fm = mix_sum(c, l, r, n, !low);
-    if (low && m->dry1)               /* the second group's faded tracks (mix_fade) */
-        GRV_FAR(sum2_ram)(l, r, B->st.l, B->st.r, n);
     c->prof.blk[CP_FADERS] += CORE_T(c) - t0;
     t0 = CORE_T(c);
     if (q->pend && !q->ran)           /* the stashed block's send FX, which no job ran (one core, a job refused or

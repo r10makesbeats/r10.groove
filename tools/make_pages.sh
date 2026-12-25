@@ -72,6 +72,14 @@ FWSC="$(cd "$FWSC" && pwd)"
 # (no .nojekyll: Pages deploys this folder from an Actions artifact, no Jekyll runs)
 copy_tree "$SITE" "$OUT" ! -path './projects/*' ! -path './tests/*' ! -path './guide/shots/*' ! -name 'package.json'
 
+# Build the dictionary named in the firmware's HELLO even on Pages, which never builds the device.
+# Keep the generated C header outside the site and leave local build caches alone.
+words_tmp=$(mktemp -d)
+trap 'rm -rf "$words_tmp"' EXIT
+python3 "$ROOT/fm1-base/tools/gen_words.py" "$ROOT/app/words.tsv" "$OUT/words" "$words_tmp/ann_words.h"
+cp "$ROOT/LICENSE" "$OUT/LICENSE.txt"
+cp "$ROOT/NOTICE" "$OUT/NOTICE.txt"
+
 # fm1-base's browser modules, as they are (their MPL-2.0 headers kept)
 for f in fm1ports.js fm1pkg.js fm1ota.js fm1panel.js; do cp "$ROOT/fm1-base/web/$f" "$OUT/lib/$f"; done
 # the panel drawing's label face (Barlow Semi Condensed, SIL OFL 1.1, with its licence and where it came from)

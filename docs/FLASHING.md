@@ -50,7 +50,9 @@ confirmation can leave either copy in the slot. Read it first and compare before
 
 **From the site (the easy path):** open the site, plug the FM-1 in, press Install and allow MIDI when the browser
 asks. Wait until the page says Done. Coming from the stock firmware, leave it running as it is: the page switches
-the FM-1 to update mode itself. The page also has the way back to the stock firmware.
+the FM-1 to update mode itself. If the device does not identify itself, **Install anyway** skips backup.
+If you are running r10.groove, cancel, reconnect and back up Current and every used slot before retrying.
+The page also has the way back to the stock firmware.
 
 **Updating:** install the new version the same way. Projects, kits and settings carry over unless the release notes
 say otherwise. Back up first anyway (docs/FIRST-PLAY.md § Export and backup): a project saved by a newer version

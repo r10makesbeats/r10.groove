@@ -1886,7 +1886,7 @@ __attribute__((noinline)) static void turn_gen(nav_t *n, uint32_t slot, int32_t 
     n->held_used = n->dirty = 1;
     if (move) {
         GN.g.dir = (int8_t)(det < 0 ? -1 : 1);
-        *v = (uint8_t)(id == GK_SHIFT ? *v + det : id == GK_MUTATE ? *v : *v ^ times);
+        *v = (uint8_t)(id == GK_SHIFT ? *v + (uint32_t)det : id == GK_MUTATE ? *v : *v ^ times);
         op = id;
     } else {
         int32_t lo = id == GK_LENGTH ? 2 : id == GK_SEED || id == GK_ROLL || id == GK_RANGE || id == GK_NSEED

@@ -370,7 +370,7 @@ static void unsnap(void)
     memcpy(core_pat(&core), snap_pat, ED_PAT_BYTES);
 }
 
-static uint32_t mark_next;            /* the next frame is a gesture's first: its fl bit 0 */
+static uint32_t mark_next;            /* fl bit 0: undo mark; bits 1..6: expected engine + 1 for sound POKE */
 static void frame(uint32_t sub, const uint8_t *body, uint32_t n)   /* body after seq fl gen pat */
 {
     uint8_t b[ED_FRAME_MAX], f[ED_FRAME_MAX];
@@ -720,7 +720,7 @@ EW_KEEP int ew_apply(uint32_t t, uint32_t engine, uint32_t n)
     off = (uint32_t)((uint8_t *)prj.trk[t].p - (uint8_t *)&prj);
     memcpy(prj.trk[t].p, program, n * 2u);
     body[0] = ED_R_HEAD, body[1] = off & 127u, body[2] = off >> 7 & 127u, body[3] = off >> 14;
-    mark_next = 0;
+    mark_next = (engine + 1u) << 1;
     frame(ED_POKE, body, 4u + xf_pack7((const uint8_t *)program, n * 2u, body + 4));
     return (int)nout;
 }

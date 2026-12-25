@@ -9,6 +9,7 @@
 //   F0 7D 52 47 07 02 F7               clear: the stock defaults again
 //   F0 7D 52 47 10 <ASCII> F7          the answer to a write or a clear: "defaults: saved", "defaults: stop first" ...
 // No DOM, no Web MIDI: Node runs it.
+import { cmpVersion } from "../releases.js";
 import { RG, TEXT, pack7, unpack7, crc32, appFrame } from "../projects/dump.js";
 
 export const DEFAULTS = 0x07, WRITE = 0, READ = 1, CLEAR = 2;
@@ -35,6 +36,18 @@ export const RETIRED = 14, VA = 2;   // (WAVETABLE's id until 0.5.2: a record th
 export const ENGINE_ORDER = [0, 1, 8, 18, 16, 6, 9, 10, 2, 3, 17, 4, 11, 5, 12, 13, 15, 7];
 export const ENGINE_GROUPS = ["DRUMS", "BASS", "BASS", "BASS", "KEYS", "KEYS", "KEYS", "KEYS", "SYNTH", "SYNTH", "SYNTH",
                               "ORCH", "ORCH", "ORCH", "ORCH", "ORCH", "OTHER", "OTHER"];
+// The wire record stayed at v1 across two changes to the engine list.
+const hasWavetable = version => !!version && cmpVersion(version, "0.5.2") < 0;
+export function enginesFor(version) {
+  const engines = [];
+  ENGINE_ORDER.forEach((id, i) => {
+    if (id === 18 && version && cmpVersion(version, "0.5.6") < 0) return;
+    if (id === 17 && hasWavetable(version))
+      engines.push({ id: RETIRED, name: "WAVETABLE", group: "SYNTH" });
+    engines.push({ id, name: ENGINES[id], group: ENGINE_GROUPS[i] });
+  });
+  return engines;
+}
 export const SCALES = ["OFF", "MAJOR", "MINOR", "DORIAN", "PHRYG", "MIXO", "HMINOR", "MPENTA", "PENTA", "BLUES"];
 export const ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 // the choices of the fields that are lists, as the FM-1's screen names them
@@ -51,36 +64,36 @@ export const stock = () => Object.fromEntries(FIELDS.map((f) => [f.id, f.def]));
 
 // the values held to what the FM-1 would keep: each in its range, two KITs at most (a third: the track's stock
 // engine, or VA where that is the KIT), as udefs_fix
-export function fix(values) {
+export function fix(values, version) {
   const v = Object.fromEntries(FIELDS.map((f) => [f.id, clamp(f, values[f.id] ?? f.def)]));
   let kits = 0;
   for (let t = 1; t <= TRACKS; t++) {
     const id = `engine_${t}`;
-    if (v[id] === RETIRED) v[id] = VA;
+    if (v[id] === RETIRED && !hasWavetable(version)) v[id] = VA;
     if (v[id] !== KIT || kits++ < KITS_MAX) continue;
     v[id] = field(id).def !== KIT ? field(id).def : 2;
   }
   return v;
 }
-export function encode(values) {
-  const v = fix(values), r = new Uint8Array(BYTES);
+export function encode(values, version) {
+  const v = fix(values, version), r = new Uint8Array(BYTES);
   r[0] = VERSION;
   for (const f of FIELDS) { r[f.off] = v[f.id] & 255; if (f.size === 2) r[f.off + 1] = (v[f.id] >> 8) & 255; }
   return r;
 }
-export function decode(rec) {                  // null: not a record of this version
+export function decode(rec, version) {                  // null: not a record of this version
   if (!rec || rec.length < BYTES || rec[0] !== VERSION) return null;
-  return fix(Object.fromEntries(FIELDS.map((f) => [f.id, f.size === 2 ? rec[f.off] | (rec[f.off + 1] << 8) : rec[f.off]])));
+  return fix(Object.fromEntries(FIELDS.map((f) => [f.id, f.size === 2 ? rec[f.off] | (rec[f.off + 1] << 8) : rec[f.off]])), version);
 }
 
 const withCrc = (rec) => { const c = crc32(rec); return [...rec, c & 255, (c >>> 8) & 255, (c >>> 16) & 255, (c >>> 24) & 255]; };
-export const writeFrame = (values) => Uint8Array.of(0xF0, ...RG, DEFAULTS, WRITE, ...pack7(withCrc(encode(values))), 0xF7);
+export const writeFrame = (values, version) => Uint8Array.of(0xF0, ...RG, DEFAULTS, WRITE, ...pack7(withCrc(encode(values, version))), 0xF7);
 export const readFrame = () => Uint8Array.of(0xF0, ...RG, DEFAULTS, READ, 0xF7);
 export const clearFrame = () => Uint8Array.of(0xF0, ...RG, DEFAULTS, CLEAR, 0xF7);
 
 // one SysEx message from the FM-1: { kind: "record", on, values } (the read's answer; values null: a version this
 // page does not know, or a broken frame), { kind: "text", text } (a "defaults: ..." line), or null (something else)
-export function parse(msg) {
+export function parse(msg, version) {
   const f = appFrame(msg);
   if (!f) return null;
   if (f.cmd === TEXT) {
@@ -92,7 +105,7 @@ export function parse(msg) {
   if (!b || b.length < 5) return { kind: "record", on: !!f.body[1], values: null };
   const rec = b.subarray(0, b.length - 4), c = b.subarray(b.length - 4);
   const crc = (c[0] | (c[1] << 8) | (c[2] << 16) | (c[3] << 24)) >>> 0;
-  return { kind: "record", on: !!f.body[1], values: crc32(rec) === crc ? decode(rec) : null };
+  return { kind: "record", on: !!f.body[1], values: crc32(rec) === crc ? decode(rec, version) : null };
 }
 
 // "0.4.1" against MIN_FW: the firmware knows the DEFAULTS frames

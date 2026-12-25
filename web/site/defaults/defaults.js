@@ -45,9 +45,9 @@ export function mountDefaults(el, { device, support } = {}) {
   root.className = "r10d";
   const engOpts = () => {
     let h = "", g = "";
-    C.ENGINE_ORDER.forEach((id, i) => {
-      if (C.ENGINE_GROUPS[i] !== g) { h += (g ? "</optgroup>" : "") + `<optgroup label="${C.ENGINE_GROUPS[i]}">`; g = C.ENGINE_GROUPS[i]; }
-      h += `<option value="${id}">${C.ENGINES[id]}</option>`;
+    C.enginesFor(device?.version).forEach(({ id, name, group }) => {
+      if (group !== g) { h += (g ? "</optgroup>" : "") + `<optgroup label="${group}">`; g = group; }
+      h += `<option value="${id}">${name}</option>`;
     });
     return h + "</optgroup>";
   };
@@ -77,7 +77,7 @@ export function mountDefaults(el, { device, support } = {}) {
   // ---------------------------------------------------------------- the form
   let v = C.stock(), dirty = false, stored = false, heard = false, old = false, waiting = "", timer = 0, sure = 0;
   function show() {
-    v = C.fix(v);
+    v = C.fix(v, device?.version);
     for (const i of $$("input[data-f]")) if (document.activeElement !== i) i.value = String(v[i.dataset.f]);
     for (const s of $$("select[data-f]")) s.value = String(v[s.dataset.f]);
     for (const g of $$(".r10d-seg")) for (const b of g.children) {
@@ -112,7 +112,7 @@ export function mountDefaults(el, { device, support } = {}) {
     else t = "Reading the FM-1's defaults...";
     msg.textContent = t;
     msg.className = "r10d-msg" + (cls ? " " + cls : "");
-    const can = usable() && !waiting;
+    const can = usable() && heard && !waiting;
     sendBtn.disabled = !can; facBtn.disabled = !can;
     sendBtn.classList.toggle("on", can && dirty); sendLed.classList.toggle("on", can && dirty);
     facBtn.classList.toggle("warn", !!sure); facLed.classList.toggle("hot", !!sure);
@@ -131,9 +131,13 @@ export function mountDefaults(el, { device, support } = {}) {
     if (!device || !device.connected || device.hold || !isGroove()) { say(); return; }
     old = !C.knows(device.version);
     if (old) { say(); return; }
+    heard = false;
     note = null;
+    const options = engOpts();
+    for (const s of $$(".r10d-trk select")) s.innerHTML = options;
     wait("read", 2000, () => { old = true; });             // (no answer: a firmware from before the frames)
-    try { device.send(C.readFrame()); } catch (_) { done(); }
+    try { device.send(C.readFrame()); }
+    catch (_) { done(); note = ["Could not read the defaults. Check the cable and reopen DEFAULTS.", "hot"]; }
     say();
   }
   function send(frame, what) {
@@ -143,7 +147,7 @@ export function mountDefaults(el, { device, support } = {}) {
     say();
   }
   const offSysex = device?.onSysex?.((d) => {
-    const m = C.parse(d);
+    const m = C.parse(d, device.version);
     if (!m) return;
     if (m.kind === "record") {
       if (waiting !== "read") return;
@@ -165,6 +169,7 @@ export function mountDefaults(el, { device, support } = {}) {
   let linked = false;
   const offChange = device?.onChange?.(() => {
     const now = !!device.connected && !device.hold;
+    if (!now) { done(); unsure(); heard = false; }
     if (now && !linked) { heard = false; old = false; read(); }
     linked = now;
     say();
@@ -176,7 +181,7 @@ export function mountDefaults(el, { device, support } = {}) {
     if (!b || b.disabled) return;
     if (b.dataset.step) { const f = C.field(b.dataset.for); set(f.id, Math.min(f.max, Math.max(f.min, v[f.id] + +b.dataset.step))); return; }
     if (b.dataset.v !== undefined) { set(b.parentElement.dataset.f, +b.dataset.v); return; }
-    if (b.dataset.act === "send") { send(C.writeFrame(v), "send"); return; }
+    if (b.dataset.act === "send") { send(C.writeFrame(v, device.version), "send"); return; }
     if (b.dataset.act === "factory") {
       if (!sure) { note = null; sure = setTimeout(() => { sure = 0; say(); }, 4000); say(); return; }
       send(C.clearFrame(), "clear");

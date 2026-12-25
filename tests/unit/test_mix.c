@@ -896,8 +896,62 @@ static void t_send_sustain(void)
         }
 }
 
+/* THROW and WASH on a track must follow its fader and stay out of other stems.
+ * Compare the whole mix with the same 22K KEYS phrase, including the returns. */
+static void t_track_throws(void)
+{
+    uint32_t power, id, pass, b, i;
+    for (power = 0; power < 2u; power++)
+        for (id = FXP_THROW; id <= FXP_WASH; id++) {
+            double dry = 0;
+            float peak = 0.0f;
+            for (pass = 0; pass < 5u; pass++) {
+                double energy = 0;
+                float pk = 0.0f;
+                fx_reset();
+                F_core.cpu_mode = power ? CORE_CPU_POWER : CORE_CPU_LOWLAT;
+                F_prj.lofi.rate = 1;
+                F_prj.fx.pin_target = TRK_KEYS + 1u;
+                F_prj.fx.mst[MST_CMIX] = 0;
+                setp(TRK_KEYS, PID_VOL, pass == 3u ? 0 : 25);
+                if (pass == 4u) {
+                    F_core.mix.quiet = 1u << TRK_KEYS;
+                    F_core.mix.no_master = 1;
+                }
+                render(12u * GROOVE_BLOCK);
+                if (pass) {
+                    if (pass == 2u)
+                        core_pin_value(&F_core, id, 0, 100);
+                    core_punch(&F_core, id, 1, 0);
+                }
+                for (b = 0; b < 600u; b++) {
+                    if (b % 30u == 0u)
+                        core_live(&F_core, TRK_KEYS, 0, 60, b % 60u ? 0 : 110);
+                    core_render(&F_core, L, R, GROOVE_BLOCK);
+                    for (i = 0; i < GROOVE_BLOCK; i++) {
+                        energy += (double)(L[i] * L[i] + R[i] * R[i]);
+                        pk = fm_maxf(pk, fm_maxf(fm_fabsf(L[i]), fm_fabsf(R[i])));
+                    }
+                }
+                if (!pass) {
+                    dry = energy;
+                    peak = pk;
+                    CHECK(peak > 0.01f);
+                } else if (pass <= 2u) {
+                    CHECK(energy > 0.1 * dry && energy <= dry && pk <= peak);
+                    core_punch(&F_core, id, 0, 0);
+                    render(ms(500));
+                    CHECK(render(ms(300)) > 1e-5f);
+                } else {
+                    CHECK(pk == 0.0f && F_core.mix.send_in[id - FXP_THROW] == 0.0f);
+                }
+            }
+        }
+}
+
 void test_mix(void)
 {
+    t_track_throws();
     t_send_levels();
     t_send_sustain();
     t_punch_guard_mix();

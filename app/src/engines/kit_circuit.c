@@ -1758,7 +1758,9 @@ __attribute__((noinline)) static void kc_h8_drift(kc_h8b_t *s, uint32_t per, uin
 {
     uint32_t k;
     s->dcnt = per;
+#ifdef __clang__
 #pragma clang loop unroll(disable)    /* (once in 256 samples: its flash, not its speed) */
+#endif
     for (k = 0; k < 6u; k++) {
         s->dr[k] = (s->dr[k] + 2.5e-4f * dsp_noise(r)) * 0.98f;
         s->dt[k] = k8_dt(s, k);

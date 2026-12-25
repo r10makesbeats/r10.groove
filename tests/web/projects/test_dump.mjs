@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { Pool } from "../../../web/site/projects/projects.js";
 import * as D from "../../../web/site/projects/dump.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -29,6 +30,21 @@ ok(D.crc32(new TextEncoder().encode("123456789")) === 0xCBF43926, "crc32 check v
 // a synthesized dump: a project-like blob in 196-byte pieces, fed with and without F0 / F7, pieces out of order
 const proj = new Uint8Array(5003).map((_, i) => (i * 40503 + 7) & 255);
 proj.set(D.MAGIC, 0);
+// Two exports of Current within a minute can share every option and the source label.
+// Only worker zero sees the intervening project scan. The other workers must switch too.
+{
+  const pool = new Pool(), workers = [{}, {}], second = proj.slice();
+  second[12] ^= 1;
+  pool.worker = i => workers[i];
+  pool.call = async (i, { bytes }) => ({ crc: D.crc32(bytes) });
+  const first = await pool.setup(1, "same options", proj, {});
+  ok(await pool.setup(1, "same options", proj, {}) === first, "reuse one project across its passes");
+  await pool.setup(0, "scan", second, {});
+  const master = await pool.setup(0, "same options", second, {});
+  const stem = await pool.setup(1, "same options", second, {});
+  ok(stem.crc === master.crc && stem.crc !== first.crc, "fresh project on every render worker");
+}
+
 {
   const d = D.createDump();
   for (const f of D.dumpFrames(proj, D.CURRENT)) d.feed(f);

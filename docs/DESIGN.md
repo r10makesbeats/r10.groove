@@ -3077,13 +3077,13 @@ A lower engine rate, for lo-fi character and to save CPU (2026-11-29). Code: `vo
 ## FX
 
 **1.0** leaves headroom for DUB THROW and WASH returns while held. Compensation follows
-the send amount with the existing block ramps. On MASTER, the two channels share a
+the send amount with the existing block ramps. For both MASTER and track throws, the two channels share a
 peak ceiling from the dry sum since the throw began. A second comparison follows
 the energy of that same sum and the mix with returns over 250 ms, before the
 master chain. A sustained return can raise the average even when every peak fits.
 The tighter of the two limits sets the gain. The gain recovers over 100 ms while
-held and ramps back to unity on release so the tail can ring out. Track sends
-leave room on the target itself without ducking other tracks.
+held and ramps back to unity on release so the tail can ring out. Track throws follow
+the target’s LEVEL and PAN before entering the shared buses.
 The target timing check measures independent insert kernels separately from dispatch.
 The three bench builds use the same production render path. See CPU-STATUS.md for
 the calibration and diagnostic groups.
@@ -3295,8 +3295,9 @@ the calibration and diagnostic groups.
     its defaults) and `mix` (through the mix: MASTER and a track, a key and the lane, both CPU MODEs); host
     `tests/host/punch_loud.txt`.
   - **The send punch-ins** (DUB THROW, WASH, ECHO OUT) put the target into a bus at unity at most, together too
-    (`fxp_sends` caps the sum). The DELAY caps feedback at 95 %. On MASTER, `throw_guard` measures the combined
-    signal including both returns. Repeats can fall between the original notes and tails continue after release.
+    (`fxp_sends` caps the sum). The DELAY caps feedback at 95 %. A track throw follows LEVEL and PAN and
+    stays out of other tracks’ stems. For either target, `throw_guard` compares the mix including both returns
+    with the dry sum. Repeats can fall between the original notes and tails continue after release.
   - **No DRIVE, GAIN or boost knob on a punch-in, from now on.** LP FILTER's and HP FILTER's DRIVE and LOFI RADIO's
     DRIVE are gone (0.3.8): they were the knobs that made a punch-in louder, and a knob whose job the guard takes
     back is a dead knob. Their slot is left empty (the stored values keep their places; since 0.3.11 the knobs close
@@ -3389,7 +3390,7 @@ over an empty one).
   counts the pre-roll at 2 per mille. The eleven that need no buffer stack on top (sweeps, kills, VOWEL, radio, RING,
   crush, chop, pump); chop and pump count from their engage.
 - The send punch-ins (DUB THROW, WASH, ECHO OUT) run in the mix (`fxp_sends`, at the block's start): their fades a
-  block at a time; what the target adds into each bus (a track's after its punch-ins, the MASTER's dry sum before the
+  block at a time; what the target adds into each bus (a track's after its punch-ins and fader, the MASTER's dry sum before the
   returns), what its dry keeps, the buses' other input (ECHO OUT on the MASTER), all ramped across the block; the
   DELAY's FDBK / LP / TIME and the REVERB's DECAY / DAMP weighted toward theirs while they play, let go over about 1.5 s
   after (95 %), then they stop sounding.
@@ -4230,6 +4231,10 @@ stays in RAM. DUMP CURRENT refuses a pending GEN preview or a temporary kit MODE
 cancels either preview before writing and checks the sound set generation before reverting a model.
 Validate restored project headers with the same migration and range checks as LOAD before committing the
 journal entry. Use only the first extent for the header and check the CRC over both extents.
+Treat a pending PLAY as running for flash operations. Abandon an unfinished restore when its USB
+session changes or 30 seconds pass between pieces. A new client can then back up the original slot.
+DUMP must distinguish an empty slot from an occupied slot whose contents fail to read or verify.
+A read failure stops the browser's restore before it can offer to write into the slot.
 
 Slice 6A: projects, sound presets per engine, kit presets, and factory sounds and kits (`app/src/store/`). The sound
 presets (factory and user) went on 2026-12-01 (r10's call): projects and kits stay.
@@ -5029,6 +5034,9 @@ then one: finite, the limiter under its ceiling, the governor shedding on one co
 
 ## Remote
 
+Pages publishes the screen reader dictionary named in HELLO. Build it from the same words.tsv
+and pinned generator as the firmware. Keep the v1 dictionary available by its content hash.
+
 A computer talks to the FM-1 over USB-MIDI SysEx beside fm1-base's own frames (docs/REMOTE.md has the bytes): the page
 (`tools/remote_web.sh`, web/remote/) and `tools/device_telemetry.sh` / `tools/device_bench.sh`. r10.groove's frames are
 `F0 7D 52 47` cmd (`core/remote.h`): 01 telemetry on a lease (stops by itself 5 s after the last request or at a new
@@ -5080,13 +5088,16 @@ removes them.
 - **The frames** `F0 7D 52 47 07`: write (CRC-32 checked, clamped, answered), read (the record in use, or the
   stock one), clear. Stopped only for the two that write the flash; "defaults: stop first" otherwise.
 - **The site** `web/site/defaults/` (docs/REMOTE.md § The site's DEFAULTS pad). Its field table is checked against
-  `udefs.c` by `tests/web/defaults/test_defaults.mjs`.
+  `udefs.c` by `tests/web/defaults/test_defaults.mjs`. The form follows the connected version. It preserves
+  WAVETABLE through 0.5.1 and offers ACID from 0.5.6. SEND requires a successful read.
 - Tests: unit `udefs`, `settings`; host `defaults`; expect keys `udefs`, `udefs_saved`.
 
 ## The editor
 
 1.0.0 adds a library to PAGES. Each sound is a small recipe of engine knob values, applied deliberately to
-a matching internal engine. The selected track keeps its engine, notes, locks, mix and FX. The browser uses
+a matching internal engine. The sound POKE identifies the expected engine. If the track changed engine
+or switched to MIDI before the message arrived, the FM-1 refuses it before marking UNDO.
+The selected track keeps its engine, notes, locks, mix and FX. The browser uses
 the editor's acknowledged edits, stops on a stale selection or error and leaves SAVE to the player. Changing
 the project layout requires a matching firmware and editor. A version string alone never enables writes.
 
@@ -5147,6 +5158,9 @@ the site's modules and a test page (`web/site/editor/debug.html`). Part 2 builds
 In 1.0.0 PROJECTS can also create original examples locally from recipes through the editor's WebAssembly
 model and pack them with core_commit. They open like any other project for preview, export or download.
 Nothing is installed at boot. No project backups are distributed with the site.
+Each export loads the same project bytes on every rendering worker, even when a second export uses
+the same options and reads a different song from Current. UPDATE asks for explicit confirmation
+before proceeding without a backup when the device does not answer HELLO.
 
 RESTORE has an explicit destination and a separate confirmation. Open the file in the renderer first.
 Check the slot over USB and offer the previous copy before replacement, recheck it at confirmation, then
@@ -5226,6 +5240,9 @@ Found here, for fm1-base (its files are not edited here: CLAUDE.md):
   probe-on case in `input_rate_test`. r10.groove works around it with `plat_dim_ns(1600)` (§ Controls).
 
 ## Licence
+
+The site links to the full licence and notices. Include the modified CIRCUIT sources' attribution
+in the firmware metadata and RemoteFM1 credits as well as the source and documentation.
 
 GPL-3.0-only (fm1.toml `licence`). The KIT's FM DRUM family (engines/kit_fm.c) is a modified port of a GPL-3.0-only
 drum firmware, under that project's section 7 terms (no use of its names suggesting affiliation; modified versions

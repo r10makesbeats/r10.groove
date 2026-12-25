@@ -16,5 +16,5 @@
     "flash": ["856014", "B36014"],
     "features": ["bluetooth-midi", "usb-audio-in", "usb-audio-out", "second-core", "velocity", "pressure", "screen-reader", "screen-mirror"]
   },
-  "credits": "Built on fm1-base and felucca-bsp (MPL-2.0)."
+  "credits": "Built on fm1-base and felucca-bsp (MPL-2.0). ER-99 hi-hat by Matthew Cieplak. CIRCUIT adaptations modified by r10makesbeats. | 9W9 by A Thousand Details - https://github.com/athousanddetails/schwung-9W9 | 6W6 by A Thousand Details - https://github.com/athousanddetails/schwung-6W6 | 8W8 by A Thousand Details - https://github.com/athousanddetails/schwung-8W8"
 }

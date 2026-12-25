@@ -20,6 +20,7 @@ class Fake {
     const text = s => this.f?.(Uint8Array.of(240,...RG,TEXT,...new TextEncoder().encode(s),247));
     const ack = line => text("restore: " + line);
     if (d[4] === DUMP) {
+      if (this.unreadable) return text("dump: unreadable slot " + (d[5] + 1));
       if (!this.previous) return text("dump: empty slot " + (d[5] + 1));
       for (const frame of dumpFrames(this.previous, this.slot ?? d[5])) this.f(frame);
       return;
@@ -37,6 +38,11 @@ class Fake {
     }
   }
 }
+// An occupied slot that failed its checksum must never look available for replacement.
+const damaged = Object.assign(new Fake(), { unreadable: true });
+await assert.rejects(inspectSlot(damaged, 1), /unreadable slot 2/);
+await assert.rejects(restoreProject(damaged, 1, bytes, null, validate), /unreadable slot 2/);
+assert.deepEqual(damaged.sent, []);
 const dev = new Fake();
 assert.equal(await inspectSlot(dev, 1), null);
 await restoreProject(dev, 1, bytes, null, validate);

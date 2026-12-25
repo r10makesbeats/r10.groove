@@ -79,7 +79,7 @@
     send(data) {
       const d = Array.from(data), hex = d.map((x) => x.toString(16).padStart(2, "0")).join(" ");
       st.log.push(hex.slice(0, 40));
-      if (hex === "f0 7d 53 52 01 01 f7") { if (st.mode === "app") say([0xF0, 0x7D, 0x53, 0x52, 0x01, 0x01, ...[...`r10.groove ${st.ver}`].map((c) => c.charCodeAt(0)), 0, 0xF7]); return; }
+      if (hex === "f0 7d 53 52 01 01 f7") { if (!window.__fakeNoHello && st.mode === "app") say([0xF0, 0x7D, 0x53, 0x52, 0x01, 0x01, ...[...`r10.groove ${st.ver}`].map((c) => c.charCodeAt(0)), 0, 0xF7]); return; }
       if (hex === "f0 00 32 45 00 00 00 40 7f f7") { if (st.mode !== "gone") say(identity((st.mode === "app" ? "" : "ota-") + pid(st.ver).slice(0, 8))); return; }
       if (hex === "f0 00 32 45 08 00 00 40 00 7e 01 f7") { if (st.mode === "app") say(identity(pid(st.ver))); return; }
       if (hex === "f0 22 24 35 7f f7") {                        // UPGRADE

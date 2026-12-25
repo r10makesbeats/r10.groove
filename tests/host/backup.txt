@@ -42,3 +42,44 @@ expect_sysex F0 7D 52 47 10 72 65 73 74 6F 72 65 3A 20 6E 6F 74 20 62 65 67 75 6
 expect restoring 0
 expect prj_used 0
 expect store_writes 0
+# Save a step, then lose USB during a replacement. A new connection can read the original immediately.
+tapkey w2
+tap SAVE
+wait 300
+expect prj_used 1
+sysex F0 7D 52 47 05 00 00 10 00 00 00 00 01 02 03 04 05 F7
+wait 50
+expect restoring 1
+usb unplug
+wait 30
+usb plug
+wait 30
+expect restoring 0
+sysex F0 7D 52 47 04 00 F7
+wait 5
+expect dumping 1
+wait 500
+expect dumping 0
+# If the browser closes but USB stays up, release the slot after 30 s idle. Each piece restarts the timer.
+sysex F0 7D 52 47 05 00 00 10 00 00 00 00 01 02 03 04 05 F7
+wait 16000
+expect restoring 1
+sysex F0 7D 52 47 05 01 00 00 00 00 00 00 01 02 03 F7
+wait 16000
+expect restoring 1
+wait 15000
+expect restoring 0
+reboot
+wait 600
+expect trig3 1
+# A PLAY request can land just before the render's next block. No flash work in this gap.
+sysex F0 7D 52 47 08 00 F7
+wait 30
+sysex_out
+sysex F0 7D 52 47 08 05 06 00 01 00 0D 01 F7
+expect playing 0
+sysex F0 7D 52 47 05 00 00 10 00 00 00 00 01 02 03 04 05 F7
+wait 50
+expect playing 1
+expect restoring 0
+expect_sysex F0 7D 52 47 10 72 65 73 74 6F 72 65 3A 20 73 74 6F 70 20 66 69 72 73 74 F7

@@ -49,11 +49,12 @@ going back to stock: [docs/FLASHING.md](docs/FLASHING.md).
 
 ## Release status
 
-This source targets 1.0.0. Hardware checks and publication are pending. The public site may still serve the
-previous release. Before upgrading, keep your original .r10g backups. Earlier firmware cannot read a project
-saved by 1.0. See [compatibility and recovery](docs/FLASHING.md) and the [release checklist](docs/RELEASING.md).
-Published builds are on the [releases page](https://github.com/r10makesbeats/r10.groove/releases), each built and
-signed from this source on GitHub.
+This source targets 1.0.0. Check the [latest published release](https://github.com/r10makesbeats/r10.groove/releases/latest)
+for the version available through UPDATE. GitHub builds the packages and signs their provenance.
+
+**Before upgrading**, back up Current and each used slot. Keep the original files. Earlier firmware cannot
+open a project saved by 1.0. See [compatibility and recovery](docs/FLASHING.md) and the
+[release checklist](docs/RELEASING.md).
 
 **Found a bug?** [Open an issue](https://github.com/r10makesbeats/r10.groove/issues/new/choose) with the version, what
 you did and what happened (and a project backup if it matters).
@@ -77,3 +78,9 @@ warranty.
 Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp) (both MPL-2.0, file by file), a git submodule at a pinned
 commit. Every borrowed or vendored part, with its origin, authors and licence, is listed in [NOTICE](NOTICE).
+
+CIRCUIT includes modified drum voices adapted by r10makesbeats and an ER-99 hi-hat recording by Matthew Cieplak.
+
+- 9W9 by A Thousand Details - https://github.com/athousanddetails/schwung-9W9
+- 6W6 by A Thousand Details - https://github.com/athousanddetails/schwung-6W6
+- 8W8 by A Thousand Details - https://github.com/athousanddetails/schwung-8W8

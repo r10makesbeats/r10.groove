@@ -598,9 +598,12 @@ static void grv_settings_slot(uint32_t slot)   /* the slot that loads at boot (a
     grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
 }
 
+/* Read the request first. The render may apply a pending PLAY between these two reads. */
+static int grv_transport_busy(void) { return core.seq.tp.req_play || core.seq.tp.playing; }
+
 static int grv_stopped(const char *what)   /* a flash erase silences the audio for 8-17 ms: never while playing */
 {
-    if (!core.seq.tp.playing)
+    if (!grv_transport_busy())
         return 1;
     app_say("STOP FIRST", what);
     return 0;
@@ -1725,18 +1728,18 @@ void app_frame(void)
             }
         }
     }
-    if (core.cpu_mode != grv_cpu_mode() && !core.seq.tp.playing && !bench_io.active) {   /* CPU MODE turned (GLO
+    if (core.cpu_mode != grv_cpu_mode() && !grv_transport_busy() && !bench_io.active) {   /* CPU MODE turned (GLO
                                                                                             * DEVICE K1): saved once
                                                                                             * stopped */
         set.cpu = core.cpu_mode == CORE_CPU_POWER ? SETTINGS_CPU_POWER : SETTINGS_CPU_LOWLAT;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
-    if (core.clk_ofs != set.clk_ofs && !core.seq.tp.playing && !bench_io.active) {   /* CLK OFS turned (GLO MIDI
+    if (core.clk_ofs != set.clk_ofs && !grv_transport_busy() && !bench_io.active) {   /* CLK OFS turned (GLO MIDI
                                                                                         * K3): saved once stopped */
         set.clk_ofs = core.clk_ofs;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
-    if (core.prg != set.prg && !core.seq.tp.playing && !bench_io.active) {   /* PRG CHG (GLO MIDI K4): likewise */
+    if (core.prg != set.prg && !grv_transport_busy() && !bench_io.active) {   /* PRG CHG (GLO MIDI K4): likewise */
         set.prg = core.prg;
         grv_set_saved = plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0;
     }
@@ -1813,19 +1816,25 @@ static void grv_dump_start(uint32_t src)
         return;
     }
     t[0] = 0;
-    if (src >= FMAP_PRJ_SLOTS) {
+    if (src >= FMAP_PRJ_SLOTS)
         rg_cat(t, &k, sizeof t, "dump: no slot ");
-        rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
-    } else if (jstore_size(&grv_prj_js, src) < 0 || !jstore_check(&grv_prj_js, src)) {
+    else if (jstore_size(&grv_prj_js, src) < 0)
         rg_cat(t, &k, sizeof t, "dump: empty slot ");
-        rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
-    } else if (xf_dump_slot(&grv_dump, &grv_prj_js, src)) {
-        rg_cat(t, &k, sizeof t, "dump: empty slot ");
-        rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
-    } else {
+    else if (!jstore_check(&grv_prj_js, src) || xf_dump_slot(&grv_dump, &grv_prj_js, src))
+        rg_cat(t, &k, sizeof t, "dump: unreadable slot ");
+    else
         return;
-    }
+    rg_cat_int(t, &k, sizeof t, (int32_t)src + 1);
     grv_answer(t);
+}
+
+/* A vanished client cannot send ABORT. Release the unfinished transaction so the next
+ * DUMP can read the old slot. Each piece gets three times the clients' longest reply timeout. */
+static uint32_t grv_rx_session, grv_rx_at;
+static void grv_rx_expire(uint32_t sess)
+{
+    if (grv_rx.on && (sess != grv_rx_session || plat_ms() - grv_rx_at >= 30000u))
+        xf_restore_cancel(&grv_rx);
 }
 
 int app_sysex(const uint8_t *p, uint32_t n)
@@ -1835,8 +1844,10 @@ int app_sysex(const uint8_t *p, uint32_t n)
     char t[RG_TEXT_MAX + 1u];
     if (cmd < 0)
         return 0;
+    uint32_t sess = plat_usb_session();
+    grv_rx_expire(sess);              /* a new connection can send before the next app_loop */
     if (cmd == RG_TELEMETRY) {
-        rg_lease(&grv_tel, arg, plat_ms(), plat_usb_session());
+        rg_lease(&grv_tel, arg, plat_ms(), sess);
     } else if (cmd == RG_EDIT) {      /* the editor (0.5.0, core/edit.h): its answers go out from app_loop */
         ed_sysex(&grv_ed, p, n);
     } else if (cmd == RG_DUMP) {
@@ -1847,7 +1858,9 @@ int app_sysex(const uint8_t *p, uint32_t n)
             grv_answer("restore: busy");
         } else {
             uint32_t slot = grv_rx.tx.slot;
-            int done = xf_restore(&grv_rx, &grv_prj_js, p, n, core.seq.tp.playing, t);
+            int done = xf_restore(&grv_rx, &grv_prj_js, p, n, grv_transport_busy(), t);
+            grv_rx_session = sess;
+            grv_rx_at = plat_ms();
             grv_answer(t);
             if (done) {               /* the slot's new copy is current: the picker shows it; LOAD plays it */
                 char w[16];
@@ -1876,7 +1889,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         }
         if (arg != XD_WRITE && arg != XD_CLEAR) {
             rg_cat(t, &k, sizeof t, "defaults: bad frame");
-        } else if (core.seq.tp.playing || core.seq.tp.req_play) {   /* (the settings' flash write) */
+        } else if (grv_transport_busy()) {   /* (the settings' flash write) */
             rg_cat(t, &k, sizeof t, "defaults: stop first");
         } else if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
             rg_cat(t, &k, sizeof t, "defaults: busy");
@@ -1909,7 +1922,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
     } else if (cmd == RG_LOAD) {      /* a saved slot into the machine (0.2.9: the bench's --load), as the panel's
                                        * LOAD: stopped only, the slot becomes the one SAVE writes and boot loads */
         t[0] = 0;
-        if (core.seq.tp.playing || core.seq.tp.req_play) {
+        if (grv_transport_busy()) {
             rg_cat(t, &k, sizeof t, "load: stop first");
         } else if (bench_io.active || xf_dump_busy(&grv_dump) || grv_rx.on) {
             rg_cat(t, &k, sizeof t, "load: busy");
@@ -1940,7 +1953,7 @@ int app_sysex(const uint8_t *p, uint32_t n)
         if (r == BENCH_OK && pat && pat <= GROOVE_PATTERNS && pat - 1u != core.pat_cur && !bench_io.active && !bench_io.done) {
             /* (0.2.10) the pattern its song and live rows play: picked first, as the panel's pick while stopped
              * (the one playing packed back into the bank; it stays picked after the bench) */
-            if (core.seq.tp.playing || core.seq.tp.req_play)
+            if (grv_transport_busy())
                 r = BENCH_PLAYING;
             else if (core_pick_pattern(&core, pat - 1u) < 0)
                 r = BENCH_NOROOM;
@@ -2038,6 +2051,7 @@ void app_loop(void)
 {
     uint32_t sess = plat_usb_session(), k, n;
     uint8_t f[RG_FRAME_MAX];
+    grv_rx_expire(sess);
     while (grv_out_r != grv_out_w) {  /* the one-off lines first (an answer's head) */
         n = rg_text_frame(f, grv_outq[grv_out_r % GRV_OUTQ]);
         if (sess && !grv_room(n))

@@ -24,7 +24,7 @@ const stamp = () => { const d = new Date(); return `${today()} ${pad2(d.getHours
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 // ------------------------------------------------------------------------------------------------ the workers
-class Pool {
+export class Pool {
   constructor() {
     const cores = navigator.hardwareConcurrency || 2, mem = navigator.deviceMemory || 8;
     this.n = Math.max(1, Math.min(4, cores - 1, mem <= 4 ? 2 : 4));   // (each pass holds ~100-200 MB at its peak)
@@ -53,9 +53,12 @@ class Pool {
   }
   async setup(k, key, bytes, opts) {    // a worker set up for these options once (the machine is set up again only on change)
     const w = this.worker(k);
-    if (w.key === key && w.info) return w.info;
+    // A scan reaches only worker zero. Other workers can still hold an earlier
+    // dump of Current with identical export options, including the timestamp.
+    if (w.key === key && w.bytes === bytes && w.info) return w.info;
     w.key = null;
     w.info = await this.call(k, { op: "setup", bytes, opts });
+    w.bytes = bytes;
     w.key = key;
     return w.info;
   }

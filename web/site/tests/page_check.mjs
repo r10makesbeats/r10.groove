@@ -287,14 +287,14 @@ try {
 
   // ---- a fake FM-1: link, rollback warning, install with backup, version read back (PAGE_FROM / PAGE_TO: another
   // pair of versions, as 0.3.9 to 0.3.10 across the change of the package identity)
-  const FROM = process.env.PAGE_FROM || "0.2.20", TO = process.env.PAGE_TO || "0.2.24";
+  const FROM = process.env.PAGE_FROM || "0.5.0", TO = process.env.PAGE_TO || "1.0.0";
   const f = await page({ w: 1280, h: 900, init: PROJ + `window.__fakeFrom = '${FROM}'; window.__fakeTo = '${TO}';` });
   await f.go(URL0);
   await f.until("document.querySelector('#updPick') !== null");
   await f.ev("document.querySelector('#link').click()");
   check(await f.until(`document.querySelector('#devTxt').textContent.includes('r10.groove ${FROM}')`, 6000), "LINK finds the FM-1 by its HELLO");
   check(await f.until(`document.querySelector('#updBig').textContent.includes('${FROM}')`, 3000), "UPDATE shows the installed version");
-  await f.ev("(s => { s.value = '0.2.19'; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))");
+  await f.ev("(s => { s.selectedIndex = s.options.length - 1; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))");
   check(await f.until("document.querySelector('#go').textContent.includes('ROLL BACK')", 2000), "an older pick says ROLL BACK");
   await f.ev(`(s => { s.value = '${TO}'; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))`);
   await f.ev("document.querySelector('#go').click()");
@@ -311,6 +311,34 @@ try {
   await f.shot("desk-update-done", false);
   check(f.errors.length === 0, `fake FM-1: no page errors${f.errors.length ? ": " + f.errors.join(" | ") : ""}`);
   await f.close();
+  // A missing HELLO is ambiguous. The same unit can still answer the OTA protocol.
+  {
+    const u = await page({ init: PROJ + `window.__fakeFrom = '${FROM}'; window.__fakeTo = '${TO}'; window.__fakeNoHello = true;` });
+    await u.go(URL0);
+    await u.until("!!document.querySelector('#updPick')");
+    await u.ev(`(s => { s.value = '${TO}'; s.dispatchEvent(new Event('change')); })(document.querySelector('#updPick'))`);
+    await u.ev("document.querySelector('#go').click(); document.querySelector('#go').click()");
+    const prompt = await u.until("document.querySelector('#go').textContent === 'INSTALL ANYWAY' || window.__fake.log.includes('f0 22 24 35 7f f7')", 10000);
+    check(prompt && await u.ev("document.querySelector('#updMsg').textContent.includes('without a backup') && !window.__fake.log.includes('f0 22 24 35 7f f7')"), "UPDATE: no upgrade request before confirming the missing backup");
+    if (await u.ev("document.querySelector('#go').textContent === 'INSTALL ANYWAY'")) {
+      await u.ev("document.querySelector('#go').click()");
+      check(await u.until("window.__fake.log.includes('f0 22 24 35 7f f7')", 10000), "UPDATE: explicit confirmation allows recovery without a HELLO");
+    }
+    await u.close();
+  }
+  // The release list can arrive after the player left UPDATE.
+  {
+    const slow = await page({ init: `{
+      const fetchNow = window.fetch;
+      window.fetch = (url, options) => url === "firmware/releases.json"
+        ? new Promise(resolve => { window.finishList = () => resolve({ok: true, json: () => [{version:"1.0.0", file:"test.fwsc"}]}); })
+        : fetchNow(url, options);
+    }` });
+    await slow.go(URL0);
+    await slow.ev("document.querySelector('[data-m=projects]').click(); window.finishList()");
+    check(await slow.until("!!document.querySelector('.r10p') && !document.querySelector('#updPick')"), "UPDATE: a late list leaves PROJECTS alone");
+    await slow.close();
+  }
   // ---- PROJECTS on the real device.js against the fake FM-1: the current project pulled, its patterns listed
   for (const [w, h, tag] of [[1280, 900, "desk"], [390, 844, "phone"]]) {
     const g = await page({ w, h, mobile: w < 600, init: PROJ + "window.__fakeFrom = '1.0.0';" });
@@ -1173,6 +1201,7 @@ try {
     const msgHas = (t) => `document.querySelector('#view .r10d-msg').textContent.includes(${JSON.stringify(t)})`;
     check(await d.until(`${sent("f0 7d 52 47 07 01 f7")} && ${msgHas("factory defaults")}`, 4000), "DEFAULTS: linked, it reads the FM-1 (none stored: the factory defaults)");
     check(await d.ev("!document.querySelector('#view [data-act=send]').disabled"), "DEFAULTS: linked, SEND is live");
+    check(await d.ev("document.querySelector('select[data-f=engine_2] option[value=\"14\"]')?.textContent === 'WAVETABLE' && !document.querySelector('select[data-f=engine_2] option[value=\"18\"]')"), "DEFAULTS: 0.4.1 offers WAVETABLE and omits ACID");
     // KEY VEL FIXED, BPM typed (held to 300), LEN stepped, a picklist, an engine; two kits at most
     await d.ev("document.querySelector('#view .r10d-seg[data-f=key_vel] [data-v=\"1\"]').click()");
     check(await d.ev("!document.querySelector('#view [data-row=key_lvl] input').disabled && document.querySelector('#view .r10d-seg[data-f=key_vel] [data-v=\"1\"]').getAttribute('aria-checked') === 'true'"), "DEFAULTS: KEY VEL FIXED turns LEVEL on");
@@ -1202,6 +1231,10 @@ try {
     check(await d.until(`${msgHas("factory defaults again")} && window.__fake.defs === null && document.querySelector('#view input[data-f=bpm]').value === '120'`, 3000), "DEFAULTS: FACTORY again removes them, the form is the factory values");
     check(!(await d.ev(overflow)), "DEFAULTS: no sideways overflow");
     check(d.errors.length === 0, `DEFAULTS: no page errors${d.errors.length ? ": " + d.errors.join(" | ") : ""}`);
+    // The link can return an unknown record version. The stale form cannot be sent.
+    await d.ev("window.__fake.defs = [2, ...Array(35).fill(0)]; document.querySelector('[data-m=update]').click()");
+    await d.ev("document.querySelector('[data-m=defaults]').click()");
+    check(await d.until("document.querySelector('.r10d-msg')?.textContent.includes('did not read') && document.querySelector('[data-act=send]').disabled && document.querySelector('[data-act=factory]').disabled", 4000), "DEFAULTS: failed read leaves writes disabled");
     await d.close();
     // an FM-1 on older firmware: one line, nothing sent
     const o = await page({ w: 1280, h: 900, init: "window.__fakeFrom = '0.4.0';" });

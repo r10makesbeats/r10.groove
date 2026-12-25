@@ -62,6 +62,28 @@ async function up(o = {}) {
   eq("the whole sound on the device", E.sounds()[1][1].map((v, i) => r.dev.m._ew_dev_base(1, 0, i)), E.sounds()[1][1]);
   eq("filter kept", r.dev.m._ew_dev_base(1, 0, 16), before);
 }
+// The panel can change a track between the last scan and a sound arriving.
+// Neither an engine change nor OUT changes the pattern generation.
+for (const [field, value, label] of [[TV.ENGINE, 2, "VA"], [TV.ROUTE, 1, "MIDI out"]]) {
+  const r = await up(), { E } = r;
+  await r.drive(E.select(1, 0));
+  const trig = () => r.dev.m._ew_dev_trig(1, 0, 12);
+  const was = trig();
+  await r.drive(E.toggle(1, 0, 12));
+  ok(label + " step changed before applying sound", trig() !== was);
+  const changed = r.dev.set(NV.TRACK, field, 1, 0, -1, value);
+  ok(label + " selected on the device", changed.code > 0);
+  const values = () => Array.from({ length: 16 }, (_, i) => r.dev.m._ew_dev_base(1, 0, i));
+  const before = values();
+  const ack = await r.drive(E.applySound(1));
+  eq(label + " declines a stale BASS sound", ack.code, P.A.STALE);
+  eq(label + " keeps all its controls", values(), before);
+  await r.settle();
+  eq(label + " editor caught up", r.synced(), true);
+  await r.drive(E.undo());
+  eq(label + " previous step still undoable", trig(), was);
+}
+
 {
   const r = await up();
   const { E } = r;

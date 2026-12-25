@@ -56,6 +56,17 @@ const kits = C.fix({ ...s, engine_1: 0, engine_4: 0, engine_6: 0, engine_7: 0 })
 ok(kits.engine_1 === 0 && kits.engine_4 === 0 && kits.engine_6 === s.engine_6 && kits.engine_7 === s.engine_7, "a third KIT is the track's stock engine");
 ok(C.fix({ ...s, engine_1: 2, engine_2: 0, engine_3: 0, engine_4: 0 }).engine_4 === s.engine_4, "a third KIT, track 1 another engine");
 ok(C.fix({ ...s, engine_5: 14 }).engine_5 === 2 && !C.ENGINE_ORDER.includes(14), "the retired engine 14 is VA (0.5.2)");
+const wavetable = C.encode(s);
+wavetable[22] = 14;
+for (const version of ["0.4.1", "0.5.0", "0.5.1"]) {
+  const old = C.decode(wavetable, version);
+  ok(old.engine_2 === 14 && C.encode({ ...old, bpm: 90 }, version)[22] === 14, version + " keeps WAVETABLE on a tempo change");
+}
+ok(C.decode(wavetable, "0.5.2").engine_2 === C.VA, "0.5.2 migrates WAVETABLE to VA");
+ok(!C.enginesFor("0.5.5").some(e => e.id === 18) && C.enginesFor("0.5.6").some(e => e.id === 18), "ACID from 0.5.6");
+ok(C.enginesFor("0.5.1").some(e => e.id === 14 && e.name === "WAVETABLE") &&
+  !C.enginesFor("0.5.2").some(e => e.id === 14), "WAVETABLE only before 0.5.2");
+ok(C.enginesFor("1.0.0").map(e => e.id).join() === C.ENGINE_ORDER.join(), "1.0.0 lists every current engine in order");
 const v2 = C.encode(mine); v2[0] = 2;
 ok(C.decode(v2) === null && C.decode(new Uint8Array(10)) === null, "another version, a short record: none");
 

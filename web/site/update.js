@@ -40,9 +40,9 @@ const FAILS = {
 export function mountUpdate(el) {
   const st = {
     rels: [], err: "", target: null, cur: null, run: null, done: false, msg: "", hot: false,
-    confirm: false, askBak: false, skipBak: false, notesFor: null,
+    confirm: false, askBak: null,
   };
-  let writing = false, confirmT = 0;
+  let writing = false, destroyed = false, confirmT = 0;
   const support = midiSupport(navigator);
   const $ = (s) => el.querySelector(s);
 
@@ -53,11 +53,17 @@ export function mountUpdate(el) {
   function readDevice() {
     if (device.connected) st.cur = describeFirmware({ hello: device.name });
   }
-  const offChange = device.onChange(() => { if (!writing) { readDevice(); if (!device.connected && st.cur && st.cur.kind !== "loader") st.cur = null; draw(); } });
+  const offChange = device.onChange(() => {
+    if (writing) return;
+    if (st.askBak && (st.askBak.name !== device.name || st.askBak.port !== device.portName)) reset();
+    readDevice();
+    if (!device.connected && st.cur && st.cur.kind !== "loader") st.cur = null;
+    draw();
+  });
 
   // ---------------------------------------------------------------- drawing
   function draw() {
-    if (!el.isConnected) return;
+    if (destroyed || !el.isConnected) return;
     if (support === "none") { el.innerHTML = `<div class="plate"><div class="lcd one"><span class="hot">This browser has no Web MIDI, so it can't reach the FM-1. Open this page on a computer, in a browser that supports Web MIDI.</span></div></div>`; return; }
     if (st.err) { el.innerHTML = `<div class="plate"><div class="lcd one"><span class="hot">${esc(st.err)}</span></div></div>`; return; }
     if (!st.rels.length) { el.innerHTML = `<div class="plate"><div class="lcd one"><span class="dim">Loading the list of releases...</span></div></div>`; return; }
@@ -117,14 +123,14 @@ export function mountUpdate(el) {
     if (big && r && !r.fail) big.innerHTML = `<span><small>${STEPS[r.step]}</small>${Math.round(r.pct)}%</span>`;
   }
   function say(text, hot = false) { st.msg = text; st.hot = hot; const m = $("#updMsg"); if (m) m.innerHTML = msgHtml(""); }
-  function reset() { st.run = null; st.done = false; st.msg = ""; st.hot = false; st.confirm = false; st.askBak = false; st.skipBak = false; }
+  function reset() { st.run = null; st.done = false; st.msg = ""; st.hot = false; st.confirm = false; st.askBak = null; }
 
   // ---------------------------------------------------------------- the pad: confirm, then install
   function press() {
     if (writing) return;
     if (st.done) { reset(); draw(); return; }
     if (st.run && st.run.fail) { st.run = null; st.msg = ""; return install(); }
-    if (st.askBak) { st.skipBak = true; st.askBak = false; return install(); }
+    if (st.askBak) { const consent = st.askBak; st.askBak = null; return install(consent); }
     if (!st.confirm) {
       st.confirm = true;
       st.msg = "Press again to start. Don't unplug the FM-1 until this line says OK."; st.hot = false;
@@ -139,8 +145,15 @@ export function mountUpdate(el) {
     install();
   }
 
-  async function install() {
-    const rel = st.target || newest(st.rels);
+  function askWithoutBackup(reason) {
+    st.run = null;
+    st.askBak = { name: device.name, port: device.portName };
+    st.msg = reason + " Nothing was written. Press INSTALL ANYWAY to install without a backup.";
+    st.hot = true;
+  }
+
+  async function install(consent) {
+    const rel = st.target || newest(st.rels), shownVersion = st.cur?.version;
     const run = st.run = { step: 0, pct: 0, leds: [], fail: false };
     const setStep = (k) => { for (let i = 0; i < k; i++) if (run.leds[i] !== "skip") run.leds[i] = run.leds[i] || "on"; run.leds[k] = "now"; run.step = k; run.pct = pctOf(k, 0); paint(); };
     const prog = (k, f) => { run.pct = Math.max(run.pct, pctOf(k, f)); paint(); };
@@ -168,26 +181,30 @@ export function mountUpdate(el) {
       const access = await device.midi();
       let info = null;
       try { info = await device.connect(); } catch (e) { if (e.code !== "notfound") throw e; }
-      if (info) st.cur = describeFirmware({ hello: info.name });
+      st.cur = info ? describeFirmware({ hello: info.name }) : null;
+      // If INSTALL found the firmware for the first time, show any rollback warning
+      // and let the player confirm against that version before continuing.
+      if (st.cur?.version !== shownVersion && rollbackWarning(st.rels, st.cur?.version, rel)) {
+        reset();
+        return;
+      }
       prog(0, 1);
 
       // BAK
       setStep(1);
       const canDump = info && st.cur.kind === "groove" && cmpVersion(st.cur.version, "0.1.6") >= 0;
-      if (canDump && !st.skipBak) {
+      // Consent covers one attempt on the same link. A newly answering unit gets its own backup.
+      const skipBak = consent && consent.name === device.name && consent.port === device.portName;
+      if (canDump && !skipBak) {
         say("Backing up your projects from the FM-1...");
         const got = await backupAll((f) => prog(1, f));
-        if (got.fail) {
-          run.leds[1] = "fail"; paint();
-          st.run = null; writing = false; device.hold = false; st.askBak = true;
-          st.msg = `The backup failed (${got.fail}). Nothing was written. Press INSTALL ANYWAY to install without a backup.`; st.hot = true;
-          draw();
-          return;
-        }
-        say(got.n ? `Backup downloaded as ${got.name}.` : "The FM-1 holds no projects, so there is nothing to back up.");
+        if (got.fail) return askWithoutBackup(`The backup failed (${got.fail}).`);
+        say(`Backup downloaded as ${got.name}.`);
+      } else if (!skipBak) {
+        return askWithoutBackup(info ? "This firmware cannot send projects to the page."
+          : "No firmware answered LINK. Check USB first. Stock firmware and update mode cannot send projects.");
       } else {
         run.leds[1] = "skip";
-        if (!st.skipBak) say(info ? "No backup: this firmware can't send its projects to the page." : "No backup: the FM-1 runs the stock firmware or is in update mode.");
       }
 
       // WRT
@@ -294,7 +311,7 @@ export function mountUpdate(el) {
     .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
     .then((j) => { st.rels = parseReleases(j); if (!st.rels.length) st.err = "No releases are published yet. Check back later."; readDevice(); draw(); })
     .catch(() => { st.err = "The list of releases didn't load. Check the internet connection and reload the page."; draw(); });
-  return { destroy() { window.removeEventListener("beforeunload", leaving); clearTimeout(confirmT); offChange(); el.innerHTML = ""; }, get busy() { return writing; } };
+  return { destroy() { destroyed = true; window.removeEventListener("beforeunload", leaving); clearTimeout(confirmT); offChange(); el.innerHTML = ""; }, get busy() { return writing; } };
 }
 
 function code(c) { return Object.assign(new Error(c), { code: c }); }

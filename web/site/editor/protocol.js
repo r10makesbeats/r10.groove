@@ -21,7 +21,7 @@ export const R_HEAD = 0, R_PAT = 1, R_BANK = 2;
 export const A = { OK: 0, CLAMPED: 1, STALE: 2, BAD: 3, DENIED: 4, LOCKS_FULL: 5, MEMORY_FULL: 6, KIT_FULL: 7, BUSY: 8,
   NOTHING: 9, UNKNOWN: 10 };
 // what each answer means to the player (the FM-1's own words where it has them)
-export const A_TEXT = ["", "Held to its range.", "The FM-1 moved on to another pattern. Try again.", "The FM-1 did not take that.",
+export const A_TEXT = ["", "Held to its range.", "The pattern or sound changed on the FM-1. Try again.", "The FM-1 did not take that.",
   "That is set on the FM-1 another way.", "LOCKS FULL: this pattern holds no more locks.", "MEMORY FULL: no room in the bank for that.",
   "KIT SLOTS FULL: two kits are in use.", "The FM-1 is busy (a bench runs).", "Nothing to undo.", "The FM-1's firmware does not know that."];
 export const V = { ENGINE: 1, INSERT: 2, KITSIZE: 3, MODEL: 4, ROUTE: 5, SIG: 6, BPM: 7, MUTE: 8, MUTES: 9, PICK: 10, CHAIN: 11,

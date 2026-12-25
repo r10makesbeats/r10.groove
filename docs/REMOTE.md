@@ -118,6 +118,8 @@ the pad is opened and calls its `mountDefaults(host, { device, support })`.
 - **The form.** KEY VEL (PLAYED / FIXED) and its LEVEL, KEYS; BPM, SWING, SCALE, ROOT; a pattern's LEN, BEATS and
   UNIT; GLB RATE and GLB GRIT; COUNT-IN, CLICK and its level, QUANT and its STRENGTH; MUTE AT, MUTES; the engine on
   each of the 12 tracks (the firmware's ENGINE list and groups; with two kits chosen no third track can pick KIT).
+  A linked unit running 0.4.1 through 0.5.1 keeps WAVETABLE (id 14). From 0.5.2 that id maps to VA.
+  ACID (id 18) is available from 0.5.6. SEND stays off until the defaults have been read successfully.
   More than three choices: a picklist; fewer: a row of pads; a number: - / +, a value to type into or drag.
 - **Reading.** When the pad opens with an FM-1 linked, and when one is linked later, it sends the read (`07 01`) and
   fills the form from the answer: the player's own defaults, or the factory ones when none are stored. No answer in
@@ -769,7 +771,8 @@ The CLI uses `r10.groove_render --validate FILE`, so rebuild with `./build.sh --
 The hardware validates the header and CRC before commit. Direct protocol clients must also check the bank.
 
 In REMOTE → PAGES, the two sounds per melodic engine change its base engine controls with one acknowledged
-POKE. Filter, envelopes, notes, locks, mix and FX are kept. Save a copy before changing a sound.
+POKE. If the engine changed or the track switched to MIDI in transit, the FM-1 rejects the sound
+as stale and leaves UNDO intact. Filter, envelopes, notes, locks, mix and FX are kept. Save a copy before changing a sound.
 
 `app/src/core/xfer.h` has the design, `tools/export_project.py` and `web/site/remote/frames.js` speak it (the export:
 docs/DESIGN.md § Export). A project travels as the bytes a save writes (`.r10g`). Its bytes are 7-bit packed in groups
@@ -783,9 +786,12 @@ Numbers (offsets, lengths, CRC-32s: the usual CRC-32, `jstore_crc32`) go as 5 by
   the start (an edit during the dump fails the computer's check: ask again). src 0..3: that slot's saved copy, read
   from the flash a piece at a time (1.0.0: a project up to 44,004 bytes, 225 pieces; a save past 28,640 bytes lies in
   two parts of the flash). Refused: "dump: no slot N", "dump: empty slot N", "dump: memory full" (the playing pattern
-  does not pack back), "dump: busy" (a dump, a restore or the bench under way). A save, load or clear from the panel
+  does not pack back), "dump: unreadable slot N" (an occupied slot failed its read or checksum) or
+  "dump: busy" (a dump, a restore or the bench under way). A save, load or clear from the panel
   stops a slot's dump (the computer sees no end and asks again).
-- **RESTORE** (`05`): stopped only (every frame while playing: "restore: stop first", and the restore is dropped).
+- **RESTORE** (`05`) requires a stopped transport. A pending start or playback drops the transfer
+  and answers "restore: stop first". Changing USB sessions or leaving 30 seconds between frames
+  also abandons an unfinished transfer. Read the slot again before retrying.
   `05 00 slot len5 crc5` takes a free region of the project store and erases what len needs ("restore: ready len";
   "restore: no slot N", "restore: not a project", "restore: no room", "restore: flash failed"); each `05 01 off5
   packed` (at most 448 bytes, a 523-byte frame, under the 640 a frame may be) is written straight into it in order
@@ -840,7 +846,7 @@ firmware clamps by and `web/site/defaults/codec.js` mirrors):
 | 18 | its STRENGTH | 0..100 | 100 |
 | 19 | MUTES | 0 PROJECT, 1 PATTERN | 0 |
 | 20 | KEYS | 0 PIANO, 1 SCALE | 0 |
-| 21..32 | tracks 1-12: the engine id | 0..17, two KITs (0) at most: a third becomes the track's stock engine | KIT BASS KEYS VA FM2 STRINGS BRASS MIDI ORGAN MALLETS TEXTURE MIDI |
+| 21..32 | tracks 1-12: the engine id | 0..18 (14 retired), two KITs (0) at most: a third becomes the track's stock engine | KIT BASS KEYS VA FM2 STRINGS BRASS MIDI ORGAN MALLETS TEXTURE MIDI |
 | 33..35 | spare | 0 | |
 
 ### The editor (`08`, firmware 0.5.0)
@@ -872,8 +878,12 @@ bits, also in each DATA, SYNC, ACK and the telemetry) moves when the regions cha
 plays (the slot the render plays flips, `core_t.pat_cur` follows), another pattern's sounds took over
 (`core_t.set_gen`), a project was loaded, begun or cleared.
 
+A sound-library POKE sets bits 1–6 of `fl` to the expected engine id plus one. Zero leaves the
+ordinary POKE unchanged. A sound starts at the selected track's first engine parameter in HEAD.
+The device checks the address, engine and internal routing before taking the undo snapshot.
+
 The ACK's code: 0 done, 1 done with a value held into its range (the scan then sends what was written), 2 STALE (the
-generation or the pattern moved: nothing done), 3 a bad frame, 4 DENIED (a byte a verb owns changed, a value no
+generation, pattern or target engine changed), 3 a bad frame, 4 DENIED (a byte a verb owns changed, a value no
 load would take, a lock on a parameter that takes none), 5 LOCKS FULL, 6 MEMORY FULL, 7 KIT SLOTS FULL, 8 busy (the
 bench runs), 9 nothing to UNDO, 10 a verb this firmware does not know.
 

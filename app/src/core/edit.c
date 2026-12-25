@@ -605,6 +605,20 @@ static void force(ed_t *e, uint32_t r, uint32_t off, uint32_t len)
     e->sync_due = 1;
 }
 
+/* Sound-library POKE: fl bits 1..6 give the expected engine plus one.
+ * A panel engine or OUT change need not change the pattern generation. */
+static int sound_target(const project_t *prj, const uint8_t *p, uint32_t n)
+{
+    uint32_t off, t, engine = (p[6] >> 1) - 1u;
+    if (n <= 13u || p[9] != ED_R_HEAD || !ENG_TAKES(engine) || engine == ENG_KIT || engine == ENG_MIDI)
+        return 0;
+    off = get21(p + 10);
+    for (t = 0; t < GROOVE_TRACKS; t++)
+        if (off == OFF(project_t, trk) + t * sizeof(track_t) + OFF(track_t, p))
+            return prj->trk[t].engine == engine && prj->trk[t].route == ROUTE_INT;
+    return 0;
+}
+
 void ed_sysex(ed_t *e, const uint8_t *p, uint32_t n)
 {
     core_t *c = e->c;
@@ -658,6 +672,8 @@ void ed_sysex(ed_t *e, const uint8_t *p, uint32_t n)
     if (e->io.busy && e->io.busy())
         code = ED_A_BUSY;
     else if ((p[7] != e->gen || p[8] != c->pat_cur) && !(sub == ED_VERB && n > 9u && ed_verb_any_gen(p[9])))
+        code = ED_A_STALE;
+    else if (sub == ED_POKE && (p[6] >> 1) && !sound_target(c->prj, p, n))
         code = ED_A_STALE;
     else {
         nav_cancel_audition(e->n);
