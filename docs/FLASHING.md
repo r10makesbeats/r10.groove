@@ -5,7 +5,7 @@
 The easy way: open <https://r10makesbeats.github.io/r10.groove/> in Chrome or Edge on a computer, plug the FM-1 in by
 USB and press Install. The page always offers the newest release; what each release changed is in its notes on the
 [releases page](https://github.com/r10makesbeats/r10.groove/releases). The FM-1 reports itself as `FM-1_4770XXYYZZ`
-after the install (`FM-1_4770000310` for 0.3.10; 0.3.9 and older report `FM-1_47XXYYZZ`).
+after the install (`FM-1_4770010000` for 1.0.0; 0.3.9 and older report `FM-1_47XXYYZZ`).
 
 Browsers: Chrome, Edge and Opera on a desktop computer work. Firefox works after it asks you to add a
 site-permission add-on (that is how Firefox grants MIDI). Safari, and every browser on an iPhone or iPad, cannot
@@ -54,9 +54,16 @@ the FM-1 to update mode itself. If the device does not identify itself, **Instal
 If you are running r10.groove, cancel, reconnect and back up Current and every used slot before retrying.
 The page also has the way back to the stock firmware.
 
-**Updating:** install the new version the same way. Projects, kits and settings carry over unless the release notes
-say otherwise. Back up first anyway (docs/FIRST-PLAY.md § Export and backup): a project saved by a newer version
-does not load on an older one.
+**Updating from r10.groove.** Finish any sound or generator preview and stop playback.
+[Back up Current and all used slots](FIRST-PLAY.md#export-and-backup), then press **LINK** and open **UPDATE**.
+Check the version you picked before confirming. The installer also downloads a ZIP of Current and the
+saved slots when the connected firmware supports backup. Keep it intact. If backup fails, reconnect
+and retry before installing. Projects, kits and settings carry over unless the release notes say otherwise.
+
+**Already on a test build marked 1.0.0?** Select the published 1.0.0 in UPDATE and choose **REINSTALL**.
+Two builds can share both the version and the USB ID. To verify a manually downloaded package,
+compare the SHA-256 of the .fwsc with the entry in SHA256SUMS from the
+[1.0.0 release](https://github.com/r10makesbeats/r10.groove/releases/tag/v1.0.0).
 
 **From a clone (developers):** `tools/flash_web.sh` serves the same installer on this computer only
 (`http://127.0.0.1:8765/install/`) for the newest `dist/r10.groove-*.fwsc` (or the package given:

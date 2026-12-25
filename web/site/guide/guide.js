@@ -137,7 +137,7 @@ const STEPS = [
            ["Press [SAVE] (bottom row, second button).", { p: ["SAVE"] },
             "The screen says SAVED PROJECT 01 and the SAVE light goes out. The next time you switch on, this project loads."],
            ["Hold {HOME} and press [SAVE].", { p: ["HOME", "SAVE"], s: [8, 48, 56, 38] },
-            "The project list opens: four slots, NOW marks the one you are in. To keep a copy in another slot, turn KNOB1 to it and press SAVE."],
+            "The project list marks your slot NOW. Leave SLOT on that number and DO on SAVE."],
            ["Turn [KNOB4] one click right for A. Turn [KNOB3] one click right, then [KNOB4] two clicks right for B. Press [SAVE].", { p: ["K4", "K3", "SAVE"] },
             "The name AB is saved in the selected slot. To leave without renaming, use HOME instead."]] },
 ];
@@ -173,7 +173,7 @@ const LAYERS = [
          EDIT: "Opens the EDIT page: the step's own note, velocity, length, timing, chance, ratchets, accent and slide, then the generators.",
          GLO: "Opens the GLO page: the track's settings, the song's (tempo, groove, swing feel, key, chords, MIDI), the master effects and the song chain. Press again for its next section.",
          HOME: "Tap it for the MIXER. Hold it for mutes, pattern banks, copy and paste, undo and tempo. Hold it over 2 s and that layer stays open.",
-         SAVE: "Tap to save the project. While playing, it waits and saves when you stop. It lights up while there are unsaved changes.",
+         SAVE: "Lit means unsaved changes. Tap to save, or to queue a save while playing. A fast blink means a GEN preview is waiting for you to commit it.",
          ARP: "Opens the ARP page: a chord or an arpeggio from one key when you play notes.",
          SEQ: "Switches the white keys between step entry (SEQ lights up) and playing notes.",
          PLAY: "Starts and stops the pattern.", REC: "Arms live recording and makes the keys play notes. REC lights up while it is armed.",
@@ -510,11 +510,12 @@ const LAYERS = [
     notes: ["While the chain plays, PRESETS picks the next pattern and the chain carries on from it.",
             "A pattern that is not in the chain stops it moving on, and the screen says CHAIN PAUSED. Pick one that is in it to carry on."] },
   { id: "save", grp: "SONG", tab: "Save", how: "Tap SAVE. Nothing saves by itself.", shot: "fw/project",
-    intro: "SAVE lights up while there are unsaved changes. A save happens while stopped. Tap SAVE while playing and the screen says SAVES AT STOP: SAVE blinks slowly, and the project is saved the moment you stop.",
-    b: { SAVE: "Tap to save the project to its slot. While it blinks (a save waiting for the stop), tap again to cancel. In the picker, tap to carry out the action.", HOME: "Hold HOME and tap SAVE to open the project picker, with SAVE chosen.",
-         PLAY: "Stop, and a waiting save happens at once." },
-    k: { PRESETS: ["SLOT", "Also picks the slot."], KNOB1: ["SLOT", "Picks the slot, 01 to 04."], KNOB2: ["DO", "Picks the action: LOAD, SAVE, NEW or CLEAR."], KNOB3: ["POS", "On SAVE, pick a character."], KNOB4: ["NAME", "Change the character."] },
-    notes: ["CLEAR asks first: tap [SAVE] again to confirm. Anything else takes the question back.",
+    intro: "SAVE lights up for unsaved changes. A slow blink means SAVES AT STOP. A fast blink means SAVE will commit a generator preview. Look for SAVED PROJECT and your slot number before switching off.",
+    b: { SAVE: "Tap to save the project to its slot. Tap again during a slow blink to cancel the queued save. In the picker, tap to carry out the action.", HOME: "Hold HOME and tap SAVE to open the project picker, with SAVE chosen.",
+         PLAY: "Stop to run a queued save. Check for REPLACE SLOT? before switching off." },
+    k: { PRESETS: ["SLOT", "Also picks the slot."], KNOB1: ["SLOT", "Picks the slot, 01 to 04."], KNOB2: ["DO", "Picks the action: LOAD, SAVE, NEW or CLEAR."], KNOB3: ["MOVE", "On SAVE, pick a character position."], KNOB4: ["LETTER", "Change the character."] },
+    notes: ["REPLACE SLOT? means the contents of the selected slot are protected. Check the number. Tap [SAVE] again to replace them or [HOME] to cancel.",
+            "CLEAR asks first. Confirming with [SAVE] erases that slot. On NOW it also clears the project you are playing.",
             "LOAD and NEW ask first when you have unsaved changes: the screen says UNSAVED, and the list says UNSAVED CHANGES WILL BE LOST. Tap [SAVE] again to go on, anything else to take the question back.",
             "In the picker while playing, the screen says STOP FIRST and the list stays open: stop, then tap [SAVE] again.",
             "NEW starts an empty project. The slot's saved copy stays until you SAVE.", "A page button or HOME leaves the picker. The keys do nothing while it is open.",
@@ -1554,7 +1555,7 @@ const INSERTS = [
   ["LO-FI", [["TAPE", "Tape character: wow, flutter, saturation and hiss. AGE darkens the sound and thins the lows.", "WOW FLUTTR SAT HISS AGE MIX"],
              ["VINYL", "Record noise: crackle, pops and rumble. WEAR narrows and dulls the sound.", "CRACKL POPS WEAR RUMBLE HISS"],
              ["SAMPLER", "The colour of an old sampler: fewer bits and a lower rate, filtered dark rather than aliased. SPEED darkens it further and keeps the pitch.", "BITS RATE SPEED DRIVE NOISE MIX"],
-             ["CODEC", "Try it on a kit or on the master. Start at AMOUNT 60 %, GLITCH 0 % and MIX 100 % for the original 0.5.11 shimmer. Turn AMOUNT up to 80 %, then 100 %, for more grain and sharper flashes of treble. Raise GLITCH for short dropouts. Lower MIX to bring back the clean attacks.", "AMOUNT GLITCH MIX"]]],
+             ["CODEC", "After SAMPLER in LO-FI. Try a kit or a held chord. Set KNOB2 AMOUNT to 60 %, KNOB3 GLITCH to 0 % and KNOB4 MIX to 100 %. Listen for the shimmer. Push AMOUNT to 80 %, then 100 %, for more grain on the hats. Raise GLITCH for short dropouts. Lower MIX for cleaner attacks or turn it to 0 % to compare with the dry sound.", "AMOUNT GLITCH MIX"]]],
 ];
 /* the names as the FM-1 spells them (fx.h FXP_NAMES); the values in the order the knobs show them (closed up: a
  * punch-in with three values has them on KNOB1-KNOB3) */
@@ -1662,10 +1663,10 @@ const COMBOS = [
     ["[PRESETS], then [KNOB2] right", "Adds the pattern on PRESETS to the end of the chain."], ["[KNOB2] left", "Removes the chain's last entry."],
     ["[KNOB1] ON, then [PLAY]", "Plays the chain from its first entry, round and round."]]],
   ["PROJECTS", [["[SAVE] (stopped)", "Saves the project to its slot."],
-    ["[SAVE] (playing)", "The screen says SAVES AT STOP and SAVE blinks: the project is saved the moment you stop. [SAVE] again cancels."],
+    ["[SAVE] (playing)", "SAVES AT STOP queues the save. Tap [SAVE] during the slow blink to cancel. Check for REPLACE SLOT? at the stop."],
     ["{HOME} + [SAVE]", "Opens the project picker, with SAVE chosen."],
     ["[PRESETS] or [KNOB1] (picker)", "Picks the slot, 01 to 04."], ["[KNOB2] (picker)", "Picks LOAD, SAVE, NEW or CLEAR."],
-    ["[SAVE] (picker)", "Carries out the action. CLEAR asks first, and so do LOAD and NEW when you have unsaved changes: [SAVE] again confirms it."]]],
+    ["[SAVE] (picker)", "Runs the selected action. If asked, check the slot and action. Tap [SAVE] again to confirm or [HOME] to cancel."]]],
   ["GLO", [["[GLO] again", "The next section's first bank: TRACK, TEMPO, MASTER 1, CHAIN, DEVICE, then TRACK again. [SELECT] walks every bank."],
     ["[GLO] TRACK bank", "The track's LEN, RESET and SPEED, then SCOPE: TRACK or ALL."],
     ["[GLO] ENGINE bank", "The track's ENGINE and OUT (INT or MIDI), a MIDI track's CHAN, and BEND RNG."],
@@ -1699,7 +1700,7 @@ const ED_VIEWS = [
      ["Double-click a value, type a new one (2.5k, 120ms, C3, 45%), then press Enter.", "The value is set as typed. Esc leaves it as it was."],
      ["Alt-click a knob or its name (Alt is Option on some keyboards), or right-click it and choose Reset to default.", "It goes back to its default."],
      ["Pick KEY and SCALE in the top bar.", "The pattern's key and scale change on the FM-1, as on GLO's KEY+TIME bank."],
-     ["Click [UNDO], or press Cmd + Z (Ctrl + Z).", "The FM-1 takes back the last edit. A whole drag is one edit."]]],
+     ["Click [UNDO], or press Cmd + Z (Ctrl + Z).", "The FM-1 takes back the last pattern edit, such as a note move. Undo does not restore a sound or tempo change."]]],
   ["GRID", "G", "Every track of the pattern the FM-1 plays, one row each, 16 steps a page. The selected track's pages sit below.", "ed/grid", "GRID: the twelve tracks as rows of steps, LEN and SPEED in each row, the STEP FX row last; BASS's step 1 held: the LOCKING STEP bar, and the strip below with its NOTE, VEL, NOTE LEN, MICRO and the rest",
     [["Click a step.", "It turns on or off, on the FM-1 too."],
      ["Drag a step that plays up or down.", "Its velocity follows: the readout says VEL and the number."],
@@ -1736,6 +1737,7 @@ const ED_VIEWS = [
   ["PAGES", "P", "Every page of the selected track at once: SOUND, ENV, LFO, FX and ARP, with the same knobs as on the FM-1.", "ed/pages", "PAGES: the selected track's SOUND, ENV, LFO, FX and ARP pages side by side",
     [["Click [PAGES].", "Every page of the selected track shows, one after another."],
      ["Click a page's name at the top.", "The view scrolls to that page."],
+     ["Select a BASS track, release any held step, then click Felt pick or Wire under BASS sounds.", "The engine settings change immediately. Notes, locks, filters and effects stay in place. Save a copy before trying sounds if you want to keep the old one. KIT and MIDI tracks have no sound buttons."],
      ["Turn any knob.", "The FM-1 changes that value, whatever page it shows."]]],
   ["MIXER", "X", "Twelve strips side by side, then the delay and reverb returns and the master.", "ed/mixer", "MIXER: twelve strips with faders, PAN, DLY and REV knobs, M and S, the returns and the master beside them",
     [["Click [MIXER].", "Each track has a LEVEL fader with its meter, PAN, DLY and REV sends, and M and S."],
@@ -2018,7 +2020,7 @@ export function mountGuide(el, { section } = {}) {
     engines: [...ENGINES.map(e => [e.id, e.nm]), ["tune", "Tune + lo-fi"]],
     kit: [["layout", "The kit"], ["kits", "Kits"], ...DFAMS.flatMap(f => [[null, f], ...DMODELS.filter(m => m.fam === f).map(m => [slug(m.n), m.n])])],
     fx: [["chain", "The chain"], ["inserts", "Inserts"], ["sends", "Sends + master"], ["punch", "Punch-ins"]],
-    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Backup + stems"]],
+    projects: [["saving", "Saving"], ["picker", "Slots + picker"], ["fits", "How much fits"], ["kits", "Kits"], ["own", "The FM-1's own"], ["defaults", "Your defaults"], ["backup", "Back up"], ["update", "Install + update"], ["restore", "Restore a slot"], ["compat", "Older projects"], ["export", "Examples + stems"]],
     editor: [["need", "What you need"], ["open", "Open it"], ...ED_VIEWS.map(([v]) => [slug(v), v]), ["keys", "Keyboard"]],
     combos: COMBOS.map(([g]) => [slug(g), g]),
   };
@@ -2071,7 +2073,9 @@ export function mountGuide(el, { section } = {}) {
       <div class="plate g-hero">
         <div class="g-stack">
           <h2 id="${sid("h-start")}">Quick start</h2>
-          <p>Ten steps from a fresh start to a small saved song: drums, a bass line, a recorded keys part, two patterns in a row. Each step builds on the one before. Not installed yet? Press ${fmt("[UPDATE]")} on this page first.</p>
+          <p>Make a beat, add bass and keys, then chain two patterns and save your song. Start with ${fmt("[MASTER]")} low. Count both rows of keys from the left.</p>
+          <p>The pictures start with factory defaults and an empty project in slot 01. Already making music? Back up your work first, then choose NEW in an empty slot. Use your slot number in step 10.</p>
+          ${go([["Install + update", "projects/update"], ["Back up", "projects/backup"], ["Start a new project", "projects/picker"], ["Hear an example", "projects/export"]])}
         </div>
         <div class="chips">${["12 TRACKS", "18 ENGINES", "64 PATTERNS", "4 PROJECTS"].map(c => `<span class="chip">${c}</span>`).join("")}</div>
       </div>
@@ -2187,8 +2191,15 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("fx", "inserts", `<div class="plate g-stack">
         <h2>Inserts</h2>
-        <p>On a track, press ${fmt("[FX]")} for INSERT 1 and again for INSERT 2. For the whole mix, press ${fmt("[GLO]")} until MASTER 1 appears. Turn ${fmt("[KNOB1]")} (TYPE) to pick an effect. Confirm with the page button, ${fmt("[SEL]")} or a white key. The other knobs and the next bank set its values.</p>
-        <p>With a beat playing, watch for HEAR while browsing. Press SEL to keep the effect. CPU HIGH skips the preview. To cancel, turn a different knob, switch pages, stop playback or wait eight seconds. Your saved settings stay intact, but switching effects clears the previous tail.</p>
+        <div class="g-anat">
+          ${img("fw/insert_preview", "The TYPE list on BASS with DUCK highlighted and HEAR SEL=OK above the list")}
+          <div class="g-stack">
+            <p>Play a beat. Press ${fmt("[FX]")} for INSERT 1 on the selected track, then again for INSERT 2. For the whole mix, press ${fmt("[GLO]")} until MASTER 1 appears. Turn ${fmt("[KNOB1]")} to browse TYPE.</p>
+            ${notes(["HEAR SEL=OK means you are listening to the highlighted effect with its starting settings. CPU HIGH skips the preview and leaves the previous sound playing.",
+                     "To keep the effect, press [SEL], a white key or the page button ([FX] on a track, [GLO] on the master). Adjust the other knobs and turn [SELECT] for the next bank.",
+                     "To cancel, turn a different knob, stop playback or wait eight seconds. Switching effects cuts the previous tail. Saving during a preview keeps the last confirmed settings."])}
+          </div>
+        </div>
         ${INSERTS.map(([g, l]) => `<h3 class="g-grp">${esc(g)}</h3><div class="g-mgrid">${l.map(([n, w, v]) => card("fx", "ins-" + slug(n), n, "", w, v.split(" ").reduce((a, x) => { if (x === "Q" && a.length) a[a.length - 1] += " Q"; else a.push(x); return a; }, []))).join("")}</div>`).join("")}
       </div>`)}
       ${item("fx", "sends", `<div class="plate g-stack">
@@ -2206,7 +2217,8 @@ export function mountGuide(el, { section } = {}) {
         <div class="g-pair">${img("fw/punch_latched", "The punch-in layer, latched, page 1: LOWPASS touched, its values on the knobs")}${img("fw/punch_page2", "The punch-in layer, page 2: SCRATCH touched, its values on the knobs")}</div>
         ${PINS.map(([pg, l]) => `<h3 class="g-grp">${esc(pg)}</h3><div class="g-mgrid">${l.map(([n, w, v], i) => card("fx", "pin-" + slug(n), n, "W" + (i + 1), w, v.split(" "))).join("")}</div>`).join("")}
         ${notes(["With REC on while playing, the punch-ins you play are recorded into the pattern, with their values.", "To place one on steps instead: touch its key, then press [SEQ]. The white keys become the steps of that punch-in; tap a step to put it there. SEQ again goes back.",
-                 "DUB THROW and WASH lower the dry sound as you turn SEND up. When you let go, the dry sound returns and the tail rings on. Filters can make the signal quieter.",
+                 "On page 2, hold white key 4 (THROW) for delay or 5 (WASH) for reverb. Turn [KNOB1] to raise SEND. The dry sound dips, then comes back when you let go. Listen for the tail in the gaps.",
+                 "On a track, LEVEL also controls what goes into the send. At zero, no new sound goes in. On MASTER, the FM-1 counts the returns when matching the effect to the original level. STUTTER follows the average level. Filters, KILLs and stops can make the sound quieter.",
                  "A punch-in with fewer than four values shows them side by side from KNOB1; the places after them are empty. LOWPASS, HIPASS and RADIO had a DRIVE knob before 0.3.8. No punch-in has a DRIVE or a volume boost.",
                  "From MASTER, the first click of ALGORITHM right picks the track you are on; further clicks go on by one, and left goes down to track 1, then MASTER."])}
       </div>`)}
@@ -2215,22 +2227,28 @@ export function mountGuide(el, { section } = {}) {
     <section class="g-sec" data-sec="projects" id="${sid("projects")}" aria-labelledby="${sid("h-projects")}">
       ${item("projects", "saving", `<div class="plate g-stack">
         <h2 id="${sid("h-projects")}">Projects</h2>
-        <div class="g-bks"><p>A project is everything you make: all 64 patterns, the sounds, the mix and the chain. Press ${fmt("[SAVE]")} to save it to its slot.</p>
-        ${bank("SAVE", [["SAVE", "press it"], ["PLAYING", "it saves at the stop"], ["SAVE lit", "unsaved changes"], ["SAVE blinks", "a save is waiting"]])}</div>
-        ${notes(["Nothing saves by itself: the SAVE button stays lit while there are changes to keep.", "A save takes the sound away for a moment, so it happens while stopped. Press SAVE while playing and the screen says SAVES AT STOP: the project is saved the moment you stop. Press SAVE again to cancel.", "The FM-1 starts on the project you saved last."])}
+        <p>A project holds up to 64 patterns with their sounds, mixes and song chain. The FM-1 keeps four saved projects. When you switch on, it tries to load the saved copy in the last slot you used.</p>
+        <div class="g-bks">${bank("SAVE", [["Lit", "unsaved changes"], ["Slow blink", "save queued"], ["Fast blink", "GEN preview"], ["SAVED PROJECT", "check the slot number"]])}</div>
+        ${notes(["Stopped, tap [SAVE] to write the current slot. Wait for SAVED PROJECT and the slot number. Project edits stay in memory until you save.",
+                 "Playing, tap [SAVE] to queue a save. The screen says SAVES AT STOP. Tap again during the slow blink to cancel. When you stop, check for a confirmation prompt.",
+                 "During a GEN preview, [SAVE] keeps the new lane in the playing project. COMMITTED means the lane is yours. If no save is queued, tap [SAVE] again to store the project. Leave the GEN banks without committing to drop the preview.",
+                 "If you see NOT SAVED / CHECK SLOT, close the picker and check the destination with {HOME} + [SAVE] before trying again."])}
+        ${go([["Back up", "projects/backup"], ["Restore a slot", "projects/restore"], ["Older projects", "projects/compat"]])}
       </div>`)}
       ${item("projects", "picker", `<div class="plate g-stack">
         <h2>Slots + picker</h2>
         <div class="g-anat">
-          ${img("fw/project", "The project picker: slot 01 in use, 02-04 empty")}
+          ${img("fw/project_named", "The project picker with LOOP in slot 01, three patterns, PLAY A1 and the first letter selected")}
           <div class="g-stack">
-            <p>The FM-1 keeps 4 projects, one per slot. Hold ${fmt("{HOME}")} and press ${fmt("[SAVE]")} to open the project list. Press HOME or a page button to close it.</p>
-            <div class="g-bks">${bank("PICK", [["KNOB1", "the slot, 01-04"], ["KNOB2", "LOAD, SAVE, NEW or CLEAR"], ["KNOB3", "SAVE • name position"], ["KNOB4", "SAVE • character"]])}</div>
-            ${notes(["On SAVE you can name the destination with up to eight letters, digits, spaces or hyphens. Press SAVE to write it or a page button to cancel.", "NEW starts an empty project in the chosen slot. The slot keeps its saved copy until you save.", "CLEAR empties the saved slot at once. It asks first: press SAVE again to confirm.",
-              "LOAD and NEW ask first when you have unsaved changes: the screen says UNSAVED and the list says UNSAVED CHANGES WILL BE LOST. Press SAVE again to go on, anything else to take the question back.",
-              "Stop first: while playing, the picker says STOP FIRST and stays open."])}
+            <p>Stop playback. Hold ${fmt("{HOME}")} and tap ${fmt("[SAVE]")}. NOW marks your current slot. Turn ${fmt("[PRESETS]")} or ${fmt("[KNOB1]")} to inspect a slot. A used slot shows its saved name, tempo, starting pattern, pattern count and free bytes.</p>
+            <div class="g-bks">${bank("PICK", [["KNOB1", "SLOT · 01 to 04"], ["KNOB2", "DO · LOAD, SAVE, NEW or CLEAR"], ["KNOB3", "MOVE · name position"], ["KNOB4", "LETTER · character"]])}</div>
+            <p>Choose an action with ${fmt("[KNOB2]")}. Tap ${fmt("[SAVE]")} to run it or ${fmt("[HOME]")} to leave. If the screen says STOP FIRST, stop playback and try again.</p>
           </div>
         </div>
+        ${notes(["SAVE writes your current project to the selected slot. To keep a second copy, pick an EMPTY slot. You can edit the NAME line before saving, up to eight letters A–Z, digits, spaces or hyphens. The saved name above stays put until you save.",
+                 "NEW starts an empty project. The saved copy in that slot stays available until you save over it. LOAD brings back the saved copy. If either action says UNSAVED, a second [SAVE] discards your current edits.",
+                 "REPLACE SLOT? appears when saving over another used slot, or when the current slot holds a different copy, for example after NEW or a restore. Check the number and saved name. Tap [SAVE] again to replace that copy or [HOME] to cancel.",
+                 "CLEAR always asks. Confirming erases the saved slot. If it says NOW, you also lose the project you are playing."])}
       </div>`)}
       ${item("projects", "fits", `<div class="plate g-stack">
         <h2>How much fits</h2>
@@ -2239,23 +2257,7 @@ export function mountGuide(el, { section } = {}) {
                  "A very dense pattern (64 steps, 300 p-locks) takes about 1,400 bytes: 28 of those fit in one project.",
                  "DOUBLE: 2 played bars doubled to 4 take about half as much again, not twice as much. P-locks count twice.",
                  "MEMORY FULL: the patterns no longer fit in the 40,000 bytes. The FM-1 says it when you leave the pattern that grew, and stays on that pattern with everything you put in, stopped or playing. SAVE does not save. A new ENGINE or insert TYPE on a track with p-locks can say it too, and then nothing changes. Clear steps, p-locks or a pattern you no longer need, then try again.",
-                 "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added.",
-                 "1.0.0 lets you hear inserts before applying them. DUB THROW and WASH make room for their returns while held, then let the tails ring. At reduced rates, the CIRCUIT hats keep more of their high end. Try CHICK or SWISH, or turn TONE up on SNICK and FIZZ.",
-                 "1.0.0 adds project names. Keep your original backups. Earlier firmware cannot read a 1.0.0 save, and versions before 0.5.9 lack the new hats.",
-                 "0.5.11 adds the CODEC insert. Use 0.5.11 or newer to hear it on a saved beat. 0.5.12 keeps your CODEC settings and makes AMOUNT sound smoother. Only GLITCH adds random dropouts.",
-                 "0.5.13 adds movement and grain to CODEC even with GLITCH at 0 %. Saved settings stay the same. Lower AMOUNT or MIX for a smoother sound.",
-                 "0.5.14 restores the original CODEC sound through 60 % AMOUNT and pushes it harder above 60 %. Saved settings stay the same. GLITCH follows the timing of 0.5.11 again.",
-                 "0.5.8 removes the WAVETABLE engine and adds swing shapes, LOCK, SLIDE, chord follow and COND to a save. A project saved by 0.5.1 or older opens and plays as it did, with one change: a WAVETABLE track plays on VA, keeping its steps, level, pan, FX and envelopes. Its swing shapes start on STRAIGHT, and LOCK and FOLLOW are off. After you save it with 0.5.8, firmware older than 0.5.8 cannot open it: it says OLD PROJECT and leaves the save alone. 0.5.9 adds four drum models (SNICK, FIZZ, CHICK, SWISH): a kit sound on one of them plays a KICK on firmware older than 0.5.9. 0.5.10 plays CHICK and SWISH quieter at the same LEVEL: about 5 dB at 44K, and far quieter at 22K and 11K, where 0.5.9 played them much too loud.",
-                 "0.5.0 makes REL on the ENV page the release of every engine: BASS, KEYS, PIANO and MALLETS lose their own RELEASE or DAMP knob, and BODY, RING, STRIKE and SPREAD take its place. A project saved by 0.4.4 or older opens and sounds as it did: each track's old release moves into its REL, with its locks and LFOs. After you save it with 0.5.0, firmware older than 0.5.0 cannot open it: it says OLD PROJECT and leaves the save alone.",
-                 "Before 0.3.6 a played pattern took about twice the room. A project saved by 0.3.5 or older loads as it was, in the same room or less. After you save it with 0.3.6, firmware older than 0.3.6 cannot open it: it says OLD PROJECT and leaves the save alone.",
-                 "0.3.8 adds each track's SPEED and each pattern's time signature to a save. A project saved by 0.3.7 or older loads as it was, every track at 1x in 4/4. After you save it with 0.3.8, firmware older than 0.3.8 cannot open it.",
-                 "0.3.9 adds MUTES and each pattern's own mutes to a save. A project saved by 0.3.8 or older loads as it was, with MUTES on PROJECT. After you save it with 0.3.9, firmware older than 0.3.9 cannot open it.",
-                 "0.3.11 changes nothing in a save: a project from 0.3.9 opens as it was, and 0.3.9 can open one saved by 0.3.11.",
-                 "0.4.2 adds chords of up to six notes, NOTES and a STRUM for every track. A project saved by 0.4.1 or older opens and plays as it was: every chord keeps its notes, and a STRINGS track that used its own STRUM keeps it as the track's STRUM. After you save it with 0.4.2, firmware older than 0.4.2 cannot open it: it says OLD PROJECT and leaves the save alone.",
-                 "0.4.1 adds the HOME latch (hold HOME over 2 s) and your own defaults (the DEFAULTS pad on this page). Projects are saved the same way as in 0.4.0: either version opens the other's.",
-                 "0.4.0 gives every pattern its own sounds, tempo and key. A project saved by any older version opens and plays as it did: every pattern that holds notes gets the project's sounds, and the empty ones start from the defaults.",
-                 "0.4.0 changes how a drum sound is saved, to make room for twelve knobs. A project saved by any older version opens and sounds as it was; only the sound effects of 0.3.12 and 0.3.13 (the FX models) start from their new defaults. Your own kits load as they were. After you save a project with 0.4.0, older firmware cannot open it: it says OLD PROJECT and leaves the save alone.",
-                 "0.3.13 keeps the same save. A project from 0.3.9 to 0.3.12 opens and sounds as it was: PITCH ENV is off (AMOUNT 0) and its CURVE reads 0, a straight line (a new track starts at +50). Older firmware opens a 0.3.13 save, ignores PITCH ENV, and shows a pattern that uses a RESET above 64 as empty."])}
+                 "LOCKS FULL: the pattern already holds 384 p-locks, the most one pattern can hold. The new lock is not added."])}
       </div>`)}
       ${item("projects", "kits", `<div class="plate g-stack">
         <h2>Kits</h2>
@@ -2264,28 +2266,67 @@ export function mountGuide(el, { section } = {}) {
       </div>`)}
       ${item("projects", "own", `<div class="plate g-stack">
         <h2>The FM-1's own</h2>
-        <p>Hold EDIT, GLO or ARP for half a second to see the shortcuts. Hold FX to see the latch shortcut. GLO → DEVICE shows XRUN, STEAL, CORES and the last warning with a suggested action.</p>
+        <p>Hold EDIT, GLO, ARP, SEL or SAVE for half a second to see the shortcuts. Hold FX to see the latch shortcut. GLO → DEVICE shows XRUN, STEAL, CORES and the last warning with a suggested action.</p>
         <p>Three settings belong to the FM-1 itself, not to a project. They are kept for every project and when you switch off.</p>
         <div class="g-bks">${bank("GLO", [["CPU MODE", "DEVICE bank, KNOB1"], ["CLK OFS", "MIDI bank, KNOB3"], ["PRG CHG", "MIDI bank, KNOB4"], null])}</div>
-        ${notes(["CPU MODE: LOW LAT (the default) plays with no added delay. POWER moves the effects to the second core and plays 5.8 ms later; it is an experiment.", "CLK OFS moves MIDI sync earlier or later, -50 to +50 ms. When the FM-1 follows another clock, -15 lines it up.", "PRG CHG: IN lets a program change 0-63 pick patterns A1-D16; OUT sends one on channel 16 when the pattern changes; BOTH does both."])}
+        ${notes(["CPU MODE: LOW LAT (the default) plays with no added delay. POWER moves the effects to the second core and plays 5.8 ms later; it is an experiment.", "CLK OFS moves MIDI sync earlier or later, -50 to +50 ms. When the FM-1 follows another clock, listen against its beat. Move the offset earlier if the FM-1 is late, later if it is early.", "PRG CHG: IN lets a program change 0-63 pick patterns A1-D16; OUT sends one on channel 16 when the pattern changes; BOTH does both."])}
       </div>`)}
       ${item("projects", "defaults", `<div class="plate g-stack">
         <h2>Your defaults</h2>
-        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[DEFAULTS]")} pad on this page. Set what you want a new project to start with, then press ${fmt("[SEND]")}. The FM-1's screen says DEFAULTS, SAVED.</p>
+        <p>Plug the FM-1 in by USB, press ${fmt("[LINK]")}, then press the ${fmt("[DEFAULTS]")} pad on this page. Wait for the page to read your defaults. If the read fails, reconnect and try again. Choose how a new project should start, then press ${fmt("[SEND]")}. The FM-1's screen says DEFAULTS, SAVED.</p>
         ${notes(["From then on NEW, CLEAR, RESET ALL and every empty pattern start from your values instead of the factory ones. The project you are playing does not change.",
                  "You can set: KEY VEL and its LEVEL, KEYS, the tempo, the swing, the scale and its root, a pattern's LEN and time signature, GLB RATE and GLB GRIT, COUNT-IN, CLICK and its level, QUANT and its strength, MUTE AT, MUTES, and the engine on each of the 12 tracks (two kits at most).",
                  "The FM-1 must be stopped. While it plays, the pad says to press PLAY first.",
                  "Your defaults belong to the FM-1, not to a project. They stay when you switch off and when you update.",
                  "A project made with your defaults holds its real values. It plays the same on an FM-1 that has other defaults, or none.",
                  "Go back to the factory defaults: press FACTORY on the pad twice. The FM-1's screen says DEFAULTS, FACTORY.",
-                 "This needs r10.groove 0.4.1 or newer on the FM-1."])}
+                 "DEFAULTS needs r10.groove 0.4.1 or newer. The engine list follows your firmware. WAVETABLE is available through 0.5.1 and ACID from 0.5.6."])}
       </div>`)}
       ${item("projects", "backup", `<div class="plate g-stack">
-        <h2>Backup, restore + stems</h2>
-        <p>In PROJECTS, open Current or a saved slot and press Save .r10g. Keep one file per project. To listen without an FM-1, open File or pick NIGHTBUS, RIPPLE or EMBER, then Preview. NIGHTBUS plays A1 three times and a fill on A2 when loaded on the FM-1.</p>
-        <p>To restore, use File to open a .r10g (unzip an UPDATE backup first). Stop playback and choose Check slot. Download the previous copy before replacing it. Choose Write or Replace and wait for verification. If interrupted, read the slot before trying again. On the FM-1 open HOME + SAVE, choose the slot and LOAD, then press SAVE. Save any unsaved work first.</p>
-        <p>The ${fmt("[PROJECTS]")} pad on this page copies a project off the FM-1 over USB and renders each pattern as audio files: the full mix and each track alone. ${fmt("[UPDATE]")} backs up your projects before it installs, when the FM-1 runs r10.groove 0.1.6 or newer.</p>
-        ${notes(["A backup is a .r10g file on your computer.", "The audio is rendered with the firmware's own code, so it sounds as the FM-1 plays it."])}
+        <h2>Back up</h2>
+        <p>Use a USB data cable straight into a computer. Open this page in desktop Chrome or Edge, press ${fmt("[LINK]")} and allow MIDI access including system exclusive messages (SysEx). Open ${fmt("[PROJECTS]")}.</p>
+        ${notes(["Choose Current, then Save .r10g. This copies the project you are playing, including unsaved edits. If the FM-1 is busy, finish any GEN preview and close the kit MODEL list first.",
+                 "Choose each used Slot in turn and press Save .r10g each time. Even the slot marked NOW can hold a different version from Current. Keep the files separately and check your downloads before replacing anything.",
+                 "A .r10g includes the sounds used in that project. The separate kit library, device settings and your defaults stay on the FM-1. Save .r10g writes a computer file. Only the FM-1's [SAVE] stores your edits in its slot."])}
+        ${go([["Install + update", "projects/update"], ["Restore a slot", "projects/restore"], ["Examples + stems", "projects/export"]])}
+      </div>`)}
+      ${item("projects", "update", `<div class="plate g-stack">
+        <h2>Install + update</h2>
+        <p>Start with the FM-1 switched on normally. Stop playback, turn MASTER down and keep the unit powered. Use a direct USB data cable, desktop Chrome or Edge and ${fmt("[LINK]")}. Allow MIDI and SysEx.</p>
+        ${notes(["Coming from stock? Keep a copy of the stock firmware package first. USB cannot read it back. Make a note of any sounds you want to recreate, as installing can erase them.",
+                 "Already on r10.groove? Back up Current and each used slot before changing versions. Keep the originals. Firmware before 1.0 cannot read a project saved by 1.0.",
+                 "Open [UPDATE], select 1.0.0 and press [INSTALL]. If you have a test build with the same version, choose [REINSTALL]. Check the version and press again to start. On r10.groove 0.1.6 and later the installer also tries to download a ZIP of Current and the saved projects. Keep that ZIP.",
+                 "INSTALL ANYWAY skips backup. Stock firmware and update mode cannot send projects. If you expected r10.groove to answer, reconnect and back up before retrying.",
+                 "Leave the cable connected and power on through the restart. Wait for OK and check that the version is r10.groove 1.0.0 without an RC suffix.",
+                 "If the write finished but the restart check failed, power the FM-1 off and on and check [LINK]. If it will not start, hold {REC} while switching it on to enter update mode, then choose [RETRY]."])}
+        ${go([["Back up", "projects/backup"], ["Older projects", "projects/compat"], ["First beat", "start/1"]])}
+      </div>`)}
+      ${item("projects", "restore", `<div class="plate g-stack">
+        <h2>Restore a slot</h2>
+        <p>Restore writes one saved slot. Your current project stays in memory until you load the restored copy. Back up Current first so you can get your edits back.</p>
+        ${notes(["Stop playback and [LINK] an FM-1 running r10.groove 1.0.0. Unzip an UPDATE backup first. Open [PROJECTS], choose File and pick one .r10g, or select an example.",
+                 "Choose Check slot for the destination. Prefer an empty slot. If it is occupied, use Download previous and check the file before replacing it. Cancel leaves the slot alone.",
+                 "Check the number and choose Write slot or Replace slot. Wait for verification, for example Slot 2 verified. If the transfer is interrupted, read the slot and check which copy is there before trying again.",
+                 "To play the restored project, hold {HOME} and tap [SAVE]. Select that slot with [KNOB1] and LOAD with [KNOB2], then press [SAVE]. If you see UNSAVED, confirm only when you can discard the edits in memory. Choosing SAVE instead of LOAD could overwrite the restored copy."])}
+        ${go([["Slots + picker", "projects/picker"], ["Back up", "projects/backup"]])}
+      </div>`)}
+      ${item("projects", "compat", `<div class="plate g-stack">
+        <h2>Older projects</h2>
+        <p>Version 1.0.0 reads project formats 2 through 25. Older projects appear as UNTITLED. Every new save uses format 25, even with a blank name. Earlier firmware cannot read it.</p>
+        ${notes(["Going back to an older version? Keep the original .r10g files from before the upgrade. Restore a compatible original to a spare slot while still on 1.0. Leave it there without saving over it, then roll back and load that slot.",
+                 "Version 0.5.2 retired WAVETABLE. Older WAVETABLE tracks open on VA. Their steps, mix, effects and envelopes carry over. Check the engine controls and locks by ear.",
+                 "Firmware before 0.5.9 lacks the CIRCUIT hats SNICK, FIZZ, CHICK and SWISH. If you turned down CHICK or SWISH on 0.5.9, recheck their levels. Version 1.0 keeps more treble at 22K and 11K.",
+                 "CODEC needs 0.5.11 or later. The original sound runs through 60 % AMOUNT. Settings saved in 0.5.12 or 0.5.13 can sound rougher now. Lower AMOUNT or MIX to soften them."])}
+        ${go([["Restore a slot", "projects/restore"], ["CODEC", "fx/ins-codec"]])}
+      </div>`)}
+      ${item("projects", "export", `<div class="plate g-stack">
+        <h2>Examples + stems</h2>
+        <p>Try ${fmt("[PROJECTS]")} without an FM-1. Open a .r10g with File or choose NIGHTBUS (88 BPM swing), RIPPLE (124 BPM four on the floor) or EMBER (142 BPM half time). Turn down the computer volume and press Preview.</p>
+        ${notes(["Preview loops one pattern at a time. To hear the NIGHTBUS chain, restore it to an empty slot and load it on the FM-1. A1 plays three times, then A2 plays a fill.",
+                 "Choose a pattern for Export P01, P02 and so on. For several patterns, use All or None, toggle the ones you want and press Export. Set Loops (four by default) and 44.1 or 48 kHz.",
+                 "The ZIP includes the project and README. Each pattern gets a MIDI file, a stereo master.wav and 24-bit stems for tracks and individual kit sounds with their sends.",
+                 "Master FX on stems starts Off. Turn it on to process each stem separately. The full mix always uses the master effects. The computer renders the audio without the FM-1's MASTER volume setting. On a busy song the FM-1 may cut notes short to keep up."])}
+        ${go([["Restore a slot", "projects/restore"], ["Song chain", "controls/chain"]])}
       </div>`)}
     </section>
 

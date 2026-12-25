@@ -1,10 +1,26 @@
 # r10.groove: first play
 
-The FM-1 starts on an empty project (since 0.2.14: no starter beat): twelve tracks, each with a sound and no steps:
-a kit (1, KIT), a bass (2, BASS), keys (3, KEYS), a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7,
-BRASS), MIDI on channel 8 (8), an organ (9, ORGAN), mallets (10, MALLETS), a lo-fi bed (11, TEXTURE) and MIDI on
-channel 12 (12). Tap white keys to put steps in, then PLAY. At power-on the FM-1 loads the saved copy
-of the last slot you used. SAVE lights up when you have changes to keep.
+## Your first beat
+
+On first boot the project is empty. After you save, the FM-1 opens the last slot you used.
+If you already have a beat, [back it up](#export-and-backup) before following along.
+
+1. Start on **1 KIT** with **SEQ** lit. Tap the first black key to hear the kick.
+2. Tap white keys **1, 5, 9 and 13** to place four kicks. Press **PLAY** to hear the loop.
+3. Tap the second black key for the snare. Tap white keys **5 and 13**. Press **PLAY** again to stop.
+4. Turn **ALGORITHM** to **3 KEYS**. Tap **SEQ** so its light goes out, then play a chord.
+   With SEQ lit, white keys enter steps. Switch it back on to program a pattern.
+5. To keep the beat, [name it and save to a free slot](#save-and-presets).
+
+Prefer to start with a finished pattern? Open [PROJECTS](https://r10makesbeats.github.io/r10.groove/#projects)
+and preview NIGHTBUS, RIPPLE or EMBER. You can try all three without connecting the FM-1.
+
+## Find your way around
+
+The factory layout has twelve tracks with no steps programmed. You get a kit (1, KIT), a bass (2, BASS),
+keys (3, KEYS), a lead (4, VA), bells (5, FM2), a pad (6, STRINGS), stabs (7, BRASS), MIDI on channel 8 (8),
+an organ (9, ORGAN), mallets (10, MALLETS), a lo-fi bed (11, TEXTURE) and MIDI on channel 12 (12).
+ SAVE lights up when you have changes to keep.
 
 ![The kit playing: the header, the KIT view, the step grid, the knobs](img/page-step.png)
 
@@ -47,7 +63,7 @@ click's LEVEL while CLICK is OFF): its knob does nothing until that setting chan
   small pads laid out like the black keys (the selected one in green, each flashing white while it sounds), and
   under them the selected sound: its instrument (0.2.19: a kick, a snare and its stick, hands for a clap, hats
   closed or open, a cymbal, toms, congas and bongos, a cowbell, claves, a shaker, a guiro, a triangle and more, and
-  for the FX family a ray, a horn and a game screen: 23 kinds for the 67 models), the part that is struck lighting
+  for the FX family a ray, a horn and a game screen: 23 kinds for the 71 models), the part that is struck lighting
   with every hit, and the curves its knobs make (how
   the level dies away with DECAY, how the pitch falls with PITCH and PTIME), with a dot on them where the hit is
   right now.
@@ -548,8 +564,9 @@ points to the other page. Each has one name everywhere on the FM-1 (0.3.11): the
 - LOWPASS and HIPASS are a DJ's filter: pressed, they glide in from open to CUTOFF; turn CUTOFF while holding to
   sweep. HALF and DOUBLE work on 8ths from the next beat (playing).
 - **Punch-in levels.** While you hold a key or play a step effect, the FM-1 uses the original sound as a
-  level reference. STUTTER follows the average level as it repeats. On MASTER, THROW and WASH include their
-  returns in the level check. You can still hear repeats between the notes and tails after release.
+  level reference. STUTTER follows the average level as it repeats. On a track, THROW, WASH and ECH OUT
+  follow LEVEL and PAN. At LEVEL 0 the track sends no new sound to these effects. On MASTER, THROW
+  and WASH include their returns in the level check. Existing tails can still ring out after release.
   Filters, KILLs and stops can make the sound quieter. LEVEL on FREEZE, OCT DN and OCT UP sets how much of
   the added layer you hear. A punch-in with fewer than four values
   shows them side by side from K1, and the places after them are blank (0.3.11: no empty knob in the middle).
@@ -700,8 +717,12 @@ never changed, and a project made with your defaults plays the same on any FM-1.
 
 Open the site in a browser with Web MIDI. The REMOTE editor needs r10.groove 1.0.0 or newer.
 Older firmware can still use PANEL. Back up your projects before updating.
-Plug the FM-1 in, press LINK and open REMOTE to edit the current pattern. Choose GRID (every track's steps,
-16 a page, LEN and SPEED in each row, the STEP FX lane last, the selected track's pages below), ROLL (a melodic track's
+Plug the FM-1 in, press LINK and open REMOTE to edit the current pattern. On a melodic instrument, open
+PAGES to try two starting sounds. Each immediately changes the engine controls on that track.
+Your notes, locks, filter and effects stay in place. Save a copy before trying sounds.
+UNDO can take back a note edit but cannot bring back the old engine settings.
+
+Choose GRID (every track's steps, 16 a page, LEN and SPEED in each row, the STEP FX lane last, the selected track's pages below), ROLL (a melodic track's
 notes as a piano roll), PAGES, MIXER (a kit opens into its drums), PATTERNS (the 64 patterns, the chain, the song),
 PUNCH (the 32 punch-ins as pads, played live) and PANEL (the FM-1's screen and panel, to press by hand). An edit there
 happens on the FM-1 at once, and UNDO is the FM-1's; saving stays on the FM-1 (SAVE). The guide's Edit in your browser
@@ -713,8 +734,28 @@ Finish a GEN preview or KIT model audition before backing up the current project
 saved slot still reads the saved copy. Keep an original backup before upgrading. Once saved by 1.0,
 a project uses format 25, which earlier firmware cannot open.
 
-On a Mac with the FM-1 on USB (r10.groove 0.1.6 or later; the FM-1 can keep playing for a backup or an export of
-the current project, a restore needs it stopped):
+### In the browser
+
+1. Press **LINK** and open [PROJECTS](https://r10makesbeats.github.io/r10.groove/#projects).
+   Choose **Current**, then **Save .r10g**. Repeat for each occupied slot. Current includes unsaved edits.
+   Keep each copy separately, even when two projects share a name. An empty pattern list can still belong
+   to a saved project with custom sounds.
+2. To make audio and MIDI files, pick the patterns, loop count and sample rate, then press **Export**.
+   Leave **Master FX on stems** off to mix the stems yourself. The master WAV always includes the master chain.
+3. To bring a project back, open **File** and select one .r10g. Stop the FM-1 and choose **Check slot**.
+   If occupied, use **Download previous** to keep the old copy or **Cancel** to choose a different slot.
+   Confirm **Write** or **Replace** only when ready. Keep USB connected until the slot is verified.
+4. Restoring a slot leaves the current project in memory. To play the restored copy, hold **HOME**,
+   tap **SAVE**, choose the slot with **K1**, set **K2** to **LOAD** and tap **SAVE**.
+   If verification was interrupted, read the destination slot before attempting another write.
+
+Project files exclude device settings, user defaults and the separate kit library.
+See [compatibility and recovery](FLASHING.md#project-compatibility-and-recovery) before rolling back.
+
+### From a Mac
+
+Connect the FM-1 over USB. Backups and exports work with r10.groove 0.1.6 or later.
+Stop playback before restoring a project.
 
 ```sh
 tools/export_project.sh                    # the project playing now: backup + stems + MIDI

@@ -18,6 +18,10 @@ download a copy. With an FM-1 linked, stop playback, check the destination slot 
 before confirming a restore. Wait for verification. To hear the new project, open HOME + SAVE and choose LOAD.
 New projects on the FM-1 still start empty.
 
+**First sound on the FM-1.** On a fresh project, tap the first black key to preview the kick.
+With SEQ lit, tap white keys 1, 5, 9 and 13, then press PLAY. To play chords, turn ALGORITHM to
+3 KEYS and press SEQ so its light goes out.
+
 ## Learn it: the guide
 
 **[Open the guide](https://r10makesbeats.github.io/r10.groove/#guide/start)**: ten steps from a fresh start to a small
@@ -49,8 +53,11 @@ going back to stock: [docs/FLASHING.md](docs/FLASHING.md).
 
 ## Release status
 
-This source targets 1.0.0. Check the [latest published release](https://github.com/r10makesbeats/r10.groove/releases/latest)
-for the version available through UPDATE. GitHub builds the packages and signs their provenance.
+[r10.groove 1.0.0](https://github.com/r10makesbeats/r10.groove/releases/tag/v1.0.0) adds named projects,
+verified slot restores, ACID bass, CIRCUIT drums, groove generators and chord following. Tracks that used
+WAVETABLE in 0.5.0 now use VA and will sound different. GitHub builds the packages and signs their provenance.
+
+If you already installed a test build labelled 1.0.0, choose **REINSTALL** in UPDATE to get the published build.
 
 **Before upgrading**, back up Current and each used slot. Keep the original files. Earlier firmware cannot
 open a project saved by 1.0. See [compatibility and recovery](docs/FLASHING.md) and the
