@@ -2,6 +2,8 @@
 
 A free, open-source hip-hop groovebox firmware for the FM-1 pocket synth.
 
+[What changed from 0.5.0 to 1.0.0](CHANGELOG.md) · [Install](#install) · [Quick start](https://r10makesbeats.github.io/r10.groove/#guide/start)
+
 ![r10.groove playing on the FM-1's screen](docs/img/screen-playing.png)
 
 12 tracks, 64 patterns, p-locks, swing, ratchets, chords and arps; drum kits, bass, keys, strings, brass, flutes,

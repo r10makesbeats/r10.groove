@@ -468,7 +468,8 @@ for the current 16 steps. The highlighted row follows the selected sound.
   the roll, RANGE 1-4 octaves, ACCENT every Nth note). **LOOP** (0.5.4): a short looping line, LENGTH 2-16 steps
   long; CHANGE (0-50 %) lets it drift each time round, SEED picks another line. LOOP uses the RANGE set on RANDOM.
   **LEARN** (0.5.4): a new line that only uses notes and moves the lane already has (SEED: another one). With under
-  3 notes it says UNDER 3 NOTES and plays LOOP instead. Only the notes change: the rhythm stays.
+  3 notes it says UNDER 3 NOTES and plays LOOP instead. RANDOM and LOOP keep your rhythm.
+  LEARN can also change which steps are rests.
 - A step a tool turns off keeps its data: EUCLID down and up again, INVERT or REVERSE twice give the lane back.
 
 ## Chord follow and COND (0.5.5)
